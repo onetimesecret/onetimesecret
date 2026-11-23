@@ -31,7 +31,7 @@ RSpec.describe Billing::Operations::CreateCheckoutLink do
   include_context 'with_stubbed_checkout'
 
   let(:customer) do
-    double('Customer', extid: 'ur_target', email: 'target@example.com')
+    double('Customer', email_verified?: false, extid: 'ur_target', email: 'target@example.com')
   end
 
   let(:stripe_customer_id) { nil }

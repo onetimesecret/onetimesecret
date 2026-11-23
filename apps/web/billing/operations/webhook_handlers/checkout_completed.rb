@@ -17,13 +17,8 @@ module Billing
       #
       # ## Federation: Email Hash in Stripe Metadata
       #
-      # At checkout completion, this handler sets the `email_hash` in Stripe
-      # customer metadata for cross-region subscription federation. The hash:
-      #
-      # - Is computed from the Stripe customer's email using HMAC-SHA256
-      # - Is IMMUTABLE once set (never updated even if email changes)
-      # - Enables subscription benefit federation across regions
-      # - Prevents email-swap attacks (hash computed at creation, not at use)
+      # Bind cross-region federation to the verified account used at checkout.
+      # Replayed completions reconcile metadata independently of plan activation.
       #
       # @see Onetime::Utils::EmailHash
       # @see SubscriptionFederation
@@ -95,6 +90,7 @@ module Billing
 
           # Idempotency: Check if already processed (same org + same subscription)
           if org.stripe_subscription_id == subscription.id
+            reconcile_federation_identity(org, customer, subscription)
             billing_logger.info 'Checkout already processed (idempotent replay)',
               {
                 orgid: org.objid,
@@ -143,14 +139,7 @@ module Billing
 
           org.update_from_stripe_subscription(subscription)
 
-          # Set email_hash in Stripe customer metadata for federation
-          # This enables cross-region subscription benefit sharing
-          stripe_customer_id = @data_object&.customer
-          stripe_hash        = set_stripe_customer_email_hash(stripe_customer_id)
-
-          # Ensure organization has email_hash computed from billing_email
-          ensure_org_email_hash!(org)
-          warn_if_email_hash_divergence(org, stripe_hash)
+          reconcile_federation_identity(org, customer, subscription)
 
           billing_logger.info 'Checkout completed - organization subscription activated',
             {
@@ -203,128 +192,27 @@ module Billing
           customer
         end
 
-        # Set email_hash in Stripe customer metadata for cross-region federation
-        #
-        # CRITICAL: This hash is computed at subscription creation and MUST NEVER
-        # be updated, even if the customer's email changes. This immutability is
-        # the primary defense against email-swap attacks.
-        #
-        # The hash enables subscription benefits to flow to organizations in other
-        # regions that share the same billing email (matched by hash).
-        #
-        # @param stripe_customer_id [String] Stripe customer ID
-        # @return [String, nil] The email_hash written to Stripe, or nil on skip/failure
-        #
-        def set_stripe_customer_email_hash(stripe_customer_id)
-          return nil if stripe_customer_id.to_s.empty?
-
-          begin
-            stripe_customer = Stripe::Customer.retrieve(stripe_customer_id)
-
-            # Check if email_hash already exists (immutability - never overwrite)
-            existing_hash = stripe_customer.metadata['email_hash']
-            if existing_hash.to_s.length.positive?
-              billing_logger.debug 'Stripe customer already has email_hash (preserving immutability)',
-                {
-                  stripe_customer_id: stripe_customer_id,
-                  hash_prefix: existing_hash[0..7],
-                }
-              return existing_hash
-            end
-
-            # Compute hash from Stripe customer email
-            email = stripe_customer.email
-            if email.to_s.empty?
-              billing_logger.warn 'Stripe customer has no email - cannot set email_hash',
-                { stripe_customer_id: stripe_customer_id }
-              return nil
-            end
-
-            email_hash = Onetime::Utils::EmailHash.compute(email)
-            if email_hash.nil?
-              billing_logger.warn 'Could not compute email_hash',
-                { stripe_customer_id: stripe_customer_id }
-              return nil
-            end
-
-            # Fetch existing metadata and merge (Stripe replaces all metadata on update)
-            existing_metadata = stripe_customer.metadata.to_h
-            merged_metadata   = existing_metadata.merge(
-              'email_hash' => email_hash,
-              'email_hash_created_at' => Time.now.to_i.to_s,
-              'region' => Billing::Metadata.current_region,
-            )
-            Stripe::Customer.update(stripe_customer_id, metadata: merged_metadata)
-
-            billing_logger.info 'Set email_hash in Stripe customer metadata',
-              {
-                stripe_customer_id: stripe_customer_id,
-                hash_prefix: email_hash[0..7],
-              }
-
-            email_hash
-          rescue Stripe::StripeError, Onetime::Problem => ex
-            # Log but don't fail checkout - federation is a secondary concern
-            billing_logger.error 'Failed to set email_hash in Stripe metadata',
-              {
-                stripe_customer_id: stripe_customer_id,
-                error: ex.message,
-              }
-            nil
+        def reconcile_federation_identity(org, customer, subscription)
+          desired = Onetime::Utils::EmailHash.for_account(org.owner)
+          unless org.email_hash.to_s == desired.to_s
+            org.compute_email_hash!
+            org.save
           end
-        end
 
-        # Warn if the email hash stored in Stripe customer metadata diverges
-        # from the organization's locally computed hash. A mismatch means
-        # cross-region federated matching will silently fail for this org.
-        #
-        # @param org [Onetime::Organization] Organization to check
-        # @param stripe_customer_id [String] Stripe customer ID
-        # @return [void]
-        #
-        def warn_if_email_hash_divergence(org, stripe_hash)
-          return if org.email_hash.to_s.empty?
-          return if stripe_hash.to_s.empty?
+          stripe_id = subscription.customer
+          return if stripe_id.to_s.empty?
 
-          return if stripe_hash == org.email_hash
+          stripe_customer = Stripe::Customer.retrieve(stripe_id)
+          metadata = stripe_customer.metadata
+          # A new checkout carries the identity captured at creation. For
+          # legacy subscriptions establish it once from the local account.
+          snapshot = subscription.metadata['account_email_hash']
+          identity = snapshot || metadata['account_email_hash'] || Onetime::Utils::EmailHash.for_account(customer)
+          identity = nil unless /\A[0-9a-f]{32}\z/.match?(identity.to_s)
+          return if metadata['account_email_hash'].to_s == identity.to_s && metadata['email_hash'].to_s.empty?
 
-          billing_logger.warn 'Email hash divergence: Stripe customer and org hashes differ (federation will not match)',
-            {
-              orgid: org.extid,
-              org_hash_prefix: org.email_hash[0..7],
-              stripe_hash_prefix: stripe_hash[0..7],
-            }
-        rescue Stripe::StripeError => ex
-          billing_logger.warn 'Could not verify email hash consistency', { error: ex.message }
-        end
-
-        # Ensure organization has computed email_hash
-        #
-        # Computes and saves email_hash if not already present. This ensures
-        # the organization can be found by federated lookups.
-        #
-        # @param org [Onetime::Organization] Organization to update
-        # @return [void]
-        #
-        def ensure_org_email_hash!(org)
-          return if org.email_hash.to_s.length.positive?
-          return if org.billing_email.to_s.empty?
-
-          org.compute_email_hash!
-          org.save
-
-          billing_logger.debug 'Computed organization email_hash',
-            {
-              orgid: org.objid,
-              hash_prefix: org.email_hash[0..7],
-            }
-        rescue StandardError => ex
-          # Log but don't fail checkout
-          billing_logger.error 'Failed to compute organization email_hash',
-            {
-              orgid: org.objid,
-              error: ex.message,
-            }
+          # Stripe merges individual metadata keys; an empty value removes one.
+          Stripe::Customer.update(stripe_id, metadata: { 'account_email_hash' => identity.to_s, 'email_hash' => '' })
         end
 
         # Find the target organization for this checkout

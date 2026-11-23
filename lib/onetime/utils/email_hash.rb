@@ -50,8 +50,30 @@ module Onetime
         secret     = fetch_secret
 
         digest = OpenSSL::Digest.new('sha256')
-        hmac   = OpenSSL::HMAC.hexdigest(digest, secret, normalized)
+        # Old pending records and org indexes were keyed by billing contact.
+        hmac   = OpenSSL::HMAC.hexdigest(digest, secret, "verified-mailbox-v1\0#{normalized}")
         hmac[0...HASH_LENGTH]
+      end
+
+      # Only an account with proof of control may supply a federation identity.
+      # Releases before mailbox_verified? recorded email confirmation separately.
+      def for_account(account)
+        return unless account
+        proven = account.respond_to?(:mailbox_verified?) ? account.mailbox_verified? : account.email_verified?
+        compute(account.email) if proven
+      end
+
+      # Keep an explicit negative decision on a subscription. Stripe removes
+      # empty metadata values, which would otherwise enable the legacy fallback.
+      def checkout_identity(account)
+        for_account(account) || 'unverified'
+      rescue Onetime::Problem
+        'unverified'
+      end
+
+      def subscription_identity(subscription, stripe_customer)
+        value = subscription.metadata&.[]('account_email_hash') || stripe_customer.metadata&.[]('account_email_hash')
+        value if /\A[0-9a-f]{32}\z/.match?(value.to_s)
       end
 
       # Check if two emails produce the same hash

@@ -4,7 +4,7 @@
 
 # Backfill email_hash for existing Organization records in Redis.
 #
-# The email_hash is an HMAC-SHA256 hash of the billing_email, used for
+# The email_hash is an HMAC-SHA256 hash of the verified account email, used for
 # cross-region subscription federation. This command populates the field
 # for organizations created before the federation feature was added.
 #
@@ -106,41 +106,21 @@ module Onetime
           return
         end
 
-        return if skip_no_email?(org, idx, total_orgs, stats, verbose)
-        return if skip_has_hash?(org, idx, total_orgs, stats, verbose)
+        expected = Onetime::Utils::EmailHash.for_account(org.owner)
+        if org.email_hash.to_s == expected.to_s
+          stats[expected ? :skipped_has_hash : :skipped_no_email] += 1
+          return
+        end
 
-        update_organization(org, idx, total_orgs, dry_run, verbose)
+        unless dry_run
+          org.compute_email_hash!
+          org.save
+        end
+        puts "  [#{idx + 1}/#{total_orgs}] #{dry_run ? 'Would reconcile' : 'Reconciled'}: #{org.extid}" if verbose
         stats[:updated] += 1
         print_progress(stats[:total], total_orgs, verbose)
       rescue StandardError => ex
         record_error(org, objid, ex, idx, total_orgs, stats)
-      end
-
-      def skip_no_email?(org, idx, total_orgs, stats, verbose)
-        return false unless org.billing_email.to_s.strip.empty?
-
-        stats[:skipped_no_email] += 1
-        puts "  [#{idx + 1}/#{total_orgs}] Skipping (no billing_email): #{org.extid}" if verbose
-        true
-      end
-
-      def skip_has_hash?(org, idx, total_orgs, stats, verbose)
-        return false if org.email_hash.to_s.strip.empty?
-
-        stats[:skipped_has_hash] += 1
-        puts "  [#{idx + 1}/#{total_orgs}] Skipping (has hash): #{org.extid}" if verbose
-        true
-      end
-
-      def update_organization(org, idx, total_orgs, dry_run, verbose)
-        email_hash = org.compute_email_hash!
-
-        if dry_run
-          puts "  [#{idx + 1}/#{total_orgs}] Would update: #{org.extid} (#{OT::Utils.obscure_email(org.billing_email)})"
-        else
-          org.save
-          puts "  [#{idx + 1}/#{total_orgs}] Updated: #{org.extid} -> #{email_hash[0..7]}..." if verbose
-        end
       end
 
       def record_error(org, objid, ex, idx, total_orgs, stats)
@@ -166,8 +146,8 @@ module Onetime
         puts "\nStatistics:"
         puts "  Total organizations:        #{stats[:total]}"
         puts "  Updated:                    #{stats[:updated]}"
-        puts "  Skipped (no billing_email): #{stats[:skipped_no_email]}"
-        puts "  Skipped (already has hash): #{stats[:skipped_has_hash]}"
+        puts "  Skipped (no mailbox proof): #{stats[:skipped_no_email]}"
+        puts "  Skipped (already current): #{stats[:skipped_has_hash]}"
 
         return unless stats[:errors].any?
 
@@ -199,7 +179,7 @@ module Onetime
 
           Description:
             Backfills email_hash for existing Organization records in Redis.
-            The email_hash is an HMAC-SHA256 hash of the billing_email, used for
+            The email_hash is an HMAC-SHA256 hash of the verified account email, used for
             cross-region subscription federation.
 
           Options:
@@ -219,8 +199,8 @@ module Onetime
 
           Notes:
             - Command is idempotent (safe to run multiple times)
-            - Skips organizations without billing_email
-            - Skips organizations that already have email_hash set
+            - Clears stale hashes when the owner has no mailbox proof
+            - Leaves matching identities unchanged
             - Requires FEDERATION_SECRET to be configured
 
         USAGE

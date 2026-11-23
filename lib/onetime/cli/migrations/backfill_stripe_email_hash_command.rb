@@ -124,14 +124,17 @@ module Onetime
         begin
           customer = Stripe::Customer.retrieve(org.stripe_customer_id)
 
-          if customer_has_hash?(customer, org, idx, total_orgs, stats, verbose)
+          email_hash = Onetime::Utils::EmailHash.for_account(org.owner)
+          if customer.metadata['account_email_hash'].to_s == email_hash.to_s && customer.metadata['email_hash'].to_s.empty?
+            stats[email_hash ? :skipped_has_hash : :skipped_no_email] += 1
             return
           end
 
-          email_hash = compute_org_email_hash(org, idx, total_orgs, stats, verbose)
-          return unless email_hash
-
-          update_stripe_customer(org, customer, email_hash, idx, total_orgs, dry_run, verbose)
+          unless dry_run
+            Stripe::Customer.update(org.stripe_customer_id, metadata: { 'account_email_hash' => email_hash.to_s, 'email_hash' => '' })
+            sleep(BATCH_DELAY_SECONDS)
+          end
+          puts "  [#{idx + 1}/#{total_orgs}] #{dry_run ? 'Would reconcile' : 'Reconciled'}: #{org.stripe_customer_id}" if verbose
           stats[:updated] += 1
           print_progress(stats[:total], total_orgs, verbose, 10, 'customers')
         rescue Stripe::RateLimitError => ex
@@ -148,40 +151,6 @@ module Onetime
           record_stripe_error(org, ex, idx, total_orgs, stats)
         rescue StandardError => ex
           record_general_error(org, ex, idx, total_orgs, stats)
-        end
-      end
-
-      def customer_has_hash?(customer, org, idx, total_orgs, stats, verbose)
-        return false if customer.metadata['email_hash'].to_s.empty?
-
-        stats[:skipped_has_hash] += 1
-        puts "  [#{idx + 1}/#{total_orgs}] Skipping (has hash): #{org.stripe_customer_id}" if verbose
-        true
-      end
-
-      def compute_org_email_hash(org, idx, total_orgs, stats, verbose)
-        email_hash = Onetime::Utils::EmailHash.compute(org.billing_email)
-        return email_hash if email_hash
-
-        stats[:skipped_no_email] += 1
-        puts "  [#{idx + 1}/#{total_orgs}] Skipping (no billing_email): #{org.extid}" if verbose
-        nil
-      end
-
-      def update_stripe_customer(org, customer, email_hash, idx, total_orgs, dry_run, verbose)
-        merged_metadata = customer.metadata.to_h.merge(
-          'email_hash' => email_hash,
-          'email_hash_created_at' => Time.now.to_i.to_s,
-          'email_hash_migrated' => 'true',
-          'region' => Billing::Metadata.current_region,
-        )
-
-        if dry_run
-          puts "  [#{idx + 1}/#{total_orgs}] Would update: #{org.stripe_customer_id} (#{OT::Utils.obscure_email(org.billing_email)})"
-        else
-          Stripe::Customer.update(org.stripe_customer_id, metadata: merged_metadata)
-          sleep(BATCH_DELAY_SECONDS)
-          puts "  [#{idx + 1}/#{total_orgs}] Updated: #{org.stripe_customer_id} -> #{email_hash[0..7]}..." if verbose
         end
       end
 
@@ -215,8 +184,8 @@ module Onetime
         puts "\nStatistics:"
         puts "  Total #{label}:".ljust(30) + stats[:total].to_s
         puts '  Updated:'.ljust(30) + stats[:updated].to_s
-        puts '  Skipped (no billing_email):'.ljust(30) + stats[:skipped_no_email].to_s
-        puts '  Skipped (already has hash):'.ljust(30) + stats[:skipped_has_hash].to_s
+        puts '  Skipped (no mailbox proof):'.ljust(30) + stats[:skipped_no_email].to_s
+        puts '  Skipped (already current):'.ljust(30) + stats[:skipped_has_hash].to_s
 
         return unless stats[:errors].any?
 
@@ -275,7 +244,7 @@ module Onetime
           Notes:
             - Command is idempotent (safe to run multiple times)
             - Skips customers that already have email_hash metadata
-            - Skips organizations without billing_email
+            - Clears stale hashes when the owner has no mailbox proof
             - Rate limited to ~10 requests/second for safety
             - Requires STRIPE_API_KEY and FEDERATION_SECRET
 

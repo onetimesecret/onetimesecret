@@ -24,7 +24,7 @@ RSpec.describe Onetime::CLI::BackfillStripeEmailHashCommand do
     double('Organization',
       extid: 'org_ext_1',
       stripe_customer_id: stripe_customer_id,
-      billing_email: billing_email,
+      owner: double('Account', email: billing_email, email_verified?: true),
     )
   end
 
@@ -65,13 +65,28 @@ RSpec.describe Onetime::CLI::BackfillStripeEmailHashCommand do
       expect(stats[:updated]).to eq(1)
     end
 
-    it 'calls Stripe::Customer.update with email_hash and migration marker in metadata' do
+    it 'calls Stripe::Customer.update with verified account metadata in metadata' do
       command.send(:process_stripe_customer, org, 0, 1, stats, false, false)
 
       expect(Stripe::Customer).to have_received(:update).with(
         stripe_customer_id,
-        metadata: hash_including('email_hash' => email_hash, 'email_hash_migrated' => 'true'),
+        metadata: { 'account_email_hash' => email_hash, 'email_hash' => '' },
       )
+    end
+
+    it 'reconciles an existing legacy entry and leaves other metadata alone' do
+      allow(stripe_customer).to receive(:metadata).and_return({ 'email_hash' => 'old', 'note' => 'keep' })
+      command.send(:process_stripe_customer, org, 0, 1, stats, false, false)
+      expect(Stripe::Customer).to have_received(:update).with(stripe_customer_id,
+        metadata: { 'account_email_hash' => email_hash, 'email_hash' => '' })
+    end
+
+    it 'clears a stale entry when the account has no mailbox proof' do
+      allow(org.owner).to receive(:email_verified?).and_return(false)
+      allow(stripe_customer).to receive(:metadata).and_return({ 'email_hash' => 'old' })
+      command.send(:process_stripe_customer, org, 0, 1, stats, false, false)
+      expect(Stripe::Customer).to have_received(:update).with(stripe_customer_id,
+        metadata: { 'account_email_hash' => '', 'email_hash' => '' })
     end
 
     it 'does not call Stripe::Customer.update in dry-run mode' do

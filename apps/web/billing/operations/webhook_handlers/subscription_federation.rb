@@ -24,10 +24,8 @@ module Billing
       #   - Receives subscription benefits passively
       #   - Marked with subscription_federated_at for UX notification
       #
-      # Security: Uses immutable email_hash from Stripe customer metadata.
-      # The hash is set at subscription creation and never updated, preventing
-      # email-swap attacks where an attacker changes their Stripe email to a
-      # victim's email.
+      # Federation uses the account identity recorded by checkout or reconciled
+      # by the local backfill for a legacy subscription.
       #
       # @see https://github.com/onetimesecret/onetimesecret/issues/2471
       #
@@ -72,37 +70,6 @@ module Billing
           else
             orgs
           end
-        end
-
-        # Get immutable email_hash from Stripe customer metadata
-        #
-        # CRITICAL: This hash is set at subscription creation and must NEVER be
-        # updated in Stripe, even if the customer's email changes. This immutability
-        # is the primary defense against email-swap attacks.
-        #
-        # @param stripe_customer [Stripe::Customer] Stripe customer object
-        # @return [String, nil] Email hash from metadata, or nil if not set
-        #
-        def get_stripe_email_hash(stripe_customer)
-          return nil unless stripe_customer
-
-          stripe_customer.metadata['email_hash']
-        end
-
-        # Compute email hash from Stripe customer's current email
-        #
-        # Used as a fallback when email_hash metadata is not set (legacy customers).
-        # For new customers, always prefer get_stripe_email_hash which uses the
-        # immutable metadata value.
-        #
-        # @param stripe_customer [Stripe::Customer] Stripe customer object
-        # @return [String, nil] Computed email hash, or nil if email is empty
-        #
-        def compute_email_hash_from_stripe(stripe_customer)
-          return nil unless stripe_customer
-          return nil if stripe_customer.email.to_s.empty?
-
-          Onetime::Utils::EmailHash.compute(stripe_customer.email)
         end
 
         # Update federated organization with subscription data
@@ -216,9 +183,7 @@ module Billing
           stripe_customer    = retrieve_stripe_customer(stripe_customer_id)
           return :stripe_error unless stripe_customer
 
-          # Get email hash - prefer metadata (immutable), fall back to computed
-          email_hash   = get_stripe_email_hash(stripe_customer)
-          email_hash ||= compute_email_hash_from_stripe(stripe_customer)
+          email_hash = Onetime::Utils::EmailHash.subscription_identity(subscription, stripe_customer)
 
           found_any = false
 
