@@ -692,8 +692,19 @@ RSpec.describe 'ProcessWebhookEvent: checkout.session.completed', :integration, 
       expect(Stripe::Customer).to have_received(:update).once
     end
 
+    it 'retries a transient metadata failure after the subscription was activated' do
+      allow(Stripe::Customer).to receive(:update).and_raise(Stripe::APIConnectionError.new('Temporary failure'))
+      expect { operation.call }.to raise_error(Stripe::APIConnectionError)
+      existing_org.refresh!
+      expect(existing_org.stripe_subscription_id).to eq(stripe_subscription_id)
+      allow(Stripe::Customer).to receive(:update)
+      expect(operation.call).to eq(:success)
+      expect(Stripe::Customer).to have_received(:update).twice
+    end
+
     it 'leaves matching Stripe metadata alone' do
-      stripe_metadata.replace('account_email_hash' => expected_hash)
+      allow(Stripe::Customer).to receive(:retrieve).with(stripe_customer_id).and_return(
+        build_customer('id' => stripe_customer_id, 'metadata' => { 'account_email_hash' => expected_hash }))
       expect(operation.call).to eq(:success)
       expect(Stripe::Customer).not_to have_received(:update)
     end

@@ -68,9 +68,9 @@ module Onetime
           base.field :subscription_period_end  # Unix epoch seconds as an Integer (legacy rows may hold a String)
           base.field :stripe_checkout_email    # Not necessarily the same as billing_email
 
-          # HMAC email hash for cross-region federation (computed from the owner’s proven account email)
+          # HMAC email hash for cross-region federation (computed from the owner's proven account email)
           # Used to match accounts across regions without exposing email addresses.
-          # The hash is immutable once set in Stripe customer metadata.
+          # The subscription keeps the identity captured when checkout began.
           base.field :email_hash
           base.field :email_hash_synced_at  # Format: YYYY-MM-DD@HH:MMZ
 
@@ -282,7 +282,7 @@ module Onetime
           # These methods support cross-region subscription federation using HMAC email hashes.
           # See: https://github.com/onetimesecret/onetimesecret/issues/2471
 
-          # Compute and store the HMAC email hash from the owner’s proven account email
+          # Compute and store the HMAC email hash from the owner's proven account email
           #
           # The hash is computed using FEDERATION_SECRET and is deterministic:
           # same email + same secret = same hash across all regions.

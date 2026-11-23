@@ -125,13 +125,14 @@ module Onetime
           customer = Stripe::Customer.retrieve(org.stripe_customer_id)
 
           email_hash = Onetime::Utils::EmailHash.for_account(org.owner)
-          if customer.metadata['account_email_hash'].to_s == email_hash.to_s && customer.metadata['email_hash'].to_s.empty?
+          update = Onetime::Utils::EmailHash.customer_metadata_update(customer.metadata, email_hash)
+          unless update
             stats[email_hash ? :skipped_has_hash : :skipped_no_email] += 1
             return
           end
 
           unless dry_run
-            Stripe::Customer.update(org.stripe_customer_id, metadata: { 'account_email_hash' => email_hash.to_s, 'email_hash' => '' })
+            Stripe::Customer.update(org.stripe_customer_id, metadata: update)
             sleep(BATCH_DELAY_SECONDS)
           end
           puts "  [#{idx + 1}/#{total_orgs}] #{dry_run ? 'Would reconcile' : 'Reconciled'}: #{org.stripe_customer_id}" if verbose
@@ -235,17 +236,14 @@ module Onetime
             # Execute with verbose output
             bin/ots migrations backfill-stripe-email-hash --run --verbose
 
-          Metadata Fields Added:
-            - email_hash:            HMAC-SHA256 hash of billing_email (32 chars)
-            - email_hash_created_at: Unix timestamp when hash was added
-            - email_hash_migrated:   'true' flag indicating backfill (vs. creation-time)
-            - region:                Region where org was created
+          Metadata changes:
+            - Sets account_email_hash from the owner's proven account email.
+            - Removes the legacy email_hash. Other Stripe metadata is preserved.
 
           Notes:
-            - Command is idempotent (safe to run multiple times)
-            - Skips customers that already have email_hash metadata
-            - Clears stale hashes when the owner has no mailbox proof
-            - Rate limited to ~10 requests/second for safety
+            - Deploy the new federation readers in every region before running.
+            - Preview and run both this command and migrations backfill-email-hash.
+            - Existing pending records in the legacy namespace are not claimed.
             - Requires STRIPE_API_KEY and FEDERATION_SECRET
 
         USAGE

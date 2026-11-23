@@ -55,6 +55,10 @@ module Onetime
         hmac[0...HASH_LENGTH]
       end
 
+      def configured?
+        !configured_secret.to_s.empty?
+      end
+
       # Only an account with proof of control may supply a federation identity.
       # Releases before mailbox_verified? recorded email confirmation separately.
       def for_account(account)
@@ -66,14 +70,19 @@ module Onetime
       # Keep an explicit negative decision on a subscription. Stripe removes
       # empty metadata values, which would otherwise enable the legacy fallback.
       def checkout_identity(account)
-        for_account(account) || 'unverified'
-      rescue Onetime::Problem
-        'unverified'
+        (for_account(account) if configured?) || 'unverified'
       end
 
       def subscription_identity(subscription, stripe_customer)
         value = subscription.metadata&.[]('account_email_hash') || stripe_customer.metadata&.[]('account_email_hash')
         value if /\A[0-9a-f]{32}\z/.match?(value.to_s)
+      end
+
+      # Stripe merges metadata updates by key; an empty value removes the key.
+      def customer_metadata_update(metadata, verified_hash)
+        return if metadata['account_email_hash'].to_s == verified_hash.to_s && metadata['email_hash'].to_s.empty?
+
+        { 'account_email_hash' => verified_hash.to_s, 'email_hash' => '' }
       end
 
       # Check if two emails produce the same hash
@@ -126,7 +135,7 @@ module Onetime
       # @return [String] The HMAC secret
       # @raise [Onetime::Problem] If secret is not configured
       #
-      def fetch_secret
+      def configured_secret
         # Try environment variable first (allows testing without full OT boot)
         secret = ENV.fetch('FEDERATION_SECRET', nil)
 
@@ -135,9 +144,12 @@ module Onetime
           secret = OT.conf.dig('site', 'federation_secret')
         end
 
-        if secret.to_s.empty?
-          raise Onetime::Problem, 'FEDERATION_SECRET not configured'
-        end
+        secret
+      end
+
+      def fetch_secret
+        secret = configured_secret
+        raise Onetime::Problem, 'FEDERATION_SECRET not configured' if secret.to_s.empty?
 
         secret
       end

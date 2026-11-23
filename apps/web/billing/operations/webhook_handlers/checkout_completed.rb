@@ -90,7 +90,7 @@ module Billing
 
           # Idempotency: Check if already processed (same org + same subscription)
           if org.stripe_subscription_id == subscription.id
-            reconcile_federation_identity(org, customer, subscription)
+            reconcile_federation_identity(org, subscription)
             billing_logger.info 'Checkout already processed (idempotent replay)',
               {
                 orgid: org.objid,
@@ -139,7 +139,7 @@ module Billing
 
           org.update_from_stripe_subscription(subscription)
 
-          reconcile_federation_identity(org, customer, subscription)
+          reconcile_federation_identity(org, subscription)
 
           billing_logger.info 'Checkout completed - organization subscription activated',
             {
@@ -192,27 +192,22 @@ module Billing
           customer
         end
 
-        def reconcile_federation_identity(org, customer, subscription)
-          desired = Onetime::Utils::EmailHash.for_account(org.owner)
-          unless org.email_hash.to_s == desired.to_s
-            org.compute_email_hash!
-            org.save
-          end
+        def reconcile_federation_identity(org, subscription)
+          return unless Onetime::Utils::EmailHash.configured?
+
+          previous = org.email_hash
+          verified_hash = org.compute_email_hash!
+          org.save unless previous.to_s == verified_hash.to_s
 
           stripe_id = subscription.customer
           return if stripe_id.to_s.empty?
 
+          # The subscription retains the buyer's snapshot. The shared Stripe
+          # customer represents the organization's owner, including on replay.
           stripe_customer = Stripe::Customer.retrieve(stripe_id)
-          metadata = stripe_customer.metadata
-          # A new checkout carries the identity captured at creation. For
-          # legacy subscriptions establish it once from the local account.
-          snapshot = subscription.metadata['account_email_hash']
-          identity = snapshot || metadata['account_email_hash'] || Onetime::Utils::EmailHash.for_account(customer)
-          identity = nil unless /\A[0-9a-f]{32}\z/.match?(identity.to_s)
-          return if metadata['account_email_hash'].to_s == identity.to_s && metadata['email_hash'].to_s.empty?
+          update = Onetime::Utils::EmailHash.customer_metadata_update(stripe_customer.metadata, verified_hash)
+          Stripe::Customer.update(stripe_id, metadata: update) if update
 
-          # Stripe merges individual metadata keys; an empty value removes one.
-          Stripe::Customer.update(stripe_id, metadata: { 'account_email_hash' => identity.to_s, 'email_hash' => '' })
         end
 
         # Find the target organization for this checkout

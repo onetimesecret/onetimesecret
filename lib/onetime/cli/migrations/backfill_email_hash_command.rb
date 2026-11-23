@@ -106,16 +106,14 @@ module Onetime
           return
         end
 
-        expected = Onetime::Utils::EmailHash.for_account(org.owner)
-        if org.email_hash.to_s == expected.to_s
+        previous = org.email_hash
+        expected = dry_run ? Onetime::Utils::EmailHash.for_account(org.owner) : org.compute_email_hash!
+        if previous.to_s == expected.to_s
           stats[expected ? :skipped_has_hash : :skipped_no_email] += 1
           return
         end
 
-        unless dry_run
-          org.compute_email_hash!
-          org.save
-        end
+        org.save unless dry_run
         puts "  [#{idx + 1}/#{total_orgs}] #{dry_run ? 'Would reconcile' : 'Reconciled'}: #{org.extid}" if verbose
         stats[:updated] += 1
         print_progress(stats[:total], total_orgs, verbose)

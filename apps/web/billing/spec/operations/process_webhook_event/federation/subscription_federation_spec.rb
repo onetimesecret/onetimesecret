@@ -51,6 +51,14 @@ RSpec.describe 'ProcessWebhookEvent: Subscription Federation', :integration, :pr
     )
   end
 
+  def create_verified_member(email)
+    account = create_test_customer(email: email)
+    account.verified = true
+    account.verified_by = 'email'
+    account.save
+    account
+  end
+
   # Build a mock Stripe::Customer for testing
   def build_stripe_customer(id:, email:, metadata: {})
     Stripe::Customer.construct_from({
@@ -135,7 +143,7 @@ RSpec.describe 'ProcessWebhookEvent: Subscription Federation', :integration, :pr
 
   describe 'federated organization lookup' do
     context 'when federated org exists with matching email_hash (no stripe_customer_id)' do
-      let!(:federated_customer) { create_test_customer(email: federated_email).tap { |account| account.verified = true; account.verified_by = 'email'; account.save } }
+      let!(:federated_customer) { create_verified_member(federated_email) }
       let!(:federated_org) do
         org = create_test_organization(customer: federated_customer)
         # Federated org has NO stripe_customer_id - only email_hash
@@ -222,12 +230,12 @@ RSpec.describe 'ProcessWebhookEvent: Subscription Federation', :integration, :pr
         org
       end
 
-      let!(:federated_customer) { create_test_customer(email: federated_email).tap { |account| account.verified = true; account.verified_by = 'email'; account.save } }
+      let!(:federated_customer) { create_verified_member(federated_email) }
       let!(:federated_org) do
         org = create_test_organization(customer: federated_customer, name: 'Federated Org')
         org.stripe_customer_id = nil
-        # Same email_hash as owner (simulating same user in different region)
-        org.email_hash = owner_org.email_hash
+        # Match the independently proven mailbox in this region
+        org.compute_email_hash!
         org.subscription_status = nil
         org.save
         org
@@ -239,7 +247,7 @@ RSpec.describe 'ProcessWebhookEvent: Subscription Federation', :integration, :pr
           customer: stripe_customer_id,
           status: 'active',
           metadata: {
-            'account_email_hash' => owner_org.email_hash,
+            'account_email_hash' => federated_org.email_hash,
           },
         )
       end
@@ -252,7 +260,7 @@ RSpec.describe 'ProcessWebhookEvent: Subscription Federation', :integration, :pr
         stripe_customer = build_stripe_customer(
           id: stripe_customer_id,
           email: owner_email,
-          metadata: { 'account_email_hash' => owner_org.email_hash },
+          metadata: { 'account_email_hash' => federated_org.email_hash },
         )
         allow(Stripe::Customer).to receive(:retrieve)
           .with(stripe_customer_id)
@@ -497,7 +505,7 @@ RSpec.describe 'ProcessWebhookEvent: Subscription Federation', :integration, :pr
 
     let(:handler) { test_class.new }
 
-    let!(:federated_customer) { create_test_customer(email: federated_email).tap { |account| account.verified = true; account.verified_by = 'email'; account.save } }
+    let!(:federated_customer) { create_verified_member(federated_email) }
     let!(:federated_org) do
       org = create_test_organization(customer: federated_customer)
       org.stripe_customer_id = nil

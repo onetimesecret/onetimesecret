@@ -101,8 +101,8 @@ RSpec.describe Onetime::CLI::BackfillStripeEmailHashCommand do
       expect(stats[:updated]).to eq(1)
     end
 
-    it 'skips customer that already has email_hash in Stripe metadata' do
-      customer_with_hash = double('Stripe::Customer', metadata: { 'email_hash' => 'existing_hash' })
+    it 'leaves matching verified metadata alone' do
+      customer_with_hash = double('Stripe::Customer', metadata: { 'account_email_hash' => email_hash })
       allow(Stripe::Customer).to receive(:retrieve).and_return(customer_with_hash)
 
       command.send(:process_stripe_customer, org, 0, 1, stats, false, false)
@@ -261,5 +261,32 @@ RSpec.describe Onetime::CLI::BackfillStripeEmailHashCommand do
 
       expect(command).not_to have_received(:sleep)
     end
+  end
+end
+
+RSpec.describe Onetime::CLI::BackfillEmailHashCommand do
+  subject(:command) { described_class.new }
+
+  let(:owner) { double('Account', email_verified?: true, email: 'member@example.com') }
+  let(:org) { double('Organization', owner: owner, email_hash: 'legacy', extid: 'org_test') }
+  let(:stats) { { total: 0, updated: 0, skipped_no_email: 0, skipped_has_hash: 0, errors: [] } }
+
+  before do
+    allow(Onetime::Organization).to receive(:load).with('id').and_return(org)
+    allow(Onetime::Utils::EmailHash).to receive(:compute).with(owner.email).and_return('ab' * 16)
+  end
+
+  it 'previews legacy local records without modifying them' do
+    expect(org).not_to receive(:compute_email_hash!)
+    expect(org).not_to receive(:save)
+    command.send(:process_organization, 'id', 0, 1, stats, true, false)
+    expect(stats).to include(updated: 1, errors: [])
+  end
+
+  it 'persists a cleared stale local record when proof is unavailable' do
+    allow(org).to receive(:compute_email_hash!).and_return(nil)
+    expect(org).to receive(:save).once
+    command.send(:process_organization, 'id', 0, 1, stats, false, false)
+    expect(stats).to include(updated: 1, errors: [])
   end
 end
