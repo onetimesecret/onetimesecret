@@ -207,7 +207,6 @@ module Billing
           stripe_customer = Stripe::Customer.retrieve(stripe_id)
           update = Onetime::Utils::EmailHash.customer_metadata_update(stripe_customer.metadata, verified_hash)
           Stripe::Customer.update(stripe_id, metadata: update) if update
-
         end
 
         # Find the target organization for this checkout
