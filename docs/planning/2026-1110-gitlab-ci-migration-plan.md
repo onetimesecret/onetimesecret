@@ -353,7 +353,7 @@ Everything in this section is a proposal.
 | `main` | push to `main` | the merge train set, static analysis, API docs deploy, register gates on locale changes |
 | `develop` | push to `develop`, unless `develop` is the source of an open merge request | register gates on locale changes, as today |
 | Tag | a pushed tag matching `v*` (`$CI_COMMIT_TAG`, source `push`) | the `main` set, billing, the validation image build, container e2e, the GitLab release (§4.6). GitHub's publish of the same tag waits for this pipeline and starts only if it succeeds (§4.6, "Publish"). |
-| Nightly | schedule input `schedule: nightly` | the `main` set, billing, migrations, Ruby preview; on `main` also container e2e. GitHub's own schedule builds and publishes the nightly image (§4.6). |
+| Nightly | schedule input `schedule: nightly` | the `main` set, billing, migrations, Ruby preview: what GitHub's scheduled workflows run. GitHub's own schedule builds and publishes the nightly image (§4.6). |
 | Weekly | schedule input `schedule: weekly` | install and boot lanes, published-image smoke, full register scan |
 | Triage | schedule input `schedule: triage` | `gitlab-triage` |
 | Manual | web or API with inputs, on a branch or a tag | selected by inputs |
@@ -426,10 +426,13 @@ Notes:
   with the code, and the setting is beta.
 - Container e2e, visual and migration tests do not run on `main`, tag or
   merge-queue events today. Two additions are proposed: container e2e in
-  GitLab tag pipelines and the `main` nightly, which tests the commits that
-  GitHub publishes from but does not gate the publish (§4.6), and a nightly
-  schedule on `develop`, because a change to shared code can break an
-  auth-only job that its pull request did not select. The `develop` nightly
+  GitLab tag pipelines, which tests the commits that GitHub publishes from
+  but does not gate the publish (§4.6), and a nightly schedule on
+  `develop`, because a change to shared code can break an auth-only job
+  that its pull request did not select. Container e2e in the nightly was
+  proposed here too and is not in place: on 2026-11-27 the maintainer had
+  the jobs that the nightly ran beyond GitHub's scheduled workflows taken
+  out. The `develop` nightly
   builds the staging image that container validation needs (§4.6), as a
   merge request pipeline does. It publishes nothing; no GitLab pipeline
   does (§4.6).
@@ -1486,21 +1489,23 @@ rewrite.**
   `rules:changes` in a merged results pipeline.
 
 **S6 (2026-11-27, run). A full merge request pipeline is 297 compute
-minutes, 262 of them on medium runners. A nightly is about 300. The light
+minutes, 262 of them on medium runners. A nightly is about 270. The light
 jobs alone are 35.**
 
 Runs: pipeline 3122702192 (merge request !5025, every path-selected job) and
 3122596755 (a manual run with `schedule=nightly`, for the billing and
 preview lanes). Compute minutes are GitLab's own figure
-(`Pipeline.computeMinutes`); job time is the sum of job durations.
+(`Pipeline.computeMinutes`); job time is the sum of job durations. The
+comparison with GitHub, job by job, is in
+[2026-1127-github-gitlab-ci-comparison.md](2026-1127-github-gitlab-ci-comparison.md).
 
 - **One full pipeline.** 59 jobs, 166 minutes of job time, 297.21 compute
   minutes. The 36 jobs on `saas-linux-medium-amd64` are 131 minutes of job
   time and 262 compute minutes: cost factor 2, as §4.12 expected, with no
   discount for a public project. The 23 on small runners are 35, of which
-  the four scan jobs of the security policy are 13.
-- **By stage, job time.** test 62 minutes, smoke 43, e2e 24, lint 17, the
-  scan jobs 13, build 4.
+  the four scan jobs of the security policy are 14.
+- **By stage, job time.** test 62 minutes, smoke 44, e2e 24, lint 17, the
+  scan jobs 14, build 5.
 - **What a merge request selects.** GitLab: the job list `glci` gives for a
   merge request that changes one file, with the job times of 3122702192;
   the scan jobs are not counted. GitHub: every `pull_request` workflow run
@@ -1509,39 +1514,39 @@ preview lanes). Compute minutes are GitLab's own figure
 
   | Change | GitLab jobs | job minutes | compute minutes | GitHub jobs | job minutes |
   |---|---|---|---|---|---|
-  | documents | 7 | 6 | 6 | 18 | 7 |
-  | Ruby, no auth path | 24 | 55 | 102 | 28 to 37 | 35 to 62 |
-  | Ruby, an auth path | 32 | 82 | 156 | 39 to 43 | 74 to 81 |
-  | `src/` | 29 | 71 | 130 | 37 to 40 | 71 to 75 |
-  | `Gemfile.lock` | 39 | 116 | 220 | 43 to 46 | 88 to 119 |
-  | `pnpm-lock.yaml` | 36 | 105 | 194 | 33 to 45 | 87 to 92 |
-  | a pipeline file | 45 | 108 | 198 | 43 to 45 | 91 to 96 |
-  | `smoke.yml` | 54 | 151 | 283 | | |
+  | documents | 7 | 7 | 7 | 18 | 7 |
+  | Ruby, no auth path | 24 | 56 | 102 | 28 to 37 | 36 to 62 |
+  | Ruby, an auth path | 32 | 83 | 157 | 39 to 43 | 74 to 81 |
+  | `src/` | 29 | 72 | 130 | 37 to 40 | 71 to 75 |
+  | `Gemfile.lock` | 39 | 116 | 221 | 43 to 46 | 89 to 120 |
+  | `pnpm-lock.yaml` | 36 | 105 | 194 | 33 to 45 | 88 to 92 |
+  | a pipeline file other than `smoke.yml` | 45 | 109 | 199 | 43 to 45 | 91 to 96 |
+  | `smoke.yml` | 54 | 152 | 283 |  |  |
 
   The two GitHub pull requests in the `src/` row also changed Ruby files.
   The GitHub pipeline-file row is two action updates across 6 and 11
   workflow files.
 - **Other pipelines.** A push to `develop` runs at most 35 jobs: 84 minutes
-  of job time and 153 compute minutes. GitHub's three push workflows ran 32
-  jobs and 72 minutes (f0ce4af5de). The nightly is 56 jobs, about 159
-  minutes and 300 compute minutes; GitHub's five scheduled workflows ran 51
-  jobs and 94 minutes (2026-11-27). The difference is the three container
-  e2e suites and the image build, which GitHub runs on pull requests only,
-  the static checks, and slower billing and preview lanes. The weekly is 13
-  jobs, 44 minutes and 85 compute minutes; GitHub's seven workflows ran 14
-  jobs and 40 minutes (2026-11-23).
+  of job time and 154 compute minutes. GitHub's three push workflows ran 32
+  jobs and 71 minutes (f0ce4af5de). The nightly is 44 jobs, 140 minutes
+  and 270 compute minutes; GitHub's five scheduled workflows ran 51 jobs
+  and 94 minutes (2026-11-27, on `main`). The Ruby 4 preview is 42 minutes
+  against 20, in its first run here. The 21 jobs both run are 68 against
+  46; for `develop`'s code they take 60 on GitHub. The weekly is 13 jobs,
+  45 minutes for the 11 that have run, and about 85 compute minutes;
+  GitHub's seven workflows ran 14 jobs and 41 minutes (2026-11-23).
 - **Volume.** 115 merge request pipelines and 57 push pipelines, 36 of them
   on `develop`, between 2026-11-13 and 2026-11-27. On 2026-11-27 the group
   had used 23,184 compute minutes in November, 10,309 of them in this
   project and 9,365 in the `macos` project.
 - **What this changes.** Every job is on hosted runners. At that volume
   this project is on the order of 35,000 to 50,000 compute minutes a month,
-  and the nightly is 9,000 of them whatever is merged. The jobs on medium
+  and the nightly is 8,000 of them whatever is merged. The jobs on medium
   runners are 88% of a full pipeline, so the metered share comes down with
   the self-hosted fleet for the heavy jobs (§4.12), and not with trimming
   the light ones. D1 can be decided from these numbers.
 - **Not covered.** The same jobs on small runners, a toolchain image, the
-  self-hosted fleet, and medians: each GitHub figure is one run.
+  self-hosted fleet, and medians: each figure is one run.
 
 ### Phase 1: provider-neutral tooling, on GitHub
 
@@ -1685,7 +1690,12 @@ State on 2026-11-27:
   is true in a scheduled pipeline, so every other rule set starts with
   `not-weekly`, every job's rules start with a rule set, and no job is
   without rules (the same suite fails otherwise). `nightly-only` selects the
-  nightly pipeline and no tag or manual run. A later push does not cancel a
+  nightly pipeline and no tag or manual run. The nightly pipeline runs what
+  GitHub's scheduled workflows run: a rule set whose workflow has no
+  schedule carries `not-nightly` after `not-weekly`. That keeps the four
+  `static-analysis.yml` jobs, `compose-quick-start`, `config-validate`, the
+  two register gates and the three container e2e lanes out of it. A later
+  push does not cancel a
   scheduled or tag pipeline. The other inputs proposed in §4.1 (`run_all`,
   `ruby_preview`, `rules_ref`, `debug`) do not exist: a manual run already
   runs every path-selected job.
