@@ -62,19 +62,20 @@ module Onetime
       # Only an account with proof of control may supply a federation identity.
       # Releases before mailbox_verified? recorded email confirmation separately.
       def for_account(account)
-        return unless account
-        proven = account.respond_to?(:mailbox_verified?) ? account.mailbox_verified? : account.email_verified?
-        compute(account.email) if proven
+        compute(account.email) if verified_mailbox?(account)
       end
 
-      # Keep an explicit negative decision on a subscription. Stripe removes
-      # empty metadata values, which would otherwise enable the legacy fallback.
       def checkout_identity(account)
-        (for_account(account) if configured?) || 'unverified'
+        return 'unverified' unless verified_mailbox?(account)
+        return 'federation_disabled' unless configured?
+
+        compute(account.email) || 'unverified'
       end
 
       def subscription_identity(subscription, stripe_customer)
-        value = subscription.metadata&.[]('account_email_hash') || stripe_customer.metadata&.[]('account_email_hash')
+        value = subscription.metadata&.[]('account_email_hash')
+        # Legacy subscriptions and verified pre-federation checkouts may use backfill.
+        value = stripe_customer.metadata&.[]('account_email_hash') if value.nil? || value == 'federation_disabled'
         value if /\A[0-9a-f]{32}\z/.match?(value.to_s)
       end
 
@@ -103,6 +104,12 @@ module Onetime
       end
 
       private
+
+      def verified_mailbox?(account)
+        return false unless account
+
+        account.respond_to?(:mailbox_verified?) ? account.mailbox_verified? : account.email_verified?
+      end
 
       # Normalize email for consistent hashing
       #
