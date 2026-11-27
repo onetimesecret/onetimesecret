@@ -196,8 +196,9 @@ ruby-billing-lanes:
 #
 # bin/host-seam wire-fixture copies the Caddy binary out of the image it
 # names by digest (GitHub pulls the same version by tag) and runs the check.
-# That needs the daemon and python3, which bin/ci toolchain installs. It
-# needs no gems, no test services and no frontend build.
+# That needs python3 and a Docker daemon: bin/ci toolchain installs python3
+# and the engine, and bin/ci docker up starts the daemon. It needs no gems,
+# no test services and no frontend build.
 host-proxy-wire:
   extends: .ruby-job
   stage: lint
