@@ -21,7 +21,8 @@
 # GitLab allows 50 patterns per rules:changes, so each list is its own rule.
 .changes:
   # The GitLab pipeline and the commands its jobs call. A change here selects
-  # every path-selected job (plan §4.4).
+  # every path-selected job (plan §4.4) except the install and boot lanes,
+  # which take the `install-lanes` list below.
   ci:
     - .gitlab-ci.yml
     - .gitlab/ci/**/*
@@ -231,8 +232,26 @@
   # The install and boot lanes (.gitlab/ci/smoke.yml). Each list is the
   # `pull_request: paths:` of the GitHub workflow in its comment, with the
   # `/**` rewrite and without the workflow file's own entry: the smoke jobs
-  # name the `ci` list for that. tools/testsuite/gitlab-install-lanes-jobs-test.sh
-  # fails when a list and its workflow differ by more than that.
+  # name the `install-lanes` list for that.
+  # tools/testsuite/gitlab-install-lanes-jobs-test.sh fails when a list and
+  # its workflow differ by more than that.
+  #
+  # What stands in for a workflow's own file: smoke.yml and each command its
+  # jobs call through bin/ci. The `ci` list is wider than that. On GitHub a
+  # change to one workflow ran no other install workflow, and these are the
+  # longest jobs in the pipeline, so a change to another job's definition
+  # does not select them; the weekly pipeline runs them whatever changed.
+  # bin/ci, its dispatcher and lib.sh are left out: every job calls them, so
+  # a defect there fails jobs in each pipeline.
+  install-lanes:
+    - .gitlab/ci/smoke.yml
+    - tools/ci/toolchain.sh
+    - tools/ci/docker.sh
+    - tools/ci/prepare.sh
+    - tools/ci/compose-smoke.sh
+    - tools/ci/fresh-clone.sh
+    - tools/ci/bash32-gate.sh
+    - tools/ci/devcontainer.sh
   #
   # .github/workflows/compose-smoke.yml
   compose-smoke:

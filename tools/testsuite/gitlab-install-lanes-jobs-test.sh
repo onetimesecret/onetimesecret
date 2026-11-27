@@ -8,11 +8,11 @@
 # WHAT THIS PROTECTS
 #
 # Each lane runs in the weekly pipeline, and in a merge request that changes
-# one of its workflow's `paths:`. A path dropped from a list in rules.yml, or
-# a job pointed at another list, means a change to an install path merges
-# without its lane, and nothing fails: the job is simply absent. The lists
-# here are compared with the workflows, and each job's rules with the list of
-# its workflow.
+# one of its workflow's `paths:` or the lanes' own definition. A path dropped
+# from a list in rules.yml, or a job pointed at another list, means a change
+# to an install path merges without its lane, and nothing fails: the job is
+# simply absent. The lists here are compared with the workflows, and each
+# job's rules with the list of its workflow.
 #
 # These lanes test what a machine with nothing prepared does, so they take no
 # bundle cache and no artifact from another job; either would hide a step the
@@ -93,7 +93,7 @@ count() { printf '%s' "$1" | grep -c ''; }
 
 protects "a lane's list in rules.yml is its workflow's paths: a path missing here is a change that merges without the lane"
 # The workflow's entry for its own file is not in the list. A change to the
-# pipeline selects the lane through the `ci` list instead.
+# lanes' definition selects the lane through the `install-lanes` list instead.
 while read -r list workflow; do
   github="$(workflow_paths "$workflow" | grep -v "^\.github/workflows/${workflow}\$")"
   gitlab="$(gitlab_list "$list")"
@@ -109,14 +109,14 @@ devcontainer devcontainer-ci.yml
 secret-rotation secret-rotation.yml
 EOF
 
-protects "each lane runs weekly, and in a merge request that changes its workflow's paths or the pipeline"
+protects "each lane runs weekly, and in a merge request that changes its workflow's paths or the lanes' definition"
 # The merge request condition keeps a path rule out of nightly, tag and
 # manual pipelines, where rules:changes is always true.
 while read -r job list; do
   assert_eq "${job} rules" "\
     - !reference [.rules, weekly]
     - if: '\$CI_PIPELINE_SOURCE == \"merge_request_event\"'
-      changes: !reference [.changes, ci]
+      changes: !reference [.changes, install-lanes]
     - if: '\$CI_PIPELINE_SOURCE == \"merge_request_event\"'
       changes: !reference [.changes, ${list}]" "$(job_rules "$job")"
 done << 'EOF'
@@ -129,6 +129,19 @@ clean-room installer
 bash-32-gate installer
 devcontainer devcontainer
 EOF
+
+protects "a change to smoke.yml or to a command a lane calls runs the lanes, and a change to another job's definition runs none of them"
+# On GitHub a change to one workflow ran no other install workflow. The whole
+# `ci` list here would run these ten jobs, the longest in the pipeline, for a
+# change to a lint job.
+called="$(grep -oE 'bin/ci [a-z0-9-]+' "$SMOKE" | awk '{ print "tools/ci/" $2 ".sh" }' | sort -u)"
+assert_at_least "commands the lanes call through bin/ci" 5 "$(count "$called")" "commands"
+assert_eq "install-lanes is smoke.yml and the commands its jobs call" \
+  "$(printf '%s\n%s\n' '.gitlab/ci/smoke.yml' "$called" | sort)" "$(gitlab_list install-lanes | sort)"
+while read -r file; do
+  assert_eq "${file} is a tracked file" "$file" "$(git -C "$REPO_ROOT" ls-files -- "$file")"
+done <<< "$(gitlab_list install-lanes)"
+assert_eq "no job in smoke.yml names the whole ci list" "" "$(grep -n 'changes, ci\]' "$SMOKE" || true)"
 
 protects "the two lanes that test published images run weekly only, as their GitHub jobs do"
 for job in app-boot-pinned docker-run-readme; do

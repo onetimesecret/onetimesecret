@@ -13,8 +13,10 @@
 # When they run. The weekly pipeline runs all of them. A merge request
 # pipeline runs a job when the merge request changes a path in the job's list
 # in .gitlab/ci/rules.yml, which is the `paths:` of its GitHub workflow, or
-# changes the pipeline (the `ci` list, in place of the workflow file's own
-# entry). app-boot-pinned and docker-run-readme test published images and run
+# changes this file or a command it calls (the `install-lanes` list, in place
+# of the workflow file's own entry). A change to another part of the pipeline
+# selects none of them, as a change to another workflow selects none on
+# GitHub. app-boot-pinned and docker-run-readme test published images and run
 # in the weekly pipeline only, as on GitHub. Nightly, tag and other manual
 # pipelines run none of them: what a workflow_dispatch of one workflow is on
 # GitHub is here a manual run of the whole weekly set (the `schedule` input).
@@ -88,7 +90,7 @@ compose-smoke:
   rules:
     - !reference [.rules, weekly]
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes: !reference [.changes, ci]
+      changes: !reference [.changes, install-lanes]
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: !reference [.changes, compose-smoke]
   allow_failure:
@@ -116,7 +118,7 @@ full-stack-smoke:
   rules:
     - !reference [.rules, weekly]
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes: !reference [.changes, ci]
+      changes: !reference [.changes, install-lanes]
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: !reference [.changes, compose-smoke]
   script:
@@ -156,7 +158,7 @@ baremetal-boot:
   rules:
     - !reference [.rules, weekly]
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes: !reference [.changes, ci]
+      changes: !reference [.changes, install-lanes]
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: !reference [.changes, baremetal-boot]
   script:
@@ -171,7 +173,7 @@ secret-rotation:
   rules:
     - !reference [.rules, weekly]
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes: !reference [.changes, ci]
+      changes: !reference [.changes, install-lanes]
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: !reference [.changes, secret-rotation]
   script:
@@ -193,7 +195,7 @@ fresh-clone:
   rules:
     - !reference [.rules, weekly]
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes: !reference [.changes, ci]
+      changes: !reference [.changes, install-lanes]
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: !reference [.changes, fresh-clone]
   before_script:
@@ -215,7 +217,7 @@ clean-room:
   rules:
     - !reference [.rules, weekly]
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes: !reference [.changes, ci]
+      changes: !reference [.changes, install-lanes]
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: !reference [.changes, installer]
   parallel:
@@ -233,7 +235,7 @@ bash-32-gate:
   rules:
     - !reference [.rules, weekly]
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes: !reference [.changes, ci]
+      changes: !reference [.changes, install-lanes]
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: !reference [.changes, installer]
   script:
@@ -251,7 +253,7 @@ devcontainer:
   rules:
     - !reference [.rules, weekly]
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes: !reference [.changes, ci]
+      changes: !reference [.changes, install-lanes]
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: !reference [.changes, devcontainer]
   before_script:
