@@ -122,6 +122,20 @@
     - 'e2e/global.setup.ts'
     - 'e2e/playwright.config.ts'
     - 'compose.e2e.yml'
+  # Migration coverage: the auth database's migrations and the code that
+  # runs them, the trigger and infrastructure specs, the lane definitions and
+  # the test services. The `paths:` of .github/workflows/migration-tests.yml
+  # with the same rewrite, without its entry for the workflow file itself:
+  # on GitLab that is the `ci` list, which the migrations rule set names.
+  migrations:
+    - 'apps/web/auth/migrations/**/*'
+    - 'apps/web/auth/database.rb'
+    - 'apps/web/auth/rodauth.rb'
+    - 'spec/integration/full/database_triggers/**/*'
+    - 'spec/integration/full/*_infrastructure_spec.rb'
+    - 'spec/support/*_database.rb'
+    - 'tests/lanes/**/*'
+    - 'compose.test.yml'
 
 # Rule sets, shared with !reference. A job's `rules:` starts with one of
 # them. docs/development/auth-ci.md describes the selection that the Ruby
@@ -178,3 +192,19 @@
   # where rules:changes is always true.
   weekly:
     - if: '$PIPELINE_SCHEDULE == "weekly"'
+  # The migration jobs, selected as .github/workflows/migration-tests.yml
+  # selects them: a merge request into main, develop or a rel/ branch that
+  # changes a migration path or the pipeline, and scheduled and manual
+  # pipelines. No push and no tag selects them. `rel\/[^\/]+` is GitHub's
+  # branch filter `rel/*`, whose `*` stops at a slash.
+  #
+  # Each path rule carries the merge request condition: without it
+  # rules:changes, which is always true in a tag pipeline, would add the
+  # jobs there.
+  migrations:
+    - !reference [.rules, not-weekly]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^(main|develop|rel\/[^\/]+)$/'
+      changes: !reference [.changes, ci]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^(main|develop|rel\/[^\/]+)$/'
+      changes: !reference [.changes, migrations]
+    - if: '$CI_PIPELINE_SOURCE =~ /^(schedule|web|api)$/'

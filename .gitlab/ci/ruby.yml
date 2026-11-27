@@ -39,7 +39,9 @@
 # One lane. LANE is a directory under tests/lanes/. LANE_OVERLAY, when set, is
 # a file under tests/lanes/overlays/. LANE_EXTRA_SERVICES names what the lane
 # needs from compose.test.yml beyond valkey and rabbitmq, which base.env gives
-# every lane. A job leaves the last two unset when it has none.
+# every lane. LANE_PREPARE_STEPS names the steps of bin/ci prepare for a job
+# that must not run all four. A job leaves the last three unset when it has
+# none.
 .lane:
   extends: .ruby-job
   stage: test
@@ -56,7 +58,7 @@
     - bin/ci toolchain
     - bin/ci docker up
     - bin/ci services up valkey rabbitmq $LANE_EXTRA_SERVICES
-    - bin/ci prepare
+    - bin/ci prepare $LANE_PREPARE_STEPS
   script:
     - bin/ci lane $LANE $LANE_OVERLAY
   artifacts:
@@ -219,3 +221,64 @@ host-proxy-wire:
       - tmp/host-proxy-wire/results.jsonl
       - tmp/host-proxy-wire/image-digest.json
       - tmp/host-proxy-wire/version.txt
+
+# The migration and trigger specs of the auth database, on SQLite and on
+# PostgreSQL: the migration-tests-sqlite and migration-tests-postgres jobs of
+# .github/workflows/migration-tests.yml. That workflow's aggregate job, which
+# posts the results as a pull request comment, has no job here.
+#
+# Neither lane reads public/web/dist/ (the GitHub jobs download no frontend
+# artifact), so these jobs wait on no other job. Their code generation is the
+# Python locale compiler, so they install no node modules either.
+ruby-migration-lanes:
+  extends: .lane
+  needs: []
+  # GitHub's limits are 5 minutes (SQLite) and 10 (PostgreSQL); a job here
+  # also installs its toolchain and starts a daemon.
+  timeout: 15m
+  rules:
+    - !reference [.rules, migrations]
+  variables:
+    LANE_PREPARE_STEPS: checkout etc bundle
+  parallel:
+    matrix:
+      - LANE: migrations-sqlite
+      - LANE: migrations-pg
+        LANE_EXTRA_SERVICES: postgres
+  artifacts:
+    expire_in: 7 days
+
+# Five application boots at once against one empty auth database, then three
+# more in a row (bin/ci concurrent-boot): GitHub's migration-tests-concurrent
+# job. It is not a lane: it starts processes side by side and reads each
+# one's exit status, which is orchestration (tests/lanes/README.md, rule 4).
+# It starts valkey and postgres and no rabbitmq, as on GitHub, and writes its
+# findings to the job log.
+#
+# Two differences from the GitHub job, both stricter. A boot that exits
+# non-zero fails this job; on GitHub the step runs without pipefail, so the
+# boot's status is lost behind the `sed` that labels its output. And the
+# table and trigger listing fails this job when its query fails or finds no
+# table; on GitHub PostgreSQL rejects both queries and the step passes.
+ruby-migration-concurrent-boot:
+  extends: .ruby-job
+  stage: test
+  needs: []
+  # GitHub's limit is 5 minutes.
+  timeout: 10m
+  rules:
+    - !reference [.rules, migrations]
+  variables:
+    DOCKER_HOST: unix:///var/run/docker.sock
+  before_script:
+    - bin/ci toolchain
+    - bin/ci docker up
+    - bin/ci services up valkey postgres
+    - bin/ci prepare checkout etc bundle
+  script:
+    - bin/ci concurrent-boot
+  artifacts:
+    when: always
+    expire_in: 3 days
+    paths:
+      - tmp/ci/
