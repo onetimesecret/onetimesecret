@@ -182,3 +182,40 @@ ruby-billing-lanes:
       - LANE: [full-pg, full-pg-agnostic]
         LANE_OVERLAY: billing
         LANE_EXTRA_SERVICES: postgres
+
+# The real-proxy wire check (tools/host-seam/README.md, "Real-proxy wire
+# acceptance"): a real Caddy with the header rewrites of
+# tools/host-seam/proxy-wire.caddy, in front of a header capture, with raw
+# HTTP/1.1 requests sent through it. GitHub's host-proxy-wire job, selected
+# like the lanes: by any Ruby change, whose list has tools/host-seam/.
+#
+# bin/host-seam wire-fixture copies the Caddy binary out of the image it
+# names by digest (GitHub pulls the same version by tag) and runs the check.
+# That needs the daemon and python3, which bin/ci toolchain installs. It
+# needs no gems, no test services and no frontend build.
+host-proxy-wire:
+  extends: .ruby-job
+  stage: lint
+  tags: [saas-linux-small-amd64]
+  needs: []
+  # GitHub's limit is 5 minutes; this job also installs its toolchain and
+  # starts a daemon.
+  timeout: 10m
+  cache: []
+  rules:
+    - !reference [.rules, ruby-lanes]
+  variables:
+    DOCKER_HOST: unix:///var/run/docker.sock
+  before_script:
+    - bin/ci toolchain
+    - bin/ci docker up
+  script:
+    - bin/host-seam wire-fixture
+  artifacts:
+    when: always
+    expire_in: 7 days
+    paths:
+      - tmp/ci/
+      - tmp/host-proxy-wire/results.jsonl
+      - tmp/host-proxy-wire/image-digest.json
+      - tmp/host-proxy-wire/version.txt
