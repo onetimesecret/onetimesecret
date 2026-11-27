@@ -1,0 +1,156 @@
+# .gitlab/ci/images.yml
+#
+# The application image, built once per pipeline for testing, and the two
+# jobs that run it (docs/planning/2026-1110-gitlab-ci-migration-plan.md,
+# §4.6 "Image build" and §4.3 "Container jobs"):
+#
+#   image-build            the bake target `main`, pushed to the project's
+#                          container registry under this pipeline's tag
+#   container-validation   ci.yml's check-oci-image: the image boots and
+#                          serves /
+#   container-e2e          e2e.yml's container-e2e-tests: the Playwright suite
+#                          of each lane against the running image
+#
+# On GitHub each of those jobs builds its own image, four builds where this
+# pipeline has one. No job here publishes: Docker Hub and GHCR get their
+# images from .github/workflows/build-and-publish-oci-images.yml.
+#
+# Each step is one bin/ci or bin/oci command (tools/ci/README.md,
+# tools/oci/README.md). The daemon runs inside the job container
+# (bin/ci docker up), so the commands collect container logs themselves: it
+# is gone by after_script.
+
+# A job that needs the Docker daemon and no gems: the image and the runner of
+# .ruby-job, which bin/ci toolchain is written for, without its bundle cache.
+.image-job:
+  extends: .ruby-job
+  cache: []
+  variables:
+    # The daemon bin/ci docker up starts; see tools/ci/docker.sh.
+    DOCKER_HOST: unix:///var/run/docker.sock
+
+# Builds the image and pushes it as
+# $CI_REGISTRY_IMAGE/staging:pipeline-$CI_PIPELINE_ID (bin/oci stage). The
+# image builds its own frontend, as the image GitHub publishes does, so this
+# job does not wait for frontend-build.
+#
+# What it hands to other jobs is one variable, through the dotenv report:
+#
+#   OCI_IMAGE_REF=<registry>/<project>/staging@sha256:<digest>
+#
+# A job that tests the image declares
+#
+#   needs:
+#     - job: image-build
+#       artifacts: true
+#
+# and runs `bin/oci pull`, which logs in to the registry with the job's own
+# credentials, pulls $OCI_IMAGE_REF and fails when the variable is empty or
+# has no digest. The image is then in the job's daemon under that reference
+# (`docker tag "$OCI_IMAGE_REF" <name>` gives it another name). The tag is
+# never pulled: pipelines overlap, and the digest is this pipeline's build.
+#
+# This job must exist in every pipeline that has a job that needs it, or
+# GitLab refuses to create the pipeline. Its rules are therefore the rule
+# sets of those jobs, one after the other; a new consumer adds its own.
+image-build:
+  extends: .image-job
+  stage: build
+  needs: []
+  # The GitHub container validation job, which also builds, has 10 minutes; a
+  # job here installs its toolchain, starts a daemon and pushes.
+  timeout: 15m
+  rules:
+    - !reference [.rules, container-image]
+    - !reference [.rules, container-playwright]
+  before_script:
+    - bin/ci toolchain
+    - bin/ci docker up
+  script:
+    - bin/oci stage
+  # Only the report, and only from a job that pushed. It is kept as long as
+  # the registry keeps the image (tools/oci/README.md, "Registry cleanup").
+  artifacts:
+    expire_in: 7 days
+    reports:
+      dotenv: tmp/ci/oci-image.env
+
+# Container validation (bin/oci smoke): the image starts next to a Valkey
+# container and answers on /. GitHub's check-oci-image, which builds the
+# image in the same job and tests it with the test-docker-container action.
+# It pulls an image and runs two containers, so a small runner is enough.
+container-validation:
+  extends: .image-job
+  stage: test
+  tags: [saas-linux-small-amd64]
+  needs:
+    - job: image-build
+      artifacts: true
+  # 10 minutes on GitHub, for the build as well.
+  timeout: 15m
+  rules:
+    - !reference [.rules, container-image]
+  before_script:
+    - bin/ci toolchain
+    - bin/ci docker up
+  script:
+    - bin/oci pull
+    - bin/oci smoke
+  artifacts:
+    when: always
+    expire_in: 3 days
+    # The daemon's log and the logs of the two containers. The GitHub job
+    # uploads nothing and prints the container's log when it fails.
+    paths:
+      - tmp/ci/
+
+# Container e2e (bin/oci e2e): one job per lane of e2e.yml's matrix, each
+# with its own daemon, Valkey and application container. A lane is the
+# server's settings and the Playwright suite that goes with them; the three
+# are described in tools/oci/e2e.sh. Every lane is blocking and ends with the
+# flaky gate.
+#
+# Selected as e2e.yml selects it, and also in tag and scheduled pipelines
+# (plan §4.1), where rules:changes is always true.
+container-e2e:
+  extends: .image-job
+  stage: e2e
+  needs:
+    - job: image-build
+      artifacts: true
+  # 30 minutes on GitHub, which leaves room for Playwright's 20 minute
+  # globalTimeout (e2e/playwright.config.ts). The job there builds the
+  # image; here it installs its toolchain and pulls.
+  timeout: 35m
+  rules:
+    - !reference [.rules, container-playwright]
+  parallel:
+    matrix:
+      - E2E_LANE: [simple, full, i18n]
+  variables:
+    # Playwright's own variable for its JUnit reporter. bin/oci e2e converts
+    # the blob report to this file after the run.
+    PLAYWRIGHT_JUNIT_OUTPUT_FILE: e2e/test-results/junit.xml
+  before_script:
+    - bin/ci toolchain
+    - bin/ci docker up
+    # The flaky gate reads Playwright's JSON report with jq.
+    - apt-get install -y -qq --no-install-recommends jq
+    - bin/ci prepare pnpm
+    - pnpm exec playwright install --with-deps chromium
+  script:
+    - bin/oci pull
+    - bin/oci e2e $E2E_LANE
+  artifacts:
+    when: always
+    expire_in: 7 days
+    expose_as: Playwright report
+    # The three uploads of the GitHub job (the HTML report; traces,
+    # screenshots and videos; the container logs), and the daemon's log.
+    paths:
+      - e2e/playwright-report/
+      - e2e/test-results/
+      - tmp/e2e-container-logs/
+      - tmp/ci/
+    reports:
+      junit: e2e/test-results/junit.xml
