@@ -155,28 +155,46 @@ rule_set_names() { block_names .rules; }
 # Every file GitLab reads jobs from: the root file and what it includes.
 ci_files() { printf '%s\n' "$ROOT_CONFIG" "${REPO_ROOT}"/.gitlab/ci/*.yml; }
 
-# "<job><TAB><first entry>" for every `rules:` a job or template declares,
-# outside rules.yml. `workflow:rules` decides which pipelines exist, not
-# which jobs they have.
-first_rule_entries() {
+# The top-level key a line starts, without quotes or a trailing comment, or
+# nothing when the line starts none. Shared by the two readers below so that
+# `"job":` and `job: # note` are read as the job they are.
+# shellcheck disable=SC2016 # awk source, not shell
+AWK_TOP_KEY='
+  function top_key(line,   key) {
+    if (line !~ /^[^ #-]/ || line !~ /:/) return ""
+    key = line
+    sub(/[ \t]+#.*$/, "", key)
+    if (key !~ /:$/) return ""
+    sub(/:$/, "", key)
+    gsub(/^["\047]|["\047]$/, "", key)
+    return key
+  }
+'
+
+# "<job><TAB><entry>" for every entry of every `rules:` list a job or
+# template declares, outside rules.yml: the entry's first line, without its
+# dash. `workflow:rules` decides which pipelines exist, not which jobs they
+# have, and is checked by itself below.
+job_rule_entries() {
   local file
   while read -r file; do
     [ "$file" = "$RULES" ] && continue
-    awk '
-      /^[^ #]/ { job = $0; sub(/:.*$/, "", job); want = 0; next }
-      $0 == "  rules:" && job != "workflow" { want = 1; next }
-      want && /^ *#/ { next }
-      want { sub(/^ +- /, ""); print job "\t" $0; want = 0 }
+    awk "$AWK_TOP_KEY"'
+      /^[^ #-]/ { job = top_key($0); on = 0; next }
+      /^  [^ #]/ { on = ($0 ~ /^  rules:[ \t]*(#.*)?$/ && job != "workflow"); next }
+      on && /^    - / { sub(/^    - /, ""); print job "\t" $0 }
     ' "$file"
   done < <(ci_files)
 }
 
 # The jobs that have no `rules:` of their own and extend no template that
-# has one. `extends` is read in its one-line forms (`.a` and `[.a, .b]`).
+# has one. `extends` is read in its one-line forms (`.a` and `[.a, .b]`); a
+# job that writes it as a multi-line list is reported here, which is a
+# false alarm that names the job.
 jobs_without_rules() {
   local files=()
   mapfile -t files < <(ci_files)
-  awk '
+  awk "$AWK_TOP_KEY"'
     function has_rules(job,   n, i, list) {
       if (job in rules) return 1
       if (!(job in parents)) return 0
@@ -184,11 +202,11 @@ jobs_without_rules() {
       for (i = 1; i <= n; i++) if (has_rules(list[i])) return 1
       return 0
     }
-    /^[A-Za-z0-9_.][^:]*:$/ { name = $0; sub(/:$/, "", name); top[name] = 1; next }
-    /^[^ #]/ { name = ""; next }
-    name != "" && $0 == "  rules:" { rules[name] = 1 }
+    /^[^ #-]/ { name = top_key($0); if (name != "") top[name] = 1; next }
+    name != "" && /^  rules:[ \t]*(#.*)?$/ { rules[name] = 1 }
     name != "" && /^  extends: / {
-      line = $0; sub(/^  extends: /, "", line); gsub(/[][ ]/, "", line)
+      line = $0; sub(/^  extends: /, "", line); sub(/[ \t]+#.*$/, "", line)
+      gsub(/[][ ]/, "", line)
       parents[name] = line
     }
     END {
@@ -198,6 +216,15 @@ jobs_without_rules() {
       }
     }
   ' "${files[@]}" | sort
+}
+
+# `workflow:` in the root file, without comments: which pipelines exist and
+# which of them a later push cancels.
+workflow_block() {
+  awk '
+    /^[^ #]/ { on = ($0 == "workflow:"); next }
+    on && !/^ *#/ && NF
+  ' "$ROOT_CONFIG"
 }
 
 # GitHub's `/**` (any depth) is GitLab's `/**/*`.
@@ -312,12 +339,70 @@ while read -r name; do
   assert_eq "rule set ${name} starts with not-weekly" \
     "!reference [.rules, not-weekly]" "$(gitlab_block .rules "$name" | head -n 1)"
 done <<< "$sets"
-entries="$(first_rule_entries)"
-assert_at_least "jobs with rules found" 8 "$(count "$entries")" "jobs"
+assert_eq "every job has rules, its own or its template's" "" "$(jobs_without_rules)"
+# `rules: []` and other one-line forms are not read by the checks here, and
+# an empty list removes the job from every pipeline.
+inline_rules="$(ci_files | while read -r file; do grep -Hn '^ *rules: *[^ #]' "$file"; done || true)"
+assert_eq "no rules list is written on one line" "" "$inline_rules"
+
+protects "a rule entry without a condition matches every pipeline: only the always set has one, and a job that uses always has no other rule"
+# An entry is a reference to a rule set or starts with a condition. A bare
+# `when:` added to a list, or to a rule set, would put the job in every merge
+# request and push pipeline whatever changed.
+entry_pattern='^(!reference \[\.rules, [a-z-]+\]|if: .+|changes:( .+)?|exists:( .+)?)$'
+assert_eq "the always set is not-weekly, then every pipeline" "\
+!reference [.rules, not-weekly]
+when: on_success" "$(gitlab_block .rules always)"
+while read -r name; do
+  [ "$name" = always ] && continue
+  while IFS= read -r entry; do
+    assert_matches "rule set ${name}: entry has a condition" "$entry_pattern" "$entry"
+  done <<< "$(gitlab_block .rules "$name")"
+done <<< "$sets"
+entries="$(job_rule_entries)"
+assert_at_least "job rule entries found" 12 "$(count "$entries")" "entries"
+while IFS=$'\t' read -r job entry; do
+  assert_matches "${job}: rule entry has a condition" "$entry_pattern" "$entry"
+done <<< "$entries"
+# The first entry of each job's rules, and how many entries it has.
+first_entries="$(printf '%s\n' "$entries" | awk -F'\t' '!($1 in seen) { seen[$1] = 1; print }')"
 while IFS=$'\t' read -r job entry; do
   assert_matches "${job}: rules start with a rule set" '^!reference \[\.rules, [a-z-]+\]$' "$entry"
-done <<< "$entries"
-assert_eq "every job has rules, its own or its template's" "" "$(jobs_without_rules)"
+  if [ "$entry" = '!reference [.rules, always]' ]; then
+    assert_eq "${job}: always is its only rule" 1 \
+      "$(printf '%s\n' "$entries" | awk -F'\t' -v job="$job" '$1 == job' | grep -c '')"
+  fi
+done <<< "$first_entries"
+
+protects "the jobs with no selection of their own run in every pipeline but the weekly one, and the path-selected ones are kept out of it"
+first_entry_of() { printf '%s\n' "$first_entries" | awk -F'\t' -v job="$1" '$1 == job { print $2 }'; }
+for job in typescript-pilot .lint-python bundler-audit; do
+  assert_eq "${job} uses always" '!reference [.rules, always]' "$(first_entry_of "$job")"
+done
+for job in compose-quick-start smoke-lane; do
+  assert_eq "${job} starts with not-weekly" '!reference [.rules, not-weekly]' "$(first_entry_of "$job")"
+done
+
+protects "which pipelines exist, and that a later push cancels neither a release tag's pipeline nor a scheduled one"
+# The nightly is the only run of the billing configurations on a branch, and
+# GitHub's image publish waits for a tag's pipeline: neither may be cancelled
+# by the next merge.
+assert_eq "workflow rules" "\
+  rules:
+    - if: '\$CI_PIPELINE_SOURCE == \"merge_request_event\"'
+    - if: '\$CI_PIPELINE_SOURCE == \"push\" && \$CI_COMMIT_BRANCH == \"develop\" && \$CI_OPEN_MERGE_REQUESTS'
+      when: never
+    - if: '\$CI_PIPELINE_SOURCE == \"push\" && (\$CI_COMMIT_BRANCH == \"main\" || \$CI_COMMIT_BRANCH == \"develop\")'
+    - if: '\$CI_PIPELINE_SOURCE == \"push\" && \$CI_COMMIT_TAG =~ /^v/'
+      auto_cancel:
+        on_new_commit: none
+    - if: '\$CI_PIPELINE_SOURCE == \"schedule\"'
+      auto_cancel:
+        on_new_commit: none
+    - if: '\$CI_PIPELINE_SOURCE =~ /^(web|api)\$/'
+    - when: never
+  auto_cancel:
+    on_new_commit: interruptible" "$(workflow_block)"
 
 protects "each Ruby job uses the rule set of its GitHub job"
 for pair in rubocop:ruby-lanes ruby-lanes:ruby-lanes ruby-lane-simple:ruby-lanes \
