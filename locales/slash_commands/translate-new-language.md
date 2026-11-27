@@ -20,7 +20,7 @@ its content just hasn't been drained yet. This command does **not** bootstrap a
 language from nothing: if the derived artifact is missing, add the language's
 governance in the `translation-rules` repo
 (`_references/authoring/backfill-locale.md`), bump the pin in
-`.github/workflows/resolved-derive-gate.yml`, and re-derive
+`.gitlab/ci/frontend.yml`, and re-derive
 (`locales/scripts/derive-governance.sh`) first. The gate below enforces that
 ordering rather than silently producing ungoverned translations.
 
