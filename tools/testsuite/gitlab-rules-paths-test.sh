@@ -333,7 +333,7 @@ assert_contains "jobs read the input through PIPELINE_SCHEDULE" \
 
 protects "the weekly pipeline runs the weekly set and nothing else"
 sets="$(rule_set_names)"
-for name in not-weekly always ruby-lanes auth-lanes nightly-lanes nightly-only weekly; do
+for name in not-weekly not-nightly unscheduled ruby-lanes auth-lanes nightly-lanes nightly-only weekly; do
   assert_contains "rules.yml has the rule set ${name}" "$name" "$sets"
 done
 # shellcheck disable=SC2016 # GitLab CI variables, matched as rules.yml writes them
@@ -348,7 +348,7 @@ done
     '$PIPELINE_SCHEDULE == "nightly"' "$(gitlab_block .rules nightly-only)"
 }
 while read -r name; do
-  case "$name" in not-weekly | nightly-only | weekly) continue ;; esac
+  case "$name" in not-weekly | not-nightly | nightly-only | weekly) continue ;; esac
   assert_eq "rule set ${name} starts with not-weekly" \
     "!reference [.rules, not-weekly]" "$(gitlab_block .rules "$name" | head -n 1)"
 done <<< "$sets"
@@ -358,27 +358,28 @@ assert_eq "every job has rules, its own or its template's" "" "$(jobs_without_ru
 inline_rules="$(ci_files | while read -r file; do grep -Hn '^ *rules: *[^ #]' "$file"; done || true)"
 assert_eq "no rules list is written on one line" "" "$inline_rules"
 
-protects "a rule entry without a condition matches every pipeline: only the always set has one, and a job that uses always has no other rule"
+protects "a rule entry without a condition matches every pipeline: only the unscheduled set has one, and a job that uses unscheduled has no other rule"
 # An entry is a reference to a rule set or starts with a condition. A bare
 # `when:` added to a list, or to a rule set, would put the job in every merge
 # request and push pipeline whatever changed.
 entry_pattern='^(!reference \[\.rules, [a-z0-9-]+\]|if: .+|changes:( .+)?|exists:( .+)?)$'
-assert_eq "the always set is not-weekly, then every pipeline" "\
+assert_eq "the unscheduled set is not-weekly and not-nightly, then every pipeline" "\
 !reference [.rules, not-weekly]
-when: on_success" "$(gitlab_block .rules always)"
-# A reference to always is the same catch-all, one step removed.
-always_ref='!reference [.rules, always]'
+!reference [.rules, not-nightly]
+when: on_success" "$(gitlab_block .rules unscheduled)"
+# A reference to unscheduled is the same catch-all, one step removed.
+always_ref='!reference [.rules, unscheduled]'
 while read -r name; do
-  [ "$name" = always ] && continue
+  [ "$name" = unscheduled ] && continue
   set_entries="$(gitlab_block .rules "$name")"
   while IFS= read -r entry; do
     assert_matches "rule set ${name}: entry has a condition" "$entry_pattern" "$entry"
   done <<< "$set_entries"
-  assert_not_contains "rule set ${name} does not include always" "$always_ref" "$set_entries"
+  assert_not_contains "rule set ${name} does not include unscheduled" "$always_ref" "$set_entries"
 done <<< "$sets"
 # One condition each: a second entry would widen or narrow every job that
 # uses the set.
-for name in not-weekly nightly-only weekly; do
+for name in not-weekly not-nightly nightly-only weekly; do
   assert_eq "rule set ${name} has one entry" 1 "$(count "$(gitlab_block .rules "$name")")"
 done
 entries="$(job_rule_entries)"
@@ -396,18 +397,60 @@ while IFS=$'\t' read -r job entry; do
   assert_matches "${job}: rules start with a rule set" '^!reference \[\.rules, [a-z0-9-]+\]$' "$entry"
 done <<< "$first_entries"
 while read -r job; do
-  assert_eq "${job}: always is its only rule" 1 \
+  assert_eq "${job}: unscheduled is its only rule" 1 \
     "$(printf '%s\n' "$entries" | awk -F'\t' -v job="$job" '$1 == job' | grep -c '')"
 done <<< "$(printf '%s\n' "$entries" | awk -F'\t' -v ref="$always_ref" '$2 == ref { print $1 }' | sort -u)"
 
-protects "the jobs with no selection of their own run in every pipeline but the weekly one, and the path-selected ones are kept out of it"
+protects "the jobs with no selection of their own run in every pipeline but the two scheduled ones, and the path-selected ones are kept out of the weekly one"
 first_entry_of() { printf '%s\n' "$first_entries" | awk -F'\t' -v job="$1" '$1 == job { print $2 }'; }
 for job in .lint-python bundler-audit; do
-  assert_eq "${job} uses always" '!reference [.rules, always]' "$(first_entry_of "$job")"
+  assert_eq "${job} uses unscheduled" '!reference [.rules, unscheduled]' "$(first_entry_of "$job")"
 done
 for job in compose-quick-start smoke-lane; do
   assert_eq "${job} starts with not-weekly" '!reference [.rules, not-weekly]' "$(first_entry_of "$job")"
 done
+
+protects "the nightly pipeline runs what GitHub's scheduled workflows run, and no job from a workflow that has no schedule"
+# rules:changes is true in a scheduled pipeline, so without this entry the
+# nightly ran twelve jobs that no GitHub schedule runs: the static-analysis
+# jobs, the quick-start check, the config and register gates and the three
+# container e2e suites.
+# shellcheck disable=SC2016 # GitLab CI variables, matched as rules.yml writes them
+assert_contains "not-nightly matches the nightly pipeline" \
+  '$PIPELINE_SCHEDULE == "nightly"' "$(gitlab_block .rules not-nightly)"
+assert_eq "not-nightly keeps the job out of it" "      when: never" \
+  "$(awk '$0 == "  not-nightly:" { on = 1; next } on && /^      / { print; exit }' "$RULES")"
+not_nightly_ref='!reference [.rules, not-nightly]'
+not_nightly_sets="$(while read -r name; do
+  gitlab_block .rules "$name" | grep -qxF -- "$not_nightly_ref" && printf '%s\n' "$name"
+done <<< "$sets")"
+assert_eq "the rule sets kept out of the nightly" "\
+config-validate
+container-playwright
+resolved-derive-gate
+unscheduled
+validate-register" "$(printf '%s\n' "$not_nightly_sets" | sort)"
+while read -r name; do
+  assert_eq "rule set ${name}: not-nightly follows not-weekly" "$not_nightly_ref" \
+    "$(gitlab_block .rules "$name" | sed -n 2p)"
+done <<< "$not_nightly_sets"
+assert_eq "compose-quick-start: not-nightly follows not-weekly" "$not_nightly_ref" \
+  "$(printf '%s\n' "$entries" | awk -F'\t' '$1 == "compose-quick-start" { print $2 }' | sed -n 2p)"
+# The workflows those sets come from. validate-register.yml has a schedule:
+# the weekly register scan, which is the weekly pipeline's job here.
+for workflow in static-analysis.yml e2e.yml validate-config.yml resolved-derive-gate.yml compose-smoke.yml; do
+  assert_eq "${workflow} has no nightly schedule" "" \
+    "$(grep -E "^ *- cron: '[0-9]+ [0-9]+ \* \* \*'" "${REPO_ROOT}/.github/workflows/${workflow}" || true)"
+done
+# not-nightly ends a job's rules in the nightly pipeline. A set that follows
+# one of these in a job's list would never be reached there.
+while IFS=$'\t' read -r job entry; do
+  set_name="$(printf '%s' "$entry" | sed -n 's/^!reference \[\.rules, \([a-z0-9-]*\)\]$/\1/p')"
+  [ -n "$set_name" ] || continue
+  printf '%s\n' "$not_nightly_sets" | grep -qxF -- "$set_name" || continue
+  assert_eq "${job}: ${set_name} is the last of its rules" "$entry" \
+    "$(printf '%s\n' "$entries" | awk -F'\t' -v job="$job" '$1 == job { last = $2 } END { print last }')"
+done <<< "$entries"
 
 protects "the Vitest job is selected as GitHub's typescript-unit job is: a change to Ruby or to documents alone does not run it"
 # It is the longest job a documents-only merge request would run, and it runs

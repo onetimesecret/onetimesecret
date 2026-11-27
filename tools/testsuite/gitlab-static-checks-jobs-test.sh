@@ -219,8 +219,9 @@ assert_eq "typescript-checks: the typescript list, or a change to the pipeline" 
       changes: !reference [.changes, api-docs]' "$(rule_set api-docs-diff)"
 }
 for name in config-validate validate-register resolved-derive-gate; do
-  assert_eq "${name}: its own list, or a change to the pipeline" "\
+  assert_eq "${name}: its own list, or a change to the pipeline, outside the scheduled pipelines" "\
     - !reference [.rules, not-weekly]
+    - !reference [.rules, not-nightly]
     - changes: !reference [.changes, ci]
     - changes: !reference [.changes, ${name}]" "$(rule_set "$name")"
 done

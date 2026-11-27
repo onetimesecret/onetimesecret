@@ -17,9 +17,10 @@ spec:
   inputs:
     schedule:
       description: >-
-        The scheduled set to run: `nightly` (everything, with the billing
-        configurations and the Ruby preview) or `weekly` (the install and boot
-        lanes only). `none` is every other pipeline.
+        The scheduled set to run: `nightly` (what GitHub's scheduled
+        workflows run: the main CI jobs with the billing configurations, the
+        migration lanes, the auth e2e suites and the Ruby preview) or `weekly`
+        (the install and boot lanes only). `none` is every other pipeline.
       options: ['none', 'nightly', 'weekly']
       default: 'none'
 ---

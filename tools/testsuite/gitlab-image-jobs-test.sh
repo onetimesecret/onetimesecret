@@ -202,8 +202,9 @@ tools/oci/**/*" "$(gitlab_list container-e2e)"
 # e2e.yml runs on pull requests and manual dispatch, not on pushes. The
 # condition on each rule keeps the three lanes out of a push to main or
 # develop, where rules:changes would otherwise select them after every merge.
-assert_eq "container-playwright is not-weekly, then the pipeline and container-e2e lists, outside branch pushes" "\
+assert_eq "container-playwright is not-weekly and not-nightly, then the pipeline and container-e2e lists, outside branch pushes" "\
     - !reference [.rules, not-weekly]
+    - !reference [.rules, not-nightly]
     - if: '\$CI_PIPELINE_SOURCE != \"push\" || \$CI_COMMIT_TAG'
       changes: !reference [.changes, ci]
     - if: '\$CI_PIPELINE_SOURCE != \"push\" || \$CI_COMMIT_TAG'
