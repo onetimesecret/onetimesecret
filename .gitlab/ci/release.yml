@@ -1,0 +1,57 @@
+# .gitlab/ci/release.yml
+#
+# Release jobs (docs/planning/2026-1110-gitlab-ci-migration-plan.md, §4.2).
+# Today that is the API documentation diff. The deploy of the documentation
+# to Bump.sh stays in .github/workflows/bump-api-docs.yml, which runs on
+# mirrored pushes to main (plan §6.1).
+
+# What a merge request changes in the four OpenAPI documents (v1, v2, v3,
+# internal): the `generate` and `diff` jobs of bump-api-docs.yml in one job.
+# bin/ci api-docs-diff has the steps (tools/ci/api-docs-diff.sh).
+#
+# It differs from the GitHub job in three ways (plan §4.11, §6.1):
+#
+#   - No token. It generates the documents twice, from the merge request and
+#     from its base commit, and has Bump.sh compare the two files. GitHub
+#     compares against the version deployed on Bump.sh, with the tokens that
+#     deploy it.
+#   - A comparison that could not be made fails the job. GitHub reports each
+#     failure of `bump diff`, an authentication or network error included, as
+#     breaking changes, and passes.
+#   - It runs for merge requests into main or develop. The workflow's job
+#     names both branches; its trigger starts it for main only.
+#
+# Breaking changes do not fail the job, as on GitHub: the log names the
+# documents that have them, and the diffs are in the artifacts.
+#
+# The job has no credentials, so it can install packages: the node modules,
+# twice, and the Bump.sh CLI at the version the workflow pins.
+api-docs-diff:
+  extends: .ruby-job
+  stage: lint
+  tags: [saas-linux-small-amd64]
+  needs: []
+  # The workflow sets no limit; its two jobs take about a minute together.
+  # This job installs its toolchain and the node modules of two checkouts.
+  timeout: 15m
+  # No gems are installed here, so the bundle cache is not restored.
+  cache: []
+  rules:
+    - !reference [.rules, api-docs-diff]
+  variables:
+    # The base commit must be in the clone.
+    GIT_DEPTH: '0'
+    # Same as bump-api-docs.yml (gitlab-static-checks-jobs-test.sh).
+    BUMP_CLI_VERSION: '2.9.12'
+  before_script:
+    - bin/ci toolchain
+    - bin/ci prepare pnpm
+    - npm install -g "bump-cli@${BUMP_CLI_VERSION}"
+  script:
+    - bin/ci api-docs-diff
+  artifacts:
+    when: always
+    expire_in: 7 days
+    paths:
+      - generated/openapi/openapi.*.json
+      - tmp/api-docs-diff/

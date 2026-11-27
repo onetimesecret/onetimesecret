@@ -122,6 +122,33 @@
     - 'e2e/global.setup.ts'
     - 'e2e/playwright.config.ts'
     - 'compose.e2e.yml'
+  # The register gates: the `paths:` of .github/workflows/validate-register.yml
+  # and of resolved-derive-gate.yml. Each workflow also lists its own file;
+  # the rule sets below name the `ci` list in that entry's place.
+  validate-register:
+    - 'locales/content/**/*.json'
+  resolved-derive-gate:
+    - 'locales/content/**/*'
+  # The API documentation: the `paths:` of .github/workflows/bump-api-docs.yml.
+  api-docs:
+    - 'src/schemas/**/*.ts'
+    - 'apps/api/*/routes.txt'
+    - 'scripts/openapi/**/*'
+  # What the config-validate job reads: the defaults file, the Zod sources
+  # the JSON Schema is generated from, the validator and its command, and the
+  # lockfiles of the two toolchains. This list has no GitHub source:
+  # validate-config.yml runs on dispatch only.
+  config-validate:
+    - etc/defaults/config.defaults.yaml
+    - src/schemas/**/*
+    - lib/onetime/operations/config/**/*
+    - lib/onetime/cli/config_validate_command.rb
+    - lib/onetime/config.rb
+    - bin/ots
+    - tsconfig.json
+    - package.json
+    - pnpm-lock.yaml
+    - Gemfile.lock
 
 # Rule sets, shared with !reference. A job's `rules:` starts with one of
 # them. docs/development/auth-ci.md describes the selection that the Ruby
@@ -178,3 +205,45 @@
   # where rules:changes is always true.
   weekly:
     - if: '$PIPELINE_SCHEDULE == "weekly"'
+  # The TypeScript checks: GitHub's `typescript` filter, or a change to the
+  # pipeline.
+  typescript-checks:
+    - !reference [.rules, not-weekly]
+    - changes: !reference [.changes, ci]
+    - changes: !reference [.changes, typescript]
+  # Every merge request pipeline and no other pipeline: GitHub's
+  # `pull_request` with no paths, for a job that reads the merge request's
+  # base and head commits.
+  merge-requests:
+    - !reference [.rules, not-weekly]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  # Every merge request pipeline, and a manual run (web or API): GitHub's
+  # `pull_request` with no paths, and `workflow_dispatch`.
+  merge-requests-and-manual:
+    - !reference [.rules, not-weekly]
+    - if: '$CI_PIPELINE_SOURCE =~ /^(merge_request_event|web|api)$/'
+  # A change to the configuration defaults, to the schema they are checked
+  # against, or to the pipeline.
+  config-validate:
+    - !reference [.rules, not-weekly]
+    - changes: !reference [.changes, ci]
+    - changes: !reference [.changes, config-validate]
+  # The register gates: a change to locale content or to the pipeline, in a
+  # merge request and in a push to main or develop.
+  validate-register:
+    - !reference [.rules, not-weekly]
+    - changes: !reference [.changes, ci]
+    - changes: !reference [.changes, validate-register]
+  resolved-derive-gate:
+    - !reference [.rules, not-weekly]
+    - changes: !reference [.changes, ci]
+    - changes: !reference [.changes, resolved-derive-gate]
+  # The API documentation diff: a merge request into main or develop that
+  # changes what the documents are generated from, or the pipeline. The job
+  # compares a merge request with its base, so no other pipeline has it.
+  api-docs-diff:
+    - !reference [.rules, not-weekly]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^(main|develop)$/'
+      changes: !reference [.changes, ci]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^(main|develop)$/'
+      changes: !reference [.changes, api-docs]
