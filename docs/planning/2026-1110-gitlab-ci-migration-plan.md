@@ -1631,28 +1631,92 @@ State on 2026-11-27:
   scheduled or tag pipeline. The other inputs proposed in §4.1 (`run_all`,
   `ruby_preview`, `rules_ref`, `debug`) do not exist: a manual run already
   runs every path-selected job.
-- Not on GitLab, so with no run before a merge: the `ci.yml` jobs
-  `typescript-lint` (`pnpm type-check`, `pnpm lint`), `i18n-validate`,
-  `host-proxy-wire`, `hygiene` and `check-oci-image`. The first three and
-  the last still run on GitHub on mirrored pushes; `hygiene` runs only on
-  pull requests, so nowhere (§2.4).
+- In place, in `lint.yml`: `hygiene` (pre-commit over the merge request's
+  change), `drift-guards` (the five guards of `drift-guards.yml` and the
+  documented-command check, in every merge request and manual run) and
+  `config-validate` (schema generation and `bin/ots config validate`, by
+  path).
+- In place, in `frontend.yml`: `typescript-lint` and `i18n-validate`, and
+  the register gates `validate-register` and `resolved-derive-gate`, which
+  clone translation-rules at `TRANSLATION_RULES_REF` and stop unless it is
+  `TRANSLATION_RULES_COMMIT`. `validate-register` scans every governed
+  locale on pushes and in the weekly pipeline, and the locales a merge
+  request changes otherwise. D14 is answered: the full scan passes today
+  (GitHub runs 45950016502 and 45122048394, 29 locales, no hits).
+- In place, in `release.yml`: `api-docs-diff`, for merge requests into
+  `main` or `develop`. It generates the OpenAPI documents for the merge
+  request and its base commit and has Bump.sh compare them without a token.
+  A comparison that fails is a job failure, not a breaking change.
+- In place, in `ruby.yml`: `host-proxy-wire` (`bin/host-seam wire-fixture`,
+  Caddy by digest); `ruby-migration-lanes` (`migrations-sqlite`,
+  `migrations-pg`) and `ruby-migration-concurrent-boot`, for a merge request
+  into `main`, `develop` or `rel/*` that changes one of the workflow's eight
+  paths, and in scheduled and manual pipelines; and, in the nightly pipeline
+  only, `ruby-preview-rubocop` and `ruby-preview-lanes` on
+  `ruby:4.0.2-bookworm`. `bin/ci ruby-preview` exits 90 for a failed
+  install, RuboCop run or lane, and the jobs allow that status and no
+  other. The concurrent-boot job fails when a boot exits non-zero or the
+  scratch database has no table; the GitHub job cannot fail on either.
+- In place, in `images.yml`: `image-build`, `container-validation` and
+  `container-e2e` (`simple`, `full`, `i18n`). `image-build` builds the bake
+  target `main` for `linux/amd64` once per pipeline, pushes it to the
+  project registry as `staging:pipeline-<pipeline id>` and passes
+  `OCI_IMAGE_REF=<name>@<digest>` on through a dotenv report; the other two
+  pull that reference and stop on an empty or tag-shaped one (`bin/oci`,
+  `tools/oci/`). `docker/bake.hcl` is unchanged.
+- In place, in `e2e.yml`: `e2e-full-auth` (rows `full-auth` and
+  `simple-auth`), `e2e-tenant-connect` and `visual`, through
+  `bin/ci e2e <profile>`. `auth-suites` is `auth-lanes` in a merge request
+  and unconditional in every other pipeline but the weekly one, as the
+  workflows run on every push; `frontend-build` uses it, so it runs in
+  every push, tag and nightly pipeline.
+- In place, in `smoke.yml`, the weekly set: `compose-smoke`,
+  `full-stack-smoke`, `app-boot-pinned`, `docker-run-readme`,
+  `baremetal-boot`, `secret-rotation`, `fresh-clone`, `clean-room`
+  (baremetal, posix, ruby-old), `bash-32-gate` and `devcontainer`. The
+  weekly pipeline runs all of them and `validate-register`, and nothing
+  else; a merge request runs a job for its workflow's paths or a pipeline
+  change. They take no cache and no artifact.
+- First runs on hosted runners. The Ruby and static jobs passed their first
+  pipelines (3122533210, 3122539179), and so did the image jobs
+  (3122564849) and eleven of the twelve install lanes (3122555626). Two
+  jobs needed a fix: the tenant Connect boot shim needed `bundler/setup`
+  ahead of it in `RUBYOPT` (green in 3122610281), and the access guard spec
+  needed a `SECRET` of its own in the devcontainer (green in 3122623786).
+  In 3122596755, a manual run with `schedule=nightly`, six preview lanes
+  ended with the allowed status 90, the same six that fail under Ruby 4.0.2
+  on GitHub. Test counts match the last green GitHub runs for the migration
+  lanes, the three e2e suites and the three container e2e lanes. The first
+  `visual` run found two baselines out of date (the incoming form), which
+  were taken from that run.
 - The other `ci.yml` jobs: `typescript-unit` is the pilot job. `changes`
   and `ci-verdict` have no job here; `rules` and the pipeline status do
   their work (§4.4, §4.5). `publish-oci` is gone from `ci.yml`: the image
   workflow has its own tag trigger and gates it on this pipeline (§4.6).
-- Not ported from the lane jobs: the RSpec results as JUnit reports and the
-  aggregate report (§4.7), the CI metrics (D10), and the unit job's
-  non-blocking hash-mismatch probe.
-- No pipeline schedule exists, so `ruby-billing-lanes` runs only in manual
-  and tag pipelines until one does.
-- On GitHub, every Ruby job of `ci.yml` has been skipped on `develop` since
-  2026-11-23: `ruby/setup-ruby` at the pinned v1.319.0 does not know Ruby
-  3.4.13, `ruby-lint` fails, and the jobs that need it are skipped (run
-  45954526125). The parity measurements in the exit criteria below need
-  that pin raised first.
-- Open: the jobs and reports above, migrations, `e2e.yml`, the selection
-  tests for fixture scenarios (§4.4), and the toolchain image, which
-  replaces `bin/ci toolchain`.
+- Not ported: the RSpec results as JUnit reports and the aggregate report
+  (§4.7), the CI metrics (D10), the unit job's non-blocking hash-mismatch
+  probe, the pull request comments (visual, migrations), the fresh-clone
+  timing chart, the `rules_ref` override of the register gates, and a run
+  of the preview or of one install lane alone (a manual run takes the whole
+  nightly or weekly set).
+- Staying on GitHub: the publisher, `github-release.yml`,
+  `visual-archive.yml`, `mirror-issue-to-gitlab.yml`, the API docs deploy
+  (it needs the Bump.sh tokens), and the two macOS jobs (D4).
+- Project settings that are not in the repository: a nightly and a weekly
+  pipeline schedule, each setting the `schedule` input, and the registry
+  cleanup policy for `pipeline-\d+` tags (`tools/oci/README.md`). Until the
+  schedules exist, the billing configurations and the preview run only in
+  manual and tag pipelines, and the weekly set only in merge requests that
+  change its paths.
+- On GitHub, the Ruby jobs of `ci.yml` run again since f0ce4af5de, where
+  `ruby/setup-ruby` was raised to a release that knows Ruby 3.4.13; they
+  were skipped on `develop` from 2026-11-23 until then (run 45954526125).
+- Open: Phase 5 (disable the GitHub workflows these jobs replace), the
+  selection tests for fixture scenarios (§4.4), the reports above, and the
+  toolchain image, which replaces `bin/ci toolchain`. Renovate bumps the
+  translation-rules pins only in the two GitHub workflow files, and
+  `locales/scripts/tests/test_derive_governance.py` reads those files; both
+  need a change before the files are deleted (Phase 6).
 
 Exit, measured on the same commits on both hosts:
 

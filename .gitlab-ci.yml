@@ -1,6 +1,7 @@
 # GitLab CI. The design is docs/planning/2026-1110-gitlab-ci-migration-plan.md
-# (§4). The Ruby lanes, RuboCop and the frontend build run here; the jobs of
-# GitHub's ci.yml that have no job here yet are listed in that plan (Phase 3).
+# (§4), and its Phase 3 lists what runs here and what stays on GitHub. One
+# file per group of jobs under .gitlab/ci/: lint, frontend, ruby, release,
+# images, e2e and smoke.
 #
 # Pipelines run for merge requests; for pushes to main, develop and v* tags;
 # and for scheduled, web and API runs. A topic branch gets its pipeline
