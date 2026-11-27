@@ -20,6 +20,18 @@ $ bin/ci prepare bundle         # one or more of: checkout, etc, bundle, pnpm
 $ bin/ci rubocop                # the options of ci.yml's ruby-lint job
 ```
 
+The static checks (`.gitlab/ci/lint.yml`, `frontend.yml`, `release.yml`)
+call a command here where a step is more than one command:
+
+```console
+$ bin/ci hygiene                      # pre-commit hygiene hooks over a merge request's change
+$ bin/ci i18n-audit                   # the locale variable audit; reports, never fails
+$ bin/ci config-validate              # bin/ots config validate, with the checkout's bundle
+$ bin/ci register-gate derive json    # resolve the locale registers from translation-rules
+$ bin/ci register-gate scan           # lint locale content against the resolved registers
+$ bin/ci api-docs-diff                # OpenAPI documents of a merge request against its base
+```
+
 The design is in `docs/planning/2026-1110-gitlab-ci-migration-plan.md`:
 §4.3 for the execution environment, §5 for this package. The package has
 only the commands a GitLab job calls today. The GitHub workflows still use
@@ -35,6 +47,12 @@ their composite actions.
 | `prepare [<step>...]` | refuses | the named steps, or all four: removes group and other write access from the checkout root and the directories above it where the job's user owns them, seeds `etc/`, rewrites the checkout's `.bundle/config` and installs gems, installs node modules |
 | `lane <lane> [<overlay>]` | runs the lane | runs the lane |
 | `rubocop` | runs RuboCop through the bundle | the same |
+| `hygiene` | refuses: it needs a merge request's base and head commits | `pre-commit run` over the merge request's change |
+| `i18n-audit` | prints the audit, exits 0 | the same |
+| `config-validate` | runs `bin/ots config validate` | the same |
+| `register-gate derive` | clones translation-rules into `.translation-rules/`, writes `generated/i18n/` | the same |
+| `register-gate scan` | scans every governed locale | the same, except in a merge request pipeline: the locales it changes |
+| `api-docs-diff` | refuses without `CI_MERGE_REQUEST_DIFF_BASE_SHA`; with it, as in a job | generates the documents twice, sends both to Bump.sh |
 
 The refusals key on `GITLAB_CI=true`. `toolchain`, `prepare` and the daemon
 start mount filesystems, move cgroups, switch the iptables backend, install
@@ -73,6 +91,25 @@ installs into `vendor/bundle` and records that in the checkout's
 still has both variables and does not find those gems. `prepare`, `lane` and
 `rubocop` unset them; a new command that calls `bundle` has to as well.
 
+## The static checks' commands
+
+Each command's header says which GitHub step it is and where it differs.
+Three things are easy to miss:
+
+- `hygiene`, the merge request scan of `register-gate scan` and
+  `api-docs-diff` read the merge request's base commit
+  (`CI_MERGE_REQUEST_DIFF_BASE_SHA`), so their jobs clone with
+  `GIT_DEPTH: 0`.
+- `register-gate derive` runs Python from another repository. It checks the
+  fetched commit against `TRANSLATION_RULES_COMMIT` before it runs anything
+  from the clone.
+- `api-docs-diff` sends the generated OpenAPI documents, the internal one
+  included, to Bump.sh without a token. All four are generated from this
+  public repository.
+
+`config-validate` unsets the Ruby image's Bundler variables, like the three
+commands in the section above.
+
 ## The toolchain command
 
 `bin/ci toolchain` is a stand-in for the toolchain image (plan §4.3). A job
@@ -85,3 +122,9 @@ that does.
 covers dispatch, the refusals outside a GitLab job, and the commands that can
 run against stand-in `docker` and lane-runner executables. The daemon start
 and the installs run only in a GitLab job, which is where they are tested.
+
+Each static check's command has a suite of its own beside it
+(`hygiene-test.sh`, `i18n-audit-test.sh`, `config-validate-test.sh`,
+`register-gate-test.sh`, `api-docs-diff-test.sh`), with stand-ins for
+`pre-commit`, `python3`, `pnpm`, `node` and `bump` and scratch git
+repositories for the ones that read a diff. No suite reaches the network.
