@@ -9,6 +9,7 @@
 require_relative '../../../support/billing_spec_helper'
 require_relative '../shared_examples'
 require_relative '../../../../operations/process_webhook_event'
+require_relative '../../../../operations/reconcile_federated_deletion'
 require_relative '../../../../models/pending_federated_subscription'
 require 'onetime/cli'
 require 'auth/operations/ensure_default_workspace'
@@ -182,6 +183,38 @@ RSpec.describe 'ProcessWebhookEvent: federated sync honours the mailbox gate', :
     expect(@organization.planid).to eq('free_v1')
     expect(@organization.can?('custom_branding')).to be(false)
     expect(pending_record).to be_nil
+  end
+
+  it 'reconciles an acknowledged cancellation after Stripe metadata is backfilled' do
+    store_initial_pending
+    @customer = Onetime::Customer.create!(email: email, role: 'customer', verified: true, verified_by: 'email')
+    @organization = Auth::Operations::EnsureDefaultWorkspace.new(customer: @customer).call[:organization]
+    expect(@organization.can?('custom_branding')).to be(true)
+
+    stripe_customer = Stripe::Customer.retrieve(stripe_customer_id)
+    stripe_customer.metadata = { email_hash: email_hash }
+    deletion = subscription_event(type: 'customer.subscription.deleted', status: 'canceled')
+    expect(dispatch(deletion)).to eq(:pending_stored)
+    expect(pending_record).to be_nil
+    @organization.refresh!
+    expect(@organization.can?('custom_branding')).to be(true)
+
+    stripe_customer.metadata = Onetime::Utils::EmailHash.customer_metadata_update(stripe_customer.metadata, email_hash)
+    subscription = deletion.data.object
+    allow(Stripe::Subscription).to receive(:retrieve).with(subscription.id).and_return(subscription)
+    allow(Stripe::Subscription).to receive(:list).with(customer: stripe_customer_id, status: 'all', limit: 100)
+      .and_return(double(auto_paging_each: [subscription].each))
+
+    reconciliation = Billing::Operations::ReconcileFederatedDeletion
+    expect(reconciliation.call(subscription.id)).to include('Would reconcile 1')
+    @organization.refresh!
+    expect(@organization.can?('custom_branding')).to be(true)
+    expect(reconciliation.call(subscription.id, run: true)).to include('Reconciled 1')
+    @organization.refresh!
+    expect(@organization.planid).to eq('free_v1')
+    expect(@organization.can?('custom_branding')).to be(false)
+    membership = Onetime::OrganizationMembership.active_for_org(@organization).first
+    expect(membership.entitlements_plan.to_a).not_to include('custom_branding')
   end
 
   it 'does not grant a subscription on autoverification alone' do

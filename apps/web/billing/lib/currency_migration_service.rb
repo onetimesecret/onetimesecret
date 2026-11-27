@@ -309,7 +309,7 @@ module Billing
       # Create new checkout session
       stripe_client = Billing::StripeClient.new
 
-      owner          = org.owners.first
+      owner          = org.federation_owner
       session_params = {
         mode: 'subscription',
         customer: customer_id,

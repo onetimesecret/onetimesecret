@@ -232,11 +232,12 @@ the reference example. Follow it for new commands.
    bin/ots migrations backfill-stripe-email-hash --reconcile-deleted sub_ID --run
    ```
 
-   Review the preview count before applying. Zero is expected only where
-   there is no matching federated workspace. Investigate unexpected zeroes,
-   missing proof, or API errors; do not substitute the billing email. The
-   command checks current subscriptions and skips customers with a non-terminal
-   replacement. Verify affected workspaces now have free-tier entitlements.
+   Review the workspace and pending-record counts before applying. A region
+   with zero matching workspaces can still have a pending grant to retire.
+   Investigate unexpected zeroes, missing proof, or API errors using the
+   verified account identity. The command checks current subscriptions and
+   skips customers with a non-terminal replacement. Verify that the affected
+   workspaces now have free-tier entitlements.
 
 ### Roll out the v0.27 authorization fields
 

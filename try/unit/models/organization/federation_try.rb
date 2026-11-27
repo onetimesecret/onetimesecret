@@ -11,10 +11,9 @@
 # Key concepts:
 # - Owner org: Has stripe_customer_id (owns the subscription)
 # - Federated org: Matched by email_hash only (no stripe_customer_id)
-# - Email hash is computed from billing_email (not contact_email)
-# - Email hash is immutable - computed once at subscription creation
+# - The active owner supplies the verified mailbox used to compute the hash.
 #
-# Run: pnpm run test:tryouts:agent try/unit/models/organization/federation_try.rb
+# Run: tests/lanes/run unit --only try/unit/models/organization/federation_try.rb
 
 require_relative '../../../support/test_helpers'
 
@@ -25,7 +24,7 @@ require 'onetime/utils/email_hash'
 
 # Setup - Create test customer
 @test_email = generate_unique_test_email('federation')
-@customer = Onetime::Customer.create!(@test_email)
+@customer = Onetime::Customer.create!(email: @test_email, verified: true, verified_by: 'email')
 @created_orgs = []
 
 # Helper to create org with unique emails
@@ -52,9 +51,9 @@ end
 @org.respond_to?(:subscription_federated_at)
 #=> true
 
-## compute_email_hash! sets email_hash from billing_email
+## compute_email_hash! sets email_hash from the verified owner
 @org.compute_email_hash!
-!@org.email_hash.to_s.empty?
+@org.email_hash == Onetime::Utils::EmailHash.compute(@test_email)
 #=> true
 
 ## email_hash matches expected format (32 hex chars)
@@ -150,10 +149,7 @@ Onetime::Organization.find_all_by_email_hash(nil).empty?
 #=> true
 
 ## find_federated_by_email_hash filters out owners
-# In production, two orgs in the same DB can't share billing_email (unique index).
-# Cross-region federation happens when DIFFERENT databases have orgs with same billing_email.
-# For testing, we simulate by manually setting the same email_hash on two orgs with different billing_emails.
-
+# Both workspaces use the same verified account in this single-database fixture.
 @federated_for_filter = create_test_org('Federated For Filter', @customer)
 @federated_for_filter.stripe_customer_id = nil  # federated (no stripe link)
 @federated_for_filter.compute_email_hash!
@@ -162,8 +158,7 @@ Onetime::Organization.find_all_by_email_hash(nil).empty?
 
 @owner_for_filter = create_test_org('Owner For Filter', @customer)
 @owner_for_filter.stripe_customer_id = "cus_owner_filter_#{SecureRandom.hex(4)}"  # owner
-# Manually set same hash to simulate cross-region scenario
-@owner_for_filter.email_hash = @shared_hash
+@owner_for_filter.compute_email_hash!
 @owner_for_filter.save
 
 # Verify both have same hash (simulating cross-region scenario)

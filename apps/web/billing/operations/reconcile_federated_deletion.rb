@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require 'onetime/utils/email_hash'
+require_relative '../models/pending_federated_subscription'
+require_relative 'apply_subscription_to_org'
 
 module Billing
   module Operations
@@ -21,17 +23,20 @@ module Billing
             next 'Skipped: customer has a non-terminal subscription'
           end
 
-          orgs = Onetime::Organization.find_federated_by_email_hash(identity)
+          orgs    = Onetime::Organization.find_federated_by_email_hash(identity)
+          pending = Billing::PendingFederatedSubscription.find_by_email_hash(identity)
           if run
             orgs.each do |org|
               ApplySubscriptionToOrg.apply_free_tier(org, owner: false, save: false)
               org.mark_subscription_synced!(version: Billing::PendingFederatedSubscription.next_sync_version)
               org.save
-              pending = Billing::PendingFederatedSubscription.find_by_email_hash(identity)
-              pending.retire_for!(org, keep_for_deferred: false) if pending&.superseded_by?(org)
+            end
+            # A region can still have a paid snapshot waiting for its first workspace.
+            if pending && !pending.destroy_if_unchanged!
+              raise 'Pending subscription changed during reconciliation; retry'
             end
           end
-          "#{run ? 'Reconciled' : 'Would reconcile'} #{orgs.size} federated workspaces for #{subscription_id}"
+          "#{run ? 'Reconciled' : 'Would reconcile'} #{orgs.size} federated workspaces#{' and one pending record' if pending} for #{subscription_id}"
         end
       end
     end

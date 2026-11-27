@@ -309,6 +309,7 @@ RSpec.describe Billing::Operations::ReconcileFederatedDeletion do
     allow(Stripe::Subscription).to receive(:list).with(customer: customer.id, status: 'all', limit: 100)
       .and_return(double(auto_paging_each: subscriptions.each))
     allow(Billing::PendingFederatedSubscription).to receive(:with_federation_lock).with(identity, wait: 5).and_yield
+    allow(Billing::PendingFederatedSubscription).to receive(:find_by_email_hash).with(identity).and_return(nil)
     allow(Onetime::Organization).to receive(:find_federated_by_email_hash).with(identity).and_return([org])
   end
 
@@ -320,8 +321,17 @@ RSpec.describe Billing::Operations::ReconcileFederatedDeletion do
     allow(Billing::PendingFederatedSubscription).to receive(:next_sync_version).and_return(42)
     expect(org).to receive(:mark_subscription_synced!).with(version: 42)
     expect(org).to receive(:save)
-    allow(Billing::PendingFederatedSubscription).to receive(:find_by_email_hash).with(identity).and_return(nil)
     expect(described_class.call(deleted.id, run: true)).to include('Reconciled 1')
+  end
+
+  it 'retires a pending paid snapshot even before the receiving region has a matching workspace' do
+    customer.metadata = { account_email_hash: identity }
+    pending = instance_double(Billing::PendingFederatedSubscription)
+    allow(Billing::PendingFederatedSubscription).to receive(:find_by_email_hash).with(identity).and_return(pending)
+    allow(Onetime::Organization).to receive(:find_federated_by_email_hash).with(identity).and_return([])
+    expect(described_class.call(deleted.id)).to include('Would reconcile 0', 'one pending record')
+    expect(pending).to receive(:destroy_if_unchanged!).and_return(true)
+    expect(described_class.call(deleted.id, run: true)).to include('Reconciled 0', 'one pending record')
   end
 
   it 'does not downgrade a replacement subscription' do

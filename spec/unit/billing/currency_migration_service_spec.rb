@@ -436,7 +436,6 @@ RSpec.describe Billing::CurrencyMigrationService, billing: true do
         extid: 'org_ext_123',
         stripe_customer_id: 'cus_123',
         stripe_subscription_id: 'sub_123',
-        owners: [double(extid: 'cust_ext_456')],
       )
     end
 
@@ -487,12 +486,12 @@ RSpec.describe Billing::CurrencyMigrationService, billing: true do
     let(:verified) { true }
     let(:owner) { double(extid: 'cust_ext_456', mailbox_verified?: verified, email: 'owner@example.com') }
     let(:org) do
-      double('Organization',
+      instance_double(Onetime::Organization,
         objid: 'org_obj_123',
         extid: 'org_ext_123',
         stripe_customer_id: 'cus_123',
         stripe_subscription_id: 'sub_123',
-        owners: [owner],
+        federation_owner: owner,
       )
     end
 
