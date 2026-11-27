@@ -117,13 +117,16 @@ expect follows the origin:
 
 | File                     | Role                                                                   |
 | ------------------------ | ---------------------------------------------------------------------- |
-| `bin/host-seam`          | entry point (ADR-042): `probe`, `sweep`                                |
+| `bin/host-seam`          | entry point (ADR-042): `probe`, `sweep`, `wire-fixture`                |
 | `topologies.psv`         | the matrix: one row per topology with its expected strategy. Data only |
 | `topology-lib.sh`        | matrix loader, origin expectation, spoof predicate                     |
 | `topology-probe.sh`      | sends the matrix with curl and grades the answers                      |
 | `release-sweep.sh`       | runs the probe against published release images                        |
 | `seed-tenant.rb`         | fixture for the SSO column                                             |
 | `tests/topology-test.sh` | loader, origin expectation, and the probe against a stand-in curl      |
+| `proxy-wire.py`          | raw HTTP/1.1 checks through a real proxy (see "Real-proxy wire acceptance") |
+| `wire-fixture.sh`        | takes Caddy out of a pinned image and runs `proxy-wire.py fixture`     |
+| `tests/wire-fixture-test.sh` | `wire-fixture` against stand-in `docker` and `python3`             |
 
 The probe needs a running app, so it does not run in CI. Two things do:
 
@@ -131,7 +134,8 @@ The probe needs a running app, so it does not run in CI. Two things do:
   `topologies.psv`, sends every row through the mounted stack and asserts the
   expected strategy and the spoof predicate. An expectation in the matrix that
   the application does not meet fails that spec.
-- `tests/topology-test.sh` runs with `bin/testsuite run`.
+- `tests/topology-test.sh` and `tests/wire-fixture-test.sh` run with
+  `bin/testsuite run`.
 
 ## Running it
 
@@ -275,6 +279,12 @@ script does not download dependencies. In a disposable CI runner:
 python3 tools/host-seam/proxy-wire.py fixture --caddy caddy
 ```
 
+`bin/host-seam wire-fixture` does both steps in a CI job: it copies
+`/usr/bin/caddy` out of the Caddy image that `wire-fixture.sh` names by
+digest, runs the command above with that binary, and exits with its status.
+It needs a Docker daemon and writes `results.jsonl`, `image-digest.json` and
+`version.txt` under `tmp/host-proxy-wire/`.
+
 This starts only loopback listeners: a real Caddy process using
 `proxy-wire.caddy` and a Python upstream header capture. It sends actual raw
 HTTP/1.1 requests and inspects the fields received **after Caddy**, preserving
@@ -320,6 +330,9 @@ The `host-proxy-wire` job in `.github/workflows/ci.yml` runs the fixture with
 Caddy 2.11.4, matching the version in `docker/variants/caddy.dockerfile`. It
 triggers on the Ruby change filter, including `tools/host-seam/**`, and retains
 JSONL results, the resolved image digest, and the binary version as artifacts.
+The `host-proxy-wire` job in `.gitlab/ci/ruby.yml` runs the same fixture through
+`bin/host-seam wire-fixture`, on the same paths, with the same three artifacts.
+It pulls that Caddy release by digest, where the GitHub job pulls the tag.
 The CI result has not been inspected; adding the job is not evidence that it passed.
 The local Caddy 2.11.4 fixture passed 20 cases on 2026-10-03. See the
 [five-item follow-up validation record](follow-up-validation.md) for exact commands,
