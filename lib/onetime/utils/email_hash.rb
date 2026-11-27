@@ -60,13 +60,12 @@ module Onetime
       end
 
       # Only an account with proof of control may supply a federation identity.
-      # Releases before mailbox_verified? recorded email confirmation separately.
       def for_account(account)
-        compute(account.email) if verified_mailbox?(account)
+        compute(account.email) if account&.mailbox_verified?
       end
 
       def checkout_identity(account)
-        return 'unverified' unless verified_mailbox?(account)
+        return 'unverified' unless account&.mailbox_verified?
         return 'federation_disabled' unless configured?
 
         compute(account.email) || 'unverified'
@@ -104,12 +103,6 @@ module Onetime
       end
 
       private
-
-      def verified_mailbox?(account)
-        return false unless account
-
-        account.respond_to?(:mailbox_verified?) ? account.mailbox_verified? : account.email_verified?
-      end
 
       # Normalize email for consistent hashing
       #

@@ -24,7 +24,7 @@ RSpec.describe Onetime::CLI::BackfillStripeEmailHashCommand do
     double('Organization',
       extid: 'org_ext_1',
       stripe_customer_id: stripe_customer_id,
-      federation_owner: double('Account', email: billing_email, email_verified?: true),
+      federation_owner: double('Account', email: billing_email, mailbox_verified?: true),
     )
   end
 
@@ -82,7 +82,7 @@ RSpec.describe Onetime::CLI::BackfillStripeEmailHashCommand do
     end
 
     it 'clears a stale entry when the account has no mailbox proof' do
-      allow(org.federation_owner).to receive(:email_verified?).and_return(false)
+      allow(org.federation_owner).to receive(:mailbox_verified?).and_return(false)
       allow(stripe_customer).to receive(:metadata).and_return({ 'email_hash' => 'old' })
       command.send(:process_stripe_customer, org, 0, 1, stats, false, false)
       expect(Stripe::Customer).to have_received(:update).with(stripe_customer_id,
@@ -267,7 +267,7 @@ end
 RSpec.describe Onetime::CLI::BackfillEmailHashCommand do
   subject(:command) { described_class.new }
 
-  let(:owner) { double('Account', email_verified?: true, email: 'member@example.com') }
+  let(:owner) { double('Account', mailbox_verified?: true, email: 'member@example.com') }
   let(:org) { double('Organization', federation_owner: owner, subscription_federated?: false, email_hash: 'legacy', extid: 'org_test') }
   let(:stats) { { total: 0, updated: 0, skipped_no_email: 0, skipped_has_hash: 0, errors: [] } }
 

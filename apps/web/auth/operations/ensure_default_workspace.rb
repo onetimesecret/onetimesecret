@@ -130,8 +130,8 @@ module Auth
       #   next federated subscription webhook, which reads the plan from
       #   subscription metadata.
       # @param own_address_only [Boolean] When true, claim a pending federated
-      #   subscription only when the address the claim hashes (the workspace's
-      #   billing email, else its contact email) is the customer's own.
+      #   subscription only when the verified owner identity and effective
+      #   workspace billing address both match the confirmed mailbox.
       #
       #   Only the redeemed verification link sets it, through
       #   SetCustomerVerification.record_mailbox_proof (#4754 review, round
@@ -488,14 +488,14 @@ module Auth
         @require_verification || @customer.federation_claim_deferred?
       end
 
-      # Is email_hash the hash of the customer's own address? EmailHash
-      # normalizes before hashing, so the same address in another case
-      # matches, and an address that hashes to nothing matches nothing.
-      #
-      # @param email_hash [String] the hash the claim would look up
-      # @return [Boolean]
-      def own_address_hash?(email_hash)
-        Onetime::Utils::EmailHash.compute(@confirmed_email || @customer.email).to_s == email_hash
+      # Self-service confirmation authorizes the recorded mailbox. The live
+      # owner and the workspace billing address must both match that proof.
+      def claim_address_allowed?(org, email_hash)
+        return true unless @own_address_only || @confirmed_email
+
+        hashes = Onetime::Utils::EmailHash
+        hashes.compute(@confirmed_email || @customer.email) == email_hash &&
+          hashes.compute(org.billing_email) == email_hash
       end
 
       # Check for and apply pending federated subscription
@@ -603,16 +603,8 @@ module Auth
         email_hash = org.email_hash.to_s
         return false if email_hash.empty?
 
-        # Address gate (the redeemed verification link, #4754 review, round
-        # 3): that link proved the mailbox of the customer's own address, so
-        # the claim it runs may look up only that address's pending record,
-        # not the one for whatever billing email the owner set without proof
-        # (see #initialize). Checked once, here: #claim_under_federation_lock
-        # re-reads the workspace under the lock and gives up unless it still
-        # hashes to this value, so a billing email change that lands after
-        # the check cannot get through either. The pending record is left
-        # intact.
-        if (@own_address_only || @confirmed_email) && !own_address_hash?(email_hash)
+        # Repeat this check after reloading the workspace under the lock.
+        unless claim_address_allowed?(org, email_hash)
           auth_logger.info '[create-default-workspace] Federated subscription claim refused: ' \
                            'the workspace bills an address the verification did not prove',
             { org: org.extid, customer: @customer.extid }
@@ -669,6 +661,7 @@ module Auth
         org.billing_email ||= org.contact_email || @customer.email
         org.compute_email_hash!
         return false unless org.email_hash.to_s == email_hash
+        return false unless claim_address_allowed?(org, email_hash)
 
         # A local subscription linked since the first ownership check.
         return false if org.subscription_owner? || !org.stripe_subscription_id.to_s.empty?
