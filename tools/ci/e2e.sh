@@ -328,10 +328,13 @@ worker_check() {
 
 boot_server() {
   if [ "$profile" = tenant-connect ]; then
-    # The shim is in this process's environment and no other. bundle exec
-    # puts bundler/setup ahead of it in RUBYOPT, so its `require 'omniauth'`
-    # finds the locked gem.
-    RUBYOPT=-r./e2e/system/tenant_connect_test_boot.rb \
+    # The shim is in this process's environment and no other. bundler/setup
+    # is named ahead of it, so its `require 'omniauth'` finds the locked gem
+    # in every Ruby process that reads RUBYOPT. The first of those is
+    # `bundle` itself, which loads the shim before it has set anything up:
+    # with the gems in vendor/bundle and no GEM_HOME, the workflow's bare
+    # `-r<shim>` fails there with "cannot load such file -- omniauth".
+    RUBYOPT='-rbundler/setup -r./e2e/system/tenant_connect_test_boot.rb' \
       bundle exec bin/ots server --port="$APP_PORT" > "$SERVER_LOG" 2>&1 < /dev/null &
   else
     bin/ots server --port="$APP_PORT" > "$SERVER_LOG" 2>&1 < /dev/null &

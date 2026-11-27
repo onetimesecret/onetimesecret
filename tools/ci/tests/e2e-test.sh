@@ -503,8 +503,12 @@ assert_eq "the test environment: the boot shim refuses any other" yes "$(in_file
 protects "tenant-connect: the armed server, the two log lines, the seed, then the tenant-connect project"
 assert_eq "server (through bundle exec), seed (through bundle exec), Playwright" \
   "bundle ots bundle ruby pnpm " "$(order)"
-assert_contains "the shim is loaded into the server through RUBYOPT" \
-  "ots server --port=7143 | GEM_HOME=unset BUNDLE_APP_CONFIG=unset RUBYOPT=-r./e2e/system/tenant_connect_test_boot.rb RACK_ENV=test" "$CALLED"
+# bundler/setup comes first: `bundle` reads RUBYOPT too, and loads the shim
+# before it has put the locked gems on the load path.
+assert_contains "the shim is loaded into the server through RUBYOPT, after bundler/setup" \
+  "ots server --port=7143 | GEM_HOME=unset BUNDLE_APP_CONFIG=unset RUBYOPT=-rbundler/setup -r./e2e/system/tenant_connect_test_boot.rb RACK_ENV=test" "$CALLED"
+assert_contains "bundle itself starts with bundler/setup ahead of the shim" \
+  "RUBYOPT=-rbundler/setup -r./e2e/system/tenant_connect_test_boot.rb" "$(printf '%s\n' "$CALLED" | grep '^bundle exec bin/ots server')"
 assert_eq "the workflow names the same shim" yes \
   "$(in_file "$TENANT_WORKFLOW" 'RUBYOPT: -r./e2e/system/tenant_connect_test_boot.rb')"
 assert_eq "the workflow boots through bundle exec" yes \
