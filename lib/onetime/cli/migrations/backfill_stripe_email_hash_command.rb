@@ -33,6 +33,8 @@ module Onetime
         default: false,
         desc: 'Execute backfill (default is dry-run)'
 
+      option :reconcile_deleted, type: :string, desc: 'Reconcile one canceled Stripe subscription in this region'
+
       option :verbose,
         type: :boolean,
         default: false,
@@ -45,7 +47,7 @@ module Onetime
         aliases: ['h'],
         desc: 'Show help message'
 
-      def call(run: false, verbose: false, help: false, **)
+      def call(run: false, verbose: false, help: false, reconcile_deleted: nil, **)
         return show_usage_help if help
 
         boot_application!
@@ -55,6 +57,11 @@ module Onetime
 
         return unless verify_stripe_configured!
         return unless verify_federation_configured!
+
+        if reconcile_deleted
+          require 'billing/operations/reconcile_federated_deletion'
+          return puts Billing::Operations::ReconcileFederatedDeletion.call(reconcile_deleted, run: run)
+        end
 
         orgs_with_stripe = find_orgs_with_stripe
         return if orgs_with_stripe.empty?
@@ -223,6 +230,7 @@ module Onetime
 
           Options:
             --run                 Execute backfill (default is dry-run)
+            --reconcile-deleted ID    Check a rollout-window cancellation in this region
             --verbose, -v         Show detailed progress for each customer
             --help, -h            Show this help message
 

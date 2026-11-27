@@ -211,6 +211,33 @@ owns the logic, so the scheduled job and the manual command are one
 implementation. `backfill-secret-counts` over `SecretCountReconcileJob` is
 the reference example. Follow it for new commands.
 
+### Roll out verified-mailbox federation
+
+1. Record the UTC start time **before the first region deploys**. Deploy the
+   new readers in all regions before changing Stripe metadata.
+2. Preview `bin/ots migrations backfill-email-hash` in every region, then
+   run it with `--run`. Do the same for `backfill-stripe-email-hash` in
+   every region that owns Stripe customers. Resolve reported errors before
+   recording the UTC completion time.
+3. In Stripe Events, list **all** `customer.subscription.deleted` events
+   between those timestamps (inclusive), including successful deliveries.
+   Save their subscription IDs before Stripe's event retention expires.
+   An acknowledged deletion may have found neither a workspace nor a hash.
+4. For each ID, confirm no other customer for the same verified mailbox
+   has a continuing subscription; resolve ambiguous identities manually.
+   In **each receiving region**, using the originating Stripe account, run:
+
+   ```sh
+   bin/ots migrations backfill-stripe-email-hash --reconcile-deleted sub_ID
+   bin/ots migrations backfill-stripe-email-hash --reconcile-deleted sub_ID --run
+   ```
+
+   Review the preview count before applying. Zero is expected only where
+   there is no matching federated workspace. Investigate unexpected zeroes,
+   missing proof, or API errors; do not substitute the billing email. The
+   command checks current subscriptions and skips customers with a non-terminal
+   replacement. Verify affected workspaces now have free-tier entitlements.
+
 ### Roll out the v0.27 authorization fields
 
 1. On a copy of the target data, run `bin/ots migrations backfill-capabilities`.
