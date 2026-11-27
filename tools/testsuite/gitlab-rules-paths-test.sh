@@ -142,13 +142,15 @@ lane_rows() {
   ' "$RUBY_JOBS"
 }
 
-# The names of the rule sets under `.rules` in rules.yml.
-rule_set_names() {
-  awk '
-    /^[^ #]/ { inside = ($0 == ".rules:") }
-    inside && /^  [a-z-]+:$/ { sub(/^  /, ""); sub(/:$/, ""); print }
+# The names under a top-level key of rules.yml: the path lists of `.changes`,
+# the rule sets of `.rules`.
+block_names() { # <top-level key>
+  awk -v top="$1" '
+    /^[^ #]/ { inside = ($0 == top ":") }
+    inside && /^  [a-z0-9-]+:$/ { sub(/^  /, ""); sub(/:$/, ""); print }
   ' "$RULES"
 }
+rule_set_names() { block_names .rules; }
 
 # Every file GitLab reads jobs from: the root file and what it includes.
 ci_files() { printf '%s\n' "$ROOT_CONFIG" "${REPO_ROOT}"/.gitlab/ci/*.yml; }
@@ -225,15 +227,21 @@ assert_eq "rules.yml auth is auth-paths.yml without .github/ entries, /** rewrit
   "$(printf '%s\n' "$github_auth" | for_gitlab)" "$gitlab_auth"
 
 protects "no GitLab list ends a pattern in /**, and each fits one rules:changes"
+lists="$(block_names .changes)"
 for name in ci ruby typescript auth; do
+  assert_contains "rules.yml has the path list ${name}" "$name" "$lists"
+done
+# Every list, so one added for a new job is held to the same two limits.
+while read -r name; do
   gitlab="$(gitlab_list "$name")"
+  assert_at_least "rules.yml ${name} list extracted" 1 "$(count "$gitlab")" "patterns"
   assert_eq "rules.yml ${name} has no pattern ending in /**" "" \
     "$(printf '%s\n' "$gitlab" | grep '/\*\*$' || true)"
   n="$(count "$gitlab")"
   within=false
   [ "$n" -le 50 ] && within=true
   assert_eq "rules.yml ${name} has at most 50 patterns (it has ${n})" true "$within"
-done
+done <<< "$lists"
 
 protects "a change to the pipeline or the commands its jobs call selects the lane jobs (plan §4.4)"
 ci_list="$(gitlab_list ci)"
