@@ -16,13 +16,13 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# The header's Usage block: its first line and the indented command lines
-# that follow it, so a command added there is in the output without a line
-# count here.
+# The header's Usage block: its first line and the comment lines that follow
+# it, up to the first one with no text. A command added there is in the
+# output without a line count here.
 usage() {
   awk '
     /^# Usage:$/ { on = 1; print "Usage:"; next }
-    on && /^#   / { sub(/^# /, ""); print; next }
+    on && /^# +[^ ]/ { sub(/^# /, ""); print; next }
     on { exit }
   ' "${BASH_SOURCE[0]}"
 }

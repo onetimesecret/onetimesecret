@@ -218,6 +218,19 @@ jobs_without_rules() {
   ' "${files[@]}" | sort
 }
 
+# The jobs and templates that declare a `rules:` key of their own, outside
+# rules.yml and `workflow`.
+jobs_with_own_rules() {
+  local file
+  while read -r file; do
+    [ "$file" = "$RULES" ] && continue
+    awk "$AWK_TOP_KEY"'
+      /^[^ #-]/ { job = top_key($0); next }
+      /^  rules:[ \t]*(#.*)?$/ && job != "" && job != "workflow" { print job }
+    ' "$file"
+  done < <(ci_files) | sort
+}
+
 # `workflow:` in the root file, without comments: which pipelines exist and
 # which of them a later push cancels.
 workflow_block() {
@@ -349,30 +362,43 @@ protects "a rule entry without a condition matches every pipeline: only the alwa
 # An entry is a reference to a rule set or starts with a condition. A bare
 # `when:` added to a list, or to a rule set, would put the job in every merge
 # request and push pipeline whatever changed.
-entry_pattern='^(!reference \[\.rules, [a-z-]+\]|if: .+|changes:( .+)?|exists:( .+)?)$'
+entry_pattern='^(!reference \[\.rules, [a-z0-9-]+\]|if: .+|changes:( .+)?|exists:( .+)?)$'
 assert_eq "the always set is not-weekly, then every pipeline" "\
 !reference [.rules, not-weekly]
 when: on_success" "$(gitlab_block .rules always)"
+# A reference to always is the same catch-all, one step removed.
+always_ref='!reference [.rules, always]'
 while read -r name; do
   [ "$name" = always ] && continue
+  set_entries="$(gitlab_block .rules "$name")"
   while IFS= read -r entry; do
     assert_matches "rule set ${name}: entry has a condition" "$entry_pattern" "$entry"
-  done <<< "$(gitlab_block .rules "$name")"
+  done <<< "$set_entries"
+  assert_not_contains "rule set ${name} does not include always" "$always_ref" "$set_entries"
 done <<< "$sets"
+# One condition each: a second entry would widen or narrow every job that
+# uses the set.
+for name in not-weekly nightly-only weekly; do
+  assert_eq "rule set ${name} has one entry" 1 "$(count "$(gitlab_block .rules "$name")")"
+done
 entries="$(job_rule_entries)"
 assert_at_least "job rule entries found" 12 "$(count "$entries")" "entries"
+# A list this suite cannot read (written at another indentation, say) would
+# pass every check on its entries by having none.
+assert_eq "the entries of every rules list were read" "$(jobs_with_own_rules)" \
+  "$(printf '%s\n' "$entries" | cut -f1 | sort -u)"
 while IFS=$'\t' read -r job entry; do
   assert_matches "${job}: rule entry has a condition" "$entry_pattern" "$entry"
 done <<< "$entries"
-# The first entry of each job's rules, and how many entries it has.
+# The first entry of each job's rules.
 first_entries="$(printf '%s\n' "$entries" | awk -F'\t' '!($1 in seen) { seen[$1] = 1; print }')"
 while IFS=$'\t' read -r job entry; do
-  assert_matches "${job}: rules start with a rule set" '^!reference \[\.rules, [a-z-]+\]$' "$entry"
-  if [ "$entry" = '!reference [.rules, always]' ]; then
-    assert_eq "${job}: always is its only rule" 1 \
-      "$(printf '%s\n' "$entries" | awk -F'\t' -v job="$job" '$1 == job' | grep -c '')"
-  fi
+  assert_matches "${job}: rules start with a rule set" '^!reference \[\.rules, [a-z0-9-]+\]$' "$entry"
 done <<< "$first_entries"
+while read -r job; do
+  assert_eq "${job}: always is its only rule" 1 \
+    "$(printf '%s\n' "$entries" | awk -F'\t' -v job="$job" '$1 == job' | grep -c '')"
+done <<< "$(printf '%s\n' "$entries" | awk -F'\t' -v ref="$always_ref" '$2 == ref { print $1 }' | sort -u)"
 
 protects "the jobs with no selection of their own run in every pipeline but the weekly one, and the path-selected ones are kept out of it"
 first_entry_of() { printf '%s\n' "$first_entries" | awk -F'\t' -v job="$1" '$1 == job { print $2 }'; }
