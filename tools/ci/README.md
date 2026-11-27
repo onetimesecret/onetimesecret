@@ -22,8 +22,9 @@ $ bin/ci rubocop                # the options of ci.yml's ruby-lint job
 
 The install and boot lanes (`.gitlab/ci/smoke.yml`) each run one documented
 way to install or start the application, so they call `toolchain` and
-`docker up` and none of the commands above that prepare a checkout for a
-lane job:
+`docker up` and do not prepare the checkout as a lane job does. Two of
+them, `fresh-clone` and `devcontainer`, call `prepare checkout`, which
+changes directory modes and nothing else:
 
 ```console
 $ bin/ci compose-smoke simple   # a Docker quick start: simple, full, pinned or docker-run
