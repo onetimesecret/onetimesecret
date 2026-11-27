@@ -5,6 +5,9 @@
 # in merge request pipelines, before the merge, and on main and develop after
 # it; .gitlab/ci/rules.yml has the rule sets that select them.
 #
+# After the lanes: the host proxy wire check, the migration jobs (GitHub's
+# migration-tests.yml) and the nightly Ruby preview (ruby-4-preview.yml).
+#
 # A lane job runs the lane through tests/lanes/run with the services from
 # compose.test.yml, the same command and services as a local run. The daemon
 # for those services runs inside the job container (bin/ci docker up, plan
@@ -282,3 +285,77 @@ ruby-migration-concurrent-boot:
     expire_in: 3 days
     paths:
       - tmp/ci/
+
+# The Ruby preview: RuboCop and ten lane and overlay pairs under a Ruby newer
+# than .ruby-version, every night, to show what an upgrade would break.
+# GitHub's ruby-4-preview.yml. The jobs are the main ones with another image.
+#
+# The image, RUBY_PREVIEW_VERSION and the cache prefix name one Ruby version,
+# the one ruby-4-preview.yml pins; tools/testsuite/gitlab-ruby-extra-jobs-test.sh
+# fails when one of them differs. scripts/check-version-pins.sh reads the
+# first Ruby image in this file, which is .ruby-job's, so this one stays
+# below it.
+#
+# bin/ci ruby-preview pins the checkout to that version, checks that the
+# job's Ruby is that version, and then installs the bundle and runs RuboCop
+# or the lane. A failure of the install, of RuboCop or of the lane exits 90,
+# which allow_failure accepts: the job shows a warning and the pipeline
+# passes, where the GitHub step is continue-on-error and shows green. A
+# failed pin, another Ruby than the one named, and the lane runner's own
+# errors (64 to 78, for example an unreachable service) keep their exit
+# status and fail the pipeline.
+#
+# The preview has a cache prefix of its own. GitLab computes the key from
+# Gemfile.lock and .ruby-version as committed; the pin rewrites both only in
+# the job's checkout, so with the default prefix the preview's gems and the
+# default Ruby's would share one key.
+.ruby-preview:
+  image: ruby:4.0.2-bookworm@sha256:bde6f7100ce88cc06e074627ffb2916c0a055b806613729c72e84bc4fbf03be4
+  variables:
+    RUBY_PREVIEW_VERSION: '4.0.2'
+  cache:
+    key:
+      prefix: bundle-ruby-4.0.2-bookworm
+  rules:
+    - !reference [.rules, nightly-only]
+  allow_failure:
+    exit_codes: 90
+
+# RuboCop under the preview Ruby: the rubocop job with the preview image. It
+# writes the preview's bundle cache, also when RuboCop finds offenses, so
+# that the lanes below do not each install the whole bundle.
+ruby-preview-rubocop:
+  extends: [rubocop, .ruby-preview]
+  cache:
+    when: always
+  script:
+    - bin/ci ruby-preview $RUBY_PREVIEW_VERSION rubocop
+  artifacts:
+    expire_in: 7 days
+
+# The lanes of ruby-4-preview.yml, one job each; on GitHub the billing and
+# billing-integration lanes share a job. The bundle is installed by
+# bin/ci ruby-preview, after the pin, so bin/ci prepare leaves it out.
+#
+# The jobs take public/web/dist/ from this pipeline's frontend-build; on
+# GitHub the workflow builds its own. frontend-build runs in every scheduled,
+# web and API pipeline (nightly-lanes), and only those can set the schedule
+# input. No RSpec results are kept, as on GitHub: a report that counted them
+# would add the preview's suites to the main ones.
+ruby-preview-lanes:
+  extends: [.lane, .ruby-preview]
+  variables:
+    LANE_PREPARE_STEPS: checkout etc pnpm
+  parallel:
+    matrix:
+      - LANE: [unit, billing, billing-integration, simple, disabled]
+      - LANE: [full-sqlite, full-mfa, full-saml-platform, full-webauthn-verify]
+      - LANE: full-sqlite
+        LANE_OVERLAY: billing
+  script:
+    - bin/ci ruby-preview $RUBY_PREVIEW_VERSION lane $LANE $LANE_OVERLAY
+  artifacts:
+    paths:
+      - tmp/ci/
+      - tmp/lanes/*/*/app.log
+      - tmp/lanes/*/*/last.log

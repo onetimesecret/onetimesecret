@@ -365,7 +365,17 @@ ruby-billing-lanes full-sqlite billing -
 ruby-billing-lanes full-pg billing postgres
 ruby-billing-lanes full-pg-agnostic billing postgres
 ruby-migration-lanes migrations-sqlite - -
-ruby-migration-lanes migrations-pg - postgres" "$rows"
+ruby-migration-lanes migrations-pg - postgres
+ruby-preview-lanes unit - -
+ruby-preview-lanes billing - -
+ruby-preview-lanes billing-integration - -
+ruby-preview-lanes simple - -
+ruby-preview-lanes disabled - -
+ruby-preview-lanes full-sqlite - -
+ruby-preview-lanes full-mfa - -
+ruby-preview-lanes full-saml-platform - -
+ruby-preview-lanes full-webauthn-verify - -
+ruby-preview-lanes full-sqlite billing -" "$rows"
 
 protects "a lane gets postgres exactly when its env names the test PostgreSQL port"
 # compose.test.yml publishes PostgreSQL on 2154, and the lane runner's
