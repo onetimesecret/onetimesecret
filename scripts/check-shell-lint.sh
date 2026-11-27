@@ -72,6 +72,8 @@ STRICT_GLOBS=(
   "tools/testsuite/**/*.sh"
   "tools/ci/*.sh"
   "tools/ci/**/*.sh"
+  "tools/oci/*.sh"
+  "tools/oci/**/*.sh"
 )
 
 MODE="check"

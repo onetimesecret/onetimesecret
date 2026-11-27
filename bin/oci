@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+#
+# bin/oci — build the application image for testing, and run it in the
+# container jobs. `bin/oci --help` lists the commands.
+#
+# ADR-042: this shim finds the repository root, starts tools/oci/ and passes
+# arguments through. It has no business logic and parses nothing; the
+# commands live in tools/oci/oci.sh.
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+exec "${BASH:-bash}" "$ROOT/tools/oci/oci.sh" "$@"
