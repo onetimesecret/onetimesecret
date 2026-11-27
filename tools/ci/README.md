@@ -20,6 +20,13 @@ $ bin/ci prepare bundle         # one or more of: checkout, etc, bundle, pnpm
 $ bin/ci rubocop                # the options of ci.yml's ruby-lint job
 ```
 
+One command carries the steps of a job that is not a lane run, the
+concurrent-boot job of the migration tests:
+
+```console
+$ bin/ci concurrent-boot        # five boots at once against one auth database, then three in a row
+```
+
 The design is in `docs/planning/2026-1110-gitlab-ci-migration-plan.md`:
 §4.3 for the execution environment, §5 for this package. The package has
 only the commands a GitLab job calls today. The GitHub workflows still use
@@ -35,12 +42,14 @@ their composite actions.
 | `prepare [<step>...]` | refuses | the named steps, or all four: removes group and other write access from the checkout root and the directories above it where the job's user owns them, seeds `etc/`, rewrites the checkout's `.bundle/config` and installs gems, installs node modules |
 | `lane <lane> [<overlay>]` | runs the lane | runs the lane |
 | `rubocop` | runs RuboCop through the bundle | the same |
+| `concurrent-boot` | refuses | creates the database `onetime_auth_test_concurrent` in the test PostgreSQL and boots the application against it eight times |
 
 The refusals key on `GITLAB_CI=true`. `toolchain`, `prepare` and the daemon
 start mount filesystems, move cgroups, switch the iptables backend, install
 packages, change directory modes or rewrite `.bundle/config`. Each of those
 is harmless in a job container that is discarded afterwards, and harmful on
-a workstation.
+a workstation. `concurrent-boot` runs the auth migrations outside the lane
+runner, in the calling environment; its header says what that reaches.
 
 ## The checkout's modes
 
@@ -85,3 +94,6 @@ that does.
 covers dispatch, the refusals outside a GitLab job, and the commands that can
 run against stand-in `docker` and lane-runner executables. The daemon start
 and the installs run only in a GitLab job, which is where they are tested.
+
+`concurrent-boot-test.sh`, beside it, runs that command against stand-ins,
+with a boot that fails among the five.
