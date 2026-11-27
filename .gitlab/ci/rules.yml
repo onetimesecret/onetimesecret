@@ -123,13 +123,28 @@
     - 'e2e/playwright.config.ts'
     - 'compose.e2e.yml'
 
-# Rule sets for the Ruby jobs (.gitlab/ci/ruby.yml, .gitlab/ci/frontend.yml),
-# shared with !reference. docs/development/auth-ci.md describes the selection
-# these carry over from GitHub.
+# Rule sets, shared with !reference. A job's `rules:` starts with one of
+# them. docs/development/auth-ci.md describes the selection that the Ruby
+# sets carry over from GitHub.
+#
+# PIPELINE_SCHEDULE is the `schedule` input of .gitlab-ci.yml: `nightly` or
+# `weekly` in the pipeline of a schedule that sets it (or a manual run that
+# does), `none` in every other pipeline.
 .rules:
+  # The weekly pipeline runs the install and boot lanes and nothing else.
+  # rules:changes is true in a scheduled pipeline, so every set below that
+  # is not part of the weekly pipeline starts with this entry.
+  not-weekly:
+    - if: '$PIPELINE_SCHEDULE == "weekly"'
+      when: never
+  # A job with no selection of its own: every pipeline but the weekly one.
+  always:
+    - !reference [.rules, not-weekly]
+    - when: on_success
   # Every Ruby change, and a change to the pipeline: RuboCop and the lanes
   # that ran on every Ruby change on GitHub.
   ruby-lanes:
+    - !reference [.rules, not-weekly]
     - changes: !reference [.changes, ci]
     - changes: !reference [.changes, ruby]
   # Auth coverage. In a merge request: an auth path, or the ci:auth label
@@ -137,6 +152,7 @@
   # pipeline). After the merge, on main and develop: every Ruby change, so a
   # change to shared code that no auth path names still reaches these lanes.
   auth-lanes:
+    - !reference [.rules, not-weekly]
     - if: '$CI_MERGE_REQUEST_LABELS =~ /(^|,)ci:auth(,|$)/'
     - changes: !reference [.changes, ci]
     - changes: !reference [.changes, auth]
@@ -145,5 +161,20 @@
   # The billing configurations: scheduled, manual (web or API) and release
   # tag pipelines. No path selects them, as on GitHub.
   nightly-lanes:
+    - !reference [.rules, not-weekly]
     - if: '$CI_PIPELINE_SOURCE =~ /^(schedule|web|api)$/'
     - if: '$CI_COMMIT_TAG'
+  # The nightly pipeline and no other: not a tag, and not a manual run
+  # unless it sets the input.
+  nightly-only:
+    - if: '$PIPELINE_SCHEDULE == "nightly"'
+  # The weekly pipeline. A job in the weekly set follows this with a rule
+  # for merge requests that change its own paths:
+  #
+  #   - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  #     changes: !reference [.changes, <its list>]
+  #
+  # The `if` keeps the path rule out of nightly, tag and manual pipelines,
+  # where rules:changes is always true.
+  weekly:
+    - if: '$PIPELINE_SCHEDULE == "weekly"'

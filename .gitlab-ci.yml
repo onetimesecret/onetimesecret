@@ -7,14 +7,42 @@
 # through its merge request. A push to develop while develop is the source of
 # an open merge request (a promotion) creates no branch pipeline, so the merge
 # check reads the promotion's own merge request pipeline (§4.1).
+#
+# A pipeline schedule says which set it runs through the `schedule` input
+# (§4.1): schedule variables are pipeline variables, which this project does
+# not accept. A manual run can set the input too. Merge request, push and tag
+# pipelines cannot, and get the default.
+spec:
+  inputs:
+    schedule:
+      description: >-
+        The scheduled set to run: `nightly` (everything, with the billing
+        configurations and the Ruby preview) or `weekly` (the install and boot
+        lanes only). `none` is every other pipeline.
+      options: ['none', 'nightly', 'weekly']
+      default: 'none'
+---
+variables:
+  # An included file cannot read an input, so jobs test this variable
+  # (.gitlab/ci/rules.yml).
+  PIPELINE_SCHEDULE: $[[ inputs.schedule ]]
+
 workflow:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "develop" && $CI_OPEN_MERGE_REQUESTS'
       when: never
     - if: '$CI_PIPELINE_SOURCE == "push" && ($CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "develop")'
+    # A later push to the same ref does not cancel a release tag's pipeline
+    # or a scheduled one: the nightly is the only run of the billing
+    # configurations on a branch.
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_TAG =~ /^v/'
-    - if: '$CI_PIPELINE_SOURCE =~ /^(schedule|web|api)$/'
+      auto_cancel:
+        on_new_commit: none
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      auto_cancel:
+        on_new_commit: none
+    - if: '$CI_PIPELINE_SOURCE =~ /^(web|api)$/'
     - when: never
   auto_cancel:
     on_new_commit: interruptible
@@ -23,6 +51,8 @@ stages:
   - lint
   - build
   - test
+  - e2e
+  - smoke
 
 default:
   interruptible: true
@@ -42,6 +72,8 @@ typescript-pilot:
   needs: []
   timeout: 20m
   retry: 0
+  rules:
+    - !reference [.rules, always]
   variables:
     PILOT_RESOURCE_CLASS: saas-linux-medium-amd64
     PILOT_EXECUTOR: docker
