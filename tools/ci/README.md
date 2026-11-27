@@ -20,11 +20,13 @@ $ bin/ci prepare bundle         # one or more of: checkout, etc, bundle, pnpm
 $ bin/ci rubocop                # the options of ci.yml's ruby-lint job
 ```
 
-One command carries the steps of a job that is not a lane run, the
-concurrent-boot job of the migration tests:
+Two commands carry the steps of a job that is not a plain lane run: the
+concurrent-boot job of the migration tests, and the nightly Ruby preview.
 
 ```console
-$ bin/ci concurrent-boot        # five boots at once against one auth database, then three in a row
+$ bin/ci concurrent-boot                  # five boots at once against one auth database, then three in a row
+$ bin/ci ruby-preview 4.0.2 rubocop       # pin the checkout to that Ruby, install, run RuboCop
+$ bin/ci ruby-preview 4.0.2 lane full-sqlite billing
 ```
 
 The design is in `docs/planning/2026-1110-gitlab-ci-migration-plan.md`:
@@ -43,13 +45,15 @@ their composite actions.
 | `lane <lane> [<overlay>]` | runs the lane | runs the lane |
 | `rubocop` | runs RuboCop through the bundle | the same |
 | `concurrent-boot` | refuses | creates the database `onetime_auth_test_concurrent` in the test PostgreSQL and boots the application against it eight times |
+| `ruby-preview <version> ...` | refuses | rewrites `.ruby-version` and the Ruby in `Gemfile.lock`, installs the bundle, runs RuboCop or the lane |
 
 The refusals key on `GITLAB_CI=true`. `toolchain`, `prepare` and the daemon
 start mount filesystems, move cgroups, switch the iptables backend, install
 packages, change directory modes or rewrite `.bundle/config`. Each of those
 is harmless in a job container that is discarded afterwards, and harmful on
-a workstation. `concurrent-boot` runs the auth migrations outside the lane
-runner, in the calling environment; its header says what that reaches.
+a workstation. `ruby-preview` rewrites `.ruby-version` and `Gemfile.lock`.
+`concurrent-boot` runs the auth migrations outside the lane runner, in the
+calling environment; its header says what that reaches.
 
 ## The checkout's modes
 
@@ -82,6 +86,26 @@ installs into `vendor/bundle` and records that in the checkout's
 still has both variables and does not find those gems. `prepare`, `lane` and
 `rubocop` unset them; a new command that calls `bundle` has to as well.
 
+## The Ruby preview's exit status
+
+The preview jobs run RuboCop and ten lanes under a Ruby newer than
+`.ruby-version`. What they find has to show without failing the nightly
+pipeline, so the jobs allow one exit status (`allow_failure:exit_codes` in
+`.gitlab/ci/ruby.yml`) and show a warning for it. `bin/ci ruby-preview`
+decides which failures get that status:
+
+| What fails | Exit status | The job |
+|---|---|---|
+| the pin (`.github/scripts/pin-ruby-version.sh`) | the pin's | fails |
+| the job's Ruby is not `<version>` | 1 | fails |
+| `tests/lanes/run --list`, before a lane | the runner's | fails |
+| the bundle install, RuboCop, or the lane | 90 | warning |
+| the lane, with one of the lane runner's own errors (64 to 78) | the runner's | fails |
+
+A job that could fail with any status would also pass when its pin failed,
+having tested nothing under the preview Ruby. The line the command prints
+before it exits names the step and its status.
+
 ## The toolchain command
 
 `bin/ci toolchain` is a stand-in for the toolchain image (plan §4.3). A job
@@ -95,5 +119,6 @@ covers dispatch, the refusals outside a GitLab job, and the commands that can
 run against stand-in `docker` and lane-runner executables. The daemon start
 and the installs run only in a GitLab job, which is where they are tested.
 
-`concurrent-boot-test.sh`, beside it, runs that command against stand-ins,
-with a boot that fails among the five.
+`ruby-preview-test.sh` and `concurrent-boot-test.sh`, beside it, run those
+two commands against stand-ins: every exit status in the table above, and a
+boot that fails among the five.
