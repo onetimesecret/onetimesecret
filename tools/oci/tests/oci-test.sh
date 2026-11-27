@@ -378,6 +378,9 @@ assert_contains "the state is the State object, which has no environment" \
 assert_contains "the containers are removed after a failure" "docker rm -f oci-smoke-app oci-smoke-valkey" "$CALLED"
 run OCI_IMAGE_REF="$REF" STUB_HTTP=302 -- smoke
 assert_eq "a redirect is not readiness" 1 "$RC"
+# The endpoint test would fail on a redirect too, so the exit status alone
+# does not show that the wait refused it.
+assert_contains "a redirect is waited out like no answer" "in 30 attempts (last: HTTP 302)" "$OUT"
 run OCI_IMAGE_REF="$REF" STUB_HTTP='503 503 204 200' -- smoke
 assert_eq "a 2xx on the third attempt is readiness" 0 "$RC"
 assert_contains "the attempt count is reported" "ready after 3 attempt(s) (HTTP 204)" "$OUT"
@@ -486,8 +489,11 @@ run OCI_IMAGE_REF="$REF" STUB_HTTP='200 500' -- e2e simple
 assert_eq "a home page that is not 200 exits 1" 1 "$RC"
 assert_contains "the status is reported" "the home page answered HTTP 500, not 200" "$OUT"
 assert_eq "Playwright does not start" 0 "$(calls_of 'pnpm')"
-run OCI_IMAGE_REF="$REF" STUB_HTTP='200 204' -- e2e simple
+# With a report that would pass the gate, so only the health check can fail.
+run OCI_IMAGE_REF="$REF" STUB_REPORT="$CLEAN_REPORT" STUB_HTTP='200 204' -- e2e simple
 assert_eq "another 2xx is not the home page's 200" 1 "$RC"
+assert_contains "the other 2xx is reported" "the home page answered HTTP 204, not 200" "$OUT"
+assert_eq "Playwright does not start" 0 "$(calls_of 'pnpm')"
 run OCI_IMAGE_REF="$REF" STUB_BODY='<html></html>' -- e2e simple
 assert_eq "a home page without the bootstrap state exits 1" 1 "$RC"
 assert_contains "the reason is given" "does not contain __BOOTSTRAP_ME__" "$OUT"
