@@ -9,10 +9,13 @@
 #   - The build is the bake target `main` for linux/amd64 with the
 #     development version arguments of the GitHub test jobs
 #     (ALLOW_DEV_VERSION=true as in ci.yml's check-oci-image, VERSION=ci-test
-#     as in e2e.yml). docker/bake.hcl stays the owner of image names: the
-#     staging reference replaces the target's tags on the command line
-#     (`--set main.tags=`), so the file needs no mode for it and the publish
-#     workflow's use of the file is unchanged.
+#     as in e2e.yml). check-oci-image itself passes no VERSION, so the image
+#     it boots keeps the placeholder version of package.json; container
+#     validation here boots the one image, with ci-test. docker/bake.hcl
+#     stays the owner of image names: the staging reference replaces the
+#     target's tags on the command line (`--set main.tags=`), so the file
+#     needs no mode for it and the publish workflow's use of the file is
+#     unchanged.
 #   - OCI_PLATFORM names another single platform. No pipeline sets it. It is
 #     for a run on a machine of another architecture, such as a job started
 #     with glci on an arm64 workstation, where linux/amd64 would be built

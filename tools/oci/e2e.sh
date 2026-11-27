@@ -197,8 +197,11 @@ run_playwright() {
   TEST_USER_PASSWORD="$(openssl rand -base64 24)"
   export TEST_USER_EMAIL TEST_USER_PASSWORD
   export PLAYWRIGHT_BASE_URL="$BASE_URL" CI=true
+  # The container's secrets are in this shell's environment, which is how
+  # `docker run -e NAME` got them. Playwright and the browsers it starts do
+  # not get them: on GitHub they are in another step's environment.
   # The trailing slash matters: a command-line filter matches part of a path.
-  pnpm test:playwright "$SUITE"
+  env -u SECRET -u ACCOUNT_ID_SECRET -u AUTH_SECRET pnpm test:playwright "$SUITE"
 }
 
 junit_report() {

@@ -150,6 +150,8 @@ case "${1:-}" in
   test:playwright)
     printf 'playwright-env base=%s ci=%s email=%s password=%s cwd=%s\n' "${PLAYWRIGHT_BASE_URL:-}" \
       "${CI:-}" "${TEST_USER_EMAIL:-}" "${TEST_USER_PASSWORD:+set}" "$PWD" >> "$STUB_CALLS"
+    printf 'playwright-secrets %s%s%s\n' "${SECRET:+SECRET }" "${ACCOUNT_ID_SECRET:+ACCOUNT_ID_SECRET }" \
+      "${AUTH_SECRET:+AUTH_SECRET }" >> "$STUB_CALLS"
     if [ -n "${STUB_REPORT:-}" ]; then
       mkdir -p e2e/test-results
       printf '%s\n' "$STUB_REPORT" > e2e/test-results/results.json
@@ -418,6 +420,9 @@ assert_contains "the simple lane runs e2e/all/" "pnpm test:playwright e2e/all/" 
 assert_eq "the simple lane does not look for an authdb" 0 "$(calls_of 'docker exec oci-e2e-app test -f')"
 run OCI_IMAGE_REF="$REF" STUB_REPORT="$CLEAN_REPORT" -- e2e full
 assert_eq "the full lane exits 0" 0 "$RC"
+# The full lane generates all three. They are for the container.
+assert_eq "Playwright's environment has none of the container's secrets" "playwright-secrets " \
+  "$(printf '%s\n' "$CALLED" | grep '^playwright-secrets')"
 assert_contains "the full lane's container" \
   "${APP_RUN} ${BASE_ENV} -e AUTHENTICATION_MODE=full -e AUTH_DATABASE_URL=sqlite://data/auth.db -e ACCOUNT_ID_SECRET -e AUTH_SECRET -e AUTH_VERIFY_ACCOUNT_ENABLED=false -e CREATE_ACCOUNT_RATE_LIMIT_ENABLED=false -e ENABLE_ORGS=true ${REF}" "$CALLED"
 for name in SECRET ACCOUNT_ID_SECRET AUTH_SECRET; do

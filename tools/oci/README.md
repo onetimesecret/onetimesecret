@@ -57,9 +57,10 @@ from a GitHub checkout of the same commit does not.
 ## Registry cleanup
 
 Every pipeline that builds leaves one tag, and nothing in this repository
-removes it. That is the work of the project's cleanup policy (Settings,
-Packages and registries, Container registry), a project setting, with the
-values below. The `pipeline-` prefix exists so that the policy's pattern
+removes it. Removing them is the work of the project's cleanup policy
+(Settings, Packages and registries, Container registry), a project setting
+that a maintainer enables with the values below; until then the tags
+accumulate. The `pipeline-` prefix exists so that the policy's pattern
 matches these tags and no other image the project keeps in its registry:
 
 | Setting | Value |
