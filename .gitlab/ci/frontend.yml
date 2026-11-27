@@ -10,7 +10,8 @@
 #   validate-register      .github/workflows/validate-register.yml
 #   resolved-derive-gate   .github/workflows/resolved-derive-gate.yml
 #
-# The TypeScript unit tests are the typescript-pilot job in .gitlab-ci.yml.
+# The TypeScript unit tests are the typescript-pilot job in .gitlab-ci.yml,
+# which takes the same rule set as typescript-lint.
 
 # The frontend build (plan §4.6): one job per pipeline, whose
 # public/web/dist/ the Ruby lanes take as an artifact. GitHub's build-assets

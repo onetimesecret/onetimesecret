@@ -402,12 +402,19 @@ done <<< "$(printf '%s\n' "$entries" | awk -F'\t' -v ref="$always_ref" '$2 == re
 
 protects "the jobs with no selection of their own run in every pipeline but the weekly one, and the path-selected ones are kept out of it"
 first_entry_of() { printf '%s\n' "$first_entries" | awk -F'\t' -v job="$1" '$1 == job { print $2 }'; }
-for job in typescript-pilot .lint-python bundler-audit; do
+for job in .lint-python bundler-audit; do
   assert_eq "${job} uses always" '!reference [.rules, always]' "$(first_entry_of "$job")"
 done
 for job in compose-quick-start smoke-lane; do
   assert_eq "${job} starts with not-weekly" '!reference [.rules, not-weekly]' "$(first_entry_of "$job")"
 done
+
+protects "the Vitest job is selected as GitHub's typescript-unit job is: a change to Ruby or to documents alone does not run it"
+# It is the longest job a documents-only merge request would run, and it runs
+# on a medium runner.
+assert_eq "typescript-pilot's rules are the typescript-checks set and nothing else" \
+  '!reference [.rules, typescript-checks]' \
+  "$(printf '%s\n' "$entries" | awk -F'\t' '$1 == "typescript-pilot" { print $2 }')"
 
 protects "which pipelines exist, and that a later push cancels neither a release tag's pipeline nor a scheduled one"
 # The nightly is the only run of the billing configurations on a branch, and
