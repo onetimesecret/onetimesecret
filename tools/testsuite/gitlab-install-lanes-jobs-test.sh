@@ -134,7 +134,9 @@ protects "a change to smoke.yml or to a command a lane calls runs the lanes, and
 # On GitHub a change to one workflow ran no other install workflow. The whole
 # `ci` list here would run these ten jobs, the longest in the pipeline, for a
 # change to a lint job.
-called="$(grep -oE 'bin/ci [a-z0-9-]+' "$SMOKE" | awk '{ print "tools/ci/" $2 ".sh" }' | sort -u)"
+# Commands, not comments: a comment that names another bin/ci command would
+# otherwise ask for its file in the list.
+called="$(grep -v '^ *#' "$SMOKE" | grep -oE 'bin/ci [a-z0-9-]+' | awk '{ print "tools/ci/" $2 ".sh" }' | sort -u)"
 assert_at_least "commands the lanes call through bin/ci" 5 "$(count "$called")" "commands"
 assert_eq "install-lanes is smoke.yml and the commands its jobs call" \
   "$(printf '%s\n%s\n' '.gitlab/ci/smoke.yml' "$called" | sort)" "$(gitlab_list install-lanes | sort)"

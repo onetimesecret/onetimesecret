@@ -241,8 +241,10 @@
   # change to one workflow ran no other install workflow, and these are the
   # longest jobs in the pipeline, so a change to another job's definition
   # does not select them; the weekly pipeline runs them whatever changed.
-  # bin/ci, its dispatcher and lib.sh are left out: every job calls them, so
-  # a defect there fails jobs in each pipeline.
+  # bin/ci, its dispatcher (ci.sh) and lib.sh are left out: every job calls
+  # them, so most defects there fail jobs in each pipeline. One that only
+  # these commands meet, such as a dispatch line of theirs, shows in the
+  # weekly pipeline.
   install-lanes:
     - .gitlab/ci/smoke.yml
     - tools/ci/toolchain.sh
