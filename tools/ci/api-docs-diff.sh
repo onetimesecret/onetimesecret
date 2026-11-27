@@ -48,6 +48,12 @@ set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 [ "$#" -eq 0 ] || ci_usage_error "usage: bin/ci api-docs-diff"
+
+# The comparison is the CLI's tokenless one. With a token and a documentation
+# id in its environment, `bump diff` instead signs in and creates a version in
+# that hub from the merge request's documents. No such variable exists in the
+# project; this keeps one that is added later for the deploy out of here.
+unset BUMP_TOKEN BUMP_ID BUMP_HUB_ID BUMP_BRANCH_NAME
 base="${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}"
 [ -n "$base" ] ||
   ci_die "api-docs-diff compares a merge request with its base commit, and CI_MERGE_REQUEST_DIFF_BASE_SHA is empty"

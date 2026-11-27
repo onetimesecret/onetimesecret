@@ -116,11 +116,13 @@ i18n-validate:
 # the workflow, so only content can fail it.
 #
 # The scan covers every governed locale in the weekly pipeline, on a push to
-# main or develop and in a manual run. In a merge request it covers the
-# locales whose content the merge request changes, and every locale when the
-# merge request changes this file or the command, where the pins and the scan
-# are defined (the workflow does the same for a change to its own file). The
-# scan reads the merge request's diff, so the clone has full history.
+# main or develop, and in tag, nightly and manual pipelines, where
+# rules:changes is always true (the workflow has no tag or nightly run). In
+# a merge request it covers the locales whose content the merge request
+# changes, and every locale when the merge request changes this file or the
+# command, where the pins and the scan are defined (the workflow does the
+# same for a change to its own file). The scan reads the merge request's
+# diff, so the clone has full history.
 validate-register:
   extends: .register-gate
   rules:

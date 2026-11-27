@@ -79,6 +79,8 @@ STUB
 cat > "${STUBS}/bump" << 'STUB'
 #!/usr/bin/env bash
 printf 'bump %s\n' "$*" >> "$STUB_CALLS"
+printf 'token=%s id=%s hub=%s branch=%s\n' "${BUMP_TOKEN-unset}" "${BUMP_ID-unset}" \
+  "${BUMP_HUB_ID-unset}" "${BUMP_BRANCH_NAME-unset}" >> "${STUB_CALLS}.env"
 name="$(basename "$3")"
 if [ -f "${STUB_BUMP_DIR}/${name}.out" ]; then
   cat "${STUB_BUMP_DIR}/${name}.out"
@@ -159,6 +161,14 @@ pnpm [base] run openapi:generate -- --force
 bump diff tmp/api-docs-diff/base/openapi.v1.json generated/openapi/openapi.v1.json --fail-on-breaking
 bump diff tmp/api-docs-diff/base/openapi.v2.json generated/openapi/openapi.v2.json --fail-on-breaking" "$CALLED"
 assert_not_contains "no token and no documentation id reach bump" "--token" "$CALLED"
+# With a token and an id in its environment the CLI signs in and creates a
+# version in that hub, whatever its arguments say.
+: > "${CALLS}.env"
+run "${mr[@]}" BUMP_TOKEN=t BUMP_ID=doc BUMP_HUB_ID=hub BUMP_BRANCH_NAME=b -- api-docs-diff
+assert_eq "bump's environment has no token, id, hub or branch, even when the job's has" \
+  "token=unset id=unset hub=unset branch=unset" "$(sort -u "${CALLS}.env")"
+bump_reset
+run "${mr[@]}" -- api-docs-diff
 assert_not_contains "no documentation id reaches bump" "--doc" "$CALLED"
 assert_eq "the base document is the base commit's" '{"doc": "v1", "at": "base"}' \
   "$(cat "${APP}/tmp/api-docs-diff/base/openapi.v1.json")"

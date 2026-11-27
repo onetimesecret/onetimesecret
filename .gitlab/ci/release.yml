@@ -36,6 +36,11 @@ api-docs-diff:
   timeout: 15m
   # No gems are installed here, so the bundle cache is not restored.
   cache: []
+  # The comparison is made by Bump.sh, four requests per run. One retry
+  # covers an outage or a timeout there, which fails the job by design.
+  retry:
+    max: 1
+    when: script_failure
   rules:
     - !reference [.rules, api-docs-diff]
   variables:
