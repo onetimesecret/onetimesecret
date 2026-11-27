@@ -110,11 +110,11 @@ gh workflow run build-and-publish-oci-images.yml \
 - Replace `<branch>` with the branch to build.
 - Dispatch is not gated. A release tag's build waits for GitLab's pipeline
   for that tag (see "Inspecting CI runs" below).
-- If GitLab's pipeline for a tag did not succeed and cannot (a tagged
-  commit with `[skip ci]` in its message has a skipped pipeline), nothing
-  publishes for that tag automatically. Publish it by dispatching on the
-  tag with `--ref v1.0.0 --field registry_target=public` (dispatch defaults
-  to `custom`); that build also moves the `dev` tag.
+- If GitLab's pipeline for a tag did not succeed and cannot, or the
+  tagged commit's message contains `[skip ci]` (GitHub then starts no push
+  workflow), nothing publishes for that tag automatically. Publish it by
+  dispatching on the tag with `--ref v1.0.0 --field registry_target=public`
+  (dispatch defaults to `custom`); that build also moves the `dev` tag.
 - `registry_target=custom` avoids publishing to public registries
 - The pre-build audit step prints the resolved bake config
 - The post-build audit step pulls the image via podman and checks the version

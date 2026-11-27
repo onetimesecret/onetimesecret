@@ -268,8 +268,10 @@ jobs:
           ref: ${{ inputs.source_branch || github.ref }}
           fetch-depth: 0
 
-      # A tag moved between the two jobs would be built without its pipeline
-      # having been checked.
+      # Ties the build to the commit whose pipeline the gate checked. The
+      # checkout above already fails when the tag no longer points at the
+      # commit of the push; this also fails when the gate handed over no
+      # commit at all.
       - name: Assert the commit under build is the one the gate checked
         if: github.event_name == 'push'
         env:

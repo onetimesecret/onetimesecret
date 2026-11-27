@@ -124,7 +124,8 @@ status=''
 url=''
 while :; do
   if id="$(newest_pipeline_id)" && [ -n "$id" ]; then
-    if line="$(pipeline_status "$id")"; then
+    # An empty answer is no answer: jq prints nothing for an empty body.
+    if line="$(pipeline_status "$id")" && [ -n "$line" ]; then
       seen=true
       IFS=$'\t' read -r status url <<< "$line"
       echo "Pipeline ${id}: ${status} (${waited}s) ${url}"

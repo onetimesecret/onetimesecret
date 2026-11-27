@@ -777,7 +777,10 @@ that keeps failing all end without a publish
 `publish-oci` job of `ci.yml`, which called the image workflow after
 `ci-verdict` succeeded on GitHub. The gate is as wide as the tag pipeline:
 every job GitLab runs for a tag has to pass, the billing configurations
-among them. A tag cut from a branch whose image workflow has no gate job
+among them. `ci-verdict` also required `typescript-lint`, `i18n-validate`,
+`host-proxy-wire` and `check-oci-image`; a release is gated on each of
+those from the commit that adds its GitLab job (Phase 3 lists what has
+none). A tag cut from a branch whose image workflow has no gate job
 (`rel/0.26`) publishes ungated, because a tag push runs the workflow file at
 the tagged commit.
 

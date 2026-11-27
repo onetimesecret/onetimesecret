@@ -325,6 +325,23 @@ assert_contains "GATE-15: an HTTP error fails the request" "--fail" "$first_call
 assert_not_contains "GATE-15: no token is sent" "TOKEN" "$(cat "$WORK/run/calls.log")"
 assert_not_contains "GATE-15: no header is sent" "--header" "$(cat "$WORK/run/calls.log")"
 
+protects "the values the workflow leaves to the script: gitlab.com, a 10 minute wait for the pipeline to exist, 30 seconds between requests"
+# The workflow sets only the project, the tag and the commit, so these
+# defaults are what a release runs with.
+scenario
+respond list '[]'
+out="$(env -i PATH="$WORK/stubs:$PATH" GATE_TEST_DIR="$WORK/run" \
+  GATE_REF="$REF" GATE_SHA="$SHA" GITLAB_PROJECT_ID="$PROJECT" bash "$SCRIPT" 2>&1)"
+assert_eq "GATE-17: exit" 1 "$?"
+assert_contains "GATE-17: asks gitlab.com" \
+  "https://gitlab.com/api/v4/projects/${PROJECT}/pipelines" "$(head -n 1 "$WORK/run/calls.log")"
+assert_contains "GATE-17: gives up on a missing pipeline after 600s" "within 600s" "$out"
+assert_eq "GATE-17: 20 pauses of 30 seconds" "20 30" \
+  "$(pauses) $(sort -u "$WORK/run/sleeps.log")"
+# shellcheck disable=SC2016 # the script's own line, matched as written
+assert_contains "the finish limit defaults to 90 minutes" \
+  'GATE_TIMEOUT_SECONDS="${GATE_TIMEOUT_SECONDS:-5400}"' "$(cat "$SCRIPT")"
+
 protects "a missing or malformed value stops the gate before any request"
 while IFS='|' read -r label override; do
   scenario
@@ -382,7 +399,19 @@ assert_eq "no job in the workflow sets continue-on-error at job level" "" \
 protects "the gate step runs for every tag push and runs the gate script"
 gate_step="$(printf '%s\n' "$gate_job" | awk '/^      - name: Require GitLab/ { on = 1 } on')"
 assert_contains "the gate step runs on push events" "        if: github.event_name == 'push'" "$gate_step"
-assert_contains "the gate step runs the script" "          ./.github/scripts/gitlab-pipeline-gate.sh" "$gate_step"
+# The whole command, so that nothing after the script (`|| true`, a second
+# command) can turn its failure into a pass.
+assert_eq "the gate step's command is the script and nothing after it" "\
+        run: |
+          GATE_SHA=\"\$(git rev-parse --verify 'HEAD^{commit}')\"
+          export GATE_SHA
+          ./.github/scripts/gitlab-pipeline-gate.sh" \
+  "$(printf '%s\n' "$gate_step" | awk '/^        run: \|$/ { on = 1 } on && NF')"
+# A condition that skipped this job on a tag push would skip the build with
+# it, and no release would publish.
+assert_eq "the gate job runs on every event in this repository" \
+  "    if: github.repository == 'onetimesecret/onetimesecret'" \
+  "$(printf '%s\n' "$gate_job" | grep '^    if:')"
 assert_not_contains "the gate step cannot be ignored" "continue-on-error" "$gate_job"
 # shellcheck disable=SC2016 # GitHub expressions, matched as the workflow writes them
 {
@@ -390,8 +419,6 @@ assert_not_contains "the gate step cannot be ignored" "continue-on-error" "$gate
   assert_contains "the gate hands the checked commit to the build job" \
     '      sha: ${{ steps.gate.outputs.sha }}' "$gate_job"
 }
-assert_contains "the gate asks about the commit it checked out" \
-  "          GATE_SHA=\"\$(git rev-parse --verify 'HEAD^{commit}')\"" "$gate_step"
 # The id of gitlab.com/onetimesecret/onetimesecret. Another project's green
 # pipeline for a tag of the same name would pass the gate.
 assert_contains "the gate asks the onetimesecret project" "          GITLAB_PROJECT_ID: '88874403'" "$gate_step"
