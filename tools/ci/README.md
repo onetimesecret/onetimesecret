@@ -52,6 +52,17 @@ $ bin/ci e2e full-auth          # or simple-auth, tenant-connect, visual
 $ bin/ci secrets tmp/e2e.env    # six random test secrets, appended as NAME=value
 $ bin/ci wait-http http://localhost:7143/ --contains __BOOTSTRAP_ME__ --attempts 60
 $ bin/ci flaky-gate             # fails when a Playwright test passed only on a retry
+The install and boot lanes (`.gitlab/ci/smoke.yml`) each run one documented
+way to install or start the application, so they call `toolchain` and
+`docker up` and do not prepare the checkout as a lane job does. Two of
+them, `fresh-clone` and `devcontainer`, call `prepare checkout`, which
+changes directory modes and nothing else:
+
+```console
+$ bin/ci compose-smoke simple   # a Docker quick start: simple, full, pinned or docker-run
+$ bin/ci fresh-clone            # the contributor path, from bin/setup to a clean tree
+$ bin/ci bash32-gate            # the install scripts parse under bash 3.2
+$ bin/ci devcontainer           # build the devcontainer and run its test lane
 ```
 
 The design is in `docs/planning/2026-1110-gitlab-ci-migration-plan.md`:
@@ -81,6 +92,10 @@ their composite actions.
 | `wait-http <url> [...]` | requests the URL until it answers | the same |
 | `flaky-gate [<report>]` | reads the Playwright JSON report | the same |
 | `e2e <profile>` | boots the application on port 7143 and runs the suite | the same |
+| `compose-smoke <stack>` | refuses | brings the stack up as its documentation does and checks it answers; exits 110, which the job shows as a warning, when the image the stack pins is not published yet |
+| `fresh-clone` | refuses | runs `bin/setup`, its doctor, `bin/setup --test`, the unit and browser lanes and Vitest in the checkout, then requires a clean `git status` |
+| `bash32-gate` | runs `bash -n` over the install scripts in a `bash:3.2` container | the same |
+| `devcontainer` | refuses | builds the devcontainer with the devcontainer CLI as a non-root user and runs its test lane |
 
 The refusals key on `GITLAB_CI=true`. `toolchain`, `prepare` and the daemon
 start mount filesystems, move cgroups, switch the iptables backend, install

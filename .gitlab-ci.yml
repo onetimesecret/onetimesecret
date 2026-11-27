@@ -66,6 +66,7 @@ include:
   - local: .gitlab/ci/release.yml
   - local: .gitlab/ci/images.yml
   - local: .gitlab/ci/e2e.yml
+  - local: .gitlab/ci/smoke.yml
 
 # TypeScript unit tests and test type checking, from the pilot
 # (ci/typescript-pilot/). Its replacement is frontend.yml (plan Phase 2).
