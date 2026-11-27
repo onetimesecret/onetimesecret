@@ -20,6 +20,18 @@ $ bin/ci prepare bundle         # one or more of: checkout, etc, bundle, pnpm
 $ bin/ci rubocop                # the options of ci.yml's ruby-lint job
 ```
 
+The install and boot lanes (`.gitlab/ci/smoke.yml`) each run one documented
+way to install or start the application, so they call `toolchain` and
+`docker up` and none of the commands above that prepare a checkout for a
+lane job:
+
+```console
+$ bin/ci compose-smoke simple   # a Docker quick start: simple, full, pinned or docker-run
+$ bin/ci fresh-clone            # the contributor path, from bin/setup to a clean tree
+$ bin/ci bash32-gate            # the install scripts parse under bash 3.2
+$ bin/ci devcontainer           # build the devcontainer and run its test lane
+```
+
 The design is in `docs/planning/2026-1110-gitlab-ci-migration-plan.md`:
 §4.3 for the execution environment, §5 for this package. The package has
 only the commands a GitLab job calls today. The GitHub workflows still use
@@ -35,6 +47,10 @@ their composite actions.
 | `prepare [<step>...]` | refuses | the named steps, or all four: removes group and other write access from the checkout root and the directories above it where the job's user owns them, seeds `etc/`, rewrites the checkout's `.bundle/config` and installs gems, installs node modules |
 | `lane <lane> [<overlay>]` | runs the lane | runs the lane |
 | `rubocop` | runs RuboCop through the bundle | the same |
+| `compose-smoke <stack>` | refuses | brings the stack up as its documentation does and checks it answers; exits 110, which the job shows as a warning, when the image the stack pins is not published yet |
+| `fresh-clone` | refuses | runs `bin/setup`, its doctor, `bin/setup --test`, the unit and browser lanes and Vitest in the checkout, then requires a clean `git status` |
+| `bash32-gate` | runs `bash -n` over the install scripts in a `bash:3.2` container | the same |
+| `devcontainer` | refuses | builds the devcontainer with the devcontainer CLI as a non-root user and runs its test lane |
 
 The refusals key on `GITLAB_CI=true`. `toolchain`, `prepare` and the daemon
 start mount filesystems, move cgroups, switch the iptables backend, install
