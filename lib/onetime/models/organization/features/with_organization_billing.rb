@@ -150,7 +150,7 @@ module Onetime
 
             # Filter to only those without stripe_customer_id (not owners)
             all_matching.select do |org|
-              org.stripe_customer_id.to_s.empty? && Onetime::Utils::EmailHash.for_account(org.owner) == email_hash
+              org.stripe_customer_id.to_s.empty? && Onetime::Utils::EmailHash.for_account(org.federation_owner) == email_hash
             end
           end
 
@@ -312,7 +312,7 @@ module Onetime
           # @raise [Onetime::Problem] If FEDERATION_SECRET is not configured
           #
           def compute_email_hash!
-            self.email_hash           = Onetime::Utils::EmailHash.for_account(owner)
+            self.email_hash           = Onetime::Utils::EmailHash.for_account(federation_owner)
             self.email_hash_synced_at = Time.now.utc.strftime('%Y-%m-%d@%H:%MZ')
             email_hash
           end

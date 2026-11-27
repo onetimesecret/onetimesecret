@@ -124,8 +124,8 @@ module Onetime
         begin
           customer = Stripe::Customer.retrieve(org.stripe_customer_id)
 
-          email_hash = Onetime::Utils::EmailHash.for_account(org.owner)
-          update = Onetime::Utils::EmailHash.customer_metadata_update(customer.metadata, email_hash)
+          email_hash = Onetime::Utils::EmailHash.for_account(org.federation_owner)
+          update     = Onetime::Utils::EmailHash.customer_metadata_update(customer.metadata, email_hash)
           unless update
             stats[email_hash ? :skipped_has_hash : :skipped_no_email] += 1
             return

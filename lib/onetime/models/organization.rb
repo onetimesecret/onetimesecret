@@ -151,6 +151,12 @@ module Onetime
       Onetime::Customer.load(owner_id) if owner_id
     end
 
+    # Federation requires an unambiguous live owner; owner_id is not authority.
+    def federation_owner
+      owners = OrganizationMembership.active_for_org(self).select(&:owner?)
+      owners.first.customer if owners.one?
+    end
+
     def owner?(customer)
       return false unless customer
 

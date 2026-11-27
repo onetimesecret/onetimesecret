@@ -15,6 +15,40 @@ require_relative '../../../../../apps/web/billing/lib/plan_validator'
 require_relative '../../../../../apps/web/billing/operations/apply_subscription_to_org'
 
 RSpec.describe 'WithOrganizationBilling', :billing do
+  describe 'federation identity' do
+    let(:org) { Onetime::Organization.new(owner_id: 'former') }
+    let(:former) { instance_double(Onetime::Customer, mailbox_verified?: true, email: 'former@example.com') }
+    let(:current) { instance_double(Onetime::Customer, mailbox_verified?: true, email: 'current@example.com') }
+    let(:membership) { instance_double(Onetime::OrganizationMembership, owner?: true, customer: current) }
+    let(:hashes) { Onetime::Utils::EmailHash }
+
+    before do
+      allow(Onetime::Customer).to receive(:load).with('former').and_return(former)
+      allow(Onetime::OrganizationMembership).to receive(:active_for_org).with(org).and_return([membership])
+      allow(Onetime::Organization).to receive(:find_all_by_email_hash).and_return([org])
+      allow(hashes).to receive(:fetch_secret).and_return('federation-owner-spec')
+    end
+
+    it 'computes and matches only the live owner even when the deprecated owner has mailbox proof' do
+      expect(org.owner).to eq(former)
+      expect(org.compute_email_hash!).to eq(hashes.for_account(current))
+      expect(Onetime::Organization.find_federated_by_email_hash(hashes.for_account(former))).to be_empty
+      expect(Onetime::Organization.find_federated_by_email_hash(hashes.for_account(current))).to eq([org])
+    end
+
+    it 'does not fall back to the deprecated owner when no active member is an owner' do
+      allow(membership).to receive(:owner?).and_return(false)
+      expect(org.compute_email_hash!).to be_nil
+      expect(Onetime::Organization.find_federated_by_email_hash(hashes.for_account(former))).to be_empty
+    end
+
+    it 'rejects ambiguous ownership' do
+      other = instance_double(Onetime::OrganizationMembership, owner?: true, customer: former)
+      allow(Onetime::OrganizationMembership).to receive(:active_for_org).with(org).and_return([membership, other])
+      expect(org.federation_owner).to be_nil
+    end
+  end
+
   # The predicate harness: the smallest object the status predicates read.
   # Shared by #paid?, #complimentary?, #billing_live? and the divergence
   # block, so there is one definition of "an org, as far as billing status is
