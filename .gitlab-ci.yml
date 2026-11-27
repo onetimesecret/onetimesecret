@@ -24,7 +24,8 @@ spec:
 ---
 variables:
   # An included file cannot read an input, so jobs test this variable
-  # (.gitlab/ci/rules.yml).
+  # (.gitlab/ci/rules.yml). A project or group CI/CD variable of the same
+  # name would take precedence over it; none exists.
   PIPELINE_SCHEDULE: $[[ inputs.schedule ]]
 
 workflow:
