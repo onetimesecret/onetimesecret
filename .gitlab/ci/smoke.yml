@@ -22,9 +22,9 @@
 # What they start from. A GitHub runner has Docker, git and curl, and the
 # workflows add Ruby, Node, pnpm and Python with setup actions. Here the job
 # image has Ruby and git, and `bin/ci toolchain` installs Node, pnpm, python3
-# and the Docker engine: the same prerequisites, none of them something the
-# path under test is meant to provide. The comment on each job says what its
-# path provides. Python is Debian's 3.11, where the workflows install 3.14.
+# and the Docker engine. It also installs libsodium23, the runtime rbnacl
+# needs for a host install. The comment on each job says what its path
+# provides. Python is Debian's 3.11, where the workflows install 3.14.
 #
 # No cache and no artifact (plan §4.3): `cache: []` drops the bundle cache
 # that .ruby-job declares, and `needs: []` keeps the artifacts of earlier
@@ -98,7 +98,8 @@ compose-smoke:
     # its default-ACL case only when it finds it.
     - apt-get update -qq
     - apt-get install -y -qq --no-install-recommends acl
-    - bin/testsuite-installer check-compose-quick-start
+    # The README permission checks exercise a regular user. Compose config runs offline.
+    - setpriv --reuid=nobody --regid=nogroup --clear-groups --reset-env bin/testsuite-installer check-compose-quick-start
     - bin/ci compose-smoke simple
 
 # docker compose up, full stack (GitHub: full-stack-smoke): proxy, app,
