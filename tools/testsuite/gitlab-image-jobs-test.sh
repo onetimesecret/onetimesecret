@@ -340,7 +340,9 @@ done
 protects "container e2e runs Playwright and the flaky gate as e2e.yml does"
 assert_contains "e2e.yml runs the suite through pnpm test:playwright" \
   '          pnpm test:playwright "$SUITE"' "$(cat "$E2E_WORKFLOW")"
-assert_contains "bin/oci e2e runs the suite the same way" '  pnpm test:playwright "$SUITE"' "$(cat "$OCI_E2E")"
+# Same command; the `env -u` in front keeps the container's secrets out of it.
+assert_contains "bin/oci e2e runs the suite the same way" \
+  '  env -u SECRET -u ACCOUNT_ID_SECRET -u AUTH_SECRET pnpm test:playwright "$SUITE"' "$(cat "$OCI_E2E")"
 assert_eq "the flaky gate's jq programs are e2e.yml's" "$(jq_programs "$E2E_WORKFLOW")" "$(jq_programs "$OCI_E2E")"
 assert_at_least "jq programs of the flaky gate extracted" 2 "$(count "$(jq_programs "$E2E_WORKFLOW")")" "programs"
 report="$(sed -nE 's/^ +REPORT=(.+)$/\1/p' "$E2E_WORKFLOW")"
