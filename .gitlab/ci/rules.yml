@@ -122,6 +122,20 @@
     - 'e2e/global.setup.ts'
     - 'e2e/playwright.config.ts'
     - 'compose.e2e.yml'
+  # The visual regression suite, and what changes the pages it renders: the
+  # `paths` of .github/workflows/visual.yml, without the workflow file
+  # itself. tools/testsuite/gitlab-browser-suites-jobs-test.sh compares the
+  # two.
+  visual:
+    - e2e/visual/**/*
+    - e2e/playwright.config.ts
+    - bin/visual
+    - lib/tasks/qa_visual.rake
+    - src/**/*
+    - templates/**/*
+    - package.json
+    - pnpm-lock.yaml
+    - vite.config.ts
 
 # Rule sets, shared with !reference. A job's `rules:` starts with one of
 # them. docs/development/auth-ci.md describes the selection that the Ruby
@@ -178,3 +192,29 @@
   # where rules:changes is always true.
   weekly:
     - if: '$PIPELINE_SCHEDULE == "weekly"'
+  # The auth browser suites (.gitlab/ci/e2e.yml: full-auth and tenant
+  # Connect). In a merge request: what auth-lanes selects there, an auth
+  # path, a pipeline change or the ci:auth label. In every other pipeline:
+  # always, whatever changed. The GitHub workflows select the same way
+  # (.github/scripts/compute-auth-selection.sh: only a pull request is
+  # decided by paths and the label). auth-lanes differs after the merge: it
+  # runs on a branch only when a Ruby path changed, and these suites also
+  # depend on templates, locale content and configuration that no list
+  # names.
+  auth-suites:
+    - !reference [.rules, not-weekly]
+    - if: '$CI_PIPELINE_SOURCE != "merge_request_event"'
+    - if: '$CI_MERGE_REQUEST_LABELS =~ /(^|,)ci:auth(,|$)/'
+    - changes: !reference [.changes, ci]
+    - changes: !reference [.changes, auth]
+  # Visual regression: a merge request that changes its paths or the
+  # pipeline, and a manual run. The GitHub workflow has those two triggers
+  # and no other, so the `if` keeps each path rule out of branch, tag and
+  # scheduled pipelines, where rules:changes is true or compares one push.
+  visual-regression:
+    - !reference [.rules, not-weekly]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: !reference [.changes, ci]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: !reference [.changes, visual]
+    - if: '$CI_PIPELINE_SOURCE =~ /^(web|api)$/'
