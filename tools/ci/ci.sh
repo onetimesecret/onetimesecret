@@ -9,6 +9,10 @@
 #   bin/ci prepare [<step>...]      checkout modes, etc/, bundle and pnpm installs (GitLab CI only)
 #   bin/ci lane <lane> [<overlay>]  run tests/lanes/run <lane> with the CI log profile
 #   bin/ci rubocop                  RuboCop over the tree, results in tmp/rubocop_results.json
+#   bin/ci compose-smoke <stack>    a Docker quick start: simple, full, pinned or docker-run (GitLab CI only)
+#   bin/ci fresh-clone              the documented contributor path, from bin/setup to a clean tree (GitLab CI only)
+#   bin/ci bash32-gate              parse the install scripts under bash 3.2
+#   bin/ci devcontainer             build the devcontainer and run its test lane (GitLab CI only)
 #
 # See tools/ci/README.md.
 #
@@ -30,6 +34,10 @@ case "$command" in
   prepare) exec "${BASH:-bash}" "${HERE}/prepare.sh" "$@" ;;
   lane) exec "${BASH:-bash}" "${HERE}/lane.sh" "$@" ;;
   rubocop) exec "${BASH:-bash}" "${HERE}/rubocop.sh" "$@" ;;
+  compose-smoke) exec "${BASH:-bash}" "${HERE}/compose-smoke.sh" "$@" ;;
+  fresh-clone) exec "${BASH:-bash}" "${HERE}/fresh-clone.sh" "$@" ;;
+  bash32-gate) exec "${BASH:-bash}" "${HERE}/bash32-gate.sh" "$@" ;;
+  devcontainer) exec "${BASH:-bash}" "${HERE}/devcontainer.sh" "$@" ;;
   -h | --help | help) usage ;;
   "")
     usage >&2
