@@ -5,26 +5,25 @@ name: Build and Publish OCI Images
 #
 # Triggers:
 #
-#   v* tags            No trigger in this file. ci.yml's `publish-oci` job
-#                      calls this workflow (workflow_call) once `ci-verdict`
-#                      has succeeded for the tagged commit, so a tag whose CI
-#                      fails publishes no image.
-#   schedule           Nightly build. Not gated on CI.
-#   workflow_dispatch  Manual build and recovery path. Not gated on CI.
+#   push of a v* tag   Release build. The tag is created on GitLab and reaches
+#                      this repository through the push mirror. The
+#                      `gitlab-gate` job first waits for GitLab's pipeline for
+#                      the tag, and the build starts only if that pipeline
+#                      succeeded, so a tag whose tests fail publishes no image.
+#   schedule           Nightly build. Not gated.
+#   workflow_dispatch  Manual build and recovery path. Not gated.
 #
-#   A called workflow sees the caller's github context. A tag build therefore
-#   reaches the steps below as event_name=push, ref=refs/tags/v*, sha=the
-#   tagged commit, and with no inputs, so every `inputs.x || default` takes its
-#   default (registry_target falls back to 'public'). The `!= 'pull_request'`
-#   guards on the login, push and Sentry steps are a second guard behind
-#   publish-oci's own `if:`: ci.yml also runs on pull_request, and a call from
-#   a pull_request run would arrive here with that event name.
+#   A tag build has no inputs, so every `inputs.x || default` takes its
+#   default (registry_target falls back to 'public'). No trigger here is a
+#   pull request; the `!= 'pull_request'` conditions on the login, push and
+#   Sentry steps are true on every run and matter only if such a trigger is
+#   added.
 #
 # OCI image tagging strategy:
 #
 # Release tags (v1.0.0):          v{version}, latest
 # Release candidates (v1.0.0-rc1): v{version}, next
-# Branch push:                    {branch-name}, edge (no trigger or caller sends one)
+# Branch push:                    {branch-name}, edge (no trigger sends one)
 # Manual dispatch:                dev (or version_tag if provided)
 # Scheduled (nightly):            nightly
 #
@@ -140,10 +139,9 @@ name: Build and Publish OCI Images
 #
 
 on:
-  # v* tags: called by ci.yml's publish-oci job after ci-verdict succeeds. See
-  # "Triggers" above. Declares no inputs; the dispatch inputs below are absent
-  # when called.
-  workflow_call:
+  # Release tags, gated by the gitlab-gate job. See "Triggers" above.
+  push:
+    tags: ['v*']
 
   schedule:
     # Nightly build at 03:00 UTC (off-peak hours)
@@ -189,9 +187,57 @@ permissions:
   contents: read
   packages: write
 
+# A second run for the same ref waits for the first. Cancelling a publish
+# part-way through a multi-image push would leave some registry tags moved and
+# others not.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
+  # The release gate. For a v* tag it waits for GitLab's pipeline for the same
+  # tag and commit and succeeds only if that pipeline did
+  # (.github/scripts/gitlab-pipeline-gate.sh has the cases). For the nightly
+  # and a manual dispatch the step is skipped and the job passes, so those
+  # builds start as they always have.
+  #
+  # The step is skipped, not the job: a skipped job would also skip the build
+  # job that needs it.
+  gitlab-gate:
+    name: GitLab pipeline for the tag
+    runs-on: ubuntu-24.04
+    if: github.repository == 'onetimesecret/onetimesecret'
+    # The script waits up to 90 minutes for the pipeline to finish.
+    timeout-minutes: 100
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.gate.outputs.sha }}
+    steps:
+      - name: Checkout the gate script
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: .github/scripts
+          sparse-checkout-cone-mode: false
+
+      # The commit asked about is the one checked out here for the tag, which
+      # is the commit GitLab's pipeline reports. The build job compares its
+      # own checkout with it.
+      - name: Require GitLab's pipeline for this tag to have succeeded
+        id: gate
+        if: github.event_name == 'push'
+        env:
+          # https://gitlab.com/onetimesecret/onetimesecret
+          GITLAB_PROJECT_ID: '88874403'
+          GATE_REF: ${{ github.ref_name }}
+        run: |
+          GATE_SHA="$(git rev-parse --verify 'HEAD^{commit}')"
+          export GATE_SHA
+          ./.github/scripts/gitlab-pipeline-gate.sh
+
   build-and-publish:
     name: Build OCI Images
+    needs: [gitlab-gate]
     runs-on: ubuntu-24.04
     if: github.repository == 'onetimesecret/onetimesecret'
     # Without a limit a stalled build step runs to GitHub's 6-hour default.
@@ -221,6 +267,19 @@ jobs:
         with:
           ref: ${{ inputs.source_branch || github.ref }}
           fetch-depth: 0
+
+      # A tag moved between the two jobs would be built without its pipeline
+      # having been checked.
+      - name: Assert the commit under build is the one the gate checked
+        if: github.event_name == 'push'
+        env:
+          GATE_SHA: ${{ needs.gitlab-gate.outputs.sha }}
+        run: |
+          built="$(git rev-parse --verify 'HEAD^{commit}')"
+          if [ -z "$GATE_SHA" ] || [ "$built" != "$GATE_SHA" ]; then
+            echo "::error::this job checked out ${built}; the gate checked '${GATE_SHA}'"
+            exit 1
+          fi
 
       # Release gate: the compose ${OTS_IMAGE_TAG:-vX.Y.Z} defaults must match
       # the README quick-start pin. Compares two in-repo values (never the build
