@@ -107,18 +107,45 @@ module Onetime
         end
 
         previous = org.email_hash
-        expected = dry_run ? Onetime::Utils::EmailHash.for_account(org.owner) : org.compute_email_hash!
-        if previous.to_s == expected.to_s
+        expected = Onetime::Utils::EmailHash.for_account(org.federation_owner)
+        revoke   = org.subscription_federated? && (expected.nil? || previous != expected)
+        if !revoke && previous.to_s == expected.to_s
           stats[expected ? :skipped_has_hash : :skipped_no_email] += 1
           return
         end
 
-        org.save unless dry_run
+        unless dry_run
+          revoke_federated_grant!(org) if revoke
+          org.email_hash           = expected
+          org.email_hash_synced_at = Time.now.utc.strftime('%Y-%m-%d@%H:%MZ')
+          org.save
+        end
         puts "  [#{idx + 1}/#{total_orgs}] #{dry_run ? 'Would reconcile' : 'Reconciled'}: #{org.extid}" if verbose
         stats[:updated] += 1
         print_progress(stats[:total], total_orgs, verbose)
       rescue StandardError => ex
         record_error(org, objid, ex, idx, total_orgs, stats)
+      end
+
+      def revoke_federated_grant!(org)
+        # Materialization saves the org. Keep the old identity and marker until
+        # the membership cascade completes so a failed run remains retryable.
+        free_plan = Billing::Plan.load_from_config(Billing::Metadata::FREE_PLAN_ID)
+        raise 'Free plan configuration missing' unless free_plan
+
+        org.planid                  = Billing::Metadata::FREE_PLAN_ID
+        org.subscription_status     = 'canceled'
+        org.subscription_period_end = nil
+        org.complimentary           = nil
+        raise 'Free tier materialization failed' unless org.materialize_entitlements_from_config(free_plan)
+
+        cascade = org.rematerialize_all_memberships!
+        raise "Membership materialization failed: #{cascade[:failed_ids]}" unless cascade[:failed].zero?
+
+        org.clear_federated_status!
+        org.subscription_synced_at               = nil
+        org.subscription_sync_version            = nil
+        org.federation_notification_dismissed_at = nil
       end
 
       def record_error(org, objid, ex, idx, total_orgs, stats)
@@ -198,7 +225,8 @@ module Onetime
           Notes:
             - Command is idempotent (safe to run multiple times)
             - Clears stale hashes when the owner has no mailbox proof
-            - Leaves matching identities unchanged
+            - Revokes federated benefits when the identity changes or is absent
+            - Leaves direct subscriptions unchanged
             - Requires FEDERATION_SECRET to be configured
 
         USAGE

@@ -268,7 +268,7 @@ RSpec.describe Onetime::CLI::BackfillEmailHashCommand do
   subject(:command) { described_class.new }
 
   let(:owner) { double('Account', email_verified?: true, email: 'member@example.com') }
-  let(:org) { double('Organization', owner: owner, email_hash: 'legacy', extid: 'org_test') }
+  let(:org) { double('Organization', federation_owner: owner, subscription_federated?: false, email_hash: 'legacy', extid: 'org_test') }
   let(:stats) { { total: 0, updated: 0, skipped_no_email: 0, skipped_has_hash: 0, errors: [] } }
 
   before do
@@ -284,7 +284,10 @@ RSpec.describe Onetime::CLI::BackfillEmailHashCommand do
   end
 
   it 'persists a cleared stale local record when proof is unavailable' do
-    allow(org).to receive(:compute_email_hash!).and_return(nil)
+    allow(org).to receive(:federation_owner).and_return(nil)
+    expect(org).to receive(:email_hash=).with(nil)
+    allow(org).to receive(:email_hash_synced_at=)
+    expect(org).not_to receive(:materialize_entitlements_from_config)
     expect(org).to receive(:save).once
     command.send(:process_organization, 'id', 0, 1, stats, false, false)
     expect(stats).to include(updated: 1, errors: [])
