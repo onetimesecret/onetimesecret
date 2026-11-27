@@ -1761,7 +1761,8 @@ State on 2026-11-27:
   `visual` run found two baselines out of date (the incoming form), which
   were taken from that run.
 - The other `ci.yml` jobs: `typescript-unit` is the pilot job, selected by
-  the `typescript` paths as it is on GitHub. `changes`
+  the `typescript` paths as it is on GitHub, and by a change to its own
+  runner (`ci/typescript-pilot/`). `changes`
   and `ci-verdict` have no job here; `rules` and the pipeline status do
   their work (§4.4, §4.5). `publish-oci` is gone from `ci.yml`: the image
   workflow has its own tag trigger and gates it on this pipeline (§4.6).

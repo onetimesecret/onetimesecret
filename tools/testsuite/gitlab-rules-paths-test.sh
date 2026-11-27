@@ -452,12 +452,18 @@ while IFS=$'\t' read -r job entry; do
     "$(printf '%s\n' "$entries" | awk -F'\t' -v job="$job" '$1 == job { last = $2 } END { print last }')"
 done <<< "$entries"
 
-protects "the Vitest job is selected as GitHub's typescript-unit job is: a change to Ruby or to documents alone does not run it"
+protects "the Vitest job is selected as GitHub's typescript-unit job is, and by a change to its own runner: a change to Ruby or to documents alone does not run it"
 # It is the longest job a documents-only merge request would run, and it runs
-# on a medium runner.
-assert_eq "typescript-pilot's rules are the typescript-checks set and nothing else" \
-  '!reference [.rules, typescript-checks]' \
-  "$(printf '%s\n' "$entries" | awk -F'\t' '$1 == "typescript-pilot" { print $2 }')"
+# on a medium runner. The runner under ci/typescript-pilot/ is in neither the
+# typescript list nor the ci list: without an entry of its own, a change to
+# run.py or to its tests would merge without the job that runs them.
+assert_eq "typescript-pilot's rules are the typescript-checks set, then one path list" "\
+!reference [.rules, typescript-checks]
+changes:" "$(printf '%s\n' "$entries" | awk -F'\t' '$1 == "typescript-pilot" { print $2 }')"
+assert_eq "that list is the job's own runner directory" "        - ci/typescript-pilot/**/*" \
+  "$(gitlab_job "$ROOT_CONFIG" typescript-pilot | awk '$0 == "    - changes:" { on = 1; next } on && /^        - / { print; next } on { exit }')"
+assert_eq "the runner directory holds the command the job runs" "ci/typescript-pilot/run.py" \
+  "$(git -C "$REPO_ROOT" ls-files -- ci/typescript-pilot/run.py)"
 
 protects "which pipelines exist, and that a later push cancels neither a release tag's pipeline nor a scheduled one"
 # The nightly is the only run of the billing configurations on a branch, and
