@@ -5,6 +5,7 @@
 require 'onetime/models/custom_domain/signin_config'
 require 'onetime/models/custom_domain/sso_config'
 require 'onetime/models/custom_domain'
+require 'onetime/secret_sharing_policy'
 require 'onetime/secret_lifetime_policy'
 require 'onetime/tenant_sso_resolution'
 
@@ -109,16 +110,17 @@ module Core
         sentry                = diagnostics.fetch('sentry', {})
         output['d9s_enabled'] = Onetime.d9s_enabled
         Onetime.with_diagnostics do
-          defaults = sentry.fetch('defaults', {})
+          # Config.after_load merges diagnostics.sentry.defaults into each
+          # peer and drops the defaults section, so frontend carries them.
           frontend = sentry.fetch('frontend', {})
 
           output['diagnostics'] = {
             'sentry' => {
               'dsn' => frontend.fetch('dsn', ''),
               'trackComponents' => frontend.fetch('trackComponents', true),
-              'sampleRate' => defaults.fetch('sampleRate', 1.0).to_f,
-              'maxBreadcrumbs' => defaults.fetch('maxBreadcrumbs', 5).to_i,
-              'logErrors' => defaults.fetch('logErrors', true),
+              'sampleRate' => sentry_sample_rate(frontend['sampleRate']),
+              'maxBreadcrumbs' => sentry_max_breadcrumbs(frontend['maxBreadcrumbs']),
+              'logErrors' => frontend['logErrors'].nil? || frontend['logErrors'],
               'environment' => OT.env,
               'release' => OT::VERSION.get_build_info,
             },
@@ -133,6 +135,27 @@ module Core
       end
 
       class << self
+        # The Sentry sample rate for the frontend, which the bootstrap contract
+        # takes as a number in 0..1. A blank SENTRY_SAMPLE_RATE renders as nil
+        # and a typo as a String; either would reach the SDK as 0 and drop
+        # every event, and a value outside 0..1 fails the contract. Both get
+        # the SDK default, 1.0.
+        #
+        # @param value [Object] diagnostics.sentry.frontend.sampleRate
+        # @return [Float]
+        def sentry_sample_rate(value)
+          rate = Float(value, exception: false)
+          rate&.between?(0, 1) ? rate : 1.0
+        end
+
+        # @param value [Object] diagnostics.sentry.frontend.maxBreadcrumbs
+        # @return [Integer] the value, or the SDK default 5 when it is blank,
+        #   not a whole number or negative
+        def sentry_max_breadcrumbs(value)
+          count = Integer(value, exception: false)
+          count && count >= 0 ? count : 5
+        end
+
         # Publish the guest ceiling the server enforces for this request host.
         #
         # The legacy key name is authentication-centric, but the value is
@@ -161,7 +184,35 @@ module Core
             display_domain: view_vars['display_domain'],
           )
 
-          secret_options.merge('ttl_max_anonymous' => ceiling)
+          options = secret_options.merge('ttl_max_anonymous' => ceiling)
+          domain  = view_vars['custom_domain']
+          if view_vars['domain_strategy'].to_s == 'custom' && domain
+            options['host_sharing_policy'] = host_sharing_policy(domain, view_vars, ceiling)
+          end
+          options
+        end
+
+        def host_sharing_policy(domain, view_vars, guest_ceiling)
+          org    = Onetime::Organization.load(domain.org_id)
+          policy = Onetime::SecretSharingPolicy.new(organizations: [org].compact, domains: [domain])
+          fields = { 'max_ttl' => host_policy_ttl(policy, guest_ceiling), 'passphrase_required' => policy.passphrase_required? }
+          if view_vars['authenticated'] && org&.member?(view_vars['cust'])
+            fields['organization_extid']         = org.extid
+            fields['domain_passphrase_required'] = domain.brand_settings.passphrase_required?
+            fields['recipient_email_mode']       = policy.recipient_email_mode
+            fields['recipient_email_domains']    = policy.recipient_email_domains
+          end
+          fields
+        end
+
+        # A retired plan can prevent new creation. Existing links still need
+        # the page shell, including the domain's explicit sharing controls.
+        def host_policy_ttl(policy, guest_ceiling)
+          policy.max_ttl
+        rescue StandardError => ex
+          raise unless defined?(::Billing::PlanCacheMissError) && ex.is_a?(::Billing::PlanCacheMissError)
+
+          [guest_ceiling, policy.configured_max_ttl].compact.min
         end
 
         # Provides the base template for configuration serializer output
@@ -250,6 +301,14 @@ module Core
               # could never reach IncomingConfig.ready?. Same canonical/custom
               # split as RecipientResolver / HomepageConfig#incoming_available?.
               'incoming_secrets_enabled' => features.dig('organizations', 'incoming_secrets_enabled') || false,
+              # Whether domain owners can edit homepage network rules. Off
+              # stops edits only; stored rules stay enforced either way.
+              'homepage_network_rules_ui_enabled' => features.dig('organizations', 'homepage_network_rules_ui_enabled') || false,
+              # Whether the per-domain sign-up form offers allow_base_domain;
+              # pairs with the base_domain_signup entitlement. Strict like
+              # SignupConfig.base_domain_signup_enabled?, so the form and the
+              # server agree on a non-boolean value.
+              'base_domain_signup_enabled' => features.dig('organizations', 'base_domain_signup_enabled') == true,
               # Default-true contract: only an explicit false disables — a
               # missing key (older config file) must still read as enabled.
               # Compare on the string form so a hand-edited config that yields

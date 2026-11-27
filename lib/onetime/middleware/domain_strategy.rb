@@ -41,7 +41,7 @@ module Onetime
     # category with the host and the reason (CustomDomain#unserved_reason:
     # unverified or orphan), since the request logger below never sees the
     # request. Off the middleware path (classify! from
-    # Onetime::SessionSurface) it maps to no surface.
+    # Onetime::Session::Surface) it maps to no surface.
     #
     # @note Adds to Rack environment (not on an :unverified answer):
     #   - env['onetime.display_domain']  : Normalized domain for display
@@ -135,7 +135,7 @@ module Onetime
     # spec drives :unverified through every row. No consumer below sees it
     # on a served request (the middleware answers it), and each answers it
     # like nil: false for the positive operator test, false for `== :custom`,
-    # no session surface (SessionSurface.descriptor maps it to nil), no
+    # no session surface (Onetime::Session::Surface.descriptor maps it to nil), no
     # organization scope from the classification.
     #
     #   Consumer                                         :invalid resolves to
@@ -166,18 +166,18 @@ module Onetime
     #   InitializeViewVars / GetFavicon                   default favicon
     #   API v1 Logic::Base#custom_domain?                 false
     #   -- re-classified (session surface binding) --
-    #   SessionSurface.for_env                            nil when the published
+    #   Onetime::Session::Surface.for_env                            nil when the published
     #                                                     lookup is absent or
     #                                                     read_failed; with none
     #                                                     published, the healthy
     #                                                     answer (classify! again)
     #                                                     or nil if that read fails
-    #   SessionSurface.match_status                       :unavailable when the
+    #   Onetime::Session::Surface.match_status                       :unavailable when the
     #                                                     read failed, so the
     #                                                     session is kept
-    #   CustomerSessionEvaluator / Auth::SessionRecheck   :customer_unavailable
+    #   Onetime::Session::CustomerSessionEvaluator / Auth::SessionRecheck   :customer_unavailable
     #                                                     (refused, session kept)
-    #   RecentReauth, ReauthOffer / ReauthPolicy,         the descriptor above;
+    #   Onetime::Session::RecentReauth, ReauthOffer / Onetime::Session::ReauthPolicy,         the descriptor above;
     #   WebAuthn surface_scope, OmniAuth Connect          nil refuses, as before
     #   -- organization scope (reads the published lookup) --
     #   OrganizationLoader#request_scope_domains          UNREGISTERED_HOST (every
@@ -254,8 +254,7 @@ module Onetime
         @app                 = app
         @application_context = application_context
 
-        domains_config      = OT.conf&.dig('features', 'domains') || {}
-        self.class.initialize_from_config(domains_config)
+        self.class.initialize_from_config
 
         boot_logger.debug 'DomainStrategy initialized',
           {
@@ -515,7 +514,7 @@ module Onetime
           # the host and not a failure.
           #
           # For a caller that must tell the two kinds of :invalid apart and
-          # has no published lookup to read (Onetime::SessionSurface off
+          # has no published lookup to read (Onetime::Session::Surface off
           # the middleware path). The middleware keeps {classify}.
           #
           # @return [Classification]
@@ -806,24 +805,37 @@ module Onetime
 
         alias domains_enabled? domains_enabled
 
-        # Sets class instance variables based on the site configuration.
-        def initialize_from_config(domains_config)
-          raise ArgumentError, 'Configuration cannot be nil' if domains_config.nil?
+        # Sets class instance variables from features.domains and site.host.
+        def initialize_from_config
+          configure(
+            enabled: OT.conf.get('features.domains.enabled', false),
+            default: OT.conf.get('features.domains.default', nil),
+            link_domains: OT.conf.get('features.domains.link_domains', nil),
+          )
+        end
 
+        # Sets class instance variables from the given features.domains
+        # values; site.host is read from the config. initialize_from_config
+        # passes the configured values, and specs pass their own.
+        #
+        # @param enabled [Boolean] features.domains.enabled
+        # @param default [String, nil] features.domains.default
+        # @param link_domains [Array<String>, String, nil] features.domains.link_domains
+        def configure(enabled:, default: nil, link_domains: nil)
           Onetime.http_logger.debug 'DomainStrategy initializing from config',
             {
               domains_enabled_before: domains_enabled,
             }
 
-          @domains_enabled = domains_config.fetch('enabled', false)
+          @domains_enabled = enabled
 
-          default_host = domains_enabled ? domains_config['default'] : nil
-          site_host    = OT.conf.dig('site', 'host') || nil
+          default_host = domains_enabled ? default : nil
+          site_host    = OT.conf.get('site.host')
           # Gated exactly like default_host. CanonicalHosts.link_hosts:
           # DEFAULTS to reading features.domains.link_domains, so this call
           # site MUST pass the kwarg explicitly — omitting it would let the
           # link pool join the canonical set even with domains disabled.
-          link_hosts   = domains_enabled ? domains_config['link_domains'] : nil
+          link_hosts   = domains_enabled ? link_domains : nil
 
           # Canonical SET, derived through Utils::CanonicalHosts (the single
           # derivation point shared with CustomDomain). Primary host first:
@@ -854,7 +866,7 @@ module Onetime
               domains_enabled: domains_enabled,
               canonical_domain: canonical_domain,
               canonical_domains: canonical_domains,
-              link_domains: link_domains,
+              link_domains: @link_domains,
             }
 
           # We don't need to get into any domain parsing if domains are disabled

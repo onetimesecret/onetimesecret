@@ -7,13 +7,13 @@
 
 RSpec.describe 'OmniAuth Domain Validation' do
   describe 'allowed_signup_domains configuration' do
-    let(:allowed_domains_config) { OT.conf.dig('site', 'authentication', 'allowed_signup_domains') }
+    let(:allowed_domains_config) { OT.conf.get('site.authentication.allowed_signup_domains') }
 
     context 'when no domain restrictions configured' do
       before do
         # Clear any existing config
         allow(OT).to receive(:conf).and_return(
-          { 'site' => { 'authentication' => { 'allowed_signup_domains' => [] } } }
+          OT::Config.wrap({ 'site' => { 'authentication' => { 'allowed_signup_domains' => [] } } })
         )
       end
 

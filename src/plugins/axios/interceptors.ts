@@ -1,9 +1,7 @@
 // src/plugins/axios/interceptors.ts
 
-import {
-  scrubSensitiveStrings,
-  scrubUrlWithPatterns,
-} from '@/plugins/core/diagnostics/scrubbers';
+import { readResponseRequestId } from '@/plugins/core/diagnostics/requestCorrelation';
+import { scrubSensitiveStrings, scrubUrlWithPatterns } from '@/plugins/core/diagnostics/scrubbers';
 import {
   VERIFICATION_UNAVAILABLE_STATUS,
   parseSessionFailure,
@@ -50,7 +48,7 @@ const isValidShrimp = (shrimp: unknown): shrimp is string =>
  * Passive-request declaration (ADR-048, RISK-2026-09-19-04).
  *
  * A request made with `{ passive: true }` carries `X-Session-Activity:
- * passive`. The server (`Onetime::SessionActivity`) still verifies the session
+ * passive`. The server (`Onetime::Session::Activity`) still verifies the session
  * in full but does not move the inactivity clock, so the background refreshes
  * of an unattended tab cannot keep its session alive. It reads the header on
  * GET and HEAD only and it is never an input to authorization; the same
@@ -64,8 +62,7 @@ export const SESSION_ACTIVITY_PASSIVE = 'passive';
 const PASSIVE_DECLARABLE_METHODS = new Set(['get', 'head']);
 
 const declaresPassive = (config: InternalAxiosRequestConfig): boolean =>
-  config.passive === true &&
-  PASSIVE_DECLARABLE_METHODS.has((config.method ?? 'get').toLowerCase());
+  config.passive === true && PASSIVE_DECLARABLE_METHODS.has((config.method ?? 'get').toLowerCase());
 
 /**
  * Request interceptor that adds the CSRF token to outgoing requests
@@ -142,6 +139,7 @@ export const errorInterceptor = (error: AxiosError) => {
   // The method/url in data object aligns with Sentry's http breadcrumb schema.
   const method = error.config?.method?.toUpperCase() ?? 'UNKNOWN';
   const url = error.config?.url ? scrubUrlWithPatterns(error.config.url) : 'unknown';
+  const requestId = readResponseRequestId(error.response?.headers);
   addBreadcrumb({
     type: 'http',
     category: 'axios',
@@ -151,6 +149,7 @@ export const errorInterceptor = (error: AxiosError) => {
       method,
       url,
       ...(error.response?.status != null && { status_code: error.response.status }),
+      ...(requestId && { request_id: requestId }),
       reason: scrubSensitiveStrings(error.message),
     },
   });

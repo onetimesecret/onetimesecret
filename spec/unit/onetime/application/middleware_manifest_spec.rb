@@ -20,6 +20,11 @@ require 'spec_helper'
 #      in the class body, read back via `.resolved_middleware`, which walks
 #      the ancestor chain), plus each class's declared middleware profile.
 #
+# Base#build_rack_app adds no mounts of its own beyond these two sources
+# (the per-request copy of Otto's static fallback triples moved into otto
+# 2.11, delano/otto#272; see
+# spec/integration/all/router_fallback_response_headers_spec.rb).
+#
 # ============================================================================
 # PROMINENT BLIND-SPOT WARNING
 # ============================================================================
@@ -117,10 +122,10 @@ RSpec.describe 'Middleware manifest (characterization)' do
       'Onetime::Middleware::ValidateMultipart',
       'Rack::Parser',
       'Onetime::Middleware::MembershipSnapshotContext',
-      # CookieTossing must stay directly above Onetime::Session: a refused
+      # CookieTossing must stay directly above Onetime::Session::RackStore: a refused
       # request loads no session and its 403 sets no session cookie.
       'Onetime::Middleware::CookieTossing',
-      'Onetime::Session',
+      'Onetime::Session::RackStore',
       'Onetime::Middleware::SessionSkip',
       'Onetime::Middleware::IdentityResolution',
       'Onetime::Middleware::EntitlementPreviewContext',
@@ -177,8 +182,8 @@ RSpec.describe 'Middleware manifest (characterization)' do
 
     it 'leaves out CookieTossing when site.middleware.cookie_tossing is off' do
       Onetime.d9s_enabled          = false
-      middleware                   = OT.conf['site']['middleware']
-      saved                        = middleware['cookie_tossing']
+      middleware                   = OT.conf.get('site.middleware')
+      saved                        = OT.conf.get('site.middleware.cookie_tossing')
       middleware['cookie_tossing'] = false
       expect(recorded_names).to eq(universal_middleware_base - ['Onetime::Middleware::CookieTossing'])
     ensure
@@ -187,8 +192,8 @@ RSpec.describe 'Middleware manifest (characterization)' do
 
     it 'warns once per process that CookieTossing is off, however many applications build the stack' do
       Onetime.d9s_enabled          = false
-      middleware                   = OT.conf['site']['middleware']
-      saved                        = middleware['cookie_tossing']
+      middleware                   = OT.conf.get('site.middleware')
+      saved                        = OT.conf.get('site.middleware.cookie_tossing')
       middleware['cookie_tossing'] = false
       allow(OT).to receive(:lw)
       Onetime::Application::MiddlewareStack.reset_warn_once!
@@ -254,6 +259,12 @@ RSpec.describe 'Middleware manifest (characterization)' do
         'Core::Middleware::RequestSetup',
         'Onetime::Middleware::TenantCspExtras',
         'Core::Middleware::ErrorHandling',
+        # Core-only: adds ?redirect= to Otto's 302 to /signin for a
+        # signed-out GET of a session page; the API apps answer with a JSON
+        # 401. Outside the router so it sees that 302 on the way out, inside
+        # ErrorHandling so an error raised here is rescued there. Asset
+        # requests pass through it and are left alone (no 302 to /signin).
+        'Onetime::Middleware::SigninReturnPath',
         'Onetime::Middleware::StaticFiles',
         # Innermost: ahead of the router (and so the auth strategy), behind
         # StaticFiles so asset requests allocate nothing (ADR-046).

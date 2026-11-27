@@ -29,6 +29,7 @@ import {
   homepageConfigCanonical,
 } from '@/schemas/contracts/custom-domain';
 import { customerCanonical } from '@/schemas/contracts/customer';
+import { sharingPolicySchema } from '@/schemas/contracts/sharing-policy';
 import {
   disabledHomepageConfigSchema,
   disabledHomepageVariantSchema,
@@ -316,6 +317,12 @@ const organizationFeaturesInner = z.object({
   saml_enabled: z.boolean().default(false),
   custom_mail_enabled: z.boolean().default(false),
   incoming_secrets_enabled: z.boolean().default(false),
+  // ORGS_HOMEPAGE_NETWORK_RULES_UI_ENABLED. Off stops edits to homepage
+  // network rules; rules already stored stay enforced.
+  homepage_network_rules_ui_enabled: z.boolean().default(false),
+  // ORGS_BASE_DOMAIN_SIGNUP_ENABLED: whether the per-domain sign-up form
+  // offers allow_base_domain (pairs with the base_domain_signup entitlement).
+  base_domain_signup_enabled: z.boolean().default(false),
   // Default-ON (unlike siblings): only an explicit false — set via
   // ORGS_AUDIT_LOGS_ENABLED=false — hides the org Secret Activity tab.
   // Absent (older backends without the flag) keeps the feature enabled.
@@ -369,6 +376,9 @@ export const featuresSchema = z.object({
   email_auth: z.boolean().optional(),
   webauthn: z.boolean().optional(),
   active_sessions: z.boolean().optional(),
+  // "Remember me" on sign-in (AUTH_REMEMBER_ME_ENABLED). Only an explicit
+  // false hides the checkbox; older backends that omit it keep it.
+  remember_me: z.boolean().optional(),
   sso: z.union([z.boolean(), ssoConfigSchema]).optional(),
   // Legacy scalar projection retained for existing consumers.
   restrict_to: restrictToSchema.nullable().optional(),
@@ -442,6 +452,14 @@ export const secretOptionsSchema = z.object({
    * @sync lib/onetime/secret_lifetime_policy.rb — SecretLifetimePolicy.guest_ceiling
    */
   ttl_max_anonymous: z.number().int().positive().nullish(),
+  host_sharing_policy: z.object({
+    max_ttl: z.number().int().positive(),
+    passphrase_required: z.boolean(),
+    organization_extid: z.string().optional(),
+    domain_passphrase_required: z.boolean().optional(),
+    recipient_email_mode: z.enum(['unrestricted', 'disabled', 'restricted']).optional(),
+    recipient_email_domains: z.array(z.string()).optional(),
+  }).optional(),
   passphrase: passphraseSchema.optional(),
   password_generation: passwordGenerationSchema.optional(),
 });
@@ -508,7 +526,10 @@ export const organizationSchema = z
     is_current_user_default: z.boolean().nullish(),
     planid: CanonicalPlanIdSchema.nullish(),
     current_user_role: z.enum(['owner', 'admin', 'member']).nullish(),
+    sharing_policy: sharingPolicySchema.optional(),
+    sharing_policy_invalid: z.boolean().optional(),
     entitlements: z.array(z.string()).nullish(),
+    plan_entitlements: z.array(z.string()).optional(),
     /** Plan limits per resource; -1 means unlimited. */
     limits: z
       .object({
@@ -539,7 +560,7 @@ export const domainStrategySchema = z.enum(['canonical', 'subdomain', 'custom', 
 
 /**
  * The active impersonation marker, mirroring the Ruby session overlay
- * (`Onetime::SessionImpersonation`) as re-read per request by the context
+ * (`Onetime::Session::Impersonation`) as re-read per request by the context
  * middleware — NOT a client-side derivation.
  *
  * Present (non-null) ONLY while a colonel is presenting as another customer.
@@ -736,7 +757,7 @@ export const SNAPSHOT_GENERATED_AT_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{
 
 /**
  * `auth_status` values the SERVER sends. Mirrors
- * `Onetime::SessionAuthStatus::VALUES` (lib/onetime/session/auth_status.rb).
+ * `Onetime::Session::AuthStatus::VALUES` (lib/onetime/session/auth_status.rb).
  *
  * - `authenticated` — an authenticated customer session; `cust` is present.
  * - `mfa_pending`   — first factor passed, second factor outstanding.

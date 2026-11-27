@@ -41,7 +41,7 @@ module Onetime
     # @param secret [String, nil] root secret; defaults to site.secret
     # @return [String] hex-encoded 32-byte verifier
     def expected_verifier(secret = nil)
-      secret ||= OT.conf.dig('site', 'secret')
+      secret ||= OT.conf.get('site.secret')
       Onetime::KeyDerivation.derive_hex(secret, :key_verifier)
     end
 
@@ -55,8 +55,31 @@ module Onetime
     # Unset or unrecognized values fall back to 'warn' — halting by default
     # would brick running deploys on their first upgrade to this code.
     def mode
-      configured = OT.conf.dig('site', 'secret_verifier_mode').to_s
+      configured = OT.conf.get('site.secret_verifier_mode').to_s
       MODES.include?(configured) ? configured : 'warn'
+    end
+
+    # A mismatch can leave new ciphertext unreadable after the operator
+    # restores the original key. Recheck if boot could not reach the datastore,
+    # then refuse encrypted writes before related records or pointers change.
+    def ensure_writes_allowed!
+      state = Onetime.secret_verifier_state
+      state = check! if state == :unavailable
+      return if state != :mismatch && state != :unavailable
+
+      if state == :unavailable
+        raise Onetime::TemporarilyUnavailable.new(
+          'Secret creation is unavailable until the datastore key verifier can be checked.',
+          reason: :secret_verifier_unavailable,
+          retry_after: 60,
+        )
+      end
+
+      raise Onetime::TemporarilyUnavailable.new(
+        'Secret creation is unavailable until the site operator restores or rotates the encryption key.',
+        reason: :secret_key_mismatch,
+        retry_after: 60,
+      )
     end
 
     # Boot-time check: adopt when absent, compare when present. Caches the

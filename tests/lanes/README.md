@@ -23,9 +23,9 @@ $ docker compose -f compose.test.yml down
 
 Prerequisites: bash 5+, `bundle install`, `pnpm install`, and `python3`.
 macOS's system bash is 3.2; install a newer version with `brew install bash`.
-`unit` and `smoke` also require built frontend assets in `public/web/dist/`
-(`pnpm run build` locally; CI supplies them). `browser` also requires the
-Playwright browser binaries (`pnpm exec playwright install chromium firefox
+`unit` also requires built frontend assets in `public/web/dist/`
+(`pnpm run build` locally; CI supplies them); `smoke` does not.
+`browser` also requires the Playwright browser binaries (`pnpm exec playwright install chromium firefox
 webkit`; `bin/setup --test` installs them) and, on Linux, their OS packages
 (`pnpm exec playwright install-deps`, which uses sudo/apt and is therefore
 left to the contributor and to CI). The lane's tasks preflight the binaries
@@ -107,7 +107,7 @@ derives each lane's selection from the rake tasks themselves (invoked with
 `sh` captured, resolved through rspec's own configuration) and checks
 `--which` against it, so the table cannot drift from `lib/tasks/spec.rake`
 unnoticed. Support files (`spec/support`, an app's `spec/support`, `spec/spec_helper.rb`,
-`try/support`) and application code (`lib/`, `apps/*` outside test trees,
+`try/support`), test data (`spec/fixtures`) and application code (`lib/`, `apps/*` outside test trees,
 `config/`, `etc/`, `locales/`, `Gemfile.lock`, `tests/lanes/`) are _shared_:
 every lane but `smoke` runs them. The same spec checks the table against
 every lane's tasks file and every `spec/` and `try/` directory on disk, so
@@ -170,7 +170,9 @@ Each rspec invocation writes a results file of its own:
   `<stem>_apps_config_ru.json`.
 - A lane with a single invocation writes `<stem>.json` (`full-mfa` and
   `full-saml-platform` write `<stem>_mfa.json` and
-  `<stem>_saml_platform.json`).
+  `<stem>_saml_platform.json`). `full-webauthn-verify` runs rspec twice, MFA
+  off and on, and writes `<stem>_webauthn_verify.json` and
+  `<stem>_webauthn_verify_mfa.json`.
 - An `--only` run writes `<stem>_only.json`, a name no lane uses. Without
   `--quiet` or a results file it adds no formatter and `.rspec` decides, as
   for plain rspec.
@@ -472,7 +474,7 @@ generated locale is a logged line at boot, not a failure), leaves
 `last.log` untouched, and prints no timing line. It takes the lane name and
 overlays only; `--only`, `--quiet`, `--capture-logs`, `--log-console`,
 `--skip-codegen` and `--` exit 64 with it. Under `sqlite::memory:`
-(`full-sqlite`, `full-mfa`, `full-saml-platform`) the auth database is empty
+(`full-sqlite`, `full-mfa`, `full-saml-platform`, `full-webauthn-verify`) the auth database is empty
 and unmigrated in a fresh process, so the console logs
 `no such table: accounts` at boot; the PostgreSQL lanes address the
 per-worktree database the lane's runs use.
@@ -522,21 +524,23 @@ duration exceeds its wall clock.
 | Lane                 | Services                   | Runs                                                          | Workers | CI job                                           |
 | -------------------- | -------------------------- | ------------------------------------------------------------- | ------- | ------------------------------------------------ |
 | `unit`               | valkey, rabbitmq           | `try:unit`, `spec:fast`                                       | 2 (one leg each) | ruby-unit (T2)                          |
-| `billing`            | valkey, rabbitmq           | `try:billing`, `spec:billing`                                 | 1       | ruby-billing (T2, nightly only)                  |
+| `billing`            | valkey, rabbitmq           | `try:billing`, `spec:billing`                                 | 1       | ruby-billing (T2)                                |
 | `billing-integration` | valkey, rabbitmq          | `try:integration:billing`, `spec:integration:billing`         | 1       | ruby-billing-integration (T3, nightly only)      |
 | `browser`            | valkey, rabbitmq           | `rspec tests/browser` (Playwright: chromium, firefox, webkit) | 1       | ruby-auth-browser (T2)                           |
 | `simple`             | valkey, rabbitmq           | `try:integration:simple`, `spec:integration:simple`           | 4 (rspec)| ruby-integration-simple (T3)                    |
-| `full-sqlite`        | valkey, rabbitmq           | `spec:integration:full`                                       | 4       | ruby-integration-full — SQLite row               |
+| `full-sqlite`        | valkey, rabbitmq           | `spec:integration:full`, `spec:integration:oauth`             | 4 (full only) | ruby-integration-full — SQLite row         |
 | `full-mfa`           | valkey, rabbitmq           | `spec:integration:full:mfa`                                   | 1       | ruby-integration-auth — SQLite MFA row           |
 | `full-saml-platform` | valkey, rabbitmq           | `spec:integration:full:saml_platform`                         | 1       | ruby-integration-auth — SQLite platform SAML row |
+| `full-webauthn-verify` | valkey, rabbitmq         | `spec:integration:full:webauthn_verify`                       | 1       | ruby-integration-auth — SQLite passkey signup row |
 | `full-pg`            | valkey, rabbitmq, postgres | `spec:integration:full:postgres`                              | 1 (PG)  | ruby-integration-full — PG row                   |
 | `full-pg-agnostic`   | valkey, rabbitmq, postgres | `spec:integration:full:agnostic_on_pg`                        | 1 (PG)  | ruby-integration-auth — PG agnostic row          |
 | `disabled`           | valkey, rabbitmq           | `spec:integration:disabled`                                   | 1       | ruby-integration-disabled (T3)                   |
+| `strategies`         | valkey, rabbitmq           | `spec:integration:strategies`                                 | 1       | ruby-integration-strategies (T3)                 |
 | `api`                | valkey, rabbitmq           | `spec:api`                                                    | 4       | blocking step, T3 simple job                     |
-| `smoke`              | valkey, rabbitmq           | `pnpm test:smoke`                                             | 1 (refused above) | local-only                             |
+| `smoke`              | valkey, rabbitmq           | `pnpm test:smoke`                                             | 1 (refused above) | smoke-test (T3); GitLab: smoke-lane    |
 | `migrations-sqlite`  | valkey, rabbitmq           | `spec:integration:migrations:sqlite`                          | 1       | migration-tests.yml — SQLite job                 |
 | `migrations-pg`      | valkey, rabbitmq, postgres | `spec:integration:migrations:postgres` plus dual-URL check    | 1 (PG)  | migration-tests.yml — PostgreSQL job             |
-| `harness`            | valkey, rabbitmq           | `spec:lanes` (`spec/unit/lanes`, the runner's own specs)      | 1       | ruby-unit (T2), second step, path-gated          |
+| `harness`            | valkey, rabbitmq           | `spec:lanes` (`spec/unit/lanes`, the runner's own specs)      | 1       | ruby-unit (T2), second step                      |
 | `selftest`           | none                       | boundary fixture                                              | 1       | none — driven by `spec/unit/lanes/`              |
 
 Start every service named for a lane. This includes RabbitMQ for `api`,
@@ -544,6 +548,24 @@ Start every service named for a lane. This includes RabbitMQ for `api`,
 `selftest` is the only service-free exception. The Workers column is the
 lane's `LANES_WORKERS` default (`--workers` overrides it; PG lanes and
 `smoke` refuse more than one).
+
+`strategies` shares `full-sqlite`'s environment but is its own lane
+because the isolation *is* the point: run in the `full-sqlite` process,
+the `spec/integration/all` RabbitMQ/fork specs corrupt the process-wide
+Familia/Redis connection and every strategy example fails spuriously
+(#3468). One lane = one process boundary, so a second lane is how that
+gets expressed.
+
+`smoke` is a quick check that the application boots and its core flows
+answer, under a minute locally. Its Ruby part is the curated list
+`SMOKE_SPEC_GROUPS` in `lib/tasks/spec.rake`, run as three rspec processes
+(unit-style, simple-mode integration, and the `config.ru` controller specs
+on their own); its Vitest part is the curated list in
+`src/tests/smoke-files.ts`. Both lists name only files another lane already
+runs, so smoke owns no path and adds speed, not coverage:
+`spec/unit/lanes/ownership_spec.rb` fails on a listed Ruby file no other
+lane selects, and the rake task fails before any spec runs when a listed
+file does not exist.
 
 A lane with several legs (`unit`, `billing`, `billing-integration`, `simple`,
 `migrations-pg`) runs every leg even when an earlier one fails, then exits
@@ -553,26 +575,25 @@ non-zero naming the red legs; the same holds for the three rspec legs inside
 The `harness` lane is the runner's own specs, `spec/unit/lanes/`, carved out
 of `unit` (`HARNESS_SPEC_PATHS` in `lib/tasks/spec.rake`): nearly every
 example starts `tests/lanes/run` as a subprocess, so the directory costs about
-20 seconds in CI for tests of the runner, not the application. The ruby-unit
-job runs it as a second step only when a path those specs exercise changed:
-`spec/unit/lanes/`, `tests/lanes/`, the two spec rake files, `spec_helper.rb`,
-the test logging config and the run-test-lane action (the `harness` filter in
-`ci.yml`; any `.github/` change or a run-all event selects it too). Locally it
-is in `run-all`'s default set, and `tests/lanes/run --only` on one of its
-files infers it.
+30 seconds in CI. The ruby-unit job runs it as a second step on every run,
+because some of these specs read paths outside the runner: `ownership_spec.rb`
+walks every `spec/` and `try/` directory and fails on one that no lane claims.
+Locally it is in `run-all`'s default set, and `tests/lanes/run --only` on one
+of its files infers it.
 
 The `billing` lane is billing's own tests, carved out of `unit`: the billing
 app's spec and tryouts trees plus the root trees named for billing
 (`BILLING_SPEC_PATHS` and `BILLING_TRY_PATHS` in `lib/tasks/spec.rake`), in
 the same simple-mode, billing-off environment. The lane runs no `--tag`
-filter: the `:integration`-tagged billing examples belong to it. In CI it is
-nightly only, like every billing job (`docs/development/auth-ci.md`).
+filter: the `:integration`-tagged billing examples belong to it. In CI it
+runs on every Ruby change, on the same gate as `unit`
+(`docs/development/auth-ci.md`).
 
 The `billing-integration` lane is billing's integration tests: the mode-less
 spec files directly under `apps/web/billing/spec/integration/`
 (`BILLING_INTEGRATION_SPEC_PATTERN`; `spec:billing` excludes that subtree)
 and the `try/integration/billing` tryouts, which `simple` used to run. Same
-environment as `billing`, and nightly only in CI too, so a pull request, a
+environment as `billing`, but nightly only in CI, so a pull request, a
 push to `main` or a merge-queue check skips it (`docs/development/auth-ci.md`).
 `rake spec:verify_selection` proves `spec:fast`, `spec:billing` and
 `spec:integration:billing` partition what `spec:fast` alone used to select.
@@ -736,9 +757,9 @@ four rspec processes per lane and claim as many valkey indexes. A serial
 
 `--parallel` requires test services to already be running and is rejected when
 `CI` is set. It also rejects a duplicate lane: two copies derive the same
-isolation key and would share a datastore. The `smoke` lane is local-only and
-cannot be used with `--parallel`, because its task regenerates locales itself
-and can race with other lanes. Run it alone (normally
+isolation key and would share a datastore. The `smoke` lane cannot be used
+with `--parallel`, because its task regenerates locales itself and can race
+with other lanes. Run it alone (normally
 `tests/lanes/run smoke`).
 
 ### Only the lanes a change touches: `--changed`

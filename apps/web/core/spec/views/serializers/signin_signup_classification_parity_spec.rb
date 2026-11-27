@@ -87,7 +87,7 @@ RSpec.describe 'sign-in/sign-up default polarity by host classification' do
 
   before do
     allow(Onetime).to receive(:auth_config).and_return(mock_auth_config)
-    allow(OT).to receive(:conf).and_return({ 'site' => { 'authentication' => auth_settings } })
+    allow(OT).to receive(:conf).and_return(OT::Config.wrap({ 'site' => { 'authentication' => auth_settings, 'host' => nil } }))
 
     # ONE identity read, stubbed once: the runtime gates
     # (Core::Controllers::Base#custom_domain_id,
@@ -370,7 +370,7 @@ RSpec.describe 'sign-in/sign-up default polarity by host classification' do
   # The asymmetry must hold for :invalid exactly as for :custom: a
   # misclassified SSO-only tenant must not lose its working sign-in link.
   describe 'sign-in SSO carve-out' do
-    let(:global) { Onetime::CustomDomain::SigninConfig.global_signin_enabled(auth_settings) }
+    let(:global) { Onetime::CustomDomain::SigninConfig.global_signin_enabled }
 
     before do
       allow(Onetime::CustomDomain::SsoConfig)

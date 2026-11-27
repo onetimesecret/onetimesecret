@@ -81,9 +81,10 @@ on:
   schedule:
     - cron: '43 4 * * *'
   push:
-    # Every commit on main and every release tag runs this lane, whatever
-    # the commit touched.
-    branches: [main]
+    # Every commit on main and develop and every release tag runs this lane,
+    # whatever the commit touched. develop arrives through the GitLab push
+    # mirror; see the push trigger in ci.yml.
+    branches: [main, develop]
     tags: ['v*']
   merge_group:
     types: [checks_requested]
@@ -92,7 +93,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Each mirrored develop commit keeps its own run; see ci.yml.
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.ref == 'refs/heads/develop' && format('-{0}', github.sha) || '' }}
   cancel-in-progress: true
 
 env:
@@ -346,7 +348,7 @@ jobs:
           echo "::endgroup::"
 
       - name: Upload Playwright report
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: playwright-report-e2e-tenant-connect
@@ -355,7 +357,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload Playwright test artifacts (traces, screenshots, videos)
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: playwright-test-results-e2e-tenant-connect
@@ -364,7 +366,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload server log
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: e2e-tenant-connect-logs

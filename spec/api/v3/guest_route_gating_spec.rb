@@ -27,7 +27,7 @@ RSpec.describe 'API V3 Guest Route Gating', type: :integration do
   def mock_customer(anonymous: false)
     customer = double('Customer', custid: anonymous ? 'anon' : 'test@example.com', role: 'customer')
     allow(customer).to receive(:anonymous?).and_return(anonymous)
-    allow(customer).to receive(:verified?).and_return(!anonymous)
+    allow(customer).to receive(:account_verified?).and_return(!anonymous)
     allow(customer).to receive(:increment_field)
     allow(customer).to receive(:objid).and_return(anonymous ? nil : 'cust_abc123')
     # The secret logs identify the caller by extid (never custid, which is
@@ -111,28 +111,44 @@ RSpec.describe 'API V3 Guest Route Gating', type: :integration do
       'receipt' => receipt,
     }
 
-    allow(OT).to receive(:conf).and_return({
+    allow(OT).to receive(:conf).and_return(OT::Config.wrap({
       'site' => {
         'interface' => {
           'api' => {
             'guest_routes' => config,
           },
         },
+        # BaseSecretAction#process_ttl's fallback for a config without the
+        # section, plus the anonymous ceiling, unset.
+        'secret_options' => {
+          'default_ttl' => 604_800,
+          'ttl_options' => [60, 3600, 86_400, 604_800],
+          'ttl_max_anonymous' => nil,
+        },
       },
-    })
+      'jobs' => { 'expiration_warnings' => { 'min_ttl_hours' => nil } },
+    }))
   end
 
   # Helper to stub empty/missing guest routes config
   def stub_empty_guest_routes_config
-    allow(OT).to receive(:conf).and_return({
+    allow(OT).to receive(:conf).and_return(OT::Config.wrap({
       'site' => {
         'interface' => {
           'api' => {
             # guest_routes key is missing entirely
           },
         },
+        # BaseSecretAction#process_ttl's fallback for a config without the
+        # section, plus the anonymous ceiling, unset.
+        'secret_options' => {
+          'default_ttl' => 604_800,
+          'ttl_options' => [60, 3600, 86_400, 604_800],
+          'ttl_max_anonymous' => nil,
+        },
       },
-    })
+      'jobs' => { 'expiration_warnings' => { 'min_ttl_hours' => nil } },
+    }))
   end
 
   before(:all) do
@@ -452,8 +468,8 @@ RSpec.describe 'API V3 Guest Route Gating', type: :integration do
       before { stub_empty_guest_routes_config }
 
       it 'treats missing config as disabled (empty hash fallback)' do
-        # When config is missing, guest_routes_config returns {}
-        # An empty hash has no 'enabled' key, so enabled check fails
+        # When config is missing, site.interface.api.guest_routes.enabled
+        # reads as unset, so the enabled check fails
         logic = create_logic(V3::Logic::Secrets::ConcealSecret,
           params: { 'secret' => { 'secret' => 'test' } },
         )

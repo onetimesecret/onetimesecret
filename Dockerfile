@@ -23,12 +23,15 @@
 #     # 1. Create a dedicated docker network
 #     $ docker network create onetime-network
 #
-#     # 2. Start a Valkey/Redis container with persistent storage:
+#     # 2. Start a password-protected Valkey/Redis container with persistent
+#     #    storage. No -p: the app reaches it by name over onetime-network, and
+#     #    publishing 6379 would expose the datastore to the host's network.
+#     $ openssl rand -hex 32 > .ots_valkey_password && chmod 600 .ots_valkey_password
 #     $ docker run -d --name onetime-maindb \
 #         --network onetime-network \
-#         -p 6379:6379 \
 #         -v onetime_maindb_data:/data \
-#         valkey/valkey
+#         valkey/valkey \
+#         valkey-server --requirepass "$(cat .ots_valkey_password)"
 #
 #     # 3. Set a unique secret:
 #     $ openssl rand -hex 24
@@ -42,7 +45,7 @@
 #         --network onetime-network \
 #         -e SECRET=$SECRET \
 #         -e SESSION_SECRET=$SESSION_SECRET \
-#         -e REDIS_URL=redis://onetime-maindb:6379/0 \
+#         -e REDIS_URL="redis://:$(cat .ots_valkey_password)@onetime-maindb:6379/0" \
 #         --detach \
 #         onetimesecret
 #
@@ -59,7 +62,7 @@
 ARG APP_DIR=/app
 ARG PUBLIC_DIR=/app/public
 ARG VERSION
-ARG RUBY_IMAGE_TAG=3.4-slim-trixie@sha256:d8fd978ffc10f0eddee04aa03eb82e5d247079471392ae655de5ae04bdaad914
+ARG RUBY_IMAGE_TAG=3.4.13-slim-trixie@sha256:2139ce9a85d720a874952570ae8537a506cb31737155fd6baf62cf2f3fdca7ee
 
 ##
 # DEPENDENCIES: Install Ruby dependencies
@@ -268,6 +271,8 @@ RUN set -eux && \
 # and verify with `sha256sum -c` BEFORE extraction so the build fails loudly on
 # any mismatch. Tarballs are kept under their published names so the filename
 # recorded inside each .sha256 file matches the file being checked.
+# Retry transport errors as well as transient HTTP failures. With -o, curl
+# discards a partial download before retrying; checksums are verified afterwards.
 RUN set -eux && \
     ARCH=$(dpkg --print-architecture) && \
     case "$ARCH" in \
@@ -278,10 +283,10 @@ RUN set -eux && \
     esac && \
     cd /tmp && \
     S6_BASE_URL="https://github.com/just-containers/s6-overlay/releases/download/v${S6_OVERLAY_VERSION}" && \
-    curl -fsSL "${S6_BASE_URL}/s6-overlay-noarch.tar.xz" -o s6-overlay-noarch.tar.xz && \
-    curl -fsSL "${S6_BASE_URL}/s6-overlay-noarch.tar.xz.sha256" -o s6-overlay-noarch.tar.xz.sha256 && \
-    curl -fsSL "${S6_BASE_URL}/s6-overlay-${S6_ARCH}.tar.xz" -o "s6-overlay-${S6_ARCH}.tar.xz" && \
-    curl -fsSL "${S6_BASE_URL}/s6-overlay-${S6_ARCH}.tar.xz.sha256" -o "s6-overlay-${S6_ARCH}.tar.xz.sha256" && \
+    curl -fsSL --retry 5 --retry-all-errors "${S6_BASE_URL}/s6-overlay-noarch.tar.xz" -o s6-overlay-noarch.tar.xz && \
+    curl -fsSL --retry 5 --retry-all-errors "${S6_BASE_URL}/s6-overlay-noarch.tar.xz.sha256" -o s6-overlay-noarch.tar.xz.sha256 && \
+    curl -fsSL --retry 5 --retry-all-errors "${S6_BASE_URL}/s6-overlay-${S6_ARCH}.tar.xz" -o "s6-overlay-${S6_ARCH}.tar.xz" && \
+    curl -fsSL --retry 5 --retry-all-errors "${S6_BASE_URL}/s6-overlay-${S6_ARCH}.tar.xz.sha256" -o "s6-overlay-${S6_ARCH}.tar.xz.sha256" && \
     sha256sum -c s6-overlay-noarch.tar.xz.sha256 && \
     sha256sum -c "s6-overlay-${S6_ARCH}.tar.xz.sha256" && \
     tar -C / -Jxpf s6-overlay-noarch.tar.xz && \

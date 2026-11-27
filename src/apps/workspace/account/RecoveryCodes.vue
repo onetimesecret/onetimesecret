@@ -5,13 +5,17 @@
   import SettingsLayout from '@/apps/workspace/layouts/SettingsLayout.vue';
   import { useMfa } from '@/shared/composables/useMfa';
   import { useClipboard } from '@/shared/composables/useClipboard';
+  import { useUnrecoverableContent } from '@/shared/composables/useUnrecoverableContent';
   import { useNotificationsStore } from '@/shared/stores/notificationsStore';
+  import { onKeyStroke } from '@vueuse/core';
+  import { useBackdropClose } from '@/shared/composables/useBackdropClose';
   import { ref, onMounted, computed } from 'vue';
 
   const { t } = useI18n();
   const {
     mfaStatus,
     recoveryCodes,
+    revealingRecoveryCodes,
     isLoading,
     error,
     fetchMfaStatus,
@@ -27,6 +31,15 @@
   // Track whether regenerated codes have been saved
   const showRegeneratedCodes = ref(false);
   const codesSaved = ref(false);
+
+  // Regenerating invalidates the old codes and the new ones arrive only in the
+  // response, so from the request going out until the codes are cleared
+  // (closeCodesDisplay) this tab has the only copy: an automatic page reload
+  // (a lazy chunk that failed to load, an ended session; see
+  // src/utils/forcedPageLoad.ts) must stand down. Keyed on the codes
+  // themselves, not on the panel flag, so no gap opens between the response
+  // settling and the panel showing.
+  useUnrecoverableContent(() => revealingRecoveryCodes.value || recoveryCodes.value.length > 0);
 
   onMounted(async () => {
     // Fetch MFA status to get the recovery codes count
@@ -47,10 +60,17 @@
   };
 
   // Cancel generate confirmation
+  // Escape and a backdrop click close the dialog too, except mid-request.
   const cancelGenerate = () => {
+    if (isLoading.value) return;
     showGenerateConfirm.value = false;
     regeneratePassword.value = '';
   };
+
+  onKeyStroke('Escape', () => {
+    if (showGenerateConfirm.value) cancelGenerate();
+  });
+  const { onBackdropMousedown, onBackdropClick } = useBackdropClose(cancelGenerate);
 
   // Generate new codes
   const handleGenerateNew = async () => {
@@ -297,7 +317,8 @@
       <div
         v-if="showGenerateConfirm"
         class="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
-        @click.self="cancelGenerate">
+        @mousedown="onBackdropMousedown"
+        @click="onBackdropClick">
         <div
           class="mx-4 max-w-md rounded-lg bg-white p-6 shadow-xl dark:bg-gray-800"
           role="dialog"

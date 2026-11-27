@@ -146,28 +146,32 @@ RSpec.describe 'V1 Validation Boundaries [#2621]' do
   # =========================================================================
   describe 'Passphrase boundaries' do
     describe '.passphrase_min_length (config-driven) [#2758]' do
-      it 'returns nil when config has no minimum_length set' do
-        allow(OT).to receive(:conf).and_return({
+      it 'returns 0 when minimum_length is 0 (no minimum)' do
+        allow(OT).to receive(:conf).and_return(OT::Config.wrap({
           'site' => {
             'secret_options' => {
-              'passphrase' => {}
+              'passphrase' => { 'minimum_length' => 0 }
             }
           }
-        })
-        expect(V1::Logic::Secrets::BaseSecretAction.passphrase_min_length).to be_nil
+        }))
+        expect(V1::Logic::Secrets::BaseSecretAction.passphrase_min_length).to eq(0)
       end
 
-      it 'returns nil when passphrase config is missing entirely' do
-        allow(OT).to receive(:conf).and_return({
+      # A loaded config always has the key: DEFAULTS sets minimum_length and
+      # after_load merges DEFAULTS in. A config without it is a broken load,
+      # so the read raises instead of returning dig's nil.
+      it 'raises MissingPathError when the passphrase section is missing' do
+        allow(OT).to receive(:conf).and_return(OT::Config.wrap({
           'site' => {
             'secret_options' => {}
           }
-        })
-        expect(V1::Logic::Secrets::BaseSecretAction.passphrase_min_length).to be_nil
+        }))
+        expect { V1::Logic::Secrets::BaseSecretAction.passphrase_min_length }
+          .to raise_error(Onetime::Config::MissingPathError, /site\.secret_options\.passphrase\.minimum_length/)
       end
 
       it 'returns the configured minimum_length when set' do
-        allow(OT).to receive(:conf).and_return({
+        allow(OT).to receive(:conf).and_return(OT::Config.wrap({
           'site' => {
             'secret_options' => {
               'passphrase' => {
@@ -175,7 +179,7 @@ RSpec.describe 'V1 Validation Boundaries [#2621]' do
               }
             }
           }
-        })
+        }))
         expect(V1::Logic::Secrets::BaseSecretAction.passphrase_min_length).to eq(8)
       end
     end
@@ -183,17 +187,20 @@ RSpec.describe 'V1 Validation Boundaries [#2621]' do
     describe '#validate_passphrase' do
       subject { V1BoundaryTestAction.new(session, customer, base_params) }
 
-      context 'when no minimum_length configured (default/backward-compatible)' do
+      # 0 is how an operator turns the minimum off. A nil in the config file
+      # reads as the default 4 (see after_load_spec).
+      context 'when minimum_length: 0 configured (no minimum)' do
         before do
-          allow(OT).to receive(:conf).and_return({
+          allow(OT).to receive(:conf).and_return(OT::Config.wrap({
             'site' => {
               'secret_options' => {
                 'passphrase' => {
-                  'maximum_length' => 128
+                  'maximum_length' => 128,
+                  'minimum_length' => 0
                 }
               }
             }
-          })
+          }))
         end
 
         it 'accepts 4-character passphrase (v0.23.4 compat)' do
@@ -224,7 +231,7 @@ RSpec.describe 'V1 Validation Boundaries [#2621]' do
 
       context 'when minimum_length: 8 configured (opt-in enforcement)' do
         before do
-          allow(OT).to receive(:conf).and_return({
+          allow(OT).to receive(:conf).and_return(OT::Config.wrap({
             'site' => {
               'secret_options' => {
                 'passphrase' => {
@@ -233,7 +240,7 @@ RSpec.describe 'V1 Validation Boundaries [#2621]' do
                 }
               }
             }
-          })
+          }))
         end
 
         it 'rejects 4-character passphrase' do
@@ -273,7 +280,7 @@ RSpec.describe 'V1 Validation Boundaries [#2621]' do
 
       context 'when minimum_length: 4 configured' do
         before do
-          allow(OT).to receive(:conf).and_return({
+          allow(OT).to receive(:conf).and_return(OT::Config.wrap({
             'site' => {
               'secret_options' => {
                 'passphrase' => {
@@ -282,7 +289,7 @@ RSpec.describe 'V1 Validation Boundaries [#2621]' do
                 }
               }
             }
-          })
+          }))
         end
 
         it 'rejects 3-character passphrase' do
@@ -300,15 +307,16 @@ RSpec.describe 'V1 Validation Boundaries [#2621]' do
 
       context 'maximum length validation' do
         before do
-          allow(OT).to receive(:conf).and_return({
+          allow(OT).to receive(:conf).and_return(OT::Config.wrap({
             'site' => {
               'secret_options' => {
                 'passphrase' => {
-                  'maximum_length' => 128
+                  'maximum_length' => 128,
+                  'minimum_length' => nil
                 }
               }
             }
-          })
+          }))
         end
 
         it 'rejects passphrase exceeding maximum length' do
@@ -321,16 +329,17 @@ RSpec.describe 'V1 Validation Boundaries [#2621]' do
 
       context 'complexity enforcement' do
         before do
-          allow(OT).to receive(:conf).and_return({
+          allow(OT).to receive(:conf).and_return(OT::Config.wrap({
             'site' => {
               'secret_options' => {
                 'passphrase' => {
                   'enforce_complexity' => true,
-                  'maximum_length' => 128
+                  'maximum_length' => 128,
+                  'minimum_length' => nil
                 }
               }
             }
-          })
+          }))
         end
 
         it 'does not enforce complexity for V1 (ignores config)' do

@@ -2,6 +2,8 @@
 
 import { AsyncHandlerOptions, createError, useAsyncHandler } from '@/shared/composables/useAsyncHandler';
 import { IncomingSecretPayload, IncomingSecretResponse } from '@/schemas/api/incoming';
+import { reportedPassphraseIssue } from '@/shared/composables/usePassphraseRules';
+import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { useIncomingStore } from '@/shared/stores/incomingStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { ref, computed } from 'vue';
@@ -10,6 +12,7 @@ import { useRouter } from 'vue-router';
 
 interface IncomingSecretForm {
   memo: string;
+  passphrase: string;
   secret: string;
   recipientId: string;
 }
@@ -48,6 +51,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
   // Form state
   const form = ref<IncomingSecretForm>({
     memo: '',
+    passphrase: '',
     secret: '',
     recipientId: '',
   });
@@ -60,7 +64,25 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
   const secretMaxLength = computed(() => incomingStore.secretMaxLength);
   const isFeatureEnabled = computed(() => incomingStore.isFeatureEnabled);
   const recipients = computed(() => incomingStore.recipients);
-  const isFormValid = computed(() => !!(form.value.secret.trim() && form.value.recipientId));
+  const passphraseRequired = computed(
+    () => incomingStore.config?.passphrase_input_required ?? false
+  );
+  const defaultTtl = computed(() => incomingStore.defaultTtl);
+  // The server checks a required passphrase against the instance rules
+  // (length, complexity); check the same rules here so the sender sees why
+  // instead of a refused submit.
+  const bootstrap = useBootstrapStore();
+  const passphraseValid = computed(
+    () =>
+      !passphraseRequired.value ||
+      !reportedPassphraseIssue(form.value.passphrase, {
+        required: true,
+        config: bootstrap.secret_options?.passphrase,
+      })
+  );
+  const isFormValid = computed(() =>
+    Boolean(form.value.secret.trim() && form.value.recipientId && passphraseValid.value)
+  );
 
   // Two separate handlers because useAsyncHandler doesn't support per-call
   // option overrides. Consider adding wrap(operation, overrides?) signature
@@ -122,7 +144,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     const secretValid = validateSecret();
     const recipientValid = validateRecipient();
 
-    return memoValid && secretValid && recipientValid;
+    return memoValid && secretValid && recipientValid && isFormValid.value;
   };
 
   const clearValidation = () => {
@@ -135,6 +157,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
   const createPayload = (): IncomingSecretPayload => ({
     memo: form.value.memo.trim() || '', // Empty string if no memo provided
     secret: form.value.secret,
+    ...(passphraseRequired.value && { passphrase: form.value.passphrase }),
     recipient: form.value.recipientId,
   });
 
@@ -173,6 +196,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
   const resetForm = () => {
     form.value = {
       memo: '',
+      passphrase: '',
       secret: '',
       recipientId: '',
     };
@@ -199,6 +223,8 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     secretMaxLength,
     isFeatureEnabled,
     recipients,
+    passphraseRequired,
+    defaultTtl,
     isFormValid,
 
     // Validation

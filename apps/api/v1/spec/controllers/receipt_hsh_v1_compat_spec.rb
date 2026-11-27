@@ -98,14 +98,14 @@ RSpec.describe V1::Controllers::ClassMethods, '#receipt_hsh V1 compat' do
       expect(result_no_domain['metadata_url']).not_to be_empty
     end
 
-    it 'returns nil metadata_url when share_domain is nil and site host key is absent' do
+    it 'returns nil metadata_url when share_domain is nil and site host is unset' do
       no_domain_hash = base_hash.merge('share_domain' => nil)
       md_no_domain = double('Onetime::Receipt',
         to_h: no_domain_hash,
         identifier: 'metadata_key_123',
         secret_ttl: 3600,
         current_expiration: 7000)
-      allow(Onetime).to receive(:conf).and_return({ 'site' => {} })
+      allow(Onetime).to receive(:conf).and_return(Onetime::Config.wrap({ 'site' => { 'host' => nil } }))
       result_no_domain = V1::Controllers::Index.receipt_hsh(md_no_domain)
       expect(result_no_domain['metadata_url']).to be_nil
     end
@@ -117,7 +117,7 @@ RSpec.describe V1::Controllers::ClassMethods, '#receipt_hsh V1 compat' do
         identifier: 'metadata_key_123',
         secret_ttl: 3600,
         current_expiration: 7000)
-      allow(Onetime).to receive(:conf).and_return({ 'site' => { 'host' => '' } })
+      allow(Onetime).to receive(:conf).and_return(Onetime::Config.wrap({ 'site' => { 'host' => '' } }))
       result_empty = V1::Controllers::Index.receipt_hsh(md_empty)
       expect(result_empty['metadata_url']).to be_nil
     end
@@ -129,7 +129,7 @@ RSpec.describe V1::Controllers::ClassMethods, '#receipt_hsh V1 compat' do
         identifier: 'metadata_key_123',
         secret_ttl: 3600,
         current_expiration: 7000)
-      allow(Onetime).to receive(:conf).and_return({ 'site' => { 'host' => nil } })
+      allow(Onetime).to receive(:conf).and_return(Onetime::Config.wrap({ 'site' => { 'host' => nil } }))
       result_nil = V1::Controllers::Index.receipt_hsh(md_nil)
       expect(result_nil['metadata_url']).to be_nil
     end
@@ -333,20 +333,118 @@ RSpec.describe V1::Controllers::ClassMethods, '#receipt_hsh V1 compat' do
       end
 
       it 'returns empty string for secret_key (not null)' do
-        # When secret_identifier is empty, receipt_hsh falls back to
-        # secret_key from the hash. If that's also nil, it returns nil.
-        # The fix should ensure burned secrets get "" not nil.
-        # Current behavior: secret_id_val is '' which is falsey-ish but
-        # the code checks !secret_id_val.empty? which is true for '',
-        # so it falls through to hsh.fetch('secret_key', nil).
-        expect(result['secret_key']).to satisfy('be empty string or nil') { |v|
-          v == '' || v.nil?
-        }
+        expect(result['secret_key']).to eq('')
+        expect(result['secret_identifier']).to eq('')
       end
     end
 
     context 'when state is new with valid secret_identifier' do
       it 'returns the secret_identifier as secret_key' do
+        expect(result['secret_key']).to eq('secret_xyz')
+      end
+    end
+
+    # #4835: terminal transitions clear secret_identifier. A receipt written
+    # before the rename can still carry a secret_key hash field; the model no
+    # longer declares it, so a real to_h never has it, but the serializer
+    # must not read it from any hash either.
+    %w[burned expired orphaned].each do |terminal_state|
+      context "when state is #{terminal_state} and the hash carries a stale secret_key" do
+        let(:base_hash) do
+          super().merge(
+            'state' => terminal_state,
+            'secret_identifier' => '',
+            'secret_key' => 'legacy_secret_abc',
+          )
+        end
+
+        it 'returns an empty secret_key, not the legacy value' do
+          expect(result['secret_key']).to eq('')
+          expect(result['secret_identifier']).to eq('')
+        end
+      end
+    end
+
+    context 'when state is revealed and the hash carries a stale secret_key' do
+      let(:base_hash) do
+        super().merge(
+          'state' => 'revealed',
+          'secret_identifier' => '',
+          'secret_key' => 'legacy_secret_abc',
+        )
+      end
+
+      it 'omits secret_key and secret_identifier' do
+        expect(result).not_to have_key('secret_key')
+        expect(result).not_to have_key('secret_identifier')
+      end
+    end
+
+    # A stale in-memory receipt can carry a terminal state alongside the
+    # identifier it held before the transition; the state decides.
+    context 'when state is burned but secret_identifier is still set' do
+      let(:base_hash) { super().merge('state' => 'burned') }
+
+      it 'returns an empty secret_key' do
+        expect(result['secret_key']).to eq('')
+      end
+    end
+
+    # Receipt#load_secret resolves the secret by secret_identifier alone, so a
+    # receipt with only the legacy field has no secret the app can load: V1
+    # ShowReceipt finds no secret and BurnSecret cannot burn it. The
+    # serializer must not hand out a key the receipt itself cannot resolve.
+    context 'when the receipt is live and only the legacy secret_key field is set' do
+      let(:base_hash) do
+        super().merge('secret_identifier' => '', 'secret_key' => 'legacy_secret_abc')
+      end
+
+      it 'returns an empty secret_key, not the legacy value' do
+        expect(result['secret_key']).to eq('')
+        expect(result['secret_identifier']).to eq('')
+      end
+    end
+
+    context 'when the receipt is live and both fields are set' do
+      let(:base_hash) { super().merge('secret_key' => 'legacy_secret_abc') }
+
+      it 'returns the canonical secret_identifier' do
+        expect(result['secret_key']).to eq('secret_xyz')
+      end
+    end
+  end
+
+  # ----------------------------------------------------------------
+  # Provenance gate: the same rule as Receipt#shows_share_link? (#4835)
+  # ----------------------------------------------------------------
+  describe 'secret_key provenance gate' do
+    context 'when source is incoming' do
+      let(:base_hash) { super().merge('source' => 'incoming') }
+
+      it 'withholds the secret key from the receipt holder' do
+        expect(result['secret_key']).to eq('')
+        expect(result['secret_identifier']).to eq('')
+      end
+    end
+
+    context 'when source is standard' do
+      let(:base_hash) { super().merge('source' => 'standard') }
+
+      it 'returns the secret key' do
+        expect(result['secret_key']).to eq('secret_xyz')
+      end
+    end
+
+    context 'when source is unrecognized' do
+      let(:base_hash) { super().merge('source' => 'imported') }
+
+      it 'fails closed' do
+        expect(result['secret_key']).to eq('')
+      end
+    end
+
+    context 'when source is absent (legacy receipt)' do
+      it 'treats the receipt as standard' do
         expect(result['secret_key']).to eq('secret_xyz')
       end
     end

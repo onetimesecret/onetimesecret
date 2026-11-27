@@ -198,6 +198,7 @@ module Onetime
         end
 
         puts "  Org ID:       #{org.objid}"
+        puts "  ExtID:        #{org.extid}"
         puts "  Display Name: #{org.display_name}" if org.respond_to?(:display_name)
         puts "  Is Default:   #{org.is_default}"
         puts "  Org Count:    #{org_ids.size}"
@@ -345,7 +346,7 @@ module Onetime
         puts 'FEATURE FLAGS'
         puts '-' * 70
 
-        flag   = OT.conf&.dig('features', 'organizations', 'custom_mail_enabled')
+        flag   = OT.conf&.get('features.organizations.custom_mail_enabled', nil)
         status = flag ? 'true' : "#{flag.inspect} (will block API requests)"
         puts "  features.organizations.custom_mail_enabled: #{status}"
         puts

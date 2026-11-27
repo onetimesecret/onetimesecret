@@ -25,7 +25,7 @@ RSpec.describe OrganizationAPI::Logic::Organizations::ListSecretActivity do
       extid: 'ext-cust-123',
       email: 'admin@example.com',
       anonymous?: false,
-      verified?: true,
+      account_verified?: true, mailbox_verified?: true,
       role: 'customer',
       'role?': false
     )
@@ -113,6 +113,7 @@ RSpec.describe OrganizationAPI::Logic::Organizations::ListSecretActivity do
       .and_return(actor_membership)
     allow(organization).to receive(:secret_activity_events_page).and_return(sample_events)
     allow(organization).to receive(:secret_activity_event_count).and_return(42)
+    allow(organization).to receive(:secret_activity_trimmed?).and_return(false)
   end
 
   describe 'authorization' do
@@ -178,14 +179,13 @@ RSpec.describe OrganizationAPI::Logic::Organizations::ListSecretActivity do
   # is out of scope here.
   describe 'instance feature flag' do
     def conf_with_audit_logs_flag(orgs_features)
-      base     = OT.conf
-      features = (base['features'] || {}).merge('organizations' => orgs_features)
-      base.merge('features' => features)
+      features = OT.conf.get('features', {}).merge('organizations' => orgs_features)
+      OT.conf.merge('features' => features)
     end
 
     it 'rejects with forbidden before loading the org when the flag is false' do
       allow(OT).to receive(:conf)
-        .and_return(conf_with_audit_logs_flag('audit_logs_enabled' => false))
+        .and_return(OT::Config.wrap(conf_with_audit_logs_flag('audit_logs_enabled' => false)))
 
       logic.process_params
       expect { logic.raise_concerns }.to raise_error(Onetime::FormError) { |ex|
@@ -201,7 +201,7 @@ RSpec.describe OrganizationAPI::Logic::Organizations::ListSecretActivity do
     # would still pass while leaving the alert unattributable.
     it 'logs the denial with a structured payload' do
       allow(OT).to receive(:conf)
-        .and_return(conf_with_audit_logs_flag('audit_logs_enabled' => false))
+        .and_return(OT::Config.wrap(conf_with_audit_logs_flag('audit_logs_enabled' => false)))
 
       logic.process_params
       expect { logic.raise_concerns }.to raise_error(Onetime::FormError)
@@ -218,7 +218,7 @@ RSpec.describe OrganizationAPI::Logic::Organizations::ListSecretActivity do
     # while this endpoint kept serving the trail.
     it "rejects when the flag is the string 'false' (hand-edited config)" do
       allow(OT).to receive(:conf)
-        .and_return(conf_with_audit_logs_flag('audit_logs_enabled' => 'false'))
+        .and_return(OT::Config.wrap(conf_with_audit_logs_flag('audit_logs_enabled' => 'false')))
 
       logic.process_params
       expect { logic.raise_concerns }.to raise_error(Onetime::FormError) { |ex|
@@ -229,7 +229,7 @@ RSpec.describe OrganizationAPI::Logic::Organizations::ListSecretActivity do
 
     it "proceeds when the flag is the string 'true'" do
       allow(OT).to receive(:conf)
-        .and_return(conf_with_audit_logs_flag('audit_logs_enabled' => 'true'))
+        .and_return(OT::Config.wrap(conf_with_audit_logs_flag('audit_logs_enabled' => 'true')))
 
       logic.process_params
       expect { logic.raise_concerns }.not_to raise_error
@@ -237,7 +237,7 @@ RSpec.describe OrganizationAPI::Logic::Organizations::ListSecretActivity do
 
     it 'counts nil as enabled (default-true contract)' do
       allow(OT).to receive(:conf)
-        .and_return(conf_with_audit_logs_flag('audit_logs_enabled' => nil))
+        .and_return(OT::Config.wrap(conf_with_audit_logs_flag('audit_logs_enabled' => nil)))
 
       logic.process_params
       expect { logic.raise_concerns }.not_to raise_error
@@ -245,14 +245,14 @@ RSpec.describe OrganizationAPI::Logic::Organizations::ListSecretActivity do
 
     it 'proceeds when the flag is explicitly true' do
       allow(OT).to receive(:conf)
-        .and_return(conf_with_audit_logs_flag('audit_logs_enabled' => true))
+        .and_return(OT::Config.wrap(conf_with_audit_logs_flag('audit_logs_enabled' => true)))
 
       logic.process_params
       expect { logic.raise_concerns }.not_to raise_error
     end
 
     it 'counts an absent key as enabled (default-true contract)' do
-      allow(OT).to receive(:conf).and_return(conf_with_audit_logs_flag({}))
+      allow(OT).to receive(:conf).and_return(OT::Config.wrap(conf_with_audit_logs_flag({})))
 
       logic.process_params
       expect { logic.raise_concerns }.not_to raise_error
@@ -274,6 +274,12 @@ RSpec.describe OrganizationAPI::Logic::Organizations::ListSecretActivity do
         offset: 0,
         limit: 50,
         actors: { 'cust-actor-789' => { 'email' => 'actor@example.com', 'extid' => 'ext-cust-actor-789' } },
+        retention: {
+          max_events: Onetime::Organization::Features::SecretActivity.max_events,
+          max_guest_events: Onetime::Organization::Features::SecretActivity.max_guest_events,
+          coalesce_window: Onetime::Organization::Features::SecretActivity.coalesce_window,
+          trimmed: false,
+        },
       })
     end
   end

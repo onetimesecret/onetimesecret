@@ -30,6 +30,18 @@ module Core
         attr_reader :safe_site_fields
       end
 
+      # A trailing `:port` on a host or bracketed IPv6 authority, read by
+      # #page_authority. A bare IPv6 address ends in `:digits` too and must
+      # not read as a port.
+      AUTHORITY_PORT = /\A(?:\[[^\]]*\]|[^:\[\]]+):(\d{1,5})\z/
+
+      # Request paths that render head-secret-share (`is_secret_page`), split
+      # by who the page is for so the Open Graph text can address them:
+      # SECRET_LINK_PATH is the recipient's page, RECEIPT_PAGE_PATH the
+      # sender's (/receipt/* and /incoming/:receiptKey).
+      SECRET_LINK_PATH  = %r{\A/secret(?:/|\z)}
+      RECEIPT_PAGE_PATH = %r{\A/receipt(?:/|\z)|\A/incoming/.}
+
       # Initialize core variables used throughout view rendering. These values
       # are the source of truth for te values that they represent. Any other
       # values that the serializers want can be derived from here.
@@ -49,10 +61,10 @@ module Core
         # - Authentication tokens (:authenticity)
         # - Internal infrastructure details
         #
-        site_config     = OT.conf.fetch('site', {})
-        features_config = OT.conf.fetch('features', {})
-        development     = OT.conf.fetch('development', {})
-        diagnostics     = OT.conf.fetch('diagnostics', {})
+        site_config     = OT.conf.get('site', {})
+        features_config = OT.conf.get('features', {})
+        development     = OT.conf.get('development', {})
+        diagnostics     = OT.conf.get('diagnostics', {})
 
         safe_site     = build_safe_site_config(site_config)
         safe_features = build_safe_features_config(features_config)
@@ -83,16 +95,16 @@ module Core
         # `unavailable` when the session names a customer this response cannot
         # vouch for, `anonymous` otherwise. It never carries identity.
         if strategy_result
-          verdict       = Onetime::CustomerSessionEvaluator.evaluate(sess, env: req.env)
+          verdict       = Onetime::Session::CustomerSessionEvaluator.evaluate(sess, env: req.env)
           authenticated = verdict.authenticated?
           cust          = verdict.customer
           awaiting_mfa  = verdict.mfa_pending?
-          auth_status   = Onetime::SessionAuthStatus.for_verdict(verdict)
+          auth_status   = Onetime::Session::AuthStatus.for_verdict(verdict)
         else
           authenticated = false
           cust          = nil
           awaiting_mfa  = false
-          auth_status   = Onetime::SessionAuthStatus.without_verdict(sess)
+          auth_status   = Onetime::Session::AuthStatus.without_verdict(sess)
         end
 
         # Bootstrap snapshot ordering (ADR-046), allocated by
@@ -103,7 +115,7 @@ module Core
         # never subjected to ordering by the client. A failed allocation
         # ({ error: }) carries no pair and is passed as nil — the degraded
         # hydration payload.
-        allocation        = req.env[Onetime::SnapshotOrdering::ENV_KEY]
+        allocation        = req.env[Onetime::Session::SnapshotOrdering::ENV_KEY]
         reports_session   = authenticated || awaiting_mfa
         snapshot_ordering = allocation if reports_session && allocation.is_a?(Hash) && allocation[:version]
         if reports_session && snapshot_ordering.nil?
@@ -200,9 +212,9 @@ module Core
 
         # Brand config — source of truth for tag-level branding (page_title,
         # mask-icon, etc.) and for default Vue app theming on first paint.
-        brand_config         = OT.conf.fetch('brand', {})
-        brand_product_name   = brand_config['product_name'] ||
-                               Onetime::CustomDomain::BrandSettingsConstants::GLOBAL_DEFAULTS[:product_name]
+        brand_product_name   = OT.conf.get(
+          'brand.product_name', Onetime::CustomDomain::BrandSettingsConstants::GLOBAL_DEFAULTS[:product_name]
+        )
 
         # Use the display domain name for branded instances, otherwise the
         # configured brand product name. The deprecated
@@ -215,52 +227,71 @@ module Core
         page_title           = display_domain || brand_product_name ||
                                Onetime::CustomDomain::BrandSettingsConstants::NEUTRAL_PRODUCT_NAME
         no_cache             = false
-        frontend_host        = development['frontend_host']
-        frontend_development = development['enabled']
+        frontend_host        = OT.conf.get('development.frontend_host', nil)
+        frontend_development = OT.conf.get('development.enabled', nil)
         script_element_id    = 'onetime-state'
 
         # URI helpers for templates
         site_host            = safe_site['host']
-        base_scheme          = safe_site['ssl'] == false ? 'http://' : 'https://'
+        scheme               = safe_site['ssl'] == false ? 'http' : 'https'
+        base_scheme          = "#{scheme}://"
         baseuri              = base_scheme + site_host
 
+        # The page's own URL for <link rel="canonical">, og:url and
+        # twitter:url, which Open Graph defines as the object's canonical URL:
+        # the authority the request was served on (display_domain is
+        # sanitized by DomainStrategy, so a page on a custom domain points at
+        # that domain, never at the install's site host; see #page_authority
+        # for the public port) and the path without the query string. Rhales
+        # escapes it at the attribute.
+        page_url             = base_scheme + page_authority(req.env, display_domain, site_host, scheme) + req.path
+
+        # Pages that carry a secret or receipt key (/secret/*, /receipt/*,
+        # and /incoming/:receiptKey, the sender's receipt for an incoming
+        # secret) render the head-secret-share partial: robots noindex and
+        # neutral Open Graph text, so a link pasted into a chat unfurls
+        # without naming the page. The text addresses the recipient on a
+        # secret link and the sender on a receipt. robots.rue disallows the
+        # same paths. /incoming itself is the public submission form and
+        # stays indexable.
+        receipt_page             = req.path.match?(RECEIPT_PAGE_PATH)
+        secret_page              = receipt_page || req.path.match?(SECRET_LINK_PATH)
+        og_title, og_description = secret_share_copy(receipt_page, i18n_locale)
+
         brand_defaults              = Onetime::CustomDomain::BrandSettingsConstants::DEFAULTS
-        brand_primary_color         = brand_config['primary_color']
+        brand_global_defaults       = Onetime::CustomDomain::BrandSettingsConstants::GLOBAL_DEFAULTS
+        brand_primary_color         = OT.conf.get('brand.primary_color', nil)
         has_brand_color             = !brand_primary_color.to_s.strip.empty?
-        support_email               = brand_config['support_email'] ||
-                                      Onetime::CustomDomain::BrandSettingsConstants::GLOBAL_DEFAULTS[:support_email]
+        support_email               = OT.conf.get('brand.support_email', brand_global_defaults[:support_email])
         # docs_host: full documentation URL exposed to bootstrap. Sources from
         # DOCS_URL env var with the same default the YAML footer link uses, since
         # the legacy site.support.host path was retired in #1461.
         docs_host                   = ENV.fetch('DOCS_URL', 'https://docs.onetimesecret.com/')
-        brand_corner_style          = brand_config['corner_style'] || brand_defaults[:corner_style]
-        brand_font_family           = brand_config['font_family'] || brand_defaults[:font_family]
-        brand_button_text_light     = brand_config.fetch('button_text_light', brand_defaults[:button_text_light])
-        brand_allow_public_homepage = brand_config.fetch('allow_public_homepage', false)
-        brand_allow_public_api      = brand_config.fetch('allow_public_api', false)
+        brand_corner_style          = OT.conf.get('brand.corner_style', brand_defaults[:corner_style])
+        brand_font_family           = OT.conf.get('brand.font_family', brand_defaults[:font_family])
+        brand_button_text_light     = OT.conf.get('brand.button_text_light', brand_defaults[:button_text_light])
         # Site-wide brand fields not in DEFAULTS (per-domain Data class) —
-        # sourced from GLOBAL_DEFAULTS or directly from brand_config. Frontend
-        # falls through to NEUTRAL_BRAND_DEFAULTS when nil.
-        brand_global_defaults       = Onetime::CustomDomain::BrandSettingsConstants::GLOBAL_DEFAULTS
-        brand_product_domain        = brand_config['product_domain']
-        brand_support_email         = brand_config['support_email'] || brand_global_defaults[:support_email]
-        brand_logo_url              = brand_config['logo_url'] || brand_global_defaults[:logo_url]
-        brand_logo_dark_url         = brand_config['logo_dark_url']
-        brand_logo_alt              = brand_config['logo_alt'] || brand_global_defaults[:logo_alt]
-        brand_favicon_url           = brand_config['favicon_url'] || brand_global_defaults[:favicon_url]
+        # sourced from GLOBAL_DEFAULTS or directly from the brand config.
+        # Frontend falls through to NEUTRAL_BRAND_DEFAULTS when nil.
+        brand_product_domain        = OT.conf.get('brand.product_domain', nil)
+        brand_support_email         = support_email
+        brand_logo_url              = OT.conf.get('brand.logo_url', brand_global_defaults[:logo_url])
+        brand_logo_dark_url         = OT.conf.get('brand.logo_dark_url', nil)
+        brand_logo_alt              = OT.conf.get('brand.logo_alt', brand_global_defaults[:logo_alt])
+        brand_favicon_url           = OT.conf.get('brand.favicon_url', brand_global_defaults[:favicon_url])
         # Mobile/social variety-pack URLs used by the HTML head. apple-touch-icon
         # resolves to the bundled NEUTRAL asset so the head always emits a valid,
         # brand-agnostic pack; operators set BRAND_APPLE_TOUCH_ICON_URL (or drop a
         # replacement file into the brand directory) to override.
-        brand_apple_touch_icon_url  = brand_config['apple_touch_icon_url'] || '/apple-touch-icon.png'
+        brand_apple_touch_icon_url  = OT.conf.get('brand.apple_touch_icon_url', '/apple-touch-icon.png')
 
         # og:image / twitter:image are OPT-IN and may legitimately be absent
         # (#4150) — see normalize_brand, which resolves brand.og_image_url from
         # the pack asset and leaves it nil when no pack carries a social card.
         # Two further gates apply here, both about the card travelling off-site:
         #
-        #   - custom domains get NO card. brand_config is the INSTALL's brand
-        #     (OT.conf), not the domain's, and there is no per-domain social
+        #   - custom domains get NO card. brand.og_image_url is the INSTALL's
+        #     brand (OT.conf), not the domain's, and there is no per-domain social
         #     image field, so anything we emitted here would put the install
         #     operator's card on a customer's shared link. Same reasoning as
         #     show_default_svg_favicon below, which suppresses the canonical SVG
@@ -275,7 +306,7 @@ module Core
         # nil means "emit no image tags"; the head partial branches on it, and
         # twitter:card degrades from summary_large_image to summary so the card
         # still renders correctly without an image.
-        brand_og_image_url          = brand_config['og_image_url'].to_s.strip
+        brand_og_image_url          = OT.conf.get('brand.og_image_url', nil).to_s.strip
         brand_og_image_url          = nil if brand_og_image_url.empty? || domain_strategy == :custom
         if brand_og_image_url && !brand_og_image_url.match?(%r{\A(?:[a-z][a-z0-9+.-]*:|//)}i)
           brand_og_image_url = "#{baseuri}/#{brand_og_image_url.delete_prefix('/')}"
@@ -300,8 +331,12 @@ module Core
           'authenticated' => authenticated,
           'awaiting_mfa' => awaiting_mfa,
           'baseuri' => baseuri,
+          'is_secret_page' => secret_page,
+          'page_url' => page_url,
           'cust' => cust,
           'description' => description,
+          'og_title' => og_title,
+          'og_description' => og_description,
           'development' => development,
           'diagnostics' => diagnostics,
           'display_domain' => display_domain,
@@ -315,6 +350,13 @@ module Core
           'frontend_development' => frontend_development,
           'frontend_host' => frontend_host,
           'homepage_mode' => homepage_mode,
+          # The verdict-only CIDR matcher IPPrivacyMiddleware installed over
+          # the resolved PRE-MASK client IP (a Proc, never the address). The
+          # domain serializer hands it to HomepageConfig#network_allowed? so
+          # a homepage with allowed/denied ranges renders the private landing
+          # page to visitors outside them. Server-side only: no serializer
+          # emits this key.
+          'ip_match' => req.env.fetch('otto.ip_match', nil),
           'keywords' => keywords,
           'locale' => locale,
           'messages' => messages.empty? ? nil : messages,
@@ -344,8 +386,6 @@ module Core
           'brand_corner_style' => brand_corner_style,
           'brand_font_family' => brand_font_family,
           'brand_button_text_light' => brand_button_text_light,
-          'brand_allow_public_homepage' => brand_allow_public_homepage,
-          'brand_allow_public_api' => brand_allow_public_api,
           'brand_product_domain' => brand_product_domain,
           'brand_support_email' => brand_support_email,
           'brand_logo_url' => brand_logo_url,
@@ -359,6 +399,90 @@ module Core
           'support_email' => support_email,
           'docs_host' => docs_host,
         }
+      end
+
+      # The Open Graph title and description head-secret-share renders:
+      # addressed to the sender on a receipt page, to the recipient otherwise.
+      #
+      # @param receipt_page [Boolean] the path matched RECEIPT_PAGE_PATH
+      # @param locale [Symbol] I18n locale
+      # @return [Array(String, String)] title, description
+      def secret_share_copy(receipt_page, locale)
+        if receipt_page
+          [
+            I18n.t('web.COMMON.receipt_og_title', locale: locale, default: 'Receipt for a secret you sent'),
+            I18n.t(
+              'web.COMMON.receipt_og_description',
+              locale: locale,
+              default: 'This page shows the status of a secret you sent. Only the recipient can view the content.',
+            ),
+          ]
+        else
+          [
+            I18n.t('web.COMMON.secret_og_title', locale: locale, default: 'A secret link was shared with you'),
+            I18n.t(
+              'web.COMMON.secret_og_description',
+              locale: locale,
+              default: 'This secure link works one time. Open it when you are ready to view the content.',
+            ),
+          ]
+        end
+      end
+
+      # The authority page_url names: the display domain and, when one is
+      # known, its public port.
+      #
+      # DetectHost publishes the display domain without a port, so the port
+      # is read from the first of these that names the same hostname and
+      # carries one:
+      #
+      #   1. the authority DetectHost validated on the trusted
+      #      X-Forwarded-Host (the port in that header, or the single-valued
+      #      X-Forwarded-Port sent with it). PublicHostRewrite writes the
+      #      same value into HTTP_HOST when the rewrite is on; this reads it
+      #      whether or not the rewrite is on.
+      #   2. the display domain itself. With the domains feature off it is
+      #      site.host as configured, port included.
+      #   3. the configured canonical set (features.domains.default,
+      #      site.host, link_domains), each written as the operator wrote it.
+      #      A canonical page reached without forwarded headers keeps the
+      #      port the operator configured.
+      #
+      # A custom domain reached without a forwarded port is written bare.
+      # The inbound Host is never read: behind a proxy its port is the
+      # origin hop's. The default port of the configured scheme is left out,
+      # as a browser leaves it out of Host.
+      #
+      # @param env [Hash] Rack environment
+      # @param display_domain [String, nil] env['onetime.display_domain']
+      # @param site_host [String] site.host as configured
+      # @param scheme [String] 'https' or 'http', from site.ssl
+      # @return [String] host, or host:port
+      def page_authority(env, display_domain, site_host, scheme)
+        return site_host if display_domain.nil?
+
+        parser   = Onetime::Utils::DomainParser
+        hostname = parser.extract_hostname(display_domain)
+        return display_domain if hostname.nil?
+
+        # extract_hostname returns an IPv6 literal without its brackets; an
+        # authority needs them back.
+        host = hostname.include?(':') ? "[#{hostname}]" : hostname
+
+        candidates = [
+          env[Rack::DetectHost.forwarded_authority_field_name],
+          display_domain,
+          *Array(Onetime::Middleware::DomainStrategy.canonical_domains),
+        ]
+        authority  = candidates.compact.find do |candidate|
+          candidate.match?(AUTHORITY_PORT) && parser.extract_hostname(candidate) == hostname
+        end
+        return host if authority.nil?
+
+        port = authority[AUTHORITY_PORT, 1].to_i
+        return host if port == Rack::Request::DEFAULT_PORTS[scheme]
+
+        "#{host}:#{port}"
       end
 
       # Build safe site configuration for frontend exposure

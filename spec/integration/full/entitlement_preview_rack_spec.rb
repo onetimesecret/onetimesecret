@@ -88,6 +88,7 @@ RSpec.describe 'Entitlement preview through the rack stack (ADR-020)', type: :in
     customer = Onetime::Customer.create!(email: "#{run_id}_colonel@test.com")
     customer.role     = 'colonel'
     customer.verified = 'true'
+    customer.verified_by = 'email'
     customer.save
     customer
   end
@@ -138,7 +139,7 @@ RSpec.describe 'Entitlement preview through the rack stack (ADR-020)', type: :in
       'external_id' => colonel.extid,
       'authenticated' => true,
       # #4409: hand-seeded sessions need the surface marker the login hooks record.
-      Onetime::SessionSurface::KEY => Onetime::SessionSurface::CANONICAL,
+      Onetime::Session::Surface::KEY => Onetime::Session::Surface::CANONICAL,
       'session_id' => preview_session_id,
     }
   end

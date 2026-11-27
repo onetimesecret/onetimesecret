@@ -8,7 +8,7 @@ require 'rack/parser'
 require 'rack/protection'
 require 'rack/utf8_sanitizer'
 
-require_relative '../session'
+require_relative '../session/rack_store'
 require_relative '../middleware/assume_https'
 require_relative '../middleware/public_host_rewrite'
 require_relative '../middleware/strip_forwarded_host'
@@ -71,11 +71,14 @@ module Onetime
       # IPv4: RFC1918 (10/8, 172.16/12, 192.168/16), loopback (127/8) and
       # link-local (169.254/16). IPv6: loopback (::1), ULA (fc00::/7, the
       # f[cd] branch) and link-local (fe80::/10, the fe[89ab] branch). Otto's
-      # IPPrivacyMiddleware walks X-Forwarded-For and returns the first
-      # address that does NOT match a trusted proxy, so trusting these private
-      # ranges is what lets the real public visitor IP surface in deployments
-      # where every proxy hop has an internal address (Kubernetes ingress,
-      # cloud load balancers).
+      # IPPrivacyMiddleware walks X-Forwarded-For from the RIGHT (otto 2.13,
+      # delano/otto#292), skips every entry that matches a trusted proxy and
+      # returns the first that does not, so trusting these private ranges is
+      # what lets the real public visitor IP surface in deployments where
+      # every proxy hop has an internal address (Kubernetes ingress, cloud
+      # load balancers). A hop with a PUBLIC address (CDN edge, cloud load
+      # balancer) must be listed in site.network.trusted_proxy.cidrs, or that
+      # hop is the client for every request through it.
       #
       # Consumed only by ip_privacy_security_config below, which feeds it to
       # Otto::Security::Config#add_trusted_proxy as the default trusted-proxy
@@ -204,7 +207,14 @@ module Onetime
         #   - filter (default): CIDR-walk. Trusts the RFC1918/loopback/link-local
         #     PRIVATE_PROXY_RANGES regex PLUS every entry in `cidrs` (real IPAddr
         #     CIDR containment via add_trusted_proxy). Otto::Utils.resolve_client_ip
-        #     walks the forwarded chain and returns the first non-proxy hop.
+        #     walks the forwarded chain from the right (nearest proxy first),
+        #     skips trusted hops and returns the first non-proxy entry; entries
+        #     left of it are never selected. A client whose own address is in a
+        #     trusted range is skipped as a hop too, so for private clients the
+        #     edge must overwrite X-Forwarded-For rather than append (otto 2.13,
+        #     delano/otto#292). An entry that is not an address (`unknown`, an
+        #     empty field) ends the walk with NO client IP: otto.client_ip stays
+        #     absent and otto.ip_match denies every range.
         #   - depth: count-based. Trusts the last N hops, counting the
         #     connecting peer as hop 1: Onetime depth N maps DIRECTLY to otto
         #     trusted_proxy_depth = N (otto's chain[-(N+1)] index already
@@ -271,7 +281,7 @@ module Onetime
           # a bad path / missing maxmind-db gem then fails at boot, not per
           # request. Requires the optional 'maxmind-db' gem; inert by default
           # (site.network.geo.db_path is unset).
-          geo_db_path = OT.conf.dig('site', 'network', 'geo', 'db_path').to_s.strip
+          geo_db_path = OT.conf.get('site.network.geo.db_path', nil).to_s.strip
           unless geo_db_path.empty?
             config.ip_privacy_config.geo_db_path = geo_db_path
             config.ip_privacy_config.load_geo_database!
@@ -292,15 +302,13 @@ module Onetime
             return config
           end
 
-          tp = OT.conf.dig('site', 'network', 'trusted_proxy') || {}
-
-          # Mode comes from the shared reader, not from `tp` — it is the one
+          # Mode comes from the shared reader — it is the one
           # key in this block that a second consumer (the admin-isolation
           # posture line) also reads, and it is the one that gets defaulted and
           # validated. See .trusted_proxy_mode.
           mode = trusted_proxy_mode
 
-          header = tp['header'].to_s.strip
+          header = OT.conf.get('site.network.trusted_proxy.header', nil).to_s.strip
           header = DEFAULT_TRUSTED_PROXY_HEADER if header.empty?
 
           # otto 2.10 raises on this combination too, but names its own
@@ -313,7 +321,7 @@ module Onetime
           # mode to 'depth'", which is what they believe they did, and the typo
           # never appears.
           if mode != 'depth' && !header.casecmp?(DEFAULT_TRUSTED_PROXY_HEADER)
-            configured_mode = OT.conf.dig('site', 'network', 'trusted_proxy', 'mode').to_s.strip
+            configured_mode = OT.conf.get('site.network.trusted_proxy.mode', nil).to_s.strip
             mode_note       = if configured_mode.empty? || configured_mode.downcase == mode
                                 "mode=#{mode}"
                               else
@@ -331,7 +339,7 @@ module Onetime
 
           # Read here rather than in the filter branch: depth mode needs it to
           # tell the operator their setting is inert (below).
-          geo_header = OT.conf.dig('site', 'network', 'geo', 'header').to_s.strip
+          geo_header = OT.conf.get('site.network.geo.header', nil).to_s.strip
 
           # Which forwarded header depth mode counts hops from (otto#150), and
           # since otto 2.10 which family Rack::Request.forwarded_priority is
@@ -340,7 +348,7 @@ module Onetime
           config.trusted_proxy_header = header
 
           if mode == 'depth'
-            ots_depth                  = tp['depth'].to_i.clamp(1, 10)
+            ots_depth                  = OT.conf.get('site.network.trusted_proxy.depth', nil).to_i.clamp(1, 10)
             # Direct mapping — no +1. Otto's chain is XFF + [REMOTE_ADDR] with
             # the client at chain[-(N+1)], so depth N already means "N proxy
             # hops counting the connecting peer as hop 1" — exactly what the
@@ -383,7 +391,7 @@ module Onetime
             # filter / CIDR-walk: trust the private proxy ranges plus any
             # operator-configured public CIDRs (e.g. a CDN's egress ranges).
             config.add_trusted_proxy(PRIVATE_PROXY_RANGES)
-            Array(tp['cidrs']).each do |cidr|
+            Array(OT.conf.get('site.network.trusted_proxy.cidrs', nil)).each do |cidr|
               next if cidr.to_s.strip.empty?
 
               config.add_trusted_proxy(cidr.to_s.strip)
@@ -435,7 +443,7 @@ module Onetime
         #
         # @return [Boolean]
         def trusted_proxy_enabled?
-          OT.conf.dig('site', 'network', 'trusted_proxy', 'enabled') == true
+          OT.conf.get('site.network.trusted_proxy.enabled', nil) == true
         end
 
         # How the client IP is resolved when a trusted proxy IS declared
@@ -497,7 +505,7 @@ module Onetime
         # @return [String] 'filter' or 'depth' — never any other value
         def trusted_proxy_mode
           default    = 'filter'
-          configured = OT.conf.dig('site', 'network', 'trusted_proxy', 'mode').to_s
+          configured = OT.conf.get('site.network.trusted_proxy.mode', nil).to_s
           raw        = configured.strip.downcase
 
           return default if raw.empty?
@@ -614,7 +622,7 @@ module Onetime
           #     already-validated detected host. Mounted above DetectHost (where
           #     this was until #4062) the key is unset and the gate would deny
           #     every request it is asked to judge.
-          #   - ABOVE Onetime::Session (and CSRF/Security below it), so a denied
+          #   - ABOVE Onetime::Session::RackStore (and CSRF/Security below it), so a denied
           #     admin request costs no session write or CSRF work.
           #
           # One consequence of running below StartupReadiness: during boot
@@ -671,14 +679,14 @@ module Onetime
           # Request store for the customer's organization memberships
           # (Onetime::MembershipSnapshot): the auth-phase organization load,
           # the bootstrap serializer and the session commit read them once.
-          # Above Onetime::Session so the store is still open when the
+          # Above Onetime::Session::RackStore so the store is still open when the
           # session commits on the way out, and above CookieTossing so that
           # one stays directly above the session.
           builder.use Onetime::Middleware::MembershipSnapshotContext
 
           # Cookie tossing (#4466, RISK-2026-08-14-COOKIE-TOSSING): refuses a
           # request that carries the session cookie more than once. Directly
-          # above Onetime::Session, so the refusal loads no session and its
+          # above Onetime::Session::RackStore, so the refusal loads no session and its
           # 403 carries only the clears; below it, the session commit on the
           # way out set the first cookie's session again after them. Below
           # Rack::DetectHost (the clears are scoped to the host it resolved)
@@ -686,7 +694,7 @@ module Onetime
           # header of a SAML POST callback). Toggled by
           # site.middleware.cookie_tossing, like the Security components.
           cookie_tossing = Onetime::Middleware::Registry.fetch('CookieTossing')
-          if OT.conf.dig('site', 'middleware', cookie_tossing[:key].to_s)
+          if OT.conf.get(['site', 'middleware', cookie_tossing[:key].to_s], nil)
             builder.use cookie_tossing[:klass]
           else
             warn_once :cookie_tossing_disabled,
@@ -696,7 +704,7 @@ module Onetime
           # Add session middleware early in the stack (before other middleware)
           session_config = Onetime.session_config
 
-          builder.use Onetime::Session,
+          builder.use Onetime::Session::RackStore,
             {
               secret: session_config['secret'],
               expire_after: session_config['expire_after'],
@@ -706,7 +714,7 @@ module Onetime
             }
 
           # Suppress session persistence for anonymous probe endpoints (#3997).
-          # Must come after Onetime::Session so env['rack.session.options']
+          # Must come after Onetime::Session::RackStore so env['rack.session.options']
           # already exists to be mutated. Exact, mount-aware path matching —
           # see Onetime::Middleware::SessionSkip.
           builder.use Onetime::Middleware::SessionSkip,

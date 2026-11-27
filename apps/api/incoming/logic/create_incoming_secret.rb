@@ -3,7 +3,8 @@
 # frozen_string_literal: true
 
 require 'onetime/jobs/publisher'
-require 'onetime/incoming/recipient_resolver'
+require 'onetime/logic/passphrase_validation'
+require 'onetime/security/no_client_ip'
 require 'onetime/security/incoming_rate_limiter'
 
 require_relative 'base'
@@ -38,6 +39,7 @@ module Incoming
     #   secret metadata on success.
     class CreateIncomingSecret < Incoming::Logic::Base
       include Onetime::LoggerMethods
+      include Onetime::Logic::PassphraseValidation
       include Onetime::Security::IncomingRateLimiter
 
       SCHEMAS = { response: 'incomingSecret' }.freeze
@@ -60,9 +62,8 @@ module Incoming
         # Extract recipient hash instead of email
         @recipient_hash = sanitize_identifier(@payload['recipient'].to_s.strip)
 
-        # Set passphrase from global config (not per-domain yet)
-        incoming_config = OT.conf.dig('features', 'incoming') || {}
-        @passphrase     = incoming_config['default_passphrase']
+        # An operator-configured passphrase takes precedence over sender input.
+        @passphrase = OT.conf.get('features.incoming.default_passphrase', nil)
 
         # NOTE: Resolver calls (config_data, lookup) are deferred to
         # raise_concerns/process to avoid Redis I/O before entitlement check
@@ -110,13 +111,11 @@ module Incoming
       end
 
       def process
-        # Create and encrypt secret
+        # Create and encrypt secret. spawn_pair returns only a pair whose
+        # commit EXEC confirmed and raises Onetime::SecretCreationFailed
+        # otherwise, so no stats or notification follow an uncommitted pair.
         create_and_encrypt_secret
-
-        # Validate that spawn_pair produced valid objects before recording
-        # stats or enqueuing notifications for a potentially invalid secret.
-        @greenlighted = receipt.valid? && secret.valid?
-        raise_form_error 'Failed to create secret' unless @greenlighted
+        @greenlighted = true
 
         # Update stats
         update_customer_stats
@@ -152,18 +151,12 @@ module Incoming
       private
 
       # Edge-masked client IP from the same StrategyResult metadata the login
-      # limiter reads (authenticate_session.rb#login_rate_limit_ip). nil when
-      # unavailable, in which case the rate limiter falls back to the
-      # per-recipient tier only.
+      # limiter reads (authenticate_session.rb#login_rate_limit_ip). A request
+      # with no client IP (otto 2.13) keys the shared no-client-ip bucket rather
+      # than falling back to the per-recipient tier alone
+      # (Onetime::Security::NoClientIp).
       def incoming_client_ip
-        strategy_result&.metadata&.[](:ip)
-      end
-
-      def resolver
-        @resolver ||= Onetime::Incoming::RecipientResolver.new(
-          domain_strategy: domain_strategy,
-          display_domain: display_domain,
-        )
+        Onetime::Security::NoClientIp.subject_for(strategy_result&.metadata&.[](:ip))
       end
 
       # Returns the display_name for a recipient hash by scanning the
@@ -192,8 +185,14 @@ module Incoming
         memo_max = domain_config[:memo_max_length] || 50
         @memo    = @memo.slice(0, memo_max) if @memo.length > memo_max
 
-        # Set TTL from domain-aware config
-        @ttl = domain_config[:default_ttl] || 604_800 # 7 days fallback
+        @ttl = domain_config.fetch(:default_ttl)
+        return unless domain_config[:passphrase_input_required]
+
+        @passphrase = @payload['passphrase']
+        unless passphrase.is_a?(String) && passphrase.match?(/[^[:space:]]/)
+          raise_form_error 'A passphrase is required', field: :passphrase, error_key: 'api.secrets.errors.passphrase_required'
+        end
+        validate_provided_passphrase
       end
 
       def create_and_encrypt_secret
@@ -210,29 +209,20 @@ module Incoming
           secret_value,
           passphrase: passphrase,
           domain: share_domain,
-        )
-
-        # Store incoming-specific fields. Persist the raw email so the
-        # underlying record stays accurate; obscuring for display happens
-        # at the serializer (Receipt::Features::SafeDumpFields). For the
-        # frontend, prefer the recipient's display name when available.
-        receipt.memo           = memo
-        receipt.recipients     = recipient_email
-        receipt.recipient_name = lookup_recipient_display_name(@recipient_hash)
-
-        # Provenance: guest submission through an Incoming form. This is the one
-        # authoritative signal for withholding the share link from the creator
-        # (see Receipt#shows_share_link?). spawn_pair already defaulted 'standard';
-        # override it here before the save below.
-        receipt.source = 'incoming'
-
-        # Set domain_id for custom domain requests (#2864). Resolved from the
-        # same share_domain that spawn_pair persisted, keeping domain_id and
-        # share_domain consistent on the receipt. resolved_domain_id memoizes the
-        # datastore lookup so the notification step below reuses it.
-        receipt.domain_id = resolved_domain_id if share_domain
-
-        receipt.save
+          # Select provenance here, not from client fields, before the first
+          # receipt save or any post-save work can expose a standard projection.
+          source: 'incoming',
+          memo: memo,
+          # Keep the resolved raw email at rest; safe_dump obscures it.
+          recipients: recipient_email,
+          recipient_name: lookup_recipient_display_name(@recipient_hash),
+          domain_id: share_domain ? resolved_domain_id : nil,
+        ) do |pending_receipt|
+          # Required registration, queued inside the commit: the owner's
+          # receipt list. Incoming routes are anonymous, so this is normally
+          # skipped.
+          cust.add_receipt pending_receipt unless anonymous_user?
+        end
       end
 
       # The custom domain a secret submitted via /incoming should be bound to,
@@ -266,18 +256,23 @@ module Incoming
       def resolved_domain_id
         return @resolved_domain_id if defined?(@resolved_domain_id)
 
-        @resolved_domain_id = Onetime::CustomDomain.resolve_domain_id(share_domain)
+        @resolved_domain_id = custom_domain_id || Onetime::CustomDomain.resolve_domain_id(share_domain)
       end
 
+      # Optional follow-ups run after the commit. Each failure is logged by
+      # creation_followup and never fails a creation that already committed.
       def update_customer_stats
         # Update customer stats if not anonymous
         unless anonymous_user?
-          cust.add_receipt receipt
-          cust.increment_field :secrets_created
+          Onetime::Receipt.creation_followup(:customer_stats, receipt) do
+            cust.increment_field :secrets_created
+          end
         end
 
         # Update global stats
-        Onetime::Customer.secrets_created.increment
+        Onetime::Receipt.creation_followup(:global_stats, receipt) do
+          Onetime::Customer.secrets_created.increment
+        end
       end
 
       def send_recipient_notification

@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'ipaddr'
+require_relative '../utils/client_ip'
 
 module Onetime
   module Helpers
@@ -14,7 +15,7 @@ module Onetime
     #
     # Usage:
     #   include Onetime::Helpers::HomepageModeHelpers
-    #   mode = determine_homepage_mode(req, config)
+    #   mode = determine_homepage_mode
     #
     module HomepageModeHelpers
       # Determines the homepage mode based on CIDR matching and header fallback
@@ -39,18 +40,15 @@ module Onetime
       # @param req [Rack::Request] The request object
       # @return [String, nil] 'internal', 'external', or nil
       def determine_homepage_mode
-        ui_config       = OT.conf.dig('site', 'interface', 'ui') || {}
-        homepage_config = ui_config['homepage'] || {}
-
-        configured_mode = homepage_config['mode']
+        configured_mode = OT.conf.get('site.interface.ui.homepage.mode', nil)
         return nil unless %w[internal external].include?(configured_mode)
 
         # Initialize CIDR matchers (cached at instance level for efficiency)
-        @cidr_matchers ||= compile_homepage_cidrs(homepage_config)
+        @cidr_matchers ||= compile_homepage_cidrs(OT.conf.get('site.interface.ui.homepage.matching_cidrs', nil))
 
         # Extract client IP
         client_ip        = extract_client_ip_for_homepage
-        mode_header_name = homepage_config['mode_header']
+        mode_header_name = OT.conf.get('site.interface.ui.homepage.mode_header', nil)
 
         # Priority 1: Check CIDR match
         if homepage_cidrs_match?(client_ip)
@@ -95,10 +93,10 @@ module Onetime
       # #ip_matches_homepage_cidrs?). Entries that do not parse are dropped
       # with an error log, as before.
       #
-      # @param config [Hash] Homepage configuration
+      # @param cidrs [Array<String>, nil] Entries from site.interface.ui.homepage.matching_cidrs
       # @return [Array<IPAddr>] Compiled CIDR blocks
-      def compile_homepage_cidrs(config)
-        cidrs = config['matching_cidrs'] || []
+      def compile_homepage_cidrs(cidrs)
+        cidrs ||= []
         return [] if cidrs.empty?
 
         cidrs.map do |cidr_string|
@@ -134,18 +132,21 @@ module Onetime
         cidr.prefix <= max_prefix           # Accept if prefix number is at or below threshold
       end
 
-      # Returns the client IP used for homepage CIDR matching.
+      # Returns the client IP used for homepage CIDR matching and logging.
       #
-      # Delegates to Otto::Request#ip, which reads the canonical
-      # env['otto.client_ip'] resolved once by the universal IPPrivacyMiddleware
-      # mount (configured from site.network.trusted_proxy via
-      # MiddlewareStack.ip_privacy_security_config). Homepage mode carries no
-      # proxy config of its own, so CIDR matching stays consistent with every
-      # other IP-based feature.
+      # Reads the canonical env['otto.client_ip'] resolved once by the
+      # universal IPPrivacyMiddleware mount (configured from
+      # site.network.trusted_proxy via
+      # MiddlewareStack.ip_privacy_security_config) through
+      # Onetime::Utils::ClientIp.from_request. On the no-client-IP path this
+      # is nil, so the debug log never carries the raw proxy address that
+      # Otto::Request#ip would fall back to. Homepage mode carries no proxy
+      # config of its own, so CIDR matching stays consistent with every other
+      # IP-based feature.
       #
       # @return [String, nil] Client IP address
       def extract_client_ip_for_homepage
-        req.ip
+        Onetime::Utils::ClientIp.from_request(req)
       end
 
       # Membership in the configured ranges at full precision when the
@@ -169,7 +170,7 @@ module Onetime
       # Any error is no match. The log carries the error class only: an
       # address-parse message can contain the address.
       #
-      # @param client_ip [String, nil] req.ip, used only by the fallback
+      # @param client_ip [String, nil] the resolved IP, used only by the fallback
       # @return [Boolean] True if the client is in configured ranges
       def homepage_cidrs_match?(client_ip)
         return false if @cidr_matchers.empty?

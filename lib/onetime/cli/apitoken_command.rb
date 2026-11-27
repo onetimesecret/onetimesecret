@@ -169,7 +169,7 @@ module Onetime
           email: email,
           role: role,
           verified: verified.to_s,
-          verified_by: 'cli_provision',
+          verified_by: verified ? 'cli_provision' : nil, # provenance only for a verified record
         )
 
         customer.update_passphrase(password, algorithm: :argon2)
@@ -191,7 +191,7 @@ module Onetime
           email: email,
           role: role,
           verified: verified.to_s,
-          verified_by: 'cli_provision',
+          verified_by: verified ? 'cli_provision' : nil, # provenance only for a verified record
         )
         customer.update_passphrase(password, algorithm: :argon2)
         customer.save
@@ -244,10 +244,10 @@ module Onetime
       end
 
       def base_uri
-        host = OT.conf&.dig('site', 'host')
+        host = OT.conf&.get('site.host')
         return 'https://localhost:3000' unless host
 
-        ssl    = OT.conf&.dig('site', 'ssl')
+        ssl    = OT.conf&.get('site.ssl')
         scheme = ssl ? 'https' : 'http'
         "#{scheme}://#{host}"
       end

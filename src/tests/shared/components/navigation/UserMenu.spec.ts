@@ -4,7 +4,7 @@ import UserMenu from '@/shared/components/navigation/UserMenu.vue';
 import { createTestingPinia } from '@pinia/testing';
 import { mockCustomer } from '@tests/fixtures/bootstrap.fixture';
 import { createTestI18n } from '@tests/setup';
-import { mount, VueWrapper } from '@vue/test-utils';
+import { flushPromises, mount, VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTick, ref } from 'vue';
 
@@ -86,6 +86,10 @@ vi.mock('@/shared/components/icons/FancyIcon.vue', () => ({
 
 // Mock useAuth composable
 const mockLogout = vi.fn();
+const mockPermissionsGet = vi.fn();
+vi.mock('@/shared/composables/useApi', () => ({
+  useApi: () => ({ get: mockPermissionsGet }),
+}));
 vi.mock('@/shared/composables/useAuth', () => ({
   useAuth: vi.fn(() => ({
     logout: mockLogout,
@@ -130,6 +134,7 @@ vi.mock('@/shared/composables/useDomainContext', () => ({
   useDomainContext: () => ({
     currentContext: mockCurrentDomainContext,
     isContextActive: mockIsDomainContextActive,
+    canViewDomain: (id?: string) => id === 'domain_xyz',
   }),
 }));
 
@@ -147,9 +152,11 @@ vi.mock('@/shared/composables/useScopeSwitcherVisibility', () => ({
 // ref starts true; the Activity tests flip it. Spreads the real module so the
 // other feature helpers this component graph reaches keep their behaviour.
 const mockAuditLogsEnabled = ref(true);
+const mockOrgsSsoEnabled = ref(false);
 vi.mock('@/utils/features', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/utils/features')>()),
   isOrgsAuditLogsEnabled: () => mockAuditLogsEnabled.value,
+  isOrgsSsoEnabled: () => mockOrgsSsoEnabled.value,
 }));
 
 // Mock product identity store state (mutable for per-test customization)
@@ -172,6 +179,7 @@ describe('UserMenu', () => {
     vi.clearAllMocks();
     mockLogout.mockReset();
     mockPush.mockReset();
+    mockPermissionsGet.mockReset().mockRejectedValue(new Error('Unavailable'));
     // Reset mock store states to defaults
     mockCurrentOrganizationRef.value = null;
     mockCurrentDomainContext.value = {
@@ -184,6 +192,7 @@ describe('UserMenu', () => {
     mockIsCustomRef.value = false;
     mockIsSoloDefaultContext.value = false;
     mockAuditLogsEnabled.value = true;
+    mockOrgsSsoEnabled.value = false;
   });
 
   afterEach(() => {
@@ -372,6 +381,35 @@ describe('UserMenu', () => {
       expect(html).toContain('logout');
     });
 
+    // The admin console is a separate bundle on the same origin: a full-page
+    // navigation in place, not a new tab.
+    it('opens the admin console in the same window', async () => {
+      wrapper = mountComponent({ colonel: true });
+
+      await wrapper.find('button[aria-haspopup="true"]').trigger('click');
+      await nextTick();
+
+      const link = wrapper.find('[data-testid="user-menu-link-colonel"]');
+      expect(link.exists()).toBe(true);
+      expect(link.element.tagName).toBe('A');
+      expect(link.attributes('href')).toBe('/colonel');
+      expect(link.attributes('target')).toBeUndefined();
+      expect(link.attributes('rel')).toBeUndefined();
+      expect(link.find('[name="arrow-top-right-on-square"]').exists()).toBe(false);
+    });
+
+    it('keeps the help docs link opening in a new tab', async () => {
+      wrapper = mountComponent({ colonel: true });
+
+      await wrapper.find('button[aria-haspopup="true"]').trigger('click');
+      await nextTick();
+
+      const link = wrapper.find('[data-testid="user-menu-link-help"]');
+      expect(link.exists()).toBe(true);
+      expect(link.attributes('target')).toBe('_blank');
+      expect(link.attributes('rel')).toBe('noopener noreferrer');
+    });
+
     it('shows billing item when billing is enabled (owner)', async () => {
       mockCurrentOrganizationRef.value = { current_user_role: 'owner' };
       wrapper = mountComponent({ colonel: true }, { billing_enabled: true });
@@ -394,6 +432,64 @@ describe('UserMenu', () => {
       const html = wrapper.html().toLowerCase();
       expect(html).not.toContain('billing');
     });
+  });
+
+  describe('Organization invitation link', () => {
+    it('shows the link for a granted member and drops it when switching organizations', async () => {
+      const record = {
+        resource_type: 'organization',
+        resource_id: 'first',
+        organization: { extid: 'first', display_name: 'First organization' },
+        membership: {
+          role: 'member', status: 'active', provisioning_source: null,
+          invited_at: null, joined_at: null, entitlements: [],
+        },
+        permissions: {
+          can_view: true, can_edit: false, can_delete: false, can_manage_settings: false,
+          can_manage_invitations: true,
+        },
+      };
+      mockCurrentOrganizationRef.value = { extid: 'first', current_user_role: 'member' };
+      // Returning the first org twice also verifies that a stale grant cannot
+      // render a link for the newly selected organization.
+      mockPermissionsGet.mockResolvedValue({ data: record });
+      wrapper = mountComponent();
+      expect(mockPermissionsGet).not.toHaveBeenCalled();
+      await wrapper.get('button[aria-haspopup="true"]').trigger('click');
+      await flushPromises();
+      expect(wrapper.find('a[href="/org/first/members"]').exists()).toBe(true);
+      mockCurrentOrganizationRef.value = { extid: 'second', current_user_role: 'admin' };
+      await flushPromises();
+      expect(mockPermissionsGet).toHaveBeenLastCalledWith('/api/account/permissions', {
+        params: { resource_type: 'organization', resource_id: 'second' },
+      });
+      expect(wrapper.find('a[href$="/members"]').exists()).toBe(false);
+    });
+  });
+
+  it.each([true, false])('links only an authorized org to tenant SSO with billing %s', async billing => {
+    mockOrgsSsoEnabled.value = true;
+    const base = { can_view: true, can_edit: false, can_delete: false, can_manage_settings: false };
+    const organization = (extid: string, allowed: boolean) => ({
+      extid, display_name: extid, is_default: false, assignable_roles: [],
+      membership: { role: 'member', status: 'active', provisioning_source: null, invited_at: null, joined_at: null, entitlements: [] },
+      permissions: { ...base, can_manage_invitations: true },
+      domains: [{ extid: 'domain', display_domain: 'example.test', served: true, permissions: { ...base, can_manage_sso: allowed } }],
+    });
+    mockCurrentOrganizationRef.value = { extid: 'allowed', current_user_role: 'member' };
+    mockPermissionsGet.mockResolvedValue({
+      data: { organizations: [organization('allowed', true), organization('revoked', false)] },
+    });
+    wrapper = mountComponent({}, { billing_enabled: billing });
+    await wrapper.get('button[aria-haspopup="true"]').trigger('click');
+    await flushPromises();
+    expect(mockPermissionsGet).toHaveBeenCalledTimes(1);
+    expect(wrapper.find('a[href="/org/allowed/sso"]').exists()).toBe(true);
+    expect(wrapper.find('a[href="/org/allowed/members"]').exists()).toBe(true);
+    mockCurrentOrganizationRef.value = { extid: 'revoked', current_user_role: 'member' };
+    await flushPromises();
+    expect(wrapper.find('a[href$="/sso"]').exists()).toBe(false);
+    expect(wrapper.find('a[href="/org/revoked/members"]').exists()).toBe(true);
   });
 
   describe('Activity menu item', () => {

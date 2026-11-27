@@ -49,8 +49,9 @@ module Onetime
     field :source
 
     # Organization and domain tracking for scoped receipt queries
-    field :org_id      # Organization objid (current context when created)
+    field :org_id      # Organization objid: the creator's context, or for a guest the custom domain's organization
     field :domain_id   # CustomDomain objid (when using registered custom domain)
+    field :domain_org_id # Organization objid owning domain_id at creation, when it is not org_id
 
     # Observability only (#3633): epoch seconds of the FIRST receipt/metadata
     # page load, set once by record_receipt_view!. It bounds the org audit
@@ -87,7 +88,7 @@ module Onetime
     SOURCES = %w[standard incoming].freeze
 
     # Source-dependent behaviour, keyed by :source. The single source of truth
-    # for what each provenance permits; read via #shows_share_link?. Mirrors
+    # for what each provenance permits; read via .shows_share_link_for?. Mirrors
     # CustomDomain::SignupConfig::STRATEGY_METADATA. Unmapped (non-empty)
     # values fall through to WITHHELD_CAPABILITIES — fail closed.
     SOURCE_CAPABILITIES = {
@@ -97,8 +98,36 @@ module Onetime
 
     # Fallback for any :source value not in SOURCE_CAPABILITIES (a typo or an
     # unshipped future source): withhold the link. A nil/empty source (legacy
-    # pre-field receipt) is handled separately in #shows_share_link?.
+    # pre-field receipt) is handled separately in .shows_share_link_for?.
     WITHHELD_CAPABILITIES = { shows_share_link: false }.freeze
+
+    # States in which the secret no longer exists (the receipt's is_destroyed).
+    # Every transition into one clears secret_identifier; 'received' is the
+    # legacy name for 'revealed'. Shared by safe_dump and the V1 serializer so
+    # the API versions agree on when a receipt may still carry a secret key.
+    TERMINAL_STATES = %w[revealed received burned expired orphaned].freeze
+
+    # States in which the receipt no longer offers its secret (#offers_secret?):
+    # every terminal state, plus 'previewed' and its legacy name 'viewed'.
+    SECRET_WITHDRAWN_STATES = (TERMINAL_STATES + %w[previewed viewed]).freeze
+
+    # States in which the secret has not been revealed, burned or otherwise
+    # consumed: the ones an expiration warning may still be about. 'viewed' is
+    # the legacy name for 'previewed'; a receipt stored with it still points
+    # at an unconsumed secret. Read by ExpirationWarningJob.
+    LIVE_STATES = %w[new previewed viewed].freeze
+
+    # Provenance gate on the share link, by :source value. See
+    # #shows_share_link?; class-level so a serializer working from a raw field
+    # hash (V1 receipt_hsh) applies the same rule.
+    #
+    # @param source [String, nil]
+    # @return [Boolean]
+    def self.shows_share_link_for?(source)
+      return true if source.to_s.empty?
+
+      SOURCE_CAPABILITIES.fetch(source.to_s, WITHHELD_CAPABILITIES)[:shows_share_link]
+    end
 
     # Class-level collections for expiration warning feature
     # Sorted set: score = expiration timestamp, member = receipt identifier
@@ -122,9 +151,34 @@ module Onetime
     #
     # @return [Boolean]
     def shows_share_link?
-      return true if source.to_s.empty?
+      self.class.shows_share_link_for?(source)
+    end
 
-      SOURCE_CAPABILITIES.fetch(source.to_s, WITHHELD_CAPABILITIES)[:shows_share_link]
+    # Whether a receipt payload should carry a share link at all: the
+    # provenance permits it (#shows_share_link?) and there is still a secret
+    # to link to. Every terminal transition (revealed!, burned!, expired!,
+    # orphaned!) clears secret_identifier, so a consumed receipt would
+    # otherwise emit a dangling "secret/" path. Shared by ShowReceipt and
+    # BurnSecret so a burn response and a later fetch agree (#4835).
+    #
+    # @return [Boolean]
+    def share_link_available?
+      shows_share_link? && !secret_identifier.to_s.empty?
+    end
+
+    # Whether the receipt still offers its secret (ShowReceipt's show_secret):
+    # the secret exists, has no passphrase, and the receipt has not been
+    # previewed or consumed. A response includes secret_identifier as its own
+    # field only when this and #share_link_available? are both true. Shared
+    # by ShowReceipt and BurnSecret so a burn that does not commit
+    # (continue=false) and a later fetch agree on it (#4835).
+    #
+    # @param secret [Onetime::Secret, nil] this receipt's loaded secret
+    # @return [Boolean]
+    def offers_secret?(secret)
+      return false if secret.nil? || secret.has_passphrase?
+
+      !SECRET_WITHDRAWN_STATES.include?(state.to_s)
     end
 
     # Clean up class-level collections before destroying the object.
@@ -153,6 +207,32 @@ module Onetime
 
       # Remove from warnings_sent tracking (set)
       self.class.warnings_sent.remove_element(identifier)
+    end
+
+    # A memo edit must not save the loaded receipt's other fields: a concurrent
+    # display claim or terminal transition may have made that projection stale.
+    # EXISTS and HSET share one atomic operation; HSET retains the live key's
+    # expiry and a deleted/expired receipt is never recreated.
+    UPDATE_MEMO_SCRIPT = <<~LUA
+      if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
+      redis.call('HSET', KEYS[1], 'memo', ARGV[1], 'updated', ARGV[2])
+      return 1
+    LUA
+    private_constant :UPDATE_MEMO_SCRIPT
+
+    # @return [Boolean] whether the receipt still existed and was updated.
+    def update_memo!(value)
+      now     = Familia.now
+      written = dbclient.eval(
+        UPDATE_MEMO_SCRIPT,
+        keys: [dbkey],
+        argv: [serialize_value(value), serialize_value(now)],
+      ).to_i == 1
+      if written
+        self.memo    = value
+        self.updated = now
+      end
+      written
     end
 
     def age
@@ -237,6 +317,70 @@ module Onetime
       true
     end
 
+    # Take this receipt off the expiration timeline once its secret is gone
+    # (revealed or burned), so ExpirationWarningJob never warns about it.
+    # Called from the won-CAS branch of #revealed! and #burned!. Best effort:
+    # it runs after the transition is committed, and a failure must not turn
+    # a completed reveal or burn into an error. The job's live-state check
+    # covers an entry left behind.
+    #
+    # @return [Boolean] true if the entry was removed or absent, false on error
+    def unregister_from_expiration_notifications
+      self.class.remove_from_expiration_timeline(identifier)
+      true
+    rescue StandardError => ex
+      OT.le "[expiration-timeline] removal failed: #{ex.class} (receipt=#{shortid})"
+      false
+    end
+
+    # Whether the receipt's secret is still unconsumed (see LIVE_STATES).
+    #
+    # @return [Boolean]
+    def live?
+      LIVE_STATES.include?(state.to_s)
+    end
+
+    # The custom domain whose sender an owner notice about this receipt
+    # should come from, or nil for the default sender. See
+    # .sender_domain_id_for.
+    #
+    # @return [String, nil]
+    def sender_domain_id
+      self.class.sender_domain_id_for(domain_id: domain_id, org_id: org_id, share_domain: share_domain)
+    end
+
+    # The domain_id an owner notice (secret_revealed, expiration_warning)
+    # passes to the mailer for its sender, from what the receipt recorded at
+    # creation, when the domain was validated for the creating organization.
+    #
+    # A domain name can change hands: organization A deletes it, and B later
+    # claims it and sets up a sender. Resolving the share domain at send time
+    # would then send A's owner mail from B's sender. The stored domain_id is
+    # used only while that record still exists, still carries the same
+    # display domain, and still belongs to the receipt's organization.
+    # Anything else, including a receipt with no org_id (an incoming
+    # secret), gets nil: the default sender.
+    #
+    # @param domain_id [String, nil] the receipt's stored CustomDomain objid
+    # @param org_id [String, nil] the receipt's stored organization objid
+    # @param share_domain [String, nil] the share domain the secret was made on
+    # @return [String, nil]
+    def self.sender_domain_id_for(domain_id:, org_id:, share_domain:)
+      return nil if domain_id.to_s.empty? || org_id.to_s.empty? || share_domain.to_s.empty?
+
+      domain = Onetime::CustomDomain.load(domain_id)
+      return nil if domain.nil?
+      # Same name comparison as record_for_display_domain: share_domain from
+      # the Host header is an A-label, display_domain may be stored in Unicode.
+      return nil unless Onetime::CustomDomain.display_domain_names_record?(share_domain, domain.display_domain)
+      return nil unless domain.org_id.to_s == org_id.to_s
+
+      domain.identifier
+    rescue StandardError => ex
+      OT.le "[sender-domain] lookup failed: #{ex.class}"
+      nil
+    end
+
     class << self
       def generate_id
         Familia.generate_id
@@ -275,7 +419,40 @@ module Onetime
       #   unset, which reads as 'text'. It is not an encryption input and does
       #   not change what is stored.
       #
-      def spawn_pair(owner_id, lifespan, content, passphrase: nil, domain: nil, kind: nil, display_type: nil)
+      # - source/memo/recipients/recipient_name/domain_id/org_id: selected
+      #   creation metadata from the calling operation, never an unfiltered
+      #   request hash. A nil source retains Receipt#init's standard provenance
+      #   default.
+      #
+      # COMMIT BOUNDARY (docs/specs/api/01-creation-commit.md): the secret
+      # hash, the receipt hash, both expirations, both classes' `instances`
+      # entries and the caller's required registrations are written in ONE
+      # MULTI/EXEC (Familia.atomic_write). A failure before EXEC writes
+      # nothing, and process death cannot leave a secret without its receipt.
+      # The pair is returned only after EXEC confirms every command; otherwise
+      # Onetime::SecretCreationFailed carries the persistence evidence. Valkey
+      # does not roll back a MULTI, so a command rejected inside EXEC can leave
+      # some writes behind; that evidence is :incomplete, never success.
+      #
+      # Required registrations make the pair reachable through its owner,
+      # organization and custom domain. Callers queue them in the block, which
+      # runs inside the transaction before the pair is written: it may only
+      # issue writes (reads return futures there), so every scope record it
+      # touches is loaded beforehand. org_id and domain_id are keywords so the
+      # first receipt write already carries them.
+      #
+      # Optional follow-ups run after the commit and never fail it: each goes
+      # through {.creation_followup} or, like the counters below, logs and
+      # swallows its own failure.
+      #
+      # @yield [receipt, secret] queues the caller's required registrations
+      # @return [Array(Onetime::Receipt, Onetime::Secret)] the committed pair
+      # @raise [Onetime::SecretCreationFailed] unless EXEC confirms the commit
+      def spawn_pair(owner_id, lifespan, content, passphrase: nil, domain: nil, kind: nil, display_type: nil,
+                     source: nil, memo: nil, recipients: nil, recipient_name: nil, domain_id: nil, org_id: nil,
+                     domain_org_id: nil, expiration_notifications: true, &registrations)
+        Onetime::SecretVerifier.ensure_writes_allowed!
+
         # Coerce at the single creation choke point so lifespan is always stored
         # as an Integer (#3299). Familia v2 storage is type-preserving, so a
         # String here ("604800" from unconverted ERB/params) would hydrate back
@@ -284,44 +461,69 @@ module Onetime
         # doubling. to_i is lossless for healthy integer-second values.
         lifespan = lifespan.to_i
 
-        secret  = Onetime::Secret.new(owner_id: owner_id)
-        receipt = Onetime::Receipt.new(owner_id: owner_id)
+        begin
+          secret  = Onetime::Secret.new(owner_id: owner_id)
+          receipt = Onetime::Receipt.new(owner_id: owner_id)
 
-        # Link the pair (objids exist at new-time, no save needed)
-        receipt.secret_identifier  = secret.objid
-        receipt.default_expiration = lifespan * 2
+          # Link the pair (objids exist at new-time, no save needed)
+          receipt.secret_identifier  = secret.objid
+          receipt.default_expiration = lifespan * 2
 
-        secret.default_expiration = lifespan
-        secret.lifespan           = lifespan
-        secret.receipt_identifier = receipt.objid
-        secret.ciphertext_domain  = domain
-        secret.share_domain       = domain
-        secret.ciphertext         = content
-        secret.display_type       = display_type.to_s unless display_type.to_s.empty?
+          secret.default_expiration = lifespan
+          secret.lifespan           = lifespan
+          secret.receipt_identifier = receipt.objid
+          secret.ciphertext_domain  = domain
+          secret.share_domain       = domain
+          secret.ciphertext         = content
+          secret.display_type       = display_type.to_s unless display_type.to_s.empty?
 
-        unless passphrase.to_s.empty?
-          secret.update_passphrase passphrase
-          receipt.has_passphrase = true
+          unless passphrase.to_s.empty?
+            secret.update_passphrase passphrase
+            receipt.has_passphrase = true
+          end
+
+          receipt.secret_shortid = secret.shortid
+          receipt.secret_ttl     = lifespan
+          receipt.lifespan       = lifespan
+          receipt.share_domain   = domain
+          receipt.kind           = kind
+          receipt.source         = source unless source.nil?
+          receipt.memo           = memo
+          receipt.recipients     = recipients
+          receipt.recipient_name = recipient_name
+          receipt.domain_id      = domain_id
+          receipt.org_id         = org_id
+          # The custom domain's owner when it is another organization: that
+          # organization also gets this receipt's Secret Activity. Bound
+          # here, at creation, so a later domain transfer does not move the
+          # receipt's events to the new owner.
+          unless domain_org_id.to_s.empty? || domain_org_id.to_s == org_id.to_s
+            receipt.domain_org_id = domain_org_id
+          end
+        rescue StandardError => ex
+          creation_failed!(:prepare, :none, receipt, secret, ex)
         end
 
-        secret.save
+        commit_pair(receipt, secret, &registrations)
 
-        # Single save with all fields populated — no partial-state window
-        receipt.secret_shortid = secret.shortid
-        receipt.secret_ttl     = lifespan
-        receipt.lifespan       = lifespan
-        receipt.share_domain   = domain
-        receipt.kind           = kind
-        receipt.save
+        # expiration_notifications: false keeps a secret that is account
+        # mechanics (the verification link) off the expiration timeline: its
+        # owner is never warned that it is about to expire.
+        if expiration_notifications
+          creation_followup(:expiration_notifications, receipt) do
+            receipt.register_for_expiration_notifications
+          end
+        end
 
-        receipt.register_for_expiration_notifications
-
-        # Maintain the owner's live-secret counter at THE single secret-creation
-        # chokepoint (#60). Every path that mints a secret — the API secret
-        # actions, incoming secrets, password-reset and billing-welcome secrets —
+        # Maintain the owner's live-secret counter at the single receipt-backed
+        # secret-creation chokepoint (#60). Every path that mints a secret with
+        # a receipt — the v1/v2 API secret actions, incoming secrets, and the
+        # account verification link (Logic::Base#send_verification_email) —
         # funnels through spawn_pair, so counting here (rather than in each Logic
-        # class) guarantees exactly one increment per created secret and no path
-        # is missed. Anonymous/ownerless creates are skipped inside the helper.
+        # class) gives exactly one increment per receipt-backed secret.
+        # Password-reset and email-change secrets are created with
+        # Secret.create!, have no receipt, and are not counted here.
+        # Anonymous/ownerless creates are skipped inside the helper.
         # The mirror decrement fires at the single early-destruction chokepoint
         # (Secret#destroy! — reveal, burn, and admin delete all funnel through
         # it). The remaining drift source is TTL expiry, where Redis drops the
@@ -346,28 +548,84 @@ module Onetime
         [receipt, secret]
       end
 
+      # Runs one optional effect after a creation has committed (stats,
+      # notifications, audit fan-out, recipient email). The pair already
+      # exists and the caller will report success, so a failure here is
+      # logged and swallowed rather than turned into an error for a committed
+      # secret. Required registrations never go through here; they belong in
+      # the spawn_pair commit.
+      #
+      # @param name [Symbol] the follow-up, for the log line
+      # @param receipt [Onetime::Receipt] the committed receipt
+      # @return [Object, nil] the block's value, or nil when it raised
+      def creation_followup(name, receipt)
+        yield
+      rescue StandardError => ex
+        Onetime.secret_logger.error 'Secret creation follow-up failed',
+          {
+            followup: name.to_s,
+            stage: 'followup',
+            persistence: 'committed',
+            receipt: receipt&.shortid,
+            error: ex.class.name,
+          }
+        nil
+      end
+
       # Minimum TTL (in seconds) for secrets to be eligible for expiration warnings
       # Secrets with shorter TTL won't receive warnings to avoid spam
       # @return [Integer] TTL in seconds
       def min_warning_ttl
-        hours = OT.conf.dig('jobs', 'expiration_warnings', 'min_ttl_hours').to_i
+        hours = OT.conf.get('jobs.expiration_warnings.min_ttl_hours').to_i
         hours = 48 if hours <= 0
         hours * 3600
       end
 
-      # Find receipt IDs for secrets expiring within the given time window
+      # Find receipt IDs for secrets expiring within the given time window,
+      # soonest first. With offset and count, one page of them
+      # (ZRANGEBYSCORE ... LIMIT offset count), so a caller can walk a large
+      # window without loading all of it.
       # @param seconds [Integer] Time window in seconds from now
+      # @param offset [Integer, nil] entries to skip (paged read)
+      # @param count [Integer, nil] page size (paged read)
+      # @param now [Float, nil] window start; a paged caller passes one value
+      #   for every page so the window does not move under its offset
       # @return [Array<String>] Receipt identifiers
-      def expiring_within(seconds)
-        now = Familia.now.to_f
-        expiration_timeline.rangebyscore(now, now + seconds)
+      def expiring_within(seconds, offset: nil, count: nil, now: nil)
+        now ||= Familia.now.to_f
+        opts  = count ? { limit: [offset.to_i, count] } : {}
+        expiration_timeline.rangebyscore(now, now + seconds, opts)
       end
 
-      # Check if a warning has already been sent for this receipt
+      # Both stored spellings of an identifier. Familia writes a String
+      # member JSON-quoted ("\"abc\""); older migration scripts wrote it raw,
+      # and `bin/ots migrations dedupe-instances --run` rewrites quoted
+      # members raw. Either may be on the timeline and in warnings_sent.
+      # @param receipt_id [String] Receipt identifier
+      # @return [Array<String>] [raw, quoted]
+      def stored_member_forms(receipt_id)
+        raw = receipt_id.to_s
+        [raw, Familia::JsonSerializer.dump(raw)]
+      end
+
+      # Take one entry off the expiration timeline by identifier, without
+      # loading the receipt. Removes both stored spellings (see
+      # stored_member_forms): ExpirationWarningJob's paged scan counts on a
+      # dropped entry being gone, and a removal that missed a raw member
+      # would leave it at the front of the window, read again on every page.
+      # @param receipt_id [String] Receipt identifier
+      # @return [Boolean] true when an entry was removed
+      def remove_from_expiration_timeline(receipt_id)
+        expiration_timeline.dbclient.zrem(expiration_timeline.dbkey, stored_member_forms(receipt_id)).to_i.positive?
+      end
+
+      # Check if a warning has already been sent for this receipt, in either
+      # stored spelling (see stored_member_forms).
       # @param receipt_id [String] Receipt identifier
       # @return [Boolean]
       def warning_sent?(receipt_id)
-        warnings_sent.member?(receipt_id)
+        client = warnings_sent.dbclient
+        stored_member_forms(receipt_id).any? { |form| client.sismember(warnings_sent.dbkey, form) }
       end
 
       # Mark that a warning has been sent for this receipt
@@ -412,6 +670,49 @@ module Onetime
         end
 
         removed_count
+      end
+
+      private
+
+      # The single MULTI/EXEC behind spawn_pair. The block's registrations are
+      # queued first, then each record's hash, expiration and `instances`
+      # entry. Familia.atomic_write raises Redis::CommandError (or returns
+      # false) when the datastore rejected a queued command: a verdict that the
+      # commit is incomplete. Any other exception arrives without a verdict,
+      # e.g. a connection lost after EXEC was sent, so it stays unconfirmed.
+      def commit_pair(receipt, secret, &registrations)
+        committed = Familia.atomic_write(secret, receipt) do
+          registrations&.call(receipt, secret)
+        end
+      rescue Redis::CommandError => ex
+        creation_failed!(:commit, :incomplete, receipt, secret, ex)
+      rescue StandardError => ex
+        creation_failed!(:commit, :unconfirmed, receipt, secret, ex)
+      else
+        creation_failed!(:commit, :incomplete, receipt, secret) unless committed
+      end
+
+      # Logs the failure with its evidence and raises. Shortids only: the full
+      # identifiers are capability handles. This line logs the exception class
+      # without its message, which can carry datastore connection details; the
+      # full exception stays reachable as the raised error's cause, as it is
+      # for any datastore error that reaches the generic error handler.
+      def creation_failed!(stage, persistence, receipt, secret, cause = nil)
+        Onetime.secret_logger.error 'Secret creation failed',
+          {
+            stage: stage.to_s,
+            persistence: persistence.to_s,
+            receipt: receipt&.shortid,
+            secret: secret&.shortid,
+            error: cause&.class&.name,
+          }
+        error = Onetime::SecretCreationFailed.new(
+          stage: stage,
+          persistence: persistence,
+          receipt_shortid: receipt&.shortid,
+          secret_shortid: secret&.shortid,
+        )
+        raise error, cause: cause
       end
     end
   end

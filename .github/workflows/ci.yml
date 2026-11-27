@@ -8,7 +8,7 @@ name: CI
 # Architecture (Phase 6 - Test Lanes):
 # - Tier 0: Path filtering to skip irrelevant jobs
 # - Tier 1: Lint jobs + build-assets (parallel, fast feedback)
-# - Tier 2: Unit tests (ruby-unit, typescript-unit; ruby-billing nightly only)
+# - Tier 2: Unit tests (ruby-unit, ruby-billing, typescript-unit)
 # - Tier 3: Integration tests (parallel: simple, API contract, full, disabled)
 # - Tier 4: Container validation uses pre-built assets
 #
@@ -30,14 +30,15 @@ name: CI
 #   SAML boots, the SAML browser lane) runs when the PR touches a path in
 #   .github/auth-paths.yml or carries the ci:auth label. It is a flag of its
 #   own: it adds those jobs and does not turn on the ordinary Ruby jobs.
-# - Billing coverage (billing's own lane, billing's integration lane, and
-#   the full-mode lanes repeated with billing on) runs on the nightly and
-#   on a release tag only: the `billing_nightly` flag is the schedule
-#   event, a push of a v* tag, or a manual dispatch with run_all, never a
-#   path. A pull request, a push to main or a merge-queue check skips those
-#   jobs; the verdict expects them skipped.
-# - Nightly and release-tag runs cover every configuration; main push and
-#   merge-group runs cover everything but the billing jobs
+# - Billing's own lane (ruby-billing) runs with the other Ruby jobs.
+#   Billing's integration lane and the full-mode lanes repeated with
+#   billing on run on the nightly and on a release tag only: the
+#   `billing_nightly` flag is the schedule event, a push of a v* tag, or a
+#   manual dispatch with run_all, never a path. A pull request, a push to
+#   main or a merge-queue check skips those two jobs; the verdict expects
+#   them skipped.
+# - Nightly and release-tag runs cover every configuration; main and develop
+#   push and merge-group runs cover everything but those two billing jobs
 # - Workflow file changes (.github/**) run all jobs
 # - Use [ci-all] in commit message to force all jobs
 # - Use [ci-skip] in commit message to skip CI entirely
@@ -70,9 +71,13 @@ on:
   # Every commit on main gets a full run: it is the baseline the CI metrics
   # breakdown compares pull requests against, and it is what notify-results
   # reports for the default branch.
+  # develop gets the same run because merges happen on GitLab and reach this
+  # repository through its push mirror; until the GitLab pipeline gates
+  # merges, this post-merge run is the test signal for develop.
   push:
     branches:
       - main
+      - develop
     tags:
       - 'v*'
   schedule:
@@ -87,7 +92,7 @@ on:
   # No base-branch filter: a stacked PR (base chore/*, merge/*, another
   # feature branch) gets the same lanes as a PR into main. The old list
   # existed to avoid double runs against the push trigger, which now
-  # covers only main and tags.
+  # covers only main, develop and tags.
   pull_request:
     types: [opened, synchronize, reopened]
   # Runs on exact branch tip selected in UI. No merge commit.
@@ -108,8 +113,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # develop has no pre-merge gate on GitHub (merges happen on GitLab), so each
+  # mirrored develop commit keeps its own group and is never cancelled by the
+  # next one. Release tag runs queue so an ongoing image push can finish.
+  group: ci-${{ github.workflow }}-${{ github.ref }}${{ github.ref == 'refs/heads/develop' && format('-{0}', github.sha) || '' }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}
 
 jobs:
   # ============================================================================
@@ -133,12 +141,9 @@ jobs:
       oci: ${{ steps.compute.outputs.oci }}
       ga_workflow_files: ${{ steps.compute.outputs.ga_workflow_files }}
       auth: ${{ steps.compute.outputs.auth }}
-      # The lane runner's own specs (the harness lane, a second step of
-      # ruby-unit): a path those specs exercise changed.
-      harness: ${{ steps.compute.outputs.harness }}
       # The nightly-only selection: true on the schedule event (or a manual
-      # dispatch with run_all), never from a path. Gates the three billing
-      # jobs.
+      # dispatch with run_all), never from a path. Gates the two nightly
+      # billing jobs (ruby-integration-billing, ruby-billing-integration).
       billing_nightly: ${{ steps.compute.outputs.billing_nightly }}
       # Read by ci-verdict: [ci-skip] skips every job, which must not read as
       # a pass for the required check.
@@ -185,6 +190,17 @@ jobs:
               # host_proxy_matrix_spec.rb reads the probe's topology matrix
               # and calls its spoof predicate.
               - 'tools/host-seam/**'
+              # The simple job also checks fresh Ruby payloads against TS schemas.
+              - '.github/scripts/check-api-v3-fresh-schemas.sh'
+              - 'tools/testsuite/api-v3-fresh-schemas-test.sh'
+              - 'src/**'
+              - 'scripts/openapi/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'tsconfig*.json'
+              - 'vitest*.ts'
+              - 'vite.config.ts'
+              - '.node-version'
             typescript:
               - 'src/**/*.ts'
               - 'src/**/*.vue'
@@ -196,6 +212,7 @@ jobs:
               - 'tsconfig.*.json'
               - 'vite.config.ts'
               - 'vitest.config.ts'
+              - 'vitest.smoke.config.ts'
               - 'eslint.config.ts'
               - '.eslintrc*'
               - '.nvmrc'
@@ -221,23 +238,8 @@ jobs:
               - 'scripts/entrypoint.sh'
               - 'etc/**'
               - 'config.ru'
-            # The lane runner's own specs, spec/unit/lanes (the harness lane,
-            # HARNESS_SPEC_PATHS in lib/tasks/spec.rake): every path they
-            # exercise. They start tests/lanes/run as a subprocess, load the
-            # spec rake files through it and read what spec_helper and the
-            # test logging config give a run. A subset of `ruby`, so the
-            # ruby-unit job that hosts the step is selected whenever this is.
-            # The action path is listed for the reader; any .github/** change
-            # already forces every path flag (ga_workflow_files below).
-            harness:
-              - 'spec/unit/lanes/**'
-              - 'tests/lanes/**'
-              - 'lib/tasks/spec.rake'
-              - 'lib/tasks/spec_selection.rake'
-              - 'spec/spec_helper.rb'
-              - 'spec/logging.test.yaml'
-              - '.github/actions/run-test-lane/**'
-            # No billing filter: the billing jobs are nightly only (the
+            # No billing filter: billing's own lane rides the ruby flag, and
+            # the other two billing jobs are nightly only (the
             # billing_nightly output below), so no path selects them on a
             # pull request.
             ga_workflow_files:
@@ -260,7 +262,6 @@ jobs:
           FILTER_TYPESCRIPT: ${{ steps.filter.outputs.typescript }}
           FILTER_FRONTEND: ${{ steps.filter.outputs.frontend }}
           FILTER_OCI: ${{ steps.filter.outputs.oci }}
-          FILTER_HARNESS: ${{ steps.filter.outputs.harness }}
           FILTER_AUTH: ${{ steps.auth.outputs.auth }}
           # The nightly-only selection. The scheduled run, a release tag
           # (so the tagged commit has every configuration's result), or a
@@ -282,7 +283,6 @@ jobs:
             echo "| Frontend | ${{ steps.compute.outputs.frontend }} |"
             echo "| OCI | ${{ steps.compute.outputs.oci }} |"
             echo "| Auth | ${{ steps.compute.outputs.auth }} |"
-            echo "| Harness (lane runner specs) | ${{ steps.compute.outputs.harness }} |"
             echo "| Billing (nightly) | ${{ steps.compute.outputs.billing_nightly }} |"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -317,7 +317,7 @@ jobs:
 
       - name: Upload proxy wire evidence
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: host-proxy-wire-evidence
           path: |
@@ -356,7 +356,7 @@ jobs:
 
       - name: Upload Rubocop results
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rubocop-results
           path: tmp/rubocop_results.json
@@ -364,7 +364,9 @@ jobs:
 
   typescript-lint:
     name: T1 · TypeScript Lint
-    timeout-minutes: 5
+    # Same headroom as the other setup-node-env jobs: pnpm/action-setup's
+    # self-install alone has taken ~5 minutes on hosted runners.
+    timeout-minutes: 10
     runs-on: *runs-on
     needs: [changes]
     if: needs.changes.outputs.typescript == 'true'
@@ -478,10 +480,13 @@ jobs:
     needs: [changes]
     # Auth is here because the auth jobs download this build and can be
     # selected (a label, a frontend auth path) when the Ruby flag is off.
+    # TypeScript likewise: smoke-test runs on a TypeScript change alone and
+    # downloads this build, and a few TypeScript paths (eslint.config.ts,
+    # .nvmrc, locales/scripts/**) set neither the Ruby nor the frontend flag.
     # Billing likewise: the nightly run is a run_all run and has every flag
     # on, but a manual dispatch with run_all on a ref that moved no path
     # still needs the build the billing jobs download.
-    if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.ruby == 'true' || needs.changes.outputs.auth == 'true' || needs.changes.outputs.billing_nightly == 'true'
+    if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.ruby == 'true' || needs.changes.outputs.typescript == 'true' || needs.changes.outputs.auth == 'true' || needs.changes.outputs.billing_nightly == 'true'
     steps:
       - *checkout-step
 
@@ -499,7 +504,7 @@ jobs:
         run: pnpm run build
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: frontend-build
           path: public/web/dist/
@@ -579,39 +584,39 @@ jobs:
           results-file: 'rspec_unit_results.json'
           debug-enabled: ${{ github.event_name == 'workflow_dispatch' && inputs.debug_enabled }}
 
-      # The lane runner's own specs (spec/unit/lanes, tests/lanes/harness):
-      # nearly every example starts tests/lanes/run as a subprocess, about 20s
-      # for tests of the runner rather than the application, so the step runs
-      # only when a path they exercise changed (the harness filter in the
-      # changes job). !cancelled(): a red unit lane does not skip it, the way
-      # a lane's own legs are collected rather than chained.
+      # The lane runner's own specs (spec/unit/lanes, tests/lanes/harness),
+      # on every run of this job. Nearly every example starts tests/lanes/run
+      # as a subprocess, about 30s here. Some of them read paths outside the
+      # runner: ownership_spec.rb walks every spec/ and try/ directory and
+      # fails on one no lane claims, so a change that adds a test directory
+      # anywhere is what these specs check. !cancelled(): a red unit lane
+      # does not skip it, the way a lane's own legs are collected rather than
+      # chained.
       - name: Run harness lane
-        if: ${{ !cancelled() && needs.changes.outputs.harness == 'true' }}
+        if: ${{ !cancelled() }}
         uses: ./.github/actions/run-test-lane
         with:
           lane: harness
           results-file: 'rspec_harness_results.json'
 
   # The billing lane: billing's own specs and tryouts, carved out of the unit
-  # lane so they run on their own (tests/lanes/billing/env). Nightly and
-  # release-tag only, like every billing job: the billing_nightly flag is
-  # the schedule event, a v* tag push or a manual dispatch with run_all,
-  # never a path, so a pull request, a push to main or a merge-queue check
-  # skips it and ci-verdict expects that skip. This job defines the gate the
-  # two T3 billing jobs reuse. Billing's integration tests are
-  # ruby-billing-integration; the billing-ON re-run of the full-mode suite is
-  # ruby-integration-billing.
+  # lane so they run on their own (tests/lanes/billing/env). Same gate as
+  # ruby-unit: every Ruby change, and every nightly, tag and run_all run
+  # (those force the ruby flag). Neither the unit lane nor the smoke lane
+  # runs these specs, so this job is what tests billing on a pull request
+  # and on a push to main or develop. Billing's integration tests
+  # (ruby-billing-integration) and the billing-ON re-run of the full-mode
+  # suite (ruby-integration-billing) stay nightly and release-tag only.
   ruby-billing:
     name: T2 · Ruby Billing Tests
     timeout-minutes: 10
     runs-on: *runs-on
     needs: [changes, ruby-lint, build-assets]
-    if: &if-billing-nightly |
+    if: |
       always() &&
-      needs.changes.outputs.billing_nightly == 'true' &&
+      needs.changes.outputs.ruby == 'true' &&
       (needs.ruby-lint.result == 'success' || needs.ruby-lint.result == 'skipped') &&
-      (needs.build-assets.result == 'success' || needs.build-assets.result == 'skipped') &&
-      !contains(needs.*.result, 'cancelled')
+      (needs.build-assets.result == 'success' || needs.build-assets.result == 'skipped')
     permissions:
       contents: read
     steps:
@@ -703,6 +708,47 @@ jobs:
   # TIER 3: INTEGRATION TESTS (~4-6 min each, run in parallel)
   # ============================================================================
 
+  # The smoke lane: a short curated list (SMOKE_SPEC_GROUPS in
+  # lib/tasks/spec.rake, src/tests/smoke-files.ts) of files the unit, simple
+  # and TypeScript jobs also run. It waits on no test job, so it is the
+  # first test result of a run: boot, routes, the secret lifecycle and
+  # sign-in in a few minutes, while the full lanes are still running. Any
+  # Ruby or TypeScript change selects it.
+  smoke-test:
+    name: T3 · Smoke Test
+    timeout-minutes: 10
+    runs-on: *runs-on
+    needs: [changes, ruby-lint, build-assets]
+    if: |
+      always() &&
+      (needs.changes.outputs.ruby == 'true' || needs.changes.outputs.typescript == 'true') &&
+      (needs.ruby-lint.result == 'success' || needs.ruby-lint.result == 'skipped') &&
+      (needs.build-assets.result == 'success' || needs.build-assets.result == 'skipped') &&
+      !contains(needs.*.result, 'cancelled')
+    steps:
+      - *checkout-step
+
+      # valkey + rabbitmq, not valkey alone: base.env carries RABBITMQ_URL
+      # for every lane and the lane runner's preflight requires every
+      # endpoint in the lane's env to be reachable.
+      - *start-core-services
+
+      - name: Setup Node.js environment
+        uses: ./.github/actions/setup-node-env
+
+      - name: Setup Ruby test environment
+        uses: ./.github/actions/setup-ruby-test-env
+
+      - name: Setup Python for locale sync
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.14'
+
+      - name: Run smoke lane
+        uses: ./.github/actions/run-test-lane
+        with:
+          lane: smoke
+
   ruby-integration-simple:
     name: T3 · Ruby Integration (Simple Mode)
     timeout-minutes: 10
@@ -741,13 +787,13 @@ jobs:
         with:
           python-version: '3.14'
 
-      - name: Setup Node.js for locale sync
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version-file: '.node-version'
+      - name: Setup Node.js environment
+        uses: ./.github/actions/setup-node-env
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      # Same-job handoff: no archive fallback or cross-job artifact dependency.
+      # Keep typescript-unit unchanged so historical fixture regressions still run.
+      - name: Check fresh API v3 producer schemas
+        run: bash .github/scripts/check-api-v3-fresh-schemas.sh
 
       - name: Run simple lane
         uses: ./.github/actions/run-test-lane
@@ -860,7 +906,7 @@ jobs:
 
   # Selected by auth (a path in .github/auth-paths.yml, the ci:auth label, or
   # any non-PR event), not by every Ruby change: the database-agnostic
-  # full-mode suite run a second time against PostgreSQL, and the two
+  # full-mode suite run a second time against PostgreSQL, and the three
   # feature-specific boots. The PG agnostic row is the slowest in the
   # matrix and runs the same specs as the SQLite row above on a second
   # engine, so a PR that touches no auth path leaves it to the main,
@@ -890,20 +936,30 @@ jobs:
             overlay: ''
             services: 'valkey rabbitmq'
             results-file: 'rspec_full_saml_platform_results.json'
+          - name: 'SQLite, passkey signup'
+            lane: full-webauthn-verify
+            overlay: ''
+            services: 'valkey rabbitmq'
+            results-file: 'rspec_full_webauthn_verify_results.json'
     steps: *full-integration-steps
 
-  # Nightly and release-tag only, on the gate ruby-billing defines: the
-  # three full-mode lanes repeated with the billing overlay. They run the
-  # same specs as their billing-off rows with BILLING_ENABLED=true. Not
-  # selected by any path, by a Ruby change or by auth; a pull request, a
-  # push to main or a merge-queue check skips them, and ci-verdict expects
-  # that skip.
+  # Nightly and release-tag only: the three full-mode lanes repeated with
+  # the billing overlay. They run the same specs as their billing-off rows
+  # with BILLING_ENABLED=true. Not selected by any path, by a Ruby change or
+  # by auth; a pull request, a push to main or a merge-queue check skips
+  # them, and ci-verdict expects that skip. This job defines the gate
+  # ruby-billing-integration reuses.
   ruby-integration-billing:
     name: 'T3 · Ruby Billing Configuration (${{ matrix.name }})'
     timeout-minutes: 10
     runs-on: *runs-on
     needs: [changes, ruby-lint, build-assets]
-    if: *if-billing-nightly
+    if: &if-billing-nightly |
+      always() &&
+      needs.changes.outputs.billing_nightly == 'true' &&
+      (needs.ruby-lint.result == 'success' || needs.ruby-lint.result == 'skipped') &&
+      (needs.build-assets.result == 'success' || needs.build-assets.result == 'skipped') &&
+      !contains(needs.*.result, 'cancelled')
     strategy:
       fail-fast: false
       matrix:
@@ -928,7 +984,7 @@ jobs:
   # Billing's own integration tests (tests/lanes/billing-integration/env):
   # the mode-less specs directly under apps/web/billing/spec/integration/
   # and the try/integration/billing tryouts, carved out of the billing and
-  # simple lanes. Same nightly-only gate as the other billing jobs.
+  # simple lanes. Same nightly-only gate as ruby-integration-billing.
   ruby-billing-integration:
     name: T3 · Ruby Billing Integration
     timeout-minutes: 10
@@ -996,6 +1052,44 @@ jobs:
         with:
           lane: disabled
           results-file: 'rspec_disabled_results.json'
+
+  ruby-integration-strategies:
+    name: T3 · Ruby Integration (Strategies, isolated)
+    timeout-minutes: 10
+    runs-on: *runs-on
+    needs: [changes, ruby-lint, build-assets]
+    if: *if-ruby-integration
+
+    steps:
+      - *checkout-step
+
+      - *start-core-services
+
+      - name: Setup Ruby test environment
+        uses: ./.github/actions/setup-ruby-test-env
+
+      - name: Setup Python for locale sync
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.14'
+
+      - name: Setup Node.js for locale sync
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: '.node-version'
+
+      - name: Install pnpm
+        run: npm install -g pnpm
+
+      # Redis-only auth strategy specs, isolated from the spec:integration:full
+      # process whose spec/integration/all RabbitMQ/fork specs corrupt the
+      # shared Familia/Redis connection (see #3468). Full mode + in-memory
+      # SQLite mirrors their verified-green environment; they issue no SQL.
+      - name: Run strategies lane
+        uses: ./.github/actions/run-test-lane
+        with:
+          lane: strategies
+          results-file: 'rspec_strategies_results.json'
 
   # ============================================================================
   # TIER 4: CONTAINER VALIDATION (~3 min, after Tier 3)
@@ -1109,6 +1203,7 @@ jobs:
       - ruby-integration-api
       - ruby-integration-full
       - ruby-integration-disabled
+      - ruby-integration-strategies
       - typescript-unit
     if: always()
 
@@ -1125,7 +1220,7 @@ jobs:
       # .summary.example_count, which jq folded in as a zero-example suite.
       # Only run-test-lane publishes artifacts under the rspec- prefix.
       - name: Download all test result artifacts
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: 'rspec-*-results'
           path: test-results/
@@ -1152,7 +1247,7 @@ jobs:
 
       - name: Upload unified test report
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unified-test-report
           path: test-results/unified-report.json
@@ -1195,10 +1290,12 @@ jobs:
       - ruby-integration-billing
       - ruby-billing-integration
       - typescript-unit
+      - smoke-test
       - ruby-integration-simple
       - ruby-integration-api
       - ruby-integration-full
       - ruby-integration-disabled
+      - ruby-integration-strategies
       - check-oci-image
     if: always()
     steps:
@@ -1232,12 +1329,49 @@ jobs:
           RESULT_RUBY_INTEGRATION_BILLING: ${{ needs.ruby-integration-billing.result }}
           RESULT_RUBY_BILLING_INTEGRATION: ${{ needs.ruby-billing-integration.result }}
           RESULT_TYPESCRIPT_UNIT: ${{ needs.typescript-unit.result }}
+          RESULT_SMOKE_TEST: ${{ needs.smoke-test.result }}
           RESULT_RUBY_INTEGRATION_SIMPLE: ${{ needs.ruby-integration-simple.result }}
           RESULT_RUBY_INTEGRATION_API: ${{ needs.ruby-integration-api.result }}
           RESULT_RUBY_INTEGRATION_FULL: ${{ needs.ruby-integration-full.result }}
           RESULT_RUBY_INTEGRATION_DISABLED: ${{ needs.ruby-integration-disabled.result }}
+          RESULT_RUBY_INTEGRATION_STRATEGIES: ${{ needs.ruby-integration-strategies.result }}
           RESULT_CHECK_OCI_IMAGE: ${{ needs.check-oci-image.result }}
         run: ./.github/scripts/ci-verdict.sh
+
+  # Image publication for a v* tag, gated on the verdict for the tagged commit.
+  # build-and-publish-oci-images.yml has no push trigger of its own; this job
+  # is the only way a tag reaches it, so a tag whose verdict fails publishes
+  # nothing. Its nightly schedule and manual dispatch run it directly and are
+  # not gated on this workflow. Not a verdict input and not in ci-metrics'
+  # needs: it starts after the verdict and is not a test job.
+  #
+  # !cancelled() is the status function on purpose. Without one, GitHub
+  # evaluates a job-level `if:` as `success() && ...`, and success() also
+  # fails on a skipped job further up the chain (actions/runner#2205).
+  # hygiene is skipped on every push, so the implicit form would skip this
+  # job on every tag. ci-verdict already judges those skips, so its result is
+  # the gate. !cancelled() rather than always(): a run cancelled by hand after
+  # the verdict must not start a publish. A newer run on the same tag does not
+  # cancel this one; it waits (see `concurrency` at the top of this file).
+  #
+  # permissions: a called workflow can only narrow the token this job grants,
+  # so this must cover every scope the called workflow requests. GitHub checks
+  # that when it loads this file, before any `if:`, so a gap fails every run
+  # of this workflow at startup, pull requests included.
+  # tools/testsuite/ci-verdict-test.sh checks it.
+  publish-oci:
+    name: Publish OCI Images
+    needs: [ci-verdict]
+    if: >-
+      ${{ !cancelled()
+      && github.event_name == 'push'
+      && startsWith(github.ref, 'refs/tags/v')
+      && needs.ci-verdict.result == 'success' }}
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/build-and-publish-oci-images.yml
+    secrets: inherit
 
   ci-metrics:
     name: T5 · CI Metrics
@@ -1261,6 +1395,8 @@ jobs:
       - ruby-integration-api
       - ruby-integration-full
       - ruby-integration-disabled
+      - ruby-integration-strategies
+      - smoke-test
       - check-oci-image
       - aggregate-test-results
     # always() ensures this runs even if some jobs failed/skipped
@@ -1304,6 +1440,7 @@ jobs:
             echo "| Ruby Integration (API Contract) | ${{ needs.ruby-integration-api.result }} |"
             echo "| Ruby Integration (Full matrix) | ${{ needs.ruby-integration-full.result }} |"
             echo "| Ruby Integration (Disabled) | ${{ needs.ruby-integration-disabled.result }} |"
+            echo "| Ruby Integration (Strategies) | ${{ needs.ruby-integration-strategies.result }} |"
             echo "| Container Validation | ${{ needs.check-oci-image.result }} |"
           } >> "$GITHUB_STEP_SUMMARY"
 

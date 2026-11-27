@@ -55,7 +55,11 @@ module Auth
     include Auth::Routes::LinkSso
     include Auth::Routes::SsoLinkConfirm
 
-    plugin :json, parser: true  # Parse incoming JSON request bodies
+    # Serializes Hash/Array route results as JSON. Request bodies are not
+    # parsed here: the plugin takes no :parser option, and Rack::Parser in the
+    # universal middleware stack (Onetime::Application::MiddlewareStack) has
+    # already parsed them before this app runs.
+    plugin :json
     plugin :halt
     plugin :status_handler
     plugin :flash  # Required for Rodauth flash messages on browser redirects (e.g., OmniAuth)
@@ -144,6 +148,15 @@ module Auth
     # `<name>_route` reader and is skipped. The OmniAuth routes are matched
     # on their prefix because their provider segment is per-install (and,
     # for tenant SSO, per-request).
+    #
+    # The four OAuth IdP machine routes (config/features/oauth.rb) are here
+    # for a different reason: they authenticate by client credentials or
+    # bearer token (jwks: none), never by the Rack session, so a stale cookie
+    # a relying party's server happens to send must not become a 401. Their
+    # `<name>_route` readers exist only with the OAuth feature on, so the
+    # entries are inert otherwise. `authorize` is NOT here: it is
+    # browser-driven and login-required, and a 401 on a revoked cookie there
+    # matches every other login-required route.
     ANONYMOUS_RODAUTH_ROUTES = [
       :login,
       :webauthn_login,
@@ -157,6 +170,10 @@ module Auth
       :reset_password_request,
       :unlock_account,
       :unlock_account_request,
+      :token,
+      :revoke,
+      :userinfo,
+      :jwks,
     ].freeze
 
     MFA_PENDING_RODAUTH_ROUTES = [
@@ -248,7 +265,7 @@ module Auth
     def inflight_session_state
       omniauth_keys  = OMNIAUTH_FLOW_KEYS.reject { |key| session[key].nil? }
       sidecar_fields = begin
-        Onetime::SessionSidecar.inflight_fields(session.id&.public_id)
+        Onetime::Session::Sidecar.inflight_fields(session.id&.public_id)
       rescue StandardError
         []
       end
@@ -260,9 +277,9 @@ module Auth
     #
     # This codebase overrides Rodauth's clear_session to `session.destroy`
     # (see Auth::Config::Base), so rodauth.clear_session routes through the
-    # store's delete path (Onetime::Session#delete_session). That path
+    # store's delete path (Onetime::Session::RackStore#delete_session). That path
     # already DELs the session blob, purges the sid's sidecar registry keys
-    # (SessionSidecar.purge — including the explicit-use hand-off stashes
+    # (Onetime::Session::Sidecar.purge — including the explicit-use hand-off stashes
     # sso_connect_intent / link_sso_pending_bind), and runs the in-flight
     # tripwire that warns if a session is destroyed while a hand-off field
     # still holds a live value. A purge failure there is logged and the
@@ -270,8 +287,8 @@ module Auth
     # needed here — the destroy leaves nothing behind.
     def clear_gated_session
       rodauth.clear_session
-      Onetime::CustomerSessionEvaluator.forget(env)
-      Onetime::ActiveSessionGate.forget(env)
+      Onetime::Session::CustomerSessionEvaluator.forget(env)
+      Onetime::Session::ActiveSessionGate.forget(env)
     end
 
     # A session refusal body. The stable `code` / `code_scope` pair (#4462),
@@ -288,8 +305,8 @@ module Auth
     # evaluator's. Logged here, once per refusal, with the same code and the
     # request id (#4461).
     def session_refusal(body, reason)
-      Onetime::SessionFailureCode.log_refusal(reason, env)
-      Onetime::SessionFailureCode.stash(env, reason)
+      Onetime::Session::FailureCode.log_refusal(reason, env)
+      Onetime::Session::FailureCode.stash(env, reason)
       body
     end
 
@@ -322,6 +339,30 @@ module Auth
 
         response.status = 404
         next Auth::ErrorTranslator::NOT_FOUND_BODY
+      end
+
+      # OAuth/OIDC discovery routes (not auto-mounted by rodauth-oauth).
+      # Must be invoked from the routing block; the helpers register their
+      # own `request.on('.well-known/...')` matchers internally.
+      #
+      # JWKS at /jwks is auto-mounted by :oauth_jwt_jwks (pulled in by :oidc)
+      # — do not mount it here.
+      #
+      # See: apps/web/auth/config/features/oauth.rb
+      # See: rodauth-oauth-1.6.4/lib/rodauth/features/oidc.rb:188
+      # See: rodauth-oauth-1.6.4/lib/rodauth/features/oauth_base.rb:150
+      #
+      # Gated on the features Auth::Config was built with, not on live
+      # config: Auth::Config configures once per process, so a later
+      # auth_config.reload! that turns OAuth on (a spec boot, an operator
+      # reload) must not call route methods this Rodauth class never got.
+      if rodauth.features.include?(:oidc)
+        rodauth.load_openid_configuration_route
+        # Called without an issuer arg: the optional positional is a path
+        # suffix appended to base_url (oauth_base.rb:746–748), not a full
+        # issuer URI. Passing rodauth.oauth_jwt_issuer fails because that
+        # method is private at the routing-instance level.
+        rodauth.load_oauth_server_metadata_route
       end
 
       # Root path - Auth app info
@@ -372,7 +413,7 @@ module Auth
       # Invariant: every other rejection is definitive and is never
       # overwritten by a fallback :active_session_unavailable, which would
       # preserve the cookie.
-      customer_session_verdict = Onetime::CustomerSessionEvaluator.evaluate(session, env: env)
+      customer_session_verdict = Onetime::Session::CustomerSessionEvaluator.evaluate(session, env: env)
       auth_session_reason      = Auth::SessionRecheck.reason_for(customer_session_verdict, session, env)
 
       case auth_session_reason
@@ -451,8 +492,8 @@ module Auth
             level: :warn,
             path: r.path_info,
             account_id: session['account_id'],
-            recorded_surface: Onetime::SessionSurface.recorded(session),
-            request_surface: Onetime::SessionSurface.for_env(env),
+            recorded_surface: Onetime::Session::Surface.recorded(session),
+            request_surface: Onetime::Session::Surface.for_env(env),
             outcome: outcome,
           )
         end
@@ -516,7 +557,7 @@ module Auth
         # the same middleware. Rodauth's other errors replace or withdraw it
         # through Auth::CredentialFailureCode; the SSO-linking routes withdraw
         # it themselves, as their 401s are about a token.
-        Onetime::SessionFailureCode.stash(env, auth_session_reason)
+        Onetime::Session::FailureCode.stash(env, auth_session_reason)
       when :identity_missing, :customer_not_found, :account_suspended, :stale_credentials,
            :admin_session_expired
         # A definitive rejection destroys the invalid session before dispatch.
@@ -570,7 +611,7 @@ module Auth
       # Rodauth's login/2FA/verify hooks mutate session['authenticated'] and
       # session['awaiting_mfa'] in-band, and it uses `throw :halt` when it
       # answers a route. That halts before any post-r.rodauth invalidation runs,
-      # so the CustomerSessionEvaluator memo (populated at the top of this
+      # so the Onetime::Session::CustomerSessionEvaluator memo (populated at the top of this
       # route block) would go stale for anyone else reading env[ENV_KEY] later.
       # An `ensure` block is the only reliable invalidation point for both the
       # halt and pass-through paths. Delete on a hash — cheap and always safe.
@@ -580,8 +621,8 @@ module Auth
         # Both memos: the active-session sub-verdict was computed for the same
         # pre-Rodauth identity (a login mints a new join key, a logout removes
         # the row), and Auth::SessionRecheck reads it on its own.
-        Onetime::CustomerSessionEvaluator.forget(env)
-        Onetime::ActiveSessionGate.forget(env)
+        Onetime::Session::CustomerSessionEvaluator.forget(env)
+        Onetime::Session::ActiveSessionGate.forget(env)
       end
 
       # Account routes (mfa-status, account info)

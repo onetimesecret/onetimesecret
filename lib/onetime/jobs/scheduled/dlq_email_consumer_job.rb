@@ -15,9 +15,13 @@ module Onetime
       #
       # Non-auth emails (secret_link, expiration_warning, etc.) are discarded
       # because they are time-sensitive and stale by the time they reach the
-      # DLQ. Auth emails (password reset, verification, email change) are
-      # replayed if the underlying token hasn't expired, because the user
-      # is actively waiting for that email.
+      # DLQ: a non-auth template arrives here only after EmailWorker's
+      # retries on email.message.send failed. (Until #4844, expiration
+      # warnings also arrived unsent, by TTL from email.message.schedule, a
+      # queue nothing consumed; that queue is retired.) Auth emails
+      # (password reset, verification, email change) are replayed if the
+      # underlying token hasn't expired, because the user is actively
+      # waiting for that email.
       #
       # Raw emails (Rodauth's password reset, verify account, email auth)
       # are always replayed since they are auth-critical by definition and
@@ -172,7 +176,7 @@ module Onetime
           private
 
           def enabled?
-            OT.conf.dig('jobs', 'dlq_consumer', 'enabled') == true
+            OT.conf.get('jobs.dlq_consumer.enabled') == true
           end
 
           def consume_dlq_batch
@@ -247,7 +251,7 @@ module Onetime
           # @return [Array(Bunny::Session, Bunny::Channel, Boolean)]
           #   connection, channel, and whether we own the connection (must close it)
           def acquire_channel
-            url     = OT.conf.dig('jobs', 'rabbitmq_url')
+            url     = OT.conf.get('jobs.rabbitmq_url')
             options = {
               automatically_recover: false,
               recover_from_connection_close: false,

@@ -15,7 +15,7 @@ require 'onetime/session/impersonation'
 #   2. Resolver fall-through — every invalidation ends the OVERLAY and answers
 #      the PRINCIPAL. None of them may reject the session, because a rejected
 #      session strands the operator with no way back to their own account.
-RSpec.describe Onetime::SessionImpersonation do
+RSpec.describe Onetime::Session::Impersonation do
   let(:now) { 1_756_700_000 }
 
   let(:target) do
@@ -30,7 +30,7 @@ RSpec.describe Onetime::SessionImpersonation do
     instance_double(
       Onetime::Customer,
       extid: 'ur_colonel', email: 'ops@example.com',
-      exists?: true, suspended?: false, verified?: true,
+      exists?: true, suspended?: false, account_verified?: true, mailbox_verified?: true,
     )
   end
 
@@ -231,8 +231,8 @@ RSpec.describe Onetime::SessionImpersonation do
       end
     end
 
-    it 'ends the overlay when the principal is an unverified colonel' do
-      allow(colonel).to receive(:verified?).and_return(false)
+    it 'ends the overlay when the principal is a colonel without mailbox proof' do
+      allow(colonel).to receive_messages(account_verified?: true, mailbox_verified?: false)
       allow(Onetime::Customer).to receive(:load_by_extid_or_email).and_return(target)
 
       effective, = described_class.resolve(session, colonel)

@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'onetime/security/login_rate_limiter'
+require 'onetime/security/no_client_ip'
 require 'onetime/session/failure_code'
 
 require_relative 'json_body'
@@ -23,7 +24,7 @@ module Auth
     #     and returning it to an anonymous caller would leak whether an
     #     account has WebAuthn credentials and how many.
     #   - The offer's credentials projection carries ONLY the shape
-    #     ReauthPolicy consumes (`{scope:}` / `{scope:, id:}`) — never
+    #     Onetime::Session::ReauthPolicy consumes (`{scope:}` / `{scope:, id:}`) — never
     #     public keys, sign counters, or credential ids. Even so, we
     #     scope it strictly to `rodauth.session_value` so a
     #     misconfigured caller cannot ask for another account's offer.
@@ -58,7 +59,7 @@ module Auth
           .transform_keys(&:to_s)
       end
 
-      # The credentials projection is already the shape ReauthPolicy
+      # The credentials projection is already the shape Onetime::Session::ReauthPolicy
       # consumes. Serialize scope as a string for consistency with the
       # wire convention.
       def self.serialize_credentials(credentials)
@@ -100,8 +101,12 @@ module Auth
             offer   = build_reauth_offer(account_id)
             account = rodauth.account_from_session
 
+            # The IP tier keys the shared no-client-ip bucket when the IP
+            # privacy middleware found no client IP (otto 2.13); see
+            # Onetime::Security::NoClientIp.
+            limiter_ip = Onetime::Security::NoClientIp.request_subject(request)
             if params['method'].to_s == 'password' && account
-              check_login_rate_limit!(account[:email], request.ip)
+              check_login_rate_limit!(account[:email], limiter_ip)
             end
 
             result = Auth::Operations::Reauthenticate.new(
@@ -118,9 +123,9 @@ module Auth
               # password failure), but it is a failed attempt and must not
               # reset the limiter either.
               if result.password_verified && result.status == 200
-                clear_login_rate_limit!(account[:email], request.ip)
+                clear_login_rate_limit!(account[:email], limiter_ip)
               elsif result.body['error_code'] == 'invalid_password'
-                record_failed_login_attempt!(account[:email], request.ip)
+                record_failed_login_attempt!(account[:email], limiter_ip)
               end
             end
 
@@ -129,7 +134,7 @@ module Auth
             # the client does not reconcile a session that is perfectly valid.
             # `error_code` keeps naming the factor, as it did.
             if REJECTED_CREDENTIAL_CODES.include?(result.body['error_code'])
-              Onetime::SessionFailureCode.stash(request.env, :invalid_credentials)
+              Onetime::Session::FailureCode.stash(request.env, :invalid_credentials)
             end
 
             response.status = result.status

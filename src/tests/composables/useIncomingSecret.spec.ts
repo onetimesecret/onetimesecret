@@ -1,6 +1,7 @@
 // src/tests/composables/useIncomingSecret.spec.ts
 
 import { useIncomingSecret } from '@/shared/composables/useIncomingSecret';
+import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { useIncomingStore } from '@/shared/stores/incomingStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { Router, useRouter } from 'vue-router';
@@ -25,6 +26,7 @@ vi.mocked(useRouter).mockReturnValue(mockRouter);
 
 // Default mock store values, tests can override per-case
 const mockIncomingStore = {
+  config: { passphrase_input_required: false },
   isFeatureEnabled: true,
   memoMaxLength: 50,
   recipients: [],
@@ -45,6 +47,7 @@ describe('useIncomingSecret', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     vi.clearAllMocks();
+    mockIncomingStore.config.passphrase_input_required = false;
     mockIncomingStore.isFeatureEnabled = true;
     mockIncomingStore.memoMaxLength = 50;
     mockIncomingStore.recipients = [];
@@ -102,6 +105,22 @@ describe('useIncomingSecret', () => {
       form.value.recipientId = 'abc123';
 
       expect(isFormValid.value).toBe(false);
+    });
+
+    it('is false when a required passphrase breaks the instance rules', () => {
+      mockIncomingStore.config.passphrase_input_required = true;
+      useBootstrapStore().$patch({
+        secret_options: { passphrase: { minimum_length: 8 } },
+      } as never);
+      const { form, isFormValid } = useIncomingSecret();
+
+      form.value.secret = 'my secret';
+      form.value.recipientId = 'abc123';
+      form.value.passphrase = 'short';
+      expect(isFormValid.value).toBe(false);
+
+      form.value.passphrase = 'long enough';
+      expect(isFormValid.value).toBe(true);
     });
 
     it('is true when both secret and recipientId are set', () => {
@@ -389,6 +408,21 @@ describe('useIncomingSecret', () => {
   });
 
   describe('submit()', () => {
+    it('requires a nonblank passphrase when requested and preserves its spaces on submission', async () => {
+      mockIncomingStore.config.passphrase_input_required = true;
+      const { form, submit, isFormValid } = useIncomingSecret();
+      form.value.recipientId = 'configured';
+      form.value.secret = 'secret';
+      form.value.passphrase = '   ';
+      expect(isFormValid.value).toBe(false);
+      form.value.passphrase = '  Longer passphrase!  ';
+      expect(isFormValid.value).toBe(true);
+      await submit();
+      expect(mockIncomingStore.createIncomingSecret).toHaveBeenCalledWith({
+        recipient: 'configured', secret: 'secret', memo: '', passphrase: '  Longer passphrase!  ',
+      });
+    });
+
     const mockSuccessResponse = {
       success: true,
       record: {

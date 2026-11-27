@@ -2,67 +2,41 @@
 #
 # frozen_string_literal: true
 
+require_relative '../session'
 require_relative 'customer_session_evaluator'
 
 module Onetime
-  # Stable, machine-readable codes for authentication refusals (#4462, #4469).
+  # Stable API refusal `code` (the reason verbatim) and `code_scope` (how to
+  # handle unknown codes). Customer-session failures trigger reconciliation;
+  # verification outages are not sign-outs. Admin expiry leaves the customer
+  # session intact. The caller that submitted a credential owns its refusal.
   #
-  # The wire `code` is the refusal reason verbatim: there is one vocabulary and
-  # no translation table that can drift from it. `code_scope` names the class
-  # of failure so a client can act on a code it has never seen:
-  #
-  #   customer_session          The customer session was examined and is not
-  #                             (or is no longer) an authenticated one. The
-  #                             client reconciles against the server.
-  #   verification_unavailable  The session could not be verified (datastore
-  #                             outage). Not a verdict about the session; the
-  #                             client must not treat it as a sign-out.
-  #   admin_session             The admin-only idle/absolute timeout. The
-  #                             customer session itself is untouched.
-  #   credential                A credential the request presented was
-  #                             examined and rejected: a login (password,
-  #                             passkey, second factor), a re-authentication,
-  #                             or an API key. Not a statement about the
-  #                             customer session, which may be perfectly
-  #                             valid; the form or client that sent the
-  #                             credential owns the message (#4469).
-  #
-  # The session reasons are owned by Onetime::CustomerSessionEvaluator::REASONS
-  # and are what the session strategies and the /auth router stash. The
-  # credential reasons are listed in CREDENTIAL_REASON_SCOPES below and are
-  # stashed by whatever code rejects the credential: the Basic auth strategies
-  # (an API key), the Rodauth seam (Auth::CredentialFailureCode), the /auth
-  # re-authentication and SSO-linking routes, and the simple-mode sign-in
-  # controller. They are deliberately no more granular than the message each
-  # of those paths already returns, so a code never distinguishes an unknown
-  # account from a wrong password or an unverified account.
-  #
-  # A 401 without a `code` still makes no statement about the customer
-  # session. A 403 carries the pair only when it is a credential refusal
-  # (Rodauth answers a locked-out or unverified account with 403); a session
-  # reason is never rendered onto a 403.
-  #
-  # Both fields are additive: redirects and the existing `error`, `message`,
-  # `error_type`, `timestamp`, `success` fields are unchanged. So is every
-  # status but one: a JSON refusal in the `verification_unavailable` scope
-  # leaves the middleware as a 503 with `Retry-After`, because it is an
-  # outage and not a verdict (Onetime::Middleware::SessionFailureCode, "The
-  # 503"). Every annotated 401 also carries a `WWW-Authenticate` challenge.
-  module SessionFailureCode
+  # Credential codes must not distinguish unknown accounts, wrong passwords,
+  # or unverified accounts. A bare 401 makes no session claim. Annotated 401s
+  # carry a challenge; only credential refusals annotate 403s. The middleware
+  # maps JSON verification outages to 503 with `Retry-After`. The fields are
+  # additive and do not change redirects.
+  module Session::FailureCode
     # Rack env key written by the code that refuses a request, read by
     # Onetime::Middleware::SessionFailureCode. Holds the reason Symbol.
     ENV_KEY = 'onetime.session_failure_reason'
 
     # Rack env key naming the HTTP authentication scheme whose credential
-    # was rejected, when there is one. Written only by the Basic auth
-    # strategies (Helpers#credentialed_failure), beside the reason, so the
-    # middleware's `WWW-Authenticate` challenge follows the provenance of the
-    # refusal and never the headers a request happened to carry: a form
+    # was rejected, when there is one. Written only by the strategies that
+    # examine an `Authorization` header (Helpers#credentialed_failure: the
+    # Basic auth strategies and PasetoAuthStrategy), beside the reason, so
+    # the middleware's `WWW-Authenticate` challenge follows the provenance of
+    # the refusal and never the headers a request happened to carry: a form
     # login that rejected its password is challenged with the application's
     # `Session` scheme even if the request also carried an `Authorization`
     # header no strategy examined.
     SCHEME_ENV_KEY = 'onetime.session_failure_scheme'
     SCHEME_BASIC   = 'Basic'
+    # Written by PasetoAuthStrategy beside api_token_invalid /
+    # api_token_expired (and the suspended_credentials it stashes), so the
+    # middleware answers with the RFC 6750 `Bearer` challenge the client
+    # already chose (#2427).
+    SCHEME_BEARER  = 'Bearer'
 
     SCOPE_CUSTOMER_SESSION         = 'customer_session'
     SCOPE_VERIFICATION_UNAVAILABLE = 'verification_unavailable'
@@ -111,10 +85,21 @@ module Onetime
     #                          scheme, malformed, unknown account, or wrong
     #                          key. One code, as the strategy takes constant
     #                          time across them.
+    #   api_token_invalid      A `Bearer` token was presented on a
+    #                          `pasetoauth` route and rejected for anything
+    #                          but expiry: not a v4.public token, unknown
+    #                          signing key, bad signature, unacceptable
+    #                          claims, unknown subject, or a token issued
+    #                          before the account's last credential change.
+    #                          One code: the message says no more (#2427).
+    #   api_token_expired      A `Bearer` token whose signature verified and
+    #                          whose `exp` has passed. Its own code because
+    #                          the client's answer is routine (mint a new
+    #                          token), not an alarm.
     #   suspended_credentials  The credential was valid but its account is
     #                          suspended. Only ever observable to a holder of
-    #                          the valid credential (an API key, or the
-    #                          simple-mode password).
+    #                          the valid credential (an API key, a bearer
+    #                          token, or the simple-mode password).
     #   account_locked         Rodauth's lockout: too many failed logins, and
     #                          the account cannot be logged in to until it is
     #                          unlocked. Answered with 403 and its own
@@ -126,6 +111,8 @@ module Onetime
     CREDENTIAL_REASON_SCOPES = {
       invalid_credentials: SCOPE_CREDENTIAL,
       api_key_invalid: SCOPE_CREDENTIAL,
+      api_token_invalid: SCOPE_CREDENTIAL,
+      api_token_expired: SCOPE_CREDENTIAL,
       suspended_credentials: SCOPE_CREDENTIAL,
       account_locked: SCOPE_CREDENTIAL,
       account_unverified: SCOPE_CREDENTIAL,
@@ -186,10 +173,10 @@ module Onetime
 
       # Record the HTTP authentication scheme whose credential the stashed
       # reason rejects. Called after .stash by the code that examined that
-      # credential; today only the Basic auth strategies.
+      # credential: the Basic auth strategies and PasetoAuthStrategy.
       #
       # @param env [Hash, nil] the Rack env
-      # @param scheme [String] SCHEME_BASIC
+      # @param scheme [String] SCHEME_BASIC or SCHEME_BEARER
       # @return [void]
       def stash_scheme(env, scheme)
         env[SCHEME_ENV_KEY] = scheme if env.is_a?(Hash)

@@ -30,7 +30,7 @@ installation served between two observations. The client does not need that
 global order: it only compares snapshots delivered to its own browser session.
 
 The project already has a per-session storage primitive for this scope.
-`Onetime::SessionSidecar` stores registered fields under independent
+`Onetime::Session::Sidecar` stores registered fields under independent
 `sidecar:<sid>:<field>` Redis string keys, clamps their lifetime to the session,
 and removes them through the session cleanup path. Its key naming, lifetime
 clamp, and cleanup fit an ordering watermark. Its value model does not: every
@@ -283,7 +283,10 @@ header and a test that asserts it.
 ### Forced page load
 
 An ended session, a replaced session, and a second consecutive anomaly all end
-in `window.location.reload()`. A reload can discard input the user has not
+in `window.location.reload()`. Since the code-split build, so does a lazy
+chunk that fails to load (`src/utils/preloadError.ts`): one reload fetches a
+shell that references the current chunks after a deployment, and the bound
+below caps it at one per minute. A reload can discard input the user has not
 submitted, such as a secret being typed, so the path follows the platform's
 documented behaviour and guidance instead of a project-specific mechanism:
 
@@ -312,6 +315,16 @@ documented behaviour and guidance instead of a project-specific mechanism:
   `sessionStorage` marker. If another forced page load is demanded within one
   minute of the last, the client enters the stale-session state instead of
   reloading. This bounds a reload loop whatever its cause.
+- A page that shows a value the server will not serve again (a revealed
+  secret; the one-time display of a generated value on a receipt; a fresh set
+  of MFA recovery codes) registers that fact while the value is on screen
+  (`src/utils/unrecoverableContent.ts`).
+  A forced page load demanded while it is registered is refused outright,
+  whatever its cause: the caller stays in the state it has entered (the
+  stale-session notice for a session transition) and the user decides when to
+  lose the value. The refusal does not spend the one-minute marker. The same
+  path serves a lazy chunk that fails to load (`src/utils/preloadError.ts`),
+  which otherwise reloads once per minute at most.
 - `beforeunload` is not reliable on mobile platforms and is not a persistence
   mechanism. The platform's recommendation for preserving state is to save it
   on `visibilitychange`. This contract will not do that for secret content,
@@ -722,7 +735,7 @@ Rollout guidance for mixed workers and the unversioned-payload rule are in
   load, where the seeded counter makes it invisible. The clock-regression case
   it removes already ends in the same forced page load.
 - **`HINCRBY` on the session:** Rejected because `session:<sid>` is an encrypted
-  Redis string rather than a hash, and each `SessionSidecar` field is already
+  Redis string rather than a hash, and each `Onetime::Session::Sidecar` field is already
   its own Redis string. A counter-specific sidecar `INCR` preserves the current
   key naming, lifetime, and cleanup model. It does not fit the envelope value
   model, which is why the registry gains a counter policy.

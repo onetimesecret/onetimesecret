@@ -54,19 +54,22 @@ DB    = Familia.dbclient
 
 @timestamp = Familia.now.to_i
 @nonce     = Familia.generate_id[0, 12]
-@codec     = Onetime::SessionCodec.from_config
+@codec     = Onetime::Session::Codec.from_config
 
 @colonel = Onetime::Customer.create!(email: "colonel_rcs_#{@timestamp}@example.com")
 @colonel.role = 'colonel'
 @colonel.verified = 'true'
+@colonel.verified_by = 'email'
 @colonel.save
 
 @regular = Onetime::Customer.create!(email: "regular_rcs_#{@timestamp}@example.com")
 @regular.verified = 'true'
+@regular.verified_by = 'email'
 @regular.save
 
 @target = Onetime::Customer.create!(email: "target_rcs_#{@timestamp}@example.com")
 @target.verified = 'true'
+@target.verified_by = 'email'
 @target.save
 @extid = @target.extid
 

@@ -17,7 +17,9 @@
 //   with its inline confirm, shown only once a record exists;
 // - the navigation around it: back to the sign-in settings, back after a
 //   successful delete, and the unsaved-changes guard on leaving and on a
-//   switch to another domain's SSO page (same route, new :extid).
+//   switch to another domain's SSO page (same route, new :extid);
+// - the SAML metadata import: the composable's fetch input, preview and
+//   apply gate handed to the form, and its actions routed back.
 //
 // The composables and the form are stubbed: the form's own behaviour is
 // DomainSsoConfigForm.spec.ts's business.
@@ -107,14 +109,32 @@ vi.mock('@/apps/workspace/components/domains/DomainSsoConfigForm.vue', () => ({
       savedCredentialsUnchecked: { type: Boolean, default: false },
       isRefreshingLastSignIn: { type: Boolean, default: false },
       samlEnabled: { type: Boolean, default: false },
+      metadataFetchUrl: { type: String, default: '' },
+      metadataPreview: { type: Object, default: null },
+      isFetchingMetadata: { type: Boolean, default: false },
+      metadataFetchFailure: { type: Object, default: null },
+      canApplyMetadata: { type: Boolean, default: false },
     },
-    emits: ['save', 'test', 'diagnostics', 'discard', 'refresh-last-sign-in', 'update:formState'],
+    emits: [
+      'save',
+      'test',
+      'diagnostics',
+      'discard',
+      'refresh-last-sign-in',
+      'update:formState',
+      'update:metadataFetchUrl',
+      'fetch-metadata',
+      'select-metadata-certificate',
+      'apply-metadata',
+    ],
     template: '<div data-testid="sso-form" />',
   },
 }));
 
 vi.mock('@/shared/composables/useEntitlements', () => ({
-  useEntitlements: () => ({ can: () => mockEntitled.value }),
+  useEntitlements: () => ({
+    can: (feature: string) => feature === 'manage_sso' ? !billingEnabled.value : mockEntitled.value,
+  }),
 }));
 
 vi.mock('@/shared/stores/organizationStore', () => ({
@@ -123,22 +143,26 @@ vi.mock('@/shared/stores/organizationStore', () => ({
 
 vi.mock('pinia', async (importOriginal) => ({
   ...(await importOriginal<typeof import('pinia')>()),
-  storeToRefs: () => ({ organizations: ref([{ extid: 'org_123' }]) }),
+  storeToRefs: () => ({ organizations: mockOrganizations }),
 }));
 
 const mockDomain = ref<{ display_domain: string; verified: boolean } | null>({
   display_domain: 'secrets.example.com',
   verified: true,
 });
-const mockDomainLoading = ref(false);
-const mockDomainError = ref<{ message: string } | null>(null);
-
-vi.mock('@/shared/composables/useDomain', () => ({
-  useDomain: () => ({
+const mockOrganizations = ref([{ extid: 'org_123', current_user_role: 'owner' }]);
+const mockCanManage = ref<boolean | undefined>(true);
+const mockCanViewDomain = ref(true);
+const mockPermissionLoading = ref(false);
+const billingEnabled = ref(true);
+const refreshPermission = vi.fn();
+vi.mock('@/shared/composables/useResourcePermissions', () => ({
+  useTenantSsoPermissions: () => ({
     domain: mockDomain,
-    isLoading: mockDomainLoading,
-    error: mockDomainError,
-    initialize: vi.fn(),
+    canManageSso: mockCanManage,
+    canViewDomain: mockCanViewDomain,
+    isLoading: mockPermissionLoading,
+    refresh: refreshPermission,
   }),
 }));
 
@@ -175,6 +199,9 @@ const mockSsoDeleting = ref(false);
 const mockSsoHasUnsavedChanges = ref(false);
 const mockSavedCredentialsUnchecked = ref(false);
 const mockSavedCredentialsChecked = ref(false);
+const mockMetadataFetchUrl = ref('');
+const mockMetadataPreview = ref<{ requestId: number } | null>(null);
+const mockCanApplyMetadata = ref(false);
 const sso = {
   initialize: vi.fn(),
   saveConfig: vi.fn(record('saveConfig')),
@@ -183,6 +210,9 @@ const sso = {
   testConnection: vi.fn(record('testConnection')),
   discardChanges: vi.fn(record('discardChanges')),
   refreshLastSignIn: vi.fn(record('refreshLastSignIn')),
+  fetchMetadata: vi.fn(record('fetchMetadata')),
+  selectMetadataCertificate: vi.fn(record('selectMetadataCertificate')),
+  applyMetadata: vi.fn(record('applyMetadata')),
 };
 
 vi.mock('@/shared/composables/useSsoConfig', () => ({
@@ -207,6 +237,11 @@ vi.mock('@/shared/composables/useSsoConfig', () => ({
     isEnabled: ref(false),
     hasUnsavedChanges: mockSsoHasUnsavedChanges,
     clientSecretMasked: ref(null),
+    metadataFetchUrl: mockMetadataFetchUrl,
+    metadataPreview: mockMetadataPreview,
+    isFetchingMetadata: ref(false),
+    metadataFetchFailure: ref(null),
+    canApplyMetadata: mockCanApplyMetadata,
     ...sso,
   }),
 }));
@@ -242,8 +277,11 @@ describe('DomainSigninSso', () => {
     mockEntitled.value = true;
     mockTenantSso.value = null;
     mockDomain.value = { display_domain: 'secrets.example.com', verified: true };
-    mockDomainLoading.value = false;
-    mockDomainError.value = null;
+    mockCanManage.value = true;
+    mockCanViewDomain.value = true;
+    mockPermissionLoading.value = false;
+    billingEnabled.value = true;
+    mockOrganizations.value = [{ extid: 'org_123', current_user_role: 'owner' }];
     mockSsoConfig.value = null;
     mockSsoLoading.value = false;
     mockSsoInitialized.value = true;
@@ -254,6 +292,9 @@ describe('DomainSigninSso', () => {
     mockSsoHasUnsavedChanges.value = false;
     mockSavedCredentialsUnchecked.value = false;
     mockSavedCredentialsChecked.value = false;
+    mockMetadataFetchUrl.value = '';
+    mockMetadataPreview.value = null;
+    mockCanApplyMetadata.value = false;
   });
 
   afterEach(() => {
@@ -269,14 +310,47 @@ describe('DomainSigninSso', () => {
       expect(wrapper.find('[data-testid="sso-form"]').exists()).toBe(false);
     });
 
-    it('does not wait on a record it never fetches (unentitled)', async () => {
-      mockEntitled.value = false;
-      mockSsoLoading.value = true;
-      wrapper = await mountPage();
+    describe.each([true, false])('with billing enabled = %s', (enabled) => {
+      beforeEach(() => { billingEnabled.value = enabled; });
 
-      expect(wrapper.find('[data-testid="skeleton"]').exists()).toBe(false);
-      expect(wrapper.text()).toContain('web.domains.sso.access_denied');
+      it('loads credentials for the authorized owner even when the plan omits manage_sso', async () => {
+        wrapper = await mountPage();
+        expect(sso.initialize).toHaveBeenCalledOnce();
+        expect(wrapper.find('[data-testid="sso-form"]').exists()).toBe(true);
+      });
+
+      it('hides credentials and skips reads after a membership revoke', async () => {
+        mockCanManage.value = false;
+        mockSsoLoading.value = true;
+        wrapper = await mountPage();
+        window.dispatchEvent(new Event('focus'));
+
+        expect(wrapper.find('[data-testid="skeleton"]').exists()).toBe(false);
+        expect(wrapper.text()).toContain('web.domains.sso.access_denied_description');
+        expect(wrapper.text()).not.toContain('web.billing.overview.view_plans_action');
+        expect(wrapper.find('[data-testid="sso-form"]').exists()).toBe(false);
+        expect(sso.initialize).not.toHaveBeenCalled();
+        expect(sso.refreshLastSignIn).not.toHaveBeenCalled();
+        expect(signin.initialize).not.toHaveBeenCalled();
+      });
+    });
+
+    it('waits for the target decision and lets the user retry an unconfirmed lookup', async () => {
+      mockCanManage.value = undefined;
+      mockPermissionLoading.value = true;
+      wrapper = await mountPage();
+      expect(wrapper.find('[data-testid="skeleton"]').exists()).toBe(true);
+      mockPermissionLoading.value = false;
+      await flushPromises();
+      expect(wrapper.text()).toContain('web.domains.sso.access_unconfirmed');
+      expect(wrapper.text()).not.toContain('web.domains.sso.access_denied_description');
       expect(sso.initialize).not.toHaveBeenCalled();
+
+      await wrapper.get('[role="status"] button').trigger('click');
+      expect(refreshPermission).toHaveBeenCalledOnce();
+      mockCanManage.value = true;
+      await flushPromises();
+      expect(sso.initialize).toHaveBeenCalledOnce();
     });
 
     it('shows the fetch error instead of the form', async () => {
@@ -345,6 +419,37 @@ describe('DomainSigninSso', () => {
       expect(wrapper.get('[data-testid="sso-page-heading"]').text()).toBe('web.domains.sso.title');
     });
 
+    it('returns a delegated member to the SSO tab without domain-detail or sign-in access', async () => {
+      mockOrganizations.value = [{ extid: 'org_123', current_user_role: 'member' }];
+      mockEntitled.value = false;
+      wrapper = await mountPage();
+
+      expect(form().props('domainHost')).toBe('secrets.example.com');
+      expect(form().props('domainVerified')).toBe(true);
+      expect(signin.initialize).not.toHaveBeenCalled();
+      header().vm.$emit('back');
+      expect(router.push).toHaveBeenCalledWith({
+        name: 'Organization Settings', params: { extid: 'org_123', tab: 'sso' },
+      });
+    });
+
+    it.each([false, undefined])('returns to Dashboard when SSO access is %s', async allowed => {
+      mockCanManage.value = allowed;
+      wrapper = await mountPage();
+      expect(header().props('backLabel')).toBe('web.settings.back_to_dashboard');
+      header().vm.$emit('back');
+      expect(router.push).toHaveBeenCalledWith('/dashboard');
+    });
+
+    it('returns an owner without the general domain read permission to organization SSO', async () => {
+      mockCanViewDomain.value = false;
+      wrapper = await mountPage();
+      header().vm.$emit('back');
+      expect(router.push).toHaveBeenCalledWith({
+        name: 'Organization Settings', params: { extid: 'org_123', tab: 'sso' },
+      });
+    });
+
     it('offers Back to the sign-in settings', async () => {
       wrapper = await mountPage();
 
@@ -387,6 +492,30 @@ describe('DomainSigninSso', () => {
       expect(form().props('savedCredentialsUnchecked')).toBe(true);
       expect(form().props('savedCredentialsChecked')).toBe(true);
       expect(form().props('diagnosticsResult')).toBeNull();
+    });
+
+    it('hands the SAML metadata import through and routes its actions to the composable', async () => {
+      mockMetadataFetchUrl.value = 'https://idp.example.com/saml/metadata';
+      mockMetadataPreview.value = { requestId: 3 };
+      mockCanApplyMetadata.value = true;
+      wrapper = await mountPage();
+
+      expect(form().props('metadataFetchUrl')).toBe('https://idp.example.com/saml/metadata');
+      expect(form().props('metadataPreview')).toEqual({ requestId: 3 });
+      expect(form().props('canApplyMetadata')).toBe(true);
+      calls.length = 0;
+
+      form().vm.$emit('update:metadataFetchUrl', 'https://idp-b.example.com/saml/metadata');
+      form().vm.$emit('fetch-metadata');
+      form().vm.$emit('select-metadata-certificate', 1);
+      form().vm.$emit('apply-metadata');
+      await flushPromises();
+
+      expect(mockMetadataFetchUrl.value).toBe('https://idp-b.example.com/saml/metadata');
+      expect(calls).toEqual(['fetchMetadata', 'selectMetadataCertificate:[1]', 'applyMetadata']);
+      // Applying only changes the form: nothing is saved or re-read.
+      expect(calls).not.toContain('saveConfig');
+      expect(calls).not.toContain('refreshDetails');
     });
   });
 
@@ -496,6 +625,19 @@ describe('DomainSigninSso', () => {
       expect(zone.find(CONFIRM).exists()).toBe(false);
       expect(zone.find(DELETE).exists()).toBe(true);
       expect(sso.deleteConfig).not.toHaveBeenCalled();
+    });
+
+    it('returns a delegated member to the organization SSO tab after a successful delete', async () => {
+      mockOrganizations.value = [{ extid: 'org_123', current_user_role: 'member' }];
+      sso.deleteConfig.mockImplementationOnce(async () => { mockSsoConfigured.value = false; });
+      wrapper = await mountPage();
+
+      await wrapper.get(DELETE).trigger('click');
+      await wrapper.get(CONFIRM).trigger('click');
+      await flushPromises();
+      expect(router.push).toHaveBeenCalledWith({
+        name: 'Organization Settings', params: { extid: 'org_123', tab: 'sso' },
+      });
     });
 
     it('Yes deletes once, re-reads the details and returns to the sign-in settings once the record is gone', async () => {

@@ -462,21 +462,21 @@ RSpec.describe Onetime::SsoProvider::Registry do
         end
 
         it 'defaults to the public site URL + request path + /metadata' do
-          allow(OT).to receive(:conf).and_return({ 'site' => { 'host' => 'secrets.example.com', 'ssl' => true } })
+          allow(OT).to receive(:conf).and_return(OT::Config.wrap({ 'site' => { 'host' => 'secrets.example.com', 'ssl' => true } }))
 
           expect(saml_options(SAML_SP_ENTITY_ID: nil)[:sp_entity_id])
             .to eq('https://secrets.example.com/auth/sso/saml/metadata')
         end
 
         it 'follows SAML_ROUTE_NAME in the default' do
-          allow(OT).to receive(:conf).and_return({ 'site' => { 'host' => 'secrets.example.com' } })
+          allow(OT).to receive(:conf).and_return(OT::Config.wrap({ 'site' => { 'host' => 'secrets.example.com', 'ssl' => nil } }))
 
           expect(saml_options(SAML_SP_ENTITY_ID: nil, SAML_ROUTE_NAME: 'okta')[:sp_entity_id])
             .to eq('https://secrets.example.com/auth/sso/okta/metadata')
         end
 
         it 'refuses, and is not valid, when neither source yields a value' do
-          allow(OT).to receive(:conf).and_return({ 'site' => { 'host' => '' } })
+          allow(OT).to receive(:conf).and_return(OT::Config.wrap({ 'site' => { 'host' => '' } }))
 
           expect { saml_options(SAML_SP_ENTITY_ID: nil) }.to raise_error(ArgumentError, /SAML_SP_ENTITY_ID/)
           expect(saml_valid?(SAML_SP_ENTITY_ID: nil)).to be false
@@ -489,7 +489,7 @@ RSpec.describe Onetime::SsoProvider::Registry do
       # the IdP had never been given.
       describe 'assertion_consumer_service_url (pinned to the platform base, never request-derived)' do
         before do
-          allow(OT).to receive(:conf).and_return({ 'site' => { 'host' => 'secrets.example.com', 'ssl' => true } })
+          allow(OT).to receive(:conf).and_return(OT::Config.wrap({ 'site' => { 'host' => 'secrets.example.com', 'ssl' => true } }))
         end
 
         it 'is the platform base URL + callback path' do
@@ -503,7 +503,7 @@ RSpec.describe Onetime::SsoProvider::Registry do
         end
 
         it 'follows site.ssl' do
-          allow(OT).to receive(:conf).and_return({ 'site' => { 'host' => 'localhost:7143', 'ssl' => false } })
+          allow(OT).to receive(:conf).and_return(OT::Config.wrap({ 'site' => { 'host' => 'localhost:7143', 'ssl' => false } }))
 
           expect(saml_options[:assertion_consumer_service_url]).to eq('http://localhost:7143/auth/sso/saml/callback')
         end
@@ -518,7 +518,7 @@ RSpec.describe Onetime::SsoProvider::Registry do
         end
 
         it 'refuses, and is not valid, when site.host is unset even with an explicit SP EntityID' do
-          allow(OT).to receive(:conf).and_return({ 'site' => { 'host' => ' ' } })
+          allow(OT).to receive(:conf).and_return(OT::Config.wrap({ 'site' => { 'host' => ' ' } }))
 
           expect { saml_options(SAML_SP_ENTITY_ID: 'urn:example:ots-sp') }.to raise_error(ArgumentError, /site\.host/)
           expect(saml_valid?(SAML_SP_ENTITY_ID: 'urn:example:ots-sp')).to be false
@@ -710,33 +710,33 @@ RSpec.describe Onetime::SsoProvider::Registry do
           expect(saml_valid?(SAML_IDP_CERT: future)).to be false
         end
 
-        # allow_expired: exists for the tenant RECORD's validity check only
-        # (an expired certificate must not make a stored config uneditable).
-        # It relaxes the WHOLE validity window — expiry and not-yet-valid —
-        # and nothing else, and the builder never uses it.
-        describe '.cert_problem(allow_expired: true)' do
+        # stored: exists for the tenant RECORD's validity check only (an
+        # expired certificate must not make a saved config uneditable). It
+        # relaxes the WHOLE validity window — expiry and not-yet-valid — and
+        # the key type, never the structure, and the builder never uses it.
+        describe '.cert_problem(stored: true)' do
           let(:expired) { SamlSpec::TestIdp.new(cert_not_after: Time.utc(2020, 1, 2)).cert_pem }
           let(:future) do
             SamlSpec::TestIdp.new(cert_not_before: Time.utc(2099, 1, 1), cert_not_after: Time.utc(2099, 1, 2)).cert_pem
           end
 
           it 'accepts an expired certificate that is otherwise well-formed' do
-            expect(Onetime::SsoProvider::Saml.cert_problem(expired, allow_expired: true)).to be_nil
+            expect(Onetime::SsoProvider::Saml.cert_problem(expired, stored: true)).to be_nil
             expect(Onetime::SsoProvider::Saml.cert_problem(expired)).to match(/expired on 2020-01-02/)
           end
 
           it 'accepts a not-yet-valid certificate too (the whole window is skipped)' do
-            expect(Onetime::SsoProvider::Saml.cert_problem(future, allow_expired: true)).to be_nil
+            expect(Onetime::SsoProvider::Saml.cert_problem(future, stored: true)).to be_nil
             expect(Onetime::SsoProvider::Saml.cert_problem(future)).to match(/not valid until 2099-01-01T00:00:00Z/)
           end
 
           it 'still refuses every structural problem' do
             saml = Onetime::SsoProvider::Saml
 
-            expect(saml.cert_problem('', allow_expired: true)).to match(/blank/)
-            expect(saml.cert_problem('AB:CD:EF', allow_expired: true)).to match(/PEM X\.509/)
-            expect(saml.cert_problem(expired + expired, allow_expired: true)).to match(/exactly one/)
-            expect(saml.cert_problem("-----BEGIN CERTIFICATE-----\nnope\n-----END CERTIFICATE-----", allow_expired: true))
+            expect(saml.cert_problem('', stored: true)).to match(/blank/)
+            expect(saml.cert_problem('AB:CD:EF', stored: true)).to match(/PEM X\.509/)
+            expect(saml.cert_problem(expired + expired, stored: true)).to match(/exactly one/)
+            expect(saml.cert_problem("-----BEGIN CERTIFICATE-----\nnope\n-----END CERTIFICATE-----", stored: true))
               .to match(/does not parse/)
           end
 

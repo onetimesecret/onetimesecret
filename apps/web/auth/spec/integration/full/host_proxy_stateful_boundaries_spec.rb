@@ -2,6 +2,7 @@
 
 require_relative '../../spec_helper'
 require_relative '../../support/tenant_test_fixtures'
+require_relative '../../support/external_https_browser'
 
 # Real login, session persistence and mounted routes; no injected rack.session.
 # Cookie replay deliberately bypasses browser host-only delivery so a refusal
@@ -70,6 +71,9 @@ RSpec.describe 'Host proxy stateful boundaries', :shared_db_state, type: :integr
   include Rack::Test::Methods
   include_context 'tenant fixtures'
   include_context 'domains enabled'
+  # proxy_headers sends X-Forwarded-Proto: https from a browser on https. The
+  # rows that carry a cookie by hand (header 'Cookie') are not affected.
+  include_context 'external HTTPS browser'
 
   before(:all) { boot_onetime_app }
 
@@ -158,7 +162,7 @@ RSpec.describe 'Host proxy stateful boundaries', :shared_db_state, type: :integr
     db = Familia.dbclient
     key = Onetime::Operations::Sessions::Store.find_key(db, sid)
     expect(key).not_to be_nil, 'HP-PRE-02: login did not persist a session in the lane datastore'
-    Onetime::Operations::Sessions::Store.load_data(db, key, codec: Onetime::SessionCodec.from_config)
+    Onetime::Operations::Sessions::Store.load_data(db, key, codec: Onetime::Session::Codec.from_config)
   end
 
   def login_on(host, colonel: false)
@@ -166,6 +170,7 @@ RSpec.describe 'Host proxy stateful boundaries', :shared_db_state, type: :integr
       customer = account_customer
       customer.role = 'colonel'
       customer.verified = true
+      customer.verified_by = 'email'
       customer.save
     end
     proxy_get(host, '/auth')
@@ -200,7 +205,7 @@ RSpec.describe 'Host proxy stateful boundaries', :shared_db_state, type: :integr
   end
 
   def with_rewrite(value)
-    network                        = (OT.conf['site']['network'] ||= {})
+    network                        = (OT.conf.get('site')['network'] ||= {})
     saved                          = network['public_host_rewrite']
     network['public_host_rewrite'] = value
     yield
@@ -241,24 +246,28 @@ RSpec.describe 'Host proxy stateful boundaries', :shared_db_state, type: :integr
     set_cookie.split(/;\s*/).drop(1).map { |attribute| attribute.sub(/\Aexpires=.*/i, 'expires=<time>') }
   end
 
-  # Onetime::Session takes these when the stack is built, which is the
+  # Onetime::Session::RackStore takes these when the stack is built, which is the
   # example's first request.
   def with_session_cookie_config(secure:, same_site:)
-    session = OT.conf['site']['session']
-    saved   = session.slice('secure', 'same_site')
+    session = OT.conf.get('site.session')
+    saved   = session.dup
     session.merge!('secure' => secure, 'same_site' => same_site)
     yield
   ensure
-    session.merge!(saved)
+    session.replace(saved)
   end
 
-  # Onetime::Session sits above the rewrite and commits the session after the
+  # Onetime::Session::RackStore sits above the rewrite and commits the session after the
   # layers below have returned, so on the way out it sees the rewritten Host.
-  # Its cookie carries no Domain and takes Secure and SameSite from
-  # site.session; the lane's own secure:false is run next to secure:true.
+  # Its cookie carries no Domain and takes SameSite from site.session. Secure
+  # it takes from site.session too, and adds on any request it sees as https
+  # (Onetime::Session::RackStore#set_cookie, upgrade-only): proxy_headers forwards
+  # https, so the lane's own secure:false still yields a Secure cookie, and
+  # is run next to secure:true.
   describe 'the session Set-Cookie, compared across the setting' do
     [
-      { secure: false, same_site: 'lax', attributes: ['path=/', 'expires=<time>', 'httponly', 'samesite=lax'] },
+      { secure: false, same_site: 'lax',
+        attributes: ['path=/', 'expires=<time>', 'secure', 'httponly', 'samesite=lax'] },
       { secure: true, same_site: 'strict',
         attributes: ['path=/', 'expires=<time>', 'secure', 'httponly', 'samesite=strict'] },
     ].each do |config|
@@ -286,8 +295,8 @@ RSpec.describe 'Host proxy stateful boundaries', :shared_db_state, type: :integr
   describe 'HTTPS policy through the complete mounted stack' do
     [false, true].product([false, true], [false, true]).each do |assume, trusted, rewrite|
       it "HP-HTTPS-01: persists Secure sessions with assume_https=#{assume}, trusted=#{trusted}, rewrite=#{rewrite}" do
-        network = OT.conf['site']['network']
-        saved = network.slice('assume_https', 'trusted_proxy', 'public_host_rewrite')
+        network = OT.conf.get('site.network')
+        saved = network.dup
         network.merge!(
           'assume_https' => assume,
           'public_host_rewrite' => rewrite,
@@ -336,7 +345,7 @@ RSpec.describe 'Host proxy stateful boundaries', :shared_db_state, type: :integr
           end
         end
       ensure
-        saved.each { |key, value| network[key] = value } if saved
+        network.replace(saved) if saved
       end
     end
   end
@@ -344,7 +353,7 @@ RSpec.describe 'Host proxy stateful boundaries', :shared_db_state, type: :integr
   [false, true].each do |rewrite|
     context "public_host_rewrite #{rewrite ? 'on' : 'off'}" do
       around do |example|
-        network = (OT.conf['site']['network'] ||= {})
+        network = (OT.conf.get('site')['network'] ||= {})
         saved = network['public_host_rewrite']
         network['public_host_rewrite'] = rewrite
         example.run
@@ -356,10 +365,10 @@ RSpec.describe 'Host proxy stateful boundaries', :shared_db_state, type: :integr
         it "HP-SESSION-#{from}-#{to}: refuses replay on a different surface after accepting the issuing surface" do
           hosts = { tenant: tenant_domain, other: other_host, canonical: canonical_host }
           login_on(hosts.fetch(from))
-          marker = from == :canonical ? Onetime::SessionSurface::CANONICAL : {
+          marker = from == :canonical ? Onetime::Session::Surface::CANONICAL : {
             'kind' => 'custom', 'id' => (from == :tenant ? test_custom_domain : other_domain).identifier,
           }
-          expect(stored_session(@sid)[Onetime::SessionSurface::KEY]).to eq(marker)
+          expect(stored_session(@sid)[Onetime::Session::Surface::KEY]).to eq(marker)
           proxy_get(hosts.fetch(from), '/auth/account', cookie: @cookie)
           expect(last_response.status).to eq(200)
           expect(last_request.env.key?(Onetime::Middleware::PublicHostRewrite::ORIGINAL_HTTP_HOST))
@@ -372,7 +381,7 @@ RSpec.describe 'Host proxy stateful boundaries', :shared_db_state, type: :integr
         end
       end
 
-      # Onetime::Session writes the session's metadata row after the layers
+      # Onetime::Session::RackStore writes the session's metadata row after the layers
       # below have returned, and resolves the active organization then
       # (Sessions::TrackMetadata -> OrganizationLoader, which reads HTTP_HOST).
       # The account belongs to the organization that owns the tenant domain
@@ -613,12 +622,12 @@ RSpec.describe 'Host proxy stateful boundaries', :shared_db_state, type: :integr
       # anonymous, so AuthenticityToken lets it through: this mount decides.
       describe 'HttpOrigin on the Onetime::Middleware::Security mount' do
         def security_http_origin(value)
-          middleware                = (OT.conf['site']['middleware'] ||= {})
+          middleware                = (OT.conf.get('site')['middleware'] ||= {})
           @saved_http_origin        = middleware['http_origin']
           middleware['http_origin'] = value
         end
 
-        after { OT.conf['site']['middleware']['http_origin'] = @saved_http_origin }
+        after { OT.conf.get('site.middleware')['http_origin'] = @saved_http_origin }
 
         it 'HP-ORIGIN-S00: leaves a foreign Origin alone while site.middleware.http_origin is off (control)' do
           security_http_origin(false)
@@ -681,7 +690,7 @@ RSpec.describe 'Host proxy stateful boundaries', :shared_db_state, type: :integr
       # The one Set-Cookie writer whose Domain is taken from the request:
       # CookieTossing expires a duplicated session cookie on the host
       # DetectHost resolved and each parent domain. It runs above
-      # Onetime::Session and the rewrite, so the setting does not change the
+      # Onetime::Session::RackStore and the rewrite, so the setting does not change the
       # host, and the refusal sets no session cookie.
       it 'HP-COOKIE-03: expires a duplicated session cookie on the public host and its parent domains' do
         proxy_get(tenant_domain, '/auth', cookie: 'onetime.session=a; onetime.session=b')

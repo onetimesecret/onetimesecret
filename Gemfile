@@ -37,13 +37,80 @@ source 'https://rubygems.org/'
 # 2.11 floor: static not_found / server_error triples are copied per request
 # (Otto::Static.copy_response, delano/otto#272), so session-cookie writes can
 # no longer accumulate on the shared fallback headers. Replaces the former
-# Onetime::Middleware::IsolateResponseHeaders; regression guard is
+# Onetime::Middleware::IsolateResponseHeaders (#4401); regression guard is
 # spec/integration/all/router_fallback_response_headers_spec.rb. 2.11 also
 # rejects fallback triples whose body does not respond to #each or #call.
-gem 'otto', '~> 2.11'
+# 2.12 floor: referrer_policy is a validated Otto setting applied to every
+# Otto response (delano/otto#281); Onetime::Application::Base sets it from
+# Onetime::Middleware::Registry::REFERRER_POLICY (#4542). JSON request bodies
+# merge BELOW path captures, query and form parameters in Logic classes and
+# are not parsed for GET/HEAD (delano/otto#285); a Logic class can take the
+# router's captures as `route_params:`. `require 'otto/testing'`
+# (Otto::Testing.reset!, .env_for) for specs; path matching survives
+# malformed percent-escapes (delano/otto#288).
+# 2.13 floor: filter-mode client IP resolution walks X-Forwarded-For from the
+# right and skips trusted hops (delano/otto#292), so a client-supplied leftmost
+# entry is skipped whenever the client's own appended address is untrusted
+# (private clients still need the edge to overwrite the header); every proxy
+# hop must be in the trusted set, and a
+# non-address entry leaves the request with no client IP (otto.client_ip
+# absent, otto.ip_match fail-closed) — AuthStrategies::Helpers#client_ip and
+# AdminNetworkIsolation#resolve_client_ip honor that marker. RouteAuthWrapper
+# no longer replaces a middleware-installed env['rack.session']
+# (delano/otto#298); HEAD requests get the GET route's headers with an empty
+# body (delano/otto#294); secrets held by Otto objects print as [REDACTED]
+# (delano/otto#300).
+gem 'otto', '~> 2.13'
 gem 'rhales', '~> 0.7.1'
 gem 'roda', '~> 3.0'
-gem 'rodauth', '~> 2.0'
+# Forked gems (rodauth, rodauth-oauth, omniauth-gitlab) are fetched from
+# gitlab.com/onetimesecret/upstream-forks, so `bundle install` does not depend
+# on GitHub. Each fork is developed where its upstream is hosted:
+#   - rodauth and omniauth-gitlab: on GitHub (github.com/onetimesecret/<name>).
+#     The GitLab projects are read-only pull mirrors; push to GitHub. A mirror
+#     trails GitHub until GitLab's next scheduled pull, so before pinning a new
+#     commit check that it is on the mirror (`git ls-remote` the GitLab URL) or
+#     start a pull with
+#     `glab api -X POST projects/onetimesecret%2Fupstream-forks%2F<name>/mirror/pull`.
+#   - rodauth-oauth (upstream os85/rodauth-oauth is on GitLab): on GitLab.
+# Every ref is a full commit SHA, so a mirror cannot serve different code
+# under the same pin.
+#
+# Rodauth 2.51.0 includes the WebAuthn fix for GHSA-jv3v-q542-9c26.
+# The fork retains the two changes from onetimesecret/rodauth#3: delete the
+# verification key after account verification, and use the account being
+# verified when adding recovery codes during passkey signup.
+gem 'rodauth',
+  git: 'https://gitlab.com/onetimesecret/upstream-forks/rodauth.git',
+  ref: 'a08f72421045306fc424ad59bf2d63f3d2b7d455'
+# Forked to add `oauth_mount_prefix`, which fixes the Rack::URLMap mount-prefix
+# mismatch (discovery URLs, issuer, and per-endpoint CSRF exemptions losing the
+# `/auth` mount point) at the gem level — see onetimesecret/onetimesecret#3465
+# and apps/web/auth/docs/rodauth-prefix-mismatch.md. Pinned to an immutable SHA
+# (not a mutable branch) so `bundle update` can't silently drift this
+# security-critical gem. Bump the ref when the fork advances; drop the fork once
+# the change is upstreamed to os85/rodauth-oauth.
+#
+# The fork is at 1.6.6.ots1: upstream 1.6.6 merged on top of the mount-prefix
+# change (PR #16 on github.com/onetimesecret/rodauth-oauth, the fork's GitHub
+# copy). Two upstream decisions the app has to account for, see
+# doc/release_notes/1_6_6_ots1.md in the fork:
+#   - `oauth_pkce_allow_plain_method` defaults to true upstream (the fork used
+#     to default it to false); features/oauth.rb sets it to false explicitly.
+#   - the plain OAuth `POST /register` no longer returns
+#     `registration_client_uri`; only the OIDC variant does. Neither dynamic
+#     client registration feature is enabled here.
+#   - the json-jwt branch's post-decode claim validation (oauth_jwt_base.rb)
+#     was rewritten from an AND-chain of failure conditions to PASS
+#     conditions, so /userinfo now rejects an expired JWT before the DB-row
+#     lookup (see apps/web/auth/config/features/oauth.rb, issue #3231).
+# The version constraint stays `~> 1.6`: Gem::Version treats the `.ots1`
+# suffix as a prerelease of 1.6.6, which `~> 1.6` admits but `~> 1.6.6` would
+# not.
+gem 'rodauth-oauth',
+  '~> 1.6',
+  git: 'https://gitlab.com/onetimesecret/upstream-forks/rodauth-oauth.git',
+  ref: 'b0e7ceb0c26eb43226faa089bfd0a05bdddb8b1d'
 gem 'rodauth-omniauth', '~> 0.4'
 gem 'rodauth-tools', '~> 0.4.0'
 
@@ -58,10 +125,10 @@ gem 'rodauth-tools', '~> 0.4.0'
 # configures none of them never loads them. The cost of an entry is the
 # bundle, not the boot.
 #
-# omniauth-apple declares NO direct `omniauth` dependency (only
-# omniauth-oauth2 and json-jwt, both unversioned), so it would happily
-# resolve against OmniAuth 1.x. The floor is held by the other entries in
-# this block, all of which require `omniauth ~> 2.0`.
+# omniauth-apple declares no direct `omniauth` dependency (only
+# omniauth-oauth2 and json-jwt, both unversioned). Keep an explicit floor
+# for the host-header validation fix in OmniAuth 2.2.0.
+gem 'omniauth', '>= 2.2.0', '< 3.0'
 gem 'omniauth-apple', '~> 1.4'
 gem 'omniauth-entra-id', '~> 3.1'
 gem 'omniauth-github', '~> 2.0'
@@ -74,7 +141,7 @@ gem 'omniauth-github', '~> 2.0'
 # nothing reads extra.site. The fork's version is 4.1.0.1 (#3), so the lock
 # does not read as the released gem.
 gem 'omniauth-gitlab',
-  git: 'https://github.com/onetimesecret/omniauth-gitlab.git',
+  git: 'https://gitlab.com/onetimesecret/upstream-forks/omniauth-gitlab.git',
   ref: 'f9c4d0b1f25027a7ab6906937a252e5cf9761945'
 gem 'omniauth-google-oauth2', '~> 1.2'
 gem 'omniauth_openid_connect', '~> 0.8'
@@ -120,17 +187,17 @@ gem 'omniauth-oauth2', '~> 1.9'
 #   - omniauth deep-merges instance options over class defaults, so `{}` cannot
 #     clear omniauth-saml's RelayState-forwarding default
 # Advisories: .github/workflows/static-analysis.yml runs bundler-audit on every
-# PR; Renovate vulnerabilityAlerts (.github/renovate.json5) opens the bump PR.
+# PR; Renovate (.gitlab/renovate.json5) opens the bump merge request.
 gem 'omniauth-saml', '~> 2.2'
 gem 'ruby-saml', '= 1.18.1'
 
 # Web server and middleware
-gem 'puma', '>= 6.0', '< 8.0'
-gem 'rack', '>= 3.2.6', '< 4.0'
+gem 'puma', '>= 7.2.3', '< 8.0'
+gem 'rack', '>= 3.2.8', '< 4.0'
 gem 'rack-contrib', '~> 2.5.0'
 # Mounted directly in MiddlewareStack (JSON/form body parsing); was transitive via otto < 2.10.
 gem 'rack-parser', '~> 0.7'
-gem 'rack-protection', '~> 4.1'
+gem 'rack-protection', '>= 4.2.2', '< 5.0'
 gem 'rack-session', '~> 2.1.2'
 gem 'rack-utf8_sanitizer', '~> 1.11'
 
@@ -141,6 +208,12 @@ gem 'rack-utf8_sanitizer', '~> 1.11'
 # HTTP client
 gem 'httparty'
 
+# DNS resolution. The SSO issuer SSRF check and the egress guard resolve
+# tenant-supplied hosts. Keep resolv on the patched 0.7 line even if the
+# bundled default gem changes on a later Ruby update (CVE-2026-80212 and
+# CVE-2026-80213).
+gem 'resolv', '~> 0.7.2'
+
 # JSON and data validation
 gem 'json_schemer'
 
@@ -150,7 +223,7 @@ gem 'fastimage', '~> 2.4'
 gem 'i18n', '~> 1.14'
 gem 'mail'
 gem 'public_suffix', '~> 7.0'
-gem 'sanitize', '~> 7.0'
+gem 'sanitize', '~> 7.0', '>= 7.0.2'
 gem 'semantic_logger', '~> 4.17'
 gem 'simpleidn', '~> 0.2'
 gem 'tilt'
@@ -178,7 +251,11 @@ gem 'truemail', '~> 3.3'
 # (2.11.2 remains the behavior floor for blank VERIFIABLE_ID_HMAC_SECRET
 # rejection, delano/familia#335, and for nil declared fields persisting as HDEL
 # instead of the JSON string "null".)
-gem 'familia', '~> 2.12'
+# 2.13 floor: configure_related_field (delano/familia#428), which
+# SecretActivity.configure! uses to apply the retention cap at boot; index
+# rebuilds fail closed and hold a rebuild lock (delano/familia#421, #424);
+# external identifier formats are validated (delano/familia#422).
+gem 'familia', '~> 2.13'
 gem 'pg', '~> 1.6'
 gem 'sequel', '~> 5.0'
 gem 'sqlite3', '~> 2.0'

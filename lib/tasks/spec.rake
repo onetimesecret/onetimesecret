@@ -25,9 +25,10 @@
 #   └── all/        # Runs in ALL modes (infrastructure validation)
 #
 #   apps/web/auth/spec/integration/
-#   └── full/           # Full-mode specs (Rodauth, OmniAuth, SSO)
-#       ├── basicauth/  # BasicAuth contract tests
-#       └── migrations/ # DB migration tests
+#   ├── full/           # Full-mode specs (Rodauth, OmniAuth, SSO)
+#   │   ├── basicauth/  # BasicAuth contract tests
+#   │   └── migrations/ # DB migration tests
+#   └── strategies/     # Redis-only auth strategy specs (isolated process; see #3468)
 #
 # The "all/" specs run three times (once per mode). This is intentional: they
 # validate that infrastructure (Puma forking, RabbitMQ, routing) works correctly
@@ -376,8 +377,8 @@ namespace :spec do
     sh "bundle exec rspec #{HARNESS_SPEC_PATHS.join(' ')} #{rspec_task_format_options(task)}"
   end
 
-  # Per-tree tasks below are kept for targeted runs (`rake spec:apps:web_auth`)
-  # and are what smoke:rspec invokes. They are no longer how spec:fast runs.
+  # Per-tree tasks below are kept for targeted runs (`rake spec:apps:web_auth`).
+  # They are not how spec:fast runs.
   desc 'Run unit tests'
   RSpec::Core::RakeTask.new(:unit) do |t|
     t.pattern    = 'spec/unit/**/*_spec.rb'
@@ -489,8 +490,8 @@ namespace :spec do
       # (auth-config-one-shot.md): the Rodauth OTP, email_auth (magic link)
       # and webauthn feature sets can only exist in a boot whose auth config
       # said so from the start. In :full_auth_mode that config is
-      # AuthModeHelpers::MockAuthConfig (mfa_enabled hardcoded true; the
-      # email_auth and webauthn flags read the env below). AUTH_MFA_ENABLED
+      # AuthModeHelpers::MockAuthConfig (mfa_enabled on unless the env says
+      # 'false'; the email_auth and webauthn flags need 'true'). AUTH_MFA_ENABLED
       # here is the separate-process defence against ambient env, not what
       # loads the feature. SQLite lane only, mirroring the default full-mode
       # environment above. Keep identical to tests/lanes/full-mfa/env.
@@ -567,6 +568,45 @@ namespace :spec do
       sh env, "bundle exec rspec #{patterns.join(' ')} --tag ~postgres_database #{rspec_format_options('saml_platform')}"
     end
 
+    desc 'Run full-mode specs with passkey signup and the verify_account flag off (two processes, MFA off and on)'
+    task 'full:webauthn_verify' do
+      # Own processes for the same one-shot reason as full:mfa: Rodauth's
+      # webauthn_verify_account depends on verify_account, so these boots load
+      # verify_account through the sub-feature alone, and every signup in them
+      # waits on email verification and a passkey. AuthModeHelpers::MockAuthConfig
+      # reads all three flags below. Keep identical to
+      # tests/lanes/full-webauthn-verify/env.
+      env = {
+        'RACK_ENV' => 'test',
+        'AUTHENTICATION_MODE' => 'full',
+        'AUTH_DATABASE_URL' => 'sqlite::memory:',
+        'AUTH_WEBAUTHN_ENABLED' => 'true',
+        'AUTH_WEBAUTHN_VERIFY_ACCOUNT' => 'true',
+      }
+
+      # One process per MFA setting. Off is production's default; on loads
+      # recovery_codes, which adds codes while the passkey verifies the
+      # account (full_webauthn_verify_mfa/, whose spec says why). Both
+      # always run, as spec:fast's legs do, and a red one fails the task at
+      # the end; the results files take the directory's name.
+      legs   = {
+        'full_webauthn_verify' => 'false',
+        'full_webauthn_verify_mfa' => 'true',
+      }
+      failed = legs.filter_map do |dir, mfa|
+        patterns = Dir.glob("apps/*/*/spec/integration/#{dir}")
+        abort "[spec:integration:full:webauthn_verify] no apps/*/*/spec/integration/#{dir} directories found" if patterns.empty?
+
+        command = "bundle exec rspec #{patterns.join(' ')} --tag ~postgres_database " \
+                  "#{rspec_format_options(dir.delete_prefix('full_'))}"
+        ok      = true
+
+        sh(env.merge('AUTH_MFA_ENABLED' => mfa), command) { |success, _status| ok = success }
+        dir unless ok
+      end
+      abort "[spec:integration:full:webauthn_verify] failed: #{failed.join(', ')}" if failed.any?
+    end
+
     desc 'Run full mode with PostgreSQL (PG-only specs)'
     task 'full:postgres' do |task|
       env      = {
@@ -581,6 +621,55 @@ namespace :spec do
         'spec/integration/full',
       ]
       sh env, "bundle exec rspec #{patterns.join(' ')} --tag postgres_database #{rspec_task_format_options(task)}"
+    end
+
+    # OAuth/OIDC IdP specs run under full mode but live in integration/oauth/
+    # (not integration/full/) on purpose: the path-keyed MockAuthConfig that
+    # spec/spec_helper.rb installs for /integration/full/ does not expose
+    # oauth_enabled?, which would turn the IdP feature off at boot. They also
+    # write AUTH_OAUTH_ENABLED process-wide, so they get an isolated invocation
+    # to avoid leaking the IdP feature into other full-mode specs.
+    #
+    # Runs in the full-sqlite lane as its second tasks line
+    # (tests/lanes/full-sqlite/tasks), after spec:integration:full. It is
+    # not in full-pg: the specs are tagged :sqlite_database and this task
+    # excludes postgres_database.
+    desc 'Run OAuth/OIDC IdP integration specs (full mode, isolated process)'
+    task :oauth do
+      env = {
+        'RACK_ENV' => 'test',
+        'AUTHENTICATION_MODE' => 'full',
+        'AUTH_OAUTH_ENABLED' => 'true',
+        'AUTH_DATABASE_URL' => ENV.fetch('AUTH_DATABASE_URL', 'sqlite::memory:'),
+      }
+      # Distinct results file: the full-sqlite lane runs this after
+      # spec:integration:full with the same RSPEC_OUTPUT_FILE, and an
+      # unsuffixed name would overwrite that task's JSON (same reason as
+      # full:mfa). CI's run-test-lane globs the suffixed files.
+      sh env, "bundle exec rspec apps/web/auth/spec/integration/oauth --tag ~postgres_database #{rspec_format_options('oauth')}"
+    end
+
+    # Redis-only auth strategy specs (NoAuth/BasicAuth/Session) resolve an
+    # Onetime::Customer from Redis/session and never issue SQL, so they don't
+    # belong in the full-mode DB matrix. They also cannot share the combined
+    # spec:integration:full process: a RabbitMQ/fork spec under
+    # spec/integration/all corrupts the process-wide Familia/Redis connection,
+    # after which Customer lookups return nil and every success-path strategy
+    # example fails with a spurious CREDENTIALS_INVALID (see #3468). Give them
+    # their own isolated process with just Redis. Full mode + in-memory SQLite
+    # mirrors the environment they were verified green under; DB/route-matrix
+    # variation is irrelevant since they touch no SQL.
+    desc 'Run Redis-only auth strategy specs (isolated process; see #3468)'
+    task :strategies do |task|
+      env = {
+        'RACK_ENV' => 'test',
+        'AUTHENTICATION_MODE' => 'full',
+        'AUTH_DATABASE_URL' => (ENV['AUTH_DATABASE_URL'].to_s.empty? ? 'sqlite::memory:' : ENV.fetch('AUTH_DATABASE_URL', nil)),
+        'ORGS_SSO_ENABLED' => 'true',
+      }
+      sh env,
+        'bundle exec rspec apps/web/auth/spec/integration/strategies --tag ~postgres_database ' \
+        "#{rspec_task_format_options(task)}"
     end
 
     desc 'Run DB-agnostic full mode specs against PostgreSQL'
@@ -662,10 +751,10 @@ namespace :spec do
     end
 
     desc 'Run all integration tests (all modes, isolated processes)'
-    task all: INTEGRATION_MODES + ['full:mfa', 'full:saml_platform']
+    task all: INTEGRATION_MODES + %w[full:mfa full:saml_platform full:webauthn_verify oauth strategies]
 
     desc 'Run all integration tests including Postgres'
-    task 'all:with_postgres': INTEGRATION_MODES + ['full:mfa', 'full:saml_platform', 'full:postgres']
+    task 'all:with_postgres': INTEGRATION_MODES + ['full:mfa', 'full:saml_platform', 'full:webauthn_verify', 'full:postgres']
   end
 
   # API contract specs (spec/api/) are organized by API surface and version
@@ -908,45 +997,89 @@ namespace :vcr do
 end
 
 # Smoke test tasks
-# Quick validation that the system works without running the full test suite.
-# Designed for CI's "comprehensive" job to catch obvious breakages efficiently.
+# A quick check that the application boots and its core flows answer, run
+# by the smoke lane (tests/lanes/smoke) and the smoke-test job in
+# .github/workflows/ci.yml. Its Ruby part is the curated list below; its
+# Vitest part is the curated list in src/tests/smoke-files.ts.
 #
-# Philosophy:
-# - Run representative tests, not exhaustive coverage
-# - One integration mode (simple) is sufficient for smoke testing
-# - Skip 100% pending specs (they waste time loading but never execute)
-# - Complete in under 2 minutes
-namespace :smoke do
-  desc 'Run smoke test for RSpec (unit + representative apps + simple integration)'
-  task :rspec do
-    # Unit and CLI tests - fast, covers core logic
-    Rake::Task['spec:unit'].invoke
-    Rake::Task['spec:cli'].invoke
+# Every file listed here is also run by the lane that owns it (the unit lane
+# for spec/unit and the app trees, the simple lane for the integration
+# trees), so smoke adds speed, not coverage: spec/unit/lanes/ownership_spec.rb
+# fails when a listed file has no other owner. A missing file fails the task
+# before any spec runs, so a rename elsewhere cannot shrink the list quietly.
+#
+# Selection rules, the same three as the Vitest list. A file is listed only
+# if it is:
+# - high value: boot and configuration, the mounted routes and probes, the
+#   secret lifecycle (create, reveal, burn, receipt) through the logic layer
+#   and the HTTP API, sign-in and sign-out, CSRF, job publishing;
+# - cheap: a few seconds at most;
+# - steady: no subprocesses, forks or Puma, no tight timing bounds.
+#
+# One rspec process per group, the way each file's own lane runs it:
+#   unit         spec_helper only, as in spec:fast
+#   integration  AUTHENTICATION_MODE=simple, as in spec:integration:simple
+#   config_ru    alone, as spec:apps_config_ru keeps config.ru's boot apart
+SMOKE_SPEC_GROUPS = {
+  'unit' => %w[
+    spec/unit/onetime/application/registry_spec.rb
+    spec/unit/onetime/application/middleware_manifest_spec.rb
+    apps/api/v2/spec/logic/secrets/base_secret_action_spec.rb
+    apps/api/v2/spec/logic/secrets/generate_secret_spec.rb
+    apps/api/v2/spec/logic/secrets/show_secret_spec.rb
+    apps/api/v2/spec/logic/secrets/reveal_secret_spec.rb
+    apps/api/v2/spec/logic/secrets/burn_secret_spec.rb
+    apps/api/v2/spec/models/secret_encryption_attacks_spec.rb
+    spec/unit/onetime/models/receipt_spec.rb
+  ],
+  'integration' => %w[
+    spec/integration/all/initializers/boot_part1_spec.rb
+    spec/integration/all/routes_spec.rb
+    spec/integration/all/session_skip_probe_endpoints_spec.rb
+    spec/integration/all/csrf_enforcement_spec.rb
+    spec/integration/all/jobs/rabbitmq_publishing_spec.rb
+    apps/api/v1/spec/integration/simple/v1_response_contract_spec.rb
+    spec/integration/simple/receipt_burn_response_spec.rb
+    spec/integration/simple/login_failure_code_spec.rb
+    spec/integration/simple/logout_write_back_spec.rb
+  ],
+  'config_ru' => %w[
+    apps/web/core/spec/controllers/config_generator_spec.rb
+    apps/web/core/spec/controllers/page_bootstrap_me_spec.rb
+  ],
+}.freeze
 
-    # Representative app specs - skip 100% pending (domains, acme)
-    # These are chosen because they have actual passing tests
-    %w[api_v1 api_v2 api_organizations web_billing].each do |app|
-      Rake::Task["spec:apps:#{app}"].invoke
+namespace :smoke do
+  desc 'Run the smoke specs (SMOKE_SPEC_GROUPS, one process per group)'
+  task :rspec do
+    missing = SMOKE_SPEC_GROUPS.values.flatten.reject { |file| File.file?(file) }
+    unless missing.empty?
+      abort "smoke:rspec: SMOKE_SPEC_GROUPS in lib/tasks/spec.rake names files that do not exist:\n  " \
+            "#{missing.join("\n  ")}"
     end
 
-    # One integration mode is enough for smoke testing
-    Rake::Task['spec:integration:simple'].invoke
+    # Every group runs; a red one is recorded and fails the task at the end,
+    # the way spec:fast collects its legs.
+    env    = { 'RACK_ENV' => 'test', 'AUTHENTICATION_MODE' => 'simple' }
+    failed = SMOKE_SPEC_GROUPS.filter_map do |group, files|
+      ok = true
+      sh(env, "bundle exec rspec #{files.join(' ')} #{rspec_format_options("smoke_#{group}")}") do |status, _|
+        ok = status
+      end
+      group unless ok
+    end
+    abort "smoke:rspec: #{failed.size} of #{SMOKE_SPEC_GROUPS.size} groups failed: #{failed.join(', ')}" if failed.any?
   end
 
-  desc 'Run smoke test for Tryouts (unit only, skip integration)'
-  task :tryouts do
-    # Unit tryouts cover the critical paths without needing auth mode setup
-    Rake::Task['try:unit'].invoke
-  end
+  desc 'Run the Ruby part of the smoke test'
+  task ruby: [:rspec]
 
-  desc 'Run complete smoke test suite (Ruby + Tryouts)'
-  task ruby: [:rspec, :tryouts]
-
-  desc 'Run smoke test with Vitest (full smoke)'
+  desc 'Run the smoke test with the Vitest smoke subset (full smoke)'
   task :all do
     Rake::Task['smoke:ruby'].invoke
-    # Vitest is run via pnpm, not rake
-    sh 'pnpm test' if system('command -v pnpm > /dev/null 2>&1')
+    # Vitest is run via pnpm, not rake. The subset list and its selection
+    # rules are in src/tests/smoke-files.ts.
+    sh 'pnpm test:smoke:vitest' if system('command -v pnpm > /dev/null 2>&1')
   end
 end
 

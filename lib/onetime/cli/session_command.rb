@@ -67,7 +67,7 @@ module Onetime
         # Inject the shared codec so `bin/ots session inspect/search` decrypt the
         # value like the colonel console does; without it every field reads nil
         # and search-by-email never matches (session values are encrypted).
-        Store.load_data(dbclient, key, codec: Onetime::SessionCodec.from_config)
+        Store.load_data(dbclient, key, codec: Onetime::Session::Codec.from_config)
       end
 
       def extract_session_id_from_key(key)
@@ -153,10 +153,12 @@ module Onetime
     end
 
     # Default session command (shows usage)
-    class SessionCommand < Dry::CLI::Command
+    class SessionCommand < DelayBootCommand
       desc 'Session management and inspection'
 
-      def call(**)
+      def call(args: [], **)
+        reject_unknown_subcommand(args)
+
         puts '=' * 80
         puts 'Session Inspector'
         puts '=' * 80

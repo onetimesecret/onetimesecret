@@ -43,7 +43,7 @@ RSpec.describe 'routes_try', type: :integration do
 
   it 'Authentication is enabled' do
     result = begin
-      OT.conf['site']['authentication']['signin']
+      OT.conf.get('site.authentication.signin')
     end
     expect(result).to eq(true)
   end
@@ -64,12 +64,24 @@ RSpec.describe 'routes_try', type: :integration do
     expect(result).to eq(200)
   end
 
-  it 'With default configuration, dashboard redirects to sign-in' do
+  # The refused page rides along as ?redirect= (SigninReturnPath), so the
+  # sign-in flow returns the visitor to it.
+  it 'With default configuration, dashboard redirects to sign-in with a return path' do
     result = begin
       response = @mock_request.get('/dashboard')
       [response.status, response.headers["location"]]
     end
-    expect(result).to eq([302, "/signin"])
+    expect(result).to eq([302, "/signin?redirect=%2Fdashboard"])
+  end
+
+  # The expiration-warning email links here; a signed-out owner must land
+  # back on the list after signing in, not on the default page.
+  it 'With default configuration, /recent redirects to sign-in with a return path' do
+    result = begin
+      response = @mock_request.get('/recent?page=2')
+      [response.status, response.headers["location"]]
+    end
+    expect(result).to eq([302, "/signin?redirect=%2Frecent%3Fpage%3D2"])
   end
 
   # SSO account-linking interstitials (#3840 Phases 3+4) are entered by
@@ -114,23 +126,18 @@ RSpec.describe 'routes_try', type: :integration do
   end
 
   it 'With auth disabled, dashboard still redirects' do
-    result = begin
-      old_conf = OT.instance_variable_get(:@conf)
-      new_conf = {
-        'site' => {
-          'secret' => 'notnil',
-          'authentication' => {
-            'enabled' => false,
-          },
-        },
-        'mail' => {
-          'truemail' => {},
-        },
-      }
+    old_conf = OT.instance_variable_get(:@conf)
+    result   = begin
+      # The booted config with authentication off: a request reads settings
+      # from every section the middleware stack covers.
+      new_conf = OT::Config.deep_merge(
+        old_conf,
+        'site' => { 'secret' => 'notnil', 'authentication' => { 'enabled' => false } },
+      )
       OT.instance_variable_set(:@conf, new_conf)
-      response = @mock_request.get('/dashboard')
+      @mock_request.get('/dashboard').status
+    ensure
       OT.instance_variable_set(:@conf, old_conf)
-      response.status
     end
     expect(result).to eq(302)
   end

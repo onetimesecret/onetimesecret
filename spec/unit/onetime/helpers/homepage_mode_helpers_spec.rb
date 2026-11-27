@@ -200,15 +200,13 @@ RSpec.describe Onetime::Helpers::HomepageModeHelpers do
 
     context 'with valid privacy-preserving CIDRs' do
       it 'compiles broad IPv4 ranges that should be accepted' do
-        config = {
-          'matching_cidrs' => [
-            '10.0.0.0/8',      # Very broad - should be accepted
-            '172.16.0.0/16',   # Broad - should be accepted
-            '192.168.0.0/24',  # Minimum acceptable - should be accepted
-          ]
-        }
+        cidrs = [
+          '10.0.0.0/8',      # Very broad - should be accepted
+          '172.16.0.0/16',   # Broad - should be accepted
+          '192.168.0.0/24',  # Minimum acceptable - should be accepted
+        ]
 
-        result = test_instance.send(:compile_homepage_cidrs, config)
+        result = test_instance.send(:compile_homepage_cidrs, cidrs)
 
         expect(result).to be_an(Array)
         expect(result.length).to eq(3), "Expected all 3 broad CIDRs to be accepted"
@@ -216,15 +214,13 @@ RSpec.describe Onetime::Helpers::HomepageModeHelpers do
       end
 
       it 'compiles the real-world CIDRs from the bug report' do
-        config = {
-          'matching_cidrs' => [
-            '10.105.64.0/20',    # 4,094 IPs - should be accepted
-            '172.116.128.0/17',  # 32,766 IPs - should be accepted
-            '192.10.0.0/17',     # 32,766 IPs - should be accepted
-          ]
-        }
+        cidrs = [
+          '10.105.64.0/20',    # 4,094 IPs - should be accepted
+          '172.116.128.0/17',  # 32,766 IPs - should be accepted
+          '192.10.0.0/17',     # 32,766 IPs - should be accepted
+        ]
 
-        result = test_instance.send(:compile_homepage_cidrs, config)
+        result = test_instance.send(:compile_homepage_cidrs, cidrs)
 
         # The inverted prefix check once rejected all three.
         expect(result).to be_an(Array)
@@ -232,14 +228,12 @@ RSpec.describe Onetime::Helpers::HomepageModeHelpers do
       end
 
       it 'compiles broad IPv6 ranges that should be accepted' do
-        config = {
-          'matching_cidrs' => [
-            '2001:db8::/32',     # Very broad - should be accepted
-            '2001:db8:1234::/48', # Minimum acceptable - should be accepted
-          ]
-        }
+        cidrs = [
+          '2001:db8::/32',     # Very broad - should be accepted
+          '2001:db8:1234::/48', # Minimum acceptable - should be accepted
+        ]
 
-        result = test_instance.send(:compile_homepage_cidrs, config)
+        result = test_instance.send(:compile_homepage_cidrs, cidrs)
 
         expect(result).to be_an(Array)
         expect(result.length).to eq(2), "Expected both broad IPv6 CIDRs to be accepted"
@@ -251,18 +245,16 @@ RSpec.describe Onetime::Helpers::HomepageModeHelpers do
     # fallback skips them (see "CIDR matching at /32 precision" below).
     context 'with CIDRs narrower than the IP-privacy mask' do
       it 'keeps narrow IPv4 and IPv6 ranges without a privacy warning' do
-        config = {
-          'matching_cidrs' => [
-            '192.168.1.1/32',
-            '192.168.1.0/28',
-            '2001:db8::1/128',
-            '2001:db8:1234::/64',
-          ],
-        }
+        cidrs = [
+          '192.168.1.1/32',
+          '192.168.1.0/28',
+          '2001:db8::1/128',
+          '2001:db8:1234::/64',
+        ]
 
         expect(mock_logger).not_to receive(:warn)
 
-        result = test_instance.send(:compile_homepage_cidrs, config)
+        result = test_instance.send(:compile_homepage_cidrs, cidrs)
 
         expect(result.map(&:prefix)).to eq([32, 28, 128, 64])
       end
@@ -270,19 +262,17 @@ RSpec.describe Onetime::Helpers::HomepageModeHelpers do
 
     context 'with mixed broad and narrow CIDRs' do
       it 'keeps every entry that parses, in order' do
-        config = {
-          'matching_cidrs' => [
-            '10.0.0.0/16',       # Broad
-            '192.168.1.1/32',    # Single host
-            '172.16.0.0/20',     # Broad
-            '192.168.2.0/28',    # Narrow
-            '10.10.0.0/24',      # At the mask
-          ]
-        }
+        cidrs = [
+          '10.0.0.0/16',       # Broad
+          '192.168.1.1/32',    # Single host
+          '172.16.0.0/20',     # Broad
+          '192.168.2.0/28',    # Narrow
+          '10.10.0.0/24',      # At the mask
+        ]
 
         expect(mock_logger).not_to receive(:warn)
 
-        result = test_instance.send(:compile_homepage_cidrs, config)
+        result = test_instance.send(:compile_homepage_cidrs, cidrs)
 
         expect(result.map(&:prefix)).to eq([16, 32, 20, 28, 24])
       end
@@ -290,34 +280,30 @@ RSpec.describe Onetime::Helpers::HomepageModeHelpers do
 
     context 'with invalid CIDR strings' do
       it 'handles invalid CIDR syntax gracefully' do
-        config = {
-          'matching_cidrs' => [
-            'not-a-cidr',
-            '999.999.999.999/24',
-            'invalid',
-          ]
-        }
+        cidrs = [
+          'not-a-cidr',
+          '999.999.999.999/24',
+          'invalid',
+        ]
 
         expect(mock_logger).to receive(:error).with('[homepage_mode] Invalid CIDR', hash_including(:cidr, :error)).at_least(3).times
 
-        result = test_instance.send(:compile_homepage_cidrs, config)
+        result = test_instance.send(:compile_homepage_cidrs, cidrs)
 
         expect(result).to be_an(Array)
         expect(result).to be_empty
       end
 
       it 'continues processing valid CIDRs after encountering invalid ones' do
-        config = {
-          'matching_cidrs' => [
-            '10.0.0.0/16',       # Valid broad - should be accepted
-            'invalid-cidr',      # Invalid - should be skipped
-            '172.16.0.0/20',     # Valid broad - should be accepted
-          ]
-        }
+        cidrs = [
+          '10.0.0.0/16',       # Valid broad - should be accepted
+          'invalid-cidr',      # Invalid - should be skipped
+          '172.16.0.0/20',     # Valid broad - should be accepted
+        ]
 
         expect(mock_logger).to receive(:error).with('[homepage_mode] Invalid CIDR', hash_including(:cidr)).once
 
-        result = test_instance.send(:compile_homepage_cidrs, config)
+        result = test_instance.send(:compile_homepage_cidrs, cidrs)
 
         expect(result).to be_an(Array)
         expect(result.length).to eq(2), "Expected 2 valid CIDRs to be compiled despite invalid one"
@@ -326,22 +312,15 @@ RSpec.describe Onetime::Helpers::HomepageModeHelpers do
 
     context 'with empty or missing configuration' do
       it 'returns empty array when matching_cidrs is empty' do
-        config = { matching_cidrs: [] }
-        result = test_instance.send(:compile_homepage_cidrs, config)
+        result = test_instance.send(:compile_homepage_cidrs, [])
         expect(result).to eq([])
       end
 
       it 'returns empty array when matching_cidrs is nil' do
-        config = { matching_cidrs: nil }
-        result = test_instance.send(:compile_homepage_cidrs, config)
+        result = test_instance.send(:compile_homepage_cidrs, nil)
         expect(result).to eq([])
       end
 
-      it 'returns empty array when matching_cidrs key is missing' do
-        config = {}
-        result = test_instance.send(:compile_homepage_cidrs, config)
-        expect(result).to eq([])
-      end
     end
   end
 
@@ -375,20 +354,28 @@ RSpec.describe Onetime::Helpers::HomepageModeHelpers do
   end
 
   describe '#extract_client_ip_for_homepage' do
-    it 'delegates to Rack::Request#ip' do
-      mock_req = double('request')
-      allow(mock_req).to receive(:ip).and_return('203.0.113.42')
-      test_instance.req = mock_req
+    it 'returns the canonical otto.client_ip when present' do
+      test_instance.req = double('request', ip: '10.0.0.5',
+        env: { 'otto.client_ip' => '203.0.113.0', 'REMOTE_ADDR' => '10.0.0.5' })
 
-      expect(test_instance.send(:extract_client_ip_for_homepage)).to eq('203.0.113.42')
+      expect(test_instance.send(:extract_client_ip_for_homepage)).to eq('203.0.113.0')
     end
 
-    it 'returns whatever Rack::Request#ip resolves, including nil' do
-      mock_req = double('request')
-      allow(mock_req).to receive(:ip).and_return(nil)
-      test_instance.req = mock_req
+    it 'returns nil on the no-client-IP path instead of the raw peer address' do
+      test_instance.req = double('request', ip: '10.0.0.5',
+        env: {
+          'otto.ip_match' => ->(_ranges) { false },
+          'otto.peer_relayed' => true,
+          'REMOTE_ADDR' => '10.0.0.5',
+        })
 
       expect(test_instance.send(:extract_client_ip_for_homepage)).to be_nil
+    end
+
+    it 'falls back to Rack::Request#ip when the middleware did not run' do
+      test_instance.req = double('request', ip: '203.0.113.42', env: { 'REMOTE_ADDR' => '203.0.113.42' })
+
+      expect(test_instance.send(:extract_client_ip_for_homepage)).to eq('203.0.113.42')
     end
   end
 
@@ -515,19 +502,19 @@ RSpec.describe Onetime::Helpers::HomepageModeHelpers do
     end
 
     def mode_for(cidrs, remote_addr, mode: 'external')
-      allow(OT).to receive(:conf).and_return(homepage_conf(cidrs, mode))
+      allow(OT).to receive(:conf).and_return(OT::Config.wrap(homepage_conf(cidrs, mode)))
       env = through_mount('REMOTE_ADDR' => remote_addr)
       HomepageModeTestClass.new(Otto::Request.new(env), logger).determine_homepage_mode
     end
 
     # Same config, but the request never passed IPPrivacyMiddleware.
     def mode_without_mount(cidrs, env, mode: 'external')
-      allow(OT).to receive(:conf).and_return(homepage_conf(cidrs, mode))
+      allow(OT).to receive(:conf).and_return(OT::Config.wrap(homepage_conf(cidrs, mode)))
       HomepageModeTestClass.new(Otto::Request.new(env), logger).determine_homepage_mode
     end
 
     it 'runs against a masked req.ip with the closure installed' do
-      allow(OT).to receive(:conf).and_return(homepage_conf([], 'external'))
+      allow(OT).to receive(:conf).and_return(OT::Config.wrap(homepage_conf([], 'external')))
       env = through_mount('REMOTE_ADDR' => '203.0.113.9')
 
       expect(Otto::Request.new(env).ip).to eq('203.0.113.0')
@@ -693,7 +680,7 @@ RSpec.describe Onetime::Helpers::HomepageModeHelpers do
       end
 
       it 'returns internal mode when client IP matches configured CIDR' do
-        allow(OT).to receive(:conf).and_return({
+        allow(OT).to receive(:conf).and_return(OT::Config.wrap({
           'site' => {
             'interface' => {
               'ui' => {
@@ -704,14 +691,14 @@ RSpec.describe Onetime::Helpers::HomepageModeHelpers do
               }
             }
           }
-        })
+        }))
 
         mode = test_instance.determine_homepage_mode
         expect(mode).to eq('internal')
       end
 
       it 'returns external mode when client IP matches configured CIDR' do
-        allow(OT).to receive(:conf).and_return({
+        allow(OT).to receive(:conf).and_return(OT::Config.wrap({
           'site' => {
             'interface' => {
               'ui' => {
@@ -722,14 +709,14 @@ RSpec.describe Onetime::Helpers::HomepageModeHelpers do
               }
             }
           }
-        })
+        }))
 
         mode = test_instance.determine_homepage_mode
         expect(mode).to eq('external')
       end
 
       it 'returns nil when client IP does not match any CIDR' do
-        allow(OT).to receive(:conf).and_return({
+        allow(OT).to receive(:conf).and_return(OT::Config.wrap({
           'site' => {
             'interface' => {
               'ui' => {
@@ -740,14 +727,14 @@ RSpec.describe Onetime::Helpers::HomepageModeHelpers do
               }
             }
           }
-        })
+        }))
 
         mode = test_instance.determine_homepage_mode
         expect(mode).to be_nil
       end
 
       it 'matches against multiple configured CIDRs' do
-        allow(OT).to receive(:conf).and_return({
+        allow(OT).to receive(:conf).and_return(OT::Config.wrap({
           'site' => {
             'interface' => {
               'ui' => {
@@ -762,7 +749,7 @@ RSpec.describe Onetime::Helpers::HomepageModeHelpers do
               }
             }
           }
-        })
+        }))
 
         mode = test_instance.determine_homepage_mode
         expect(mode).to eq('internal')
@@ -782,7 +769,7 @@ RSpec.describe Onetime::Helpers::HomepageModeHelpers do
       end
 
       it 'falls back to header when CIDR does not match' do
-        allow(OT).to receive(:conf).and_return({
+        allow(OT).to receive(:conf).and_return(OT::Config.wrap({
           'site' => {
             'interface' => {
               'ui' => {
@@ -794,7 +781,7 @@ RSpec.describe Onetime::Helpers::HomepageModeHelpers do
               }
             }
           }
-        })
+        }))
 
         mode = test_instance.determine_homepage_mode
         expect(mode).to eq('internal')
@@ -802,7 +789,7 @@ RSpec.describe Onetime::Helpers::HomepageModeHelpers do
 
       it 'returns nil when header does not match expected mode' do
         mock_req.env['HTTP_O_HOMEPAGE_MODE'] = 'external'  # Header says external
-        allow(OT).to receive(:conf).and_return({
+        allow(OT).to receive(:conf).and_return(OT::Config.wrap({
           'site' => {
             'interface' => {
               'ui' => {
@@ -814,7 +801,7 @@ RSpec.describe Onetime::Helpers::HomepageModeHelpers do
               }
             }
           }
-        })
+        }))
 
         mode = test_instance.determine_homepage_mode
         expect(mode).to be_nil
@@ -834,7 +821,7 @@ RSpec.describe Onetime::Helpers::HomepageModeHelpers do
       end
 
       it 'CIDR match takes priority over header' do
-        allow(OT).to receive(:conf).and_return({
+        allow(OT).to receive(:conf).and_return(OT::Config.wrap({
           'site' => {
             'interface' => {
               'ui' => {
@@ -846,7 +833,7 @@ RSpec.describe Onetime::Helpers::HomepageModeHelpers do
               }
             }
           }
-        })
+        }))
 
         # Even though header says 'external', CIDR match should win
         mode = test_instance.determine_homepage_mode
@@ -866,7 +853,7 @@ RSpec.describe Onetime::Helpers::HomepageModeHelpers do
       end
 
       it 'returns nil when mode is not internal or external' do
-        allow(OT).to receive(:conf).and_return({
+        allow(OT).to receive(:conf).and_return(OT::Config.wrap({
           'site' => {
             'interface' => {
               'ui' => {
@@ -877,38 +864,38 @@ RSpec.describe Onetime::Helpers::HomepageModeHelpers do
               }
             }
           }
-        })
+        }))
 
         mode = test_instance.determine_homepage_mode
         expect(mode).to be_nil
       end
 
       it 'returns nil when homepage config is missing' do
-        allow(OT).to receive(:conf).and_return({
+        allow(OT).to receive(:conf).and_return(OT::Config.wrap({
           'site' => {
             'interface' => {
               'ui' => {}
             }
           }
-        })
+        }))
 
         mode = test_instance.determine_homepage_mode
         expect(mode).to be_nil
       end
 
       it 'returns nil when ui config is missing' do
-        allow(OT).to receive(:conf).and_return({
+        allow(OT).to receive(:conf).and_return(OT::Config.wrap({
           'site' => {
             'interface' => {}
           }
-        })
+        }))
 
         mode = test_instance.determine_homepage_mode
         expect(mode).to be_nil
       end
 
       it 'returns nil when mode is nil' do
-        allow(OT).to receive(:conf).and_return({
+        allow(OT).to receive(:conf).and_return(OT::Config.wrap({
           'site' => {
             'interface' => {
               'ui' => {
@@ -919,7 +906,7 @@ RSpec.describe Onetime::Helpers::HomepageModeHelpers do
               }
             }
           }
-        })
+        }))
 
         mode = test_instance.determine_homepage_mode
         expect(mode).to be_nil
@@ -938,7 +925,7 @@ RSpec.describe Onetime::Helpers::HomepageModeHelpers do
       end
 
       it 'returns nil when neither CIDR nor header match' do
-        allow(OT).to receive(:conf).and_return({
+        allow(OT).to receive(:conf).and_return(OT::Config.wrap({
           'site' => {
             'interface' => {
               'ui' => {
@@ -950,7 +937,7 @@ RSpec.describe Onetime::Helpers::HomepageModeHelpers do
               }
             }
           }
-        })
+        }))
 
         mode = test_instance.determine_homepage_mode
         expect(mode).to be_nil
@@ -969,7 +956,7 @@ RSpec.describe Onetime::Helpers::HomepageModeHelpers do
       end
 
       it 'does not judge a /32 CIDR on the fallback and returns nil' do
-        allow(OT).to receive(:conf).and_return({
+        allow(OT).to receive(:conf).and_return(OT::Config.wrap({
           'site' => {
             'interface' => {
               'ui' => {
@@ -980,14 +967,14 @@ RSpec.describe Onetime::Helpers::HomepageModeHelpers do
               }
             }
           }
-        })
+        }))
 
         mode = test_instance.determine_homepage_mode
         expect(mode).to be_nil  # Fallback skips it, no match
       end
 
       it 'does not judge a /28 CIDR on the fallback and returns nil' do
-        allow(OT).to receive(:conf).and_return({
+        allow(OT).to receive(:conf).and_return(OT::Config.wrap({
           'site' => {
             'interface' => {
               'ui' => {
@@ -998,7 +985,7 @@ RSpec.describe Onetime::Helpers::HomepageModeHelpers do
               }
             }
           }
-        })
+        }))
 
         mode = test_instance.determine_homepage_mode
         expect(mode).to be_nil

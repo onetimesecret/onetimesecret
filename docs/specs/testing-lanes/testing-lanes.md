@@ -45,16 +45,16 @@ specs.
 | Lane | Services | Runs | CI job |
 | --- | --- | --- | --- |
 | `unit` | valkey, rabbitmq | `try:unit`, `spec:fast` | ruby-unit (T2) |
-| `billing` | valkey, rabbitmq | `try:billing`, `spec:billing` | ruby-billing (T2, nightly only) |
+| `billing` | valkey, rabbitmq | `try:billing`, `spec:billing` | ruby-billing (T2) |
 | `billing-integration` | valkey, rabbitmq | `try:integration:billing`, `spec:integration:billing` | ruby-billing-integration (T3, nightly only) |
 | `browser` | valkey, rabbitmq | `rspec tests/browser` (Playwright: chromium, firefox, webkit) | ruby-auth-browser (T2) |
 | `simple` | valkey, rabbitmq | `try:integration:simple`, `spec:integration:simple` | ruby-integration-simple (T3) |
-| `full-sqlite` | valkey, rabbitmq | `spec:integration:full` | ruby-integration-full — SQLite row |
+| `full-sqlite` | valkey, rabbitmq | `spec:integration:full`, `spec:integration:oauth` | ruby-integration-full — SQLite row |
 | `full-pg` | valkey, rabbitmq, postgres | `spec:integration:full:postgres` | ruby-integration-full — PG row |
 | `full-pg-agnostic` | valkey, rabbitmq, postgres | `spec:integration:full:agnostic_on_pg` | ruby-integration-auth — PG agnostic row |
 | `disabled` | valkey, rabbitmq | `spec:integration:disabled` | ruby-integration-disabled (T3) |
 | `api` | valkey, rabbitmq | `spec:api` | blocking step, T3 simple job |
-| `smoke` | valkey, rabbitmq | `pnpm test:smoke` | local-only |
+| `smoke` | valkey, rabbitmq | `pnpm test:smoke` | smoke-test (T3) |
 | `migrations-sqlite` | valkey, rabbitmq | `spec:integration:migrations:sqlite` | migration-tests.yml — SQLite job |
 | `migrations-pg` | valkey, rabbitmq, postgres | `spec:integration:migrations:postgres` plus dual-URL check | migration-tests.yml — PostgreSQL job |
 | `selftest` | none | boundary fixture | none — driven by `spec/unit/lanes/` |
@@ -352,11 +352,13 @@ Ruby test suites enter through lanes and `compose.test.yml`:
   rows are lane and overlay combinations. The `ruby-auth-browser` job runs the
   `browser` lane through the same composite, separately from the `unit` lane;
   CI never runs `--only` — a suite CI needs is a lane. The `browser`,
-  `full-mfa`, `full-saml-platform` and `full-pg-agnostic` lanes run on a pull
-  request only when auth is selected. The `billing` lane (`ruby-billing`),
-  the `billing-integration` lane (`ruby-billing-integration`) and the billing
-  overlay rows (`ruby-integration-billing`) run nightly only, never on a pull
-  request (`docs/development/auth-ci.md`).
+  `full-mfa`, `full-saml-platform`, `full-webauthn-verify` and
+  `full-pg-agnostic` lanes run on a pull
+  request only when auth is selected. The `billing` lane (`ruby-billing`)
+  runs on every Ruby change, like `unit`. The `billing-integration` lane
+  (`ruby-billing-integration`) and the billing overlay rows
+  (`ruby-integration-billing`) run nightly only, never on a pull request
+  (`docs/development/auth-ci.md`).
 - `.github/workflows/migration-tests.yml` runs the `migrations-*` lanes through
   the same composite. Its concurrent-boot job is intentionally CI
   orchestration, not a lane, although it uses `compose.test.yml` services.

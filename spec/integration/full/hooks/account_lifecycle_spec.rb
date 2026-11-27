@@ -110,18 +110,22 @@ RSpec.describe 'Rodauth Hook Side Effects', :full_auth_mode, type: :integration 
         expect(customer_exists?('not-an-email')).to be(false)
       end
 
-      it 'does not create a Customer record for duplicate email' do
+      it 'does not create a second Customer/account for duplicate email' do
         # Create first account
         create_account(email: test_email, password: valid_password)
         expect(last_response.status).to eq(200), last_response.body[0..500]
 
-        # The before_create_account hook refuses an existing login with the
-        # generic create-account error (config/hooks/account.rb,
-        # overrides/duplicate_signup.rb), which answers 400.
+        # M-2 enumeration fix (audit 2026-08-02, config/overrides/
+        # account_enumeration.rb): a duplicate signup now returns the SAME
+        # 200 success as a fresh signup so the response no longer discloses
+        # registration state. Response-shape parity is pinned in
+        # apps/web/auth/spec/integration/full/create_account_enumeration_spec.rb;
+        # the contract HERE is the side effect — no second row is created.
         create_account(email: test_email, password: valid_password)
-        expect(last_response.status).to eq(400), last_response.body[0..500]
+        expect(last_response.status).to eq(200)
 
-        # Should still only have one Customer
+        # Still exactly one auth account and one Customer for the email
+        expect(test_db[:accounts].where(email: test_email).count).to eq(1)
         customer = find_customer_by_email(test_email)
         expect(customer).not_to be_nil
       end
@@ -436,7 +440,7 @@ RSpec.describe 'Rodauth Hook Side Effects', :full_auth_mode, type: :integration 
           return nil unless key
 
           Onetime::Operations::Sessions::Store.load_data(
-            db, key, codec: Onetime::SessionCodec.from_config
+            db, key, codec: Onetime::Session::Codec.from_config
           )
         end
 
@@ -496,7 +500,7 @@ RSpec.describe 'Rodauth Hook Side Effects', :full_auth_mode, type: :integration 
           expect(sid_after).not_to eq(sid_before)
 
           # Old sid fully retired: blob deleted by Rack's renew path
-          # (Onetime::Session#delete_session), sidecar + index tidied by the hook.
+          # (Onetime::Session::RackStore#delete_session), sidecar + index tidied by the hook.
           expect(Onetime::Operations::Sessions::Store.find_key(Familia.dbclient, sid_before)).to be_nil
           expect(Onetime::SessionMetadata.load(sid_before)).to be_nil
 

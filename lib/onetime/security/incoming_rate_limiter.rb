@@ -2,6 +2,8 @@
 #
 # frozen_string_literal: true
 
+require 'onetime/security/no_client_ip'
+
 module Onetime
   module Security
     # IncomingRateLimiter - Throttles anonymous incoming-secret submissions
@@ -28,6 +30,9 @@ module Onetime
     # A missing recipient (malformed submission) skips the recipient tier. If
     # neither is available the limiter is a no-op — such a request fails the
     # presence checks in raise_concerns anyway.
+    # Request-bound call sites pass Onetime::Security::NoClientIp.subject_for(ip),
+    # so a request with no client IP (otto 2.13) keys the shared no-client-ip
+    # IP tier rather than reaching this fallback; see NoClientIp for why.
     #
     # Fail semantics mirror LoginRateLimiter: Redis errors propagate (the caller
     # runs this inside raise_concerns, where a surfaced error rejects the request
@@ -167,31 +172,27 @@ module Onetime
         }
       end
 
-      def incoming_rate_limit_config
-        OT.conf.dig('features', 'incoming', 'rate_limit') || {}
-      end
-
       # Enabled unless config explicitly sets enabled:false. Absent config keeps
       # the protective default on; the :test config disables it so existing
       # incoming tryouts are not throttled.
       def incoming_rate_limit_enabled?
-        incoming_rate_limit_config.fetch('enabled', true) != false
+        OT.conf.get('features.incoming.rate_limit.enabled', true) != false
       end
 
       def incoming_max_per_ip
-        (incoming_rate_limit_config['max_per_ip'] || DEFAULT_MAX_PER_IP).to_i
+        (OT.conf.get('features.incoming.rate_limit.max_per_ip', nil) || DEFAULT_MAX_PER_IP).to_i
       end
 
       def incoming_max_per_recipient
-        (incoming_rate_limit_config['max_per_recipient'] || DEFAULT_MAX_PER_RECIPIENT).to_i
+        (OT.conf.get('features.incoming.rate_limit.max_per_recipient', nil) || DEFAULT_MAX_PER_RECIPIENT).to_i
       end
 
       def incoming_window
-        (incoming_rate_limit_config['window'] || DEFAULT_WINDOW).to_i
+        (OT.conf.get('features.incoming.rate_limit.window', nil) || DEFAULT_WINDOW).to_i
       end
 
       def incoming_lockout
-        (incoming_rate_limit_config['lockout'] || DEFAULT_LOCKOUT).to_i
+        (OT.conf.get('features.incoming.rate_limit.lockout', nil) || DEFAULT_LOCKOUT).to_i
       end
 
       # Obscure the subject for logs. IPv4 keeps the /16; the recipient hash and
@@ -199,6 +200,8 @@ module Onetime
       def obscured_incoming_subject(tier_label, subject)
         value = subject.to_s
         if tier_label == 'ip'
+          return value if Onetime::Security::NoClientIp.bucket?(value)
+
           parts = value.split('.')
           return "#{parts[0]}.#{parts[1]}.x.x" if parts.length == 4
         end

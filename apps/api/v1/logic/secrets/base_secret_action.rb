@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'onetime/secret_lifetime_policy'
+require 'onetime/logic/creation_sharing_policy'
 
 module V1::Logic
   module Secrets
@@ -10,17 +11,15 @@ module V1::Logic
 
     # V1 Secret Creation Logic [#2615]
     #
-    # TTL bounds come from site.secret_options in config. The config path
-    # is OT.conf.dig('site', 'secret_options') — NOT a top-level fetch.
-    # If the config key is missing, the hardcoded fallback applies:
-    #   ttl_options: [30.minutes, 2.hours, 1.day, 7.days]
-    #   default_ttl: 7.days
+    # default_ttl comes from site.secret_options in config
+    # (OT.conf.get('site.secret_options.default_ttl', 7.days)), not a
+    # top-level key; 7 days applies if the config has none. TTL bounds are
+    # V1_MIN_TTL and V1_MAX_TTL, not the config's ttl_options.
     #
     # In practice, the fallback rarely triggers because OT::Config.after_load
-    # deep-merges DEFAULTS into the loaded config. When the YAML sets a key
-    # to nil (e.g. `ttl_options: <%= nil %>`), deep_merge preserves the
-    # DEFAULTS value — so the effective max comes from Config::DEFAULTS
-    # (currently 30.days / 2,592,000s). See Config.deep_merge nil semantics.
+    # deep-merges DEFAULTS into the loaded config. When the YAML sets
+    # default_ttl to nil, deep_merge keeps the DEFAULTS value (7 days). See
+    # Config.deep_merge nil semantics.
     #
     # v0.23.x vs v0.24 behavioral differences (not bugs):
     #   TTL max:         v0.23 used plan.options[:ttl] (14 days for most plans)
@@ -35,6 +34,8 @@ module V1::Logic
     # The metadata_ttl = 2 * secret_ttl ratio is unchanged from v0.23.x.
     #
     class BaseSecretAction < V1::Logic::Base
+      include Onetime::Logic::CreationSharingPolicy
+
       # V1-specific validation boundaries [#2621]
       #
       # These constants preserve v0.23.4 behavior for backward compatibility.
@@ -42,20 +43,21 @@ module V1::Logic
       #
       # TTL: v0.23.4 allowed 60s minimum; v0.24 raised it to 1800s.
       # V1 preserves the old 60s floor so existing integrations don't break.
-      V1_MIN_TTL = 60        # 1 minute, matching v0.23.4
+      V1_MIN_TTL = Onetime::SecretSharingPolicy::MIN_TTL        # 1 minute, matching v0.23.4
       V1_MAX_TTL = 2_592_000 # 30 days (30 * 86400)
 
-      # Passphrase minimum length: config-driven with nil fallback [#2758]
+      # Passphrase minimum length: config-driven [#2758]
       #
-      # When the operator sets `site.secret_options.passphrase.minimum_length`
-      # in config, V1 now respects that value. When unset (nil), no minimum
-      # is enforced — preserving backward compatibility for callers sending
-      # short passphrases (e.g. "1234").
+      # Reads `site.secret_options.passphrase.minimum_length`. A loaded
+      # config always has it: the defaults file sets
+      # `PASSPHRASE_MIN_LENGTH || 4` and Config::DEFAULTS sets 4 [#2761].
+      # A nil in an operator file reads as 4, because after_load keeps the
+      # DEFAULTS value over a nil. Set it to 0 to enforce no minimum.
       #
-      # This changed in v0.24.1: prior versions hard-coded nil here, ignoring
-      # any operator config. Now operators can opt-in to enforcement.
+      # This changed in v0.24.6: prior versions hard-coded nil here, ignoring
+      # any operator config.
       def self.passphrase_min_length
-        OT.conf.dig('site', 'secret_options', 'passphrase', 'minimum_length')&.to_i
+        OT.conf.get('site.secret_options.passphrase.minimum_length')&.to_i
       end
 
       # Max secret size: 10_000 matches the API spec's maxLength: 10000
@@ -63,6 +65,9 @@ module V1::Logic
       # character-denominated check admits up to 4x the cap in Redis for
       # multibyte content, so the byte measure is what actually bounds storage.
       V1_MAX_SECRET_SIZE = 10_000
+
+      attr_accessor :auth_org
+      attr_writer :custom_domain_lookup
 
       attr_reader :passphrase, :secret_value, :kind, :ttl, :recipient, :recipient_safe, :greenlighted, :receipt, :secret, :share_domain, :custom_domain, :payload, :default_expiration
 
@@ -74,7 +79,6 @@ module V1::Logic
         # (V2/V3 use a nested 'secret' namespace; V1 does not.)
         @payload = params || {}
         raise_form_error 'Incorrect payload format' if payload.is_a?(String)
-        process_ttl
         process_secret
         process_passphrase
         process_recipient
@@ -84,12 +88,11 @@ module V1::Logic
       def raise_concerns
         raise_form_error 'Unknown type of secret' if kind.nil?
         validate_secret_size
-        validate_recipient
-        validate_share_domain
-        validate_passphrase
+        validate_sharing_controls
       end
 
       def process
+        validate_sharing_controls unless @sharing_controls_checked
         create_secret_pair
         handle_success
       end
@@ -121,47 +124,33 @@ module V1::Logic
       end
 
       def redirect_uri
-        ['/receipt/', receipt.key].join
+        ['/receipt/', receipt.identifier].join
       end
 
       protected
 
-      def process_ttl
+      def process_ttl(policy = Onetime::SecretSharingPolicy.new)
         @ttl = payload.fetch('ttl', nil)
 
         # Config resolution chain:
         #   1. OT::Config.after_load deep-merges DEFAULTS into loaded YAML
         #   2. YAML nil values are preserved as DEFAULTS (deep_merge skips nil)
-        #   3. This dig reads the merged result — DEFAULTS wins when YAML is nil
+        #   3. This get reads the merged result — DEFAULTS wins when YAML is nil
         #
-        # The inline fallback hash below only triggers if the entire
-        # site.secret_options key is absent (should not happen after after_load).
+        # Config.after_load guarantees default_ttl (Config::DEFAULTS); the
+        # fallback covers a config built without it.
         #
         # V1-specific TTL bounds [#2621]:
         #   min = V1_MIN_TTL (60s), max = V1_MAX_TTL (30 days)
         # These preserve v0.23.4 behavior. The config values are used for
         # default_ttl only; bounds are V1-specific constants.
-        secret_options = OT.conf.dig('site', 'secret_options') || {
-          'default_ttl' => 7.days,
-          'ttl_options' => [30.minutes, 2.hours, 1.day, 7.days],
-        }
-        default_ttl    = secret_options['default_ttl']
+        default_ttl = OT.conf.get('site.secret_options.default_ttl', 7.days)
 
         # V1 uses its own TTL bounds, not the config's ttl_options min/max.
         # This preserves v0.23.4 behavior where 60s was the minimum.
-        min_ttl = V1_MIN_TTL
         max_ttl = V1_MAX_TTL
 
-        # TTL ceiling dispatch — mirrors V2's three-way structure (#4172).
-        #
-        # 1. auth_org present (V1 specs that inject one): plan limit
-        # 2. guest caller: request-host policy (canonical 7d default; custom 14/30d)
-        # 3. authenticated without OrganizationContext: resolve via billing/org lookup
-        #
-        # Before #4172 the anonymous case fell through to resolve_ttl_limit,
-        # which returned the bare V1_MAX_TTL (30 days) when billing was
-        # disabled — 4× wider than the configured anonymous ceiling.
-        caller_max = if respond_to?(:auth_org) && auth_org.respond_to?(:limit_for)
+        caller_max = if auth_org
                        org_limit = auth_org.limit_for('secret_lifetime')
                        org_limit.positive? ? org_limit : max_ttl
                      elsif cust.nil? || cust.anonymous?
@@ -183,7 +172,7 @@ module V1::Logic
         # 30 days rather than rejected for missing entitlements.
         # caller_max may be lower than max_ttl, so use the stricter ceiling.
         effective_max_ttl = [max_ttl, caller_max].min
-        @ttl              = ttl.clamp(min_ttl, effective_max_ttl)
+        @ttl              = policy.clamp_ttl(ttl, ceiling: effective_max_ttl)
 
         # Entitlement gate: requests beyond free tier TTL require extended_default_expiration.
         # Checked after clamping so the effective (clamped) value is evaluated.
@@ -191,7 +180,7 @@ module V1::Logic
         # membership context for the ADR-012 membership check), so raise directly
         # with the same upgrade-path shape the shared helper produces.
         free_ttl = Onetime::Models::Features::WithEntitlements::DEFAULT_FREE_TTL
-        if ttl > free_ttl && respond_to?(:auth_org) && auth_org && !auth_org.can?('extended_default_expiration')
+        if ttl > free_ttl && auth_org && !auth_org.can?('extended_default_expiration')
           current_plan = auth_org.planid
           upgrade_to   = if defined?(Billing::PlanHelpers)
                            Billing::PlanHelpers.upgrade_path_for('extended_default_expiration', current_plan)
@@ -214,17 +203,25 @@ module V1::Logic
       end
 
       def process_passphrase
+        unless payload['passphrase'].nil? || payload['passphrase'].is_a?(String) || payload['passphrase'].is_a?(Numeric)
+          raise_form_error 'Incorrect payload format', field: :passphrase
+        end
         @passphrase = payload['passphrase'].to_s
       end
 
       # Sanitizes but does not validate as an email address.
       def process_recipient
         payload['recipient'] = [payload['recipient']].flatten.compact.uniq # force a list
+        # One recipient per request. A legacy list contributes its first
+        # non-empty sanitized address; the rest are ignored.
         @recipient           = payload['recipient'].collect do |email_address|
           next if email_address.to_s.empty?
 
-          sanitize_email(email_address)
-        end.compact.uniq
+          # Skip entries that are empty only after sanitizing (whitespace,
+          # markup) so they cannot become the chosen first recipient.
+          sanitized = sanitize_email(email_address)
+          sanitized unless sanitized.to_s.empty?
+        end.compact.uniq.first(1)
         @recipient_safe      = recipient.collect { |r| OT::Utils.obscure_email(r) }
       end
 
@@ -273,6 +270,7 @@ module V1::Logic
         return if recipient.empty?
 
         raise_form_error 'An account is required to send emails.' if cust.nil? || cust.anonymous?
+        validate_recipient_policy
         recipient.each do |recip|
           # Use Truemail validation (same as rest of application) rather
           # than regex-only v1_valid_email?. This is a security improvement
@@ -359,27 +357,25 @@ module V1::Logic
       def validate_passphrase
         # V1 passphrase validation [#2758]
         #
-        # When the operator sets minimum_length in config, V1 now enforces it.
-        # When unset (nil), no minimum is enforced — preserving backward
-        # compatibility for callers sending short passphrases.
-        passphrase_config = OT.conf.dig('site', 'secret_options', 'passphrase') || {}
-
+        # V1 enforces the configured minimum_length: 4 unless the operator
+        # changes it, and 0 turns the check off. See passphrase_min_length.
         # Check if passphrase is required (defaults to false for V1 compat)
-        if passphrase_config['required'] && passphrase.to_s.empty?
-          raise_form_error 'A passphrase is required for all secrets'
+        if (@sharing_policy || Onetime::SecretSharingPolicy.new).passphrase_required? && passphrase.to_s.match?(/\A[[:space:]]*\z/)
+          raise_form_error 'A passphrase is required for all secrets', field: 'passphrase',
+            error_key: 'api.secrets.errors.passphrase_required'
         end
 
         # Skip further validation if no passphrase provided
         return if passphrase.to_s.empty?
 
-        # Config-driven minimum length; nil means no enforcement
+        # Config-driven minimum length; 0 means no enforcement
         min_length = self.class.passphrase_min_length
         if min_length && passphrase.length < min_length
           raise_form_error "Passphrase must be at least #{min_length} characters long"
         end
 
         # Validate maximum length (shared with all versions)
-        max_length = passphrase_config['maximum_length']
+        max_length = OT.conf.get('site.secret_options.passphrase.maximum_length', nil)
         if max_length && passphrase.length > max_length
           raise_form_error "Passphrase must be no more than #{max_length} characters long"
         end
@@ -390,66 +386,12 @@ module V1::Logic
 
       private
 
-      # Resolve max TTL for an authenticated caller without OrganizationContext.
-      #
-      # Only reached for authenticated users — anonymous callers are dispatched
-      # to anonymous_max_ttl by the three-way split in process_ttl (#4172).
-      #
-      # Looks up the customer's organization to check plan-based limits.
-      # Billing-disabled (self-hosted) deployments get config_max (30 days).
-      #
-      # Codeflow for organization_instances (Familia participates_in):
-      #   1. Customer.participates_in :Organization, :members (customer.rb:116)
-      #      generates cust.organization_instances, organization_ids, organization?, etc.
-      #   2. organization_instances calls participating_ids_for_target(Organization)
-      #      which scans the customer's `participations` Redis set (all relationship
-      #      types: orgs, domains, etc.), filtering by the "organization" key prefix.
-      #   3. Matching IDs are passed to Organization.load_multi(ids) — one HGETALL
-      #      per org — and the result is already an Array (compact'd).
-      #   4. .to_a is therefore a no-op (load_multi returns Array). Kept for
-      #      defensive clarity but has zero cost.
-      #   5. .first picks the first org. Typical customer has exactly 1 org
-      #      (created on signup), so the scan + load is ~1 set read + 1 HGETALL.
-      #
-      # Lighter alternative if needed: Organization.load(cust.organization_ids.first)
-      # skips loading all org objects. Not worth the change at current scale.
-      #
-      # @param config_max [Integer] Fallback from config ttl_options.max
-      # @return [Integer] Maximum TTL in seconds
+      # An authenticated API v1 account can predate organization workspaces.
       def resolve_ttl_limit(config_max)
-        billing_enabled = begin
-          Onetime::BillingConfig.instance.enabled?
-        rescue StandardError
-          false
-        end
+        return config_max unless Onetime::BillingConfig.instance.enabled?
 
-        # Billing disabled (self-hosted): fail-open at config max
-        return config_max unless billing_enabled
-
-        # Authenticated: look up customer's org for plan-based limit
-        resolved_org = cust.organization_instances.to_a.first
-        if resolved_org.respond_to?(:limit_for)
-          org_limit = resolved_org.limit_for('secret_lifetime')
-          return org_limit.positive? ? [org_limit, config_max].min : config_max
-        end
-
-        # No org found (edge case): fall back to free tier limit
         free_max = Onetime::Organization.free_tier_limits['secret_lifetime.max']
-        free_max.positive? ? free_max : config_max
-      rescue StandardError => ex
-        OT.ld "[BaseSecretAction] TTL limit resolution failed: #{ex.message}"
-        config_max
-      end
-
-      # V1 keeps its frozen 30-day outer bound, but shares the request-boundary
-      # distinction with V2/V3: canonical guests use TTL_MAX_ANONYMOUS, while a
-      # guest on a custom host uses the domain owner's organization plan.
-      def anonymous_max_ttl(config_max)
-        Onetime::SecretLifetimePolicy.guest_ceiling(
-          config_max: config_max,
-          domain_strategy: domain_strategy,
-          display_domain: display_domain,
-        )
+        free_max.positive? ? [config_max, free_max].min : config_max
       end
 
       # Creates the receipt/secret pair using the modern Metadata.spawn_pair API.
@@ -458,10 +400,31 @@ module V1::Logic
       # The legacy custid field stored email addresses; owner_id stores objid.
       # See: Onetime::Receipt.spawn_pair in lib/onetime/models/receipt.rb
       #
+      # The receipt is stamped with the organization and custom domain the
+      # same way the v2/v3 path stamps it, so a v1 secret's events (created,
+      # viewed, revealed, burned, expired) reach the organization's Secret
+      # Activity trail. Keep logically parallel with the V2 implementation.
       def create_secret_pair
+        # Load the scope records before the commit opens: reads inside
+        # spawn_pair's transaction return futures, not values.
+        # Resolved once and kept: record_created_activity runs after the
+        # commit and must not repeat the load, whose failure would then fail
+        # a creation that has already been stored.
+        @receipt_org  = receipt_organization
+        org           = @receipt_org
+        domain_record = receipt_custom_domain
+
         @receipt, @secret = Onetime::Receipt.spawn_pair(
-          cust&.objid, ttl, secret_value, passphrase: passphrase, domain: share_domain, kind: kind
-        )
+          cust&.objid, ttl, secret_value,
+          passphrase: passphrase,
+          domain: share_domain,
+          kind: kind,
+          org_id: org&.objid,
+          domain_id: domain_record&.objid,
+          domain_org_id: domain_record&.org_id
+        ) do |pending_receipt|
+          index_receipt(pending_receipt, org, domain_record)
+        end
 
         @greenlighted = receipt.valid? && secret.valid?
       end
@@ -470,16 +433,80 @@ module V1::Logic
         return raise_form_error 'Could not store your secret' unless greenlighted
 
         update_stats
+        record_created_activity
         send_email_to_recipient
       end
 
+      # Required registrations, queued inside the spawn_pair commit so the
+      # pair never exists without them. Same rules as V2: the domain index
+      # applies to guests too; the owner's receipt list and the organization
+      # index apply to authenticated creators.
+      def index_receipt(pending_receipt, org, domain_record)
+        pending_receipt.add_to_custom_domain_receipts(domain_record) if domain_record
+        return if anonymous_creator?
+
+        cust.add_receipt pending_receipt
+        pending_receipt.add_to_organization_receipts(org) if org
+      end
+
+      # The organization the receipt is stamped with: the authenticated
+      # creator's context (auth_org, set by V1::ControllerBase from the
+      # OrganizationLoader), or for a guest the organization that owns the
+      # custom domain the secret is shared on. A guest on the canonical host or
+      # a link-pool host has none.
+      def receipt_organization
+        return guest_receipt_organization if anonymous_creator?
+
+        auth_org
+      end
+
+      # The organization owning the custom domain a guest shares on, or nil.
+      # An archived organization can still own its domains
+      # (Organization#archive! leaves them attached), so it is skipped here
+      # as OrganizationLoader skips it for members.
+      def guest_receipt_organization
+        org = receipt_custom_domain&.primary_organization
+        org unless org.nil? || org.archived?
+      end
+
+      # The registered custom domain the secret is shared on, or nil for the
+      # canonical host or a link-pool host (set by validate_domain_access).
+      def receipt_custom_domain
+        @selected_sharing_domain
+      end
+
+      def anonymous_creator?
+        cust.nil? || cust.anonymous?
+      end
+
       def update_stats
-        unless cust.nil? || cust.anonymous?
-          cust.add_receipt receipt
-          cust.increment_field :secrets_created # cust.secrets_created.increment
+        # Best-effort, as in V2: a failing counter must not stop the link
+        # from returning or the 'created' event from recording.
+        unless anonymous_creator?
+          Onetime::Receipt.creation_followup(:customer_stats, receipt) do
+            cust.increment_field :secrets_created
+          end
         end
         # TODO:
         # Onetime::Customer.global.increment_field :secrets_created # Customer.secrets_created.increment
+      end
+
+      # The organization trail's 'created' event. Best-effort: a failure is
+      # logged by creation_followup and never fails a committed creation.
+      # Mirrors V2 BaseSecretAction#record_created_activity.
+      def record_created_activity
+        org = @receipt_org
+        return unless org
+
+        actor_attrs = if anonymous_creator?
+                        { 'actor' => 'anonymous' }
+                      else
+                        { 'actor' => 'creator', 'actor_id' => cust.objid }
+                      end
+
+        Onetime::Receipt.creation_followup(:created_activity, receipt) do
+          receipt.record_org_secret_activity_event('created', organization: org, **actor_attrs)
+        end
       end
 
       def send_email_to_recipient
@@ -512,7 +539,7 @@ module V1::Logic
 
         # e.g. dbkey -> customdomain:display_domain_index -> hash -> key: value
         # where key is the domain and value is the domainid
-        domain_record = Onetime::CustomDomain.from_display_domain(domain)
+        domain_record = sharing_domain_record(domain)
         raise_form_error "Unknown domain: #{domain}" if domain_record.nil?
 
         # Resolve the anonymous-creation gate once and pass it to
@@ -520,7 +547,10 @@ module V1::Logic
         # share a single HomepageConfig read instead of two (#3631). Not memoized
         # on the domain instance: an instance cache goes stale after an in-request
         # HomepageConfig write, which is why the model predicate stays read-through.
-        allow_public = domain_record.allow_public_secret_creation?
+        # ip_match (the request's env['otto.ip_match'] closure, via strategy
+        # metadata) lets a homepage with network rules judge the caller's
+        # network; domains without rules ignore it.
+        allow_public = domain_record.allow_public_secret_creation?(ip_match: ip_match)
 
         OT.ld <<~DEBUG
           [BaseSecretAction]
@@ -534,6 +564,7 @@ module V1::Logic
 
         validate_domain_permissions(domain_record, allow_public)
         validate_domain_verification(domain_record)
+        @selected_sharing_domain = domain_record
       end
 
       # Whether the requested domain is a member of the operator link pool
@@ -603,11 +634,16 @@ module V1::Logic
       #   on and the domain is not yet verified
       def validate_domain_verification(domain_record)
         served   = domain_record.served_as_tenant?
-        required = OT.conf.dig('features', 'domains', 'require_verified').to_s == 'true'
+        required = OT.conf.get('features.domains.require_verified').to_s == 'true'
         return if served && (!required || domain_record.verified.to_s == 'true')
 
         OT.li "[validate_domain_verif]: #{share_domain} unverified [#{cust&.custid}]"
         raise_form_error "Custom domain is not verified: #{share_domain}"
+      end
+
+      def deny_authenticated_domain
+        OT.li "[validate_domain_perm]: #{share_domain} non-member [#{cust.custid}]"
+        raise_form_error "You do not have permission to use domain: #{share_domain}"
       end
 
       # Validates domain permissions based on context and configuration.
@@ -632,10 +668,7 @@ module V1::Logic
         return if domain_record.accessible_by?(@cust)
 
         # Authenticated non-member: permission denied regardless of toggle.
-        unless cust.nil? || cust.anonymous?
-          OT.li "[validate_domain_perm]: #{share_domain} non-member [#{cust.custid}]"
-          raise_form_error "You do not have permission to use domain: #{share_domain}"
-        end
+        deny_authenticated_domain unless cust.nil? || cust.anonymous?
 
         # Anonymous on a custom domain: gated by the Homepage Secrets toggle
         # AND the homepage secrets_mode — 'incoming' mode does not authorize
@@ -644,7 +677,7 @@ module V1::Logic
           # Reuse the caller-resolved gate when present; recompute only for
           # direct callers that pass just the record. Guard on nil since false
           # is a valid pre-resolved value.
-          allow_public = domain_record.allow_public_secret_creation? if allow_public.nil?
+          allow_public = domain_record.allow_public_secret_creation?(ip_match: ip_match) if allow_public.nil?
           return if allow_public
 
           raise_form_error "Public sharing disabled for domain: #{share_domain}"

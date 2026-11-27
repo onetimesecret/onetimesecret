@@ -92,7 +92,7 @@ module AccountAPI
         def authorized?
           return false unless sess.respond_to?(:[])
 
-          @marker = Onetime::SessionImpersonation.active(sess)
+          @marker = Onetime::Session::Impersonation.active(sess)
           return false unless marker
 
           external_id = sess['external_id'].to_s
@@ -101,7 +101,7 @@ module AccountAPI
           @principal = Onetime::Customer.load_by_extid_or_email(external_id)
           return false unless principal
 
-          principal.role?('colonel') && principal.verified?
+          principal.role?('colonel') && principal.mailbox_verified?
         end
       end
     end

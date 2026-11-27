@@ -1,0 +1,125 @@
+// Renovate runs from a pipeline schedule in the private project
+// onetimesecret/renovate-runner (.gitlab/renovate-runner.gitlab-ci.yml). That
+// job reads this file from develop and passes it as Renovate's global config,
+// and Renovate ignores repository config files (requireConfig: ignored). A
+// change here takes effect on the first run after it merges into develop.
+{
+  $schema: 'https://docs.renovatebot.com/renovate-schema.json',
+
+  // Core presets
+  extends: [
+    'config:recommended',
+    'docker:pinDigests',
+    'helpers:pinGitHubActionDigests',
+    ':pinDevDependencies',
+    ':pinDependencies',
+  ],
+
+  // Merge requests target develop, where changes are merged; main receives
+  // develop through promotions.
+  baseBranchPatterns: ['develop'],
+
+  // Update control
+  minimumReleaseAge: '14 days',
+  separateMinorPatch: false,
+  separateMultipleMajor: true,
+  separateMultipleMinor: false,
+  recreateWhen: 'auto',
+  rebaseWhen: 'auto',
+
+  // Security settings
+  // Renovate reads GitHub's vulnerability alerts only on GitHub. On GitLab the
+  // alerts come from the OSV database, for direct dependencies; the settings
+  // in vulnerabilityAlerts apply to the merge requests they open.
+  osvVulnerabilityAlerts: true,
+  vulnerabilityAlerts: {
+    labels: ['security'],
+    assignees: ['delano'],
+    schedule: 'at any time',
+  },
+
+  // PR management
+  // The flat dependencyDashboard* options: the object form needs Renovate
+  // 44.232.0 or later, and the runner's image is older (the 14-day release
+  // age applies to it too). Later versions migrate the flat options.
+  dependencyDashboard: true,
+  dependencyDashboardAutoclose: true,
+  dependencyDashboardLabels: ['auto-update', 'dependencies'],
+  prCreation: 'immediate',
+  prConcurrentLimit: 10,
+  prHourlyLimit: 10,
+  labels: ['auto-update'],
+  assignees: ['delano'],
+  reviewers: [],
+
+  // Branch settings
+  branchPrefix: 'deps/',
+  branchNameStrict: true,
+  pruneStaleBranches: true,
+
+  // Automerge is off: a person merges every update. Only Maintainers may
+  // merge into develop, and the Renovate service account has the Developer
+  // role. Turning automerge on means giving that account merge rights on
+  // develop.
+  automerge: false,
+
+  // Package-specific rules
+  packageRules: [
+    {
+      // brace-expansion is dev-only and transitive (three minimatch majors:
+      // minimatch@3 from eslint 9, @9 from glob@10/editorconfig, @10 from
+      // typescript-estree/glob@13). Renovate cannot express that — it proposes a
+      // single flat version, and for CVE-2026-14257 it proposed v5, whose CJS
+      // build exports `{expand, ...}` rather than a callable and so breaks
+      // minimatch@3/9 at require() time. Patched floors are pinned per major
+      // line in pnpm-workspace.yaml `overrides:`; see the comments there.
+      matchPackageNames: ['brace-expansion'],
+      enabled: false,
+    },
+    {
+      matchPackageNames: ['encryptor'],
+      recreateWhen: 'never',
+    },
+    {
+      matchPackageNames: ['rack'],
+      recreateWhen: 'never',
+    },
+    {
+      matchDatasources: ['docker'],
+      matchPackageNames: ['ghcr.io/onetimesecret/onetimesecret'],
+      enabled: false,
+    },
+    {
+      matchPackageNames: ['/^@types//'],
+      groupName: 'TypeScript type definitions',
+      groupSlug: 'types-updates',
+    },
+  ],
+
+  // Bump the translation-rules DATA ref (TRANSLATION_RULES_REF) in both derive
+  // gates to the latest vX.Y.Z release tag:
+  //   - resolved-derive-gate.yml (authority freshness/integrity)
+  //   - validate-register.yml    (cross-locale content register lint)
+  // This is the human-readable tag the derive action resolves at run time — a
+  // bare tag string, not a digest. The separate `uses:` action digest (the code
+  // that runs) is pinned to a SHA and bumped by the built-in github-actions
+  // manager (helpers:pinGitHubActionDigests). Two independent axes that normally
+  // land on the same release.
+  customManagers: [
+    {
+      customType: 'regex',
+      managerFilePatterns: ['/^\\.github/workflows/(resolved-derive-gate|validate-register)\\.yml$/'],
+      matchStrings: [
+        // Optional quotes tolerated: the workflows emit the bare form
+        // (TRANSLATION_RULES_REF: v0.1.1), but a quoted value ('v0.1.1' or
+        // "v0.1.1") must still match so auto-bumps don't silently stop.
+        'TRANSLATION_RULES_REF:\\s+["\']?(?<currentValue>v\\d+\\.\\d+\\.\\d+)["\']?',
+      ],
+      depNameTemplate: 'onetimesecret/translation-rules',
+      datasourceTemplate: 'github-tags',
+    },
+  ],
+
+  // Additional settings
+  forkProcessing: 'enabled',
+}

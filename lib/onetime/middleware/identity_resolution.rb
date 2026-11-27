@@ -2,6 +2,8 @@
 #
 # frozen_string_literal: true
 
+require 'onetime/utils/client_ip'
+
 require 'logger'
 require 'rack/request'
 
@@ -32,7 +34,7 @@ module Onetime
     #
     # This is a convenience cache for read paths, not the identity that
     # authorizes a request. The authoritative resolution — including the
-    # colonel-impersonation overlay (Onetime::SessionImpersonation.resolve) —
+    # colonel-impersonation overlay (Onetime::Session::Impersonation.resolve) —
     # happens in the auth strategies, which is what populates
     # `strategy_result.user` and therefore `Onetime::Logic::Base#cust`.
     # `env['identity.resolved']` deliberately stays the PRINCIPAL during an
@@ -41,13 +43,13 @@ module Onetime
     #
     # ### Session lifetime is not decided here
     #
-    # This runs after Onetime::Session, which has already ended any session
+    # This runs after Onetime::Session::RackStore, which has already ended any session
     # past its absolute deadline (a remember-me stamp, or the lifetime
     # deadline after `authenticated_at`) and holds every other session to
     # the rolling inactivity lifetime through the blob's TTL. A session that
     # reaches this middleware is therefore live, and it is resolved as such
     # without a second age check. `metadata[:expires_at]` reports the
-    # session's absolute deadline ({Onetime::Session.absolute_deadline}),
+    # session's absolute deadline ({Onetime::Session::RackStore.absolute_deadline}),
     # and is nil for a session that has none (a rolling default session).
     #
     # ### Performance Optimization
@@ -147,7 +149,7 @@ module Onetime
               account_id: session['account_id'],
               auth_method: 'full',
               authenticated_at: session['authenticated_at'],
-              expires_at: Onetime::Session.absolute_deadline(session),
+              expires_at: Onetime::Session::RackStore.absolute_deadline(session),
             },
           }
       rescue StandardError => ex
@@ -205,15 +207,15 @@ module Onetime
             external_id: session['external_id'],
             email: session['email'],
             session_id: session.id&.private_id,
-            expires_at: Onetime::Session.absolute_deadline(session),
-            ip_address: session['ip_address'] || request.ip,
+            expires_at: Onetime::Session::RackStore.absolute_deadline(session),
+            ip_address: session['ip_address'] || Onetime::Utils::ClientIp.from_request(request),
           },
         }
       end
 
       def resolve_anonymous_identity(request, _env)
         logger.debug '[IdentityResolution] Resolved anonymous identity',
-          ip: request.ip,
+          ip: Onetime::Utils::ClientIp.from_request(request),
           path: request.path_info
 
         {
@@ -221,7 +223,7 @@ module Onetime
           source: 'anonymous',
           authenticated: false,
           metadata: {
-            ip_address: request.ip,
+            ip_address: Onetime::Utils::ClientIp.from_request(request),
             user_agent: request.user_agent,
           },
         }
@@ -260,7 +262,7 @@ module Onetime
         # This would make an HTTP request to the Advanced service
         # For now, return a placeholder structure
 
-        service_url = external_auth_config['service_url']
+        service_url = OT.conf.get('site.authentication.external.service_url', nil)
         return nil unless service_url
 
         # TODO: Implement actual HTTP call to auth service
@@ -301,18 +303,7 @@ module Onetime
       end
 
       def external_auth_enabled?
-        config = external_auth_config
-        config && config['enabled'] == true
-      end
-
-      def external_auth_config
-        return @external_auth_config if defined?(@external_auth_config)
-
-        @external_auth_config = if defined?(OT) && OT.respond_to?(:conf)
-          OT.conf.dig('site', 'authentication', 'external') || {}
-        else
-          {}
-        end
+        OT.conf.get('site.authentication.external.enabled', nil) == true
       end
 
       def no_identity

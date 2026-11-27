@@ -11,7 +11,7 @@ against the auth database:
 ```bash
 bin/ots customers doctor <email|extid>
 # [HIGH] SSO-provisioned customer is unverified while its auth account is
-#        Verified (system roles are gated on verified?)
+#        Verified (system roles require mailbox_verified?)
 ```
 
 `bin/ots customers show <email>` shows the Redis side: `role: colonel` next to
@@ -24,8 +24,8 @@ Before v0.26.5 (#3973), the OmniAuth JIT signup path created the Rodauth
 and nothing later reconciled the two — `after_verify_account` only fires in the
 email-verification flow, which an SSO user never enters. System roles are
 checked by `has_system_role?` (`lib/onetime/application/authorization_policies.rb`),
-which tests `verified?` before it reads the role, so the role was granted but
-never effective.
+which tests `mailbox_verified?` before it reads the role, and an unverified
+account never satisfies it, so the role was granted but never effective.
 
 v0.26.5 verifies SSO customers at creation. Customers provisioned via SSO on an
 earlier version stay unverified until repaired.
@@ -48,6 +48,11 @@ repair mirrors that stored fact onto the Customer and writes Redis only; it
 never touches the auth database. An existing `verified_by` is preserved; a
 record with none is stamped `sso`. One `ColonelAuditEvent` per repaired customer.
 
+An `sso` stamp is not mailbox proof, so a repaired record stamped `sso` still
+cannot use a system role. Once you have confirmed the address, run
+`bin/ots customers verify <email>` (or verify it in the colonel admin); see
+[per-install-sso.md](../authentication/per-install-sso.md).
+
 ## What the doctor will not repair
 
 - **Verification was withheld on purpose.** When the JIT hook deliberately left
@@ -66,8 +71,22 @@ record with none is stamped `sso`. One `ColonelAuditEvent` per repaired customer
   Once the address is confirmed, verify via the colonel admin page or
   `bin/ots customers verify <email>`. The hold stays on the record as history.
 
+- **A customer recreated at login without provenance.** When login finds an
+  auth account but no Customer, it recreates one (`provisioning_origin:
+  login_recovery`). If it cannot read the auth state it needs, it creates the
+  record unverified and logs `customer_recreate_provenance_failed`. The auth
+  account stays Verified, so the user is never asked to verify again. The
+  doctor reports this as `recovered_customer_unverified` at MEDIUM and never
+  repairs it. Confirm the address, then verify by hand as above.
+
 ## What the doctor will not catch
 
+- **The IdP withheld verification at sign-in.** When the identity provider
+  asserted `email_verified: false` (or the claim could not be read), the JIT
+  hook leaves the customer unverified on purpose and records the reason in
+  `verification_hold`. The doctor reports such a record at MEDIUM but never
+  auto-repairs it, even with `--repair`. Confirm the address with the IdP, then
+  verify by hand via the colonel admin page or `bin/ots customers verify`.
 - **Simple auth mode, or auth database unreachable.** The check is skipped
   silently and the customer reports healthy. If a full-mode sweep is quieter
   than expected, confirm the auth DB is up (`diagnose` reports
@@ -78,5 +97,5 @@ record with none is stamped `sso`. One `ColonelAuditEvent` per repaired customer
 
   ```bash
   bin/ots customers role reconcile            # dry-run report
-  bin/ots customers role reconcile --apply    # confirm, then repair the index
+  bin/ots customers role reconcile --apply    # repair the index (no prompt)
   ```

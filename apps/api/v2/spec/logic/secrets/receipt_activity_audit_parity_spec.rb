@@ -37,7 +37,7 @@ RSpec.describe 'ListReceipts(scope: :org) / ListSecretActivity audit-gate parity
       extid: 'ext-cust-parity-123',
       email: 'admin@example.com',
       anonymous?: false,
-      verified?: true,
+      account_verified?: true, mailbox_verified?: true,
       role: 'customer',
       role?: false,
       planid: 'identity_plus_v1',
@@ -83,7 +83,7 @@ RSpec.describe 'ListReceipts(scope: :org) / ListSecretActivity audit-gate parity
     organizations['audit_logs_enabled'] = value
     features['organizations']           = organizations
     conf['features']                    = features
-    allow(OT).to receive(:conf).and_return(conf)
+    allow(OT).to receive(:conf).and_return(OT::Config.wrap(conf))
   end
 
   # :allowed, or :denied. Denial shape (FormError < Problem vs

@@ -16,7 +16,8 @@ require_relative '../../support/test_logic'
 require 'api/incoming/logic/incoming'
 
 
-OT.boot! :test, false
+# Secret creation needs the encryption keys installed by ConfigureFamilia.
+OT.boot! :test
 
 @email = "tryouts+incoming+#{Familia.now.to_i}@onetimesecret.com"
 @cust = Onetime::Customer.create!(email: @email)
@@ -103,7 +104,7 @@ end
 
 # Get the actual hashed recipient from the config (for use in tests)
 # Note: public_recipients returns hashes with string keys ('digest', 'display_name')
-site_secret = OT.conf.dig('site', 'secret')
+site_secret = OT.conf.get('site.secret')
 @v3_recipient_hash = @v3_incoming_config.public_recipients.first['digest']
 
 ## Incoming::Logic::GetConfig class exists
@@ -202,7 +203,7 @@ result[:config][:recipients].first['digest']
 
 ## CreateIncomingSecret rejects content longer than the configured maximum
 enable_incoming_feature(@test_recipient_hash, @test_recipient_email)
-max_len = OT.conf.dig('site', 'secret_options', 'content', 'maximum_length')
+max_len = OT.conf.get('site.secret_options.content.maximum_length')
 begin
   logic = Incoming::Logic::CreateIncomingSecret.new(@strategy_result, {
     'secret' => {
@@ -221,7 +222,7 @@ end
 
 ## CreateIncomingSecret accepts content exactly at the configured maximum
 enable_incoming_feature(@test_recipient_hash, @test_recipient_email)
-max_len = OT.conf.dig('site', 'secret_options', 'content', 'maximum_length')
+max_len = OT.conf.get('site.secret_options.content.maximum_length')
 logic = Incoming::Logic::CreateIncomingSecret.new(@strategy_result, {
   'secret' => {
     'memo' => 'Test memo',
@@ -511,37 +512,33 @@ logic.process
 logic.greenlighted
 #=> true
 
-## CreateIncomingSecret raises FormError when spawn_pair produces invalid objects
-# Verify the greenlighted guard fires before stats/notification by simulating
-# a failed spawn via temporary monkey-patching.
+## CreateIncomingSecret propagates a creation failure before stats or notification
+# spawn_pair raises Onetime::SecretCreationFailed unless its commit is
+# confirmed. Simulated on this logic instance only, so no process-wide
+# method is replaced.
 enable_incoming_feature(@test_recipient_hash, @test_recipient_email)
-@_spawn_pair_original = Onetime::Receipt.method(:spawn_pair)
-begin
-  # Replace spawn_pair with one that returns unsaved (invalid) objects
-  Onetime::Receipt.define_singleton_method(:spawn_pair) do |*_args, **_kwargs|
-    [Onetime::Receipt.new, Onetime::Secret.new]
-  end
-  logic = Incoming::Logic::CreateIncomingSecret.new(@strategy_result, {
-    'secret' => {
-      'memo' => 'Guard test',
-      'secret' => 'Secret for guard test',
-      'recipient' => @test_recipient_hash
-    }
-  })
-  logic.process_params
-  logic.raise_concerns
-  logic.process
-  false # should not reach here
-rescue OT::FormError => e
-  e.message.include?('Failed to create secret')
-ensure
-  # Restore original spawn_pair
-  spawn_pair_backup = @_spawn_pair_original
-  Onetime::Receipt.define_singleton_method(:spawn_pair) do |*args, **kwargs|
-    spawn_pair_backup.call(*args, **kwargs)
-  end
+logic = Incoming::Logic::CreateIncomingSecret.new(@strategy_result, {
+  'secret' => {
+    'memo' => 'Guard test',
+    'secret' => 'Secret for guard test',
+    'recipient' => @test_recipient_hash
+  }
+})
+followups = []
+logic.define_singleton_method(:create_and_encrypt_secret) do
+  raise Onetime::SecretCreationFailed.new(stage: :commit, persistence: :unconfirmed)
 end
-#=> true
+logic.define_singleton_method(:update_customer_stats) { followups << :stats }
+logic.define_singleton_method(:send_recipient_notification) { followups << :notification }
+logic.process_params
+logic.raise_concerns
+begin
+  logic.process
+  :no_error
+rescue Onetime::SecretCreationFailed => e
+  [e.persistence, logic.greenlighted, followups]
+end
+#=> [:unconfirmed, nil, []]
 
 ## anonymous_user? returns true for anonymous strategy in CreateIncomingSecret
 enable_incoming_feature(@test_recipient_hash, @test_recipient_email)

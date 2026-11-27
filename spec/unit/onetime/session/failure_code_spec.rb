@@ -11,8 +11,8 @@
 require 'spec_helper'
 require 'onetime/session/failure_code'
 
-RSpec.describe Onetime::SessionFailureCode do
-  let(:refusal_reasons) { Onetime::CustomerSessionEvaluator::REASONS - [:authenticated] }
+RSpec.describe Onetime::Session::FailureCode do
+  let(:refusal_reasons) { Onetime::Session::CustomerSessionEvaluator::REASONS - [:authenticated] }
   let(:credential_reasons) { described_class::CREDENTIAL_REASON_SCOPES.keys }
 
   it 'codes every evaluator refusal and every credential reason, and nothing else' do
@@ -53,7 +53,13 @@ RSpec.describe Onetime::SessionFailureCode do
   it 'scopes exactly the credential vocabulary as credential' do
     credential = described_class::CODES.select { |_r, e| e['code_scope'] == 'credential' }
     expect(credential.keys).to contain_exactly(
-      :invalid_credentials, :api_key_invalid, :suspended_credentials, :account_locked, :account_unverified,
+      :invalid_credentials,
+      :api_key_invalid,
+      :api_token_invalid,
+      :api_token_expired,
+      :suspended_credentials,
+      :account_locked,
+      :account_unverified,
     )
   end
 

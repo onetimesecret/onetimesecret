@@ -109,6 +109,7 @@ RSpec.describe 'Colonel API rate limiting (#4329)', type: :integration do
     cust          = Onetime::Customer.create!(email: "#{role}-#{SecureRandom.hex(6)}@example.com")
     cust.role     = role
     cust.verified = 'true'
+    cust.verified_by = 'email'
     cust.save
     cust
   end
@@ -123,7 +124,7 @@ RSpec.describe 'Colonel API rate limiting (#4329)', type: :integration do
       'external_id' => user.extid,
       'authenticated' => true,
       # #4409: hand-seeded sessions need the surface marker the login hooks record.
-      Onetime::SessionSurface::KEY => Onetime::SessionSurface::CANONICAL,
+      Onetime::Session::Surface::KEY => Onetime::Session::Surface::CANONICAL,
       'session_id' => SecureRandom.hex(16),
     }
   end

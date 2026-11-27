@@ -61,7 +61,7 @@ RSpec.describe V1::Logic::Secrets::BaseSecretAction do
     it 'sets default TTL when none provided' do
       subject.instance_variable_set(:@payload, {})
       subject.send(:process_ttl)
-      expect(subject.default_expiration).to eq(OT.conf.dig('site', 'secret_options', 'default_ttl'))
+      expect(subject.default_expiration).to eq(OT.conf.get('site.secret_options.default_ttl'))
       expect(subject.default_expiration).to eq(12.hours)
     end
 
@@ -131,27 +131,18 @@ RSpec.describe V1::Logic::Secrets::BaseSecretAction do
 end
 
 # ============================================================================
-# Config Path Bug Tests (TDD Red Phase)
+# Config path tests
 #
-# These tests demonstrate that process_ttl reads secret_options from the
-# WRONG config path. It does:
+# secret_options is nested under 'site' in config, and process_ttl reads
+# default_ttl there:
 #
-#   OT.conf.fetch('secret_options', { hardcoded fallback })
+#   OT.conf.get('site.secret_options.default_ttl', 7.days)
 #
-# But secret_options is nested under 'site' in config. The correct path
-# (used by validate_passphrase in the same file) is:
-#
-#   OT.conf.dig('site', 'secret_options')
-#
-# As a result, process_ttl ALWAYS uses the hardcoded fallback values:
-#   default_ttl: 604800 (7 days)
-#   ttl_options: [1800, 7200, 86400, 604800]
-#
-# Instead of the test config values (spec/config.test.yaml):
-#   default_ttl: 43200 (12 hours)
-#   ttl_options: [1800, 43200, 604800]
-#
-# These tests should FAIL against the current code and PASS after the fix.
+# A read of a root-level 'secret_options' key finds nothing, so process_ttl
+# would use the hardcoded fallback of 604800 (7 days). These tests check
+# that it uses the test config value (spec/config.test.yaml) of 43200
+# (12 hours) instead. V1 takes its TTL bounds from V1_MIN_TTL and
+# V1_MAX_TTL, not from ttl_options.
 # ============================================================================
 RSpec.describe 'V1 BaseSecretAction config path bug' do
   using Familia::Refinements::TimeLiterals
@@ -205,7 +196,7 @@ RSpec.describe 'V1 BaseSecretAction config path bug' do
   describe '#process_ttl config path' do
     it 'reads default_ttl from site.secret_options in config (43200), not the hardcoded fallback (604800)' do
       # Verify the config actually has the value we expect at the correct path
-      configured_default_ttl = OT.conf.dig('site', 'secret_options', 'default_ttl')
+      configured_default_ttl = OT.conf.get('site.secret_options.default_ttl')
       expect(configured_default_ttl).to eq(43_200), 'Precondition: config.test.yaml should define site.secret_options.default_ttl as 43200'
 
       # Now test that process_ttl actually uses that config value when no TTL is provided
@@ -213,9 +204,7 @@ RSpec.describe 'V1 BaseSecretAction config path bug' do
       subject.send(:process_ttl)
 
       expect(subject.default_expiration).to eq(43_200),
-        "Expected default_ttl=43200 from config, got #{subject.default_expiration}. " \
-        "Bug: process_ttl reads OT.conf.fetch('secret_options') (root level) " \
-        "instead of OT.conf.dig('site', 'secret_options')"
+        "Expected TTL 43200 (site.secret_options.default_ttl), got #{subject.default_expiration}"
     end
 
     it 'reads ttl_options from site.secret_options in config, not the hardcoded fallback' do
@@ -224,7 +213,7 @@ RSpec.describe 'V1 BaseSecretAction config path bug' do
       #
       # The hardcoded V1 fallback is [1800, 7200, 86400, 604800]
       # So the arrays differ in both values and length.
-      configured_options = OT.conf.dig('site', 'secret_options', 'ttl_options')
+      configured_options = OT.conf.get('site.secret_options.ttl_options')
       expect(configured_options).to be_an(Array), 'Precondition: after_load should parse ttl_options string into an array'
       expect(configured_options).to include(43_200), 'Precondition: ttl_options should include 43200'
 
@@ -242,8 +231,7 @@ RSpec.describe 'V1 BaseSecretAction config path bug' do
       subject.instance_variable_set(:@payload, {})
       subject.send(:process_ttl)
       expect(subject.default_expiration).to eq(43_200),
-        'Expected default from config ttl_options context (43200), ' \
-        "got #{subject.default_expiration}. This confirms the config path bug."
+        "Expected TTL 43200 (site.secret_options.default_ttl), got #{subject.default_expiration}"
     end
 
     it 'uses config default_ttl (43200) when TTL param is nil' do
@@ -251,8 +239,7 @@ RSpec.describe 'V1 BaseSecretAction config path bug' do
       subject.send(:process_ttl)
 
       expect(subject.default_expiration).to eq(43_200),
-        "Expected nil TTL to default to config's 43200, got #{subject.default_expiration}. " \
-        'Bug: falls through to hardcoded 604800 because it reads from wrong config path.'
+        "Expected nil TTL to default to config's 43200, got #{subject.default_expiration}"
     end
 
     it 'uses config default_ttl (43200) when TTL key is absent from payload' do
@@ -260,8 +247,7 @@ RSpec.describe 'V1 BaseSecretAction config path bug' do
       subject.send(:process_ttl)
 
       expect(subject.default_expiration).to eq(43_200),
-        "Expected absent TTL to default to config's 43200, got #{subject.default_expiration}. " \
-        'Bug: falls through to hardcoded 604800 because it reads from wrong config path.'
+        "Expected absent TTL to default to config's 43200, got #{subject.default_expiration}"
     end
   end
 end
@@ -296,31 +282,25 @@ end
 # hosts that never parsed). Keep in step with the V2 helper.
 module V1LinkPoolConfigHelper
   def with_link_domains(pool, canonical_host: 'onetimesecret.com', enabled: true)
-    domains       = OT.conf['features']['domains']
-    site          = OT.conf['site']
-    had_pool_key  = domains.key?('link_domains')
-    previous_pool = domains['link_domains']
-    previous_on   = domains['enabled']
-    previous_host = site['host']
+    domains       = OT.conf.get('features.domains')
+    saved_domains = domains.dup
+    saved_host    = OT.conf.get('site.host')
 
-    domains['link_domains'] = pool
-    domains['enabled']      = enabled
-    site['host']            = canonical_host
+    domains['link_domains']     = pool
+    domains['enabled']          = enabled
+    OT.conf.get('site')['host'] = canonical_host
     reload_domain_strategy!
     yield
   ensure
-    had_pool_key ? domains['link_domains'] = previous_pool : domains.delete('link_domains')
-    domains['enabled'] = previous_on
-    site['host']       = previous_host
+    domains.replace(saved_domains)
+    OT.conf.get('site')['host'] = saved_host
     reload_domain_strategy!
   end
 
   # Re-derives DomainStrategy's class state from the current OT.conf, the way
   # booting a Rack app would.
   def reload_domain_strategy!
-    Onetime::Middleware::DomainStrategy.initialize_from_config(
-      OT.conf.dig('features', 'domains') || {},
-    )
+    Onetime::Middleware::DomainStrategy.initialize_from_config
   end
 end
 

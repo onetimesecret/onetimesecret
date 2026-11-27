@@ -108,7 +108,7 @@ RSpec.describe V1::Controllers::Index, 'anonymous access paths' do
           email: custid,
           anonymous?: false,
           active?: true,
-          verified?: true,
+          account_verified?: true, mailbox_verified?: true,
           role: 'customer',
           locale: 'en',
           obscure_email: 'u***@example.com',
@@ -120,13 +120,13 @@ RSpec.describe V1::Controllers::Index, 'anonymous access paths' do
         encoded = Base64.strict_encode64("#{custid}:#{apitoken}")
         env['HTTP_AUTHORIZATION'] = "Basic #{encoded}"
 
-        allow(OT).to receive(:conf).and_return({
+        allow(OT).to receive(:conf).and_return(OT::Config.wrap({
           'site' => {
             'authentication' => { 'enabled' => true, 'signin' => true },
             'security' => { 'csp' => { 'enabled' => false } },
           },
           'development' => { 'enabled' => false },
-        })
+        }))
       end
 
       context 'when customer exists and apitoken matches' do
@@ -187,13 +187,13 @@ RSpec.describe V1::Controllers::Index, 'anonymous access paths' do
 
       context 'when authentication is disabled' do
         before do
-          allow(OT).to receive(:conf).and_return({
+          allow(OT).to receive(:conf).and_return(OT::Config.wrap({
             'site' => {
               'authentication' => { 'enabled' => false, 'signin' => false },
               'security' => { 'csp' => { 'enabled' => false } },
             },
             'development' => { 'enabled' => false },
-          })
+          }))
         end
 
         it 'returns disabled_response (404) instead of authenticating' do
@@ -238,6 +238,7 @@ RSpec.describe V1::Controllers::Index, 'anonymous access paths' do
         allow(V1::Logic::Secrets::ConcealSecret).to receive(:new).and_return(logic)
         allow(logic).to receive(:domain_strategy=)
         allow(logic).to receive(:display_domain=)
+        allow(logic).to receive(:ip_match=)
         allow(logic).to receive(:raise_concerns)
         allow(logic).to receive(:process)
         allow(logic).to receive(:secret).and_return(secret)
@@ -265,6 +266,7 @@ RSpec.describe V1::Controllers::Index, 'anonymous access paths' do
         allow(V1::Logic::Secrets::GenerateSecret).to receive(:new).and_return(logic)
         allow(logic).to receive(:domain_strategy=)
         allow(logic).to receive(:display_domain=)
+        allow(logic).to receive(:ip_match=)
         allow(logic).to receive(:raise_concerns)
         allow(logic).to receive(:process)
         allow(logic).to receive(:secret).and_return(secret)
@@ -293,6 +295,7 @@ RSpec.describe V1::Controllers::Index, 'anonymous access paths' do
         allow(V1::Logic::Secrets::ConcealSecret).to receive(:new).and_return(logic)
         allow(logic).to receive(:domain_strategy=)
         allow(logic).to receive(:display_domain=)
+        allow(logic).to receive(:ip_match=)
         allow(logic).to receive(:raise_concerns)
         allow(logic).to receive(:process)
         allow(logic).to receive(:secret).and_return(secret)
@@ -315,6 +318,7 @@ RSpec.describe V1::Controllers::Index, 'anonymous access paths' do
         allow(V1::Logic::Secrets::ShowSecret).to receive(:new).and_return(logic)
         allow(logic).to receive(:domain_strategy=)
         allow(logic).to receive(:display_domain=)
+        allow(logic).to receive(:ip_match=)
         allow(logic).to receive(:raise_concerns)
         allow(logic).to receive(:process)
         allow(logic).to receive(:show_secret).and_return(false)
@@ -340,6 +344,7 @@ RSpec.describe V1::Controllers::Index, 'anonymous access paths' do
         allow(V1::Logic::Secrets::ShowReceipt).to receive(:new).and_return(logic)
         allow(logic).to receive(:domain_strategy=)
         allow(logic).to receive(:display_domain=)
+        allow(logic).to receive(:ip_match=)
         allow(logic).to receive(:raise_concerns)
         allow(logic).to receive(:process)
         allow(logic).to receive(:show_secret).and_return(false)

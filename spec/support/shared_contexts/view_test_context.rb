@@ -27,9 +27,11 @@ RSpec.shared_context 'view_test_context' do
       'locales' => ['en'],
       'site' => {
         'host' => 'test.domain.com',
+        'ssl' => nil,
         'secret_options' => {
           'default_ttl' => 86_400,
-          'ttl_options' => [3600, 86_400]
+          'ttl_options' => [3600, 86_400],
+          'ttl_max_anonymous' => nil
         },
         'authentication' => {
           'enabled' => true,
@@ -55,7 +57,7 @@ RSpec.shared_context 'view_test_context' do
       'authenticated' => true,
       'authenticated_at' => Time.now.to_i,
       'awaiting_mfa' => false,
-      Onetime::SessionSurface::KEY => { 'kind' => 'canonical' },
+      Onetime::Session::Surface::KEY => { 'kind' => 'canonical' },
     }
   end
 
@@ -112,13 +114,14 @@ RSpec.shared_context 'view_test_context' do
 
     request = instance_double('Rack::Request')
     allow(request).to receive(:env).and_return(env)
+    allow(request).to receive(:path).and_return('/')
     allow(request).to receive(:nil?).and_return(false)
     allow(request).to receive(:session).and_return(session)
     request
   end
 
   before(:each) do
-    allow(OT).to receive(:conf).and_return(config)
+    allow(OT).to receive(:conf).and_return(OT::Config.wrap(config))
     allow(OT).to receive(:d9s_enabled).and_return(false)
     allow(OT).to receive(:default_locale).and_return('en')
     # Use block implementation instead of and_yield to avoid
@@ -127,7 +130,7 @@ RSpec.shared_context 'view_test_context' do
     allow(Onetime::Customer).to receive(:find_by_extid)
       .with('test@example.com')
       .and_return(customer)
-    allow(Onetime::ActiveSessionGate).to receive(:verdict)
+    allow(Onetime::Session::ActiveSessionGate).to receive(:verdict)
       .with(session, env: rack_request.env)
       .and_return(:skipped)
 
@@ -147,5 +150,9 @@ RSpec.shared_context 'view_test_context' do
     allow(I18n).to receive(:default_locale).and_return(:en)
     allow(I18n).to receive(:t).with('web.COMMON.description', anything).and_return('Test Description')
     allow(I18n).to receive(:t).with('web.COMMON.keywords', anything).and_return('test,keywords')
+    allow(I18n).to receive(:t).with('web.COMMON.secret_og_title', anything).and_return('Test OG Title')
+    allow(I18n).to receive(:t).with('web.COMMON.secret_og_description', anything).and_return('Test OG Description')
+    allow(I18n).to receive(:t).with('web.COMMON.receipt_og_title', anything).and_return('Test Receipt OG Title')
+    allow(I18n).to receive(:t).with('web.COMMON.receipt_og_description', anything).and_return('Test Receipt OG Description')
   end
 end

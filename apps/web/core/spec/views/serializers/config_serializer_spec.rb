@@ -132,7 +132,7 @@ RSpec.describe Core::Views::ConfigSerializer do
     # SigninConfig.global_auth_enabled (AUTH_ENABLED) before the credential
     # checks, and these examples exercise the credential/permission gates.
     allow(OT).to receive(:conf).and_return(
-      { 'site' => { 'authentication' => { 'enabled' => true } } }
+      OT::Config.wrap({ 'site' => { 'authentication' => { 'enabled' => true }, 'host' => nil, 'secret_options' => { 'ttl_max_anonymous' => nil } }, 'diagnostics' => nil })
     )
   end
 
@@ -182,6 +182,48 @@ RSpec.describe Core::Views::ConfigSerializer do
 
       it 'defaults below the free-tier ceiling' do
         expect(default_ceiling).to be < Onetime::Models::Features::WithEntitlements::DEFAULT_FREE_TTL
+      end
+
+      context 'when middleware supplied a tenant domain' do
+        let(:domain) { instance_double(Onetime::CustomDomain, objid: 'domain-id', org_id: 'host-org') }
+        let(:saved_policy) do
+          { 'max_ttl' => 600, 'passphrase_required' => true,
+            'recipient_email_mode' => 'restricted', 'recipient_email_domains' => ['example.test'] }
+        end
+        let(:owner_org) do
+          instance_double(Onetime::Organization, objid: 'host-org', extid: 'on-host', sharing_policy: saved_policy)
+        end
+
+        before do
+          allow(Onetime::Organization).to receive(:load).with('host-org').and_return(owner_org)
+          allow(owner_org).to receive(:limit_for).with('secret_lifetime').and_return(86_400)
+          allow(Onetime::SecretLifetimePolicy).to receive(:guest_ceiling).and_return(86_400)
+          ttl_view_vars.merge!('custom_domain' => domain, 'domain_strategy' => :custom)
+        end
+
+        it 'shows the enforced passphrase and lifetime to a guest' do
+          expect(secret_options.fetch('host_sharing_policy')).to eq(
+            'max_ttl' => 600, 'passphrase_required' => true,
+          )
+        end
+
+        it 'keeps the page and explicit host restrictions available when the billing plan is missing' do
+          require_relative '../../../../billing/errors'
+          allow(owner_org).to receive(:limit_for).and_raise(::Billing::PlanCacheMissError.new(plan_id: 'retired'))
+          expect(secret_options.fetch('host_sharing_policy')).to eq(
+            'max_ttl' => 600, 'passphrase_required' => true,
+          )
+        end
+
+        it 'shows allowed recipient domains to an authenticated host organization member' do
+          ttl_view_vars.merge!('authenticated' => true, 'cust' => customer)
+          allow(owner_org).to receive(:member?).with(customer).and_return(true)
+          brand = instance_double(Onetime::CustomDomain::BrandSettings, passphrase_required?: false)
+          allow(domain).to receive(:brand_settings).and_return(brand)
+          expect(secret_options.fetch('host_sharing_policy')).to eq(
+            saved_policy.merge('organization_extid' => 'on-host', 'domain_passphrase_required' => false),
+          )
+        end
       end
 
       context 'when billing is enabled' do
@@ -402,6 +444,65 @@ RSpec.describe Core::Views::ConfigSerializer do
         # whitelist silently serializes as empty for every real request even
         # though direct serialize calls (like the ones above) see it.
         expect(Core::Views::InitializeViewVars.safe_site_fields).to include('legal')
+      end
+    end
+
+    # Config.after_load merges diagnostics.sentry.defaults into each peer and
+    # removes the defaults section; the serializer reads the frontend peer.
+    describe 'diagnostics.sentry' do
+      def sentry_output(sentry)
+        diagnostics = { 'sentry' => Onetime::Config.apply_defaults_to_peers(sentry) }
+        described_class.serialize(base_view_vars.merge('diagnostics' => diagnostics))['diagnostics']['sentry']
+      end
+
+      before { allow(Onetime).to receive(:d9s_enabled).and_return(true) }
+
+      it 'publishes the shared defaults the frontend peer inherits' do
+        output = sentry_output(
+          'defaults' => { 'dsn' => 'https://key@sentry.example.com/1', 'sampleRate' => 0.1, 'maxBreadcrumbs' => 7, 'logErrors' => false },
+          'frontend' => { 'dsn' => nil },
+        )
+
+        expect(output).to include(
+          'dsn' => 'https://key@sentry.example.com/1', 'sampleRate' => 0.1, 'maxBreadcrumbs' => 7, 'logErrors' => false,
+        )
+      end
+
+      it 'lets a frontend value override the shared default' do
+        output = sentry_output(
+          'defaults' => { 'sampleRate' => 0.1 },
+          'frontend' => { 'sampleRate' => 0.5 },
+        )
+
+        expect(output['sampleRate']).to eq(0.5)
+      end
+
+      it 'falls back to the SDK values when neither sets them' do
+        output = sentry_output('frontend' => { 'dsn' => 'https://key@sentry.example.com/1' })
+
+        expect(output).to include('sampleRate' => 1.0, 'maxBreadcrumbs' => 5, 'logErrors' => true)
+      end
+
+      # SENTRY_SAMPLE_RATE= and SENTRY_MAX_BREADCRUMBS= (blank, as in
+      # .env.reference) render as nil; nil.to_f would send 0 and drop every event.
+      it 'falls back to the SDK values when the defaults are blank' do
+        output = sentry_output('defaults' => { 'sampleRate' => nil, 'maxBreadcrumbs' => nil, 'logErrors' => nil }, 'frontend' => {})
+
+        expect(output).to include('sampleRate' => 1.0, 'maxBreadcrumbs' => 5, 'logErrors' => true)
+      end
+
+      # The bootstrap contract takes a rate in 0..1 (bootstrap.ts).
+      it 'falls back to the SDK sample rate when the value is outside 0..1 or not a number' do
+        expect(sentry_output('defaults' => { 'sampleRate' => 25 }, 'frontend' => {})['sampleRate']).to eq(1.0)
+        expect(sentry_output('defaults' => { 'sampleRate' => 'abc' }, 'frontend' => {})['sampleRate']).to eq(1.0)
+        expect(sentry_output('defaults' => { 'sampleRate' => '0.25' }, 'frontend' => {})['sampleRate']).to eq(0.25)
+        expect(sentry_output('defaults' => { 'sampleRate' => 0 }, 'frontend' => {})['sampleRate']).to eq(0.0)
+      end
+
+      it 'keeps logErrors false and a zero breadcrumb limit' do
+        output = sentry_output('defaults' => { 'logErrors' => false, 'maxBreadcrumbs' => 0 }, 'frontend' => {})
+
+        expect(output).to include('logErrors' => false, 'maxBreadcrumbs' => 0)
       end
     end
 
@@ -949,7 +1050,7 @@ RSpec.describe Core::Views::ConfigSerializer do
           # shape before consulting env-var provider config
           # (build_platform_sso_config re-checks as defense in depth).
           allow(OT).to receive(:conf).and_return(
-            { 'site' => { 'authentication' => { 'enabled' => false } } }
+            OT::Config.wrap({ 'site' => { 'authentication' => { 'enabled' => false } } })
           )
         end
 
@@ -1282,7 +1383,7 @@ RSpec.describe Core::Views::ConfigSerializer do
               { 'route_name' => 'google', 'display_name' => 'Google' },
             ])
             allow(OT).to receive(:conf).and_return(
-              { 'site' => { 'authentication' => { 'enabled' => false } } }
+              OT::Config.wrap({ 'site' => { 'authentication' => { 'enabled' => false } } })
             )
           end
 
@@ -1417,7 +1518,7 @@ RSpec.describe Core::Views::ConfigSerializer do
     context 'when AUTH_ENABLED is off' do
       before do
         allow(OT).to receive(:conf).and_return(
-          { 'site' => { 'authentication' => { 'enabled' => false } } }
+          OT::Config.wrap({ 'site' => { 'authentication' => { 'enabled' => false } } })
         )
       end
 
@@ -1469,7 +1570,7 @@ RSpec.describe Core::Views::ConfigSerializer do
     context 'when AUTH_ENABLED is off' do
       before do
         allow(OT).to receive(:conf).and_return(
-          { 'site' => { 'authentication' => { 'enabled' => false } } }
+          OT::Config.wrap({ 'site' => { 'authentication' => { 'enabled' => false } } })
         )
       end
 
@@ -1522,7 +1623,7 @@ RSpec.describe Core::Views::ConfigSerializer do
     context 'when AUTH_ENABLED is off' do
       before do
         allow(OT).to receive(:conf).and_return(
-          { 'site' => { 'authentication' => { 'enabled' => false } } }
+          OT::Config.wrap({ 'site' => { 'authentication' => { 'enabled' => false } } })
         )
       end
 
@@ -1550,7 +1651,7 @@ RSpec.describe Core::Views::ConfigSerializer do
       # what they are named for.
       before do
         allow(OT).to receive(:conf).and_return(
-          { 'site' => { 'authentication' => { 'enabled' => true, 'signin' => true } } }
+          OT::Config.wrap({ 'site' => { 'authentication' => { 'enabled' => true, 'signin' => true } } })
         )
         allow(mock_auth_config).to receive(:email_auth_enabled?).and_return(true)
       end
@@ -1771,6 +1872,31 @@ RSpec.describe Core::Views::ConfigSerializer do
           expect(orgs['saml_enabled']).to be false
           expect(orgs['custom_mail_enabled']).to be false
           expect(orgs['incoming_secrets_enabled']).to be false
+          expect(orgs['homepage_network_rules_ui_enabled']).to be false
+          expect(orgs['base_domain_signup_enabled']).to be false
+        end
+      end
+
+      describe 'base_domain_signup_enabled' do
+        def flags_with(value)
+          view_vars = base_view_vars.merge(
+            'features' => base_view_vars['features'].merge(
+              'organizations' => { 'base_domain_signup_enabled' => value },
+            ),
+          )
+          described_class.build_feature_flags(view_vars)['organizations']
+        end
+
+        it 'is true when the install enables it' do
+          expect(flags_with(true)['base_domain_signup_enabled']).to be true
+        end
+
+        # Strict like SignupConfig.base_domain_signup_enabled?, so the form
+        # never offers what the server would refuse.
+        it 'is false for anything but a real true' do
+          [false, nil, 'true'].each do |value|
+            expect(flags_with(value)['base_domain_signup_enabled']).to be(false), value.inspect
+          end
         end
       end
 
@@ -1803,6 +1929,7 @@ RSpec.describe Core::Views::ConfigSerializer do
 
           expect(orgs['custom_mail_enabled']).to be false
           expect(orgs['incoming_secrets_enabled']).to be false
+          expect(orgs['homepage_network_rules_ui_enabled']).to be false
         end
       end
 
@@ -1884,6 +2011,7 @@ RSpec.describe Core::Views::ConfigSerializer do
                 'sso_enabled' => true,
                 'custom_mail_enabled' => true,
                 'incoming_secrets_enabled' => true,
+                'homepage_network_rules_ui_enabled' => true,
               }
             )
           )
@@ -1897,6 +2025,7 @@ RSpec.describe Core::Views::ConfigSerializer do
           expect(orgs['sso_enabled']).to be true
           expect(orgs['custom_mail_enabled']).to be true
           expect(orgs['incoming_secrets_enabled']).to be true
+          expect(orgs['homepage_network_rules_ui_enabled']).to be true
         end
       end
 

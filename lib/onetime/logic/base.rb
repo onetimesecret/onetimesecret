@@ -10,6 +10,7 @@ require 'onetime/refinements/stripe_refinements'
 require 'onetime/logic/organization_context'
 require 'onetime/security/input_sanitizers'
 require 'onetime/application/authorization_policies'
+require_relative '../authorization/registry'
 
 module Onetime
   module Logic
@@ -39,9 +40,7 @@ module Onetime
         :params,
         :locale,
         :processed_params,
-        :site,
-        :features,
-        :authentication,
+        :route_params,
         :domains_enabled,
         :strategy_result
 
@@ -52,9 +51,45 @@ module Onetime
       # host, or the domains feature off). See Onetime::CustomDomain::Lookup.
       attr_reader :custom_domain_lookup
 
-      def initialize(strategy_result, params, locale = nil)
+      # The request's env['otto.ip_match'] verdict closure, lifted from the
+      # strategy metadata (auth_strategies/helpers.rb build_metadata). Judges
+      # CIDR membership of the resolved, unmasked client IP without exposing
+      # it; nil when the stack never ran IPPrivacyMiddleware. Consumed by the
+      # per-domain homepage network rules through
+      # CustomDomain#allow_public_secret_creation?(ip_match:) and
+      # HomepageConfig#effectively_enabled_for? (the homepage-config API's
+      # effective_enabled).
+      attr_reader :ip_match
+
+      # The value the router captured from the request path for +name+.
+      #
+      # +params+ is a shared namespace: path captures, query string, form
+      # fields and JSON body all land in it, and a Logic class reading
+      # params['identifier'] cannot tell which one it got. When Otto routed
+      # the request, +route_params+ holds the path captures alone, so this
+      # returns the path value by name whatever else the caller sent. A Logic
+      # class built without the router (specs, scripts) has no captures and
+      # falls back to +params+.
+      #
+      # @param name [String, Symbol] the route placeholder name (":identifier")
+      # @return [String, nil]
+      def route_param(name)
+        key = name.to_s
+        return route_params[key] if route_params.key?(key)
+        return route_params[key.to_sym] if route_params.key?(key.to_sym)
+
+        params && params[key]
+      end
+
+      # @param route_params [Hash] the router's path captures, keyed by the
+      #   route's placeholder names. Otto (>= 2.12, delano/otto#285) passes
+      #   them separately from +params+ for any Logic class whose initialize
+      #   declares the keyword, which this one does on behalf of every
+      #   subclass. Callers that build a Logic class by hand may leave it out.
+      def initialize(strategy_result, params, locale = nil, route_params: {})
         @strategy_result = strategy_result
         @params          = params
+        @route_params    = route_params || {}
 
         # Extract session and user from StrategyResult
         @sess   = strategy_result.session
@@ -96,12 +131,7 @@ module Onetime
       end
 
       def process_settings
-        @site            = OT.conf.fetch('site', {})
-        @features        = OT.conf.fetch('features', {})
-
-        @authentication  = site.fetch('authentication', {})
-        domains          = features.fetch('domains', {})
-        @domains_enabled = domains['enabled'] || false
+        @domains_enabled = OT.conf.get('features.domains.enabled', false)
       end
 
       def valid_email?(email_value)
@@ -187,7 +217,7 @@ module Onetime
       def validate_secret_size(value)
         # Normalize once so the comparison and the error message agree and a
         # Float from config never renders as "10000.0".
-        max_length = (OT.conf.dig('site', 'secret_options', 'content', 'maximum_length') || 10_000).to_i
+        max_length = OT.conf.get('site.secret_options.content.maximum_length', 10_000).to_i
         # Measure in BYTES, not characters (C5): the ceiling bounds Redis storage,
         # and a multibyte string can occupy up to 4x its character count. The
         # client-facing hint (src/schemas/contracts/config/public.ts) is still
@@ -277,34 +307,9 @@ module Onetime
         # Check if auth_membership has the entitlement (ADR-012 Stage 3)
         return true if auth_membership.can?(entitlement)
 
-        # Build upgrade path info
-        current_plan = auth_org.planid
-        upgrade_to   = if defined?(Billing::PlanHelpers)
-                         Billing::PlanHelpers.upgrade_path_for(entitlement, current_plan)
-                       end
-
-        raise Onetime::EntitlementRequired.new(
-          entitlement,
-          current_plan: current_plan,
-          upgrade_to: upgrade_to,
-          error_key: error_key,
-          args: { entitlement: entitlement },
-        )
+        raise_missing_entitlement!(auth_org, entitlement, error_key)
       end
 
-      # Require that the user's membership in a specific organization has an entitlement.
-      #
-      # Unlike require_entitlement! (which checks auth_membership in auth_org),
-      # this method checks the user's membership in a *target* organization.
-      # Used by Organization API endpoints that operate on organizations loaded
-      # from URL parameters rather than the user's auth context.
-      #
-      # @param organization [Onetime::Organization] The target organization
-      # @param entitlement [String, Symbol] The entitlement to check
-      # @param error_key [String, nil] Optional i18n key for the raised error
-      # @raise [Onetime::EntitlementRequired] If membership lacks the entitlement
-      # @raise [Onetime::Forbidden] If user is not a member of the organization
-      # @return [true] If entitlement check passes
       # Whether the caller's active membership in +organization+ reaches
       # +domain+, or, with no domain given, the organization-wide stream.
       #
@@ -342,16 +347,12 @@ module Onetime
         )
       end
 
-      def require_entitlement_in!(organization, entitlement, error_key: nil)
+      # A verified site operator can act without a membership. Other callers
+      # need an active membership in the specific organization.
+      def target_membership!(organization)
         raise Onetime::Problem, 'Organization context unavailable' if organization.nil?
+        return if has_system_role?('colonel')
 
-        entitlement = entitlement.to_s
-        error_key ||= "api.entitlements.errors.#{entitlement}_required"
-
-        # Colonels (site admins) bypass all entitlement checks
-        return true if has_system_role?('colonel')
-
-        # Anonymous users can't have entitlements in any organization
         if anonymous_user?
           raise Onetime::Forbidden.new(
             'Authentication required',
@@ -359,10 +360,7 @@ module Onetime
           )
         end
 
-        # Load user's membership in the target organization
         membership = membership_in(organization)
-
-        # User must be a member of the target organization
         unless membership&.active?
           raise Onetime::Forbidden.new(
             'You must be a member of this organization',
@@ -370,10 +368,53 @@ module Onetime
           )
         end
 
-        # Check if membership has the entitlement
-        return true if membership.can?(entitlement)
+        membership
+      end
+      private :target_membership!
 
-        # Build upgrade path info
+      def require_capability_in!(organization, capability)
+        raise ArgumentError, "Unknown membership capability: #{capability}" unless Onetime::Authorization::Registry.capability?(capability)
+
+        membership = target_membership!(organization)
+        return true if membership.nil? || membership.has_capability?(capability)
+
+        raise Onetime::CapabilityRequired.new(capability)
+      end
+
+      # A target-org feature check still requires a caller who can act in the
+      # organization. Operators bypass membership but still need the feature.
+      def require_feature_in!(organization, feature, error_key: nil)
+        target_membership!(organization)
+        verify_organization_feature!(organization, feature, error_key: error_key)
+      end
+
+      # Use one call for operations with both requirements. Check the member
+      # first so someone without authority receives no billing information.
+      # Callers enforce access to the specific resource or organization scope.
+      def require_feature_and_capability_in!(organization, feature:, capability:, error_key: nil)
+        require_capability_in!(organization, capability)
+        verify_organization_feature!(organization, feature, error_key: error_key)
+      end
+
+      def verify_organization_feature!(organization, feature, error_key:)
+        raise ArgumentError, "Unknown plan feature: #{feature}" unless Onetime::Authorization::Registry.feature?(feature)
+        return true if organization.has_feature?(feature)
+
+        raise_missing_entitlement!(organization, feature.to_s, error_key)
+      end
+      private :verify_organization_feature!
+
+      # Check a role-scoped plan entitlement in the target organization.
+      def require_entitlement_in!(organization, entitlement, error_key: nil)
+        entitlement = entitlement.to_s
+        membership  = target_membership!(organization)
+        return true if membership.nil? || membership.can?(entitlement)
+
+        raise_missing_entitlement!(organization, entitlement, error_key)
+      end
+
+      def raise_missing_entitlement!(organization, entitlement, error_key)
+        error_key  ||= "api.entitlements.errors.#{entitlement}_required"
         current_plan = organization.planid
         upgrade_to   = if defined?(Billing::PlanHelpers)
                          Billing::PlanHelpers.upgrade_path_for(entitlement, current_plan)
@@ -387,6 +428,7 @@ module Onetime
           args: { entitlement: entitlement },
         )
       end
+      private :raise_missing_entitlement!
 
       # Safely extract session ID when the session object might be a Hash
       # (e.g. from BasicAuth) rather than a proper session with an #id method.
@@ -424,6 +466,7 @@ module Onetime
         @display_domain       = strategy_result.metadata[:display_domain]
         @custom_domain_id     = strategy_result.metadata[:custom_domain_id]
         @custom_domain_lookup = strategy_result.metadata[:custom_domain_lookup]
+        @ip_match             = strategy_result.metadata[:ip_match]
       end
 
       # Request rotation of the live Rack session. Logic paths that cross an
@@ -451,10 +494,10 @@ module Onetime
         true
       end
 
-      # The Rack env keys Onetime::SessionSurface.for_env reads, rebuilt from
+      # The Rack env keys Onetime::Session::Surface.for_env reads, rebuilt from
       # the strategy metadata (logic classes never see the env). For a logic
       # class that mints an authenticated session itself rather than through
-      # a login path, this is what `SessionSurface.record(sess, surface_env)`
+      # a login path, this is what `Onetime::Session::Surface.record(sess, surface_env)`
       # takes so the session carries the same marker a login would stamp.
       #
       # @return [Hash]
@@ -481,15 +524,33 @@ module Onetime
       def send_verification_email(_token = nil, customer: cust)
         msg = format("Thanks for verifying your account. We got you a secret fortune cookie!\n\n\"%s\"", OT::Utils.random_fortune)
 
-        _receipt, secret = Onetime::Receipt.spawn_pair(customer&.objid, 24.days, msg)
+        # Not on the expiration timeline: the owner is never warned that their
+        # own verification link is about to expire.
+        _receipt, secret = Onetime::Receipt.spawn_pair(
+          customer&.objid, 24.days, msg, expiration_notifications: false
+        )
 
-        secret.verification = true
-        secret.custid       = customer.custid
+        secret.verification    = true
+        secret.kind            = 'account_verification' # mailbox proof for the owner's current address (#4735)
+        secret.custid          = customer.custid
+        # The address the welcome email below goes to. Following the link
+        # proves that mailbox, which stays the account's own only until the
+        # account's address changes (Secret#delivered_to?, #4754 review,
+        # round 3).
+        secret.delivery_digest = Onetime::Secret.delivery_digest_for(customer.email)
         secret.save
 
         # The reset_secret field is a related standalone dbkey, writes
         # immediately. e.g. customer:abcd1234:reset_secret
-        customer.reset_secret = secret.identifier
+        #
+        # The pointer is shared with password recovery. A duplicate signup or
+        # an unverified sign-in can resend verification while the holder has a
+        # live recovery link out; overwriting the pointer here would fail that
+        # link at redemption (ResetPassword checks the pointer). Leave an
+        # outstanding recovery pointer alone, and write only while the pointer
+        # still holds what was checked: the new link is mailbox proof by its
+        # kind and needs no pointer (Customer#mailbox_proof_secret?).
+        customer.record_verification_pointer!(secret)
 
         # @locale can arrive blank ("") from params (see #initialize) — an empty
         # string is truthy, so it slips past a bare `||` into an invalid I18n

@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'onetime/security/passphrase_rate_limiter'
+require 'auth/operations/set_customer_verification'
 
 module V1::Logic
   module Secrets
@@ -14,6 +15,7 @@ module V1::Logic
     class ShowSecret < V1::Logic::Base
       include Onetime::Security::PassphraseRateLimiter
       include ActorAttribution
+      include AccessTelemetry
 
       attr_reader :key, :passphrase, :continue
       attr_reader :secret, :show_secret, :secret_value, :is_truncated,
@@ -79,10 +81,20 @@ module V1::Logic
           if verification
             if owner.nil?
               raise_form_error "Unable to verify account"
-            elsif cust.nil? || cust.anonymous? || (cust.custid == owner.custid && !owner.verified?)
-              owner.verified! "true"
-              # Skip for stateless auth (BasicAuth provides empty session)
-              sess.clear unless sess.empty?
+            elsif cust.nil? || cust.anonymous? || (cust.custid == owner.custid && !owner.mailbox_verified?)
+              # Not for the email-change confirmation secret (#4735). Stamped
+              # through the verification operation so the deferred federated
+              # subscription claim runs here too, for a link sent to the
+              # owner's current address and held to that address; a link
+              # minted in simple mode and redeemed in full mode skips the
+              # stamp and still reveals
+              # (SetCustomerVerification.record_mailbox_proof).
+              if owner.mailbox_proof_secret?(secret)
+                Auth::Operations::SetCustomerVerification.record_mailbox_proof(owner, secret)
+              end
+              # Skip for stateless auth. The v1 controllers pass no session at
+              # all (V1::ControllerBase#authorized), so sess is nil here.
+              sess.clear unless sess.nil? || sess.empty?
               @revealed = secret.revealed!(actor_context: lifecycle_actor_context(secret))
             else
               raise_form_error "You can't verify an account when you're already logged in."
@@ -140,6 +152,13 @@ module V1::Logic
         # now stays :new until a genuine reveal/burn. Downstream guards
         # (viewable?, burned!, win_reveal_claim!) already accept :new, so no
         # behavior depends on the removed transition.
+
+        # Record the fetch on the receipt's access timeline, as V2 ShowSecret
+        # does: anything that did not consume the secret is a 'secret_get'.
+        # The v1 controller always sends continue=true, so in practice that
+        # is a wrong passphrase or a lost reveal race. A won reveal is
+        # recorded by the revealed! transition instead.
+        record_access_telemetry('secret_get') unless show_secret
       end
 
       def success_data

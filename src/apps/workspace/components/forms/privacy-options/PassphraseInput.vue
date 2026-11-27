@@ -9,6 +9,8 @@
    * and visual feedback for passphrase state.
    */
   import { computed, nextTick, ref } from 'vue';
+  import { useMenuPlacement, type ElementLike } from '@/shared/composables/useMenuPlacement';
+  import { usePassphraseRules } from '@/shared/composables/usePassphraseRules';
   import { useI18n } from 'vue-i18n';
   import { Popover, PopoverButton, PopoverPanel } from '@headlessui/vue';
   import OIcon from '@/shared/components/icons/OIcon.vue';
@@ -18,14 +20,11 @@
   interface Props {
     /** Current passphrase value (v-model) */
     modelValue: string;
-    /** Minimum passphrase length from config */
-    minLength?: number;
     /** Disable when form is submitting */
     disabled?: boolean;
   }
 
   const props = withDefaults(defineProps<Props>(), {
-    minLength: 0,
     disabled: false,
   });
 
@@ -36,26 +35,24 @@
   // Local state
   const passphraseVisible = ref(false);
   const inputRef = ref<HTMLInputElement | null>(null);
+  // Opens upward near the bottom so the mobile nav and footer don't cover it.
+  const triggerRef = ref<ElementLike>(null);
+  const panelRef = ref<ElementLike>(null);
+  const { placement } = useMenuPlacement(triggerRef, panelRef);
 
   // Computed state
   const hasPassphrase = computed(() => !!props.modelValue);
 
-  const isValid = computed(() => {
-    // Empty is valid (passphrase is optional)
-    if (!props.modelValue) return true;
-    // Check minimum length if configured
-    if (props.minLength > 0) {
-      return props.modelValue.length >= props.minLength;
-    }
-    return true;
-  });
-
-  const validationError = computed(() => {
-    if (!props.modelValue || isValid.value) return '';
-    return t('web.secrets.passphraseMinimumLength', {
-      length: props.minLength,
-    });
-  });
+  // The same rules the form enforces on submit (minimum and maximum length,
+  // complexity, required), read from the same bootstrap config, so the chip
+  // does not show a passphrase as valid that the form will then refuse.
+  const {
+    passphraseRequired,
+    errorText: validationError,
+    minimumLengthHint,
+    complexityHint,
+    markInteracted,
+  } = usePassphraseRules(() => props.modelValue);
 
   const errorId = computed(() =>
     validationError.value ? 'passphrase-error' : undefined
@@ -110,10 +107,12 @@
   // Handlers
   const handleInput = (event: Event) => {
     const value = (event.target as HTMLInputElement).value;
+    markInteracted(value);
     emit('update:modelValue', value);
   };
 
   const clearPassphrase = () => {
+    markInteracted('');
     emit('update:modelValue', '');
     inputRef.value?.focus();
   };
@@ -134,6 +133,7 @@
     v-slot="{ open }"
     class="relative">
     <PopoverButton
+      ref="triggerRef"
       :disabled="disabled"
       class="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs
         font-medium ring-1 ring-inset transition-all
@@ -146,7 +146,7 @@
         :name="hasPassphrase ? 'key' : 'key-outline'"
         class="size-3.5"
         aria-hidden="true" />
-      <span>{{ t('web.COMMON.secret_passphrase') }}</span>
+      <span>{{ t('web.COMMON.secret_passphrase') }}<span v-if="passphraseRequired"> *</span></span>
       <OIcon
         v-if="validationError"
         collection="heroicons"
@@ -154,7 +154,7 @@
         class="size-3 text-red-600 dark:text-red-400"
         aria-hidden="true" />
       <OIcon
-        v-else-if="hasPassphrase && isValid"
+        v-else-if="hasPassphrase"
         collection="heroicons"
         name="check"
         class="size-3 text-brand-600 dark:text-brand-400"
@@ -169,7 +169,10 @@
       leave-from-class="transform opacity-100 scale-100"
       leave-to-class="transform opacity-0 scale-95">
       <PopoverPanel
-        class="absolute left-0 top-full z-[60] mt-1
+        ref="panelRef"
+        :data-placement="placement"
+        :class="placement === 'above' ? 'bottom-full mb-1' : 'top-full mt-1'"
+        class="absolute left-0 z-[60]
           w-72 max-w-[calc(100vw-2rem)]
           rounded-md bg-white p-3 shadow-lg ring-1 ring-black/5
           dark:bg-gray-800 dark:ring-gray-700"
@@ -177,11 +180,12 @@
         <label
           for="passphrase-input"
           class="sr-only">
-          {{ t('web.COMMON.secret_passphrase') }}
+          {{ t('web.COMMON.secret_passphrase') }}<span v-if="passphraseRequired"> *</span>
         </label>
         <div class="relative">
           <input
             id="passphrase-input"
+            :aria-required="passphraseRequired"
             ref="inputRef"
             :type="passphraseVisible ? 'text' : 'password'"
             :value="modelValue"
@@ -196,6 +200,7 @@
             :class="inputBorderClasses"
             :placeholder="t('web.secrets.enterPassphrase')"
             @input="handleInput"
+            @blur="markInteracted()"
             @keydown.enter.prevent />
           <div class="absolute inset-y-0 right-0 flex items-center gap-0.5 pr-1.5">
             <button
@@ -226,14 +231,18 @@
           v-if="validationError"
           :id="errorId"
           class="mt-1.5 text-xs text-red-500 dark:text-red-400"
-          role="alert">
+          role="alert"
+          data-testid="passphrase-error">
           {{ validationError }}
         </p>
-        <!-- Hint when no passphrase and min length is configured -->
+        <!-- Hints for an empty field: minimum length and, when enforced, complexity -->
         <p
-          v-else-if="minLength > 0 && !modelValue"
-          class="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
-          {{ t('web.secrets.passphraseMinimumLength', { length: minLength }) }}
+          v-else-if="!modelValue && (minimumLengthHint || complexityHint)"
+          class="mt-1.5 text-xs text-gray-500 dark:text-gray-400"
+          data-testid="passphrase-hint">
+          <span v-if="minimumLengthHint">{{ minimumLengthHint }}</span>
+          <span v-if="minimumLengthHint && complexityHint"> • </span>
+          <span v-if="complexityHint">{{ complexityHint }}</span>
         </p>
       </PopoverPanel>
     </transition>

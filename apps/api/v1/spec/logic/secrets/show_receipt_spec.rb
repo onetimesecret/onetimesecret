@@ -89,8 +89,35 @@ RSpec.describe V1::Logic::Secrets::ShowReceipt do
       attrs = subject.receipt_attributes
 
       expect(attrs[:share_url]).not_to be_nil
-      expect(attrs[:share_path]).not_to be_nil
-      expect(attrs[:secret_key]).to eq(receipt.secret_key)
+      expect(attrs[:share_path]).to eq("secret/#{receipt.secret_identifier}")
+      # The canonical secret_identifier; the deprecated secret_key field is
+      # never written for current receipts (#4835).
+      expect(attrs[:secret_key]).to eq(receipt.secret_identifier)
+    end
+
+    # #4835: the receipt URLs were built from the deprecated `key` field,
+    # which nothing writes, so every one ended in "/receipt/". The controller
+    # passes metadata_url straight into the V1 response.
+    it 'builds the receipt and burn URLs from the receipt identifier' do
+      subject.process
+
+      expect(subject.receipt_path).to eq("receipt/#{receipt.identifier}")
+      expect(subject.burn_path).to eq("receipt/#{receipt.identifier}/burn")
+      expect(subject.metadata_url).to end_with("/receipt/#{receipt.identifier}")
+      expect(subject.receipt_url).to eq(subject.metadata_url)
+      expect(subject.burn_url).to end_with("/receipt/#{receipt.identifier}/burn")
+    end
+
+    it 'withholds the share link once the secret is burned' do
+      expect(secret.burned!).to be true
+
+      subject.process
+      attrs = subject.receipt_attributes
+
+      expect(subject.is_burned).to be true
+      expect(attrs[:share_url]).to be_nil
+      expect(attrs[:share_path]).to be_nil
+      expect(attrs).not_to have_key(:secret_key)
     end
 
     context 'with a concealed (user-supplied) secret' do
@@ -129,7 +156,7 @@ RSpec.describe V1::Logic::Secrets::ShowReceipt do
       end
 
       it 'does not reveal the value outside the display window' do
-        display_ttl = OT.conf.dig('site', 'secret_options', 'generated_value_display_ttl').to_i
+        display_ttl = OT.conf.get('site.secret_options.generated_value_display_ttl').to_i
         expect(display_ttl).to be_positive, 'generated_value_display_ttl must be > 0 for this test to exercise the age check'
         receipt.created = Familia.now.to_i - (display_ttl + 10)
         receipt.save
@@ -160,9 +187,9 @@ RSpec.describe V1::Logic::Secrets::ShowReceipt do
 
     let(:receipt) do
       double('Onetime::Receipt',
-        key: 'receipt_xyz',
+        identifier: 'receipt_xyz',
         shortid: 'rcpt1234',
-        secret_key: 'secret_abc',
+        secret_identifier: 'secret_abc',
         secret_shortid: 'sec1234',
         recipients: '',
         secret_natural_duration: '1 hour',
@@ -173,7 +200,7 @@ RSpec.describe V1::Logic::Secrets::ShowReceipt do
         kind: 'generate',
         created: Time.now.to_i,
         owner?: false,
-        shows_share_link?: true, # standard provenance — share link permitted
+        share_link_available?: true, # standard provenance, live secret — share link permitted
         safe_dump: { key: 'receipt_xyz', state: 'new' },
         load_secret: nil) # overridden per-test below
     end
@@ -224,9 +251,9 @@ RSpec.describe V1::Logic::Secrets::ShowReceipt do
     it 'does not decrypt when generated_value_display_ttl is zero or unset' do
       # A zero/absent display TTL disables the reveal window entirely, so even
       # a fresh generated secret must not be decrypted on the receipt.
-      allow(OT.conf).to receive(:dig).and_call_original
-      allow(OT.conf).to receive(:dig)
-        .with('site', 'secret_options', 'generated_value_display_ttl')
+      allow(OT.conf).to receive(:get).and_call_original
+      allow(OT.conf).to receive(:get)
+        .with('site.secret_options.generated_value_display_ttl', nil)
         .and_return(0)
 
       expect(secret).not_to receive(:decrypted_secret_value)

@@ -6,6 +6,12 @@ import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { useOrganizationStore } from '@/shared/stores/organizationStore';
 import { usePageTitle } from '@/shared/composables/usePageTitle';
+import {
+  useDomainPermissionLookup,
+  useDomainSsoPermissionLookup,
+  useOrganizationPermissionLookup,
+  useResourcePermissions,
+} from '@/shared/composables/useResourcePermissions';
 import type { ClientAuthStatus } from '@/schemas/contracts/bootstrap';
 import {
   useAuthStore,
@@ -16,7 +22,14 @@ import { useLanguageStore } from '@/shared/stores/languageStore';
 import { isSsoOnlyMode } from '@/utils/features';
 import { hardNavigate, routerOwnsPath } from '@/utils/navigation';
 import { isValidInternalPath } from '@/utils/redirect';
-import { RouteLocationNormalized, RouteLocationRaw, Router } from 'vue-router';
+import {
+  START_LOCATION,
+  type NavigationGuardReturn,
+  type NavigationGuardWithThis,
+  RouteLocationNormalized,
+  RouteLocationRaw,
+  Router,
+} from 'vue-router';
 
 import { processQueryParams } from './queryParams.handler';
 
@@ -85,43 +98,9 @@ export async function setupRouterGuards(router: Router): Promise<void> {
     return redirect ?? true;
   });
 
-  router.beforeEach(async (to: RouteLocationNormalized) => {
-    const authStore = useAuthStore();
-    const languageStore = useLanguageStore();
-
-    logNavigation(to, authStore);
-    processQueryParams(to.query as Record<string, string>);
-
-    if (to.name === 'NotFound') return true;
-
-    // Handle MFA requirement checks
-    const mfaRedirect = handleMfaAccess(to, authStore);
-    if (mfaRedirect) return mfaRedirect;
-
-
-    // Handle root path redirect
-    if (to.path === '/') return authStore.isFullyAuthenticated ? { name: 'Dashboard' } : true;
-
-    // Redirect fully authenticated users away from auth routes (respect redirect param)
-    // MFA pending users should still access auth routes like /mfa-verify
-    if (isAuthRoute(to) && authStore.isFullyAuthenticated) {
-      const redirect = handleAuthRouteRedirect(to, router);
-      if (redirect !== null) return redirect;
-    }
-
-    // Validate authentication for protected routes
-    if (requiresAuthentication(to)) {
-      const isAuthenticated = await validateAuthentication(authStore, to);
-      if (!isAuthenticated) return redirectToSignIn(to);
-
-      const userPreferences = await fetchCustomerPreferences();
-      if (userPreferences.locale) {
-        languageStore.setCurrentLocale(userPreferences.locale);
-      }
-    }
-
-    return true; // Always return true for non-auth routes
-  });
+  // Auth and locale: the redirects for MFA, auth routes and protected
+  // routes, and the one locale activation each navigation gets.
+  router.beforeEach(createAuthGuard(router));
 
   // Org-role gate (meta.requiresOrgRole); after the auth guard so it only runs
   // for signed-in users.
@@ -158,6 +137,215 @@ export async function setupRouterGuards(router: Router): Promise<void> {
       setTitle(newTitle);
     }
   });
+}
+
+type AuthStore = ReturnType<typeof useAuthStore>;
+
+/**
+ * Navigations whose locale is decided: the URL named one, or the guard
+ * activated one. Keyed by the location the navigation started from, which
+ * vue-router passes to every later pass of a redirected navigation as
+ * `to.redirectedFrom`, so a redirect does not activate a second locale.
+ */
+const localeDecided = new WeakSet<object>();
+
+/**
+ * The main guard: the MFA, auth-route and protected-route redirects, and the
+ * navigation's locale.
+ *
+ * Each navigation activates at most one locale and awaits it before the guard
+ * returns, so no view renders before its locale's messages are active:
+ *  1. a valid, supported `?locale=` on this pass, on every route including
+ *     protected ones (the server ranks the URL first too);
+ *  2. on initial navigation, resume a pending explicit preference update
+ *     before the old account locale can override it (a conflicting URL
+ *     locale cancels recovery); its save does not hold the navigation;
+ *  3. otherwise, on a protected route the user may enter, the account locale,
+ *     which a preference save still pending stands in for (see
+ *     fetchCustomerPreferences);
+ *  4. otherwise, while no locale is active yet, the language store's
+ *     preferred locale;
+ *  5. otherwise the active locale stays.
+ * The URL locale is applied before the auth checks because a redirect drops
+ * the query: unauthenticated /dashboard?locale=bg must render /signin in
+ * Bulgarian. Steps 2–4 also run before a redirect is returned, and the
+ * redirected pass then skips them. An aborted navigation (`false`, e.g. a hard
+ * navigation out of the bundle) renders nothing and activates nothing.
+ *
+ * A locale that fails to load, from any of these sources, never blocks the
+ * visitor. The failure is logged and the language store records it for
+ * LocaleLoadNotice, which names the language that failed and the one shown.
+ * On a later navigation the previous locale stays. On the initial navigation
+ * no locale is active yet, so the store activates a fallback (the
+ * installation's default_locale, else 'en') and the navigation continues.
+ * Only a fallback that cannot be activated either fails the initial
+ * navigation (router.isReady() rejects and the entry flags the shell).
+ */
+function createAuthGuard(router: Router): NavigationGuardWithThis<undefined> {
+  let recoveryChecked = false;
+  return async (to, from) => {
+    const authStore = useAuthStore();
+    logNavigation(to, authStore);
+
+    const navigation = to.redirectedFrom ?? to;
+    // `from` stays START_LOCATION for every pass of the navigation that
+    // router.isReady() waits for, redirects included.
+    const initial = from === START_LOCATION;
+
+    await applyQueryParams(to, navigation, initial);
+
+    const { result, accountLocale } = await decideRoute(to, router, authStore);
+
+    if (initial && !recoveryChecked && result !== false) {
+      recoveryChecked = true;
+      const languageStore = useLanguageStore();
+      const queryLocale =
+        localeDecided.has(navigation) && typeof to.query.locale === 'string'
+          ? (languageStore.resolveSupportedLocale(to.query.locale) ?? undefined)
+          : undefined;
+      if (await languageStore.resumeLanguageUpdate(queryLocale)) {
+        localeDecided.add(navigation);
+      }
+    }
+
+    if (result !== false && !localeDecided.has(navigation)) {
+      const choice = navigationLocale(accountLocale);
+      if (choice) {
+        localeDecided.add(navigation);
+        await activateLocale(choice, initial);
+      }
+    }
+
+    return result;
+  };
+}
+
+/**
+ * Step 1 of createAuthGuard, and the other query parameters. A URL that names
+ * a valid, supported locale decides the navigation's locale, whether or not
+ * its messages load. Any other parameter that fails (?theme= when storage is
+ * blocked) is logged and never blocks the navigation.
+ */
+async function applyQueryParams(
+  to: RouteLocationNormalized,
+  navigation: object,
+  initial: boolean
+): Promise<void> {
+  for (const param of await processQueryParams(to.query)) {
+    if (param.key === 'locale') localeDecided.add(navigation);
+    if (param.ok) continue;
+    if (param.key === 'locale') {
+      // processQueryParams runs the locale handler only for a string value.
+      await recoverLocale(String(to.query.locale), param.error, initial);
+    } else {
+      logError(param.error);
+    }
+  }
+}
+
+/** What the auth checks decided for one pass of the main guard. */
+interface RouteDecision {
+  result: NavigationGuardReturn;
+  /** The account's locale, when the user may enter the protected route. */
+  accountLocale?: string;
+}
+
+async function decideRoute(
+  to: RouteLocationNormalized,
+  router: Router,
+  authStore: AuthStore
+): Promise<RouteDecision> {
+  if (to.name === 'NotFound') return { result: true };
+
+  // Handle MFA requirement checks
+  const mfaRedirect = handleMfaAccess(to, authStore);
+  if (mfaRedirect) return { result: mfaRedirect };
+
+  // Handle root path redirect
+  if (to.path === '/') {
+    return { result: authStore.isFullyAuthenticated ? { name: 'Dashboard' } : true };
+  }
+
+  // Redirect fully authenticated users away from auth routes (respect redirect param)
+  // MFA pending users should still access auth routes like /mfa-verify
+  if (isAuthRoute(to) && authStore.isFullyAuthenticated) {
+    const redirect = handleAuthRouteRedirect(to, router);
+    if (redirect !== null) return { result: redirect };
+  }
+
+  // Validate authentication for protected routes
+  if (requiresAuthentication(to)) {
+    const isAuthenticated = await validateAuthentication(authStore, to);
+    if (!isAuthenticated) return { result: redirectToSignIn(to) };
+
+    const userPreferences = await fetchCustomerPreferences();
+    return { result: true, accountLocale: userPreferences.locale };
+  }
+
+  return { result: true }; // Always return true for non-auth routes
+}
+
+/** A locale for the navigation to activate, and whether the session keeps it. */
+interface LocaleChoice {
+  locale: string;
+  /** See SetCurrentLocaleOptions.remember. */
+  remember: boolean;
+}
+
+/**
+ * The locale a pass without a URL locale activates (steps 3 and 4 of
+ * createAuthGuard), or null when the active locale stays. An account locale
+ * that is no longer supported is passed over, as the store's preference
+ * hierarchy passes over it. The account locale is an explicit choice and is
+ * remembered for the session; the preferred locale is not.
+ */
+function navigationLocale(accountLocale: string | undefined): LocaleChoice | null {
+  const languageStore = useLanguageStore();
+  const account = accountLocale ? languageStore.resolveSupportedLocale(accountLocale) : null;
+  if (account) {
+    return account === languageStore.currentLocale ? null : { locale: account, remember: true };
+  }
+  if (languageStore.currentLocale !== null) return null;
+  return { locale: languageStore.preferredLocale(), remember: false };
+}
+
+async function activateLocale({ locale, remember }: LocaleChoice, initial: boolean) {
+  try {
+    await useLanguageStore().setCurrentLocale(locale, { remember });
+  } catch (error) {
+    await recoverLocale(locale, error, initial);
+  }
+}
+
+/**
+ * Handles a locale whose messages did not load, whichever source chose it
+ * (see createAuthGuard): logs the load error, then has the language store
+ * keep or choose the locale shown and record the failure.
+ */
+async function recoverLocale(locale: string, error: unknown, initial: boolean): Promise<void> {
+  logError(error);
+  try {
+    await useLanguageStore().recoverFromLocaleLoadFailure(locale);
+  } catch (fallbackError) {
+    failOrLog(fallbackError, initial);
+  }
+}
+
+/**
+ * A locale failure with no fallback left to show. The initial navigation
+ * fails with it
+ * (router.isReady() rejects and the entry flags the shell); a later
+ * navigation logs it and continues in the previous state.
+ */
+function failOrLog(error: unknown, initial: boolean): void {
+  if (initial) throw error;
+  logError(error);
+}
+
+function logError(error: unknown): void {
+  loggingService.error(
+    error instanceof Error ? error : new Error(`[RouterGuard] ${String(error)}`)
+  );
 }
 
 function requiresAuthentication(route: RouteLocationNormalized): boolean {
@@ -320,6 +508,15 @@ export async function handleOrgRoleRequirement(
   // win; settings routes carry the org as :extid only.
   const orgExtid = (to.params.orgid ?? to.params.extid) as string | undefined;
 
+  if (orgExtid) {
+    if (isOrganizationMembersTab(to)) return checkMembersTabAccess(store, orgExtid);
+    if (to.name === 'DomainIncoming' && typeof to.params.extid === 'string') {
+      return checkIncomingRouteAccess(store, orgExtid, to.params.extid);
+    }
+    const ssoDecision = handleTenantSsoRoute(store, to, orgExtid);
+    if (ssoDecision !== undefined) return ssoDecision;
+  }
+
   // Single-org routes test the org named in the path; the list page (no org in
   // the path) is met when any membership qualifies.
   const meets = orgExtid
@@ -366,6 +563,91 @@ function notifyOrgRoleRefused(
 }
 
 type OrganizationStore = ReturnType<typeof useOrganizationStore>;
+
+async function checkIncomingRouteAccess(
+  store: OrganizationStore, orgExtid: string, domain: string
+) {
+  const record = await useDomainPermissionLookup()(orgExtid, domain);
+  // A confirmed feature denial belongs on the Incoming page for this domain.
+  if (record?.permissions.can_manage_incoming === false &&
+      record.permissions.incoming_feature_required === true) return null;
+  return checkDomainActionAccess(store, orgExtid, record && {
+    allowed: record.permissions.can_manage_incoming, role: record.membership.role,
+  }, 'web.domains.incoming.access_denied');
+}
+
+function handleTenantSsoRoute(
+  store: OrganizationStore, to: RouteLocationNormalized, orgExtid: string
+) {
+  if (to.name === 'Organization Settings' && to.params.tab === 'sso') {
+    return checkSsoRouteAccess(store, orgExtid, organizationSsoAccess(orgExtid));
+  }
+  if (to.name === 'DomainSignin' && to.query.modal === 'sso') {
+    const { modal: _modal, ...query } = to.query;
+    return { name: 'DomainSigninSso', params: to.params, query, hash: to.hash, replace: true };
+  }
+  if (to.name === 'DomainSigninSso' && typeof to.params.extid === 'string') {
+    const fetchDomainAccess = useDomainSsoPermissionLookup();
+    return checkSsoRouteAccess(store, orgExtid, fetchDomainAccess(orgExtid, to.params.extid));
+  }
+}
+
+async function organizationSsoAccess(orgExtid: string) {
+  const { fetchAllPermissions } = useResourcePermissions();
+  const record = (await fetchAllPermissions())?.organizations.find(org => org.extid === orgExtid);
+  if (!record) return undefined;
+  const permissions = record.domains.map(domain => domain.permissions.can_manage_sso);
+  const allowed =
+    permissions.includes(true) || (permissions.includes(undefined) ? undefined : false);
+  return { allowed, role: record.membership.role };
+}
+
+async function checkSsoRouteAccess(
+  store: OrganizationStore,
+  orgExtid: string,
+  lookup: Promise<{ allowed: boolean | undefined; role: string } | undefined>,
+) {
+  return checkDomainActionAccess(store, orgExtid, await lookup, 'web.domains.sso.access_denied');
+}
+
+async function checkDomainActionAccess(
+  store: OrganizationStore, orgExtid: string,
+  record: { allowed: boolean | undefined; role: string } | undefined, deniedMessage: string,
+) {
+  if (record?.allowed) return null;
+  const elevated = record
+    ? roleMeetsRequirement(record.role, 'admin')
+    : await singleOrgMeetsRole(store, orgExtid, 'admin');
+  if (elevated) return null;
+  const key = record?.allowed === false
+    ? deniedMessage
+    : 'web.organizations.access_unconfirmed_notice';
+  useNotificationsStore().enqueue(globalComposer.t(key), 'info', 'top', 10000);
+  return { path: '/dashboard' };
+}
+
+function isOrganizationMembersTab(to: RouteLocationNormalized): boolean {
+  return to.name === 'Organization Settings' &&
+    (to.params.tab === 'members' || to.params.tab === 'team');
+}
+
+async function checkMembersTabAccess(store: OrganizationStore, orgExtid: string) {
+  const fetchOrganizationPermissions = useOrganizationPermissionLookup();
+  const record = await fetchOrganizationPermissions(orgExtid);
+  const allowed = record?.permissions.can_manage_invitations;
+  if (allowed) return null;
+  // The permissions record identifies the admin even when their plan or
+  // an override prevents reading the separate organization details endpoint.
+  const canUseRoster = record
+    ? roleMeetsRequirement(record.membership.role, 'admin')
+    : await singleOrgMeetsRole(store, orgExtid, 'admin');
+  if (canUseRoster) return null;
+  const key = allowed === false
+    ? 'web.organizations.invitations.permission_required'
+    : 'web.organizations.access_unconfirmed_notice';
+  useNotificationsStore().enqueue(globalComposer.t(key), 'info', 'top', 10000);
+  return { path: '/dashboard' };
+}
 
 /**
  * List-page scope (`/orgs`): met when any NON-DEFAULT org the user belongs to
@@ -585,8 +867,9 @@ async function validateAuthentication(
  */
 async function fetchCustomerPreferences(): Promise<{ locale?: string }> {
   const bootstrapStore = useBootstrapStore();
-  // Explicitly handle null case and type narrow
-  const locale = bootstrapStore.cust?.locale ?? undefined;
+  // The snapshot changes only once a preference save succeeds. While one is
+  // pending, its locale is the account's: the snapshot's would revert it.
+  const locale = useLanguageStore().savingLocale ?? bootstrapStore.cust?.locale ?? undefined;
   return { locale };
 }
 

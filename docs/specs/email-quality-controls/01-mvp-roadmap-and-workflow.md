@@ -34,7 +34,7 @@ design): [`../notifications/pareto-brief.md`](../notifications/pareto-brief.md).
 | 50 one-click unsubscribe | NOT STARTED | No unsubscribe route in any `routes.txt`; no `List-Unsubscribe` anywhere. |
 | 51 opt-back-in | NOT STARTED | No `resubscribe` references; no `Suppression::Release`. |
 | 60 observability | PARTIAL, thin | Only `EmailSuppression.sends_skipped` and `Customer.emails_sent`; no `EmailHealthJob`/`HealthReport`/`/email/health`. |
-| 61 hardening/cutover | NOT STARTED | `schedule_email` still in `lib/onetime/jobs/publisher.rb`, `email.message.schedule` still declared, still used by `expiration_warning_job.rb` — decision C not executed. **Live bug**: delayed expiration warnings dead-letter into `dlq.email.message` where `DlqEmailConsumerJob` discards non-auth templates. |
+| 61 hardening/cutover | PARTIAL | Decision C executed in #4844: `schedule_email` and the `email.message.schedule` queue are removed, `expiration_warning_job.rb` publishes to `email.message.send` at scan time, and the jobs-enabled path is covered in `spec/integration/all/jobs/rabbitmq_publishing_spec.rb`. The rest of the slice (default-on flip, backfill import, DLQ PII leak) NOT STARTED. |
 
 Grounding caveat for implementers: the shipped deliverability feature predates
 the epic specs. Where they conflict, the specs win; slice PRs migrate the
@@ -61,14 +61,13 @@ reviewable and shippable:
 Deferred beyond MVP: slice 30 (pull sync suffices for now), 40, the 22
 rebuild, 60, and the rest of 61.
 
-Extracted ahead of the sequence — slice 61's dropped-expiration-warning bug
-(row 61 above) is a silent data-loss path: expiration warnings queued on
-`email.message.schedule` dead-letter into `dlq.email.message`, where
-`DlqEmailConsumerJob` discards non-auth templates, so the mail is never sent
-and no user-visible error surfaces. This is not coupled to the rest of the
-cutover and should land as its own targeted fix before PR 1 — either route
-`expiration_warning_job.rb` onto a delivered channel or teach the DLQ consumer
-to handle the template — not wait for the full hardening slice.
+Extracted ahead of the sequence: slice 61's dropped-expiration-warning bug
+(row 61 above) was a silent data-loss path. Expiration warnings queued on
+`email.message.schedule` dead-lettered into `dlq.email.message`, where
+`DlqEmailConsumerJob` discards non-auth templates, so the mail was never sent
+and no user-visible error surfaced. It shipped as its own targeted fix in
+0.26.19 (#4844): `expiration_warning_job.rb` now sends at scan time through
+`email.message.send`, and the schedule queue is retired.
 
 ### MVP acceptance test
 

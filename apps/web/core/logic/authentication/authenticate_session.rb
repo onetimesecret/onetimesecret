@@ -5,6 +5,7 @@
 require 'onetime/logic/base'
 require 'onetime/colonel_signin_failure'
 require 'onetime/models/colonel_audit_event'
+require 'onetime/security/no_client_ip'
 require 'onetime/security/login_rate_limiter'
 require 'onetime/session/impersonation'
 require 'onetime/session/rotation'
@@ -28,7 +29,7 @@ module Core::Logic
         # The TTL write_session actually applies: the session middleware
         # re-applies the configured expire_after on every commit (a
         # remembered session gets its fixed deadline instead, see
-        # Onetime::RememberMe) — nothing consumes a per-login TTL, so
+        # Onetime::Session::RememberMe) — nothing consumes a per-login TTL, so
         # reporting anything else (the old hardcoded 30 days) was a lie in
         # the auth log.
         @session_ttl             = Onetime.session_config['expire_after'].to_i
@@ -64,11 +65,13 @@ module Core::Logic
         # and skipped the failure funnel, so the attempt against X was never
         # counted or audited. Full mode has no such fallback: Rodauth resolves
         # the account from the submitted `login` and verifies the password
-        # against that account alone (its default already_logged_in is a no-op
-        # and this app never configures it). So @cust is unconditionally
-        # overwritten here — the attempted account when its passphrase matches,
-        # nil otherwise — which makes raise_concerns the single failure funnel
-        # for EVERY rejected credential, carried session or not.
+        # against that account alone, and its already_logged_in (configured in
+        # apps/web/auth/config/base.rb) refuses a session the app has marked
+        # authenticated before the password is checked. So @cust is
+        # unconditionally overwritten here — the attempted account when its
+        # passphrase matches, nil otherwise — which makes raise_concerns the
+        # single failure funnel for EVERY rejected credential, carried session
+        # or not.
         passwd_matches = potential ? potential.passphrase?(@passwd) : false
         @cust          = passwd_matches ? potential : nil
         @objid         = @cust.objid if @cust
@@ -208,7 +211,7 @@ module Core::Logic
           # verified=false (e.g. for moderation) or autoverify was enabled
           # after this account signed up — in both cases resending a
           # verification email on every login would be spam.
-          autoverify = OT.conf.dig('site', 'authentication', 'autoverify')
+          autoverify = OT.conf.get('site.authentication.autoverify')
           unless autoverify.to_s == 'true'
             # Help pending accounts finish the normal verification flow by
             # resending the email (link valid for 24h).
@@ -292,8 +295,8 @@ module Core::Logic
       # So nothing of it is kept. The hash is cleared first (every key the
       # previous occupant left, including the CSRF token, a remember-me
       # deadline and a colonel step-up window), then
-      # {Onetime::SessionRotation.rotate!} ends the old id the way a logout
-      # does (SessionEnded marker, blob, sidecar keys) and re-keys this
+      # {Onetime::Session::Rotation.rotate!} ends the old id the way a logout
+      # does (Onetime::Session::Ended marker, blob, sidecar keys) and re-keys this
       # session hash in place. The request's commit
       # writes whatever is put in afterwards under the new id, and the
       # response sets the new cookie. Onetime::Middleware::CsrfResponseHeader
@@ -306,7 +309,7 @@ module Core::Logic
       # suspended check, before any identity key is written.
       #
       # IMPERSONATION. A colonel impersonation marker in the session is ended
-      # with {Onetime::SessionImpersonation.stop!} before the clear, so the
+      # with {Onetime::Session::Impersonation.stop!} before the clear, so the
       # trail records its stop (ended_by: logout) instead of holding a start
       # with no end; logout does the same (Core::Controllers::Authentication#logout,
       # Onetime::Helpers::SessionHelpers#logout!). Over HTTP this login does
@@ -318,20 +321,20 @@ module Core::Logic
       #
       # FAILURE: the login does not continue on a session whose old id could
       # not be ended. The hash is left empty and
-      # {Onetime::SessionRotation::Incomplete} is raised, so the commit writes
+      # {Onetime::Session::Rotation::Incomplete} is raised, so the commit writes
       # nothing signed-in under either id; the controller answers it as a
       # failed sign-in. A nil result is a session that is not a Rack
       # session-store session (a bare Hash): it has no server-side id that
       # could have been set in advance, so the login continues.
       #
-      # @raise [Onetime::SessionRotation::Incomplete]
+      # @raise [Onetime::Session::Rotation::Incomplete]
       def start_new_session!
         previous_handle = session_log_handle
-        Onetime::SessionImpersonation.stop!(sess, ended_by: Onetime::SessionImpersonation::ENDED_BY_LOGOUT)
+        Onetime::Session::Impersonation.stop!(sess, ended_by: Onetime::Session::Impersonation::ENDED_BY_LOGOUT)
         sess.clear
 
         rotation = begin
-          Onetime::SessionRotation.rotate!(sess)
+          Onetime::Session::Rotation.rotate!(sess)
         rescue StandardError => ex
           refuse_unrotated_session!(previous_handle, reason: :error, error: "#{ex.class}: #{ex.message}")
         end
@@ -350,8 +353,8 @@ module Core::Logic
         auth_logger.info 'Login session id rotated',
           {
             user_id: cust.objid,
-            previous_session_handle: Onetime::SessionEnded.handle_for(rotation.old_sid),
-            session_handle: Onetime::SessionEnded.handle_for(rotation.new_sid),
+            previous_session_handle: Onetime::Session::Ended.handle_for(rotation.old_sid),
+            session_handle: Onetime::Session::Ended.handle_for(rotation.new_sid),
           }
       end
 
@@ -371,7 +374,7 @@ module Core::Logic
             error: error,
           }
 
-        raise Onetime::SessionRotation::Incomplete,
+        raise Onetime::Session::Rotation::Incomplete,
           "session id rotation incomplete (#{reason}); login refused"
       end
 
@@ -453,13 +456,16 @@ module Core::Logic
       # LoginRateLimiter (email drives the global backstop; email+ip the tight
       # per-origin tier). See LoginRateLimiter for why neither half alone is a
       # sufficient key. IP comes from the same strategy metadata the log lines
-      # read; both are available after process_params.
+      # read; both are available after process_params. A request with no client
+      # IP (otto 2.13) keys the shared no-client-ip bucket: skipping the tight
+      # tier would let one IP-less caller drive the per-email backstop to a
+      # lockout alone (RL-3). See Onetime::Security::NoClientIp.
       def login_rate_limit_email
         @potential_email_address
       end
 
       def login_rate_limit_ip
-        @strategy_result&.metadata&.[](:ip)
+        Onetime::Security::NoClientIp.subject_for(@strategy_result&.metadata&.[](:ip))
       end
 
       def form_fields

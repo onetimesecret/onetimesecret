@@ -68,6 +68,9 @@
 #  16. Route-requirement ANNOTATION (#4332): the verdict + mode env keys, the
 #      allocation-free maybe_admin_surface? prefilter that puts them on the
 #      both-gates-inactive path, and the advisory boot line
+#  17. A prior IPPrivacyMiddleware pass that resolved NO client IP (otto 2.13,
+#      delano/otto#292: otto.ip_match + otto.peer_relayed without
+#      otto.client_ip) is never re-resolved from REMOTE_ADDR as the proxy
 
 require_relative '../../support/test_helpers'
 
@@ -174,9 +177,9 @@ end
 # runs every unit tryout in ONE process, so a leaked site.host or
 # features.domains.default would silently change what later files see.
 # Rack::DetectHost.result_field_name is process-global and mutable too.
-@orig_admin          = OT.conf.dig('site', 'admin')&.dup
-@orig_site_host      = OT.conf.dig('site', 'host')
-@orig_domains        = OT.conf.dig('features', 'domains')&.dup
+@orig_admin          = OT.conf.get('site.admin')&.dup
+@orig_site_host      = OT.conf.get('site.host')
+@orig_domains        = OT.conf.get('features.domains')&.dup
 @orig_detected_field = Rack::DetectHost.result_field_name
 
 # Set the CIDR allowlist in config, then build a middleware instance that reads
@@ -184,9 +187,9 @@ end
 # the host gate is inert and the network gate is the sole decider.
 def set_allowlist(cidrs)
   OT.conf['site'] ||= {}
-  OT.conf['site']['admin'] ||= {}
-  OT.conf['site']['admin']['allowed_hosts'] = []
-  OT.conf['site']['admin']['allowed_cidrs'] = cidrs
+  OT.conf.get('site')['admin'] ||= {}
+  OT.conf.get('site.admin')['allowed_hosts'] = []
+  OT.conf.get('site.admin')['allowed_cidrs'] = cidrs
   TestAdminNetworkIsolation.new(@mock_app)
 end
 
@@ -199,14 +202,14 @@ end
 # suites stayed green when #4062 landed.
 def build_mw(hosts: [], cidrs: [], site_host: '127.0.0.1:3000', default_domain: nil, link_domains: nil)
   OT.conf['site'] ||= {}
-  OT.conf['site']['admin'] ||= {}
-  OT.conf['site']['admin']['allowed_hosts'] = hosts
-  OT.conf['site']['admin']['allowed_cidrs'] = cidrs
-  OT.conf['site']['host'] = site_host
+  OT.conf.get('site')['admin'] ||= {}
+  OT.conf.get('site.admin')['allowed_hosts'] = hosts
+  OT.conf.get('site.admin')['allowed_cidrs'] = cidrs
+  OT.conf.get('site')['host'] = site_host
   OT.conf['features'] ||= {}
-  OT.conf['features']['domains'] ||= {}
-  OT.conf['features']['domains']['default'] = default_domain
-  OT.conf['features']['domains']['link_domains'] = link_domains
+  OT.conf.get('features')['domains'] ||= {}
+  OT.conf.get('features.domains')['default'] = default_domain
+  OT.conf.get('features.domains')['link_domains'] = link_domains
   TestAdminNetworkIsolation.new(@mock_app)
 end
 
@@ -446,6 +449,22 @@ end
 @status, _, _ = @iso.call(@env)
 @status
 #=> 404
+
+## no-client-IP pass (otto 2.13): the fallback does not crown the proxy
+# IPPrivacyMiddleware found no client IP (a trusted chain that reached
+# `unknown`): it left otto.client_ip absent, REMOTE_ADDR as received (the
+# proxy, 10.0.0.5 — INSIDE this allowlist), and wrote otto.ip_match plus
+# otto.peer_relayed. The gate consults the closure (denies), and the resolver
+# fallback must answer nil rather than re-resolve 10.0.0.5 as the client.
+@env = admin_env(
+  script_name: '',
+  path_info: '/colonel',
+  client_ip: nil,
+  extra: { 'otto.ip_match' => ->(_cidrs) { false }, 'otto.peer_relayed' => true },
+)
+@env.store('REMOTE_ADDR', '10.0.0.5')
+[@iso.send(:resolve_client_ip, @env), @iso.call(@env).first]
+#=> [nil, 404]
 
 # =================================================================
 # Configured: inside the allowlist -> pass through to auth layers
@@ -1647,14 +1666,14 @@ status_with(@fwd, 'admin.example.com', { 'HTTP_X_FORWARDED_HOST' => 'admin.examp
 # =================================================================
 # UNREADABLE CONFIG — denies, never deactivates
 # =================================================================
-# OT.conf.dig raising is NOT the same fact as "the operator left it unset", and
+# OT.conf.get raising is NOT the same fact as "the operator left it unset", and
 # returning nil for both let a raising config degrade a configured gate to the
 # anchor fallback and from there to INACTIVE — admin served on every hostname,
 # with a boot WARN blaming site.host.
 
 ## an unreadable site.admin block leaves BOTH gates active and denying
 @unreadable = begin
-  OT.conf['site']['admin'] = Object.new # Hash#dig raises TypeError on this
+  OT.conf.get('site')['admin'] = Object.new # OT.conf.get raises PathTypeError on this
   TestAdminNetworkIsolation.new(@mock_app)
 end
 [@unreadable.host_gate_active?, @unreadable.network_gate_active?, @unreadable.allowed_hosts]
@@ -1674,7 +1693,7 @@ status_for(@unreadable, 'example.com', path_info: '/dashboard')
 
 ## unreadable config - restored, and the next instance reads config normally
 @restored = begin
-  OT.conf['site']['admin'] = { 'allowed_hosts' => [], 'allowed_cidrs' => [] }
+  OT.conf.get('site')['admin'] = { 'allowed_hosts' => [], 'allowed_cidrs' => [] }
   build_mw(hosts: ['admin.example.com'])
 end
 [@restored.allowed_hosts, @restored.network_gate_active?]
@@ -1931,8 +1950,8 @@ end
 # Restore every global this file mutated: both admin lists, site.host, the
 # features.domains block, and the DetectHost result field. `rake try:unit` runs
 # all unit tryouts in one process — a leak here changes what later files see.
-OT.conf['site']['admin'] = @orig_admin if @orig_admin
-OT.conf['site']['host'] = @orig_site_host
-OT.conf['features']['domains'] = @orig_domains if @orig_domains
+OT.conf.get('site')['admin'] = @orig_admin if @orig_admin
+OT.conf.get('site')['host'] = @orig_site_host
+OT.conf.get('features')['domains'] = @orig_domains if @orig_domains
 Rack::DetectHost.result_field_name = @orig_detected_field
 Onetime::Middleware::AdminNetworkIsolation.reset_boot_announcements!

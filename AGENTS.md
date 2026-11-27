@@ -50,6 +50,26 @@ When context gets large: write current state to tasks/mission.md. Include: what'
 
 NEVER AMEND, RESTORE or REBASE unless asked.
 
+Before committing, coordinate with all writers in the same worktree: pause
+other agents, autosave, formatters, and generators; wait for in-flight writes
+to finish; and keep them paused until the entire commit command returns.
+Do not commit while delegated edits are still running, even on different
+files. If writers cannot be paused, defer the commit or use separate Git
+worktrees for independently editing and committing agents.
+
+Two clarifications to “stashes unstaged files on every commit”:
+
+- Pre-commit saves a patch when unstaged tracked changes exist, not an entry
+  in `git stash list`. Ordinary untracked files are not included.
+- The patch and temporary checkout cover unstaged tracked changes across
+  the worktree, not just files staged for commit or selected for linting.
+  Assigning different files to agents does not isolate them from this operation.
+
+Partial staging is supported; concurrent writes during hooks are not safe.
+Review auto-fixes and selectively re-stage only intended changes.
+For restoration failures and bypass limitations, follow
+[Committing with unstaged work](CONTRIBUTING.md#committing-with-unstaged-work).
+
 Use `--no-pager` to avoid hanging on paging. Pipe to head or tail if you suspect a large output. For example:
 
 ```bash
@@ -82,7 +102,7 @@ Do not conflate technical merits or risk with development hygiene. Scope, PR siz
 - OAuth connect-intent binding is enforced transitively via the single
   `session['omniauth.state']` slot (omniauth-oauth2 >= 1.9 rejects mismatched
   callbacks). Explicit per-intent transaction binding is not required.
-- SessionSidecar stores per-value Redis keys with individual TTLs. Single-use
+- Onetime::Session::Sidecar stores per-value Redis keys with individual TTLs. Single-use
   semantics come from short-TTL delete-on-read keys; expiry is not data loss.
 - Issuerless SSO providers (GitHub, Google) are refused on tenant surfaces
   (`refuse_issuerless_on_tenant?`); identity lookups never match across
@@ -90,7 +110,7 @@ Do not conflate technical merits or risk with development hygiene. Scope, PR siz
 
 These exemptions describe the _current_ mechanisms. A PR that modifies the
 mechanism enforcing an invariant (e.g. the omniauth-oauth2 version or state
-slot handling, SessionSidecar TTL/delete-on-read behavior, the issuerless
+slot handling, Onetime::Session::Sidecar TTL/delete-on-read behavior, the issuerless
 refusal path) puts that invariant in scope: review the change against the
 invariant rather than exempting it.
 
@@ -141,7 +161,11 @@ shellcheck/actionlint. Both also run in the `Static analysis` workflow.
 
 **Dev-environment worktrees**: The `.test-mode` sentinel file marks a
 repo checkout that has loaded the test environment. Do not run tests
-unless `.test-mode` already exists.
+unless `.test-mode` already exists. When the required Ruby version
+(`.ruby-version`) is already available, run `bin/setup --test` to enable
+proper test mode. `bin/setup --test` creates `.test-mode` with or
+without direnv; with direnv installed it also wires `.envrc` so every
+shell in the checkout runs with the test environment.
 
 ## Terms and phrases to avoid
 

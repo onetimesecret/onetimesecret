@@ -7,11 +7,12 @@
 # the Approximated-era vhost state stored on the CustomDomain record.
 #
 # Background:
-#   Under the `approximated` strategy every custom domain gets a vhost on
-#   Approximated's cluster (VerifyDomain / Domains::Create store the API's
-#   `data` object verbatim in the `vhost` field). After a cutover the remote
-#   vhost keeps existing (billable, and still able to terminate TLS for the
-#   hostname if DNS points there). CaddyOnDemandStrategy replaces stale UI
+#   Under the `approximated` strategy a custom domain gets a vhost on
+#   Approximated's cluster once it is verified (VerifyDomain stores the API's
+#   `data` object verbatim in the `vhost` field; records added before vhost
+#   creation moved to verification got one when added). After a cutover the
+#   remote vhost keeps existing (billable, and still able to terminate TLS for
+#   the hostname if DNS points there). CaddyOnDemandStrategy replaces stale UI
 #   fields with its current probe data and marks that blob as still requiring
 #   Approximated cleanup. An ordinary `source: tls_probe` blob is not vhost
 #   state; one carrying the cleanup marker is.
@@ -154,17 +155,15 @@ module Onetime
       # @param client [Module, nil] Approximated HTTP client (default: ApproximatedClient)
       # @param resolver [#lookup, nil] returns a DnsLookup::Snapshot (default: DnsLookup)
       # @param features [Module, nil] config accessor (default: DomainValidation::Features)
-      # @param config [Hash, nil] application config (default: OT.conf)
       # @param apply [Boolean, nil] only `true` deletes, nil reads APPLY_ENV, anything
       #   else (false, or a non-boolean such as 'true') is a dry run
       # @param pause [Numeric] seconds to wait after each API call
       # @param sleeper [#call] receives the pause (default: Kernel#sleep)
-      def initialize(client: nil, resolver: nil, features: nil, config: nil,
+      def initialize(client: nil, resolver: nil, features: nil,
                      apply: nil, pause: API_PAUSE, sleeper: nil)
         @client   = client
         @resolver = resolver
         @features = features
-        @config   = config
         @apply    = apply
         @pause    = pause
         @sleeper  = sleeper
@@ -469,7 +468,7 @@ module Onetime
 
       # Same key Strategy.for_config reads, without its passthrough default.
       def strategy_name
-        (@config || OT.conf || {}).dig('features', 'domains', 'validation_strategy')
+        OT.conf&.get('features.domains.validation_strategy', nil)
       end
 
       def client

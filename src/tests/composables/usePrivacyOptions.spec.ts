@@ -29,6 +29,7 @@ vi.mock('vue-i18n', () => ({
 }));
 
 import { usePrivacyOptions } from '@/shared/composables/usePrivacyOptions';
+import { useSecretForm } from '@/shared/composables/useSecretForm';
 
 const MINUTE = 60;
 const HOUR = 3600;
@@ -159,16 +160,16 @@ describe('usePrivacyOptions', () => {
   });
 
   describe('lifetimeOptions — degenerate configurations', () => {
-    it('never returns an empty list: keeps the shortest option below the ceiling', () => {
+    it('offers no duration when the ceiling is below the creation floor', () => {
       setupStore({ ttl_max_anonymous: 30 }); // below every configured option
 
-      expect(values()).toEqual([MINUTE]);
+      expect(values()).toEqual([]);
     });
 
-    it('finds the shortest option even when ttl_options is unsorted', () => {
-      setupStore({ ttl_options: [DAY, HOUR, WEEK], ttl_max_anonymous: 30 });
+    it('offers the 60-second floor when all presets exceed the effective limit', () => {
+      setupStore({ ttl_options: [DAY, HOUR, WEEK], ttl_max_anonymous: 60 });
 
-      expect(values()).toEqual([HOUR]);
+      expect(values()).toEqual([MINUTE]);
     });
 
     it('returns an empty list when there are no configured options at all', () => {
@@ -227,10 +228,22 @@ describe('usePrivacyOptions', () => {
     });
 
     /** TtlSelector falls back to lifetimeOptions[0] for an unknown value. */
-    it('always leaves TtlSelector a first option to fall back to', () => {
-      setupStore({ ttl_max_anonymous: 1 });
+    it('offers the exact non-preset maximum to TtlSelector', () => {
+      setupStore({ ttl_max_anonymous: 90 });
 
-      expect(usePrivacyOptions().lifetimeOptions.value[0]).toBeDefined();
+      expect(values()).toEqual([MINUTE, 90]);
+    });
+
+    /** An odd lifetime reaches the form, and the payload, unrounded. */
+    it('keeps an odd ceiling and default lifetime exact in the form', () => {
+      const bootstrap = setupStore({ ttl_max_anonymous: HOUR + 2 });
+      bootstrap.secret_options!.default_ttl = HOUR + 2;
+      const { form, operations } = useSecretForm();
+
+      expect(form.ttl).toBe(HOUR + 2);
+      expect(values()).toEqual([MINUTE, HOUR, HOUR + 2]);
+      operations.updateField('ttl', HOUR + 2);
+      expect(form.ttl).toBe(HOUR + 2);
     });
   });
 
@@ -255,12 +268,14 @@ describe('usePrivacyOptions', () => {
   });
 
   describe('formatDuration', () => {
-    it('formats using the largest whole unit', () => {
+    // Exact compound display; see useDurationFormat.spec.ts for the parts.
+    it('formats whole units as one part and odd values exactly', () => {
       setupStore();
       const { formatDuration } = usePrivacyOptions();
 
       expect(formatDuration(DAY)).toBe('1:web.UNITS.ttl.duration');
-      expect(formatDuration(90)).toBe('1:web.UNITS.ttl.duration');
+      expect(formatDuration(120)).toBe('2:web.UNITS.ttl.duration');
+      expect(formatDuration(90)).toBe('1:web.UNITS.ttl.duration, 30:web.UNITS.ttl.duration');
     });
   });
 });

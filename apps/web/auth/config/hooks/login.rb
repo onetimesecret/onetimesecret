@@ -2,6 +2,8 @@
 #
 # frozen_string_literal: true
 
+require 'onetime/utils/client_ip'
+
 # The shared emit-if-colonel guard behind the colonel.signin_failed security
 # event (#4339), used by after_login_failure below. Required explicitly
 # (mirroring account.rb) so the constant is loaded when the hook fires rather
@@ -63,7 +65,7 @@ module Auth::Config::Hooks
           :login_attempt,
           level: :info,
           email: OT::Utils.obscure_email(email),
-          ip: request.ip,
+          ip: Onetime::Utils::ClientIp.from_request(request),
           correlation_id: correlation_id,
         )
       end
@@ -129,7 +131,7 @@ module Auth::Config::Hooks
         # this hook fires, so authenticated_by.first is the PRIMARY login method:
         # 'password', 'email_auth' (magic link), 'webauthn', or 'omniauth'. This is
         # the only point where the mechanism is reliably known — downstream (e.g.
-        # Session#write_session) cannot re-derive it (the omniauth markers are
+        # Onetime::Session::RackStore#write_session) cannot re-derive it (the omniauth markers are
         # deleted later in the callback, and password/magic-link/webauthn leave no
         # trace in session_data). The value persists in the encrypted session and
         # is copied verbatim into the SessionMetadata sidecar (spec
@@ -175,6 +177,22 @@ module Auth::Config::Hooks
                 domain_id: domain_id,
               ).call
             end
+          end
+
+          # A returning tenant identity whose account address lies outside
+          # every domain the organization has proven is still signed in, and
+          # recorded (#4734): creation of such accounts is refused in
+          # before_omniauth_create_account, so a hit here is a binding that
+          # predates the rule or a proof that lapsed. Visibility only, so a
+          # datastore error is logged and never fails the sign-in.
+          Onetime::ErrorHandler.safe_execute(
+            'log_unverified_tenant_email_domain_login',
+            account_id: account_id,
+            domain_id: domain_id,
+          ) do
+            Auth::Config::Hooks::OmniAuthTenant.log_unverified_tenant_email_domain(
+              domain_id, account[:email], provider: via_omniauth ? omniauth_provider : nil
+            )
           end
         end
 
@@ -346,7 +364,7 @@ module Auth::Config::Hooks
 
           # Self-heal a DEFERRED SSO bind whose MFA prediction went stale
           # (#3877). The link-sso interstitial stashes a deferred bind (a
-          # sid-bound SessionSidecar key written in the rodauth.login block,
+          # sid-bound Onetime::Session::Sidecar key written in the rodauth.login block,
           # i.e. BEFORE this hook — #3858) only when its pre-login MFA check
           # said a second factor was pending. If the decision just made HERE
           # disagrees (the account's factors changed in the window between the
@@ -397,8 +415,8 @@ module Auth::Config::Hooks
           # covering the requirement. Only explicitly reviewed local primaries
           # may create proof; unknown and future methods remain fail-closed.
           # after_two_factor_authentication owns the MFA-completion path.
-          if Onetime::RecentReauth::LOCAL_PRIMARIES.include?(primary_auth)
-            Onetime::RecentReauth.record(
+          if Onetime::Session::RecentReauth::LOCAL_PRIMARIES.include?(primary_auth)
+            Onetime::Session::RecentReauth.record(
               session,
               request.env,
               account_id: account_id,
@@ -508,7 +526,7 @@ module Auth::Config::Hooks
             :login_failure_empty_database,
             level: :error,
             email: OT::Utils.obscure_email(email),
-            ip: request.ip,
+            ip: Onetime::Utils::ClientIp.from_request(request),
             correlation_id: correlation_id,
             diagnostic_hint: diagnostic_hint,
           )
@@ -517,7 +535,7 @@ module Auth::Config::Hooks
             :login_failure,
             level: :warn,
             email: OT::Utils.obscure_email(email),
-            ip: request.ip,
+            ip: Onetime::Utils::ClientIp.from_request(request),
             correlation_id: correlation_id,
           )
         end
