@@ -44,7 +44,7 @@ setup or retry handling here.
 
 **Preflight — derive governance (no-vendor).** Governance is not committed; derive
 it on demand into the gitignored `generated/i18n/` cache first (re-run whenever the
-pin in `.github/workflows/resolved-derive-gate.yml` changes):
+pin in `.gitlab/ci/frontend.yml` changes):
 
 ```bash
 locales/scripts/derive-governance.sh   # writes generated/i18n/.resolved/<loc>.json at the canonical pin

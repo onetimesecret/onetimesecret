@@ -21,7 +21,7 @@ the main session tracks progress with TodoWrite and replaces agents as they fini
 
 Governance is **not committed** — derive it on demand into the gitignored
 `generated/i18n/` cache before the eligibility gate (re-run whenever the pin in
-`.github/workflows/resolved-derive-gate.yml` changes):
+`.gitlab/ci/frontend.yml` changes):
 
 ```bash
 locales/scripts/derive-governance.sh   # writes generated/i18n/.resolved/<loc>.json at the canonical pin
