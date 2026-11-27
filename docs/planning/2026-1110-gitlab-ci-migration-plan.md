@@ -1373,8 +1373,8 @@ here.
 #### Spike results
 
 Evidence status per spike: "run" means observed in a GitLab.com pipeline,
-"local" means run on a workstation and not on GitLab. S2 and S4 to S8 have
-no result.
+"local" means run on a workstation and not on GitLab. S2, S4, S5, S7 and
+S8 have no result.
 
 **S1, first pass (2026-11-12, run). The in-job daemon works on
 `saas-linux-medium-amd64` for the `unit` and `full-pg` lanes when its data
@@ -1484,6 +1484,64 @@ rewrite.**
 - **Not covered.** The 50-pattern split, the 50,000-check limit (R4),
   `$CI_MERGE_REQUEST_LABELS` in a real merge request pipeline, and
   `rules:changes` in a merged results pipeline.
+
+**S6 (2026-11-27, run). A full merge request pipeline is 297 compute
+minutes, 262 of them on medium runners. A nightly is about 300. The light
+jobs alone are 35.**
+
+Runs: pipeline 3122702192 (merge request !5025, every path-selected job) and
+3122596755 (a manual run with `schedule=nightly`, for the billing and
+preview lanes). Compute minutes are GitLab's own figure
+(`Pipeline.computeMinutes`); job time is the sum of job durations.
+
+- **One full pipeline.** 59 jobs, 166 minutes of job time, 297.21 compute
+  minutes. The 36 jobs on `saas-linux-medium-amd64` are 131 minutes of job
+  time and 262 compute minutes: cost factor 2, as §4.12 expected, with no
+  discount for a public project. The 23 on small runners are 35, of which
+  the four scan jobs of the security policy are 13.
+- **By stage, job time.** test 62 minutes, smoke 43, e2e 24, lint 17, the
+  scan jobs 13, build 4.
+- **What a merge request selects.** GitLab: the job list `glci` gives for a
+  merge request that changes one file, with the job times of 3122702192;
+  the scan jobs are not counted. GitHub: every `pull_request` workflow run
+  of one or two pull requests of that kind from October and November, jobs
+  that ran, bookkeeping jobs included.
+
+  | Change | GitLab jobs | job minutes | compute minutes | GitHub jobs | job minutes |
+  |---|---|---|---|---|---|
+  | documents | 7 | 6 | 6 | 18 | 7 |
+  | Ruby, no auth path | 24 | 55 | 102 | 28 to 37 | 35 to 62 |
+  | Ruby, an auth path | 32 | 82 | 156 | 39 to 43 | 74 to 81 |
+  | `src/` | 29 | 71 | 130 | 37 to 40 | 71 to 75 |
+  | `Gemfile.lock` | 39 | 116 | 220 | 43 to 46 | 88 to 119 |
+  | `pnpm-lock.yaml` | 36 | 105 | 194 | 33 to 45 | 87 to 92 |
+  | a pipeline file | 45 | 108 | 198 | 43 to 45 | 91 to 96 |
+  | `smoke.yml` | 54 | 151 | 283 | | |
+
+  The two GitHub pull requests in the `src/` row also changed Ruby files.
+  The GitHub pipeline-file row is two action updates across 6 and 11
+  workflow files.
+- **Other pipelines.** A push to `develop` runs at most 35 jobs: 84 minutes
+  of job time and 153 compute minutes. GitHub's three push workflows ran 32
+  jobs and 72 minutes (f0ce4af5de). The nightly is 56 jobs, about 159
+  minutes and 300 compute minutes; GitHub's five scheduled workflows ran 51
+  jobs and 94 minutes (2026-11-27). The difference is the three container
+  e2e suites and the image build, which GitHub runs on pull requests only,
+  the static checks, and slower billing and preview lanes. The weekly is 13
+  jobs, 44 minutes and 85 compute minutes; GitHub's seven workflows ran 14
+  jobs and 40 minutes (2026-11-23).
+- **Volume.** 115 merge request pipelines and 57 push pipelines, 36 of them
+  on `develop`, between 2026-11-13 and 2026-11-27. On 2026-11-27 the group
+  had used 23,184 compute minutes in November, 10,309 of them in this
+  project and 9,365 in the `macos` project.
+- **What this changes.** Every job is on hosted runners. At that volume
+  this project is on the order of 35,000 to 50,000 compute minutes a month,
+  and the nightly is 9,000 of them whatever is merged. The jobs on medium
+  runners are 88% of a full pipeline, so the metered share comes down with
+  the self-hosted fleet for the heavy jobs (§4.12), and not with trimming
+  the light ones. D1 can be decided from these numbers.
+- **Not covered.** The same jobs on small runners, a toolchain image, the
+  self-hosted fleet, and medians: each GitHub figure is one run.
 
 ### Phase 1: provider-neutral tooling, on GitHub
 
@@ -1675,8 +1733,11 @@ State on 2026-11-27:
   `baremetal-boot`, `secret-rotation`, `fresh-clone`, `clean-room`
   (baremetal, posix, ruby-old), `bash-32-gate` and `devcontainer`. The
   weekly pipeline runs all of them and `validate-register`, and nothing
-  else; a merge request runs a job for its workflow's paths or a pipeline
-  change. They take no cache and no artifact.
+  else; a merge request runs a job for its workflow's paths, or for a
+  change to `smoke.yml` or a command its jobs call (the `install-lanes`
+  list). A change to another part of the pipeline selects none of them, as
+  a change to another workflow selects none on GitHub. They take no cache
+  and no artifact.
 - First runs on hosted runners. The Ruby and static jobs passed their first
   pipelines (3122533210, 3122539179), and so did the image jobs
   (3122564849) and eleven of the twelve install lanes (3122555626). Two
@@ -1689,7 +1750,8 @@ State on 2026-11-27:
   lanes, the three e2e suites and the three container e2e lanes. The first
   `visual` run found two baselines out of date (the incoming form), which
   were taken from that run.
-- The other `ci.yml` jobs: `typescript-unit` is the pilot job. `changes`
+- The other `ci.yml` jobs: `typescript-unit` is the pilot job, selected by
+  the `typescript` paths as it is on GitHub. `changes`
   and `ci-verdict` have no job here; `rules` and the pipeline status do
   their work (§4.4, §4.5). `publish-oci` is gone from `ci.yml`: the image
   workflow has its own tag trigger and gates it on this pipeline (§4.6).
