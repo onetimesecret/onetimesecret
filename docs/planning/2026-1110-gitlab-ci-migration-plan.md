@@ -352,7 +352,7 @@ Everything in this section is a proposal.
 | Merge train | `$CI_MERGE_REQUEST_EVENT_TYPE == "merge_train"` | what `merge_group` runs today: all main CI jobs except billing, full-auth and tenant-connect e2e |
 | `main` | push to `main` | the merge train set, static analysis, API docs deploy, register gates on locale changes |
 | `develop` | push to `develop`, unless `develop` is the source of an open merge request | register gates on locale changes, as today |
-| Tag | a pushed tag matching `v*` (`$CI_COMMIT_TAG`, source `push`) | the `main` set, billing, the validation image build, container e2e, the GitLab release (§4.6). It runs while GitHub publishes the same tag and does not gate that publish. |
+| Tag | a pushed tag matching `v*` (`$CI_COMMIT_TAG`, source `push`) | the `main` set, billing, the validation image build, container e2e, the GitLab release (§4.6). GitHub's publish of the same tag waits for this pipeline and starts only if it succeeds (§4.6, "Publish"). |
 | Nightly | schedule input `schedule: nightly` | the `main` set, billing, migrations, Ruby preview; on `main` also container e2e. GitHub's own schedule builds and publishes the nightly image (§4.6). |
 | Weekly | schedule input `schedule: weekly` | install and boot lanes, published-image smoke, full register scan |
 | Triage | schedule input `schedule: triage` | `gitlab-triage` |
@@ -760,14 +760,33 @@ matching sourcemaps unless the frontend stage is shared (inferred). Native
 arm64 builds are a question for the GitHub workflow, not for this migration.
 GitLab builds `linux/amd64` only, for testing, with the registry cache.
 
-**Publish.** The GitHub workflow publishes in three cases, as today
-(`build-and-publish-oci-images.yml:125-139`, `:400`): a pushed `v*` tag, the
-nightly schedule (on `main`), and a manual dispatch. A release tag is created
-on GitLab and reaches GitHub through the push mirror (§2.4). The publish
-workflow and CI start independently, so `latest` or `nightly` can be pushed
-while CI is failing, and `s6` and `lite` are published without ever being
-booted. That does not change: the GitLab tag pipeline runs while GitHub
-publishes and does not gate it.
+**Publish.** The GitHub workflow publishes in three cases: a pushed `v*`
+tag, the nightly schedule (on `main`), and a manual dispatch. A release tag
+is created on GitLab and reaches GitHub through the push mirror (§2.4).
+
+A tag build is gated on GitLab's pipeline for the tag. The workflow's first
+job, `gitlab-gate`, runs `.github/scripts/gitlab-pipeline-gate.sh`, which
+asks GitLab's pipelines API (public, no token) for the newest pipeline that
+the push of this tag created at this commit, waits for it, and succeeds only
+on the status `success`. The build job needs that job and compares its own
+checkout with the commit the gate checked. No pipeline within 10 minutes, a
+pipeline that is failed, cancelled or skipped, one that does not finish
+within 90 minutes, a pipeline started by hand or by a schedule, and an API
+that keeps failing all end without a publish
+(`tools/testsuite/gitlab-pipeline-gate-test.sh`). This replaces the
+`publish-oci` job of `ci.yml`, which called the image workflow after
+`ci-verdict` succeeded on GitHub. The gate is as wide as the tag pipeline:
+every job GitLab runs for a tag has to pass, the billing configurations
+among them. `ci-verdict` also required `typescript-lint`, `i18n-validate`,
+`host-proxy-wire` and `check-oci-image`; a release is gated on each of
+those from the commit that adds its GitLab job (Phase 3 lists what has
+none). A tag cut from a branch whose image workflow has no gate job
+(`rel/0.26`) publishes ungated, because a tag push runs the workflow file at
+the tagged commit.
+
+The nightly and a manual dispatch are not gated, so `nightly` can be pushed
+while tests are failing, and `s6` and `lite` are published without ever
+being booted.
 
 Proposal, for the GitHub workflow or a follow-up: make the push wait for a
 boot test of the images it pushes, and publish the digests that were booted,
@@ -1619,8 +1638,8 @@ State on 2026-11-27:
   pull requests, so nowhere (§2.4).
 - The other `ci.yml` jobs: `typescript-unit` is the pilot job. `changes`
   and `ci-verdict` have no job here; `rules` and the pipeline status do
-  their work (§4.4, §4.5). `publish-oci` stays in `ci.yml`: it is the only
-  path from a `v*` tag to the image workflow, and it needs `ci-verdict`.
+  their work (§4.4, §4.5). `publish-oci` is gone from `ci.yml`: the image
+  workflow has its own tag trigger and gates it on this pipeline (§4.6).
 - Not ported from the lane jobs: the RSpec results as JUnit reports and the
   aggregate report (§4.7), the CI metrics (D10), and the unit job's
   non-blocking hash-mismatch probe.
