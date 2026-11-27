@@ -122,6 +122,57 @@
     - 'e2e/global.setup.ts'
     - 'e2e/playwright.config.ts'
     - 'compose.e2e.yml'
+  # ci.yml's `frontend` filter. ci.yml's check-oci-image job runs on its
+  # `oci` or its `frontend` filter, so container validation uses both lists.
+  frontend:
+    - src/**/*
+    - public/**/*
+    - scripts/branding/**/*
+    - package.json
+    - pnpm-lock.yaml
+    - vite.config.ts
+    - postcss.config.*
+  # ci.yml's `oci` filter, followed by the command the image jobs call
+  # (plan §4.4). On GitHub that logic is an action under .github/actions/,
+  # where any change selects every path-selected job.
+  oci:
+    - Dockerfile*
+    - docker/**/*
+    - scripts/entrypoint.sh
+    - etc/**/*
+    - config.ru
+    - tools/oci/**/*
+    - bin/oci
+  # The `e2e` filter of the `changes` job in .github/workflows/e2e.yml: what
+  # the image is built from, and the Playwright suite. Its entry for GitHub's
+  # workflows is the `ci` list here. tools/oci follows it (plan §4.4); the
+  # list already has bin/**/*.
+  container-e2e:
+    - Dockerfile
+    - .dockerignore
+    - docker/**/*
+    - .ruby-version
+    - Gemfile
+    - Gemfile.lock
+    - config.ru
+    - apps/**/*
+    - lib/**/*
+    - etc/**/*
+    - bin/**/*
+    - migrations/**/*
+    - tools/setup/**/*
+    - locales/**/*
+    - src/**/*
+    - public/**/*
+    - templates/**/*
+    - package.json
+    - pnpm-lock.yaml
+    - pnpm-workspace.yaml
+    - tsconfig.json
+    - vite.config.ts
+    - eslint.config.ts
+    - e2e/**/*
+    - tools/oci/**/*
 
 # Rule sets, shared with !reference. A job's `rules:` starts with one of
 # them. docs/development/auth-ci.md describes the selection that the Ruby
@@ -178,3 +229,21 @@
   # where rules:changes is always true.
   weekly:
     - if: '$PIPELINE_SCHEDULE == "weekly"'
+  # Container validation: a change to what the image is built from, to the
+  # frontend, or to the pipeline.
+  container-image:
+    - !reference [.rules, not-weekly]
+    - changes: !reference [.changes, ci]
+    - changes: !reference [.changes, oci]
+    - changes: !reference [.changes, frontend]
+  # Container e2e, on the events of e2e.yml: a merge request that changes one
+  # of its paths, and every scheduled, web, API and tag pipeline. Not a push
+  # to a branch, which e2e.yml does not run on either. The condition is part
+  # of each rule: a separate `when: never` entry for branch pushes would also
+  # end the rules of any set that a job lists after this one.
+  container-playwright:
+    - !reference [.rules, not-weekly]
+    - if: '$CI_PIPELINE_SOURCE != "push" || $CI_COMMIT_TAG'
+      changes: !reference [.changes, ci]
+    - if: '$CI_PIPELINE_SOURCE != "push" || $CI_COMMIT_TAG'
+      changes: !reference [.changes, container-e2e]
