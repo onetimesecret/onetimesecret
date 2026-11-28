@@ -90,21 +90,10 @@ module Auth
       #   and JIT callers the flag is now redundant with the record rule; it
       #   stays as the explicit statement of intent at those call sites.
       #
-      #   RESIDUAL (verify_account disabled): the standard-signup caller derives
-      #   this flag from `Onetime.auth_config.verify_account_loaded?`, so when a
-      #   deployment turns email verification OFF the flag is false and the claim
-      #   still happens immediately with no proof of email ownership. Gating on
-      #   `account_verified?` cannot help there: with verify_account disabled the Redis
-      #   `customer.verified` flag is never set true for standard signups and
-      #   there is no `after_verify_account` hook to defer to, so requiring
-      #   verification would silently disable federated claims for that config.
-      #   We deliberately preserve the immediate-claim behavior and instead emit
-      #   a loud security-audit log for every unverified immediate claim under a
-      #   verify-disabled deployment (see {#apply_pending_federation!} and
-      #   {#unverified_immediate_claim?}) so operators can detect abuse. Fully
-      #   closing this residual (e.g. an opt-in "require verified claim" flag)
-      #   would degrade the feature for those deployments and is a product
-      #   decision, not a default.
+      #   With verify_account disabled, the caller leaves this flag false.
+      #   The workspace still needs a mailbox-verified owner to compute its
+      #   federation identity. A pending grant can be applied later through
+      #   SetCustomerVerification, including operator verification.
       # @param stripe_customer_id [String, nil] when a checkout completion is
       #   driving the creation, the checkout's Stripe customer. The new org is
       #   created already holding that unique-index claim, so two completion
@@ -418,29 +407,9 @@ module Auth
         raise
       end
 
-      # Detect the verify-disabled federation residual: a federated benefit is
-      # about to be claimed for a customer without mailbox proof, in a
-      # deployment that has no email-verification step at all. A customer
-      # without mailbox proof reaches the claim in exactly two cases: the
-      # deployment's verify_account step is not loaded, so neither the
-      # caller's flag nor Customer#federation_claim_deferred? deferred an
-      # unverified record (this residual); or the record is account_verified? with a
-      # non-mailbox provenance ('autoverify', 'stripe_payment', 'legacy'),
-      # which the predicate deliberately does not defer and which this
-      # method does not report (see Customer#federation_claim_deferred?). On
-      # a verify-enabled deployment an unverified record never gets here,
-      # whatever the caller passed, and neither does one in a process that
-      # resolved simple mode by default (a bin/ots shell or a worker without
-      # AUTHENTICATION_MODE): the record rule defers on the unsettled mode
-      # rather than read the step as absent
-      # (Customer#verification_step_pending?), so the residual detected here
-      # belongs to a deployment that settled a mode with no verification
-      # step. See #initialize and #apply_pending_federation! for the full
-      # rationale.
-      #
-      # Never lets audit bookkeeping interfere with the claim itself: any error
-      # reading the config is swallowed and treated as "not the residual".
-      #
+      # Diagnostic for an unexpected grant in a deployment without the
+      # verification step. The workspace hash is derived from its verified
+      # owner independently of the caller's verification flag.
       # @return [Boolean]
       def unverified_immediate_claim?
         return false if @customer&.mailbox_verified?
@@ -525,20 +494,9 @@ module Auth
       # (invite, post-payment billing, authenticated lazy creation of a
       # verified password account) claim immediately.
       #
-      # RESIDUAL (verify_account disabled): when the deployment has no email
-      # verification step and the process's auth mode is settled
-      # (Customer#verification_step_pending?), the standard-signup caller
-      # passes `require_verification: false`,
-      # Customer#federation_claim_deferred? is false for its unverified
-      # record, and this method claims immediately
-      # for a customer whose email ownership was never proven — the
-      # benefit-theft surface cannot be closed by deferral there (no verified
-      # state ever becomes true, no after_verify_account to re-claim from).
-      # We do NOT block the claim (that would disable federation for
-      # legitimate verify-disabled deployments); instead
-      # {#unverified_immediate_claim?} detects the risky combination and we
-      # emit a loud security-audit log so operators can spot abuse. See
-      # #initialize.
+      # When signup verification is disabled, the identity check still
+      # requires the workspace owner's mailbox proof before looking up a
+      # pending subscription.
       #
       # @param org [Onetime::Organization] Newly created organization
       # @return [Boolean] True if pending subscription was applied
@@ -717,17 +675,8 @@ module Auth
           return false
         end
 
-        # SECURITY AUDIT (verify-disabled residual): we are about to apply a
-        # cross-region subscription benefit. If the customer's email ownership
-        # was never proven AND this deployment has no email-verification step at
-        # all, this is the residual benefit-theft surface — nothing here can
-        # distinguish the real subscriber from an attacker who merely registered
-        # the subscriber's email. Do not block (that would silently disable
-        # federation for legitimate verify-disabled deployments); emit a loud,
-        # structured audit event instead. Mailbox-verified customers never trip
-        # this branch, and on a verify-enabled deployment an unverified record
-        # never reaches it: Customer#federation_claim_deferred? defers it
-        # whatever the caller passed (#4754 review, F1).
+        # Report any discrepancy between the initiating customer and the
+        # verified owner identity used for this grant.
         if unverified_immediate_claim?
           auth_logger.warn '[create-default-workspace] SECURITY: federated subscription claimed WITHOUT email verification',
             {
