@@ -30,6 +30,8 @@ $ bin/ci config-validate              # bin/ots config validate, with the checko
 $ bin/ci register-gate derive json    # resolve the locale registers from translation-rules
 $ bin/ci register-gate scan           # lint locale content against the resolved registers
 $ bin/ci api-docs-diff                # OpenAPI documents of a merge request against its base
+```
+
 Two commands carry the steps of a job that is not a plain lane run: the
 concurrent-boot job of the migration tests, and the nightly Ruby preview.
 
@@ -37,6 +39,8 @@ concurrent-boot job of the migration tests, and the nightly Ruby preview.
 $ bin/ci concurrent-boot                  # five boots at once against one auth database, then three in a row
 $ bin/ci ruby-preview 4.0.2 rubocop       # pin the checkout to that Ruby, install, run RuboCop
 $ bin/ci ruby-preview 4.0.2 lane full-sqlite billing
+```
+
 The browser suites (`.gitlab/ci/e2e.yml`) boot the application on the runner
 and run Playwright against it. They use the same preparation, then one
 command for the suite:
@@ -52,6 +56,8 @@ $ bin/ci e2e full-auth          # or simple-auth, tenant-connect, visual
 $ bin/ci secrets tmp/e2e.env    # six random test secrets, appended as NAME=value
 $ bin/ci wait-http http://localhost:7143/ --contains __BOOTSTRAP_ME__ --attempts 60
 $ bin/ci flaky-gate             # fails when a Playwright test passed only on a retry
+```
+
 The install and boot lanes (`.gitlab/ci/smoke.yml`) each run one documented
 way to install or start the application, so they call `toolchain` and
 `docker up` and do not prepare the checkout as a lane job does. Two of
@@ -154,6 +160,7 @@ Three things are easy to miss:
 
 `config-validate` unsets the Ruby image's Bundler variables, like the three
 commands in the section above.
+
 ## The Ruby preview's exit status
 
 The preview jobs run RuboCop and ten lanes under a Ruby newer than
@@ -173,6 +180,7 @@ decides which failures get that status:
 A job that could fail with any status would also pass when its pin failed,
 having tested nothing under the preview Ruby. The line the command prints
 before it exits names the step and its status.
+
 ## The browser suites
 
 `bin/ci e2e <profile>` is the steps of one GitHub job, in its order, with its
@@ -235,6 +243,7 @@ Each static check's command has a suite of its own beside it
 `register-gate-test.sh`, `api-docs-diff-test.sh`), with stand-ins for
 `pre-commit`, `python3`, `pnpm`, `node` and `bump` and scratch git
 repositories for the ones that read a diff. No suite reaches the network.
+
 `ruby-preview-test.sh` and `concurrent-boot-test.sh`, beside it, run those
 two commands against stand-ins: every exit status in the table above, and a
 boot that fails among the five.
