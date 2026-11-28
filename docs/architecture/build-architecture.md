@@ -55,17 +55,17 @@ base.dockerfile   Dockerfile                                    lite.dockerfile
 ### Path 1: GitHub Actions (Docker Bake)
 
 ```
-v* tag push → .github/workflows/ci.yml
-  → test jobs → ci-verdict
-    → publish-oci (only when ci-verdict succeeded)
-      → .github/workflows/build-and-publish-oci-images.yml (workflow_call)
+v* tag push (from GitLab, through the push mirror)
+  → .github/workflows/build-and-publish-oci-images.yml
+    → gitlab-gate (waits for GitLab's pipeline for the tag; passes only if it succeeded)
+      → build-and-publish
         → docker/bake-action@v7
           → reads docker/bake.hcl
             → resolves target DAG (base → main/s6, main → lite)
             → pushes to GHCR + DockerHub (or custom registry)
 ```
 
-The image workflow has no tag trigger of its own. A `v*` tag reaches it only through `publish-oci` in `ci.yml`, which runs after `ci-verdict` succeeds for the tagged commit, so a tag whose CI fails publishes no image. That includes a tagged commit whose message contains `[ci-skip]`: the verdict fails, and the image has to be published by manual dispatch (see `docs/development/testing-build-steps.md`). The nightly schedule and manual dispatch start the image workflow directly and are not gated on CI. A newer CI run on the same tag waits for the one in progress rather than cancelling it, so re-pushing a tag does not cut off a publish part-way.
+The tests run on GitLab. A `v*` tag is created there and reaches GitHub through the push mirror, where it starts the image workflow. Its first job, `gitlab-gate`, runs `.github/scripts/gitlab-pipeline-gate.sh`: it asks GitLab's API for the pipeline that the push of this tag created at this commit, waits for it to finish, and succeeds only if its status is `success`. `build-and-publish` needs that job, so a tag whose pipeline fails, is cancelled or skipped, never appears, or does not finish within 90 minutes publishes no image. Neither does a tagged commit with `[skip ci]` in its message: GitHub starts no push workflow for it. After a failed pipeline whose jobs were retried and passed, re-run the `gitlab-gate` job. To publish without the gate, dispatch the workflow by hand (see `docs/development/testing-build-steps.md`). The nightly schedule and manual dispatch are not gated. A second run for the same tag waits for the one in progress rather than cancelling it, so re-pushing a tag does not cut off a publish part-way.
 
 Single job replaced three parallel jobs. The old composite action (`.github/actions/build-and-publish-oci-image/`) was deleted — fully absorbed by bake.hcl.
 
