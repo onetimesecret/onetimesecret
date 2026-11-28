@@ -2,6 +2,10 @@
 ---
 name: Create GitLab work item
 
+# Repository secret:
+#   GITLAB_ISSUE_SYNC_TOKEN  GitLab token with Work Item read and create on
+#                            the onetimesecret project
+
 on:
   issues:
     types: [opened]

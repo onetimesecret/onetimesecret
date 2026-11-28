@@ -9,6 +9,13 @@
 #   bin/ci prepare [<step>...]      checkout modes, etc/, bundle and pnpm installs (GitLab CI only)
 #   bin/ci lane <lane> [<overlay>]  run tests/lanes/run <lane> with the CI log profile
 #   bin/ci rubocop                  RuboCop over the tree, results in tmp/rubocop_results.json
+#   bin/ci hygiene                  pre-commit hygiene hooks over a merge request's change
+#   bin/ci i18n-audit               the locale variable audit; reports, never fails
+#   bin/ci config-validate          bin/ots config validate, with the checkout's bundle
+#   bin/ci register-gate derive <json|md,json> [--lint]
+#                                   resolve the locale registers from translation-rules
+#   bin/ci register-gate scan       lint locale content against the resolved registers
+#   bin/ci api-docs-diff            OpenAPI documents of a merge request against its base
 #   bin/ci concurrent-boot          five boots at once against one auth database (GitLab CI only)
 #   bin/ci ruby-preview <version> rubocop | lane <lane> [<overlay>]
 #                                   RuboCop or a lane under another Ruby; exit 90 is advisory (GitLab CI only)
@@ -40,6 +47,11 @@ case "$command" in
   prepare) exec "${BASH:-bash}" "${HERE}/prepare.sh" "$@" ;;
   lane) exec "${BASH:-bash}" "${HERE}/lane.sh" "$@" ;;
   rubocop) exec "${BASH:-bash}" "${HERE}/rubocop.sh" "$@" ;;
+  hygiene) exec "${BASH:-bash}" "${HERE}/hygiene.sh" "$@" ;;
+  i18n-audit) exec "${BASH:-bash}" "${HERE}/i18n-audit.sh" "$@" ;;
+  config-validate) exec "${BASH:-bash}" "${HERE}/config-validate.sh" "$@" ;;
+  register-gate) exec "${BASH:-bash}" "${HERE}/register-gate.sh" "$@" ;;
+  api-docs-diff) exec "${BASH:-bash}" "${HERE}/api-docs-diff.sh" "$@" ;;
   concurrent-boot) exec "${BASH:-bash}" "${HERE}/concurrent-boot.sh" "$@" ;;
   ruby-preview) exec "${BASH:-bash}" "${HERE}/ruby-preview.sh" "$@" ;;
   -h | --help | help) usage ;;

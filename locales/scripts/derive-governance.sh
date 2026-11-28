@@ -9,7 +9,7 @@
 # generated/i18n/.resolved/<locale>.json; there is no vendored copy under locales/.
 #
 # Source of truth is onetimesecret/translation-rules at the SINGLE canonical pin
-# recorded as TRANSLATION_RULES_REF in .github/workflows/resolved-derive-gate.yml
+# recorded as TRANSLATION_RULES_REF in .gitlab/ci/frontend.yml
 # — the exact same ref the CI derive gate resolves. We check it out and resolve it
 # to a concrete commit, so local and CI output match byte-for-byte.
 #
@@ -30,7 +30,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 cd "$ROOT"
 
-GATE=.github/workflows/resolved-derive-gate.yml
+GATE=.gitlab/ci/frontend.yml
 PRINT_REF=0
 if [ "${1:-}" = "--print-ref" ]; then PRINT_REF=1; shift; fi
 RULES_DIR="${1:-.translation-rules}"
