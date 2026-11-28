@@ -16,6 +16,9 @@
 #                                   resolve the locale registers from translation-rules
 #   bin/ci register-gate scan       lint locale content against the resolved registers
 #   bin/ci api-docs-diff            OpenAPI documents of a merge request against its base
+#   bin/ci concurrent-boot          five boots at once against one auth database (GitLab CI only)
+#   bin/ci ruby-preview <version> rubocop | lane <lane> [<overlay>]
+#                                   RuboCop or a lane under another Ruby; exit 90 is advisory (GitLab CI only)
 #
 # See tools/ci/README.md.
 #
@@ -49,6 +52,8 @@ case "$command" in
   config-validate) exec "${BASH:-bash}" "${HERE}/config-validate.sh" "$@" ;;
   register-gate) exec "${BASH:-bash}" "${HERE}/register-gate.sh" "$@" ;;
   api-docs-diff) exec "${BASH:-bash}" "${HERE}/api-docs-diff.sh" "$@" ;;
+  concurrent-boot) exec "${BASH:-bash}" "${HERE}/concurrent-boot.sh" "$@" ;;
+  ruby-preview) exec "${BASH:-bash}" "${HERE}/ruby-preview.sh" "$@" ;;
   -h | --help | help) usage ;;
   "")
     usage >&2

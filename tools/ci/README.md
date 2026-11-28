@@ -32,6 +32,15 @@ $ bin/ci register-gate scan           # lint locale content against the resolved
 $ bin/ci api-docs-diff                # OpenAPI documents of a merge request against its base
 ```
 
+Two commands carry the steps of a job that is not a plain lane run: the
+concurrent-boot job of the migration tests, and the nightly Ruby preview.
+
+```console
+$ bin/ci concurrent-boot                  # five boots at once against one auth database, then three in a row
+$ bin/ci ruby-preview 4.0.2 rubocop       # pin the checkout to that Ruby, install, run RuboCop
+$ bin/ci ruby-preview 4.0.2 lane full-sqlite billing
+```
+
 The design is in `docs/planning/2026-1110-gitlab-ci-migration-plan.md`:
 §4.3 for the execution environment, §5 for this package. The package has
 only the commands a GitLab job calls today. The GitHub workflows still use
@@ -53,12 +62,16 @@ their composite actions.
 | `register-gate derive` | clones translation-rules into `.translation-rules/`, writes `generated/i18n/` | the same |
 | `register-gate scan` | scans every governed locale | the same, except in a merge request pipeline: the locales it changes |
 | `api-docs-diff` | refuses without `CI_MERGE_REQUEST_DIFF_BASE_SHA`; with it, as in a job | generates the documents twice, sends both to Bump.sh |
+| `concurrent-boot` | refuses | creates the database `onetime_auth_test_concurrent` in the test PostgreSQL and boots the application against it eight times |
+| `ruby-preview <version> ...` | refuses | rewrites `.ruby-version` and the Ruby in `Gemfile.lock`, installs the bundle, runs RuboCop or the lane |
 
 The refusals key on `GITLAB_CI=true`. `toolchain`, `prepare` and the daemon
 start mount filesystems, move cgroups, switch the iptables backend, install
 packages, change directory modes or rewrite `.bundle/config`. Each of those
 is harmless in a job container that is discarded afterwards, and harmful on
-a workstation.
+a workstation. `ruby-preview` rewrites `.ruby-version` and `Gemfile.lock`.
+`concurrent-boot` runs the auth migrations outside the lane runner, in the
+calling environment; its header says what that reaches.
 
 ## The checkout's modes
 
@@ -110,6 +123,26 @@ Three things are easy to miss:
 `config-validate` unsets the Ruby image's Bundler variables, like the three
 commands in the section above.
 
+## The Ruby preview's exit status
+
+The preview jobs run RuboCop and ten lanes under a Ruby newer than
+`.ruby-version`. What they find has to show without failing the nightly
+pipeline, so the jobs allow one exit status (`allow_failure:exit_codes` in
+`.gitlab/ci/ruby.yml`) and show a warning for it. `bin/ci ruby-preview`
+decides which failures get that status:
+
+| What fails | Exit status | The job |
+|---|---|---|
+| the pin (`.github/scripts/pin-ruby-version.sh`) | the pin's | fails |
+| the job's Ruby is not `<version>` | 1 | fails |
+| `tests/lanes/run --list`, before a lane | the runner's | fails |
+| the bundle install, RuboCop, or the lane | 90 | warning |
+| the lane, with one of the lane runner's own errors (64 to 78) | the runner's | fails |
+
+A job that could fail with any status would also pass when its pin failed,
+having tested nothing under the preview Ruby. The line the command prints
+before it exits names the step and its status.
+
 ## The toolchain command
 
 `bin/ci toolchain` is a stand-in for the toolchain image (plan §4.3). A job
@@ -128,3 +161,7 @@ Each static check's command has a suite of its own beside it
 `register-gate-test.sh`, `api-docs-diff-test.sh`), with stand-ins for
 `pre-commit`, `python3`, `pnpm`, `node` and `bump` and scratch git
 repositories for the ones that read a diff. No suite reaches the network.
+
+`ruby-preview-test.sh` and `concurrent-boot-test.sh`, beside it, run those
+two commands against stand-ins: every exit status in the table above, and a
+boot that fails among the five.

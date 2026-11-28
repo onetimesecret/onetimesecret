@@ -72,6 +72,8 @@ STRICT_GLOBS=(
   "tools/testsuite/**/*.sh"
   "tools/ci/*.sh"
   "tools/ci/**/*.sh"
+  "tools/host-seam/wire-fixture.sh"
+  "tools/host-seam/tests/wire-fixture-test.sh"
 )
 
 MODE="check"
