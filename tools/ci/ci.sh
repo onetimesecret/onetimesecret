@@ -9,6 +9,9 @@
 #   bin/ci prepare [<step>...]      checkout modes, etc/, bundle and pnpm installs (GitLab CI only)
 #   bin/ci lane <lane> [<overlay>]  run tests/lanes/run <lane> with the CI log profile
 #   bin/ci rubocop                  RuboCop over the tree, results in tmp/rubocop_results.json
+#   bin/ci concurrent-boot          five boots at once against one auth database (GitLab CI only)
+#   bin/ci ruby-preview <version> rubocop | lane <lane> [<overlay>]
+#                                   RuboCop or a lane under another Ruby; exit 90 is advisory (GitLab CI only)
 #
 # See tools/ci/README.md.
 #
@@ -37,6 +40,8 @@ case "$command" in
   prepare) exec "${BASH:-bash}" "${HERE}/prepare.sh" "$@" ;;
   lane) exec "${BASH:-bash}" "${HERE}/lane.sh" "$@" ;;
   rubocop) exec "${BASH:-bash}" "${HERE}/rubocop.sh" "$@" ;;
+  concurrent-boot) exec "${BASH:-bash}" "${HERE}/concurrent-boot.sh" "$@" ;;
+  ruby-preview) exec "${BASH:-bash}" "${HERE}/ruby-preview.sh" "$@" ;;
   -h | --help | help) usage ;;
   "")
     usage >&2

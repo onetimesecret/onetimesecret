@@ -474,7 +474,19 @@ ruby-auth-browser browser - -
 ruby-billing-lanes billing-integration - -
 ruby-billing-lanes full-sqlite billing -
 ruby-billing-lanes full-pg billing postgres
-ruby-billing-lanes full-pg-agnostic billing postgres" "$rows"
+ruby-billing-lanes full-pg-agnostic billing postgres
+ruby-migration-lanes migrations-sqlite - -
+ruby-migration-lanes migrations-pg - postgres
+ruby-preview-lanes unit - -
+ruby-preview-lanes billing - -
+ruby-preview-lanes billing-integration - -
+ruby-preview-lanes simple - -
+ruby-preview-lanes disabled - -
+ruby-preview-lanes full-sqlite - -
+ruby-preview-lanes full-mfa - -
+ruby-preview-lanes full-saml-platform - -
+ruby-preview-lanes full-webauthn-verify - -
+ruby-preview-lanes full-sqlite billing -" "$rows"
 
 protects "a lane gets postgres exactly when its env names the test PostgreSQL port"
 # compose.test.yml publishes PostgreSQL on 2154, and the lane runner's
@@ -492,8 +504,7 @@ assert_contains "the lane template passes the overlay" \
 
 protects "every lane under tests/lanes/ runs in a GitLab job, or is listed here with where it runs"
 # selftest: started by the harness lane's specs, never as a job.
-# migrations-pg, migrations-sqlite: .github/workflows/migration-tests.yml.
-elsewhere=" selftest migrations-pg migrations-sqlite "
+elsewhere=" selftest "
 job_lanes=" $(printf '%s\n' "$rows" | awk '{ print $2 }' | tr '\n' ' ')"
 for tasks in "$LANES_DIR"/*/tasks; do
   lane="$(basename "$(dirname "$tasks")")"
