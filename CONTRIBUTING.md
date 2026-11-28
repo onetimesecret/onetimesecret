@@ -9,7 +9,9 @@ in a pull request.
 Prerequisites: Ruby (exact version in [`.ruby-version`](.ruby-version)),
 Node.js (major version in [`.node-version`](.node-version)),
 [pnpm](https://pnpm.io/installation),
-[Valkey](https://valkey.io/download/) or Redis, and bash 5+ for the test
+[Valkey](https://valkey.io/download/) or Redis, the libsodium runtime for the
+rbnacl gem (`libsodium23` on Debian Bookworm, `brew install libsodium` on
+macOS), and bash 5+ for the test
 lane runner (macOS ships 3.2 — `brew install bash`). Recommended but
 optional: [direnv](https://direnv.net/) (auto-loads the environment per
 checkout) and

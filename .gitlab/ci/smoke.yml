@@ -1,0 +1,262 @@
+# .gitlab/ci/smoke.yml
+#
+# The install and boot lanes
+# (docs/planning/2026-1110-gitlab-ci-migration-plan.md, §4.3 and constraint
+# C8): the jobs of GitHub's compose-smoke.yml, baremetal-boot.yml,
+# fresh-clone.yml, installer.yml (without its macOS job, which stays on
+# GitHub), devcontainer-ci.yml and secret-rotation.yml. Each runs one
+# documented way to install or start the application on a machine that has
+# nothing prepared, and the commands it runs are that path. A step here that
+# the documentation does not state is a defect in the job or in the
+# documentation.
+#
+# When they run. The weekly pipeline runs all of them. A merge request
+# pipeline runs a job when the merge request changes a path in the job's list
+# in .gitlab/ci/rules.yml, which is the `paths:` of its GitHub workflow, or
+# changes the pipeline (the `ci` list, in place of the workflow file's own
+# entry). app-boot-pinned and docker-run-readme test published images and run
+# in the weekly pipeline only, as on GitHub. Nightly, tag and other manual
+# pipelines run none of them: what a workflow_dispatch of one workflow is on
+# GitHub is here a manual run of the whole weekly set (the `schedule` input).
+#
+# What they start from. A GitHub runner has Docker, git and curl, and the
+# workflows add Ruby, Node, pnpm and Python with setup actions. Here the job
+# image has Ruby and git, and `bin/ci toolchain` installs Node, pnpm, python3
+# and the Docker engine. It also installs libsodium23, the runtime rbnacl
+# needs for a host install. The comment on each job says what its path
+# provides. Python is Debian's 3.11, where the workflows install 3.14.
+#
+# No cache and no artifact (plan §4.3): `cache: []` drops the bundle cache
+# that .ruby-job declares, and `needs: []` keeps the artifacts of earlier
+# stages, frontend-build's public/web/dist/ among them, out of the checkout.
+# A job writes into its checkout only what its path writes there. The one
+# exception is the log of the daemon bin/ci docker up starts, tmp/ci/, which
+# git ignores.
+#
+# Jobs run as root. Where a workflow step uses sudo, the job calls the
+# command directly.
+
+.smoke:
+  extends: .ruby-job
+  stage: smoke
+  needs: []
+  cache: []
+
+# A job that needs a Docker daemon and nothing from compose.test.yml. The
+# daemon runs inside the job (plan §4.3), so published ports are on the job's
+# own 127.0.0.1 and bind mounts resolve in the job's own filesystem. It is
+# gone by after_script: a command that starts containers prints their logs
+# itself when it fails.
+.smoke-docker:
+  extends: .smoke
+  variables:
+    # The daemon bin/ci docker up starts; see tools/ci/docker.sh.
+    DOCKER_HOST: unix:///var/run/docker.sock
+  before_script:
+    - bin/ci toolchain
+    - bin/ci docker up
+
+# A job that installs the application on the machine itself: Ruby from the
+# image, Node, pnpm and python3 from bin/ci toolchain, and a Redis binary
+# from apt, as the workflows install one. bin/setup provides the rest: gems,
+# node modules, etc/ from etc/defaults, generated locales and schemas. On
+# GitHub apt also starts a Redis service on 6379, which no lane uses; in a
+# container it does not start.
+.smoke-host:
+  extends: .smoke
+  timeout: 30m
+  before_script:
+    - bin/ci toolchain
+    - apt-get update -qq
+    - apt-get install -y -qq redis-server
+
+# docker compose up, simple stack (GitHub: compose-smoke). The documented
+# quick starts checked with Docker mocked, `config -q` over every documented
+# combination of compose files, then the simple stack from the published
+# image its compose file pins, and proof-of-life with the first-account step.
+#
+# Exit code 110: in a merge request pipeline, when the pinned image is not
+# published, the bring-up is skipped (a release merge request raises the pin
+# before the tag exists). The job then shows a warning instead of a pass,
+# where GitHub writes a notice to the run summary. No other failure is
+# allowed, and in the weekly pipeline an unpublished pin fails the job
+# (tools/ci/compose-smoke.sh).
+compose-smoke:
+  extends: .smoke-docker
+  tags: [saas-linux-small-amd64]
+  timeout: 20m
+  rules:
+    - !reference [.rules, weekly]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: !reference [.changes, ci]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: !reference [.changes, compose-smoke]
+  allow_failure:
+    exit_codes: [110]
+  script:
+    # setfacl, which GitHub's runner image has: the quick start check runs
+    # its default-ACL case only when it finds it.
+    - apt-get update -qq
+    - apt-get install -y -qq --no-install-recommends acl
+    # The README permission checks exercise a regular user. Compose config runs offline.
+    - setpriv --reuid=nobody --regid=nogroup --clear-groups --reset-env bin/testsuite-installer check-compose-quick-start
+    - bin/ci compose-smoke simple
+
+# docker compose up, full stack (GitHub: full-stack-smoke): proxy, app,
+# Valkey, RabbitMQ, worker and scheduler, with proof-of-life inside the app
+# container and a request through Caddy. It guards the Dockerfile and the
+# compose wiring together, so the job builds its own application image from
+# source with the bake file (target `main`) and the Caddy proxy with compose.
+# The image reference it consumes is onetimesecret/onetimesecret:ci-fullstack
+# in the job's daemon; build_app_image in tools/ci/compose-smoke.sh is the
+# one place that provides it.
+full-stack-smoke:
+  extends: .smoke-docker
+  timeout: 45m
+  rules:
+    - !reference [.rules, weekly]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: !reference [.changes, ci]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: !reference [.changes, compose-smoke]
+  script:
+    - bin/ci compose-smoke full
+
+# The app service of the full stack from the published image the compose
+# file pins (GitHub: app-boot-pinned). full-stack-smoke builds from source,
+# so it cannot see a published release that the compose file's volumes or
+# boot migrations no longer fit. Weekly only: a release merge request may pin
+# a tag that is not published yet.
+app-boot-pinned:
+  extends: .smoke-docker
+  tags: [saas-linux-small-amd64]
+  timeout: 25m
+  rules:
+    - !reference [.rules, weekly]
+  script:
+    - bin/ci compose-smoke pinned
+
+# The `docker run` quick start with the image tag README.md names (GitHub:
+# docker-run-readme): the check that the documentation points at a tag that
+# exists and boots. Weekly only, for the same reason as app-boot-pinned.
+docker-run-readme:
+  extends: .smoke-docker
+  tags: [saas-linux-small-amd64]
+  timeout: 20m
+  rules:
+    - !reference [.rules, weekly]
+  script:
+    - bin/ci compose-smoke docker-run
+
+# The application outside any container image, under LANG=C (GitHub:
+# baremetal-boot): rake ots:secrets, a real Vite build, a production Puma
+# boot and proof-of-life. The lane starts its own datastore on port 2130.
+baremetal-boot:
+  extends: .smoke-host
+  rules:
+    - !reference [.rules, weekly]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: !reference [.changes, ci]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: !reference [.changes, baremetal-boot]
+  script:
+    - bin/setup
+    - bin/testsuite-installer baremetal-boot
+
+# A rotated SECRET is reported at boot, destroys nothing and is recoverable
+# (GitHub: secret-rotation). The lane starts its own datastore on port 2129
+# and boots the application three times.
+secret-rotation:
+  extends: .smoke-host
+  rules:
+    - !reference [.rules, weekly]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: !reference [.changes, ci]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: !reference [.changes, secret-rotation]
+  script:
+    - bin/setup
+    - bin/testsuite-installer secret-rotation
+
+# The documented contributor path from zero (GitHub: fresh-clone): bin/setup,
+# bin/setup --test, the unit and browser lanes, Vitest, bin/setup --test a
+# second time, and a clean `git status` (tools/ci/fresh-clone.sh has the
+# list). bin/setup --test must start the test services from compose.test.yml
+# itself, so the job gives it a Docker daemon and nothing more: no bin/ci
+# services, and of bin/ci prepare only the `checkout` step. That step is
+# about the clone, not the setup: GitLab clones with umask 0000, and the unit
+# lane has a spec that refuses to write under a directory other users can
+# write to. A contributor's clone, and GitHub's, has no such directory.
+fresh-clone:
+  extends: .smoke-docker
+  timeout: 30m
+  rules:
+    - !reference [.rules, weekly]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: !reference [.changes, ci]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: !reference [.changes, fresh-clone]
+  before_script:
+    - bin/ci toolchain
+    - bin/ci docker up
+    - bin/ci prepare checkout
+    - apt-get update -qq
+    - apt-get install -y -qq redis-server
+  script:
+    - bin/ci fresh-clone
+
+# bin/install from zero (GitHub: clean-room): the clean-room harness copies
+# HEAD into a container of a pinned base image and installs there, so the job
+# gives it git and a Docker daemon. baremetal and posix must install and
+# install again; ruby-old must fail with the Ruby version message.
+clean-room:
+  extends: .smoke-docker
+  timeout: 30m
+  rules:
+    - !reference [.rules, weekly]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: !reference [.changes, ci]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: !reference [.changes, installer]
+  parallel:
+    matrix:
+      - INSTALLER_LANE: [baremetal, posix, ruby-old]
+  script:
+    - bin/testsuite-installer run --lane $INSTALLER_LANE
+
+# The setup entry points and the install harness parse under bash 3.2, the
+# bash macOS ships (GitHub: bash-32-gate).
+bash-32-gate:
+  extends: .smoke-docker
+  tags: [saas-linux-small-amd64]
+  timeout: 10m
+  rules:
+    - !reference [.rules, weekly]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: !reference [.changes, ci]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: !reference [.changes, installer]
+  script:
+    - bin/ci bash32-gate
+
+# The devcontainer built as an editor builds it, with the devcontainer CLI,
+# and the documented test lane inside it (GitHub: devcontainer). Its
+# postCreateCommand is bin/setup, so the image and its features provide the
+# toolchain and bin/setup provides the rest; the job gives the CLI Node and a
+# Docker daemon. `bin/ci prepare checkout` is here for the reason it is in
+# fresh-clone: the checkout is the container's workspace.
+devcontainer:
+  extends: .smoke-docker
+  timeout: 45m
+  rules:
+    - !reference [.rules, weekly]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: !reference [.changes, ci]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: !reference [.changes, devcontainer]
+  before_script:
+    - bin/ci toolchain
+    - bin/ci docker up
+    - bin/ci prepare checkout
+  script:
+    - bin/ci devcontainer

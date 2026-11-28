@@ -1,0 +1,144 @@
+# .gitlab/ci/e2e.yml
+#
+# The browser suites that boot the application on the runner
+# (docs/planning/2026-1110-gitlab-ci-migration-plan.md, §4.2, §6.1): GitHub's
+# e2e-full-auth.yml, e2e-tenant-connect.yml and visual.yml. Each job starts
+# the server from the checkout with bin/ots, not from an image, and drives it
+# with Playwright.
+#
+# One command runs a suite: bin/ci e2e <profile> (tools/ci/e2e.sh). It writes
+# one env file for the server, the worker, the seed script and Playwright,
+# runs the steps of the GitHub job in their order, and prints the logs of a
+# failed run itself: the Docker daemon a job starts is gone by after_script.
+#
+# How these jobs differ from the GitHub jobs:
+#
+#   - They take public/web/dist/ from frontend-build and prepare the checkout
+#     with bin/ci prepare. The GitHub jobs run bin/setup and build the
+#     frontend themselves; bin/setup removes public/web/dist/ (pnpm run
+#     clean), so it cannot run in a job that received a build. The two
+#     generators bin/setup runs are entries of their own below.
+#   - No job reports a verdict for them and none detects changes: the rule
+#     sets select the jobs (.gitlab/ci/rules.yml), and a job that is not
+#     selected is not in the pipeline.
+#   - Playwright also writes a JUnit report, which GitLab shows on the merge
+#     request and the pipeline.
+#   - visual: Valkey is the compose.test.yml service; the result is the job's
+#     status and its artifacts, with no comment on the merge request.
+
+# What the four jobs share. The image, the runner and the bundle cache are
+# those of the lane jobs (.ruby-job in ruby.yml).
+.browser-suite:
+  extends: .ruby-job
+  stage: e2e
+  needs:
+    - job: frontend-build
+      artifacts: true
+  variables:
+    # The daemon bin/ci docker up starts; see tools/ci/docker.sh.
+    DOCKER_HOST: unix:///var/run/docker.sock
+  before_script:
+    - bin/ci toolchain
+    - bin/ci docker up
+    - bin/ci services up $E2E_SERVICES
+    - bin/ci prepare
+    # The server reads generated/locales and generated/schemas at runtime.
+    # bin/setup generates both on GitHub; frontend-build generates them too,
+    # and its artifact is public/web/dist/ alone.
+    - pnpm run locales:sync
+    - pnpm run schemas:json:generate
+
+# A suite Playwright runs on this machine, against a server bin/ci e2e boots.
+.auth-suite:
+  extends: .browser-suite
+  # The GitHub jobs have 45 minutes, for Playwright's 20 minute global
+  # timeout (e2e/playwright.config.ts) plus setup. A job here also installs
+  # its toolchain and starts a daemon. The limit has to stay above the global
+  # timeout: a job that is cut off first uploads no traces.
+  timeout: 50m
+  rules:
+    - !reference [.rules, auth-suites]
+  variables:
+    # A JUnit report next to the reporters of e2e/playwright.config.ts, which
+    # stay as they are: the flaky gate reads the JSON one. Playwright adds
+    # the reporter PW_TEST_REPORTER names to the config's list (read from
+    # Playwright 1.62.1's runner; the variable is not in its documentation).
+    PW_TEST_REPORTER: junit
+    PLAYWRIGHT_JUNIT_OUTPUT_FILE: e2e/test-results/junit.xml
+  script:
+    # The flaky gate reads the JSON report with jq, which neither the image
+    # nor bin/ci toolchain provides.
+    - apt-get install -y -qq --no-install-recommends jq
+    - pnpm exec playwright install chromium --with-deps
+    - bin/ci e2e $E2E_PROFILE
+  artifacts:
+    when: always
+    expire_in: 7 days
+    expose_as: Playwright report
+    paths:
+      - e2e/playwright-report/
+      # Traces, screenshots and videos of failed tests, and the JSON report.
+      - e2e/test-results/
+      # The server and worker logs, the daemon's log, and the service logs
+      # of a failed run.
+      - tmp/ci/
+    reports:
+      junit: e2e/test-results/junit.xml
+
+# Sign-up, the verification email and sign-in, with a real email: the app
+# sends it over SMTP to Mailpit and the spec reads it back. The container
+# e2e boots with verification off and sends none. Two rows, as on GitHub:
+# full auth mode, where the email travels through RabbitMQ and the worker,
+# and simple auth mode, where signup sends it inline.
+e2e-full-auth:
+  extends: .auth-suite
+  parallel:
+    matrix:
+      - E2E_PROFILE: full-auth
+        E2E_SERVICES: valkey mailpit rabbitmq
+      - E2E_PROFILE: simple-auth
+        E2E_SERVICES: valkey mailpit
+
+# The tenant SSO Connect journey on a custom host, against a server with the
+# OmniAuth test-mode shim loaded (e2e/system/README.md). The auth database
+# is sqlite, mail goes to the log and jobs are off, so Valkey is the only
+# service.
+e2e-tenant-connect:
+  extends: .auth-suite
+  variables:
+    E2E_PROFILE: tenant-connect
+    E2E_SERVICES: valkey
+
+# Visual regression: bin/visual compares the noauth pages with the committed
+# baselines in e2e/visual/, then renders the full set. It starts the server
+# itself and runs Playwright in the container image it names, on the job's
+# daemon, so no browser is installed here. That container gets no CI
+# variable (bin/visual), so it runs without retries and writes no JSON or
+# JUnit report: there is no flaky gate, as on GitHub.
+visual:
+  extends: .browser-suite
+  # 30 minutes on GitHub; a job here also installs its toolchain, starts a
+  # daemon and pulls the Playwright image.
+  timeout: 35m
+  rules:
+    - !reference [.rules, visual-regression]
+  variables:
+    E2E_SERVICES: valkey
+  script:
+    - bin/ci e2e visual
+  artifacts:
+    when: always
+    # GitHub keeps the rendered set for 30 days and the report and the diffs
+    # for 7. One job has one expiry: the longer one.
+    expire_in: 30 days
+    expose_as: Visual regression report
+    paths:
+      # The pages as this merge request renders them (written on a green
+      # run), in the layout bin/visual --compare reads.
+      - e2e/visual/.artifacts/render/
+      # The HTML report, and the expected, actual and diff images of a
+      # failed comparison.
+      - e2e/playwright-report/
+      - e2e/test-results/
+      - tmp/visual-server.log
+      - tmp/ci/

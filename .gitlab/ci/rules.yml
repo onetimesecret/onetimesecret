@@ -163,6 +163,159 @@
     - 'spec/support/*_database.rb'
     - 'tests/lanes/**/*'
     - 'compose.test.yml'
+  # ci.yml's `frontend` filter. ci.yml's check-oci-image job runs on its
+  # `oci` or its `frontend` filter, so container validation uses both lists.
+  frontend:
+    - src/**/*
+    - public/**/*
+    - scripts/branding/**/*
+    - package.json
+    - pnpm-lock.yaml
+    - vite.config.ts
+    - postcss.config.*
+  # ci.yml's `oci` filter, followed by the command the image jobs call
+  # (plan §4.4). On GitHub that logic is an action under .github/actions/,
+  # where any change selects every path-selected job.
+  oci:
+    - Dockerfile*
+    - docker/**/*
+    - scripts/entrypoint.sh
+    - etc/**/*
+    - config.ru
+    - tools/oci/**/*
+    - bin/oci
+  # The `e2e` filter of the `changes` job in .github/workflows/e2e.yml: what
+  # the image is built from, and the Playwright suite. Its entry for GitHub's
+  # workflows is the `ci` list here. tools/oci follows it (plan §4.4); the
+  # list already has bin/**/*.
+  container-e2e:
+    - Dockerfile
+    - .dockerignore
+    - docker/**/*
+    - .ruby-version
+    - Gemfile
+    - Gemfile.lock
+    - config.ru
+    - apps/**/*
+    - lib/**/*
+    - etc/**/*
+    - bin/**/*
+    - migrations/**/*
+    - tools/setup/**/*
+    - locales/**/*
+    - src/**/*
+    - public/**/*
+    - templates/**/*
+    - package.json
+    - pnpm-lock.yaml
+    - pnpm-workspace.yaml
+    - tsconfig.json
+    - vite.config.ts
+    - eslint.config.ts
+    - e2e/**/*
+    - tools/oci/**/*
+  # The visual regression suite, and what changes the pages it renders: the
+  # `paths` of .github/workflows/visual.yml, without the workflow file
+  # itself. tools/testsuite/gitlab-browser-suites-jobs-test.sh compares the
+  # two.
+  visual:
+    - e2e/visual/**/*
+    - e2e/playwright.config.ts
+    - bin/visual
+    - lib/tasks/qa_visual.rake
+    - src/**/*
+    - templates/**/*
+    - package.json
+    - pnpm-lock.yaml
+    - vite.config.ts
+  # The install and boot lanes (.gitlab/ci/smoke.yml). Each list is the
+  # `pull_request: paths:` of the GitHub workflow in its comment, with the
+  # `/**` rewrite and without the workflow file's own entry: the smoke jobs
+  # name the `ci` list for that. tools/testsuite/gitlab-install-lanes-jobs-test.sh
+  # fails when a list and its workflow differ by more than that.
+  #
+  # .github/workflows/compose-smoke.yml
+  compose-smoke:
+    - README.md
+    - .env.example
+    - docker/README.md
+    - docker-compose.yml
+    - docker/compose/**/*
+    - bin/testsuite-installer
+    - tools/testsuite-installer/testsuite-installer.sh
+    - tools/testsuite-installer/check-compose-quick-start.sh
+    - tools/testsuite-installer/proof-of-life.sh
+    - tools/testsuite-installer/seed-compose-env.sh
+    - Dockerfile
+    - docker/bake.hcl
+    - docker/base.dockerfile
+    - docker/variants/caddy.dockerfile
+    - docker/entrypoints/**/*
+  # .github/workflows/baremetal-boot.yml
+  baremetal-boot:
+    - bin/testsuite-installer
+    - tools/testsuite-installer/testsuite-installer.sh
+    - tools/testsuite-installer/baremetal-boot.sh
+    - tools/testsuite-installer/proof-of-life.sh
+    - lib/tasks/init.rake
+    - config.ru
+    - etc/defaults/**/*
+  # .github/workflows/fresh-clone.yml
+  fresh-clone:
+    - bin/setup
+    - tools/setup/**/*
+    - Gemfile
+    - Gemfile.lock
+    - package.json
+    - pnpm-lock.yaml
+    - .ruby-version
+    - .node-version
+    - etc/defaults/**/*
+    - bin/testsuite-installer
+    - tools/testsuite-installer/testsuite-installer.sh
+    - tools/testsuite-installer/ttfhw-chart.sh
+    - tests/lanes/**/*
+  # .github/workflows/installer.yml
+  installer:
+    - bin/setup
+    - bin/install
+    - bin/doctor
+    - tools/setup/**/*
+    - Gemfile
+    - Gemfile.lock
+    - package.json
+    - pnpm-lock.yaml
+    - .ruby-version
+    - .node-version
+    - etc/defaults/**/*
+    - bin/testsuite-installer
+    - tools/testsuite-installer/testsuite-installer.sh
+    - tools/testsuite-installer/run.sh
+  # .github/workflows/devcontainer-ci.yml
+  devcontainer:
+    - .devcontainer/**/*
+    - bin/setup
+    - tools/setup/**/*
+    - Gemfile
+    - Gemfile.lock
+    - package.json
+    - pnpm-lock.yaml
+    - .ruby-version
+    - .node-version
+  # .github/workflows/secret-rotation.yml
+  secret-rotation:
+    - lib/onetime/secret_verifier.rb
+    - lib/onetime/key_derivation.rb
+    - lib/onetime/initializers/**/*
+    - lib/onetime/models/secret/**/*
+    - lib/onetime/models/features/state_cas.rb
+    - lib/onetime/application/otto_hooks.rb
+    - lib/tasks/init.rake
+    - apps/api/v2/logic/secrets/**/*
+    - apps/web/core/controllers/health.rb
+    - bin/testsuite-installer
+    - tools/testsuite-installer/testsuite-installer.sh
+    - tools/testsuite-installer/secret-rotation.sh
 
 # Rule sets, shared with !reference. A job's `rules:` starts with one of
 # them. docs/development/auth-ci.md describes the selection that the Ruby
@@ -277,3 +430,47 @@
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^(main|develop|rel\/[^\/]+)$/'
       changes: !reference [.changes, migrations]
     - if: '$CI_PIPELINE_SOURCE =~ /^(schedule|web|api)$/'
+  # Container validation: a change to what the image is built from, to the
+  # frontend, or to the pipeline.
+  container-image:
+    - !reference [.rules, not-weekly]
+    - changes: !reference [.changes, ci]
+    - changes: !reference [.changes, oci]
+    - changes: !reference [.changes, frontend]
+  # Container e2e, on the events of e2e.yml: a merge request that changes one
+  # of its paths, and every scheduled, web, API and tag pipeline. Not a push
+  # to a branch, which e2e.yml does not run on either. The condition is part
+  # of each rule: a separate `when: never` entry for branch pushes would also
+  # end the rules of any set that a job lists after this one.
+  container-playwright:
+    - !reference [.rules, not-weekly]
+    - if: '$CI_PIPELINE_SOURCE != "push" || $CI_COMMIT_TAG'
+      changes: !reference [.changes, ci]
+    - if: '$CI_PIPELINE_SOURCE != "push" || $CI_COMMIT_TAG'
+      changes: !reference [.changes, container-e2e]
+  # The auth browser suites (.gitlab/ci/e2e.yml: full-auth and tenant
+  # Connect). In a merge request: what auth-lanes selects there, an auth
+  # path, a pipeline change or the ci:auth label. In every other pipeline:
+  # always, whatever changed. The GitHub workflows select the same way
+  # (.github/scripts/compute-auth-selection.sh: only a pull request is
+  # decided by paths and the label). auth-lanes differs after the merge: it
+  # runs on a branch only when a Ruby path changed, and these suites also
+  # depend on templates, locale content and configuration that no list
+  # names.
+  auth-suites:
+    - !reference [.rules, not-weekly]
+    - if: '$CI_PIPELINE_SOURCE != "merge_request_event"'
+    - if: '$CI_MERGE_REQUEST_LABELS =~ /(^|,)ci:auth(,|$)/'
+    - changes: !reference [.changes, ci]
+    - changes: !reference [.changes, auth]
+  # Visual regression: a merge request that changes its paths or the
+  # pipeline, and a manual run. The GitHub workflow has those two triggers
+  # and no other, so the `if` keeps each path rule out of branch, tag and
+  # scheduled pipelines, where rules:changes is true or compares one push.
+  visual-regression:
+    - !reference [.rules, not-weekly]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: !reference [.changes, ci]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: !reference [.changes, visual]
+    - if: '$CI_PIPELINE_SOURCE =~ /^(web|api)$/'

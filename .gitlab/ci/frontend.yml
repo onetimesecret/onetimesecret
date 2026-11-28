@@ -16,9 +16,10 @@
 # public/web/dist/ the Ruby lanes take as an artifact. GitHub's build-assets
 # job, with the same two steps.
 #
-# It runs whenever a job that needs it does, so its rules are the three rule
-# sets of the lane jobs together. A lane job selected in a pipeline that has
-# no frontend-build would make GitLab refuse to create the pipeline.
+# It runs whenever a job that needs it does, so its rules are the rule sets
+# of the lane jobs and of the browser suites (.gitlab/ci/e2e.yml) together.
+# A job that needs it, selected in a pipeline that has no frontend-build,
+# would make GitLab refuse to create the pipeline.
 frontend-build:
   extends: .ruby-job
   stage: build
@@ -30,6 +31,8 @@ frontend-build:
     - !reference [.rules, ruby-lanes]
     - !reference [.rules, auth-lanes]
     - !reference [.rules, nightly-lanes]
+    - !reference [.rules, auth-suites]
+    - !reference [.rules, visual-regression]
   script:
     - bin/ci toolchain
     - bin/ci prepare pnpm

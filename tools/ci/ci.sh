@@ -19,6 +19,14 @@
 #   bin/ci concurrent-boot          five boots at once against one auth database (GitLab CI only)
 #   bin/ci ruby-preview <version> rubocop | lane <lane> [<overlay>]
 #                                   RuboCop or a lane under another Ruby; exit 90 is advisory (GitLab CI only)
+#   bin/ci secrets <env file>       random test secrets, appended to the file as NAME=value
+#   bin/ci wait-http <url> [...]    request a URL until it answers (options: tools/ci/wait-http.sh)
+#   bin/ci flaky-gate [<report>]    fail when a Playwright test passed only on a retry
+#   bin/ci e2e <profile>            boot the application and run a browser suite against it
+#   bin/ci compose-smoke <stack>    a Docker quick start: simple, full, pinned or docker-run (GitLab CI only)
+#   bin/ci fresh-clone              the documented contributor path, from bin/setup to a clean tree (GitLab CI only)
+#   bin/ci bash32-gate              parse the install scripts under bash 3.2
+#   bin/ci devcontainer             build the devcontainer and run its test lane (GitLab CI only)
 #
 # See tools/ci/README.md.
 #
@@ -54,6 +62,14 @@ case "$command" in
   api-docs-diff) exec "${BASH:-bash}" "${HERE}/api-docs-diff.sh" "$@" ;;
   concurrent-boot) exec "${BASH:-bash}" "${HERE}/concurrent-boot.sh" "$@" ;;
   ruby-preview) exec "${BASH:-bash}" "${HERE}/ruby-preview.sh" "$@" ;;
+  secrets) exec "${BASH:-bash}" "${HERE}/secrets.sh" "$@" ;;
+  wait-http) exec "${BASH:-bash}" "${HERE}/wait-http.sh" "$@" ;;
+  flaky-gate) exec "${BASH:-bash}" "${HERE}/flaky-gate.sh" "$@" ;;
+  e2e) exec "${BASH:-bash}" "${HERE}/e2e.sh" "$@" ;;
+  compose-smoke) exec "${BASH:-bash}" "${HERE}/compose-smoke.sh" "$@" ;;
+  fresh-clone) exec "${BASH:-bash}" "${HERE}/fresh-clone.sh" "$@" ;;
+  bash32-gate) exec "${BASH:-bash}" "${HERE}/bash32-gate.sh" "$@" ;;
+  devcontainer) exec "${BASH:-bash}" "${HERE}/devcontainer.sh" "$@" ;;
   -h | --help | help) usage ;;
   "")
     usage >&2

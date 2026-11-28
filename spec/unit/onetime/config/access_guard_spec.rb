@@ -512,7 +512,7 @@ module ConfigAccessGuard
   def shipped_config
     @shipped_config ||= begin
       d9s_enabled = Onetime.d9s_enabled
-      Onetime::Config.after_load(Onetime::Config.load(File.join(ROOT, 'etc/defaults/config.defaults.yaml')))
+      Onetime::Config.after_load(yaml_defaults)
     ensure
       Onetime.d9s_enabled = d9s_enabled
     end
@@ -624,8 +624,18 @@ module ConfigAccessGuard
   end
 
   # The YAML layer of the shipped config, before after_load.
+  #
+  # The shipped file takes site.secret from SECRET, and after_load refuses a
+  # config without one. A test lane sets SECRET; `rake spec:fast` in a plain
+  # shell, or in the devcontainer, does not. There every config built here
+  # was refused: the rules that need the shipped config failed, and rule 7,
+  # which skips a config that boot refuses, checked nothing. The guard reads
+  # which paths exist and never this value, so it supplies one when the
+  # environment has none.
   def yaml_defaults
-    @yaml_defaults ||= Onetime::Config.load(File.join(ROOT, 'etc/defaults/config.defaults.yaml'))
+    @yaml_defaults ||= Onetime::Config.load(File.join(ROOT, 'etc/defaults/config.defaults.yaml')).tap do |loaded|
+      loaded['site']['secret'] ||= 'a placeholder: the guard reads paths, not this value'
+    end
   end
 
   # The config boot builds when an operator file sets +section+ to nil, or

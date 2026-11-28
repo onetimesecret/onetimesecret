@@ -99,6 +99,27 @@ status=0
 [ ! -e "$PACKAGE/.env" ] || status=1
 assert_eq "no env file in package directory" "0" "$status"
 
+protects "outside GitHub Actions the seed helper writes the Compose variables to SEED_ENV_FILE, and writes nothing when it has no env file"
+SEEDED=$'SECRET=test-secret\nAUTH_SECRET=test-secret\nACCOUNT_ID_SECRET=test-secret\nVALKEY_PASSWORD=test-secret\nRABBITMQ_USER=ots\nRABBITMQ_PASS=test-secret'
+rm -f "$REPO/.env"
+(cd "$WORK" && env -u GITHUB_ENV PATH="$WORK/stubs:$PATH" SEED_ENV_FILE="$WORK/seed.env" "$INTERP" "$ENTRY" seed-compose-env)
+assert_eq "seed helper succeeds with SEED_ENV_FILE alone" "0" "$?"
+assert_eq "SEED_ENV_FILE receives the six Compose variables" "$SEEDED" "$(cat "$WORK/seed.env")"
+assert_contains "root env is created with SEED_ENV_FILE" "SECRET=test-secret" "$(cat "$REPO/.env")"
+(cd "$WORK" && PATH="$WORK/stubs:$PATH" GITHUB_ENV="$WORK/unused-actions.env" SEED_ENV_FILE="$WORK/seed-both.env" "$INTERP" "$ENTRY" seed-compose-env)
+assert_eq "SEED_ENV_FILE is the env file when GITHUB_ENV is also set" "$SEEDED" "$(cat "$WORK/seed-both.env")"
+status=0
+[ ! -e "$WORK/unused-actions.env" ] || status=1
+assert_eq "GITHUB_ENV is left alone when SEED_ENV_FILE is set" "0" "$status"
+rm -f "$REPO/.env"
+out="$(cd "$WORK" && env -u GITHUB_ENV -u SEED_ENV_FILE PATH="$WORK/stubs:$PATH" "$INTERP" "$ENTRY" seed-compose-env 2>&1)"
+status=$?
+assert_eq "seed helper fails with neither env file" "1" "$status"
+assert_contains "the failure names both ways to give it one" "set SEED_ENV_FILE to a file to source, or run inside GitHub Actions (GITHUB_ENV)" "$out"
+status=0
+[ ! -e "$REPO/.env" ] || status=1
+assert_eq "no root env is written without an env file" "0" "$status"
+
 protects "the moved docs guard checks repository targets instead of the package or caller directory"
 cp "$TOOL_DIR/check-docs-commands.sh" "$PACKAGE/check-docs-commands.sh"
 for command in setup dev ots; do

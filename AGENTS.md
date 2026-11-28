@@ -154,10 +154,11 @@ starts the backing services itself if they aren't up
 type-check need no services or lane: run them via pnpm directly.
 Details: `tests/lanes/README.md`.
 
-The shell scripts CI runs (`.github/scripts/`) are tested
-outside the lane runner — they touch no datastore and no Ruby. Run
-`bin/testsuite run` for those, and `scripts/check-shell-lint.sh` for
-shellcheck/actionlint. Both also run in the `Static analysis` workflow.
+The shell scripts CI runs (`tools/ci/`, `tools/oci/`, `.github/scripts/`)
+are tested outside the lane runner — they touch no datastore and no Ruby.
+Run `bin/testsuite run` for those, and `scripts/check-shell-lint.sh` for
+shellcheck/actionlint. Both also run in the GitLab pipeline, as the
+`shell-tests` and `shell-lint` jobs.
 
 **Dev-environment worktrees**: The `.test-mode` sentinel file marks a
 repo checkout that has loaded the test environment. Do not run tests
