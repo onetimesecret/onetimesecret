@@ -2,67 +2,14 @@
 #
 # frozen_string_literal: true
 
-# =============================================================================
-# TEST TYPE: Integration (full auth stack)
-# =============================================================================
+# Exercise Rodauth's real password signup hook with and without the optional
+# verification step. Both configurations provision the workspace immediately
+# and retain the pending subscription until the owner has mailbox proof.
+# The test boot has no verify_account route. The enabled example runs the
+# SetCustomerVerification operation used by after_verify_account, and the
+# disabled example uses the operator verification path.
 #
-# End-to-end coverage for the federated-subscription verification gate as it is
-# driven through the REAL Rodauth signup path (Auth::Config.create_account via
-# internal_request) with the standard email/password hooks in account.rb.
-#
-# WHY THIS FILE EXISTS
-# --------------------
-# apps/web/auth/spec/operations/ensure_default_workspace_federation_spec.rb unit-
-# covers the claim gate by calling EnsureDefaultWorkspace directly. What it does
-# NOT exercise is the account.rb wiring:
-#
-#   - after_create_account derives `require_verification` from
-#     `Onetime.auth_config.verify_account_loaded?` (account.rb; true by the
-#     verify_account flag or for webauthn_verify_account) and passes it into
-#     EnsureDefaultWorkspace, and
-#   - after_verify_account (registered ONLY when that predicate is true, so
-#     the Rodauth feature is loaded) re-invokes
-#     EnsureDefaultWorkspace.claim_pending_federation_for.
-#
-# The default test config DISABLES verify_account, so the after_verify_account
-# hook block is not even registered under a normal boot. These tests drive the
-# real create_account hook and pivot the config predicate to prove both the
-# verify-enabled (deferred) and verify-disabled (immediate + audit) branches.
-#
-# WHAT IS AND ISN'T EXERCISED
-# ---------------------------
-# EXERCISED end-to-end through Rodauth internal_request:
-#   - after_create_account -> EnsureCustomerForAccount -> EnsureDefaultWorkspace with the
-#     require_verification value account.rb computes from the config predicate.
-#   - The Deliverable-1 residual: when verify_account is disabled, the immediate
-#     unverified claim happens AND emits the loud security-audit log.
-#
-# REPLAYED (not fired through Rodauth's verify_account endpoint):
-#   - The after_verify_account body. The real Auth::Config is a one-shot Rodauth
-#     class configured with verify_account DISABLED at boot (spec/auth.test.yaml),
-#     and it cannot be reconfigured in-process (see
-#     apps/web/auth/docs/auth-config-one-shot.md). Rather than poison the shared
-#     boot for every other spec by force-enabling the feature process-wide, the
-#     "after verification" example replays the one operation account.rb's
-#     after_verify_account performs:
-#         SetCustomerVerification(verified: true, verified_by: 'email',
-#                                 rodauth_already_synced: true)
-#     which stamps mailbox proof and claims the deferred federation itself
-#     (#4735). The example then asserts that an explicit
-#     EnsureDefaultWorkspace.claim_pending_federation_for is a no-op: the first
-#     claim consumed the pending record.
-#     A guard example asserts the wiring contract: the after_verify_account hook
-#     is only registered when verify_account is enabled.
-#
-# REQUIREMENTS:
-# - Valkey running on port 2163: pnpm run test:database:start
-# - AUTHENTICATION_MODE=full (auto-set for specs under integration/full/)
-#
-# RUN:
-#   RACK_ENV=test bundle exec rspec \
-#     apps/web/auth/spec/integration/full/federated_subscription_verify_hook_spec.rb
-#
-# =============================================================================
+# Run: tests/lanes/run full-sqlite --only apps/web/auth/spec/integration/full/federated_subscription_verify_hook_spec.rb
 
 require_relative '../../spec_helper'
 require 'securerandom'
@@ -91,18 +38,6 @@ RSpec.describe 'Federated subscription claim through the real signup/verify hook
     ENV['FEDERATION_SECRET'] = original_secret
   end
 
-  # Capture the loud security-audit warnings emitted by EnsureDefaultWorkspace
-  # without suppressing real logging.
-  let(:auth_warnings) { [] }
-
-  before do
-    logger = Onetime.get_logger('Auth')
-    allow(logger).to receive(:warn).and_wrap_original do |orig, *args|
-      auth_warnings << args.first.to_s
-      orig.call(*args)
-    end
-  end
-
   let(:password) { 'TestPassword123!' }
   let(:created_customers) { [] }
   let(:created_organizations) { [] }
@@ -124,8 +59,6 @@ RSpec.describe 'Federated subscription claim through the real signup/verify hook
       Onetime::Customer.find_by_email(@signup_email)&.destroy! rescue nil
     end
   end
-
-  AUDIT_MESSAGE = /SECURITY: federated subscription claimed WITHOUT email verification/
 
   def unique_email(prefix)
     "#{prefix}-#{SecureRandom.hex(8)}@onetimesecret.com"
@@ -189,9 +122,6 @@ RSpec.describe 'Federated subscription claim through the real signup/verify hook
       expect(org.subscription_status.to_s).to eq('')
       expect(pending_exists?(@signup_email)).to be(true)
 
-      # No unverified-claim audit log on the deferred path.
-      expect(auth_warnings).not_to include(a_string_matching(AUDIT_MESSAGE))
-
       # Now replay exactly what account.rb's after_verify_account hook does once
       # the user proves email ownership: stamp the 'email' provenance. The op
       # claims the deferred federation itself (#4735); the hook runs nothing else.
@@ -218,11 +148,8 @@ RSpec.describe 'Federated subscription claim through the real signup/verify hook
     end
   end
 
-  describe 'verify_account DISABLED: standard signup claims immediately with an audit log' do
-    it 'claims at signup (residual) and emits the loud security-audit warning' do
-      # Mirror a deployment that turned email verification OFF. account.rb then
-      # passes require_verification: false and the claim runs immediately, with
-      # no proof of email ownership — the residual this branch documents.
+  describe 'verify_account DISABLED' do
+    it 'retains the pending subscription until an operator verifies the mailbox' do
       allow(Onetime.auth_config).to receive(:verify_account_enabled?).and_return(false)
 
       @signup_email = unique_email('verify-disabled')
@@ -230,19 +157,21 @@ RSpec.describe 'Federated subscription claim through the real signup/verify hook
 
       customer = signup_via_rodauth(@signup_email)
       created_customers << customer
-      expect(customer.verified?).to be(false)
-
       org = default_org_for(customer)
       created_organizations << org
 
-      # The benefit is claimed immediately despite no verification.
+      expect(customer.mailbox_verified?).to be(false)
+      expect(org.subscription_federated?).to be(false)
+      expect(org.subscription_status.to_s).to be_empty
+      expect(pending_exists?(@signup_email)).to be(true)
+
+      Auth::Operations::SetCustomerVerification.new(
+        customer: customer, verified: true, verified_by: 'cli_provision',
+      ).call
       org.refresh!
       expect(org.subscription_federated?).to be(true)
-      expect(org.subscription_status.to_s).to eq('active')
+      expect(org.subscription_status).to eq('active')
       expect(pending_exists?(@signup_email)).to be(false)
-
-      # And the residual is made visible: a loud, structured audit warning.
-      expect(auth_warnings).to include(a_string_matching(AUDIT_MESSAGE))
     end
   end
 

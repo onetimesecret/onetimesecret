@@ -78,15 +78,18 @@ RSpec.describe 'ProcessWebhookEvent: customer.subscription.created', :integratio
     end
 
     describe 'federated organization in another region (the fix)' do
-      let!(:federated_customer) { create_test_customer(email: federated_email) }
+      let!(:federated_customer) do
+        account = create_test_customer(email: federated_email)
+        account.verified = true
+        account.verified_by = 'email'
+        account.save
+        account
+      end
       let!(:federated_org) do
         org = create_test_organization(customer: federated_customer)
         org.stripe_customer_id = nil # not an owner - this is the region A org
         org.subscription_status = nil
-        # billing_email is what compute_email_hash! hashes, and it is the same
-        # address the buyer used in the other region - that shared address is
-        # the whole basis for the match.
-        org.billing_email = federated_email
+        # The second region verifies the same mailbox independently.
         org.compute_email_hash!
         org.save
         org
@@ -99,7 +102,7 @@ RSpec.describe 'ProcessWebhookEvent: customer.subscription.created', :integratio
           status: 'active',
           metadata: {
             'plan_id' => 'identity_plus_v1',
-            'email_hash' => federated_org.email_hash,
+            'account_email_hash' => federated_org.email_hash,
           },
         )
       end
@@ -110,7 +113,7 @@ RSpec.describe 'ProcessWebhookEvent: customer.subscription.created', :integratio
           .and_return(build_stripe_customer(
                         id: stripe_customer_id,
                         email: federated_email,
-                        metadata: { 'email_hash' => federated_org.email_hash },
+                        metadata: { 'account_email_hash' => federated_org.email_hash },
                       ))
 
         allow(Onetime::Organization).to receive(:find_by_stripe_customer_id)
@@ -173,7 +176,7 @@ RSpec.describe 'ProcessWebhookEvent: customer.subscription.created', :integratio
           status: 'active',
           metadata: {
             'plan_id' => 'identity_plus_v1',
-            'email_hash' => owner_org.email_hash,
+            'account_email_hash' => owner_org.email_hash,
           },
         )
       end
@@ -184,7 +187,7 @@ RSpec.describe 'ProcessWebhookEvent: customer.subscription.created', :integratio
           .and_return(build_stripe_customer(
                         id: stripe_customer_id,
                         email: owner_email,
-                        metadata: { 'email_hash' => owner_org.email_hash },
+                        metadata: { 'account_email_hash' => owner_org.email_hash },
                       ))
 
         allow(Onetime::Organization).to receive(:find_by_stripe_customer_id)
@@ -217,14 +220,14 @@ RSpec.describe 'ProcessWebhookEvent: customer.subscription.created', :integratio
     end
 
     describe 'no organization in this region yet' do
-      let(:unmatched_hash) { 'nonexistent_hash_00000000' }
+      let(:unmatched_hash) { 'cd' * 16 }
 
       let(:subscription) do
         build_stripe_subscription(
           id: stripe_subscription_id,
           customer: stripe_customer_id,
           status: 'active',
-          metadata: { 'email_hash' => unmatched_hash },
+          metadata: { 'account_email_hash' => unmatched_hash },
         )
       end
 
@@ -234,7 +237,7 @@ RSpec.describe 'ProcessWebhookEvent: customer.subscription.created', :integratio
           .and_return(build_stripe_customer(
                         id: stripe_customer_id,
                         email: 'nobody@example.com',
-                        metadata: { 'email_hash' => unmatched_hash },
+                        metadata: { 'account_email_hash' => unmatched_hash },
                       ))
 
         allow(Onetime::Organization).to receive(:find_by_stripe_customer_id)

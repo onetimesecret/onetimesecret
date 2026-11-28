@@ -2,6 +2,7 @@
 #
 # frozen_string_literal: true
 
+require 'onetime/utils/email_hash'
 require_relative 'base'
 require 'securerandom'
 require 'stripe'
@@ -201,6 +202,7 @@ module Billing
               checkout_timestamp: Time.now.iso8601,
             }.to_json,
             customer_extid: cust.extid,
+            account_email_hash: Onetime::Utils::EmailHash.checkout_identity(cust),
 
             # Pin the target approved above with its stable object identifier.
             # When no organization exists yet, omit the key rather than sending

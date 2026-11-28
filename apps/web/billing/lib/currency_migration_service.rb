@@ -309,6 +309,7 @@ module Billing
       # Create new checkout session
       stripe_client = Billing::StripeClient.new
 
+      owner          = org.federation_owner
       session_params = {
         mode: 'subscription',
         customer: customer_id,
@@ -319,7 +320,8 @@ module Billing
           metadata: {
             orgid: org.objid,
             currency_migration: 'immediate',
-            customer_extid: org.owners.first&.extid,
+            customer_extid: owner&.extid,
+            account_email_hash: Onetime::Utils::EmailHash.checkout_identity(owner),
           },
         },
       }

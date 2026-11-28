@@ -436,7 +436,6 @@ RSpec.describe Billing::CurrencyMigrationService, billing: true do
         extid: 'org_ext_123',
         stripe_customer_id: 'cus_123',
         stripe_subscription_id: 'sub_123',
-        owners: [double(extid: 'cust_ext_456')],
       )
     end
 
@@ -484,13 +483,15 @@ RSpec.describe Billing::CurrencyMigrationService, billing: true do
   end
 
   describe '.execute_immediate_migration' do
+    let(:verified) { true }
+    let(:owner) { double(extid: 'cust_ext_456', mailbox_verified?: verified, email: 'owner@example.com') }
     let(:org) do
-      double('Organization',
+      instance_double(Onetime::Organization,
         objid: 'org_obj_123',
         extid: 'org_ext_123',
         stripe_customer_id: 'cus_123',
         stripe_subscription_id: 'sub_123',
-        owners: [double(extid: 'cust_ext_456')],
+        federation_owner: owner,
       )
     end
 
@@ -555,6 +556,25 @@ RSpec.describe Billing::CurrencyMigrationService, billing: true do
       expect(result[:migration][:checkout_url]).to include('stripe.com')
       expect(result[:migration][:refund_amount]).to be_a(Integer)
       expect(result[:migration][:refund_formatted]).to be_a(String)
+    end
+
+    [true, false].each do |proof|
+      context "with mailbox verification #{proof}" do
+        let(:verified) { proof }
+
+        it 'resolves the first subscription event without trusting the previous owner' do
+          hashes = Onetime::Utils::EmailHash
+          allow(hashes).to receive(:configured_secret).and_return('test-secret')
+          previous_customer = double(metadata: { 'account_email_hash' => hashes.compute('previous@example.com') })
+          expect(stripe_client).to receive(:create) do |_, params|
+            metadata = params.fetch(:subscription_data).fetch(:metadata).transform_keys(&:to_s)
+            expect(metadata.fetch('account_email_hash')).to eq(proof ? hashes.compute(owner.email) : 'unverified')
+            expect(hashes.subscription_identity(double(metadata: metadata), previous_customer)).to eq(hashes.for_account(owner))
+            checkout_session
+          end
+          described_class.execute_immediate_migration(org, 'price_cad_456', success_url: 'https://example.com/success', cancel_url: 'https://example.com/cancel')
+        end
+      end
     end
 
     it 'clears migration intent after completion' do

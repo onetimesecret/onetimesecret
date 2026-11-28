@@ -393,21 +393,9 @@ module Auth::Config::Hooks
             # creation for this customer with the default flag defers too
             # (#4754 review, F1).
             #
-            # When the verify_account feature is not loaded (neither the
-            # verify_account flag nor webauthn_verify_account, which depends on
-            # it: Onetime.auth_config.verify_account_loaded?) there is no
-            # verification step to defer to, so we preserve the immediate-claim
-            # behavior (require_verification: false) rather than never claiming.
-            #
-            # RESIDUAL: in that verify-disabled config the immediate claim
-            # happens with NO proof of email ownership — an attacker who knows a
-            # subscriber's email could register it here and claim their pending
-            # federated subscription. We deliberately do not gate on account_verified?
-            # here (the Redis customer.verified flag never becomes true without
-            # verify_account, so gating would disable federated claims entirely);
-            # EnsureDefaultWorkspace instead emits a loud security-audit log for
-            # each such unverified immediate claim. See
-            # EnsureDefaultWorkspace#apply_pending_federation! and #initialize.
+            # With no signup verification step, the workspace still needs a
+            # mailbox-verified owner to acquire a federation identity. An
+            # operator verification can apply the pending subscription later.
             require_verification = Onetime.auth_config.verify_account_loaded?
 
             Onetime::ErrorHandler.safe_execute('ensure_default_workspace', external_id: customer.extid) do

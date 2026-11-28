@@ -4,7 +4,7 @@
 
 # Tests Organization federation methods for cross-region subscription matching.
 #
-# Run: bundle exec try try/unit/billing/organization_federation_try.rb
+# Run: tests/lanes/run billing --only try/unit/billing/organization_federation_try.rb
 
 require_relative '../../support/test_helpers'
 require 'onetime/models'
@@ -18,7 +18,9 @@ ENV['FEDERATION_SECRET'] = 'test-secret-for-org-federation-12345'
 @customer = Onetime::Customer.new(
   custid: "cust_#{SecureRandom.hex(8)}",
   email: @test_email,
-  role: 'customer'
+  role: 'customer',
+  verified: true,
+  verified_by: 'email'
 )
 @customer.save
 
@@ -29,7 +31,7 @@ ENV['FEDERATION_SECRET'] = 'test-secret-for-org-federation-12345'
   "billing_#{SecureRandom.hex(4)}@example.com"
 )
 
-## Organization can compute email hash from billing_email
+## Organization computes the hash of its verified owner
 @org.billing_email = 'test@federation.com'
 hash = @org.compute_email_hash!
 [hash.length, hash.match?(/\A[a-f0-9]+\z/)]
@@ -108,16 +110,18 @@ hash2 = @org.compute_email_hash!
 hash1 == hash2
 #=> true
 
-## Email hash changes when billing_email changes
+## Changing the billing email preserves the account hash
 @org.billing_email = 'email1@test.com'
 hash1 = @org.compute_email_hash!
 @org.billing_email = 'email2@test.com'
 hash2 = @org.compute_email_hash!
-hash1 != hash2
+hash1 == hash2 && hash2 == Onetime::Utils::EmailHash.compute(@test_email)
 #=> true
 
-## Email hash is nil when billing_email is empty
-@org.billing_email = ''
+## Billing contact alone cannot supply a federation identity
+@customer.verified_by = 'sso'
+@customer.save
+@org.billing_email = @test_email
 hash = @org.compute_email_hash!
 hash.nil?
 #=> true

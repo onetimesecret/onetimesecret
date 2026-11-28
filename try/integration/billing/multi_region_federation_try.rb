@@ -18,9 +18,9 @@
 #
 # The key insight is that email_hash serves as the cross-region identifier,
 # allowing subscription benefits to be claimed in any region where the user
-# has an account with the same billing_email.
+# has verified the same account email.
 #
-# Run: pnpm run test:tryouts:agent try/integration/billing/multi_region_federation_try.rb
+# Run: tests/lanes/run billing-integration --only try/integration/billing/multi_region_federation_try.rb
 
 require_relative '../../support/test_helpers'
 
@@ -30,17 +30,16 @@ ENV['FEDERATION_SECRET'] ||= 'test-hmac-secret-for-email-hash-32chars'
 require 'onetime/utils/email_hash'
 require_relative '../../../apps/web/billing/models/pending_federated_subscription'
 
-# Shared billing email for cross-region federation
+# Verified account email for cross-region federation
 # In production, this would be the same email in different region databases
-@shared_billing_email = "cross-region-user-#{SecureRandom.hex(8)}@example.com"
-@shared_email_hash = Onetime::Utils::EmailHash.compute(@shared_billing_email)
+@account_email = "cross-region-user-#{SecureRandom.hex(8)}@example.com"
+@shared_email_hash = Onetime::Utils::EmailHash.compute(@account_email)
 
 # Stripe IDs (simulated)
 @stripe_customer_id = "cus_region_a_#{SecureRandom.hex(4)}"
 @stripe_subscription_id = "sub_region_a_#{SecureRandom.hex(4)}"
 
 # Track created resources for cleanup
-@created_customers = []
 @created_organizations = []
 @created_pending_records = []
 
@@ -49,16 +48,14 @@ require_relative '../../../apps/web/billing/models/pending_federated_subscriptio
 # ============================================================================
 
 # STEP 1: REGION A - User subscribes (creates owner org)
-@region_a_email = generate_unique_test_email('region_a_owner')
-@region_a_customer = Onetime::Customer.create!(@region_a_email)
-@created_customers << @region_a_customer
+@customer = Onetime::Customer.create!(email: @account_email, verified: true, verified_by: 'email')
 
 @region_a_org = Onetime::Organization.create!(
   'Region A Workspace',
-  @region_a_customer,
+  @customer,
   "contact-region-a-#{SecureRandom.hex(4)}@example.com"
 )
-@region_a_org.billing_email = @shared_billing_email
+@region_a_org.billing_email = generate_unique_test_email('region_a_billing')
 @region_a_org.compute_email_hash!
 @region_a_org.stripe_customer_id = @stripe_customer_id
 @region_a_org.stripe_subscription_id = @stripe_subscription_id
@@ -77,23 +74,14 @@ require_relative '../../../apps/web/billing/models/pending_federated_subscriptio
 @pending.save
 @created_pending_records << @pending
 
-# STEP 3: REGION B - User creates account
-# In production, Region B is a DIFFERENT database, so the same billing_email can exist.
-# In our single-database test, we use a different billing_email but SET the same email_hash
-# to simulate the cross-region scenario.
-@region_b_email = generate_unique_test_email('region_b_user')
-@region_b_customer = Onetime::Customer.create!(@region_b_email)
-@created_customers << @region_b_customer
-
+# STEP 3: REGION B - Model the same verified mailbox in this single test DB.
 @region_b_org = Onetime::Organization.create!(
   'Region B Workspace',
-  @region_b_customer,
+  @customer,
   "contact-region-b-#{SecureRandom.hex(4)}@example.com"
 )
-# Use a DIFFERENT billing_email (unique index constraint), but SET same email_hash
-# This simulates cross-region: different DBs would have same billing_email -> same hash
-@region_b_org.billing_email = "region-b-billing-#{SecureRandom.hex(8)}@example.com"
-@region_b_org.email_hash = @shared_email_hash  # Directly set to simulate cross-region
+@region_b_org.billing_email = generate_unique_test_email('region_b_billing')
+@region_b_org.compute_email_hash!
 @region_b_org.save
 @created_organizations << @region_b_org
 
@@ -222,4 +210,4 @@ Billing::PendingFederatedSubscription.find_by_email_hash(@shared_email_hash).nil
 # ============================================================================
 @created_pending_records.each { |rec| rec.destroy! rescue nil }
 @created_organizations.each { |org| org.destroy! rescue nil }
-@created_customers.each { |cust| cust.destroy! rescue nil }
+@customer.destroy! rescue nil

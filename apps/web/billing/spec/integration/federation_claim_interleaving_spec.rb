@@ -39,7 +39,7 @@ RSpec.describe 'Federation claim interleavings', :integration do
         id: stripe_customer_id,
         object: 'customer',
         email: email,
-        metadata: { 'email_hash' => email_hash, 'region' => 'US' },
+        metadata: { 'account_email_hash' => email_hash, 'region' => 'US' },
       }),
     )
     allow(Stripe::Customer).to receive(:update).and_return(nil)
