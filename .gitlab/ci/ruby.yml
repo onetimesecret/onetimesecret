@@ -108,6 +108,7 @@ smoke-lane:
   # A cold run (no Bundler cache) is the longest. Tighten once measured.
   timeout: 15m
   rules:
+    - !reference [.rules, not-weekly]
     - changes: !reference [.changes, ci]
     - changes: !reference [.changes, ruby]
     - changes: !reference [.changes, typescript]

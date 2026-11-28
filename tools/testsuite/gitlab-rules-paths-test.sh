@@ -27,6 +27,12 @@
 # and an auth lane moved into the every-change job costs its minutes on every
 # merge request. The table of jobs, lanes, overlays and services below is
 # that policy. A row in ruby.yml that differs from it fails here.
+#
+# The weekly pipeline is a scheduled pipeline, where rules:changes is always
+# true. A rule set that did not exclude it would add its jobs to that
+# pipeline, and a job with no rules at all runs in every pipeline. So each
+# rule set outside the weekly set starts with the not-weekly entry, each
+# job's rules start with a rule set, and each job has rules.
 set -uo pipefail
 
 TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -34,6 +40,7 @@ REPO_ROOT="$(cd "${TEST_DIR}/../.." && pwd)"
 # shellcheck source=tools/testsuite/lib/assert.sh
 source "${TEST_DIR}/lib/assert.sh"
 
+ROOT_CONFIG="${REPO_ROOT}/.gitlab-ci.yml"
 WORKFLOW="${REPO_ROOT}/.github/workflows/ci.yml"
 AUTH_PATHS="${REPO_ROOT}/.github/auth-paths.yml"
 RULES="${REPO_ROOT}/.gitlab/ci/rules.yml"
@@ -135,6 +142,104 @@ lane_rows() {
   ' "$RUBY_JOBS"
 }
 
+# The names under a top-level key of rules.yml: the path lists of `.changes`,
+# the rule sets of `.rules`.
+block_names() { # <top-level key>
+  awk -v top="$1" '
+    /^[^ #]/ { inside = ($0 == top ":") }
+    inside && /^  [a-z0-9-]+:$/ { sub(/^  /, ""); sub(/:$/, ""); print }
+  ' "$RULES"
+}
+rule_set_names() { block_names .rules; }
+
+# Every file GitLab reads jobs from: the root file and what it includes.
+ci_files() { printf '%s\n' "$ROOT_CONFIG" "${REPO_ROOT}"/.gitlab/ci/*.yml; }
+
+# The top-level key a line starts, without quotes or a trailing comment, or
+# nothing when the line starts none. Shared by the two readers below so that
+# `"job":` and `job: # note` are read as the job they are.
+# shellcheck disable=SC2016 # awk source, not shell
+AWK_TOP_KEY='
+  function top_key(line,   key) {
+    if (line !~ /^[^ #-]/ || line !~ /:/) return ""
+    key = line
+    sub(/[ \t]+#.*$/, "", key)
+    if (key !~ /:$/) return ""
+    sub(/:$/, "", key)
+    gsub(/^["\047]|["\047]$/, "", key)
+    return key
+  }
+'
+
+# "<job><TAB><entry>" for every entry of every `rules:` list a job or
+# template declares, outside rules.yml: the entry's first line, without its
+# dash. `workflow:rules` decides which pipelines exist, not which jobs they
+# have, and is checked by itself below.
+job_rule_entries() {
+  local file
+  while read -r file; do
+    [ "$file" = "$RULES" ] && continue
+    awk "$AWK_TOP_KEY"'
+      /^[^ #-]/ { job = top_key($0); on = 0; next }
+      /^  [^ #]/ { on = ($0 ~ /^  rules:[ \t]*(#.*)?$/ && job != "workflow"); next }
+      on && /^    - / { sub(/^    - /, ""); print job "\t" $0 }
+    ' "$file"
+  done < <(ci_files)
+}
+
+# The jobs that have no `rules:` of their own and extend no template that
+# has one. `extends` is read in its one-line forms (`.a` and `[.a, .b]`); a
+# job that writes it as a multi-line list is reported here, which is a
+# false alarm that names the job.
+jobs_without_rules() {
+  local files=()
+  mapfile -t files < <(ci_files)
+  awk "$AWK_TOP_KEY"'
+    function has_rules(job,   n, i, list) {
+      if (job in rules) return 1
+      if (!(job in parents)) return 0
+      n = split(parents[job], list, ",")
+      for (i = 1; i <= n; i++) if (has_rules(list[i])) return 1
+      return 0
+    }
+    /^[^ #-]/ { name = top_key($0); if (name != "") top[name] = 1; next }
+    name != "" && /^  rules:[ \t]*(#.*)?$/ { rules[name] = 1 }
+    name != "" && /^  extends: / {
+      line = $0; sub(/^  extends: /, "", line); sub(/[ \t]+#.*$/, "", line)
+      gsub(/[][ ]/, "", line)
+      parents[name] = line
+    }
+    END {
+      for (job in top) {
+        if (job ~ /^\./ || job ~ /^(spec|variables|workflow|stages|default|include)$/) continue
+        if (!has_rules(job)) print job
+      }
+    }
+  ' "${files[@]}" | sort
+}
+
+# The jobs and templates that declare a `rules:` key of their own, outside
+# rules.yml and `workflow`.
+jobs_with_own_rules() {
+  local file
+  while read -r file; do
+    [ "$file" = "$RULES" ] && continue
+    awk "$AWK_TOP_KEY"'
+      /^[^ #-]/ { job = top_key($0); next }
+      /^  rules:[ \t]*(#.*)?$/ && job != "" && job != "workflow" { print job }
+    ' "$file"
+  done < <(ci_files) | sort
+}
+
+# `workflow:` in the root file, without comments: which pipelines exist and
+# which of them a later push cancels.
+workflow_block() {
+  awk '
+    /^[^ #]/ { on = ($0 == "workflow:"); next }
+    on && !/^ *#/ && NF
+  ' "$ROOT_CONFIG"
+}
+
 # GitHub's `/**` (any depth) is GitLab's `/**/*`.
 for_gitlab() { sed 's|/\*\*$|/**/*|'; }
 
@@ -162,15 +267,21 @@ assert_eq "rules.yml auth is auth-paths.yml without .github/ entries, /** rewrit
   "$(printf '%s\n' "$github_auth" | for_gitlab)" "$gitlab_auth"
 
 protects "no GitLab list ends a pattern in /**, and each fits one rules:changes"
+lists="$(block_names .changes)"
 for name in ci ruby typescript auth; do
+  assert_contains "rules.yml has the path list ${name}" "$name" "$lists"
+done
+# Every list, so one added for a new job is held to the same two limits.
+while read -r name; do
   gitlab="$(gitlab_list "$name")"
+  assert_at_least "rules.yml ${name} list extracted" 1 "$(count "$gitlab")" "patterns"
   assert_eq "rules.yml ${name} has no pattern ending in /**" "" \
     "$(printf '%s\n' "$gitlab" | grep '/\*\*$' || true)"
   n="$(count "$gitlab")"
   within=false
   [ "$n" -le 50 ] && within=true
   assert_eq "rules.yml ${name} has at most 50 patterns (it has ${n})" true "$within"
-done
+done <<< "$lists"
 
 protects "a change to the pipeline or the commands its jobs call selects the lane jobs (plan §4.4)"
 ci_list="$(gitlab_list ci)"
@@ -209,6 +320,115 @@ assert_eq "auth-lanes' push rule is limited to Ruby changes" \
     '$CI_PIPELINE_SOURCE =~ /^(schedule|web|api)$/' "$nightly_rules"
   assert_contains "the billing configurations run in tag pipelines" '$CI_COMMIT_TAG' "$nightly_rules"
 }
+
+protects "a pipeline schedule selects its set through the schedule input"
+root_config="$(cat "$ROOT_CONFIG")"
+assert_contains ".gitlab-ci.yml declares the schedule input's values" \
+  "      options: ['none', 'nightly', 'weekly']" "$root_config"
+# Merge request, push and tag pipelines cannot set an input and get this.
+assert_contains "the schedule input defaults to none" "      default: 'none'" "$root_config"
+# shellcheck disable=SC2016 # GitLab's input interpolation, matched as written
+assert_contains "jobs read the input through PIPELINE_SCHEDULE" \
+  '  PIPELINE_SCHEDULE: $[[ inputs.schedule ]]' "$root_config"
+
+protects "the weekly pipeline runs the weekly set and nothing else"
+sets="$(rule_set_names)"
+for name in not-weekly always ruby-lanes auth-lanes nightly-lanes nightly-only weekly; do
+  assert_contains "rules.yml has the rule set ${name}" "$name" "$sets"
+done
+# shellcheck disable=SC2016 # GitLab CI variables, matched as rules.yml writes them
+{
+  assert_contains "not-weekly matches the weekly pipeline" \
+    '$PIPELINE_SCHEDULE == "weekly"' "$(gitlab_block .rules not-weekly)"
+  assert_eq "not-weekly keeps the job out of it" "      when: never" \
+    "$(awk '$0 == "  not-weekly:" { on = 1; next } on && /^      / { print; exit }' "$RULES")"
+  assert_contains "weekly matches the weekly pipeline" \
+    '$PIPELINE_SCHEDULE == "weekly"' "$(gitlab_block .rules weekly)"
+  assert_contains "nightly-only matches the nightly pipeline" \
+    '$PIPELINE_SCHEDULE == "nightly"' "$(gitlab_block .rules nightly-only)"
+}
+while read -r name; do
+  case "$name" in not-weekly | nightly-only | weekly) continue ;; esac
+  assert_eq "rule set ${name} starts with not-weekly" \
+    "!reference [.rules, not-weekly]" "$(gitlab_block .rules "$name" | head -n 1)"
+done <<< "$sets"
+assert_eq "every job has rules, its own or its template's" "" "$(jobs_without_rules)"
+# `rules: []` and other one-line forms are not read by the checks here, and
+# an empty list removes the job from every pipeline.
+inline_rules="$(ci_files | while read -r file; do grep -Hn '^ *rules: *[^ #]' "$file"; done || true)"
+assert_eq "no rules list is written on one line" "" "$inline_rules"
+
+protects "a rule entry without a condition matches every pipeline: only the always set has one, and a job that uses always has no other rule"
+# An entry is a reference to a rule set or starts with a condition. A bare
+# `when:` added to a list, or to a rule set, would put the job in every merge
+# request and push pipeline whatever changed.
+entry_pattern='^(!reference \[\.rules, [a-z0-9-]+\]|if: .+|changes:( .+)?|exists:( .+)?)$'
+assert_eq "the always set is not-weekly, then every pipeline" "\
+!reference [.rules, not-weekly]
+when: on_success" "$(gitlab_block .rules always)"
+# A reference to always is the same catch-all, one step removed.
+always_ref='!reference [.rules, always]'
+while read -r name; do
+  [ "$name" = always ] && continue
+  set_entries="$(gitlab_block .rules "$name")"
+  while IFS= read -r entry; do
+    assert_matches "rule set ${name}: entry has a condition" "$entry_pattern" "$entry"
+  done <<< "$set_entries"
+  assert_not_contains "rule set ${name} does not include always" "$always_ref" "$set_entries"
+done <<< "$sets"
+# One condition each: a second entry would widen or narrow every job that
+# uses the set.
+for name in not-weekly nightly-only weekly; do
+  assert_eq "rule set ${name} has one entry" 1 "$(count "$(gitlab_block .rules "$name")")"
+done
+entries="$(job_rule_entries)"
+assert_at_least "job rule entries found" 12 "$(count "$entries")" "entries"
+# A list this suite cannot read (written at another indentation, say) would
+# pass every check on its entries by having none.
+assert_eq "the entries of every rules list were read" "$(jobs_with_own_rules)" \
+  "$(printf '%s\n' "$entries" | cut -f1 | sort -u)"
+while IFS=$'\t' read -r job entry; do
+  assert_matches "${job}: rule entry has a condition" "$entry_pattern" "$entry"
+done <<< "$entries"
+# The first entry of each job's rules.
+first_entries="$(printf '%s\n' "$entries" | awk -F'\t' '!($1 in seen) { seen[$1] = 1; print }')"
+while IFS=$'\t' read -r job entry; do
+  assert_matches "${job}: rules start with a rule set" '^!reference \[\.rules, [a-z0-9-]+\]$' "$entry"
+done <<< "$first_entries"
+while read -r job; do
+  assert_eq "${job}: always is its only rule" 1 \
+    "$(printf '%s\n' "$entries" | awk -F'\t' -v job="$job" '$1 == job' | grep -c '')"
+done <<< "$(printf '%s\n' "$entries" | awk -F'\t' -v ref="$always_ref" '$2 == ref { print $1 }' | sort -u)"
+
+protects "the jobs with no selection of their own run in every pipeline but the weekly one, and the path-selected ones are kept out of it"
+first_entry_of() { printf '%s\n' "$first_entries" | awk -F'\t' -v job="$1" '$1 == job { print $2 }'; }
+for job in typescript-pilot .lint-python bundler-audit; do
+  assert_eq "${job} uses always" '!reference [.rules, always]' "$(first_entry_of "$job")"
+done
+for job in compose-quick-start smoke-lane; do
+  assert_eq "${job} starts with not-weekly" '!reference [.rules, not-weekly]' "$(first_entry_of "$job")"
+done
+
+protects "which pipelines exist, and that a later push cancels neither a release tag's pipeline nor a scheduled one"
+# The nightly is the only run of the billing configurations on a branch, and
+# GitHub's image publish waits for a tag's pipeline: neither may be cancelled
+# by the next merge.
+assert_eq "workflow rules" "\
+  rules:
+    - if: '\$CI_PIPELINE_SOURCE == \"merge_request_event\"'
+    - if: '\$CI_PIPELINE_SOURCE == \"push\" && \$CI_COMMIT_BRANCH == \"develop\" && \$CI_OPEN_MERGE_REQUESTS'
+      when: never
+    - if: '\$CI_PIPELINE_SOURCE == \"push\" && (\$CI_COMMIT_BRANCH == \"main\" || \$CI_COMMIT_BRANCH == \"develop\")'
+    - if: '\$CI_PIPELINE_SOURCE == \"push\" && \$CI_COMMIT_TAG =~ /^v/'
+      auto_cancel:
+        on_new_commit: none
+    - if: '\$CI_PIPELINE_SOURCE == \"schedule\"'
+      auto_cancel:
+        on_new_commit: none
+    - if: '\$CI_PIPELINE_SOURCE =~ /^(web|api)\$/'
+    - when: never
+  auto_cancel:
+    on_new_commit: interruptible" "$(workflow_block)"
 
 protects "each Ruby job uses the rule set of its GitHub job"
 for pair in rubocop:ruby-lanes ruby-lanes:ruby-lanes ruby-lane-simple:ruby-lanes \

@@ -1601,6 +1601,17 @@ State on 2026-11-27:
   list differs from its GitHub source by more than the `/**` rewrite
   (§4.4), when a job uses another rule set, or when a lane under
   `tests/lanes/` is in no job.
+- Pipeline types: one input, `schedule` (`none`, `nightly`, `weekly`), which
+  jobs read as `PIPELINE_SCHEDULE` because an included file cannot read an
+  input. A pipeline schedule sets it; merge request, push and tag pipelines
+  get `none`. The weekly pipeline runs the weekly set only: `rules:changes`
+  is true in a scheduled pipeline, so every other rule set starts with
+  `not-weekly`, every job's rules start with a rule set, and no job is
+  without rules (the same suite fails otherwise). `nightly-only` selects the
+  nightly pipeline and no tag or manual run. A later push does not cancel a
+  scheduled or tag pipeline. The other inputs proposed in §4.1 (`run_all`,
+  `ruby_preview`, `rules_ref`, `debug`) do not exist: a manual run already
+  runs every path-selected job.
 - Not on GitLab, so with no run before a merge: the `ci.yml` jobs
   `typescript-lint` (`pnpm type-check`, `pnpm lint`), `i18n-validate`,
   `host-proxy-wire`, `hygiene` and `check-oci-image`. The first three and
