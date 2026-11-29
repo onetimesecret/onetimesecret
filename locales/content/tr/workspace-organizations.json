@@ -687,10 +687,6 @@
     "text": "Bu kuruluşu silme",
     "source_hash": "9191d915"
   },
-  "web.organizations.default_org_delete_notice_before": {
-    "text": "Bu, varsayılan kuruluşunuzdur ve kontrol panelinden kaldırılamaz.",
-    "source_hash": "e203607d"
-  },
   "web.organizations.leave_organization": {
     "text": "Bu kuruluştan ayrıl",
     "source_hash": "d534cff9"

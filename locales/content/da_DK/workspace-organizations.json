@@ -687,10 +687,6 @@
     "text": "Sletning af denne organisation",
     "source_hash": "9191d915"
   },
-  "web.organizations.default_org_delete_notice_before": {
-    "text": "Dette er din standardorganisation, og den kan ikke fjernes fra oversigten.",
-    "source_hash": "e203607d"
-  },
   "web.organizations.leave_organization": {
     "text": "Forlad denne organisation",
     "source_hash": "d534cff9"

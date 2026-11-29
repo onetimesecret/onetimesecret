@@ -687,10 +687,6 @@
     "text": "Usuwanie tej organizacji",
     "source_hash": "9191d915"
   },
-  "web.organizations.default_org_delete_notice_before": {
-    "text": "To jest Twoja domyślna organizacja i nie można jej usunąć z panelu.",
-    "source_hash": "e203607d"
-  },
   "web.organizations.leave_organization": {
     "text": "Opuść tę organizację",
     "source_hash": "d534cff9"

@@ -687,10 +687,6 @@
     "text": "Изтриване на тази организация",
     "source_hash": "9191d915"
   },
-  "web.organizations.default_org_delete_notice_before": {
-    "text": "Това е вашата организация по подразбиране и не може да бъде премахната от таблото.",
-    "source_hash": "e203607d"
-  },
   "web.organizations.leave_organization": {
     "text": "Напускане на тази организация",
     "source_hash": "d534cff9"

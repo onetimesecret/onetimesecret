@@ -875,10 +875,6 @@
     "text": "Suppression de cette organisation",
     "source_hash": "9191d915"
   },
-  "web.organizations.default_org_delete_notice_before": {
-    "text": "Il s'agit de votre organisation par défaut et elle ne peut pas être supprimée depuis le compte.",
-    "source_hash": "e203607d"
-  },
   "web.organizations.leave_organization": {
     "text": "Quitter cette organisation",
     "source_hash": "d534cff9"

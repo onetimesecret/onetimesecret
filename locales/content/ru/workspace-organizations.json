@@ -875,10 +875,6 @@
     "text": "Удаление этой организации",
     "source_hash": "9191d915"
   },
-  "web.organizations.default_org_delete_notice_before": {
-    "text": "Это Ваша организация по умолчанию, её нельзя удалить из панели управления.",
-    "source_hash": "e203607d"
-  },
   "web.organizations.leave_organization": {
     "text": "Покинуть эту организацию",
     "source_hash": "d534cff9"

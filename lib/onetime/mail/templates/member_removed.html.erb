@@ -8,9 +8,11 @@
 <div style="font-family: Helvetica, Arial, sans-serif; font-size: 14px; line-height: 20px; color: #333333;">
   <p><%= h(t('email.member_removed.body', organization_name: organization_name, product_name: product_name)) %></p>
 
+  <%- if support_url -%>
   <p style="color: #666666; font-size: 13px; margin-top: 24px;">
-    <a href="<%= baseuri %><%= support_path %>" style="color: <%= brand_color %>;"><%= baseuri %><%= support_path %></a>
+    <a href="<%= h(support_url) %>" style="color: <%= brand_color %>;" rel="noopener noreferrer"><%= h(support_label) %></a>
   </p>
+  <%- end -%>
 </div>
 
 <!-- Signature -->

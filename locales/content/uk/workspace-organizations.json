@@ -687,10 +687,6 @@
     "text": "Видалення цієї організації",
     "source_hash": "9191d915"
   },
-  "web.organizations.default_org_delete_notice_before": {
-    "text": "Це Ваша організація за замовчуванням, і її не можна видалити з панелі керування.",
-    "source_hash": "e203607d"
-  },
   "web.organizations.leave_organization": {
     "text": "Вийти з цієї організації",
     "source_hash": "d534cff9"

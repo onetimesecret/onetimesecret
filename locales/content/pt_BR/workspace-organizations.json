@@ -875,10 +875,6 @@
     "text": "Excluindo esta organização",
     "source_hash": "9191d915"
   },
-  "web.organizations.default_org_delete_notice_before": {
-    "text": "Esta é a sua organização padrão e não pode ser removida pelo painel.",
-    "source_hash": "e203607d"
-  },
   "web.organizations.leave_organization": {
     "text": "Sair desta organização",
     "source_hash": "d534cff9"

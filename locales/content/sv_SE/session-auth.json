@@ -384,6 +384,18 @@
     "text": "Efter flera misslyckade inloggningsförsök låses konton tillfälligt av säkerhetsskäl. Vänta 15 minuter och försök igen, eller använd Magisk länk för att logga in.",
     "source_hash": "4b2cf891"
   },
+  "web.help.still_need_help": {
+    "text": "Behöver du fortfarande hjälp?",
+    "source_hash": "5ff7d19e"
+  },
+  "web.help.contact_us_description": {
+    "text": "Om du fortfarande har problem finns vi här för att hjälpa. Skicka oss ett meddelande så återkommer vi så snart som möjligt.",
+    "source_hash": "d97c90fe"
+  },
+  "web.help.contact_support": {
+    "text": "Kontakta support",
+    "source_hash": "f8d47b82"
+  },
   "web.auth.account.sso_linked": {
     "text": "SSO-konto",
     "source_hash": "b8f4c728"

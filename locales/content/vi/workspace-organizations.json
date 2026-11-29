@@ -687,10 +687,6 @@
     "text": "Xóa tổ chức này",
     "source_hash": "9191d915"
   },
-  "web.organizations.default_org_delete_notice_before": {
-    "text": "Đây là tổ chức mặc định của bạn và không thể bị xóa khỏi bảng điều khiển.",
-    "source_hash": "e203607d"
-  },
   "web.organizations.leave_organization": {
     "text": "Rời khỏi tổ chức này",
     "source_hash": "d534cff9"

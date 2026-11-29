@@ -6,7 +6,9 @@
 <%= t('email.email_change_requested.if_you_initiated') %>
 
 <%= t('email.email_change_requested.not_you_notice') %>
-<%= baseuri %><%= support_path %>
+<%- if support_url -%>
+<%= t('email.email_change_requested.contact_support') %>: <%= support_label %>
+<%- end -%>
 
 <%= signature_name || t('email.email_change_requested.signature') %>
 

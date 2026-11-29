@@ -384,6 +384,18 @@
     "text": "לאחר מספר ניסיונות התחברות כושלים, חשבונות ננעלים זמנית לצורכי אבטחה. המתן 15 דקות ונסה שוב, או השתמש בקישור הקסם כדי להתחבר.",
     "source_hash": "4b2cf891"
   },
+  "web.help.still_need_help": {
+    "text": "עדיין צריך עזרה?",
+    "source_hash": "5ff7d19e"
+  },
+  "web.help.contact_us_description": {
+    "text": "אם עדיין יש לך בעיות, אנחנו כאן לעזור. שלח לנו הודעה ונחזור אליך בהקדם האפשרי.",
+    "source_hash": "d97c90fe"
+  },
+  "web.help.contact_support": {
+    "text": "צור קשר עם התמיכה",
+    "source_hash": "f8d47b82"
+  },
   "web.auth.account.sso_linked": {
     "text": "חשבון SSO",
     "source_hash": "b8f4c728"

@@ -313,9 +313,13 @@
     "text": "Deleting this organization",
     "content_hash": "9191d915"
   },
-  "web.organizations.default_org_delete_notice_before": {
-    "text": "This is your default organization and can't be removed from the dashboard. To delete it, please contact support.",
-    "content_hash": "e1ac5333"
+  "web.organizations.default_org_delete_notice": {
+    "text": "This is your default organization and can't be removed from the dashboard. To delete it, please {contact}.",
+    "content_hash": "c5237470"
+  },
+  "web.organizations.default_org_delete_notice_contact": {
+    "text": "contact support",
+    "content_hash": "d80b0824"
   },
   "web.organizations.leave_organization": {
     "text": "Leave this organization",

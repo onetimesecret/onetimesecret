@@ -687,10 +687,6 @@
     "text": "حذف هذه المؤسسة",
     "source_hash": "9191d915"
   },
-  "web.organizations.default_org_delete_notice_before": {
-    "text": "هذه هي مؤسستك الافتراضية ولا يمكن إزالتها من لوحة التحكم.",
-    "source_hash": "e203607d"
-  },
   "web.organizations.leave_organization": {
     "text": "مغادرة هذه المؤسسة",
     "source_hash": "d534cff9"

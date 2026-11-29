@@ -12,23 +12,37 @@
 #
 #   - feedback:instances          the class-level sorted set of submitted
 #                                 messages (Onetime::Feedback.instances,
-#                                 scored by submission time)
+#                                 scored by submission time). Written since
+#                                 Oct 2025, in the default Familia database.
+#   - onetime:feedback            the same messages under the pre-Oct-2025
+#                                 key (`class_sorted_set :values, dbkey
+#                                 'onetime:feedback'`, and before that the
+#                                 Onetime::Feedback module's sorted set).
+#                                 Older releases kept it in DB 11 (the
+#                                 historical redis.dbs.feedback default, see
+#                                 commit 08136920c4) or in the default
+#                                 database, so both are checked.
 #   - feedback:submissions:{ip}   rate limit counters (short TTL)
 #   - feedback:locked:{ip}        rate limit lockout flags (short TTL)
 #
-# The rate limit keys expire on their own within the hour; deleting them is
-# a courtesy so the keyspace is clean right away. All three lived in the
-# default Familia database (the model set no logical_database, and
-# redis.dbs.feedback was informational only).
+# The message sets are checked in the default database and in DB 11; the
+# rate limit keys only ever lived in the default database. The rate limit
+# keys expire on their own within the hour; deleting them is a courtesy so
+# the keyspace is clean right away. When the default database is DB 11 it
+# is checked once.
 #
 # The deleted feedback messages cannot be restored, so the migration is not
-# reversible. Export feedback:instances first if you want to keep them:
+# reversible. Export them first if you want to keep them:
 #
 #   valkey-cli ZRANGE feedback:instances 0 -1 WITHSCORES > feedback-export.txt
+#   valkey-cli ZRANGE onetime:feedback 0 -1 WITHSCORES > feedback-legacy-export.txt
+#   valkey-cli -n 11 ZRANGE onetime:feedback 0 -1 WITHSCORES > feedback-legacy-db11-export.txt
 #
-# Equivalent manual cleanup, for installs that prefer not to run migrations:
+# Equivalent manual cleanup, for installs that prefer not to run migrations
+# (add -n <db> if your default database is not 0):
 #
-#   valkey-cli DEL feedback:instances
+#   valkey-cli DEL feedback:instances onetime:feedback
+#   valkey-cli -n 11 DEL feedback:instances onetime:feedback
 #   valkey-cli --scan --pattern 'feedback:submissions:*' | xargs -r valkey-cli DEL
 #   valkey-cli --scan --pattern 'feedback:locked:*' | xargs -r valkey-cli DEL
 #
@@ -47,8 +61,19 @@ module Onetime
       self.dependencies = []
 
       # Class-level sorted set of Onetime::Feedback (prefix "feedback",
-      # Familia's default `instances` collection).
+      # Familia's default `instances` collection). Oct 2025 onward.
       INSTANCES_KEY = 'feedback:instances'
+
+      # Pre-Oct-2025 key of the same messages (`class_sorted_set :values,
+      # dbkey 'onetime:feedback'`, and the older Onetime::Feedback module).
+      LEGACY_KEY = 'onetime:feedback'
+
+      # Every key that held feedback messages, checked in each database below.
+      MESSAGE_KEYS = [INSTANCES_KEY, LEGACY_KEY].freeze
+
+      # Database the feedback set used in older releases (the historical
+      # redis.dbs.feedback default). Checked besides the default database.
+      LEGACY_DB = 11
 
       # Key patterns written by Onetime::Security::FeedbackRateLimiter.
       RATE_LIMIT_PATTERNS = %w[feedback:submissions:* feedback:locked:*].freeze
@@ -58,10 +83,15 @@ module Onetime
 
       def prepare
         @client = Familia.dbclient
+        # A client for the legacy database, in the style of
+        # 20250727_03_customer_custom_domain_cleanup (Familia.dbclient(db)).
+        # Skipped when the default database already is the legacy one, so a
+        # key is never counted twice.
+        @legacy_client = default_db == LEGACY_DB ? nil : Familia.dbclient(LEGACY_DB)
       end
 
       def migration_needed?
-        return true if @client.exists?(INSTANCES_KEY)
+        return true if message_targets.any? { |client, _label, key| client.exists?(key) }
 
         RATE_LIMIT_PATTERNS.any? do |pattern|
           @client.scan_each(match: pattern, count: SCAN_BATCH).first
@@ -71,7 +101,7 @@ module Onetime
       def migrate
         run_mode_banner
 
-        remove_instances
+        message_targets.each { |client, label, key| remove_messages(client, label, key) }
         RATE_LIMIT_PATTERNS.each { |pattern| remove_pattern(pattern) }
 
         print_summary do |mode|
@@ -85,22 +115,44 @@ module Onetime
 
       private
 
-      def remove_instances
-        unless @client.exists?(INSTANCES_KEY)
-          info "#{INSTANCES_KEY}: absent, nothing to delete"
+      # [client, label, key] for each message key in each database to check.
+      def message_targets
+        clients = [[@client, 'default db']]
+        clients << [@legacy_client, "db #{LEGACY_DB}"] if @legacy_client
+        clients.flat_map do |client, label|
+          MESSAGE_KEYS.map { |key| [client, label, key] }
+        end
+      end
+
+      # The default client's database number, or nil when it cannot be told.
+      def default_db
+        conn = @client.respond_to?(:connection) ? @client.connection : nil
+        db   = conn.is_a?(Hash) ? conn[:db] : nil
+        db&.to_i
+      rescue StandardError
+        nil
+      end
+
+      def remove_messages(client, label, key)
+        unless client.exists?(key)
+          info "#{key} (#{label}): absent, nothing to delete"
           return
         end
 
-        entries = @client.zcard(INSTANCES_KEY)
+        # The sets are sorted sets; a stray value of another type under the
+        # legacy name still goes, counted as zero messages.
+        entries = client.type(key) == 'zset' ? client.zcard(key) : 0
         if dry_run?
-          info "[DRY RUN] would DEL #{INSTANCES_KEY} (#{entries} feedback messages)"
+          info "[DRY RUN] would DEL #{key} (#{label}, #{entries} feedback messages)"
           track_stat(:would_delete_messages, entries)
+          track_stat(:would_delete_message_keys, 1)
           return
         end
 
-        @client.del(INSTANCES_KEY)
-        info "Deleted #{INSTANCES_KEY} (#{entries} feedback messages)"
+        client.del(key)
+        info "Deleted #{key} (#{label}, #{entries} feedback messages)"
         track_stat(:deleted_messages, entries)
+        track_stat(:deleted_message_keys, 1)
       end
 
       # Collect first, then delete: deleting during SCAN is safe in Valkey,

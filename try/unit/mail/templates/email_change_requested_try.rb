@@ -77,10 +77,16 @@ template = Onetime::Mail::Templates::EmailChangeRequested.new(data)
 template.requested_at_formatted
 #=> 'January 15, 2024 at 10:30 UTC'
 
-## EmailChangeRequested support_path returns expected path
+## EmailChangeRequested no longer links to the unrouted /support path
 template = Onetime::Mail::Templates::EmailChangeRequested.new(@valid_data)
-template.support_path
-#=> '/support'
+[template.respond_to?(:support_path), template.render_html.include?('/support'), template.render_text.include?('/support')]
+#=> [false, false, false]
+
+## EmailChangeRequested support_url is nil or a resolved contact target (see support_contact_link_try.rb)
+template = Onetime::Mail::Templates::EmailChangeRequested.new(@valid_data)
+url = template.support_url
+url.nil? || url.match?(%r{\A(https?://|mailto:)})
+#=> true
 
 ## EmailChangeRequested baseuri respects data override
 data = @valid_data.merge(baseuri: 'https://custom.example.com')

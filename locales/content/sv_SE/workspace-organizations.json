@@ -687,10 +687,6 @@
     "text": "Ta bort denna organisation",
     "source_hash": "9191d915"
   },
-  "web.organizations.default_org_delete_notice_before": {
-    "text": "Detta är din standardorganisation och kan inte tas bort från instrumentpanelen.",
-    "source_hash": "e203607d"
-  },
   "web.organizations.leave_organization": {
     "text": "Lämna denna organisation",
     "source_hash": "d534cff9"

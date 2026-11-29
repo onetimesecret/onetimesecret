@@ -687,10 +687,6 @@
     "text": "Te muku i tēnei whakahaere",
     "source_hash": "9191d915"
   },
-  "web.organizations.default_org_delete_notice_before": {
-    "text": "Koinei tō whakahaere taunoa, ā, kāore e taea te tango i te papatohu.",
-    "source_hash": "e203607d"
-  },
   "web.organizations.leave_organization": {
     "text": "Wehe i tēnei whakahaere",
     "source_hash": "d534cff9"

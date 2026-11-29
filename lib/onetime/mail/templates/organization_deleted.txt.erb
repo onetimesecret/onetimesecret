@@ -2,6 +2,8 @@
 
 <%= t('email.organization_deleted.body', organization_name: organization_name, product_name: product_name) %>
 
-<%= baseuri %><%= support_path %>
+<%- if support_url -%>
+<%= support_label %>
 
+<%- end -%>
 <%= signature_name || t('email.organization_deleted.signature') %>

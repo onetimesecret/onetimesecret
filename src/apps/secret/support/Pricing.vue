@@ -306,7 +306,6 @@
         </p>
       </div>
 
-
       <!-- Sign in prompt for existing users -->
       <div
         v-if="signinEnabled"

@@ -9,7 +9,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ref } from 'vue';
 import { setActivePinia, createPinia } from 'pinia';
-import { useFooterConfig, useFooterAnchor } from '@/shared/composables/useFooterConfig';
+import {
+  useContactUrl,
+  useFooterAnchor,
+  useFooterConfig,
+} from '@/shared/composables/useFooterConfig';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 
 describe('useFooterConfig', () => {
@@ -449,5 +453,56 @@ describe('useFooterConfig', () => {
         expect(showPoweredBy.value).toBe(true);
       });
     });
+  });
+});
+
+describe('useContactUrl', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+  });
+
+  const setLinks = (links: Array<{ i18n_key?: string; url?: string | null }>) => {
+    useBootstrapStore().$patch({
+      ui: { footer_links: { enabled: false, groups: [{ name: 'support', links }] } },
+    });
+  };
+
+  it('returns the trimmed Contact link URL', () => {
+    setLinks([
+      { i18n_key: 'web.COMMON.about', url: 'https://example.com/about' },
+      { i18n_key: 'web.footer.contact', url: '  https://example.com/contact ' },
+    ]);
+    const { contactUrl, contactUrlIsExternal } = useContactUrl();
+
+    expect(contactUrl.value).toBe('https://example.com/contact');
+    expect(contactUrlIsExternal.value).toBe(true);
+  });
+
+  it('treats a relative URL as internal', () => {
+    setLinks([{ i18n_key: 'web.footer.contact', url: '/contact' }]);
+    const { contactUrl, contactUrlIsExternal } = useContactUrl();
+
+    expect(contactUrl.value).toBe('/contact');
+    expect(contactUrlIsExternal.value).toBe(false);
+  });
+
+  it.each([
+    ['empty', ''],
+    ['blank', '  '],
+    ['null', null],
+  ])('returns null when the Contact URL is %s', (_label, url) => {
+    setLinks([{ i18n_key: 'web.footer.contact', url }]);
+    const { contactUrl, contactUrlIsExternal } = useContactUrl();
+
+    expect(contactUrl.value).toBeNull();
+    expect(contactUrlIsExternal.value).toBe(false);
+  });
+
+  it('returns null when there is no Contact link or no footer config', () => {
+    setLinks([{ i18n_key: 'web.COMMON.about', url: 'https://example.com/about' }]);
+    expect(useContactUrl().contactUrl.value).toBeNull();
+
+    setActivePinia(createPinia());
+    expect(useContactUrl().contactUrl.value).toBeNull();
   });
 });

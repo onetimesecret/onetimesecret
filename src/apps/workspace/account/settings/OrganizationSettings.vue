@@ -18,6 +18,7 @@
   import TableSkeleton from '@/shared/components/closet/TableSkeleton.vue';
   import { useDomainsManager } from '@/shared/composables/useDomainsManager';
   import { useEntitlements } from '@/shared/composables/useEntitlements';
+  import { useContactUrl } from '@/shared/composables/useFooterConfig';
   import { useOrgPermissions } from '@/shared/composables/useOrgPermissions';
   import { useOrganizationPermissionLookup, useResourcePermissions } from '@/shared/composables/useResourcePermissions';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
@@ -100,6 +101,7 @@
   );
 
   const { t } = useI18n();
+  const { contactUrl, contactUrlIsExternal } = useContactUrl();
   const route = useRoute();
   const router = useRouter();
   const organizationStore = useOrganizationStore();
@@ -1342,9 +1344,26 @@
               <h3 class="font-medium text-gray-900 dark:text-white">
                 {{ t('web.organizations.default_org_delete_notice_title') }}
               </h3>
-              <p class="mt-1">
-                {{ t('web.organizations.default_org_delete_notice_before') }}
-              </p>
+              <i18n-t
+                keypath="web.organizations.default_org_delete_notice"
+                tag="p"
+                scope="global"
+                class="mt-1">
+                <template #contact>
+                  <a
+                    v-if="contactUrl"
+                    :href="contactUrl"
+                    :target="contactUrlIsExternal ? '_blank' : undefined"
+                    :rel="contactUrlIsExternal ? 'noopener noreferrer' : undefined"
+                    data-testid="org-default-delete-contact-link"
+                    class="font-medium text-brand-600 hover:text-brand-500 dark:text-brand-400 dark:hover:text-brand-300">
+                    {{ t('web.organizations.default_org_delete_notice_contact') }}
+                  </a>
+                  <template v-else>{{
+                    t('web.organizations.default_org_delete_notice_contact')
+                  }}</template>
+                </template>
+              </i18n-t>
             </div>
           </div>
         </div>

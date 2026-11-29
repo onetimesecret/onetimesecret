@@ -875,10 +875,6 @@
     "text": "Deze organisatie verwijderen",
     "source_hash": "9191d915"
   },
-  "web.organizations.default_org_delete_notice_before": {
-    "text": "Dit is je standaardorganisatie en kan niet worden verwijderd vanuit het dashboard.",
-    "source_hash": "e203607d"
-  },
   "web.organizations.leave_organization": {
     "text": "Deze organisatie verlaten",
     "source_hash": "d534cff9"

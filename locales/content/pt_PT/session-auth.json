@@ -384,6 +384,18 @@
     "text": "Após várias tentativas falhadas de início de sessão, as contas são temporariamente bloqueadas por segurança. Aguarde 15 minutos e tente novamente, ou utilize o Link Mágico para iniciar sessão.",
     "source_hash": "4b2cf891"
   },
+  "web.help.still_need_help": {
+    "text": "Ainda precisa de ajuda?",
+    "source_hash": "5ff7d19e"
+  },
+  "web.help.contact_us_description": {
+    "text": "Se continua a ter problemas, estamos aqui para ajudar. Envie-nos uma mensagem e responderemos o mais rapidamente possível.",
+    "source_hash": "d97c90fe"
+  },
+  "web.help.contact_support": {
+    "text": "Contactar Suporte",
+    "source_hash": "f8d47b82"
+  },
   "web.auth.account.sso_linked": {
     "text": "Conta SSO",
     "source_hash": "b8f4c728"

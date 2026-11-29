@@ -875,10 +875,6 @@
     "text": "この組織の削除について",
     "source_hash": "9191d915"
   },
-  "web.organizations.default_org_delete_notice_before": {
-    "text": "これはデフォルトの組織であり、ダッシュボードから削除できません。",
-    "source_hash": "e203607d"
-  },
   "web.organizations.leave_organization": {
     "text": "この組織を離れる",
     "source_hash": "d534cff9"

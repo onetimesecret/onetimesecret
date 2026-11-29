@@ -63,10 +63,6 @@ module Onetime
           changed_at.to_s
         end
 
-        def support_path
-          '/support'
-        end
-
         def baseuri
           data[:baseuri] || site_baseuri
         end
@@ -79,7 +75,7 @@ module Onetime
             new_email: new_email,
             changed_at: changed_at,
             changed_at_formatted: changed_at_formatted,
-            support_path: support_path,
+            support_url: support_url,
             baseuri: baseuri,
           )
           TemplateContext.new(computed_data, locale).get_binding

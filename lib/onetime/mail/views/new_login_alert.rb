@@ -84,10 +84,6 @@ module Onetime
           '/account/settings/profile/security'
         end
 
-        def support_path
-          '/support'
-        end
-
         def baseuri
           data[:baseuri] || site_baseuri
         end
@@ -113,7 +109,7 @@ module Onetime
             login_at_date: login_at_date,
             login_at_time: login_at_time,
             security_settings_path: security_settings_path,
-            support_path: support_path,
+            support_url: support_url,
             baseuri: baseuri,
           )
           TemplateContext.new(computed_data, locale).get_binding

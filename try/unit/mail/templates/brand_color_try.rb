@@ -466,9 +466,9 @@ offenders = files.select { |path| File.read(path).include?('onetime-logo-v3-xl.s
 offenders.map { |p| File.basename(p) }.sort
 #=> []
 
-## All 23 shipped HTML templates are present (count baseline)
+## All 22 shipped HTML templates are present (count baseline; feedback_email removed)
 Dir.glob(File.join(ENV.fetch('ONETIME_HOME'), 'lib/onetime/mail/templates/*.html.erb')).size
-#=> 23
+#=> 22
 
 ## [regression guard] no shipped email template hardcodes the 'Delano' sign-off
 files = Dir.glob(File.join(ENV.fetch('ONETIME_HOME'), 'lib/onetime/mail/templates/*.erb'))

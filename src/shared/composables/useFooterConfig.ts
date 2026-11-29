@@ -7,6 +7,7 @@
 import { computed, toValue, type MaybeRefOrGetter } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
+import { isExternalUrl } from '@/utils/url';
 
 export function useFooterConfig() {
   const bootstrapStore = useBootstrapStore();
@@ -123,4 +124,38 @@ export function useFooterAnchor(opts: FooterAnchorOptions) {
     hasAnchor,
     isCustomDomain,
   };
+}
+
+/** i18n key of the footer Contact link, whose URL comes from CONTACT_URL. */
+export const CONTACT_FOOTER_I18N_KEY = 'web.footer.contact';
+
+/**
+ * The configured site contact URL: the footer Contact link's url
+ * (CONTACT_URL), trimmed, or null when it is unset or blank.
+ *
+ * Read from `ui.footer_links` regardless of `footer_links.enabled`, so a
+ * contact page an operator configured still reaches the in-app "contact
+ * support" prompts when the footer link list itself is turned off. Mirrors
+ * `Onetime::Config.contact_url` on the backend.
+ */
+export function useContactUrl() {
+  const { ui } = storeToRefs(useBootstrapStore());
+
+  const contactUrl = computed((): string | null => {
+    for (const group of ui.value?.footer_links?.groups ?? []) {
+      for (const link of group.links ?? []) {
+        if (link.i18n_key !== CONTACT_FOOTER_I18N_KEY) continue;
+        const url = link.url?.trim();
+        if (url) return url;
+      }
+    }
+    return null;
+  });
+
+  /** True for an absolute http(s) URL, which opens in a new tab. */
+  const contactUrlIsExternal = computed(
+    () => contactUrl.value !== null && isExternalUrl(contactUrl.value)
+  );
+
+  return { contactUrl, contactUrlIsExternal };
 }

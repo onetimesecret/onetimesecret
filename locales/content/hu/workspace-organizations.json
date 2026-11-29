@@ -687,10 +687,6 @@
     "text": "A szervezet törlése",
     "source_hash": "9191d915"
   },
-  "web.organizations.default_org_delete_notice_before": {
-    "text": "Ez az alapértelmezett szervezete, és nem távolítható el a vezérlőpultról.",
-    "source_hash": "e203607d"
-  },
   "web.organizations.leave_organization": {
     "text": "Kilépés ebből a szervezetből",
     "source_hash": "d534cff9"

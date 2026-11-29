@@ -687,10 +687,6 @@
     "text": "Suprimir aquesta organització",
     "source_hash": "9191d915"
   },
-  "web.organizations.default_org_delete_notice_before": {
-    "text": "Aquesta és la teva organització per defecte i no es pot eliminar des del tauler de control.",
-    "source_hash": "e203607d"
-  },
   "web.organizations.leave_organization": {
     "text": "Abandona aquesta organització",
     "source_hash": "d534cff9"
