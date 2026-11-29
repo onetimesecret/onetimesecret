@@ -1,4 +1,10 @@
 # .github/workflows/mirror-issue-to-gitlab.yml
+#
+# Copies each newly opened GitHub issue to a GitLab work item.
+#
+# Required secrets:
+#   GITLAB_ISSUE_SYNC_TOKEN  GitLab token with Work Item Read and Create
+#                            permissions on the target project
 ---
 name: Create GitLab work item
 
