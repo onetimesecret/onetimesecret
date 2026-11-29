@@ -217,9 +217,7 @@ module Onetime
         # The site contact URL (footer Contact link / CONTACT_URL), or nil.
         # @return [String, nil]
         def configured_contact_url
-          return nil unless defined?(OT) && OT.respond_to?(:conf)
-
-          Onetime::Config.contact_url(OT.conf)
+          Onetime::Config.site_contact_url
         end
 
         # The brand support email (BRAND_SUPPORT_EMAIL), or nil.
@@ -475,7 +473,7 @@ module Onetime
             return @support_url if defined?(@support_url)
 
             @support_url = Base.resolve_support_url(
-              contact_url: Onetime::Config.contact_url(OT.conf),
+              contact_url: Onetime::Config.site_contact_url,
               support_email: support_email,
               baseuri: baseuri,
             )

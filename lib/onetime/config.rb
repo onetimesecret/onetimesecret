@@ -1241,9 +1241,9 @@ module Onetime
     # (CONTACT_URL), stripped, or nil when it is unset or blank. Reads the
     # normalized config, so a leftover /feedback value is already nil.
     #
-    # @param conf [Hash, nil] the configuration (defaults to OT.conf)
+    # @param conf [Hash, nil] the configuration
     # @return [String, nil]
-    def contact_url(conf = (defined?(OT) ? OT.conf : nil))
+    def contact_url(conf)
       each_contact_link(conf) do |link|
         url = link['url']
         next unless url.is_a?(String)
@@ -1251,6 +1251,19 @@ module Onetime
         url = url.strip
         return url unless url.empty? || url.match?(LEGACY_FEEDBACK_CONTACT_URL)
       end
+      nil
+    end
+
+    # The running install's contact URL, read through OT.conf.get so the
+    # access guard holds. Nil before config is loaded or when unset.
+    #
+    # @return [String, nil]
+    def site_contact_url
+      return nil unless defined?(OT) && OT.respond_to?(:conf)
+
+      groups = OT.conf.get('site.interface.ui.footer_links.groups', nil)
+      contact_url({ 'site' => { 'interface' => { 'ui' => { 'footer_links' => { 'groups' => groups } } } } })
+    rescue StandardError
       nil
     end
 

@@ -462,8 +462,10 @@ describe('useContactUrl', () => {
   });
 
   const setLinks = (links: Array<{ i18n_key?: string; url?: string | null }>) => {
+    // The bootstrap type says url is a string; null exercises malformed payloads.
+    const groupLinks = links as Array<{ i18n_key?: string; url?: string }>;
     useBootstrapStore().$patch({
-      ui: { footer_links: { enabled: false, groups: [{ name: 'support', links }] } },
+      ui: { footer_links: { enabled: false, groups: [{ name: 'support', links: groupLinks }] } },
     });
   };
 
