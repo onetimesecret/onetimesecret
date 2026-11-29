@@ -22,7 +22,6 @@ const requestSchemas: Record<string, z.ZodType> = {
   revealSecret: requests.revealSecretRequestSchema,
   updateReceipt: requests.updateReceiptRequestSchema,
   showMultipleReceipts: requests.showMultipleReceiptsRequestSchema,
-  receiveFeedback: requests.receiveFeedbackRequestSchema,
   createIncomingSecret: incomingSecretRequestSchema,
   validateRecipient: validateRecipientPayloadSchema,
 };
@@ -37,9 +36,9 @@ function responseKey(capture: HttpCapture): string {
 }
 
 describe('mounted Ruby HTTP captures → producer contracts', () => {
-  it('keeps all 41 audited captures, the bearer token grant, and the four previously failing successes', () => {
-    if (!freshCaptureRun) expect(captures).toHaveLength(42);
-    for (const name of ['status-found', 'status-missing', 'auth-update-memo', 'feedback-actual']) {
+  it('keeps all 39 audited captures, the bearer token grant, and the three previously failing successes', () => {
+    if (!freshCaptureRun) expect(captures).toHaveLength(40);
+    for (const name of ['status-found', 'status-missing', 'auth-update-memo']) {
       expect(captures.find((capture) => capture.name === name)?.status).toBe(200);
     }
   });
@@ -90,7 +89,7 @@ describe('mounted Ruby HTTP captures → producer contracts', () => {
 
   it('does not treat schema-valid rejected historical examples as successes', () => {
     // auth-burn-false: a burn without continue=true is refused (#4878).
-    for (const name of ['feedback-documented', 'incoming-create-documented', 'auth-burn-false']) {
+    for (const name of ['incoming-create-documented', 'auth-burn-false']) {
       const capture = captures.find((capture) => capture.name === name)!;
       expect(capture.status).toBe(422);
       expect(requestSchemas[capture.request_schema!]!.safeParse(capture.request).success).toBe(

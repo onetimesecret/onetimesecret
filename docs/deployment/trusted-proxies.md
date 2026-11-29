@@ -86,7 +86,7 @@ belongs to a proxy from one that belongs to the client, which is what the
 - **A non-address entry means no client IP.** When the walk reaches an entry
   that is not an IP address (`unknown`, an empty field, a trailing comma, a
   range written with a prefix), the request has no client IP: every per-IP
-  rate limit (account creation, anonymous secret creation, feedback, the
+  rate limit (account creation, anonymous secret creation, the
   legacy V1 API limits, and the per-IP tiers of the passphrase, login,
   password-reset, email-login, SSO link confirm and incoming limiters)
   charges it to one shared

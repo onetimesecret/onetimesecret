@@ -3,34 +3,6 @@
     "text": "Poskusi znova",
     "source_hash": "942087cc"
   },
-  "web.admin.overview.feedback.title": {
-    "text": "Povratne informacije uporabnikov",
-    "source_hash": "cb7b24c6"
-  },
-  "web.admin.overview.feedback.total": {
-    "text": "{count} v zadnjih 30 dneh",
-    "source_hash": "b6b9147c"
-  },
-  "web.admin.overview.feedback.today": {
-    "text": "Danes",
-    "source_hash": "2b065c7c"
-  },
-  "web.admin.overview.feedback.yesterday": {
-    "text": "Včeraj",
-    "source_hash": "56618125"
-  },
-  "web.admin.overview.feedback.older": {
-    "text": "Starejše",
-    "source_hash": "03281c88"
-  },
-  "web.admin.overview.feedback.empty": {
-    "text": "V tem obdobju ni povratnih informacij",
-    "source_hash": "e09d594d"
-  },
-  "web.admin.overview.feedback.loadError": {
-    "text": "Povratnih informacij ni bilo mogoče naložiti.",
-    "source_hash": "4011c408"
-  },
   "web.admin.overview.stats.heading": {
     "text": "Statistika platforme",
     "source_hash": "77728e4d"

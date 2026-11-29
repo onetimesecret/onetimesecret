@@ -172,7 +172,6 @@ describe('Auth Routes Configuration', () => {
         displayMasthead: false,
         displayNavigation: false,
         displayFooterLinks: false,
-        displayFeedback: false,
         displayVersion: true,
         displayToggles: true,
       });
@@ -184,7 +183,6 @@ describe('Auth Routes Configuration', () => {
         displayMasthead: false,
         displayNavigation: false,
         displayFooterLinks: false,
-        displayFeedback: false,
         displayVersion: true,
       });
     });
@@ -195,7 +193,6 @@ describe('Auth Routes Configuration', () => {
         displayMasthead: false,
         displayNavigation: false,
         displayFooterLinks: false,
-        displayFeedback: false,
         displayVersion: true,
         displayToggles: true,
       });

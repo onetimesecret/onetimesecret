@@ -3,34 +3,6 @@
     "text": "Opnieuw proberen",
     "source_hash": "942087cc"
   },
-  "web.admin.overview.feedback.title": {
-    "text": "Gebruikersfeedback",
-    "source_hash": "cb7b24c6"
-  },
-  "web.admin.overview.feedback.total": {
-    "text": "{count} in de afgelopen 30 dagen",
-    "source_hash": "b6b9147c"
-  },
-  "web.admin.overview.feedback.today": {
-    "text": "Vandaag",
-    "source_hash": "2b065c7c"
-  },
-  "web.admin.overview.feedback.yesterday": {
-    "text": "Gisteren",
-    "source_hash": "56618125"
-  },
-  "web.admin.overview.feedback.older": {
-    "text": "Ouder",
-    "source_hash": "03281c88"
-  },
-  "web.admin.overview.feedback.empty": {
-    "text": "Geen feedback in deze periode",
-    "source_hash": "e09d594d"
-  },
-  "web.admin.overview.feedback.loadError": {
-    "text": "Kon feedback niet laden.",
-    "source_hash": "4011c408"
-  },
   "web.admin.overview.stats.heading": {
     "text": "Platformstatistieken",
     "source_hash": "77728e4d"

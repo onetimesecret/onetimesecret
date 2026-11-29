@@ -687,18 +687,6 @@
     "text": "מחיקת ארגון זה",
     "source_hash": "9191d915"
   },
-  "web.organizations.default_org_delete_notice_before": {
-    "text": "זהו ארגון ברירת המחדל שלך ולא ניתן להסירו מלוח הבקרה. כדי למחוק אותו, פנה אלינו באמצעות",
-    "source_hash": "e203607d"
-  },
-  "web.organizations.default_org_delete_notice_link": {
-    "text": "טופס המשוב",
-    "source_hash": "94645a9e"
-  },
-  "web.organizations.default_org_delete_notice_after": {
-    "text": ".",
-    "source_hash": "cdb4ee2a"
-  },
   "web.organizations.leave_organization": {
     "text": "עזוב ארגון זה",
     "source_hash": "d534cff9"

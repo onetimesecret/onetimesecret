@@ -47,10 +47,6 @@
     "text": "משפטי",
     "source_hash": "0a410c78"
   },
-  "web.feedback.when_you_submit_feedback_well_see": {
-    "text": "כאשר תשלח משוב, נראה:",
-    "source_hash": "fe77172e"
-  },
   "web.footer.read_our_privacy_policy": {
     "text": "קרא את מדיניות הפרטיות שלנו",
     "source_hash": "eb443229"
@@ -119,26 +115,6 @@
     "text": "ארגונים",
     "source_hash": "2730183d"
   },
-  "web.site.website_version": {
-    "text": "גרסת האתר",
-    "source_hash": "4d4a570f"
-  },
-  "web.meta.were_making_onetime_secret_available_in_multiple": {
-    "text": "אנחנו הופכים את {onetime-secret} לזמין במספר שפות. מכיוון שמדובר בתכונה חדשה, ייתכן שתיתקלו בשגיאות תרגום או ניסוחים מסורבלים. המשוב שלכם עוזר לנו להשתפר - אם אתם מזהים בעיות, אנא {send-feedback}",
-    "source_hash": "3b482d7f"
-  },
-  "web.meta.translations_are_new_spotted_an_error": {
-    "text": "התרגומים חדשים. זיהיתם שגיאה? {send-feedback}",
-    "source_hash": "31eca08d"
-  },
-  "web.meta.we_recently_added_translations": {
-    "text": "הוספנו לאחרונה תרגומים. מצאת שגיאה? {send-feedback}",
-    "source_hash": "6e2455c1"
-  },
-  "web.meta.privacy_and_security_should_be_accessible": {
-    "text": "פרטיות ואבטחה צריכות להיות נגישות לכולם, ללא קשר לשפה. אנחנו מוסיפים תרגומים כדי לעזור גם למשתמשים שלנו וגם לנמעני ההודעות שלהם להבין טוב יותר כיצד להשתמש ולגשת בצורה בטוחה להודעות וקישורים מאובטחים. מכיוון שמדובר בתכונה חדשה, ייתכן שתיתקלו בשגיאות תרגום או הוראות לא ברורות. כדי לעזור לנו לשפר את הבהירות והדיוק של התרגומים שלנו, במיוחד עבור תוכן קריטי הקשור לאבטחה, אנא {send-feedback} אם אתם מזהים בעיות",
-    "source_hash": "1b8bb38f"
-  },
   "web.help.learn_more": {
     "text": "למד עוד",
     "source_hash": "1445799c"
@@ -190,10 +166,6 @@
   "web.layout.toggle_dark_mode": {
     "text": "החלפת מצב כהה",
     "source_hash": "ffe32a00"
-  },
-  "web.layout.provide_feedback": {
-    "text": "ספק משוב",
-    "source_hash": "a70766ae"
   },
   "web.layout.company_logo": {
     "text": "לוגו החברה",

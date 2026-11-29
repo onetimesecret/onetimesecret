@@ -3,34 +3,6 @@
     "text": "إعادة المحاولة",
     "source_hash": "942087cc"
   },
-  "web.admin.overview.feedback.title": {
-    "text": "ملاحظات المستخدمين",
-    "source_hash": "cb7b24c6"
-  },
-  "web.admin.overview.feedback.total": {
-    "text": "{count} خلال آخر 30 يوماً",
-    "source_hash": "b6b9147c"
-  },
-  "web.admin.overview.feedback.today": {
-    "text": "اليوم",
-    "source_hash": "2b065c7c"
-  },
-  "web.admin.overview.feedback.yesterday": {
-    "text": "أمس",
-    "source_hash": "56618125"
-  },
-  "web.admin.overview.feedback.older": {
-    "text": "أقدم",
-    "source_hash": "03281c88"
-  },
-  "web.admin.overview.feedback.empty": {
-    "text": "لا توجد ملاحظات في هذه الفترة",
-    "source_hash": "e09d594d"
-  },
-  "web.admin.overview.feedback.loadError": {
-    "text": "تعذّر تحميل الملاحظات.",
-    "source_hash": "4011c408"
-  },
   "web.admin.overview.stats.heading": {
     "text": "إحصاءات المنصة",
     "source_hash": "77728e4d"

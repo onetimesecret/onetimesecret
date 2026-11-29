@@ -539,14 +539,6 @@
     "text": "Gestionar dominis personalitzats i marca",
     "source_hash": "808ee2cb"
   },
-  "web.colonel.feedback.send_feedback": {
-    "text": "Enviar comentaris",
-    "source_hash": "8235980b"
-  },
-  "web.colonel.feedback.sending_ellipses": {
-    "text": "Enviant...",
-    "source_hash": "286a3af7"
-  },
   "web.colonel.titles.index": {
     "text": "Administració",
     "source_hash": "4b42c669"
@@ -586,10 +578,6 @@
   "web.colonel.titles.redis": {
     "text": "Redis",
     "source_hash": "a7f64157"
-  },
-  "web.colonel.feedback.when_you_submit_feedback_well_see": {
-    "text": "Quan enviïs comentaris, veurem:",
-    "source_hash": "fe77172e"
   },
   "web.colonel.previewPlanMode": {
     "text": "Mode de previsualització del pla",

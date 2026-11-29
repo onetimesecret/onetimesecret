@@ -60,10 +60,6 @@ module Onetime
           removed_at.to_s
         end
 
-        def support_path
-          '/support'
-        end
-
         def baseuri
           data[:baseuri] || site_baseuri
         end
@@ -76,7 +72,7 @@ module Onetime
             removed_by: removed_by,
             removed_at: removed_at,
             removed_at_formatted: removed_at_formatted,
-            support_path: support_path,
+            support_url: support_url,
             baseuri: baseuri,
           )
           TemplateContext.new(computed_data, locale).get_binding

@@ -43,7 +43,7 @@ if (IS_UPDATE_BASELINE) {
 }
 
 /** Public, credential-free surfaces to scan. */
-const PUBLIC_SURFACES = ['/', '/signin', '/signup', '/forgot', '/pricing', '/feedback'];
+const PUBLIC_SURFACES = ['/', '/signin', '/signup', '/forgot', '/pricing'];
 
 const THEMES: Theme[] = ['light', 'dark'];
 

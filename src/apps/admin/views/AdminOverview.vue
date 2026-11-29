@@ -3,15 +3,11 @@
 <script setup lang="ts">
   import TrendSparkline from '@/apps/admin/components/TrendSparkline.vue';
   import { useResourceFetch } from '@/apps/admin/composables/useResourceFetch';
-  import {
-    colonelInfoResponseSchema,
-    colonelStatsResponseSchema,
-  } from '@/schemas/api/internal/responses/colonel';
+  import { colonelStatsResponseSchema } from '@/schemas/api/internal/responses/colonel';
   import type { ColonelTrendPoint } from '@/schemas/api/internal/responses/colonel-trends';
   import { colonelTrendsResponseSchema } from '@/schemas/api/internal/responses/colonel-trends';
   import Skeleton from '@/shared/components/closet/Skeleton.vue';
   import OIcon from '@/shared/components/icons/OIcon.vue';
-  import { formatDisplayDateTime } from '@/utils/format';
   import { computed, onMounted } from 'vue';
   import { useI18n } from 'vue-i18n';
 
@@ -19,14 +15,12 @@
    * Overview dashboard (observability lane) — the landing screen is now a real
    * dashboard, replacing the Phase-0 launcher that only mirrored the sidebar.
    *
-   * Three INDEPENDENT read-outs fetched in PARALLEL via {@link useResourceFetch}
+   * Two INDEPENDENT read-outs fetched in PARALLEL via {@link useResourceFetch}
    * (the AdminSystem multi-fetch pattern — skeleton states per section, no
    * blocking spinner wall, each section degrades + retries on its own):
    *
    *   - GET /api/colonel/stats  → stat tiles (real counts incl. session_count)
    *   - GET /api/colonel/trends → 30-day signups / secrets-created sparklines
-   *   - GET /api/colonel/info   → user feedback (today / yesterday / older),
-   *     the V1 FeedbackSection parity lost in the cutover
    *
    * Read-only: nothing here mutates, so nothing is audited (CONTRACT 4).
    */
@@ -140,53 +134,12 @@
     ];
   });
 
-  // ---- Feedback (V1 parity) -----------------------------------------------------
-
-  const {
-    data: infoData,
-    loading: infoLoading,
-    error: infoError,
-    validationError: infoValidationError,
-    load: loadInfo,
-  } = useResourceFetch({
-    url: '/api/colonel/info',
-    schema: colonelInfoResponseSchema,
-    context: 'ColonelInfoResponse',
-  });
-
-  const infoFailed = computed(() => infoError.value !== null || infoValidationError.value !== null);
-
-  const feedbackGroups = computed(() => {
-    const details = infoData.value?.details;
-    if (!details) return [];
-    return [
-      {
-        key: 'today',
-        label: t('web.admin.overview.feedback.today'),
-        items: details.today_feedback,
-      },
-      {
-        key: 'yesterday',
-        label: t('web.admin.overview.feedback.yesterday'),
-        items: details.yesterday_feedback,
-      },
-      {
-        key: 'older',
-        label: t('web.admin.overview.feedback.older'),
-        items: details.older_feedback ?? [],
-      },
-    ];
-  });
-
-  const feedbackTotal = computed(() => infoData.value?.details?.counts?.feedback_count ?? null);
-
   // ---- Parallel load ------------------------------------------------------------
 
-  /** Kick off all three reads at once; each section handles its own failure. */
+  /** Kick off both reads at once; each section handles its own failure. */
   function loadAll(): void {
     loadStats().catch(() => {});
     loadTrends().catch(() => {});
-    loadInfo().catch(() => {});
   }
 
   onMounted(loadAll);
@@ -369,116 +322,6 @@
               "
               :testid="`overview-sparkline-${card.key}`" />
           </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ==== Feedback (V1 parity) ========================================== -->
-    <section :aria-label="t('web.admin.overview.feedback.title')">
-      <div
-        class="mb-4 flex flex-wrap items-baseline justify-between gap-2 border-b border-gray-200 pb-2 dark:border-gray-800">
-        <h3
-          class="font-brand text-sm font-bold tracking-[0.12em] text-gray-600 uppercase dark:text-gray-300">
-          {{ t('web.admin.overview.feedback.title') }}
-        </h3>
-        <p
-          v-if="feedbackTotal !== null"
-          class="text-xs text-gray-500 tabular-nums dark:text-gray-400"
-          data-testid="overview-feedback-total">
-          {{ t('web.admin.overview.feedback.total', { count: feedbackTotal }) }}
-        </p>
-      </div>
-
-      <div
-        v-if="infoFailed"
-        class="flex items-center justify-between gap-4 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 dark:border-amber-800/60 dark:bg-amber-900/15"
-        role="alert"
-        data-testid="overview-feedback-error">
-        <span
-          class="flex items-center gap-2 text-sm font-medium text-amber-800 dark:text-amber-200">
-          <OIcon
-            collection="heroicons"
-            name="exclamation-triangle"
-            size="5"
-            class="shrink-0" />
-          {{ t('web.admin.overview.feedback.loadError') }}
-        </span>
-        <button
-          type="button"
-          class="inline-flex items-center gap-1 rounded-md border border-amber-300 px-3 py-1.5 text-sm font-medium text-amber-800 hover:bg-amber-100 focus:ring-2 focus:ring-amber-500 focus:outline-none dark:border-amber-800/60 dark:text-amber-200 dark:hover:bg-amber-900/30"
-          @click="loadInfo().catch(() => {})">
-          <OIcon
-            collection="heroicons"
-            name="arrow-path"
-            size="4" />
-          {{ t('web.admin.overview.retry') }}
-        </button>
-      </div>
-
-      <div
-        v-else-if="infoLoading"
-        class="grid grid-cols-1 gap-4 lg:grid-cols-3"
-        data-testid="overview-feedback-loading">
-        <div
-          v-for="key in ['today', 'yesterday', 'older']"
-          :key="key"
-          class="rounded-lg border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
-          <Skeleton
-            height="h-5"
-            width="w-24"
-            :pulse="true" />
-          <Skeleton
-            class="mt-3"
-            height="h-4"
-            width="w-full"
-            :pulse="true" />
-          <Skeleton
-            class="mt-2"
-            height="h-4"
-            width="w-3/4"
-            :pulse="true" />
-        </div>
-      </div>
-
-      <div
-        v-else
-        class="grid grid-cols-1 gap-4 lg:grid-cols-3"
-        data-testid="overview-feedback">
-        <div
-          v-for="group in feedbackGroups"
-          :key="group.key"
-          class="rounded-lg border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900"
-          :data-testid="`overview-feedback-${group.key}`">
-          <h4
-            class="mb-2 flex items-baseline gap-1.5 font-brand text-[11px] font-semibold tracking-[0.12em] text-gray-500 uppercase dark:text-gray-400">
-            {{ group.label }}
-            <span
-              class="font-mono text-[10px] font-normal text-gray-400 tabular-nums dark:text-gray-500"
-              >{{ group.items.length }}</span
-            >
-          </h4>
-
-          <p
-            v-if="group.items.length === 0"
-            class="py-4 text-sm text-gray-400 dark:text-gray-500">
-            {{ t('web.admin.overview.feedback.empty') }}
-          </p>
-
-          <ul
-            v-else
-            class="max-h-72 space-y-3 overflow-y-auto">
-            <li
-              v-for="(item, index) in group.items"
-              :key="`${group.key}-${index}`"
-              class="border-b border-gray-100 pb-2 last:border-b-0 last:pb-0 dark:border-gray-700">
-              <p class="text-sm break-words text-gray-900 dark:text-gray-100">
-                {{ item.msg }}
-              </p>
-              <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                {{ formatDisplayDateTime(item.stamp) }}
-              </p>
-            </li>
-          </ul>
         </div>
       </div>
     </section>

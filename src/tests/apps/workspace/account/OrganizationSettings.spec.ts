@@ -5,7 +5,9 @@ import { createTestingPinia } from '@pinia/testing';
 import { flushPromises, mount, VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTick, reactive, ref } from 'vue';
-import { createTestI18n } from '@tests/setup';
+import { createRealI18n, createTestI18n } from '@tests/setup';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 // Mock vue-router.
 // `params` is a shared reactive object so tests can simulate a deep link
@@ -279,6 +281,10 @@ describe('OrganizationSettings', () => {
   interface MountOptions {
     attachTo?: HTMLElement;
     billingEnabled?: boolean;
+    /** bootstrap `ui` payload (e.g. footer_links carrying the Contact URL). */
+    ui?: Record<string, unknown>;
+    /** i18n plugin override; defaults to the pass-through test instance. */
+    i18nPlugin?: ReturnType<typeof createTestI18n>;
   }
 
   const mountComponentUnsettled = (options: MountOptions = {}) => {
@@ -287,6 +293,7 @@ describe('OrganizationSettings', () => {
       initialState: {
         bootstrap: {
           billing_enabled: options.billingEnabled ?? true,
+          ...(options.ui ? { ui: options.ui } : {}),
         },
       },
     });
@@ -294,7 +301,7 @@ describe('OrganizationSettings', () => {
     wrapper = mount(OrganizationSettings, {
       attachTo: options.attachTo,
       global: {
-        plugins: [i18n, pinia],
+        plugins: [options.i18nPlugin ?? i18n, pinia],
         provide: { api: { get: mockGetPermissions } },
         stubs: {
           RouterLink: routerLinkStub,
@@ -1417,6 +1424,71 @@ describe('OrganizationSettings', () => {
 
       expect(wrapper.find('[data-testid="org-default-delete-notice"]').exists()).toBe(true);
       expect(findDeleteButton(wrapper).exists()).toBe(false);
+    });
+
+    describe('default workspace contact prompt', () => {
+      // Real English copy, so the {contact} slot is actually interpolated.
+      const realI18n = () =>
+        createRealI18n({
+          en: JSON.parse(
+            readFileSync(resolve(process.cwd(), 'generated/locales/en.json'), 'utf-8')
+          ),
+        });
+
+      const footerUi = (contactUrl: string) => ({
+        footer_links: {
+          enabled: false,
+          groups: [
+            {
+              name: 'support',
+              links: [{ text: 'Contact', i18n_key: 'web.footer.contact', url: contactUrl }],
+            },
+          ],
+        },
+      });
+
+      const mountDefault = async (ui?: Record<string, unknown>) => {
+        mockFetchOrganization.mockResolvedValue(ownedOrg({ is_default: true }));
+        wrapper = await mountComponent({ ui, i18nPlugin: realI18n() });
+        await switchToSettingsTab(wrapper);
+        return wrapper.get('[data-testid="org-default-delete-notice"]');
+      };
+
+      const contactLink = () => wrapper.find('[data-testid="org-default-delete-contact-link"]');
+
+      it('links "contact support" to an absolute Contact URL in a new tab', async () => {
+        const notice = await mountDefault(footerUi('https://example.com/contact'));
+
+        expect(notice.text()).toContain('To delete it, please contact support.');
+        expect(contactLink().exists()).toBe(true);
+        expect(contactLink().text()).toBe('contact support');
+        expect(contactLink().attributes('href')).toBe('https://example.com/contact');
+        expect(contactLink().attributes('target')).toBe('_blank');
+        expect(contactLink().attributes('rel')).toBe('noopener noreferrer');
+      });
+
+      it('links a relative Contact URL in the same tab', async () => {
+        await mountDefault(footerUi('/contact'));
+
+        expect(contactLink().attributes('href')).toBe('/contact');
+        expect(contactLink().attributes('target')).toBeUndefined();
+        expect(contactLink().attributes('rel')).toBeUndefined();
+      });
+
+      it('keeps the sentence as plain text when no Contact URL is configured', async () => {
+        const notice = await mountDefault(footerUi('  '));
+
+        expect(notice.text()).toContain('To delete it, please contact support.');
+        expect(contactLink().exists()).toBe(false);
+        expect(notice.find('a').exists()).toBe(false);
+      });
+
+      it('keeps the sentence as plain text when footer_links is absent', async () => {
+        const notice = await mountDefault();
+
+        expect(notice.text()).toContain('To delete it, please contact support.');
+        expect(notice.find('a').exists()).toBe(false);
+      });
     });
   });
 

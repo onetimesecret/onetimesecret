@@ -750,6 +750,162 @@ RSpec.describe Onetime::Config do
       end
     end
 
+    context 'soft deprecations (severity: :warn) for the removed feedback feature' do
+      # The end-user feedback feature was removed along with its settings. A
+      # leftover env var or config.yaml key must log a hint and never refuse
+      # boot, even under the default strict policy.
+      def stub_env(env)
+        removed = %w[
+          FEEDBACK_TO_EMAIL VALKEY_DBS_FEEDBACK REDIS_DBS_FEEDBACK
+          WORKSPACE_FEEDBACK_URL WORKSPACE_FEEDBACK_ENABLED
+        ]
+        base    = ENV.to_h.reject { |k, _| removed.include?(k) }
+        stub_const('ENV', base.merge(env))
+      end
+
+      def build_config
+        {
+          'site' => { 'secret' => 'test-secret' },
+          'mail' => { 'truemail' => {} },
+        }
+      end
+
+      {
+        'FEEDBACK_TO_EMAIL' => 'staff@example.com',
+        'VALKEY_DBS_FEEDBACK' => '3',
+        'REDIS_DBS_FEEDBACK' => '3',
+        'WORKSPACE_FEEDBACK_URL' => '/feedback',
+        'WORKSPACE_FEEDBACK_ENABLED' => 'false',
+      }.each do |name, value|
+        it "logs #{name} under strict mode (default) and boot continues" do
+          stub_env(name => value)
+
+          expect(OT).to receive(:le).with(/CONFIG DEPRECATION:.*#{name}.*is ignored/m)
+
+          expect {
+            described_class.after_load(build_config)
+          }.not_to raise_error
+        end
+      end
+
+      it 'logs leftover emailer.feedback_to and redis.dbs.feedback keys without raising' do
+        # check_deprecations directly: the config-path branch, with an old
+        # config.yaml's keys and the default strict policy.
+        stub_env({})
+        conf = {
+          'emailer' => { 'feedback_to' => 'staff@example.com' },
+          'redis' => { 'dbs' => { 'feedback' => 0 } },
+        }
+
+        expect(OT).to receive(:le).with(/CONFIG DEPRECATION:.*emailer\.feedback_to/m)
+        expect(OT).to receive(:le).with(/CONFIG DEPRECATION:.*redis\.dbs\.feedback/m)
+
+        expect {
+          described_class.check_deprecations(conf)
+        }.not_to raise_error
+      end
+    end
+
+    context 'leftover CONTACT_URL=/feedback (the removed feedback page)' do
+      # Installs that copied the old .env.reference still carry
+      # CONTACT_URL=/feedback. That route is gone, so the value is treated as
+      # unset (footer Contact link hidden, email contact link falls back) and
+      # a CONFIG DEPRECATION warning names the fix. It never refuses boot.
+      def conf_with_contact(url)
+        {
+          'site' => {
+            'secret' => 'test-secret',
+            'interface' => {
+              'ui' => {
+                'footer_links' => {
+                  'enabled' => true,
+                  'groups' => [
+                    {
+                      'name' => 'support',
+                      'links' => [
+                        { 'text' => 'About', 'i18n_key' => 'web.COMMON.about', 'url' => '/feedback' },
+                        { 'text' => 'Contact', 'i18n_key' => 'web.footer.contact', 'url' => url },
+                      ],
+                    },
+                  ],
+                },
+              },
+            },
+          },
+          'mail' => { 'truemail' => {} },
+        }
+      end
+
+      def contact_link(conf)
+        conf.dig('site', 'interface', 'ui', 'footer_links', 'groups', 0, 'links')
+          .find { |link| link['i18n_key'] == 'web.footer.contact' }
+      end
+
+      ['/feedback', '/feedback/', '/feedback?src=footer', '/feedback/?a=1', ' /feedback '].each do |legacy|
+        it "blanks #{legacy.inspect} and logs a CONFIG DEPRECATION warning" do
+          conf = conf_with_contact(legacy)
+
+          expect(OT).to receive(:le).with(/CONFIG DEPRECATION:.*CONTACT_URL.*feedback/m)
+
+          described_class.normalize_contact_url(conf)
+
+          expect(contact_link(conf)['url']).to eq('')
+          expect(described_class.contact_url(conf)).to be_nil
+        end
+      end
+
+      ['https://example.com/contact', '/contact', '/feedbackform', '/feedback-us', 'https://example.com/feedback'].each do |kept|
+        it "keeps #{kept.inspect} and stays quiet" do
+          conf = conf_with_contact(kept)
+
+          expect(OT).not_to receive(:le).with(/CONTACT_URL/)
+
+          described_class.normalize_contact_url(conf)
+
+          expect(contact_link(conf)['url']).to eq(kept)
+          expect(described_class.contact_url(conf)).to eq(kept)
+        end
+      end
+
+      it 'only touches the Contact link, not other links that happen to say /feedback' do
+        conf = conf_with_contact('/feedback')
+        allow(OT).to receive(:le)
+
+        described_class.normalize_contact_url(conf)
+
+        about = conf.dig('site', 'interface', 'ui', 'footer_links', 'groups', 0, 'links', 0)
+        expect(about['url']).to eq('/feedback')
+      end
+
+      it 'returns nil from contact_url when the link is empty, missing, or footer_links is absent' do
+        expect(described_class.contact_url(conf_with_contact(''))).to be_nil
+        expect(described_class.contact_url(conf_with_contact(nil))).to be_nil
+        expect(described_class.contact_url({ 'site' => {} })).to be_nil
+        expect(described_class.contact_url(nil)).to be_nil
+      end
+
+      it 'tolerates a missing or malformed footer_links subtree' do
+        expect { described_class.normalize_contact_url({}) }.not_to raise_error
+        expect {
+          described_class.normalize_contact_url(
+            { 'site' => { 'interface' => { 'ui' => { 'footer_links' => { 'groups' => 'oops' } } } } },
+          )
+        }.not_to raise_error
+      end
+
+      it 'is applied during after_load under the default strict policy without raising' do
+        allow(OT).to receive(:le)
+        expect(OT).to receive(:le).with(/CONFIG DEPRECATION:.*CONTACT_URL/m)
+
+        result = nil
+        expect {
+          result = described_class.after_load(conf_with_contact('/feedback'))
+        }.not_to raise_error
+
+        expect(contact_link(result)['url']).to eq('')
+      end
+    end
+
     context 'site configuration validation' do
       it 'uses default values when site has minimal config' do
         raw_config = {

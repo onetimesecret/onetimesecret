@@ -374,61 +374,6 @@
     "renderer": "erb",
     "content_hash": "920779e4"
   },
-  "email.feedback_email.subject": {
-    "text": "Feedback on %{date} via %{display_domain} (%{strategy})",
-    "renderer": "erb",
-    "content_hash": "f7498c8b"
-  },
-  "email.feedback_email.title": {
-    "text": "User Feedback",
-    "renderer": "erb",
-    "content_hash": "47296999"
-  },
-  "email.feedback_email.from_label": {
-    "text": "From:",
-    "renderer": "erb",
-    "content_hash": "dc45d36f"
-  },
-  "email.feedback_email.user_id_label": {
-    "text": "User:",
-    "renderer": "erb",
-    "content_hash": "93d6b3e9"
-  },
-  "email.feedback_email.organizations_label": {
-    "text": "Organizations:",
-    "renderer": "erb",
-    "content_hash": "7a61a589"
-  },
-  "email.feedback_email.domain_label": {
-    "text": "Domain:",
-    "renderer": "erb",
-    "content_hash": "a4c7de06"
-  },
-  "email.feedback_email.strategy_label": {
-    "text": "Strategy:",
-    "renderer": "erb",
-    "content_hash": "8132ec6b"
-  },
-  "email.feedback_email.timezone_label": {
-    "text": "Timezone:",
-    "renderer": "erb",
-    "content_hash": "39651ebf"
-  },
-  "email.feedback_email.version_label": {
-    "text": "Version:",
-    "renderer": "erb",
-    "content_hash": "4c5726ee"
-  },
-  "email.feedback_email.message_label": {
-    "text": "Message:",
-    "renderer": "erb",
-    "content_hash": "f5394f72"
-  },
-  "email.feedback_email.signature": {
-    "text": "Secret Support",
-    "renderer": "erb",
-    "content_hash": "f6a6c90f"
-  },
   "email.organization_invitation.subject": {
     "text": "You've been invited to join %{organization_name}",
     "renderer": "erb",

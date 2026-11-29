@@ -887,7 +887,6 @@ describe('UserMenu', () => {
           'account',
           'colonel',
           'help',
-          'feedback',
           'logout',
         ]);
         expectMenuNotContains(menuTexts, ['billing']);
@@ -921,7 +920,6 @@ describe('UserMenu', () => {
           'account',
           'colonel',
           'help',
-          'feedback',
           'logout',
         ]);
       });
@@ -952,9 +950,10 @@ describe('UserMenu', () => {
           'domains',
           'account',
           'help',
-          'feedback',
           'logout',
         ]);
+        // The end-user feedback form was removed; no menu entry links to it.
+        expectMenuNotContains(menuTexts, ['feedback']);
         expectMenuNotContains(menuTexts, ['billing']);
       });
     });
@@ -975,7 +974,6 @@ describe('UserMenu', () => {
           'domains',
           'account',
           'help',
-          'feedback',
           'logout',
         ]);
         expectMenuNotContains(menuTexts, ['billing']);
@@ -999,7 +997,6 @@ describe('UserMenu', () => {
           'domains',
           'account',
           'help',
-          'feedback',
           'logout',
         ]);
         expectMenuNotContains(menuTexts, ['billing']);
@@ -1024,7 +1021,6 @@ describe('UserMenu', () => {
           'billing',
           'account',
           'help',
-          'feedback',
         ]);
       });
 

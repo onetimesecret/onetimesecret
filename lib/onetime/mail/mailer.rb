@@ -18,7 +18,6 @@ require_relative 'views/secret_link'
 require_relative 'views/welcome'
 require_relative 'views/password_request'
 require_relative 'views/incoming_secret'
-require_relative 'views/feedback_email'
 require_relative 'views/secret_revealed'
 require_relative 'views/expiration_warning'
 require_relative 'views/organization_invitation'
@@ -270,8 +269,6 @@ module Onetime
             Templates::PasswordRequest
           when :incoming_secret
             Templates::IncomingSecret
-          when :feedback_email
-            Templates::FeedbackEmail
           when :secret_revealed
             Templates::SecretRevealed
           when :expiration_warning

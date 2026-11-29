@@ -47,10 +47,6 @@
     "text": "Yasal Bilgiler",
     "source_hash": "0a410c78"
   },
-  "web.feedback.when_you_submit_feedback_well_see": {
-    "text": "Geri bildirim gönderdiğinizde şunları göreceğiz:",
-    "source_hash": "fe77172e"
-  },
   "web.footer.read_our_privacy_policy": {
     "text": "Gizlilik Politikamızı okuyun",
     "source_hash": "eb443229"
@@ -119,26 +115,6 @@
     "text": "Kuruluşlar",
     "source_hash": "2730183d"
   },
-  "web.site.website_version": {
-    "text": "Web Sitesi Sürümü",
-    "source_hash": "4d4a570f"
-  },
-  "web.meta.were_making_onetime_secret_available_in_multiple": {
-    "text": "{onetime-secret} özelliğini birden fazla dilde kullanıma sunuyoruz. Bu yeni bir özellik olduğundan, çeviri hataları veya garip ifadelerle karşılaşabilirsiniz. Geri bildirimleriniz bize yardımcı olur - herhangi bir sorunla karşılaşırsanız, lütfen {send-feedback}",
-    "source_hash": "3b482d7f"
-  },
-  "web.meta.translations_are_new_spotted_an_error": {
-    "text": "Çeviriler yenidir. Bir hata mı gördünüz? {send-feedback}",
-    "source_hash": "31eca08d"
-  },
-  "web.meta.we_recently_added_translations": {
-    "text": "Yakın zamanda çeviriler ekledik. Bir hata mı fark ettiniz? {send-feedback}",
-    "source_hash": "6e2455c1"
-  },
-  "web.meta.privacy_and_security_should_be_accessible": {
-    "text": "Gizlilik ve güvenlik, dil farkı gözetmeksizin herkes için erişilebilir olmalıdır. Kullanıcılarımızın ve mesaj alıcılarının güvenli mesajları ve bağlantıları nasıl güvenli bir şekilde kullanacaklarını ve erişeceklerini daha iyi anlamalarına yardımcı olmak için çeviriler ekliyoruz. Bu yeni bir özellik olduğundan, bazı çeviri hataları veya belirsiz talimatlarla karşılaşabilirsiniz. Çevirilerimizin netliğini ve doğruluğunu, özellikle güvenlikle ilgili kritik içeriklerde iyileştirmemize yardımcı olmak için, herhangi bir sorun fark ederseniz lütfen {send-feedback}",
-    "source_hash": "1b8bb38f"
-  },
   "web.help.learn_more": {
     "text": "Daha fazla bilgi edinin",
     "source_hash": "1445799c"
@@ -190,10 +166,6 @@
   "web.layout.toggle_dark_mode": {
     "text": "Karanlık modu aç/kapat",
     "source_hash": "ffe32a00"
-  },
-  "web.layout.provide_feedback": {
-    "text": "Geri bildirim sağlayın",
-    "source_hash": "a70766ae"
   },
   "web.layout.company_logo": {
     "text": "Şirket logosu",

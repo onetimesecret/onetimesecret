@@ -38,11 +38,6 @@ module Onetime
       # `redis` accessor inside each `lib/onetime/security/*_rate_limiter.rb`.
       module Registry
         LIMITERS = {
-          'feedback' => {
-            subject: 'IP address, or no-client-ip',
-            keys: ['feedback:submissions:%s', 'feedback:locked:%s'],
-            dbclient: -> { Onetime::Feedback.dbclient },
-          },
           'passphrase' => {
             subject: 'secret identifier',
             keys: ['passphrase:attempts:%s', 'passphrase:locked:%s'],

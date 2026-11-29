@@ -539,14 +539,6 @@
     "text": "Gestionar dominios personalizados y marca",
     "source_hash": "808ee2cb"
   },
-  "web.colonel.feedback.send_feedback": {
-    "text": "Enviar comentarios",
-    "source_hash": "8235980b"
-  },
-  "web.colonel.feedback.sending_ellipses": {
-    "text": "Enviando...",
-    "source_hash": "286a3af7"
-  },
   "web.colonel.titles.index": {
     "text": "Administración",
     "source_hash": "4b42c669"
@@ -586,10 +578,6 @@
   "web.colonel.titles.redis": {
     "text": "Redis",
     "source_hash": "a7f64157"
-  },
-  "web.colonel.feedback.when_you_submit_feedback_well_see": {
-    "text": "Cuando envíes tus comentarios, veremos:",
-    "source_hash": "fe77172e"
   },
   "web.colonel.previewPlanMode": {
     "text": "Modo de vista previa del plan",

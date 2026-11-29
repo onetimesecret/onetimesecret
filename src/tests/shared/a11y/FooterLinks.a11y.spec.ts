@@ -32,7 +32,7 @@ const footerLinksConfig = {
       i18n_key: 'web.footer.legal',
       links: [
         { url: '/privacy', text: 'Privacy' },
-        // Intentionally empty URL: renders as a non-link <span> fallback.
+        // Intentionally empty URL: the link is omitted (e.g. Contact with no CONTACT_URL).
         { url: '', text: 'Coming soon' },
       ],
     },

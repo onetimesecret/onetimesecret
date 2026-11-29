@@ -29,7 +29,6 @@ describe('Receipt Routes', () => {
       expect(route?.meta?.layoutProps?.displayMasthead).toBe(true);
       expect(route?.meta?.layoutProps?.displayNavigation).toBe(true);
       expect(route?.meta?.layoutProps?.displayFooterLinks).toBe(true);
-      expect(route?.meta?.layoutProps?.displayFeedback).toBe(true);
       expect(route?.meta?.layoutProps?.displayVersion).toBe(true);
       expect(route?.meta?.layoutProps?.displayPoweredBy).toBe(false);
     });
@@ -63,7 +62,6 @@ describe('Receipt Routes', () => {
       expect(route?.meta?.layoutProps?.displayMasthead).toBe(false);
       expect(route?.meta?.layoutProps?.displayNavigation).toBe(false);
       expect(route?.meta?.layoutProps?.displayFooterLinks).toBe(false);
-      expect(route?.meta?.layoutProps?.displayFeedback).toBe(false);
       expect(route?.meta?.layoutProps?.displayVersion).toBe(true);
       expect(route?.meta?.layoutProps?.displayPoweredBy).toBe(true);
     });

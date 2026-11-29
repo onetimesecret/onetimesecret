@@ -403,14 +403,6 @@
     "text": "Kontaktirajte prodajo",
     "source_hash": "484aa053"
   },
-  "web.billing.plans.custom_needs_title": {
-    "text": "Imate vprašanja ali potrebujete kaj po meri?",
-    "source_hash": "2f68484c"
-  },
-  "web.billing.plans.custom_needs_description": {
-    "text": "Z veseljem vas slišimo. Sporočite nam, kaj iščete.",
-    "source_hash": "a6b7f407"
-  },
   "web.billing.plans.teams_limit": {
     "text": "{count} ekipa | {count} ekipi | {count} ekipe | {count} ekip",
     "source_hash": "a83641bc"

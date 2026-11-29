@@ -3,34 +3,6 @@
     "text": "다시 시도",
     "source_hash": "942087cc"
   },
-  "web.admin.overview.feedback.title": {
-    "text": "사용자 피드백",
-    "source_hash": "cb7b24c6"
-  },
-  "web.admin.overview.feedback.total": {
-    "text": "지난 30일 동안 {count}개",
-    "source_hash": "b6b9147c"
-  },
-  "web.admin.overview.feedback.today": {
-    "text": "오늘",
-    "source_hash": "2b065c7c"
-  },
-  "web.admin.overview.feedback.yesterday": {
-    "text": "어제",
-    "source_hash": "56618125"
-  },
-  "web.admin.overview.feedback.older": {
-    "text": "이전",
-    "source_hash": "03281c88"
-  },
-  "web.admin.overview.feedback.empty": {
-    "text": "이 기간에 피드백이 없습니다",
-    "source_hash": "e09d594d"
-  },
-  "web.admin.overview.feedback.loadError": {
-    "text": "피드백을 불러올 수 없습니다.",
-    "source_hash": "4011c408"
-  },
   "web.admin.overview.stats.heading": {
     "text": "플랫폼 통계",
     "source_hash": "77728e4d"

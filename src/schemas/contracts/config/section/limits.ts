@@ -37,9 +37,8 @@ const RATE_LIMIT_KEYS = [
   'remove_domain_logo',
   'update_domain_brand',
 
-  // Communication and feedback
+  // Communication
   'email_recipient',
-  'send_feedback',
 
   // Password reset operations
   'forgot_password_request',

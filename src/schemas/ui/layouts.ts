@@ -53,7 +53,6 @@ export const layoutDisplaySchema = z.object({
   displayNavigation: z.boolean(),
   displayPrimaryNav: z.boolean(),
   displayFooterLinks: z.boolean(),
-  displayFeedback: z.boolean(),
   displayVersion: z.boolean(),
   displayPoweredBy: z.boolean(),
   displayToggles: z.boolean(),

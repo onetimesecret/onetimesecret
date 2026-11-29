@@ -388,7 +388,7 @@ describe('TransactionalHeader — Custom Domain Leak Vector', () => {
   });
 
   // This documents the leak: routes using TransactionalHeader on custom domains
-  // include /incoming, /feedback, /help, /pricing — they all show the OTS logo
+  // include /incoming, /help, /pricing — they all show the OTS logo
   // because TransactionalHeader → MastHead → DefaultLogo fallback chain
   // doesn't check domain_strategy.
   describe('Leak documentation: routes affected', () => {

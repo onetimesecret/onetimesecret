@@ -288,14 +288,6 @@
     "text": "Tillbaka",
     "source_hash": "76900f1b"
   },
-  "web.COMMON.feedback_text": {
-    "text": "Dela dina tankar, idéer eller erfarenheter...",
-    "source_hash": "6bd0351a"
-  },
-  "web.COMMON.button_send_feedback": {
-    "text": "Skicka återkoppling",
-    "source_hash": "84195de9"
-  },
   "web.COMMON.verification_sent_to": {
     "text": "En verifiering skickades till",
     "source_hash": "62da29c0"
@@ -460,10 +452,6 @@
     "text": "Tryck ESC för att stänga",
     "source_hash": "5aa83883"
   },
-  "web.COMMON.enter": {
-    "text": "Enter",
-    "source_hash": "dc8659db"
-  },
   "web.COMMON.important": {
     "text": "Viktigt",
     "source_hash": "ddca9a57"
@@ -563,18 +551,6 @@
   "web.COMMON.min_width_1024px": {
     "text": "(min-width: 1024px)",
     "source_hash": "c8a306d0"
-  },
-  "web.COMMON.ctrl_enter": {
-    "text": "Ctrl + Enter",
-    "source_hash": "78192e6e"
-  },
-  "web.COMMON.enter_0": {
-    "text": "⌘ + Enter",
-    "source_hash": "558acbab"
-  },
-  "web.COMMON.mac": {
-    "text": "Mac",
-    "source_hash": "8b3795aa"
   },
   "web.COMMON.email_address_copied_to_clipboard": {
     "text": "E-postadress kopierad till urklipp!",
@@ -811,14 +787,6 @@
   "web.LABELS.passphrase_protected": {
     "text": "Skyddad med lösenfras",
     "source_hash": "a52b9edf"
-  },
-  "web.LABELS.feedback_received": {
-    "text": "Återkoppling mottagen.",
-    "source_hash": "3fa595ef"
-  },
-  "web.LABELS.sending_ellipses": {
-    "text": "Skickar...",
-    "source_hash": "286a3af7"
   },
   "web.LABELS.title_recent_secrets": {
     "text": "Senaste hemligheter",
@@ -1092,10 +1060,6 @@
   "web.TITLES.incoming": {
     "text": "Inkommande hemligheter",
     "source_hash": "883dbca9"
-  },
-  "web.TITLES.feedback": {
-    "text": "Återkoppling",
-    "source_hash": "aac77df3"
   },
   "web.TITLES.help": {
     "text": "Hjälp",

@@ -288,14 +288,6 @@
     "text": "Terug",
     "source_hash": "76900f1b"
   },
-  "web.COMMON.feedback_text": {
-    "text": "Deel je gedachten, ideeën of ervaringen...",
-    "source_hash": "6bd0351a"
-  },
-  "web.COMMON.button_send_feedback": {
-    "text": "Feedback versturen",
-    "source_hash": "84195de9"
-  },
   "web.COMMON.verification_sent_to": {
     "text": "Er is een verificatie verzonden naar",
     "source_hash": "62da29c0"
@@ -460,10 +452,6 @@
     "text": "Druk op ESC om te sluiten",
     "source_hash": "5aa83883"
   },
-  "web.COMMON.enter": {
-    "text": "Enter",
-    "source_hash": "dc8659db"
-  },
   "web.COMMON.important": {
     "text": "Belangrijk",
     "source_hash": "ddca9a57"
@@ -563,18 +551,6 @@
   "web.COMMON.min_width_1024px": {
     "text": "(min-width: 1024px)",
     "source_hash": "c8a306d0"
-  },
-  "web.COMMON.ctrl_enter": {
-    "text": "Ctrl + Enter",
-    "source_hash": "78192e6e"
-  },
-  "web.COMMON.enter_0": {
-    "text": "⌘ + Enter",
-    "source_hash": "558acbab"
-  },
-  "web.COMMON.mac": {
-    "text": "Mac",
-    "source_hash": "8b3795aa"
   },
   "web.COMMON.email_address_copied_to_clipboard": {
     "text": "E-mailadres gekopieerd naar klembord!",
@@ -811,14 +787,6 @@
   "web.LABELS.passphrase_protected": {
     "text": "Beveiligd met wachtwoordzin",
     "source_hash": "a52b9edf"
-  },
-  "web.LABELS.feedback_received": {
-    "text": "Feedback ontvangen.",
-    "source_hash": "3fa595ef"
-  },
-  "web.LABELS.sending_ellipses": {
-    "text": "Bezig met verzenden...",
-    "source_hash": "286a3af7"
   },
   "web.LABELS.title_recent_secrets": {
     "text": "Recente berichten",
@@ -1092,10 +1060,6 @@
   "web.TITLES.incoming": {
     "text": "Inkomende berichten",
     "source_hash": "883dbca9"
-  },
-  "web.TITLES.feedback": {
-    "text": "Feedback",
-    "source_hash": "aac77df3"
   },
   "web.TITLES.help": {
     "text": "Help",

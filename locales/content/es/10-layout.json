@@ -47,10 +47,6 @@
     "text": "Legal",
     "source_hash": "0a410c78"
   },
-  "web.feedback.when_you_submit_feedback_well_see": {
-    "text": "Cuando envíes tus comentarios, veremos:",
-    "source_hash": "fe77172e"
-  },
   "web.footer.read_our_privacy_policy": {
     "text": "Lee nuestra política de privacidad",
     "source_hash": "eb443229"
@@ -119,26 +115,6 @@
     "text": "Organizaciones",
     "source_hash": "2730183d"
   },
-  "web.site.website_version": {
-    "text": "Versión del sitio web",
-    "source_hash": "4d4a570f"
-  },
-  "web.meta.were_making_onetime_secret_available_in_multiple": {
-    "text": "Estamos haciendo que {onetime-secret} esté disponible en varios idiomas. Dado que esta es una nueva función, puedes encontrar errores de traducción o frases incómodas. Tus comentarios nos ayudan a mejorar; si detectas algún problema, por favor {send-feedback}",
-    "source_hash": "3b482d7f"
-  },
-  "web.meta.translations_are_new_spotted_an_error": {
-    "text": "Las traducciones son nuevas. ¿Detectaste un error? {send-feedback}",
-    "source_hash": "31eca08d"
-  },
-  "web.meta.we_recently_added_translations": {
-    "text": "Recientemente agregamos traducciones. ¿Encontraste un error? {send-feedback}",
-    "source_hash": "6e2455c1"
-  },
-  "web.meta.privacy_and_security_should_be_accessible": {
-    "text": "La privacidad y la seguridad deben ser accesibles para todos, independientemente del idioma. Estamos agregando traducciones para ayudar tanto a nuestros usuarios como a los destinatarios de sus mensajes a comprender mejor cómo usar y acceder de forma segura a mensajes y enlaces seguros. Dado que esta es una nueva función, es posible que encuentres algunos errores de traducción o instrucciones poco claras. Para ayudarnos a mejorar la claridad y precisión de nuestras traducciones, especialmente para contenido crítico relacionado con la seguridad, por favor {send-feedback} si detectas algún problema",
-    "source_hash": "1b8bb38f"
-  },
   "web.help.learn_more": {
     "text": "Más información",
     "source_hash": "1445799c"
@@ -190,10 +166,6 @@
   "web.layout.toggle_dark_mode": {
     "text": "Alternar modo oscuro",
     "source_hash": "ffe32a00"
-  },
-  "web.layout.provide_feedback": {
-    "text": "Enviar comentarios",
-    "source_hash": "a70766ae"
   },
   "web.layout.company_logo": {
     "text": "Logo de la empresa",

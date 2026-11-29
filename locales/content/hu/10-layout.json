@@ -47,10 +47,6 @@
     "text": "Jogi információk",
     "source_hash": "0a410c78"
   },
-  "web.feedback.when_you_submit_feedback_well_see": {
-    "text": "A visszajelzés beküldésekor a következőket látjuk:",
-    "source_hash": "fe77172e"
-  },
   "web.footer.read_our_privacy_policy": {
     "text": "Olvassa el adatvédelmi irányelveinket",
     "source_hash": "eb443229"
@@ -119,26 +115,6 @@
     "text": "Szervezetek",
     "source_hash": "2730183d"
   },
-  "web.site.website_version": {
-    "text": "Weboldal verzió",
-    "source_hash": "4d4a570f"
-  },
-  "web.meta.were_making_onetime_secret_available_in_multiple": {
-    "text": "Az {onetime-secret}-et több nyelven is elérhetővé tesszük. Mivel ez egy új funkció, fordítási hibákba vagy furcsa megfogalmazásokba ütközhet. Visszajelzése segít fejlődnünk - ha bármilyen problémát észlel, kérjük, {send-feedback}",
-    "source_hash": "3b482d7f"
-  },
-  "web.meta.translations_are_new_spotted_an_error": {
-    "text": "A fordítások újak. Hibát észlelt? {send-feedback}",
-    "source_hash": "31eca08d"
-  },
-  "web.meta.we_recently_added_translations": {
-    "text": "Nemrég adtunk hozzá fordításokat. Hibát talált? {send-feedback}",
-    "source_hash": "6e2455c1"
-  },
-  "web.meta.privacy_and_security_should_be_accessible": {
-    "text": "Az adatvédelemnek és biztonságnak mindenkisz számára elérhetőnek kell lennie, nyelvtől függetlenül. Fordításokat adunk hozzá, hogy segítsük felhasználóinkat és üzeneteik címzettjeit jobban megérteni, hogyan használják biztonságosan az üzeneteket és hivatkozásokat. Mivel ez egy új funkció, néhány fordítási hibába vagy nem egyértelmű utasításba ütközhet. Hogy segítsen nekünk javítani fordításaink egyértelműségét és pontosságát, különösen a kritikus biztonsági tartalmak esetében, kérjük, {send-feedback}, ha bármilyen problémát észlel",
-    "source_hash": "1b8bb38f"
-  },
   "web.help.learn_more": {
     "text": "Tudjon meg többet",
     "source_hash": "1445799c"
@@ -190,10 +166,6 @@
   "web.layout.toggle_dark_mode": {
     "text": "Sötét mód váltása",
     "source_hash": "ffe32a00"
-  },
-  "web.layout.provide_feedback": {
-    "text": "Visszajelzés küldése",
-    "source_hash": "a70766ae"
   },
   "web.layout.company_logo": {
     "text": "Cég logó",

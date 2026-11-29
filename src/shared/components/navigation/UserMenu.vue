@@ -309,13 +309,6 @@
       condition: () => !props.awaitingMfa,
     },
     {
-      id: 'feedback',
-      to: '/feedback',
-      label: t('web.TITLES.feedback'),
-      icon: { collection: 'heroicons', name: 'chat-bubble-bottom-center-text' },
-      condition: () => !props.awaitingMfa && !isCustomDomainMember.value,
-    },
-    {
       id: 'logout',
       label: t('web.COMMON.header_logout'),
       icon: { collection: 'heroicons', name: 'arrow-right-on-rectangle-solid' },

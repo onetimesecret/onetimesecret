@@ -64,7 +64,6 @@ describe('SecretLayout', () => {
       displayMasthead: { type: Boolean, default: true },
       displayNavigation: { type: Boolean, default: true },
       displayFooterLinks: { type: Boolean, default: true },
-      displayFeedback: { type: Boolean, default: true },
       displayVersion: { type: Boolean, default: true },
       displayToggles: { type: Boolean, default: true },
       displayPoweredBy: { type: Boolean, default: true },
@@ -79,7 +78,6 @@ describe('SecretLayout', () => {
             'data-display-masthead': props.displayMasthead,
             'data-display-navigation': props.displayNavigation,
             'data-display-footer-links': props.displayFooterLinks,
-            'data-display-feedback': props.displayFeedback,
             'data-display-version': props.displayVersion,
             'data-display-toggles': props.displayToggles,
             'data-display-powered-by': props.displayPoweredBy,
@@ -100,7 +98,6 @@ describe('SecretLayout', () => {
     props: {
       displayMasthead: { type: Boolean, default: true },
       displayNavigation: { type: Boolean, default: true },
-      displayFeedback: { type: Boolean, default: true },
       displayVersion: { type: Boolean, default: true },
       displayToggles: { type: Boolean, default: true },
       displayPoweredBy: { type: Boolean, default: true },
@@ -112,7 +109,6 @@ describe('SecretLayout', () => {
           class: 'mock-transactional-header',
           'data-display-masthead': props.displayMasthead,
           'data-display-navigation': props.displayNavigation,
-          'data-display-feedback': props.displayFeedback,
           'data-display-powered-by': props.displayPoweredBy,
           'data-colonel': props.colonel,
         });
@@ -124,7 +120,6 @@ describe('SecretLayout', () => {
     name: 'TransactionalFooter',
     props: {
       displayFooterLinks: { type: Boolean, default: true },
-      displayFeedback: { type: Boolean, default: true },
       displayVersion: { type: Boolean, default: true },
       displayToggles: { type: Boolean, default: true },
       displayPoweredBy: { type: Boolean, default: true },
@@ -135,7 +130,6 @@ describe('SecretLayout', () => {
         h('footer', {
           class: 'mock-transactional-footer',
           'data-display-footer-links': props.displayFooterLinks,
-          'data-display-feedback': props.displayFeedback,
           'data-display-version': props.displayVersion,
           'data-display-toggles': props.displayToggles,
           'data-display-powered-by': props.displayPoweredBy,
@@ -147,7 +141,6 @@ describe('SecretLayout', () => {
   const SecretLayoutStub = defineComponent({
     name: 'SecretLayout',
     props: {
-      displayFeedback: { type: Boolean, default: true },
       displayFooterLinks: { type: Boolean, default: true },
       displayMasthead: { type: Boolean, default: true },
       displayNavigation: { type: Boolean, default: true },
@@ -257,13 +250,6 @@ describe('SecretLayout', () => {
       expect(header.attributes('data-display-navigation')).toBe('true');
     });
 
-    it('defaults displayFeedback to true', () => {
-      wrapper = mountComponent();
-
-      const footer = wrapper.find('.mock-transactional-footer');
-      expect(footer.attributes('data-display-feedback')).toBe('true');
-    });
-
     it('defaults displayFooterLinks to true', () => {
       wrapper = mountComponent();
 
@@ -291,26 +277,22 @@ describe('SecretLayout', () => {
       wrapper = mountComponent({
         displayMasthead: false,
         displayNavigation: false,
-        displayFeedback: false,
       });
 
       const header = wrapper.find('.mock-transactional-header');
       expect(header.attributes('data-display-masthead')).toBe('false');
       expect(header.attributes('data-display-navigation')).toBe('false');
-      expect(header.attributes('data-display-feedback')).toBe('false');
     });
 
     it('passes display props to TransactionalFooter', () => {
       wrapper = mountComponent({
         displayFooterLinks: false,
-        displayFeedback: false,
         displayVersion: false,
         displayPoweredBy: true,
       });
 
       const footer = wrapper.find('.mock-transactional-footer');
       expect(footer.attributes('data-display-footer-links')).toBe('false');
-      expect(footer.attributes('data-display-feedback')).toBe('false');
       expect(footer.attributes('data-display-version')).toBe('false');
       expect(footer.attributes('data-display-powered-by')).toBe('true');
     });
@@ -320,7 +302,6 @@ describe('SecretLayout', () => {
         displayMasthead: false,
         displayNavigation: false,
         displayFooterLinks: false,
-        displayFeedback: false,
         displayVersion: false,
         displayToggles: false,
         displayPoweredBy: true,
@@ -341,7 +322,6 @@ describe('SecretLayout', () => {
       // Check Footer received props
       const footer = wrapper.find('.mock-transactional-footer');
       expect(footer.attributes('data-display-footer-links')).toBe('false');
-      expect(footer.attributes('data-display-feedback')).toBe('false');
     });
   });
 

@@ -58,19 +58,6 @@ describe('V3 operation requests reflect producer parsing', () => {
     }
   });
 
-  it('documents msg/tz, not the rejected feedback message/email body', () => {
-    expect(
-      requests.receiveFeedbackRequestSchema.parse({ msg: 'synthetic feedback', tz: 'UTC' })
-    ).toEqual({ msg: 'synthetic feedback', tz: 'UTC' });
-    expect(requests.receiveFeedbackRequestSchema.safeParse({ msg: '' }).success).toBe(false);
-    expect(
-      requests.receiveFeedbackRequestSchema.safeParse({
-        message: 'not consumed',
-        email: 'test@example.com',
-      }).success
-    ).toBe(false);
-  });
-
   it('preserves empty and oversized memos; sanitization/truncation belongs to Ruby', () => {
     for (const memo of ['', 'updated memo', 'm'.repeat(501)]) {
       expect(requests.updateReceiptRequestSchema.parse({ memo })).toEqual({ memo });

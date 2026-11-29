@@ -284,41 +284,6 @@
     "renderer": "erb",
     "source_hash": "bd0a9bee"
   },
-  "email.feedback_email.subject": {
-    "text": "反馈于 %{date} 通过 %{display_domain} (%{strategy})",
-    "renderer": "erb",
-    "source_hash": "f7498c8b"
-  },
-  "email.feedback_email.title": {
-    "text": "用户反馈",
-    "renderer": "erb",
-    "source_hash": "47296999"
-  },
-  "email.feedback_email.from_label": {
-    "text": "来自：",
-    "renderer": "erb",
-    "source_hash": "dc45d36f"
-  },
-  "email.feedback_email.domain_label": {
-    "text": "域名：",
-    "renderer": "erb",
-    "source_hash": "a4c7de06"
-  },
-  "email.feedback_email.strategy_label": {
-    "text": "策略：",
-    "renderer": "erb",
-    "source_hash": "8132ec6b"
-  },
-  "email.feedback_email.message_label": {
-    "text": "内容：",
-    "renderer": "erb",
-    "source_hash": "f5394f72"
-  },
-  "email.feedback_email.signature": {
-    "text": "Onetime Secret 支持团队",
-    "renderer": "erb",
-    "source_hash": "f6a6c90f"
-  },
   "email.organization_invitation.subject": {
     "text": "您被邀请加入 %{organization_name}",
     "renderer": "erb",
@@ -808,18 +773,6 @@
   "email.expiration_warning.footer_note": {
     "text": "您收到此消息是因为您在 %{product_name} 上创建的机密内容即将过期。",
     "source_hash": "920779e4"
-  },
-  "email.feedback_email.user_id_label": {
-    "text": "用户：",
-    "source_hash": "93d6b3e9"
-  },
-  "email.feedback_email.timezone_label": {
-    "text": "时区：",
-    "source_hash": "39651ebf"
-  },
-  "email.feedback_email.version_label": {
-    "text": "版本：",
-    "source_hash": "4c5726ee"
   },
   "email.incoming_secret.footer_note": {
     "text": "您收到此消息是因为有人使用 %{product_name} 向您发送了机密内容。如果这不是您所预期的，您可以放心忽略此邮件。",

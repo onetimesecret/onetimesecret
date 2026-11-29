@@ -141,10 +141,10 @@ describe('actual OpenAPI generator, without generated output writes', () => {
     ).toBe(true);
   });
 
-  it('REV-SCHEMA-001: publishes 25 V3 operations without inventing HEAD successes', () => {
+  it('REV-SCHEMA-001: publishes 24 V3 operations without inventing HEAD successes', () => {
     expect(
       Object.values(documents.v3.paths).flatMap((methods) => Object.keys(methods))
-    ).toHaveLength(25);
+    ).toHaveLength(24);
     for (const document of Object.values(documents)) {
       for (const methods of Object.values(document.paths)) {
         expect(methods).not.toHaveProperty('head');
@@ -170,7 +170,7 @@ describe('actual OpenAPI generator, without generated output writes', () => {
     }
   });
 
-  it('generated contracts still reject malformed status, memo and acknowledgment payloads', () => {
+  it('generated contracts still reject malformed status and memo payloads', () => {
     expect(
       validatePayload(response('v3', '/api/v3/secret/{identifier}/status', 'get'), {
         record: { state: 'new' },
@@ -180,9 +180,6 @@ describe('actual OpenAPI generator, without generated output writes', () => {
       validatePayload(response('v3', '/api/v3/receipt/{identifier}', 'patch'), {
         record: { memo: 'partial' },
       })
-    ).toBe(false);
-    expect(
-      validatePayload(response('v3', '/api/v3/feedback', 'post'), { record: {}, details: {} })
     ).toBe(false);
   });
 
@@ -219,12 +216,6 @@ describe('actual OpenAPI generator, without generated output writes', () => {
       }
     });
   }
-
-  it('does not publish the rejected feedback message/email example as valid', () => {
-    const capture = captures.find((capture) => capture.name === 'feedback-documented')!;
-    expect(capture.status).toBe(422);
-    expect(validatePayload(request('v3', '/api/v3/feedback'), capture.request)).toBe(false);
-  });
 
   it('Incoming uses the nested transport schema, without publishing content as the body', async () => {
     const schema = request('v3', '/api/incoming/secret');

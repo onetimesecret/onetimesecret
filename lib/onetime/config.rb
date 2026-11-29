@@ -347,6 +347,53 @@ module Onetime
             account verification; only the literal string 'true' enables it.
           MSG
         },
+        # End-user feedback feature removed (POST /api/v3/feedback, the
+        # /feedback page, its storage and staff email). The old keys and env
+        # vars have no effect anymore. severity: :warn so a leftover value in
+        # an existing env file or config.yaml logs a hint but never refuses
+        # boot, even under the 'strict' policy.
+        {
+          path: %w[emailer feedback_to],
+          env: 'FEEDBACK_TO_EMAIL',
+          severity: :warn,
+          message: <<~MSG.chomp,
+            emailer.feedback_to (FEEDBACK_TO_EMAIL) is ignored: the feedback feature was
+            removed. Remove it from your config and environment.
+          MSG
+        },
+        {
+          path: %w[redis dbs feedback],
+          env: 'VALKEY_DBS_FEEDBACK',
+          severity: :warn,
+          message: <<~MSG.chomp,
+            redis.dbs.feedback (VALKEY_DBS_FEEDBACK / REDIS_DBS_FEEDBACK) is ignored: the
+            feedback feature was removed. Remove it from your config and environment.
+          MSG
+        },
+        {
+          env: 'REDIS_DBS_FEEDBACK',
+          severity: :warn,
+          message: <<~MSG.chomp,
+            REDIS_DBS_FEEDBACK is ignored: the feedback feature was removed. Remove it
+            from your environment.
+          MSG
+        },
+        {
+          env: 'WORKSPACE_FEEDBACK_URL',
+          severity: :warn,
+          message: <<~MSG.chomp,
+            WORKSPACE_FEEDBACK_URL is ignored: the workspace footer Feedback link was
+            removed. Remove it from your environment.
+          MSG
+        },
+        {
+          env: 'WORKSPACE_FEEDBACK_ENABLED',
+          severity: :warn,
+          message: <<~MSG.chomp,
+            WORKSPACE_FEEDBACK_ENABLED is ignored: the workspace footer Feedback link was
+            removed. Remove it from your environment.
+          MSG
+        },
       ].freeze
 
     end
@@ -648,6 +695,11 @@ module Onetime
       # Normalize site.legal and resolve the footer "legal" group from it,
       # before deep_freeze so consumers only ever read final values (#4278).
       normalize_legal(conf)
+
+      # Blank a leftover CONTACT_URL=/feedback (the removed feedback page) so
+      # the footer Contact link and the email contact link stay hidden
+      # instead of pointing at a dead route. Before deep_freeze, like above.
+      normalize_contact_url(conf)
 
       # Ensure array jurisdiction entries have display_name_i18n_key
       # (String format already converted to Array above, before check_deprecations)
@@ -1153,6 +1205,89 @@ module Onetime
         group['links'] = links.reject { |link| !link.is_a?(Hash) || link['url'].to_s.strip.empty? }
       end
     end
+
+    # i18n key of the footer "support" group's Contact link, whose URL comes
+    # from CONTACT_URL in config.defaults.yaml.
+    CONTACT_FOOTER_I18N_KEY = 'web.footer.contact'
+
+    # The pre-removal default of CONTACT_URL: the /feedback page, which no
+    # longer exists. Matches '/feedback', '/feedback/', and either with a
+    # query string, so a copied-over .env.reference value is caught.
+    LEGACY_FEEDBACK_CONTACT_URL = %r{\A/feedback/?(?:\?.*)?\z}
+
+    # Treat a contact URL that still points at the removed /feedback page as
+    # unset. Installs that copied the old .env.reference carry
+    # CONTACT_URL=/feedback, which now renders as a dead footer Contact link
+    # (and a dead email contact link). The URL is blanked, so the footer
+    # hides the link, and a CONFIG DEPRECATION warning names the fix. It
+    # never raises: the old value simply has no effect.
+    #
+    # @param conf [Hash] the merged configuration (mutated in place)
+    # @return [void]
+    def normalize_contact_url(conf)
+      each_contact_link(conf) do |link|
+        url = link['url']
+        next unless url.is_a?(String) && url.strip.match?(LEGACY_FEEDBACK_CONTACT_URL)
+
+        link['url'] = ''
+        OT.le 'CONFIG DEPRECATION: CONTACT_URL (footer Contact link url) is ' \
+              "#{url.strip.inspect}, the removed feedback page; it is treated as unset " \
+              'and the Contact link is hidden. Set CONTACT_URL to your own contact or ' \
+              'support page, or remove it from your environment.'
+      end
+    end
+
+    # The configured site contact URL: the footer Contact link's url
+    # (CONTACT_URL), stripped, or nil when it is unset or blank. Reads the
+    # normalized config, so a leftover /feedback value is already nil.
+    #
+    # @param conf [Hash, nil] the configuration
+    # @return [String, nil]
+    def contact_url(conf)
+      each_contact_link(conf) do |link|
+        url = link['url']
+        next unless url.is_a?(String)
+
+        url = url.strip
+        return url unless url.empty? || url.match?(LEGACY_FEEDBACK_CONTACT_URL)
+      end
+      nil
+    end
+
+    # The running install's contact URL, read through OT.conf.get so the
+    # access guard holds. Nil before config is loaded or when unset.
+    #
+    # @return [String, nil]
+    def site_contact_url
+      return nil unless defined?(OT) && OT.respond_to?(:conf)
+
+      groups = OT.conf.get('site.interface.ui.footer_links.groups', nil)
+      contact_url({ 'site' => { 'interface' => { 'ui' => { 'footer_links' => { 'groups' => groups } } } } })
+    rescue StandardError
+      nil
+    end
+
+    # Yields each footer link whose i18n_key is the Contact link. Tolerates
+    # a missing or malformed footer_links subtree.
+    #
+    # @param conf [Hash, nil]
+    # @yieldparam link [Hash]
+    # @return [void]
+    def each_contact_link(conf)
+      return unless conf.is_a?(Hash)
+
+      groups = conf.dig('site', 'interface', 'ui', 'footer_links', 'groups')
+      return unless groups.is_a?(Array)
+
+      groups.each do |group|
+        next unless group.is_a?(Hash) && group['links'].is_a?(Array)
+
+        group['links'].each do |link|
+          yield link if link.is_a?(Hash) && link['i18n_key'] == CONTACT_FOOTER_I18N_KEY
+        end
+      end
+    end
+    private :each_contact_link
 
     def raise_concerns(conf)
       # SAFETY MEASURE: Critical Secret Validation

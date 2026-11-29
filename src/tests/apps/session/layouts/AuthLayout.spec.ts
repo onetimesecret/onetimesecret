@@ -65,7 +65,6 @@ describe('AuthLayout', () => {
       displayMasthead: { type: Boolean, default: true },
       displayNavigation: { type: Boolean, default: true },
       displayFooterLinks: { type: Boolean, default: true },
-      displayFeedback: { type: Boolean, default: true },
       displayVersion: { type: Boolean, default: true },
       displayToggles: { type: Boolean, default: true },
       displayPoweredBy: { type: Boolean, default: true },
@@ -80,7 +79,6 @@ describe('AuthLayout', () => {
             'data-display-masthead': props.displayMasthead,
             'data-display-navigation': props.displayNavigation,
             'data-display-footer-links': props.displayFooterLinks,
-            'data-display-feedback': props.displayFeedback,
             'data-display-version': props.displayVersion,
             'data-display-toggles': props.displayToggles,
             'data-display-powered-by': props.displayPoweredBy,
@@ -101,7 +99,6 @@ describe('AuthLayout', () => {
     props: {
       displayMasthead: { type: Boolean, default: true },
       displayNavigation: { type: Boolean, default: true },
-      displayFeedback: { type: Boolean, default: true },
       displayVersion: { type: Boolean, default: true },
       displayToggles: { type: Boolean, default: true },
       displayPoweredBy: { type: Boolean, default: true },
@@ -113,7 +110,6 @@ describe('AuthLayout', () => {
           class: 'mock-transactional-header',
           'data-display-masthead': props.displayMasthead,
           'data-display-navigation': props.displayNavigation,
-          'data-display-feedback': props.displayFeedback,
           'data-display-toggles': props.displayToggles,
           'data-display-powered-by': props.displayPoweredBy,
           'data-colonel': props.colonel,
@@ -126,7 +122,6 @@ describe('AuthLayout', () => {
     name: 'TransactionalFooter',
     props: {
       displayFooterLinks: { type: Boolean, default: true },
-      displayFeedback: { type: Boolean, default: true },
       displayVersion: { type: Boolean, default: true },
       displayToggles: { type: Boolean, default: true },
       displayPoweredBy: { type: Boolean, default: true },
@@ -137,7 +132,6 @@ describe('AuthLayout', () => {
         h('footer', {
           class: 'mock-transactional-footer',
           'data-display-footer-links': props.displayFooterLinks,
-          'data-display-feedback': props.displayFeedback,
           'data-display-version': props.displayVersion,
           'data-display-toggles': props.displayToggles,
           'data-display-powered-by': props.displayPoweredBy,
@@ -149,7 +143,6 @@ describe('AuthLayout', () => {
   const AuthLayoutStub = defineComponent({
     name: 'AuthLayout',
     props: {
-      displayFeedback: { type: Boolean, default: false },
       displayFooterLinks: { type: Boolean, default: false },
       displayMasthead: { type: Boolean, default: false },
       displayNavigation: { type: Boolean, default: false },
@@ -266,13 +259,6 @@ describe('AuthLayout', () => {
       expect(footer.attributes('data-display-powered-by')).toBe('true');
     });
 
-    it('defaults displayFeedback to false', () => {
-      wrapper = mountComponent();
-
-      const footer = wrapper.find('.mock-transactional-footer');
-      expect(footer.attributes('data-display-feedback')).toBe('false');
-    });
-
     it('defaults displayFooterLinks to false', () => {
       wrapper = mountComponent();
 
@@ -300,26 +286,22 @@ describe('AuthLayout', () => {
       wrapper = mountComponent({
         displayMasthead: true,
         displayNavigation: true,
-        displayFeedback: true,
       });
 
       const header = wrapper.find('.mock-transactional-header');
       expect(header.attributes('data-display-masthead')).toBe('true');
       expect(header.attributes('data-display-navigation')).toBe('true');
-      expect(header.attributes('data-display-feedback')).toBe('true');
     });
 
     it('passes display props to TransactionalFooter', () => {
       wrapper = mountComponent({
         displayFooterLinks: true,
-        displayFeedback: true,
         displayVersion: false,
         displayPoweredBy: false,
       });
 
       const footer = wrapper.find('.mock-transactional-footer');
       expect(footer.attributes('data-display-footer-links')).toBe('true');
-      expect(footer.attributes('data-display-feedback')).toBe('true');
       expect(footer.attributes('data-display-version')).toBe('false');
       expect(footer.attributes('data-display-powered-by')).toBe('false');
     });
@@ -329,7 +311,6 @@ describe('AuthLayout', () => {
         displayMasthead: true,
         displayNavigation: true,
         displayFooterLinks: true,
-        displayFeedback: true,
         displayVersion: false,
         displayToggles: false,
         displayPoweredBy: false,
@@ -350,7 +331,6 @@ describe('AuthLayout', () => {
       // Check Footer received props
       const footer = wrapper.find('.mock-transactional-footer');
       expect(footer.attributes('data-display-footer-links')).toBe('true');
-      expect(footer.attributes('data-display-feedback')).toBe('true');
     });
   });
 
@@ -499,7 +479,6 @@ describe('AuthLayout', () => {
         displayMasthead: false,
         displayNavigation: false,
         displayFooterLinks: false,
-        displayFeedback: false,
         displayVersion: true,
         displayToggles: true,
         displayPoweredBy: true,
@@ -511,7 +490,6 @@ describe('AuthLayout', () => {
 
       const footer = wrapper.find('.mock-transactional-footer');
       expect(footer.attributes('data-display-footer-links')).toBe('false');
-      expect(footer.attributes('data-display-feedback')).toBe('false');
       expect(footer.attributes('data-display-version')).toBe('true');
       expect(footer.attributes('data-display-powered-by')).toBe('true');
     });

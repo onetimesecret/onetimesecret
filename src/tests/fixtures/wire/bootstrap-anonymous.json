@@ -291,7 +291,7 @@
             {
               "text": "Contact",
               "i18n_key": "web.footer.contact",
-              "url": "/feedback"
+              "url": ""
             }
           ]
         }
@@ -309,11 +309,6 @@
           "text": "Branding Guide",
           "i18n_key": "web.footer.branding_guide",
           "url": "https://docs.onetimesecret.com/"
-        },
-        {
-          "text": "Feedback",
-          "i18n_key": "web.TITLES.feedback",
-          "url": "/feedback"
         }
       ]
     },

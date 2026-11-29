@@ -19,7 +19,6 @@ require 'onetime/mail/views/password_request'
 require 'onetime/mail/views/incoming_secret'
 require 'onetime/mail/views/secret_revealed'
 require 'onetime/mail/views/expiration_warning'
-require 'onetime/mail/views/feedback_email'
 
 RSpec.describe 'Email show_logo toggle', type: :integration do
   before(:all) do

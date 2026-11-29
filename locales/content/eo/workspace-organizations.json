@@ -875,18 +875,6 @@
     "text": "Forigo de ĉi tiu organizo",
     "source_hash": "9191d915"
   },
-  "web.organizations.default_org_delete_notice_before": {
-    "text": "Ĉi tio estas via defaŭlta organizo kaj ne povas esti forigita el la panelo. Por forigi ĝin, bonvolu kontakti per la",
-    "source_hash": "e203607d"
-  },
-  "web.organizations.default_org_delete_notice_link": {
-    "text": "komenta formularo",
-    "source_hash": "94645a9e"
-  },
-  "web.organizations.default_org_delete_notice_after": {
-    "text": ".",
-    "source_hash": "cdb4ee2a"
-  },
   "web.organizations.leave_organization": {
     "text": "Forlasi ĉi tiun organizon",
     "source_hash": "d534cff9"

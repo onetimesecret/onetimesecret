@@ -156,7 +156,7 @@ src/
     ├── guards.routes.ts           # Navigation guards
     ├── layout.config.ts           # Layout component config
     ├── piiQueryGuard.ts           # Dev-only "no PII in query" warning
-    ├── public.routes.ts           # Public pages (home, feedback, etc.)
+    ├── public.routes.ts           # Public pages (home, help, etc.)
     └── queryParams.handler.ts     # Query param handling
 ```
 

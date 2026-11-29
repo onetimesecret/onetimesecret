@@ -4,7 +4,7 @@
   Simplified footer for authenticated workspace users.
   Based on ManagementFooter with:
   - Removed: Region selector, color mode toggle, language toggle
-  - Added: Standard SaaS footer links (API Docs, Branding Guide, Feedback)
+  - Added: Standard SaaS footer links (API Docs, Branding Guide)
 -->
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
@@ -111,10 +111,6 @@
     {
       i18nKey: 'web.footer.branding_guide',
       href: () => `${docsBase.value}/${docsLocale.value}/custom-domains/brand-guide/`,
-    },
-    {
-      i18nKey: 'web.TITLES.feedback',
-      href: () => '/feedback',
     },
   ];
 

@@ -87,14 +87,6 @@
     "text": "업데이트 중...",
     "source_hash": "0a4e0b71"
   },
-  "web.account.timezone": {
-    "text": "시간대",
-    "source_hash": "4ceca1d5"
-  },
-  "web.account.customer_id": {
-    "text": "고객 ID",
-    "source_hash": "62566c64"
-  },
   "web.account.account_id_customerid": {
     "text": "계정 ID",
     "source_hash": "919bb4cb"

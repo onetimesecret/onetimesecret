@@ -8,7 +8,6 @@ Reference implementation: `receipt`
 |--------|----------|----|----|----------|-------------|-------|--------|
 | receipt | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | **DONE** |
 | secret | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | **DONE** |
-| feedback | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | **DONE** |
 | customer | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | **DONE** |
 | organization | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | **DONE** |
 | organization_membership | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | **DONE** |

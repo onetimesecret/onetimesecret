@@ -687,18 +687,6 @@
     "text": "Изтриване на тази организация",
     "source_hash": "9191d915"
   },
-  "web.organizations.default_org_delete_notice_before": {
-    "text": "Това е вашата организация по подразбиране и не може да бъде премахната от таблото. За да я изтриете, моля, свържете се чрез",
-    "source_hash": "e203607d"
-  },
-  "web.organizations.default_org_delete_notice_link": {
-    "text": "формата за обратна връзка",
-    "source_hash": "94645a9e"
-  },
-  "web.organizations.default_org_delete_notice_after": {
-    "text": ".",
-    "source_hash": "cdb4ee2a"
-  },
   "web.organizations.leave_organization": {
     "text": "Напускане на тази организация",
     "source_hash": "d534cff9"

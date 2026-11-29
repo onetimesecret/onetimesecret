@@ -341,7 +341,6 @@ describe('Router Guards', () => {
       expect(layoutProps.displayMasthead).toBe(false);
       expect(layoutProps.displayNavigation).toBe(false);
       expect(layoutProps.displayFooterLinks).toBe(false);
-      expect(layoutProps.displayFeedback).toBe(false);
     });
 
     it('keeps displayMasthead false when custom domain has no logo', () => {

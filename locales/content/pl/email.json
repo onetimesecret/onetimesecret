@@ -284,41 +284,6 @@
     "renderer": "erb",
     "source_hash": "bd0a9bee"
   },
-  "email.feedback_email.subject": {
-    "text": "Opinia z dnia %{date} przez %{display_domain} (%{strategy})",
-    "renderer": "erb",
-    "source_hash": "f7498c8b"
-  },
-  "email.feedback_email.title": {
-    "text": "Opinia użytkownika",
-    "renderer": "erb",
-    "source_hash": "47296999"
-  },
-  "email.feedback_email.from_label": {
-    "text": "Od:",
-    "renderer": "erb",
-    "source_hash": "dc45d36f"
-  },
-  "email.feedback_email.domain_label": {
-    "text": "Domena:",
-    "renderer": "erb",
-    "source_hash": "a4c7de06"
-  },
-  "email.feedback_email.strategy_label": {
-    "text": "Strategia:",
-    "renderer": "erb",
-    "source_hash": "8132ec6b"
-  },
-  "email.feedback_email.message_label": {
-    "text": "Wiadomość:",
-    "renderer": "erb",
-    "source_hash": "f5394f72"
-  },
-  "email.feedback_email.signature": {
-    "text": "Zespół pomocy Onetime Secret",
-    "renderer": "erb",
-    "source_hash": "f6a6c90f"
-  },
   "email.organization_invitation.subject": {
     "text": "Zaproszono Cię do dołączenia do %{organization_name}",
     "renderer": "erb",
@@ -808,18 +773,6 @@
   "email.expiration_warning.footer_note": {
     "text": "Otrzymujesz tę wiadomość, ponieważ sekret utworzony przez Ciebie w %{product_name} wkrótce wygaśnie.",
     "source_hash": "920779e4"
-  },
-  "email.feedback_email.user_id_label": {
-    "text": "Użytkownik:",
-    "source_hash": "93d6b3e9"
-  },
-  "email.feedback_email.timezone_label": {
-    "text": "Strefa czasowa:",
-    "source_hash": "39651ebf"
-  },
-  "email.feedback_email.version_label": {
-    "text": "Wersja:",
-    "source_hash": "4c5726ee"
   },
   "email.incoming_secret.footer_note": {
     "text": "Otrzymujesz tę wiadomość, ponieważ ktoś użył %{product_name}, aby wysłać Ci sekret. Jeśli się tego nie spodziewałeś, możesz bezpiecznie zignorować tę wiadomość.",

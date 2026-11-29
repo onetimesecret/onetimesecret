@@ -80,6 +80,44 @@ module Onetime
           def text_layout?
             @text_layout != false
           end
+
+          # Resolve where a "contact support" link points. Shared by the view
+          # (#support_url) and TemplateContext so every template agrees.
+          #
+          # Resolution order:
+          #   1. The configured site contact URL (footer Contact link,
+          #      CONTACT_URL). Absolute http(s) and mailto: URLs are used as
+          #      they are; a site-relative path ('/contact') is joined to
+          #      +baseuri+, since mail clients cannot resolve relative links.
+          #      Anything else (protocol-relative, javascript:, bare words) is
+          #      ignored.
+          #   2. mailto: the brand support email (BRAND_SUPPORT_EMAIL).
+          #   3. nil — templates then omit the link entirely rather than
+          #      render a dead one (there is no /support route).
+          #
+          # @param contact_url [String, nil]
+          # @param support_email [String, nil]
+          # @param baseuri [String, nil]
+          # @return [String, nil]
+          def resolve_support_url(contact_url:, support_email:, baseuri:)
+            url = contact_url.to_s.strip
+            return url if url.match?(%r{\Ahttps?://\S+}i) || url.match?(/\Amailto:\S+/i)
+            return "#{baseuri.to_s.chomp('/')}#{url}" if url.start_with?('/') && !url.start_with?('//')
+
+            email = support_email.to_s.strip
+            email.empty? ? nil : "mailto:#{email}"
+          end
+
+          # Human-readable text for a support URL: the address for mailto:,
+          # otherwise the URL itself. nil when there is no support URL.
+          #
+          # @param url [String, nil]
+          # @return [String, nil]
+          def support_label_for(url)
+            return nil if url.nil? || url.empty?
+
+            url.sub(/\Amailto:/i, '')
+          end
         end
 
         attr_reader :data, :locale
@@ -153,7 +191,43 @@ module Onetime
           }
         end
 
+        # Target of the "contact support" link in security and account
+        # emails: the configured contact URL, else mailto: the brand support
+        # email, else nil (the template omits the link). See
+        # Base.resolve_support_url.
+        # @return [String, nil]
+        def support_url
+          return @support_url if defined?(@support_url)
+
+          @support_url = self.class.resolve_support_url(
+            contact_url: configured_contact_url,
+            support_email: configured_support_email,
+            baseuri: respond_to?(:baseuri) ? baseuri : site_baseuri,
+          )
+        end
+
+        # Display text for #support_url (the email address for mailto:).
+        # @return [String, nil]
+        def support_label
+          self.class.support_label_for(support_url)
+        end
+
         protected
+
+        # The site contact URL (footer Contact link / CONTACT_URL), or nil.
+        # @return [String, nil]
+        def configured_contact_url
+          Onetime::Config.site_contact_url
+        end
+
+        # The brand support email (BRAND_SUPPORT_EMAIL), or nil.
+        # @return [String, nil]
+        def configured_support_email
+          return nil unless defined?(OT) && OT.respond_to?(:conf)
+
+          OT.conf&.get('brand.support_email', nil) ||
+            Onetime::CustomDomain::BrandSettingsConstants::GLOBAL_DEFAULTS[:support_email]
+        end
 
         # Override in subclasses to validate required data
         def validate_data!
@@ -336,8 +410,7 @@ module Onetime
 
           # Bare host label naming the domain this message is about. Prefers
           # an explicit per-message display_domain (account/system emails
-          # inject it for subjects and body copy; feedback_email reports the
-          # domain feedback was submitted from), then falls back to
+          # inject it for subjects and body copy), then falls back to
           # brand_host so domain-bound messages label the domain they
           # concern. Not a link: templates build URLs from brand_baseuri.
           # @return [String]
@@ -388,6 +461,28 @@ module Onetime
           def support_email
             @support_email ||= OT.conf&.get('brand.support_email', nil) ||
                                Onetime::CustomDomain::BrandSettingsConstants::GLOBAL_DEFAULTS[:support_email]
+          end
+
+          # Target of the "contact support" link. Prefers the value the view
+          # computed (data[:support_url], nil included) so the rendered link
+          # always matches the view's #support_url; otherwise resolves it the
+          # same way. See Base.resolve_support_url.
+          # @return [String, nil]
+          def support_url
+            return @data[:support_url] if @data.key?(:support_url)
+            return @support_url if defined?(@support_url)
+
+            @support_url = Base.resolve_support_url(
+              contact_url: Onetime::Config.site_contact_url,
+              support_email: support_email,
+              baseuri: baseuri,
+            )
+          end
+
+          # Display text for #support_url (the email address for mailto:).
+          # @return [String, nil]
+          def support_label
+            Base.support_label_for(support_url)
           end
 
           # Email sign-off name. Resolves the configurable signature

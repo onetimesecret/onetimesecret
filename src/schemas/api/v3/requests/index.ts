@@ -7,7 +7,6 @@ export * from './get-config';
 export * from './get-supported-locales';
 export * from './list-receipts';
 export * from './list-secret-status';
-export * from './receive-feedback';
 export * from './reveal-secret';
 export * from './show-multiple-receipts';
 export * from './show-receipt';

@@ -65,7 +65,6 @@ describe('SecretRevealLayout', () => {
       displayMasthead: { type: Boolean, default: true },
       displayNavigation: { type: Boolean, default: true },
       displayFooterLinks: { type: Boolean, default: true },
-      displayFeedback: { type: Boolean, default: true },
       displayVersion: { type: Boolean, default: true },
       displayToggles: { type: Boolean, default: true },
       displayPoweredBy: { type: Boolean, default: true },
@@ -80,7 +79,6 @@ describe('SecretRevealLayout', () => {
             'data-display-masthead': props.displayMasthead,
             'data-display-navigation': props.displayNavigation,
             'data-display-footer-links': props.displayFooterLinks,
-            'data-display-feedback': props.displayFeedback,
             'data-display-version': props.displayVersion,
             'data-display-toggles': props.displayToggles,
             'data-display-powered-by': props.displayPoweredBy,
@@ -101,7 +99,6 @@ describe('SecretRevealLayout', () => {
     props: {
       displayMasthead: { type: Boolean, default: false },
       displayNavigation: { type: Boolean, default: false },
-      displayFeedback: { type: Boolean, default: false },
       displayVersion: { type: Boolean, default: false },
       displayToggles: { type: Boolean, default: true },
       displayPoweredBy: { type: Boolean, default: false },
@@ -113,7 +110,6 @@ describe('SecretRevealLayout', () => {
           class: 'mock-branded-header',
           'data-display-masthead': props.displayMasthead,
           'data-display-navigation': props.displayNavigation,
-          'data-display-feedback': props.displayFeedback,
           'data-display-toggles': props.displayToggles,
           'data-display-powered-by': props.displayPoweredBy,
           'data-colonel': props.colonel,
@@ -126,7 +122,6 @@ describe('SecretRevealLayout', () => {
     name: 'BrandedFooter',
     props: {
       displayFooterLinks: { type: Boolean, default: false },
-      displayFeedback: { type: Boolean, default: false },
       displayVersion: { type: Boolean, default: false },
       displayToggles: { type: Boolean, default: true },
       displayPoweredBy: { type: Boolean, default: false },
@@ -137,7 +132,6 @@ describe('SecretRevealLayout', () => {
         h('footer', {
           class: 'mock-branded-footer',
           'data-display-footer-links': props.displayFooterLinks,
-          'data-display-feedback': props.displayFeedback,
           'data-display-version': props.displayVersion,
           'data-display-toggles': props.displayToggles,
           'data-display-powered-by': props.displayPoweredBy,
@@ -149,7 +143,6 @@ describe('SecretRevealLayout', () => {
   const SecretRevealLayoutStub = defineComponent({
     name: 'SecretRevealLayout',
     props: {
-      displayFeedback: { type: Boolean, default: false },
       displayFooterLinks: { type: Boolean, default: false },
       displayMasthead: { type: Boolean, default: false },
       displayNavigation: { type: Boolean, default: false },
@@ -268,13 +261,6 @@ describe('SecretRevealLayout', () => {
       expect(footer.attributes('data-display-toggles')).toBe('true');
     });
 
-    it('defaults displayFeedback to false', () => {
-      wrapper = mountComponent();
-
-      const footer = wrapper.find('.mock-branded-footer');
-      expect(footer.attributes('data-display-feedback')).toBe('false');
-    });
-
     it('defaults displayFooterLinks to false', () => {
       wrapper = mountComponent();
 
@@ -307,14 +293,12 @@ describe('SecretRevealLayout', () => {
     it('passes display props to BrandedFooter', () => {
       wrapper = mountComponent({
         displayFooterLinks: true,
-        displayFeedback: true,
         displayVersion: true,
         displayPoweredBy: true,
       });
 
       const footer = wrapper.find('.mock-branded-footer');
       expect(footer.attributes('data-display-footer-links')).toBe('true');
-      expect(footer.attributes('data-display-feedback')).toBe('true');
       expect(footer.attributes('data-display-version')).toBe('true');
       expect(footer.attributes('data-display-powered-by')).toBe('true');
     });
@@ -324,7 +308,6 @@ describe('SecretRevealLayout', () => {
         displayMasthead: true,
         displayNavigation: true,
         displayFooterLinks: true,
-        displayFeedback: true,
         displayVersion: true,
         displayToggles: false,
         displayPoweredBy: true,
@@ -345,7 +328,6 @@ describe('SecretRevealLayout', () => {
       // Check Footer received props
       const footer = wrapper.find('.mock-branded-footer');
       expect(footer.attributes('data-display-footer-links')).toBe('true');
-      expect(footer.attributes('data-display-feedback')).toBe('true');
     });
   });
 

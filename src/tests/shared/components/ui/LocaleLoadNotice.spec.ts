@@ -3,8 +3,7 @@
 // LocaleLoadNotice (src/shared/components/ui/LocaleLoadNotice.vue): the inline
 // notice for a language whose messages did not load (F22). It names that
 // language and the one shown instead, each in its own name and marked with
-// its BCP 47 lang, says the visitor can carry on, and links to the feedback
-// form. It renders while the language store records a failure and goes away on
+// its BCP 47 lang, and says the visitor can carry on. It renders while the language store records a failure and goes away on
 // dismissal. Save failures offer retry/dismiss without implying the active
 // language failed to load; load failures take priority.
 //
@@ -89,10 +88,7 @@ describe('LocaleLoadNotice', () => {
 
     expect(notice().attributes('role')).toBe('alert');
     expect(notice().text()).toContain('There was a problem loading Български');
-    expect(notice().text()).toContain(
-      'You can keep using the site in English. If this keeps happening, please ' +
-        'let us know through the feedback form.'
-    );
+    expect(notice().text()).toContain('You can keep using the site in English.');
   });
 
   it('names both languages in their own names, each with its BCP 47 lang', () => {
@@ -111,13 +107,12 @@ describe('LocaleLoadNotice', () => {
     expect(notice().find('span[lang="sw"]').text()).toBe('sw');
   });
 
-  it('links to the feedback form', () => {
+  it('does not point to the removed feedback form', () => {
     render({ requested: 'bg', shown: 'en' });
 
-    const link = wrapper!.find('[data-testid="locale-load-notice-feedback"]');
-    expect(link.element.tagName).toBe('A');
-    expect(link.attributes('href')).toBe('/feedback');
-    expect(link.text()).toBe('let us know through the feedback form');
+    expect(wrapper!.find('[data-testid="locale-load-notice-feedback"]').exists()).toBe(false);
+    expect(notice().find('a[href="/feedback"]').exists()).toBe(false);
+    expect(notice().text()).not.toContain('feedback');
   });
 
   it('is dismissed by its button, which clears the failure', async () => {
@@ -239,7 +234,6 @@ describe('LocaleLoadNotice', () => {
     expect(notice().exists()).toBe(true);
     expect(saveNotice().exists()).toBe(false);
     expect(retryButton().exists()).toBe(false);
-    expect(wrapper!.find('[data-testid="locale-load-notice-feedback"]').exists()).toBe(true);
 
     await wrapper!.find('[data-testid="locale-load-notice-dismiss"]').trigger('click');
     await flushPromises();

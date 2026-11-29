@@ -12,8 +12,7 @@
   /**
    * The notice for a language whose messages did not load (the language
    * store's localeLoadFailure). It names that language and the one shown
-   * instead, says the visitor can carry on in it, and points to the feedback
-   * form in case the failure repeats.
+   * instead, and says the visitor can carry on in it.
    *
    * Inline and persistent, not a toast: after a failed start the visitor never
    * saw the language they asked for, and nothing else on the page says why. It
@@ -27,8 +26,7 @@
    *
    * Its own text is in the active locale, i.e. the one shown. Mounted in
    * App.vue above the layout so it appears on every route of both bundles,
-   * like StaleSessionNotice. The feedback link is a plain href: /feedback is a
-   * customer route, and the colonel bundle's router has no route for it.
+   * like StaleSessionNotice.
    */
 
   interface LanguageLabel {
@@ -101,17 +99,6 @@
             scope="global">
             <template #shown>
               <span :lang="notice.shown.tag">{{ notice.shown.name }}</span>
-            </template>
-            <template #feedback>
-              <a
-                href="/feedback"
-                data-testid="locale-load-notice-feedback"
-                :class="[
-                  'font-semibold underline hover:text-amber-700 dark:hover:text-amber-300',
-                  'focus:ring-2 focus:ring-amber-600 focus:outline-none dark:focus:ring-amber-300',
-                ]">
-                {{ t('web.layout.locale_load_failed.feedback_link') }}
-              </a>
             </template>
           </I18nT>
         </div>

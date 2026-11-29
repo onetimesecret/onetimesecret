@@ -47,10 +47,6 @@
     "text": "Юридична інформація",
     "source_hash": "0a410c78"
   },
-  "web.feedback.when_you_submit_feedback_well_see": {
-    "text": "Коли Ви надішлете відгук, ми побачимо:",
-    "source_hash": "fe77172e"
-  },
   "web.footer.read_our_privacy_policy": {
     "text": "Ознайомтеся з нашою політикою конфіденційності",
     "source_hash": "eb443229"
@@ -119,26 +115,6 @@
     "text": "Організації",
     "source_hash": "2730183d"
   },
-  "web.site.website_version": {
-    "text": "Версія вебсайту",
-    "source_hash": "4d4a570f"
-  },
-  "web.meta.were_making_onetime_secret_available_in_multiple": {
-    "text": "Ми робимо {onetime-secret} доступним кількома мовами. Оскільки це нова функція, ви можете зіткнутися з помилками перекладу або незграбними формулюваннями. Ваш відгук допомагає нам вдосконалюватися - якщо ви помітите будь-які проблеми, будь ласка, {send-feedback}",
-    "source_hash": "3b482d7f"
-  },
-  "web.meta.translations_are_new_spotted_an_error": {
-    "text": "Переклади нові. Помітили помилку? {send-feedback}",
-    "source_hash": "31eca08d"
-  },
-  "web.meta.we_recently_added_translations": {
-    "text": "Нещодавно ми додали переклади. Помітили помилку? {send-feedback}",
-    "source_hash": "6e2455c1"
-  },
-  "web.meta.privacy_and_security_should_be_accessible": {
-    "text": "Конфіденційність та безпека мають бути доступними для всіх, незалежно від мови. Ми додаємо переклади, щоб допомогти як нашим користувачам, так і одержувачам їхніх повідомлень краще зрозуміти, як безпечно використовувати та отримувати доступ до захищених повідомлень та посилань. Оскільки це нова функція, ви можете зіткнутися з деякими помилками перекладу або незрозумілими інструкціями. Щоб допомогти нам покращити чіткість та точність наших перекладів, особливо для критично важливого контенту, пов'язаного з безпекою, будь ласка, {send-feedback}, якщо ви помітите будь-які проблеми",
-    "source_hash": "1b8bb38f"
-  },
   "web.help.learn_more": {
     "text": "Дізнатися більше",
     "source_hash": "1445799c"
@@ -190,10 +166,6 @@
   "web.layout.toggle_dark_mode": {
     "text": "Перемкнути темний режим",
     "source_hash": "ffe32a00"
-  },
-  "web.layout.provide_feedback": {
-    "text": "Надати відгук",
-    "source_hash": "a70766ae"
   },
   "web.layout.company_logo": {
     "text": "Логотип компанії",

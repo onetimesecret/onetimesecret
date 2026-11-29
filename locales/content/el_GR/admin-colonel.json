@@ -539,14 +539,6 @@
     "text": "Διαχείριση προσαρμοσμένων τομέων και επωνυμίας",
     "source_hash": "808ee2cb"
   },
-  "web.colonel.feedback.send_feedback": {
-    "text": "Αποστολή σχολίων",
-    "source_hash": "8235980b"
-  },
-  "web.colonel.feedback.sending_ellipses": {
-    "text": "Αποστολή...",
-    "source_hash": "286a3af7"
-  },
   "web.colonel.titles.index": {
     "text": "Διαχείριση",
     "source_hash": "4b42c669"
@@ -586,10 +578,6 @@
   "web.colonel.titles.redis": {
     "text": "Redis",
     "source_hash": "a7f64157"
-  },
-  "web.colonel.feedback.when_you_submit_feedback_well_see": {
-    "text": "Όταν υποβάλετε σχόλια, θα δούμε:",
-    "source_hash": "fe77172e"
   },
   "web.colonel.previewPlanMode": {
     "text": "Λειτουργία προεπισκόπησης προγράμματος",

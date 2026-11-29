@@ -243,7 +243,6 @@ describe('Shapes Contract Import Audit', () => {
     { path: 'shapes/v3/organization.ts', name: 'V3 organization' },
     { path: 'shapes/v3/receipt.ts', name: 'V3 receipt' },
     { path: 'shapes/v3/secret.ts', name: 'V3 secret' },
-    { path: 'shapes/v3/feedback.ts', name: 'V3 feedback' },
     { path: 'shapes/v3/custom-domain.ts', name: 'V3 custom-domain' },
     { path: 'shapes/v3/organization-membership.ts', name: 'V3 organization-membership' },
   ];

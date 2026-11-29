@@ -403,14 +403,6 @@
     "text": "Liên hệ bán hàng",
     "source_hash": "484aa053"
   },
-  "web.billing.plans.custom_needs_title": {
-    "text": "Có câu hỏi hoặc cần gì đó tùy chỉnh?",
-    "source_hash": "2f68484c"
-  },
-  "web.billing.plans.custom_needs_description": {
-    "text": "Chúng tôi rất muốn nghe từ bạn. Cho chúng tôi biết bạn đang tìm kiếm gì.",
-    "source_hash": "a6b7f407"
-  },
   "web.billing.plans.teams_limit": {
     "text": "{count} nhóm | {count} nhóm",
     "source_hash": "a83641bc"

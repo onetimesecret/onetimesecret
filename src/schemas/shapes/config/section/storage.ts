@@ -28,7 +28,6 @@ const redisDbsShape = augment(redisDbsSchema, {
   customer: dbNumber,
   metadata: dbNumber,
   secret: dbNumber,
-  feedback: dbNumber,
 });
 
 const redisShape = augment(redisSchema, {
@@ -39,7 +38,6 @@ const redisShape = augment(redisSchema, {
     customer: dbNumber,
     metadata: dbNumber,
     secret: dbNumber,
-    feedback: dbNumber,
   },
 });
 
