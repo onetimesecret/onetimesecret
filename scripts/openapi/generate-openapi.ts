@@ -63,7 +63,6 @@ import {
   generateSecretRequestSchema,
   listReceiptsRequestSchema,
   listSecretStatusRequestSchema,
-  receiveFeedbackRequestSchema,
   revealSecretRequestSchema,
   showMultipleReceiptsRequestSchema,
   updateReceiptRequestSchema,
@@ -163,9 +162,6 @@ const REQUEST_SCHEMA_REGISTRY: Record<string, z.ZodType> = {
   // Incoming
   createIncomingSecret: incomingSecretRequestSchema,
   validateRecipient: validateRecipientPayloadSchema,
-
-  // Feedback
-  receiveFeedback: receiveFeedbackRequestSchema,
 };
 
 /**
@@ -552,11 +548,10 @@ function buildResponses(
   }
   errorCodes.push(404);
 
-  // Include 429 for rate-limited endpoints (secret creation, feedback, passphrase-protected reveals)
+  // Include 429 for rate-limited endpoints (secret creation, passphrase-protected reveals)
   const RATE_LIMITED_HANDLERS = [
     'ConcealSecret',
     'GenerateSecret',
-    'ReceiveFeedback',
     'ShowSecret',
     'RevealSecret',
   ];

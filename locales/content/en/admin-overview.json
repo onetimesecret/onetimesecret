@@ -1,7 +1,7 @@
 {
   "web.admin.overview.description": {
-    "text": "View activity, usage trends, and recent feedback.",
-    "content_hash": "ced28dc7"
+    "text": "View activity and usage trends.",
+    "content_hash": "64c09c09"
   },
   "web.admin.overview.retry": {
     "text": "Retry",
@@ -66,33 +66,5 @@
   "web.admin.overview.trends.loadError": {
     "text": "Could not load trends.",
     "content_hash": "9cf97f63"
-  },
-  "web.admin.overview.feedback.title": {
-    "text": "User feedback",
-    "content_hash": "cb7b24c6"
-  },
-  "web.admin.overview.feedback.total": {
-    "text": "{count} in the last 30 days",
-    "content_hash": "b6b9147c"
-  },
-  "web.admin.overview.feedback.today": {
-    "text": "Today",
-    "content_hash": "2b065c7c"
-  },
-  "web.admin.overview.feedback.yesterday": {
-    "text": "Yesterday",
-    "content_hash": "56618125"
-  },
-  "web.admin.overview.feedback.older": {
-    "text": "Older",
-    "content_hash": "03281c88"
-  },
-  "web.admin.overview.feedback.empty": {
-    "text": "No feedback in this period",
-    "content_hash": "e09d594d"
-  },
-  "web.admin.overview.feedback.loadError": {
-    "text": "Could not load feedback.",
-    "content_hash": "4011c408"
   }
 }

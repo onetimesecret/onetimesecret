@@ -11,7 +11,6 @@ const props = withDefaults(defineProps<LayoutProps>(), {
   displayMasthead: false,
   displayNavigation: false,
   displayFooterLinks: false,
-  displayFeedback: false,
   displayVersion: true,
   displayToggles: true,
   displayPoweredBy: true,

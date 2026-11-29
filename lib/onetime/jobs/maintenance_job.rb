@@ -54,7 +54,6 @@ module Onetime
         ['CustomDomain',          'Onetime::CustomDomain',          'custom_domain'],
         ['Receipt',               'Onetime::Receipt',               'receipt'],
         ['Secret',                'Onetime::Secret',                'secret'],
-        ['Feedback',              'Onetime::Feedback',              'feedback'],
         ['OrganizationMembership', 'Onetime::OrganizationMembership', 'org_membership'],
       ].freeze
 

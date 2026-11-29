@@ -403,14 +403,6 @@
     "text": "Contacter les ventes",
     "source_hash": "484aa053"
   },
-  "web.billing.plans.custom_needs_title": {
-    "text": "Des questions ou un besoin personnalisé ?",
-    "source_hash": "2f68484c"
-  },
-  "web.billing.plans.custom_needs_description": {
-    "text": "Nous serions ravis de vous entendre. Dites-nous ce que vous recherchez.",
-    "source_hash": "a6b7f407"
-  },
   "web.billing.plans.teams_limit": {
     "text": "{count} équipe | {count} équipes",
     "source_hash": "a83641bc"

@@ -12,7 +12,7 @@ module V2::Logic
     class UpdateReceipt < V2::Logic::Base
       SCHEMAS = { response: 'receipt' }.freeze
 
-      # Maximum length for memo field (matches feedback message limit)
+      # Maximum length for memo field
       MEMO_MAX_LENGTH = 500
 
       # Working variables

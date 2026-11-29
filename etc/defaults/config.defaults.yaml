@@ -209,7 +209,9 @@ site:
                 url: <%= ENV['ABOUT_URL'] || 'https://onetimesecret.com/about' %>
               - text: Contact
                 i18n_key: web.footer.contact
-                url: <%= ENV['CONTACT_URL'] || '/feedback' %>
+                # Replace with your contact or support page URL. Empty by
+                # default: the Contact link is hidden until this is set.
+                url: <%= (ENV['CONTACT_URL'] || '').to_json %>
       # Workspace footer links (authenticated users only)
       # Separate from footer_links which are for public pages
       workspace_links:
@@ -222,11 +224,6 @@ site:
         - text: Branding Guide
           i18n_key: web.footer.branding_guide
           url: <%= ENV['WORKSPACE_BRANDING_GUIDE_URL'] || 'https://docs.onetimesecret.com/' %>
-        <% if ENV['WORKSPACE_FEEDBACK_ENABLED'] != 'false' %>
-        - text: Feedback
-          i18n_key: web.TITLES.feedback
-          url: <%= ENV['WORKSPACE_FEEDBACK_URL'] || '/feedback' %>
-        <% end %>
       # Show or hide the version number in the workspace footer
       show_version: <%= ENV['FOOTER_VERSION_ENABLED'] != 'false' %>  # Since v0.25.5
       # Show or hide the "Need help?" modal trigger on secret pages
@@ -1464,7 +1461,6 @@ redis:
     customer: <%= ENV['VALKEY_DBS_CUSTOMER'] || ENV['REDIS_DBS_CUSTOMER'] || 0 %>
     metadata: <%= ENV['VALKEY_DBS_METADATA'] || ENV['REDIS_DBS_METADATA'] || 0 %>
     secret: <%= ENV['VALKEY_DBS_SECRET'] || ENV['REDIS_DBS_SECRET'] || 0 %>
-    feedback: <%= ENV['VALKEY_DBS_FEEDBACK'] || ENV['REDIS_DBS_FEEDBACK'] || 0 %>
 
 # Sending Emails
 emailer:
@@ -1508,10 +1504,6 @@ emailer:
   auth: <%= ENV['SMTP_AUTH'] || nil %>
   tls: <%= ENV['SMTP_TLS'] %>
   ssl: <%= ENV['SMTP_SSL'] %>  # Since v0.26.15
-  # Recipient ("To:") address for /feedback submissions.
-  # When set, feedback emails are delivered here instead of the first colonel
-  # in the database. Useful for routing to a shared inbox or alias.
-  feedback_to: <%= ENV['FEEDBACK_TO_EMAIL'] || nil %>  # Since v0.25.2
   # Whether to include the logo image in HTML emails (default: false).
   # Set to true only when recipients can reach the app's base URI to
   # load the image; otherwise a broken image looks less trustworthy.

@@ -403,14 +403,6 @@
     "text": "영업팀 문의",
     "source_hash": "484aa053"
   },
-  "web.billing.plans.custom_needs_title": {
-    "text": "질문이 있거나 맞춤 요금제가 필요하신가요?",
-    "source_hash": "2f68484c"
-  },
-  "web.billing.plans.custom_needs_description": {
-    "text": "여러분의 의견을 듣고 싶습니다. 원하시는 것을 알려주세요.",
-    "source_hash": "a6b7f407"
-  },
   "web.billing.plans.teams_limit": {
     "text": "{count}개 팀 | {count}개 팀",
     "source_hash": "a83641bc"

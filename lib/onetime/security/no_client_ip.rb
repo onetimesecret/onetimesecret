@@ -26,7 +26,7 @@ module Onetime
     # on the proxy.
     #
     # The per-IP-only limiters (account creation, anonymous secret creation,
-    # feedback, V1::ControllerBase#check_rate_limit!) apply it inside the
+    # V1::ControllerBase#check_rate_limit!) apply it inside the
     # limiter. The two-tier limiters (passphrase, login, reset and email-login
     # request, incoming) keep their documented contract that a nil IP skips
     # the IP tier, which deliberate callers rely on (the SSO link confirm

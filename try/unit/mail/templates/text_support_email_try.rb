@@ -20,8 +20,7 @@
 #     (no double footer from leftover per-template footers).
 #   - A real subclass (SecretLink) renders through render_text end-to-end and
 #     picks up the support line.
-#   - feedback_email is excluded from wrapping: its own footer stays, and it
-#     gets no support line (operator-facing notification).
+#   - A template that declares `text_layout false` opts out of wrapping.
 #
 # NOTE: in the tryouts test env, generated/locales/ is unpopulated, so t()
 # returns a "Translation missing: ..." string rather than the translated
@@ -154,29 +153,16 @@ end
 #=> true
 
 # ============================================================================
-# feedback_email exclusion — keeps its own footer, gets no support line
+# text_layout opt-out switch
 # ============================================================================
 
-## [exclusion] FeedbackEmail opts out of the shared text layout
-Onetime::Mail::Templates::FeedbackEmail.text_layout?
+## [exclusion] a subclass declaring `text_layout false` opts out of the shared text layout
+Class.new(Onetime::Mail::Templates::Base) { text_layout false }.text_layout?
 #=> false
 
 ## [exclusion] wrapped templates (SecretLink) default to the shared text layout
 Onetime::Mail::Templates::SecretLink.text_layout?
 #=> true
-
-## [exclusion] FeedbackEmail#render_text gets no support line even when configured
-with_brand_conf({ 'support_email' => 'help@acme.test' }) do
-  tmpl = Onetime::Mail::Templates::FeedbackEmail.new({
-    recipient_email: 'admin@example.com',
-    email_address: 'user@example.com',
-    display_domain: 'example.com',
-    user_id: 'cust-1',
-    message: 'Hello there',
-  })
-  tmpl.render_text.include?('help@acme.test')
-end
-#=> false
 
 # ============================================================================
 # Static dedup proof — per-template footers stripped, layout owns the footer
@@ -206,10 +192,4 @@ layout.scan("--\n<%= product_name %>\n<%= brand_baseuri %>").size
 home   = ENV.fetch('ONETIME_HOME')
 layout = File.read(File.join(home, 'lib/onetime/mail/templates/layout.txt.erb'))
 layout.include?('if support_email') && layout.include?("email.common.support_label")
-#=> true
-
-## feedback_email.txt.erb is left untouched — still carries its own signature footer
-home = ENV.fetch('ONETIME_HOME')
-src  = File.read(File.join(home, 'lib/onetime/mail/templates/feedback_email.txt.erb'))
-src.include?("email.feedback_email.signature")
 #=> true

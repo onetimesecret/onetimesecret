@@ -66,28 +66,6 @@ const { t } = useI18n();
           </div>
         </div>
       </div>
-
-      <!-- Contact Support -->
-      <div
-        class="overflow-hidden rounded-lg bg-white shadow-md dark:bg-gray-800"
-        role="region"
-        aria-labelledby="contact-support">
-        <div class="p-6">
-          <h2
-            id="contact-support"
-            class="mb-4 text-xl font-semibold text-gray-800 dark:text-gray-200">
-            {{ t('web.help.still_need_help') }}
-          </h2>
-          <p class="mb-4 text-gray-600 dark:text-gray-400">
-            {{ t('web.help.contact_us_description') }}
-          </p>
-          <RouterLink
-            to="/feedback"
-            class="inline-flex items-center rounded-md bg-brand-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 dark:bg-brand-600 dark:hover:bg-brand-700 dark:focus:ring-offset-gray-800">
-            {{ t('web.help.contact_support') }}
-          </RouterLink>
-        </div>
-      </div>
     </div>
     </section>
   </div>

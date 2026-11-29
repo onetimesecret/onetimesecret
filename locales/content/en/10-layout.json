@@ -62,10 +62,6 @@
     "context": "Footer link to the acceptable use policy legal document",
     "content_hash": "34aa287a"
   },
-  "web.feedback.when_you_submit_feedback_well_see": {
-    "text": "When you submit feedback, we'll see:",
-    "content_hash": "fe77172e"
-  },
   "web.footer.read_our_privacy_policy": {
     "text": "Read our Privacy Policy",
     "content_hash": "eb443229"
@@ -138,26 +134,6 @@
     "text": "Organizations",
     "content_hash": "2730183d"
   },
-  "web.site.website_version": {
-    "text": "Website Version",
-    "content_hash": "4d4a570f"
-  },
-  "web.meta.were_making_onetime_secret_available_in_multiple": {
-    "text": "We're making {onetime-secret} available in multiple languages. Since this is a new feature, you may encounter translation errors or awkward phrasing. Your feedback helps us improve - if you spot any issues, please {send-feedback}",
-    "content_hash": "3b482d7f"
-  },
-  "web.meta.translations_are_new_spotted_an_error": {
-    "text": "Translations are new. Spotted an error? {send-feedback}",
-    "content_hash": "31eca08d"
-  },
-  "web.meta.we_recently_added_translations": {
-    "text": "We recently added translations. Spotted an error? {send-feedback}",
-    "content_hash": "6e2455c1"
-  },
-  "web.meta.privacy_and_security_should_be_accessible": {
-    "text": "Privacy and security should be accessible to everyone, regardless of language. We're adding translations to help both our users and their message recipients better understand how to safely use and access secure messages and links. Since this is a new feature, you might encounter some translation errors or unclear instructions. To help us improve the clarity and accuracy of our translations, especially for critical security-related content, please {send-feedback} if you spot any issues",
-    "content_hash": "1b8bb38f"
-  },
   "web.help.learn_more": {
     "text": "Learn more",
     "content_hash": "1445799c"
@@ -209,10 +185,6 @@
   "web.layout.toggle_dark_mode": {
     "text": "Toggle dark mode",
     "content_hash": "ffe32a00"
-  },
-  "web.layout.provide_feedback": {
-    "text": "Provide feedback",
-    "content_hash": "a70766ae"
   },
   "web.layout.company_logo": {
     "text": "Company logo",
@@ -351,12 +323,8 @@
     "content_hash": "96c3410c"
   },
   "web.layout.locale_load_failed.body": {
-    "text": "You can keep using the site in {shown}. If this keeps happening, please {feedback}.",
-    "content_hash": "08974954"
-  },
-  "web.layout.locale_load_failed.feedback_link": {
-    "text": "let us know through the feedback form",
-    "content_hash": "a9717f06"
+    "text": "You can keep using the site in {shown}.",
+    "content_hash": "60b359bd"
   },
   "web.layout.locale_load_failed.dismiss": {
     "text": "Dismiss language notice",

@@ -29,7 +29,6 @@ const routes: Array<RouteRecordRaw> = [
         displayMasthead: true,
         displayNavigation: true,
         displayFooterLinks: true,
-        displayFeedback: false,
         displayPoweredBy: false,
         displayVersion: true,
         showSidebar: false,
@@ -50,7 +49,6 @@ const routes: Array<RouteRecordRaw> = [
         displayMasthead: true,
         displayNavigation: true,
         displayFooterLinks: true,
-        displayFeedback: false,
         displayPoweredBy: false,
         displayVersion: true,
       },
@@ -69,7 +67,6 @@ const routes: Array<RouteRecordRaw> = [
       requiresOrgRole: 'admin',
       layout: WorkspaceLayout,
       layoutProps: {
-        displayFeedback: false,
         displayPoweredBy: false,
       },
       scopesAvailable: SCOPE_PRESETS.showBoth,

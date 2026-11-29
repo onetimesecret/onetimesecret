@@ -288,14 +288,6 @@
     "text": "Indietro",
     "source_hash": "76900f1b"
   },
-  "web.COMMON.feedback_text": {
-    "text": "Condividi i tuoi pensieri, idee o esperienze...",
-    "source_hash": "6bd0351a"
-  },
-  "web.COMMON.button_send_feedback": {
-    "text": "Invia feedback",
-    "source_hash": "84195de9"
-  },
   "web.COMMON.verification_sent_to": {
     "text": "È stata inviata una verifica a",
     "source_hash": "62da29c0"
@@ -460,10 +452,6 @@
     "text": "Premi ESC per chiudere",
     "source_hash": "5aa83883"
   },
-  "web.COMMON.enter": {
-    "text": "Invio",
-    "source_hash": "dc8659db"
-  },
   "web.COMMON.important": {
     "text": "Importante",
     "source_hash": "ddca9a57"
@@ -563,18 +551,6 @@
   "web.COMMON.min_width_1024px": {
     "text": "(min-width: 1024px)",
     "source_hash": "c8a306d0"
-  },
-  "web.COMMON.ctrl_enter": {
-    "text": "Ctrl + Invio",
-    "source_hash": "78192e6e"
-  },
-  "web.COMMON.enter_0": {
-    "text": "⌘ + Invio",
-    "source_hash": "558acbab"
-  },
-  "web.COMMON.mac": {
-    "text": "Mac",
-    "source_hash": "8b3795aa"
   },
   "web.COMMON.email_address_copied_to_clipboard": {
     "text": "Indirizzo email copiato negli appunti",
@@ -811,14 +787,6 @@
   "web.LABELS.passphrase_protected": {
     "text": "Protetto con frase di sicurezza",
     "source_hash": "a52b9edf"
-  },
-  "web.LABELS.feedback_received": {
-    "text": "Feedback ricevuto.",
-    "source_hash": "3fa595ef"
-  },
-  "web.LABELS.sending_ellipses": {
-    "text": "Invio...",
-    "source_hash": "286a3af7"
   },
   "web.LABELS.title_recent_secrets": {
     "text": "Segreti recenti",
@@ -1092,10 +1060,6 @@
   "web.TITLES.incoming": {
     "text": "Segreti in arrivo",
     "source_hash": "883dbca9"
-  },
-  "web.TITLES.feedback": {
-    "text": "Feedback",
-    "source_hash": "aac77df3"
   },
   "web.TITLES.help": {
     "text": "Aiuto",

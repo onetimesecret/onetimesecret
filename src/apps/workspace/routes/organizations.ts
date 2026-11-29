@@ -15,7 +15,6 @@ const standardLayoutProps = {
   displayMasthead: true,
   displayNavigation: true,
   displayFooterLinks: true,
-  displayFeedback: false,
   displayPoweredBy: false,
   displayVersion: true,
   showSidebar: false,

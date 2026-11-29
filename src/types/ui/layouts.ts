@@ -74,7 +74,6 @@ export interface LayoutDisplay {
   displayNavigation: boolean;
   displayPrimaryNav: boolean;
   displayFooterLinks: boolean;
-  displayFeedback: boolean;
   displayVersion: boolean;
   displayPoweredBy: boolean;
   displayToggles: boolean;
@@ -105,7 +104,6 @@ export interface LayoutProps {
   displayNavigation?: boolean;
   displayPrimaryNav?: boolean;
   displayFooterLinks?: boolean;
-  displayFeedback?: boolean;
   displayVersion?: boolean;
   displayPoweredBy?: boolean;
   displayToggles?: boolean;

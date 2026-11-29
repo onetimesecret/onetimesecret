@@ -3,34 +3,6 @@
     "text": "Újrapróbálkozás",
     "source_hash": "942087cc"
   },
-  "web.admin.overview.feedback.title": {
-    "text": "Felhasználói visszajelzés",
-    "source_hash": "cb7b24c6"
-  },
-  "web.admin.overview.feedback.total": {
-    "text": "{count} az elmúlt 30 napban",
-    "source_hash": "b6b9147c"
-  },
-  "web.admin.overview.feedback.today": {
-    "text": "Ma",
-    "source_hash": "2b065c7c"
-  },
-  "web.admin.overview.feedback.yesterday": {
-    "text": "Tegnap",
-    "source_hash": "56618125"
-  },
-  "web.admin.overview.feedback.older": {
-    "text": "Régebbi",
-    "source_hash": "03281c88"
-  },
-  "web.admin.overview.feedback.empty": {
-    "text": "Nincs visszajelzés ebben az időszakban",
-    "source_hash": "e09d594d"
-  },
-  "web.admin.overview.feedback.loadError": {
-    "text": "Nem sikerült betölteni a visszajelzéseket.",
-    "source_hash": "4011c408"
-  },
   "web.admin.overview.stats.heading": {
     "text": "Platformstatisztikák",
     "source_hash": "77728e4d"

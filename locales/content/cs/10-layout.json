@@ -47,10 +47,6 @@
     "text": "Právní informace",
     "source_hash": "0a410c78"
   },
-  "web.feedback.when_you_submit_feedback_well_see": {
-    "text": "Když odešli zpětnou vazbu, uvidíme:",
-    "source_hash": "fe77172e"
-  },
   "web.footer.read_our_privacy_policy": {
     "text": "Přečti si naše zásady ochrany osobních údajů",
     "source_hash": "eb443229"
@@ -119,26 +115,6 @@
     "text": "Organizace",
     "source_hash": "2730183d"
   },
-  "web.site.website_version": {
-    "text": "Verze webu",
-    "source_hash": "4d4a570f"
-  },
-  "web.meta.were_making_onetime_secret_available_in_multiple": {
-    "text": "Zpřístupňujeme {onetime-secret} ve více jazycích. Protože jde o novou funkci, můžeš narazit na překladové chyby nebo neohrabané formulace. Tvá zpětná vazba nám pomáhá se zlepšovat - pokud narazíš na nějaké problémy, prosím {send-feedback}",
-    "source_hash": "3b482d7f"
-  },
-  "web.meta.translations_are_new_spotted_an_error": {
-    "text": "Překlady jsou nové. Našel jsi chybu? {send-feedback}",
-    "source_hash": "31eca08d"
-  },
-  "web.meta.we_recently_added_translations": {
-    "text": "Nedávno jsme přidali překlady. Našel jsi chybu? {send-feedback}",
-    "source_hash": "6e2455c1"
-  },
-  "web.meta.privacy_and_security_should_be_accessible": {
-    "text": "Soukromí a zabezpečení by měly být přístupné všem, bez ohledu na jazyk. Přidáváme překlady, abychom pomohli našim uživatelům i příjemcům jejich zpráv lépe porozumět, jak bezpečně používat a přistupovat k bezpečným zprávám a odkazům. Protože jde o novou funkci, můžeš narazit na překladové chyby nebo nejasné instrukce. Abys nám pomohl zlepšit jasnost a přesnost našich překladů, zejména u kritického obsahu týkajícího se zabezpečení, prosím {send-feedback}, pokud narazíš na nějaké problémy",
-    "source_hash": "1b8bb38f"
-  },
   "web.help.learn_more": {
     "text": "Zjistit více",
     "source_hash": "1445799c"
@@ -190,10 +166,6 @@
   "web.layout.toggle_dark_mode": {
     "text": "Přepnout tmavý režim",
     "source_hash": "ffe32a00"
-  },
-  "web.layout.provide_feedback": {
-    "text": "Poskytnout zpětnou vazbu",
-    "source_hash": "a70766ae"
   },
   "web.layout.company_logo": {
     "text": "Logo společnosti",

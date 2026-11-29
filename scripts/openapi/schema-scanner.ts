@@ -474,7 +474,6 @@ const validRequestKeys = new Set([
   'createIncomingSecret',
   'generateSecret',
   'listSecretStatus',
-  'receiveFeedback',
   'revealSecret',
   'showMultipleReceipts',
   'updateReceipt',

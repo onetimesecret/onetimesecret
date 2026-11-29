@@ -76,8 +76,8 @@ test account without an email round-trip.
   locally, credential-free, with `pnpm test:a11y`.
 - **Page-level, public — interactive states (blocking)** —
   `e2e/all/accessibility-interactive.spec.ts` drives the app *into*
-  post-interaction DOM (open split-button dropdown, sign-in error banner, open
-  feedback modal) in both themes and scans each. axe only sees the DOM present
+  post-interaction DOM (open split-button dropdown, sign-in error banner) in
+  both themes and scans each. axe only sees the DOM present
   at scan time, so these states are invisible to the at-rest scan above. Same
   blocking `e2e/all/` gate; run locally with `pnpm test:a11y:interactive`.
 - **Page-level, authenticated (blocking)** —
@@ -126,8 +126,7 @@ The point-in-time findings and remediation are recorded in
 To report accessibility issues or suggest improvements, you can:
 
 1. Open an issue on our GitHub repository
-2. Use the feedback form in the application footer
-3. Contact our support team through the website
+2. Contact our support team through the Contact link on the website
 
 ## Final Thoughts
 

@@ -47,10 +47,6 @@
     "text": "Prawne",
     "source_hash": "0a410c78"
   },
-  "web.feedback.when_you_submit_feedback_well_see": {
-    "text": "Gdy wyślesz opinię, zobaczymy:",
-    "source_hash": "fe77172e"
-  },
   "web.footer.read_our_privacy_policy": {
     "text": "Przeczytaj naszą politykę prywatności",
     "source_hash": "eb443229"
@@ -119,26 +115,6 @@
     "text": "Organizacje",
     "source_hash": "2730183d"
   },
-  "web.site.website_version": {
-    "text": "Wersja strony",
-    "source_hash": "4d4a570f"
-  },
-  "web.meta.were_making_onetime_secret_available_in_multiple": {
-    "text": "Udostępniamy {onetime-secret} w wielu językach. Ponieważ jest to nowa funkcja, możesz napotkać błędy w tłumaczeniu lub niezręczne sformułowania. Twoja opinia pomaga nam się doskonalić - jeśli zauważysz jakiekolwiek problemy, prosimy {send-feedback}",
-    "source_hash": "3b482d7f"
-  },
-  "web.meta.translations_are_new_spotted_an_error": {
-    "text": "Tłumaczenia są nowe. Zauważyłeś błąd? {send-feedback}",
-    "source_hash": "31eca08d"
-  },
-  "web.meta.we_recently_added_translations": {
-    "text": "Niedawno dodaliśmy tłumaczenia. Zauważyłeś błąd? {send-feedback}",
-    "source_hash": "6e2455c1"
-  },
-  "web.meta.privacy_and_security_should_be_accessible": {
-    "text": "Prywatność i bezpieczeństwo powinny być dostępne dla każdego, niezależnie od języka. Dodajemy tłumaczenia, aby pomóc zarówno naszym użytkownikom, jak i odbiorcom ich sekretów lepiej zrozumieć, jak bezpiecznie używać i uzyskiwać dostęp do bezpiecznych sekretów i linków. Ponieważ jest to nowa funkcja, możesz napotkać błędy w tłumaczeniu lub niejasne instrukcje. Aby pomóc nam poprawić przejrzystość i dokładność naszych tłumaczeń, zwłaszcza w przypadku treści związanych z bezpieczeństwem, prosimy {send-feedback}, jeśli zauważysz jakiekolwiek problemy.",
-    "source_hash": "1b8bb38f"
-  },
   "web.help.learn_more": {
     "text": "Dowiedz się więcej",
     "source_hash": "1445799c"
@@ -190,10 +166,6 @@
   "web.layout.toggle_dark_mode": {
     "text": "Przełącz tryb ciemny",
     "source_hash": "ffe32a00"
-  },
-  "web.layout.provide_feedback": {
-    "text": "Przekaż opinię",
-    "source_hash": "a70766ae"
   },
   "web.layout.company_logo": {
     "text": "Logo firmy",

@@ -347,6 +347,53 @@ module Onetime
             account verification; only the literal string 'true' enables it.
           MSG
         },
+        # End-user feedback feature removed (POST /api/v3/feedback, the
+        # /feedback page, its storage and staff email). The old keys and env
+        # vars have no effect anymore. severity: :warn so a leftover value in
+        # an existing env file or config.yaml logs a hint but never refuses
+        # boot, even under the 'strict' policy.
+        {
+          path: %w[emailer feedback_to],
+          env: 'FEEDBACK_TO_EMAIL',
+          severity: :warn,
+          message: <<~MSG.chomp,
+            emailer.feedback_to (FEEDBACK_TO_EMAIL) is ignored: the feedback feature was
+            removed. Remove it from your config and environment.
+          MSG
+        },
+        {
+          path: %w[redis dbs feedback],
+          env: 'VALKEY_DBS_FEEDBACK',
+          severity: :warn,
+          message: <<~MSG.chomp,
+            redis.dbs.feedback (VALKEY_DBS_FEEDBACK / REDIS_DBS_FEEDBACK) is ignored: the
+            feedback feature was removed. Remove it from your config and environment.
+          MSG
+        },
+        {
+          env: 'REDIS_DBS_FEEDBACK',
+          severity: :warn,
+          message: <<~MSG.chomp,
+            REDIS_DBS_FEEDBACK is ignored: the feedback feature was removed. Remove it
+            from your environment.
+          MSG
+        },
+        {
+          env: 'WORKSPACE_FEEDBACK_URL',
+          severity: :warn,
+          message: <<~MSG.chomp,
+            WORKSPACE_FEEDBACK_URL is ignored: the workspace footer Feedback link was
+            removed. Remove it from your environment.
+          MSG
+        },
+        {
+          env: 'WORKSPACE_FEEDBACK_ENABLED',
+          severity: :warn,
+          message: <<~MSG.chomp,
+            WORKSPACE_FEEDBACK_ENABLED is ignored: the workspace footer Feedback link was
+            removed. Remove it from your environment.
+          MSG
+        },
       ].freeze
 
     end

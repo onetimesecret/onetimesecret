@@ -288,14 +288,6 @@
     "text": "Zurück",
     "source_hash": "76900f1b"
   },
-  "web.COMMON.feedback_text": {
-    "text": "Teile deine Gedanken, Ideen oder Erfahrungen...",
-    "source_hash": "6bd0351a"
-  },
-  "web.COMMON.button_send_feedback": {
-    "text": "Feedback senden",
-    "source_hash": "84195de9"
-  },
   "web.COMMON.verification_sent_to": {
     "text": "Eine Verifizierung wurde gesendet an",
     "source_hash": "62da29c0"
@@ -460,10 +452,6 @@
     "text": "ESC zum Schließen drücken",
     "source_hash": "5aa83883"
   },
-  "web.COMMON.enter": {
-    "text": "Eingabe",
-    "source_hash": "dc8659db"
-  },
   "web.COMMON.important": {
     "text": "Wichtig",
     "source_hash": "ddca9a57"
@@ -563,18 +551,6 @@
   "web.COMMON.min_width_1024px": {
     "text": "(min-width: 1024px)",
     "source_hash": "c8a306d0"
-  },
-  "web.COMMON.ctrl_enter": {
-    "text": "Strg + Eingabe",
-    "source_hash": "78192e6e"
-  },
-  "web.COMMON.enter_0": {
-    "text": "⌘ + Eingabe",
-    "source_hash": "558acbab"
-  },
-  "web.COMMON.mac": {
-    "text": "Mac",
-    "source_hash": "8b3795aa"
   },
   "web.COMMON.email_address_copied_to_clipboard": {
     "text": "E-Mail-Adresse in Zwischenablage kopiert!",
@@ -811,14 +787,6 @@
   "web.LABELS.passphrase_protected": {
     "text": "Mit Passphrase geschützt",
     "source_hash": "a52b9edf"
-  },
-  "web.LABELS.feedback_received": {
-    "text": "Feedback erhalten.",
-    "source_hash": "3fa595ef"
-  },
-  "web.LABELS.sending_ellipses": {
-    "text": "Wird gesendet...",
-    "source_hash": "286a3af7"
   },
   "web.LABELS.title_recent_secrets": {
     "text": "Aktuelle Nachrichten",
@@ -1092,10 +1060,6 @@
   "web.TITLES.incoming": {
     "text": "Eingehende Nachrichten",
     "source_hash": "883dbca9"
-  },
-  "web.TITLES.feedback": {
-    "text": "Feedback",
-    "source_hash": "aac77df3"
   },
   "web.TITLES.help": {
     "text": "Hilfe",

@@ -47,10 +47,6 @@
     "text": "法律信息",
     "source_hash": "0a410c78"
   },
-  "web.feedback.when_you_submit_feedback_well_see": {
-    "text": "当您提交反馈时，我们会看到：",
-    "source_hash": "fe77172e"
-  },
   "web.footer.read_our_privacy_policy": {
     "text": "阅读我们的隐私政策",
     "source_hash": "eb443229"
@@ -119,26 +115,6 @@
     "text": "组织",
     "source_hash": "2730183d"
   },
-  "web.site.website_version": {
-    "text": "网站版本",
-    "source_hash": "4d4a570f"
-  },
-  "web.meta.were_making_onetime_secret_available_in_multiple": {
-    "text": "我们正在使 {onetime-secret} 支持多种语言。由于这是一项新功能，您可能会遇到翻译错误或措辞不当的情况。您的反馈有助于我们改进 - 如果您发现任何问题，请{send-feedback}",
-    "source_hash": "3b482d7f"
-  },
-  "web.meta.translations_are_new_spotted_an_error": {
-    "text": "翻译是新功能。发现错误？{send-feedback}",
-    "source_hash": "31eca08d"
-  },
-  "web.meta.we_recently_added_translations": {
-    "text": "我们最近添加了翻译功能。发现错误？{send-feedback}",
-    "source_hash": "6e2455c1"
-  },
-  "web.meta.privacy_and_security_should_be_accessible": {
-    "text": "无论语言如何，隐私和安全都应该人人可及。我们正在添加翻译，以帮助我们的用户和他们的消息接收者更好地理解如何安全地使用和访问安全消息和链接。由于这是一项新功能，您可能会遇到一些翻译错误或不清楚的说明。为了帮助我们提高翻译的清晰度和准确性，特别是对于关键的安全相关内容，如果您发现任何问题，请{send-feedback}",
-    "source_hash": "1b8bb38f"
-  },
   "web.help.learn_more": {
     "text": "了解更多",
     "source_hash": "1445799c"
@@ -190,10 +166,6 @@
   "web.layout.toggle_dark_mode": {
     "text": "切换深色模式",
     "source_hash": "ffe32a00"
-  },
-  "web.layout.provide_feedback": {
-    "text": "提供反馈",
-    "source_hash": "a70766ae"
   },
   "web.layout.company_logo": {
     "text": "公司标志",

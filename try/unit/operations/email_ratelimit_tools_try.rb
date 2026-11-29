@@ -147,11 +147,11 @@ AE.count
 
 ## the registry knows the canonical limiter kinds, in registry order
 Onetime::Operations::RateLimit::Registry.kinds
-#=> ["feedback", "passphrase", "invite", "login", "reset_request_ip", "reset_request_email", "email_login_request_ip", "email_login_request_email", "create_account_ip", "colonel_elevation", "colonel_mutation", "colonel_destructive", "colonel_handle_resolve", "dns", "create_secret", "sso_diagnostics", "sso_metadata_fetch", "sender_test_email"]
+#=> ["passphrase", "invite", "login", "reset_request_ip", "reset_request_email", "email_login_request_ip", "email_login_request_email", "create_account_ip", "colonel_elevation", "colonel_mutation", "colonel_destructive", "colonel_handle_resolve", "dns", "create_secret", "sso_diagnostics", "sso_metadata_fetch", "sender_test_email"]
 
 ## keys_for expands the templates byte-identically to the CLI's emitted keys
-Onetime::Operations::RateLimit::Registry.keys_for('feedback', '1.2.3.4')
-#=> ["feedback:submissions:1.2.3.4", "feedback:locked:1.2.3.4"]
+Onetime::Operations::RateLimit::Registry.keys_for('invite', '1.2.3.4')
+#=> ["invite_attempts:1.2.3.4", "invite_locked:1.2.3.4"]
 
 ## the reset-request IP tier derives the keys ResetRequestRateLimiter writes,
 ## so a deployment-wide IP lockout is clearable by the operator tooling
@@ -223,13 +223,13 @@ Onetime::Operations::RateLimit::Registry.keys_for('nope', 'x')
 
 # ---- RateLimit::Inspect (read) ----------------------------------------
 
-## seed a feedback counter, then inspect it (read-only)
-@db = Onetime::Feedback.dbclient
-@db.del('feedback:submissions:9.9.9.9', 'feedback:locked:9.9.9.9')
-@db.setex('feedback:submissions:9.9.9.9', 600, '3')
+## seed an invite counter, then inspect it (read-only)
+@db = Onetime::Secret.dbclient
+@db.del('invite_attempts:9.9.9.9', 'invite_locked:9.9.9.9')
+@db.setex('invite_attempts:9.9.9.9', 600, '3')
 AE.events.clear
-@insp = Onetime::Operations::RateLimit::Inspect.new(kind: 'feedback', subject: '9.9.9.9').call
-@sub_entry = @insp.entries.find { |e| e.key == 'feedback:submissions:9.9.9.9' }
+@insp = Onetime::Operations::RateLimit::Inspect.new(kind: 'invite', subject: '9.9.9.9').call
+@sub_entry = @insp.entries.find { |e| e.key == 'invite_attempts:9.9.9.9' }
 [@sub_entry.value, @sub_entry.exists, @sub_entry.ttl.positive?]
 #=> ["3", true, true]
 
@@ -241,8 +241,8 @@ AE.count
 
 ## resetting an active limiter deletes the key(s) and returns :success
 AE.events.clear
-@reset = Onetime::Operations::RateLimit::Reset.new(kind: 'feedback', subject: '9.9.9.9', actor: @actor).call
-[@reset.status, @db.get('feedback:submissions:9.9.9.9').nil?]
+@reset = Onetime::Operations::RateLimit::Reset.new(kind: 'invite', subject: '9.9.9.9', actor: @actor).call
+[@reset.status, @db.get('invite_attempts:9.9.9.9').nil?]
 #=> [:success, true]
 
 ## exactly ONE audit event was recorded for the reset
@@ -252,11 +252,11 @@ AE.count
 ## the audit event is the reset verb targeting kind:subject, actored by PUBLIC id
 @rev = AE.recent(1).first
 [@rev['verb'], @rev['target'], @rev['actor']]
-#=> ["ratelimit.reset", "feedback:9.9.9.9", "ur1colonelpub"]
+#=> ["ratelimit.reset", "invite:9.9.9.9", "ur1colonelpub"]
 
 ## resetting an already-clear subject is an idempotent no-op (:not_set)
 AE.events.clear
-@noop = Onetime::Operations::RateLimit::Reset.new(kind: 'feedback', subject: '9.9.9.9', actor: @actor).call
+@noop = Onetime::Operations::RateLimit::Reset.new(kind: 'invite', subject: '9.9.9.9', actor: @actor).call
 @noop.status
 #=> :not_set
 
@@ -327,5 +327,5 @@ AE.events.clear
 #=> [nil, 1, "email.suppress", "failure", 'blank_address']
 
 # Cleanup
-@db.del('feedback:submissions:9.9.9.9', 'feedback:locked:9.9.9.9')
+@db.del('invite_attempts:9.9.9.9', 'invite_locked:9.9.9.9')
 AE.events.clear

@@ -688,16 +688,8 @@
     "source_hash": "9191d915"
   },
   "web.organizations.default_org_delete_notice_before": {
-    "text": "Це Ваша організація за замовчуванням, і її не можна видалити з панелі керування. Щоб видалити її, будь ласка, зверніться через",
+    "text": "Це Ваша організація за замовчуванням, і її не можна видалити з панелі керування.",
     "source_hash": "e203607d"
-  },
-  "web.organizations.default_org_delete_notice_link": {
-    "text": "форму зворотного зв'язку",
-    "source_hash": "94645a9e"
-  },
-  "web.organizations.default_org_delete_notice_after": {
-    "text": ".",
-    "source_hash": "cdb4ee2a"
   },
   "web.organizations.leave_organization": {
     "text": "Вийти з цієї організації",

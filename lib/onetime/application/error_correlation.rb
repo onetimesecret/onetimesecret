@@ -58,7 +58,7 @@ module Onetime
       # Read from the body rather than from the exception so ONE assignment
       # covers every limiter: `Onetime::LimitExceeded#to_h` already carries
       # `retry_after`, and every security limiter
-      # (Reset/Login/Incoming/InviteToken/Passphrase/Feedback/Dns) raises that
+      # (Reset/Login/Incoming/InviteToken/Passphrase/Dns) raises that
       # one class. Bodies without the key stash nothing.
       ENV_RETRY_AFTER = 'otto.retry_after'
 

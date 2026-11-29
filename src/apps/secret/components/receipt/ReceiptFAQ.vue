@@ -152,12 +152,6 @@
           to="/docs"
           class="text-blue-600 hover:text-blue-700 hover:underline dark:text-blue-400 dark:hover:text-blue-300">
           documentation
-        </RouterLink>
-        or
-        <RouterLink
-          to="/feedback"
-          class="text-blue-600 hover:text-blue-700 hover:underline dark:text-blue-400 dark:hover:text-blue-300">
-          {{ t('web.receipt.send_feedback') }}
         </RouterLink>.
       </p>
     </div>

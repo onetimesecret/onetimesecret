@@ -87,14 +87,6 @@
     "text": "Actualitzant...",
     "source_hash": "0a4e0b71"
   },
-  "web.account.timezone": {
-    "text": "Fus horari",
-    "source_hash": "4ceca1d5"
-  },
-  "web.account.customer_id": {
-    "text": "ID del client",
-    "source_hash": "62566c64"
-  },
   "web.account.account_id_customerid": {
     "text": "ID del compte",
     "source_hash": "919bb4cb"

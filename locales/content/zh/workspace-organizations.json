@@ -876,16 +876,8 @@
     "source_hash": "9191d915"
   },
   "web.organizations.default_org_delete_notice_before": {
-    "text": "这是您的默认组织，无法从仪表板移除。要删除它，请通过",
+    "text": "这是您的默认组织，无法从仪表板移除。",
     "source_hash": "e203607d"
-  },
-  "web.organizations.default_org_delete_notice_link": {
-    "text": "反馈表单",
-    "source_hash": "94645a9e"
-  },
-  "web.organizations.default_org_delete_notice_after": {
-    "text": "联系我们。",
-    "source_hash": "cdb4ee2a"
   },
   "web.organizations.leave_organization": {
     "text": "退出此组织",

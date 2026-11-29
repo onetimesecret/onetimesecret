@@ -67,7 +67,6 @@ describe('Public Routes', () => {
     it('should have correct layout props', () => {
       expect(route?.meta?.layoutProps?.displayMasthead).toBe(true);
       expect(route?.meta?.layoutProps?.displayFooterLinks).toBe(true);
-      expect(route?.meta?.layoutProps?.displayFeedback).toBe(true);
     });
   });
 
@@ -132,7 +131,12 @@ describe('Public Routes', () => {
 
   // NOTE: Info routes (privacy, terms, security) have been removed and are no longer available
 
-  // NOTE: Feedback route has been removed and is no longer available
+  describe('Feedback route', () => {
+    it('is not defined (the end-user feedback feature was removed)', () => {
+      expect(publicRoutes.find((route: RouteRecordRaw) => route.path === '/feedback')).toBeUndefined();
+      expect(publicRoutes.find((route: RouteRecordRaw) => route.name === 'Feedback')).toBeUndefined();
+    });
+  });
 
   // NOTE: Translations route has been removed and is no longer available
 

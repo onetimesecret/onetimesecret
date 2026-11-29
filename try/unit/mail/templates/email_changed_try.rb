@@ -79,7 +79,7 @@ template.changed_at_formatted
 ## EmailChanged support_path returns expected path
 template = Onetime::Mail::Templates::EmailChanged.new(@valid_data)
 template.support_path
-#=> '/feedback?reason=email_change_unauthorized'
+#=> '/support'
 
 ## EmailChanged baseuri respects data override
 data = @valid_data.merge(baseuri: 'https://custom.example.com')

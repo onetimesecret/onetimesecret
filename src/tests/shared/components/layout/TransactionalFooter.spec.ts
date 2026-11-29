@@ -3,7 +3,7 @@
 // Tests for the footer's bottom bar layout invariant.
 //
 // The bar is a two-ended flex row: the version/attribution cell on one end,
-// the toggle cluster (region, theme, language, feedback) on the other, held
+// the toggle cluster (region, theme, language) on the other, held
 // apart by `justify-between`. It only reads as a bar when both ends are
 // occupied — and both left-hand occupants are conditional:
 //
@@ -31,7 +31,6 @@ const stubs = {
   JurisdictionToggle: true,
   LanguageToggle: true,
   ThemeToggle: true,
-  FeedbackToggle: true,
 };
 
 interface BarState {

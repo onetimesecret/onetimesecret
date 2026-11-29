@@ -48,7 +48,6 @@ describe('schemaRegistry completeness', () => {
       'shapes/receipt',
       'shapes/receipt-details',
       'shapes/receipt-state',
-      'shapes/feedback',
       'shapes/custom-domain',
       'shapes/organization',
     ];
@@ -83,7 +82,7 @@ describe('schemaRegistry completeness', () => {
   });
 
   it('total count matches expected', () => {
-    expect(registryKeys).toHaveLength(18);
+    expect(registryKeys).toHaveLength(17);
   });
 
   it('every entry resolves to a valid Zod schema', () => {
@@ -133,10 +132,10 @@ describe('JSON Schema generation round-trip', () => {
   it('generator wrapper adds $schema and $id fields', () => {
     // generate.ts wraps z.toJSONSchema() output with JSON Schema 2020-12
     // metadata. Verify the convention with one representative schema.
-    const raw = generateJsonSchema(schemaRegistry['shapes/feedback']);
+    const raw = generateJsonSchema(schemaRegistry['shapes/receipt-state']);
     const wrapped = {
       $schema: 'https://json-schema.org/draft/2020-12/schema',
-      $id: 'https://onetimesecret.com/schemas/shapes/feedback.schema.json',
+      $id: 'https://onetimesecret.com/schemas/shapes/receipt-state.schema.json',
       ...raw,
     };
     expect(wrapped.$schema).toBe('https://json-schema.org/draft/2020-12/schema');

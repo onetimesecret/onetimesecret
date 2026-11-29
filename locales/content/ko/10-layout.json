@@ -47,10 +47,6 @@
     "text": "법적 고지",
     "source_hash": "0a410c78"
   },
-  "web.feedback.when_you_submit_feedback_well_see": {
-    "text": "의견을 제출하시면 다음 정보를 확인할 수 있습니다:",
-    "source_hash": "fe77172e"
-  },
   "web.footer.read_our_privacy_policy": {
     "text": "개인정보 보호정책 읽기",
     "source_hash": "eb443229"
@@ -119,26 +115,6 @@
     "text": "조직",
     "source_hash": "2730183d"
   },
-  "web.site.website_version": {
-    "text": "웹사이트 버전",
-    "source_hash": "4d4a570f"
-  },
-  "web.meta.were_making_onetime_secret_available_in_multiple": {
-    "text": "저희는 {onetime-secret}을 여러 언어로 제공하고 있습니다. 이는 새로운 기능이므로 번역 오류나 어색한 표현이 있을 수 있습니다. 귀하의 피드백은 저희가 개선하는 데 도움이 됩니다 - 문제를 발견하셨다면 {send-feedback}해 주세요",
-    "source_hash": "3b482d7f"
-  },
-  "web.meta.translations_are_new_spotted_an_error": {
-    "text": "번역은 새로 추가되었습니다. 오류를 발견하셨나요? {send-feedback}해 주세요",
-    "source_hash": "31eca08d"
-  },
-  "web.meta.we_recently_added_translations": {
-    "text": "최근 번역을 추가했습니다. 오류를 발견하셨나요? {send-feedback}",
-    "source_hash": "6e2455c1"
-  },
-  "web.meta.privacy_and_security_should_be_accessible": {
-    "text": "개인 정보 보호와 보안은 언어에 관계없이 모든 사람이 접근할 수 있어야 합니다. 저희는 사용자와 메시지 수신자가 보안 메시지와 링크를 안전하게 사용하고 접근하는 방법을 더 잘 이해할 수 있도록 번역을 추가하고 있습니다. 이는 새로운 기능이므로 일부 번역 오류나 불명확한 지침이 있을 수 있습니다. 특히 중요한 보안 관련 콘텐츠의 명확성과 정확성을 개선하는 데 도움이 되도록, 문제를 발견하시면 {send-feedback}해 주세요",
-    "source_hash": "1b8bb38f"
-  },
   "web.help.learn_more": {
     "text": "자세히 알아보기",
     "source_hash": "1445799c"
@@ -190,10 +166,6 @@
   "web.layout.toggle_dark_mode": {
     "text": "다크 모드 전환",
     "source_hash": "ffe32a00"
-  },
-  "web.layout.provide_feedback": {
-    "text": "의견 제공",
-    "source_hash": "a70766ae"
   },
   "web.layout.company_logo": {
     "text": "회사 로고",

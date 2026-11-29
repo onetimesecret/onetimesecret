@@ -13,24 +13,15 @@ module ColonelAPI
       # Get Colonel Info
       #
       # @api Returns the admin dashboard overview including recent customers,
-      #   feedback (today, yesterday, older), aggregate counts for sessions,
+      #   aggregate counts for sessions,
       #   customers, secrets, receipts, and Redis memory info. Requires
       #   colonel role.
       class GetColonelInfo < ColonelAPI::Logic::Base
         SCHEMAS = { response: 'colonelInfo' }.freeze
 
-        using Familia::Refinements::TimeLiterals
-
         attr_reader :billing_enabled,
           :title,
           :session_count,
-          :today_feedback,
-          :yesterday_feedback,
-          :older_feedback,
-          :feedback_count,
-          :today_feedback_count,
-          :yesterday_feedback_count,
-          :older_feedback_count,
           :recent_customers,
           :customer_count,
           :recent_customer_count,
@@ -60,7 +51,6 @@ module ColonelAPI
           # middleware (QA 2026-07-07: dashboard reported 0 with live sessions).
           @session_count = Onetime::Operations::Sessions::Store.count(Familia.dbclient)
 
-          process_feedback
           process_customers
           process_statistics
 
@@ -68,26 +58,6 @@ module ColonelAPI
 
           success_data
         end
-
-        def process_feedback
-          now                 = OT.now.to_i
-          @today_feedback     = process_feedback_for_period(24.hours, now)
-          @yesterday_feedback = process_feedback_for_period(48.hours, now - 24.hours)
-          @older_feedback     = process_feedback_for_period(14.days, now - 48.hours)
-
-          @feedback_count           = Onetime::Feedback.instances.size
-          @today_feedback_count     = @today_feedback.size
-          @yesterday_feedback_count = @yesterday_feedback.size
-          @older_feedback_count     = @older_feedback.size
-        end
-        private :process_feedback
-
-        def process_feedback_for_period(period, end_time)
-          Onetime::Feedback.recent(period, end_time).collect do |k, v|
-            { msg: k, stamp: v }
-          end.reverse
-        end
-        private :process_feedback_for_period
 
         def process_customers
           @recent_customers = Onetime::Customer.recent.collect do |this_cust|
@@ -148,9 +118,6 @@ module ColonelAPI
             record: {},
             details: {
               recent_customers: recent_customers,
-              today_feedback: today_feedback,
-              yesterday_feedback: yesterday_feedback,
-              older_feedback: older_feedback,
               dbclient_info: @redis_info,
               billing_enabled: billing_enabled,
               counts: {
@@ -162,10 +129,6 @@ module ColonelAPI
                 secrets_created: secrets_created,
                 secrets_shared: secrets_shared,
                 emails_sent: emails_sent,
-                feedback_count: feedback_count,
-                today_feedback_count: today_feedback_count,
-                yesterday_feedback_count: yesterday_feedback_count,
-                older_feedback_count: older_feedback_count,
               },
             },
           }

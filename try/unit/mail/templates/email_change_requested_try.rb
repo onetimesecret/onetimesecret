@@ -77,10 +77,10 @@ template = Onetime::Mail::Templates::EmailChangeRequested.new(data)
 template.requested_at_formatted
 #=> 'January 15, 2024 at 10:30 UTC'
 
-## EmailChangeRequested support_path returns feedback path with reason param
+## EmailChangeRequested support_path returns expected path
 template = Onetime::Mail::Templates::EmailChangeRequested.new(@valid_data)
 template.support_path
-#=> '/feedback?reason=email_change_unauthorized'
+#=> '/support'
 
 ## EmailChangeRequested baseuri respects data override
 data = @valid_data.merge(baseuri: 'https://custom.example.com')

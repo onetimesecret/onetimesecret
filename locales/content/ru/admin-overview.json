@@ -3,34 +3,6 @@
     "text": "Повторить",
     "source_hash": "942087cc"
   },
-  "web.admin.overview.feedback.title": {
-    "text": "Отзывы пользователей",
-    "source_hash": "cb7b24c6"
-  },
-  "web.admin.overview.feedback.total": {
-    "text": "За последние 30 дней: {count}",
-    "source_hash": "b6b9147c"
-  },
-  "web.admin.overview.feedback.today": {
-    "text": "Сегодня",
-    "source_hash": "2b065c7c"
-  },
-  "web.admin.overview.feedback.yesterday": {
-    "text": "Вчера",
-    "source_hash": "56618125"
-  },
-  "web.admin.overview.feedback.older": {
-    "text": "Ранее",
-    "source_hash": "03281c88"
-  },
-  "web.admin.overview.feedback.empty": {
-    "text": "Нет отзывов за этот период",
-    "source_hash": "e09d594d"
-  },
-  "web.admin.overview.feedback.loadError": {
-    "text": "Не удалось загрузить отзывы.",
-    "source_hash": "4011c408"
-  },
   "web.admin.overview.stats.heading": {
     "text": "Статистика платформы",
     "source_hash": "77728e4d"

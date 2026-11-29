@@ -29,7 +29,6 @@ const emailerSchema = z.object({
   auth: nullableString, // 'login', 'plain', etc.
   tls: z.boolean().nullable().optional(),
   ssl: z.boolean().nullable().optional(), // implicit TLS (SMTPS)
-  feedback_to: nullableString,
   show_logo: z.boolean().optional(),
 });
 

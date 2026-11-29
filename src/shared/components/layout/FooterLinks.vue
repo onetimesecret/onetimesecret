@@ -17,11 +17,15 @@
 
   const isEnabled = computed((): boolean => footerConfig.value?.enabled === true);
 
-  // Filter out groups that have no valid links (all URLs empty/missing)
+  // Drop links whose URL is empty/missing (e.g. Contact when CONTACT_URL is
+  // unset), then drop groups left with no links.
   const linkGroups = computed(() =>
-    (footerConfig.value?.groups || []).filter(group =>
-      group.links?.some(link => link.url?.trim())
-    )
+    (footerConfig.value?.groups || [])
+      .map(group => ({
+        ...group,
+        links: (group.links || []).filter(link => link.url?.trim()),
+      }))
+      .filter(group => group.links.length > 0)
   );
 </script>
 
@@ -45,11 +49,10 @@
         <!-- Links list -->
         <ul class="space-y-2">
           <li
-            v-for="(link, linkIndex) in group.links || []"
+            v-for="(link, linkIndex) in group.links"
             :key="link.url || `link-${linkIndex}`">
             <!-- prettier-ignore-attribute class -->
             <a
-              v-if="link.url && link.url.trim()"
               :href="link.url"
               :target="isExternalUrl(link.url) ? '_blank' : '_self'"
               :rel="isExternalUrl(link.url) ? 'noopener noreferrer' : undefined"
@@ -62,15 +65,6 @@
                  dark:hover:text-gray-100">
               {{ link.i18n_key ? t(link.i18n_key) : link.text }}
             </a>
-            <!-- Fallback for missing/empty URLs -->
-            <span
-              v-else
-              class="
-                 block
-                 text-sm text-gray-400
-                 dark:text-gray-500">
-              {{ link.i18n_key ? t(link.i18n_key) : link.text }}
-            </span>
           </li>
         </ul>
       </div>

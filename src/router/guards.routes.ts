@@ -79,7 +79,6 @@ export async function setupRouterGuards(router: Router): Promise<void> {
       displayMasthead: false,
       displayNavigation: false,
       displayFooterLinks: false,
-      displayFeedback: false,
     };
 
     return true;

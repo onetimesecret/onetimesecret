@@ -8,7 +8,6 @@
 -->
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
-  import FeedbackToggle from '@/shared/components/ui/FeedbackToggle.vue';
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import JurisdictionToggle from '@/shared/components/ui/JurisdictionToggle.vue';
   import LanguageToggle from '@/shared/components/ui/LanguageToggle.vue';
@@ -24,7 +23,6 @@
   import { useRoute } from 'vue-router';
 
   const props = withDefaults(defineProps<LayoutProps>(), {
-    displayFeedback: true,
     displayFooterLinks: true,
     displayVersion: true,
     displayToggles: true,
@@ -37,7 +35,6 @@
   const {
     regions_enabled,
     regions,
-    authentication,
     i18n_enabled,
     ot_version,
     ot_version_long,
@@ -235,13 +232,6 @@
             v-if="i18n_enabled"
             :compact="true"
             max-height="max-h-dvh" />
-
-          <!-- prettier-ignore-attribute class -->
-          <FeedbackToggle
-            v-if="displayFeedback && authentication?.enabled"
-            class="text-gray-500 transition-colors duration-200
-              hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-100"
-            :aria-label="t('web.layout.provide_feedback')" />
         </div>
       </div>
     </div>

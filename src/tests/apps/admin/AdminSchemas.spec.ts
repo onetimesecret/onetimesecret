@@ -27,7 +27,7 @@ function mountView() {
   });
 }
 
-const feedback = { msg: 'private-payload-value', stamp: 1700000000 };
+const recipient = { recipient: 'private-payload-value', valid: true };
 
 describe('AdminSchemas', () => {
   let wrapper: VueWrapper;
@@ -40,7 +40,7 @@ describe('AdminSchemas', () => {
     vi.restoreAllMocks();
   });
 
-  async function select(name = 'shapes/feedback') {
+  async function select(name = 'incoming.validateRecipient') {
     await wrapper.get(`[data-schema="${name}"]`).trigger('click');
   }
 
@@ -88,16 +88,16 @@ describe('AdminSchemas', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     const storageSpy = vi.spyOn(Storage.prototype, 'setItem');
     await select();
-    await validate(feedback);
+    await validate(recipient);
     const report = wrapper.get('[data-testid="schema-report"]');
-    expect(report.text()).toContain('Valid against shapes/feedback');
-    expect(report.text()).not.toContain(feedback.msg);
+    expect(report.text()).toContain('Valid against incoming.validateRecipient');
+    expect(report.text()).not.toContain(recipient.recipient);
     expect(wrapper.find('[data-testid="schema-candidates"]').exists()).toBe(false);
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(storageSpy).not.toHaveBeenCalled();
   });
 
-  it.each(['shapes/organization', 'shapes/feedback'])(
+  it.each(['shapes/organization', 'incoming.validateRecipient'])(
     'suppresses payload-bearing schema diagnostics when checking %s, including closest matches',
     async (schema) => {
       const warnings = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -113,20 +113,20 @@ describe('AdminSchemas', () => {
 
   it('warns about undeclared keys even when the payload is valid', async () => {
     await select();
-    await validate({ ...feedback, extra: 'undeclared-private-value' });
+    await validate({ ...recipient, extra: 'undeclared-private-value' });
     const report = wrapper.get('[data-testid="schema-report"]');
-    expect(report.text()).toContain('Valid against shapes/feedback');
+    expect(report.text()).toContain('Valid against incoming.validateRecipient');
     expect(report.text()).toContain('Undeclared: extra');
     expect(report.text()).not.toContain('undeclared-private-value');
   });
 
   it('groups missing fields, type errors and undeclared fields, hiding values', async () => {
     await select();
-    await validate({ stamp: 'sensitive-wrong-type', extra: 'private-extra' });
+    await validate({ valid: 'sensitive-wrong-type', extra: 'private-extra' });
     const report = wrapper.get('[data-testid="schema-report"]');
-    expect(report.text()).toContain('Invalid against shapes/feedback: 2 issues');
-    expect(report.text()).toContain('Missing: msg');
-    expect(report.text()).toContain('stamp: expected number, got string(20)');
+    expect(report.text()).toContain('Invalid against incoming.validateRecipient: 2 issues');
+    expect(report.text()).toContain('Missing: recipient');
+    expect(report.text()).toContain('valid: expected boolean, got string(20)');
     expect(report.text()).toContain('Undeclared: extra');
     expect(report.text()).not.toContain('sensitive-wrong-type');
     expect(report.text()).not.toContain('private-extra');
@@ -135,7 +135,7 @@ describe('AdminSchemas', () => {
 
   it('selects a closest schema without changing the payload or retaining a stale report', async () => {
     await select();
-    await validate({ stamp: 'wrong-type' });
+    await validate({ valid: 'wrong-type' });
     const payload = (wrapper.get('textarea').element as HTMLTextAreaElement).value;
     const suggestion = wrapper.get('[data-testid="schema-candidates"] button');
     const name = suggestion.text();
@@ -172,10 +172,10 @@ describe('AdminSchemas', () => {
 
   it('invalidates reports when either the payload or selected schema changes', async () => {
     await select();
-    await validate(feedback);
+    await validate(recipient);
     await wrapper.get('textarea').setValue('{}');
     expect(wrapper.find('[data-testid="schema-report"]').exists()).toBe(false);
-    await validate(feedback);
+    await validate(recipient);
     await select('config/auth');
     expect(wrapper.find('[data-testid="schema-report"]').exists()).toBe(false);
   });
@@ -188,7 +188,7 @@ describe('AdminSchemas', () => {
     expect(wrapper.find('[data-testid="schema-report"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="schema-candidates"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="schema-input-error"]').exists()).toBe(false);
-    expect(wrapper.get('[data-testid="selected-schema"]').text()).toBe('shapes/feedback');
+    expect(wrapper.get('[data-testid="selected-schema"]').text()).toBe('incoming.validateRecipient');
     expect(wrapper.get('[data-testid="validate-payload"]').attributes('disabled')).toBeDefined();
   });
 

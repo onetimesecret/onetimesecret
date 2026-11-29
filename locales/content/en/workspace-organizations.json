@@ -314,16 +314,8 @@
     "content_hash": "9191d915"
   },
   "web.organizations.default_org_delete_notice_before": {
-    "text": "This is your default organization and can't be removed from the dashboard. To delete it, please reach out through the",
-    "content_hash": "e203607d"
-  },
-  "web.organizations.default_org_delete_notice_link": {
-    "text": "feedback form",
-    "content_hash": "94645a9e"
-  },
-  "web.organizations.default_org_delete_notice_after": {
-    "text": ".",
-    "content_hash": "cdb4ee2a"
+    "text": "This is your default organization and can't be removed from the dashboard. To delete it, please contact support.",
+    "content_hash": "e1ac5333"
   },
   "web.organizations.leave_organization": {
     "text": "Leave this organization",

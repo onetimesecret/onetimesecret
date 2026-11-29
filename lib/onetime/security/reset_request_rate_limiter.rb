@@ -85,8 +85,8 @@ module Onetime
     # cap at all — exactly the uncapped state #3872/#3950 closed. The IP-only
     # tier is the only thing capping total throughput per origin, and it is
     # the same shape as the other anonymous-submission throttles
-    # (IncomingRateLimiter's ip: tier, FeedbackRateLimiter,
-    # InviteTokenRateLimiter), not an anomaly.
+    # (IncomingRateLimiter's ip: tier, InviteTokenRateLimiter), not an
+    # anomaly.
     #
     # COLLAPSE CONDITION (operators): the tier is only as granular as the
     # resolved client IP. With site.network.trusted_proxy.enabled false (the

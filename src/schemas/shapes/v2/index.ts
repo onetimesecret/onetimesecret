@@ -1,6 +1,6 @@
 // src/schemas/shapes/v2/index.ts
 //
-// V2 API shapes (secrets, receipts, customers, feedback).
+// V2 API shapes (secrets, receipts, customers).
 
 /**
  * V2 API entity shapes

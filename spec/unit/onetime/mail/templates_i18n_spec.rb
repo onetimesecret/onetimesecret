@@ -421,58 +421,6 @@ RSpec.describe 'Email template i18n integration' do
     end
   end
 
-  describe Onetime::Mail::Templates::FeedbackEmail do
-    let(:template_data) do
-      {
-        recipient_email: 'colonel@example.com',
-        email_address: 'feedback@example.com',
-        message: 'This is my feedback message',
-        display_domain: 'onetimesecret.com',
-        domain_strategy: 'custom',
-      }
-    end
-
-    describe '#subject' do
-      it 'returns translated subject with interpolated values' do
-        template = described_class.new(template_data)
-        subject = template.subject
-
-        expect(subject).to include('Feedback')
-        expect(subject).to include('onetimesecret.com')
-        expect(subject).to include('custom')
-      end
-
-      it 'uses default strategy when not provided' do
-        data = template_data.except(:domain_strategy)
-        template = described_class.new(data)
-
-        expect(template.subject).to include('default')
-      end
-    end
-
-    describe 'validation' do
-      it 'raises ArgumentError when recipient_email is missing' do
-        data = template_data.except(:recipient_email)
-        expect { described_class.new(data) }.to raise_error(ArgumentError, 'Recipient email required')
-      end
-
-      it 'raises ArgumentError when email_address (sender) is missing' do
-        data = template_data.except(:email_address)
-        expect { described_class.new(data) }.to raise_error(ArgumentError, 'Email address required')
-      end
-
-      it 'raises ArgumentError when message is missing' do
-        data = template_data.except(:message)
-        expect { described_class.new(data) }.to raise_error(ArgumentError, 'Message required')
-      end
-
-      it 'raises ArgumentError when display_domain is missing' do
-        data = template_data.except(:display_domain)
-        expect { described_class.new(data) }.to raise_error(ArgumentError, 'Display domain required')
-      end
-    end
-  end
-
   describe 'Locale propagation' do
     describe 'default locale behavior' do
       it 'uses en as default locale for Base' do

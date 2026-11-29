@@ -87,14 +87,6 @@
     "text": "更新中...",
     "source_hash": "0a4e0b71"
   },
-  "web.account.timezone": {
-    "text": "タイムゾーン",
-    "source_hash": "4ceca1d5"
-  },
-  "web.account.customer_id": {
-    "text": "顧客ID",
-    "source_hash": "62566c64"
-  },
   "web.account.account_id_customerid": {
     "text": "アカウントID",
     "source_hash": "919bb4cb"

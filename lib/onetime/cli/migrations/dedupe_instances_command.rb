@@ -90,7 +90,6 @@ module Onetime
           ['CustomDomain.instances',          Onetime::CustomDomain.instances.dbkey],
           ['Receipt.instances',               Onetime::Receipt.instances.dbkey],
           ['Secret.instances',                Onetime::Secret.instances.dbkey],
-          ['Feedback.instances',              Onetime::Feedback.instances.dbkey],
           ['OrganizationMembership.instances', Onetime::OrganizationMembership.instances.dbkey],
           ['Receipt.expiration_timeline', Onetime::Receipt.expiration_timeline.dbkey],
         ]
@@ -285,7 +284,7 @@ module Onetime
 
           Models scanned:
             Customer, Organization, CustomDomain, Receipt, Secret,
-            Feedback, OrganizationMembership (instances sorted sets)
+            OrganizationMembership (instances sorted sets)
             Receipt (expiration_timeline sorted set, warnings_sent set)
 
           Options:

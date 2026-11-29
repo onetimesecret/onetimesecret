@@ -14,7 +14,6 @@
   // must have its true-default declared here, not relied on downstream.
   const props = withDefaults(defineProps<LayoutProps>(), {
     displayHeader: true,
-    displayFeedback: true,
     displayFooterLinks: true,
     displayMasthead: true,
     displayNavigation: true,

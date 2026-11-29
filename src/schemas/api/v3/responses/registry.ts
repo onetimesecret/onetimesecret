@@ -30,7 +30,6 @@ import {
   imagePropsResponseSchema,
   jurisdictionResponseSchema,
 } from './domains';
-import { feedbackResponseSchema } from './feedback';
 import {
   supportedLocalesResponseSchema,
   systemStatusResponseSchema,
@@ -85,9 +84,6 @@ export const responseSchemas = {
   systemStatus: systemStatusResponseSchema,
   systemVersion: systemVersionResponseSchema,
   supportedLocales: supportedLocalesResponseSchema,
-
-  // Feedback
-  feedback: feedbackResponseSchema,
 
   // Bearer tokens (POST /api/v3/token)
   bearerToken: bearerTokenResponseSchema,

@@ -226,7 +226,6 @@ redis:
     customer: 0
     metadata: 0
     secret: 0
-    feedback: 0
 
 # When disabled, email delivery falls back to synchronous mode.
 jobs:

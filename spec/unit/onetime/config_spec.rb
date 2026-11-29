@@ -750,6 +750,62 @@ RSpec.describe Onetime::Config do
       end
     end
 
+    context 'soft deprecations (severity: :warn) for the removed feedback feature' do
+      # The end-user feedback feature was removed along with its settings. A
+      # leftover env var or config.yaml key must log a hint and never refuse
+      # boot, even under the default strict policy.
+      def stub_env(env)
+        removed = %w[
+          FEEDBACK_TO_EMAIL VALKEY_DBS_FEEDBACK REDIS_DBS_FEEDBACK
+          WORKSPACE_FEEDBACK_URL WORKSPACE_FEEDBACK_ENABLED
+        ]
+        base    = ENV.to_h.reject { |k, _| removed.include?(k) }
+        stub_const('ENV', base.merge(env))
+      end
+
+      def build_config
+        {
+          'site' => { 'secret' => 'test-secret' },
+          'mail' => { 'truemail' => {} },
+        }
+      end
+
+      {
+        'FEEDBACK_TO_EMAIL' => 'staff@example.com',
+        'VALKEY_DBS_FEEDBACK' => '3',
+        'REDIS_DBS_FEEDBACK' => '3',
+        'WORKSPACE_FEEDBACK_URL' => '/feedback',
+        'WORKSPACE_FEEDBACK_ENABLED' => 'false',
+      }.each do |name, value|
+        it "logs #{name} under strict mode (default) and boot continues" do
+          stub_env(name => value)
+
+          expect(OT).to receive(:le).with(/CONFIG DEPRECATION:.*#{name}.*is ignored/m)
+
+          expect {
+            described_class.after_load(build_config)
+          }.not_to raise_error
+        end
+      end
+
+      it 'logs leftover emailer.feedback_to and redis.dbs.feedback keys without raising' do
+        # check_deprecations directly: the config-path branch, with an old
+        # config.yaml's keys and the default strict policy.
+        stub_env({})
+        conf = {
+          'emailer' => { 'feedback_to' => 'staff@example.com' },
+          'redis' => { 'dbs' => { 'feedback' => 0 } },
+        }
+
+        expect(OT).to receive(:le).with(/CONFIG DEPRECATION:.*emailer\.feedback_to/m)
+        expect(OT).to receive(:le).with(/CONFIG DEPRECATION:.*redis\.dbs\.feedback/m)
+
+        expect {
+          described_class.check_deprecations(conf)
+        }.not_to raise_error
+      end
+    end
+
     context 'site configuration validation' do
       it 'uses default values when site has minimal config' do
         raw_config = {

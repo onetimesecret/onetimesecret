@@ -41,12 +41,16 @@ Onetime::CLI::Email::AVAILABLE_TEMPLATES.frozen?
 ## AVAILABLE_TEMPLATES contains all expected symbols
 expected = %i[
   secret_link welcome password_request incoming_secret
-  feedback_email secret_revealed expiration_warning
+  secret_revealed expiration_warning
   organization_invitation email_change_confirmation
   email_change_requested email_changed
 ]
 (expected - Onetime::CLI::Email::AVAILABLE_TEMPLATES).empty?
 #=> true
+
+## AVAILABLE_TEMPLATES no longer lists the removed feedback_email template
+Onetime::CLI::Email::AVAILABLE_TEMPLATES.include?(:feedback_email)
+#=> false
 
 ## parse_and_merge_data parses JSON and symbolizes keys
 result = @cmd.send(:parse_and_merge_data, '{"name":"test"}', 'user@example.com')

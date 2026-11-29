@@ -539,14 +539,6 @@
     "text": "사용자 지정 도메인 및 브랜딩 관리",
     "source_hash": "808ee2cb"
   },
-  "web.colonel.feedback.send_feedback": {
-    "text": "의견 보내기",
-    "source_hash": "8235980b"
-  },
-  "web.colonel.feedback.sending_ellipses": {
-    "text": "전송 중...",
-    "source_hash": "286a3af7"
-  },
   "web.colonel.titles.index": {
     "text": "관리",
     "source_hash": "4b42c669"
@@ -586,10 +578,6 @@
   "web.colonel.titles.redis": {
     "text": "Redis",
     "source_hash": "a7f64157"
-  },
-  "web.colonel.feedback.when_you_submit_feedback_well_see": {
-    "text": "의견을 제출하시면 다음 정보를 확인할 수 있습니다:",
-    "source_hash": "fe77172e"
   },
   "web.colonel.previewPlanMode": {
     "text": "요금제 미리보기 모드",

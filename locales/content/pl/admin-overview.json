@@ -3,34 +3,6 @@
     "text": "Spróbuj ponownie",
     "source_hash": "942087cc"
   },
-  "web.admin.overview.feedback.title": {
-    "text": "Opinie użytkowników",
-    "source_hash": "cb7b24c6"
-  },
-  "web.admin.overview.feedback.total": {
-    "text": "W ciągu ostatnich 30 dni: {count}",
-    "source_hash": "b6b9147c"
-  },
-  "web.admin.overview.feedback.today": {
-    "text": "Dzisiaj",
-    "source_hash": "2b065c7c"
-  },
-  "web.admin.overview.feedback.yesterday": {
-    "text": "Wczoraj",
-    "source_hash": "56618125"
-  },
-  "web.admin.overview.feedback.older": {
-    "text": "Starsze",
-    "source_hash": "03281c88"
-  },
-  "web.admin.overview.feedback.empty": {
-    "text": "Brak opinii w tym okresie",
-    "source_hash": "e09d594d"
-  },
-  "web.admin.overview.feedback.loadError": {
-    "text": "Nie można załadować opinii.",
-    "source_hash": "4011c408"
-  },
   "web.admin.overview.stats.heading": {
     "text": "Statystyki platformy",
     "source_hash": "77728e4d"

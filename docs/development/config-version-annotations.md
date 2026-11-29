@@ -292,7 +292,7 @@ File names below are relative to `tools/envref/src/envref/`.
   narrower one.** `YAML_DECL_RE` — in `sh/check-config-versions.sh` and copied
   into `sh/resolve-unreleased-versions.sh` — accepts a sequence-entry line through
   its optional `(- )?`. So rule 3 will validate a marker written on
-  `- text: Feedback`, and the release resolver will rewrite an `unreleased`
+  `- text: Contact`, and the release resolver will rewrite an `unreleased`
   there into a concrete version. But `extract_yaml_sites` drops sequence
   subtrees by design, so that line never becomes a record, and rule 2 is fed
   only from records: the concrete marker it just produced can never be frozen.

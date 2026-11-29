@@ -64,7 +64,7 @@ module Onetime
         end
 
         def support_path
-          '/feedback?reason=email_change_unauthorized'
+          '/support'
         end
 
         def baseuri

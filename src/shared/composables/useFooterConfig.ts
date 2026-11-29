@@ -46,7 +46,7 @@ export interface FooterAnchorOptions {
  *
  * WHY this exists: that bar is a two-ended flex row — `justify-between` with
  * the version/attribution cell on one end and the toggle cluster (region,
- * theme, language, feedback) on the other. It only reads as a bar when BOTH
+ * theme, language) on the other. It only reads as a bar when BOTH
  * ends are occupied. Its two possible left-hand occupants are now each
  * conditional and frequently both off at once:
  *

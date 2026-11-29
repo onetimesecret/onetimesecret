@@ -384,18 +384,6 @@
     "text": "Po wielu nieudanych próbach logowania konta są tymczasowo blokowane ze względów bezpieczeństwa. Poczekaj 15 minut i spróbuj ponownie lub użyj Magicznego linku, aby się zalogować.",
     "source_hash": "4b2cf891"
   },
-  "web.help.still_need_help": {
-    "text": "Nadal potrzebujesz pomocy?",
-    "source_hash": "5ff7d19e"
-  },
-  "web.help.contact_us_description": {
-    "text": "Jeśli nadal masz problemy, chętnie pomożemy. Wyślij nam wiadomość, a odpowiemy najszybciej jak to możliwe.",
-    "source_hash": "d97c90fe"
-  },
-  "web.help.contact_support": {
-    "text": "Skontaktuj się z pomocą techniczną",
-    "source_hash": "f8d47b82"
-  },
   "web.auth.account.sso_linked": {
     "text": "Konto SSO",
     "source_hash": "b8f4c728"

@@ -33,6 +33,14 @@ describe('emailerShape — SMTP defaults and bounds', () => {
     expect(result.port).toBe(587);
   });
 
+  it('tolerates a leftover feedback_to key from older configs', () => {
+    // emailer.feedback_to was removed with the feedback feature; an old
+    // config file that still sets it must keep validating.
+    const result = emailerShape.safeParse({ feedback_to: 'staff@example.com' });
+    expect(result.success).toBe(true);
+    expect(result.data).not.toHaveProperty('feedback_to');
+  });
+
   it.each([
     ['zero', 0],
     ['negative', -25],

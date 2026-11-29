@@ -688,16 +688,8 @@
     "source_hash": "9191d915"
   },
   "web.organizations.default_org_delete_notice_before": {
-    "text": "Đây là tổ chức mặc định của bạn và không thể bị xóa khỏi bảng điều khiển. Để xóa nó, vui lòng liên hệ qua",
+    "text": "Đây là tổ chức mặc định của bạn và không thể bị xóa khỏi bảng điều khiển.",
     "source_hash": "e203607d"
-  },
-  "web.organizations.default_org_delete_notice_link": {
-    "text": "biểu mẫu phản hồi",
-    "source_hash": "94645a9e"
-  },
-  "web.organizations.default_org_delete_notice_after": {
-    "text": ".",
-    "source_hash": "cdb4ee2a"
   },
   "web.organizations.leave_organization": {
     "text": "Rời khỏi tổ chức này",

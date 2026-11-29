@@ -66,10 +66,6 @@ describe('BaseLayout', () => {
         type: Boolean,
         default: true,
       },
-      displayFeedback: {
-        type: Boolean,
-        default: true,
-      },
       displayVersion: {
         type: Boolean,
         default: true,
@@ -304,12 +300,6 @@ describe('BaseLayout', () => {
       wrapper = mountComponent({ displayFooterLinks: false });
 
       expect(wrapper.vm.$props.displayFooterLinks).toBe(false);
-    });
-
-    it('accepts displayFeedback prop', () => {
-      wrapper = mountComponent({ displayFeedback: false });
-
-      expect(wrapper.vm.$props.displayFeedback).toBe(false);
     });
 
     it('accepts displayVersion prop', () => {

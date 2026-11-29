@@ -47,10 +47,6 @@
     "text": "Juraj",
     "source_hash": "0a410c78"
   },
-  "web.feedback.when_you_submit_feedback_well_see": {
-    "text": "Kiam vi sendos rimarkojn, ni vidos:",
-    "source_hash": "fe77172e"
-  },
   "web.footer.read_our_privacy_policy": {
     "text": "Legu nian privatec-politikon",
     "source_hash": "eb443229"
@@ -119,26 +115,6 @@
     "text": "Organizoj",
     "source_hash": "2730183d"
   },
-  "web.site.website_version": {
-    "text": "Reteja versio",
-    "source_hash": "4d4a570f"
-  },
-  "web.meta.were_making_onetime_secret_available_in_multiple": {
-    "text": "Ni igas {onetime-secret} disponebla en pluraj lingvoj. Ĉar tio estas nova funkcio, vi eble renkontos tradukerarojn aŭ mallertan frazadon. Via reago helpas nin pliboniĝi - se vi rimarkas iujn problemojn, bonvolu {send-feedback}",
-    "source_hash": "3b482d7f"
-  },
-  "web.meta.translations_are_new_spotted_an_error": {
-    "text": "La tradukoj estas novaj. Ĉu vi rimarkis eraron? {send-feedback}",
-    "source_hash": "31eca08d"
-  },
-  "web.meta.we_recently_added_translations": {
-    "text": "Ni lastatempe aldonis tradukojn. Ĉu vi rimarkis eraron? {send-feedback}",
-    "source_hash": "6e2455c1"
-  },
-  "web.meta.privacy_and_security_should_be_accessible": {
-    "text": "Privateco kaj sekureco devus esti alireblaj por ĉiuj, sendepende de lingvo. Ni aldonas tradukojn por helpi kaj niajn uzantojn kaj iliajn mesaĝricevantojn pli bone kompreni kiel sekure uzi kaj aliri sekurajn mesaĝojn kaj ligilojn. Ĉar tio estas nova funkcio, vi eble renkontos kelkajn tradukerarojn aŭ neklarajn instrukciojn. Por helpi nin plibonigi la klarecon kaj precizecon de niaj tradukoj, precipe por kritika sekureco-rilata enhavo, bonvolu {send-feedback} se vi rimarkas iujn problemojn",
-    "source_hash": "1b8bb38f"
-  },
   "web.help.learn_more": {
     "text": "Lernu pli",
     "source_hash": "1445799c"
@@ -190,10 +166,6 @@
   "web.layout.toggle_dark_mode": {
     "text": "Baskuligi malhelan reĝimon",
     "source_hash": "ffe32a00"
-  },
-  "web.layout.provide_feedback": {
-    "text": "Doni retrosciigon",
-    "source_hash": "a70766ae"
   },
   "web.layout.company_logo": {
     "text": "Kompania emblemo",

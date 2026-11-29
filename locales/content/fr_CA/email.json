@@ -284,41 +284,6 @@
     "renderer": "erb",
     "source_hash": "bd0a9bee"
   },
-  "email.feedback_email.subject": {
-    "text": "Commentaires du %{date} via %{display_domain} (%{strategy})",
-    "renderer": "erb",
-    "source_hash": "f7498c8b"
-  },
-  "email.feedback_email.title": {
-    "text": "Commentaires d'utilisateur",
-    "renderer": "erb",
-    "source_hash": "47296999"
-  },
-  "email.feedback_email.from_label": {
-    "text": "De :",
-    "renderer": "erb",
-    "source_hash": "dc45d36f"
-  },
-  "email.feedback_email.domain_label": {
-    "text": "Domaine :",
-    "renderer": "erb",
-    "source_hash": "a4c7de06"
-  },
-  "email.feedback_email.strategy_label": {
-    "text": "Stratégie :",
-    "renderer": "erb",
-    "source_hash": "8132ec6b"
-  },
-  "email.feedback_email.message_label": {
-    "text": "Message :",
-    "renderer": "erb",
-    "source_hash": "f5394f72"
-  },
-  "email.feedback_email.signature": {
-    "text": "L'équipe de soutien d'Onetime Secret",
-    "renderer": "erb",
-    "source_hash": "f6a6c90f"
-  },
   "email.organization_invitation.subject": {
     "text": "Vous avez été invité à rejoindre %{organization_name}",
     "renderer": "erb",
@@ -808,18 +773,6 @@
   "email.expiration_warning.footer_note": {
     "text": "Vous recevez ce message parce qu'un secret que vous avez créé sur %{product_name} est sur le point d'expirer.",
     "source_hash": "920779e4"
-  },
-  "email.feedback_email.user_id_label": {
-    "text": "Utilisateur :",
-    "source_hash": "93d6b3e9"
-  },
-  "email.feedback_email.timezone_label": {
-    "text": "Fuseau horaire :",
-    "source_hash": "39651ebf"
-  },
-  "email.feedback_email.version_label": {
-    "text": "Version :",
-    "source_hash": "4c5726ee"
   },
   "email.incoming_secret.footer_note": {
     "text": "Vous recevez ce message parce que quelqu'un a utilisé %{product_name} pour vous envoyer un secret. Si vous ne vous y attendiez pas, vous pouvez ignorer ce courriel en toute sécurité.",

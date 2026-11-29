@@ -24,7 +24,14 @@ describe('redisDbsShape — db number defaults and bounds', () => {
     expect(result.customer).toBe(0);
     expect(result.metadata).toBe(0);
     expect(result.secret).toBe(0);
-    expect(result.feedback).toBe(0);
+    expect(result).not.toHaveProperty('feedback');
+  });
+
+  it('tolerates a leftover feedback db key from older configs', () => {
+    // redis.dbs.feedback was removed with the feedback feature; existing
+    // config files may still carry it and must keep validating.
+    const result = redisDbsShape.safeParse({ secret: 2, feedback: 3 });
+    expect(result.success).toBe(true);
   });
 
   it.each([

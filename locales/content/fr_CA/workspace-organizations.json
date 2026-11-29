@@ -876,16 +876,8 @@
     "source_hash": "9191d915"
   },
   "web.organizations.default_org_delete_notice_before": {
-    "text": "Il s'agit de votre organisation par défaut et elle ne peut pas être supprimée depuis le compte. Pour la supprimer, veuillez nous contacter via le",
+    "text": "Il s'agit de votre organisation par défaut et elle ne peut pas être supprimée depuis le compte.",
     "source_hash": "e203607d"
-  },
-  "web.organizations.default_org_delete_notice_link": {
-    "text": "formulaire de commentaires",
-    "source_hash": "94645a9e"
-  },
-  "web.organizations.default_org_delete_notice_after": {
-    "text": ".",
-    "source_hash": "cdb4ee2a"
   },
   "web.organizations.leave_organization": {
     "text": "Quitter cette organisation",

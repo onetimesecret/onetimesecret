@@ -336,8 +336,7 @@ module Onetime
 
           # Bare host label naming the domain this message is about. Prefers
           # an explicit per-message display_domain (account/system emails
-          # inject it for subjects and body copy; feedback_email reports the
-          # domain feedback was submitted from), then falls back to
+          # inject it for subjects and body copy), then falls back to
           # brand_host so domain-bound messages label the domain they
           # concern. Not a link: templates build URLs from brand_baseuri.
           # @return [String]

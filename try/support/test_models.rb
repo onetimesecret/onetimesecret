@@ -27,6 +27,5 @@ CustomDomain = TestVersion::CustomDomain
 Receipt = TestVersion::Receipt
 Metadata = Receipt # Legacy alias for backward compatibility
 Secret = TestVersion::Secret
-Feedback = TestVersion::Feedback
 ColonelAuditEvent = TestVersion::ColonelAuditEvent
 Organization = TestVersion::Organization

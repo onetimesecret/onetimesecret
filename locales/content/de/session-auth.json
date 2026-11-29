@@ -384,18 +384,6 @@
     "text": "Nach mehreren fehlgeschlagenen Anmeldeversuchen werden Konten aus Sicherheitsgründen vorübergehend gesperrt. Warte 15 Minuten und versuche es erneut, oder verwende Magic-Link zur Anmeldung.",
     "source_hash": "4b2cf891"
   },
-  "web.help.still_need_help": {
-    "text": "Brauchst du noch Hilfe?",
-    "source_hash": "5ff7d19e"
-  },
-  "web.help.contact_us_description": {
-    "text": "Wenn du immer noch Probleme hast, sind wir für dich da. Schreib uns eine Nachricht und wir melden uns so schnell wie möglich bei dir.",
-    "source_hash": "d97c90fe"
-  },
-  "web.help.contact_support": {
-    "text": "Support kontaktieren",
-    "source_hash": "f8d47b82"
-  },
   "web.auth.account.sso_linked": {
     "text": "SSO-Konto",
     "source_hash": "b8f4c728"

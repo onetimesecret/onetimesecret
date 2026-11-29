@@ -688,16 +688,8 @@
     "source_hash": "9191d915"
   },
   "web.organizations.default_org_delete_notice_before": {
-    "text": "هذه هي مؤسستك الافتراضية ولا يمكن إزالتها من لوحة التحكم. لحذفها، يرجى التواصل من خلال",
+    "text": "هذه هي مؤسستك الافتراضية ولا يمكن إزالتها من لوحة التحكم.",
     "source_hash": "e203607d"
-  },
-  "web.organizations.default_org_delete_notice_link": {
-    "text": "نموذج الملاحظات",
-    "source_hash": "94645a9e"
-  },
-  "web.organizations.default_org_delete_notice_after": {
-    "text": ".",
-    "source_hash": "cdb4ee2a"
   },
   "web.organizations.leave_organization": {
     "text": "مغادرة هذه المؤسسة",

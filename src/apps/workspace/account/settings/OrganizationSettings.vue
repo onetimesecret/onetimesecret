@@ -1344,11 +1344,6 @@
               </h3>
               <p class="mt-1">
                 {{ t('web.organizations.default_org_delete_notice_before') }}
-                <router-link
-                  to="/feedback"
-                  class="font-medium text-brand-600 hover:text-brand-500 dark:text-brand-400 dark:hover:text-brand-300">
-                  {{ t('web.organizations.default_org_delete_notice_link') }} </router-link
-                >{{ t('web.organizations.default_org_delete_notice_after') }}
               </p>
             </div>
           </div>

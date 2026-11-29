@@ -5,7 +5,6 @@ import { useI18n } from 'vue-i18n';
 import BasicFormAlerts from '@/shared/components/forms/BasicFormAlerts.vue';
 import PlanCardSkeleton from '@/shared/components/billing/PlanCardSkeleton.vue';
 import BillingLayout from '@/shared/components/layout/BillingLayout.vue';
-import FeedbackToggle from '@/shared/components/ui/FeedbackToggle.vue';
 import OIcon from '@/shared/components/icons/OIcon.vue';
 import PlanCard from '@/shared/components/billing/PlanCard.vue';
 import PlanChangeModal from './PlanChangeModal.vue';
@@ -751,19 +750,6 @@ aria-live="polite">
           class="text-sm text-gray-500 underline decoration-gray-300 underline-offset-2 hover:text-gray-700 hover:decoration-gray-400 dark:text-gray-400 dark:decoration-gray-600 dark:hover:text-gray-300 dark:hover:decoration-gray-500">
           {{ t('web.billing.cancel.link_text') }}
         </button>
-      </div>
-
-      <!-- Custom Needs -->
-      <div class="rounded-lg border border-gray-200/60 bg-gray-50/60 p-8 text-center shadow-sm backdrop-blur-sm dark:border-gray-700/60 dark:bg-gray-900/50">
-        <h3 class="text-lg font-medium text-gray-600 dark:text-gray-300">
-          {{ t('web.billing.plans.custom_needs_title') }}
-        </h3>
-        <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
-          {{ t('web.billing.plans.custom_needs_description') }}
-        </p>
-        <div class="mt-4 flex justify-center">
-          <FeedbackToggle />
-        </div>
       </div>
     </div>
 

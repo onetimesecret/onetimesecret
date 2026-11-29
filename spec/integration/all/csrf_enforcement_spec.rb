@@ -389,9 +389,9 @@ RSpec.describe 'CSRF Enforcement', type: :integration do
     end
 
     describe 'non-API web routes enforce CSRF' do
-      it 'POST to /feedback API route bypasses CSRF' do
-        response = @mock_request.post('/api/v2/feedback', {
-          params: { feedback: 'test feedback' }
+      it 'POST to an /api/* route bypasses CSRF' do
+        response = @mock_request.post('/api/v3/guest/secret/conceal', {
+          params: { secret: { secret: 'test secret' } }
         })
 
         # API routes bypass CSRF, will get API-level response (not 403)

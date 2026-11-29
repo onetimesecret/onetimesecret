@@ -48,5 +48,5 @@ Want to fix it yourself? Start with [CONTRIBUTING.md](CONTRIBUTING.md) —
 ## Hosted service
 
 For questions about the hosted service at
-[onetimesecret.com](https://onetimesecret.com), use the feedback form on the
+[onetimesecret.com](https://onetimesecret.com), use the Contact link on the
 site itself.

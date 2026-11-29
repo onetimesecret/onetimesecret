@@ -55,9 +55,9 @@ call_private(:batch_size, 'phantom_cleanup')
 call_private(:sample_size, 'data_audit')
 #=> 100
 
-## INSTANCE_MODELS has 7 entries
+## INSTANCE_MODELS has 6 entries
 @job::INSTANCE_MODELS.size
-#=> 7
+#=> 6
 
 ## INSTANCE_MODELS first entry is Customer
 @job::INSTANCE_MODELS[0][0]

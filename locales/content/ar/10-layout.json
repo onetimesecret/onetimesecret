@@ -47,10 +47,6 @@
     "text": "القانونية",
     "source_hash": "0a410c78"
   },
-  "web.feedback.when_you_submit_feedback_well_see": {
-    "text": "عند إرسال ملاحظاتك، سنرى:",
-    "source_hash": "fe77172e"
-  },
   "web.footer.read_our_privacy_policy": {
     "text": "اقرأ سياسة الخصوصية لدينا",
     "source_hash": "eb443229"
@@ -119,26 +115,6 @@
     "text": "المؤسسات",
     "source_hash": "2730183d"
   },
-  "web.site.website_version": {
-    "text": "إصدار الموقع",
-    "source_hash": "4d4a570f"
-  },
-  "web.meta.were_making_onetime_secret_available_in_multiple": {
-    "text": "نجعل {onetime-secret} متاحاً بلغات متعددة. نظراً لأن هذه ميزة جديدة، قد تواجه أخطاء في الترجمة أو صياغة محرجة. ملاحظاتك تساعدنا على التحسين - إذا لاحظت أي مشاكل، يرجى {send-feedback}",
-    "source_hash": "3b482d7f"
-  },
-  "web.meta.translations_are_new_spotted_an_error": {
-    "text": "الترجمات جديدة. لاحظت خطأ؟ {send-feedback}",
-    "source_hash": "31eca08d"
-  },
-  "web.meta.we_recently_added_translations": {
-    "text": "أضفنا الترجمات مؤخراً. لاحظت خطأً؟ {send-feedback}",
-    "source_hash": "6e2455c1"
-  },
-  "web.meta.privacy_and_security_should_be_accessible": {
-    "text": "يجب أن تكون الخصوصية والأمان متاحين للجميع، بغض النظر عن اللغة. نضيف ترجمات لمساعدة مستخدمينا ومستلمي رسائلهم على فهم أفضل لكيفية استخدام والوصول بأمان إلى الرسائل والروابط الآمنة. نظراً لأن هذه ميزة جديدة، قد تواجه بعض أخطاء الترجمة أو تعليمات غير واضحة. لمساعدتنا في تحسين وضوح ودقة ترجماتنا، خاصة للمحتوى الحساس أمنياً، يرجى {send-feedback} إذا لاحظت أي مشاكل",
-    "source_hash": "1b8bb38f"
-  },
   "web.help.learn_more": {
     "text": "اعرف المزيد",
     "source_hash": "1445799c"
@@ -190,10 +166,6 @@
   "web.layout.toggle_dark_mode": {
     "text": "تبديل الوضع الداكن",
     "source_hash": "ffe32a00"
-  },
-  "web.layout.provide_feedback": {
-    "text": "تقديم ملاحظات",
-    "source_hash": "a70766ae"
   },
   "web.layout.company_logo": {
     "text": "شعار الشركة",

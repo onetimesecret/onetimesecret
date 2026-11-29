@@ -43,7 +43,6 @@
   import BaseLayout from '@/shared/layouts/BaseLayout.vue';
 
   const props = withDefaults(defineProps<ImprovedLayoutProps>(), {
-    displayFeedback: true,
     displayFooterLinks: true,
     displayMasthead: true,
     displayNavigation: true,

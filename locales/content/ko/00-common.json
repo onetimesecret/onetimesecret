@@ -288,14 +288,6 @@
     "text": "뒤로",
     "source_hash": "76900f1b"
   },
-  "web.COMMON.feedback_text": {
-    "text": "생각, 아이디어 또는 경험을 공유해 주세요...",
-    "source_hash": "6bd0351a"
-  },
-  "web.COMMON.button_send_feedback": {
-    "text": "의견 보내기",
-    "source_hash": "84195de9"
-  },
   "web.COMMON.verification_sent_to": {
     "text": "인증 이메일이 다음 주소로 발송되었습니다:",
     "source_hash": "62da29c0"
@@ -460,10 +452,6 @@
     "text": "ESC를 눌러 닫기",
     "source_hash": "5aa83883"
   },
-  "web.COMMON.enter": {
-    "text": "Enter",
-    "source_hash": "dc8659db"
-  },
   "web.COMMON.important": {
     "text": "중요",
     "source_hash": "ddca9a57"
@@ -563,18 +551,6 @@
   "web.COMMON.min_width_1024px": {
     "text": "(min-width: 1024px)",
     "source_hash": "c8a306d0"
-  },
-  "web.COMMON.ctrl_enter": {
-    "text": "Ctrl + Enter",
-    "source_hash": "78192e6e"
-  },
-  "web.COMMON.enter_0": {
-    "text": "⌘ + Enter",
-    "source_hash": "558acbab"
-  },
-  "web.COMMON.mac": {
-    "text": "Mac",
-    "source_hash": "8b3795aa"
   },
   "web.COMMON.email_address_copied_to_clipboard": {
     "text": "이메일 주소가 클립보드에 복사되었습니다!",
@@ -811,14 +787,6 @@
   "web.LABELS.passphrase_protected": {
     "text": "접근 문구로 보호됨",
     "source_hash": "a52b9edf"
-  },
-  "web.LABELS.feedback_received": {
-    "text": "의견을 받았습니다.",
-    "source_hash": "3fa595ef"
-  },
-  "web.LABELS.sending_ellipses": {
-    "text": "전송 중...",
-    "source_hash": "286a3af7"
   },
   "web.LABELS.title_recent_secrets": {
     "text": "최근 비밀 메시지",
@@ -1092,10 +1060,6 @@
   "web.TITLES.incoming": {
     "text": "수신 비밀 메시지",
     "source_hash": "883dbca9"
-  },
-  "web.TITLES.feedback": {
-    "text": "의견",
-    "source_hash": "aac77df3"
   },
   "web.TITLES.help": {
     "text": "도움말",

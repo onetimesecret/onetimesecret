@@ -566,7 +566,7 @@ test.describe('Navigation Integration', () => {
     await expect(page).toHaveURL('/signin');
   });
 
-  test('custom needs section has feedback toggle', async ({ page }) => {
+  test('custom needs section is shown without a feedback control', async ({ page }) => {
     await page.goto('/pricing');
     await waitForPricingPageLoad(page);
 
@@ -574,9 +574,8 @@ test.describe('Navigation Integration', () => {
     const customNeedsSection = page.locator('text=/custom needs|enterprise/i').first();
     await expect(customNeedsSection).toBeVisible();
 
-    // Feedback toggle may or may not be visible depending on config
-    // Just verify the section exists
-    await expect(customNeedsSection).toBeVisible();
+    // The end-user feedback form was removed; no control opens it.
+    await expect(page.getByRole('button', { name: /feedback/i })).toHaveCount(0);
   });
 });
 

@@ -688,16 +688,8 @@
     "source_hash": "9191d915"
   },
   "web.organizations.default_org_delete_notice_before": {
-    "text": "Αυτός είναι ο προεπιλεγμένος οργανισμός σας και δεν μπορεί να καταργηθεί από τον πίνακα ελέγχου. Για να τον διαγράψετε, επικοινωνήστε μέσω της",
+    "text": "Αυτός είναι ο προεπιλεγμένος οργανισμός σας και δεν μπορεί να καταργηθεί από τον πίνακα ελέγχου.",
     "source_hash": "e203607d"
-  },
-  "web.organizations.default_org_delete_notice_link": {
-    "text": "φόρμας σχολίων",
-    "source_hash": "94645a9e"
-  },
-  "web.organizations.default_org_delete_notice_after": {
-    "text": ".",
-    "source_hash": "cdb4ee2a"
   },
   "web.organizations.leave_organization": {
     "text": "Αποχώρηση από αυτόν τον οργανισμό",
