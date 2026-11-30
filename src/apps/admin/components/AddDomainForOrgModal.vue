@@ -12,10 +12,13 @@
    * Attach-a-domain modal for the admin console.
    *
    * A plain domain field plus a READ-ONLY badge of the deployment's custom-domain
-   * validation strategy. Validation strategy is install-level config
-   * (`features.domains.validation_strategy` on the bootstrap payload), not a
-   * per-domain choice — so it is shown for context, never selected here. The
-   * parent owns the create mutation (`POST /api/colonel/domains`) and passes
+   * validation strategy (`features.domains.validation_strategy` on the bootstrap
+   * payload). It is shown for context, never selected here: a new record follows
+   * the install strategy. A name that matches an orphaned record adopts that
+   * record, which keeps any strategy of its own (ADR-015), so on installs that
+   * honor per-domain strategies the badge says so. The modal cannot know which
+   * case applies until the server answers; the parent reports an adopted
+   * record's own strategy after creation. The parent owns the create mutation (`POST /api/colonel/domains`) and passes
    * `loading` / `error` back in; this component only collects + validates input
    * and emits `submit`.
    */
@@ -47,6 +50,15 @@
       | undefined;
     return domains?.validation_strategy || 'passthrough';
   });
+
+  /**
+   * Per-domain strategies (ADR-015) are honored only when the install strategy
+   * is one of these, so only then can an adopted record bring its own.
+   */
+  const OVERRIDABLE_STRATEGIES = ['approximated', 'caddy_on_demand'];
+  const adoptionMayKeepStrategy = computed(() =>
+    OVERRIDABLE_STRATEGIES.includes(strategy.value)
+  );
 
   /** Friendly one-liner for the active strategy. Unknown values fall back. */
   const strategyDescription = computed(() => {
@@ -137,6 +149,12 @@
             </p>
           </div>
         </div>
+        <p
+          v-if="adoptionMayKeepStrategy"
+          class="mt-1 text-xs text-gray-500 dark:text-gray-400"
+          data-testid="strategy-adoption-note">
+          {{ t('web.admin.domains.addDomain.strategyAdoptionNote') }}
+        </p>
       </div>
 
       <!-- Error -->
