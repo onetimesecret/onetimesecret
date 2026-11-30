@@ -140,12 +140,27 @@ Security
   account and applies nothing; such an account needs
   ``bin/ots customers verify EMAIL``. Microsoft Entra's
   ``xms_edov: false`` withholds verification, and ``xms_edov: true`` is
-  domain-owner verification only, never mailbox proof. **Before
-  deploying,** run ``bin/ots customers doctor --all``: a colonel, admin or
-  staff account without mailbox proof loses the role until
-  ``bin/ots customers verify EMAIL`` or Colonel verifies it. Export
-  ``AUTHENTICATION_MODE`` in every process that runs billing or customer
-  repair; without it a subscription stays pending and
+  domain-owner verification only, never mailbox proof. A colonel, admin
+  or staff account without mailbox proof loses the role on upgrade until
+  ``bin/ots customers verify EMAIL`` or Colonel verifies it. The optional
+  ``bin/ots customers doctor --all`` report in the new version lists these
+  accounts as ``system_role_without_mailbox_proof``. Run it without
+  ``--repair``: repair writes and does not fix missing mailbox proof.
+  The report works in either authentication mode after deployment.
+
+  Before deploying, run the report from the new image against live data
+  only if the one-off process's resolved auth configuration is in
+  ``simple`` mode. The role check reads customer records, so it does not
+  need the SQL auth database. Unsetting ``AUTHENTICATION_MODE`` on the host
+  is not enough: the full Compose service defaults the container to
+  ``full``, and a mounted auth configuration with a literal ``mode: full``
+  takes precedence over an environment override. In full mode, booting
+  the new image can apply SQL auth migration 015, after which the old
+  version cannot restart. If you cannot confirm effective simple mode,
+  use a disposable data copy or defer the report until after deployment.
+
+  Export ``AUTHENTICATION_MODE`` in every process that runs billing or
+  customer repair; without it a subscription stays pending and
   ``customers doctor --repair`` refuses. The full-stack compose file now
   sets it for ``worker-email`` and ``scheduler``. (#4735, #4754, #4914)
 
