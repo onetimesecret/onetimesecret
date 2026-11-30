@@ -403,6 +403,14 @@
     "text": "Skontaktuj się z działem sprzedaży",
     "source_hash": "484aa053"
   },
+  "web.billing.plans.custom_needs_title": {
+    "text": "Masz pytania lub potrzebujesz czegoś niestandardowego?",
+    "source_hash": "2f68484c"
+  },
+  "web.billing.plans.custom_needs_description": {
+    "text": "Chętnie Cię wysłuchamy. Daj nam znać, czego szukasz.",
+    "source_hash": "a6b7f407"
+  },
   "web.billing.plans.teams_limit": {
     "text": "{count} zespół | {count} zespoły | {count} zespołów",
     "source_hash": "a83641bc"

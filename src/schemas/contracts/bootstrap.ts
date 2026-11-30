@@ -231,6 +231,12 @@ export const uiInterfaceSchema = z.object({
   workspace_links: workspaceLinksConfigSchema.optional(),
   capabilities: uiCapabilitiesSchema.optional(),
   show_version: z.boolean().default(true),
+  /**
+   * Where the "custom needs" block on the pricing pages links
+   * (PRICING_CONTACT_URL). Unset or blank: the block falls back to the footer
+   * Contact link's URL (CONTACT_URL).
+   */
+  pricing_contact_url: z.string().nullish(),
   help: uiHelpSchema.optional(),
   homepage: homepageUiConfigSchema.optional(),
 });

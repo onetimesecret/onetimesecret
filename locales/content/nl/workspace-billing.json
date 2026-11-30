@@ -403,6 +403,14 @@
     "text": "Neem contact op met sales",
     "source_hash": "484aa053"
   },
+  "web.billing.plans.custom_needs_title": {
+    "text": "Heb je vragen of heb je iets op maat nodig?",
+    "source_hash": "2f68484c"
+  },
+  "web.billing.plans.custom_needs_description": {
+    "text": "We horen graag van je. Laat ons weten wat je zoekt.",
+    "source_hash": "a6b7f407"
+  },
   "web.billing.plans.teams_limit": {
     "text": "{count} team | {count} teams",
     "source_hash": "a83641bc"

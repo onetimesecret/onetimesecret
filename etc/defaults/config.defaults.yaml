@@ -226,6 +226,11 @@ site:
           url: <%= ENV['WORKSPACE_BRANDING_GUIDE_URL'] || 'https://docs.onetimesecret.com/' %>
       # Show or hide the version number in the workspace footer
       show_version: <%= ENV['FOOTER_VERSION_ENABLED'] != 'false' %>  # Since v0.25.5
+      # Where the "Have questions or need something custom?" block on the
+      # pricing page and the plan selector links. Empty by default: the block
+      # then links to the footer Contact URL (CONTACT_URL), and is hidden when
+      # that is unset too.
+      pricing_contact_url: <%= (ENV['PRICING_CONTACT_URL'] || '').to_json %>  # Since unreleased
       # Show or hide the "Need help?" modal trigger on secret pages
       help:
         enabled: <%= ENV['HELP_ENABLED'] != 'false' %>  # Since v0.25.5

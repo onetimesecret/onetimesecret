@@ -159,3 +159,20 @@ export function useContactUrl() {
 
   return { contactUrl, contactUrlIsExternal };
 }
+
+/**
+ * Where the "custom needs" block on the pricing pages links: the pricing
+ * contact URL (PRICING_CONTACT_URL, `ui.pricing_contact_url`), or the site
+ * contact URL (CONTACT_URL) when that is unset. Null when neither is set, and
+ * the block is then not rendered.
+ */
+export function usePricingContactUrl() {
+  const { ui } = storeToRefs(useBootstrapStore());
+  const { contactUrl } = useContactUrl();
+
+  const pricingContactUrl = computed(
+    (): string | null => ui.value?.pricing_contact_url?.trim() || contactUrl.value
+  );
+
+  return { pricingContactUrl };
+}

@@ -9,6 +9,7 @@
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
   import OIcon from '@/shared/components/icons/OIcon.vue';
+  import ContactLink from '@/shared/components/ui/ContactLink.vue';
   import JurisdictionToggle from '@/shared/components/ui/JurisdictionToggle.vue';
   import LanguageToggle from '@/shared/components/ui/LanguageToggle.vue';
   import FooterLinks from '@/shared/components/layout/FooterLinks.vue';
@@ -232,6 +233,10 @@
             v-if="i18n_enabled"
             :compact="true"
             max-height="max-h-dvh" />
+
+          <!-- FooterLinks above already shows Contact (Support group) when
+               the grouped links are on; one Contact link per footer. -->
+          <ContactLink v-if="!(displayFooterLinks && ui?.footer_links?.enabled)" />
         </div>
       </div>
     </div>

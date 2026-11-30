@@ -403,6 +403,14 @@
     "text": "Whakapā ki ngā Hoko",
     "source_hash": "484aa053"
   },
+  "web.billing.plans.custom_needs_title": {
+    "text": "He pātai, he hiahia ritenga rānei?",
+    "source_hash": "2f68484c"
+  },
+  "web.billing.plans.custom_needs_description": {
+    "text": "E hiahia ana mātou ki te rongo mai i a koe. Whakamōhio mai he aha tō hiahia.",
+    "source_hash": "a6b7f407"
+  },
   "web.billing.plans.teams_limit": {
     "text": "{count} rōpū | {count} ngā rōpū",
     "source_hash": "a83641bc"

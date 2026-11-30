@@ -6,6 +6,7 @@
   import BasicFormAlerts from '@/shared/components/forms/BasicFormAlerts.vue';
   import PlanCardSkeleton from '@/shared/components/billing/PlanCardSkeleton.vue';
   import PlanCard from '@/shared/components/billing/PlanCard.vue';
+  import CustomNeeds from '@/shared/components/billing/CustomNeeds.vue';
   import { classifyError } from '@/schemas/errors';
   import { BillingService, type Plan as BillingPlan } from '@/services/billing.service';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
@@ -305,6 +306,9 @@
           }}
         </p>
       </div>
+
+      <!-- Custom Needs Section -->
+      <CustomNeeds class="mt-12" />
 
       <!-- Sign in prompt for existing users -->
       <div

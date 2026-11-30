@@ -7,6 +7,7 @@ import PlanCardSkeleton from '@/shared/components/billing/PlanCardSkeleton.vue';
 import BillingLayout from '@/shared/components/layout/BillingLayout.vue';
 import OIcon from '@/shared/components/icons/OIcon.vue';
 import PlanCard from '@/shared/components/billing/PlanCard.vue';
+import CustomNeeds from '@/shared/components/billing/CustomNeeds.vue';
 import PlanChangeModal from './PlanChangeModal.vue';
 import CancelSubscriptionModal from './CancelSubscriptionModal.vue';
 import CurrencyMigrationModal from './CurrencyMigrationModal.vue';
@@ -751,6 +752,9 @@ aria-live="polite">
           {{ t('web.billing.cancel.link_text') }}
         </button>
       </div>
+
+      <!-- Custom Needs -->
+      <CustomNeeds heading-tag="h3" />
     </div>
 
     <!-- Plan Change Modal (for existing subscribers) -->

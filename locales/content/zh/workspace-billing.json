@@ -403,6 +403,14 @@
     "text": "联系销售",
     "source_hash": "484aa053"
   },
+  "web.billing.plans.custom_needs_title": {
+    "text": "有问题或需要定制方案？",
+    "source_hash": "2f68484c"
+  },
+  "web.billing.plans.custom_needs_description": {
+    "text": "我们很乐意听取您的意见。告诉我们您的需求。",
+    "source_hash": "a6b7f407"
+  },
   "web.billing.plans.teams_limit": {
     "text": "{count} 个团队 | {count} 个团队",
     "source_hash": "a83641bc"

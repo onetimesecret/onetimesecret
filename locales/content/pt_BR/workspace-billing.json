@@ -403,6 +403,14 @@
     "text": "Falar com Vendas",
     "source_hash": "484aa053"
   },
+  "web.billing.plans.custom_needs_title": {
+    "text": "Tem dúvidas ou precisa de algo personalizado?",
+    "source_hash": "2f68484c"
+  },
+  "web.billing.plans.custom_needs_description": {
+    "text": "Adoraríamos ouvir você. Nos conte o que você está procurando.",
+    "source_hash": "a6b7f407"
+  },
   "web.billing.plans.teams_limit": {
     "text": "{count} equipe | {count} equipes",
     "source_hash": "a83641bc"
