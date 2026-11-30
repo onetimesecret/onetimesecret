@@ -162,7 +162,11 @@ export function useDnsWidget(options: UseDnsWidgetOptions) {
    */
   const fetchToken = async (): Promise<DnsWidgetTokenResponse | null> => {
     try {
-      const response = await $api.get<DnsWidgetTokenResponse>('/api/domains/dns-widget/token');
+      // The domain lets the server answer for the strategy that serves it,
+      // which can differ from the install's (per-domain strategy, ADR-015).
+      const response = await $api.get<DnsWidgetTokenResponse>('/api/domains/dns-widget/token', {
+        params: options.domain ? { domain: options.domain } : undefined,
+      });
       return response.data;
     } catch (err) {
       console.error('[useDnsWidget] Failed to fetch token:', err);

@@ -18,9 +18,15 @@ module DomainsAPI::Logic
     # This endpoint only returns tokens when using the Approximated strategy.
     # Other strategies (passthrough, caddy_on_demand) return unavailable.
     #
+    # The strategy is the install's unless the request names a domain
+    # (`domain`, its display name) that the caller can access: then it is the
+    # strategy in effect for that domain (ADR-015), so the widget works for a
+    # domain held on approximated after the install has moved, and is
+    # refused for one that has moved off it.
+    #
     class GetDnsWidgetToken < DomainsAPI::Logic::Base
       def process_params
-        # No params needed - token is generated for the authenticated user
+        @domain_name = sanitize_plain_text(params['domain']).to_s.strip
       end
 
       def raise_concerns
@@ -31,10 +37,24 @@ module DomainsAPI::Logic
         require_organization!
 
         # Check if strategy supports DNS widget
-        @strategy = Onetime::DomainValidation::Strategy.for_config
+        @strategy = Onetime::DomainValidation::Strategy.for_config(named_domain)
         unless @strategy.supports_dns_widget?
           raise_form_error 'DNS widget not available'
         end
+      end
+
+      # The domain the request names, when the caller can access it. An
+      # unknown or inaccessible name is treated as no name at all: the answer
+      # is then the install's, and says nothing about whether the domain
+      # exists.
+      def named_domain
+        return nil if @domain_name.empty?
+
+        domain = Onetime::CustomDomain.load_by_display_domain(@domain_name)
+        domain if domain&.accessible_by?(@cust)
+      rescue StandardError => ex
+        OT.ld "[GetDnsWidgetToken] domain lookup failed: #{ex.class}: #{ex.message}"
+        nil
       end
 
       def process
