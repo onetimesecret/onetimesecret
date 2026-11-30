@@ -1,6 +1,9 @@
 # Per-domain validation strategy: remaining work
 
-Status: Draft — 2026-10-22. First estimated 2026-09-18; every claim below was
+Status: Implemented 2026-11-30, except where the list at the end says
+otherwise. The text below is the estimate as written on 2026-10-22.
+
+First status: Draft — 2026-10-22. First estimated 2026-09-18; every claim below was
 re-checked against `main` on 2026-10-22. Line numbers are from that date.
 
 Implements action row 2 of `domain-validation-policy.md` ("Add per-domain
@@ -77,3 +80,21 @@ ADR-015).
 7. Tests and docs. A strategy-by-call-site matrix, the mixed-page refresh path,
    and updates to ADR-015, `lib/onetime/domain_validation/README.md` and the
    changelog.
+
+## Outcome (2026-11-30)
+
+Items 1, 2, 5, 6 and 7 are done as listed, with these differences:
+
+- Item 2: `collision_resolution.rb` and `apps/api/domains/cli/helpers.rb`
+  still read the install strategy. The first uses the name for reporting
+  only; the second has no caller.
+- Item 3: no frontend change was needed beyond the DNS widget token request.
+  The pages already read `details.cluster.validation_strategy` before the
+  bootstrap value, and the API now fills it per domain.
+- Item 4 was not done, on purpose. See "ACME permission endpoint" in the
+  ADR-015 implementation notes.
+- Item 6: a switch keeps `verified` and the vhost data, and also keeps
+  `resolving`. Resetting it would make the ACME permission endpoint refuse the
+  domain until the next refresh. `bin/ots domains verify DOMAIN` refreshes it
+  at once.
+- Only `approximated` and `caddy_on_demand` can be set per domain.
