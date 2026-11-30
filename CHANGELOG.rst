@@ -140,12 +140,22 @@ Security
   account and applies nothing; such an account needs
   ``bin/ots customers verify EMAIL``. Microsoft Entra's
   ``xms_edov: false`` withholds verification, and ``xms_edov: true`` is
-  domain-owner verification only, never mailbox proof. **Before
-  deploying,** run ``bin/ots customers doctor --all``: a colonel, admin or
-  staff account without mailbox proof loses the role until
-  ``bin/ots customers verify EMAIL`` or Colonel verifies it. Export
-  ``AUTHENTICATION_MODE`` in every process that runs billing or customer
-  repair; without it a subscription stays pending and
+  domain-owner verification only, never mailbox proof. A colonel, admin
+  or staff account without mailbox proof loses the role at deploy until
+  ``bin/ots customers verify EMAIL`` or Colonel verifies it. Listing those
+  accounts is optional: ``bin/ots customers doctor --all`` reports each one
+  as ``system_role_without_mailbox_proof`` and, without ``--repair``,
+  changes nothing. ``--repair`` writes and does not fix this issue, so the
+  role check does not need it. The check exists only in this version, so a
+  run before deploying uses the new image while the old version is
+  serving. Run it then with ``AUTHENTICATION_MODE`` unset: ``bin/ots``
+  resolves simple mode, skips the auth database, and the role check still
+  runs because it reads customer records only. With
+  ``AUTHENTICATION_MODE=full`` exported, any ``bin/ots`` command migrates
+  the live auth database to this version's schema at boot, and the
+  previous version then fails to start. After deploying, run it in either
+  mode. Export ``AUTHENTICATION_MODE`` in every process that runs billing
+  or customer repair; without it a subscription stays pending and
   ``customers doctor --repair`` refuses. The full-stack compose file now
   sets it for ``worker-email`` and ``scheduler``. (#4735, #4754, #4914)
 
