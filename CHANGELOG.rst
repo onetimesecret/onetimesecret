@@ -190,6 +190,9 @@ Security
 
   - ``rack`` 3.2.8: GHSA-5v64-555j-wjxm (High), GHSA-2j8w-xcrc-x985,
     GHSA-wvg4-6p58-3gh3, GHSA-p8x9-v4hv-2w4g. (#4883)
+  - ``rack`` 3.2.9: the locked version for this release includes the
+    additional fixes in `Rack's 3.2.9 security release notes
+    <https://github.com/rack/rack/blob/v3.2.9/CHANGELOG.md#329---2026-11-20>`_.
   - ``activesupport`` and ``activemodel`` 8.1.4.1: GHSA-8474-xrp6-wh69
     (High), GHSA-2w9f-fxwj-w2qf; both arrive through
     ``omniauth_openid_connect``. (#4915)
