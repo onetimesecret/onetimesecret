@@ -87,17 +87,23 @@ RSpec.describe Core::Controllers::Page do
         include_examples 'a temporary redirect to', 'https://help.example.com/intake/support'
       end
 
-      context 'when a trusted forwarded authority could not be resolved' do
+      context 'with an explicitly configured IPv6 authority' do
+        let(:request_authority) { '[::1]:3000' }
+
         let(:env) do
           super().merge(
-            'onetime.display_domain' => 'localhost:3000',
-            'HTTP_HOST' => 'localhost:3000',
-            'HTTP_X_FORWARDED_HOST' => '127.0.0.2:3000',
-            Rack::DetectHost::VIA_TRUSTED_PROXY_KEY => true,
+            'onetime.display_domain' => '[0:0:0:0:0:0:0:1]:3000',
+            'HTTP_HOST' => request_authority,
           )
         end
 
-        include_examples 'not found'
+        include_examples 'a temporary redirect to', 'https://help.example.com/intake/support'
+
+        context 'when the port differs' do
+          let(:request_authority) { '[::1]:4000' }
+
+          include_examples 'not found'
+        end
       end
     end
 

@@ -2,6 +2,7 @@
 #
 # frozen_string_literal: true
 
+require 'ipaddr'
 require 'onetime/application/error_correlation'
 
 require_relative 'base'
@@ -184,14 +185,28 @@ module Core
         parser    = Onetime::Utils::DomainParser
         return parser.hostname_matches?(canonical, detected) if detected
 
-        # DetectHost excludes localhost and IP literals. Match the received
-        # authority exactly for those configured hosts. A trusted forwarded
-        # authority may identify a different public host.
+        # DetectHost excludes localhost and IP literals. For those hosts,
+        # check the direct authority only when a trusted proxy did not send
+        # an unresolved forwarded host. The middleware already removed it.
         host = parser.extract_hostname(canonical)
         return false unless Rack::DetectHost::INVALID_HOSTS.include?(host) || Rack::DetectHost.valid_ip?(host)
-        return false if Rack::DetectHost.from_trusted_proxy?(env) && !env['HTTP_X_FORWARDED_HOST'].to_s.empty?
 
-        canonical.casecmp?(env['HTTP_HOST'].to_s)
+        stripped  = env[Onetime::Middleware::StripForwardedHost::STRIPPED_HEADERS]
+        forwarded = Array(stripped).include?(Onetime::Middleware::StripForwardedHost::X_FORWARDED_HOST)
+        return false if forwarded && Rack::DetectHost.from_trusted_proxy?(env)
+
+        feedback_authority_matches?(canonical, env['HTTP_HOST'].to_s)
+      end
+
+      def feedback_authority_matches?(canonical, received)
+        return true if canonical.casecmp?(received)
+        return false unless canonical.start_with?('[') && received.start_with?('[')
+        return false unless canonical.rpartition(']').last == received.rpartition(']').last
+
+        parser = Onetime::Utils::DomainParser
+        left   = parser.extract_hostname(canonical)
+        right  = parser.extract_hostname(received)
+        left && right && IPAddr.new(left) == IPAddr.new(right)
       end
 
       # True when +url+ cannot be parsed as a destination or would bring

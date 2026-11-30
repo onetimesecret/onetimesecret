@@ -101,6 +101,19 @@ RSpec.describe 'routes_try', type: :integration do
       expect(response.status).to eq(404)
       expect(response.headers['location']).to be_nil
     end
+
+    it 'is Not Found when a trusted proxy forwards an unresolved host to the canonical origin' do
+      allow(Onetime::Config).to receive(:site_contact_url)
+        .and_return('https://help.example.com/intake/support')
+
+      response = @mock_request.get('/feedback',
+        'REMOTE_ADDR' => '127.0.0.1',
+        'HTTP_HOST' => canonical_host,
+        'HTTP_X_FORWARDED_HOST' => '127.0.0.2:3000')
+
+      expect(response.status).to eq(404)
+      expect(response.headers['location']).to be_nil
+    end
   end
 
   it 'Authentication is enabled' do
