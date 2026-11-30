@@ -19,13 +19,17 @@ RSpec.describe Core::Controllers::Page do
   subject(:controller) { described_class.new(request, response) }
 
   let(:domain_strategy) { :canonical }
+  let(:domains_enabled) { true }
   let(:contact_url) { 'https://help.example.com/intake/support' }
   let(:env) { { 'onetime.domain_strategy' => domain_strategy } }
-  let(:request) { double('Request', locale: 'en', params: {}, env: env, host: 'ots.example.com') }
+  let(:request_host) { 'ots.example.com' }
+  let(:request) { double('Request', locale: 'en', params: {}, env: env, host: request_host, scheme: 'http') }
   let(:response) { Rack::Response.new }
   let(:not_found_view) { double('VuePoint', render: '<html>spa</html>', add_error: nil) }
 
   before do
+    features = Onetime::Runtime.features.with(domains_enabled: domains_enabled)
+    allow(Onetime::Runtime).to receive(:features).and_return(features)
     allow(Onetime::Config).to receive(:site_contact_url).and_return(contact_url)
     allow(Core::Views::VuePoint).to receive(:new).and_return(not_found_view)
     allow(Onetime::Utils::CanonicalHosts).to receive(:normalized_hosts)
@@ -67,6 +71,67 @@ RSpec.describe Core::Controllers::Page do
       let(:contact_url) { nil }
 
       include_examples 'not found'
+    end
+
+    context 'with custom domains disabled' do
+      let(:domains_enabled) { false }
+
+      context 'when the resolved public host matches the canonical hostname' do
+        let(:env) do
+          super().merge(
+            'onetime.display_domain' => 'ots.example.com:8443',
+            Rack::DetectHost.result_field_name => 'ots.example.com',
+            'HTTP_HOST' => 'origin.example.net',
+          )
+        end
+
+        include_examples 'a temporary redirect to', 'https://help.example.com/intake/support'
+      end
+
+      context 'with an explicitly configured IPv6 authority' do
+        let(:canonical_authority) { '[0:0:0:0:0:0:0:1]:3000' }
+        let(:request_authority) { '[::1]:3000' }
+        let(:request_host) { '[::1]' }
+
+        let(:env) do
+          super().merge(
+            'onetime.display_domain' => canonical_authority,
+            'HTTP_HOST' => request_authority,
+          )
+        end
+
+        before do
+          allow(Onetime::Utils::CanonicalHosts).to receive(:normalized_hosts)
+            .and_return(['0:0:0:0:0:0:0:1'])
+        end
+
+        include_examples 'a temporary redirect to', 'https://help.example.com/intake/support'
+
+        context 'when the contact URL returns to the same IPv6 host' do
+          let(:contact_url) { 'http://[0:0:0:0:0:0:0:1]:3000/feedback' }
+
+          include_examples 'not found'
+        end
+
+        context 'when the configured port has leading zeroes' do
+          let(:canonical_authority) { '[::1]:03000' }
+
+          include_examples 'a temporary redirect to', 'https://help.example.com/intake/support'
+        end
+
+        context 'when the browser omits the default port' do
+          let(:canonical_authority) { '[::1]:80' }
+          let(:request_authority) { '[::1]' }
+
+          include_examples 'a temporary redirect to', 'https://help.example.com/intake/support'
+        end
+
+        context 'when the port differs' do
+          let(:request_authority) { '[::1]:4000' }
+
+          include_examples 'not found'
+        end
+      end
     end
 
     # Onetime::Config.site_contact_url answers nil for a leftover
@@ -128,6 +193,8 @@ RSpec.describe Core::Controllers::Page do
       "/contact\u0000",
       "https://help.example.com/a\u007f",
       'https://',
+      'https:///ots.example.com/feedback',
+      'https://?contact=true',
     ].each do |unusable|
       context "on the canonical domain with the contact value #{unusable.inspect}" do
         let(:contact_url) { unusable }
