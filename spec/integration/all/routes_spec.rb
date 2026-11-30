@@ -90,6 +90,17 @@ RSpec.describe 'routes_try', type: :integration do
       expect(response.status).to eq(404)
       expect(response.headers['location']).to be_nil
     end
+
+    it 'is Not Found on a different host with custom domains disabled' do
+      expect(Onetime::Runtime.features.domains?).to be(false)
+      allow(Onetime::Config).to receive(:site_contact_url)
+        .and_return('https://help.example.com/intake/support')
+
+      response = @mock_request.get('/feedback', 'HTTP_HOST' => 'alias.example.net')
+
+      expect(response.status).to eq(404)
+      expect(response.headers['location']).to be_nil
+    end
   end
 
   it 'Authentication is enabled' do

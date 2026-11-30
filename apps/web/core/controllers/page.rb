@@ -157,23 +157,45 @@ module Core
       #
       # The contact URL must be an http(s) URL or a site-relative path, with
       # no whitespace, control character or backslash anywhere in it
-      # (browsers read "/\host" like "//host"). A target that is this route
-      # again would loop, so it gets nil too; see #feedback_path?.
+      # (browsers read "/\host" like "//host"). Absolute targets also need
+      # a hostname. A target that is this route again would loop.
       #
       # @return [String, nil]
       def feedback_redirect_target
-        return nil unless req.env['onetime.domain_strategy'] == :canonical
+        return nil unless feedback_canonical_request?
 
         url = Onetime::Config.site_contact_url.to_s
         return nil if url.match?(/[\s\\[:cntrl:]]/)
         return nil unless url.match?(%r{\Ahttps?://.+\z}i) || url.match?(%r{\A/(?!/)})
-        return nil if feedback_path?(url)
+        return nil if unusable_feedback_target?(url)
 
         url
       end
 
-      # True when following +url+ would bring the browser back to this
-      # route, which would redirect again without end.
+      def feedback_canonical_request?
+        env = req.env
+        return false unless env['onetime.domain_strategy'] == :canonical
+        return true if Onetime::Runtime.features.domains?
+
+        # With domains disabled, DomainStrategy uses the configured display
+        # authority as a fallback for every request.
+        canonical = env['onetime.display_domain']
+        detected  = env[Rack::DetectHost.result_field_name]
+        parser    = Onetime::Utils::DomainParser
+        return parser.hostname_matches?(canonical, detected) if detected
+
+        # DetectHost excludes localhost and IP literals. Match the received
+        # authority exactly for those configured hosts. A trusted forwarded
+        # authority may identify a different public host.
+        host = parser.extract_hostname(canonical)
+        return false unless Rack::DetectHost::INVALID_HOSTS.include?(host) || Rack::DetectHost.valid_ip?(host)
+        return false if Rack::DetectHost.from_trusted_proxy?(env) && !env['HTTP_X_FORWARDED_HOST'].to_s.empty?
+
+        canonical.casecmp?(env['HTTP_HOST'].to_s)
+      end
+
+      # True when +url+ cannot be parsed as a destination or would bring
+      # the browser back to this route.
       #
       # The comparison is on the destination a browser resolves, not on the
       # text: the path is percent-decoded, its dot segments are resolved and
@@ -187,9 +209,10 @@ module Core
       # URL elsewhere is someone else's page, "/feedback" included.
       #
       # @param url [String]
-      # @return [Boolean] true also when the URL does not parse
-      def feedback_path?(url)
+      # @return [Boolean]
+      def unusable_feedback_target?(url)
         uri = URI.parse(url)
+        return true if uri.absolute? && uri.host.to_s.empty?
         return false if uri.host && !this_installation_host?(uri.host)
 
         path = URI.decode_uri_component(uri.path.to_s)
