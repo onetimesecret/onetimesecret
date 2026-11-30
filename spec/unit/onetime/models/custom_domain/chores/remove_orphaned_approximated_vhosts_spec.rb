@@ -79,6 +79,8 @@ RSpec.describe Onetime::Chores::RemoveOrphanedApproximatedVhosts do
   let(:sleeper) { ->(seconds) { sleeps << seconds } }
   let(:pause) { 0.5 }
   let(:apply) { true }
+  # [] keeps the chore off TAKEN_OVER_ENV; nil reads it.
+  let(:taken_over) { [] }
 
   # The chore reads features.domains.validation_strategy from OT.conf.
   before { allow(OT).to receive(:conf).and_return(OT::Config.wrap(config)) }
@@ -91,6 +93,7 @@ RSpec.describe Onetime::Chores::RemoveOrphanedApproximatedVhosts do
       apply: apply,
       pause: pause,
       sleeper: sleeper,
+      taken_over: taken_over,
     )
   end
 
@@ -188,14 +191,13 @@ RSpec.describe Onetime::Chores::RemoveOrphanedApproximatedVhosts do
   end
 
   around do |example|
-    saved_env = ENV.fetch(described_class::APPLY_ENV, nil)
-    ENV.delete(described_class::APPLY_ENV)
+    env_names = [described_class::APPLY_ENV, described_class::TAKEN_OVER_ENV]
+    saved_env = env_names.to_h { |name| [name, ENV.fetch(name, nil)] }
+    env_names.each { |name| ENV.delete(name) }
     example.run
   ensure
-    if saved_env.nil?
-      ENV.delete(described_class::APPLY_ENV)
-    else
-      ENV[described_class::APPLY_ENV] = saved_env
+    saved_env.each do |name, value|
+      value.nil? ? ENV.delete(name) : ENV[name] = value
     end
   end
 
@@ -1110,6 +1112,220 @@ RSpec.describe Onetime::Chores::RemoveOrphanedApproximatedVhosts do
     end
   end
 
+  describe 'edge takeover (APPROXIMATED_VHOST_CLEANUP_TAKEN_OVER)' do
+    let(:proxy_host) { 'cluster.approximated.example' }
+    let(:edge_ip) { '192.0.2.50' }
+    let(:ingress_ip) { '203.0.113.11' }
+    let(:proxy_ip) { "#{cluster_ip}, #{ingress_ip}" }
+
+    it 'names the environment variable' do
+      expect(described_class::TAKEN_OVER_ENV).to eq('APPROXIMATED_VHOST_CLEANUP_TAKEN_OVER')
+    end
+
+    context 'when proxy_host now points at this edge and the domain CNAMEs to it' do
+      let(:dns_answers) do
+        {
+          # Only consulted when proxy_host is not taken over.
+          proxy_host => snapshot([edge_ip]),
+          display_domain => snapshot([edge_ip], [proxy_host]),
+        }
+      end
+
+      context 'without the takeover list' do
+        it 'still sees the cluster and skips' do
+          expect(chore.dns_evidence(display_domain)).to eq(:on_approximated)
+          expect(chore.call(domain)).to be_nil
+          expect(client).not_to have_received(:delete_vhost)
+        end
+      end
+
+      context 'with proxy_host listed (any case, trailing dot)' do
+        let(:taken_over) { ['Cluster.Approximated.Example.'] }
+
+        it 'classifies as :taken_over without resolving proxy_host' do
+          expect(chore.dns_evidence(display_domain)).to eq(:taken_over)
+          expect(resolver).not_to have_received(:lookup).with(proxy_host)
+        end
+
+        it 'deletes the idle vhost' do
+          expect(chore.call(domain)).to be true
+          expect(client).to have_received(:delete_vhost).with(api_key, display_domain).once
+        end
+
+        context 'when Approximated still reports the domain resolving' do
+          let(:live_data) { idle_data.merge('is_resolving' => true) }
+
+          it 'does not let is_resolving block the delete' do
+            expect(chore.call(domain)).to be true
+            expect(client).to have_received(:delete_vhost)
+          end
+        end
+
+        {
+          'ACTIVE_SSL_PROXIED' => { 'status' => 'ACTIVE_SSL_PROXIED' },
+          'apx_hit true' => { 'apx_hit' => true },
+          'status UNKNOWN' => { 'status' => 'UNKNOWN' },
+        }.each do |label, change|
+          context "when the live vhost is #{label}" do
+            let(:live_data) { idle_data.merge(change) }
+
+            it 'still does not delete' do
+              expect(chore.call(domain)).to be_nil
+              expect(client).not_to have_received(:delete_vhost)
+            end
+          end
+        end
+
+        context 'in a dry run' do
+          let(:apply) { false }
+
+          it 'logs the taken-over evidence and calls no API' do
+            chore.call(domain)
+            expect(log_lines).to eq(
+              [[:info, 'Dry run: DNS has moved off Approximated; vhost is a deletion candidate',
+                {
+                  chore: chore_name,
+                  domain: display_domain,
+                  domain_extid: domain.extid,
+                  evidence: :taken_over,
+                  apply_with: 'APPROXIMATED_VHOST_CLEANUP=apply',
+                }]],
+            )
+            expect(client).not_to have_received(:get_vhost_by_incoming_address)
+          end
+        end
+
+        context 'when the domain is held on approximated (an ingress IP customer)' do
+          let(:strategy) { 'caddy_on_demand' }
+
+          before { domain.validation_strategy = 'approximated' }
+
+          it 'is skipped by the strategy guard before any DNS lookup' do
+            expect(chore.call(domain)).to be_nil
+            expect(resolver).not_to have_received(:lookup)
+          end
+        end
+
+        context 'when the domain points an A record at an address still in proxy_ip' do
+          let(:dns_answers) { { display_domain => snapshot([ingress_ip]) } }
+
+          it 'is still :on_approximated' do
+            expect(chore.dns_evidence(display_domain)).to eq(:on_approximated)
+            expect(chore.call(domain)).to be_nil
+          end
+        end
+      end
+
+      context 'with the list read from the environment' do
+        let(:taken_over) { nil }
+
+        it 'honors TAKEN_OVER_ENV' do
+          ENV[described_class::TAKEN_OVER_ENV] = " #{proxy_host} ,"
+          expect(chore.dns_evidence(display_domain)).to eq(:taken_over)
+        end
+
+        it 'is off when the variable is unset' do
+          expect(chore.dns_evidence(display_domain)).to eq(:on_approximated)
+        end
+      end
+    end
+
+    context 'when a proxy_ip address moved to this edge' do
+      let(:proxy_host) { nil }
+      let(:taken_over) { [cluster_ip] }
+
+      context 'and the domain resolves only to it' do
+        let(:dns_answers) { { display_domain => snapshot([cluster_ip]) } }
+        let(:live_data) { idle_data.merge('is_resolving' => true) }
+
+        it 'classifies as :taken_over and deletes despite is_resolving' do
+          expect(chore.dns_evidence(display_domain)).to eq(:taken_over)
+          expect(chore.call(domain)).to be true
+        end
+      end
+
+      context 'and the domain resolves to it and to an address still in proxy_ip' do
+        let(:dns_answers) { { display_domain => snapshot([cluster_ip, ingress_ip]) } }
+
+        it 'is :on_approximated' do
+          expect(chore.dns_evidence(display_domain)).to eq(:on_approximated)
+        end
+      end
+
+      context 'and the domain resolves to it and somewhere else' do
+        let(:dns_answers) { { display_domain => snapshot([cluster_ip, elsewhere_ip]) } }
+        let(:live_data) { idle_data.merge('is_resolving' => true) }
+
+        it 'is :moved, so is_resolving still blocks' do
+          expect(chore.dns_evidence(display_domain)).to eq(:moved)
+          expect(chore.call(domain)).to be_nil
+          expect(client).not_to have_received(:delete_vhost)
+        end
+      end
+    end
+
+    context 'when one address of a proxy_ip range moved to this edge' do
+      let(:proxy_host) { nil }
+      let(:proxy_ip) { '203.0.113.0/28' }
+      let(:taken_over) { ['203.0.113.5'] }
+
+      it 'counts that address as ours and the rest of the range as the cluster' do
+        allow(resolver).to receive(:lookup).with(display_domain).and_return(snapshot(['203.0.113.5']))
+        expect(chore.dns_evidence(display_domain)).to eq(:taken_over)
+
+        allow(resolver).to receive(:lookup).with(display_domain).and_return(snapshot(['203.0.113.6']))
+        expect(chore.dns_evidence(display_domain)).to eq(:on_approximated)
+      end
+    end
+
+    context 'when every Approximated address is taken over' do
+      let(:proxy_host) { nil }
+      let(:proxy_ip) { cluster_ip }
+      let(:taken_over) { [cluster_ip] }
+      let(:dns_answers) { { display_domain => snapshot([elsewhere_ip]) } }
+
+      it 'classifies a domain pointing elsewhere as :moved' do
+        expect(chore.dns_evidence(display_domain)).to eq(:moved)
+      end
+    end
+
+    context 'with entries that are not Approximated addresses' do
+      let(:proxy_host) { nil }
+      let(:proxy_ip) { cluster_ip }
+      let(:taken_over) { ['other.example.net', elsewhere_ip, '203.0.113.0/24'] }
+      let(:dns_answers) { { display_domain => snapshot([elsewhere_ip]) } }
+      let(:live_data) { idle_data.merge('is_resolving' => true) }
+
+      it 'ignores them, so the domain is merely :moved and is_resolving still blocks' do
+        expect(chore.dns_evidence(display_domain)).to eq(:moved)
+        expect(chore.call(domain)).to be_nil
+        expect(client).not_to have_received(:delete_vhost)
+      end
+
+      it 'warns once per entry, not once per domain' do
+        2.times { chore.dns_evidence(display_domain) }
+
+        warnings = logged(:warn)
+        expect(warnings.map { |line| line[2][:entry] })
+          .to contain_exactly('other.example.net', elsewhere_ip, '203.0.113.0/24')
+        expect(warnings.map { |line| line[1] }.uniq).to eq(
+          ["Ignoring #{described_class::TAKEN_OVER_ENV} entry: it is neither proxy_host nor inside proxy_ip"],
+        )
+      end
+    end
+
+    context 'with no proxy_ip or proxy_host configured at all' do
+      let(:proxy_host) { nil }
+      let(:proxy_ip) { nil }
+      let(:taken_over) { [cluster_ip] }
+      let(:dns_answers) { { display_domain => snapshot([cluster_ip]) } }
+
+      it 'stays :indeterminate (nothing to take over)' do
+        expect(chore.dns_evidence(display_domain)).to eq(:indeterminate)
+      end
+    end
+  end
+
   describe '#classify_dns' do
     it 'is :indeterminate for an empty cluster even when the domain resolves' do
       expect(chore.classify_dns(snapshot([elsewhere_ip]), [], '')).to eq(:indeterminate)
@@ -1174,6 +1390,7 @@ RSpec.describe Onetime::Chores::RemoveOrphanedApproximatedVhosts do
               chore: chore_name,
               domain: display_domain,
               domain_extid: domain.extid,
+              evidence: :moved,
               apply_with: 'APPROXIMATED_VHOST_CLEANUP=apply',
             }]],
         )
@@ -1292,6 +1509,21 @@ RSpec.describe Onetime::Chores::RemoveOrphanedApproximatedVhosts do
     }.each do |label, (data, expected)|
       it "is #{expected.inspect} for #{label}" do
         expect(chore.classify_live_vhost(data)).to eq(expected)
+      end
+    end
+
+    context 'with ignore_resolving: true' do
+      {
+        'is_resolving true' => [{ 'status' => 'ACTIVE_SSL', 'is_resolving' => true }, :idle],
+        'is_resolving nil' => [{ 'status' => 'ACTIVE_SSL', 'is_resolving' => nil }, :idle],
+        'ACTIVE_SSL_PROXIED' => [{ 'status' => 'ACTIVE_SSL_PROXIED', 'is_resolving' => false }, :serving],
+        'apx_hit true' => [{ 'status' => 'ACTIVE_SSL', 'is_resolving' => true, 'apx_hit' => true }, :serving],
+        'status UNKNOWN' => [{ 'status' => 'UNKNOWN', 'is_resolving' => false }, :indeterminate],
+        'nil data' => [nil, :indeterminate],
+      }.each do |label, (data, expected)|
+        it "is #{expected.inspect} for #{label}" do
+          expect(chore.classify_live_vhost(data, ignore_resolving: true)).to eq(expected)
+        end
       end
     end
   end

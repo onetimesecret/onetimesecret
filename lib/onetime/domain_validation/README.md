@@ -228,6 +228,17 @@ For nightly cleanup, run the scheduler and enable **both** `jobs.maintenance.ena
 
 Under `caddy_on_demand`, a known status probe replaces old Approximated UI data immediately and retains `approximated_vhost_pending_cleanup: true`. The chore processes probe blobs with that marker and ignores ordinary probe blobs that only have `source: tls_probe`.
 
+### When this install's edge takes over the cluster addresses
+
+Once `proxy_host` is repointed at this install's edge, or a `proxy_ip` address is moved to it, every domain still pointing there looks like it is on Approximated and the chore skips it. Tell the chore which of Approximated's addresses are now yours:
+
+```bash
+APPROXIMATED_VHOST_CLEANUP_TAKEN_OVER=proxy.example.net bin/ots housekeeping run Onetime::CustomDomain remove_orphaned_approximated_vhosts
+APPROXIMATED_VHOST_CLEANUP_TAKEN_OVER="proxy.example.net 203.0.113.10" APPROXIMATED_VHOST_CLEANUP=apply bin/ots housekeeping run Onetime::CustomDomain remove_orphaned_approximated_vhosts
+```
+
+Entries are separated by commas or spaces. Each one must be `proxy_host` itself or an address or range inside `proxy_ip`; anything else is ignored with a warning. A domain that CNAMEs to a listed `proxy_host`, or whose every address is a listed address, counts as moved to this edge. For those domains Approximated's `is_resolving` is not consulted (it compares DNS with the same addresses), while `ACTIVE_SSL_PROXIED`, `apx_hit` and an `UNKNOWN` status still block the delete. Addresses in `proxy_ip` that are not listed are still the cluster, so a domain left pointing at them is skipped, and a domain whose strategy is still `approximated` is skipped whatever its DNS says. Like `APPROXIMATED_VHOST_CLEANUP`, the variable has to be in the scheduler's environment for the nightly run.
+
 Re-run until the dry run reports no candidates. Domains that are skipped every time (no DNS answer, proxied, renamed, or a stored `vhost` value that is not valid JSON, which is logged as a warning) need a manual decision in the Approximated dashboard.
 
 ## Files
