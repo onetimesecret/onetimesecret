@@ -83,11 +83,27 @@ module Onetime
         private
 
         def delete_vhost
-          strategy = Onetime::DomainValidation::Strategy.for_config
+          strategy = Onetime::DomainValidation::Strategy.for(@domain)
           result   = strategy.delete_vhost(@domain)
           OT.info "[Domains::Teardown.delete_vhost] #{@domain.display_domain} -> #{result && result[:message]}"
+          delete_leftover_approximated_vhost(strategy)
         rescue HTTParty::ResponseError, Timeout::Error, Errno::ECONNREFUSED => ex
           OT.le "[Domains::Teardown.delete_vhost error] #{@domain.display_domain} #{ex}"
+        end
+
+        # A domain moved off approximated keeps its vhost there until the
+        # remove_orphaned_approximated_vhosts chore deletes it. The chore
+        # finds vhosts through the domain record, so once the record is gone
+        # nothing would ever delete the vhost. Delete it here instead. The
+        # record is being removed, so there is no traffic left to protect.
+        def delete_leftover_approximated_vhost(strategy)
+          return if strategy.is_a?(Onetime::DomainValidation::ApproximatedStrategy)
+          return unless Onetime::DomainValidation::Features.api_configured?
+          return unless Onetime::Chores::RemoveOrphanedApproximatedVhosts.new.vhost_state?(@domain)
+
+          result = Onetime::DomainValidation::ApproximatedStrategy.new.delete_vhost(@domain)
+          OT.info "[Domains::Teardown.delete_vhost] #{@domain.display_domain} leftover Approximated vhost -> " \
+                  "#{result && result[:message]}"
         end
       end
     end
