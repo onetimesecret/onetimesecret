@@ -86,6 +86,27 @@ module Core
         res.body = data.to_json
       end
 
+      # GET /feedback
+      #
+      # The feedback page was removed (!5028), but links to it remain in the
+      # wild: bookmarks, older emails, the marketing site, third-party pages.
+      # When the operator configured a contact page (CONTACT_URL) and the
+      # request is on the canonical domain, send those visitors there with a
+      # temporary redirect. Everything else is Not Found, as for any unknown
+      # path: no CONTACT_URL, a value that is not an http(s) URL or a
+      # site-relative path, a value that points back at /feedback, and every
+      # non-canonical host. A custom domain
+      # never redirects, so its visitors are not sent to the operator's
+      # support desk.
+      def feedback_redirect
+        target = feedback_redirect_target
+        return not_found_response('') if target.nil?
+
+        # The target follows configuration, so nothing may pin an old one.
+        res['cache-control'] = 'no-store'
+        res.redirect(target, 302)
+      end
+
       def robots_txt
         # Simplified: BaseView now extracts everything from req
         view                        = Core::Views::RobotsTxt.new(req)
@@ -128,6 +149,68 @@ module Core
       end
 
       private
+
+      # Where GET /feedback redirects, or nil for Not Found.
+      #
+      # Requires positive evidence of the canonical domain: a custom domain,
+      # a subdomain, an unplaceable host and a missing strategy all get nil.
+      #
+      # The contact URL must be an http(s) URL or a site-relative path, with
+      # no whitespace, control character or backslash anywhere in it
+      # (browsers read "/\host" like "//host"). A target that is this route
+      # again would loop, so it gets nil too; see #feedback_path?.
+      #
+      # @return [String, nil]
+      def feedback_redirect_target
+        return nil unless req.env['onetime.domain_strategy'] == :canonical
+
+        url = Onetime::Config.site_contact_url.to_s
+        return nil if url.match?(/[\s\\[:cntrl:]]/)
+        return nil unless url.match?(%r{\Ahttps?://.+\z}i) || url.match?(%r{\A/(?!/)})
+        return nil if feedback_path?(url)
+
+        url
+      end
+
+      # True when following +url+ would bring the browser back to this
+      # route, which would redirect again without end.
+      #
+      # The comparison is on the destination a browser resolves, not on the
+      # text: the path is percent-decoded, its dot segments are resolved and
+      # a trailing slash is dropped, as Otto matches it. So "/feedback#top",
+      # "/%66eedback", "/help/../feedback" and "/help/%2e%2e/feedback" all
+      # count. Onetime::Config.site_contact_url drops a plain "/feedback"
+      # before this is reached.
+      #
+      # Only this installation can loop: a site-relative path, or an absolute
+      # URL on the request's host or one of the canonical hosts. An absolute
+      # URL elsewhere is someone else's page, "/feedback" included.
+      #
+      # @param url [String]
+      # @return [Boolean] true also when the URL does not parse
+      def feedback_path?(url)
+        uri = URI.parse(url)
+        return false if uri.host && !this_installation_host?(uri.host)
+
+        path = URI.decode_uri_component(uri.path.to_s)
+        File.expand_path(path, '/').casecmp?('/feedback')
+      rescue URI::InvalidURIError, ArgumentError
+        true
+      end
+
+      # True when +host+ is the host this request came in on (already
+      # classified canonical) or any canonical host of the installation,
+      # with or without a leading "www.".
+      #
+      # @param host [String]
+      # @return [Boolean]
+      def this_installation_host?(host)
+        bare = ->(name) { name.to_s.downcase.delete_prefix('www.') }
+
+        return true if bare.call(host) == bare.call(req.host)
+
+        Onetime::Utils::CanonicalHosts.normalized_hosts.any? { |known| bare.call(known) == bare.call(host) }
+      end
 
       # What verifying the session cost this poll, for the #4463 rollout
       # review (#4455): the queries and writes Onetime::Session::ActiveSessionGate issued
