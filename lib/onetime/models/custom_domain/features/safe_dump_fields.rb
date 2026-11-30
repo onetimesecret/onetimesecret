@@ -97,6 +97,11 @@ module Onetime::CustomDomain::Features
       # Legacy API alias; this is ownership alone, not the derived lifecycle.
       base.safe_dump_field :verified, ->(obj) { !!obj.ownership_verified } # boolean_field native
       base.safe_dump_field :resolving, ->(obj) { !!obj.resolving } # boolean_field native
+      # The strategy in effect for this domain, canonical name (ADR-015), and
+      # whether it comes from the domain's own override. List rows need it:
+      # a list response carries one install-level `cluster` for all of them.
+      base.safe_dump_field :validation_strategy, ->(obj) { obj.effective_validation_strategy }
+      base.safe_dump_field :validation_strategy_overridden, ->(obj) { !obj.validation_strategy_override.nil? }
       base.safe_dump_field :created
       base.safe_dump_field :updated
 

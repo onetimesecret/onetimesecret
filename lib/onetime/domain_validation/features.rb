@@ -50,6 +50,14 @@ module Onetime
         'caddy' => 'caddy_on_demand',
       }.freeze
 
+      # Strategies a single domain may be set to, overriding the install's
+      # validation_strategy (CustomDomain#validation_strategy, ADR-015). Both
+      # check the TXT record, so an override can never lower the ownership
+      # bar for a domain. passthrough is deliberately not in the list: it
+      # checks nothing, and per-domain it would let one stored field switch
+      # ownership proof off for that name.
+      OVERRIDABLE_STRATEGIES = %w[approximated caddy_on_demand].freeze
+
       # Class-level state - set once at boot, read many times
       @strategy_name = nil
       @api_key       = nil
@@ -169,6 +177,32 @@ module Onetime
           canonical_strategy_name(raw) || DEFAULT_STRATEGY
         end
 
+        # Canonical name of a domain's own strategy override, or nil.
+        #
+        # nil for a record with no override and for a stored value that is
+        # not one of OVERRIDABLE_STRATEGIES (unknown, or passthrough): such a
+        # value is ignored and the install's strategy applies.
+        #
+        # @param custom_domain [Onetime::CustomDomain, nil]
+        # @return [String, nil]
+        #
+        def override_strategy_name(custom_domain)
+          return nil unless custom_domain.respond_to?(:validation_strategy)
+
+          name = canonical_strategy_name(custom_domain.validation_strategy)
+          OVERRIDABLE_STRATEGIES.include?(name) ? name : nil
+        end
+
+        # Canonical name of the strategy in effect for one domain: its
+        # override when it has one, otherwise the install's.
+        #
+        # @param custom_domain [Onetime::CustomDomain, nil]
+        # @return [String]
+        #
+        def effective_strategy_name_for(custom_domain)
+          override_strategy_name(custom_domain) || effective_strategy_name
+        end
+
         # Check if using Approximated strategy.
         #
         # @return [Boolean]
@@ -202,6 +236,20 @@ module Onetime
             dns_target_ip: dns_target_ip,
             validation_strategy: effective_strategy_name,
           }
+        end
+
+        # #safe_dump for one domain's API response: the strategy fields
+        # name the strategy in effect for that domain, so the pages show the
+        # DNS target and status of the edge that serves it.
+        #
+        # @param custom_domain [Onetime::CustomDomain, nil]
+        # @return [Hash]
+        #
+        def safe_dump_for(custom_domain)
+          override = override_strategy_name(custom_domain)
+          return safe_dump if override.nil?
+
+          safe_dump.merge(type: override, validation_strategy: override)
         end
 
         # Returns non-empty configuration keys for logging.

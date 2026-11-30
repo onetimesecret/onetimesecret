@@ -131,6 +131,12 @@ module Onetime
     integer_field :verified_confirmed_at # epoch seconds of the last passing TXT check
     integer_field :verified_unconfirmed_since # epoch seconds of the first indeterminate check since; nil when none
     field :vhost_fetch_failed_at # epoch seconds; non-nil while last vhost fetch failed
+    # Operator-set override of features.domains.validation_strategy for this
+    # one domain (ADR-015). nil for nearly every record: the install's
+    # strategy applies. Written only by Operations::Domains::SetValidationStrategy
+    # (bin/ots domains strategy). Read through #validation_strategy_override,
+    # which ignores a value that is not an overridable strategy.
+    field :validation_strategy
     field :created
     field :updated
     field :_original_value
