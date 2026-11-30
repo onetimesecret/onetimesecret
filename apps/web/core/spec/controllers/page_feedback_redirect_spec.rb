@@ -1,0 +1,103 @@
+# apps/web/core/spec/controllers/page_feedback_redirect_spec.rb
+#
+# frozen_string_literal: true
+
+# GET /feedback after the feedback feature was removed (!5028).
+#
+# On the canonical domain, with a contact page configured (CONTACT_URL), old
+# links to /feedback get a temporary redirect to that page. Everything else
+# is Not Found: no contact page, a contact value that cannot be redirected
+# to, and every non-canonical host (custom domains above all).
+#
+# Run: pnpm run test:rspec apps/web/core/spec/controllers/page_feedback_redirect_spec.rb
+
+require 'spec_helper'
+
+require_relative '../../controllers/page'
+
+RSpec.describe Core::Controllers::Page do
+  subject(:controller) { described_class.new(request, response) }
+
+  let(:domain_strategy) { :canonical }
+  let(:contact_url) { 'https://help.example.com/intake/support' }
+  let(:env) { { 'onetime.domain_strategy' => domain_strategy } }
+  let(:request) { double('Request', locale: 'en', params: {}, env: env) }
+  let(:response) { Rack::Response.new }
+  let(:not_found_view) { double('VuePoint', render: '<html>spa</html>', add_error: nil) }
+
+  before do
+    allow(Onetime::Config).to receive(:site_contact_url).and_return(contact_url)
+    allow(Core::Views::VuePoint).to receive(:new).and_return(not_found_view)
+  end
+
+  shared_examples 'a temporary redirect to' do |expected|
+    it "redirects to #{expected}" do
+      controller.feedback_redirect
+
+      expect(response.status).to eq(302)
+      expect(response['location']).to eq(expected)
+      expect(response['cache-control']).to eq('no-store')
+    end
+  end
+
+  shared_examples 'not found' do
+    it 'answers 404 with the app shell and no redirect' do
+      controller.feedback_redirect
+
+      expect(response.status).to eq(404)
+      expect(response['location']).to be_nil
+      expect(Array(response.body).join).to eq('<html>spa</html>')
+    end
+  end
+
+  describe '#feedback_redirect' do
+    context 'on the canonical domain with an absolute contact URL' do
+      include_examples 'a temporary redirect to', 'https://help.example.com/intake/support'
+    end
+
+    context 'on the canonical domain with a site-relative contact path' do
+      let(:contact_url) { '/contact' }
+
+      include_examples 'a temporary redirect to', '/contact'
+    end
+
+    context 'on the canonical domain with no contact URL' do
+      let(:contact_url) { nil }
+
+      include_examples 'not found'
+    end
+
+    # Onetime::Config.site_contact_url answers nil for a leftover
+    # CONTACT_URL=/feedback, so the route cannot redirect to itself. Covered
+    # in spec/unit/onetime/config_spec.rb; the nil case above is its effect.
+
+    [
+      'mailto:support@example.com',
+      '//evil.example/contact',
+      'javascript:alert(1)',
+      'help.example.com/contact',
+      "https://help.example.com/a\r\nset-cookie: x=1",
+      "/contact\r\nset-cookie: x=1",
+    ].each do |unusable|
+      context "on the canonical domain with the contact value #{unusable.inspect}" do
+        let(:contact_url) { unusable }
+
+        include_examples 'not found'
+      end
+    end
+
+    [:custom, :subdomain, :invalid, nil].each do |strategy|
+      context "when the domain strategy is #{strategy.inspect}" do
+        let(:domain_strategy) { strategy }
+
+        include_examples 'not found'
+
+        it 'does not read the contact URL' do
+          controller.feedback_redirect
+
+          expect(Onetime::Config).not_to have_received(:site_contact_url)
+        end
+      end
+    end
+  end
+end

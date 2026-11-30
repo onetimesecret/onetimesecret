@@ -86,6 +86,26 @@ module Core
         res.body = data.to_json
       end
 
+      # GET /feedback
+      #
+      # The feedback page was removed (!5028), but links to it remain in the
+      # wild: bookmarks, older emails, the marketing site, third-party pages.
+      # When the operator configured a contact page (CONTACT_URL) and the
+      # request is on the canonical domain, send those visitors there with a
+      # temporary redirect. Everything else is Not Found, as for any unknown
+      # path: no CONTACT_URL, a value that is not an http(s) URL or a
+      # site-relative path, and every non-canonical host. A custom domain
+      # never redirects, so its visitors are not sent to the operator's
+      # support desk.
+      def feedback_redirect
+        target = feedback_redirect_target
+        return not_found_response('') if target.nil?
+
+        # The target follows configuration, so nothing may pin an old one.
+        res['cache-control'] = 'no-store'
+        res.redirect(target, 302)
+      end
+
       def robots_txt
         # Simplified: BaseView now extracts everything from req
         view                        = Core::Views::RobotsTxt.new(req)
@@ -128,6 +148,25 @@ module Core
       end
 
       private
+
+      # Where GET /feedback redirects, or nil for Not Found.
+      #
+      # Requires positive evidence of the canonical domain: a custom domain,
+      # a subdomain, an unplaceable host and a missing strategy all get nil.
+      # Onetime::Config.site_contact_url already answers nil for an unset
+      # CONTACT_URL and for a leftover CONTACT_URL=/feedback, so this cannot
+      # redirect to itself.
+      #
+      # @return [String, nil]
+      def feedback_redirect_target
+        return nil unless req.env['onetime.domain_strategy'] == :canonical
+
+        url = Onetime::Config.site_contact_url.to_s
+        return url if url.match?(%r{\Ahttps?://\S+\z}i)
+        return url if url.match?(%r{\A/(?!/)\S*\z})
+
+        nil
+      end
 
       # What verifying the session cost this poll, for the #4463 rollout
       # review (#4455): the queries and writes Onetime::Session::ActiveSessionGate issued
