@@ -728,6 +728,28 @@ RSpec.describe Onetime::Chores::RemoveOrphanedApproximatedVhosts do
         include_examples 'no DNS lookup'
       end
 
+      # Stored spellings are read through the alias table, like the config.
+      context 'stored as an alias or in another letter case' do
+        it 'skips a domain stored as "Approximated" after the system has moved' do
+          domain.validation_strategy = ' Approximated '
+
+          expect(chore.call(domain)).to be_nil
+          expect(client).not_to have_received(:delete_vhost)
+        end
+
+        context 'while the system is still on approximated' do
+          let(:strategy) { 'approximated' }
+          let(:features_approximated) { true }
+
+          it 'deletes the vhost of a domain stored as "caddy"' do
+            domain.validation_strategy = 'caddy'
+
+            expect(chore.call(domain)).to be true
+            expect(client).to have_received(:delete_vhost).with(api_key, display_domain)
+          end
+        end
+      end
+
       context 'a value that is not an overridable strategy' do
         before { domain.validation_strategy = 'passthrough' }
 
