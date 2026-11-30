@@ -719,6 +719,7 @@ RSpec.describe 'Domains Doctor Command', type: :cli do
       report = JSON.parse(output[:stdout])
 
       expect(report.keys).to include('checked', 'healthy', 'issues', 'repaired', 'failed_repairs')
+      expect(report['strategies'].keys).to contain_exactly('install', 'counts', 'overrides')
       expect(report['checked']).to eq(1)
       expect(report['repaired'].first['action']).to eq('added_to_org_domains')
       expect(report['failed_repairs']).to be_empty
@@ -813,6 +814,70 @@ RSpec.describe 'Domains Doctor Command collection checks (real datastore)', :dat
 
   def all_issues
     report[:issues].flat_map { |group| group[:issues] }
+  end
+
+  # ADR-015: the report counts the strategy in effect per checked domain and
+  # lists every domain that has its own; a stored value the override does not
+  # accept is flagged.
+  describe 'validation strategy report' do
+    let(:features) { Onetime::DomainValidation::Features }
+
+    before { features.configure(strategy_name: 'approximated') }
+    after { features.reset! }
+
+    def with_strategy(domain, value)
+      domain.validation_strategy = value
+      domain.save_fields(:validation_strategy)
+      Onetime::CustomDomain.find_by_identifier(domain.identifier)
+    end
+
+    it 'counts effective strategies and lists the domains that have their own' do
+      org   = create_org('strategies')
+      plain = create_domain(org, 'plain')
+      moved = with_strategy(create_domain(org, 'moved'), 'caddy')
+      odd   = with_strategy(create_domain(org, 'odd'), 'passthrough')
+      full  = command.send(:new_strategy_report)
+      report[:strategies] = full
+
+      [plain, moved, odd].each { |domain| command.send(:check_domain, domain, report, repair: false) }
+
+      expect(full[:install]).to eq('approximated')
+      expect(full[:counts]).to eq('approximated' => 2, 'caddy_on_demand' => 1)
+      expect(full[:overrides]).to eq([{ domain_fqdn: moved.display_domain, strategy: 'caddy_on_demand' }])
+    end
+
+    it 'flags a stored value that is not a per-domain strategy, and only that' do
+      org   = create_org('strategy-values')
+      moved = with_strategy(create_domain(org, 'valid'), 'caddy_on_demand')
+      odd   = with_strategy(create_domain(org, 'invalid'), 'passthrough')
+
+      [moved, odd, create_domain(org, 'unset')].each do |domain|
+        command.send(:check_domain, domain, report, repair: false)
+      end
+
+      flagged = report[:issues].select { |group| group[:issues].any? { |i| i[:check] == :validation_strategy_invalid } }
+      expect(flagged.size).to eq(1)
+      issue = flagged.first[:issues].find { |i| i[:check] == :validation_strategy_invalid }
+      expect(issue).to include(severity: :warning, repairable: false)
+      expect(issue[:message]).to include("'passthrough'")
+      expect(issue[:repair_action]).to include('domains strategy DOMAIN --clear --apply')
+    end
+
+    it 'prints the counts and the overridden domains' do
+      strategies = {
+        install: 'approximated',
+        counts: { 'approximated' => 2, 'caddy_on_demand' => 1 },
+        overrides: [{ domain_fqdn: 'moved.example.com', strategy: 'caddy_on_demand' }],
+      }
+
+      expect { command.send(:output_strategies, strategies) }.to output(
+        /Validation strategy \(install: approximated\):\n  approximated: 2\n  caddy_on_demand: 1\n.*moved\.example\.com.*caddy_on_demand/m,
+      ).to_stdout
+    end
+
+    it 'prints nothing when no domain was checked' do
+      expect { command.send(:output_strategies, command.send(:new_strategy_report)) }.not_to output.to_stdout
+    end
   end
 
   describe 'check #4 (domain is in org.domains)' do
