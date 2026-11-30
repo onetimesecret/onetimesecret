@@ -147,6 +147,10 @@
     "text": "2. Add an A record pointing the apex at the proxy.",
     "content_hash": "aedbf197"
   },
+  "web.admin.domains.dns.aStepInstall": {
+    "text": "2. Add an A record pointing the apex at this install.",
+    "content_hash": "b92a48c2"
+  },
   "web.admin.domains.dns.cnameStep": {
     "text": "2. Add a CNAME record pointing the subdomain at the proxy.",
     "content_hash": "5c626f53"

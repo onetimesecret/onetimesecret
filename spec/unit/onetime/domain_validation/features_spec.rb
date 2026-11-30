@@ -101,6 +101,23 @@ RSpec.describe Onetime::DomainValidation::Features do
       expect(described_class.safe_dump).to include(type: nil, validation_strategy: 'passthrough')
     end
 
+    it 'includes the dns_target fields' do
+      described_class.configure(
+        strategy_name: 'caddy_on_demand',
+        dns_target_host: 'edge.example.net',
+        dns_target_ip: '198.51.100.7',
+      )
+      expect(described_class.safe_dump).to include(
+        dns_target_host: 'edge.example.net',
+        dns_target_ip: '198.51.100.7',
+      )
+    end
+
+    it 'reads a blank dns_target value as unset' do
+      described_class.configure(strategy_name: 'caddy_on_demand', dns_target_host: '  ', dns_target_ip: '')
+      expect(described_class.safe_dump).to include(dns_target_host: nil, dns_target_ip: nil)
+    end
+
     it 'never includes the API key' do
       described_class.configure(strategy_name: 'approximated', api_key: 'secret-api-key')
       expect(described_class.safe_dump.to_s).not_to include('secret-api-key')

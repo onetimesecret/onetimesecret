@@ -147,7 +147,7 @@ The workspace decides what to show from two predicates in `src/utils/features.ts
 | `isDomainOwnershipChecked()` (mirrors `proves_ownership?`): status badge, TXT record, verify button, `DomainVerify` page | Yes            | Yes               | No, plain `DomainDns` page |
 | `isApproximatedDomainValidation()`: address record points at `proxy_ip` / `proxy_host`, DNS widget                       | Yes            | No                | No                         |
 
-Without the Approximated proxy the address record points at this install by name: a CNAME, or ALIAS/ANAME for an apex domain, to the canonical domain, falling back to the site host (`useDomainDnsRecord`). `proxy_ip` / `proxy_host` are never shown under `caddy_on_demand`, including when they stay configured for the cleanup chore below. The Colonel domain DNS panel (`AdminDomainDnsDetails`) takes its address record from the same composable, reading the strategy from the `cluster` in the Colonel response, so an operator sees the record the customer sees.
+Without the Approximated proxy the address record points at this install (`useDomainDnsRecord`). A subdomain gets a CNAME to `dns_target.host`, falling back to the canonical domain and then the site host. An apex domain gets an A record to `dns_target.ip` when one is configured, otherwise ALIAS/ANAME to the same host. Set `dns_target` when the canonical domain is not where custom-domain traffic should arrive, for example because it is behind a CDN that does not know the customer's hostname. `proxy_ip` / `proxy_host` are never shown under `caddy_on_demand`, including when they stay configured for the cleanup chore below. The Colonel domain DNS panel (`AdminDomainDnsDetails`) takes its address record from the same composable, reading the strategy from the `cluster` in the Colonel response, so an operator sees the record the customer sees.
 
 The badge reads the blob's `status` together with `verified` (`useDomainStatus.ts`). The blob says what was last seen on the network; `verified` says whether the TXT check has passed, and the badge never promises more than `verified` allows. A resolving domain (`ACTIVE`, `ACTIVE_SSL`, `ACTIVE_SSL_PROXIED` or `PENDING_SSL`) that is not verified shows "Pending Verification" in the warning style, links to the verification page and does not get the Manage quick action. That covers a new domain whose TXT record is not published yet, and a demoted one: after the record is removed the certificate issued earlier keeps serving, so the probe keeps writing `ACTIVE_SSL` while `verified` is false. A verified domain reads "Active" for the active statuses and "Certificate pending" for `PENDING_SSL`, and is not flagged. "Unverified" is reserved for a failed status check (`vhost_fetch_failed_at` within the freshness window): "could not tell" and "not verified" have different text, and the status link's accessible name carries that text. An absent `has_ssl` shows as "Unknown" in the status table, not "Inactive". The table hides the target address row when the blob has no `target_address` (the probe writes none) and derives "Last monitored" from `last_monitored_unix` when there is no `last_monitored_humanized`.
 
@@ -167,6 +167,11 @@ features:
       proxy_host: proxy.example.com
       proxy_name: Production Proxy
       vhost_target: target.example.com
+    # Every strategy except approximated: where customers point a domain.
+    # Both optional. See Customer pages above.
+    dns_target:
+      host: edge.example.com # DOMAINS_DNS_TARGET_HOST
+      ip: 203.0.113.10 # DOMAINS_DNS_TARGET_IP
 ```
 
 `validation_strategy` is matched without regard to letter case, and `caddy` and `external` are accepted as aliases for `caddy_on_demand` and `passthrough` (`Features::STRATEGY_ALIASES`, which `Strategy.for_config` also reads). API payloads always carry the canonical name of the strategy in effect (`Features.effective_strategy_name`, used by `Features.safe_dump` and the bootstrap `domains.validation_strategy`), so the frontend capability table in `src/utils/features.ts` lists canonical names only. An unknown value runs, and is reported, as `passthrough` unless `strict_strategy` is set.
@@ -176,6 +181,8 @@ features:
 Changing `validation_strategy` away from `approximated` does not delete anything on Approximated. Each domain provisioned before the change keeps its remote vhost there (billable, and able to serve the hostname for as long as DNS points at the cluster). Under `caddy_on_demand`, the next known probe result replaces the old UI-facing `vhost` JSON with current status and a cleanup marker. The `remove_orphaned_approximated_vhosts` housekeeping chore uses either the old blob or that marker to clean up the remote vhost and local state.
 
 Keep `approximated.api_key` and `proxy_ip` / `proxy_host` configured after the cutover. The chore needs the key to delete and the proxy address to tell which domains still point at the cluster. The chore reads `proxy_ip` as one or more entries separated by commas or spaces, each a single address or a CIDR range such as `203.0.113.0/24`. Under `approximated` the same value is shown to customers as the A record target in the domain setup screens, so only widen it before the cutover if no domain is still being set up against Approximated. After the cutover the customer pages no longer read it (see Customer pages above).
+
+If this install's edge takes over the cluster addresses at the cutover, so that existing customers change nothing in DNS, set `dns_target.host` and `dns_target.ip` to the former `proxy_host` and `proxy_ip`. Domains added after the cutover are then sent to the same place as the existing ones.
 
 ```bash
 # Dry run (default): lists deletion candidates, makes no Approximated API call
