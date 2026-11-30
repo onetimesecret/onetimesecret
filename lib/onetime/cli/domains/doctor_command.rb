@@ -288,12 +288,18 @@ module Onetime
 
         stored = domain.validation_strategy.to_s
         return if stored.strip.empty?
-        return unless Onetime::DomainValidation::Features.override_strategy_name(domain).nil?
+        features = Onetime::DomainValidation::Features
+        return unless features.override_strategy_name(domain).nil?
 
+        reason = if features.stored_override_name(domain).nil?
+          'is not a per-domain strategy'
+        else
+          "is not honored while the install strategy is #{features.effective_strategy_name}"
+        end
         issues << {
           check: :validation_strategy_invalid,
           severity: :warning,
-          message: "validation_strategy '#{stored[0, 32]}' is not a per-domain strategy and is ignored",
+          message: "validation_strategy '#{stored[0, 32]}' #{reason} and is ignored",
           repairable: false,
           repair_action: 'Run: bin/ots domains strategy DOMAIN --clear --apply (or --set a valid strategy)',
         }

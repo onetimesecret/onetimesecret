@@ -37,6 +37,8 @@ RSpec.describe 'Per-domain validation strategy (ADR-015)' do
   after { features.reset! }
 
   describe 'Features.override_strategy_name' do
+    before { configure_domains(validation_strategy: 'approximated') }
+
     {
       'approximated' => 'approximated',
       'caddy_on_demand' => 'caddy_on_demand',
@@ -61,6 +63,25 @@ RSpec.describe 'Per-domain validation strategy (ADR-015)' do
 
     it 'is nil for an object with no validation_strategy' do
       expect(features.override_strategy_name(Object.new)).to be_nil
+    end
+
+    # The override moves a domain between the two edges that check
+    # ownership. Under any other install strategy it is not honored.
+    ['passthrough', 'external', 'letsencrypt', '', nil].each do |install|
+      it "is nil for a valid stored value when the install strategy is #{install.inspect}" do
+        configure_domains(validation_strategy: install)
+
+        expect(features.override_strategy_name(domain(strategy: 'caddy_on_demand'))).to be_nil
+        expect(features.stored_override_name(domain(strategy: 'caddy_on_demand'))).to eq('caddy_on_demand')
+        expect(features.effective_strategy_name_for(domain(strategy: 'caddy_on_demand'))).to eq('passthrough')
+      end
+    end
+
+    it 'reads the install strategy from the config when none is loaded' do
+      configure_domains(validation_strategy: 'caddy_on_demand')
+      features.reset!
+
+      expect(features.override_strategy_name(domain(strategy: 'approximated'))).to eq('approximated')
     end
 
     it 'does not list passthrough as overridable' do
@@ -96,6 +117,21 @@ RSpec.describe 'Per-domain validation strategy (ADR-015)' do
 
       expect(dump).to include(type: 'caddy_on_demand', validation_strategy: 'caddy_on_demand', proxy_ip: '203.0.113.10')
       expect(dump.keys).to match_array(features.safe_dump.keys)
+    end
+
+    it 'shows customers the first single address of a widened proxy_ip' do
+      features.configure(strategy_name: 'caddy_on_demand', proxy_ip: '203.0.113.0/24, 198.51.100.7 198.51.100.8')
+
+      expect(features.safe_dump_for(domain(strategy: 'approximated'))).to include(proxy_ip: '198.51.100.7')
+      expect(features.proxy_ip).to eq('203.0.113.0/24, 198.51.100.7 198.51.100.8')
+    end
+
+    it 'shows no proxy address when the setting holds only ranges, and a single address as it is' do
+      features.configure(strategy_name: 'approximated', proxy_ip: '203.0.113.0/24')
+      expect(features.safe_dump[:proxy_ip]).to be_nil
+
+      features.configure(strategy_name: 'approximated', proxy_ip: '203.0.113.10')
+      expect(features.safe_dump[:proxy_ip]).to eq('203.0.113.10')
     end
 
     it 'equals safe_dump without an override' do
@@ -144,13 +180,33 @@ RSpec.describe 'Per-domain validation strategy (ADR-015)' do
     context 'when the install strategy is unknown under strict_strategy' do
       before { configure_domains(validation_strategy: 'letsencrypt', strict_strategy: true) }
 
-      it 'still raises for a domain with no override' do
+      it 'raises for a domain with no override' do
         expect { factory.for(domain) }.to raise_error(ArgumentError, /Unknown domain validation strategy/)
       end
 
-      it 'builds the override without consulting the install strategy' do
-        expect(factory.for(domain(strategy: 'caddy_on_demand')))
-          .to be_a(Onetime::DomainValidation::CaddyOnDemandStrategy)
+      it 'raises for a domain with an override too: the install fails closed for every domain' do
+        expect { factory.for(domain(strategy: 'caddy_on_demand')) }
+          .to raise_error(ArgumentError, /Unknown domain validation strategy/)
+      end
+
+      it 'does not count a recorded TXT pass for a domain with an override' do
+        allow(OT).to receive(:le)
+        record                       = domain(strategy: 'caddy_on_demand', verified: true)
+        record.verified_confirmed_at = Time.now.to_i - 60
+
+        expect(record.ownership_proof_checked?).to be(false)
+        expect(record.ownership_proven?).to be(false)
+        expect(domain(strategy: 'caddy_on_demand', verified: false).serving_authorized?).to be(false)
+      end
+    end
+
+    context 'when the install strategy is passthrough' do
+      before { configure_domains(validation_strategy: 'passthrough') }
+
+      it 'returns passthrough whatever the domain stores' do
+        %w[approximated caddy_on_demand passthrough].push(nil).each do |stored|
+          expect(factory.for(domain(strategy: stored))).to be_a(Onetime::DomainValidation::PassthroughStrategy)
+        end
       end
     end
   end
@@ -166,33 +222,29 @@ RSpec.describe 'Per-domain validation strategy (ADR-015)' do
       expect(domain(strategy: 'passthrough').validation_strategy_override).to be_nil
     end
 
+    # A stored strategy is not honored on a passthrough install: every
+    # domain there is served on registration, as before the field existed.
     context 'when the install strategy is passthrough' do
       before { configure_domains(validation_strategy: 'passthrough') }
 
-      it 'serves an unverified domain with no override (registration is the basis)' do
-        expect(domain(verified: false).serving_authorized?).to be(true)
+      %w[approximated caddy_on_demand passthrough].push(nil).each do |stored|
+        it "serves an unverified domain whatever it stores (#{stored.inspect})" do
+          record = domain(strategy: stored, verified: false)
+
+          expect(record.validation_strategy_override).to be_nil
+          expect(record.ownership_proof_required?).to be(false)
+          expect(record.serving_authorized?).to be(true)
+        end
+
+        it "does not count a recorded TXT pass whatever it stores (#{stored.inspect})" do
+          record                       = domain(strategy: stored, verified: true)
+          record.verified_confirmed_at = Time.now.to_i - 60
+
+          expect(record.ownership_proven?).to be(false)
+        end
       end
 
-      it 'requires verified ownership for a domain with an override' do
-        expect(domain(strategy: 'caddy_on_demand', verified: false).serving_authorized?).to be(false)
-        expect(domain(strategy: 'caddy_on_demand', verified: true).serving_authorized?).to be(true)
-      end
-
-      it 'does not let a passthrough value on the domain change anything' do
-        expect(domain(strategy: 'passthrough', verified: false).ownership_proof_required?).to be(false)
-      end
-
-      it 'counts a recorded TXT pass for a domain with an override only' do
-        proven                       = domain(strategy: 'approximated', verified: true)
-        proven.verified_confirmed_at = Time.now.to_i - 60
-        plain                        = domain(verified: true)
-        plain.verified_confirmed_at  = Time.now.to_i - 60
-
-        expect(proven.ownership_proven?).to be(true)
-        expect(plain.ownership_proven?).to be(false)
-      end
-
-      it 'never serves a record with no organization, override or not' do
+      it 'never serves a record with no organization' do
         expect(domain(strategy: 'caddy_on_demand', verified: true, org_id: nil).serving_authorized?).to be(false)
       end
     end
@@ -208,6 +260,15 @@ RSpec.describe 'Per-domain validation strategy (ADR-015)' do
           end
         end
       end
+    end
+
+    it 'counts a recorded TXT pass for a domain with an override on an install that checks ownership' do
+      configure_domains(validation_strategy: 'approximated')
+      record                       = domain(strategy: 'caddy_on_demand', verified: true)
+      record.verified_confirmed_at = Time.now.to_i - 60
+
+      expect(record.ownership_proven?).to be(true)
+      expect(domain(strategy: 'caddy_on_demand', verified: true).ownership_proven?).to be(false)
     end
 
     it 'includes the effective strategy in safe_dump' do

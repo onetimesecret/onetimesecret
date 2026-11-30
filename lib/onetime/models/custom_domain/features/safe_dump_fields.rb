@@ -98,8 +98,11 @@ module Onetime::CustomDomain::Features
       base.safe_dump_field :verified, ->(obj) { !!obj.ownership_verified } # boolean_field native
       base.safe_dump_field :resolving, ->(obj) { !!obj.resolving } # boolean_field native
       # The strategy in effect for this domain, canonical name (ADR-015), and
-      # whether it comes from the domain's own override. List rows need it:
-      # a list response carries one install-level `cluster` for all of them.
+      # whether it comes from the domain's own override. A list response
+      # carries one install-level `cluster` for all rows, so this is where a
+      # row's own strategy is available. The list pages do not need it
+      # today: both strategies a domain can have check ownership, so the
+      # install-level answer they use is right for every row.
       base.safe_dump_field :validation_strategy, ->(obj) { obj.effective_validation_strategy }
       base.safe_dump_field :validation_strategy_overridden, ->(obj) { !obj.validation_strategy_override.nil? }
       base.safe_dump_field :created

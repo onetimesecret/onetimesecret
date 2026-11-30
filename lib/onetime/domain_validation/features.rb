@@ -183,14 +183,50 @@ module Onetime
         # not one of OVERRIDABLE_STRATEGIES (unknown, or passthrough): such a
         # value is ignored and the install's strategy applies.
         #
+        # Also nil whenever the install's own strategy is not one of
+        # OVERRIDABLE_STRATEGIES (passthrough, or a value that cannot be
+        # built). The override exists to move domains between the two edges
+        # that check ownership. On a passthrough install the customer pages
+        # have no verification screen to offer, and an install whose strategy
+        # cannot be built must fail closed for every domain alike.
+        #
         # @param custom_domain [Onetime::CustomDomain, nil]
         # @return [String, nil]
         #
         def override_strategy_name(custom_domain)
+          name = stored_override_name(custom_domain)
+          return nil if name.nil?
+
+          install_allows_override? ? name : nil
+        end
+
+        # The stored per-domain value as a canonical overridable name,
+        # whether or not the install honors it. For tooling that reports or
+        # clears the stored value; decisions go through
+        # #override_strategy_name.
+        #
+        # @param custom_domain [Onetime::CustomDomain, nil]
+        # @return [String, nil]
+        #
+        def stored_override_name(custom_domain)
           return nil unless custom_domain.respond_to?(:validation_strategy)
 
           name = canonical_strategy_name(custom_domain.validation_strategy)
           OVERRIDABLE_STRATEGIES.include?(name) ? name : nil
+        end
+
+        # Whether per-domain strategies are honored on this install: only
+        # when its own strategy is one of OVERRIDABLE_STRATEGIES. Reads the
+        # loaded strategy_name, else the config Strategy.for_config reads.
+        #
+        # @return [Boolean]
+        #
+        def install_allows_override?
+          raw = strategy_name
+          raw = OT.conf&.get('features.domains.validation_strategy', nil) if raw.to_s.strip.empty?
+          OVERRIDABLE_STRATEGIES.include?(canonical_strategy_name(raw))
+        rescue StandardError
+          false
         end
 
         # Canonical name of the strategy in effect for one domain: its
@@ -228,7 +264,7 @@ module Onetime
           {
             # Legacy field name for compatibility; nil while no strategy is loaded
             type: strategy_name.nil? ? nil : effective_strategy_name,
-            proxy_ip: proxy_ip,
+            proxy_ip: customer_proxy_ip,
             proxy_name: proxy_name,
             proxy_host: proxy_host,
             vhost_target: vhost_target,
@@ -236,6 +272,17 @@ module Onetime
             dns_target_ip: dns_target_ip,
             validation_strategy: effective_strategy_name,
           }
+        end
+
+        # The proxy address shown to customers as an A record value: the
+        # first single address in proxy_ip. After a move off approximated the
+        # setting may be widened to a list or CIDR ranges for the cleanup
+        # chore, while a domain kept on approximated still shows its pages.
+        #
+        # @return [String, nil]
+        #
+        def customer_proxy_ip
+          proxy_ip.to_s.split(/[\s,]+/).find { |entry| !entry.empty? && !entry.include?('/') }
         end
 
         # #safe_dump for one domain's API response: the strategy fields
