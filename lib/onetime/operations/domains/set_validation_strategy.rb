@@ -11,8 +11,10 @@ module Onetime
   module Operations
     module Domains
       # Set or clear one domain's validation strategy override (ADR-015): the
-      # SINGLE writer of CustomDomain#validation_strategy. `bin/ots domains
-      # strategy` is a thin adapter over it.
+      # only code that changes CustomDomain#validation_strategy. `bin/ots
+      # domains strategy` is a thin adapter over it. (A full save of a
+      # record writes the value its copy holds; see the field's comment in
+      # custom_domain.rb for how long-held copies stay current.)
       #
       # An override moves one domain between the edge that serves it
       # (approximated, caddy_on_demand) while the rest of the install stays on
@@ -113,7 +115,7 @@ module Onetime
 
         # @return [Result]
         def call
-          @previous         = features.override_strategy_name(@domain)
+          @previous         = features.stored_override_name(@domain)
           @effective_before = features.effective_strategy_name_for(@domain)
           @install          = features.effective_strategy_name
           @requested        = nil
@@ -209,7 +211,9 @@ module Onetime
             verb: AUDIT_VERB,
             target: @domain.extid,
             result: :failure,
-            detail: change_detail.merge(reason: status.to_s, requested_raw: @requested_raw.to_s[0, 64]),
+            detail: change_detail.merge(
+              effective_after: @effective_before, reason: status.to_s, requested_raw: @requested_raw.to_s[0, 64]
+            ),
           )
         rescue StandardError => ex
           OT.le "[Domains::SetValidationStrategy] refusal audit failed: #{ex.class}: #{ex.message}"

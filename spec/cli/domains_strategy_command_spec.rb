@@ -78,6 +78,25 @@ RSpec.describe 'Domains Strategy Command', type: :cli do
       expect(code).to eq(1)
     end
 
+    it 'says when a stored value is ignored' do
+      record('odd.example.com', strategy: 'passthrough')
+
+      stdout, = run('odd.example.com')
+
+      expect(stdout).to include("odd.example.com: approximated (install strategy (approximated); stored value 'passthrough' is ignored)")
+    end
+
+    it 'falls back to the identifier when neither the name nor the extid matches' do
+      domain = Onetime::CustomDomain.new(display_domain: 'd.example.com', org_id: 'org-strategy-cli')
+      allow(Onetime::CustomDomain).to receive(:find_by_identifier).with('objid1234').and_return(domain)
+
+      stdout, _, code = run('objid1234')
+
+      expect(Onetime::CustomDomain).to have_received(:find_by_extid).with('objid1234')
+      expect(stdout).to include('d.example.com: approximated')
+      expect(code).to eq(0)
+    end
+
     it 'falls back to the extid and then the identifier' do
       domain = Onetime::CustomDomain.new(display_domain: 'c.example.com', org_id: 'org-strategy-cli')
       allow(Onetime::CustomDomain).to receive(:find_by_extid).with('cd1234').and_return(domain)
@@ -95,7 +114,7 @@ RSpec.describe 'Domains Strategy Command', type: :cli do
 
       expect(JSON.parse(stdout)).to eq([{
         'input' => 'b.example.com', 'display_domain' => 'b.example.com', 'extid' => records['b.example.com'].extid,
-        'status' => 'shown', 'override' => 'caddy_on_demand', 'effective' => 'caddy_on_demand',
+        'status' => 'shown', 'override' => 'caddy_on_demand', 'stored' => 'caddy', 'effective' => 'caddy_on_demand',
         'install_strategy' => 'approximated'
       }])
     end
@@ -123,6 +142,31 @@ RSpec.describe 'Domains Strategy Command', type: :cli do
       expect(stdout).to include('a.example.com: changed approximated -> caddy_on_demand')
       expect(stdout).to include('bin/ots domains verify DOMAIN')
       expect(code).to eq(0)
+    end
+
+    # WriteGate's -f alias for --apply is dropped here: beside --file it
+    # reads as "file".
+    it 'does not take -f for --apply' do
+      run('a.example.com', '--set', 'caddy_on_demand', '-f')
+
+      expect(op_calls).to all(include(dry_run: true))
+    end
+
+    %w[-y --yes].each do |flag|
+      it "takes #{flag} for --apply" do
+        run('a.example.com', '--set', 'caddy_on_demand', flag)
+
+        expect(op_calls.first).to include(dry_run: false)
+      end
+    end
+
+    it 'exits 1 with --json when a domain is refused' do
+      statuses['a.example.com'] = :unconfirmed
+
+      stdout, _, code = run('a.example.com', '--set', 'caddy_on_demand', '--apply', '--json')
+
+      expect(JSON.parse(stdout).first).to include('status' => 'unconfirmed', 'refused' => true)
+      expect(code).to eq(1)
     end
 
     it 'passes --allow-unconfirmed through' do

@@ -253,6 +253,25 @@ RSpec.describe Onetime::Operations::Domains::SetValidationStrategy do
       include_examples 'a refusal', :unconfirmed
     end
 
+    it 'records the strategy still in effect as effective_after' do
+      features.configure(strategy_name: 'approximated')
+      run(domain(confirmed: nil), 'caddy_on_demand')
+
+      expect(Onetime::ColonelAuditEvent).to have_received(:record).with(
+        hash_including(result: :failure, detail: hash_including(
+          reason: 'unconfirmed', requested: 'caddy_on_demand', effective_before: 'approximated', effective_after: 'approximated'
+        )),
+      )
+    end
+
+    it 'still returns the refusal when the audit write fails' do
+      allow(Onetime::ColonelAuditEvent).to receive(:record).and_raise(RuntimeError, 'audit down')
+      allow(OT).to receive(:le)
+
+      expect(run(domain, 'passthrough').status).to eq(:invalid_strategy)
+      expect(OT).to have_received(:le).with(/refusal audit failed/)
+    end
+
     describe 'the unconfirmed check does not apply' do
       it 'to an unverified domain' do
         expect(run(domain(verified: false, confirmed: nil), 'caddy_on_demand').status).to eq(:changed)
@@ -273,6 +292,16 @@ RSpec.describe Onetime::Operations::Domains::SetValidationStrategy do
 
         expect(run(domain(confirmed: nil), 'caddy_on_demand').status).to eq(:changed)
       end
+    end
+  end
+
+  describe 'a stored alias' do
+    it 'is rewritten to the canonical name' do
+      record = domain(stored: 'caddy')
+      result = run(record, 'caddy_on_demand')
+
+      expect(result).to have_attributes(status: :changed, previous: 'caddy_on_demand', effective_before: 'caddy_on_demand')
+      expect(record.validation_strategy).to eq('caddy_on_demand')
     end
   end
 

@@ -76,7 +76,9 @@ module Onetime
         type: :boolean,
         default: false,
         desc: 'Move a verified domain onto caddy_on_demand without a TXT pass on record'
-      write_gate_options 'Write the change'
+      # -f is left out of the --apply aliases: beside --file it reads as
+      # "file", and it would turn a dry run into a write.
+      write_gate_options 'Write the change', aliases: APPLY_ALIASES - ['-f']
       option :json,
         type: :boolean,
         default: false,
@@ -136,6 +138,7 @@ module Onetime
           extid: domain.extid,
           status: :shown,
           override: features.override_strategy_name(domain),
+          stored: domain.validation_strategy.to_s.strip.empty? ? nil : domain.validation_strategy.to_s,
           effective: features.effective_strategy_name_for(domain),
           install_strategy: features.effective_strategy_name,
         }
@@ -193,8 +196,9 @@ module Onetime
 
         case row[:status]
         when :shown
-          source = row[:override] ? 'set on the domain' : "install strategy (#{row[:install_strategy]})"
-          "#{name}: #{row[:effective]} (#{source})"
+          source  = row[:override] ? 'set on the domain' : "install strategy (#{row[:install_strategy]})"
+          ignored = row[:stored] && row[:override].nil? ? "; stored value '#{row[:stored][0, 32]}' is ignored" : ''
+          "#{name}: #{row[:effective]} (#{source}#{ignored})"
         when :planned
           "#{name}: would change #{row[:effective_before]} -> #{row[:effective_after]}"
         when :changed
