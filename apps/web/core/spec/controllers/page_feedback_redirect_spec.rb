@@ -9,7 +9,7 @@
 # is Not Found: no contact page, a contact value that cannot be redirected
 # to, and every non-canonical host (custom domains above all).
 #
-# Run: pnpm run test:rspec apps/web/core/spec/controllers/page_feedback_redirect_spec.rb
+# Run: tests/lanes/run unit --only apps/web/core/spec/controllers/page_feedback_redirect_spec.rb
 
 require 'spec_helper'
 
@@ -68,8 +68,36 @@ RSpec.describe Core::Controllers::Page do
     end
 
     # Onetime::Config.site_contact_url answers nil for a leftover
-    # CONTACT_URL=/feedback, so the route cannot redirect to itself. Covered
-    # in spec/unit/onetime/config_spec.rb; the nil case above is its effect.
+    # CONTACT_URL=/feedback (spec/unit/onetime/config_spec.rb; the nil case
+    # above is its effect). These other spellings of the route get past it
+    # and would redirect /feedback to itself.
+    [
+      '/feedback#top',
+      '/feedback/#top',
+      '/%66eedback',
+      '/FEEDBACK',
+      'https://ots.example.com/feedback',
+      'https://ots.example.com/feedback/?src=footer',
+      'https://ots.example.com/%66eedback',
+    ].each do |looping|
+      context "on the canonical domain with the contact value #{looping.inspect}" do
+        let(:contact_url) { looping }
+
+        include_examples 'not found'
+      end
+    end
+
+    [
+      '/feedback-form',
+      '/help/feedback',
+      'https://help.example.com/feedback/new',
+    ].each do |kept|
+      context "on the canonical domain with the contact value #{kept.inspect}" do
+        let(:contact_url) { kept }
+
+        include_examples 'a temporary redirect to', kept
+      end
+    end
 
     [
       'mailto:support@example.com',
@@ -78,6 +106,13 @@ RSpec.describe Core::Controllers::Page do
       'help.example.com/contact',
       "https://help.example.com/a\r\nset-cookie: x=1",
       "/contact\r\nset-cookie: x=1",
+      '/\\evil.example/contact',
+      'https://help.example.com\\@evil.example/',
+      "/contact\tpage",
+      '/contact page',
+      "/contact\u0000",
+      "https://help.example.com/a\u007f",
+      'https://',
     ].each do |unusable|
       context "on the canonical domain with the contact value #{unusable.inspect}" do
         let(:contact_url) { unusable }

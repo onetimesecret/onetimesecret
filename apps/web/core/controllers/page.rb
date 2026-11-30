@@ -94,7 +94,8 @@ module Core
       # request is on the canonical domain, send those visitors there with a
       # temporary redirect. Everything else is Not Found, as for any unknown
       # path: no CONTACT_URL, a value that is not an http(s) URL or a
-      # site-relative path, and every non-canonical host. A custom domain
+      # site-relative path, a value that points back at /feedback, and every
+      # non-canonical host. A custom domain
       # never redirects, so its visitors are not sent to the operator's
       # support desk.
       def feedback_redirect
@@ -153,19 +154,39 @@ module Core
       #
       # Requires positive evidence of the canonical domain: a custom domain,
       # a subdomain, an unplaceable host and a missing strategy all get nil.
-      # Onetime::Config.site_contact_url already answers nil for an unset
-      # CONTACT_URL and for a leftover CONTACT_URL=/feedback, so this cannot
-      # redirect to itself.
+      #
+      # The contact URL must be an http(s) URL or a site-relative path, with
+      # no whitespace, control character or backslash anywhere in it
+      # (browsers read "/\host" like "//host"). A target that is this route
+      # again would loop, so it gets nil too; see #feedback_path?.
       #
       # @return [String, nil]
       def feedback_redirect_target
         return nil unless req.env['onetime.domain_strategy'] == :canonical
 
         url = Onetime::Config.site_contact_url.to_s
-        return url if url.match?(%r{\Ahttps?://\S+\z}i)
-        return url if url.match?(%r{\A/(?!/)\S*\z})
+        return nil if url.match?(/[\s\\[:cntrl:]]/)
+        return nil unless url.match?(%r{\Ahttps?://.+\z}i) || url.match?(%r{\A/(?!/)})
+        return nil if feedback_path?(url)
 
-        nil
+        url
+      end
+
+      # True when +url+ names the /feedback route itself, on any host: the
+      # path, percent-decoded and without a trailing slash, as Otto matches
+      # it. Onetime::Config.site_contact_url drops a plain "/feedback" value
+      # already; this also catches "/feedback#top", "/%66eedback" and
+      # "https://<this host>/feedback". An absolute URL on another host whose
+      # path is /feedback is refused as well, which costs nothing: such a
+      # value cannot be told from a second name for this site.
+      #
+      # @param url [String]
+      # @return [Boolean] true also when the URL does not parse
+      def feedback_path?(url)
+        path = URI.decode_www_form_component(URI.parse(url).path.to_s)
+        path.chomp('/').casecmp?('/feedback')
+      rescue URI::InvalidURIError, ArgumentError
+        true
       end
 
       # What verifying the session cost this poll, for the #4463 rollout

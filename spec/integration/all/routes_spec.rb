@@ -58,6 +58,30 @@ RSpec.describe 'routes_try', type: :integration do
       expect(response.headers['cache-control']).to eq('no-store')
     end
 
+    # Otto strips a trailing slash and answers HEAD from the GET route.
+    it 'redirects /feedback/ and HEAD /feedback the same way' do
+      allow(Onetime::Config).to receive(:site_contact_url)
+        .and_return('https://help.example.com/intake/support')
+
+      slash = @mock_request.get('/feedback/', 'HTTP_HOST' => canonical_host)
+      head  = @mock_request.head('/feedback', 'HTTP_HOST' => canonical_host)
+
+      [slash, head].each do |response|
+        expect(response.status).to eq(302)
+        expect(response.headers['location']).to eq('https://help.example.com/intake/support')
+      end
+    end
+
+    it 'does not answer POST /feedback with a redirect' do
+      allow(Onetime::Config).to receive(:site_contact_url)
+        .and_return('https://help.example.com/intake/support')
+
+      response = @mock_request.post('/feedback', 'HTTP_HOST' => canonical_host)
+
+      expect(response.status).not_to eq(302)
+      expect(response.headers['location']).to be_nil
+    end
+
     it 'is Not Found when no contact URL is configured' do
       allow(Onetime::Config).to receive(:site_contact_url).and_return(nil)
 
