@@ -22,7 +22,9 @@ module DomainsAPI::Logic
     # (`domain`, its display name) that the caller can access: then it is the
     # strategy in effect for that domain (ADR-015), so the widget works for a
     # domain held on approximated after the install has moved, and is
-    # refused for one that has moved off it.
+    # refused for a named domain that has moved off it. This is a fit check
+    # for the page, not an access control: the token is account-level, and a
+    # request with no domain still gets the install's answer.
     #
     class GetDnsWidgetToken < DomainsAPI::Logic::Base
       def process_params
