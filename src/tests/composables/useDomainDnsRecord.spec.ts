@@ -84,6 +84,15 @@ describe('useDomainDnsRecord', () => {
       });
     });
 
+    it('ignores dns_target: the proxy is where the record points', () => {
+      const target = { dns_target_host: 'edge.example.net', dns_target_ip: '198.51.100.7' };
+
+      expect(record(subdomain, cluster('approximated', target)).target).toBe(
+        'proxy.approximated.example'
+      );
+      expect(record(apex, cluster('approximated', target)).target).toBe('192.0.2.10');
+    });
+
     it('renders an empty target, not the canonical domain, when the proxy is not configured', () => {
       const r = record(subdomain, cluster('approximated', { proxy_host: null }));
 
@@ -129,6 +138,55 @@ describe('useDomainDnsRecord', () => {
 
         mockSiteHost.value = '';
         expect(record(subdomain, cluster(strategy)).target).toBe('');
+      });
+
+      describe('with a configured dns_target', () => {
+        const target = { dns_target_host: 'edge.example.net', dns_target_ip: '198.51.100.7' };
+
+        it('gives a subdomain a CNAME to dns_target_host', () => {
+          expect(record(subdomain, cluster(strategy, target))).toMatchObject({
+            kind: 'cname',
+            type: 'CNAME',
+            target: 'edge.example.net',
+            proxy: false,
+          });
+        });
+
+        it('gives an apex domain an A record to dns_target_ip', () => {
+          expect(record(apex, cluster(strategy, target))).toMatchObject({
+            kind: 'a',
+            type: 'A',
+            host: '@',
+            target: '198.51.100.7',
+            proxy: false,
+          });
+        });
+
+        it('gives an apex domain ALIAS/ANAME to dns_target_host when only the host is set', () => {
+          const hostOnly = { dns_target_host: 'edge.example.net', dns_target_ip: null };
+
+          expect(record(apex, cluster(strategy, hostOnly))).toMatchObject({
+            kind: 'alias',
+            type: 'ALIAS / ANAME',
+            target: 'edge.example.net',
+          });
+        });
+
+        it('keeps the canonical domain for a subdomain when only the ip is set', () => {
+          const ipOnly = { dns_target_host: '', dns_target_ip: '198.51.100.7' };
+
+          expect(record(subdomain, cluster(strategy, ipOnly)).target).toBe('secrets.example.com');
+          expect(record(apex, cluster(strategy, ipOnly)).target).toBe('198.51.100.7');
+        });
+
+        it('treats a blank value as unset', () => {
+          const blank = { dns_target_host: '  ', dns_target_ip: ' ' };
+
+          expect(record(apex, cluster(strategy, blank))).toMatchObject({
+            kind: 'alias',
+            target: 'secrets.example.com',
+          });
+        });
       });
     }
   );

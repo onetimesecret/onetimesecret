@@ -7,8 +7,8 @@
    * Simple CNAME-instructions screen for installs whose validation strategy
    * does not check ownership ('passthrough': self-hosted / custom installs
    * managing their own DNS and TLS). It shows the single record the operator
-   * needs to point at the install's canonical domain — no TXT record, no vhost
-   * status, no verification polling. Installs that check ownership use
+   * needs to point at the install (its canonical domain, or the configured
+   * dns_target) — no TXT record, no vhost status, no verification polling. Installs that check ownership use
    * DomainVerify instead; see isDomainOwnershipChecked().
    */
   import DomainHeader from '@/apps/workspace/components/dashboard/DomainHeader.vue';
@@ -28,19 +28,24 @@
     orgid: string;
   }>();
 
-  const { domain, initialize: initializeDomain } = useDomain(props.extid);
+  const { domain, details, initialize: initializeDomain } = useDomain(props.extid);
 
   // Record type, host and target. Shared with the DomainVerify screen; see
   // useDomainDnsRecord for where the record points under each strategy.
-  const { isApex, recordType, recordHost, recordHostAppendix, recordDisplayName, recordTarget } =
-    useDomainDnsRecord(domain);
+  // The cluster from the domain's own response carries the install's
+  // dns_target settings; the bootstrap snapshot does not.
+  const { kind, recordType, recordHost, recordHostAppendix, recordDisplayName, recordTarget } =
+    useDomainDnsRecord(domain, () => details.value?.cluster);
 
   // An apex (zone-root) domain can't use a CNAME; keep the heading consistent
   // with the record type so the page never tells the operator to create a
   // CNAME it also says is invalid.
-  const recordHeading = computed(() =>
-    isApex.value ? t('web.domains.dns.apex_heading') : t('web.domains.dns.cname_heading')
-  );
+  const recordHeading = computed(() => {
+    if (kind.value === 'a') return t('web.domains.dns.a_heading');
+    return kind.value === 'alias'
+      ? t('web.domains.dns.apex_heading')
+      : t('web.domains.dns.cname_heading');
+  });
 
   // Always return to the domain's detail hub rather than router.back(): this
   // page is also reachable from links (menu, hub card), where back() would be
@@ -118,9 +123,10 @@
           </span>
         </p>
 
-        <!-- Apex domains cannot use a CNAME at the zone root. -->
+        <!-- Apex domains cannot use a CNAME at the zone root. Not shown when
+             the install gives an address for an A record. -->
         <p
-          v-if="domain.is_apex"
+          v-if="kind === 'alias'"
           class="mt-4 border-l-4 border-yellow-500 bg-yellow-100 p-4 text-sm text-yellow-700 dark:bg-yellow-900/20 dark:text-yellow-300">
           <strong>{{ t('web.COMMON.important') }}:</strong> {{ t('web.domains.dns.apex_notice') }}
         </p>

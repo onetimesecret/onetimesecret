@@ -1371,6 +1371,10 @@
     "text": "Create a CNAME record",
     "content_hash": "11aeef5a"
   },
+  "web.domains.dns.a_heading": {
+    "text": "Create an A record",
+    "content_hash": "b43055c8"
+  },
   "web.domains.dns.apex_heading": {
     "text": "Create an ALIAS or ANAME record",
     "content_hash": "41135375"

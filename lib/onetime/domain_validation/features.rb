@@ -2,6 +2,8 @@
 #
 # frozen_string_literal: true
 
+require 'resolv'
+
 module Onetime
   module DomainValidation
     # Features - Unified configuration accessor for domain validation.
@@ -55,6 +57,10 @@ module Onetime
       @proxy_host    = nil
       @proxy_name    = nil
       @vhost_target  = nil
+      # Where a custom domain points when this install terminates its own
+      # traffic (any strategy other than approximated). Both optional.
+      @dns_target_host = nil
+      @dns_target_ip   = nil
 
       class << self
         attr_accessor :strategy_name,
@@ -62,7 +68,9 @@ module Onetime
           :proxy_ip,
           :proxy_host,
           :proxy_name,
-          :vhost_target
+          :vhost_target,
+          :dns_target_host,
+          :dns_target_ip
 
         # Atomic configuration - sets all values at once.
         # Useful for initializers and testing.
@@ -73,15 +81,22 @@ module Onetime
         # @param proxy_host [String, nil] Hostname of the Approximated proxy
         # @param proxy_name [String, nil] Human-readable proxy name
         # @param vhost_target [String, nil] Target address for vhost creation
+        # @param dns_target_host [String, nil] Hostname customers CNAME to when
+        #   this install terminates custom-domain traffic itself
+        # @param dns_target_ip [String, nil] Address for an apex domain's A
+        #   record in the same case
         #
         def configure(strategy_name: nil, api_key: nil, proxy_ip: nil,
-                      proxy_host: nil, proxy_name: nil, vhost_target: nil)
-          @strategy_name = strategy_name
-          @api_key       = api_key
-          @proxy_ip      = proxy_ip
-          @proxy_host    = proxy_host
-          @proxy_name    = proxy_name
-          @vhost_target  = vhost_target
+                      proxy_host: nil, proxy_name: nil, vhost_target: nil,
+                      dns_target_host: nil, dns_target_ip: nil)
+          @strategy_name   = strategy_name
+          @api_key         = api_key
+          @proxy_ip        = proxy_ip
+          @proxy_host      = proxy_host
+          @proxy_name      = proxy_name
+          @vhost_target    = vhost_target
+          @dns_target_host = presence(dns_target_host)
+          @dns_target_ip   = ipv4_address(dns_target_ip)
         end
 
         # Reset all configuration to nil.
@@ -95,6 +110,8 @@ module Onetime
             proxy_host: nil,
             proxy_name: nil,
             vhost_target: nil,
+            dns_target_host: nil,
+            dns_target_ip: nil,
           )
         end
 
@@ -119,6 +136,8 @@ module Onetime
             proxy_host: proxy_host,
             proxy_name: OT.conf.get('features.domains.approximated.proxy_name', nil),
             vhost_target: target,
+            dns_target_host: OT.conf.get('features.domains.dns_target.host', nil),
+            dns_target_ip: OT.conf.get('features.domains.dns_target.ip', nil),
           )
         end
 
@@ -165,6 +184,10 @@ module Onetime
         # was configured ("caddy", "Approximated"): the frontend keys its
         # strategy capabilities on the canonical names only.
         #
+        # dns_target_host / dns_target_ip are where a domain points under
+        # every strategy other than approximated. They are public by nature:
+        # the customer publishes them in DNS.
+        #
         # @return [Hash] Configuration data safe for client exposure
         #
         def safe_dump
@@ -175,6 +198,8 @@ module Onetime
             proxy_name: proxy_name,
             proxy_host: proxy_host,
             vhost_target: vhost_target,
+            dns_target_host: dns_target_host,
+            dns_target_ip: dns_target_ip,
             validation_strategy: effective_strategy_name,
           }
         end
@@ -191,9 +216,33 @@ module Onetime
             proxy_host: proxy_host,
             proxy_name: proxy_name,
             vhost_target: vhost_target,
+            dns_target_host: dns_target_host,
+            dns_target_ip: dns_target_ip,
           }
 
           settings.reject { |_k, v| v.to_s.empty? }.keys
+        end
+
+        private
+
+        # A blank setting (DOMAINS_DNS_TARGET_HOST= in an env file) is unset.
+        def presence(value)
+          text = value.to_s.strip
+          text.empty? ? nil : text
+        end
+
+        # dns_target.ip is shown to customers as the value of an A record, so
+        # only one IPv4 address is usable. Anything else (an IPv6 address, a
+        # list, a CIDR range, a hostname) is ignored with an error in the
+        # log, and the pages fall back to ALIAS/ANAME for an apex domain.
+        def ipv4_address(value)
+          text = presence(value)
+          return nil if text.nil?
+          return text if text.match?(Resolv::IPv4::Regex)
+
+          OT.le "[DomainValidation::Features] features.domains.dns_target.ip ignored: " \
+                "#{text[0, 64].inspect} is not a single IPv4 address"
+          nil
         end
       end
     end

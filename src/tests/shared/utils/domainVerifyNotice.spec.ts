@@ -66,6 +66,20 @@ describe.each([
     expect(parsed.dns_indeterminate).toBe(true);
   });
 
+  it('keeps the dns_target fields of the cluster', () => {
+    const parsed = schema.parse({
+      cluster: {
+        type: 'caddy_on_demand',
+        validation_strategy: 'caddy_on_demand',
+        dns_target_host: 'edge.example.net',
+        dns_target_ip: '198.51.100.7',
+      },
+    });
+
+    expect(parsed.cluster?.dns_target_host).toBe('edge.example.net');
+    expect(parsed.cluster?.dns_target_ip).toBe('198.51.100.7');
+  });
+
   it('accepts a response without them (GET and list responses)', () => {
     const parsed = schema.parse({ cluster: null });
 

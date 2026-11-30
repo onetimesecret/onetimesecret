@@ -305,6 +305,8 @@ module Onetime
           domains_config_rows << ['Proxy IP', features.proxy_ip] if features.proxy_ip
           domains_config_rows << ['Proxy Name', features.proxy_name] if features.proxy_name
           domains_config_rows << ['Vhost Target', features.vhost_target] if features.vhost_target
+          domains_config_rows << ['DNS Target Host', features.dns_target_host] if features.dns_target_host
+          domains_config_rows << ['DNS Target IP', features.dns_target_ip] if features.dns_target_ip
         rescue StandardError => ex
           domains_config_rows << ['Error', "Error rendering domains config: #{ex.message}"]
         end

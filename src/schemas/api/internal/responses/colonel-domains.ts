@@ -140,6 +140,10 @@ export const colonelDomainClusterSchema = z
   .object({
     proxy_ip: z.string().nullable().optional(),
     proxy_host: z.string().nullable().optional(),
+    // Where a domain points when the strategy does not route through the
+    // proxy (features.domains.dns_target).
+    dns_target_host: z.string().nullable().optional(),
+    dns_target_ip: z.string().nullable().optional(),
     // Canonical strategy name. Decides whether the proxy fields above are
     // where a domain points at all (see useDomainDnsRecord); they stay
     // configured after a move off `approximated`.

@@ -1275,6 +1275,27 @@ features:
     #     outbound DNS and outbound TCP 443.
     validation_strategy: <%= ENV['DOMAINS_VALIDATION_STRATEGY'] || 'passthrough' %>  # Since v0.24.0
 
+    # Where customers point a custom domain when this install terminates
+    # the traffic itself: every validation_strategy except approximated,
+    # which shows its proxy settings below instead. Shown on the domain
+    # setup pages.
+    #
+    #   host  CNAME target for a subdomain, and the ALIAS/ANAME target for
+    #         an apex domain when no ip is set. Unset: the canonical domain,
+    #         then site.host. Set it when the canonical domain is not where
+    #         custom-domain traffic should arrive, for example because it
+    #         sits behind a CDN that does not know the customer's hostname.
+    #   ip    A record address for an apex domain. Unset: apex domains are
+    #         told to create an ALIAS/ANAME record to the host.
+    #
+    # After a move off approximated where this install's edge takes over the
+    # proxy addresses, set these to the former APPROXIMATED_PROXY_HOST and
+    # APPROXIMATED_PROXY_IP so new domains are sent to the same place as
+    # existing ones.
+    dns_target:
+      host: <%= ENV['DOMAINS_DNS_TARGET_HOST'] || nil %>  # Since unreleased
+      ip: <%= ENV['DOMAINS_DNS_TARGET_IP'] || nil %>  # Since unreleased
+
     # Approximated proxy configuration (required for 'approximated' strategy)
     approximated:
       api_key: <%= ENV['APPROXIMATED_API_KEY'] || nil %>  # Since v0.24.0
