@@ -141,6 +141,17 @@ describe('CustomDomain schema contract (safe_dump_fields)', () => {
       expect(result.success).toBe(true);
     });
 
+    it('retains the per-domain validation strategy fields', () => {
+      const parsed = customDomainSchema.parse({
+        ...realisticPayload,
+        validation_strategy: 'caddy_on_demand',
+        validation_strategy_overridden: true,
+      });
+
+      expect(parsed.validation_strategy).toBe('caddy_on_demand');
+      expect(parsed.validation_strategy_overridden).toBe(true);
+    });
+
     it('retains SSL probe metadata in the parsed domain record', () => {
       const parsed = customDomainSchema.parse(realisticPayload);
 

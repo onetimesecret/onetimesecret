@@ -78,7 +78,20 @@ describe('DnsWidget', () => {
         txtValidationHost: '_onetime-challenge-abc1234.xn--bcher-kva',
       });
 
-      expect(widgetOptions?.domain).toBe('bücher.example.com');
+      expect(toValue(widgetOptions?.domain)).toBe('bücher.example.com');
+    });
+
+    // The token is requested for this domain (per-domain validation
+    // strategy), so a reused component must not keep the first one.
+    it('follows the domain prop when it changes', async () => {
+      const wrapper = mountWidget({
+        domain: 'a.example.com',
+        txtValidationHost: '_onetime-challenge-abc1234.a',
+      });
+
+      await wrapper.setProps({ domain: 'b.example.com' });
+
+      expect(toValue(widgetOptions?.domain)).toBe('b.example.com');
     });
 
     it('adds no TXT record without a host or value', () => {

@@ -36,16 +36,78 @@ module Onetime
       # - A record with no organization is never served.
       # - Under a validation strategy that does not prove ownership
       #   (passthrough), registration by the owning organization is the basis
-      #   (ADR-049), so an owned record is served.
+      #   (ADR-049), so an owned record is served. A domain with its own
+      #   strategy override (ADR-015) is never in this case.
       # - Otherwise ownership must be verified, by the strategy's TXT check or
       #   by a colonel override. Both set ownership_verified.
       #
       # @return [Boolean]
       def serving_authorized?
         return false if org_id.to_s.empty?
-        return true unless self.class.ownership_proof_required?
+        return true unless ownership_proof_required?
 
         ownership_verified == true
+      end
+
+      # This domain's own validation strategy, when an operator has set one
+      # (ADR-015): 'approximated' or 'caddy_on_demand', else nil. A stored
+      # value outside that list is ignored, so a stray field value cannot
+      # change how the domain is served.
+      #
+      # @return [String, nil]
+      def validation_strategy_override
+        require_relative '../../domain_validation/features'
+
+        Onetime::DomainValidation::Features.override_strategy_name(self)
+      end
+
+      # Replace this copy's validation_strategy with the stored value, so a
+      # copy loaded before an operator changed the strategy neither acts on
+      # the old one nor writes it back with its next full save. A record
+      # that is not stored, and a failed read, change nothing.
+      #
+      # @return [self]
+      def reload_validation_strategy!
+        stored_name, stored_strategy = dbclient.hmget(dbkey, 'display_domain', 'validation_strategy')
+        return self if stored_name.nil?
+
+        self.validation_strategy = stored_strategy.nil? ? nil : deserialize_value(stored_strategy, field_name: :validation_strategy)
+        self
+      rescue StandardError => ex
+        OT.ld "[CustomDomain] validation_strategy not re-read for #{display_domain}: #{ex.class}: #{ex.message}"
+        self
+      end
+
+      # Canonical name of the strategy in effect for this domain: its
+      # override, otherwise the install's.
+      #
+      # @return [String]
+      def effective_validation_strategy
+        require_relative '../../domain_validation/features'
+
+        Onetime::DomainValidation::Features.effective_strategy_name_for(self)
+      end
+
+      # Whether serving this domain requires ownership_verified. Every
+      # strategy a domain can be overridden to checks the TXT record, so an
+      # override always requires it; without one the install's strategy
+      # decides (ClassMethods#ownership_proof_required?).
+      #
+      # @return [Boolean]
+      def ownership_proof_required?
+        return true unless validation_strategy_override.nil?
+
+        self.class.ownership_proof_required?
+      end
+
+      # Whether the strategy in effect for this domain checks the TXT record,
+      # so that a recorded pass counts for #ownership_proven?.
+      #
+      # @return [Boolean]
+      def ownership_proof_checked?
+        return true unless validation_strategy_override.nil?
+
+        self.class.ownership_proof_checked?
       end
 
       # Whether this domain's accepted ownership rests on evidence that its
@@ -56,8 +118,8 @@ module Onetime
       #
       # - A Colonel override (verified_by_override) counts under any
       #   strategy: an operator asserted ownership for this one name.
-      # - Otherwise two things must both be true: the install's validation
-      #   strategy checks the TXT record (ownership_proof_checked?), and a
+      # - Otherwise two things must both be true: the validation strategy in
+      #   effect for the domain checks the TXT record (#ownership_proof_checked?), and a
       #   passing check is on record for this domain (#txt_pass_recorded?,
       #   from verified_confirmed_at). VerifyDomain writes that epoch only
       #   for a pass from a strategy that proves ownership
@@ -93,7 +155,7 @@ module Onetime
         return false unless ownership_verified == true
         return true if verified_by_override == true
 
-        self.class.ownership_proof_checked? && txt_pass_recorded?
+        ownership_proof_checked? && txt_pass_recorded?
       end
 
       # Whether a passing TXT check is on record for this domain:

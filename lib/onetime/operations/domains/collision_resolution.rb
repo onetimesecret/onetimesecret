@@ -224,6 +224,15 @@ module Onetime
           Onetime::CustomDomain
         end
 
+        # The strategy in effect for the kept record (its own, or the
+        # install's): the one whose vhost status the verify refreshes.
+        def keeper_strategy_name(domain)
+          Onetime::DomainValidation::Features.effective_strategy_name_for(domain)
+        rescue StandardError => ex
+          OT.le "[Domains::CollisionResolution] strategy of #{domain.extid} unknown: #{ex.class}: #{ex.message}"
+          strategy_name
+        end
+
         def strategy_name
           Onetime::DomainValidation::Strategy.for_config.strategy_name
         rescue StandardError => ex
@@ -511,7 +520,7 @@ module Onetime
         end
 
         def verify_keeper(domain, errors, actor:)
-          return nil unless STRATEGIES_WITH_VHOST.include?(strategy_name)
+          return nil unless STRATEGIES_WITH_VHOST.include?(keeper_strategy_name(domain))
 
           result = Onetime::Operations::AdminVerifyDomain.new(domain: domain, actor: actor, persist: true).call
           errors << "verifying #{domain.extid} failed: #{result.error}" unless result.error.nil?

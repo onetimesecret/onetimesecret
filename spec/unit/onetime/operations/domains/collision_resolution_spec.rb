@@ -714,11 +714,51 @@ RSpec.describe Onetime::Operations::Domains::CollisionResolution do
         expect(summary_events.last[:detail][:totals][:removed]).to eq(1)
       end
 
+      # ADR-015: the kept record is verified when the strategy in effect
+      # for it keeps a vhost, whatever the install strategy is.
+      describe 'which strategy decides whether the kept record is verified' do
+        let(:features) { Onetime::DomainValidation::Features }
+        let(:operation) { op_class.new }
+
+        after { features.reset! }
+
+        def keeper(strategy)
+          record                     = Onetime::CustomDomain.new(display_domain: 'keeper.example.com', org_id: 'org-keeper')
+          record.validation_strategy = strategy
+          record
+        end
+
+        it 'is the domain\'s own strategy when it has one' do
+          features.configure(strategy_name: 'caddy_on_demand')
+          expect(operation.send(:keeper_strategy_name, keeper('approximated'))).to eq('approximated')
+
+          features.configure(strategy_name: 'approximated')
+          expect(operation.send(:keeper_strategy_name, keeper('caddy_on_demand'))).to eq('caddy_on_demand')
+        end
+
+        it 'is the install strategy otherwise' do
+          features.configure(strategy_name: 'approximated')
+
+          expect(operation.send(:keeper_strategy_name, keeper(nil))).to eq('approximated')
+        end
+
+        it 'verifies a keeper held on approximated on a caddy_on_demand install, and skips one moved off it' do
+          verification = double(current_state: :verified, error: nil, persisted: true)
+          allow(Onetime::Operations::AdminVerifyDomain).to receive(:new).and_return(double(call: verification))
+
+          features.configure(strategy_name: 'caddy_on_demand')
+          expect(operation.send(:verify_keeper, keeper('approximated'), [], actor: 'cli')).to eq(:verified)
+
+          features.configure(strategy_name: 'approximated')
+          expect(operation.send(:verify_keeper, keeper('caddy_on_demand'), [], actor: 'cli')).to be_nil
+        end
+      end
+
       [{ error: 'provider failed', persisted: true }, { error: nil, persisted: false }].each do |failure|
         it "reports verification failure #{failure.inspect} as partial" do
           saved = plan
           operation = op_class.new
-          allow(operation).to receive(:strategy_name).and_return('approximated')
+          allow(operation).to receive_messages(strategy_name: 'approximated', keeper_strategy_name: 'approximated')
           verification = double(current_state: :pending, **failure)
           allow(Onetime::Operations::AdminVerifyDomain).to receive(:new).and_return(double(call: verification))
           outcome = operation.apply(saved, actor: 'cli', dry_run: false, only: name).outcomes.first

@@ -150,7 +150,7 @@ module DomainsAPI::Logic
           record: @custom_domain.safe_dump,
           domain_context: domain_context,
           details: {
-            cluster: Onetime::DomainValidation::Features.safe_dump,
+            cluster: Onetime::DomainValidation::Features.safe_dump_for(@custom_domain),
             domain_context: domain_context,
           },
         }

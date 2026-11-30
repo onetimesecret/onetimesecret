@@ -136,7 +136,7 @@ module ColonelAPI
         # verification was reset and it lists the per-domain state the record
         # kept (Onetime::Operations::Domains::AdoptionReport#to_payload).
         def domain_details
-          details = { cluster: Onetime::DomainValidation::Features.safe_dump }
+          details = { cluster: Onetime::DomainValidation::Features.safe_dump_for(custom_domain) }
           return details unless result&.adoption
 
           details.merge(adoption: result.adoption.to_payload)

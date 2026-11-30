@@ -127,6 +127,50 @@ describe('useDnsWidget CSP nonce (S5)', () => {
         });
     });
 
+    // Per-domain validation strategy (ADR-015): the server answers for the
+    // strategy that serves the named domain, so the name must reach it.
+    it.each([
+      ['secrets.example.com', { domain: 'secrets.example.com' }],
+      [undefined, undefined],
+    ])('requests the token for domain %s', async (domain, params) => {
+      const injected = spyOnInjectedScript();
+      const wrapper = mountWidgetHost({ domain });
+      const { widget } = wrapper.vm as unknown as {
+        widget: ReturnType<typeof useDnsWidget>;
+      };
+      const initPromise = widget.initWidget();
+      injected.getScript()!.onload?.(new Event('load'));
+      await initPromise;
+
+      const requests = getGlobalAxiosMock().history.get.filter(
+        (request) => request.url === '/api/domains/dns-widget/token'
+      );
+      expect(requests.length).toBeGreaterThan(0);
+      expect(requests[requests.length - 1].params).toEqual(params);
+
+      wrapper.unmount();
+    });
+
+    it('requests the token for the current value of a domain getter', async () => {
+      const injected = spyOnInjectedScript();
+      let current = 'a.example.com';
+      const wrapper = mountWidgetHost({ domain: () => current });
+      const { widget } = wrapper.vm as unknown as {
+        widget: ReturnType<typeof useDnsWidget>;
+      };
+      current = 'b.example.com';
+      const initPromise = widget.initWidget();
+      injected.getScript()!.onload?.(new Event('load'));
+      await initPromise;
+
+      const requests = getGlobalAxiosMock().history.get.filter(
+        (request) => request.url === '/api/domains/dns-widget/token'
+      );
+      expect(requests[requests.length - 1].params).toEqual({ domain: 'b.example.com' });
+
+      wrapper.unmount();
+    });
+
     it('stamps the injected widget script with the nonce of the shell script', async () => {
       appendNoncedScript(TEST_NONCE);
       const injected = spyOnInjectedScript();

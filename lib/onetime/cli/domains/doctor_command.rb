@@ -11,6 +11,10 @@
 #   4. Domain with org_id is in org.domains sorted set (MEDIUM)
 #   5. org.domains sorted set entries have valid domain objects (MEDIUM)
 #   6. verification_state fields are coherent (WARNING)
+#      and a stored per-domain validation_strategy is a valid one (WARNING)
+#
+# The report also lists the validation strategy in effect: a count per
+# strategy and every domain that carries its own (ADR-015).
 #   7. txt_validation_value format is valid (LOW)
 #   8. domain has no org_id at all — ORPHANED (HIGH, report-only)
 #   9. org_id points to an ARCHIVED organization (HIGH, report-only)
@@ -150,7 +154,7 @@ module Onetime
           return
         end
 
-        report = { checked: 0, healthy: 0, issues: [], repaired: [], failed_repairs: [] }
+        report = { checked: 0, healthy: 0, issues: [], repaired: [], failed_repairs: [], strategies: new_strategy_report }
 
         run_familia_health_check(report) if familia_audit
 
@@ -257,9 +261,54 @@ module Onetime
         end
       end
 
+      # Effective validation strategy per checked domain (ADR-015): a count
+      # per strategy, and every domain that carries its own, so an operator
+      # can confirm a migration batch without reading the datastore.
+      def new_strategy_report
+        {
+          install: Onetime::DomainValidation::Features.effective_strategy_name,
+          counts: Hash.new(0),
+          overrides: [],
+        }
+      end
+
+      def tally_strategy(domain, report)
+        features                               = Onetime::DomainValidation::Features
+        effective                              = features.effective_strategy_name_for(domain)
+        strategies                             = (report[:strategies] ||= new_strategy_report)
+        strategies[:counts][effective]         += 1
+        return if features.override_strategy_name(domain).nil?
+
+        strategies[:overrides] << { domain_fqdn: domain.display_domain, strategy: effective }
+      end
+
+      # CHECK: a stored per-domain strategy is one the override accepts
+      def check_validation_strategy_value(domain, issues)
+        return unless domain.respond_to?(:validation_strategy)
+
+        stored = domain.validation_strategy.to_s
+        return if stored.strip.empty?
+        features = Onetime::DomainValidation::Features
+        return unless features.override_strategy_name(domain).nil?
+
+        reason = if features.stored_override_name(domain).nil?
+          'is not a per-domain strategy'
+        else
+          "is not honored while the install strategy is #{features.effective_strategy_name}"
+        end
+        issues << {
+          check: :validation_strategy_invalid,
+          severity: :warning,
+          message: "validation_strategy '#{stored[0, 32]}' #{reason} and is ignored",
+          repairable: false,
+          repair_action: 'Run: bin/ots domains strategy DOMAIN --clear --apply (or --set a valid strategy)',
+        }
+      end
+
       def check_domain(domain, report, repair:)
         report[:checked] += 1
         issues            = []
+        tally_strategy(domain, report)
 
         # CHECK: org_id points to existing organization
         check_stale_org_reference(domain, issues)
@@ -284,6 +333,9 @@ module Onetime
 
         # CHECK: txt_validation_value format
         check_txt_validation_format(domain, issues)
+
+        # CHECK: per-domain validation strategy value
+        check_validation_strategy_value(domain, issues)
 
         if issues.empty?
           report[:healthy] += 1
@@ -1017,6 +1069,17 @@ module Onetime
         puts JSON.pretty_generate(report)
       end
 
+      def output_strategies(strategies)
+        return if strategies.nil? || strategies[:counts].empty?
+
+        puts "Validation strategy (install: #{strategies[:install]}):"
+        strategies[:counts].sort.each { |name, count| puts "  #{name}: #{count}" }
+        strategies[:overrides].each do |row|
+          puts "  set on the domain: #{row[:domain_fqdn]} -> #{row[:strategy]}"
+        end
+        puts
+      end
+
       # rubocop:disable Metrics/PerceivedComplexity
       def output_text(report, repair:)
         puts 'Domain Health Check'
@@ -1027,6 +1090,7 @@ module Onetime
         puts "Healthy: #{report[:healthy]}"
         puts "With issues: #{report[:issues].count { |i| i[:type] == :domain }}"
         puts
+        output_strategies(report[:strategies])
 
         if report[:repaired].any?
           puts 'Repaired:'

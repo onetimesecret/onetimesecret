@@ -8,8 +8,10 @@
 
 import { z } from 'zod';
 
-// This endpoint accepts no request parameters.
-// Path params (if any) are handled by the OpenAPI generator.
-export const getDnsWidgetTokenRequestSchema = z.object({});
+// Optional query parameter: the display name of the domain the widget is for.
+// With it the server answers for the strategy in effect for that domain.
+export const getDnsWidgetTokenRequestSchema = z.object({
+  domain: z.string().optional(),
+});
 
 export type GetDnsWidgetTokenRequest = z.infer<typeof getDnsWidgetTokenRequestSchema>;

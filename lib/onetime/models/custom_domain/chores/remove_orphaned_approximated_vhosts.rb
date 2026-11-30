@@ -3,7 +3,8 @@
 # frozen_string_literal: true
 
 # Housekeeping chore: Delete Approximated virtual hosts that were orphaned
-# when the system validation strategy moved off `approximated`, and clear
+# when the validation strategy moved off `approximated`, for the whole system
+# or for one domain (CustomDomain#validation_strategy, ADR-015), and clear
 # the Approximated-era vhost state stored on the CustomDomain record.
 #
 # Background:
@@ -24,7 +25,8 @@
 # Behaviour (idempotent; skips return nil, a cleared record returns true):
 #
 #   1. no vhost state on the record                    → silent skip
-#   2. system strategy is approximated, or not set     → skip (vhost is live)
+#   2. the domain's strategy (its own override, else
+#      the system's) is approximated, or not set       → skip (vhost is live)
 #   3. no Approximated API key configured              → skip, state kept (it
 #                                                        is the only record
 #                                                        that a vhost exists)
@@ -177,7 +179,7 @@ module Onetime
 
         name = domain.display_domain.to_s.strip.downcase
         return skip(domain, 'record has no display_domain') if name.empty?
-        return skip(domain, 'system strategy is approximated or not set') unless strategy_permits_cleanup?
+        return skip(domain, 'strategy for this domain is approximated or not set') unless strategy_permits_cleanup?(domain)
         return skip(domain, 'no Approximated API key configured') unless api_key_configured?
         return skip(domain, 'unparseable vhost data; needs manual review', level: :warn) unless vhost_parseable?(domain)
         return skip(domain, 'stored vhost belongs to another hostname', level: :warn) unless vhost_matches_domain?(domain)
@@ -197,11 +199,22 @@ module Onetime
         remove_vhost(domain, name)
       end
 
-      # 1a. The strategy must be known and must not be approximated. A blank
-      # value is treated as unknown rather than as the passthrough default.
+      # 1a. The strategy in effect for the domain must be known and must not
+      # be approximated. A domain with its own override (ADR-015) is judged
+      # by that: one moved to caddy_on_demand is a candidate while the
+      # install is still on approximated, and one held on approximated is
+      # skipped after the install has moved. Without an override the install
+      # strategy decides, and a blank value there is treated as unknown
+      # rather than as the passthrough default.
       #
+      # @param domain [Onetime::CustomDomain, nil]
       # @return [Boolean]
-      def strategy_permits_cleanup?
+      def strategy_permits_cleanup?(domain = nil)
+        # Read from the record, not from the injected config accessor: the
+        # override is a property of the domain.
+        override = Onetime::DomainValidation::Features.override_strategy_name(domain)
+        return override != 'approximated' unless override.nil?
+
         name = strategy_name.to_s.strip.downcase
         return false if name.empty? || name == 'approximated'
 
@@ -226,6 +239,9 @@ module Onetime
       #
       # @param domain [Onetime::CustomDomain]
       # @return [Boolean]
+      # Also called by Operations::Domains::Teardown, which deletes the
+      # leftover vhost of a domain being removed. Remove that call together
+      # with this file.
       def vhost_state?(domain)
         raw = domain.vhost
         return false if probe_blob?(domain, raw)

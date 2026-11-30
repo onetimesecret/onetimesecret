@@ -67,3 +67,51 @@ landed correctly without grepping Redis.
 - **Risk**: per-domain divergence complicates support/debugging. Mitigated
   by extending the existing doctor command rather than building new
   tooling.
+
+## Implementation notes
+
+Added 2026-11-30, when the decision was implemented. Where these differ from
+the text above, these describe the code.
+
+- **Values.** Only `approximated` and `caddy_on_demand` (alias `caddy`) count
+  as a domain's own strategy (`Features::OVERRIDABLE_STRATEGIES`). A stored
+  `passthrough`, alias of it, or unknown value is ignored and the install
+  strategy applies. `passthrough` checks nothing, so per-domain it would
+  switch ownership proof off for one name.
+- **Installs that honor it.** Only an install whose own strategy is
+  `approximated` or `caddy_on_demand`. On a `passthrough` install, or one
+  whose strategy cannot be built, every stored value is ignored: the
+  customer pages there have no verification screen, and an install that
+  cannot build its strategy must fail closed for every domain alike.
+- **Copies held by other code.** A full save of a record writes the value
+  its copy holds. Verification and the scheduled refresh, which hold records
+  for minutes, re-read the field before they pick the strategy and before
+  each save (`CustomDomain#reload_validation_strategy!`).
+- **Resolver.** `Strategy.for(custom_domain)` and
+  `Strategy.for_config(custom_domain)`. `Features.override_strategy_name` and
+  `Features.effective_strategy_name_for` answer by name.
+  `CustomDomain#serving_authorized?` and `#ownership_proven?` follow the
+  domain's effective strategy.
+- **Writer.** `Operations::Domains::SetValidationStrategy` is the only writer,
+  behind `bin/ots domains strategy DOMAIN... [--set NAME | --clear] [--file F]
+  [--apply]`. It is a dry run without `--apply` and records a
+  `domain.validation_strategy.set` audit event. It writes the strategy field
+  and nothing else: `ownership_verified`, the TXT fields, `resolving` and the
+  stored `vhost` are kept. It refuses to set a strategy on a `passthrough`
+  install, and refuses a move onto `caddy_on_demand` for a verified domain
+  with no TXT pass on record unless `--allow-unconfirmed` is given.
+- **Doctor.** `bin/ots domains doctor` reports a count per effective strategy
+  and each domain that has its own, and flags a stored value that is ignored.
+- **API.** `details.cluster` for one domain names the strategy in effect for
+  it. The domain record adds `validation_strategy` and
+  `validation_strategy_overridden`. The DNS widget token endpoint takes the
+  domain's name and answers for its strategy.
+- **Cleanup.** The `remove_orphaned_approximated_vhosts` chore decides per
+  domain: it never touches a domain whose effective strategy is
+  `approximated`. Removing a domain that was moved off `approximated` also
+  deletes the vhost it left there.
+- **ACME permission endpoint.** Unchanged, and not tied to a strategy: it
+  answers yes for any domain that is authorized to be served and ready. The
+  install's own Caddy already issues certificates for domains pointed
+  straight at it while the install strategy is `approximated`, so limiting
+  the answer to `caddy_on_demand` domains would stop those renewals.

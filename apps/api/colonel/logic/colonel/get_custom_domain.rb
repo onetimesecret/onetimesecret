@@ -81,7 +81,7 @@ module ColonelAPI
         end
 
         def domain_details
-          { cluster: Onetime::DomainValidation::Features.safe_dump }
+          { cluster: Onetime::DomainValidation::Features.safe_dump_for(custom_domain) }
         end
       end
     end

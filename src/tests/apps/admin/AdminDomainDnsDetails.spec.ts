@@ -5,7 +5,10 @@ import type {
   ColonelDomainCluster,
   ColonelDomainDetailRecord,
 } from '@/schemas/api/internal/responses/colonel-domains';
-import { colonelDomainClusterSchema } from '@/schemas/api/internal/responses/colonel-domains';
+import {
+  colonelDomainClusterSchema,
+  colonelDomainDetailRecordSchema,
+} from '@/schemas/api/internal/responses/colonel-domains';
 import { setDomainValidationStrategy } from '@tests/support/domainValidationStrategy';
 import { mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -188,6 +191,37 @@ describe('AdminDomainDnsDetails', () => {
       const { wrapper } = mountPanel(record({ base_domain: null }), cluster('approximated'));
 
       expect(txtHost(wrapper)).toEqual({ host: '_onetime-challenge-abc.secrets', zone: undefined });
+    });
+  });
+
+  // ADR-015: the record says when the domain has its own strategy.
+  describe('own-strategy note', () => {
+    const note = '[data-testid="dns-own-strategy-note"]';
+
+    it('is shown for a domain with its own strategy', () => {
+      const parsed = colonelDomainDetailRecordSchema.parse({
+        domain_id: 'd1',
+        extid: 'dm-test-extid',
+        display_domain: 'secrets.customer.example',
+        verification_state: 'verified',
+        verified: true,
+        resolving: true,
+        ready: true,
+        validation_strategy: 'caddy_on_demand',
+        validation_strategy_overridden: true,
+      });
+      const { wrapper } = mountPanel(
+        { ...record(), ...parsed } as ColonelDomainDetailRecord,
+        cluster('caddy_on_demand')
+      );
+
+      expect(parsed.validation_strategy).toBe('caddy_on_demand');
+      expect(parsed.validation_strategy_overridden).toBe(true);
+      expect(wrapper.find(note).exists()).toBe(true);
+    });
+
+    it('is not shown otherwise', () => {
+      expect(mountPanel(record(), cluster('approximated')).wrapper.find(note).exists()).toBe(false);
     });
   });
 
