@@ -212,7 +212,7 @@ Changing `validation_strategy` away from `approximated` does not delete anything
 
 Keep `approximated.api_key` and `proxy_ip` / `proxy_host` configured after the cutover. The chore needs the key to delete and the proxy address to tell which domains still point at the cluster. The chore reads `proxy_ip` as one or more entries separated by commas or spaces, each a single address or a CIDR range such as `203.0.113.0/24`. The customer pages show the first entry that is a single address as the A record target, under an `approximated` install and for any domain kept on `approximated` afterwards. Put that address first and add ranges after it.
 
-If this install's edge takes over the cluster addresses at the cutover, so that existing customers change nothing in DNS, set `dns_target.host` and `dns_target.ip` to the former `proxy_host` and `proxy_ip`. Domains added after the cutover are then sent to the same place as the existing ones.
+If this install's edge takes over the cluster addresses at the cutover, so that existing customers change nothing in DNS, set `dns_target.host` to the former `proxy_host` and `dns_target.ip` to the single IPv4 address the edge serves for apex domains. If `proxy_ip` lists several addresses or CIDR ranges, enter one IPv4 address from the edge configuration. Domains added after the cutover are then sent to the same edge as the existing ones.
 
 ```bash
 # Dry run (default): lists deletion candidates, makes no Approximated API call

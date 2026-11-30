@@ -596,6 +596,15 @@ describe('DomainVerify', () => {
       expect(wrapper.text()).not.toContain('web.domains.please_note_that_for_apex_domains');
     });
 
+    it('shows A-record instructions for an apex domain with a configured IPv4 target', async () => {
+      mockDomain.value = createMockDomain({ is_apex: true });
+      mockDetails.value = { cluster: createCaddyCluster({ dns_target_ip: '198.51.100.7' }) };
+      const wrapper = await mountComponent();
+
+      expect(wrapper.text()).toContain('web.domains.a_cname_record_is_not_allowed_instead_youll_need');
+      expect(wrapper.find('[data-testid="manual-dns-target"]').exists()).toBe(false);
+    });
+
     it('keeps the written steps next to the status table once the probe has run', async () => {
       mockDomain.value = createMockDomain({
         verified: false,
