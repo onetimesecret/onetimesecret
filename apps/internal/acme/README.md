@@ -13,10 +13,10 @@ puma -e development -p 3000 config.ru
 
 The endpoint is then available at `http://127.0.0.1:3000/api/internal/acme/ask`.
 
-**Production with Caddy**: The config defines a separate `listen_address` and `port` (12020) for Caddy to call, but no standalone process or config.ru exists yet to run the ACME app on that port independently. To use with Caddy today, either:
+**Production with Caddy**: either
 
-1. Point Caddy's `ask` URL at the main app port (`http://127.0.0.1:3000/api/internal/acme/ask`)
-2. Or add a dedicated rackup file / Procfile entry to run ACME on port 12020
+1. Point Caddy's permission endpoint at the main app port (`http://127.0.0.1:3000/api/internal/acme/ask`) with `ACME_ENDPOINT_ENABLED=true`, or
+2. Run the ACME app on its own with `rackup apps/internal/acme/config.ru` (default `127.0.0.1:12020`, from `listen_address` and `port`).
 
 ## Endpoint
 
@@ -74,9 +74,11 @@ Environment variables: `ACME_ENDPOINT_ENABLED`, `ACME_LISTEN_ADDRESS`, `ACME_POR
 
 ```caddyfile
 on_demand_tls {
-  ask http://127.0.0.1:12020/api/internal/acme/ask
+  permission http http://127.0.0.1:12020/api/internal/acme/ask
 }
 ```
+
+`permission http <url>` is the current spelling. The older `ask <url>` builds the same `http` permission module, so a Caddyfile still using it behaves the same; Caddy marks `ask` deprecated. Caddy adds `?domain=<name>` to the URL (keeping any query already there) and allows the certificate only on a 2xx answer.
 
 The endpoint always enforces DNS verification: only domains whose TXT challenge record has been verified get certificates. There is no query parameter to skip it.
 

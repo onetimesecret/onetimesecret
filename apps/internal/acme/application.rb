@@ -13,7 +13,7 @@
 #
 # Caddy Configuration:
 #   on_demand_tls {
-#     ask http://127.0.0.1:12020/api/internal/acme/ask
+#     permission http http://127.0.0.1:12020/api/internal/acme/ask
 #   }
 #
 # When Caddy receives a TLS request for a domain, it will call this endpoint

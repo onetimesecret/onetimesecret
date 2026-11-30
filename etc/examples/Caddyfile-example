@@ -74,9 +74,14 @@
 		client_ip_headers X-Forwarded-For X-Real-IP
 	}
 
+	# On-demand TLS for customer domains (validation_strategy
+	# caddy_on_demand). Caddy asks the app before each certificate order
+	# and appends ?domain=<name>; only a 2xx answer allows it. The
+	# endpoint answers only on loopback (apps/internal/acme/README.md).
+	# `permission http` replaces the older `ask` subdirective (same
+	# request, same JSON once adapted).
 	#on_demand_tls {
-	#  # @see allowed-domains
-	#  ask http://localhost:3001/ask
+	#  permission http http://127.0.0.1:3000/api/internal/acme/ask
 	#}
 }
 # Strip the whole query rather than selected names: malformed, encoded and
