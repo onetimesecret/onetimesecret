@@ -78,6 +78,15 @@ the text above, these describe the code.
   `passthrough`, alias of it, or unknown value is ignored and the install
   strategy applies. `passthrough` checks nothing, so per-domain it would
   switch ownership proof off for one name.
+- **Installs that honor it.** Only an install whose own strategy is
+  `approximated` or `caddy_on_demand`. On a `passthrough` install, or one
+  whose strategy cannot be built, every stored value is ignored: the
+  customer pages there have no verification screen, and an install that
+  cannot build its strategy must fail closed for every domain alike.
+- **Copies held by other code.** A full save of a record writes the value
+  its copy holds. Verification and the scheduled refresh, which hold records
+  for minutes, re-read the field before they pick the strategy and before
+  each save (`CustomDomain#reload_validation_strategy!`).
 - **Resolver.** `Strategy.for(custom_domain)` and
   `Strategy.for_config(custom_domain)`. `Features.override_strategy_name` and
   `Features.effective_strategy_name_for` answer by name.

@@ -85,9 +85,10 @@ ADR-015).
 
 Items 1, 2, 5, 6 and 7 are done as listed, with these differences:
 
-- Item 2: `collision_resolution.rb` and `apps/api/domains/cli/helpers.rb`
-  still read the install strategy. The first uses the name for reporting
-  only; the second has no caller.
+- Item 2: `collision_resolution.rb` verifies the kept record by the
+  strategy in effect for that record; the strategy name in its report is
+  the install's. `apps/api/domains/cli/helpers.rb` still reads the install
+  strategy and has no caller.
 - Item 3: no frontend change was needed beyond the DNS widget token request.
   The pages already read `details.cluster.validation_strategy` before the
   bootstrap value, and the API now fills it per domain.
@@ -97,4 +98,5 @@ Items 1, 2, 5, 6 and 7 are done as listed, with these differences:
   `resolving`. Resetting it would make the ACME permission endpoint refuse the
   domain until the next refresh. `bin/ots domains verify DOMAIN` refreshes it
   at once.
-- Only `approximated` and `caddy_on_demand` can be set per domain.
+- Only `approximated` and `caddy_on_demand` can be set per domain, and only
+  on an install whose own strategy is one of the two.

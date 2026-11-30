@@ -178,7 +178,7 @@ features:
 
 ## Per-domain strategy
 
-A domain can have its own strategy, which overrides `validation_strategy` for that domain alone (ADR-015). It exists so an install can move off `approximated` a few domains at a time, and keep chosen domains on `approximated` after the install strategy has changed. Only `approximated` and `caddy_on_demand` can be set per domain. Any other stored value is ignored.
+A domain can have its own strategy, which overrides `validation_strategy` for that domain alone (ADR-015). It exists so an install can move off `approximated` a few domains at a time, and keep chosen domains on `approximated` after the install strategy has changed. Only `approximated` and `caddy_on_demand` can be set per domain. Any other stored value is ignored. A domain's own strategy is honored only while the install strategy is itself `approximated` or `caddy_on_demand`: on a `passthrough` install, or one whose strategy cannot be built, every stored value is ignored and the install behaves as if the field did not exist (`bin/ots domains doctor` flags such values).
 
 ```bash
 bin/ots domains strategy secrets.example.com                         # show
@@ -189,7 +189,9 @@ bin/ots domains strategy secrets.example.com --clear --apply         # back to t
 bin/ots domains doctor --all                                         # count per strategy, and each domain with its own
 ```
 
-A change writes the strategy field and records a `domain.validation_strategy.set` audit event. Ownership state, the TXT fields, `resolving` and the stored `vhost` are kept, so the domain keeps being served. Run `bin/ots domains verify DOMAIN` afterwards to refresh its status under the new strategy at once. Reverting is the same command with the other value, or `--clear`.
+A change writes the strategy field and records a `domain.validation_strategy.set` audit event. Ownership state, the TXT fields, `resolving` and the stored `vhost` are kept, so the domain keeps being served. Run `bin/ots domains verify DOMAIN` afterwards to refresh its status under the new strategy at once. Reverting is the same command with the other value, or `--clear`. A domain keeps its strategy when it is transferred to, or adopted by, another organization: the strategy follows where its DNS points, not who owns it.
+
+A change can be made while a verification or the scheduled refresh is running. Those runs re-read the domain's strategy before they check it and before they save, so a record they loaded earlier does not write the old value back.
 
 The command refuses to set a strategy while the install strategy is `passthrough`, and refuses to move a verified domain with no TXT pass on record onto `caddy_on_demand`: such a domain loses its verified state there on the first lookup that gets no answer. Verify it on its current strategy first, or pass `--allow-unconfirmed`.
 
@@ -197,18 +199,18 @@ Everything that acts on one domain follows that domain's strategy: verification 
 
 Moving one domain off `approximated`:
 
-1. Check that its DNS already points at this install's edge, or will after the customer's change.
+1. Check that its DNS already points at this install's edge, or will after the customer's change. If the canonical domain is not that edge, set `dns_target` first: the moved domain's setup pages show `dns_target`, falling back to the canonical domain.
 2. `bin/ots domains strategy DOMAIN --set caddy_on_demand --apply`, then `bin/ots domains verify DOMAIN`.
 3. Load the domain over HTTPS and confirm the certificate comes from this install's edge.
 4. Run the cleanup chore below. It skips every domain whose strategy is still `approximated`.
 
-To keep a domain on `approximated` after the install strategy changes, set it to `approximated` before the change.
+To keep a domain on `approximated` after the install strategy changes, set it to `approximated` before the change. Its setup pages keep showing `proxy_host` and the first single address in `proxy_ip`.
 
 ## Moving off `approximated`
 
 Changing `validation_strategy` away from `approximated` does not delete anything on Approximated. Each domain provisioned before the change keeps its remote vhost there (billable, and able to serve the hostname for as long as DNS points at the cluster). Under `caddy_on_demand`, the next known probe result replaces the old UI-facing `vhost` JSON with current status and a cleanup marker. The `remove_orphaned_approximated_vhosts` housekeeping chore uses either the old blob or that marker to clean up the remote vhost and local state.
 
-Keep `approximated.api_key` and `proxy_ip` / `proxy_host` configured after the cutover. The chore needs the key to delete and the proxy address to tell which domains still point at the cluster. The chore reads `proxy_ip` as one or more entries separated by commas or spaces, each a single address or a CIDR range such as `203.0.113.0/24`. Under `approximated` the same value is shown to customers as the A record target in the domain setup screens, so only widen it before the cutover if no domain is still being set up against Approximated. After the cutover the customer pages no longer read it (see Customer pages above).
+Keep `approximated.api_key` and `proxy_ip` / `proxy_host` configured after the cutover. The chore needs the key to delete and the proxy address to tell which domains still point at the cluster. The chore reads `proxy_ip` as one or more entries separated by commas or spaces, each a single address or a CIDR range such as `203.0.113.0/24`. The customer pages show the first entry that is a single address as the A record target, under an `approximated` install and for any domain kept on `approximated` afterwards. Put that address first and add ranges after it.
 
 If this install's edge takes over the cluster addresses at the cutover, so that existing customers change nothing in DNS, set `dns_target.host` and `dns_target.ip` to the former `proxy_host` and `proxy_ip`. Domains added after the cutover are then sent to the same place as the existing ones.
 
