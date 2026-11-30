@@ -38,11 +38,13 @@ vi.mock('@/shared/components/ui/DetailField.vue', () => ({
 
 // Mock useDomain composable (used by DomainDns for domain data)
 const mockDomain = ref<any>(null);
+const mockDetails = ref<any>(null);
 const mockInitialize = vi.fn();
 
 vi.mock('@/shared/composables/useDomain', () => ({
   useDomain: () => ({
     domain: mockDomain,
+    details: mockDetails,
     initialize: mockInitialize,
   }),
 }));
@@ -89,6 +91,7 @@ describe('DomainDns', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockDomain.value = createMockDomain();
+    mockDetails.value = null;
     mockCanonicalDomain.value = 'secrets.example.com';
     mockSiteHost.value = 'secrets.example.com';
     mockInitialize.mockResolvedValue(undefined);
@@ -126,6 +129,76 @@ describe('DomainDns', () => {
     // Value: the canonical domain the record must point at
     const value = findFieldByLabel(wrapper, t('web.COMMON.value'));
     expect(value?.attributes('data-value')).toBe('secrets.example.com');
+  });
+
+  // features.domains.dns_target: where the install says custom domains
+  // point. It reaches this page through the domain response's cluster.
+  describe('with a configured dns_target', () => {
+    const clusterWith = (overrides = {}) => ({
+      cluster: {
+        type: 'passthrough',
+        validation_strategy: 'passthrough',
+        dns_target_host: 'edge.example.net',
+        dns_target_ip: '198.51.100.7',
+        ...overrides,
+      },
+    });
+    const apex = () =>
+      createMockDomain({ display_domain: 'example.com', trd: '', is_apex: true });
+
+    it('points a subdomain at the configured host with a CNAME', async () => {
+      mockDetails.value = clusterWith();
+      const wrapper = await mountComponent();
+
+      expect(findFieldByLabel(wrapper, t('web.COMMON.type'))?.attributes('data-value')).toBe(
+        'CNAME'
+      );
+      expect(findFieldByLabel(wrapper, t('web.COMMON.value'))?.attributes('data-value')).toBe(
+        'edge.example.net'
+      );
+      expect(wrapper.text()).toContain(t('web.domains.dns.cname_heading'));
+    });
+
+    it('points an apex at the configured address with an A record, without the ALIAS notice', async () => {
+      mockDomain.value = apex();
+      mockDetails.value = clusterWith();
+      const wrapper = await mountComponent();
+
+      expect(findFieldByLabel(wrapper, t('web.COMMON.type'))?.attributes('data-value')).toBe('A');
+      expect(findFieldByLabel(wrapper, t('web.COMMON.value'))?.attributes('data-value')).toBe(
+        '198.51.100.7'
+      );
+      expect(wrapper.text()).toContain(t('web.domains.dns.a_heading'));
+      expect(wrapper.text()).not.toContain(t('web.domains.dns.apex_heading'));
+      expect(wrapper.text()).not.toContain(t('web.domains.dns.apex_notice'));
+    });
+
+    it('points an apex at the configured host with ALIAS / ANAME when no address is set', async () => {
+      mockDomain.value = apex();
+      mockDetails.value = clusterWith({ dns_target_ip: null });
+      const wrapper = await mountComponent();
+
+      expect(findFieldByLabel(wrapper, t('web.COMMON.type'))?.attributes('data-value')).toBe(
+        'ALIAS / ANAME'
+      );
+      expect(findFieldByLabel(wrapper, t('web.COMMON.value'))?.attributes('data-value')).toBe(
+        'edge.example.net'
+      );
+      expect(wrapper.text()).toContain(t('web.domains.dns.apex_heading'));
+      expect(wrapper.text()).toContain(t('web.domains.dns.apex_notice'));
+    });
+
+    it('keeps the canonical domain when the response has no cluster', async () => {
+      mockDomain.value = apex();
+      const wrapper = await mountComponent();
+
+      expect(findFieldByLabel(wrapper, t('web.COMMON.type'))?.attributes('data-value')).toBe(
+        'ALIAS / ANAME'
+      );
+      expect(findFieldByLabel(wrapper, t('web.COMMON.value'))?.attributes('data-value')).toBe(
+        'secrets.example.com'
+      );
+    });
   });
 
   // The record is created under the A-label form of the name
