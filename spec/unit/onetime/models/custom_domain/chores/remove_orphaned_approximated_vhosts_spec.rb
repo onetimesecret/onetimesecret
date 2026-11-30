@@ -646,7 +646,7 @@ RSpec.describe Onetime::Chores::RemoveOrphanedApproximatedVhosts do
         it 'logs the skip at debug' do
           chore.call(domain)
           expect(logged(:debug).map { |line| line[1] })
-            .to eq(['Skipping: system strategy is approximated or not set'])
+            .to eq(['Skipping: strategy for this domain is approximated or not set'])
         end
 
         include_examples 'a skip before the API'
@@ -686,6 +686,56 @@ RSpec.describe Onetime::Chores::RemoveOrphanedApproximatedVhosts do
 
       include_examples 'a skip before the API'
       include_examples 'no DNS lookup'
+    end
+
+    # ADR-015: the domain's own strategy decides before the system's.
+    context 'when the domain has its own strategy' do
+      context 'caddy_on_demand, while the system is still on approximated' do
+        let(:strategy) { 'approximated' }
+        let(:features_approximated) { true }
+
+        before { domain.validation_strategy = 'caddy_on_demand' }
+
+        it 'is true for that domain and false for the system' do
+          expect(chore.strategy_permits_cleanup?(domain)).to be true
+          expect(chore.strategy_permits_cleanup?).to be false
+        end
+
+        it 'deletes the vhost once DNS has moved' do
+          expect(chore.call(domain)).to be true
+          expect(client).to have_received(:delete_vhost).with(api_key, display_domain)
+        end
+
+        context 'and DNS still points at the cluster' do
+          let(:dns_answers) { { display_domain => snapshot([cluster_ip]) } }
+
+          it 'skips without calling the API' do
+            expect(chore.call(domain)).to be_nil
+            expect(client).not_to have_received(:delete_vhost)
+          end
+        end
+      end
+
+      context 'approximated, after the system has moved to caddy_on_demand' do
+        before { domain.validation_strategy = 'approximated' }
+
+        it 'is false for that domain and true for the system' do
+          expect(chore.strategy_permits_cleanup?(domain)).to be false
+          expect(chore.strategy_permits_cleanup?).to be true
+        end
+
+        include_examples 'a skip before the API'
+        include_examples 'no DNS lookup'
+      end
+
+      context 'a value that is not an overridable strategy' do
+        before { domain.validation_strategy = 'passthrough' }
+
+        it 'falls back to the system strategy' do
+          expect(chore.strategy_permits_cleanup?(domain)).to be true
+          expect(chore.call(domain)).to be true
+        end
+      end
     end
 
     context 'when OT.conf is swapped' do
