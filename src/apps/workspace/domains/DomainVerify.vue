@@ -202,7 +202,9 @@
       bg-color="bg-white dark:bg-gray-800">
       <div class="prose max-w-none">
         <div class="text-base text-gray-600 dark:text-gray-300">
-          <p>
+          <!-- The CNAME wording does not fit an apex pointed at an address
+               (dns_target.ip): the notice below and the record say it all. -->
+          <p v-if="addressRecordKind !== 'a'">
             {{ t('web.domains.in_order_to_connect_your_domain_youll_need_to_ha') }}
             <span
               class="bg-white px-2 font-bold text-brand-600 dark:bg-gray-800 dark:text-brand-400">{{ domain?.display_domain }}</span>
