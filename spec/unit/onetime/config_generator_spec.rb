@@ -51,6 +51,13 @@ RSpec.describe Onetime::ConfigGenerator do
       expect(auth['mode']).to eq('full')
     end
 
+    it 'selects mailkube with its API key placeholder' do
+      result = described_class.build('email_provider' => 'mailkube')
+
+      expect(YAML.safe_load(result.config_yaml).dig('emailer', 'mode')).to eq('mailkube')
+      expect(result.env_snippet).to match(/^MAILKUBE_API_KEY=$/)
+    end
+
     it 'ignores unknown selection keys' do
       result = described_class.build('not_a_real_option' => 'nonsense', 'deployment_mode' => 'full')
       auth = YAML.safe_load(result.auth_yaml)

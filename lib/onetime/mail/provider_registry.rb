@@ -276,6 +276,27 @@ module Onetime
           config_env_sources: {}.freeze,
           dns_defaults: {}.freeze,
         ),
+        Descriptor.new(
+          name: 'mailkube',
+          label: 'Mailkube',
+          required_credential_keys: %w[api_key].freeze,
+          optional_credential_keys: %w[user_agent_suffix].freeze,
+          summary_credential_groups: [%w[api_key].freeze].freeze,
+          masked_config_keys: [].freeze,
+          # Delivery only: the Mailkube API has no sender-domain endpoints and
+          # a key is bound to one sending domain, so SMTP's no-op strategy fits.
+          provisioning: false,
+          feedback: false,
+          sender_strategy_class_name: 'Onetime::Mail::SenderStrategies::SMTPSenderStrategy',
+          validation_strategy_class_name: nil,
+          delivery_class_name: 'Onetime::Mail::Delivery::Mailkube',
+          provider_config_method: :mailkube_provider_config,
+          # Selected by EMAILER_MODE only; emailer.pass alone is SMTP's.
+          detect_keys: [].freeze,
+          env_placeholders: %w[MAILKUBE_API_KEY].freeze,
+          config_env_sources: {}.freeze,
+          dns_defaults: {}.freeze,
+        ),
       ].to_h { |descriptor| [descriptor.name, descriptor] }.freeze
 
       class << self

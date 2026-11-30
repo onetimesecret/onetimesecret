@@ -87,7 +87,7 @@ RSpec.describe Onetime::Mail::Mailer do
   describe '.backend_provider' do
     before { stub_emailer_config({ 'mode' => mode }) }
 
-    %w[smtp ses logger disabled none].each do |name|
+    %w[smtp ses mailkube logger disabled none].each do |name|
       context "with mode #{name}" do
         let(:mode) { name }
 
@@ -134,6 +134,18 @@ RSpec.describe Onetime::Mail::Mailer do
       it 'is the canonical provider name' do
         expect(described_class.backend_provider(' Ses ')).to eq('ses')
       end
+    end
+  end
+
+  describe '.delivery_backend with mode mailkube' do
+    before do
+      stub_emailer_config({ 'mode' => 'mailkube', 'pass' => 'mk_test-key' })
+      allow(described_class).to receive(:log_info)
+      described_class.reset!
+    end
+
+    it 'builds the Mailkube backend' do
+      expect(described_class.delivery_backend).to be_a(Onetime::Mail::Delivery::Mailkube)
     end
   end
 
@@ -210,6 +222,16 @@ RSpec.describe Onetime::Mail::Mailer do
         .to raise_error(Onetime::Mail::ConfigurationError, /fastaccept/) do |err|
           expect(err.provider).to eq('smtp2go')
           expect(err.cause).to be_a(Onetime::ConfigError)
+        end
+    end
+
+    it 'raises ConfigurationError naming mailkube when no Mailkube API key is set' do
+      emailer.replace('mode' => 'mailkube', 'pass' => '')
+      allow(ENV).to receive(:fetch).with('MAILKUBE_API_KEY', nil).and_return(nil)
+
+      expect { described_class.delivery_backend }
+        .to raise_error(Onetime::Mail::ConfigurationError, 'Mailkube API key must be configured') do |err|
+          expect(err.provider).to eq('mailkube')
         end
     end
 
@@ -470,6 +492,15 @@ RSpec.describe Onetime::Mail::Mailer do
       end
     end
 
+    context 'with Mailkube config' do
+      let(:config) { { 'pass' => 'mk_testkey' } }
+
+      it 'returns Mailkube credentials hash with string keys' do
+        result = described_class.provider_credentials('mailkube')
+        expect(result).to eq('api_key' => 'mk_testkey')
+      end
+    end
+
     context 'with unknown provider' do
       let(:config) { {} }
 
@@ -484,7 +515,10 @@ RSpec.describe Onetime::Mail::Mailer do
     # provider-specific env fallbacks (SENDGRID_API_KEY, AWS_SECRET_ACCESS_KEY)
     # are documented as "first non-empty wins" and must not be shadowed by it.
     context 'when emailer.pass is rendered empty' do
-      let(:env_keys) { %w[SENDGRID_API_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_REGION SMTP_PASSWORD] }
+      let(:env_keys) do
+        %w[SENDGRID_API_KEY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_REGION SMTP_PASSWORD
+           MAILKUBE_API_KEY MAILKUBE_USER_AGENT_SUFFIX]
+      end
 
       around do |example|
         saved = env_keys.to_h { |key| [key, ENV.fetch(key, nil)] }
@@ -510,6 +544,44 @@ RSpec.describe Onetime::Mail::Mailer do
 
         it 'reports the key as absent rather than empty when nothing is set' do
           expect(described_class.provider_credentials('sendgrid')).to eq('api_key' => nil)
+        end
+      end
+
+      context 'for Mailkube' do
+        let(:config) { { 'mode' => 'mailkube', 'pass' => '' } }
+
+        it 'falls through to MAILKUBE_API_KEY' do
+          ENV['MAILKUBE_API_KEY'] = 'mk_from-env'
+
+          expect(described_class.provider_credentials('mailkube')).to eq('api_key' => 'mk_from-env')
+        end
+
+        it 'passes MAILKUBE_USER_AGENT_SUFFIX as the user_agent_suffix' do
+          ENV['MAILKUBE_API_KEY']           = 'mk_from-env'
+          ENV['MAILKUBE_USER_AGENT_SUFFIX'] = 'acme-ots/2.0'
+
+          expect(described_class.provider_credentials('mailkube'))
+            .to eq('api_key' => 'mk_from-env', 'user_agent_suffix' => 'acme-ots/2.0')
+        end
+
+        it 'returns no credentials when nothing is set' do
+          expect(described_class.provider_credentials('mailkube')).to eq({})
+        end
+
+        it 'returns no credentials without a key, even with MAILKUBE_USER_AGENT_SUFFIX set' do
+          ENV['MAILKUBE_USER_AGENT_SUFFIX'] = 'acme-ots/2.0'
+
+          expect(described_class.provider_credentials('mailkube')).to eq({})
+        end
+      end
+
+      context 'for Mailkube with emailer.pass set' do
+        let(:config) { { 'mode' => 'mailkube', 'pass' => 'mk_configured' } }
+
+        it 'prefers emailer.pass over MAILKUBE_API_KEY' do
+          ENV['MAILKUBE_API_KEY'] = 'mk_from-env'
+
+          expect(described_class.provider_credentials('mailkube')).to eq('api_key' => 'mk_configured')
         end
       end
 
