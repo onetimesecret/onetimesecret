@@ -320,6 +320,41 @@ describe('WorkspaceFooter footerLinks', () => {
       expect(texts.indexOf('web.footer.contact')).toBeGreaterThan(texts.indexOf('API Docs'));
     });
 
+    // The workspace row has its own toggle (WORKSPACE_LINKS). The public
+    // footer link list (FOOTER_LINKS) does not control it.
+    it.each([
+      { footer: true, workspace: true, shown: true },
+      { footer: false, workspace: true, shown: true },
+      { footer: true, workspace: false, shown: false },
+      { footer: false, workspace: false, shown: false },
+    ])(
+      'footer_links.enabled=$footer, workspace_links.enabled=$workspace: row shown=$shown',
+      ({ footer, workspace, shown }) => {
+        wrapper = mountComponent({
+          ui: {
+            footer_links: { enabled: footer, groups: contactGroups },
+            workspace_links: {
+              enabled: workspace,
+              links: [{ text: 'API Docs', url: 'https://api.example.com/' }],
+            },
+          },
+        });
+
+        const texts = wrapper.findAll('a').map((link) => link.text());
+        expect(texts.includes('API Docs')).toBe(shown);
+        expect(contactLinks()).toHaveLength(shown ? 1 : 0);
+      }
+    );
+
+    it('is hidden when the layout turns the row off', () => {
+      wrapper = mountComponent(
+        { ui: { footer_links: { enabled: true, groups: contactGroups } } },
+        { displayFooterLinks: false }
+      );
+
+      expect(contactLinks()).toHaveLength(0);
+    });
+
     it('is hidden with the rest of the row when workspace_links is disabled', () => {
       wrapper = mountComponent({
         ui: {

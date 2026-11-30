@@ -234,7 +234,9 @@
             :compact="true"
             max-height="max-h-dvh" />
 
-          <ContactLink />
+          <!-- FooterLinks above already shows Contact (Support group) when
+               the grouped links are on; one Contact link per footer. -->
+          <ContactLink v-if="!(displayFooterLinks && ui?.footer_links?.enabled)" />
         </div>
       </div>
     </div>

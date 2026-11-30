@@ -266,7 +266,7 @@
     <div class="container mx-auto max-w-4xl px-4">
       <!-- Footer Links Section -->
       <div
-        v-if="displayFooterLinks && ui?.footer_links?.enabled !== false"
+        v-if="displayFooterLinks && footerLinks.length > 0"
         class="mb-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
         <template
           v-for="link in footerLinks"
