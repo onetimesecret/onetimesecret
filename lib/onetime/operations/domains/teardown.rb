@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'onetime/domain_validation/strategy'
+require 'onetime/models/custom_domain/chores/remove_orphaned_approximated_vhosts'
 require 'onetime/operations/delete_sender_domain'
 require 'onetime/operations/sender_identity_lease'
 
