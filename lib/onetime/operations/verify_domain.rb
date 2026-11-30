@@ -201,6 +201,15 @@ module Onetime
         @strategies[key]  ||= Onetime::DomainValidation::Strategy.for_config(domain)
       end
 
+      # A bulk run loads its records up front and can take minutes to reach
+      # one. `bin/ots domains strategy` may have changed that domain's
+      # strategy in the meantime, and the full save below would write the
+      # old value back. Re-read it before choosing the strategy and again
+      # before each save (CustomDomain#reload_validation_strategy!).
+      def current_strategy!(domain)
+        domain.reload_validation_strategy! if domain.is_a?(Onetime::CustomDomain)
+      end
+
       # Verify a single domain
       #
       # A record with no organization is skipped (skipped_result): it is
@@ -214,6 +223,8 @@ module Onetime
       def verify_single(domain)
         @current_domain = domain
         return skipped_result(domain) if domain.org_id.to_s.empty?
+
+        current_strategy!(domain)
 
         previous_state = domain.verification_state
 
@@ -488,6 +499,7 @@ module Onetime
           if @persist && result[:data]
             domain.vhost   = result[:data].to_json
             domain.updated = OT.now.to_i
+            current_strategy!(domain)
             domain.save
           end
         else
@@ -564,6 +576,7 @@ module Onetime
         end
 
         domain.updated = OT.now.to_i
+        current_strategy!(domain)
         domain.save
 
         true

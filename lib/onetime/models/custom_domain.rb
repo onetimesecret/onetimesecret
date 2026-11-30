@@ -133,9 +133,14 @@ module Onetime
     field :vhost_fetch_failed_at # epoch seconds; non-nil while last vhost fetch failed
     # Operator-set override of features.domains.validation_strategy for this
     # one domain (ADR-015). nil for nearly every record: the install's
-    # strategy applies. Written only by Operations::Domains::SetValidationStrategy
+    # strategy applies. Set only by Operations::Domains::SetValidationStrategy
     # (bin/ots domains strategy). Read through #validation_strategy_override,
     # which ignores a value that is not an overridable strategy.
+    #
+    # A full #save writes every field of the copy in hand, this one included,
+    # so a copy loaded before the operator's change would undo it. Code that
+    # holds a record for long before saving (verification, the scheduled
+    # refresh) calls #reload_validation_strategy! first.
     field :validation_strategy
     field :created
     field :updated

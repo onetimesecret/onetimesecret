@@ -61,6 +61,23 @@ module Onetime
         Onetime::DomainValidation::Features.override_strategy_name(self)
       end
 
+      # Replace this copy's validation_strategy with the stored value, so a
+      # copy loaded before an operator changed the strategy neither acts on
+      # the old one nor writes it back with its next full save. A record
+      # that is not stored, and a failed read, change nothing.
+      #
+      # @return [self]
+      def reload_validation_strategy!
+        stored_name, stored_strategy = dbclient.hmget(dbkey, 'display_domain', 'validation_strategy')
+        return self if stored_name.nil?
+
+        self.validation_strategy = stored_strategy.nil? ? nil : deserialize_value(stored_strategy, field_name: :validation_strategy)
+        self
+      rescue StandardError => ex
+        OT.ld "[CustomDomain] validation_strategy not re-read for #{display_domain}: #{ex.class}: #{ex.message}"
+        self
+      end
+
       # Canonical name of the strategy in effect for this domain: its
       # override, otherwise the install's.
       #
