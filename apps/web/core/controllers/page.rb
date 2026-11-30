@@ -172,21 +172,44 @@ module Core
         url
       end
 
-      # True when +url+ names the /feedback route itself, on any host: the
-      # path, percent-decoded and without a trailing slash, as Otto matches
-      # it. Onetime::Config.site_contact_url drops a plain "/feedback" value
-      # already; this also catches "/feedback#top", "/%66eedback" and
-      # "https://<this host>/feedback". An absolute URL on another host whose
-      # path is /feedback is refused as well, which costs nothing: such a
-      # value cannot be told from a second name for this site.
+      # True when following +url+ would bring the browser back to this
+      # route, which would redirect again without end.
+      #
+      # The comparison is on the destination a browser resolves, not on the
+      # text: the path is percent-decoded, its dot segments are resolved and
+      # a trailing slash is dropped, as Otto matches it. So "/feedback#top",
+      # "/%66eedback", "/help/../feedback" and "/help/%2e%2e/feedback" all
+      # count. Onetime::Config.site_contact_url drops a plain "/feedback"
+      # before this is reached.
+      #
+      # Only this installation can loop: a site-relative path, or an absolute
+      # URL on the request's host or one of the canonical hosts. An absolute
+      # URL elsewhere is someone else's page, "/feedback" included.
       #
       # @param url [String]
       # @return [Boolean] true also when the URL does not parse
       def feedback_path?(url)
-        path = URI.decode_www_form_component(URI.parse(url).path.to_s)
-        path.chomp('/').casecmp?('/feedback')
+        uri = URI.parse(url)
+        return false if uri.host && !this_installation_host?(uri.host)
+
+        path = URI.decode_uri_component(uri.path.to_s)
+        File.expand_path(path, '/').casecmp?('/feedback')
       rescue URI::InvalidURIError, ArgumentError
         true
+      end
+
+      # True when +host+ is the host this request came in on (already
+      # classified canonical) or any canonical host of the installation,
+      # with or without a leading "www.".
+      #
+      # @param host [String]
+      # @return [Boolean]
+      def this_installation_host?(host)
+        bare = ->(name) { name.to_s.downcase.delete_prefix('www.') }
+
+        return true if bare.call(host) == bare.call(req.host)
+
+        Onetime::Utils::CanonicalHosts.normalized_hosts.any? { |known| bare.call(known) == bare.call(host) }
       end
 
       # What verifying the session cost this poll, for the #4463 rollout

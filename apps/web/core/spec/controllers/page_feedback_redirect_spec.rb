@@ -21,13 +21,15 @@ RSpec.describe Core::Controllers::Page do
   let(:domain_strategy) { :canonical }
   let(:contact_url) { 'https://help.example.com/intake/support' }
   let(:env) { { 'onetime.domain_strategy' => domain_strategy } }
-  let(:request) { double('Request', locale: 'en', params: {}, env: env) }
+  let(:request) { double('Request', locale: 'en', params: {}, env: env, host: 'ots.example.com') }
   let(:response) { Rack::Response.new }
   let(:not_found_view) { double('VuePoint', render: '<html>spa</html>', add_error: nil) }
 
   before do
     allow(Onetime::Config).to receive(:site_contact_url).and_return(contact_url)
     allow(Core::Views::VuePoint).to receive(:new).and_return(not_found_view)
+    allow(Onetime::Utils::CanonicalHosts).to receive(:normalized_hosts)
+      .and_return(['ots.example.com', 'links.example.net'])
   end
 
   shared_examples 'a temporary redirect to' do |expected|
@@ -79,6 +81,15 @@ RSpec.describe Core::Controllers::Page do
       'https://ots.example.com/feedback',
       'https://ots.example.com/feedback/?src=footer',
       'https://ots.example.com/%66eedback',
+      # Dot segments: the browser resolves these to /feedback.
+      '/help/../feedback',
+      '/help/%2e%2e/feedback',
+      '/./feedback',
+      'https://ots.example.com/help/../feedback',
+      # Other names for this installation.
+      'https://www.ots.example.com/feedback',
+      'https://OTS.example.com/feedback',
+      'https://links.example.net/feedback',
     ].each do |looping|
       context "on the canonical domain with the contact value #{looping.inspect}" do
         let(:contact_url) { looping }
@@ -91,6 +102,10 @@ RSpec.describe Core::Controllers::Page do
       '/feedback-form',
       '/help/feedback',
       'https://help.example.com/feedback/new',
+      '/feedback/../contact',
+      # An independent support site may well live at /feedback.
+      'https://support.example.com/feedback',
+      'https://support.example.com/help/../feedback',
     ].each do |kept|
       context "on the canonical domain with the contact value #{kept.inspect}" do
         let(:contact_url) { kept }
