@@ -44,6 +44,7 @@ vi.mock('@/shared/stores/languageStore', async () => {
 
 import i18n, { globalComposer } from '@/i18n';
 import LocaleLoadNotice from '@/shared/components/ui/LocaleLoadNotice.vue';
+import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { useLanguageStore } from '@/shared/stores/languageStore';
 
 describe('LocaleLoadNotice', () => {
@@ -113,6 +114,35 @@ describe('LocaleLoadNotice', () => {
     expect(wrapper!.find('[data-testid="locale-load-notice-feedback"]').exists()).toBe(false);
     expect(notice().find('a[href="/feedback"]').exists()).toBe(false);
     expect(notice().text()).not.toContain('feedback');
+  });
+
+  it('has no contact link when no contact URL is configured', () => {
+    render({ requested: 'bg', shown: 'en' });
+
+    expect(wrapper!.find('[data-testid="locale-load-notice-contact"]').exists()).toBe(false);
+  });
+
+  it('links to the configured contact URL', () => {
+    useBootstrapStore().$patch({
+      ui: {
+        footer_links: {
+          enabled: false,
+          groups: [
+            {
+              name: 'support',
+              links: [{ i18n_key: 'web.footer.contact', url: 'https://example.com/intake/support' }],
+            },
+          ],
+        },
+      },
+    });
+    render({ requested: 'bg', shown: 'en' });
+
+    const contact = wrapper!.find('[data-testid="locale-load-notice-contact"]');
+    expect(contact.attributes('href')).toBe('https://example.com/intake/support');
+    expect(contact.attributes('target')).toBe('_blank');
+    expect(contact.attributes('rel')).toBe('noopener noreferrer');
+    expect(contact.text()).toBe('Contact Support');
   });
 
   it('is dismissed by its button, which clears the failure', async () => {

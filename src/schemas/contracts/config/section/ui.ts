@@ -120,6 +120,7 @@ const uiSchema = z.object({
   footer_links: userInterfaceFooterLinksSchema.optional(),
   workspace_links: userInterfaceWorkspaceLinksSchema.optional(),
   capabilities: uiCapabilitiesSchema.optional(),
+  pricing_contact_url: z.string().nullish(),
   help: uiHelpSchema.optional(),
 });
 

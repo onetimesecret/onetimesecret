@@ -329,6 +329,7 @@
       ]
     },
     "show_version": true,
+    "pricing_contact_url": "",
     "help": {
       "enabled": true
     }

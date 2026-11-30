@@ -278,6 +278,60 @@ describe('WorkspaceFooter footerLinks', () => {
     });
   });
 
+  describe('contact link (CONTACT_URL)', () => {
+    const contactGroups = [
+      {
+        name: 'support',
+        links: [{ i18n_key: 'web.footer.contact', url: 'https://example.com/intake/support' }],
+      },
+    ];
+    const contactLinks = () =>
+      wrapper.findAll('a').filter((link) => link.text() === 'web.footer.contact');
+
+    it('is absent when no contact URL is configured', () => {
+      wrapper = mountComponent();
+
+      expect(contactLinks()).toHaveLength(0);
+    });
+
+    it('follows the default links, opening an absolute URL in a new tab', () => {
+      wrapper = mountComponent({
+        ui: { footer_links: { enabled: true, groups: contactGroups } },
+      });
+
+      expect(contactLinks()).toHaveLength(1);
+      expect(contactLinks()[0].attributes('href')).toBe('https://example.com/intake/support');
+      expect(contactLinks()[0].attributes('target')).toBe('_blank');
+      expect(contactLinks()[0].attributes('rel')).toBe('noopener noreferrer');
+    });
+
+    it('follows configured workspace_links', () => {
+      wrapper = mountComponent({
+        ui: {
+          footer_links: { enabled: true, groups: contactGroups },
+          workspace_links: {
+            enabled: true,
+            links: [{ text: 'API Docs', url: 'https://api.example.com/' }],
+          },
+        },
+      });
+
+      const texts = wrapper.findAll('a').map((link) => link.text());
+      expect(texts.indexOf('web.footer.contact')).toBeGreaterThan(texts.indexOf('API Docs'));
+    });
+
+    it('is hidden with the rest of the row when workspace_links is disabled', () => {
+      wrapper = mountComponent({
+        ui: {
+          footer_links: { enabled: true, groups: contactGroups },
+          workspace_links: { enabled: false, links: [] },
+        },
+      });
+
+      expect(contactLinks()).toHaveLength(0);
+    });
+  });
+
   describe('configured workspace_links overrides defaults', () => {
     it('uses workspace_links when configured', async () => {
       wrapper = mountComponent({

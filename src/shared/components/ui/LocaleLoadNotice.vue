@@ -3,6 +3,7 @@
 <script setup lang="ts">
   import { toLanguageTag } from '@/i18n';
   import OIcon from '@/shared/components/icons/OIcon.vue';
+  import { useContactUrl } from '@/shared/composables/useFooterConfig';
   import { useLanguageStore } from '@/shared/stores/languageStore';
   import { localeCodes } from '@/sources/languages';
   import { storeToRefs } from 'pinia';
@@ -12,7 +13,9 @@
   /**
    * The notice for a language whose messages did not load (the language
    * store's localeLoadFailure). It names that language and the one shown
-   * instead, and says the visitor can carry on in it.
+   * instead, and says the visitor can carry on in it. When the operator
+   * configured a contact page (CONTACT_URL) it links there, in case the
+   * failure repeats.
    *
    * Inline and persistent, not a toast: after a failed start the visitor never
    * saw the language they asked for, and nothing else on the page says why. It
@@ -26,7 +29,8 @@
    *
    * Its own text is in the active locale, i.e. the one shown. Mounted in
    * App.vue above the layout so it appears on every route of both bundles,
-   * like StaleSessionNotice.
+   * like StaleSessionNotice. The contact link is a plain href: the colonel
+   * bundle's router has no customer routes.
    */
 
   interface LanguageLabel {
@@ -37,6 +41,7 @@
   }
 
   const { t } = useI18n();
+  const { contactUrl, contactUrlIsExternal } = useContactUrl();
   const languageStore = useLanguageStore();
   const { localeLoadFailure, localeSaveFailure } = storeToRefs(languageStore);
   const retrying = ref(false);
@@ -101,6 +106,21 @@
               <span :lang="notice.shown.tag">{{ notice.shown.name }}</span>
             </template>
           </I18nT>
+          <p
+            v-if="contactUrl"
+            class="mt-1">
+            <a
+              :href="contactUrl"
+              :target="contactUrlIsExternal ? '_blank' : undefined"
+              :rel="contactUrlIsExternal ? 'noopener noreferrer' : undefined"
+              data-testid="locale-load-notice-contact"
+              :class="[
+                'font-semibold underline hover:text-amber-700 dark:hover:text-amber-300',
+                'focus:ring-2 focus:ring-amber-600 focus:outline-none dark:focus:ring-amber-300',
+              ]">
+              {{ t('web.help.contact_support') }}
+            </a>
+          </p>
         </div>
       </div>
 

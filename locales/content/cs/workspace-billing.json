@@ -403,6 +403,14 @@
     "text": "Kontaktovat obchod",
     "source_hash": "484aa053"
   },
+  "web.billing.plans.custom_needs_title": {
+    "text": "Máš otázky nebo potřebuješ něco vlastního?",
+    "source_hash": "2f68484c"
+  },
+  "web.billing.plans.custom_needs_description": {
+    "text": "Rádi od tě uslyšíme. Dejte nám vědět, co hledáte.",
+    "source_hash": "a6b7f407"
+  },
   "web.billing.plans.teams_limit": {
     "text": "{count} tým | {count} týmů",
     "source_hash": "a83641bc"

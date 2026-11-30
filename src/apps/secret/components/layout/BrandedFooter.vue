@@ -2,6 +2,7 @@
 
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
+  import ContactLink from '@/shared/components/ui/ContactLink.vue';
   import JurisdictionToggle from '@/shared/components/ui/JurisdictionToggle.vue';
   import LanguageToggle from '@/shared/components/ui/LanguageToggle.vue';
   import ThemeToggle from '@/shared/components/ui/ThemeToggle.vue';
@@ -45,6 +46,7 @@ const { t } = useI18n();
             v-if="i18n_enabled"
             :compact="true"
             max-height="max-h-dvh" />
+          <ContactLink />
         </div>
       </div>
     </div>

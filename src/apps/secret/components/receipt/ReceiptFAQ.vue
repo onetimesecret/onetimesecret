@@ -3,11 +3,13 @@
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
   import type { Receipt, ReceiptDetails } from '@/schemas/shapes/v3/receipt';
+  import { useContactUrl } from '@/shared/composables/useFooterConfig';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { storeToRefs } from 'pinia';
   import { computed } from 'vue';
 
   const { t } = useI18n();
+  const { contactUrl, contactUrlIsExternal } = useContactUrl();
 
   // Explain burning only where the Burn action is offered.
   const { uiCapabilities } = storeToRefs(useBootstrapStore());
@@ -153,6 +155,15 @@
           class="text-blue-600 hover:text-blue-700 hover:underline dark:text-blue-400 dark:hover:text-blue-300">
           documentation
         </RouterLink>.
+        <a
+          v-if="contactUrl"
+          :href="contactUrl"
+          :target="contactUrlIsExternal ? '_blank' : undefined"
+          :rel="contactUrlIsExternal ? 'noopener noreferrer' : undefined"
+          data-testid="receipt-faq-contact-link"
+          class="text-blue-600 hover:text-blue-700 hover:underline dark:text-blue-400 dark:hover:text-blue-300">
+          {{ t('web.help.contact_support') }}
+        </a>
       </p>
     </div>
   </div>

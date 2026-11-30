@@ -11,7 +11,11 @@ const burnKeys = [
   'web.receipt.whats_the_burn_feature',
 ];
 
-const mountFaq = (showSecret: boolean, capabilities: Record<string, boolean>) =>
+const mountFaq = (
+  showSecret: boolean,
+  capabilities: Record<string, boolean>,
+  ui: Record<string, unknown> = {}
+) =>
   mount(ReceiptFAQ, {
     props: {
       record: { natural_expiration: '7 days' } as never,
@@ -22,7 +26,7 @@ const mountFaq = (showSecret: boolean, capabilities: Record<string, boolean>) =>
         createTestI18n(),
         createTestingPinia({
           createSpy: vi.fn,
-          initialState: { bootstrap: { ui: { capabilities } } },
+          initialState: { bootstrap: { ui: { capabilities, ...ui } } },
         }),
       ],
       stubs: { RouterLink: true },
@@ -38,5 +42,36 @@ describe('ReceiptFAQ burn entries', () => {
   it.each([true, false])('says nothing about burning when burn is off (show_secret=%s)', (showSecret) => {
     const html = mountFaq(showSecret, { burn: false }).html();
     burnKeys.forEach((key) => expect(html).not.toContain(key));
+  });
+});
+
+describe('ReceiptFAQ contact link', () => {
+  const contactUi = (url: string) => ({
+    footer_links: {
+      enabled: false,
+      groups: [{ name: 'support', links: [{ i18n_key: 'web.footer.contact', url }] }],
+    },
+  });
+  const contactLink = (wrapper: ReturnType<typeof mountFaq>) =>
+    wrapper.find('[data-testid="receipt-faq-contact-link"]');
+
+  it('is absent when no contact URL is configured', () => {
+    expect(contactLink(mountFaq(true, {})).exists()).toBe(false);
+  });
+
+  it('links to the configured contact URL', () => {
+    const link = contactLink(mountFaq(true, {}, contactUi('https://example.com/intake/support')));
+
+    expect(link.attributes('href')).toBe('https://example.com/intake/support');
+    expect(link.attributes('target')).toBe('_blank');
+    expect(link.attributes('rel')).toBe('noopener noreferrer');
+    expect(link.text()).toBe('web.help.contact_support');
+  });
+
+  it('opens a relative contact URL in the same tab', () => {
+    const link = contactLink(mountFaq(true, {}, contactUi('/contact')));
+
+    expect(link.attributes('href')).toBe('/contact');
+    expect(link.attributes('target')).toBeUndefined();
   });
 });
