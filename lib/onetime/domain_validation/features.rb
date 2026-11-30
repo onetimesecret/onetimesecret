@@ -2,6 +2,8 @@
 #
 # frozen_string_literal: true
 
+require 'resolv'
+
 module Onetime
   module DomainValidation
     # Features - Unified configuration accessor for domain validation.
@@ -94,7 +96,7 @@ module Onetime
           @proxy_name      = proxy_name
           @vhost_target    = vhost_target
           @dns_target_host = presence(dns_target_host)
-          @dns_target_ip   = presence(dns_target_ip)
+          @dns_target_ip   = ipv4_address(dns_target_ip)
         end
 
         # Reset all configuration to nil.
@@ -227,6 +229,20 @@ module Onetime
         def presence(value)
           text = value.to_s.strip
           text.empty? ? nil : text
+        end
+
+        # dns_target.ip is shown to customers as the value of an A record, so
+        # only one IPv4 address is usable. Anything else (an IPv6 address, a
+        # list, a CIDR range, a hostname) is ignored with an error in the
+        # log, and the pages fall back to ALIAS/ANAME for an apex domain.
+        def ipv4_address(value)
+          text = presence(value)
+          return nil if text.nil?
+          return text if text.match?(Resolv::IPv4::Regex)
+
+          OT.le "[DomainValidation::Features] features.domains.dns_target.ip ignored: " \
+                "#{text[0, 64].inspect} is not a single IPv4 address"
+          nil
         end
       end
     end

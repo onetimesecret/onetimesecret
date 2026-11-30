@@ -118,6 +118,21 @@ RSpec.describe Onetime::DomainValidation::Features do
       expect(described_class.safe_dump).to include(dns_target_host: nil, dns_target_ip: nil)
     end
 
+    it 'keeps a single IPv4 address as dns_target_ip' do
+      described_class.configure(dns_target_ip: ' 198.51.100.7 ')
+      expect(described_class.dns_target_ip).to eq('198.51.100.7')
+    end
+
+    ['2001:db8::1', '198.51.100.7, 198.51.100.8', '198.51.100.0/24', 'edge.example.net', '999.1.1.1'].each do |value|
+      it "ignores #{value.inspect} as dns_target_ip and logs it" do
+        allow(OT).to receive(:le)
+        described_class.configure(strategy_name: 'caddy_on_demand', dns_target_ip: value)
+
+        expect(described_class.dns_target_ip).to be_nil
+        expect(OT).to have_received(:le).with(/dns_target\.ip ignored/)
+      end
+    end
+
     it 'never includes the API key' do
       described_class.configure(strategy_name: 'approximated', api_key: 'secret-api-key')
       expect(described_class.safe_dump.to_s).not_to include('secret-api-key')
@@ -131,6 +146,39 @@ RSpec.describe Onetime::DomainValidation::Features do
         described_class.approximated?
       end
       expect(results).to eq([true, true, false, false])
+    end
+  end
+
+  describe '.load_from_config' do
+    after { described_class.reset! }
+
+    def load_with(domains)
+      conf                        = YAML.load(YAML.dump(OT.conf))
+      (conf['features'] ||= {})['domains'] = domains
+      allow(OT).to receive(:conf).and_return(OT::Config.wrap(conf))
+      described_class.load_from_config
+    end
+
+    it 'reads dns_target.host and dns_target.ip' do
+      load_with(
+        'validation_strategy' => 'caddy_on_demand',
+        'dns_target' => { 'host' => ' edge.example.net ', 'ip' => '198.51.100.7' },
+      )
+
+      expect(described_class.dns_target_host).to eq('edge.example.net')
+      expect(described_class.dns_target_ip).to eq('198.51.100.7')
+      expect(described_class.configured_settings).to include(:dns_target_host, :dns_target_ip)
+    end
+
+    it 'leaves both unset when the section is absent or blank' do
+      load_with('validation_strategy' => 'caddy_on_demand', 'dns_target' => { 'host' => '', 'ip' => nil })
+
+      expect(described_class.dns_target_host).to be_nil
+      expect(described_class.dns_target_ip).to be_nil
+      expect(described_class.configured_settings).not_to include(:dns_target_host, :dns_target_ip)
+
+      load_with('validation_strategy' => 'caddy_on_demand')
+      expect(described_class.dns_target_host).to be_nil
     end
   end
 end
