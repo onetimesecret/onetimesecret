@@ -106,14 +106,11 @@ vi.mock('@/shared/stores/organizationStore', () => ({
 
 // Mock vue-router
 const mockRouterPush = vi.fn();
-const mockBeforeRouteLeave = vi.fn();
 vi.mock('vue-router', () => ({
   useRouter: () => ({
     push: mockRouterPush,
   }),
-  onBeforeRouteLeave: (fn: () => void) => {
-    mockBeforeRouteLeave.mockImplementation(fn);
-  },
+  onBeforeRouteLeave: vi.fn(),
   onBeforeRouteUpdate: vi.fn(),
   RouterLink: {
     name: 'RouterLink',
@@ -570,24 +567,5 @@ describe('DomainIncoming', () => {
       const form = wrapper.find('[data-testid="incoming-config-form"]');
       expect(form.exists()).toBe(true);
     });
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Navigation Guard Tests
-// ---------------------------------------------------------------------------
-
-describe('DomainIncoming Navigation Guard', () => {
-  // Navigation guard tests are difficult to test with mocks because
-  // vue-router's onBeforeRouteLeave is called at component setup time
-  // and the mock may not capture the call correctly.
-  //
-  // The actual navigation guard behavior is better tested via E2E tests
-  // where we can actually navigate and observe the confirmation dialog.
-
-  it.skip('PG-NAV-001: navigation guard is set up (E2E coverage recommended)', () => {
-    // This test is skipped because onBeforeRouteLeave behavior
-    // is difficult to test with component mocks.
-    // The navigation guard is tested via E2E tests.
   });
 });
