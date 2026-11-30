@@ -239,6 +239,9 @@ module Onetime
       #
       # @param domain [Onetime::CustomDomain]
       # @return [Boolean]
+      # Also called by Operations::Domains::Teardown, which deletes the
+      # leftover vhost of a domain being removed. Remove that call together
+      # with this file.
       def vhost_state?(domain)
         raw = domain.vhost
         return false if probe_blob?(domain, raw)
