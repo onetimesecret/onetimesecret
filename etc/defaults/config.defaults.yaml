@@ -230,7 +230,7 @@ site:
       # pricing page and the plan selector links. Empty by default: the block
       # then links to the footer Contact URL (CONTACT_URL), and is hidden when
       # that is unset too.
-      pricing_contact_url: <%= (ENV['PRICING_CONTACT_URL'] || '').to_json %>
+      pricing_contact_url: <%= (ENV['PRICING_CONTACT_URL'] || '').to_json %>  # Since unreleased
       # Show or hide the "Need help?" modal trigger on secret pages
       help:
         enabled: <%= ENV['HELP_ENABLED'] != 'false' %>  # Since v0.25.5
