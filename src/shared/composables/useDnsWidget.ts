@@ -56,8 +56,12 @@ export interface UseDnsWidgetOptions {
   widgetId?: string;
   /** DNS records to configure (accepts a static array or a reactive ref/getter) */
   dnsRecords: MaybeRefOrGetter<DnsRecord[]>;
-  /** Pre-set domain (skips domain entry step) */
-  domain?: string;
+  /**
+   * Pre-set domain (skips domain entry step). A getter keeps it current when
+   * the host component is reused for another domain: it also names the
+   * domain the token is requested for.
+   */
+  domain?: MaybeRefOrGetter<string | undefined>;
   /** Pre-fill domain input */
   prefillDomain?: string;
   /** Auto-scroll to verification results */
@@ -165,7 +169,7 @@ export function useDnsWidget(options: UseDnsWidgetOptions) {
       // The domain lets the server answer for the strategy that serves it,
       // which can differ from the install's (per-domain strategy, ADR-015).
       const response = await $api.get<DnsWidgetTokenResponse>('/api/domains/dns-widget/token', {
-        params: options.domain ? { domain: options.domain } : undefined,
+        params: toValue(options.domain) ? { domain: toValue(options.domain) } : undefined,
       });
       return response.data;
     } catch (err) {
@@ -304,8 +308,9 @@ export function useDnsWidget(options: UseDnsWidgetOptions) {
       verifyAutoScroll: options.verifyAutoScroll ?? true,
     };
 
-    if (options.domain) {
-      config.domain = options.domain;
+    const presetDomain = toValue(options.domain);
+    if (presetDomain) {
+      config.domain = presetDomain;
     } else if (options.prefillDomain) {
       config.prefillDomain = options.prefillDomain;
     }

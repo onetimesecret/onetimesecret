@@ -115,6 +115,10 @@ export const colonelDomainDetailRecordSchema = z.object({
   resolving: z.boolean(),
   ready: z.boolean(),
   is_apex: z.boolean().nullable().optional(),
+  // Validation strategy in effect for this domain, and whether it is the
+  // domain's own (ADR-015) and not the install's.
+  validation_strategy: z.string().nullable().optional(),
+  validation_strategy_overridden: z.boolean().nullable().optional(),
   // DNS ownership-validation record the operator must publish.
   txt_validation_host: z.string().nullable().optional(),
   txt_validation_value: z.string().nullable().optional(),

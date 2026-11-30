@@ -167,6 +167,10 @@
     "text": "An apex domain cannot hold a CNAME record. Where the DNS provider has no ALIAS or ANAME record, an A record to this server's IP address does the same job.",
     "content_hash": "f69e3032"
   },
+  "web.admin.domains.dns.ownStrategyNote": {
+    "text": "This domain has its own validation strategy ({strategy}), so its records differ from other domains on this install.",
+    "content_hash": "0956ff07"
+  },
   "web.admin.domains.dns.propagationNote": {
     "text": "DNS changes can take a few minutes to propagate before verification succeeds.",
     "content_hash": "7caf70a7"

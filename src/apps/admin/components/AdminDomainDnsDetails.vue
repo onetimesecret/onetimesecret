@@ -85,6 +85,15 @@
       {{ t('web.admin.domains.dns.heading') }}
     </h5>
 
+    <!-- A domain with its own validation strategy points somewhere else
+         than the rest of the install; say so beside its records. -->
+    <p
+      v-if="record.validation_strategy_overridden"
+      data-testid="dns-own-strategy-note"
+      class="mb-3 text-xs text-gray-600 dark:text-gray-400">
+      {{ t('web.admin.domains.dns.ownStrategyNote', { strategy: record.validation_strategy ?? '' }) }}
+    </p>
+
     <div class="space-y-4">
       <!-- Step 1: TXT ownership record -->
       <div>
