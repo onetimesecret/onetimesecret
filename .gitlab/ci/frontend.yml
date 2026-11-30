@@ -10,7 +10,8 @@
 #   validate-register      .github/workflows/validate-register.yml
 #   resolved-derive-gate   .github/workflows/resolved-derive-gate.yml
 #
-# The TypeScript unit tests are the typescript-pilot job in .gitlab-ci.yml.
+# The TypeScript unit tests are the typescript-pilot job in .gitlab-ci.yml,
+# which takes the same rule set as typescript-lint.
 
 # The frontend build (plan §4.6): one job per pipeline, whose
 # public/web/dist/ the Ruby lanes take as an artifact. GitHub's build-assets
@@ -119,8 +120,9 @@ i18n-validate:
 # the workflow, so only content can fail it.
 #
 # The scan covers every governed locale in the weekly pipeline, on a push to
-# main or develop, and in tag, nightly and manual pipelines, where
-# rules:changes is always true (the workflow has no tag or nightly run). In
+# main or develop, and in tag and manual pipelines, where rules:changes is
+# always true (the workflow has no tag run). The nightly pipeline does not
+# run it, as no nightly workflow does. In
 # a merge request it covers the locales whose content the merge request
 # changes, and every locale when the merge request changes this file or the
 # command, where the pins and the scan are defined (the workflow does the

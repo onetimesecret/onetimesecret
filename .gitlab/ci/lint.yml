@@ -25,7 +25,7 @@
   needs: []
   timeout: 10m
   rules:
-    - !reference [.rules, always]
+    - !reference [.rules, unscheduled]
 
 # bin/testsuite run: the offline shell suites under tools/testsuite/, which pin
 # the GitHub workflow wiring and execute the scripts CI calls.
@@ -44,6 +44,7 @@ compose-quick-start:
     COMPOSE_SHA256: '7758048ad38e580f22559603312874fec8bb638d021a9e64182385fc17cc12a2'
   rules:
     - !reference [.rules, not-weekly]
+    - !reference [.rules, not-nightly]
     - changes:
         - README.md
         - .env.example
@@ -98,7 +99,7 @@ bundler-audit:
   needs: []
   timeout: 10m
   rules:
-    - !reference [.rules, always]
+    - !reference [.rules, unscheduled]
   variables:
     # Same as static-analysis.yml; tools/testsuite/gitlab-lint-pins-test.sh
     # fails when the two differ.

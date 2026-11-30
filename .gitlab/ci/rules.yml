@@ -21,7 +21,8 @@
 # GitLab allows 50 patterns per rules:changes, so each list is its own rule.
 .changes:
   # The GitLab pipeline and the commands its jobs call. A change here selects
-  # every path-selected job (plan §4.4).
+  # every path-selected job (plan §4.4) except the install and boot lanes,
+  # which take the `install-lanes` list below.
   ci:
     - .gitlab-ci.yml
     - .gitlab/ci/**/*
@@ -231,8 +232,28 @@
   # The install and boot lanes (.gitlab/ci/smoke.yml). Each list is the
   # `pull_request: paths:` of the GitHub workflow in its comment, with the
   # `/**` rewrite and without the workflow file's own entry: the smoke jobs
-  # name the `ci` list for that. tools/testsuite/gitlab-install-lanes-jobs-test.sh
-  # fails when a list and its workflow differ by more than that.
+  # name the `install-lanes` list for that.
+  # tools/testsuite/gitlab-install-lanes-jobs-test.sh fails when a list and
+  # its workflow differ by more than that.
+  #
+  # What stands in for a workflow's own file: smoke.yml and each command its
+  # jobs call through bin/ci. The `ci` list is wider than that. On GitHub a
+  # change to one workflow ran no other install workflow, and these are the
+  # longest jobs in the pipeline, so a change to another job's definition
+  # does not select them; the weekly pipeline runs them whatever changed.
+  # bin/ci, its dispatcher (ci.sh) and lib.sh are left out: every job calls
+  # them, so most defects there fail jobs in each pipeline. One that only
+  # these commands meet, such as a dispatch line of theirs, shows in the
+  # weekly pipeline.
+  install-lanes:
+    - .gitlab/ci/smoke.yml
+    - tools/ci/toolchain.sh
+    - tools/ci/docker.sh
+    - tools/ci/prepare.sh
+    - tools/ci/compose-smoke.sh
+    - tools/ci/fresh-clone.sh
+    - tools/ci/bash32-gate.sh
+    - tools/ci/devcontainer.sh
   #
   # .github/workflows/compose-smoke.yml
   compose-smoke:
@@ -331,9 +352,20 @@
   not-weekly:
     - if: '$PIPELINE_SCHEDULE == "weekly"'
       when: never
-  # A job with no selection of its own: every pipeline but the weekly one.
-  always:
+  # The nightly pipeline runs what GitHub's scheduled workflows run (ci.yml,
+  # e2e-full-auth.yml, e2e-tenant-connect.yml, migration-tests.yml and
+  # ruby-4-preview.yml). rules:changes is true there too, so a set whose
+  # GitHub workflow has no schedule names this entry after not-weekly. A job
+  # that lists such a set lists it last: this entry ends the job's rules in
+  # the nightly pipeline, whatever follows.
+  not-nightly:
+    - if: '$PIPELINE_SCHEDULE == "nightly"'
+      when: never
+  # A job with no selection of its own: every pipeline but the two scheduled
+  # ones. These are the jobs of static-analysis.yml, which has no schedule.
+  unscheduled:
     - !reference [.rules, not-weekly]
+    - !reference [.rules, not-nightly]
     - when: on_success
   # Every Ruby change, and a change to the pipeline: RuboCop and the lanes
   # that ran on every Ruby change on GitHub.
@@ -390,19 +422,24 @@
     - !reference [.rules, not-weekly]
     - if: '$CI_PIPELINE_SOURCE =~ /^(merge_request_event|web|api)$/'
   # A change to the configuration defaults, to the schema they are checked
-  # against, or to the pipeline.
+  # against, or to the pipeline. Not the nightly: validate-config.yml has no
+  # schedule.
   config-validate:
     - !reference [.rules, not-weekly]
+    - !reference [.rules, not-nightly]
     - changes: !reference [.changes, ci]
     - changes: !reference [.changes, config-validate]
   # The register gates: a change to locale content or to the pipeline, in a
-  # merge request and in a push to main or develop.
+  # merge request and in a push to main or develop. Not the nightly: the one
+  # schedule their workflows have is the weekly register scan.
   validate-register:
     - !reference [.rules, not-weekly]
+    - !reference [.rules, not-nightly]
     - changes: !reference [.changes, ci]
     - changes: !reference [.changes, validate-register]
   resolved-derive-gate:
     - !reference [.rules, not-weekly]
+    - !reference [.rules, not-nightly]
     - changes: !reference [.changes, ci]
     - changes: !reference [.changes, resolved-derive-gate]
   # The API documentation diff: a merge request into main or develop that
@@ -438,12 +475,14 @@
     - changes: !reference [.changes, oci]
     - changes: !reference [.changes, frontend]
   # Container e2e, on the events of e2e.yml: a merge request that changes one
-  # of its paths, and every scheduled, web, API and tag pipeline. Not a push
-  # to a branch, which e2e.yml does not run on either. The condition is part
-  # of each rule: a separate `when: never` entry for branch pushes would also
-  # end the rules of any set that a job lists after this one.
+  # of its paths, and every web, API and tag pipeline. Not the nightly:
+  # e2e.yml has no schedule. Not a push to a branch, which e2e.yml does not
+  # run on either. That condition is part of each rule: a separate
+  # `when: never` entry for branch pushes would end the rules of
+  # image-build, which runs on a push for container-validation.
   container-playwright:
     - !reference [.rules, not-weekly]
+    - !reference [.rules, not-nightly]
     - if: '$CI_PIPELINE_SOURCE != "push" || $CI_COMMIT_TAG'
       changes: !reference [.changes, ci]
     - if: '$CI_PIPELINE_SOURCE != "push" || $CI_COMMIT_TAG'
