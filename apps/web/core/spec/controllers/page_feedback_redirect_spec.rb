@@ -22,7 +22,8 @@ RSpec.describe Core::Controllers::Page do
   let(:domains_enabled) { true }
   let(:contact_url) { 'https://help.example.com/intake/support' }
   let(:env) { { 'onetime.domain_strategy' => domain_strategy } }
-  let(:request) { double('Request', locale: 'en', params: {}, env: env, host: 'ots.example.com') }
+  let(:request_host) { 'ots.example.com' }
+  let(:request) { double('Request', locale: 'en', params: {}, env: env, host: request_host, scheme: 'http') }
   let(:response) { Rack::Response.new }
   let(:not_found_view) { double('VuePoint', render: '<html>spa</html>', add_error: nil) }
 
@@ -88,16 +89,42 @@ RSpec.describe Core::Controllers::Page do
       end
 
       context 'with an explicitly configured IPv6 authority' do
+        let(:canonical_authority) { '[0:0:0:0:0:0:0:1]:3000' }
         let(:request_authority) { '[::1]:3000' }
+        let(:request_host) { '[::1]' }
 
         let(:env) do
           super().merge(
-            'onetime.display_domain' => '[0:0:0:0:0:0:0:1]:3000',
+            'onetime.display_domain' => canonical_authority,
             'HTTP_HOST' => request_authority,
           )
         end
 
+        before do
+          allow(Onetime::Utils::CanonicalHosts).to receive(:normalized_hosts)
+            .and_return(['0:0:0:0:0:0:0:1'])
+        end
+
         include_examples 'a temporary redirect to', 'https://help.example.com/intake/support'
+
+        context 'when the contact URL returns to the same IPv6 host' do
+          let(:contact_url) { 'http://[0:0:0:0:0:0:0:1]:3000/feedback' }
+
+          include_examples 'not found'
+        end
+
+        context 'when the configured port has leading zeroes' do
+          let(:canonical_authority) { '[::1]:03000' }
+
+          include_examples 'a temporary redirect to', 'https://help.example.com/intake/support'
+        end
+
+        context 'when the browser omits the default port' do
+          let(:canonical_authority) { '[::1]:80' }
+          let(:request_authority) { '[::1]' }
+
+          include_examples 'a temporary redirect to', 'https://help.example.com/intake/support'
+        end
 
         context 'when the port differs' do
           let(:request_authority) { '[::1]:4000' }

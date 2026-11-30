@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'ipaddr'
+require 'uri'
 require 'onetime/application/error_correlation'
 
 require_relative 'base'
@@ -195,18 +196,28 @@ module Core
         forwarded = Array(stripped).include?(Onetime::Middleware::StripForwardedHost::X_FORWARDED_HOST)
         return false if forwarded && Rack::DetectHost.from_trusted_proxy?(env)
 
-        feedback_authority_matches?(canonical, env['HTTP_HOST'].to_s)
+        received = feedback_authority(env['HTTP_HOST'].to_s)
+        received && received == feedback_authority(canonical)
       end
 
-      def feedback_authority_matches?(canonical, received)
-        return true if canonical.casecmp?(received)
-        return false unless canonical.start_with?('[') && received.start_with?('[')
-        return false unless canonical.rpartition(']').last == received.rpartition(']').last
+      def feedback_authority(authority)
+        return unless authority.match?(/\A(?:\[[0-9a-f:.]+\]|[a-z0-9.-]+)(?::[0-9]+)?\z/i)
 
-        parser = Onetime::Utils::DomainParser
-        left   = parser.extract_hostname(canonical)
-        right  = parser.extract_hostname(received)
-        left && right && IPAddr.new(left) == IPAddr.new(right)
+        # The request scheme supplies the default when the browser omits
+        # its port. URI also parses an explicit port as a number.
+        uri = URI.parse("#{req.scheme}://#{authority}")
+        [feedback_hostname_key(uri.hostname), uri.port]
+      rescue URI::Error
+        nil
+      end
+
+      def feedback_hostname_key(host)
+        name = host.to_s.downcase
+        return name unless name.include?(':')
+
+        IPAddr.new(name.delete_prefix('[').delete_suffix(']')).to_s
+      rescue IPAddr::InvalidAddressError
+        name
       end
 
       # True when +url+ cannot be parsed as a destination or would bring
@@ -226,9 +237,10 @@ module Core
       # @param url [String]
       # @return [Boolean]
       def unusable_feedback_target?(url)
-        uri = URI.parse(url)
-        return true if uri.absolute? && uri.host.to_s.empty?
-        return false if uri.host && !this_installation_host?(uri.host)
+        uri  = URI.parse(url)
+        host = uri.hostname
+        return true if uri.absolute? && host.to_s.empty?
+        return false if host && !this_installation_host?(host)
 
         path = URI.decode_uri_component(uri.path.to_s)
         File.expand_path(path, '/').casecmp?('/feedback')
@@ -243,11 +255,12 @@ module Core
       # @param host [String]
       # @return [Boolean]
       def this_installation_host?(host)
-        bare = ->(name) { name.to_s.downcase.delete_prefix('www.') }
+        bare   = ->(name) { feedback_hostname_key(name).delete_prefix('www.') }
+        target = bare.call(host)
 
-        return true if bare.call(host) == bare.call(req.host)
+        return true if target == bare.call(req.host)
 
-        Onetime::Utils::CanonicalHosts.normalized_hosts.any? { |known| bare.call(known) == bare.call(host) }
+        Onetime::Utils::CanonicalHosts.normalized_hosts.any? { |known| bare.call(known) == target }
       end
 
       # What verifying the session cost this poll, for the #4463 rollout
