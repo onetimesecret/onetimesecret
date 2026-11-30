@@ -265,6 +265,15 @@ export const customDomainCanonical = z.object({
   resolving: z.boolean().optional(),
 
   /**
+   * Validation strategy in effect for this domain: its own when it has one,
+   * otherwise the install's (ADR-015).
+   */
+  validation_strategy: z.string().optional(),
+
+  /** Whether the domain has its own strategy, overriding the install's. */
+  validation_strategy_overridden: z.boolean().optional(),
+
+  /**
    * Epoch seconds of the most recent failed vhost-status fetch from the
    * provider, or null when the last fetch succeeded. Drives the staleness
    * indicator on the domains list (see issue #3080).
