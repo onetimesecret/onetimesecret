@@ -1171,6 +1171,119 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
         end
       end
 
+      context 'with the Mailkube backend' do
+        let(:endpoint) { 'https://api.mailkube.com/mta/v1/emails' }
+        let(:message) do
+          JSON.generate(
+            raw: true,
+            correlation_id: 'notif-msg-1',
+            email: { to: 'user@example.com', from: 'noreply@example.com', subject: 'Hello', body: 'Body' },
+          )
+        end
+
+        def stub_accepted
+          stub_request(:post, endpoint).to_return(
+            status: 200,
+            body: { 'id' => 'em_1', 'message_id' => '<em_1@mailkube.com>', 'status' => 'queued' }.to_json,
+            headers: { 'Content-Type' => 'application/json' },
+          )
+        end
+
+        def stub_api_error(status, name)
+          stub_request(:post, endpoint).to_return(
+            status: status,
+            body: { 'name' => name, 'message' => name }.to_json,
+            headers: { 'Content-Type' => 'application/json' },
+          )
+        end
+
+        def sent_body
+          body = nil
+          expect(a_request(:post, endpoint).with { |req| body = JSON.parse(req.body) }).to have_been_made.once
+          body
+        end
+
+        before do
+          # Run the real mail path through Delivery::Mailkube; WebMock answers for the API.
+          allow(Onetime::Mail).to receive(:deliver).and_call_original
+          allow(Onetime::Mail).to receive(:deliver_raw).and_call_original
+          stub_emailer_config(OT.conf.get('emailer').to_h.merge('mode' => 'mailkube', 'pass' => 'mk_test-key'))
+          Onetime::Mail::Mailer.reset!
+        end
+
+        after { Onetime::Mail::Mailer.reset! }
+
+        it 'acks and records one sent event with the Mailkube message id' do
+          stub_accepted
+
+          settled = worker.work_with_params(message, delivery_info, metadata)
+
+          expect(settled).to eq(:ack)
+          expect(Onetime::Mail::Mailer.delivery_backend).to be_a(Onetime::Mail::Delivery::Mailkube)
+          expect(recorded.size).to eq(1)
+          expect(recorded.first).to include(
+            'outcome' => 'sent',
+            'provider' => 'mailkube',
+            'provider_message_id' => 'em_1@mailkube.com',
+            'attempt_count' => 1,
+          )
+          expect(sent_body).to include(
+            'to' => 'user@example.com',
+            'from' => 'noreply@example.com',
+            'subject' => 'Hello',
+            'text' => 'Body',
+          )
+        end
+
+        context 'with a templated message' do
+          let(:message) do
+            JSON.generate(
+              template: 'secret_link',
+              data: { secret_key: 'abc123', share_domain: nil, recipient: 'user@example.com', sender_email: 'sender@example.com' },
+            )
+          end
+
+          it 'sends the rendered text and HTML bodies' do
+            stub_accepted
+
+            worker.work_with_params(message, delivery_info, metadata)
+
+            expect(worker.acked?).to be true
+            body = sent_body
+            expect(body['to']).to eq('user@example.com')
+            expect(body['text']).to include('abc123')
+            expect(body['html']).to include('abc123')
+          end
+        end
+
+        it 'retries a 429 three times, then rejects with retries_exhausted' do
+          stub_api_error(429, 'rate_limit_exceeded')
+
+          worker.work_with_params(message, delivery_info, metadata)
+
+          expect(worker.rejected?).to be true
+          expect(a_request(:post, endpoint)).to have_been_made.times(4)
+          expect(retry_delays.size).to eq(3)
+          expect(recorded.first).to include('outcome' => 'failed', 'reason' => 'retries_exhausted', 'attempt_count' => 4)
+        end
+
+        shared_examples 'a permanent Mailkube refusal' do |status, name|
+          it "rejects a #{status} #{name} without retrying" do
+            stub_api_error(status, name)
+
+            worker.work_with_params(message, delivery_info, metadata)
+
+            expect(worker.rejected?).to be true
+            expect(a_request(:post, endpoint)).to have_been_made.once
+            expect(retry_delays).to be_empty
+            expect(recorded.first).to include('outcome' => 'failed', 'reason' => 'permanent', 'attempt_count' => 1)
+          end
+        end
+
+        include_examples 'a permanent Mailkube refusal', 422, 'from_domain_not_allowed'
+        include_examples 'a permanent Mailkube refusal', 403, 'invalid_api_key'
+      end
+
       context 'delivery status on the customer record' do
         let(:message) do
           JSON.generate(template: 'email_change_confirmation', data: { customer_objid: 'cust-objid-1' })
