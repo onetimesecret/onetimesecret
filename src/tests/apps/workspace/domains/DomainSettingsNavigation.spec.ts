@@ -1,4 +1,3 @@
-import DomainHeader from '@/apps/workspace/components/dashboard/DomainHeader.vue';
 import DomainBrand from '@/apps/workspace/domains/DomainBrand.vue';
 import DomainEmail from '@/apps/workspace/domains/DomainEmail.vue';
 import DomainSignup from '@/apps/workspace/domains/DomainSignup.vue';
@@ -28,7 +27,7 @@ describe('domain settings unsaved edits', () => {
     },
     { section: 'email', page: DomainEmail, field: '#email-from-name', value: 'New sender' },
     { section: 'signup', page: DomainSignup, field: '#signup-domain-enabled', value: 'true' },
-  ])('$section prompts before leaving after a form edit', async ({ section, page, field, value }) => {
+  ])('$section prompts only while the form has unsaved edits', async ({ section, page, field, value }) => {
     const domain = structuredClone(mockDomains['domain-2']);
     const orgid = 'org_example';
     const pinia = createTestingPinia({
@@ -64,14 +63,21 @@ describe('domain settings unsaved edits', () => {
 
     try {
       await flushPromises();
-      expect(wrapper.getComponent(DomainHeader).props('hasUnsavedChanges')).toBe(false);
-      await wrapper.get(field).setValue(value);
+      const input = wrapper.get<HTMLInputElement | HTMLSelectElement>(field);
+      const initialValue = input.element.value;
+      await input.setValue(value);
 
       const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
       await router.push(domainPath);
 
       expect(confirm).toHaveBeenCalledOnce();
       expect(router.currentRoute.value.path).toBe(settingsPath);
+
+      await input.setValue(initialValue);
+      await router.push(domainPath);
+
+      expect(confirm).toHaveBeenCalledOnce();
+      expect(router.currentRoute.value.path).toBe(domainPath);
     } finally {
       wrapper.unmount();
     }
