@@ -31,7 +31,7 @@ module Onetime
     #
     module QueueConfig
       EMAIL_DELIVERY_QUEUE     = 'email.message.send'
-      MAILKUBE_COOLDOWN_QUEUES = [15, 60, 600, 3600].to_h do |seconds|
+      MAILKUBE_COOLDOWN_QUEUES = [15, 30, 60, 600, 3600].to_h do |seconds|
         [seconds, "email.message.cooldown.#{seconds}s"]
       end.freeze
 

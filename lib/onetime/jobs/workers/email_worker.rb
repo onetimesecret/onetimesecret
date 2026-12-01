@@ -92,9 +92,10 @@ module Onetime
         # returns to the queue.
         MISCONFIGURED_HOLD_SECONDS = 15
 
-        # Keep in-process retries well within the broker acknowledgement
-        # timeout. Long Mailkube cooldowns survive redelivery in the claim key.
-        MAILKUBE_MAX_INLINE_RETRY_AFTER = 60
+        # Keep short provider waits inline; longer Mailkube cooldowns would
+        # occupy every delivery thread during a burst. Deferred cooldowns
+        # survive redelivery in the claim key.
+        MAILKUBE_MAX_INLINE_RETRY_AFTER = 15
         MAILKUBE_HANDOFF_RETRY_SECONDS  = 15
         MAILKUBE_COOLDOWN_STATE         = 'mailkube_cooldown'
         private_constant :MAILKUBE_MAX_INLINE_RETRY_AFTER, :MAILKUBE_HANDOFF_RETRY_SECONDS, :MAILKUBE_COOLDOWN_STATE
@@ -341,7 +342,7 @@ module Onetime
 
         # Whether with_retry tries the delivery again after this error.
         # Transient DeliveryErrors and plain StandardErrors are retried,
-        # except for long provider cooldowns handled by broker redelivery.
+        # except for provider cooldowns handled by broker redelivery.
         # Non-transient DeliveryErrors (auth failure, permanent rejection),
         # ArgumentErrors (the mailer refused the input, e.g. an unknown
         # template) and ConfigurationErrors (the mail backend cannot be built)
