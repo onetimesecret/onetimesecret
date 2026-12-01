@@ -1350,6 +1350,26 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
           expect(Familia.dbclient.get(claim_key)).to eq('mailkube_cooldown')
         end
 
+        it 'uses the cooldown TTL when another worker takes over the claim' do
+          dbclient  = Familia.dbclient
+          claim_key = Onetime::Jobs::QueueConfig.processing_claim_key(message_id)
+          dbclient.set(claim_key, 'mailkube_cooldown', ex: 10)
+
+          # Swap in the new processing claim as soon as the worker reads
+          # the cooldown state, including when it reads a transaction snapshot.
+          take_over = -> { dbclient.set(claim_key, '1', ex: Onetime::Jobs::QueueConfig::IDEMPOTENCY_TTL) }
+          allow(dbclient).to receive(:get).with(claim_key).and_wrap_original do |read, key|
+            read.call(key).tap { take_over.call }
+          end
+          allow(dbclient).to receive(:multi).and_wrap_original do |read, &block|
+            read.call(&block).tap { take_over.call }
+          end
+
+          route = Onetime::Jobs::QueueConfig::MAILKUBE_COOLDOWN_QUEUES.fetch(15)
+          expect(worker).to receive(:republish_with_confirmation).with(message, anything, routing_key: route).and_return(true)
+          expect(worker.work_with_params(message, delivery_info, metadata)).to eq(:ack)
+        end
+
         it 'delivers fresh mail within five seconds while four messages are cooling down' do
           thread_count = 4
           queue_name   = "test.mailkube.cooldown.#{SecureRandom.hex(6)}"

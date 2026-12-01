@@ -161,13 +161,15 @@ module Onetime
 
             validate_deliverable!(data, invocation.message_id)
 
-            case claim_email(invocation.message_id)
+            claim_status, remaining_seconds = claim_email(invocation.message_id)
+            case claim_status
             when :deferred
-              return reschedule_mailkube_delivery(msg, envelope, mailkube_cooldown_remaining(invocation.message_id))
+              return reschedule_mailkube_delivery(msg, envelope, remaining_seconds)
             when :duplicate
               log_info "Skipping duplicate message: #{invocation.message_id}"
               return ack!
             end
+
             invocation.claim_held = true
 
             log_debug "Processing email: #{data[:template]} (metadata: #{envelope.summary})"
@@ -277,11 +279,17 @@ module Onetime
         private
 
         def claim_email(message_id)
+          key = QueueConfig.processing_claim_key(message_id)
           loop do
             return :claimed if claim_for_processing(message_id)
 
-            state = Familia.dbclient.get(Onetime::Jobs::QueueConfig.processing_claim_key(message_id))
-            return :deferred if state == MAILKUBE_COOLDOWN_STATE
+            # The key can change from cooldown to processing between reads.
+            # Use one snapshot so a processing claim cannot extend a cooldown.
+            state, ttl = Familia.dbclient.multi do |tx|
+              tx.get(key)
+              tx.ttl(key)
+            end
+            return :deferred, ttl if state == MAILKUBE_COOLDOWN_STATE
             return :duplicate if state
 
             # The existing key expired between the claim attempt and the read.
@@ -317,15 +325,6 @@ module Onetime
           Familia.dbclient.get(key) == MAILKUBE_COOLDOWN_STATE
         rescue StandardError
           false
-        end
-
-        def mailkube_cooldown_remaining(message_id)
-          Familia.dbclient.ttl(QueueConfig.processing_claim_key(message_id))
-        rescue StandardError => ex
-          # The marker was already read. Use the shortest delay if its TTL
-          # cannot be read separately.
-          log_error "Mailkube cooldown TTL unavailable: #{ex.class}", message_id: message_id
-          0
         end
 
         def reschedule_mailkube_delivery(payload, envelope, remaining_seconds)
