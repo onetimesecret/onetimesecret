@@ -23,6 +23,20 @@ RSpec.describe DomainsAPI::Logic::SenderConfig::SendTestEmail do
     Onetime::Mail::Smtp2goClient::APIError.new(message, status_code: status_code, error_code: error_code)
   end
 
+  describe '#build_test_backend' do
+    it 'uses the production transport when Mailkube is selected, even with stored domain credentials' do
+      mailer = Onetime::Mail::Mailer
+      backend = instance_double(Onetime::Mail::Delivery::Mailkube)
+      sender_config = instance_double(Onetime::CustomDomain::MailerConfig, effective_provider: 'lettermint', api_key: 'domain-key')
+      logic.instance_variable_set(:@mailer_config, sender_config)
+      allow(mailer).to receive_messages(determine_provider: 'mailkube', delivery_backend: backend)
+      allow(Onetime::Mail::Delivery::Lettermint).to receive(:new)
+
+      expect(logic.send(:build_test_backend)).to be(backend)
+      expect(Onetime::Mail::Delivery::Lettermint).not_to have_received(:new)
+    end
+  end
+
   describe '#domain_not_provisioned_error? (smtp2go)' do
     it 'recognizes the redacted unverified-sender failure envelope (200, E_DeliveryFailures)' do
       original = smtp2go_error('SMTP2GO reported 1 failed recipient(s): re***@e***.com: unable to verify sender')

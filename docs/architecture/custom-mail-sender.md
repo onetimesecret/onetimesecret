@@ -51,7 +51,9 @@ The plumbing underneath -- which provider's API to call, what DNS record shapes 
 
 Different deployments can run different delivery transports and sender-domain providers (for example, SMTP delivery with SES provisioning). The normal customer flow resolves sender provisioning and verification from platform config, not from a per-customer setting. An explicit `MailerConfig#provider` is an operator or legacy override and takes precedence.
 
-Mailkube (`EMAILER_MODE=mailkube`) is a delivery transport with no provisioning API, like SMTP, and its descriptor uses `SMTPSenderStrategy`. A Mailkube API key sends only from the domain bound to it, and the API refuses any other from-address with `422 from_domain_not_allowed`. With Mailkube as the transport, a custom sender address must be on the domain the API key is bound to; that domain's DNS is set up in Mailkube, and provisioning through `emailer.sender_provider` does not apply. Mailkube also scans message bodies and refuses a message that links to more than 20 domains, or to a domain on a link-reputation blocklist. Text users enter, such as an incoming-secret memo or an organization name in an invitation, can trigger this refusal.
+Mailkube (`EMAILER_MODE=mailkube`) sends only from the domain bound to `MAILKUBE_API_KEY`. Set up that domain's DNS in Mailkube. A separate `emailer.sender_provider` can still provision domains with another service. Custom-sender test emails use the global Mailkube key, so the test checks the same domain restriction as production mail. When switching to Mailkube, migrate or disable enabled custom senders whose addresses use a different domain. A different From domain is rejected with `422 from_domain_not_allowed`.
+
+Mailkube also scans message bodies and refuses a message that links to more than 20 domains, or to a domain on a link-reputation blocklist. Text users enter, such as an incoming-secret memo or an organization name in an invitation, can trigger this refusal.
 
 ## Provider Comparison
 
