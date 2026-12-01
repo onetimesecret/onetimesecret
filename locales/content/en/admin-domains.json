@@ -99,6 +99,10 @@
     "text": "Validation strategy",
     "content_hash": "a2e95531"
   },
+  "web.admin.domains.addDomain.strategyAdoptionNote": {
+    "text": "If this name belongs to an earlier record with no organization, that record is adopted. It may keep its own validation strategy if the deployment supports it.",
+    "content_hash": "c7c41c91"
+  },
   "web.admin.domains.addDomain.createButton": {
     "text": "Create",
     "content_hash": "4759498a"
@@ -106,6 +110,10 @@
   "web.admin.domains.addDomain.created": {
     "text": "{domain} was created.",
     "content_hash": "2263ec6a"
+  },
+  "web.admin.domains.addDomain.createdOwnStrategy": {
+    "text": "{domain} was created from an earlier record and keeps that record's own validation strategy ({strategy}).",
+    "content_hash": "f531e7b2"
   },
   "web.admin.domains.addDomain.strategy.approximated": {
     "text": "Approximated — DNS ownership check, no proxying.",

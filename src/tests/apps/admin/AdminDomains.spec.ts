@@ -529,6 +529,38 @@ describe('AdminDomains — attach domain to organization', () => {
     expect(wrapper.find('[data-testid="dns-details"]').exists()).toBe(true);
   });
 
+  /** Creates links.acme.com whose record carries the given strategy fields. */
+  async function createWithStrategy(strategy: string, overridden: boolean) {
+    const payload = domainDetailPayload('cd_new');
+    const record = {
+      ...payload.record,
+      validation_strategy: strategy,
+      validation_strategy_overridden: overridden,
+    };
+    mockApi.post.mockResolvedValue({ data: { ...payload, record } });
+    wrapper = mountView();
+    await flushPromises();
+    await openPickerAndSelect(wrapper);
+    await wrapper.find('[data-testid="panel-add-domain"]').trigger('click');
+    await flushPromises();
+    await wrapper.find('[data-testid="add-domain-input"]').setValue('links.acme.com');
+    await wrapper.find('[data-testid="add-domain-submit"]').trigger('click');
+    await flushPromises();
+    // The test i18n renders keys, so the key shows which notice was chosen.
+    return showMock.mock.calls.at(-1) ?? [];
+  }
+
+  it('add domain: names the strategy an adopted record kept', async () => {
+    const [message, severity] = await createWithStrategy('caddy_on_demand', true);
+    expect(severity).toBe('success');
+    expect(message).toBe('web.admin.domains.addDomain.createdOwnStrategy');
+  });
+
+  it('add domain: a record without its own strategy gets the plain notice', async () => {
+    const [message] = await createWithStrategy('approximated', false);
+    expect(message).toBe('web.admin.domains.addDomain.created');
+  });
+
   it('re-verifies a panel domain against the colonel verify endpoint', async () => {
     mockApi.post.mockResolvedValue({ data: verifyAck('verified') });
     wrapper = mountView();
