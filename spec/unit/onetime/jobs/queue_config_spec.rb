@@ -51,8 +51,19 @@ RSpec.describe Onetime::Jobs::QueueConfig do
       expect(queues).to have_key('session.revoke.sweep')
     end
 
-    it 'has 10 queues total' do
-      expect(queues.size).to eq(10)
+    it 'routes Mailkube cooldowns back to delivery when their queue TTL expires' do
+      described_class::MAILKUBE_COOLDOWN_QUEUES.each do |seconds, name|
+        queue = queues.fetch(name)
+        expect(queue).to include(durable: true, auto_delete: false)
+        expect(queue[:arguments]).to include(
+          'x-queue-type' => 'quorum',
+          'x-message-ttl' => seconds * 1000,
+          'x-dead-letter-exchange' => '',
+          'x-dead-letter-routing-key' => 'email.message.send',
+          'x-dead-letter-strategy' => 'at-least-once',
+          'x-overflow' => 'reject-publish',
+        )
+      end
     end
   end
 

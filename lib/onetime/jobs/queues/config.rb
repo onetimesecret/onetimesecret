@@ -30,12 +30,33 @@ module Onetime
     # auto_delete, so workers MUST use queue_options: hash.
     #
     module QueueConfig
+      EMAIL_DELIVERY_QUEUE     = 'email.message.send'
+      MAILKUBE_COOLDOWN_QUEUES = [15, 60, 600, 3600].to_h do |seconds|
+        [seconds, "email.message.cooldown.#{seconds}s"]
+      end.freeze
+
       QUEUES = {
-        'email.message.send' => {
+        EMAIL_DELIVERY_QUEUE => {
           durable: true,
           auto_delete: false,
           arguments: { 'x-dead-letter-exchange' => 'dlx.email.message' },
         },
+        # Equal message lifetimes within each queue keep a long cooldown
+        # from blocking a shorter one. Expiry routes back to delivery.
+        **MAILKUBE_COOLDOWN_QUEUES.to_h do |seconds, name|
+          [name, {
+            durable: true,
+            auto_delete: false,
+            arguments: {
+              'x-queue-type' => 'quorum',
+              'x-message-ttl' => seconds * 1000,
+              'x-dead-letter-exchange' => '',
+              'x-dead-letter-routing-key' => EMAIL_DELIVERY_QUEUE,
+              'x-dead-letter-strategy' => 'at-least-once',
+              'x-overflow' => 'reject-publish',
+            },
+          }]
+        end,
         # email.message.schedule (same DLX, x-message-ttl 24h) is retired. No
         # worker ever consumed it, so every message published to it expired
         # into dlq.email.message. A broker that declared it keeps the durable

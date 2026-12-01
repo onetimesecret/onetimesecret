@@ -218,9 +218,8 @@ RSpec.describe 'DLQ Routing', :rabbitmq, type: :integration do
   describe 'production queue DLQ configuration' do
     # Verify production queue config has valid DLX references
     Onetime::Jobs::QueueConfig::QUEUES.each do |queue_name, config|
-      next unless config.dig(:arguments, 'x-dead-letter-exchange')
-
       dlx_name = config.dig(:arguments, 'x-dead-letter-exchange')
+      next if dlx_name.nil? || dlx_name.empty?
 
       it "queue '#{queue_name}' references existing DLX '#{dlx_name}'" do
         expect(Onetime::Jobs::QueueConfig::DEAD_LETTER_CONFIG).to have_key(dlx_name)

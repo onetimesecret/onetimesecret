@@ -76,7 +76,7 @@ module Onetime
         include Sneakers::Worker
         include BaseWorker
 
-        QUEUE_NAME = 'email.message.send'
+        QUEUE_NAME = QueueConfig::EMAIL_DELIVERY_QUEUE
 
         # A message that parsed as JSON but cannot be delivered as written:
         # wrong payload shape, or no message id to claim it by. Rejected to
@@ -95,9 +95,9 @@ module Onetime
         # Keep in-process retries well within the broker acknowledgement
         # timeout. Long Mailkube cooldowns survive redelivery in the claim key.
         MAILKUBE_MAX_INLINE_RETRY_AFTER = 60
-        MAILKUBE_COOLDOWN_POLL_SECONDS  = 15
+        MAILKUBE_HANDOFF_RETRY_SECONDS  = 15
         MAILKUBE_COOLDOWN_STATE         = 'mailkube_cooldown'
-        private_constant :MAILKUBE_MAX_INLINE_RETRY_AFTER, :MAILKUBE_COOLDOWN_POLL_SECONDS, :MAILKUBE_COOLDOWN_STATE
+        private_constant :MAILKUBE_MAX_INLINE_RETRY_AFTER, :MAILKUBE_HANDOFF_RETRY_SECONDS, :MAILKUBE_COOLDOWN_STATE
 
         # What one work_with_params call knows about its message: the frozen
         # envelope, and two flags that change as the call proceeds. `recorded`
@@ -161,13 +161,15 @@ module Onetime
 
             validate_deliverable!(data, invocation.message_id)
 
-            case claim_email(invocation.message_id)
+            claim_status, remaining_seconds = claim_email(invocation.message_id)
+            case claim_status
             when :deferred
-              return reschedule_mailkube_delivery(msg, envelope)
+              return reschedule_mailkube_delivery(msg, envelope, remaining_seconds)
             when :duplicate
               log_info "Skipping duplicate message: #{invocation.message_id}"
               return ack!
             end
+
             invocation.claim_held = true
 
             log_debug "Processing email: #{data[:template]} (metadata: #{envelope.summary})"
@@ -225,7 +227,7 @@ module Onetime
           reject! # Send to DLQ
         rescue Onetime::Mail::DeliveryError => ex
           if (delay = mailkube_deferred_delay(ex)) && defer_mailkube_delivery(invocation, delay)
-            return reschedule_mailkube_delivery(msg, envelope)
+            return reschedule_mailkube_delivery(msg, envelope, delay)
           end
 
           if ex.transient?
@@ -277,11 +279,17 @@ module Onetime
         private
 
         def claim_email(message_id)
+          key = QueueConfig.processing_claim_key(message_id)
           loop do
             return :claimed if claim_for_processing(message_id)
 
-            state = Familia.dbclient.get(Onetime::Jobs::QueueConfig.processing_claim_key(message_id))
-            return :deferred if state == MAILKUBE_COOLDOWN_STATE
+            # The key can change from cooldown to processing between reads.
+            # Use one snapshot so a processing claim cannot extend a cooldown.
+            state, ttl = Familia.dbclient.multi do |tx|
+              tx.get(key)
+              tx.ttl(key)
+            end
+            return :deferred, ttl if state == MAILKUBE_COOLDOWN_STATE
             return :duplicate if state
 
             # The existing key expired between the claim attempt and the read.
@@ -319,15 +327,16 @@ module Onetime
           false
         end
 
-        def reschedule_mailkube_delivery(payload, envelope)
-          pause_mailkube_cooldown
-          return ack! if republish_with_confirmation(payload, envelope, routing_key: QUEUE_NAME)
+        def reschedule_mailkube_delivery(payload, envelope, remaining_seconds)
+          queues = QueueConfig::MAILKUBE_COOLDOWN_QUEUES
+          bucket = queues.keys.reverse.find { |seconds| seconds <= remaining_seconds } || queues.keys.first
+          return ack! if republish_with_confirmation(payload, envelope, routing_key: queues.fetch(bucket))
 
+          # A failed handoff leaves the original in the delivery queue.
+          # Back off so an unavailable destination cannot spin on requeue.
+          log_error 'Mailkube cooldown handoff failed, requeueing', message_id: envelope.message_id
+          sleep MAILKUBE_HANDOFF_RETRY_SECONDS
           requeue!
-        end
-
-        def pause_mailkube_cooldown
-          sleep MAILKUBE_COOLDOWN_POLL_SECONDS
         end
 
         # Whether with_retry tries the delivery again after this error.
