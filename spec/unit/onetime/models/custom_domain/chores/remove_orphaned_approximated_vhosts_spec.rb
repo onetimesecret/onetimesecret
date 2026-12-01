@@ -1117,6 +1117,7 @@ RSpec.describe Onetime::Chores::RemoveOrphanedApproximatedVhosts do
     let(:edge_ip) { '192.0.2.50' }
     let(:ingress_ip) { '203.0.113.11' }
     let(:proxy_ip) { "#{cluster_ip}, #{ingress_ip}" }
+    let(:idle_data) { super().merge('last_monitored_unix' => frozen_now.to_i - 30) }
 
     it 'names the environment variable' do
       expect(described_class::TAKEN_OVER_ENV).to eq('APPROXIMATED_VHOST_CLEANUP_TAKEN_OVER')
@@ -1142,9 +1143,10 @@ RSpec.describe Onetime::Chores::RemoveOrphanedApproximatedVhosts do
       context 'with proxy_host listed (any case, trailing dot)' do
         let(:taken_over) { ['Cluster.Approximated.Example.'] }
 
-        it 'classifies as :taken_over without resolving proxy_host' do
+        it 'requires both address families without resolving the listed proxy_host separately' do
           expect(chore.dns_evidence(display_domain)).to eq(:taken_over)
-          expect(resolver).not_to have_received(:lookup).with(proxy_host)
+          expect(resolver).to have_received(:lookup).with(display_domain, require_complete: true)
+          expect(resolver).not_to have_received(:lookup).with(proxy_host, any_args)
         end
 
         it 'deletes the idle vhost' do
@@ -1164,6 +1166,9 @@ RSpec.describe Onetime::Chores::RemoveOrphanedApproximatedVhosts do
         {
           'ACTIVE_SSL_PROXIED' => { 'status' => 'ACTIVE_SSL_PROXIED' },
           'apx_hit true' => { 'apx_hit' => true },
+          'apx_hit null' => { 'apx_hit' => nil },
+          'a missing monitoring timestamp' => { 'last_monitored_unix' => nil },
+          'a stale monitoring check' => { 'last_monitored_unix' => 1_700_000_000 },
           'status UNKNOWN' => { 'status' => 'UNKNOWN' },
         }.each do |label, change|
           context "when the live vhost is #{label}" do
@@ -1172,6 +1177,7 @@ RSpec.describe Onetime::Chores::RemoveOrphanedApproximatedVhosts do
             it 'still does not delete' do
               expect(chore.call(domain)).to be_nil
               expect(client).not_to have_received(:delete_vhost)
+              expect(saved_fields).to be_empty
             end
           end
         end
@@ -1179,19 +1185,37 @@ RSpec.describe Onetime::Chores::RemoveOrphanedApproximatedVhosts do
         context 'in a dry run' do
           let(:apply) { false }
 
-          it 'logs the taken-over evidence and calls no API' do
-            chore.call(domain)
-            expect(log_lines).to eq(
-              [[:info, 'Dry run: DNS has moved off Approximated; vhost is a deletion candidate',
-                {
-                  chore: chore_name,
-                  domain: display_domain,
-                  domain_extid: domain.extid,
-                  evidence: :taken_over,
-                  apply_with: 'APPROXIMATED_VHOST_CLEANUP=apply',
-                }]],
+          it 'reports an idle vhost after a read, without deleting or writing locally' do
+            expect(chore.call(domain)).to be_nil
+            expect(logged(:info).last[2]).to include(
+              evidence: :taken_over, verdict: :idle, apx_hit: false,
+              last_monitored_unix: idle_data['last_monitored_unix'],
             )
-            expect(client).not_to have_received(:get_vhost_by_incoming_address)
+            expect(client).to have_received(:get_vhost_by_incoming_address).with(api_key, display_domain).once
+            expect(client).not_to have_received(:delete_vhost)
+            expect(saved_fields).to be_empty
+          end
+
+          context 'when the monitoring check is stale' do
+            let(:live_data) { idle_data.merge('last_monitored_unix' => frozen_now.to_i - 301) }
+
+            it 'reports an indeterminate verdict' do
+              chore.call(domain)
+              expect(logged(:info).last[2]).to include(evidence: :taken_over, verdict: :indeterminate)
+              expect(client).not_to have_received(:delete_vhost)
+              expect(saved_fields).to be_empty
+            end
+          end
+
+          context 'when the provider reports that the vhost is gone' do
+            let(:get_result) { api_response(404) }
+
+            it 'reports the vhost gone and keeps the local record' do
+              chore.call(domain)
+              expect(logged(:info).last[2]).to include(evidence: :taken_over, verdict: :gone)
+              expect(client).not_to have_received(:delete_vhost)
+              expect(saved_fields).to be_empty
+            end
           end
         end
 
@@ -1214,6 +1238,16 @@ RSpec.describe Onetime::Chores::RemoveOrphanedApproximatedVhosts do
             expect(chore.call(domain)).to be_nil
           end
         end
+
+        context 'when the CNAME has an address still in proxy_ip' do
+          let(:dns_answers) { { display_domain => snapshot([edge_ip, '2001:db8::11'], [proxy_host]) } }
+          let(:proxy_ip) { super() + ', 2001:db8::11' }
+
+          it 'is still :on_approximated when AAAA points to the cluster' do
+            expect(chore.dns_evidence(display_domain)).to eq(:on_approximated)
+            expect(chore.call(domain)).to be_nil
+          end
+        end
       end
 
       context 'with the list read from the environment' do
@@ -1230,6 +1264,22 @@ RSpec.describe Onetime::Chores::RemoveOrphanedApproximatedVhosts do
       end
     end
 
+    context 'when only proxy_ip is listed and the domain still CNAMEs to proxy_host' do
+      let(:taken_over) { [cluster_ip] }
+      let(:dns_answers) do
+        {
+          proxy_host => snapshot([cluster_ip]),
+          display_domain => snapshot([cluster_ip], [proxy_host]),
+        }
+      end
+
+      it 'keeps the hostname guard until proxy_host is explicitly listed' do
+        expect(chore.dns_evidence(display_domain)).to eq(:on_approximated)
+        expect(chore.call(domain)).to be_nil
+        expect(client).not_to have_received(:get_vhost_by_incoming_address)
+      end
+    end
+
     context 'when a proxy_ip address moved to this edge' do
       let(:proxy_host) { nil }
       let(:taken_over) { [cluster_ip] }
@@ -1241,6 +1291,16 @@ RSpec.describe Onetime::Chores::RemoveOrphanedApproximatedVhosts do
         it 'classifies as :taken_over and deletes despite is_resolving' do
           expect(chore.dns_evidence(display_domain)).to eq(:taken_over)
           expect(chore.call(domain)).to be true
+        end
+      end
+
+      context 'when either address family fails to answer' do
+        let(:dns_answers) { { display_domain => snapshot([]) } }
+
+        it 'treats the lookup as indeterminate and skips the API' do
+          expect(chore.dns_evidence(display_domain)).to eq(:indeterminate)
+          expect(chore.call(domain)).to be_nil
+          expect(client).not_to have_received(:get_vhost_by_incoming_address)
         end
       end
 
@@ -1270,10 +1330,12 @@ RSpec.describe Onetime::Chores::RemoveOrphanedApproximatedVhosts do
       let(:taken_over) { ['203.0.113.5'] }
 
       it 'counts that address as ours and the rest of the range as the cluster' do
-        allow(resolver).to receive(:lookup).with(display_domain).and_return(snapshot(['203.0.113.5']))
+        allow(resolver).to receive(:lookup).with(display_domain, require_complete: true)
+          .and_return(snapshot(['203.0.113.5']))
         expect(chore.dns_evidence(display_domain)).to eq(:taken_over)
 
-        allow(resolver).to receive(:lookup).with(display_domain).and_return(snapshot(['203.0.113.6']))
+        allow(resolver).to receive(:lookup).with(display_domain, require_complete: true)
+          .and_return(snapshot(['203.0.113.6']))
         expect(chore.dns_evidence(display_domain)).to eq(:on_approximated)
       end
     end
@@ -1372,6 +1434,17 @@ RSpec.describe Onetime::Chores::RemoveOrphanedApproximatedVhosts do
 
       expect(result.addresses).to eq([])
       expect(result.cnames).to eq([])
+    end
+
+    it 'returns no evidence for a takeover when either address family fails' do
+      strict_resolver = instance_double(Onetime::DomainValidation::AddressResolver)
+      allow(Onetime::DomainValidation::AddressResolver).to receive(:new).and_return(strict_resolver)
+      allow(strict_resolver).to receive(:lookup_complete).with(display_domain)
+        .and_raise(Onetime::DomainValidation::AddressResolver::NoReplyError)
+      allow(OT).to receive(:ld)
+
+      expect(lookup.lookup(display_domain, require_complete: true)).to eq(snapshot([]))
+      expect(Resolv::DNS).not_to have_received(:open)
     end
   end
 
@@ -1514,8 +1587,7 @@ RSpec.describe Onetime::Chores::RemoveOrphanedApproximatedVhosts do
 
     context 'with ignore_resolving: true' do
       {
-        'is_resolving true' => [{ 'status' => 'ACTIVE_SSL', 'is_resolving' => true }, :idle],
-        'is_resolving nil' => [{ 'status' => 'ACTIVE_SSL', 'is_resolving' => nil }, :idle],
+        'missing apx_hit' => [{ 'status' => 'ACTIVE_SSL', 'is_resolving' => nil }, :indeterminate],
         'ACTIVE_SSL_PROXIED' => [{ 'status' => 'ACTIVE_SSL_PROXIED', 'is_resolving' => false }, :serving],
         'apx_hit true' => [{ 'status' => 'ACTIVE_SSL', 'is_resolving' => true, 'apx_hit' => true }, :serving],
         'status UNKNOWN' => [{ 'status' => 'UNKNOWN', 'is_resolving' => false }, :indeterminate],
@@ -1524,6 +1596,16 @@ RSpec.describe Onetime::Chores::RemoveOrphanedApproximatedVhosts do
         it "is #{expected.inspect} for #{label}" do
           expect(chore.classify_live_vhost(data, ignore_resolving: true)).to eq(expected)
         end
+      end
+
+      it 'accepts an explicit false at the five-minute boundary regardless of is_resolving' do
+        data = idle_data.merge('is_resolving' => nil, 'last_monitored_unix' => frozen_now.to_i - 300)
+        expect(chore.classify_live_vhost(data, ignore_resolving: true)).to eq(:idle)
+      end
+
+      it 'skips a future monitoring timestamp' do
+        data = idle_data.merge('last_monitored_unix' => frozen_now.to_i + 1)
+        expect(chore.classify_live_vhost(data, ignore_resolving: true)).to eq(:indeterminate)
       end
     end
   end

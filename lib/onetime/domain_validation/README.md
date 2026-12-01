@@ -215,7 +215,7 @@ Keep `approximated.api_key` and `proxy_ip` / `proxy_host` configured after the c
 If this install's edge takes over the cluster addresses at the cutover, so that existing customers change nothing in DNS, set `dns_target.host` to the former `proxy_host` and `dns_target.ip` to the single IPv4 address the edge serves for apex domains. If `proxy_ip` lists several addresses or CIDR ranges, enter one IPv4 address from the edge configuration. Domains added after the cutover are then sent to the same edge as the existing ones.
 
 ```bash
-# Dry run (default): lists deletion candidates, makes no Approximated API call
+# Dry run (default): lists DNS candidates without takeover configured
 bin/ots housekeeping run Onetime::CustomDomain remove_orphaned_approximated_vhosts
 
 # Delete
@@ -230,16 +230,20 @@ Under `caddy_on_demand`, a known status probe replaces old Approximated UI data 
 
 ### When this install's edge takes over the cluster addresses
 
-Once `proxy_host` is repointed at this install's edge, or a `proxy_ip` address is moved to it, every domain still pointing there looks like it is on Approximated and the chore skips it. Tell the chore which of Approximated's addresses are now yours:
+When this install's edge takes over `proxy_host` or a `proxy_ip` address, tell the chore which addresses have moved. Before applying cleanup after a DNS change, let the previous DNS TTL expire so clients can refresh cached records.
 
 ```bash
 APPROXIMATED_VHOST_CLEANUP_TAKEN_OVER=proxy.example.net bin/ots housekeeping run Onetime::CustomDomain remove_orphaned_approximated_vhosts
 APPROXIMATED_VHOST_CLEANUP_TAKEN_OVER="proxy.example.net 203.0.113.10" APPROXIMATED_VHOST_CLEANUP=apply bin/ots housekeeping run Onetime::CustomDomain remove_orphaned_approximated_vhosts
 ```
 
-Entries are separated by commas or spaces. Each one must be `proxy_host` itself or an address or range inside `proxy_ip`; anything else is ignored with a warning. A domain that CNAMEs to a listed `proxy_host`, or whose every address is a listed address, counts as moved to this edge. For those domains Approximated's `is_resolving` is not consulted (it compares DNS with the same addresses), while `ACTIVE_SSL_PROXIED`, `apx_hit` and an `UNKNOWN` status still block the delete. Addresses in `proxy_ip` that are not listed are still the cluster, so a domain left pointing at them is skipped, and a domain whose strategy is still `approximated` is skipped whatever its DNS says. Like `APPROXIMATED_VHOST_CLEANUP`, the variable has to be in the scheduler's environment for the nightly run.
+Separate entries with commas or spaces. List `proxy_host` itself or addresses and ranges inside `proxy_ip`. Other entries produce a warning and are ignored. If a customer CNAME still targets `proxy_host`, list that hostname explicitly after its takeover, even if you already listed all of its IP addresses.
 
-Re-run until the dry run reports no candidates. Domains that are skipped every time (no DNS answer, proxied, renamed, or a stored `vhost` value that is not valid JSON, which is logged as a warning) need a manual decision in the Approximated dashboard.
+With a valid takeover entry, both A and AAAA lookups must succeed. Either family may return no records. Domains still pointing to unlisted cluster addresses or using the `approximated` strategy are skipped. A domain that CNAMEs to the listed `proxy_host` or resolves entirely to listed IP addresses then uses the takeover check.
+
+The takeover check requires `apx_hit: false` and a `last_monitored_unix` timestamp at most five minutes old. It skips deletion when either field is missing, null or invalid, when the timestamp is stale or in the future, or when the provider status is `ACTIVE_SSL_PROXIED` or `UNKNOWN`. The check uses these fields in place of `is_resolving`, since the listed DNS addresses can still match the provider's configuration. [Approximated's read endpoint](https://approximated.app/docs/#read-virtual-host) reports its most recent recorded check.
+
+For a takeover candidate, the dry run reads provider status and reports the verdict. `idle` qualifies for deletion, `gone` qualifies for local cleanup, and `serving` or `indeterminate` skips both. Review the verdicts before applying. Each apply run checks DNS and provider status again. For nightly runs, set the takeover list in the scheduler's environment.
 
 ## Files
 

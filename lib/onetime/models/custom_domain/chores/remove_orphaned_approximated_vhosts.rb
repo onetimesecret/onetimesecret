@@ -48,14 +48,15 @@
 #      (an address or proxy_host listed in
 #      APPROXIMATED_VHOST_CLEANUP_TAKEN_OVER is not
 #      the cluster any more; see "Edge takeover")
-#   8. DNS has moved, dry run (the default)            → log candidate, skip,
-#                                                        no API call
+#   8. DNS has moved, dry run (the default)            → log candidate. For
+#                                                        :taken_over, read
+#                                                        and log API verdict
 #   9. DNS has moved, apply mode:
 #      a. live vhost lookup says not found             → clear state, true
 #      b. live vhost is ACTIVE_SSL_PROXIED, resolving,
 #         hit by traffic, UNKNOWN or unreadable        → log + skip
-#         (is_resolving is not consulted when every
-#         answer is a taken-over address)
+#         (for :taken_over, require recent apx_hit
+#         false in place of is_resolving)
 #      c. live vhost is idle                           → DELETE; on success or
 #                                                        not-found clear state,
 #                                                        log, true
@@ -84,10 +85,11 @@
 #   - addresses still in proxy_ip and not listed stay the cluster, so a
 #     domain pointing at them (the ingress IP customers left on approximated)
 #     is still skipped;
-#   - a domain whose every answer is ours (or which CNAMEs to a listed
+#   - both A and AAAA must answer, even if one family has no records;
+#   - a domain whose every address is ours (or which CNAMEs to a listed
 #     proxy_host) is :taken_over. Approximated's is_resolving compares DNS
-#     with addresses it believes are its own, so it is ignored for these
-#     domains; ACTIVE_SSL_PROXIED, apx_hit and UNKNOWN still block.
+#     with addresses it believes are its own. A takeover instead requires
+#     apx_hit false from a monitoring check within the last five minutes.
 #
 # An entry that is neither proxy_host nor inside proxy_ip is ignored with a
 # warning: the mode only reclassifies Approximated's own addresses. The
@@ -103,8 +105,8 @@
 #
 # Apply mode is opt-in because HousekeepingJob runs every registered
 # CustomDomain chore nightly and the framework has no dry-run or on-demand
-# flag. Without the environment variable the chore only reports candidates
-# and makes no Approximated API call:
+# flag. Without the environment variable the chore reports candidates and
+# reads provider status for :taken_over domains:
 #
 #   bin/ots housekeeping run Onetime::CustomDomain remove_orphaned_approximated_vhosts
 #   APPROXIMATED_VHOST_CLEANUP=apply bin/ots housekeeping run Onetime::CustomDomain remove_orphaned_approximated_vhosts
@@ -117,6 +119,7 @@ require 'ipaddr'
 require 'json'
 require 'resolv'
 
+require_relative '../../../domain_validation/address_resolver'
 require_relative '../../../domain_validation/features'
 require_relative '../../../domain_validation/approximated_client'
 require_relative '../../../domain_validation/ascii_hostname'
@@ -146,6 +149,8 @@ module Onetime
       PROXIED_STATUS = 'ACTIVE_SSL_PROXIED'
       UNKNOWN_STATUS = 'UNKNOWN'
 
+      TAKEOVER_MONITOR_MAX_AGE = 5 * 60 # seconds
+
       # ApproximatedClient raises this text for a 404 (VerifyDomain matches on
       # the same string in #vhost_not_found?).
       NOT_FOUND_TEXT = 'Could not find Virtual Host'
@@ -161,14 +166,17 @@ module Onetime
       # evidence": Resolv reports NXDOMAIN, SERVFAIL, REFUSED and a timeout
       # the same way, so the caller must not read it as "points nowhere".
       class DnsLookup
-        Snapshot = Data.define(:addresses, :cnames)
+        Snapshot = Onetime::DomainValidation::AddressResolver::Snapshot
 
         TIMEOUTS = [2, 3].freeze # seconds per attempt
 
         # @param hostname [String]
+        # @param require_complete [Boolean] require a successful A and AAAA lookup
         # @return [Snapshot] addresses as strings, cnames lowercased without
         #   the trailing dot; both empty when the lookup failed
-        def lookup(hostname)
+        def lookup(hostname, require_complete: false)
+          return Onetime::DomainValidation::AddressResolver.new.lookup_complete(hostname) if require_complete
+
           # The trailing dot keeps resolv.conf's search list out of the lookup.
           fqdn = "#{hostname.to_s.strip.chomp('.')}."
 
@@ -227,7 +235,8 @@ module Onetime
         evidence = dns_evidence(name)
         return skip(domain, "DNS evidence is #{evidence}") unless MOVED_EVIDENCE.include?(evidence)
 
-        unless apply?
+        apply = apply?
+        if !apply && evidence == :moved
           logger.info 'Dry run: DNS has moved off Approximated; vhost is a deletion candidate',
             chore: CHORE_NAME,
             domain: name,
@@ -237,7 +246,7 @@ module Onetime
           return
         end
 
-        remove_vhost(domain, name, evidence)
+        cleanup_vhost(domain, name, evidence, apply: apply)
       end
 
       # DNS answers that let the chore go on to the live vhost check.
@@ -351,9 +360,10 @@ module Onetime
         cluster     = parse_networks(features.proxy_ip.to_s.split(/[\s,]+/))
         takeover    = takeover_for(proxy_host, cluster)
         host_taken  = !proxy_host.empty? && takeover[:host] == proxy_host
+        lookup_opts = host_taken || takeover[:networks].any? ? { require_complete: true } : {}
 
         unless proxy_host.empty? || host_taken
-          host_addresses = parse_networks(resolver.lookup(proxy_host).addresses)
+          host_addresses = parse_networks(resolver.lookup(proxy_host, **lookup_opts).addresses)
           # A cluster hostname we cannot resolve leaves the comparison blind.
           return :indeterminate if host_addresses.empty?
 
@@ -361,7 +371,7 @@ module Onetime
         end
 
         classify_dns(
-          resolver.lookup(lookup_name),
+          resolver.lookup(lookup_name, **lookup_opts),
           cluster,
           host_taken ? '' : proxy_host,
           taken_over: takeover[:networks],
@@ -452,7 +462,12 @@ module Onetime
         return :indeterminate if status.empty? || status == UNKNOWN_STATUS
         return :serving if status == PROXIED_STATUS
         return :serving if data['apx_hit'] == true
-        return :idle if ignore_resolving == true
+
+        if ignore_resolving == true
+          return :indeterminate unless data['apx_hit'] == false && recent_monitoring_check?(data)
+
+          return :idle
+        end
         return :serving if data['is_resolving'] == true
         return :indeterminate unless data['is_resolving'] == false
 
@@ -461,31 +476,49 @@ module Onetime
 
       private
 
-      def remove_vhost(domain, name, evidence = :moved)
-        live = fetch_live_vhost(name)
+      def recent_monitoring_check?(data)
+        checked_at = data['last_monitored_unix']
+        return false unless checked_at.is_a?(Integer)
 
-        unless live == :gone
-          verdict = classify_live_vhost(live, ignore_resolving: evidence == :taken_over)
-          unless verdict == :idle
-            logger.info 'Skipping: DNS has moved but Approximated does not report the vhost idle',
-              chore: CHORE_NAME,
-              domain: name,
-              domain_extid: domain.extid,
-              verdict: verdict,
-              status: live.is_a?(Hash) ? live['status'] : nil
-            return
-          end
+        (OT.now.to_i - checked_at).between?(0, TAKEOVER_MONITOR_MAX_AGE)
+      end
 
-          delete_remote(name)
+      def cleanup_vhost(domain, name, evidence, apply:)
+        live    = fetch_live_vhost(name)
+        verdict = live == :gone ? :gone : classify_live_vhost(live, ignore_resolving: evidence == :taken_over)
+        status  = live.is_a?(Hash) ? live['status'] : nil
+
+        unless apply
+          logger.info 'Dry run: checked Approximated vhost status',
+            chore: CHORE_NAME,
+            domain: name,
+            domain_extid: domain.extid,
+            evidence: evidence,
+            verdict: verdict,
+            status: status,
+            apx_hit: live.is_a?(Hash) ? live['apx_hit'] : nil,
+            last_monitored_unix: live.is_a?(Hash) ? live['last_monitored_unix'] : nil
+          return
         end
 
+        unless [:idle, :gone].include?(verdict)
+          logger.info 'Skipping: DNS has moved but Approximated does not report the vhost idle',
+            chore: CHORE_NAME,
+            domain: name,
+            domain_extid: domain.extid,
+            verdict: verdict,
+            status: status
+          return
+        end
+
+        delete_remote(name) if verdict == :idle
         clear_local_state(domain)
 
         logger.info 'Removed orphaned Approximated vhost',
           chore: CHORE_NAME,
           domain: name,
           domain_extid: domain.extid,
-          remote: live == :gone ? 'already gone' : 'deleted'
+          remote: verdict == :gone ? 'already gone' : 'deleted'
 
         true
       end
