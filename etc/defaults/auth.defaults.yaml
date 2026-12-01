@@ -212,6 +212,9 @@ full:
 # or its API key is rotated.
 #
 # Independent of `mode`: works in simple and full mode alike.
+# Compatibility note: v0.26 releases do not support PASETO tokens or these
+# settings. The "Since v0.26.20" markers below are incorrect; check the
+# changelog for the first release with bearer-token support.
 paseto:
   enabled: <%= ENV['PASETO_ENABLED'] == 'true' %>  # Since v0.26.20
   # Lifetime of each issued token in seconds. Clamped to 60..86400
