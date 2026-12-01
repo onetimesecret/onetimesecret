@@ -35,6 +35,8 @@ module Onetime
       # @param retriable [Proc, nil] Optional predicate to check if an error
       #   should be retried. Receives the exception; returns true to retry,
       #   false to re-raise immediately. Defaults to retrying all StandardError.
+      # @param retry_after [Proc, nil] Optional provider hint. Receives the exception
+      #   and returns a minimum retry delay in seconds, or nil to use backoff alone.
       # @param logger [#info, #error, nil] Optional logger for retry messages.
       #   If nil, uses Onetime.get_logger when available.
       # @param context [String, nil] Optional context string for log messages
@@ -52,7 +54,7 @@ module Onetime
       #   Retry 2: ~2.0-2.6s
       #   Retry 3: ~4.0-5.2s
       #
-      def with_retry(max_retries: 3, base_delay: 1.0, retriable: nil, logger: nil, context: nil)
+      def with_retry(max_retries: 3, base_delay: 1.0, retriable: nil, retry_after: nil, logger: nil, context: nil)
         retries = 0
         log     = resolve_logger(logger)
 
@@ -70,7 +72,7 @@ module Onetime
 
           retries += 1
           if retries <= max_retries
-            delay = compute_delay(base_delay, retries)
+            delay = [compute_delay(base_delay, retries), retry_after&.call(ex) || 0].max
             log&.info 'Retry attempt',
               attempt: retries,
               max: max_retries,

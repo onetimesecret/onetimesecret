@@ -448,8 +448,7 @@ module Onetime
         end
 
         def mailkube_provider_config
-          api_key = present(OT.conf&.get('emailer.pass', nil)) ||
-                    present(ENV.fetch('MAILKUBE_API_KEY', nil))
+          api_key = present(ENV.fetch('MAILKUBE_API_KEY', nil))
           # No key, no credentials: {} as smtp2go_provider_config signals it,
           # so the suffix never makes a keyless hash look configured.
           return {} unless api_key

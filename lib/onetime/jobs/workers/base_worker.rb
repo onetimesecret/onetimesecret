@@ -195,15 +195,55 @@ module Onetime
           #
           # @see Onetime::Utils::RetryHelper#with_retry
           #
-          def with_retry(max_retries: 3, base_delay: 1.0, retriable: nil, &)
+          def with_retry(max_retries: 3, base_delay: 1.0, retriable: nil, retry_after: nil, &)
             Onetime::Utils::RetryHelper.with_retry(
               max_retries: max_retries,
               base_delay: base_delay,
               retriable: retriable,
+              retry_after: retry_after,
               logger: logger,
               context: worker_name,
               &
             )
+          end
+
+          # A separate connection keeps publisher flow control from blocking
+          # consumer acknowledgements. A fresh copy starts a new quorum
+          # redelivery count. The caller settles the original after commit.
+          def republish_with_confirmation(payload, envelope, routing_key:)
+            publish_options    = opts.slice(:vhost, :heartbeat, :properties, :tls, :verify_peer, :tls_ca_certificates)
+              .merge(automatically_recover: false, logger: Sneakers.logger).compact
+            publish_connection = Bunny.new(opts.fetch(:amqp), publish_options)
+            publish_connection.start
+
+            publish_channel = publish_connection.create_channel
+            publish_channel.tx_select
+            exchange        = publish_channel.default_exchange
+
+            returned = false
+            exchange.on_return do |*|
+              returned = true
+            end
+
+            exchange.publish(
+              payload,
+              routing_key: routing_key,
+              mandatory: true,
+              persistent: true,
+              message_id: envelope.message_id,
+              headers: envelope.headers&.except('x-delivery-count'),
+            )
+            publish_channel.tx_commit
+            !returned
+          rescue StandardError => ex
+            log_error "Message republish failed: #{ex.class}", message_id: envelope.message_id
+            false
+          ensure
+            begin
+              publish_connection&.close
+            rescue StandardError => ex
+              log_error "Republish connection cleanup failed: #{ex.class}"
+            end
           end
 
           # A simple predicate to be used as a read-only check only. Hot path

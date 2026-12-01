@@ -23,6 +23,7 @@
 # 8. No symbol keys leak into credential hashes
 
 require_relative '../../support/test_helpers'
+require 'climate_control'
 
 # Load the app
 OT.boot! :test, false
@@ -233,7 +234,9 @@ OT.conf['email_providers'] = {}
 # --- Mailkube: string keys only ---
 
 ## Mailkube config returns a Hash
-@mk_config = Onetime::Mail::Mailer.send(:build_provider_config, 'mailkube')
+@mk_config = ClimateControl.modify(MAILKUBE_API_KEY: 'mk_contract-test-key') do
+  Onetime::Mail::Mailer.send(:build_provider_config, 'mailkube')
+end
 @mk_config.is_a?(Hash)
 #=> true
 
@@ -241,9 +244,9 @@ OT.conf['email_providers'] = {}
 @mk_config.keys.none? { |k| k.is_a?(Symbol) }
 #=> true
 
-## Mailkube api_key comes from emailer.pass
+## Mailkube api_key comes from its dedicated environment variable
 @mk_config['api_key']
-#=> 'smtp_pass'
+#=> 'mk_contract-test-key'
 
 # --- Logger: empty hash ---
 
@@ -282,7 +285,9 @@ OT.conf['email_providers'] = {}
 #=> true
 
 ## provider_credentials for mailkube returns string keys
-@public_mk = Onetime::Mail::Mailer.provider_credentials('mailkube')
+@public_mk = ClimateControl.modify(MAILKUBE_API_KEY: 'mk_contract-test-key') do
+  Onetime::Mail::Mailer.provider_credentials('mailkube')
+end
 @public_mk.key?('api_key')
 #=> true
 

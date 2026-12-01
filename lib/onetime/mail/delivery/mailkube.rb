@@ -2,6 +2,7 @@
 #
 # frozen_string_literal: true
 
+require 'securerandom'
 require_relative 'base'
 
 module Onetime
@@ -17,6 +18,27 @@ module Onetime
       # A Mailkube API key sends only from the domain it is bound to.
       #
       class Mailkube < Base
+        API_BASE_URL      = 'https://api.mailkube.com/mta/v1/'
+        RETRY_REQUEST_KEY = :onetime_mailkube_retry_request
+        private_constant :API_BASE_URL, :RETRY_REQUEST_KEY
+
+        # Scope one request to the worker's local retry loop. The first call
+        # stores the rendered payload so a retry sends the same body and key.
+        def self.with_idempotent_delivery
+          previous                 = Fiber[RETRY_REQUEST_KEY]
+          Fiber[RETRY_REQUEST_KEY] = {}
+          yield
+        ensure
+          Fiber[RETRY_REQUEST_KEY] = previous
+        end
+
+        def self.retry_after(error)
+          return unless defined?(::Mailkube::RateLimitError) && error.is_a?(Onetime::Mail::DeliveryError)
+
+          original = error.original_error
+          original.retry_after if original.is_a?(::Mailkube::RateLimitError)
+        end
+
         def initialize(config = {})
           require 'mailkube'
           super
@@ -26,28 +48,32 @@ module Onetime
         # The Message-ID comes back as <id@host>; DeliveryEvent stores a
         # provider id only without angle brackets, as the mail gem reports it.
         def perform_delivery(email)
-          sent = @client.emails.send(
-            from: email[:from],
-            to: email[:to],
-            subject: email[:subject],
-            text: presence(email[:text_body]),
-            html: presence(email[:html_body]),
-            reply_to: presence(email[:reply_to]),
-          )
+          attempt = Fiber[RETRY_REQUEST_KEY]
+          request = if attempt
+                      attempt[:request] ||= email_payload(email).merge(idempotency_key: SecureRandom.uuid)
+                    else
+                      email_payload(email)
+                    end
+
+          sent = @client.emails.send(**request)
           sent.with(message_id: sent.message_id&.delete_prefix('<')&.delete_suffix('>'))
         end
 
-        # 429, 5xx and transport failures are transient. Any other API
-        # error (invalid key, from-domain not bound to the key, rejected
-        # body, quota) is fatal. A 2xx without an id raises the base
-        # ::Mailkube::Error and falls through to Base (fatal): the message
-        # may have been accepted, so it is not retried.
+        # 429, 5xx, in-flight idempotent requests, and transport failures
+        # are transient. Other API errors (invalid key, sender domain
+        # mismatch, rejected body, quota) are fatal. A 2xx without an id
+        # raises ::Mailkube::Error and falls through to Base (fatal) because
+        # Mailkube may have accepted the message.
         def classify_error(error)
           case error
           when ::Mailkube::RateLimitError, ::Mailkube::ServerError, ::Mailkube::ConnectionError
             :transient
           when ::Mailkube::APIError
-            :fatal
+            if error.status_code == 409 && error.error_name == 'concurrent_idempotent_requests'
+              :transient
+            else
+              :fatal
+            end
           else
             super
           end
@@ -71,11 +97,21 @@ module Onetime
 
         private
 
-        # Built once: the client is frozen and thread-safe. The SDK refuses
-        # a key it cannot send as a header; its message names the
-        # parameter, never the key.
+        def email_payload(email)
+          {
+            from: email[:from],
+            to: email[:to],
+            subject: email[:subject],
+            text: presence(email[:text_body]),
+            html: presence(email[:html_body]),
+            reply_to: presence(email[:reply_to]),
+          }
+        end
+
+        # Pin the HTTPS origin so an SDK environment setting cannot reroute
+        # the API key or message. The client is frozen and thread-safe.
         def build_client
-          ::Mailkube.new(api_key: config['api_key'], user_agent_suffix: user_agent_suffix)
+          ::Mailkube.new(api_key: config['api_key'], base_url: API_BASE_URL, user_agent_suffix: user_agent_suffix)
         rescue ::Mailkube::Error => ex
           config_error! ex.message
         end

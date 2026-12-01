@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require 'climate_control'
 require 'onetime/mail'
 
 RSpec.describe Onetime::Mail::Mailer do
@@ -138,8 +139,12 @@ RSpec.describe Onetime::Mail::Mailer do
   end
 
   describe '.delivery_backend with mode mailkube' do
+    around do |example|
+      ClimateControl.modify(MAILKUBE_API_KEY: 'mk_test-key') { example.run }
+    end
+
     before do
-      stub_emailer_config({ 'mode' => 'mailkube', 'pass' => 'mk_test-key' })
+      stub_emailer_config({ 'mode' => 'mailkube', 'pass' => 'smtp-password' })
       allow(described_class).to receive(:log_info)
       described_class.reset!
     end
@@ -492,15 +497,6 @@ RSpec.describe Onetime::Mail::Mailer do
       end
     end
 
-    context 'with Mailkube config' do
-      let(:config) { { 'pass' => 'mk_testkey' } }
-
-      it 'returns Mailkube credentials hash with string keys' do
-        result = described_class.provider_credentials('mailkube')
-        expect(result).to eq('api_key' => 'mk_testkey')
-      end
-    end
-
     context 'with unknown provider' do
       let(:config) { {} }
 
@@ -550,7 +546,7 @@ RSpec.describe Onetime::Mail::Mailer do
       context 'for Mailkube' do
         let(:config) { { 'mode' => 'mailkube', 'pass' => '' } }
 
-        it 'falls through to MAILKUBE_API_KEY' do
+        it 'reads MAILKUBE_API_KEY' do
           ENV['MAILKUBE_API_KEY'] = 'mk_from-env'
 
           expect(described_class.provider_credentials('mailkube')).to eq('api_key' => 'mk_from-env')
@@ -576,12 +572,16 @@ RSpec.describe Onetime::Mail::Mailer do
       end
 
       context 'for Mailkube with emailer.pass set' do
-        let(:config) { { 'mode' => 'mailkube', 'pass' => 'mk_configured' } }
+        let(:config) { { 'mode' => 'mailkube', 'pass' => 'smtp-password' } }
 
-        it 'prefers emailer.pass over MAILKUBE_API_KEY' do
+        it 'uses the dedicated Mailkube key even when an SMTP password is configured' do
           ENV['MAILKUBE_API_KEY'] = 'mk_from-env'
 
-          expect(described_class.provider_credentials('mailkube')).to eq('api_key' => 'mk_configured')
+          expect(described_class.provider_credentials('mailkube')).to eq('api_key' => 'mk_from-env')
+        end
+
+        it 'does not use the SMTP password when the Mailkube key is missing' do
+          expect(described_class.provider_credentials('mailkube')).to eq({})
         end
       end
 

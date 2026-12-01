@@ -50,6 +50,26 @@ RSpec.describe Onetime::Mail::Delivery::Mailkube do
     ex
   end
 
+  it 'preserves the original rendered body within a retry and clears it afterward' do
+    requests = []
+    stub_request(:post, endpoint).to_return do |request|
+      requests << [request.headers['Idempotency-Key'], JSON.parse(request.body).fetch('text')]
+      raise Net::ReadTimeout if requests.one?
+
+      { status: 200, body: accepted_body }
+    end
+
+    described_class.with_idempotent_delivery do
+      expect(deliver_error).to be_transient
+      backend.deliver(email.merge(text_body: 'Rendered again'))
+    end
+    backend.deliver(email.merge(text_body: 'Another message'))
+
+    expect(requests.first).to match([a_kind_of(String), 'Hello'])
+    expect(requests[1]).to eq(requests.first)
+    expect(requests.last).to eq([nil, 'Another message'])
+  end
+
   describe '#deliver success' do
     before do
       stub_accepted
@@ -83,6 +103,14 @@ RSpec.describe Onetime::Mail::Delivery::Mailkube do
       stub_request(:post, endpoint).to_return(status: 200, body: { 'id' => 'em_123' }.to_json)
 
       expect(backend.deliver(email).message_id).to be_nil
+    end
+
+    it 'ignores the SDK endpoint override' do
+      ClimateControl.modify(MAILKUBE_BASE_URL: 'https://elsewhere.example.com/mta/v1/') do
+        described_class.new(config).deliver(email)
+      end
+
+      expect(a_request(:post, endpoint)).to have_been_made.once
     end
 
     it 'sends html when present' do
