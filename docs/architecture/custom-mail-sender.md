@@ -10,7 +10,7 @@ The custom mail sender system lets customers send secret-link emails from their 
 
 ### Delivery Layer
 
-The platform operator configures one global mailer backend (SES, SendGrid, Lettermint, SMTP2GO, SMTP) via the `emailer` section of `OT.conf`. Every email goes through that single backend. `Mailer.resolve_backend` ignores the `sender_config` argument entirely and returns the global `delivery_backend`. The underscore-prefixed parameter makes this explicit:
+The platform operator configures one global mailer backend (SES, SendGrid, Lettermint, SMTP2GO, SMTP, Mailkube) via the `emailer` section of `OT.conf`. Every email goes through that single backend. `Mailer.resolve_backend` ignores the `sender_config` argument entirely and returns the global `delivery_backend`. The underscore-prefixed parameter makes this explicit:
 
 ```ruby
 # lib/onetime/mail/mailer.rb
@@ -51,6 +51,10 @@ The plumbing underneath -- which provider's API to call, what DNS record shapes 
 
 Different deployments can run different delivery transports and sender-domain providers (for example, SMTP delivery with SES provisioning). The normal customer flow resolves sender provisioning and verification from platform config, not from a per-customer setting. An explicit `MailerConfig#provider` is an operator or legacy override and takes precedence.
 
+Mailkube (`EMAILER_MODE=mailkube`) sends only from the domain bound to `MAILKUBE_API_KEY`. Set up that domain's DNS in Mailkube. A separate `emailer.sender_provider` can still provision domains with another service. Custom-sender test emails use the global Mailkube key, so the test checks the same domain restriction as production mail. When switching to Mailkube, migrate or disable enabled custom senders whose addresses use a different domain. A different From domain is rejected with `422 from_domain_not_allowed`.
+
+Mailkube also scans message bodies and refuses a message that links to more than 20 domains, or to a domain on a link-reputation blocklist. Text users enter, such as an incoming-secret memo or an organization name in an invitation, can trigger this refusal.
+
 ## Provider Comparison
 
 Every provisioning provider produces the same outcome — DKIM **and** SPF aligned to the customer's domain so DMARC passes via both paths — but each exposes it through different APIs and DNS record shapes. If you already know one provider, this maps it onto the other; if you're starting from scratch, it's the quickest way to see the shape of the problem.
@@ -79,6 +83,7 @@ The one mechanism difference worth internalizing: **SES's custom MAIL FROM and L
 | `lib/onetime/mail/delivery/smtp2go.rb` | SMTP2GO delivery backend (`EMAILER_MODE=smtp2go`) |
 | `lib/onetime/mail/sender_strategies/smtp2go_sender_strategy.rb` | SMTP2GO provision/verify/cleanup strategy |
 | `lib/onetime/domain_validation/sender_strategies/smtp2go_validation.rb` | DNS validation for SMTP2GO record shapes |
+| `lib/onetime/mail/delivery/mailkube.rb` | Mailkube delivery backend (`EMAILER_MODE=mailkube`) |
 | `lib/onetime/operations/provision_sender_domain.rb` | Orchestrates provisioning with platform credentials |
 | `lib/onetime/operations/validate_sender_domain.rb` | DNS verification via provider strategy |
 | `lib/onetime/models/custom_domain/mailer_config.rb` | Per-domain sender config model (from_address, dns_records, verification state) |

@@ -23,6 +23,7 @@
 # 8. No symbol keys leak into credential hashes
 
 require_relative '../../support/test_helpers'
+require 'climate_control'
 
 # Load the app
 OT.boot! :test, false
@@ -230,6 +231,23 @@ OT.conf['email_providers'] = {}
 @s2g_config['tracking_subdomain']
 #=> 'track'
 
+# --- Mailkube: string keys only ---
+
+## Mailkube config returns a Hash
+@mk_config = ClimateControl.modify(MAILKUBE_API_KEY: 'mk_contract-test-key') do
+  Onetime::Mail::Mailer.send(:build_provider_config, 'mailkube')
+end
+@mk_config.is_a?(Hash)
+#=> true
+
+## Mailkube config contains NO symbol keys
+@mk_config.keys.none? { |k| k.is_a?(Symbol) }
+#=> true
+
+## Mailkube api_key comes from its dedicated environment variable
+@mk_config['api_key']
+#=> 'mk_contract-test-key'
+
 # --- Logger: empty hash ---
 
 ## Logger config returns empty hash
@@ -264,6 +282,13 @@ OT.conf['email_providers'] = {}
 ## provider_credentials for smtp2go returns string keys
 @public_s2g = Onetime::Mail::Mailer.provider_credentials('smtp2go')
 @public_s2g.key?('api_key') && @public_s2g.key?('returnpath_subdomain')
+#=> true
+
+## provider_credentials for mailkube returns string keys
+@public_mk = ClimateControl.modify(MAILKUBE_API_KEY: 'mk_contract-test-key') do
+  Onetime::Mail::Mailer.provider_credentials('mailkube')
+end
+@public_mk.key?('api_key')
 #=> true
 
 # --- Contract: strategy consumers can use string key access ---
@@ -381,6 +406,19 @@ ensure
 end
 creds['api_key']
 #=> 'api-from-env'
+
+# --- Mailkube: absent api_key signals no-credentials with an empty hash ---
+
+## Without an api_key, mailkube credentials are empty even with MAILKUBE_USER_AGENT_SUFFIX set
+OT.conf['emailer'] = { 'mode' => 'mailkube', 'from' => 'test@example.com' }
+saved_mk_env = %w[MAILKUBE_API_KEY MAILKUBE_USER_AGENT_SUFFIX].to_h { |key| [key, ENV.delete(key)] }
+begin
+  ENV['MAILKUBE_USER_AGENT_SUFFIX'] = 'acme-ots/2.0'
+  Onetime::Mail::Mailer.provider_credentials('mailkube')
+ensure
+  saved_mk_env.each { |key, value| value.nil? ? ENV.delete(key) : (ENV[key] = value) }
+end
+#=> {}
 
 # Teardown
 OT.conf['emailer']         = @saved_emailer

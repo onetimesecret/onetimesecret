@@ -1512,7 +1512,7 @@ emailer:
   mode: <%= ENV['EMAILER_MODE'] || 'smtp' %>
   # Provider for custom mail sender domain provisioning (DNS/DKIM).
   # When set, decouples domain provisioning from the sending transport.
-  # Valid values: ses, sendgrid, lettermint, smtp2go, smtp
+  # Valid values: ses, sendgrid, lettermint, smtp2go, smtp, mailkube
   # If unset, falls back to mode (EMAILER_MODE).
   sender_provider: <%= ENV['CUSTOM_MAIL_PROVIDER'] || nil %>  # Since v0.25.8
   region: <%= ENV['EMAILER_REGION'] || 'smtp' %>

@@ -214,6 +214,7 @@ GEM
       net-imap
       net-pop
       net-smtp
+    mailkube (1.4.1)
     mini_mime (1.1.5)
     mini_portile2 (2.8.9)
     minitest (5.27.0)
@@ -664,6 +665,7 @@ DEPENDENCIES
   lettermint (~> 0.2.1)
   logger
   mail
+  mailkube (~> 1.4)
   omniauth (>= 2.2.0, < 3.0)
   omniauth-apple (~> 1.4)
   omniauth-entra-id (~> 3.1)

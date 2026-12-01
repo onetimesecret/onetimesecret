@@ -14,7 +14,7 @@ RSpec.describe Onetime::Mail::SenderStrategies do
 
   describe '.supported?' do
     it 'is true for every provider with a registered strategy' do
-      %w[ses sendgrid lettermint smtp2go smtp].each do |provider|
+      %w[ses sendgrid lettermint smtp2go smtp mailkube].each do |provider|
         expect(described_class.supported?(provider)).to be(true), "expected '#{provider}' to be supported"
       end
     end
@@ -51,6 +51,10 @@ RSpec.describe Onetime::Mail::SenderStrategies do
       expect(described_class.for_provider('smtp')).to be_a(described_class::SMTPSenderStrategy)
     end
 
+    it 'returns the SMTP no-op strategy for mailkube' do
+      expect(described_class.for_provider('mailkube')).to be_a(described_class::SMTPSenderStrategy)
+    end
+
     it 'is case-insensitive' do
       expect(described_class.for_provider('SendGrid')).to be_a(described_class::SendGridSenderStrategy)
     end
@@ -75,11 +79,15 @@ RSpec.describe Onetime::Mail::SenderStrategies do
     it 'is false for smtp (manual DNS configuration)' do
       expect(described_class.supports_provisioning?('smtp')).to be false
     end
+
+    it 'is false for mailkube (no sender-domain API)' do
+      expect(described_class.supports_provisioning?('mailkube')).to be false
+    end
   end
 
   describe '.supported_providers' do
     it 'lists every provider that has a strategy' do
-      expect(described_class.supported_providers).to contain_exactly('ses', 'sendgrid', 'lettermint', 'smtp2go', 'smtp')
+      expect(described_class.supported_providers).to contain_exactly('ses', 'sendgrid', 'lettermint', 'smtp2go', 'smtp', 'mailkube')
     end
   end
 

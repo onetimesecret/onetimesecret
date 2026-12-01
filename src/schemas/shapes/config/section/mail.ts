@@ -39,11 +39,19 @@ const emailDeliveryModeSchema = z.enum([
   'lettermint',
   'smtp2go',
   'smtp',
+  'mailkube',
   'logger',
   'disabled',
   'none',
 ]);
-const emailSenderProviderSchema = z.enum(['ses', 'sendgrid', 'lettermint', 'smtp2go', 'smtp']);
+const emailSenderProviderSchema = z.enum([
+  'ses',
+  'sendgrid',
+  'lettermint',
+  'smtp2go',
+  'smtp',
+  'mailkube',
+]);
 
 const emailerShape = augment(emailerSchema, {
   mode: () => emailDeliveryModeSchema.default('smtp'),

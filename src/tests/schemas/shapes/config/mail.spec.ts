@@ -58,12 +58,14 @@ describe('emailerShape — SMTP defaults and bounds', () => {
 describe('emailerShape — provider constraints', () => {
   it('accepts registered delivery providers and non-provider transport modes', () => {
     expect(emailDeliveryModeSchema.parse('smtp2go')).toBe('smtp2go');
+    expect(emailDeliveryModeSchema.parse('mailkube')).toBe('mailkube');
     expect(emailDeliveryModeSchema.parse('logger')).toBe('logger');
     expect(() => emailerShape.parse({ mode: 'unknown-provider' })).toThrow();
   });
 
   it('keeps sender_provider nullable while rejecting non-provider transports', () => {
     expect(emailSenderProviderSchema.parse('smtp2go')).toBe('smtp2go');
+    expect(emailSenderProviderSchema.parse('mailkube')).toBe('mailkube');
     expect(emailerShape.parse({ sender_provider: null }).sender_provider).toBeNull();
     expect(() => emailerShape.parse({ sender_provider: 'logger' })).toThrow();
   });
