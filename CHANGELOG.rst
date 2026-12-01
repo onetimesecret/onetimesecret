@@ -27,14 +27,12 @@ linked release histories provide the underlying contribution records.
 0.26.21 — 2026-11-23
 ====================
 
-0.26.20 and 0.26.21 were released from ``rel/0.26``, which branches from
-0.26.19. Their changes are also in 0.27.0.
-
 Fixed
 -----
 
-- Organization owners can open the billing portal for the selected organization from its billing overview. (!4998)
-- Billing navigation hides the owner-only Invoices tab from organization members. (!4998)
+- Organization owners can open the selected organization's billing portal.
+  (!4998)
+- Organization members no longer see the owner-only Invoices tab. (!4998)
 
 Security
 --------
@@ -46,7 +44,7 @@ Security
 AI Assistance
 -------------
 
-- AI assistance helped compare security dependency versions, review billing self-service paths, and validate this update.
+- AI assistance helped review security updates and billing paths.
 
 `Contribution records <https://github.com/onetimesecret/onetimesecret/compare/v0.26.20...v0.26.21>`__.
 
@@ -55,18 +53,12 @@ AI Assistance
 0.26.20 — 2026-11-22
 ====================
 
-0.26.20 and 0.26.21 were released from ``rel/0.26``, which branches from
-0.26.19. Their changes are also in 0.27.0.
-
 Security
 --------
 
-- Updated the bundled Ruby runtime to 3.4.13. Ruby lists 3.4.13 as a
-  patched version in `GHSA-34m4-m9fh-gqp5 <https://github.com/ruby/ruby/security/advisories/GHSA-34m4-m9fh-gqp5>`__.
-  Source installations should install Ruby 3.4.13 before running setup.
-  See `issue #4974 <https://github.com/onetimesecret/onetimesecret/issues/4974>`__.
-  A GitLab CI check confirms the built image runs the pinned Ruby.
-  (!4990)
+- Updated the bundled Ruby runtime to 3.4.13 for
+  `GHSA-34m4-m9fh-gqp5 <https://github.com/ruby/ruby/security/advisories/GHSA-34m4-m9fh-gqp5>`__.
+  Source installations should install Ruby 3.4.13 before setup. (!4990)
 
 AI Assistance
 -------------
