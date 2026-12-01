@@ -23,6 +23,8 @@ module Onetime
       DEFAULT_TIMEOUT = 3 # seconds, A and AAAA together
       ATTEMPT_TIMEOUT = 1 # seconds, one exchange with one nameserver
 
+      Snapshot = Data.define(:addresses, :cnames)
+
       # @!attribute rcode     [Integer] DNS response code (Resolv::DNS::RCode)
       # @!attribute addresses [Array<String>] IPv4 then IPv6 addresses
       Answer = Data.define(:rcode, :addresses) do
@@ -49,10 +51,33 @@ module Onetime
       # @raise [NoReplyError] no nameserver replied within the time budget
       # @raise [ArgumentError] blank hostname or no nameservers configured
       def lookup(hostname)
-        name     = absolute_name(hostname)
-        deadline = monotonic + timeout
+        name = absolute_name(hostname)
+        combine(name, address_replies(name))
+      end
 
-        replies = []
+      # For callers that need to rule out addresses in either family before
+      # acting. A successful lookup may have no records in one or both families.
+      # Read direct CNAME targets from the same replies as the addresses.
+      def lookup_complete(hostname)
+        name    = absolute_name(hostname)
+        replies = address_replies(name)
+        unless replies.all? { |_rtype, reply| reply&.rcode == Resolv::DNS::RCode::NoError }
+          raise NoReplyError, no_reply_message(name, 'Incomplete A/AAAA reply')
+        end
+
+        cnames = replies.flat_map do |_rtype, reply|
+          reply.answer.filter_map do |owner, _ttl, data|
+            data.name.to_s.downcase.chomp('.') if owner == name && data.is_a?(CNAME)
+          end
+        end
+        Snapshot.new(addresses: addresses_from(name, replies), cnames: cnames.uniq)
+      end
+
+      private
+
+      def address_replies(name)
+        deadline = monotonic + timeout
+        replies  = []
         [A, AAAA].each do |rtype|
           reply = query_family(name, rtype, deadline)
           replies << [rtype, reply]
@@ -60,10 +85,8 @@ module Onetime
           break if reply&.rcode == Resolv::DNS::RCode::NXDomain
         end
 
-        combine(name, replies)
+        replies
       end
-
-      private
 
       # @return [Resolv::DNS::Message, nil] nil when nothing replied
       def query_family(name, rtype, deadline)
@@ -72,11 +95,15 @@ module Onetime
         nil
       end
 
-      def combine(name, replies)
-        addresses = replies.flat_map do |rtype, reply|
+      def addresses_from(name, replies)
+        replies.flat_map do |rtype, reply|
           reply ? records(reply, name, rtype).map { |data| data.address.to_s } : []
-        end
-        return Answer.new(rcode: Resolv::DNS::RCode::NoError, addresses: addresses.uniq) if addresses.any?
+        end.uniq
+      end
+
+      def combine(name, replies)
+        addresses = addresses_from(name, replies)
+        return Answer.new(rcode: Resolv::DNS::RCode::NoError, addresses: addresses) if addresses.any?
 
         answered = replies.filter_map { |_rtype, reply| reply }
         raise NoReplyError, no_reply_message(name) if answered.empty?
