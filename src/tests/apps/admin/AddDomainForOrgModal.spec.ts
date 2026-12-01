@@ -76,9 +76,14 @@ describe('AddDomainForOrgModal strategy badge', () => {
     expect(wrapper.find('[data-testid="strategy-adoption-note"]').exists()).toBe(false);
   });
 
-  it('omits the note when the bootstrap has no strategy', () => {
-    const wrapper = mountModal();
+  it.each([undefined, {}, { validation_strategy: '' }])(
+    'warns about adoption without displaying a strategy when the bootstrap provides %j',
+    (domains) => {
+      bootstrapDomains = domains;
+      const wrapper = mountModal();
 
-    expect(wrapper.find('[data-testid="strategy-adoption-note"]').exists()).toBe(false);
-  });
+      expect(wrapper.find('[data-testid="strategy-adoption-note"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="strategy-badge"]').exists()).toBe(false);
+    }
+  );
 });

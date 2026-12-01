@@ -11,16 +11,9 @@
   /**
    * Attach-a-domain modal for the admin console.
    *
-   * A plain domain field plus a READ-ONLY badge of the deployment's custom-domain
-   * validation strategy (`features.domains.validation_strategy` on the bootstrap
-   * payload). It is shown for context, never selected here: a new record follows
-   * the install strategy. A name that matches an orphaned record adopts that
-   * record, which keeps any strategy of its own (ADR-015), so on installs that
-   * honor per-domain strategies the badge says so. The modal cannot know which
-   * case applies until the server answers; the parent reports an adopted
-   * record's own strategy after creation. The parent owns the create mutation (`POST /api/colonel/domains`) and passes
-   * `loading` / `error` back in; this component only collects + validates input
-   * and emits `submit`.
+   * Displays the deployment's validation strategy when the bootstrap provides
+   * it. The parent submits the domain and reports the adopted record's own
+   * strategy when the server returns one.
    */
   const props = defineProps<{
     /** Whether the modal is shown (use with `v-model:open`). */
@@ -43,21 +36,15 @@
   const domain = ref('');
 
   /** Deployment-wide validation strategy (read-only context). */
-  const strategy = computed<string>(() => {
-    const domains = getBootstrapValue('domains') as
-      | { validation_strategy?: string | null }
-      | null
-      | undefined;
-    return domains?.validation_strategy || 'passthrough';
-  });
+  const strategy = computed(() => getBootstrapValue('domains')?.validation_strategy?.trim());
 
   /**
-   * Per-domain strategies (ADR-015) are honored only when the install strategy
-   * is one of these, so only then can an adopted record bring its own.
+   * The bootstrap omits domains when the feature is disabled. Admins can still
+   * adopt a domain in that case, so keep the conditional guidance visible.
    */
   const OVERRIDABLE_STRATEGIES = ['approximated', 'caddy_on_demand'];
   const adoptionMayKeepStrategy = computed(() =>
-    OVERRIDABLE_STRATEGIES.includes(strategy.value)
+    !strategy.value || OVERRIDABLE_STRATEGIES.includes(strategy.value)
   );
 
   /** Friendly one-liner for the active strategy. Unknown values fall back. */
@@ -129,10 +116,13 @@
 
       <!-- Read-only validation-strategy badge -->
       <div class="mt-4">
-        <span class="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">
+        <span
+          v-if="strategy"
+          class="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">
           {{ t('web.admin.domains.addDomain.strategyLabel') }}
         </span>
         <div
+          v-if="strategy"
           class="flex items-start gap-2 rounded-md border border-gray-200 bg-gray-50 px-3 py-2 dark:border-gray-700 dark:bg-gray-800/50"
           data-testid="strategy-badge">
           <OIcon

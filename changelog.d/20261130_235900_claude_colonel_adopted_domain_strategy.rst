@@ -3,8 +3,7 @@
 Changed
 -------
 
-- The Colonel's add-domain modal says that adopting an earlier record of a
-  domain keeps that record's own validation strategy (shown on installs whose
-  strategy is ``approximated`` or ``caddy_on_demand``), and the notice after
-  creation names that strategy when the adopted record has one. Before, the
-  modal only showed the install strategy.
+- The Colonel's add-domain modal explains that an adopted domain can keep its
+  own validation strategy, even when the modal cannot display the install
+  strategy. The notice after creation names the strategy when the adopted
+  domain keeps its own.

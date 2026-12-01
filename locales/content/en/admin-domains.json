@@ -100,8 +100,8 @@
     "content_hash": "a2e95531"
   },
   "web.admin.domains.addDomain.strategyAdoptionNote": {
-    "text": "If this name belongs to an earlier record with no organization, that record is adopted and keeps its own strategy, if it has one.",
-    "content_hash": "04c695b8"
+    "text": "If this name belongs to an earlier record with no organization, that record is adopted. It may keep its own validation strategy if the deployment supports it.",
+    "content_hash": "c7c41c91"
   },
   "web.admin.domains.addDomain.createButton": {
     "text": "Create",
