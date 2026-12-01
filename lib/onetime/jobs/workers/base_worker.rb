@@ -209,7 +209,7 @@ module Onetime
 
           # A separate connection keeps publisher flow control from blocking
           # consumer acknowledgements. A fresh copy starts a new quorum
-          # redelivery count. The caller settles the original after commit.
+          # redelivery count. The caller settles the original after confirmation.
           def republish_with_confirmation(payload, envelope, routing_key:)
             publish_options    = opts.slice(:vhost, :heartbeat, :properties, :tls, :verify_peer, :tls_ca_certificates)
               .merge(automatically_recover: false, logger: Sneakers.logger).compact
@@ -217,7 +217,7 @@ module Onetime
             publish_connection.start
 
             publish_channel = publish_connection.create_channel
-            publish_channel.tx_select
+            publish_channel.confirm_select
             exchange        = publish_channel.default_exchange
 
             returned = false
@@ -225,16 +225,18 @@ module Onetime
               returned = true
             end
 
+            headers = envelope.headers&.reject do |name, _|
+              name.start_with?('x-delivery-count', 'x-death', 'x-first-death', 'x-last-death')
+            end
             exchange.publish(
               payload,
               routing_key: routing_key,
               mandatory: true,
               persistent: true,
               message_id: envelope.message_id,
-              headers: envelope.headers&.except('x-delivery-count'),
+              headers: headers,
             )
-            publish_channel.tx_commit
-            !returned
+            publish_channel.wait_for_confirms && !returned
           rescue StandardError => ex
             log_error "Message republish failed: #{ex.class}", message_id: envelope.message_id
             false

@@ -218,7 +218,7 @@ RSpec.describe Onetime::Initializers::SetupRabbitMQ do
     describe 'dead letter exchange consistency' do
       Onetime::Jobs::QueueConfig::QUEUES.each do |queue_name, config|
         dlx = config.dig(:arguments, 'x-dead-letter-exchange')
-        next unless dlx
+        next if dlx.nil? || dlx.empty?
 
         context "queue '#{queue_name}' with DLX '#{dlx}'" do
           it 'references a defined dead letter exchange' do
@@ -450,12 +450,13 @@ RSpec.describe Onetime::Initializers::SetupRabbitMQ do
   end
 
   describe 'queue count consistency' do
-    it 'DEAD_LETTER_CONFIG covers all unique DLX references' do
+    it 'DEAD_LETTER_CONFIG covers all unique named DLX references' do
       # Multiple queues can share the same DLX (e.g., domain.validation.check and domain.dns.check
       # both use dlx.domain.validation). Count unique DLX values, not queue count.
       unique_dlx_refs = Onetime::Jobs::QueueConfig::QUEUES.values
         .map { |config| config.dig(:arguments, 'x-dead-letter-exchange') }
         .compact
+        .reject(&:empty?)
         .uniq
 
       dlx_count = Onetime::Jobs::QueueConfig::DEAD_LETTER_CONFIG.size
@@ -464,10 +465,10 @@ RSpec.describe Onetime::Initializers::SetupRabbitMQ do
         "DEAD_LETTER_CONFIG (#{dlx_count}) should match unique DLX references (#{unique_dlx_refs.size}): #{unique_dlx_refs}"
     end
 
-    it 'every DLX reference in QUEUES has a DEAD_LETTER_CONFIG entry' do
+    it 'every named DLX reference in QUEUES has a DEAD_LETTER_CONFIG entry' do
       Onetime::Jobs::QueueConfig::QUEUES.each do |queue_name, config|
         dlx = config.dig(:arguments, 'x-dead-letter-exchange')
-        next unless dlx
+        next if dlx.nil? || dlx.empty?
 
         expect(Onetime::Jobs::QueueConfig::DEAD_LETTER_CONFIG).to have_key(dlx),
           "Queue '#{queue_name}' references DLX '#{dlx}' not in DEAD_LETTER_CONFIG"

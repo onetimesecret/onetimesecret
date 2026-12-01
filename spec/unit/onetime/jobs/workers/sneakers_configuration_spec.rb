@@ -66,12 +66,17 @@ RSpec.describe 'Sneakers Worker Configuration' do
       end
     end
 
-    it 'has matching DLQ for each dead letter exchange' do
+    it 'has a destination queue for each dead letter exchange' do
       dlx_config = Onetime::Jobs::QueueConfig::DEAD_LETTER_CONFIG
 
       Onetime::Jobs::QueueConfig::QUEUES.each do |queue_name, config|
         dlx = config.dig(:arguments, 'x-dead-letter-exchange')
         next unless dlx
+        if dlx.empty?
+          destination = config.dig(:arguments, 'x-dead-letter-routing-key')
+          expect(Onetime::Jobs::QueueConfig::QUEUES).to have_key(destination)
+          next
+        end
 
         expect(dlx_config).to have_key(dlx),
           "Queue '#{queue_name}' references DLX '#{dlx}' not defined in DEAD_LETTER_CONFIG"

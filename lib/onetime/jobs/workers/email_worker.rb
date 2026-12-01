@@ -76,7 +76,7 @@ module Onetime
         include Sneakers::Worker
         include BaseWorker
 
-        QUEUE_NAME = 'email.message.send'
+        QUEUE_NAME = QueueConfig::EMAIL_DELIVERY_QUEUE
 
         # A message that parsed as JSON but cannot be delivered as written:
         # wrong payload shape, or no message id to claim it by. Rejected to
@@ -95,9 +95,9 @@ module Onetime
         # Keep in-process retries well within the broker acknowledgement
         # timeout. Long Mailkube cooldowns survive redelivery in the claim key.
         MAILKUBE_MAX_INLINE_RETRY_AFTER = 60
-        MAILKUBE_COOLDOWN_POLL_SECONDS  = 15
+        MAILKUBE_HANDOFF_RETRY_SECONDS  = 15
         MAILKUBE_COOLDOWN_STATE         = 'mailkube_cooldown'
-        private_constant :MAILKUBE_MAX_INLINE_RETRY_AFTER, :MAILKUBE_COOLDOWN_POLL_SECONDS, :MAILKUBE_COOLDOWN_STATE
+        private_constant :MAILKUBE_MAX_INLINE_RETRY_AFTER, :MAILKUBE_HANDOFF_RETRY_SECONDS, :MAILKUBE_COOLDOWN_STATE
 
         # What one work_with_params call knows about its message: the frozen
         # envelope, and two flags that change as the call proceeds. `recorded`
@@ -163,7 +163,7 @@ module Onetime
 
             case claim_email(invocation.message_id)
             when :deferred
-              return reschedule_mailkube_delivery(msg, envelope)
+              return reschedule_mailkube_delivery(msg, envelope, mailkube_cooldown_remaining(invocation.message_id))
             when :duplicate
               log_info "Skipping duplicate message: #{invocation.message_id}"
               return ack!
@@ -225,7 +225,7 @@ module Onetime
           reject! # Send to DLQ
         rescue Onetime::Mail::DeliveryError => ex
           if (delay = mailkube_deferred_delay(ex)) && defer_mailkube_delivery(invocation, delay)
-            return reschedule_mailkube_delivery(msg, envelope)
+            return reschedule_mailkube_delivery(msg, envelope, delay)
           end
 
           if ex.transient?
@@ -319,15 +319,25 @@ module Onetime
           false
         end
 
-        def reschedule_mailkube_delivery(payload, envelope)
-          pause_mailkube_cooldown
-          return ack! if republish_with_confirmation(payload, envelope, routing_key: QUEUE_NAME)
-
-          requeue!
+        def mailkube_cooldown_remaining(message_id)
+          Familia.dbclient.ttl(QueueConfig.processing_claim_key(message_id))
+        rescue StandardError => ex
+          # The marker was already read. Use the shortest delay if its TTL
+          # cannot be read separately.
+          log_error "Mailkube cooldown TTL unavailable: #{ex.class}", message_id: message_id
+          0
         end
 
-        def pause_mailkube_cooldown
-          sleep MAILKUBE_COOLDOWN_POLL_SECONDS
+        def reschedule_mailkube_delivery(payload, envelope, remaining_seconds)
+          queues = QueueConfig::MAILKUBE_COOLDOWN_QUEUES
+          bucket = queues.keys.reverse.find { |seconds| seconds <= remaining_seconds } || queues.keys.first
+          return ack! if republish_with_confirmation(payload, envelope, routing_key: queues.fetch(bucket))
+
+          # A failed handoff leaves the original in the delivery queue.
+          # Back off so an unavailable destination cannot spin on requeue.
+          log_error 'Mailkube cooldown handoff failed, requeueing', message_id: envelope.message_id
+          sleep MAILKUBE_HANDOFF_RETRY_SECONDS
+          requeue!
         end
 
         # Whether with_retry tries the delivery again after this error.
