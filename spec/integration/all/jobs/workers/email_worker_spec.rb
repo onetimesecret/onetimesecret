@@ -1272,22 +1272,22 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
           expect(recorded.first).to include('outcome' => 'failed', 'reason' => 'retries_exhausted', 'attempt_count' => 4)
         end
 
-        it 'waits for the provider cooldown before retrying a 429' do
+        it 'waits inline for a short provider cooldown before retrying a 429' do
           stub_request(:post, endpoint)
-            .to_return(status: 429, body: '{"name":"rate_limit_exceeded"}', headers: { 'Retry-After' => '30' })
+            .to_return(status: 429, body: '{"name":"rate_limit_exceeded"}', headers: { 'Retry-After' => '10' })
             .then.to_return(status: 200, body: '{"id":"em_1"}')
 
           expect(worker.work_with_params(message, delivery_info, metadata)).to eq(:ack)
-          expect(retry_delays).to eq([30])
+          expect(retry_delays).to eq([10])
         end
 
-        def declare_cooldown_queue(channel, delivery_queue, ttl: nil)
+        def declare_cooldown_queue(channel, delivery_queue, ttl: nil, bucket: 3600)
           queues    = Onetime::Jobs::QueueConfig::MAILKUBE_COOLDOWN_QUEUES
-          options   = Onetime::Jobs::QueueDeclarator.queue_options_for(queues.fetch(3600))
+          options   = Onetime::Jobs::QueueDeclarator.queue_options_for(queues.fetch(bucket))
           arguments = options.fetch(:arguments).merge('x-dead-letter-routing-key' => delivery_queue)
           arguments['x-message-ttl'] = ttl if ttl
           name = "#{delivery_queue}.cooldown"
-          stub_const('Onetime::Jobs::QueueConfig::MAILKUBE_COOLDOWN_QUEUES', queues.merge(3600 => name))
+          stub_const('Onetime::Jobs::QueueConfig::MAILKUBE_COOLDOWN_QUEUES', queues.merge(bucket => name))
           channel.queue(name, **options.merge(arguments: arguments))
         end
 
@@ -1370,70 +1370,75 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
           expect(worker.work_with_params(message, delivery_info, metadata)).to eq(:ack)
         end
 
-        it 'delivers fresh mail within five seconds while four messages are cooling down' do
-          thread_count = 4
-          queue_name   = "test.mailkube.cooldown.#{SecureRandom.hex(6)}"
-          broker_url   = ENV.fetch('RABBITMQ_URL')
-          allow(Sneakers).to receive(:logger).and_return(Onetime.bunny_logger)
+        [30, 3600].each do |retry_after|
+          it "delivers fresh mail within five seconds with four #{retry_after}-second cooldowns" do
+            thread_count = 4
+            queue_name   = "test.mailkube.cooldown.#{SecureRandom.hex(6)}"
+            broker_url   = ENV.fetch('RABBITMQ_URL')
+            allow(Sneakers).to receive(:logger).and_return(Onetime.bunny_logger)
 
-          cooling_ids     = Array.new(thread_count) { SecureRandom.uuid }
-          fresh_id        = SecureRandom.uuid
-          claim_keys      = (cooling_ids + [fresh_id]).map { |id| Onetime::Jobs::QueueConfig.processing_claim_key(id) }
-          cooling_keys    = claim_keys.first(thread_count)
-          fresh_recipient = 'fresh@example.com'
-          delivered_at    = Queue.new
-          stub_request(:post, endpoint).to_return do |request|
-            if JSON.parse(request.body).fetch('to') == fresh_recipient
-              delivered_at << Process.clock_gettime(Process::CLOCK_MONOTONIC)
-              { status: 200, body: '{"id":"em_fresh","message_id":"<em_fresh@mailkube.com>"}' }
-            else
-              { status: 429, body: '{"name":"rate_limit_exceeded"}', headers: { 'Retry-After' => '3600' } }
+            cooling_ids     = Array.new(thread_count) { SecureRandom.uuid }
+            fresh_id        = SecureRandom.uuid
+            claim_keys      = (cooling_ids + [fresh_id]).map { |id| Onetime::Jobs::QueueConfig.processing_claim_key(id) }
+            cooling_keys    = claim_keys.first(thread_count)
+            fresh_recipient = 'fresh@example.com'
+            delivered_at    = Queue.new
+            cooling_started = Queue.new
+            # An inline retry must wait for real time so this checks thread availability.
+            allow(Onetime::Utils::RetryHelper).to receive(:sleep).and_call_original
+            stub_request(:post, endpoint).to_return do |request|
+              if JSON.parse(request.body).fetch('to') == fresh_recipient
+                delivered_at << Process.clock_gettime(Process::CLOCK_MONOTONIC)
+                { status: 200, body: '{"id":"em_fresh","message_id":"<em_fresh@mailkube.com>"}' }
+              else
+                cooling_started << true
+                { status: 429, body: '{"name":"rate_limit_exceeded"}', headers: { 'Retry-After' => retry_after.to_s } }
+              end
             end
+
+            connection = Bunny.new(broker_url).start
+            channel    = connection.create_channel
+            cooldown   = declare_cooldown_queue(channel, queue_name, bucket: retry_after)
+            options    = described_class.queue_opts.merge(
+              amqp: broker_url,
+              vhost: nil,
+              exchange: '',
+              threads: thread_count,
+              prefetch: 10,
+              handler: Sneakers::Handlers::Oneshot,
+            )
+            allow(described_class).to receive_messages(queue_name: queue_name, queue_opts: options)
+
+            consumer = described_class.new
+            allow(consumer).to receive(:metrics).and_return(Sneakers::Metrics::NullMetrics.new)
+            consumer.run
+
+            publish = ->(id, recipient) do
+              payload = JSON.parse(message, symbolize_names: true)
+              payload.fetch(:email).store(:to, recipient)
+              channel.default_exchange.publish(payload.to_json, routing_key: queue_name, message_id: id, persistent: true)
+            end
+
+            cooling_ids.each { |id| publish.call(id, 'cooldown@example.com') }
+            thread_count.times { cooling_started.pop(timeout: 10) || raise('A Mailkube cooldown did not start') }
+
+            published_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+            publish.call(fresh_id, fresh_recipient)
+            accepted_at  = delivered_at.pop(timeout: 35) || raise('Fresh mail did not reach Mailkube within 35 seconds')
+            latency      = accepted_at - published_at
+            expect(latency).to be < 5, format('Fresh mail took %.2f seconds with four Mailkube cooldowns active', latency)
+            expect(cooling_keys.all? { |key| Familia.dbclient.get(key) == 'mailkube_cooldown' }).to be true
+            Timeout.timeout(10, Timeout::Error, 'RabbitMQ did not receive all four cooling messages') do
+              sleep 0.01 until cooldown.message_count == thread_count
+            end
+          ensure
+            consumer&.stop
+            consumer&.queue&.channel&.connection&.close
+            cooldown&.delete
+            channel&.queue_delete(queue_name)
+            connection&.close
+            Familia.dbclient.del(*claim_keys) if claim_keys
           end
-
-          connection = Bunny.new(broker_url).start
-          channel    = connection.create_channel
-          cooldown   = declare_cooldown_queue(channel, queue_name)
-          options    = described_class.queue_opts.merge(
-            amqp: broker_url,
-            vhost: nil,
-            exchange: '',
-            threads: thread_count,
-            prefetch: 10,
-            handler: Sneakers::Handlers::Oneshot,
-          )
-          allow(described_class).to receive_messages(queue_name: queue_name, queue_opts: options)
-
-          consumer = described_class.new
-          allow(consumer).to receive(:metrics).and_return(Sneakers::Metrics::NullMetrics.new)
-          consumer.run
-
-          publish = ->(id, recipient) do
-            payload = JSON.parse(message, symbolize_names: true)
-            payload.fetch(:email).store(:to, recipient)
-            channel.default_exchange.publish(payload.to_json, routing_key: queue_name, message_id: id, persistent: true)
-          end
-
-          cooling_ids.each { |id| publish.call(id, 'cooldown@example.com') }
-          Timeout.timeout(10, Timeout::Error, 'The four Mailkube cooldowns did not start') do
-            sleep 0.01 until cooling_keys.all? { |key| Familia.dbclient.get(key) == 'mailkube_cooldown' }
-          end
-
-          published_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-          publish.call(fresh_id, fresh_recipient)
-          accepted_at  = delivered_at.pop(timeout: 35) || raise('Fresh mail did not reach Mailkube within 35 seconds')
-          latency      = accepted_at - published_at
-          expect(latency).to be < 5, format('Fresh mail took %.2f seconds with four Mailkube cooldowns active', latency)
-          Timeout.timeout(10, Timeout::Error, 'RabbitMQ did not receive all four cooling messages') do
-            sleep 0.01 until cooldown.message_count == thread_count
-          end
-        ensure
-          consumer&.stop
-          consumer&.queue&.channel&.connection&.close
-          cooldown&.delete
-          channel&.queue_delete(queue_name)
-          connection&.close
-          Familia.dbclient.del(*claim_keys) if claim_keys
         end
 
         it 'keeps datastore failures in the delivery error path' do
