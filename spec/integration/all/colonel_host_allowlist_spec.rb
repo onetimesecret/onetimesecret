@@ -1016,6 +1016,32 @@ RSpec.describe 'Colonel admin surface host allowlist (#4062)', type: :integratio
             expect(last_response.status).to eq(404)
           end
 
+          # OTS-AUTHZ-admin-host-gate-forwarded-bypass: a Forwarded value Rack
+          # rejects (Rack::Utils.forwarded_values returns nil) used to publish
+          # no host, so rule (d) saw "no assertion" and rule (b) admitted on
+          # Host. An unreadable host= is now judged as disagreeing.
+          it 'refuses a Forwarded host= that Rack cannot parse from an untrusted peer' do
+            signed_in_as(colonel)
+            get_api('example.com', heuristic_peer.merge('HTTP_FORWARDED' => 'host=tenant.example.com;=x'))
+
+            expect(last_response.status).to eq(404)
+          end
+
+          it 'refuses a Forwarded host= that is no valid domain from an untrusted peer' do
+            signed_in_as(colonel)
+            get_api('example.com', heuristic_peer.merge('HTTP_FORWARDED' => 'for=203.0.113.9;host="tenant .example.com"'))
+
+            expect(last_response.status).to eq(404)
+          end
+
+          it 'admits a Forwarded header with no host= from an untrusted peer' do
+            signed_in_as(colonel)
+            get_api('example.com', heuristic_peer.merge('HTTP_FORWARDED' => 'for=203.0.113.9;proto=https'))
+
+            expect(last_response.status).to eq(200)
+            expect(json_body).to have_key('details')
+          end
+
           it 'admits a Forwarded host= that agrees with Host from an untrusted peer' do
             signed_in_as(colonel)
             get_api('example.com', heuristic_peer.merge('HTTP_FORWARDED' => 'for=203.0.113.9;host="example.com:443"'))

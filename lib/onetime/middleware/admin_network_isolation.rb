@@ -676,6 +676,13 @@ module Onetime
       # @param host_from_host_header [String, nil] see #host_header_host
       # @return [Boolean]
       def rfc7239_host_disagrees?(env, host_from_host_header)
+        # A host= that DetectHost could not read (Rack rejected the header,
+        # or the value is no valid domain) is an assertion we cannot
+        # compare. Fail closed: judged as disagreeing, like a userinfo
+        # carrier under rule (f). Before this, the unreadable case read as
+        # "no host asserted" and rule (b) admitted on Host.
+        return true if env[Rack::DetectHost.rfc7239_unreadable_field_name] == true
+
         claimed = normalize_host(env[Rack::DetectHost.rfc7239_host_field_name])
         return false if claimed.nil? || claimed.empty?
 
