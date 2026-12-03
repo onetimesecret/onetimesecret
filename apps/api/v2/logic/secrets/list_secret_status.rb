@@ -36,7 +36,8 @@ module V2::Logic
         return if identifiers.size <= MAX_IDENTIFIERS
 
         raise_form_error "Too many identifiers (at most #{MAX_IDENTIFIERS})",
-          field: :identifiers, error_type: :invalid
+          field: :identifiers,
+          error_type: :invalid
       end
 
       def process

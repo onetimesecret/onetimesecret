@@ -69,10 +69,11 @@ module Onetime
         @app.call(env)
       end
 
-      private
-
       # Headers a reverse proxy adds to say whom it forwards for.
       FORWARDING_ENV_KEYS = %w[HTTP_X_FORWARDED_FOR HTTP_FORWARDED HTTP_X_REAL_IP].freeze
+      private_constant :FORWARDING_ENV_KEYS
+
+      private
 
       # Whether the request was forwarded on behalf of a client this app
       # cannot identify (OTS-AUTHZ-health-gate-proxy-allow-all).

@@ -116,7 +116,7 @@ module ColonelAPI
           email = payload['email']
           return message unless email.is_a?(Hash) && email.key?('body')
 
-          body = email['body']
+          body     = email['body']
           redacted = email.merge('body' => "[redacted: auth mail body, #{body.to_s.length} characters]")
           message.merge(payload: payload.merge('email' => redacted))
         end
