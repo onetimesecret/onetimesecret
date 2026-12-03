@@ -26,6 +26,17 @@ module ColonelAPI
       # other detail read-outs (GetSessionDetail, GetSecretReceipt). A miss
       # exposed nothing and records nothing.
       #
+      # A raw email payload (`{raw: true, email: {to, from, subject, body}}`,
+      # Publisher.enqueue_email_raw) is only ever Rodauth's auth mail:
+      # password-reset, verification and email-login links whose key signs
+      # the recipient in or takes over their account. Its body is replaced
+      # with a length marker in this response
+      # (OTS-AUTHZ-colonel-dlq-detail-returns-auth-mail-tokens). Recipient,
+      # sender and subject stay, which is what triage needs; replay re-reads
+      # the message from the broker and is unaffected. The route stays
+      # without a network= token: that annotation is reserved for tier-1
+      # verbs (spec/unit/onetime/application/colonel_route_annotations_spec.rb).
+      #
       # Security invariant (epic #20): BOTH the router (role=colonel) AND this
       # logic (verify_one_of_roles!(colonel: true)) enforce the colonel role.
       class GetDlqMessage < ColonelAPI::Logic::Base
@@ -89,9 +100,25 @@ module ColonelAPI
               truncated: result.truncated,
             ),
             details: {
-              message: result.message,
+              message: redact_auth_mail(result.message),
             },
           }
+        end
+
+        # @param message [Hash, nil] the Show projection
+        # @return [Hash, nil] the same, with a raw email body replaced
+        def redact_auth_mail(message)
+          return message unless message.is_a?(Hash)
+
+          payload = message[:payload]
+          return message unless payload.is_a?(Hash) && payload['raw'] == true
+
+          email = payload['email']
+          return message unless email.is_a?(Hash) && email.key?('body')
+
+          body = email['body']
+          redacted = email.merge('body' => "[redacted: auth mail body, #{body.to_s.length} characters]")
+          message.merge(payload: payload.merge('email' => redacted))
         end
       end
     end
