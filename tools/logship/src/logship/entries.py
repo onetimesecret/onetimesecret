@@ -34,6 +34,45 @@ def detect_level(msg: str) -> str:
 # Matches ANSI color/style escape sequences (e.g. from SemanticLogger :color formatter)
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 
+# A path segment after one of these route names is a credential: a secret or
+# receipt identifier, a password-reset key, an invitation token, an SSO link
+# handle or an email-change token. Keep in step with
+# Onetime::Application::RequestLogger::CAPABILITY_ROUTES and the Caddy
+# example's onetime-log-redaction snippet.
+_CAPABILITY_ROUTES = (
+    "secret|receipt|private|metadata|incoming|l|forgot|reset-password"
+    "|invite|i|invitations|link-sso|sso-link-confirm|confirm"
+)
+_CAPABILITY_PATH_RE = re.compile(
+    r"(/(?:" + _CAPABILITY_ROUTES + r"))/[^\s\"'?#,)\]}]+",
+    re.IGNORECASE,
+)
+_REDACTED = "[REDACTED]"
+
+
+def redact_capability_paths(text: str) -> str:
+    """Replace everything after a capability route segment with [REDACTED].
+
+    Applied to every outgoing message, whatever the input mode, so a
+    capability URL reaches no third-party sink even when the upstream
+    (Caddy, the app, a startup banner) did not redact it. Over-redaction of a
+    static action such as ``/api/v2/secret/conceal`` is accepted.
+    """
+    if "/" not in text:
+        return text
+    return _CAPABILITY_PATH_RE.sub(lambda m: f"{m.group(1)}/{_REDACTED}", text)
+
+
+def _redact_value(value: object) -> object:
+    """Walk dicts and lists, redacting capability paths in strings."""
+    if isinstance(value, str):
+        return redact_capability_paths(value)
+    if isinstance(value, dict):
+        return {k: _redact_value(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_redact_value(v) for v in value]
+    return value
+
 
 def _now() -> str:
     return (
@@ -76,7 +115,19 @@ def _try_parse_json(line: str) -> dict | None:
 
 
 def _build_entry(line: str, service: str, mode: LogMode = "json") -> dict:
-    """Dispatch to the appropriate entry builder based on mode."""
+    """Dispatch to the appropriate entry builder based on mode.
+
+    Every entry leaves with capability paths redacted in its message and
+    metadata (see redact_capability_paths).
+    """
+    entry = _build_entry_unredacted(line, service, mode)
+    entry["message"] = redact_capability_paths(entry["message"])
+    if "metadata" in entry:
+        entry["metadata"] = _redact_value(entry["metadata"])
+    return entry
+
+
+def _build_entry_unredacted(line: str, service: str, mode: LogMode) -> dict:
     if mode != "plain":
         raw = _try_parse_json(line)
         if raw:
