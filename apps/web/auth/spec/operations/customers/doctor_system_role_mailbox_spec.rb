@@ -97,7 +97,7 @@ RSpec.describe Auth::Operations::Customers::Doctor do
     end
   end
 
-  %w[email invite_token cli_provision colonel_admin].each do |provenance|
+  %w[email cli_provision colonel_admin].each do |provenance|
     context "when verified_by is '#{provenance}'" do
       let(:verified_by) { provenance }
 

@@ -34,7 +34,7 @@
 # That caller now passes require_verification: true, and the operation defers
 # for an sso_jit record on EVERY path, so a later lazy creation cannot deliver
 # the benefit the JIT path withheld. Only Customer#mailbox_verified? (an
-# 'email'/'invite_token'/'cli_provision'/'colonel_admin' stamp) lets it through.
+# 'email'/'cli_provision'/'colonel_admin' stamp) lets it through.
 #
 # #4754 review, F1: the same record-based deferral covers an UNVERIFIED
 # standard signup while the deployment has a verification step

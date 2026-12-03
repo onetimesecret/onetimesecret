@@ -16,7 +16,7 @@ RSpec.describe Onetime::Customer do
 
   describe 'MAILBOX_VERIFIED_BY' do
     it 'names exactly the provenances that prove mailbox control' do
-      expect(described_class::MAILBOX_VERIFIED_BY).to contain_exactly('email', 'invite_token', 'colonel_admin', 'cli_provision')
+      expect(described_class::MAILBOX_VERIFIED_BY).to contain_exactly('email', 'colonel_admin', 'cli_provision')
     end
 
     it 'is a subset of every provenance the codebase writes' do
@@ -26,7 +26,7 @@ RSpec.describe Onetime::Customer do
   end
 
   describe '#mailbox_verified?' do
-    %w[email invite_token colonel_admin cli_provision].each do |provenance|
+    %w[email colonel_admin cli_provision].each do |provenance|
       it "is true for a verified customer stamped #{provenance}" do
         cust = customer(verified: true, verified_by: provenance)
         expect(cust.verified?).to be(true)
@@ -34,7 +34,7 @@ RSpec.describe Onetime::Customer do
       end
     end
 
-    %w[sso stripe_payment autoverify legacy].each do |provenance|
+    %w[sso stripe_payment autoverify legacy invite_token].each do |provenance|
       it "is false for a verified customer stamped #{provenance}, although verified? is true" do
         cust = customer(verified: true, verified_by: provenance)
         expect(cust.verified?).to be(true)
@@ -68,7 +68,7 @@ RSpec.describe Onetime::Customer do
     end
 
     describe 'with mailbox proof' do
-      %w[email invite_token colonel_admin cli_provision].each do |provenance|
+      %w[email colonel_admin cli_provision].each do |provenance|
         it "is false for a verified customer stamped #{provenance}, with or without a verification step" do
           [true, false].each do |loaded|
             verify_account(loaded)

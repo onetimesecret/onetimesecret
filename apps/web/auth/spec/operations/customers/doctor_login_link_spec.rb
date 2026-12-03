@@ -228,6 +228,24 @@ RSpec.describe Auth::Operations::Customers::Doctor do
       expect(issues.first[:repair_action]).not_to include('unverify')
     end
 
+    # An invite signup stamped before v0.27, when 'invite_token' still
+    # counted as mailbox proof (OTS-AUTHZ-invite-token-holder-mints-verified-
+    # account). The row is stale; the Customer is right.
+    it 'reports a pre-v0.27 invite signup row with proof as low, with no re-stamp' do
+      allow(customer).to receive_messages(
+        account_verified?: true, verified_by: 'invite_token', mailbox_verified?: false,
+        provisioning_origin: 'canonical_signup',
+      )
+      stub_row(base_row(email_verified_by: 'invite_token'))
+
+      doctor.send(:check_auth_login_link, issues)
+
+      expect(issues.map { |i| i[:check] }).to eq([:auth_email_verification_drift])
+      expect(issues.first).to include(severity: :low, repairable: false, auth_email_verified_by: 'invite_token')
+      expect(issues.first[:message]).to include('invite signup')
+      expect(issues.first[:repair_action]).not_to include('unverify')
+    end
+
     it 'leaves an unverified Customer recreated at login to :recovered_customer_unverified' do
       allow(customer).to receive_messages(
         account_verified?: false, verified_by: '', mailbox_verified?: false, provisioning_origin: 'login_recovery',

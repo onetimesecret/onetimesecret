@@ -101,14 +101,16 @@ RSpec.describe 'Invite signup via Rodauth internal_request (issue #3221)', type:
     )
 
     # Account row exists and is auto-verified (status_id 2 = Verified) by the
-    # after_create_account hook since the invite proves email ownership.
+    # after_create_account hook: the invitation opens the account.
     account_row = Auth::Database.connection[:accounts].where(email: invited_email).first
     expect(account_row).not_to be_nil
     expect(account_row[:status_id]).to eq(2)
-    # Migration 015 (ADR-051): the invite link is mailbox proof for the
-    # address, recorded with the status.
-    expect(account_row[:email_verified_at]).not_to be_nil
-    expect(account_row[:email_verified_by]).to eq('invite_token')
+    # Migration 015 (ADR-051): the invite token is NOT mailbox proof, since
+    # the inviter holds it too
+    # (OTS-AUTHZ-invite-token-holder-mints-verified-account), so the proof
+    # columns stay empty while the account opens verified.
+    expect(account_row[:email_verified_at]).to be_nil
+    expect(account_row[:email_verified_by]).to be_nil
 
     # create_account does not log the account in (create_account_autologin?
     # is false), so it leaves no active-session row. The row for the session
@@ -140,6 +142,7 @@ RSpec.describe 'Invite signup via Rodauth internal_request (issue #3221)', type:
     expect(invitee_customer.verified?).to be(true)
     # The invite branch of after_create_account records how it was verified.
     expect(invitee_customer.verified_by).to eq('invite_token')
+    expect(invitee_customer.mailbox_verified?).to be(false)
 
     looked_up_id = Auth::Config.account_id_for_login(login: invited_email)
     expect(looked_up_id).to eq(account_row[:id])
