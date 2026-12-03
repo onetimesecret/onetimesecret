@@ -237,11 +237,16 @@ module Auth::Config::Hooks
       # refused on the passkey route too, so it cannot switch routes. WebAuthn
       # login failures are not counted: an assertion cannot be guessed, and
       # Rodauth has no failure hook on that route.
-      auth.before_webauthn_login_route do
-        if request.post?
-          Onetime::Security::LoginSourceRateLimiter.check_login_source_rate_limit!(
-            Onetime::Utils::ClientIp.from_request(request),
-          )
+      #
+      # Registered only where webauthn_login is enabled (production enables it
+      # with webauthn; a Rodauth config with webauthn alone has no such hook).
+      if auth.respond_to?(:before_webauthn_login_route)
+        auth.before_webauthn_login_route do
+          if request.post?
+            Onetime::Security::LoginSourceRateLimiter.check_login_source_rate_limit!(
+              Onetime::Utils::ClientIp.from_request(request),
+            )
+          end
         end
       end
 
@@ -276,15 +281,31 @@ module Auth::Config::Hooks
           if current_route == :webauthn_login && !credential.response.authenticator_data.user_verified?
             Onetime.get_logger('Auth::WebAuthn').info 'Passwordless login refused: authenticator did not verify the user',
               account_id: account && account[:id]
+            @webauthn_user_verification_refused = true
             throw_error_reason(
               :webauthn_user_verification_required,
               invalid_key_error_status,
               webauthn_auth_param,
-              'This security key did not verify you with a PIN or biometric. ' \
-              'Sign in with your password, then use the key as your second factor.',
+              webauthn_user_verification_required_message,
             )
           end
           credential
+        end
+
+        # The route reports webauthn_login_error_flash as the JSON `error`,
+        # which is what the sign-in page shows; the reason's message alone
+        # would only reach `field-error`.
+        def webauthn_login_error_flash
+          return webauthn_user_verification_required_message if @webauthn_user_verification_refused
+
+          super
+        end
+
+        # Worded for every account: an SSO-only account has no password.
+        def webauthn_user_verification_required_message
+          'This security key did not verify you with a PIN or biometric. ' \
+            'Use a passkey that asks for one, or sign in another way and use ' \
+            'this key as your second factor.'
         end
       end
       # rubocop:enable Lint/NestedMethodDefinition
