@@ -135,8 +135,8 @@ module Onetime
           #
           # Otherwise: if materialized, returns from
           # materialized_entitlements; else computes on-the-fly from
-          # org ∩ role (fallback for memberships created before
-          # materialization was wired in).
+          # (org ∩ role ∪ grants) − revokes (fallback for memberships
+          # created before materialization was wired in).
           #
           # @return [Array<String>] List of entitlement strings
           def entitlements
@@ -146,8 +146,14 @@ module Onetime
               return materialized_entitlements.to_a
             end
 
-            # Fallback: compute from org + role without persisting
-            compute_entitlements_from_role
+            # Fallback: compute from org + role without persisting, then apply
+            # the operator overrides the materialized set would carry.
+            # Grant/revoke write those sets whether or not the membership was
+            # ever materialized; without this, a revoke on such a membership
+            # was reported applied while #entitlements still answered org ∩
+            # role (OTS-LOGIC-entitlement-revoke-silent-noop). Same order as
+            # publish_entitlement_sets: (plan ∪ grants) − revokes.
+            (compute_entitlements_from_role | entitlements_grants.to_a) - entitlements_revokes.to_a
           end
 
           # Check if membership has a specific entitlement
