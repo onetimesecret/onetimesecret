@@ -211,6 +211,14 @@ features:
     # lib/onetime/security/sender_test_email_rate_limiter.rb.
     sender_test_email_rate_limit:
       enabled: false
+    # Disabled under test for the same reason; each limiter's spec enables
+    # it in-process.
+    domain_verify_rate_limit:
+      enabled: false
+    invitation_create_rate_limit:
+      enabled: false
+    organization_delete_rate_limit:
+      enabled: false
 
 redis:
   # Host and port are hardcoded on purpose (#2128): a test boot can only ever

@@ -5,6 +5,7 @@
 require 'onetime/domain_validation/features'
 require 'onetime/domain_validation/strategy'
 require 'onetime/operations/verify_domain'
+require 'onetime/security/domain_verify_rate_limiter'
 require_relative 'get_domain'
 
 module DomainsAPI::Logic
@@ -16,9 +17,19 @@ module DomainsAPI::Logic
     #   updated verification state. Returns the refreshed domain record,
     #   with the outcome of the TXT check in details.
     class VerifyDomain < GetDomain
+      include Onetime::Security::DomainVerifyRateLimiter
+
       SCHEMAS = { response: 'customDomain' }.freeze
 
       attr_reader :result
+
+      # Each verify calls the validation strategy upstream (DNS, and the
+      # Approximated API under that strategy) synchronously, so it is charged
+      # to the acting customer once GetDomain's guards have passed.
+      def raise_concerns
+        super
+        enforce_domain_verify_rate_limit!(cust.extid)
+      end
 
       def process
         super

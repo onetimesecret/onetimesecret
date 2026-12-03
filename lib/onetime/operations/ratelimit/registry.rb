@@ -178,6 +178,27 @@ module Onetime
             keys: ['sender_test_email:attempts:%s', 'sender_test_email:locked:%s'],
             dbclient: -> { Onetime::Customer.dbclient },
           },
+          # DomainVerifyRateLimiter, keyed on the acting customer's PUBLIC external
+          # id. Customer shard, matching PerCustomerRateLimit.redis.
+          'domain_verify' => {
+            subject: 'customer external id (extid)',
+            keys: ['domain_verify:attempts:%s', 'domain_verify:locked:%s'],
+            dbclient: -> { Onetime::Customer.dbclient },
+          },
+          # InvitationCreateRateLimiter, keyed on the acting customer's PUBLIC external
+          # id. Customer shard, matching PerCustomerRateLimit.redis.
+          'invitation_create' => {
+            subject: 'customer external id (extid)',
+            keys: ['invitation_create:attempts:%s', 'invitation_create:locked:%s'],
+            dbclient: -> { Onetime::Customer.dbclient },
+          },
+          # OrganizationDeleteRateLimiter, keyed on the acting customer's PUBLIC external
+          # id. Customer shard, matching PerCustomerRateLimit.redis.
+          'organization_delete' => {
+            subject: 'customer external id (extid)',
+            keys: ['organization_delete:attempts:%s', 'organization_delete:locked:%s'],
+            dbclient: -> { Onetime::Customer.dbclient },
+          },
         }.freeze
 
         # Redis glob metacharacters escaped when a subject is interpolated into a

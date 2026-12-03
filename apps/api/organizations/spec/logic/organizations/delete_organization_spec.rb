@@ -154,6 +154,32 @@ RSpec.describe OrganizationAPI::Logic::Organizations::DeleteOrganization do
     end
   end
 
+  describe 'per-customer attempt limit (OrganizationDeleteRateLimiter)' do
+    it 'charges the acting customer once the capability check has passed' do
+      allow(logic).to receive(:enforce_organization_delete_rate_limit!)
+
+      logic.raise_concerns
+
+      expect(logic).to have_received(:enforce_organization_delete_rate_limit!).with('ext-cust-123')
+    end
+
+    it 'does not charge an actor without manage_org' do
+      allow(membership).to receive(:has_capability?).with('manage_org').and_return(false)
+      allow(logic).to receive(:enforce_organization_delete_rate_limit!)
+
+      expect { logic.raise_concerns }.to raise_error(Onetime::CapabilityRequired)
+      expect(logic).not_to have_received(:enforce_organization_delete_rate_limit!)
+    end
+
+    it 'refuses before the op runs once the customer is locked out' do
+      allow(logic).to receive(:enforce_organization_delete_rate_limit!)
+        .and_raise(Onetime::LimitExceeded.new('Too many delete attempts. Please try again later.', retry_after: 60, max_attempts: 10))
+
+      expect { logic.raise_concerns }.to raise_error(Onetime::LimitExceeded)
+      expect(Onetime::Operations::Org::Delete).not_to have_received(:new)
+    end
+  end
+
   describe 'delegation' do
     it 'contains no teardown of its own — the op does all of it' do
       run_logic

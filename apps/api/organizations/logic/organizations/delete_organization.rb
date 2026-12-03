@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'onetime/operations/org/delete'
+require 'onetime/security/organization_delete_rate_limiter'
 
 module OrganizationAPI::Logic
   module Organizations
@@ -48,6 +49,8 @@ module OrganizationAPI::Logic
     # The op emits the single `organization.delete` ColonelAuditEvent on the
     # applied path. DO NOT audit here — a second event would double-record.
     class DeleteOrganization < OrganizationAPI::Logic::Base
+      include Onetime::Security::OrganizationDeleteRateLimiter
+
       SCHEMAS = { response: 'organizationDelete' }.freeze
 
       attr_reader :organization, :result
@@ -78,6 +81,11 @@ module OrganizationAPI::Logic
         # `domain_count` refusal at this layer would short-circuit its drift
         # self-heal — the customer would be told to remove domains they cannot
         # see, instead of having the invisible ones repaired back into view.
+
+        # The op's drift check reads the system-wide domain owners hash before
+        # any guardrail refuses, and a refusal changes nothing, so attempts are
+        # charged to the acting customer here.
+        enforce_organization_delete_rate_limit!(cust.extid)
       end
 
       def process
