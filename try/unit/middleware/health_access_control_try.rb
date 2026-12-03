@@ -376,19 +376,58 @@ Otto::Privacy::IPPrivacy.private_or_localhost?('not_an_ip')
 @status
 #=> 403
 
-## call - Allows internal client via proxy
-# Internal monitoring system (10.0.0.5) through load balancer (10.0.0.1)
-# Both IPs are private, so access is allowed
+## call - Allows internal client via a proxy otto vouched for
+# Internal monitoring system (10.0.0.5) through a load balancer (10.0.0.1)
+# that passed configured proxy trust: the resolved client is the real one.
 @env = create_env('/health', '10.0.0.1')
 @env['HTTP_X_FORWARDED_FOR'] = '10.0.0.5'
+@env['otto.client_ip'] = '10.0.0.5'
+@env[Otto::EnvKeys::VIA_TRUSTED_PROXY] = true
 @status, @headers, @body = @middleware.call(@env)
 @status
 #=> 200
 
-## call - Allows localhost client via proxy
-# Localhost client through localhost proxy - both trusted
+## call - Allows localhost client via a localhost proxy otto vouched for
 @env = create_env('/health', '127.0.0.1')
 @env['HTTP_X_FORWARDED_FOR'] = '127.0.0.2'
+@env['otto.client_ip'] = '127.0.0.2'
+@env[Otto::EnvKeys::VIA_TRUSTED_PROXY] = true
+@status, @headers, @body = @middleware.call(@env)
+@status
+#=> 200
+
+## call - Blocks any forwarded request behind a private proxy when proxy trust is off
+# OTS-AUTHZ-health-gate-proxy-allow-all: with trusted_proxy disabled the
+# resolved client is REMOTE_ADDR, the proxy's own private address, for every
+# request it forwards. The forwarding header shows the real client is someone
+# else, so the request is refused whatever that header claims.
+@env = create_env('/health', '10.0.0.1')
+@env['HTTP_X_FORWARDED_FOR'] = '10.0.0.5'
+@env['otto.client_ip'] = '10.0.0.1'
+@status, @headers, @body = @middleware.call(@env)
+@status
+#=> 403
+
+## call - Blocks an RFC 7239 Forwarded request behind a loopback proxy when proxy trust is off
+@env = create_env('/health', '127.0.0.1')
+@env['HTTP_FORWARDED'] = 'for=203.0.113.9;proto=https'
+@env['otto.client_ip'] = '127.0.0.1'
+@status, @headers, @body = @middleware.call(@env)
+@status
+#=> 403
+
+## call - Blocks a forwarded request from a peer that failed configured proxy trust
+@env = create_env('/health', '10.0.0.9')
+@env['HTTP_X_REAL_IP'] = '10.0.0.5'
+@env['otto.client_ip'] = '10.0.0.9'
+@env[Otto::EnvKeys::VIA_TRUSTED_PROXY] = false
+@status, @headers, @body = @middleware.call(@env)
+@status
+#=> 403
+
+## call - Allows a direct private health checker that sends no forwarding header
+@env = create_env('/health', '10.0.0.1')
+@env['otto.client_ip'] = '10.0.0.1'
 @status, @headers, @body = @middleware.call(@env)
 @status
 #=> 200
