@@ -61,6 +61,27 @@ module Onetime
         Onetime::DomainValidation::Features.override_strategy_name(self)
       end
 
+      # Is this record still stored, and still under the organization this
+      # copy names? A long-running verification (an API verify blocked on
+      # upstream calls, a bulk refresh run) holds a copy loaded before it
+      # started; a concurrent removal (Operations::Domains::Teardown) or
+      # transfer in the meantime must not be undone by that copy's full
+      # save, which would write the record back and re-claim its name
+      # (OTS-LOGIC-domain-verify-resurrects-removed-domain). A failed read
+      # answers false: skipping one write is the safe side.
+      #
+      # @return [Boolean]
+      def still_stored_for_org?
+        stored_name, stored_org = dbclient.hmget(dbkey, 'display_domain', 'org_id')
+        return false if stored_name.nil?
+
+        stored_org = deserialize_value(stored_org, field_name: :org_id) unless stored_org.nil?
+        stored_org.to_s == org_id.to_s
+      rescue StandardError => ex
+        OT.ld "[CustomDomain] still_stored_for_org? read failed for #{display_domain}: #{ex.class}: #{ex.message}"
+        false
+      end
+
       # Replace this copy's validation_strategy with the stored value, so a
       # copy loaded before an operator changed the strategy neither acts on
       # the old one nor writes it back with its next full save. A record

@@ -577,6 +577,15 @@ module Onetime
 
         domain.updated = OT.now.to_i
         current_strategy!(domain)
+        # The checks above can take seconds (upstream calls) and a bulk run
+        # minutes. A domain removed or moved to another organization in the
+        # meantime must not be written back by this copy. The re-check
+        # narrows the race to the read-to-save gap; it does not close it.
+        unless domain.still_stored_for_org?
+          logger.warn 'Domain removed or moved during verification; result not saved',
+            domain: domain.display_domain
+          return false
+        end
         domain.save
 
         true
