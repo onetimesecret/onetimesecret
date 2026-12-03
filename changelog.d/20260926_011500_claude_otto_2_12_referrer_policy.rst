@@ -23,5 +23,5 @@ Changed
 
 - The secret and receipt endpoints read the identifier from the matched
   route path directly, so no query, form or JSON value can stand in for it.
-  0.26.20 already stopped a JSON body from overriding it. A JSON body still
-  takes precedence over query parameters. (delano/otto#285)
+  A JSON body still takes precedence over query parameters.
+  (delano/otto#285)
