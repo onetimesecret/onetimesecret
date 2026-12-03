@@ -39,4 +39,3 @@ flagged.
 
 **Operator action.** Any deployment whose Redis is on another host sets `REDIS_REQUIRE_TLS=true`
 and a `rediss://` URI. This record does not assert what any production region currently runs.
-

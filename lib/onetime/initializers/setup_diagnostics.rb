@@ -660,7 +660,7 @@ module Onetime
           # characters that may include `-` and `_`, so it matches neither the
           # lowercase-base36 shape that pattern requires nor the 62/31-char
           # shapes IDENTIFIER_TEXT_PATTERN catches. It is a bearer credential:
-          # a valid invite_token is accepted as proof of email ownership.
+          # a valid invite_token opens a verified account.
           #
           # NOTE this pattern is applied to the WHOLE url string, not just the
           # path, and `[^/?#]+` stops at `?` and `#`. That is what redacts an

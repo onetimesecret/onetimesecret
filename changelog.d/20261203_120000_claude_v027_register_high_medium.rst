@@ -14,7 +14,7 @@ Security
   verified by an emailed link or an operator.
 
 - The admin network gate refuses a request whose ``Forwarded`` header names
-  ``host=`` with a value that cannot be read.
+  ``host=`` with a value that is not a valid host.
 
 - ``/health`` and ``/health/advanced`` refuse a forwarded request unless the
   proxy is declared trusted.

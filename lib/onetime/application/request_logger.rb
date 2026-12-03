@@ -49,7 +49,7 @@ module Onetime
 
       # Same classification for a bare path, for log lines that carry a path
       # but no request (Otto's own request-context lines; see
-      # Onetime::Logging::PathRedactionFilter). Without a method, the static
+      # Onetime::Application::LogPathRedaction). Without a method, the static
       # API actions keep their names only for the methods that use them.
       def self.redact_path(original, request_method = nil)
         original = original.to_s
