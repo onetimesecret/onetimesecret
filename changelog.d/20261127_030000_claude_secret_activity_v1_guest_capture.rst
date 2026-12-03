@@ -23,9 +23,9 @@ Changed
 - Each organization's existing Secret Activity history moves into the new
   storage on its first write or read, and counts toward
   ``SECRET_ACTIVITY_MAX_EVENTS``: the oldest rows are removed once newer
-  rows exceed the cap. ``bin/ots migrate --run
-  20261127_01_migrate_secret_activity_legacy`` moves every organization at
-  once.
+  rows exceed the cap. ``bin/ots migrate
+  migrations/2026-11-27/20261127_01_migrate_secret_activity_legacy.rb
+  --run`` moves every organization at once.
 - The Activity tab's "older activity has been trimmed" notice appears only
   after rows have actually been removed.
 
