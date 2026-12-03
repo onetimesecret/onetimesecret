@@ -34,13 +34,13 @@ RSpec.describe Onetime::Application::AuthorizationPolicies do
       expect(policy_for(customer(role: 'colonel', verified_by: 'email')).has_system_role?(:colonel)).to be(true)
     end
 
-    %w[invite_token cli_provision colonel_admin].each do |provenance|
+    %w[cli_provision colonel_admin].each do |provenance|
       it "grants the role to a colonel verified by #{provenance}" do
         expect(policy_for(customer(role: 'colonel', verified_by: provenance)).has_system_role?(:colonel)).to be(true)
       end
     end
 
-    %w[sso stripe_payment autoverify legacy].each do |provenance|
+    %w[sso stripe_payment autoverify legacy invite_token].each do |provenance|
       it "refuses the role to a colonel verified by #{provenance} (no mailbox proof)" do
         cust = customer(role: 'colonel', verified_by: provenance)
         expect(cust.verified?).to be(true)

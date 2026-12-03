@@ -580,10 +580,10 @@ RSpec.describe 'EnsureDefaultWorkspace: federated subscription claim gate', type
   # Pre-verified callers claim immediately (no regression)
   # ---------------------------------------------------------------------------
   describe 'pre-verified callers claim immediately' do
-    it 'claims at creation for an already-verified customer (invite path)' do
+    it 'claims at creation for an already mailbox-verified customer' do
       email = unique_email('verified-immediate')
       create_pending_for(email)
-      customer = create_customer(email: email, verified: true, verified_by: 'invite_token')
+      customer = create_customer(email: email, verified: true, verified_by: 'email')
 
       result = Auth::Operations::EnsureDefaultWorkspace.new(customer: customer).call
       org = result[:organization]
@@ -592,6 +592,23 @@ RSpec.describe 'EnsureDefaultWorkspace: federated subscription claim gate', type
       expect(org.subscription_federated?).to be(true)
       expect(org.subscription_status.to_s).to eq('active')
       expect(pending_exists?(email)).to be(false)
+    end
+
+    # OTS-AUTHZ-invite-token-holder-mints-verified-account: the inviter can
+    # read the invitation token, so an invite signup is not mailbox proof and
+    # does not take a federated subscription pending for its address.
+    it 'does not claim at creation for an invite signup (verified_by invite_token)' do
+      email = unique_email('invite-no-claim')
+      create_pending_for(email)
+      customer = create_customer(email: email, verified: true, verified_by: 'invite_token')
+      expect(customer.mailbox_verified?).to be(false)
+
+      result = Auth::Operations::EnsureDefaultWorkspace.new(customer: customer).call
+      org = result[:organization]
+      created_organizations << org
+
+      expect(org.subscription_federated?).to be(false)
+      expect(pending_exists?(email)).to be(true)
     end
   end
 

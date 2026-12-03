@@ -1016,15 +1016,18 @@ RSpec.describe 'Colonel admin surface host allowlist (#4062)', type: :integratio
             expect(last_response.status).to eq(404)
           end
 
-          # OTS-AUTHZ-admin-host-gate-forwarded-bypass: a Forwarded value Rack
-          # rejects (Rack::Utils.forwarded_values returns nil) used to publish
-          # no host, so rule (d) saw "no assertion" and rule (b) admitted on
-          # Host. An unreadable host= is now judged as disagreeing.
-          it 'refuses a Forwarded host= that Rack cannot parse from an untrusted peer' do
+          # A Forwarded value Rack rejects (Rack::Utils.forwarded_values returns
+          # nil) never reaches DetectHost or the gate here: Otto's IP privacy
+          # middleware deletes a Forwarded header it cannot re-read after
+          # redacting for=. Nothing downstream reads the host it named, so the
+          # gate judges Host alone. DetectHost's own unreadable-host flag
+          # (spec/unit/onetime/middleware/detect_host_spec.rb) covers the
+          # stack without that middleware.
+          it 'judges Host alone when Otto drops a Forwarded header Rack cannot parse' do
             signed_in_as(colonel)
             get_api('example.com', heuristic_peer.merge('HTTP_FORWARDED' => 'host=tenant.example.com;=x'))
 
-            expect(last_response.status).to eq(404)
+            expect(last_response.status).to eq(200)
           end
 
           it 'refuses a Forwarded host= that is no valid domain from an untrusted peer' do

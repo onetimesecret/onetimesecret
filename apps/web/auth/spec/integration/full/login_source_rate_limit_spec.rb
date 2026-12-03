@@ -50,6 +50,9 @@ RSpec.describe 'Failed sign-in cap per source — full mode', type: :integration
   def post_login(login, from:)
     clear_cookies
     rack_env = { 'REMOTE_ADDR' => from }
+    # The previous call's JSON Content-Type must not reach this bodyless GET.
+    header 'Content-Type', nil
+    header 'Content-Length', nil
     header 'Accept', 'application/json'
     get '/auth', {}, rack_env
     token = last_response.headers['X-CSRF-Token']
