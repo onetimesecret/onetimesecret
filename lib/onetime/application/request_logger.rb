@@ -18,7 +18,21 @@ module Onetime
 
       # Route segments followed by a capability (secret or receipt identifier).
       # `incoming` is the SPA success page, /incoming/<receipt>.
-      CAPABILITY_ROUTES = %w[secret receipt private metadata l incoming].freeze
+      SECRET_CAPABILITY_ROUTES = %w[secret receipt private metadata l incoming].freeze
+
+      # Route segments followed by a single-use account token: password reset
+      # keys (/forgot/:key, /auth/reset-password/:key), invitation tokens
+      # (/invite/*, /i/*, /api/invite/:token, .../invitations/:token), SSO
+      # link handles (/link-sso/*, /sso-link-confirm/*) and email-change
+      # confirmation tokens (/account/email/confirm/:token).
+      ACCOUNT_TOKEN_ROUTES = %w[
+        forgot reset-password invite i invitations link-sso sso-link-confirm confirm
+      ].freeze
+
+      CAPABILITY_ROUTES = (SECRET_CAPABILITY_ROUTES + ACCOUNT_TOKEN_ROUTES).freeze
+
+      # A trailing action after a redacted capability keeps its name.
+      KEPT_ACTION_SUFFIXES = %w[burn reveal status accept decline signup resend].freeze
 
       # The incoming API (mounted at /api/incoming) has only these static
       # routes and carries no capabilities.
@@ -30,7 +44,15 @@ module Onetime
       # Class-level so every request log line (see OttoHooks' completion
       # trace) applies the same classification.
       def self.redacted_path(request)
-        original = request.path
+        redact_path(request.path, request.request_method)
+      end
+
+      # Same classification for a bare path, for log lines that carry a path
+      # but no request (Otto's own request-context lines; see
+      # Onetime::Logging::PathRedactionFilter). Without a method, the static
+      # API actions keep their names only for the methods that use them.
+      def self.redact_path(original, request_method = nil)
+        original = original.to_s
         decoded  = original
         3.times do
           next_path = Rack::Utils.unescape_path(decoded)
@@ -42,11 +64,11 @@ module Onetime
         index    = segments.index { |segment| CAPABILITY_ROUTES.include?(segment) }
         return original unless index && segments.length > index + 1
 
-        return original if static_capability_action?(segments, index, request)
+        return original if static_capability_action?(segments, index, request_method)
 
         segments.each_index do |position|
           next if position <= index || segments[position].empty?
-          next if position == segments.length - 1 && position > index + 1 && %w[burn reveal status].include?(segments[position])
+          next if position == segments.length - 1 && position > index + 1 && KEPT_ACTION_SUFFIXES.include?(segments[position])
 
           segments[position] = '[REDACTED]'
         end
@@ -55,7 +77,7 @@ module Onetime
         '[REDACTED]'
       end
 
-      def self.static_capability_action?(segments, index, request)
+      def self.static_capability_action?(segments, index, request_method)
         return false unless segments.length == index + 2
 
         route, action = segments[index, 2]
@@ -64,9 +86,9 @@ module Onetime
         return false unless prefix.each_cons(2).any? { |left, right| left == 'api' && %w[v1 v2 v3].include?(right) }
 
         if route == 'secret'
-          %w[POST OPTIONS].include?(request.request_method) && %w[conceal generate status].include?(action)
+          %w[POST OPTIONS].include?(request_method) && %w[conceal generate status].include?(action)
         else
-          %w[receipt private metadata].include?(route) && request.get? && action == 'recent'
+          %w[receipt private metadata].include?(route) && request_method == 'GET' && action == 'recent'
         end
       end
       private_class_method :static_capability_action?

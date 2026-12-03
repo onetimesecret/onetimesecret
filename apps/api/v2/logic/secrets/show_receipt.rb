@@ -68,7 +68,7 @@ module V2::Logic
       def raise_concerns
         require_guest_route_enabled!(:receipt)
         require_entitlement!('api_access')
-        raise OT::MissingSecret, "identifier: #{identifier}" if receipt.nil?
+        raise OT::MissingSecret if receipt.nil?
       end
 
       def process # rubocop:disable Metrics/MethodLength,Metrics/PerceivedComplexity
@@ -170,7 +170,7 @@ module V2::Logic
               if is_generated && within_window &&
                  Onetime.secret_verifier_state != :mismatch &&
                  receipt.claim_secret_value_display!
-                OT.ld "[show_receipt] m:#{receipt_identifier} s:#{secret_identifier} One-time reveal of generated secret to creator (age: #{receipt_age}s)"
+                OT.ld "[show_receipt] m:#{receipt.shortid} One-time reveal of generated secret to creator (age: #{receipt_age}s)"
                 @secret_value = secret.decrypted_secret_value
               end
             end

@@ -8,6 +8,7 @@ require 'semantic_logger'
 require_relative '../utils/config_resolver'
 require_relative '../utils/enumerables'
 require_relative '../log_scrubber'
+require_relative '../application/log_path_redaction'
 
 module Onetime
   module Initializers
@@ -804,6 +805,9 @@ module Onetime
       def configure_external_loggers(cached_loggers)
         Familia.logger = cached_loggers['Familia']
         Otto.logger    = cached_loggers['Otto']
+        # Otto's own request lines carry the raw PATH_INFO, which on
+        # capability and account-token routes is the credential.
+        Otto.logger.filter = Onetime::Application::LogPathRedaction
         Otto.debug     = Onetime.debug?
 
         configure_familia_sample_rate
