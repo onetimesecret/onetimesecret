@@ -342,18 +342,21 @@ module Auth::Config::Hooks
             # dead state they never use.
             #
             # Auto-verify at both the Redis (customer) and SQL (account) layers.
-            # The invite link itself proves email ownership — before_create_account
-            # already validated the token and that the signup email matches the
-            # invited email, so we can mark the customer verified here without
-            # a separate email round-trip.
+            # before_create_account already validated the token and that the
+            # signup email matches the invited email, so the account opens
+            # without a separate email round-trip. The token is NOT mailbox
+            # proof: the inviter holds it too, so 'invite_token' is outside
+            # Customer::MAILBOX_VERIFIED_BY and grants no authority that
+            # needs mailbox control (OTS-AUTHZ-invite-token-holder-mints-
+            # verified-account).
             Onetime::ErrorHandler.safe_execute('auto_verify_invite_signup', external_id: customer.extid) do
               customer.verified    = true
               customer.verified_by = 'invite_token'
               customer.save
 
-              # The migration 015 columns move with the status: the invite
-              # link is mailbox proof for this address
-              # (Auth::AccountEmailVerification).
+              # The migration 015 columns move with the status. They record
+              # mailbox proof only, so for an invite signup they stay
+              # cleared (Auth::AccountEmailVerification.values).
               opened = { account_status_column => account_open_status_value }
               if Auth::AccountEmailVerification.columns?(db)
                 opened.merge!(Auth::AccountEmailVerification.values(verified: true, verified_by: 'invite_token'))

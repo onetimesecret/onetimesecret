@@ -247,6 +247,17 @@ module Rack
       def userinfo_carriers_field_name
         "#{result_field_name}.userinfo_carriers"
       end
+
+      # Env key set to true when RFC 7239 Forwarded names a `host=` that
+      # could not be read as a valid host: Rack rejected the header (it
+      # returns an empty hash on malformed input), or the value is no
+      # valid domain name. Absent otherwise. The admin-surface provenance
+      # rule treats it as a disagreeing assertion, never as "no host".
+      #
+      # @return [String]
+      def rfc7239_unreadable_field_name
+        "#{result_field_name}.rfc7239_unreadable"
+      end
     end
 
     # Initializes the middleware with the application and logging options.
@@ -389,6 +400,9 @@ module Rack
       # decision, not this one's.
       rfc7239_host                            = self.class.rfc7239_host(env['HTTP_FORWARDED'])
       env[self.class.rfc7239_host_field_name] = rfc7239_host if rfc7239_host
+      if rfc7239_host.nil? && self.class.rfc7239_names_host?(env['HTTP_FORWARDED'])
+        env[self.class.rfc7239_unreadable_field_name] = true
+      end
 
       # Same for the carriers dropped from the precedence list in #4384.
       unselected                                  = self.class.unselected_hosts(env)
@@ -595,6 +609,20 @@ module Rack
         return nil if host.nil? || !valid_domain_name?(host)
 
         host
+      end
+
+      # Whether a Forwarded value carries a `host` parameter at all, by
+      # token, without reading its value: a parameter name at the start of
+      # the header or after a `;` or `,` separator. Used only to tell "no
+      # host asserted" apart from "a host asserted that could not be read".
+      RFC7239_HOST_PARAM = /(?:\A|[;,])\s*host\s*=/i
+
+      # @param value_unsafe [String, nil] Raw Forwarded header value
+      # @return [Boolean]
+      def rfc7239_names_host?(value_unsafe)
+        return false if value_unsafe.nil?
+
+        RFC7239_HOST_PARAM.match?(value_unsafe.to_s)
       end
 
       # The first `host=` parameter of an RFC 7239 Forwarded value as Rack

@@ -94,6 +94,28 @@ RSpec.describe ColonelAPI::Logic::Colonel::GetDlqMessage do
     )
   end
 
+  it 'replaces the body of a raw auth mail and keeps the envelope' do
+    reset = {
+      'raw' => true,
+      'email' => {
+        'to' => ['someone@example.com'], 'from' => 'noreply@example.com', 'subject' => 'Reset your password',
+        'body' => 'Reset: https://example.com/reset-password/abc123secretkey',
+      },
+    }
+    allow(show).to receive(:call).and_return(
+      Onetime::Operations::Dlq::Show::Result.new(
+        found: true, empty: false, message: detail.merge(payload: reset), scanned: 1, truncated: false,
+      ),
+    )
+
+    data  = processed
+    email = data[:details][:message][:payload]['email']
+
+    expect(email).to include('to' => ['someone@example.com'], 'subject' => 'Reset your password')
+    expect(email['body']).to eq('[redacted: auth mail body, 57 characters]')
+    expect(data.to_s).not_to include('abc123secretkey')
+  end
+
   it 'records ONE access observation on a hit, never the payload' do
     processed
 

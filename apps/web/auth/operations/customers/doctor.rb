@@ -86,8 +86,8 @@ module Auth
 
         # Every verified_by provenance tag the codebase writes, with the
         # writer for each. Which of these count as MAILBOX proof is decided by
-        # Onetime::Customer::MAILBOX_VERIFIED_BY (email, invite_token,
-        # cli_provision, colonel_admin); the rest record a weaker fact.
+        # Onetime::Customer::MAILBOX_VERIFIED_BY (email, cli_provision,
+        # colonel_admin); the rest record a weaker fact.
         #   email          - secret reveal by owner (apps/api/v2/logic/secrets/
         #                    {show,reveal}_secret.rb) and Rodauth verify_account
         #                    (apps/web/auth/config/hooks/account.rb)
@@ -1315,6 +1315,22 @@ module Auth
                              'writes nothing, so re-stamp a Customer that already reads mailbox-verified ' \
                              'with unverify, then verify. The Customer mirror is authoritative until the ' \
                              'N+1 binary',
+            )
+          end
+
+          # An invite signup from before v0.27: its row was stamped while
+          # 'invite_token' still counted as mailbox proof. The Customer is
+          # right that it no longer does (the inviter holds the token too;
+          # OTS-AUTHZ-invite-token-holder-mints-verified-account), so the row
+          # is stale, not the Customer.
+          if @customer.verified_by.to_s == 'invite_token' && account[:email_verified_by].to_s == 'invite_token'
+            return issue.merge(
+              severity: :low,
+              message: "#{state}; invite signup stamped before invite_token stopped counting as mailbox proof)",
+              repair_action: 'Not a failed write, and no action is needed for sign-in: the Customer mirror is ' \
+                             'authoritative until the N+1 binary, and the row\'s proof columns are stale. To give ' \
+                             'the account mailbox proof, confirm the address with its owner and run ' \
+                             '`bin/ots customers verify EMAIL`',
             )
           end
 

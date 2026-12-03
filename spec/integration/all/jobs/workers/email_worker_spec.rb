@@ -342,6 +342,30 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
         expect(Onetime::Mail).not_to have_received(:deliver_raw)
       end
 
+      # OTS-LOGIC-worker-crash-after-claim-drops-message: the claim is a short
+      # lease while delivery is in flight, so a worker killed mid-delivery
+      # does not suppress the broker's redelivery for an hour.
+      it 'holds only the processing lease while delivery is in flight' do
+        lease_ttl = nil
+        allow(Onetime::Mail).to receive(:deliver) do |*|
+          lease_ttl = Familia.dbclient.ttl("job:processed:#{message_id}")
+          nil
+        end
+
+        worker.work_with_params(message, delivery_info, metadata)
+
+        expect(lease_ttl).to be_between(1, Onetime::Jobs::QueueConfig::PROCESSING_LEASE_TTL)
+        expect(Familia.dbclient.ttl("job:processed:#{message_id}"))
+          .to be > Onetime::Jobs::QueueConfig::PROCESSING_LEASE_TTL
+      end
+
+      it 'releases the claim and re-raises when a shutdown signal interrupts delivery' do
+        allow(Onetime::Mail).to receive(:deliver).and_raise(Interrupt)
+
+        expect { worker.work_with_params(message, delivery_info, metadata) }.to raise_error(Interrupt)
+        expect(Familia.dbclient.exists?("job:processed:#{message_id}")).to be_falsy
+      end
+
       it 'creates Redis idempotency key after successful delivery' do
         worker.work_with_params(message, delivery_info, metadata)
 

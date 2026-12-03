@@ -304,6 +304,32 @@ RSpec.describe 'MembershipMaterializedEntitlements', billing: true do
   # Section 5: Operator grants/revokes
   # ---------------------------------------------------------------------------
 
+  # OTS-LOGIC-entitlement-revoke-silent-noop: an override on a membership
+  # that was never materialized must change what #entitlements answers.
+  describe 'overrides on a never-materialized membership' do
+    before do
+      membership.role = 'member'
+      %w[create_secrets api_access custom_branding].each { |ent| membership.org_entitlements.add(ent) }
+    end
+
+    it 'honors a revoke of a role entitlement' do
+      expect(membership.entitlements_materialized?).to be false
+      expect(membership.can?('api_access')).to be true
+
+      membership.revoke_entitlement('api_access')
+
+      expect(membership.entitlements_materialized?).to be false
+      expect(membership.can?('api_access')).to be false
+      expect(membership.can?('create_secrets')).to be true
+    end
+
+    it 'honors a grant beyond the role template' do
+      membership.grant_entitlement('manage_members')
+
+      expect(membership.can?('manage_members')).to be true
+    end
+  end
+
   describe '#grant_entitlement' do
     before do
       membership.entitlements_plan.add('create_secrets')

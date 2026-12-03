@@ -289,6 +289,29 @@ RSpec.describe OrganizationAPI::Logic::Invitations::CreateInvitation do
       it 'does not raise any error' do
         expect { logic.raise_concerns }.not_to raise_error
       end
+
+      it "charges the inviter's per-customer budget last" do
+        allow(logic).to receive(:enforce_invitation_create_rate_limit!)
+
+        logic.raise_concerns
+
+        expect(logic).to have_received(:enforce_invitation_create_rate_limit!).with('ext-cust-owner')
+      end
+
+      it 'does not charge a refused invitation' do
+        allow(Onetime::OrganizationMembership).to receive(:find_pending_by_email).and_return(double('pending'))
+        allow(logic).to receive(:enforce_invitation_create_rate_limit!)
+
+        expect { logic.raise_concerns }.to raise_error(Onetime::FormError)
+        expect(logic).not_to have_received(:enforce_invitation_create_rate_limit!)
+      end
+
+      it 'refuses once the inviter is locked out' do
+        allow(logic).to receive(:enforce_invitation_create_rate_limit!)
+          .and_raise(Onetime::LimitExceeded.new('Too many invitations sent. Please try again later.'))
+
+        expect { logic.raise_concerns }.to raise_error(Onetime::LimitExceeded)
+      end
     end
 
     context 'with valid params and admin permission' do

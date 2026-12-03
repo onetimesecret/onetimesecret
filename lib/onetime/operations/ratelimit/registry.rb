@@ -97,6 +97,13 @@ module Onetime
             keys: ['create_account:attempts:ip:%s', 'create_account:locked:ip:%s'],
             dbclient: -> { Onetime::Customer.dbclient },
           },
+          # Failed full-mode sign-ins from one masked client IP, across
+          # every account (LoginSourceRateLimiter). Customer shard.
+          'login_source_ip' => {
+            subject: 'masked client IP (/24 IPv4, /48 IPv6)',
+            keys: ['login_source:attempts:ip:%s', 'login_source:locked:ip:%s'],
+            dbclient: -> { Onetime::Customer.dbclient },
+          },
           # Colonel step-up (sudo) attempts (#4327), keyed on the acting
           # colonel's PUBLIC external id — never an objid, never a session id
           # (Rack aliases SessionId#to_s to the live bearer cookie). Customer
@@ -176,6 +183,27 @@ module Onetime
           'sender_test_email' => {
             subject: 'customer external id (extid)',
             keys: ['sender_test_email:attempts:%s', 'sender_test_email:locked:%s'],
+            dbclient: -> { Onetime::Customer.dbclient },
+          },
+          # DomainVerifyRateLimiter, keyed on the acting customer's PUBLIC external
+          # id. Customer shard, matching PerCustomerRateLimit.redis.
+          'domain_verify' => {
+            subject: 'customer external id (extid)',
+            keys: ['domain_verify:attempts:%s', 'domain_verify:locked:%s'],
+            dbclient: -> { Onetime::Customer.dbclient },
+          },
+          # InvitationCreateRateLimiter, keyed on the acting customer's PUBLIC external
+          # id. Customer shard, matching PerCustomerRateLimit.redis.
+          'invitation_create' => {
+            subject: 'customer external id (extid)',
+            keys: ['invitation_create:attempts:%s', 'invitation_create:locked:%s'],
+            dbclient: -> { Onetime::Customer.dbclient },
+          },
+          # OrganizationDeleteRateLimiter, keyed on the acting customer's PUBLIC external
+          # id. Customer shard, matching PerCustomerRateLimit.redis.
+          'organization_delete' => {
+            subject: 'customer external id (extid)',
+            keys: ['organization_delete:attempts:%s', 'organization_delete:locked:%s'],
             dbclient: -> { Onetime::Customer.dbclient },
           },
         }.freeze

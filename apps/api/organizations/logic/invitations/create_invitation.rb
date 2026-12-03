@@ -2,6 +2,8 @@
 #
 # frozen_string_literal: true
 
+require 'onetime/security/invitation_create_rate_limiter'
+
 module OrganizationAPI::Logic
   module Invitations
     # Create an invitation to join an organization
@@ -14,6 +16,8 @@ module OrganizationAPI::Logic
     #   - role (optional): Role to assign ('member' or 'admin', default: 'member')
     #
     class CreateInvitation < OrganizationAPI::Logic::Base
+      include Onetime::Security::InvitationCreateRateLimiter
+
       # Maps an invitee's role to the role-specific plan limit resource.
       # The aggregate `total_members_per_org` count is checked separately.
       ROLE_LIMIT_RESOURCES = {
@@ -80,6 +84,9 @@ module OrganizationAPI::Logic
 
         # Log-only: records member counts against the plan values.
         note_member_counts
+
+        # Every invitation is an email to an address the caller chooses.
+        enforce_invitation_create_rate_limit!(cust.extid)
       end
 
       def process

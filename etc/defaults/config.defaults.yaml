@@ -456,6 +456,22 @@ site:
       window: <%= ENV['CREATE_ACCOUNT_RATE_LIMIT_WINDOW'] || 3600 %>  # Since v0.26.3
       # Lockout duration in seconds once the cap is hit (1 hour).
       lockout: <%= ENV['CREATE_ACCOUNT_RATE_LIMIT_LOCKOUT'] || 3600 %>  # Since v0.26.3
+    # Full mode: per-source cap on failed sign-ins across every account
+    # (wrong password, unknown login, failed WebAuthn second factor). The
+    # account lockout bounds guesses per account; this bounds one masked
+    # client IP spraying many accounts. Private, loopback and no-client-IP
+    # subjects are never throttled (they would be shared by every visitor
+    # behind an undeclared proxy). Enabled by default; set
+    # LOGIN_SOURCE_RATE_LIMIT_ENABLED=false to opt out. See
+    # lib/onetime/security/login_source_rate_limiter.rb.
+    login_source_rate_limit:
+      enabled: <%= ENV['LOGIN_SOURCE_RATE_LIMIT_ENABLED'] != 'false' %>  # Since unreleased
+      # Failed sign-ins permitted per window from one masked client IP (/24).
+      max_failures_per_ip: <%= ENV['LOGIN_SOURCE_RATE_LIMIT_MAX_FAILURES_PER_IP'] || 100 %>  # Since unreleased
+      # Counting window in seconds (15 minutes).
+      window: <%= ENV['LOGIN_SOURCE_RATE_LIMIT_WINDOW'] || 900 %>  # Since unreleased
+      # Lockout duration in seconds once the cap is hit (15 minutes).
+      lockout: <%= ENV['LOGIN_SOURCE_RATE_LIMIT_LOCKOUT'] || 900 %>  # Since unreleased
   # Links to documentation. For onetimesecret.com, this is
   # docs.onetimesecret.com.
   support:
@@ -1399,6 +1415,39 @@ features:
       window: <%= ENV['SENDER_TEST_EMAIL_RATE_LIMIT_WINDOW'] || 3600 %>  # Since v0.26.17
       # Lockout duration in seconds once the cap is hit (1 hour).
       lockout: <%= ENV['SENDER_TEST_EMAIL_RATE_LIMIT_LOCKOUT'] || 3600 %>  # Since v0.26.17
+    # Per-customer cap, kind `domain_verify`. Enabled by default; set
+    # DOMAIN_VERIFY_RATE_LIMIT_ENABLED=false to opt out. See
+    # lib/onetime/security/domain_verify_rate_limiter.rb.
+    domain_verify_rate_limit:
+      enabled: <%= ENV['DOMAIN_VERIFY_RATE_LIMIT_ENABLED'] != 'false' %>  # Since unreleased
+      # Checks permitted per window for one customer, across all their domains.
+      max_per_customer: <%= ENV['DOMAIN_VERIFY_RATE_LIMIT_MAX_PER_CUSTOMER'] || 60 %>  # Since unreleased
+      # Counting window in seconds.
+      window: <%= ENV['DOMAIN_VERIFY_RATE_LIMIT_WINDOW'] || 3600 %>  # Since unreleased
+      # Lockout duration in seconds once the cap is hit.
+      lockout: <%= ENV['DOMAIN_VERIFY_RATE_LIMIT_LOCKOUT'] || 900 %>  # Since unreleased
+    # Per-customer cap, kind `invitation_create`. Enabled by default; set
+    # INVITATION_CREATE_RATE_LIMIT_ENABLED=false to opt out. See
+    # lib/onetime/security/invitation_create_rate_limiter.rb.
+    invitation_create_rate_limit:
+      enabled: <%= ENV['INVITATION_CREATE_RATE_LIMIT_ENABLED'] != 'false' %>  # Since unreleased
+      # Invitations (new or resent) permitted per window for one customer, across all organizations.
+      max_per_customer: <%= ENV['INVITATION_CREATE_RATE_LIMIT_MAX_PER_CUSTOMER'] || 50 %>  # Since unreleased
+      # Counting window in seconds.
+      window: <%= ENV['INVITATION_CREATE_RATE_LIMIT_WINDOW'] || 3600 %>  # Since unreleased
+      # Lockout duration in seconds once the cap is hit.
+      lockout: <%= ENV['INVITATION_CREATE_RATE_LIMIT_LOCKOUT'] || 3600 %>  # Since unreleased
+    # Per-customer cap, kind `organization_delete`. Enabled by default; set
+    # ORGANIZATION_DELETE_RATE_LIMIT_ENABLED=false to opt out. See
+    # lib/onetime/security/organization_delete_rate_limiter.rb.
+    organization_delete_rate_limit:
+      enabled: <%= ENV['ORGANIZATION_DELETE_RATE_LIMIT_ENABLED'] != 'false' %>  # Since unreleased
+      # Delete attempts permitted per window for one customer.
+      max_per_customer: <%= ENV['ORGANIZATION_DELETE_RATE_LIMIT_MAX_PER_CUSTOMER'] || 10 %>  # Since unreleased
+      # Counting window in seconds.
+      window: <%= ENV['ORGANIZATION_DELETE_RATE_LIMIT_WINDOW'] || 3600 %>  # Since unreleased
+      # Lockout duration in seconds once the cap is hit.
+      lockout: <%= ENV['ORGANIZATION_DELETE_RATE_LIMIT_LOCKOUT'] || 3600 %>  # Since unreleased
   # Secret Activity Trail (collection)
   # The data-existence axis of the org secret-activity trail: whether events
   # are recorded at all (GDPR data minimization). UI + list API exposure is

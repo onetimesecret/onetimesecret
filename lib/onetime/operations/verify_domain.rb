@@ -545,6 +545,14 @@ module Onetime
       # @param window [ConfirmationWindow]
       # @return [Boolean] Whether changes were saved
       def persist_changes(domain, dns_result, status_result, window)
+        # The checks before this call can take seconds (upstream calls) and a
+        # bulk run minutes. A domain removed or moved to another organization
+        # in the meantime must not be written back by this copy. Checked here,
+        # before ownership_verified! (a fast writer that writes at once), and
+        # again just before the save. That narrows the race to the gap after
+        # the last check; it does not close it.
+        return skip_orphaned_write(domain) unless domain.still_stored_for_org?
+
         if (dns_result[:data] || dns_result[:mode]) && !dns_result[:validated].nil? &&
            !override_held?(domain, dns_result)
           domain.ownership_verified! dns_result[:validated]
@@ -577,6 +585,8 @@ module Onetime
 
         domain.updated = OT.now.to_i
         current_strategy!(domain)
+        return skip_orphaned_write(domain) unless domain.still_stored_for_org?
+
         domain.save
 
         true
@@ -584,6 +594,13 @@ module Onetime
         logger.error 'Failed to persist changes',
           domain: domain.display_domain,
           error: ex.message
+        false
+      end
+
+      # @return [false]
+      def skip_orphaned_write(domain)
+        logger.warn 'Domain removed or moved during verification; result not saved',
+          domain: domain.display_domain
         false
       end
 

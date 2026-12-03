@@ -75,7 +75,7 @@ module Auth
     # the Customer mirror (`verified`, `verified_by`, `verification_hold`),
     # and not every `verified` stamp there is mailbox proof:
     # `Onetime::Customer::MAILBOX_VERIFIED_BY` lists the provenances that are
-    # (a followed link, an invite token, an operator), and
+    # (a followed link, an operator), and
     # `Customer#mailbox_verified?` reads it. The copy is conservative:
     #
     #   Rodauth status VERIFIED, Customer#mailbox_verified?, and the Customer's

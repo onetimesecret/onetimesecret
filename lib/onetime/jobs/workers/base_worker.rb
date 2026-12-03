@@ -262,10 +262,11 @@ module Onetime
           # Idempotency check.
           # Returns true if this call successfully claimed the message
           # Returns false if already claimed by another worker
-          def claim_for_processing(msg_id)
+          #
+          # @param ttl [Integer] claim lifetime in seconds
+          def claim_for_processing(msg_id, ttl: Onetime::Jobs::QueueConfig::IDEMPOTENCY_TTL)
             return false unless msg_id
 
-            ttl = Onetime::Jobs::QueueConfig::IDEMPOTENCY_TTL
             # Familia.dbclient.set returns true if SET NX succeeded, false if key existed
             Familia.dbclient.set(Onetime::Jobs::QueueConfig.processing_claim_key(msg_id), '1', nx: true, ex: ttl)
           end

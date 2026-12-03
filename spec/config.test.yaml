@@ -6,7 +6,7 @@ site:
   ssl: true
   # Hardcoded secret for test environment - must not use ENV vars
   # to ensure consistent behavior across CI and local development
-  secret: 'SuP0r_53cRU7_t3st_0nly'
+  secret: 'SuP0r_53cRU7_t3st_0nly_m1n_32_ch4rs'
   # Session configuration for tests
   # secure: false is required for Rack::Test which uses HTTP (not HTTPS)
   #
@@ -112,6 +112,10 @@ site:
     # create_account_rate_limiter.rb.
     create_account_rate_limit:
       enabled: false
+    # Disabled under test so suites with many failed sign-ins from one
+    # address are not throttled; the limiter spec enables it in-process.
+    login_source_rate_limit:
+      enabled: false
   admin:
     # Disabled under test so the colonel spec + tryout suites (which hit many
     # destructive endpoints from one process, as one actor) are not gated; the
@@ -210,6 +214,14 @@ features:
     # sends as one owner); the limiter tryout enables it in-process. See
     # lib/onetime/security/sender_test_email_rate_limiter.rb.
     sender_test_email_rate_limit:
+      enabled: false
+    # Disabled under test for the same reason; each limiter's spec enables
+    # it in-process.
+    domain_verify_rate_limit:
+      enabled: false
+    invitation_create_rate_limit:
+      enabled: false
+    organization_delete_rate_limit:
       enabled: false
 
 redis:

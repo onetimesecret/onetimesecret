@@ -131,6 +131,18 @@ module Onetime
     #   stripe_payment - a card was charged; the billing address was typed.
     #   autoverify     - the deployment skips verification entirely.
     #   legacy         - verified before provenance was recorded; unknown how.
+    #   invite_token   - the invitee followed the emailed invitation link,
+    #                    but the inviter holds the same token (the
+    #                    invitations API returns it to manage the invite),
+    #                    so anyone with manage_members could sign up as the
+    #                    invited address without its mailbox
+    #                    (OTS-AUTHZ-invite-token-holder-mints-verified-
+    #                    account). The account opens verified; authority
+    #                    that needs mailbox proof waits for an emailed link
+    #                    (password reset, a verification secret) or an
+    #                    operator. Same rule as an IdP-asserted address
+    #                    (ADR-051 decision 6); OIDC email_verified already
+    #                    excluded it (OIDC_EMAIL_VERIFIED_BY).
     #
     # Consumers that mean "this person controls the mailbox" (system roles,
     # verification-secret display, pending-federation claims, signup resend
@@ -138,7 +150,7 @@ module Onetime
     # Consumers that only mean "the account is open" keep calling account_verified?.
     # VERIFIED_BY_VALUES above enumerates every provenance writer; keep the
     # two lists in step when adding one.
-    MAILBOX_VERIFIED_BY = %w[email invite_token colonel_admin cli_provision].freeze
+    MAILBOX_VERIFIED_BY = %w[email colonel_admin cli_provision].freeze
 
     require_relative 'customer/features'
 
