@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'onetime/utils/client_ip'
+require 'onetime/security/login_source_rate_limiter'
 
 # The shared emit-if-colonel guard behind the colonel.signin_failed security
 # event (#4339), used by after_login_failure below. Required explicitly
@@ -50,6 +51,31 @@ module Auth::Config::Hooks
       # across hook files. billing.rb's capture_plan_selection was moved here
       # after the hook-collision bug (#3275).
       #
+      #
+      # Hook: Before Login Route / After No Matching Login
+      #
+      # Per-source cap on failed sign-ins across every account
+      # (Onetime::Security::LoginSourceRateLimiter). The account-scoped
+      # lockout feature bounds guesses per account only; this bounds one
+      # source spraying many accounts. A locked source gets 429 before the
+      # login is looked up; every failure (unknown login here, wrong password
+      # in after_login_failure, a failed WebAuthn assertion in webauthn.rb)
+      # is counted.
+      #
+      auth.before_login_route do
+        if request.post?
+          Onetime::Security::LoginSourceRateLimiter.check_login_source_rate_limit!(
+            Onetime::Utils::ClientIp.from_request(request),
+          )
+        end
+      end
+
+      auth.after_no_matching_login do
+        Onetime::Security::LoginSourceRateLimiter.record_login_source_failure!(
+          Onetime::Utils::ClientIp.from_request(request),
+        )
+      end
+
       auth.before_login_attempt do
         # Billing: capture plan selection from query params before validation.
         # Method defined by Billing.configure via auth_class_eval; no-op if billing disabled.
@@ -558,6 +584,10 @@ module Auth::Config::Hooks
         # other anonymous telemetry. Budget separation is the control here —
         # see the WRITE-FREQUENCY INVARIANT on Onetime::ColonelAuditEvent.
         Onetime::ColonelSigninFailure.record(auth_mode: 'full', login: email)
+
+        Onetime::Security::LoginSourceRateLimiter.record_login_source_failure!(
+          Onetime::Utils::ClientIp.from_request(request),
+        )
       end
     end
   end

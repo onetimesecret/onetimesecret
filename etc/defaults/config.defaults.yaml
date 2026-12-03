@@ -456,6 +456,22 @@ site:
       window: <%= ENV['CREATE_ACCOUNT_RATE_LIMIT_WINDOW'] || 3600 %>  # Since v0.26.3
       # Lockout duration in seconds once the cap is hit (1 hour).
       lockout: <%= ENV['CREATE_ACCOUNT_RATE_LIMIT_LOCKOUT'] || 3600 %>  # Since v0.26.3
+    # Full mode: per-source cap on failed sign-ins across every account
+    # (wrong password, unknown login, failed WebAuthn second factor). The
+    # account lockout bounds guesses per account; this bounds one masked
+    # client IP spraying many accounts. Private, loopback and no-client-IP
+    # subjects are never throttled (they would be shared by every visitor
+    # behind an undeclared proxy). Enabled by default; set
+    # LOGIN_SOURCE_RATE_LIMIT_ENABLED=false to opt out. See
+    # lib/onetime/security/login_source_rate_limiter.rb.
+    login_source_rate_limit:
+      enabled: <%= ENV['LOGIN_SOURCE_RATE_LIMIT_ENABLED'] != 'false' %>  # Since unreleased
+      # Failed sign-ins permitted per window from one masked client IP (/24).
+      max_failures_per_ip: <%= ENV['LOGIN_SOURCE_RATE_LIMIT_MAX_FAILURES_PER_IP'] || 100 %>  # Since unreleased
+      # Counting window in seconds (15 minutes).
+      window: <%= ENV['LOGIN_SOURCE_RATE_LIMIT_WINDOW'] || 900 %>  # Since unreleased
+      # Lockout duration in seconds once the cap is hit (15 minutes).
+      lockout: <%= ENV['LOGIN_SOURCE_RATE_LIMIT_LOCKOUT'] || 900 %>  # Since unreleased
   # Links to documentation. For onetimesecret.com, this is
   # docs.onetimesecret.com.
   support:

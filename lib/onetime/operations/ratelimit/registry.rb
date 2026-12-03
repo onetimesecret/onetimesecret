@@ -97,6 +97,13 @@ module Onetime
             keys: ['create_account:attempts:ip:%s', 'create_account:locked:ip:%s'],
             dbclient: -> { Onetime::Customer.dbclient },
           },
+          # Failed full-mode sign-ins from one masked client IP, across
+          # every account (LoginSourceRateLimiter). Customer shard.
+          'login_source_ip' => {
+            subject: 'masked client IP (/24 IPv4, /48 IPv6)',
+            keys: ['login_source:attempts:ip:%s', 'login_source:locked:ip:%s'],
+            dbclient: -> { Onetime::Customer.dbclient },
+          },
           # Colonel step-up (sudo) attempts (#4327), keyed on the acting
           # colonel's PUBLIC external id — never an objid, never a session id
           # (Rack aliases SessionId#to_s to the live bearer cookie). Customer

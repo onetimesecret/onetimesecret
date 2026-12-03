@@ -2,6 +2,9 @@
 #
 # frozen_string_literal: true
 
+require 'onetime/utils/client_ip'
+require 'onetime/security/login_source_rate_limiter'
+
 #
 # ==============================================================================
 # USER JOURNEY: WEBAUTHN AUTHENTICATION (BIOMETRIC/SECURITY KEY)
@@ -230,6 +233,18 @@ module Auth::Config::Hooks
       # - Much faster than password entry
       # - No typing required, works on mobile and desktop
       #
+      # A source locked out for failed sign-ins (LoginSourceRateLimiter) is
+      # refused on the passkey route too, so it cannot switch routes. WebAuthn
+      # login failures are not counted: an assertion cannot be guessed, and
+      # Rodauth has no failure hook on that route.
+      auth.before_webauthn_login_route do
+        if request.post?
+          Onetime::Security::LoginSourceRateLimiter.check_login_source_rate_limit!(
+            Onetime::Utils::ClientIp.from_request(request),
+          )
+        end
+      end
+
       auth.before_webauthn_auth do
         Onetime.get_logger('Auth::WebAuthn').debug 'Processing WebAuthn authentication',
           account_id: account[:id]
@@ -284,8 +299,11 @@ module Auth::Config::Hooks
           account_id: account[:id],
           email: account[:email]
 
-        # Failure logged for security monitoring
-        # Consider rate limiting or account alerts after repeated failures
+        # Counted against the source's failed sign-in budget, like a wrong
+        # password (LoginSourceRateLimiter).
+        Onetime::Security::LoginSourceRateLimiter.record_login_source_failure!(
+          Onetime::Utils::ClientIp.from_request(request),
+        )
       end
 
       # ========================================================================

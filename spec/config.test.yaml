@@ -112,6 +112,10 @@ site:
     # create_account_rate_limiter.rb.
     create_account_rate_limit:
       enabled: false
+    # Disabled under test so suites with many failed sign-ins from one
+    # address are not throttled; the limiter spec enables it in-process.
+    login_source_rate_limit:
+      enabled: false
   admin:
     # Disabled under test so the colonel spec + tryout suites (which hit many
     # destructive endpoints from one process, as one actor) are not gated; the
