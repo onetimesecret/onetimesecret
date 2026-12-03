@@ -245,6 +245,50 @@ module Auth::Config::Hooks
         end
       end
 
+      # ========================================================================
+      # Passwordless login requires user verification
+      # ========================================================================
+      #
+      # A passkey that signs in WITHOUT a password must prove both factors
+      # itself: possession of the key AND the user's PIN or biometric (the
+      # UV flag in the signed authenticator data). A security key with no
+      # PIN reports UV=0: it is a single possession factor, and it is often
+      # the very key a user registered as the SECOND factor behind their
+      # password. Accepting it here let that key alone replace password +
+      # key. NIST SP 800-63B treats a non-verifying cryptographic device as
+      # single-factor; WebAuthn Level 3 calls passwordless without UV a
+      # single-factor login.
+      #
+      # So a webauthn-login assertion whose signature verified but whose
+      # authenticator did not verify the user is refused with 401. The user
+      # signs in with their password and uses the same key as the second
+      # factor (webauthn-auth, where UV is not required). Platform passkeys
+      # (Touch ID, Face ID, Windows Hello, synced passkeys) always verify,
+      # and a FIDO2 key with a PIN set prompts for it under 'preferred'.
+      #
+      # The check sits on the credential parse rather than a hook because
+      # before_webauthn_login receives no credential. It only applies on the
+      # webauthn_login route; the MFA route (webauthn_auth) is unchanged.
+      # rubocop:disable Lint/NestedMethodDefinition -- auth_class_eval evaluates in Auth class context
+      auth.auth_class_eval do
+        def webauthn_auth_credential_from_form_submission
+          credential = super
+          if current_route == :webauthn_login && !credential.response.authenticator_data.user_verified?
+            Onetime.get_logger('Auth::WebAuthn').info 'Passwordless login refused: authenticator did not verify the user',
+              account_id: account && account[:id]
+            throw_error_reason(
+              :webauthn_user_verification_required,
+              invalid_key_error_status,
+              webauthn_auth_param,
+              'This security key did not verify you with a PIN or biometric. ' \
+              'Sign in with your password, then use the key as your second factor.',
+            )
+          end
+          credential
+        end
+      end
+      # rubocop:enable Lint/NestedMethodDefinition
+
       auth.before_webauthn_auth do
         Onetime.get_logger('Auth::WebAuthn').debug 'Processing WebAuthn authentication',
           account_id: account[:id]

@@ -82,7 +82,8 @@ RSpec.describe Auth::CredentialFailureCode do
     end
 
     it 'stashes invalid_credentials for a rejected second factor or passkey' do
-      %i[invalid_otp_auth_code invalid_recovery_code invalid_webauthn_auth_param].each do |reason|
+      %i[invalid_otp_auth_code invalid_recovery_code invalid_webauthn_auth_param
+         webauthn_user_verification_required].each do |reason|
         expect(described_class.record(env_with(nil), reason)).to eq(reason && :invalid_credentials)
       end
     end

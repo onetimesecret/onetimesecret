@@ -76,6 +76,11 @@ module Auth
       # the reason for a malformed assertion too, but answers that with
       # `invalid_field_error_status` (422), which the middleware leaves alone.
       invalid_webauthn_auth_param: :invalid_credentials,
+      # A passwordless passkey login whose authenticator did not verify the
+      # user (no PIN or biometric; hooks/webauthn.rb). The signature was
+      # valid, but the key alone is one factor, so it is a rejected
+      # credential for this route (401).
+      webauthn_user_verification_required: :invalid_credentials,
       # 403s. Rodauth already tells these apart from a wrong password by
       # message, so a matching code is no new disclosure.
       account_locked_out: :account_locked,

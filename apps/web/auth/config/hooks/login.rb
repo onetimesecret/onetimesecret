@@ -271,11 +271,12 @@ module Auth::Config::Hooks
         # two_factor_partially_authenticated? after a passkey login, and
         # Rodauth-internal routes (change-password, webauthn-setup, ...) wall it
         # behind a second factor it may be unable to complete — webauthn-auth
-        # rejects re-use of the login type. This mirrors what Rodauth itself does
-        # natively when webauthn_login_user_verification_additional_factor? is on
-        # and the authenticator reported user verification (same auth type
-        # string, same session keys); we extend it to the non-UV residual case
-        # deliberately: possession + local gesture is the accepted bar.
+        # rejects re-use of the login type. Rodauth does this natively when
+        # webauthn_login_user_verification_additional_factor? is on and the
+        # authenticator reported user verification (same auth type string, same
+        # session keys). A non-verifying assertion never reaches this hook:
+        # hooks/webauthn.rb refuses it on webauthn-login, so this branch is the
+        # backstop for a session where the native step did not run.
         if webauthn_first_factor && !two_factor_authenticated? && uses_two_factor_authentication?
           two_factor_update_session('webauthn-verification')
         end
