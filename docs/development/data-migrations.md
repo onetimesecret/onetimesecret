@@ -219,6 +219,14 @@ the reference example. Follow it for new commands.
    run it with `--run`. Do the same for `backfill-stripe-email-hash` in
    every region that owns Stripe customers. Resolve reported errors before
    recording the UTC completion time.
+
+   `backfill-email-hash --run` moves a workspace with a federated plan to
+   the free plan, sets its subscription status to `canceled` and clears
+   its federated status when its stored hash differs from the new one,
+   which every hash an earlier release wrote does, or when it has no sole
+   active owner with mailbox proof. The preview counts these workspaces
+   with the other updates under "Would reconcile". Nothing in this
+   procedure restores them.
 3. In Stripe Events, list **all** `customer.subscription.deleted` events
    between those timestamps (inclusive), including successful deliveries.
    Save their subscription IDs before Stripe's event retention expires.
