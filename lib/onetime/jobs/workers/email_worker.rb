@@ -192,6 +192,7 @@ module Onetime
             # it republishes: a message rejected from here on can be sent a
             # second time by a replay (see release_claim).
             invocation.claim_held = false
+            extend_claim_to_idempotency_ttl(invocation.message_id)
 
             outcome, reason = delivery_outcome(result)
             if outcome == 'sent'
@@ -270,6 +271,13 @@ module Onetime
           # Catch non-StandardError exceptions (SignalException, SystemExit, etc.)
           # that would otherwise escape without logging
           log_error 'Fatal exception in email worker (non-StandardError)', ex
+          # A shutdown signal mid-delivery: let the broker's redelivery run
+          # the message again instead of acking it as a duplicate. Before
+          # delivery returned the mail may or may not have gone out; a
+          # second send beats a lost password-reset or verification link
+          # (OTS-LOGIC-worker-crash-after-claim-drops-message). After it
+          # returned, claim_held is false and this is a no-op.
+          release_claim(invocation) if invocation
           flush_logs
           raise # Re-raise to let Sneakers handle process-level exceptions
         end
@@ -282,7 +290,7 @@ module Onetime
         def claim_email(message_id)
           key = QueueConfig.processing_claim_key(message_id)
           loop do
-            return :claimed if claim_for_processing(message_id)
+            return :claimed if claim_for_processing(message_id, ttl: QueueConfig::PROCESSING_LEASE_TTL)
 
             # The key can change from cooldown to processing between reads.
             # Use one snapshot so a processing claim cannot extend a cooldown.
@@ -320,6 +328,17 @@ module Onetime
 
           invocation.claim_held = false
           true
+        end
+
+        # Delivery returned: turn the short processing lease into the full
+        # idempotency window, so a broker redelivery within the hour is
+        # still acked as a duplicate. Best-effort: on a datastore error the
+        # lease expires early and a late redelivery may send again.
+        def extend_claim_to_idempotency_ttl(message_id)
+          key = Onetime::Jobs::QueueConfig.processing_claim_key(message_id)
+          Familia.dbclient.expire(key, Onetime::Jobs::QueueConfig::IDEMPOTENCY_TTL)
+        rescue StandardError => ex
+          log_error "Idempotency claim not extended: #{ex.class}", message_id: message_id
         end
 
         def mailkube_cooldown_recorded?(key)
