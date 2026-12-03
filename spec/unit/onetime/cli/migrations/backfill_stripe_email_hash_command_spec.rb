@@ -283,6 +283,19 @@ RSpec.describe Onetime::CLI::BackfillEmailHashCommand do
     expect(stats).to include(updated: 1, errors: [])
   end
 
+  # data-migrations.md tells operators the preview counts a federated
+  # workspace that --run would move to the free plan under Updated, and that
+  # --verbose lists it as "Would reconcile". The preview must not revoke it.
+  it 'previews a federated workspace with a stale hash under Updated without revoking it' do
+    allow(org).to receive(:subscription_federated?).and_return(true)
+    expect(org).not_to receive(:planid=)
+    expect(org).not_to receive(:clear_federated_status!)
+    expect(org).not_to receive(:save)
+    expect { command.send(:process_organization, 'id', 0, 1, stats, true, true) }
+      .to output(/Would reconcile: org_test/).to_stdout
+    expect(stats).to include(updated: 1, errors: [])
+  end
+
   it 'persists a cleared stale local record when proof is unavailable' do
     allow(org).to receive(:federation_owner).and_return(nil)
     expect(org).to receive(:email_hash=).with(nil)
