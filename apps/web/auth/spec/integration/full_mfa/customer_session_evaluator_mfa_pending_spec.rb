@@ -170,6 +170,27 @@ RSpec.describe 'Auth router MFA-pending session gate', :full_auth_mode, type: :i
     expect(last_response.body).not_to include(email)
   end
 
+  # OTS-AUTH-mfa-incomplete-session-account-routes: once the 15-minute
+  # awaiting_mfa marker expires, the first-factor-only session must not reach
+  # the routes that gate on rodauth.logged_in? alone. The router destroys it.
+  it 'destroys a first-factor-only session whose MFA marker expired' do
+    sid = current_sid
+    Onetime::Session::Sidecar.delete(sid, 'awaiting_mfa')
+    rewrite_session_blob(sid) { |blob| blob.delete('awaiting_mfa') }
+
+    %w[/auth/account /auth/active-sessions /auth/identities /auth/webauthn-credentials].each do |path|
+      clear_body_headers
+      get path, {}, 'HTTP_ACCEPT' => 'application/json'
+      expect(last_response.status).to eq(401), "#{path}: #{last_response.body}"
+      expect(last_response.body).not_to include(email)
+    end
+    expect(session_key_for(sid)).to be_nil
+
+    # Nothing is left to complete: the second factor cannot promote it.
+    csrf_json_post('/auth/otp-auth', otp_code: ROTP::TOTP.new(@secret).now)
+    expect(last_response.status).not_to eq(200)
+  end
+
   def expect_session_expired_refusal
     expect(last_response.status).to eq(401), last_response.body
     expect(json_body).to include(

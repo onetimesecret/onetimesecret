@@ -237,6 +237,16 @@ module Auth
       MFA_PENDING_CUSTOM_ROUTES.fetch(request_method, []).include?(path)
     end
 
+    # Whether this Rodauth login presented one factor for an account that
+    # uses two (Rodauth's two_factor_partially_authenticated?). Only read for
+    # a session the evaluator answered :not_authenticated, i.e. without the
+    # awaiting_mfa marker of a live challenge.
+    def mfa_challenge_abandoned?
+      return false unless rodauth.respond_to?(:two_factor_partially_authenticated?)
+
+      rodauth.two_factor_partially_authenticated?
+    end
+
     # How the gate's :revoked branch answers `path`: the logout is answered
     # here, a route Rodauth serves without a login continues as anonymous,
     # everything else is refused.
@@ -558,6 +568,25 @@ module Auth
         # through Auth::CredentialFailureCode; the SSO-linking routes withdraw
         # it themselves, as their 401s are about a token.
         Onetime::Session::FailureCode.stash(env, auth_session_reason)
+
+        # An abandoned second-factor challenge. The awaiting_mfa marker is a
+        # short-lived sidecar field; once it expires, a session that presented
+        # only its first factor reads as :not_authenticated, like the autologin
+        # above, while still carrying Rodauth's account_id. The custom routes
+        # (account, active sessions, identities, passkeys) gate on
+        # rodauth.logged_in? alone, so that session would reach them. A Rodauth
+        # login whose account uses two factors but which has presented one is
+        # never a completed sign-in: destroy it and continue as anonymous.
+        if auth_session_reason == :not_authenticated && mfa_challenge_abandoned?
+          Auth::Logging.log_auth_event(
+            :mfa_challenge_expired,
+            level: :info,
+            path: r.path_info,
+            account_id: session['account_id'],
+            **inflight_session_state,
+          )
+          clear_gated_session
+        end
       when :identity_missing, :customer_not_found, :account_suspended, :stale_credentials,
            :admin_session_expired
         # A definitive rejection destroys the invalid session before dispatch.
