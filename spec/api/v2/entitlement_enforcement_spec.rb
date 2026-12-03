@@ -268,6 +268,39 @@ RSpec.describe 'API V2 Entitlement Enforcement', type: :integration, billing: tr
           logic.raise_concerns
         }.to raise_error(Onetime::EntitlementRequired)
       end
+
+      it 'loads no secrets before the entitlement check refuses' do
+        allow(Onetime::Secret).to receive(:load_multi)
+        logic = create_logic(logic_class, params: { 'identifiers' => 'abc123,def456' }, org: org)
+        logic.process_params
+
+        expect { logic.raise_concerns }.to raise_error(Onetime::EntitlementRequired)
+        expect(Onetime::Secret).not_to have_received(:load_multi)
+      end
+    end
+
+    context 'when organization has api_access' do
+      let(:org) { mock_organization(planid: 'identity_v1', entitlements: %w[api_access]) }
+
+      it 'refuses a batch over the cap without loading any secret' do
+        allow(Onetime::Secret).to receive(:load_multi)
+        ids   = Array.new(logic_class::MAX_IDENTIFIERS + 1) { |i| "id#{i}" }.join(',')
+        logic = create_logic(logic_class, params: { 'identifiers' => ids }, org: org)
+        logic.process_params
+
+        expect { logic.raise_concerns }.to raise_error(Onetime::FormError, /Too many identifiers/)
+        expect(Onetime::Secret).not_to have_received(:load_multi)
+      end
+
+      it 'loads a batch at the cap in process' do
+        ids   = Array.new(logic_class::MAX_IDENTIFIERS) { |i| "id#{i}" }
+        allow(Onetime::Secret).to receive(:load_multi).with(ids).and_return([])
+        logic = create_logic(logic_class, params: { 'identifiers' => ids.join(',') }, org: org)
+        logic.process_params
+        logic.raise_concerns
+
+        expect(logic.process).to eq(records: [], count: 0)
+      end
     end
   end
 
