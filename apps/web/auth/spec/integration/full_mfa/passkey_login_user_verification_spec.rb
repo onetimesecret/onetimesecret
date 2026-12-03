@@ -71,7 +71,7 @@ RSpec.describe 'Passwordless passkey login requires user verification', :full_au
 
     expect(response.status).to eq(401), response.body
     expect(json_body['error']).to match(/PIN or biometric/)
-    expect(json_body['field-error']).to eq(['webauthn_auth', a_string_matching(/PIN or biometric/)])
+    expect(json_body['field-error']).to match(['webauthn_auth', a_string_matching(/PIN or biometric/)])
     expect(json_body['code']).to eq('invalid_credentials')
     expect(account_status).to eq(401)
   end

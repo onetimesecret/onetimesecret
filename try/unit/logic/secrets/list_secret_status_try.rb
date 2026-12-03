@@ -29,53 +29,54 @@ logic = Logic::Secrets::ListSecretStatus.new(@strategy_result, { 'identifiers' =
 logic.respond_to?(:secrets)
 #=> true
 
-## Empty identifiers param yields empty array
+## Empty identifiers param yields empty array once processed
 logic = Logic::Secrets::ListSecretStatus.new(@strategy_result, { 'identifiers' => '' })
+logic.process
 logic.secrets
 #=> []
 
 ## success_data returns correct count for valid identifiers
 ids = [@secret1.identifier, @secret2.identifier].join(',')
 logic = Logic::Secrets::ListSecretStatus.new(@strategy_result, { 'identifiers' => ids })
-result = logic.success_data
+result = logic.process
 result[:count]
 #=> 2
 
 ## success_data records length matches count
 ids = [@secret1.identifier, @secret2.identifier].join(',')
 logic = Logic::Secrets::ListSecretStatus.new(@strategy_result, { 'identifiers' => ids })
-result = logic.success_data
+result = logic.process
 result[:records].length == result[:count]
 #=> true
 
 ## Missing identifiers key yields empty result
 logic = Logic::Secrets::ListSecretStatus.new(@strategy_result, {})
-result = logic.success_data
+result = logic.process
 [result[:records], result[:count]]
 #=> [[], 0]
 
 ## Invalid identifiers are filtered out gracefully
 logic = Logic::Secrets::ListSecretStatus.new(@strategy_result, { 'identifiers' => 'bogus1,bogus2' })
-result = logic.success_data
+result = logic.process
 result[:count]
 #=> 0
 
 ## Mixed valid and invalid identifiers returns only valid
 ids = [@secret1.identifier, 'nonexistent', @secret2.identifier].join(',')
 logic = Logic::Secrets::ListSecretStatus.new(@strategy_result, { 'identifiers' => ids })
-result = logic.success_data
+result = logic.process
 result[:count]
 #=> 2
 
 ## Single identifier works
 logic = Logic::Secrets::ListSecretStatus.new(@strategy_result, { 'identifiers' => @secret1.identifier })
-result = logic.success_data
+result = logic.process
 result[:count]
 #=> 1
 
 ## Records contain Hash values from safe_dump
 logic = Logic::Secrets::ListSecretStatus.new(@strategy_result, { 'identifiers' => @secret1.identifier })
-result = logic.success_data
+result = logic.process
 result[:records].first.is_a?(Hash)
 #=> true
 
@@ -84,6 +85,12 @@ dirty = @secret1.identifier + '!@#$%'
 logic = Logic::Secrets::ListSecretStatus.new(@strategy_result, { 'identifiers' => dirty })
 logic.identifiers.first
 #=> @secret1.identifier
+
+## Records are not loaded before process (the batch is checked first)
+ids = [@secret1.identifier, @secret2.identifier].join(',')
+logic = Logic::Secrets::ListSecretStatus.new(@strategy_result, { 'identifiers' => ids })
+logic.secrets
+#=> nil
 
 @secret1.delete!
 @secret2.delete!
