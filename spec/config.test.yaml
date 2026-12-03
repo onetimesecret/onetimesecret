@@ -6,7 +6,7 @@ site:
   ssl: true
   # Hardcoded secret for test environment - must not use ENV vars
   # to ensure consistent behavior across CI and local development
-  secret: 'SuP0r_53cRU7_t3st_0nly'
+  secret: 'SuP0r_53cRU7_t3st_0nly_m1n_32_ch4rs'
   # Session configuration for tests
   # secure: false is required for Rack::Test which uses HTTP (not HTTPS)
   #

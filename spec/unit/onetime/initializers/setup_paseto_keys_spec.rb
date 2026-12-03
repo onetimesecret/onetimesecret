@@ -70,6 +70,29 @@ RSpec.describe Onetime::Initializers::SetupPasetoKeys do
     expect { Onetime::Paseto.keyring }.to raise_error(Onetime::Paseto::KeyringUnavailable)
   end
 
+  it 'derives nothing from a SECRET below the strength floor and lets the boot continue' do
+    # OTS-CRYPTO-paseto-token-offline-secret-oracle: a token signed with a
+    # key derived from a short SECRET is an offline oracle for it.
+    Onetime::Runtime.update_security(paseto_keyring: Onetime::Paseto::Keyring.derive('stale' * 13))
+    boot_logger = instance_double(SemanticLogger::Logger, warn: nil, error: nil, debug: nil)
+    short = 'x' * (described_class::MIN_SECRET_LENGTH - 1)
+    allow(OT).to receive_messages(conf: OT::Config.wrap({ 'site' => { 'secret' => short } }), boot_logger: boot_logger)
+
+    expect { initializer.execute(nil) }.not_to raise_error
+    expect(boot_logger).to have_received(:error).with(/shorter than 32 characters/)
+    expect(Onetime::Runtime.security.paseto_keyring).to be_nil
+    expect { Onetime::Paseto.keyring }.to raise_error(Onetime::Paseto::KeyringUnavailable)
+  end
+
+  it 'derives the keyring from a SECRET exactly at the floor' do
+    at_floor = 'a1' * (described_class::MIN_SECRET_LENGTH / 2)
+    allow(OT).to receive(:conf).and_return(OT::Config.wrap({ 'site' => { 'secret' => at_floor } }))
+
+    initializer.execute(nil)
+
+    expect(Onetime::Runtime.security.paseto_keyring).to be_a(Onetime::Paseto::Keyring)
+  end
+
   it 'treats a nil site.secret the same as an empty one' do
     allow(OT).to receive_messages(
       conf: OT::Config.wrap({ 'site' => { 'secret' => nil } }),
