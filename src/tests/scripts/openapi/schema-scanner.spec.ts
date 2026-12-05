@@ -12,7 +12,7 @@ import {
   normalizeModelKey,
   getRegistryForVersion,
   scanSchemas,
-} from '../../../../scripts/openapi/schema-scanner';
+} from '../../../../tools/openapi/schema-scanner';
 import { responseSchemas as v1ResponseSchemas } from '@/schemas/api/v1/responses/registry';
 import { responseSchemas as v2ResponseSchemas } from '@/schemas/api/v2/responses/registry';
 import { responseSchemas as v3ResponseSchemas } from '@/schemas/api/v3/responses/registry';

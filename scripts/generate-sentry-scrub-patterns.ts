@@ -18,12 +18,12 @@
 import { existsSync, mkdirSync, writeFileSync } from 'fs';
 import { dirname, join } from 'path';
 
-import { parseAllApiRoutes, type OttoRoute } from './openapi/otto-routes-parser';
+import { parseAllApiRoutes, type OttoRoute } from '../tools/openapi/otto-routes-parser';
 import {
   API_MOUNT_PATHS,
   parseSensitiveSpec,
   pathToRegexPattern,
-} from './openapi/sensitive-spec';
+} from '../tools/openapi/sensitive-spec';
 
 // =============================================================================
 // Configuration
