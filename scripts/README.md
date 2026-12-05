@@ -11,9 +11,9 @@ Utility and operational scripts for Onetime Secret.
 - `upgrades/` - Data transformation scripts for major version upgrades
 - `diagnostics/` - Diagnostics for stored Redis data and the Entra SSO token exchange
 
-The scripts CI workflows run are in `.github/scripts/` (tested by
-`tools/testsuite/` via `bin/testsuite run`). The container's s6 service
-definitions are in `docker/s6/`.
+CI workflows run scripts from both `scripts/` and `.github/scripts/`.
+The `tools/testsuite/` suite tests CI scripts via `bin/testsuite run`.
+The container's s6 service definitions are in `docker/s6/`.
 
 ## Build server hook
 
