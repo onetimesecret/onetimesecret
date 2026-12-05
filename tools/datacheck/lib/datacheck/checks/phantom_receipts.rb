@@ -1,4 +1,3 @@
-#!/usr/bin/env ruby
 # frozen_string_literal: true
 
 # Detects inconsistencies between three sources of truth for receipt-domain
@@ -24,7 +23,7 @@
 # add_to_custom_domain_receipts atomically.
 #
 # Usage:
-#   bundle exec ruby scripts/detect_phantom_receipts.rb [OPTIONS]
+#   bin/datacheck phantom-receipts [OPTIONS]
 #
 # Options:
 #   --redis-url=URL      Redis/Valkey URL (default: env VALKEY_URL or REDIS_URL)
@@ -37,6 +36,32 @@ require 'json'
 
 class PhantomReceiptDetector
   attr_reader :stats
+
+  HELP = <<~HELP
+    Usage: bin/datacheck phantom-receipts [OPTIONS]
+
+    Detects inconsistencies across three sources of truth for
+    receipt-domain relationships in Redis:
+
+      1. Domain ZSETs    (custom_domain:{id}:receipts)
+      2. Domain ID field (receipt:{id}:object HGET domain_id)
+      3. Participations  (receipt:{id}:participations SET)
+
+    Categories:
+      PHANTOM     Receipt in domain ZSET but domain_id is nil/mismatched
+      ORPHAN      Domain ZSET member that doesn't exist as a receipt
+      STALE       Receipt domain_id points to a non-existent domain
+      MISSING     Receipt has domain_id but not in corresponding ZSET
+      DRIFT_EXTRA Participations set claims ZSET membership that doesn't exist
+      DRIFT_GONE  Receipt in domain ZSET but participations set missing entry
+
+    Options:
+      --redis-url=URL      Redis/Valkey URL (env: VALKEY_URL or REDIS_URL)
+      --redis-db=N         Override database number
+      --max-examples=N     Max examples per category (default: 20)
+      --json               Output as JSON
+      --help               Show this help
+  HELP
 
   def initialize(redis_url:, redis_db: nil, max_examples: 20, json_output: false)
     @redis_url = redis_url
@@ -421,74 +446,4 @@ class PhantomReceiptDetector
 
     puts
   end
-end
-
-# ── CLI ────────────────────────────────────────────────────────────────
-
-def parse_args(args)
-  options = {
-    redis_url: ENV['VALKEY_URL'] || ENV.fetch('REDIS_URL', nil),
-    redis_db: nil,
-    max_examples: 20,
-    json_output: false,
-  }
-
-  args.each do |arg|
-    case arg
-    when /^--redis-url=(.+)$/
-      options[:redis_url] = Regexp.last_match(1)
-    when /^--redis-db=(\d+)$/
-      options[:redis_db] = Regexp.last_match(1).to_i
-    when /^--max-examples=(\d+)$/
-      options[:max_examples] = Regexp.last_match(1).to_i
-    when '--json'
-      options[:json_output] = true
-    when '--help', '-h'
-      puts <<~HELP
-        Usage: bundle exec ruby scripts/detect_phantom_receipts.rb [OPTIONS]
-
-        Detects inconsistencies across three sources of truth for
-        receipt-domain relationships in Redis:
-
-          1. Domain ZSETs    (custom_domain:{id}:receipts)
-          2. Domain ID field (receipt:{id}:object HGET domain_id)
-          3. Participations  (receipt:{id}:participations SET)
-
-        Categories:
-          PHANTOM     Receipt in domain ZSET but domain_id is nil/mismatched
-          ORPHAN      Domain ZSET member that doesn't exist as a receipt
-          STALE       Receipt domain_id points to a non-existent domain
-          MISSING     Receipt has domain_id but not in corresponding ZSET
-          DRIFT_EXTRA Participations set claims ZSET membership that doesn't exist
-          DRIFT_GONE  Receipt in domain ZSET but participations set missing entry
-
-        Options:
-          --redis-url=URL      Redis/Valkey URL (env: VALKEY_URL or REDIS_URL)
-          --redis-db=N         Override database number
-          --max-examples=N     Max examples per category (default: 20)
-          --json               Output as JSON
-          --help               Show this help
-      HELP
-      exit 0
-    else
-      warn "Unknown option: #{arg}"
-      exit 1
-    end
-  end
-
-  options
-end
-
-if __FILE__ == $PROGRAM_NAME
-  options = parse_args(ARGV)
-
-  detector = PhantomReceiptDetector.new(
-    redis_url: options[:redis_url],
-    redis_db: options[:redis_db],
-    max_examples: options[:max_examples],
-    json_output: options[:json_output],
-  )
-
-  success = detector.run
-  exit(success ? 0 : 1)
 end

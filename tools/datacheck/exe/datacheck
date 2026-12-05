@@ -1,0 +1,11 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# tools/datacheck/exe/datacheck
+#
+# The package's executable. Run bin/datacheck, which starts this file through
+# the package's locked bundle (ADR-042).
+
+require_relative '../lib/datacheck'
+
+exit Datacheck::CLI.run(ARGV)

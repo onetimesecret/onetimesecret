@@ -1,4 +1,3 @@
-#!/usr/bin/env ruby
 # frozen_string_literal: true
 
 # Detects domains with nil org_id that still appear in organization
@@ -15,7 +14,7 @@
 #              organization's domains ZSET
 #
 # Usage:
-#   bundle exec ruby scripts/validate_orphan_domain_zset_leaks.rb [OPTIONS]
+#   bin/datacheck orphan-domain-zset-leaks [OPTIONS]
 #
 # Options:
 #   --redis-url=URL      Redis/Valkey URL (default: env VALKEY_URL or REDIS_URL)
@@ -28,6 +27,23 @@ require 'json'
 
 class OrphanDomainZsetLeakValidator
   attr_reader :stats
+
+  HELP = <<~HELP
+    Usage: bin/datacheck orphan-domain-zset-leaks [OPTIONS]
+
+    Detects domains with nil org_id that still appear in organization
+    domain sorted sets (split-brain state).
+
+    Categories:
+      LEAKED  Orphaned domain (nil org_id) found in an org domains ZSET
+
+    Options:
+      --redis-url=URL      Redis/Valkey URL (env: VALKEY_URL or REDIS_URL)
+      --redis-db=N         Override database number
+      --max-examples=N     Max examples per category (default: 20)
+      --json               Output as JSON
+      --help               Show this help
+  HELP
 
   def initialize(redis_url:, redis_db: nil, max_examples: 20, json_output: false)
     @redis_url = redis_url
@@ -221,65 +237,4 @@ class OrphanDomainZsetLeakValidator
 
     puts
   end
-end
-
-# ── CLI ────────────────────────────────────────────────────────────────
-
-def parse_args(args)
-  options = {
-    redis_url: ENV['VALKEY_URL'] || ENV.fetch('REDIS_URL', nil),
-    redis_db: nil,
-    max_examples: 20,
-    json_output: false,
-  }
-
-  args.each do |arg|
-    case arg
-    when /^--redis-url=(.+)$/
-      options[:redis_url] = Regexp.last_match(1)
-    when /^--redis-db=(\d+)$/
-      options[:redis_db] = Regexp.last_match(1).to_i
-    when /^--max-examples=(\d+)$/
-      options[:max_examples] = Regexp.last_match(1).to_i
-    when '--json'
-      options[:json_output] = true
-    when '--help', '-h'
-      puts <<~HELP
-        Usage: bundle exec ruby scripts/validate_orphan_domain_zset_leaks.rb [OPTIONS]
-
-        Detects domains with nil org_id that still appear in organization
-        domain sorted sets (split-brain state).
-
-        Categories:
-          LEAKED  Orphaned domain (nil org_id) found in an org domains ZSET
-
-        Options:
-          --redis-url=URL      Redis/Valkey URL (env: VALKEY_URL or REDIS_URL)
-          --redis-db=N         Override database number
-          --max-examples=N     Max examples per category (default: 20)
-          --json               Output as JSON
-          --help               Show this help
-      HELP
-      exit 0
-    else
-      warn "Unknown option: #{arg}"
-      exit 1
-    end
-  end
-
-  options
-end
-
-if __FILE__ == $PROGRAM_NAME
-  options = parse_args(ARGV)
-
-  validator = OrphanDomainZsetLeakValidator.new(
-    redis_url: options[:redis_url],
-    redis_db: options[:redis_db],
-    max_examples: options[:max_examples],
-    json_output: options[:json_output],
-  )
-
-  success = validator.run
-  exit(success ? 0 : 1)
 end

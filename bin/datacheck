@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# ADR-042: locate the package, start its locked runtime, pass arguments through.
+#
+# BUNDLE_FROZEN is Bundler's `uv run --locked`: when tools/datacheck/Gemfile
+# has moved on from its Gemfile.lock, Bundler stops with an error rather than
+# resolving again. Gems missing from the machine are installed from the
+# lockfile first, as `uv run` syncs its environment. Install output goes to
+# stderr so that --json output stays parseable.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+if ! command -v bundle > /dev/null 2>&1; then
+  printf 'bin/datacheck needs Ruby and Bundler: https://bundler.io/\n' >&2
+  exit 69
+fi
+export BUNDLE_GEMFILE="$ROOT/tools/datacheck/Gemfile"
+export BUNDLE_FROZEN=true
+if ! bundle check > /dev/null 2>&1; then
+  BUNDLE_IGNORE_MESSAGES=true bundle install --quiet >&2
+fi
+exec bundle exec ruby "$ROOT/tools/datacheck/exe/datacheck" "$@"

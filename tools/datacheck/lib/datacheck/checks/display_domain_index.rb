@@ -1,4 +1,3 @@
-#!/usr/bin/env ruby
 # frozen_string_literal: true
 
 # Validates that the custom_domain:display_domain_index hash index is consistent
@@ -16,7 +15,7 @@
 #              corresponding entry in the display_domain_index index
 #
 # Usage:
-#   bundle exec ruby scripts/validate_display_domain_index.rb [OPTIONS]
+#   bin/datacheck display-domain-index [OPTIONS]
 #
 # Options:
 #   --redis-url=URL      Redis/Valkey URL (default: env VALKEY_URL or REDIS_URL)
@@ -29,6 +28,25 @@ require 'json'
 
 class DisplayDomainIndexValidator
   attr_reader :stats
+
+  HELP = <<~HELP
+    Usage: bin/datacheck display-domain-index [OPTIONS]
+
+    Validates the custom_domain:display_domain_index hash index against
+    actual domain objects in Redis.
+
+    Categories:
+      STALE     Index entry points to a non-existent domain object
+      MISMATCH  Index entry exists but display_domain field doesn't match
+      MISSING   Domain has display_domain but no corresponding index entry
+
+    Options:
+      --redis-url=URL      Redis/Valkey URL (env: VALKEY_URL or REDIS_URL)
+      --redis-db=N         Override database number
+      --max-examples=N     Max examples per category (default: 20)
+      --json               Output as JSON
+      --help               Show this help
+  HELP
 
   DISPLAY_DOMAINS_KEY = 'custom_domain:display_domain_index'
 
@@ -268,67 +286,4 @@ class DisplayDomainIndexValidator
 
     puts
   end
-end
-
-# ── CLI ────────────────────────────────────────────────────────────────
-
-def parse_args(args)
-  options = {
-    redis_url: ENV['VALKEY_URL'] || ENV.fetch('REDIS_URL', nil),
-    redis_db: nil,
-    max_examples: 20,
-    json_output: false,
-  }
-
-  args.each do |arg|
-    case arg
-    when /^--redis-url=(.+)$/
-      options[:redis_url] = Regexp.last_match(1)
-    when /^--redis-db=(\d+)$/
-      options[:redis_db] = Regexp.last_match(1).to_i
-    when /^--max-examples=(\d+)$/
-      options[:max_examples] = Regexp.last_match(1).to_i
-    when '--json'
-      options[:json_output] = true
-    when '--help', '-h'
-      puts <<~HELP
-        Usage: bundle exec ruby scripts/validate_display_domain_index.rb [OPTIONS]
-
-        Validates the custom_domain:display_domain_index hash index against
-        actual domain objects in Redis.
-
-        Categories:
-          STALE     Index entry points to a non-existent domain object
-          MISMATCH  Index entry exists but display_domain field doesn't match
-          MISSING   Domain has display_domain but no corresponding index entry
-
-        Options:
-          --redis-url=URL      Redis/Valkey URL (env: VALKEY_URL or REDIS_URL)
-          --redis-db=N         Override database number
-          --max-examples=N     Max examples per category (default: 20)
-          --json               Output as JSON
-          --help               Show this help
-      HELP
-      exit 0
-    else
-      warn "Unknown option: #{arg}"
-      exit 1
-    end
-  end
-
-  options
-end
-
-if __FILE__ == $PROGRAM_NAME
-  options = parse_args(ARGV)
-
-  validator = DisplayDomainIndexValidator.new(
-    redis_url: options[:redis_url],
-    redis_db: options[:redis_db],
-    max_examples: options[:max_examples],
-    json_output: options[:json_output],
-  )
-
-  success = validator.run
-  exit(success ? 0 : 1)
 end
