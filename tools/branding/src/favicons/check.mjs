@@ -1,4 +1,4 @@
-// scripts/branding/check.mjs
+// tools/branding/src/favicons/check.mjs
 //
 // CI drift guard for the neutral branding assets.
 //
@@ -9,8 +9,8 @@
 // CI without installing the isolated generator deps.
 //
 // The raster assets (.png/.ico) are derived from the same source SVGs but
-// require `sharp` to verify; run `npm run generate` and `git diff` locally to
-// confirm those. This check intentionally covers only the deterministic,
+// require `sharp` to verify; run `bin/branding favicons` and `git diff` locally
+// to confirm those. This check intentionally covers only the deterministic,
 // node-only text assets.
 //
 // Exit code 0 = in sync, 1 = drift detected.
@@ -22,7 +22,7 @@ import { REPO_ROOT } from '../paths.mjs';
 import { squareIconSvg, maskIconSvg, webmanifest } from './mark.mjs';
 
 // The neutral text assets live in the tracked DEFAULT brand pack (#3774), which
-// is where `pnpm run gen:favicons` now writes them.
+// is where `bin/branding favicons` writes them.
 const DEFAULT_PACK = resolve(REPO_ROOT, 'public', 'branding', 'default');
 
 const expected = {
@@ -41,15 +41,15 @@ for (const [name, want] of Object.entries(expected)) {
     continue;
   }
   if (got !== want) {
-    drift.push(`${name}: out of sync with scripts/branding/mark.mjs`);
+    drift.push(`${name}: out of sync with tools/branding/src/favicons/mark.mjs`);
   }
 }
 
 if (drift.length) {
   console.error('Branding asset drift detected:');
   for (const d of drift) console.error(`  - ${d}`);
-  console.error('\nRe-run `pnpm run gen:favicons` (from the repo root) and commit the result.');
+  console.error('\nRe-run `bin/branding favicons` (from the repo root) and commit the result.');
   process.exit(1);
 }
 
-console.log('Branding text assets are in sync with scripts/branding/mark.mjs.');
+console.log('Branding text assets are in sync with tools/branding/src/favicons/mark.mjs.');

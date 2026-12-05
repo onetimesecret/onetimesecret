@@ -1,4 +1,4 @@
-// scripts/branding/presets/maruhi.mjs
+// tools/branding/src/favicons/presets/maruhi.mjs
 //
 // Branding preset for the OTS "maruhi" mark — the circled 秘 ("secret") glyph,
 // colloquially "maruhi" (マル秘), styled to match the current Onetime Secret logo
@@ -8,13 +8,13 @@
 // This is a data-only bundle of MARK_* overrides for the shared generator — NOT
 // a second implementation. Run it with:
 //
-//   pnpm run gen:favicons:maruhi          # = MARK_PRESET=maruhi ... generate-favicons.mjs
+//   bin/branding favicons --preset maruhi   # or: pnpm run gen:favicons:maruhi
 //
 // It writes to public/branding/maruhi/ (the gitignored runtime brand pack,
 // #3739) plus a reviewable source copy in src/assets/branding/maruhi/, so it
 // never touches the neutral defaults in public/web (#3048/#3049). Override any
 // value inline, e.g.
-// MARK_PRIMARY_COLOR='#…' pnpm run gen:favicons:maruhi.
+// MARK_PRIMARY_COLOR='#…' bin/branding favicons --preset maruhi.
 //
 // The 秘 kanji's fine strokes stop being legible below ~24px, so a true 16px tab
 // favicon renders as a soft white blob on orange; it reads clearly from the 32px

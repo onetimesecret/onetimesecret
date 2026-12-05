@@ -1,4 +1,4 @@
-// scripts/globes/make-globe.mjs
+// tools/branding/src/globes/make-globe.mjs
 //
 // Font-Awesome-style "earth-*" globe icons, generated entirely as vectors.
 // Icons are defined in presets.mjs and built by build.mjs.

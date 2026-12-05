@@ -1,4 +1,4 @@
-// scripts/branding/mark.mjs
+// tools/branding/src/favicons/mark.mjs
 //
 // Pure, dependency-free builders for the neutral keyhole brand mark.
 //
@@ -11,7 +11,7 @@
 //
 // Regenerate the OSS-default pack (neutral blue keyhole):
 //
-//   pnpm run gen:favicons          # from repo root; installs isolated deps, rasterizes
+//   bin/branding favicons          # from repo root; installs the locked deps, rasterizes
 //
 // Generate a custom pack without editing this file by overriding the constants
 // below via env vars (all optional; unset = the neutral defaults above):
@@ -31,17 +31,17 @@
 // not the keyhole's tall 512x1024, so the transform would otherwise mis-scale
 // and mis-center it:
 //
-//   MARK_NATIVE_WIDTH=64 MARK_NATIVE_HEIGHT=64 MARK_PATH='M32 2C…' pnpm run gen:favicons
+//   MARK_NATIVE_WIDTH=64 MARK_NATIVE_HEIGHT=64 MARK_PATH='M32 2C…' bin/branding favicons
 //
 // A named bundle of these overrides (e.g. the OTS "maruhi" mark) lives as a
-// preset in scripts/branding/presets/<name>.mjs; run it with MARK_PRESET=<name>
-// (see generate-favicons.mjs). Custom runs should also set MARK_OUT_PUBLIC_DIR /
+// preset in presets/<name>.mjs; run it with `bin/branding favicons --preset
+// <name>` or MARK_PRESET=<name> (see generate-favicons.mjs). Custom runs should also set MARK_OUT_PUBLIC_DIR /
 // MARK_OUT_SRC_DIR so they don't overwrite the committed neutral files.
 //
 // These are deliberately MARK_*-prefixed, NOT the runtime BRAND_* vars: a dev or
 // CI shell often has BRAND_PRIMARY_COLOR set, and reusing it would silently
 // regenerate non-neutral defaults and trip the drift check. CI runs
-// `pnpm run gen:favicons:check` (with no MARK_* set) to guard the committed
+// `bin/branding check` (with no MARK_* set) to guard the committed
 // neutral defaults. See docs/architecture/branding.md.
 
 // Keyhole glyph from WebHostingHub Glyphs (OFL). Native viewBox is 0 0 512 1024

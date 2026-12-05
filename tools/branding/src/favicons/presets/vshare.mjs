@@ -1,4 +1,4 @@
-// scripts/branding/presets/vshare.mjs
+// tools/branding/src/favicons/presets/vshare.mjs
 //
 // Branding preset for "VaultShare" — a sample general-purpose brand identity
 // demonstrating the brand-pack system with a name/mark/palette that has no
@@ -8,7 +8,7 @@
 // A closed-padlock mark on a deep indigo tile — "vault" as the product metaphor
 // for held secrets. Run it with:
 //
-//   pnpm run gen:favicons:vshare          # = --preset vshare
+//   bin/branding favicons --preset vshare   # or: pnpm run gen:favicons:vshare
 //
 // Data-only bundle of MARK_* overrides for the shared generator — NOT a second
 // implementation. Writes to public/branding/vshare/ (a tracked sample pack)
