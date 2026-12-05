@@ -1,6 +1,6 @@
-# scripts/env-reference-ignore.txt  (install-onboarding C9 / QS-11)
+# tools/envref/env-reference-ignore.txt  (install-onboarding C9 / QS-11)
 #
-# Env vars consumed by the codebase that scripts/check-env-reference.sh will
+# Env vars consumed by the codebase that `bin/envref coverage` will
 # NOT require in .env.reference. Two kinds live here:
 #
 #   1. INTERNAL — CI, test, debug, and script-internal knobs that are not
