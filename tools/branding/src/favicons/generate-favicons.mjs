@@ -56,15 +56,12 @@
 
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import sharp from 'sharp';
 import pngToIco from 'png-to-ico';
 
+import { REPO_ROOT } from '../paths.mjs';
 import { applyPreset } from './preset-loader.mjs';
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = resolve(__dirname, '..', '..');
 
 // A preset is a named bag of MARK_* overrides (presets/<name>.mjs, see
 // preset-loader.mjs). Select it with `--preset <name>` — shell-portable, so it

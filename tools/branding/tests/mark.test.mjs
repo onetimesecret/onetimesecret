@@ -24,9 +24,9 @@ import {
   NATIVE_HEIGHT,
   KEYHOLE_PATH,
   PRIMARY_COLOUR,
-} from './mark.mjs';
+} from '../src/favicons/mark.mjs';
 
-import { applyPreset, validatePresetName, KNOWN_MARK_KEYS } from './preset-loader.mjs';
+import { applyPreset, validatePresetName, KNOWN_MARK_KEYS } from '../src/favicons/preset-loader.mjs';
 
 test('numEnv: unset / empty / non-numeric fall back to the default', () => {
   delete process.env.__MARK_TEST;

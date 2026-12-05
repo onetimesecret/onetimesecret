@@ -33,6 +33,7 @@
 //   pinGap     width of an ocean-coloured ring separating the dot from land (default 0)
 
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { geoCentroid, geoOrthographic, geoPath } from 'd3-geo';
 import { feature } from 'topojson-client';
 import ClipperLib from 'clipper-lib';
@@ -44,7 +45,8 @@ const INNER_R = 208;
 const CLOSE = 0.6; // closing radius as a fraction of the opening radius
 const DISC = 'M0 256a256 256 0 1 1 512 0a256 256 0 1 1-512 0Z';
 
-const atlas = (f) => JSON.parse(readFileSync(new URL(`./node_modules/world-atlas/${f}`, import.meta.url)));
+const require = createRequire(import.meta.url);
+const atlas = (f) => JSON.parse(readFileSync(require.resolve(`world-atlas/${f}`)));
 const landTopo = atlas('land-50m.json');
 const LAND = feature(landTopo, landTopo.objects.land);
 const countryTopo = atlas('countries-50m.json');

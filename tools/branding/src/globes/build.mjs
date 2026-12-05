@@ -10,6 +10,8 @@
 // Standalone SVGs for each icon are also written to out/ for previewing.
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { REPO_ROOT } from '../paths.mjs';
 import presets from './presets.mjs';
 import { makeGlobe, standaloneSvg } from './make-globe.mjs';
 
@@ -63,7 +65,7 @@ ${symbols.join('\n')}
   </svg>
 </template>
 `;
-  const target = new URL('../../src/shared/components/icons/sprites/OtsSprites.vue', import.meta.url);
+  const target = resolve(REPO_ROOT, 'src/shared/components/icons/sprites/OtsSprites.vue');
   if (check) {
     if (readFileSync(target, 'utf8') !== vue) {
       console.error('OtsSprites.vue is out of date with presets.mjs; run `npm run build`');

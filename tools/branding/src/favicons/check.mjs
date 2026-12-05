@@ -16,15 +16,14 @@
 // Exit code 0 = in sync, 1 = drift detected.
 
 import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 
+import { REPO_ROOT } from '../paths.mjs';
 import { squareIconSvg, maskIconSvg, webmanifest } from './mark.mjs';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
 // The neutral text assets live in the tracked DEFAULT brand pack (#3774), which
 // is where `pnpm run gen:favicons` now writes them.
-const DEFAULT_PACK = resolve(__dirname, '..', '..', 'public', 'branding', 'default');
+const DEFAULT_PACK = resolve(REPO_ROOT, 'public', 'branding', 'default');
 
 const expected = {
   'favicon.svg': squareIconSvg(512),

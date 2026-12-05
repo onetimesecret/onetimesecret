@@ -1,14 +1,15 @@
 {
-  "name": "ots-branding-generator",
+  "name": "ots-branding",
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Isolated generator for the neutral favicon + mobile/social variety pack. Not part of the application bundle or the root pnpm workspace.",
-  "scripts": {
-    "generate": "node generate-favicons.mjs"
-  },
+  "description": "Brand-asset generators behind bin/branding: the neutral favicon + mobile/social variety pack, and the regional globe icons in src/shared/components/icons/sprites/OtsSprites.vue. Not part of the application bundle or the root pnpm workspace.",
   "dependencies": {
+    "clipper-lib": "6.4.2",
+    "d3-geo": "3.1.1",
     "png-to-ico": "2.1.8",
-    "sharp": "0.35.5"
+    "sharp": "0.35.5",
+    "topojson-client": "3.1.0",
+    "world-atlas": "2.0.2"
   }
 }
