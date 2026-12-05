@@ -38,9 +38,9 @@ Exit codes:
 
 | Code | Meaning |
 | --- | --- |
-| 0 | No inconsistencies. |
+| 0 | No inconsistencies; or `--help`, or no command (the command list). |
 | 1 | Inconsistencies found; or an unknown option, no Redis URL, or a Redis error. |
-| 64 | No command, or an unknown one. |
+| 64 | An unknown command. |
 | 69 | `bin/datacheck` found no `bundle` on `PATH`. |
 
 The text and JSON reports, the options and the exit codes are the scripts'

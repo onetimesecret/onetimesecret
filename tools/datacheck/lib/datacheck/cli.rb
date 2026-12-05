@@ -15,9 +15,10 @@ module Datacheck
       'phantom-receipts' => Checks::PhantomReceipts,
     }.freeze
 
-    # A missing or unknown command. The checks keep 1 for "inconsistencies
-    # found" and for an unknown option, as before; this is the code
-    # bin/testsuite uses for the same mistake.
+    # An unknown command. No command at all prints USAGE and exits 0, as
+    # --help does. The checks keep 1 for "inconsistencies found" and for an
+    # unknown option, as before; this is the code bin/testsuite uses for an
+    # unknown command.
     EX_USAGE = 64
 
     USAGE = <<~USAGE
