@@ -87,12 +87,18 @@ module Internal
     #    is read first.
     #
     # Both records are honored only when they are real booleans; otherwise
-    # the check falls back to REMOTE_ADDR and the live headers, which is
-    # correct for the standalone config.ru with no privacy middleware.
-    # The same rule as Otto::CaddyTLS::LocalhostGuard, sharing its helpers.
+    # the check falls back to REMOTE_ADDR. The live headers are always
+    # scanned as well, so a recorded "not relayed" never outweighs a
+    # forwarding header that is still present. Every Base app (mounted or
+    # standalone config.ru) runs IPPrivacyMiddleware first, so the fallback
+    # is reached only when the class is used outside Base, as in specs.
+    # The rule follows Otto::CaddyTLS::LocalhostGuard, is stricter on the
+    # live scan, and shares its Otto::Utils helpers.
     #
-    # Blocking /api/internal/acme at the proxy is still recommended (see
-    # README Security section and etc/examples/Caddyfile-example).
+    # The header check sees only proxies that add a header: a TCP-level
+    # forwarder on loopback adds none. Isolation still comes from running
+    # the standalone app on loopback or blocking /api/internal/acme at the
+    # proxy (README Security section, etc/examples/Caddyfile-example).
     class LocalhostOnly
       def initialize(app)
         @app = app
@@ -106,6 +112,15 @@ module Internal
 
         @app.call(env)
       end
+
+      # Headers that a relaying proxy or CDN may add and Caddy's permission
+      # request never sends: otto's relay markers, the vendor client-address
+      # headers and Via.
+      RELAY_HEADERS = (
+        Otto::Utils::RELAY_MARKER_HEADERS +
+        Otto::Utils::VENDOR_CLIENT_ADDRESS_HEADERS +
+        %w[HTTP_VIA]
+      ).uniq.freeze
 
       class << self
         # @param env [Hash] Rack environment
@@ -129,7 +144,7 @@ module Internal
           # headers: a header present now was present before any scrub.
           return true if recorded == true
 
-          Otto::Utils.relayed_request?(env)
+          RELAY_HEADERS.any? { |header| !env[header].to_s.strip.empty? }
         end
       end
     end
