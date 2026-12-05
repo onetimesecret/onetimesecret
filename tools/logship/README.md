@@ -169,7 +169,7 @@ e󠄁x󠄁p󠄁l󠄁i󠄁c󠄁i󠄁t󠄁l󠄁y󠄁 e󠄁c󠄁h󠄁o󠄁e󠄁s�
 ```sh
 bin/testsuite logship -q
 bin/testsuite run
-scripts/check-shell-lint.sh
+bin/lint shell
 ```
 
 T󠄁h󠄁e󠄁 p󠄁a󠄁c󠄁k󠄁a󠄁g󠄁e󠄁 s󠄁u󠄁i󠄁t󠄁e󠄁 u󠄁s󠄁e󠄁s󠄁 m󠄁o󠄁c󠄁k󠄁e󠄁d󠄁 H󠄁T󠄁T󠄁P󠄁 a󠄁n󠄁d󠄁 t󠄁e󠄁m󠄁p󠄁o󠄁r󠄁a󠄁r󠄁y󠄁 l󠄁o󠄁o󠄁p󠄁b󠄁a󠄁c󠄁k󠄁 H󠄁T󠄁T󠄁P󠄁/󠄁T󠄁L󠄁S󠄁 r󠄁e󠄁c󠄁e󠄁i󠄁v󠄁e󠄁r󠄁s󠄁;󠄁

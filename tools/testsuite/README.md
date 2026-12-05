@@ -58,7 +58,7 @@ a `src` layout. Shell dispatch uses the same pattern as `tools/setup` and
 
 Add offline shell checks as `*-test.sh` and source `lib/assert.sh`. Tool packages
 may keep their checks in their own `tests/` directory and source the same helper
-at `tools/testsuite/lib/assert.sh`. `scripts/check-shell-lint.sh` holds this
+at `tools/testsuite/lib/assert.sh`. `bin/lint shell` holds this
 package to ShellCheck's `style` floor without a baseline.
 
 ## Why installation checks remain separate

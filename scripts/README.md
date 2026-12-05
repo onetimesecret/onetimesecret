@@ -26,10 +26,20 @@ Utility and operational scripts for Onetime Secret.
 
 ## Checks
 
-- `check-shell-lint.sh` - shellcheck + actionlint over the repo, failing only on
-  findings above `.github/lint-baseline/`. `--update` re-records the baseline.
-- `check-version-pins.sh`, `check-env-reference.sh` - manifest drift guards run
-  by `.github/workflows/drift-guards.yml`
+The lint checks and drift guards are the tool package
+[`tools/lint/`](../tools/lint/README.md), reached through `bin/lint`:
+
+```bash
+bin/lint --help            # the subcommands
+bin/lint shell             # shellcheck + actionlint above .github/lint-baseline/
+bin/lint version-pins      # drift guard, also run by drift-guards.yml
+bin/lint ci-secrets        # drift guard, also run by drift-guards.yml
+bin/lint adr               # ADR-NNN#slug references resolve
+```
+
+`check-shell-lint.sh` and `adr-lint.rb` here are compatibility wrappers for
+`bin/lint shell` and `bin/lint adr`. The `.env.reference` drift guard is
+`bin/envref coverage`, in [`tools/envref/`](../tools/envref/README.md).
 
 ## Config version annotations
 

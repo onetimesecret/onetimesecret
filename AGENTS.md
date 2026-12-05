@@ -156,9 +156,10 @@ Details: `tests/lanes/README.md`.
 
 The shell scripts CI runs (`tools/ci/`, `tools/oci/`, `.github/scripts/`)
 are tested outside the lane runner — they touch no datastore and no Ruby.
-Run `bin/testsuite run` for those, and `scripts/check-shell-lint.sh` for
+Run `bin/testsuite run` for those, and `bin/lint shell` for
 shellcheck/actionlint. Both also run in the GitLab pipeline, as the
-`shell-tests` and `shell-lint` jobs.
+`shell-tests` and `shell-lint` jobs. `bin/lint --help` lists the other
+checks (version pins, CI secrets, ADR references).
 
 **Dev-environment worktrees**: The `.test-mode` sentinel file marks a
 repo checkout that has loaded the test environment. Do not run tests
