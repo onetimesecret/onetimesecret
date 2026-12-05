@@ -37,8 +37,9 @@ bin/lint ci-secrets        # drift guard, also run by drift-guards.yml
 bin/lint adr               # ADR-NNN#slug references resolve
 ```
 
-`check-shell-lint.sh` and `adr-lint.rb` here are compatibility wrappers for
-`bin/lint shell` and `bin/lint adr`. The `.env.reference` drift guard is
+`check-shell-lint.sh`, `check-version-pins.sh` and `adr-lint.rb` here are
+compatibility wrappers for `bin/lint shell`, `bin/lint version-pins` and
+`bin/lint adr`. The `.env.reference` drift guard is
 `bin/envref coverage`, in [`tools/envref/`](../tools/envref/README.md).
 
 ## Config version annotations

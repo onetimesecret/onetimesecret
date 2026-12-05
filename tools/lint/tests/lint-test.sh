@@ -39,7 +39,8 @@ scratch() { # <name>
   mkdir -p "${root}/bin" "${root}/tools" "${root}/scripts"
   cp "$BIN_LINT" "${root}/bin/lint"
   cp -R "${REPO_ROOT}/tools/lint" "${root}/tools/lint"
-  cp "${REPO_ROOT}/scripts/check-shell-lint.sh" "${REPO_ROOT}/scripts/adr-lint.rb" "${root}/scripts/"
+  cp "${REPO_ROOT}/scripts/check-shell-lint.sh" "${REPO_ROOT}/scripts/check-version-pins.sh" \
+    "${REPO_ROOT}/scripts/adr-lint.rb" "${root}/scripts/"
   printf '%s' "$root"
 }
 
@@ -88,6 +89,11 @@ printf '24\n' > "${root}/.node-version"
 out="$("${root}/bin/lint" version-pins 2>&1)"
 assert_eq "version-pins in a checkout without .ruby-version exits 1" 1 "$?"
 assert_eq "version-pins finds .node-version and names .ruby-version" "FAIL: .ruby-version not found" "$out"
+# build-and-publish-oci-images.yml on main runs the old path in the branch it
+# builds, so the wrapper must reach the same checkout and the same verdict.
+wrapped="$(bash "${root}/scripts/check-version-pins.sh" 2>&1)"
+assert_eq "scripts/check-version-pins.sh passes the exit code through" 1 "$?"
+assert_eq "scripts/check-version-pins.sh passes the output through" "$out" "$wrapped"
 
 # --- ci-secrets ---------------------------------------------------------------
 

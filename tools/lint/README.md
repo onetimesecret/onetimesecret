@@ -65,13 +65,17 @@ message when no Ruby is on PATH.
 
 ## Compatibility wrappers
 
-Two old paths remain as wrappers that exec the new command with the same
+Three old paths remain as wrappers that exec the new command with the same
 arguments:
 
 - `scripts/check-shell-lint.sh` runs `bin/lint shell`. Contributor notes and
   habits outside this repository name it.
 - `scripts/adr-lint.rb` runs `bin/lint adr`. ADR-036 names this path, and
   accepted ADR text is not edited.
+- `scripts/check-version-pins.sh` runs `bin/lint version-pins`.
+  `build-and-publish-oci-images.yml` on `main` checks out the branch named in
+  its `source_branch` input and runs this path there. It can go once `main`
+  calls `bin/lint version-pins`.
 
 ## Tests
 
