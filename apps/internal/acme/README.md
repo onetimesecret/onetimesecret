@@ -4,19 +4,25 @@ Domain validation endpoint for [Caddy's on-demand TLS](https://caddyserver.com/d
 
 ## Running
 
-**Currently**: The ACME app has no dedicated runner. It is auto-discovered by the application registry (`apps/**/application.rb` glob) and mounted at `/api/internal/acme` inside the main Rack process:
+The endpoint runs in one of two ways. Both serve the same application and the same checks.
+
+**Mounted in the main process** (the usual setup). With `ACME_ENDPOINT_ENABLED=true` the application registry (`apps/**/application.rb` glob) loads it and mounts it at `/api/internal/acme` inside the main Rack process, on the main application's port:
 
 ```bash
 # Starts all apps including ACME, default port 3000
-puma -e development -p 3000 config.ru
+ACME_ENDPOINT_ENABLED=true puma -e development -p 3000 config.ru
 ```
 
-The endpoint is then available at `http://127.0.0.1:3000/api/internal/acme/ask`.
+The endpoint is then available at `http://127.0.0.1:3000/api/internal/acme/ask`. `listen_address` and `port` are not used in this mode.
 
-**Production with Caddy**: either
+**Standalone**, with its own runner: `apps/internal/acme/config.ru`. It loads the application directly, so it runs whether or not `features.domains.acme.enabled` is set, and binds to `listen_address` and `port` (default `127.0.0.1:12020`):
 
-1. Point Caddy's permission endpoint at the main app port (`http://127.0.0.1:3000/api/internal/acme/ask`) with `ACME_ENDPOINT_ENABLED=true`, or
-2. Run the ACME app on its own with `rackup apps/internal/acme/config.ru` (default `127.0.0.1:12020`, from `listen_address` and `port`).
+```bash
+rackup apps/internal/acme/config.ru
+rackup apps/internal/acme/config.ru -o 127.0.0.1 -p 12020
+```
+
+Point Caddy's permission endpoint at whichever of the two you run (see [Caddy Integration](#caddy-integration)).
 
 ## Endpoint
 
@@ -48,13 +54,13 @@ The ACME endpoint is auto-mounted at `/api/internal/acme` inside the main Rack p
 
 ```caddyfile
 # Block external access to internal ACME endpoint.
-# Caddy's on_demand_tls ask directive calls the backend directly,
-# bypassing these route rules — so this block is safe to add.
+# Caddy's on_demand_tls permission check calls the backend directly,
+# bypassing these route rules, so this block is safe to add.
 @internal_acme path /api/internal/acme/*
 respond @internal_acme 404
 ```
 
-Caddy's `on_demand_tls { ask ... }` directive makes direct HTTP calls to the backend that bypass Caddy's own routing rules. Adding this block does not affect certificate validation.
+Caddy's `on_demand_tls { permission http ... }` check (or the older `ask`) makes direct HTTP calls to the backend that bypass Caddy's own routing rules. Adding this block does not affect certificate validation.
 
 ## Configuration
 
@@ -64,8 +70,8 @@ domains:
   validation_strategy: caddy_on_demand
   acme:
     enabled: true
-    listen_address: 127.0.0.1
-    port: 12020
+    listen_address: 127.0.0.1  # standalone mode only
+    port: 12020                # standalone mode only
 ```
 
 Environment variables: `ACME_ENDPOINT_ENABLED`, `ACME_LISTEN_ADDRESS`, `ACME_PORT`.
@@ -74,7 +80,10 @@ Environment variables: `ACME_ENDPOINT_ENABLED`, `ACME_LISTEN_ADDRESS`, `ACME_POR
 
 ```caddyfile
 on_demand_tls {
-  permission http http://127.0.0.1:12020/api/internal/acme/ask
+  # Mounted in the main process: the main application's port
+  permission http http://127.0.0.1:3000/api/internal/acme/ask
+  # Standalone: listen_address and port
+  # permission http http://127.0.0.1:12020/api/internal/acme/ask
 }
 ```
 
@@ -84,7 +93,7 @@ The endpoint always enforces DNS verification: only domains whose TXT challenge 
 
 ## Testing
 
-### RSpec (50 specs)
+### RSpec
 
 The spec file at `spec/application_spec.rb` covers domain validation, error handling,
 `LocalhostOnly` middleware, and routing. Specs are tagged `acme_integration: true` and
@@ -125,7 +134,7 @@ curl "http://127.0.0.1:3000/api/internal/acme/ask?domain=pending.example.com"
 
 ```
 Caddy TLS request
-  → on_demand_tls ask endpoint
+  → on_demand_tls permission check
     → LocalhostOnly middleware (401 if not loopback)
       → AskHandler (parses domain)
         → Application.domain_allowed?(domain)
