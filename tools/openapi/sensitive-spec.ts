@@ -1,4 +1,4 @@
-// scripts/openapi/sensitive-spec.ts
+// tools/openapi/sensitive-spec.ts
 //
 // Shared parsing/emission helpers for the `sensitive=` route annotation.
 // Used by both the OpenAPI generator (for x-sensitive metadata) and the

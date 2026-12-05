@@ -1,4 +1,4 @@
-// scripts/openapi/tests/test-scanner.ts
+// tools/openapi/tests/test-scanner.ts
 
 /**
  * Test Schema Scanner

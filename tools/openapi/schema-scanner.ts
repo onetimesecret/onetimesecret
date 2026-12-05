@@ -1,5 +1,5 @@
 #!/usr/bin/env tsx
-// scripts/openapi/schema-scanner.ts
+// tools/openapi/schema-scanner.ts
 
 /**
  * Schema Scanner (Prism-based)
@@ -25,7 +25,7 @@
  *                   → one entry per method: FQCN.method_name → { response: '...' }
  *
  * Usage:
- *   pnpm run schemas:scan
+ *   bin/openapi scan
  */
 
 import { readFileSync } from 'fs';

@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+#
+# bin/openapi — the OpenAPI generator and the schema scanner.
+# `bin/openapi --help` lists the commands.
+#
+# ADR-042: this shim finds the repository root, starts tools/openapi/ through
+# its managed runtime, and passes arguments through. It has no business logic
+# and parses nothing; the commands live in tools/openapi/cli.ts.
+#
+# The runtime is the root project's: tsx and the modules the generator imports
+# (zod, glob, @ruby/prism) are pinned in pnpm-lock.yaml, and `pnpm exec` runs
+# the tsx that lockfile installed, after the same check of node_modules
+# against the lockfile that `pnpm run` makes. There is deliberately no
+# fallback to a global tsx or npx: that would run whatever version happened to
+# be on the machine.
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+if ! command -v pnpm > /dev/null 2>&1; then
+  cat >&2 <<'MSG'
+FAIL: bin/openapi starts through pnpm, which is not on PATH.
+
+      Install the version named in package.json's packageManager field:
+        corepack enable pnpm     or see https://pnpm.io/installation
+      Then install the locked dependencies:
+        pnpm install --frozen-lockfile
+MSG
+  exit 69
+fi
+
+if [ ! -e "$ROOT/node_modules/.bin/tsx" ]; then
+  cat >&2 <<'MSG'
+FAIL: bin/openapi needs the dependencies in pnpm-lock.yaml, and tsx is not
+      installed in node_modules. From the repository root, run:
+        pnpm install --frozen-lockfile
+MSG
+  exit 69
+fi
+
+# The modules read apps/, lib/ and generated/ relative to the working
+# directory, as they did when `pnpm run` started them from the root.
+cd "$ROOT"
+exec pnpm exec tsx --tsconfig tools/openapi/tsconfig.json tools/openapi/cli.ts "$@"
