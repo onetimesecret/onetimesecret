@@ -76,6 +76,8 @@
     - .node-version
     - tests/**/*
     - locales/scripts/**/*
+    - tools/locale/**/*
+    - bin/locale
   # Auth coverage: the code that implements sign-up, sign-in, sessions, SSO,
   # MFA, invitations and tenant identity, and the tests and configuration
   # that only the auth lanes run. The brace and class patterns match under

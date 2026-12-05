@@ -18,7 +18,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 cd "$CI_REPO_ROOT" || exit 1
 
 discrepancies=0
-python3 locales/scripts/i18n validate variables --summary || discrepancies=$?
+bin/locale validate variables --summary || discrepancies=$?
 if [ "$discrepancies" -gt 0 ]; then
   printf 'bin/ci i18n-audit: %s variable discrepancies across locales (report only: this does not fail the job)\n' "$discrepancies"
 fi
