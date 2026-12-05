@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 #
-# check-ci-secrets.sh
+# tools/lint/ci-secrets.sh — bin/lint ci-secrets
 #
 # GitHub Actions secrets are a different documentation surface than
-# .env.reference (check-env-reference.sh): they're never read by the app at
+# .env.reference (bin/envref coverage): they're never read by the app at
 # runtime, they're configured in Settings > Secrets and variables > Actions,
 # and their audience is whoever maintains CI, not whoever deploys the app.
 # The established convention in this repo is to document each workflow's
@@ -14,17 +14,17 @@
 # A secret counts as "consumed" when a workflow references
 # `secrets.SECRET_NAME` (`${{ secrets.X }}`, `${{ secrets.X || ... }}`, etc).
 # Every consumed secret must be named somewhere in a `#` comment line in the
-# SAME workflow file, or be listed in scripts/ci-secrets-ignore.txt with a
+# SAME workflow file, or be listed in tools/lint/ci-secrets-ignore.txt with a
 # reason (e.g. GITHUB_TOKEN, which GitHub injects automatically and is never
 # configured as a repository secret).
 #
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$REPO_ROOT"
 
 WORKFLOW_DIR=".github/workflows"
-IGNORE_FILE="scripts/ci-secrets-ignore.txt"
+IGNORE_FILE="tools/lint/ci-secrets-ignore.txt"
 
 [[ -d "$WORKFLOW_DIR" ]] || { echo "FAIL: $WORKFLOW_DIR not found" >&2; exit 1; }
 [[ -f "$IGNORE_FILE" ]] || { echo "FAIL: $IGNORE_FILE not found" >&2; exit 1; }

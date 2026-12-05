@@ -4,8 +4,11 @@
 # adr-lint - verify every ADR-NNN#slug reference in the repo resolves.
 #
 # Usage:
-#   bin/adr-lint                 # lint whole repo (git-tracked files)
-#   bin/adr-lint path [path...]  # lint specific files/dirs
+#   bin/lint adr                 # lint whole repo (git-tracked files)
+#   bin/lint adr path [path...]  # lint specific files/dirs
+#
+# Run it from the repository root: ADR_DIR and the paths are relative to the
+# working directory, as pre-commit and CI run it.
 #
 # Escape hatches for documents that cite ADRs illustratively:
 #   <!-- adr-lint: ignore-file -->   anywhere in the file

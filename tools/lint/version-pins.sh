@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# check-version-pins.sh
+# tools/lint/version-pins.sh — bin/lint version-pins
 #
 # Guard using standard shell tools that asserts the Docker image tags
 # stay in sync with the single-source-of-truth pin files (.node-version and
@@ -31,7 +31,7 @@
 set -euo pipefail
 
 # Run from the repo root regardless of how the script is invoked.
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$REPO_ROOT"
 
 fail() { echo "FAIL: $1" >&2; exit 1; }

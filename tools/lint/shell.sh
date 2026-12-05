@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# scripts/check-shell-lint.sh
+# tools/lint/shell.sh — bin/lint shell
 #
 # Runs shellcheck over every tracked shell script and actionlint over every
 # workflow, and fails on findings that are NOT in the recorded baseline.
@@ -21,9 +21,9 @@
 # goes red for unrelated reasons gets muted.
 #
 # Usage:
-#   scripts/check-shell-lint.sh            # assert no new findings
-#   scripts/check-shell-lint.sh --update   # re-record the baselines
-#   scripts/check-shell-lint.sh --list     # print current findings, no verdict
+#   bin/lint shell            # assert no new findings
+#   bin/lint shell --update   # re-record the baselines
+#   bin/lint shell --list     # print current findings, no verdict
 #
 # Findings that disappear are reported but do not fail: an unrelated PR that
 # happens to clean one up should not be blocked. Re-run with --update to tighten
@@ -33,7 +33,7 @@
 # shellcheck disable=SC2016
 set -uo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$REPO_ROOT" || exit 1
 
 BASELINE_DIR="${REPO_ROOT}/.github/lint-baseline"
@@ -205,14 +205,14 @@ write_baseline() { # <path> <header> <fingerprints>
 SHELLCHECK_HEADER="# .github/lint-baseline/shellcheck.tsv
 #
 # Pre-existing shellcheck findings, accepted at the time the static-analysis
-# lane was introduced. Regenerate with: scripts/check-shell-lint.sh --update
+# lane was introduced. Regenerate with: bin/lint shell --update
 #
 # Format: <file><TAB><rule><TAB><count>. A NEW file/rule pair, or a count above
 # the recorded one, fails the lane. A lower count passes and is reported so the
 # baseline can be tightened.
 #
 # Severity floor: ${SHELLCHECK_SEVERITY}. The CI reporting scripts and
-# tools/testsuite are held to 'style' with no baseline; see scripts/check-shell-lint.sh.
+# tools/testsuite are held to 'style' with no baseline; see tools/lint/shell.sh.
 #
 # These are debt, not exemptions. Nothing here is unfixable — SC2034 is an
 # unused variable, SC2164 is an unchecked cd, SC2155 masks an exit status.
@@ -221,7 +221,7 @@ SHELLCHECK_HEADER="# .github/lint-baseline/shellcheck.tsv
 ACTIONLINT_HEADER="# .github/lint-baseline/actionlint.tsv
 #
 # Pre-existing actionlint findings, accepted at the time the static-analysis
-# lane was introduced. Regenerate with: scripts/check-shell-lint.sh --update
+# lane was introduced. Regenerate with: bin/lint shell --update
 #
 # Format: <file><TAB><rule><TAB><count>. Rules prefixed 'shellcheck:' come from
 # actionlint running shellcheck over a 'run:' block.
@@ -258,7 +258,7 @@ rc=0
 
 for baseline in "$SHELLCHECK_BASELINE" "$ACTIONLINT_BASELINE"; do
   [ -f "$baseline" ] || fail \
-    "missing baseline ${baseline}. Create it with: scripts/check-shell-lint.sh --update"
+    "missing baseline ${baseline}. Create it with: bin/lint shell --update"
 done
 
 compare shellcheck "$SHELLCHECK_BASELINE" "$sc_current" || rc=1
@@ -286,7 +286,7 @@ if [ "$rc" -eq 0 ]; then
 else
   printf '\nshell lint: FAILED. If a finding is intentional, either fix it, add a\n'
   printf 'targeted `# shellcheck disable=SCnnnn` with a reason, or — for genuinely\n'
-  printf 'accepted debt — run scripts/check-shell-lint.sh --update and explain the\n'
+  printf 'accepted debt — run bin/lint shell --update and explain the\n'
   printf 'new baseline entry in the commit message.\n'
 fi
 
