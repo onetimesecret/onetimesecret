@@ -6,7 +6,7 @@
 #
 # The toolchain mirrors docker/base.dockerfile (Ruby from .ruby-version, Node from .node-version, pnpm from
 # package.json). The Gemfile reads `ruby file: '.ruby-version'`, so RUBY_IMAGE_TAG carries the full version;
-# scripts/check-version-pins.sh fails CI when either tag drifts from its pin file. The test services in
+# bin/lint version-pins fails CI when either tag drifts from its pin file. The test services in
 # compose.test.yml (Valkey, RabbitMQ, Postgres) are installed as packages, because the scan VM has no Docker and no
 # network. `ots-test-services` starts them on the same 127.0.0.1 ports the test lanes expect. Playwright's Chromium,
 # Firefox and WebKit are installed for the browser lane.

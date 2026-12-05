@@ -286,10 +286,13 @@ hygiene_setup="$(job_list "$LINT_JOBS" hygiene before_script)"
 assert_contains "hygiene installs the pinned pre-commit" '"pre-commit==${PRE_COMMIT_VERSION}"' "$hygiene_setup"
 assert_matches "hygiene pins one pre-commit release" '^[0-9]+\.[0-9]+\.[0-9]+$' \
   "$(job_variable "$LINT_JOBS" hygiene PRE_COMMIT_VERSION)"
-# scripts/adr-lint.rb is a hook of the hygiene set and needs a Ruby.
+# bin/lint adr is a hook of the hygiene set and runs a Ruby script.
 assert_matches "hygiene installs Ruby for the ADR reference hook" 'apt-get install .* ruby$' "$hygiene_setup"
-assert_contains "the ADR reference hook is a Ruby script" "entry: scripts/adr-lint.rb" \
+assert_contains "the ADR reference hook is bin/lint adr" "entry: bin/lint adr" \
   "$(cat "${REPO_ROOT}/.pre-commit-config.yaml")"
+# shellcheck disable=SC2016 # a shell line, matched as lint.sh writes it
+assert_contains "bin/lint adr runs a Ruby script" 'exec ruby "${HERE}/adr.rb"' \
+  "$(cat "${REPO_ROOT}/tools/lint/lint.sh")"
 
 protects "drift-guards runs every guard of drift-guards.yml, in order, then the documented-command check"
 drift_script="$(job_list "$LINT_JOBS" drift-guards script)"

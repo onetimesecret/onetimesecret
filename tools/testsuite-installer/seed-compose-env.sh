@@ -29,7 +29,7 @@ set -euo pipefail
 ENV_OUT="${SEED_ENV_FILE:-${GITHUB_ENV:-}}"
 : "${ENV_OUT:?set SEED_ENV_FILE to a file to source, or run inside GitHub Actions (GITHUB_ENV)}"
 
-# Repo root regardless of how the script is invoked (matches check-version-pins.sh).
+# Repo root regardless of how the script is invoked (matches tools/lint/version-pins.sh).
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$REPO_ROOT"
 

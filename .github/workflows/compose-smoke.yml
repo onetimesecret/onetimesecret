@@ -29,7 +29,7 @@
 #                      (#3892 — v0.25.11 + the /app/data named volume = root-
 #                      owned mount, sqlite boot migration can't write). Cron/
 #                      manual, not PR: a release PR may bump the pin to a tag
-#                      not published yet (check-version-pins.sh covers PR drift).
+#                      not published yet (bin/lint version-pins covers PR drift).
 #   docker-run-readme  (weekly cron + manual): the README `docker run` quick
 #                      start, verbatim, against the exact published tag the
 #                      README shows — the only thing that catches "the docs
@@ -125,7 +125,7 @@ jobs:
       # publishes only after vX.Y.Z is tagged, so `up` cannot pull it yet and
       # this job fails by construction (#4514). On pull_request, skip the
       # bring-up and proof-of-life when the pin is unpublished; the pin itself
-      # is still asserted by check-version-pins.sh (Drift guards). On cron or
+      # is still asserted by bin/lint version-pins (Drift guards). On cron or
       # manual dispatch an unpublished pin is tag rot on main and fails here.
       # Only "no such manifest" counts as unpublished: any other inspect
       # failure (rate limit, network) fails the step rather than skipping,
@@ -307,7 +307,7 @@ jobs:
     name: docker compose up (app boot, pinned image)
     # Pulls the PUBLISHED image the compose default names; on a release PR that
     # bumps the pin, that tag may not exist yet — so cron/manual only, like
-    # docker-run-readme. check-version-pins.sh is the PR-time drift guard.
+    # docker-run-readme. bin/lint version-pins is the PR-time drift guard.
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 20

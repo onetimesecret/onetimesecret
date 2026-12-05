@@ -50,7 +50,7 @@ OCI_STAGE="${REPO_ROOT}/tools/oci/stage.sh"
 OCI_SMOKE="${REPO_ROOT}/tools/oci/smoke.sh"
 OCI_E2E="${REPO_ROOT}/tools/oci/e2e.sh"
 OCI_README="${REPO_ROOT}/tools/oci/README.md"
-SHELL_LINT="${REPO_ROOT}/scripts/check-shell-lint.sh"
+SHELL_LINT="${REPO_ROOT}/tools/lint/shell.sh"
 
 printf '%s\n' "$ASSERT_SUITE"
 
@@ -398,7 +398,7 @@ assert_contains "container-e2e reports that file as JUnit" "      junit: ${junit
 
 protects "the new shell files are held to the strict lint tier"
 for glob in 'tools/oci/*.sh' 'tools/oci/**/*.sh'; do
-  assert_contains "check-shell-lint.sh's strict tier lists ${glob}" "  \"${glob}\"" "$(cat "$SHELL_LINT")"
+  assert_contains "bin/lint shell's strict tier lists ${glob}" "  \"${glob}\"" "$(cat "$SHELL_LINT")"
 done
 
 finish

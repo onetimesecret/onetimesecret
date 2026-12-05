@@ -61,7 +61,7 @@ permissions:
 env:
   # Both tools change their finding sets between releases, so the baseline is
   # only meaningful against pinned versions. These must stay in step with the
-  # versions recorded in scripts/check-shell-lint.sh.
+  # versions recorded in tools/lint/shell.sh.
   #
   # Digests were captured from the release assets at adoption time; neither
   # project publishes a signed manifest. Re-pin by downloading the asset and
@@ -182,7 +182,7 @@ jobs:
         id: lint
         run: |
           set -uo pipefail
-          bash scripts/check-shell-lint.sh 2>&1 | tee "${RUNNER_TEMP}/lint.log"
+          bin/lint shell 2>&1 | tee "${RUNNER_TEMP}/lint.log"
           exit "${PIPESTATUS[0]}"
 
       # always(): the output is most useful on the run that failed, and the

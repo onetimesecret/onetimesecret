@@ -289,7 +289,7 @@ jobs:
       # fails on genuine README<->compose drift — the class of bug that shipped
       # v0.25.11 in the compose files after v0.26.x released (#3892).
       - name: Assert compose image pins match README (drift gate)
-        run: bash scripts/check-version-pins.sh
+        run: bin/lint version-pins
 
       # Sentry CLI is resolved from the integrity-pinned devDependency in
       # pnpm-lock.yaml (@sentry/cli 3.6.2), NOT fetched from the npm registry at

@@ -875,12 +875,12 @@ doctor_toolchain() {
         doc_fail "bash $lane_bash_full at $lane_bash — tests/lanes/run requires ${bash_floor}+" "$bash_fix"
       fi
     fi
-    if [[ -x scripts/check-version-pins.sh ]]; then
-      if scripts/check-version-pins.sh &>/dev/null; then
+    if [[ -x bin/lint ]]; then
+      if bin/lint version-pins &>/dev/null; then
         doc_ok "Version pins in sync (Dockerfiles/devcontainer vs pin files)"
       else
         doc_fail "Version-pin drift between pin files and Dockerfiles/devcontainer" \
-          "scripts/check-version-pins.sh (run it for details)"
+          "bin/lint version-pins (run it for details)"
       fi
     fi
   fi

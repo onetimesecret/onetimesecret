@@ -169,7 +169,7 @@ repos:
       - id: adr-lint
         name: ADR reference lint
         description: Verify ADR-NNN#slug references resolve (see ADR-036#ci-enforces-references)
-        entry: scripts/adr-lint.rb
+        entry: bin/lint adr
         language: system
         files: ^docs/adr/.*\.md$
         pass_filenames: false
