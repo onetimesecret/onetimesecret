@@ -21,7 +21,7 @@ module Datacheck
   #   RESULT_NOUN what the RESULT line counts (default: inconsistencies)
   #
   # and implements #scan(redis) with its own detection logic. A check only
-  # reads: tests/read_only_test.rb holds every check to that.
+  # reads: test/read_only_test.rb proves it for every check.
   class Check
     # One reported category. `key` is the stats key and the JSON key, `label`
     # heads it in the text report, `description` is used by both reports, and

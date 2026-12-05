@@ -398,9 +398,19 @@ indexes add-only: a value change SADDs into the new bucket and leaves the
 old membership in place. Only a full `save` through the app's override
 removes it.
 
-Standalone read-only validators live in `scripts/`:
-`validate_display_domain_index.rb`, `validate_org_domain_membership.rb`,
-`validate_orphan_domain_zset_leaks.rb`, `detect_phantom_receipts.rb`.
+Standalone read-only validators live in `tools/datacheck/`, behind
+`bin/datacheck`. They need only the Redis URL, not the application:
+
+```bash
+bin/datacheck display-domain-index --redis-url=URL
+bin/datacheck org-domain-membership --redis-url=URL
+bin/datacheck orphan-domain-zset-leaks --redis-url=URL
+bin/datacheck phantom-receipts --redis-url=URL --json
+```
+
+Each exits 1 when it finds inconsistencies. See
+[`tools/datacheck/README.md`](../../tools/datacheck/README.md) for the
+categories and options.
 
 ## Record-level primitives
 

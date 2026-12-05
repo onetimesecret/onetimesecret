@@ -23,6 +23,10 @@ Utility and operational scripts for Onetime Secret.
   and onboarding checks, reached through `bin/testsuite-installer`. The
   clean-room harnesses require Docker and remain separate from the offline
   CI-script test suite in `tools/testsuite/`.
+- [`tools/datacheck/`](../tools/datacheck/) - Read-only Redis integrity checks
+  (display domain index, organization domain membership, orphan domain leaks,
+  phantom receipts), reached through `bin/datacheck`. They replace the three
+  `validate_*.rb` scripts and `detect_phantom_receipts.rb` that were here.
 
 ## Checks
 
