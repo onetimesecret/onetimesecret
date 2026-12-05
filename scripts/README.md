@@ -8,11 +8,18 @@ Utility and operational scripts for Onetime Secret.
 
 ## Directories
 
-- `ci/` - Scripts the OCI build workflow runs (Sentry sourcemap delivery and
-  its status reporting). Covered by `tools/testsuite/` via `bin/testsuite run`;
-  see the [testsuite package README](../tools/testsuite/README.md).
 - `upgrades/` - Data transformation scripts for major version upgrades
-- `s6-rc.d/` - s6 service definitions for container supervision
+- `diagnostics/` - Diagnostics for stored Redis data and the Entra SSO token exchange
+
+The scripts CI workflows run are in `.github/scripts/` (tested by
+`tools/testsuite/` via `bin/testsuite run`). The container's s6 service
+definitions are in `docker/s6/`.
+
+## Build server hook
+
+- `build-and-deploy.py` - Gitolite post-receive hook that builds and pushes
+  OCI images with Podman for repositories with a `.oci-build.json` at their
+  root, such as this one. It runs on the build server, not in CI.
 
 ## Tool packages
 
