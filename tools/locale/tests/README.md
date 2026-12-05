@@ -1,9 +1,9 @@
-# i18n CLI tests
+# locale CLI tests
 
-Characterization smoke suite for the consolidated `i18n` CLI. It drives the real
-`python3 locales/scripts/i18n ...` entry point as a subprocess against a
-throwaway tmp tree, isolated through the `I18N_*` path overrides in
-`i18n.config`. It asserts behavioural *invariants* (determinism, no-loss
+Characterization smoke suite for the locale CLI. It drives the real CLI
+(`python -m ots_locale`, which is what `bin/locale` starts) as a subprocess
+against a throwaway tmp tree, isolated through the `I18N_*` path overrides in
+`ots_locale.config`. It asserts behavioural *invariants* (determinism, no-loss
 round-trips, checksum verification) rather than frozen golden bytes, so it stays
 green as locale content evolves while still catching regressions in the tooling.
 
@@ -14,14 +14,15 @@ are the durable equivalent.
 
 ## Running
 
-The CLI is zero-install, and so is the suite — it runs on the standard library:
+The suite runs on the standard library, inside the package's locked
+environment, where `ots_locale` is installed:
 
 ```bash
 # from the repo root
-python3 -m unittest discover -s locales/scripts/tests
+uv run --locked --project tools/locale python -m unittest discover -s tools/locale/tests
 
-# or, if you prefer pytest (optional: `pip install -e locales/scripts[test]`)
-pytest locales/scripts/tests
+# or with pytest (optional extra)
+uv run --locked --project tools/locale --extra test pytest tools/locale/tests
 ```
 
 ## Isolation

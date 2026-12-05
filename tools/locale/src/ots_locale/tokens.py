@@ -1,8 +1,8 @@
-# locales/scripts/i18n/tokens.py
+# tools/locale/src/ots_locale/tokens.py
 
 """Single definition of "what is an interpolation/markup token".
 
-Lifted verbatim out of :mod:`i18n.commands.validate` so the ``validate``
+Lifted verbatim out of :mod:`ots_locale.commands.validate` so the ``validate``
 subcommands and ``tasks audit`` share one parser. This repo has twice been
 bitten by twin normalizers drifting apart (issues #4023, #4047); a second token
 regex is therefore not allowed. ``validate.py`` re-exports the names it used to
@@ -55,7 +55,7 @@ def extract_variables(text: Any) -> dict[str, set[str]]:
     Accepts Any type for defensive validation of JSON values.
 
     Returns **sets** and exactly the three historical families; call sites in
-    :mod:`i18n.commands.validate` do set arithmetic on the result. Use
+    :mod:`ots_locale.commands.validate` do set arithmetic on the result. Use
     :func:`extract_tokens` when counts or the full five families matter.
     """
     if not isinstance(text, str):

@@ -1,4 +1,4 @@
-# locales/scripts/tests/test_derive_governance.py
+# tools/locale/tests/test_derive_governance.py
 
 """Contract tests for on-demand governance derive (no-vendor model, ADR-005).
 
@@ -14,10 +14,9 @@ and no test exercised the script. These checks turn a future rename/move/drift
 of the pin into a red test instead of a runtime failure.
 
 Zero third-party dependency (the resolver toolchain is not needed -- nothing
-here clones translation-rules or derives). Runs two ways:
+here clones translation-rules or derives). Runs with the rest of the package's suite:
 
-    python3 -m unittest discover -s locales/scripts/tests
-    pytest locales/scripts/tests          # if pytest is installed
+    uv run --locked --project tools/locale python -m unittest discover -s tools/locale/tests
 """
 
 from __future__ import annotations
@@ -29,9 +28,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-# locales/scripts/tests/ -> repo root is three parents up.
+# tools/locale/tests/ -> repo root is three parents up.
 ROOT = Path(__file__).resolve().parents[3]
-SCRIPT = ROOT / "locales" / "scripts" / "derive-governance.sh"
+SCRIPT = ROOT / "tools" / "locale" / "src" / "ots_locale" / "sh" / "derive-governance.sh"
 GATE = ROOT / ".gitlab" / "ci" / "frontend.yml"
 
 # A 40-hex commit SHA or a vX.Y.Z release tag -- the two shapes the gates and the

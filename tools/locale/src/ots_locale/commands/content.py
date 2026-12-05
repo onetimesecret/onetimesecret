@@ -1,4 +1,4 @@
-# locales/scripts/i18n/commands/content.py
+# tools/locale/src/ots_locale/commands/content.py
 
 """``content`` command group.
 
@@ -14,8 +14,8 @@ standalone scripts:
 (whole top-level keys rather than a field within every entry), added to drain
 the keys a source-side rename strands in the translated locales.
 
-Path constants and the source locale come from :mod:`i18n.config`; JSON file
-handling and key traversal come from :mod:`i18n.io`. No module re-derives path
+Path constants and the source locale come from :mod:`ots_locale.config`; JSON file
+handling and key traversal come from :mod:`ots_locale.io`. No module re-derives path
 constants or re-implements those primitives.
 """
 

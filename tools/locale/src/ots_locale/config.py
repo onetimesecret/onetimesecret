@@ -1,4 +1,4 @@
-# locales/scripts/i18n/config.py
+# tools/locale/src/ots_locale/config.py
 
 """Single source of truth for locale-tooling paths and constants.
 
@@ -7,7 +7,7 @@ regardless of the current working directory. All path defaults are identical
 to the legacy loose-script values, so default behavior is unchanged.
 
 Four environment overrides relocate the filesystem surfaces for isolated
-testing (the suite under ``locales/scripts/tests`` drives the real CLI
+testing (the suite under ``tools/locale/tests`` drives the real CLI
 against a throwaway tmp tree via these):
 
 * ``I18N_CONTENT_DIR``   -- source-of-truth flat-key JSON tree
@@ -24,10 +24,13 @@ import os
 from pathlib import Path
 
 # Directory layout (resolved from this file):
-#   locales/scripts/i18n/config.py
-#   parents[0] = i18n   parents[1] = scripts   parents[2] = locales
-LOCALES_DIR: Path = Path(__file__).resolve().parents[2]
-SCRIPTS_DIR: Path = Path(__file__).resolve().parents[1]
+#   tools/locale/src/ots_locale/config.py
+#   parents[0] = ots_locale   parents[1] = src   parents[2] = tools/locale
+#   parents[3] = tools        parents[4] = the repository root
+# uv installs the package editable, so __file__ is this source file under
+# bin/locale and under the locales/scripts/i18n wrapper alike.
+REPO_ROOT: Path = Path(__file__).resolve().parents[4]
+LOCALES_DIR: Path = REPO_ROOT / "locales"
 
 # Source locale (e.g. "en"); overridable to translate from a different base.
 SOURCE_LOCALE: str = os.environ.get("I18N_DEFAULT_LOCALE", "en")

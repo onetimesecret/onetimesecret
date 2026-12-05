@@ -1,4 +1,4 @@
-# locales/scripts/i18n/console.py
+# tools/locale/src/ots_locale/console.py
 
 """Table rendering with an optional ``rich`` dependency.
 

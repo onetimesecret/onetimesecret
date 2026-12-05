@@ -148,7 +148,7 @@ fi
 HAVE_VALIDATION=false
 if ! $SKIP_VALIDATION \
    && command -v jq >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 \
-   && [[ -f locales/scripts/review-locale-branches.sh ]]; then
+   && [[ -f tools/locale/src/ots_locale/sh/review-locale-branches.sh ]]; then
   HAVE_VALIDATION=true
 fi
 
@@ -194,7 +194,7 @@ echo
 # ---------------------------------------------------------------------------
 if $HAVE_VALIDATION; then
   echo "Running variable validation across branches (this can take a moment)..."
-  bash locales/scripts/review-locale-branches.sh validate "$RESULTS_DIR" >/dev/null 2>&1 || \
+  bash tools/locale/src/ots_locale/sh/review-locale-branches.sh validate "$RESULTS_DIR" >/dev/null 2>&1 || \
     echo "warning: variable validation pass failed; PR bodies will omit that section" >&2
   echo
 fi

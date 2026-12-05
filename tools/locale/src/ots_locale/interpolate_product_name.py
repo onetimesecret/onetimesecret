@@ -29,8 +29,8 @@ from pathlib import Path
 from typing import Any
 
 # Path constants
-SCRIPT_DIR = Path(__file__).parent.resolve()
-LOCALES_DIR = SCRIPT_DIR.parent
+# tools/locale/src/ots_locale/<this file>: the repository root is parents[4].
+LOCALES_DIR = Path(__file__).resolve().parents[4] / "locales"
 CONTENT_DIR = LOCALES_DIR / "content"
 SOURCE_LOCALE = os.environ.get("I18N_DEFAULT_LOCALE", "en")
 

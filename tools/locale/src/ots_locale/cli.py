@@ -1,4 +1,4 @@
-# locales/scripts/i18n/cli.py
+# tools/locale/src/ots_locale/cli.py
 
 """Top-level CLI: argument parsing and dispatch.
 

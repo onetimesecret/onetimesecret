@@ -1,4 +1,4 @@
-# locales/scripts/i18n/commands/store.py
+# tools/locale/src/ots_locale/commands/store.py
 
 """``db`` command group.
 
@@ -6,9 +6,9 @@ Database management for translation auditing and queries. Ported from the
 legacy ``locales/scripts/store.py``.
 
 The connection + schema lifecycle (``init``/``migrate``) lives in
-:mod:`i18n.db`; this module delegates to those and ports the remaining
+:mod:`ots_locale.db`; this module delegates to those and ports the remaining
 query/export/import logic. Path and table constants come from
-:mod:`i18n.config`.
+:mod:`ots_locale.config`.
 """
 
 from __future__ import annotations

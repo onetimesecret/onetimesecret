@@ -1,4 +1,4 @@
-# locales/scripts/i18n/commands/tasks.py
+# tools/locale/src/ots_locale/commands/tasks.py
 
 """``tasks`` command group: the translation-task workflow.
 
@@ -7,11 +7,11 @@ Ported from the legacy ``locales/scripts/tasks/create.py``,
 ``locales/scripts/migrate/export.py``. Behavior-preserving: flags, defaults,
 exit codes and stdout/stderr formatting mirror the originals.
 
-All path constants come from :mod:`i18n.config`; JSON helpers from
-:mod:`i18n.io`; DB access through :func:`i18n.db.get_connection` (so the
+All path constants come from :mod:`ots_locale.config`; JSON helpers from
+:mod:`ots_locale.io`; DB access through :func:`ots_locale.db.get_connection` (so the
 ``I18N_DB_FILE`` env override applies uniformly). The human task table is
-rendered through :func:`i18n.console.render_table`, the one sanctioned
-deviation point (see :mod:`i18n.console`); JSON output paths never route
+rendered through :func:`ots_locale.console.render_table`, the one sanctioned
+deviation point (see :mod:`ots_locale.console`); JSON output paths never route
 through it and remain byte-identical to the legacy scripts.
 """
 
@@ -473,7 +473,7 @@ def get_source_hashes_from_file(file_path: Path) -> dict[str, str]:
 
 
 def get_target_entries(locale: str, file_name: str) -> dict[str, Entry]:
-    """Full key path -> :class:`~i18n.io.Entry` for ``locale``'s ``file_name``.
+    """Full key path -> :class:`~ots_locale.io.Entry` for ``locale``'s ``file_name``.
 
     Empty when the target file does not exist yet. No policy is applied here —
     :func:`classify_key` decides what each entry's state means.
@@ -485,7 +485,7 @@ def get_target_entries(locale: str, file_name: str) -> dict[str, Entry]:
 
 
 # The one classifier. Kept under its historical name (and imported by name
-# elsewhere) but implemented once in :mod:`i18n.io`, next to the entry model it
+# elsewhere) but implemented once in :mod:`ots_locale.io`, next to the entry model it
 # reads — see the note there on why a second, divergent view of "what is a key"
 # is how #4080 happened.
 classify_key = classify_entry
@@ -1816,7 +1816,7 @@ def check_tokens(
     Multiset, not set: dropping one of two ``{count}`` occurrences is a bug.
     Compared per plural form (see :func:`_pair_plural_forms`) so a language with
     a different number of forms is not flagged for having them. Token families
-    and their one definition live in :mod:`i18n.tokens`. Only keys present on
+    and their one definition live in :mod:`ots_locale.tokens`. Only keys present on
     both sides are compared -- absences are ``key_set``'s job.
     """
     findings: list[AuditFinding] = []

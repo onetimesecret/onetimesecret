@@ -1,13 +1,15 @@
-# locales/scripts/i18n/__init__.py
+# tools/locale/src/ots_locale/__init__.py
 
-"""Consolidated OneTimeSecret locale tooling.
+"""OneTimeSecret locale tooling.
 
-A single CLI (``i18n``) that wraps the previously separate locale scripts
-under ``locales/scripts/``. Shared concerns (paths, JSON key I/O, the SQLite
-task database, table rendering) live in this package's top-level modules;
-each command group lives under :mod:`i18n.commands`.
+One CLI over the locale workflow: content compile/decompile and hashes, the
+SQLite translation-task queue, the shared DB tables and the validators.
+Shared concerns (paths, JSON key I/O, the SQLite task database, table
+rendering) live in this package's top-level modules; each command group lives
+under :mod:`ots_locale.commands`.
 
-Canonical invocation (zero-install, from the repo root)::
+The import name is ``ots_locale`` because a package named ``locale`` would
+shadow the standard library module. The command is still ``locale``::
 
-    python3 locales/scripts/i18n <group> <subcommand> [options]
+    bin/locale <group> <subcommand> [options]
 """

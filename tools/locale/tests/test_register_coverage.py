@@ -1,4 +1,4 @@
-# locales/scripts/tests/test_register_coverage.py
+# tools/locale/tests/test_register_coverage.py
 
 """Contract tests for register-coverage.py (the empty-ruleset warning).
 
@@ -17,10 +17,9 @@ Plus the opt-in ``--fail-on-empty`` escape hatch, so a future burndown gate is a
 deliberate flag flip rather than a rewrite.
 
 Zero third-party dependency; no derive, no network, no repo content is read.
-Runs two ways:
+Runs with the rest of the package's suite:
 
-    python3 -m unittest discover -s locales/scripts/tests
-    pytest locales/scripts/tests          # if pytest is installed
+    uv run --locked --project tools/locale python -m unittest discover -s tools/locale/tests
 """
 
 from __future__ import annotations
@@ -33,9 +32,9 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-# locales/scripts/tests/ -> repo root is three parents up.
+# tools/locale/tests/ -> repo root is three parents up.
 ROOT = Path(__file__).resolve().parents[3]
-SCRIPT = ROOT / "locales" / "scripts" / "register-coverage.py"
+SCRIPT = ROOT / "tools" / "locale" / "src" / "ots_locale" / "register_coverage.py"
 
 
 def _model(register: Any, locale: str = "xx") -> dict[str, Any]:

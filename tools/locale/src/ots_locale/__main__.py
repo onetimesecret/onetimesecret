@@ -1,17 +1,7 @@
-# locales/scripts/i18n/__main__.py
+# tools/locale/src/ots_locale/__main__.py
 
-"""Zero-install launcher.
+"""``python -m ots_locale``: the same CLI the console script starts."""
 
-Lets ``python3 locales/scripts/i18n <args>`` run from the repo root with no
-install: it puts ``locales/scripts`` on ``sys.path`` so the ``i18n`` package
-is importable, then dispatches to the CLI.
-"""
-
-import pathlib
-import sys
-
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))  # -> locales/scripts
-
-from i18n.cli import main
+from ots_locale.cli import main
 
 raise SystemExit(main())

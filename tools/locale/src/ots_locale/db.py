@@ -1,10 +1,10 @@
-# locales/scripts/i18n/db.py
+# tools/locale/src/ots_locale/db.py
 
 """SQLite connection management and schema lifecycle.
 
 Ported from the legacy ``locales/scripts/store.py`` (connection + schema
 pieces only). Query/export/import logic lives with the ``db`` command group,
-not here. Path constants come from :mod:`i18n.config`.
+not here. Path constants come from :mod:`ots_locale.config`.
 
 Concurrency is the tool's job, not the caller's. ``tasks.db`` is a single
 file shared by every parallel locale agent, so :func:`get_connection` sets

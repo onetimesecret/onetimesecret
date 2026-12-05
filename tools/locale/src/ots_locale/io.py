@@ -1,4 +1,4 @@
-# locales/scripts/i18n/io.py
+# tools/locale/src/ots_locale/io.py
 
 """JSON file handling and key traversal.
 

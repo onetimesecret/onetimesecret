@@ -17,7 +17,10 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-LOCALES_DIR="$(dirname "$SCRIPT_DIR")"
+# This file is tools/locale/src/ots_locale/sh/<name>; the repository root is
+# five directories up.
+LOCALES_DIR="$(cd "$SCRIPT_DIR/../../../../.." && pwd)/locales"
+I18N="$LOCALES_DIR/scripts/i18n"
 CONTENT_DIR="$LOCALES_DIR/content"
 
 DRY_RUN=false
@@ -49,7 +52,7 @@ get_locales() {
 # Get stats for a locale as "completed/total"
 get_stats() {
     local locale="$1"
-    python3 "$SCRIPT_DIR/i18n" tasks next "$locale" --stats --json 2>/dev/null | \
+    python3 "$I18N" tasks next "$locale" --stats --json 2>/dev/null | \
         python -c "import sys,json; d=json.load(sys.stdin); print(f\"{d.get('completed',0)}/{sum(d.values())}\")" 2>/dev/null || echo "0/0"
 }
 
@@ -63,7 +66,7 @@ main() {
 
     for locale in $(get_locales); do
         # Skip if no completed tasks to export
-        if ! python3 "$SCRIPT_DIR/i18n" tasks export "$locale" --quiet 2>/dev/null; then
+        if ! python3 "$I18N" tasks export "$locale" --quiet 2>/dev/null; then
             ((skipped++)) || true
             continue
         fi

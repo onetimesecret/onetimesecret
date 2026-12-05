@@ -1,10 +1,10 @@
-# locales/scripts/tests/test_i18n_cli.py
+# tools/locale/tests/test_i18n_cli.py
 
-"""Characterization smoke suite for the consolidated i18n CLI.
+"""Characterization smoke suite for the locale CLI.
 
-The suite drives the *real* ``python3 locales/scripts/i18n ...`` entry point as
-a subprocess against a throwaway tmp tree, isolated through the ``I18N_*``
-environment overrides in :mod:`i18n.config`. It asserts behavioural
+The suite drives the *real* CLI (``python -m ots_locale``, what ``bin/locale``
+starts) as a subprocess against a throwaway tmp tree, isolated through the
+``I18N_*`` environment overrides in :mod:`ots_locale.config`. It asserts behavioural
 *invariants* -- determinism, no-loss round-trips, checksum verification --
 rather than frozen golden bytes, so it stays green as locale content evolves
 while still catching regressions in the tooling itself.
@@ -14,11 +14,10 @@ loose scripts vs the new package) frozen as executable, committed checks. The
 old scripts are gone, so a true differential is no longer possible; these
 invariants are the durable equivalent.
 
-Runs two ways, no third-party dependency required (the CLI itself stays
-zero-install; ``pytest`` is an optional convenience for contributors):
+Runs on the standard library inside the package's environment (``pytest``
+is an optional convenience: ``uv run --extra test``):
 
-    python3 -m unittest discover -s locales/scripts/tests
-    pytest locales/scripts/tests          # if pytest is installed
+    uv run --locked --project tools/locale python -m unittest discover -s tools/locale/tests
 """
 
 from __future__ import annotations
@@ -32,11 +31,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-# locales/scripts/tests/<this file>
-#   parents[0] = tests   parents[1] = scripts   parents[2] = locales
-SCRIPTS_DIR = Path(__file__).resolve().parents[1]
-LOCALES_DIR = SCRIPTS_DIR.parent
-I18N_ENTRY = SCRIPTS_DIR / "i18n"
+# tools/locale/tests/<this file>
+#   parents[0] = tests   parents[1] = tools/locale   parents[3] = repo root
+ROOT = Path(__file__).resolve().parents[3]
+LOCALES_DIR = ROOT / "locales"
+# The package entry point. The suite runs in the package's environment
+# (uv run --project tools/locale), where ots_locale is installed.
+CLI = [sys.executable, "-m", "ots_locale"]
 REAL_EN = LOCALES_DIR / "content" / "en"
 REAL_SCHEMA = LOCALES_DIR / "db" / "schema.sql"
 
@@ -103,7 +104,7 @@ class I18nCliTestCase(unittest.TestCase):
         self, *args: str, cwd: Path | None = None, env: dict | None = None
     ) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, str(I18N_ENTRY), *args],
+            [*CLI, *args],
             cwd=str(cwd) if cwd else None,
             env=env or self.env,
             capture_output=True,
@@ -126,8 +127,7 @@ class EnvSeamTest(I18nCliTestCase):
 
     def test_overrides_redirect_every_surface(self) -> None:
         code = (
-            f"import sys; sys.path.insert(0, r'{SCRIPTS_DIR}')\n"
-            "import json, i18n.config as c\n"
+            "import json, ots_locale.config as c\n"
             "print(json.dumps({"
             "'content': str(c.CONTENT_DIR), 'en': str(c.EN_DIR),"
             "'gen': str(c.GENERATED_DIR), 'dbdir': str(c.DB_DIR),"

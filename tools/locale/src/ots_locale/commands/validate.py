@@ -1,4 +1,4 @@
-# locales/scripts/i18n/commands/validate.py
+# tools/locale/src/ots_locale/commands/validate.py
 
 """``validate`` command group.
 
@@ -10,7 +10,7 @@ Ports the legacy locale validation scripts as subcommands:
 * ``variables`` -- ports ``locales/scripts/validate/variables.py`` (variable
   discrepancy audit between the source locale and translations).
 
-Path constants come from :mod:`i18n.config` (``CONTENT_DIR``, ``SOURCE_LOCALE``,
+Path constants come from :mod:`ots_locale.config` (``CONTENT_DIR``, ``SOURCE_LOCALE``,
 ``iter_locale_dirs``) instead of being re-derived from this file's location or
 the ``.git`` directory. All flags, defaults, help text, output formatting and
 exit codes are otherwise preserved verbatim from the old scripts.
@@ -41,7 +41,7 @@ from ..tokens import (  # noqa: F401  (re-exported: historical public names)
 # ---------------------------------------------------------------------------
 # Shared variable patterns
 # ---------------------------------------------------------------------------
-# The patterns and `extract_variables` moved to :mod:`i18n.tokens` -- ONE
+# The patterns and `extract_variables` moved to :mod:`ots_locale.tokens` -- ONE
 # definition of "what is a token", shared with ``tasks audit``. Twin
 # normalizers drifting apart has bitten this repo twice (#4023, #4047), so do
 # not re-declare them here. Imported under their historical names, so every

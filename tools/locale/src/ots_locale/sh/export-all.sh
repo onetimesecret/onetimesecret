@@ -50,16 +50,18 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-LOCALES_DIR="$(dirname "$SCRIPT_DIR")"
-ROOT="$(dirname "$LOCALES_DIR")"
+# This file is tools/locale/src/ots_locale/sh/<name>; the repository root is
+# five directories up.
+ROOT="$(cd "$SCRIPT_DIR/../../../../.." && pwd)"
+LOCALES_DIR="$ROOT/locales"
 CONTENT_DIR="$LOCALES_DIR/content"
-I18N="$SCRIPT_DIR/i18n"
+I18N="$LOCALES_DIR/scripts/i18n"
 
 # Register lint (governance-derived; absent unless derive-governance.sh has run).
 RULES_LINT_REL=".translation-rules/lib/resolver/lint_content.py"
 RESOLVED_DIR_REL="generated/i18n/.resolved"
 # In-repo probe that says whether the lint above can enforce anything at all.
-COVERAGE_REL="locales/scripts/register-coverage.py"
+COVERAGE_REL="tools/locale/src/ots_locale/register_coverage.py"
 
 DRY_RUN=true
 
