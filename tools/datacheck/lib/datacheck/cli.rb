@@ -9,10 +9,10 @@ module Datacheck
   # parsed them before they moved here.
   module CLI
     COMMANDS = {
-      'display-domain-index' => DisplayDomainIndexValidator,
-      'org-domain-membership' => OrgDomainMembershipValidator,
-      'orphan-domain-zset-leaks' => OrphanDomainZsetLeakValidator,
-      'phantom-receipts' => PhantomReceiptDetector,
+      'display-domain-index' => Checks::DisplayDomainIndex,
+      'org-domain-membership' => Checks::OrgDomainMembership,
+      'orphan-domain-zset-leaks' => Checks::OrphanDomainZsetLeaks,
+      'phantom-receipts' => Checks::PhantomReceipts,
     }.freeze
 
     # A missing or unknown command. The checks keep 1 for "inconsistencies
@@ -36,7 +36,7 @@ module Datacheck
       Run `bin/datacheck <command> --help` for a command's options.
     USAGE
 
-    module_function
+    extend self
 
     # Returns the process exit status.
     def run(argv)

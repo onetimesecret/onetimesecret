@@ -1,240 +1,128 @@
+# tools/datacheck/lib/datacheck/checks/orphan_domain_zset_leaks.rb
+#
 # frozen_string_literal: true
 
-# Detects domains with nil org_id that still appear in organization
-# domain sorted sets.
-#
-# This is a targeted consistency check: if a domain has nil org_id,
-# it should NOT appear in ANY organization:*:domains ZSET. If it does,
-# the domain looks owned from the org side but acts unowned from the
-# domain side -- a split-brain state.
-#
-# Categories:
-#
-#   LEAKED   - Domain has nil/empty org_id but appears in at least one
-#              organization's domains ZSET
-#
-# Usage:
-#   bin/datacheck orphan-domain-zset-leaks [OPTIONS]
-#
-# Options:
-#   --redis-url=URL      Redis/Valkey URL (default: env VALKEY_URL or REDIS_URL)
-#   --redis-db=N         Override database number
-#   --max-examples=N     Max examples per category in report (default: 20)
-#   --json               Output as JSON instead of human-readable report
-#   --help               Show this help
+require_relative '../check'
 
-require 'json'
+module Datacheck
+  module Checks
+    # Detects domains with nil org_id that still appear in organization
+    # domain sorted sets.
+    #
+    # This is a targeted consistency check: if a domain has nil org_id,
+    # it should NOT appear in ANY organization:*:domains ZSET. If it does,
+    # the domain looks owned from the org side but acts unowned from the
+    # domain side -- a split-brain state.
+    #
+    # Categories:
+    #
+    #   LEAKED   - Domain has nil/empty org_id but appears in at least one
+    #              organization's domains ZSET
+    #
+    # Usage:
+    #   bin/datacheck orphan-domain-zset-leaks [OPTIONS]
+    class OrphanDomainZsetLeaks < Check
+      HELP = <<~HELP
+        Usage: bin/datacheck orphan-domain-zset-leaks [OPTIONS]
 
-class OrphanDomainZsetLeakValidator
-  attr_reader :stats
+        Detects domains with nil org_id that still appear in organization
+        domain sorted sets (split-brain state).
 
-  HELP = <<~HELP
-    Usage: bin/datacheck orphan-domain-zset-leaks [OPTIONS]
+        Categories:
+          LEAKED  Orphaned domain (nil org_id) found in an org domains ZSET
 
-    Detects domains with nil org_id that still appear in organization
-    domain sorted sets (split-brain state).
+        Options:
+          --redis-url=URL      Redis/Valkey URL (env: VALKEY_URL or REDIS_URL)
+          --redis-db=N         Override database number
+          --max-examples=N     Max examples per category (default: 20)
+          --json               Output as JSON
+          --help               Show this help
+      HELP
 
-    Categories:
-      LEAKED  Orphaned domain (nil org_id) found in an org domains ZSET
+      TITLE = 'Orphan Domain ZSET Leak Detection Report'
 
-    Options:
-      --redis-url=URL      Redis/Valkey URL (env: VALKEY_URL or REDIS_URL)
-      --redis-db=N         Override database number
-      --max-examples=N     Max examples per category (default: 20)
-      --json               Output as JSON
-      --help               Show this help
-  HELP
+      COUNTERS = {
+        domains_scanned: 'Domains scanned:          ',
+        orphaned_domains: 'Orphaned domains found:   ',
+        org_zsets_checked: 'Org ZSET keys checked:    ',
+      }.freeze
 
-  def initialize(redis_url:, redis_db: nil, max_examples: 20, json_output: false)
-    @redis_url = redis_url
-    @redis_db = redis_db
-    @max_examples = max_examples
-    @json_output = json_output
+      CATEGORIES = [
+        Category.new(
+          key: :leaked,
+          label: 'LEAKED',
+          description: 'Orphaned domain (nil org_id) found in an organization domains ZSET',
+          line: ->(e) { "  #{e[:objid]} (#{e[:display_domain]})  in #{e[:zset_key]}" },
+        ),
+      ].freeze
 
-    @stats = {
-      domains_scanned: 0,
-      orphaned_domains: 0,
-      org_zsets_checked: 0,
-      leaked: [],
-      errors: [],
-    }
-  end
+      RESULT_NOUN = 'leaked orphans'
 
-  def run
-    require 'redis'
-    require 'uri'
+      private
 
-    raise ArgumentError, 'Redis URL is required' unless @redis_url
+      def scan(redis)
+        # Step 1: Find all domains with nil/empty org_id
+        orphan_objids = find_orphaned_domains(redis)
 
-    uri = URI.parse(@redis_url)
-    uri.path = "/#{@redis_db}" if @redis_db
-    redis = Redis.new(url: uri.to_s)
+        # Step 2: Scan all org domain ZSETs for leaked orphans
+        check_org_zsets_for_orphans(redis, orphan_objids)
+      end
 
-    # Step 1: Find all domains with nil/empty org_id
-    orphan_objids = find_orphaned_domains(redis)
+      def find_orphaned_domains(redis)
+        orphans = {}
+        cursor  = '0'
+        loop do
+          cursor, keys = redis.scan(cursor, match: 'custom_domain:*:object', count: 200)
 
-    # Step 2: Scan all org domain ZSETs for leaked orphans
-    check_org_zsets_for_orphans(redis, orphan_objids)
+          keys.each do |domain_key|
+            @stats[:domains_scanned] += 1
 
-    if @json_output
-      print_json_report
-    else
-      print_report
-    end
+            objid = extract_domain_objid(domain_key, skip_class_keys: true)
+            next unless objid
 
-    success?
-  ensure
-    redis&.close
-  end
+            org_id = redis.hget(domain_key, 'org_id')
+            org_id = unwrap_json_string(org_id)
 
-  def success?
-    @stats[:leaked].empty?
-  end
+            if org_id.nil? || org_id.empty?
+              @stats[:orphaned_domains] += 1
+              display_domain             = unwrap_json_string(redis.hget(domain_key, 'display_domain'))
+              orphans[objid]             = display_domain
+            end
+          end
 
-  private
+          break if cursor == '0'
+        end
+        orphans
+      end
 
-  def find_orphaned_domains(redis)
-    orphans = {}
-    cursor = '0'
-    loop do
-      cursor, keys = redis.scan(cursor, match: 'custom_domain:*:object', count: 200)
+      def check_org_zsets_for_orphans(redis, orphan_objids)
+        return if orphan_objids.empty?
 
-      keys.each do |domain_key|
-        @stats[:domains_scanned] += 1
+        cursor = '0'
+        loop do
+          cursor, keys = redis.scan(cursor, match: 'organization:*:domains', count: 100)
 
-        objid = extract_domain_objid(domain_key)
-        next unless objid
+          keys.each do |zset_key|
+            @stats[:org_zsets_checked] += 1
+            org_id                      = extract_org_id(zset_key)
+            next unless org_id
 
-        org_id = redis.hget(domain_key, 'org_id')
-        org_id = unwrap_json_string(org_id)
+            members = redis.zrange(zset_key, 0, -1)
+            members.each do |member_objid|
+              next unless orphan_objids.key?(member_objid)
 
-        if org_id.nil? || org_id.empty?
-          @stats[:orphaned_domains] += 1
-          display_domain = unwrap_json_string(redis.hget(domain_key, 'display_domain'))
-          orphans[objid] = display_domain
+              @stats[:leaked] << {
+                objid: member_objid,
+                display_domain: orphan_objids[member_objid],
+                org_id: org_id,
+                zset_key: zset_key,
+              }
+            end
+          end
+
+          break if cursor == '0'
         end
       end
-
-      break if cursor == '0'
     end
-    orphans
-  end
-
-  def check_org_zsets_for_orphans(redis, orphan_objids)
-    return if orphan_objids.empty?
-
-    cursor = '0'
-    loop do
-      cursor, keys = redis.scan(cursor, match: 'organization:*:domains', count: 100)
-
-      keys.each do |zset_key|
-        @stats[:org_zsets_checked] += 1
-        org_id = extract_org_id(zset_key)
-        next unless org_id
-
-        members = redis.zrange(zset_key, 0, -1)
-        members.each do |member_objid|
-          next unless orphan_objids.key?(member_objid)
-
-          @stats[:leaked] << {
-            objid: member_objid,
-            display_domain: orphan_objids[member_objid],
-            org_id: org_id,
-            zset_key: zset_key,
-          }
-        end
-      end
-
-      break if cursor == '0'
-    end
-  end
-
-  # ── Helpers ─────────────────────────────────────────────────────────
-
-  def extract_domain_objid(domain_key)
-    match = domain_key.match(/^custom_domain:([^:]+):object$/)
-    return nil unless match
-
-    objid = match[1]
-    return nil if %w[display_domain_index owners instances display_domain_index].include?(objid)
-
-    objid
-  end
-
-  def extract_org_id(zset_key)
-    match = zset_key.match(/^organization:([^:]+):domains$/)
-    match ? match[1] : nil
-  end
-
-  def unwrap_json_string(value)
-    return nil if value.nil?
-    return nil if value == 'null'
-
-    parsed = JSON.parse(value)
-    parsed.is_a?(String) ? parsed : nil
-  rescue JSON::ParserError
-    value
-  end
-
-  # ── Report ──────────────────────────────────────────────────────────
-
-  def print_json_report
-    puts JSON.pretty_generate({
-      summary: {
-        success: success?,
-        domains_scanned: @stats[:domains_scanned],
-        orphaned_domains: @stats[:orphaned_domains],
-        org_zsets_checked: @stats[:org_zsets_checked],
-      },
-      leaked: {
-        count: @stats[:leaked].size,
-        description: 'Orphaned domain (nil org_id) found in an organization domains ZSET',
-        examples: @stats[:leaked].first(@max_examples),
-      },
-      errors: @stats[:errors].first(10),
-    })
-  end
-
-  def print_report
-    puts
-    puts '=== Orphan Domain ZSET Leak Detection Report ==='
-    puts "Domains scanned:          #{@stats[:domains_scanned]}"
-    puts "Orphaned domains found:   #{@stats[:orphaned_domains]}"
-    puts "Org ZSET keys checked:    #{@stats[:org_zsets_checked]}"
-    puts
-
-    print_category('LEAKED', @stats[:leaked],
-      'Orphaned domain (nil org_id) found in an organization domains ZSET') do |e|
-      "  #{e[:objid]} (#{e[:display_domain]})  in #{e[:zset_key]}"
-    end
-
-    if success?
-      puts 'RESULT: OK - No leaked orphans detected.'
-    else
-      puts "RESULT: FAIL - #{@stats[:leaked].size} leaked orphans found."
-    end
-    puts
-
-    return unless @stats[:errors].any?
-
-    puts "Errors (#{@stats[:errors].size}):"
-    @stats[:errors].first(10).each { |err| puts "  #{err}" }
-    puts "  ... and #{@stats[:errors].size - 10} more" if @stats[:errors].size > 10
-  end
-
-  def print_category(label, entries, description)
-    count = entries.size
-    status = count.zero? ? 'OK' : 'WARN'
-    puts "#{label}: #{count} [#{status}]"
-
-    if count > 0
-      puts "  #{description}"
-      entries.first(@max_examples).each do |entry|
-        puts yield(entry)
-      end
-      puts "  ... and #{count - @max_examples} more" if count > @max_examples
-    end
-
-    puts
   end
 end

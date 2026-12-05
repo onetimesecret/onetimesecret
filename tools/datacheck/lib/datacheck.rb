@@ -2,8 +2,7 @@
 #
 # frozen_string_literal: true
 
-require 'json'
-
+require_relative 'datacheck/check'
 require_relative 'datacheck/checks/display_domain_index'
 require_relative 'datacheck/checks/org_domain_membership'
 require_relative 'datacheck/checks/orphan_domain_zset_leaks'
