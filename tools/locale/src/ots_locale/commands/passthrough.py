@@ -35,9 +35,9 @@ def script(name: str) -> Callable[[Sequence[str]], int]:
     """A runner that replaces this process with ``bash sh/<name>``.
 
     exec, not a child process: the script gets the terminal, the signals and
-    the exit status exactly as when it was run by path. Each script finds the
-    repository from its own location, as it always has, and leaves the working
-    directory alone.
+    the exit status exactly as when it was run by path. The working directory
+    is left alone, so each script finds the repository as it always has: some
+    from their own location, some from the working directory (README).
     """
     path = SH_DIR / name
 

@@ -88,9 +88,20 @@ tools/locale/
 └── tests/
 ```
 
-The shell scripts find the repository from their own location and call the
-CLI through `bin/locale`. They are package files: run them through
-`bin/locale batch ...` or `bin/locale governance derive`, not by path.
+The shell scripts are package files: run them through `bin/locale batch ...`
+or `bin/locale governance derive`, not by path. Each finds the repository the
+way it did in `locales/scripts/`:
+
+- `export-all`, `export-and-commit` and `governance derive` use their own
+  location, so they work from any directory.
+- `create-all`, `pr-per-locale` and `review-locale-branches` use the Git
+  checkout of the working directory.
+- `branch-per-locale` reads `locales/content` relative to the working
+  directory, so run it from the repository root.
+
+The scripts that need the CLI call `bin/locale`. The one exception is
+`review-locale-branches validate`, which runs each branch's own
+`locales/scripts/i18n` (see the wrapper section above).
 
 `rich` is optional. With it, `tasks next` prints a styled table; without it,
 a plain aligned one. `bin/locale` does not install it, so its output matches
