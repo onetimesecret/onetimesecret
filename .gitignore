@@ -123,7 +123,7 @@ generated/docs/
 # Derived i18n governance cache — .resolved/ JSON + for-translators guides
 # (translation-rules ADR-005): never committed; regenerated on demand at the pin.
 generated/i18n/
-# On-demand authority checkout used by locales/scripts/derive-governance.sh
+# On-demand authority checkout used by `bin/locale governance derive`
 # (read-only translation-rules clone at the canonical pin); never committed.
 /.translation-rules/
 
@@ -159,13 +159,14 @@ tests/lanes/**/.overlays
 !tests/lanes/base.env
 !tests/lanes/overlays/*.env
 
-# Per-run i18n PR-review artifacts (pr-per-locale.sh). Not committed here; may
+# Per-run i18n PR-review artifacts (bin/locale batch pr-per-locale). Not committed here; may
 # move to the translation-rules repo as an audit trail. See locales/BATCH_OPERATIONS.md.
 locales/reviews/
 
 # envref tool package (ADR-042). uv writes .venv/.gitignore itself, but that
 # only helps once the venv exists; naming it here keeps a half-built one out.
 tools/envref/.venv/
+tools/locale/.venv/
 tools/logship/.venv/
 __pycache__/
 

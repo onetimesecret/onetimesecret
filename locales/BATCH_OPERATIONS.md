@@ -7,8 +7,8 @@
 Pipeline order (each step assumes the previous one ran):
 
 1. **Export** — drained _and audit-clean_ DB -> `locales/content/` + shared tables via
-   `export-all.sh` (dry-run by default). Exports a locale only when `pending: 0` **and**
-   `tasks audit <locale> --strict` is clean, skips the rest, then runs `i18n db export`
+   `bin/locale batch export-all` (dry-run by default). Exports a locale only when `pending: 0` **and**
+   `tasks audit <locale> --strict` is clean, skips the rest, then runs `bin/locale db export`
    once. Leaves uncommitted changes in the working tree; everything below operates on
    those. **It exits non-zero when any locale failed the audit, failed to export, or
    landed dirty** — read the summary before moving on to step 2, because the set of
@@ -20,14 +20,14 @@ Pipeline order (each step assumes the previous one ran):
 
 ### Exporting drained and clean locales
 
-`export-all.sh` writes each drained _and clean_ locale's DB translations into
-`locales/content/`, then runs `i18n db export` once. Dry-run is the default — pass
+`bin/locale batch export-all` writes each drained _and clean_ locale's DB translations into
+`locales/content/`, then runs `bin/locale db export` once. Dry-run is the default — pass
 `--execute` to act.
 
 Two gates, both must pass, both reported per locale:
 
 - **drained** — skips any locale with `pending > 0`.
-- **audit-clean** — `i18n tasks audit <locale> --strict` must exit 0: no stranded
+- **audit-clean** — `bin/locale tasks audit <locale> --strict` must exit 0: no stranded
   `in_progress` row, no key-set or blank-translation defect, no lost interpolation
   token, and at least one completed row actually checked. `pending: 0` alone proves
   only that the rows left the queue, not that what they wrote is correct. The audit's
@@ -43,13 +43,13 @@ while the content is still unstaged is the point.
 
 ```bash
 # preview: which locales are drained + clean, what it would export
-locales/scripts/export-all.sh
+bin/locale batch export-all
 
 # do it: export every gated locale + shared db tables (once)
-locales/scripts/export-all.sh --execute
+bin/locale batch export-all --execute
 
 # or a specific subset
-locales/scripts/export-all.sh --execute de es fr_FR
+bin/locale batch export-all --execute de es fr_FR
 ```
 
 **Exit status is part of the output.** Non-zero means at least one locale failed the
@@ -71,41 +71,41 @@ Leaves uncommitted changes in the working tree for **Creating the branches** bel
 
 ### Exporting the DB (glossary + shared tables)
 
-`export-all.sh` already runs this as its last step. Run it standalone only when re-exporting
+`bin/locale batch export-all` already runs this as its last step. Run it standalone only when re-exporting
 shared tables without re-running the locale exports. Writes `glossary.sql` and the other shared
-db tables **once**, after every locale is drained. `i18n tasks export <locale>` does _not_ touch
+db tables **once**, after every locale is drained. `bin/locale tasks export <locale>` does _not_ touch
 these.
 
 ```bash
-python3 locales/scripts/i18n db export
+bin/locale db export
 ```
 
 Also record the round in `session_log` — nothing else writes that table, and `db export`
 skips it when empty (so a round leaves no trace unless you add a row):
 
 ```bash
-python3 locales/scripts/i18n db session add \
+bin/locale db session add \
   --date <YYYY-MM-DD> --tasks <total> \
   --notes 'N-locale drain; <recoveries, glossary rows, audit result — verbatim>'
-python3 locales/scripts/i18n db export session_log   # persist the row
-python3 locales/scripts/i18n db session list         # verify
+bin/locale db export session_log   # persist the row
+bin/locale db session list         # verify
 ```
 
 ### Creating the branches
 
-`branch-per-locale.sh` slices the uncommitted `locales/content/` changes into one branch per
+`bin/locale batch branch-per-locale` slices the uncommitted `locales/content/` changes into one branch per
 locale. Bases on **`main`** (line 21). Dry-run is the default — pass `--execute` to act.
 
 ```bash
 # preview: which locales, which base, what it would run
-locales/scripts/branch-per-locale.sh --changed
+bin/locale batch branch-per-locale --changed
 
 # do it: for each changed locale, checkout main -> branch i18n/update-<locale> ->
 #        add locales/content/<locale>/ -> commit -> push -u origin
-locales/scripts/branch-per-locale.sh --changed --execute
+bin/locale batch branch-per-locale --changed --execute
 
 # or a specific subset
-locales/scripts/branch-per-locale.sh --execute de es fr_FR
+bin/locale batch branch-per-locale --execute de es fr_FR
 ```
 
 Safe to re-run: skips locales with no changes and any branch that already exists. Requires a
@@ -114,24 +114,24 @@ hand-add it.
 
 ### Opening the PRs
 
-`pr-per-locale.sh` opens one PR per `i18n/update-<locale>` branch, running a fresh local `claude`
+`bin/locale batch pr-per-locale` opens one PR per `i18n/update-<locale>` branch, running a fresh local `claude`
 translation-quality review per locale and baking its summary into the PR body. The review time is
 the natural throttle (no burst of API calls). Bases on **`main`** by default. Dry-run unless
 `--execute`.
 
 ```bash
 # preview: prints each review + the exact gh command, creates nothing
-locales/scripts/pr-per-locale.sh
+bin/locale batch pr-per-locale
 
 # create all PRs (authenticated gh required)
-locales/scripts/pr-per-locale.sh --execute
+bin/locale batch pr-per-locale --execute
 
 # deeper review model, or skip the review for a stats-only body
-locales/scripts/pr-per-locale.sh --execute --model claude-opus-4-8
-locales/scripts/pr-per-locale.sh --execute --no-review
+bin/locale batch pr-per-locale --execute --model claude-opus-4-8
+bin/locale batch pr-per-locale --execute --no-review
 
 # refresh the body of an already-open PR instead of skipping it
-locales/scripts/pr-per-locale.sh --execute --update de
+bin/locale batch pr-per-locale --execute --update de
 ```
 
 Each run writes its per-locale artifacts to `locales/reviews/<timestamp>/` (the `<locale>.md`
