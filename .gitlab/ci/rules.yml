@@ -169,7 +169,8 @@
   frontend:
     - src/**/*
     - public/**/*
-    - scripts/branding/**/*
+    - tools/branding/**/*
+    - bin/branding
     - package.json
     - pnpm-lock.yaml
     - vite.config.ts
