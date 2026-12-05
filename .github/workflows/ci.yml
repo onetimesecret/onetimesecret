@@ -195,7 +195,7 @@ jobs:
               - '.github/scripts/check-api-v3-fresh-schemas.sh'
               - 'tools/testsuite/api-v3-fresh-schemas-test.sh'
               - 'src/**'
-              - 'scripts/openapi/**'
+              - 'tools/openapi/**'
               - 'package.json'
               - 'pnpm-lock.yaml'
               - 'tsconfig*.json'
