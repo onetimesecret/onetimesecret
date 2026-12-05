@@ -4,19 +4,26 @@ Domain validation endpoint for [Caddy's on-demand TLS](https://caddyserver.com/d
 
 ## Running
 
-**Mounted in the main process**: with `features.domains.acme.enabled: true` the ACME app is auto-discovered by the application registry (`apps/**/application.rb` glob) and mounted at `/api/internal/acme` inside the main Rack process:
+The endpoint runs in one of two ways. Both serve the same application and the same checks.
+
+**Mounted in the main process** (the usual setup). With `ACME_ENDPOINT_ENABLED=true` the application registry (`apps/**/application.rb` glob) loads it and mounts it at `/api/internal/acme` inside the main Rack process, on the main application's port:
 
 ```bash
 # Starts all apps including ACME, default port 3000
-puma -e development -p 3000 config.ru
+ACME_ENDPOINT_ENABLED=true puma -e development -p 3000 config.ru
 ```
 
-The endpoint is then available at `http://127.0.0.1:3000/api/internal/acme/ask`.
+The endpoint is then available at `http://127.0.0.1:3000/api/internal/acme/ask`. `listen_address` and `port` are not used in this mode.
 
-**Production with Caddy**: either
+**Standalone**, with its own runner: `apps/internal/acme/config.ru`. It loads the application directly, so it runs whether or not `features.domains.acme.enabled` is set:
 
-1. Run the ACME app on its own with `rackup apps/internal/acme/config.ru -o 127.0.0.1 -p 12020`. Pass `-o` and `-p` every time: rackup does not read `listen_address` or `port` and otherwise binds `0.0.0.0:9292` outside development. On loopback, with the public proxy never routing to that port, this is the strongest isolation. Caddy and this process must share a network namespace (same host or same container). Or
-2. Point Caddy's permission endpoint at the main app port (`http://127.0.0.1:3000/api/internal/acme/ask`) with `ACME_ENDPOINT_ENABLED=true`. The path is then reachable through the public proxy too, so also block it there (see below).
+```bash
+rackup apps/internal/acme/config.ru -o 127.0.0.1 -p 12020
+```
+
+Pass `-o` and `-p` every time. rackup chooses the bind address before it evaluates `config.ru`, so it never reads `listen_address` or `port`, and without the flags it binds `0.0.0.0:9292` outside development. `config.ru` logs the configured values as the expected bind.
+
+Point Caddy's permission endpoint at whichever of the two you run (see [Caddy Integration](#caddy-integration)). Caddy and the endpoint must share a network namespace (same host or same container). Standalone on loopback is the stronger isolation: the public proxy never routes to that port. Mounted in the main process, `/api/internal/acme` is also reachable through the public proxy, so block it there as well (see below).
 
 ## Endpoint
 
@@ -68,8 +75,8 @@ domains:
   validation_strategy: caddy_on_demand
   acme:
     enabled: true
-    listen_address: 127.0.0.1
-    port: 12020
+    listen_address: 127.0.0.1  # standalone mode only
+    port: 12020                # standalone mode only
 ```
 
 Environment variables: `ACME_ENDPOINT_ENABLED`, `ACME_LISTEN_ADDRESS`, `ACME_PORT`.
@@ -78,7 +85,10 @@ Environment variables: `ACME_ENDPOINT_ENABLED`, `ACME_LISTEN_ADDRESS`, `ACME_POR
 
 ```caddyfile
 on_demand_tls {
-  permission http http://127.0.0.1:12020/api/internal/acme/ask
+  # Mounted in the main process: the main application's port
+  permission http http://127.0.0.1:3000/api/internal/acme/ask
+  # Standalone: listen_address and port
+  # permission http http://127.0.0.1:12020/api/internal/acme/ask
 }
 ```
 
@@ -88,7 +98,7 @@ The endpoint always enforces DNS verification: only domains whose TXT challenge 
 
 ## Testing
 
-### RSpec (50 specs)
+### RSpec
 
 The spec file at `spec/application_spec.rb` covers domain validation, error handling,
 `LocalhostOnly` middleware, and routing. Specs are tagged `acme_integration: true` and
@@ -129,7 +139,7 @@ curl "http://127.0.0.1:3000/api/internal/acme/ask?domain=pending.example.com"
 
 ```
 Caddy TLS request
-  → on_demand_tls ask endpoint
+  → on_demand_tls permission check
     → LocalhostOnly middleware (401 unless a direct local call)
       → AskHandler (parses domain)
         → Application.domain_allowed?(domain)
