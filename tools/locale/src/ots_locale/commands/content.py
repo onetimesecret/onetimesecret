@@ -36,6 +36,7 @@ from ..io import (
     set_nested_value,
     walk_keys,
 )
+from . import passthrough
 
 # compile and decompile share a single app-consumable surface: the merged,
 # nested per-locale files under ``generated/locales`` (config's GENERATED_DIR).
@@ -57,6 +58,20 @@ def register(subparsers) -> None:
     _register_hashes(gsub)
     _register_add_field(gsub)
     _register_remove_key(gsub)
+    passthrough.add(
+        gsub,
+        "interpolate-product-name",
+        "Replace the hard-coded product name with {product_name}",
+        _interpolate_product_name,
+    )
+
+
+def _interpolate_product_name(argv: list[str]) -> int:
+    # Its own parser and output; formerly locales/scripts/interpolate-product-name.py.
+    from .. import interpolate_product_name
+
+    interpolate_product_name.main(argv)
+    return 0
 
 
 def _register_compile(gsub) -> None:

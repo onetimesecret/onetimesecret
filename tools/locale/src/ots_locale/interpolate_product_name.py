@@ -297,8 +297,9 @@ def print_report(changes: list[dict[str, Any]], report_only: bool = False) -> No
     print()
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
+        prog="interpolate-product-name.py",
         description="Replace hardcoded product name with {product_name} interpolation"
     )
     parser.add_argument(
@@ -323,7 +324,7 @@ def main() -> None:
         help="Show only summary counts, no detailed changes",
     )
 
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     if args.apply:
         mode = "APPLYING"

@@ -35,6 +35,8 @@ from typing import Any
 # tools/locale/tests/ -> repo root is three parents up.
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "tools" / "locale" / "src" / "ots_locale" / "register_coverage.py"
+# Driven the way bin/locale drives it.
+COVERAGE = [sys.executable, "-m", "ots_locale", "governance", "register-coverage"]
 
 
 def _model(register: Any, locale: str = "xx") -> dict[str, Any]:
@@ -46,7 +48,7 @@ def _run(model: dict[str, Any], *args: str) -> subprocess.CompletedProcess[str]:
         path = Path(tmp) / f"{model['_meta']['locale']}.json"
         path.write_text(json.dumps(model, ensure_ascii=False), encoding="utf-8")
         return subprocess.run(
-            [sys.executable, str(SCRIPT), "--resolved", str(path), *args],
+            [*COVERAGE, "--resolved", str(path), *args],
             capture_output=True,
             text=True,
         )
@@ -119,7 +121,7 @@ class RegisterCoverage(unittest.TestCase):
     def test_unreadable_model_is_a_config_error(self) -> None:
         # Mirrors lint_content.py: usage/config errors exit 2, never a traceback.
         proc = subprocess.run(
-            [sys.executable, str(SCRIPT), "--resolved", str(ROOT / "no-such.json")],
+            [*COVERAGE, "--resolved", str(ROOT / "no-such.json")],
             capture_output=True,
             text=True,
         )

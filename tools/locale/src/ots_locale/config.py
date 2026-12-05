@@ -46,11 +46,12 @@ GENERATED_DIR: Path = Path(
 )
 
 # Resolved per-locale governance, derived on demand (not vendored) by
-# locales/scripts/derive-governance.sh into generated/i18n/.resolved/<locale>.json.
+# `bin/locale governance derive` (sh/derive-governance.sh) into
+# generated/i18n/.resolved/<locale>.json.
 # Sibling of GENERATED_DIR under the same generated/ root, so it tracks the
 # I18N_GENERATED_DIR override. Carries the BOUND glossary (senses[*].target) that
 # `validate glossary` checks translations against — distinct from the committable
-# DB `glossary` table (local decisions). Absent until derive-governance.sh runs.
+# DB `glossary` table (local decisions). Absent until the derive runs.
 RESOLVED_DIR: Path = Path(
     os.environ.get("I18N_RESOLVED_DIR", GENERATED_DIR.parent / "i18n" / ".resolved")
 )

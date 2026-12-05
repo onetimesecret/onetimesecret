@@ -12,7 +12,7 @@ from __future__ import annotations
 import argparse
 from typing import Optional, Sequence
 
-from .commands import content, store, tasks, validate
+from .commands import batch, content, governance, store, tasks, validate
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -26,6 +26,8 @@ def build_parser() -> argparse.ArgumentParser:
     tasks.register(sub)
     store.register(sub)
     validate.register(sub)
+    governance.register(sub)
+    batch.register(sub)
     return p
 
 

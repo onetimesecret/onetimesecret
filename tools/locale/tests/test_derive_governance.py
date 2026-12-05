@@ -24,6 +24,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -31,6 +32,9 @@ from pathlib import Path
 # tools/locale/tests/ -> repo root is three parents up.
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "tools" / "locale" / "src" / "ots_locale" / "sh" / "derive-governance.sh"
+# Driven the way bin/locale drives it: `locale governance derive` runs SCRIPT
+# with its arguments unchanged.
+DERIVE = [sys.executable, "-m", "ots_locale", "governance", "derive"]
 GATE = ROOT / ".gitlab" / "ci" / "frontend.yml"
 
 # A 40-hex commit SHA or a vX.Y.Z release tag -- the two shapes the gates and the
@@ -79,7 +83,7 @@ class DeriveGovernanceContract(unittest.TestCase):
         # ambient RULES_REF so the script reads the GitLab template.
         env = {k: v for k, v in os.environ.items() if k != "RULES_REF"}
         proc = subprocess.run(
-            ["bash", str(SCRIPT), "--print-ref"],
+            [*DERIVE, "--print-ref"],
             cwd=ROOT,
             capture_output=True,
             text=True,
@@ -93,7 +97,7 @@ class DeriveGovernanceContract(unittest.TestCase):
         # RULES_REF overrides the gate default (parity with the gate's per-run
         # dispatch/variable override) and is still shape-validated.
         proc = subprocess.run(
-            ["bash", str(SCRIPT), "--print-ref"],
+            [*DERIVE, "--print-ref"],
             cwd=ROOT,
             capture_output=True,
             text=True,
@@ -105,7 +109,7 @@ class DeriveGovernanceContract(unittest.TestCase):
 
     def test_malformed_rules_ref_is_rejected(self) -> None:
         proc = subprocess.run(
-            ["bash", str(SCRIPT), "--print-ref"],
+            [*DERIVE, "--print-ref"],
             cwd=ROOT,
             capture_output=True,
             text=True,
@@ -137,7 +141,7 @@ class DeriveGovernanceContract(unittest.TestCase):
             ).stdout.strip()
 
             proc = subprocess.run(
-                ["bash", str(SCRIPT), str(rules)],
+                [*DERIVE, str(rules)],
                 cwd=ROOT,
                 capture_output=True,
                 text=True,
