@@ -18,7 +18,7 @@ from .commands import batch, content, governance, store, tasks, validate
 def build_parser() -> argparse.ArgumentParser:
     """Build the top-level argument parser with all command groups."""
     p = argparse.ArgumentParser(
-        prog="i18n",
+        prog="locale",
         description="OneTimeSecret locale tooling.",
     )
     sub = p.add_subparsers(dest="group", required=True)

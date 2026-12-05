@@ -10,10 +10,10 @@
 # (locales/slash_commands/review-locale-branches.md), which calls this script.
 #
 # Usage:
-#   locales/scripts/review-locale-branches.sh validate [RESULTS_DIR]
-#   locales/scripts/review-locale-branches.sh consolidate REVIEW_DIR
-#   locales/scripts/review-locale-branches.sh init REVIEW_DIR
-#   locales/scripts/review-locale-branches.sh families
+#   bin/locale batch review-locale-branches validate [RESULTS_DIR]
+#   bin/locale batch review-locale-branches consolidate REVIEW_DIR
+#   bin/locale batch review-locale-branches init REVIEW_DIR
+#   bin/locale batch review-locale-branches families
 
 set -euo pipefail
 
@@ -106,6 +106,9 @@ cmd_validate() {
       continue
     fi
     rc=0
+    # The branch's own CLI, through the locales/scripts/i18n wrapper rather
+    # than bin/locale: a branch cut from a base that predates tools/locale/
+    # has only this path, and the wrapper needs no uv.
     ( cd "$wt" && python3 locales/scripts/i18n validate variables --json --locale "$locale" ) \
       >"$out" 2>/dev/null || rc=$?
     git worktree remove --force "$wt" >/dev/null 2>&1 || true
@@ -169,7 +172,7 @@ cmd_consolidate() {
 # ---------------------------------------------------------------------------
 main() {
   local cmd="${1:-}"
-  [[ -n "$cmd" ]] || die "usage: $(basename "$0") {validate|consolidate|init|families} [args]"
+  [[ -n "$cmd" ]] || die "usage: bin/locale batch review-locale-branches {validate|consolidate|init|families} [args]"
   shift
 
   case "$cmd" in

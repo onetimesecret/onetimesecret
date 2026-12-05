@@ -3,7 +3,7 @@
 # Populate the translation tasks DB for every current locale.
 #
 # "Current locales" = every directory under locales/content/ except the English
-# source (en). For each, runs `i18n tasks create LOCALE`, which enqueues one task
+# source (en). For each, runs `bin/locale tasks create LOCALE`, which enqueues one task
 # per English level — but only the keys that still need work: missing
 # (untranslated) plus stale (en changed after the translation was made).
 # Reviewed, still-current translations are never re-enqueued, so a locale that is
@@ -19,8 +19,8 @@
 # A locale holding completed-but-NEVER-exported translations is instead BLOCKED:
 # `tasks create --apply` exits 3 and writes nothing for it. This script keeps
 # going, processes every other locale, lists the blocked ones at the end, and
-# exits non-zero. Resolve each with `i18n tasks export LOCALE` (keeps the work)
-# or `i18n tasks create LOCALE --apply --reopen` (discards it) — deliberately
+# exits non-zero. Resolve each with `bin/locale tasks export LOCALE` (keeps the work)
+# or `bin/locale tasks create LOCALE --apply --reopen` (discards it) — deliberately
 # per-locale, since discarding work in bulk should never be one flag away.
 #
 # By default this SKIPS locales that already have tasks (so the locales currently
@@ -31,9 +31,9 @@
 # resolve paths relative to the repo. Run from anywhere in the repo.
 #
 # Usage:
-#   locales/scripts/create-all.sh            # populate locales with no tasks yet
-#   locales/scripts/create-all.sh --force    # (re)generate for ALL locales
-#   locales/scripts/create-all.sh --dry-run  # preview, write nothing
+#   bin/locale batch create-all            # populate locales with no tasks yet
+#   bin/locale batch create-all --force    # (re)generate for ALL locales
+#   bin/locale batch create-all --dry-run  # preview, write nothing
 #
 # Note: --force issues writes against tasks.db; avoid it while translation agents
 # are actively draining the queue (run it when idle).
@@ -53,7 +53,7 @@ for arg in "$@"; do
       ;;
     *)
       echo "Unknown argument: $arg" >&2
-      echo "Usage: $0 [--force] [--dry-run]" >&2
+      echo "Usage: bin/locale batch create-all [--force] [--dry-run]" >&2
       exit 2
       ;;
   esac
@@ -104,9 +104,9 @@ for locale in "${locales[@]}"; do
   # refusal message goes to stderr, so `tail` (stdout only) never hides it.
   status=0
   if [ "$DRY_RUN" -eq 1 ]; then
-    python3 locales/scripts/i18n tasks create "$locale" | tail -4 || status=$?
+    bin/locale tasks create "$locale" | tail -4 || status=$?
   else
-    python3 locales/scripts/i18n tasks create "$locale" --apply | tail -4 || status=$?
+    bin/locale tasks create "$locale" --apply | tail -4 || status=$?
   fi
 
   case "$status" in
@@ -131,8 +131,8 @@ if [ "${#blocked[@]}" -gt 0 ]; then
   echo "=== BLOCKED: unexported translations would have been discarded ==="
   for locale in "${blocked[@]}"; do
     echo "  $locale"
-    echo "    keep:    python3 locales/scripts/i18n tasks export $locale"
-    echo "    discard: python3 locales/scripts/i18n tasks create $locale --apply --reopen"
+    echo "    keep:    bin/locale tasks export $locale"
+    echo "    discard: bin/locale tasks create $locale --apply --reopen"
   done
 fi
 

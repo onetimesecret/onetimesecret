@@ -120,10 +120,10 @@ Examples:
         epilog="""
 Examples:
     # record the current round (defaults: locale=multi, date/timestamps=now)
-    i18n db session add --tasks 6090 --notes "29-locale drain; audits clean"
-    i18n db session list
+    bin/locale db session add --tasks 6090 --notes "29-locale drain; audits clean"
+    bin/locale db session list
 
-Note: 'add' writes to the DB only. Follow with 'i18n db export session_log'
+Note: 'add' writes to the DB only. Follow with 'bin/locale db export session_log'
 to persist the row into db/session_log.sql for commit.
         """,
     )
@@ -304,7 +304,7 @@ def query(
     if not DB_FILE.exists():
         raise FileNotFoundError(
             f"Database not found: {DB_FILE}\n"
-            "Run 'i18n db init' to create it."
+            "Run 'bin/locale db init' to create it."
         )
 
     with get_connection() as conn:
@@ -347,7 +347,7 @@ def export_tables(table: Optional[str] = None) -> None:
     if not DB_FILE.exists():
         raise FileNotFoundError(
             f"Database not found: {DB_FILE}\n"
-            "Run 'i18n db init' to create it."
+            "Run 'bin/locale db init' to create it."
         )
 
     tables_to_export = [table] if table else COMMITTABLE_TABLES
@@ -424,7 +424,7 @@ def add_session(
 
     Records one round of translation work. Timestamps and date default to
     the current time when omitted. Writes to the DB only — run
-    ``i18n db export session_log`` afterward to persist the row to
+    ``bin/locale db export session_log`` afterward to persist the row to
     ``db/session_log.sql`` for commit.
 
     Returns:
@@ -433,7 +433,7 @@ def add_session(
     if not DB_FILE.exists():
         raise FileNotFoundError(
             f"Database not found: {DB_FILE}\n"
-            "Run 'i18n db init' to create it."
+            "Run 'bin/locale db init' to create it."
         )
 
     # Default to UTC to match SQLite's datetime('now') on session_log.created_at.
@@ -471,7 +471,7 @@ def add_session(
         f"session_log: added row id={new_id} "
         f"({date}, {locale}, {task_count} tasks)"
     )
-    print("Next: run 'i18n db export session_log' to persist to db/session_log.sql")
+    print("Next: run 'bin/locale db export session_log' to persist to db/session_log.sql")
     return new_id
 
 
@@ -504,7 +504,7 @@ def import_tables(file_path: Optional[str] = None, verify: bool = True) -> None:
     if not DB_FILE.exists():
         raise FileNotFoundError(
             f"Database not found: {DB_FILE}\n"
-            "Run 'i18n db init' to create it."
+            "Run 'bin/locale db init' to create it."
         )
 
     if file_path:

@@ -31,10 +31,10 @@ of valid MSA words and cannot be tokenized at all). Callers that want the
 burndown to block can opt in with --fail-on-empty; no caller does today.
 
 Usage:
-    python3 locales/scripts/register-coverage.py \
+    bin/locale governance register-coverage \
         --resolved generated/i18n/.resolved/de.json
-    python3 locales/scripts/register-coverage.py --format github --resolved ...
-    python3 locales/scripts/register-coverage.py --json --resolved ...
+    bin/locale governance register-coverage --format github --resolved ...
+    bin/locale governance register-coverage --json --resolved ...
 
 Exit codes (mirroring lint_content.py's convention):
     0  reported (enforcing OR empty -- read the WARNING line)
@@ -237,7 +237,7 @@ def _emit(verdict: dict[str, Any], github: bool) -> None:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
-        prog="register-coverage.py",
+        prog="locale governance register-coverage",
         description="Report whether a locale's derived register enforces anything.",
     )
     parser.add_argument(

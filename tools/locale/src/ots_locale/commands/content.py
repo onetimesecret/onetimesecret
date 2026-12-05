@@ -85,11 +85,11 @@ Compiles each locale's flat-key content JSON into a single merged, nested
 JSON file under generated/locales (the app-consumable form).
 
 Examples:
-    i18n content compile eo --dry-run
-    i18n content compile eo
-    i18n content compile --all
-    i18n content compile --all --dry-run
-    i18n content compile --all --output-dir generated/locales
+    bin/locale content compile eo --dry-run
+    bin/locale content compile eo
+    bin/locale content compile --all
+    bin/locale content compile --all --dry-run
+    bin/locale content compile --all --output-dir generated/locales
         """,
     )
     c.add_argument(
@@ -136,11 +136,11 @@ the content file that owns it -- the target locale's own layout first, the
 source locale as fallback for keys not yet present in that locale.
 
 Examples:
-    i18n content decompile en --dry-run
-    i18n content decompile en --file feature-organizations.json
-    i18n content decompile en
-    i18n content decompile --all
-    i18n content decompile en --report-orphans
+    bin/locale content decompile en --dry-run
+    bin/locale content decompile en --file feature-organizations.json
+    bin/locale content decompile en
+    bin/locale content decompile --all
+    bin/locale content decompile en --report-orphans
         """,
     )
     c.add_argument(
@@ -226,21 +226,21 @@ consistent ordering. Entries that already have the field are skipped.
 
 Usage:
     # Dry run (default)
-    python3 locales/scripts/add_field.py --name renderer --value erb \\
+    bin/locale content add-field --name renderer --value erb \\
         locales/content/*/email.json
 
     # Apply changes
-    python3 locales/scripts/add_field.py --name renderer --value erb --apply \\
+    bin/locale content add-field --name renderer --value erb --apply \\
         locales/content/*/email.json
 
     # Null value (field present, value is null)
-    python3 locales/scripts/add_field.py --name needs_review --apply \\
+    bin/locale content add-field --name needs_review --apply \\
         locales/content/*/email.json
 
     # Non-string value (number, boolean, array, object) via JSON
-    python3 locales/scripts/add_field.py --name priority --value-json 1 --apply \\
+    bin/locale content add-field --name priority --value-json 1 --apply \\
         locales/content/*/email.json
-    python3 locales/scripts/add_field.py --name reviewed --value-json false --apply \\
+    bin/locale content add-field --name reviewed --value-json false --apply \\
         locales/content/*/email.json
 """,
     )
@@ -304,15 +304,15 @@ Read the dry run before adding --apply.
 
 Usage:
     # Dry run (default) -- what a rename stranded, one file across all locales
-    python3 locales/scripts/i18n content remove-key --orphans \\
+    bin/locale content remove-key --orphans \\
         locales/content/*/workspace-organizations.json
 
     # Apply
-    python3 locales/scripts/i18n content remove-key --orphans --apply \\
+    bin/locale content remove-key --orphans --apply \\
         locales/content/*/workspace-organizations.json
 
     # Named keys instead, repeatable
-    python3 locales/scripts/i18n content remove-key --apply \\
+    bin/locale content remove-key --apply \\
         --key web.organizations.sso.enabled \\
         --key web.organizations.sso.enabled_hint \\
         locales/content/*/workspace-organizations.json

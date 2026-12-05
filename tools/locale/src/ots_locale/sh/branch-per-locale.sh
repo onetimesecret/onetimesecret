@@ -4,7 +4,7 @@
 # Run from repo root with a clean working tree (stash or commit other changes first).
 #
 # Usage:
-#   locales/scripts/branch-per-locale.sh [--dry-run] [--changed] [locale...]
+#   bin/locale batch branch-per-locale [--dry-run] [--changed] [locale...]
 #
 # Options:
 #   --changed   Only process locales with uncommitted changes (default if no locales specified)
@@ -12,9 +12,9 @@
 #   --execute   Actually run the commands
 #
 # Examples:
-#   locales/scripts/branch-per-locale.sh --changed          # All locales with changes
-#   locales/scripts/branch-per-locale.sh ar bg ca_ES        # Specific locales only
-#   locales/scripts/branch-per-locale.sh --dry-run --changed
+#   bin/locale batch branch-per-locale --changed          # All locales with changes
+#   bin/locale batch branch-per-locale ar bg ca_ES        # Specific locales only
+#   bin/locale batch branch-per-locale --dry-run --changed
 
 set -euo pipefail
 

@@ -14,7 +14,7 @@
 # to a concrete commit, so local and CI output match byte-for-byte.
 #
 # Usage:
-#   locales/scripts/derive-governance.sh [--print-ref] [RULES_DIR]
+#   bin/locale governance derive [--print-ref] [RULES_DIR]
 #
 #   --print-ref  Print the canonical translation-rules ref this run would derive
 #                at (from the gate, or RULES_REF) and exit — no clone, no derive.

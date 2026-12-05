@@ -76,9 +76,9 @@ class UnexportedWorkError(RuntimeError):
             f"'{self.locale}' that were never exported.\n"
             f"{listing}\n\n"
             f"Re-creating would reopen them and discard that work. Either:\n"
-            f"  python3 locales/scripts/i18n tasks export {self.locale}"
+            f"  bin/locale tasks export {self.locale}"
             f"   # keep it — writes to content/, then re-run create\n"
-            f"  python3 locales/scripts/i18n tasks create {self.locale} "
+            f"  bin/locale tasks create {self.locale} "
             f"--apply --reopen   # discard it deliberately"
         )
 
@@ -122,9 +122,9 @@ unexported work is never lost to a routine catch-up. Export first to keep it,
 or pass --reopen to discard it on purpose.
 
 Examples:
-    python3 locales/scripts/i18n tasks create fr_CA            # preview the catch-up (no writes)
-    python3 locales/scripts/i18n tasks create eo --apply       # actually enqueue the tasks
-    python3 locales/scripts/i18n tasks create eo --apply --reopen   # ...discarding unexported work
+    bin/locale tasks create fr_CA            # preview the catch-up (no writes)
+    bin/locale tasks create eo --apply       # actually enqueue the tasks
+    bin/locale tasks create eo --apply --reopen   # ...discarding unexported work
         """,
     )
     c.add_argument(
@@ -170,13 +170,13 @@ def _register_next(gsub) -> None:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-    python3 locales/scripts/i18n tasks next eo                    # Show next pending task
-    python3 locales/scripts/i18n tasks next eo --claim            # Claim task (mark in_progress)
-    python3 locales/scripts/i18n tasks next eo --json             # Output as JSON
-    python3 locales/scripts/i18n tasks next eo --file auth.json   # Filter by file
-    python3 locales/scripts/i18n tasks next eo --filter web.COMMON  # Filter by key path prefix
-    python3 locales/scripts/i18n tasks next eo --stats            # Show task statistics
-    python3 locales/scripts/i18n tasks next eo --id 42            # Get specific task by ID
+    bin/locale tasks next eo                    # Show next pending task
+    bin/locale tasks next eo --claim            # Claim task (mark in_progress)
+    bin/locale tasks next eo --json             # Output as JSON
+    bin/locale tasks next eo --file auth.json   # Filter by file
+    bin/locale tasks next eo --filter web.COMMON  # Filter by key path prefix
+    bin/locale tasks next eo --stats            # Show task statistics
+    bin/locale tasks next eo --id 42            # Get specific task by ID
         """,
     )
     c.add_argument(
@@ -226,11 +226,11 @@ def _register_update(gsub) -> None:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-    python3 locales/scripts/i18n tasks update 42 '{"submit": "Sendi", "cancel": "Nuligi"}'
-    python3 locales/scripts/i18n tasks update 42 --file translations.json --validate
-    python3 locales/scripts/i18n tasks update 42 --skip --note "Not applicable"
-    python3 locales/scripts/i18n tasks update 42 --status pending  # Reset to pending
-    python3 locales/scripts/i18n tasks update 42 --status in_progress  # Mark as in progress
+    bin/locale tasks update 42 '{"submit": "Sendi", "cancel": "Nuligi"}'
+    bin/locale tasks update 42 --file translations.json --validate
+    bin/locale tasks update 42 --skip --note "Not applicable"
+    bin/locale tasks update 42 --status pending  # Reset to pending
+    bin/locale tasks update 42 --status in_progress  # Mark as in progress
         """,
     )
     c.add_argument(
@@ -302,9 +302,9 @@ def _register_export(gsub) -> None:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-    python3 locales/scripts/i18n tasks export eo --dry-run
-    python3 locales/scripts/i18n tasks export eo
-    python3 locales/scripts/i18n tasks export eo --file 00-common.json
+    bin/locale tasks export eo --dry-run
+    bin/locale tasks export eo
+    bin/locale tasks export eo --file 00-common.json
         """,
     )
     c.add_argument(
@@ -363,9 +363,9 @@ sources, strings with no letters, keys marked skip, or English target locales.
 nothing must not read green (same rule as `validate glossary --strict`).
 
 Examples:
-    python3 locales/scripts/i18n tasks audit de             # advisory, exit 0
-    python3 locales/scripts/i18n tasks audit de --strict    # gate, exit 1 on errors
-    python3 locales/scripts/i18n tasks audit de --json      # machine-readable
+    bin/locale tasks audit de             # advisory, exit 0
+    bin/locale tasks audit de --strict    # gate, exit 1 on errors
+    bin/locale tasks audit de --json      # machine-readable
         """,
     )
     c.add_argument(
@@ -678,7 +678,7 @@ def insert_tasks(tasks: list[TranslationTask], reopen: bool = False) -> int:
     if not DB_FILE.exists():
         raise FileNotFoundError(
             f"Database not found: {DB_FILE}\n"
-            "Run 'python3 locales/scripts/i18n db init' to create it first."
+            "Run 'bin/locale db init' to create it first."
         )
 
     count = 0
@@ -704,7 +704,7 @@ def insert_tasks(tasks: list[TranslationTask], reopen: bool = False) -> int:
                 "translation_tasks is missing the "
                 f"{', '.join(repr(c) for c in absent)} column(s) "
                 "(task DB predates schema 009). Run "
-                "'python3 locales/scripts/i18n db migrate' first."
+                "'bin/locale db migrate' first."
             )
 
         # Preflight BEFORE the first INSERT, so a refusal leaves the DB exactly
@@ -893,7 +893,7 @@ def get_next_task(
     if not DB_FILE.exists():
         raise FileNotFoundError(
             f"Database not found: {DB_FILE}\n"
-            "Run 'python3 locales/scripts/i18n db init' to create it first."
+            "Run 'bin/locale db init' to create it first."
         )
 
     with get_connection() as conn:
@@ -1157,7 +1157,7 @@ def update_task(
     if not DB_FILE.exists():
         raise FileNotFoundError(
             f"Database not found: {DB_FILE}\n"
-            "Run 'python3 locales/scripts/i18n db init' to create it first."
+            "Run 'bin/locale db init' to create it first."
         )
 
     if status and status not in VALID_STATUSES:

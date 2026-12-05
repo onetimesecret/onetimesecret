@@ -2,16 +2,16 @@
 #
 # Export completed translations and commit each locale separately.
 #
-# Iterates through locale directories in locales/content/, runs export.py
-# for each, and commits with stats from the translation database.
+# Iterates through locale directories in locales/content/, runs
+# `bin/locale tasks export` for each, and commits with stats from the translation database.
 #
 # Usage:
-#   ./export-and-commit.sh [--dry-run]
+#   bin/locale batch export-and-commit [--dry-run]
 #
 # Options:
 #   --dry-run     Show what would be done without making changes
 #
-# Missing locale files are created by export.py itself, so no separate
+# Missing locale files are created by `tasks export` itself, so no separate
 # harmonize step is needed.
 
 set -euo pipefail
@@ -20,7 +20,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # This file is tools/locale/src/ots_locale/sh/<name>; the repository root is
 # five directories up.
 LOCALES_DIR="$(cd "$SCRIPT_DIR/../../../../.." && pwd)/locales"
-I18N="$LOCALES_DIR/scripts/i18n"
+LOCALE_CLI="$(dirname "$LOCALES_DIR")/bin/locale"
 CONTENT_DIR="$LOCALES_DIR/content"
 
 DRY_RUN=false
@@ -52,7 +52,7 @@ get_locales() {
 # Get stats for a locale as "completed/total"
 get_stats() {
     local locale="$1"
-    python3 "$I18N" tasks next "$locale" --stats --json 2>/dev/null | \
+    "$LOCALE_CLI" tasks next "$locale" --stats --json 2>/dev/null | \
         python -c "import sys,json; d=json.load(sys.stdin); print(f\"{d.get('completed',0)}/{sum(d.values())}\")" 2>/dev/null || echo "0/0"
 }
 
@@ -66,7 +66,7 @@ main() {
 
     for locale in $(get_locales); do
         # Skip if no completed tasks to export
-        if ! python3 "$I18N" tasks export "$locale" --quiet 2>/dev/null; then
+        if ! "$LOCALE_CLI" tasks export "$locale" --quiet 2>/dev/null; then
             ((skipped++)) || true
             continue
         fi

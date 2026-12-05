@@ -21,7 +21,7 @@
 #   instincts.
 #
 # Usage:
-#   locales/scripts/pr-per-locale.sh [options] [locale...]
+#   bin/locale batch pr-per-locale [options] [locale...]
 #
 # Options:
 #   --execute            Actually create PRs. Default is a dry run that prints
@@ -51,10 +51,10 @@
 #   -h, --help           Show this help.
 #
 # Examples:
-#   locales/scripts/pr-per-locale.sh                     # dry run, all locales
-#   locales/scripts/pr-per-locale.sh de es fr_FR         # dry run, three locales
-#   locales/scripts/pr-per-locale.sh --execute           # create all PRs
-#   locales/scripts/pr-per-locale.sh --execute --model claude-opus-4-8 de
+#   bin/locale batch pr-per-locale                     # dry run, all locales
+#   bin/locale batch pr-per-locale de es fr_FR         # dry run, three locales
+#   bin/locale batch pr-per-locale --execute           # create all PRs
+#   bin/locale batch pr-per-locale --execute --model claude-opus-4-8 de
 #
 # Prerequisites (checked at startup): git, and — in --execute mode — an
 # authenticated `gh` CLI. `claude` is required unless --no-review. `python3`+`jq`
@@ -148,7 +148,7 @@ fi
 HAVE_VALIDATION=false
 if ! $SKIP_VALIDATION \
    && command -v jq >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 \
-   && [[ -f tools/locale/src/ots_locale/sh/review-locale-branches.sh ]]; then
+   && [[ -x bin/locale ]]; then
   HAVE_VALIDATION=true
 fi
 
@@ -189,12 +189,12 @@ echo
 
 # ---------------------------------------------------------------------------
 # Stage 0: objective variable validation for every branch, in one pass.
-# Reuses the checked-in review-locale-branches.sh, which materializes each
+# Reuses `bin/locale batch review-locale-branches`, which materializes each
 # branch in a throwaway worktree and validates that branch's content.
 # ---------------------------------------------------------------------------
 if $HAVE_VALIDATION; then
   echo "Running variable validation across branches (this can take a moment)..."
-  bash tools/locale/src/ots_locale/sh/review-locale-branches.sh validate "$RESULTS_DIR" >/dev/null 2>&1 || \
+  bin/locale batch review-locale-branches validate "$RESULTS_DIR" >/dev/null 2>&1 || \
     echo "warning: variable validation pass failed; PR bodies will omit that section" >&2
   echo
 fi

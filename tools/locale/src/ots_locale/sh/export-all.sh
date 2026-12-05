@@ -6,23 +6,23 @@
 #
 # A locale is exported only when both gates pass:
 #   1. task stats show pending: 0 (drained)
-#   2. `i18n tasks audit <locale> --strict` is clean — no stranded in_progress
+#   2. `bin/locale tasks audit <locale> --strict` is clean — no stranded in_progress
 #      row, no key-set/blank-translation defect, no token loss, and at least one
 #      completed row actually checked
 # pending: 0 alone does not prove the writes are clean, so the audit is the real
 # gate; locales failing either one are skipped and named in the summary. The
 # audit's en_leak check is advisory (an identical string is the correct
 # translation for many short labels) and never blocks an export — its count is
-# echoed on the TOTAL line; run `i18n tasks audit <locale>` for the detail.
+# echoed on the TOTAL line; run `bin/locale tasks audit <locale>` for the detail.
 #
 # After a successful export the content is re-checked in the working tree:
-#   - `i18n validate variables --locale <locale> --json` (placeholder parity),
+#   - `bin/locale validate variables --locale <locale> --json` (placeholder parity),
 #     gated on the report's own `blocking` count. Only each entry's `text` is
 #     compared (authoring metadata is metadata), and untranslated keys are
 #     reported but not blocking — coverage is gate 1's job, above
 #   - the register lint, when .translation-rules/ and generated/i18n/.resolved/
-#     exist (run locales/scripts/derive-governance.sh); skipped otherwise, and a
-#     skip never fails the run. It is preceded by register-coverage.py, which
+#     exist (run bin/locale governance derive); skipped otherwise, and a
+#     skip never fails the run. It is preceded by governance register-coverage, which
 #     WARNS (never fails) when the locale's register carries no forbidden_tokens
 #     — that lint scans 0 strings and passes, and the warning is the only thing
 #     distinguishing it from a real clean scan
@@ -34,7 +34,7 @@
 # 0. The loop never aborts early: every locale is processed, then reported.
 #
 # Usage:
-#   locales/scripts/export-all.sh [--dry-run] [--execute] [locale...]
+#   bin/locale batch export-all [--dry-run] [--execute] [locale...]
 #
 # Options:
 #   --dry-run   Preview without writing (default). Still runs the read-only
@@ -43,9 +43,9 @@
 #   --execute   Actually run the exports
 #
 # Examples:
-#   locales/scripts/export-all.sh --execute            # all clean drained locales + shared tables
-#   locales/scripts/export-all.sh ar bg ca_ES          # preview specific locales
-#   locales/scripts/export-all.sh --execute ar bg      # export specific locales only
+#   bin/locale batch export-all --execute            # all clean drained locales + shared tables
+#   bin/locale batch export-all ar bg ca_ES          # preview specific locales
+#   bin/locale batch export-all --execute ar bg      # export specific locales only
 
 set -euo pipefail
 
@@ -55,13 +55,12 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/../../../../.." && pwd)"
 LOCALES_DIR="$ROOT/locales"
 CONTENT_DIR="$LOCALES_DIR/content"
-I18N="$LOCALES_DIR/scripts/i18n"
+LOCALE_CLI="$ROOT/bin/locale"
 
-# Register lint (governance-derived; absent unless derive-governance.sh has run).
+# Register lint (governance-derived; absent unless `governance derive` has run).
+# `governance register-coverage` (below) says whether it can enforce anything.
 RULES_LINT_REL=".translation-rules/lib/resolver/lint_content.py"
 RESOLVED_DIR_REL="generated/i18n/.resolved"
-# In-repo probe that says whether the lint above can enforce anything at all.
-COVERAGE_REL="tools/locale/src/ots_locale/register_coverage.py"
 
 DRY_RUN=true
 
@@ -95,7 +94,7 @@ fi
 
 # The audit is the gate. An i18n CLI without it would let every locale through
 # unchecked, so fail closed here rather than failing open per locale.
-python3 "$I18N" tasks audit --help >/dev/null 2>&1 \
+"$LOCALE_CLI" tasks audit --help >/dev/null 2>&1 \
   || die "this i18n CLI has no 'tasks audit' subcommand; the export gate cannot run"
 
 echo "Locales to consider: ${LOCALES[*]}"
@@ -105,7 +104,7 @@ echo
 # pending count for a locale (empty if stats unavailable)
 pending_count() {
   local locale="$1"
-  python3 "$I18N" tasks next "$locale" --stats --json 2>/dev/null \
+  "$LOCALE_CLI" tasks next "$locale" --stats --json 2>/dev/null \
     | python3 -c "import sys,json; print(json.load(sys.stdin).get('pending',''))" 2>/dev/null || echo ""
 }
 
@@ -114,7 +113,7 @@ pending_count() {
 # en_leak findings are advisory in the audit and do not gate here either.
 audit_locale() {
   local locale="$1" out rc=0
-  out="$(python3 "$I18N" tasks audit "$locale" --strict 2>&1)" || rc=$?
+  out="$("$LOCALE_CLI" tasks audit "$locale" --strict 2>&1)" || rc=$?
   if [[ $rc -ne 0 ]]; then
     echo "[$locale] audit FAILED (exit $rc), not exporting"
     if [[ -n "$out" ]]; then printf '%s\n' "$out" | indent; fi
@@ -122,7 +121,7 @@ audit_locale() {
   fi
   # Echo the TOTAL line even on success. "exit 0" alone cannot distinguish a
   # verified locale from one that merely had nothing to verify, and the advisory
-  # (en_leak) count is only visible here — run `i18n tasks audit <locale>` for
+  # (en_leak) count is only visible here — run `bin/locale tasks audit <locale>` for
   # the detail.
   printf '%s\n' "$out" | grep '^TOTAL:' | sed "s/^/[$locale] /" || true
   return 0
@@ -148,7 +147,7 @@ print(json.load(sys.stdin)["blocking"])
 
 validate_variables() {
   local locale="$1" out count rc=0
-  out="$(python3 "$I18N" validate variables --locale "$locale" --json 2>/dev/null)" || rc=$?
+  out="$("$LOCALE_CLI" validate variables --locale "$locale" --json 2>/dev/null)" || rc=$?
   count="$(printf '%s' "$out" \
     | python3 -c "$VALIDATE_VARIABLES_COUNT_PY" 2>/dev/null || true)"
   if ! [[ "$count" =~ ^[0-9]+$ ]]; then
@@ -174,10 +173,10 @@ validate_variables() {
 register_lint() {
   local locale="$1" out rc=0
   if [[ ! -f "$ROOT/$RULES_LINT_REL" || ! -f "$ROOT/$RESOLVED_DIR_REL/$locale.json" ]]; then
-    echo "[$locale] register lint skipped (no $RESOLVED_DIR_REL/$locale.json; run locales/scripts/derive-governance.sh)"
+    echo "[$locale] register lint skipped (no $RESOLVED_DIR_REL/$locale.json; run bin/locale governance derive)"
     return 0
   fi
-  (cd "$ROOT" && python3 "$COVERAGE_REL" --resolved "$RESOLVED_DIR_REL/$locale.json") \
+  (cd "$ROOT" && "$LOCALE_CLI" governance register-coverage --resolved "$RESOLVED_DIR_REL/$locale.json") \
     2>&1 | sed "s/^/[$locale] /" || true
   # Glob unquoted: the shell owns expansion (matches the validate-register.yml
   # call site). No nullglob here, so an unmatched glob passes through literally
@@ -234,8 +233,8 @@ for locale in "${LOCALES[@]}"; do
 
   echo "[$locale] audit clean, exporting..."
   if $DRY_RUN; then
-    echo "  would: i18n tasks export $locale"
-    echo "  would: i18n validate variables --locale $locale --json"
+    echo "  would: bin/locale tasks export $locale"
+    echo "  would: bin/locale validate variables --locale $locale --json"
     echo "  would: register lint (.translation-rules + $RESOLVED_DIR_REL/$locale.json)"
     ((exported++)) || true
     continue
@@ -246,7 +245,7 @@ for locale in "${LOCALES[@]}"; do
   # A failed export wrote nothing, so it is NOT "dirty" — reporting it under
   # "fix the unstaged content" would send the operator after files that do not
   # exist.
-  if ! python3 "$I18N" tasks export "$locale"; then
+  if ! "$LOCALE_CLI" tasks export "$locale"; then
     echo "[$locale] export FAILED"
     failed_export+=("$locale")
     EXIT_CODE=1
@@ -277,8 +276,8 @@ echo "Shared DB tables (glossary + translation_issues + session_log)..."
 # would abort before the summary and before `exit $EXIT_CODE`, throwing away the
 # per-locale report this script exists to produce.
 if $DRY_RUN; then
-  echo "  would: i18n db export"
-elif ! python3 "$I18N" db export; then
+  echo "  would: bin/locale db export"
+elif ! "$LOCALE_CLI" db export; then
   echo "shared db export FAILED"
   EXIT_CODE=1
 fi

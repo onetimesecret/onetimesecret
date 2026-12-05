@@ -443,7 +443,7 @@ def validate_file(
                 message=(
                     "Unrecognized entry field(s): "
                     f"{', '.join(unknown_fields)} — declare them in "
-                    "i18n.io.METADATA_FIELDS or remove them"
+                    "ots_locale.io.METADATA_FIELDS or remove them"
                 ),
                 details={"unknown_fields": unknown_fields},
             )
@@ -1063,7 +1063,7 @@ def load_bound_glossary(locale: str) -> dict[str, list[str]] | None:
     ``senses[*].target`` (plus a top-level ``target`` if present) — the binding
     renderings a translation is expected to use. Distinct from the committable DB
     ``glossary`` table (local decisions); this is the upstream authority agents
-    honor, derived on demand by ``derive-governance.sh``.
+    honor, derived on demand by ``bin/locale governance derive``.
 
     Returns ``None`` when the resolved file is absent (governance not derived, or
     the locale is ungoverned at the pin) so the caller can skip cleanly.
@@ -1201,7 +1201,7 @@ def _glossary_handler(args) -> int:
 
     if skipped:
         print(
-            f"\nSkipped (no resolved governance — run derive-governance.sh): "
+            f"\nSkipped (no resolved governance — run bin/locale governance derive): "
             f"{', '.join(sorted(skipped))}",
             file=sys.stderr,
         )
@@ -1268,7 +1268,7 @@ def _hashes_handler(args) -> int:
     )
     if mismatched or missing:
         print(
-            "Fix: python3 locales/scripts/i18n content hashes",
+            "Fix: bin/locale content hashes",
             file=sys.stderr,
         )
         return 1
@@ -1389,7 +1389,7 @@ def register(subparsers) -> None:
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
-Requires resolved governance (run locales/scripts/derive-governance.sh first).
+Requires resolved governance (run bin/locale governance derive first).
 Locales without it are skipped with a warning.
 
 Examples:
