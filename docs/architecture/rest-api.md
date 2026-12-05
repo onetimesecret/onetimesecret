@@ -90,16 +90,16 @@ The `ttl` submitted when creating a secret is a request, not a guarantee. An out
 OpenAPI definitions are generated build artifacts in `generated/openapi/`; they are not committed to the repository. Generate the non-frozen definitions with:
 
 ```bash
-pnpm run openapi:generate
+bin/openapi generate
 ```
 
 This writes the v2 and v3 definitions. V1 is frozen and is generated only when explicitly requested:
 
 ```bash
-pnpm run openapi:generate -- --force
+bin/openapi generate --force
 ```
 
-The generator also produces an internal-only definition. Do not publish it. For generator options and output details, see [OpenAPI generation](../../scripts/openapi/README.md).
+The generator also produces an internal-only definition. Do not publish it. For generator options and output details, see [OpenAPI generation](../../tools/openapi/README.md).
 
 ---
 

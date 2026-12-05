@@ -1,22 +1,119 @@
-# OpenAPI Generation
+# tools/openapi
 
 Generates an OpenAPI 3.1 spec from Otto `routes.txt` files and Zod v4 schemas. No third-party OpenAPI libraries required.
 
-## Usage
+The package is used through one command, `bin/openapi` (ADR-042). The npm
+scripts `openapi:generate` and `schemas:scan` call it too.
+
+## Running it
 
 ```bash
-pnpm run openapi:generate                         # Generate all non-frozen specs
-pnpm run openapi:generate -- --force              # Include frozen specs (v1)
-pnpm run openapi:generate -- --target v3          # Generate only v3 spec
-pnpm run openapi:generate -- --target v2,v3       # Generate v2 and v3 specs
-pnpm run openapi:generate -- --dry-run             # Preview without writing
-pnpm run openapi:generate -- --verbose             # Show per-route details (+ = has schema)
-pnpm run openapi:generate -- --no-tags             # Omit OpenAPI tags from operations
-pnpm run openapi:generate -- --sort path           # Sort paths lexicographically
-pnpm run openapi:generate -- --sort method          # Sort methods per REST convention (GET, POST, PUT, PATCH, DELETE)
-pnpm run openapi:generate -- --sort path,method     # Both
-pnpm run schemas:scan                              # Scan Ruby SCHEMA constants, print coverage gap report
+bin/openapi --help                                # The commands
+bin/openapi generate                              # Generate all non-frozen specs
+bin/openapi generate --force                      # Include frozen specs (v1)
+bin/openapi generate --target v3                  # Generate only v3 spec
+bin/openapi generate --target v2,v3               # Generate v2 and v3 specs
+bin/openapi generate --dry-run                    # Preview without writing
+bin/openapi generate --verbose                    # Show per-route details (+ = has schema)
+bin/openapi generate --no-tags                    # Omit OpenAPI tags from operations
+bin/openapi generate --sort path                  # Sort paths lexicographically
+bin/openapi generate --sort method                # Sort methods per REST convention (GET, POST, PUT, PATCH, DELETE)
+bin/openapi generate --sort path,method           # Both
+bin/openapi scan                                  # Scan Ruby SCHEMA constants, print coverage gap report
+bin/openapi test                                  # Run the tests in tests/ (see Tests)
 ```
+
+Today no target in `openapi.config.json` is marked frozen and the generator
+does not read `--force`, so a run without `--target` writes all four files,
+v1 included.
+
+`pnpm run openapi:generate -- <flags>` and `pnpm run schemas:scan` run the
+same commands. CI calls the npm script: `.github/workflows/bump-api-docs.yml`
+and `bin/ci api-docs-diff`. The second also runs it on the merge request's base
+commit, which can predate `bin/openapi`, so keep the script names.
+
+`bin/openapi` makes the repository root the working directory before it
+starts anything. The modules read `apps/api/*/routes.txt`, the Ruby sources and
+`generated/openapi/` relative to it, as they did when `pnpm run` started them
+from the root.
+
+## Runtime
+
+There is no `package.json` here. tsx, zod, glob and `@ruby/prism` come from the
+root `package.json` and are locked in the root `pnpm-lock.yaml`.
+`pnpm install --frozen-lockfile` installs them, and `bin/openapi` starts
+`cli.ts` with `pnpm exec tsx`. pnpm checks `node_modules` against the lockfile
+before it runs, as it does for `pnpm run`. If pnpm or the installed tsx is
+missing, `bin/openapi` stops with exit status 69 and says what to install.
+
+A pnpm workspace package was the other option. It was not chosen for two
+reasons:
+
+- The generator imports the application's Zod schemas from `src/` through the
+  `@/` alias and calls `z.toJSONSchema()` on them. It must use the zod the
+  application uses. A workspace package would declare zod, glob, `@ruby/prism`
+  and tsx a second time, in a second importer of the lockfile, where the two
+  copies can drift apart.
+- `pnpm-workspace.yaml` lists no packages today. Adding one changes the layout
+  of `pnpm-lock.yaml` for every contributor and gains nothing here.
+
+`tsconfig.json` has the settings `scripts/tsconfig.json` gave these files: it
+extends the root config and maps `@/*` to `src/*`. `scripts/tsconfig.json`
+stays for `scripts/generate-i18n-types.ts` and
+`scripts/generate-sentry-scrub-patterns.ts`. The second imports
+`otto-routes-parser.ts` and `sensitive-spec.ts` from this package as modules.
+
+## Layout
+
+```text
+tools/openapi/
+├── cli.ts                 the commands of bin/openapi; the only argument dispatch
+├── generate-openapi.ts    generate: joins routes and schemas, writes generated/openapi/
+├── schema-scanner.ts      scan: SCHEMA constants in the Ruby sources, coverage report
+├── otto-routes-parser.ts  parses apps/api/*/routes.txt into route metadata
+├── route-config.ts        shared helpers (standardErrorResponses, mergeResponses) and the SpecTarget type
+├── sensitive-spec.ts      sensitive=true route params, shared with the Sentry scrub pattern generator
+├── openapi.config.json    servers list and spec targets (v1, v2, v3, internal)
+├── tsconfig.json
+├── tests/
+│   ├── test-parser.ts     smoke tests for the routes parser
+│   └── test-scanner.ts    smoke tests for the schema scanner
+└── what-is-this.md        background and roadmap notes
+```
+
+`cli.ts` runs each command's module in a child node process with the same tsx
+loader and tsconfig. The module sees the argv it saw when it was run as
+`tsx --tsconfig ... <module>.ts`, so the move changed only their header
+comments.
+
+## Tests
+
+```bash
+bin/openapi test             # both files in tests/, each in its own process
+bin/openapi test parser      # tests/test-parser.ts only
+bin/openapi test scanner     # tests/test-scanner.ts only
+```
+
+Before the move no script or CI job ran these files. They were run by hand
+with `tsx --tsconfig scripts/tsconfig.json scripts/openapi/tests/<file>.ts`.
+`tests/test-scanner.ts` fails today, with the same result
+before and after the move: 11 passed and 71 failed. Its second check compares
+each covered response key with the v3 registry only, while the scanner resolves
+keys in the registry of each API (v1, internal, incoming and the others). Its
+V2/V3 parity check also reports `ShowSecretStatus`.
+
+The Vitest specs for these modules live in `src/tests/` and run with the
+frontend suite in CI:
+
+```bash
+pnpm test:base run src/tests/scripts/openapi \
+  src/tests/schemas/api/v3-openapi-producer.spec.ts \
+  src/tests/generated/sentry-scrub-patterns.spec.ts
+```
+
+They stay there because the Vitest projects in `vitest.config.ts` select specs
+by their location under `src/tests/`, and the CI path filters select the Vitest
+job by paths under `src/`.
 
 ## Output
 
@@ -83,16 +180,6 @@ the generated OpenAPI spec. V3 timestamp transforms live in `src/schemas/transfo
 under `transforms.fromNumber.*` (as opposed to V2's `transforms.fromString.*` which
 handle string-encoded Redis values).
 
-## Files
-
-- `generate-openapi.ts` — the generator script
-- `schema-scanner.ts` — scans Ruby source for `SCHEMA` constants, produces coverage reports
-- `otto-routes-parser.ts` — parses routes.txt into structured route metadata
-- `openapi.config.json` — declarative config: servers list and spec targets (v1, v2, v3, internal)
-- `route-config.ts` — shared helpers (standardErrorResponses, mergeResponses) and the SpecTarget type
-- `tests/test-parser.ts` — smoke tests for the routes parser
-- `tests/test-scanner.ts` — smoke tests for the schema scanner
-
 ## Adding schema coverage
 
 Add a `SCHEMA` constant to a Ruby logic class or model:
@@ -108,7 +195,7 @@ SCHEMAS = { response: 'receipt' }.freeze
 SCHEMA = 'models/secret'.freeze
 ```
 
-Each key type validates against its own registry: `response` keys against `responseSchemas` (`src/schemas/api/v3/responses.ts`), `request` keys against `REQUEST_SCHEMA_REGISTRY` (`scripts/openapi/generate-openapi.ts`), and `model` keys against `modelSchemas` (`src/schemas/registry.ts`). Run `pnpm run schemas:scan` to verify coverage.
+Each key type validates against its own registry: `response` keys against `responseSchemas` (`src/schemas/api/v3/responses.ts`), `request` keys against `REQUEST_SCHEMA_REGISTRY` (`tools/openapi/generate-openapi.ts`), and `model` keys against `modelSchemas` (`src/schemas/registry.ts`). Run `bin/openapi scan` to verify coverage.
 
 ## Adding operation descriptions
 
