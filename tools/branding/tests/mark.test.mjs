@@ -26,7 +26,11 @@ import {
   PRIMARY_COLOUR,
 } from '../src/favicons/mark.mjs';
 
-import { applyPreset, validatePresetName, KNOWN_MARK_KEYS } from '../src/favicons/preset-loader.mjs';
+import {
+  applyPreset,
+  validatePresetName,
+  KNOWN_MARK_KEYS,
+} from '../src/favicons/preset-loader.mjs';
 
 test('numEnv: unset / empty / non-numeric fall back to the default', () => {
   delete process.env.__MARK_TEST;
