@@ -1328,15 +1328,18 @@ features:
     # main app's port (e.g. http://127.0.0.1:3000/api/internal/acme/ask).
     #
     # When enabled is false, the ACME app must be run as a standalone
-    # process: rackup apps/internal/acme/config.ru
-    # It will bind to the listen_address and port configured below.
+    # process, with the bind address passed as flags:
+    #   rackup apps/internal/acme/config.ru -o 127.0.0.1 -p 12020
+    # rackup does not read listen_address and port; without -o/-p it
+    # binds 0.0.0.0:9292 outside development.
     #
-    # The listen_address and port settings only apply to standalone mode.
+    # The listen_address and port settings only apply to standalone mode,
+    # where config.ru logs them as the expected bind.
     acme:
       enabled: <%= ENV['ACME_ENDPOINT_ENABLED'] == 'true' %>  # Since v0.24.0
       # IP address to bind to in standalone mode (should always be localhost)
       listen_address: <%= ENV['ACME_LISTEN_ADDRESS'] || '127.0.0.1' %>  # Since v0.24.0
-      # Port for standalone mode (Caddy's ask directive points here)
+      # Port for standalone mode (Caddy's permission endpoint points here)
       port: <%= ENV['ACME_PORT'] || '12020' %>  # Since v0.24.0
   # Organizations UI
   # Shows the organization switcher in the navigation bar. Organizations

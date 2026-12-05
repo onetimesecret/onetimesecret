@@ -4,7 +4,7 @@ Domain validation endpoint for [Caddy's on-demand TLS](https://caddyserver.com/d
 
 ## Running
 
-**Currently**: The ACME app has no dedicated runner. It is auto-discovered by the application registry (`apps/**/application.rb` glob) and mounted at `/api/internal/acme` inside the main Rack process:
+**Mounted in the main process**: with `features.domains.acme.enabled: true` the ACME app is auto-discovered by the application registry (`apps/**/application.rb` glob) and mounted at `/api/internal/acme` inside the main Rack process:
 
 ```bash
 # Starts all apps including ACME, default port 3000
@@ -15,7 +15,7 @@ The endpoint is then available at `http://127.0.0.1:3000/api/internal/acme/ask`.
 
 **Production with Caddy**: either
 
-1. Run the ACME app on its own with `rackup apps/internal/acme/config.ru` (default `127.0.0.1:12020`, from `listen_address` and `port`). The public proxy never routes to that port, so this is the strongest isolation. Or
+1. Run the ACME app on its own with `rackup apps/internal/acme/config.ru -o 127.0.0.1 -p 12020`. Pass `-o` and `-p` every time: rackup does not read `listen_address` or `port` and otherwise binds `0.0.0.0:9292` outside development. On loopback, with the public proxy never routing to that port, this is the strongest isolation. Caddy and this process must share a network namespace (same host or same container). Or
 2. Point Caddy's permission endpoint at the main app port (`http://127.0.0.1:3000/api/internal/acme/ask`) with `ACME_ENDPOINT_ENABLED=true`. The path is then reachable through the public proxy too, so also block it there (see below).
 
 ## Endpoint
@@ -37,7 +37,7 @@ GET /api/internal/acme/ask?domain=example.com
 
 ## Security
 
-- **Direct local calls only**: `LocalhostOnly` admits a request only when the TCP peer is loopback (127.0.0.1, ::1, ::ffff:127.0.0.1) **and** the request carries no forwarding header (`X-Forwarded-For`, `X-Real-IP`, `Forwarded`, `X-Forwarded-Host` and the rest of `Otto::Utils::RELAY_MARKER_HEADERS`). The peer is the raw socket peer, not the client address resolved from forwarded headers, so trusted-proxy settings never widen it. Caddy's permission request is a plain GET with no forwarding headers; a request relayed by a reverse proxy over loopback carries them and is refused. A proxy configured to strip every forwarding header would defeat the second check, which is why the proxy-level block below still matters.
+- **Direct local calls only**: `LocalhostOnly` admits a request only when the TCP peer is loopback (127.0.0.1, ::1, ::ffff:127.0.0.1) **and** the request carries no forwarding header (`X-Forwarded-For`, `X-Real-IP`, `Forwarded`, `X-Forwarded-Host`, `Via`, CDN client-address headers such as `CF-Connecting-IP`, and the rest of `Otto::Utils::RELAY_MARKER_HEADERS` and `VENDOR_CLIENT_ADDRESS_HEADERS`). The peer is the raw socket peer, not the client address resolved from forwarded headers, so trusted-proxy settings never widen it. Caddy's permission request is a plain GET with no forwarding headers. Caddy's `reverse_proxy` always adds `X-Forwarded-For`, so a request it relays over loopback is refused; nginx and HAProxy add such headers only when configured to, and a TCP-level forwarder (socat, stunnel, `ssh -L`, `kubectl port-forward`) adds none. The header check therefore does not replace isolation: run the standalone app on loopback, or block the path at the proxy as below.
 - **Fail-closed**: Database errors return 403 (no certificate issued)
 - **DNS ownership required**: Only domains with `ready?` status (DNS TXT verified) that are authorized to be served (`serving_authorized?`; a record with no organization never is) are allowed. Under the `caddy_on_demand` strategy the application checks the TXT challenge record with its own DNS lookup (`lib/onetime/domain_validation/txt_verifier.rb`). Caddy completing the ACME challenge is not an ownership check. `ready?` also requires `resolving`, which the same strategy sets from its own A/AAAA lookup (`lib/onetime/domain_validation/tls_probe.rb`); it does not wait for a certificate to exist.
 - **No bypass parameter**: the endpoint ignores `check_verification`. It was removed from the HTTP interface so a local process cannot skip the ownership check through the query string.

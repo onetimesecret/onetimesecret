@@ -7,15 +7,17 @@
 #
 # Use this when the ACME endpoint is NOT auto-mounted inside the main
 # application process (i.e. features.domains.acme.enabled is false in
-# the main config). Caddy's on-demand TLS `ask` directive should point
-# at whatever address and port this process binds to.
+# the main config). Caddy's on-demand TLS `permission http` endpoint
+# should point at whatever address and port this process binds to.
 #
-# Usage:
+# Usage (always pass the bind address):
 #
-#   $ rackup apps/internal/acme/config.ru
-#
-#   # Or with explicit host/port overrides:
 #   $ rackup apps/internal/acme/config.ru -o 127.0.0.1 -p 12020
+#
+# rackup chooses the bind address before it evaluates this file, so
+# nothing here can change it. Without -o/-p it binds 0.0.0.0:9292
+# outside development. LocalhostOnly still refuses non-loopback peers,
+# but the endpoint should not listen on a public interface at all.
 #
 
 ENV['RACK_ENV']     ||= 'production'
@@ -33,11 +35,12 @@ Onetime.boot! :app
 # skip it when features.domains.acme.enabled is false).
 require File.join(onetime_home, 'apps', 'internal', 'acme', 'application')
 
-# Set HOST and PORT from config so rackup binds accordingly.
-# CLI flags (-o, -p) and env vars still override these.
-host = ENV['HOST'] ||= OT.conf.get('features.domains.acme.listen_address', '127.0.0.1')
-port = ENV['PORT'] ||= (OT.conf.get('features.domains.acme.port', '12020')).to_s
+# The configured address is what Caddy is expected to call. rackup has
+# already bound by the time this runs, so log the flags that match it.
+host = OT.conf.get('features.domains.acme.listen_address', '127.0.0.1')
+port = OT.conf.get('features.domains.acme.port', '12020').to_s
 
-Onetime.app_logger.info "Starting standalone ACME endpoint on #{host}:#{port}"
+Onetime.app_logger.info "Starting standalone ACME endpoint; expected bind #{host}:#{port} " \
+                        "(rackup apps/internal/acme/config.ru -o #{host} -p #{port})"
 
 run Internal::ACME::Application.new
