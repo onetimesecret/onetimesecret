@@ -426,6 +426,77 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
       end
     end
 
+    # A reverse proxy on the same host reaches the app over loopback, so
+    # every request it relays has a loopback peer. Caddy's own permission
+    # request sends no forwarding header; a relayed one always carries one.
+    context 'with a loopback peer that relayed the request' do
+      {
+        'X-Forwarded-For' => { 'HTTP_X_FORWARDED_FOR' => '203.0.113.9' },
+        'X-Forwarded-For naming loopback' => { 'HTTP_X_FORWARDED_FOR' => '127.0.0.1' },
+        'X-Real-IP' => { 'HTTP_X_REAL_IP' => '198.51.100.7' },
+        'X-Client-IP' => { 'HTTP_X_CLIENT_IP' => '198.51.100.7' },
+        'Forwarded' => { 'HTTP_FORWARDED' => 'for=203.0.113.9' },
+        'X-Forwarded-Host only' => { 'HTTP_X_FORWARDED_HOST' => 'example.com' },
+        'X-Forwarded-Proto only' => { 'HTTP_X_FORWARDED_PROTO' => 'https' },
+      }.each do |label, headers|
+        it "returns 401 Unauthorized for #{label}" do
+          get '/ask', { domain: 'example.com' }, { 'REMOTE_ADDR' => '127.0.0.1' }.merge(headers)
+          expect(last_response.status).to eq(401)
+        end
+      end
+
+      it 'returns 401 over IPv6 loopback too' do
+        get '/ask', { domain: 'example.com' }, 'REMOTE_ADDR' => '::1', 'HTTP_X_FORWARDED_FOR' => '203.0.113.9'
+        expect(last_response.status).to eq(401)
+      end
+
+      it 'does not call the domain lookup' do
+        expect(Onetime::CustomDomain).not_to receive(:load_by_display_domain)
+        get '/ask', { domain: 'example.com' }, 'REMOTE_ADDR' => '127.0.0.1', 'HTTP_X_FORWARDED_FOR' => '203.0.113.9'
+      end
+
+      it 'ignores a blank forwarding header' do
+        get '/ask', { domain: 'example.com' }, 'REMOTE_ADDR' => '127.0.0.1', 'HTTP_X_FORWARDED_FOR' => ' '
+        expect(last_response.status).to eq(200)
+      end
+    end
+
+    # In the main process IPPrivacyMiddleware runs first. It records its
+    # verdicts on the raw peer and the original headers, then may rewrite
+    # REMOTE_ADDR to the resolved client and delete forwarding headers.
+    # The records decide; the rewritten REMOTE_ADDR does not.
+    context 'with the privacy middleware records' do
+      it 'refuses a non-loopback peer whose resolved address is loopback' do
+        get '/ask', { domain: 'example.com' },
+            'REMOTE_ADDR' => '127.0.0.1', 'otto.peer_loopback' => false, 'otto.peer_relayed' => false
+        expect(last_response.status).to eq(401)
+      end
+
+      it 'refuses a relayed request whose forwarding headers were scrubbed' do
+        get '/ask', { domain: 'example.com' },
+            'REMOTE_ADDR' => '127.0.0.1', 'otto.peer_loopback' => true, 'otto.peer_relayed' => true
+        expect(last_response.status).to eq(401)
+      end
+
+      it 'refuses a forwarding header still present when the record says direct' do
+        get '/ask', { domain: 'example.com' },
+            'REMOTE_ADDR' => '127.0.0.1', 'HTTP_X_FORWARDED_FOR' => '203.0.113.9',
+            'otto.peer_loopback' => true, 'otto.peer_relayed' => false
+        expect(last_response.status).to eq(401)
+      end
+
+      it 'allows a direct loopback call whose REMOTE_ADDR was masked' do
+        get '/ask', { domain: 'example.com' },
+            'REMOTE_ADDR' => '192.0.2.0', 'otto.peer_loopback' => true, 'otto.peer_relayed' => false
+        expect(last_response.status).to eq(200)
+      end
+
+      it 'falls back to REMOTE_ADDR when the record is not a boolean' do
+        get '/ask', { domain: 'example.com' },
+            'REMOTE_ADDR' => '8.8.8.8', 'otto.peer_loopback' => 'true'
+        expect(last_response.status).to eq(401)
+      end
+    end
   end
 
   describe '#domain_allowed?' do
