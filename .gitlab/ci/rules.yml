@@ -203,6 +203,7 @@
     - bin/**/*
     - migrations/**/*
     - tools/setup/**/*
+    - tools/locale/src/**/*
     - locales/**/*
     - src/**/*
     - public/**/*
