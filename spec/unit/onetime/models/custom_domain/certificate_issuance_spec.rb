@@ -87,6 +87,22 @@ RSpec.describe Onetime::CustomDomain, 'certificate issuance', :datastore do
 
       expect(domain.certificate_issuance_failure).to include(failed_at: 1_700_000_100)
     end
+
+    it 'does not move the last success back when an older success arrives late' do
+      domain.record_certificate_obtained!(at: 1_700_000_300)
+      domain.record_certificate_obtained!(at: 1_700_000_100)
+      domain.record_certificate_failure!(error: 'late', at: 1_700_000_200)
+
+      expect(domain.certificate_issuance_failure).to be_nil
+    end
+
+    it 'ignores and does not count a failure older than the last success' do
+      domain.record_certificate_obtained!(at: 1_700_000_200)
+      domain.record_certificate_failure!(error: 'stale', at: 1_700_000_150)
+      domain.record_certificate_failure!(error: 'new', at: 1_700_000_300)
+
+      expect(domain.certificate_issuance_failure(detail: true)).to include(failures: 1, error: 'new')
+    end
   end
 
   describe '#certificate_issuance_failure' do

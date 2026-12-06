@@ -64,9 +64,38 @@ module Onetime
         ['validation', /acme:error:(connection|unauthorized|tls|incorrectResponse)|Timeout during connect|Invalid response|Connection refused/i],
       ].freeze
 
-      # Records a failed issuance or renewal attempt. An attempt older than
-      # the failure already recorded only counts; it does not replace the
-      # newer one.
+      # Several web hosts can report on the same domain at once, so each
+      # write compares and sets in one script rather than reading first.
+      #
+      # KEYS[1] the hash; ARGV: at, error, issuers, renewal. A failure no
+      # newer than the last success is ignored. One older than the failure
+      # already recorded only counts; it does not replace the newer one.
+      RECORD_FAILURE_LUA = <<~LUA
+        local at = tonumber(ARGV[1])
+        local obtained = tonumber(redis.call('HGET', KEYS[1], 'obtained_at') or '0') or 0
+        if at <= obtained then return 0 end
+        local current = tonumber(redis.call('HGET', KEYS[1], 'failed_at') or '0') or 0
+        if at >= current then
+          redis.call('HSET', KEYS[1], 'failed_at', ARGV[1], 'error', ARGV[2],
+                     'issuers', ARGV[3], 'renewal', ARGV[4])
+        end
+        redis.call('HINCRBY', KEYS[1], 'failures', 1)
+        return 1
+      LUA
+
+      # KEYS[1] the hash; ARGV: at, then the failure fields. obtained_at
+      # only moves forward; the failure is cleared unless it is newer.
+      RECORD_OBTAINED_LUA = <<~LUA
+        local at = tonumber(ARGV[1])
+        local obtained = tonumber(redis.call('HGET', KEYS[1], 'obtained_at') or '0') or 0
+        if at > obtained then redis.call('HSET', KEYS[1], 'obtained_at', ARGV[1]) end
+        local failed = tonumber(redis.call('HGET', KEYS[1], 'failed_at') or '0') or 0
+        if failed <= at then redis.call('HDEL', KEYS[1], unpack(ARGV, 2)) end
+        return 1
+      LUA
+
+      # Records a failed issuance or renewal attempt (see RECORD_FAILURE_LUA
+      # for how it orders against other events).
       #
       # @param error [String, nil] the error Caddy reported
       # @param renewal [Boolean] whether the attempt was a renewal
@@ -74,35 +103,29 @@ module Onetime
       # @param at [Integer] epoch seconds of the attempt
       # @return [void]
       def record_certificate_failure!(error:, renewal: false, issuers: nil, at: Familia.now.to_i)
-        key     = certificate_issuance
-        current = key.dbclient.hget(key.dbkey, 'failed_at').to_i
-        key.dbclient.multi do |tx|
-          if at.to_i >= current
-            tx.hset(
-              key.dbkey,
-              'failed_at' => at.to_i.to_s,
-              'error' => self.class.normalize_certificate_error(error),
-              'issuers' => self.class.normalize_certificate_error(issuers),
-              'renewal' => (renewal == true).to_s,
-            )
-          end
-          tx.hincrby(key.dbkey, 'failures', 1)
-        end
+        key = certificate_issuance
+        key.dbclient.eval(
+          RECORD_FAILURE_LUA,
+          keys: [key.dbkey],
+          argv: [
+            at.to_i.to_s,
+            self.class.normalize_certificate_error(error),
+            self.class.normalize_certificate_error(issuers),
+            (renewal == true).to_s,
+          ],
+        )
         nil
       end
 
       # Records a successful issuance or renewal. Clears the failure unless
       # it is newer than this success (events can arrive out of order).
+      # Within the same second the success wins.
       #
       # @param at [Integer] epoch seconds of the issuance
       # @return [void]
       def record_certificate_obtained!(at: Familia.now.to_i)
-        key       = certificate_issuance
-        failed_at = key.dbclient.hget(key.dbkey, 'failed_at').to_i
-        key.dbclient.multi do |tx|
-          tx.hset(key.dbkey, 'obtained_at', at.to_i.to_s)
-          tx.hdel(key.dbkey, *FAILURE_FIELDS) if failed_at <= at.to_i
-        end
+        key = certificate_issuance
+        key.dbclient.eval(RECORD_OBTAINED_LUA, keys: [key.dbkey], argv: [at.to_i.to_s, *FAILURE_FIELDS])
         nil
       end
 
