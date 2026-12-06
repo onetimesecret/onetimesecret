@@ -6,6 +6,7 @@
 #
 #   shell-tests, shell-lint, logship, bundler-audit
 #                    the four jobs of .github/workflows/static-analysis.yml
+#   datacheck        the tools/datacheck suite (GitLab only)
 #   compose-quick-start
 #                    the documented Docker quick starts
 #   hygiene          GitHub's hygiene job (ci.yml)
@@ -92,12 +93,17 @@ logship:
     - bin/logship --help
     - bin/testsuite logship -q
 
-bundler-audit:
+# The Ruby jobs share one image literal, so the .ruby-version guard
+# (bin/lint version-pins reads the first `image: ruby:` here) covers both.
+.lint-ruby:
   stage: lint
   image: ruby:3.4.13-trixie@sha256:2cfc090f052933db5abcde345187115dde23f3a44f9620a0e7482cb33ecd9834
   tags: [saas-linux-small-amd64]
   needs: []
   timeout: 10m
+
+bundler-audit:
+  extends: .lint-ruby
   rules:
     - !reference [.rules, unscheduled]
   variables:
@@ -106,8 +112,35 @@ bundler-audit:
     BUNDLER_AUDIT_VERSION: '0.9.3'
   before_script:
     - gem install bundler-audit -v "${BUNDLER_AUDIT_VERSION}" --no-document
+  # tools/datacheck/ locks its own gems (ADR-042), apart from the root
+  # bundle. Both lockfiles are checked even when the first check fails, so a
+  # root advisory cannot hide one in the package.
   script:
-    - bundle-audit check --update
+    - status=0
+    - bundle-audit check --update || status=$?
+    - bundle-audit check tools/datacheck || status=$?
+    - exit "$status"
+
+# The Redis integrity checks' suite (tools/datacheck/) through its scrubbed
+# runner. The suite starts its own redis-server on loopback, so the job
+# installs one.
+datacheck:
+  extends: .lint-ruby
+  rules:
+    - !reference [.rules, not-weekly]
+    - !reference [.rules, not-nightly]
+    - changes:
+        - bin/datacheck
+        - bin/testsuite
+        - tools/datacheck/**/*
+        - tools/testsuite/testsuite.sh
+        - .gitlab/ci/lint.yml
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq --no-install-recommends redis-server
+  script:
+    - bin/datacheck --help
+    - bin/testsuite datacheck
 
 # The pre-commit hooks that no other job runs (whitespace, end of file,
 # merge-conflict markers, private keys, large files, ADR references), over

@@ -97,6 +97,13 @@ jobs:
       - name: Check Gemfile.lock against the Ruby advisory database
         run: bundle-audit check --update
 
+      # tools/datacheck/ locks its own gems (ADR-042), apart from the root
+      # bundle. It runs even when the root check fails, so a root advisory
+      # cannot hide one in the package.
+      - name: Check tools/datacheck/Gemfile.lock
+        if: ${{ !cancelled() }}
+        run: bundle-audit check tools/datacheck
+
   shell-tests:
     name: shell tests
     runs-on: ubuntu-24.04

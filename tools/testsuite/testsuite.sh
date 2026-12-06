@@ -14,6 +14,8 @@ Commands:
   logship [pytest arguments]   Log shipper tests in its locked package environment
   logtide [pytest arguments]   Compatibility alias for logship
   caddy [unittest arguments]  Real-Caddy log redaction check (requires Caddy)
+  datacheck [minitest arguments]
+                              Datacheck tests, scrubbed environment (requires redis-server)
   verify-sentry-build [--quick]
                               Build/source-map checks; --quick uses existing output
   --help                      Show this help
@@ -21,6 +23,7 @@ Commands:
 The run command needs Bash 4+, Python 3 and jq, but no services or uv.
 Python commands need uv and Python 3.11+; uv installs locked dependencies.
 The Caddy check needs the transform-encoder plugin.
+The datacheck tests need Ruby, Bundler and redis-server (or valkey-server).
 The Sentry build check needs jq and the repository's Node/pnpm dependencies.
 USAGE
 }
@@ -40,6 +43,9 @@ case "$command" in
       exec uv run --locked --project "$TOOL_DIR/../logship" --extra test python -m pytest "$TOOL_DIR/../logship/tests" "$@"
     fi
     exec uv run --locked --directory "$TOOL_DIR" python "$TOOL_DIR/test_caddy_log_redaction.py" "$@"
+    ;;
+  datacheck)
+    exec "${BASH:-bash}" "$ROOT/tools/datacheck/test/run.sh" "$@"
     ;;
   verify-sentry-build)
     cd "$ROOT"
