@@ -289,7 +289,7 @@ default_tag="${default_tag%%@*}"
 assert_eq "the preview image is on the default image's Debian release" "${default_tag#*-}" "${preview_tag#*-}"
 assert_eq "the default image's Ruby is .ruby-version's" "$(tr -d '[:space:]' < "${REPO_ROOT}/.ruby-version")" \
   "${default_tag%%-*}"
-# scripts/check-version-pins.sh compares the first Ruby image of this file
+# bin/lint version-pins compares the first Ruby image of this file
 # with .ruby-version. The preview image, which never matches, stays below.
 assert_eq "the first Ruby image in ruby.yml is the default one" "  image: ${default_image}" \
   "$(grep -E '^ *image: *ruby:' "$RUBY_JOBS" | head -n 1)"

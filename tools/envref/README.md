@@ -11,11 +11,18 @@ That document is normative. This package is one of its readers, and
 copy of the recognizer — two Python modules, one shell variable, two awk
 literals — still matches what it says.
 
+The package also owns the check that `.env.reference` documents every
+environment variable the code reads (`bin/envref coverage`). ADR-042 asks CI
+to validate "consistency between the generated reference and the application
+environment-variable surface", and that check is it. It moved here from
+`scripts/check-env-reference.sh`.
+
 ## Running it
 
 ```bash
 bin/envref --help
 bin/envref check                       # CI ratchet; exit 1 on drift
+bin/envref coverage                    # every env var the code reads is documented
 bin/envref archaeology SECRET_MODE     # when did this key first ship?
 bin/envref map --env-versions env-versions.tsv > yaml-versions.tsv
 bin/envref annotate --check MAP.tsv    # verify markers without writing
@@ -85,8 +92,9 @@ tools/envref/
 │   ├── annotate.py      writes and verifies markers
 │   ├── versionmap.py    resolves YAML settings to versions
 │   ├── docsgen.py       generates the docs-site page from .env.reference
-│   └── sh/              check / archaeology / resolve, Bash + awk
+│   └── sh/              check / coverage / archaeology / resolve, Bash + awk
 │       └── release-tag-evidence.sh  private evidence acquisition/classification
+├── env-reference-ignore.txt  variables `coverage` does not require, each with a reason
 └── tests/
 ```
 

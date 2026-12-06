@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# check-env-reference.sh  (install-onboarding C9 / QS-11)
+# check-env-reference.sh — bin/envref coverage  (install-onboarding C9 / QS-11)
 #
 # .env.reference claims to document every supported environment variable —
 # this makes that claim CI-checked instead of aspirational. Dependency-free
@@ -12,16 +12,26 @@
 #   - README.md   (docker `-e X=` flags or `X=` assignments in code blocks)
 #
 # Every consumed variable must appear in .env.reference (active or commented
-# key), or be listed in scripts/env-reference-ignore.txt with a reason.
+# key), or be listed in tools/envref/env-reference-ignore.txt with a reason.
 # This is a RATCHET: introducing a new env var means documenting it in
 # .env.reference or explicitly ignoring it — silent drift fails CI.
 #
+# Usage: bin/envref coverage    (no arguments; exit 1 on drift)
+#
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# bin/envref finds the checkout once and exports ENVREF_REPO_ROOT; the
+# fallback keeps a direct `bash .../check-env-reference.sh` working from
+# inside a checkout, as it does for the sibling scripts.
+REPO_ROOT="${ENVREF_REPO_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || true)}"
+if [[ -z "$REPO_ROOT" || ! -d "$REPO_ROOT" ]]; then
+  echo "FAIL: cannot locate the onetimesecret checkout." >&2
+  echo "      Run this through bin/envref, or set ENVREF_REPO_ROOT." >&2
+  exit 2
+fi
 cd "$REPO_ROOT"
 
-IGNORE_FILE="scripts/env-reference-ignore.txt"
+IGNORE_FILE="tools/envref/env-reference-ignore.txt"
 
 [[ -f .env.reference ]] || { echo "FAIL: .env.reference not found" >&2; exit 1; }
 [[ -f "$IGNORE_FILE" ]] || { echo "FAIL: $IGNORE_FILE not found" >&2; exit 1; }

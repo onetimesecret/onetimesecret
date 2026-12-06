@@ -20,7 +20,7 @@
 # (tests/lanes/README.md, "Prerequisites").
 
 # The image spike S1 ran the lanes on. Its Ruby is the .ruby-version pin
-# (scripts/check-version-pins.sh reads the image line below). Every job that
+# (bin/lint version-pins reads the image line below). Every job that
 # calls bin/ci toolchain or installs the bundle uses it, so the gems in the
 # shared cache are built against one set of libraries.
 .ruby-job:
@@ -293,7 +293,7 @@ ruby-migration-concurrent-boot:
 #
 # The image, RUBY_PREVIEW_VERSION and the cache prefix name one Ruby version,
 # the one ruby-4-preview.yml pins; tools/testsuite/gitlab-ruby-extra-jobs-test.sh
-# fails when one of them differs. scripts/check-version-pins.sh reads the
+# fails when one of them differs. bin/lint version-pins reads the
 # first Ruby image in this file, which is .ruby-job's, so this one stays
 # below it.
 #

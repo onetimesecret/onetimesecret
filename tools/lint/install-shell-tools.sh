@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
-# scripts/install-shell-lint-tools.sh
+# tools/lint/install-shell-tools.sh — bin/lint install-shell-tools
 #
-# Installs the pinned shellcheck and actionlint that scripts/check-shell-lint.sh
+# Installs the pinned shellcheck and actionlint that `bin/lint shell`
 # expects, into the directory given as the only argument. Linux x86_64 only:
 # the recorded digests are for those release assets.
 #
@@ -12,10 +12,10 @@
 # The GitHub workflow still installs them with its own inline step.
 #
 # Usage:
-#   scripts/install-shell-lint-tools.sh /usr/local/bin
+#   bin/lint install-shell-tools /usr/local/bin
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WORKFLOW="${REPO_ROOT}/.github/workflows/static-analysis.yml"
 
 fail() {
@@ -23,7 +23,7 @@ fail() {
   exit 1
 }
 
-[ "$#" -eq 1 ] || fail "usage: $0 <install-dir>"
+[ "$#" -eq 1 ] || fail "usage: bin/lint install-shell-tools <install-dir>"
 DEST="$1"
 [ "$(uname -s)-$(uname -m)" = "Linux-x86_64" ] \
   || fail "only Linux x86_64 is supported: the pinned digests are for those assets"

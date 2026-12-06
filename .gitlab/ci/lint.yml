@@ -70,12 +70,13 @@ compose-quick-start:
     - setpriv --reuid=nobody --regid=nogroup --clear-groups --reset-env bin/testsuite-installer check-compose-quick-start
 
 # shellcheck over every tracked shell script and actionlint over the GitHub
-# workflows, against the recorded baselines in .github/lint-baseline/.
+# workflows, against the recorded baselines in .github/lint-baseline/
+# (bin/lint shell, tools/lint/README.md).
 shell-lint:
   extends: .lint-python
   script:
-    - scripts/install-shell-lint-tools.sh /usr/local/bin
-    - bash scripts/check-shell-lint.sh
+    - bin/lint install-shell-tools /usr/local/bin
+    - bin/lint shell
 
 # The log shipper's tests on the oldest and newest supported Python. uv
 # provides 3.11; the image provides 3.14.
@@ -150,7 +151,7 @@ datacheck:
 # request pipelines and clones the full history.
 #
 # pre-commit is pinned here; GitHub runs whichever release `pipx run` finds.
-# Ruby is for the ADR reference hook (scripts/adr-lint.rb), which GitHub runs
+# Ruby is for the ADR reference hook (bin/lint adr), which GitHub runs
 # with the Ruby its runner image ships. The hook environments are built in
 # each job: a cache of them would be shared between merge requests.
 hygiene:
@@ -173,11 +174,11 @@ hygiene:
 # variable or move a documented command. GitHub selects the documented-command
 # check by path; here it runs with the others in every merge request.
 #
-#   check-version-pins.sh    image tags and toolchain pins match .ruby-version
+#   bin/lint version-pins    image tags and toolchain pins match .ruby-version
 #                            and .node-version
-#   check-env-reference.sh   every environment variable the code reads is in
+#   bin/envref coverage      every environment variable the code reads is in
 #                            .env.reference
-#   check-ci-secrets.sh      every secret a GitHub workflow reads is named in
+#   bin/lint ci-secrets      every secret a GitHub workflow reads is named in
 #                            that workflow's header. It reads the workflows
 #                            that remain under .github/workflows/.
 #   the envref tests         tools/envref/tests
@@ -216,9 +217,9 @@ drift-guards:
     - python -m pip install --disable-pip-version-check --root-user-action=ignore "uv==${ENVREF_UV_VERSION}"
     - git config remote.envref-release.url https://github.com/onetimesecret/onetimesecret.git
   script:
-    - bash scripts/check-version-pins.sh
-    - bash scripts/check-env-reference.sh
-    - bash scripts/check-ci-secrets.sh
+    - bin/lint version-pins
+    - bin/envref coverage
+    - bin/lint ci-secrets
     - uv run --locked --project tools/envref python -m unittest discover -s tools/envref/tests
     - CONFIG_VERSION_REQUIRE_BASE=1 CONFIG_VERSION_RELEASE_REMOTE=envref-release CONFIG_VERSION_BASE_REF="origin/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}" ./bin/envref check
     - bin/testsuite-installer check-docs-commands

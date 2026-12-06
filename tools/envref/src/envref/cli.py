@@ -11,7 +11,7 @@ function that does the work. Re-declaring those flags here would recreate, in
 the CLI layer, precisely the duplicate-definition failure this tooling keeps
 finding in its own YAML walkers.
 
-The three shell subcommands keep their implementations in `sh/`. Porting 950
+The four shell subcommands keep their implementations in `sh/`. Porting 950
 lines of verified awk to Python is a rewrite, not a migration, and ADR-042
 asks for the latter; a tool package is allowed to be polyglot behind a single
 entry point.
@@ -119,6 +119,18 @@ def check(*, print_sites: bool = False) -> int:
     return _run_sh(
         "check-config-versions.sh", ["--print-sites"] if print_sites else []
     )
+
+
+@app.command(name="coverage")
+def coverage() -> int:
+    """Check that .env.reference documents every env var the code reads.
+
+    A variable read through ENV in lib/, apps/, etc/ or config.ru, or named
+    in .env.example or the README, must be a key in .env.reference or be
+    listed with a reason in tools/envref/env-reference-ignore.txt. Exit 1 on
+    drift.
+    """
+    return _run_sh("check-env-reference.sh", [])
 
 
 @app.command(name="archaeology")
