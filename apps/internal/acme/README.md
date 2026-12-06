@@ -48,7 +48,7 @@ GET /api/internal/acme/ask?domain=example.com
 POST /api/internal/acme/events
 ```
 
-Caddy reports the outcome of each certificate order or renewal as an event. The edge forwards `cert_failed` and `cert_obtained` here (see [Certificate events](#certificate-events-1) below), and the app records them on the domain (`CustomDomain::CertificateIssuance`). The domain page in the dashboard and the colonel console's domain detail show the current failure with the reason Caddy reported; the app log gets one error line per failure.
+Caddy reports the outcome of each certificate order or renewal as an event. The edge forwards `cert_failed` and `cert_obtained` here (see [Certificate events](#certificate-events-1) below), and the app records them on the domain (`CustomDomain::CertificateIssuance`). The domain page in the dashboard shows the current failure as a reason category taken from the ACME problem type (CAA, rate limit, rejected name, DNS, validation, other) with a hint. The colonel console's domain detail and the app log get the error text as Caddy reported it, which can name CA account URLs or internal addresses and is never sent to the domain owner. Caddy reports only the last issuer's error when it tried several (Let's Encrypt, then ZeroSSL); `issuers` lists them.
 
 Form-encoded body:
 
@@ -56,17 +56,19 @@ Form-encoded body:
 |-----------|----------|-------------|
 | `event` | yes | `cert_failed` or `cert_obtained` |
 | `domain` | yes | The name the certificate was for (`{event.data.identifier}`) |
-| `error` | no | The error Caddy reported (`{event.data.error}`), stored as one line of at most 1,000 characters |
+| `error` | no | The error Caddy reported (`{event.data.error}`), stored as one line of at most 1,000 characters without control or format characters |
+| `issuers` | no | The issuers Caddy tried (`{event.data.issuers}`) |
 | `renewal` | no | `true` when the attempt was a renewal (`{event.data.renewal}`) |
+| `at` | no | Caddy's event time in milliseconds (`{event.time_unix}`). Used when within the last day; otherwise the app's clock. Keeps a late event from overriding a newer one |
 
 | Status | Meaning |
 |--------|---------|
-| 204 | Recorded |
+| 204 | Recorded, or ignored because the name is not a custom domain (Caddy also reports the install's own site names) |
 | 400 | Missing `domain`, or another event |
 | 401 | Not a direct local call (same gate as `/ask`) |
-| 404 | No custom domain by that name (Caddy's own site names land here) |
+| 500 | The datastore failed; the event is lost |
 
-A failure stays on the domain until Caddy reports a success, or until the TLS probe sees a valid certificate after it. It is not stored in the domain hash itself, so a verification run that saves a copy it loaded earlier cannot erase it.
+A failure stays on the domain until Caddy reports a later success, or until the TLS probe sees a certificate whose notBefore is after the failure (less an hour for CAs that backdate). A failed renewal therefore stays visible while the old certificate is still being served. It is not stored in the domain hash itself, so a verification run that saves a copy it loaded earlier cannot erase it.
 
 ## Security
 
@@ -124,18 +126,18 @@ The endpoint always enforces DNS verification: only domains whose TXT challenge 
 
 ### Certificate events
 
-Caddy's events app emits `cert_failed` and `cert_obtained`. Running a command for an event needs the `events.handlers.exec` module from [caddy-events-exec](https://github.com/mholt/caddy-events-exec), which stock Caddy does not include (`caddy add-package github.com/mholt/caddy-events-exec`, or a custom build). With it, forward both events with curl:
+Caddy's events app emits `cert_failed` and `cert_obtained`. Stock Caddy has no handler that sends an event over HTTP, so forwarding needs a handler module in the build. The Caddy build used on the hosted edge includes `ots_cert_report` (`events.handlers.ots_cert_report`), which posts the form described under `POST /api/internal/acme/events`:
 
 ```caddyfile
 {
 	events {
-		on cert_failed exec /usr/bin/curl --disable --silent --show-error --fail --max-time 10 --noproxy "*" --output /dev/null --data-urlencode event=cert_failed --data-urlencode domain={event.data.identifier} --data-urlencode error={event.data.error} --data-urlencode renewal={event.data.renewal} http://127.0.0.1:12020/api/internal/acme/events
-		on cert_obtained exec /usr/bin/curl --disable --silent --show-error --fail --max-time 10 --noproxy "*" --output /dev/null --data-urlencode event=cert_obtained --data-urlencode domain={event.data.identifier} --data-urlencode renewal={event.data.renewal} http://127.0.0.1:12020/api/internal/acme/events
+		on cert_failed ots_cert_report http://127.0.0.1:12020/api/internal/acme/events
+		on cert_obtained ots_cert_report http://127.0.0.1:12020/api/internal/acme/events
 	}
 }
 ```
 
-The exec handler starts the command without a shell, one argument per token, after replacing the placeholders, so an error text with spaces or quotes stays one argument. It runs in the background and does not delay issuance. curl sends no forwarding header, so `LocalhostOnly` admits it. Use the same address as the permission endpoint. Without the plugin, Caddy refuses a config with an `events ... exec` subscription; leave the block out.
+It reads the event data when Caddy emits it and delivers in the background, so issuance never waits on the app. It retries connection errors and 5xx answers a few times with backoff and does not retry 4xx. It uses no proxy and sends no forwarding header, so `LocalhostOnly` admits it. Use the same address as the permission endpoint. A Caddy build without the module refuses a config that names it; leave the block out. Any other handler works if it posts the same fields from a direct local connection.
 
 ## Testing
 
@@ -191,11 +193,11 @@ Caddy TLS request
               → 200 OK / 403 Forbidden
 
 Caddy certificate event (cert_failed, cert_obtained)
-  → events exec handler runs curl
+  → events handler (ots_cert_report) posts a form
     → POST /api/internal/acme/events
       → LocalhostOnly middleware (401 unless a direct local call)
         → EventsHandler
-          → CustomDomain.load_by_display_domain (404 if none)
+          → CustomDomain.record_for_display_domain (204, nothing recorded, if none)
           → record_certificate_failure! / record_certificate_obtained!
             → 204 No Content
 ```

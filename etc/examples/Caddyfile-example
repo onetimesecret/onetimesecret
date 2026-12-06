@@ -86,12 +86,12 @@
 
 	# Report certificate failures and successes to the app, which shows
 	# them on the domain page (POST /api/internal/acme/events). Needs the
-	# events.handlers.exec module (github.com/mholt/caddy-events-exec),
-	# which stock Caddy lacks and without which this block is an error.
+	# events.handlers.ots_cert_report handler module, which stock Caddy
+	# lacks and without which this block is an error.
 	# See apps/internal/acme/README.md.
 	#events {
-	#  on cert_failed exec /usr/bin/curl --disable --silent --show-error --fail --max-time 10 --noproxy "*" --output /dev/null --data-urlencode event=cert_failed --data-urlencode domain={event.data.identifier} --data-urlencode error={event.data.error} --data-urlencode renewal={event.data.renewal} http://127.0.0.1:3000/api/internal/acme/events
-	#  on cert_obtained exec /usr/bin/curl --disable --silent --show-error --fail --max-time 10 --noproxy "*" --output /dev/null --data-urlencode event=cert_obtained --data-urlencode domain={event.data.identifier} --data-urlencode renewal={event.data.renewal} http://127.0.0.1:3000/api/internal/acme/events
+	#  on cert_failed ots_cert_report http://127.0.0.1:3000/api/internal/acme/events
+	#  on cert_obtained ots_cert_report http://127.0.0.1:3000/api/internal/acme/events
 	#}
 }
 # Strip the whole query rather than selected names: malformed, encoded and
