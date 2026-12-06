@@ -122,7 +122,7 @@ lifecycle coverage must exercise cancellation through the supported `bin/envref`
 entry point as well as direct shell/CLI invocation when changing cancellation
 forwarding; passing only package-private entry-point tests is not sufficient.
 `pytest` is an optional convenience (`uv sync --extra test`); the suite itself
-is stdlib, matching `locales/scripts/tests`.
+is stdlib, matching `tools/locale/tests`.
 
 The suite's centrepiece is `test_yaml_walkers.py`, which asserts that all
 three YAML walks — `annotate.py`, `versionmap.py` and the awk inside

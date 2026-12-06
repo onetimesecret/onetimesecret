@@ -6,7 +6,7 @@ requires-python = ">=3.11"
 dependencies = ["cyclopts>=4.25.2"]
 
 # The suite runs on the stdlib (`python -m unittest discover -s tests`), the
-# same arrangement as locales/scripts. pytest is a convenience, not a
+# same arrangement as tools/locale. pytest is a convenience, not a
 # requirement, so CI needs nothing beyond the runtime dependency above.
 [project.optional-dependencies]
 test = ["pytest>=8"]

@@ -1,0 +1,25 @@
+#!/usr/bin/env python3
+# locales/scripts/i18n — compatibility entry point for the locale tooling.
+#
+# The tooling now lives in tools/locale/ and its supported entry point is
+# bin/locale (ADR-042). This file keeps `python3 locales/scripts/i18n ...`
+# working, with the same arguments, output and exit codes, for the callers
+# that still need it:
+#
+#   * the build path: `pnpm run locales:sync` runs in the image build, in the
+#     test lanes and in CI jobs that provide python3 and no uv;
+#   * branch worktrees cut from a base that predates tools/locale/, where
+#     review-locale-branches runs the CLI that the branch itself carries.
+#
+# It runs the package on the python3 that started it, as this path always
+# has. That needs nothing installed: the package has no runtime dependencies.
+# bin/locale runs the same code through uv and tools/locale/uv.lock.
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "locale" / "src"))
+
+from ots_locale.cli import main  # noqa: E402
+
+raise SystemExit(main())

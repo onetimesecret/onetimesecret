@@ -10,11 +10,12 @@ This stage is pure deterministic mechanics — it lives in the checked-in script
 not in this prompt. Run variable validation across all `i18n/update-*` branches:
 
 ```bash
-bash locales/scripts/review-locale-branches.sh validate
+bin/locale batch review-locale-branches validate
 ```
 
-For each branch it runs `python3 locales/scripts/i18n validate variables --json
---locale <locale>`, writes the JSON to `/tmp/i18n-validate-{locale}.json` (pass a
+For each branch it runs `validate variables --json --locale <locale>` with the
+CLI that branch carries (`python3 locales/scripts/i18n` in a throwaway
+worktree), writes the JSON to `/tmp/i18n-validate-{locale}.json` (pass a
 `RESULTS_DIR` argument to override), and prints one line per locale with a
 blocking count > 0. It always exits 0 — it's a report, not a gate.
 
@@ -30,7 +31,7 @@ View details with `jq . /tmp/i18n-validate-{locale}.json`.
 
 Launch up to 5-6 `code-reviewer` agents in parallel, grouped by language family.
 The table below is for human readability; the authoritative mapping lives in the
-script — print it with `bash locales/scripts/review-locale-branches.sh families`:
+script — print it with `bin/locale batch review-locale-branches families`:
 
 | Family | Locales |
 |--------|---------|
@@ -61,7 +62,7 @@ Create the output directory before launching agents:
 # distinct directories instead of overwriting each other.
 REVIEW_DATE=$(date +%Y-%m-%d-%H%M)
 REVIEW_DIR="locales/reviews/${REVIEW_DATE}"
-bash locales/scripts/review-locale-branches.sh init "$REVIEW_DIR"
+bin/locale batch review-locale-branches init "$REVIEW_DIR"
 ```
 
 For each agent, use `subagent_type: "feature-dev:code-reviewer"` with `run_in_background: true`.
@@ -113,13 +114,13 @@ This stage is pure deterministic mechanics — it lives in the checked-in script
 After all agents complete, build the per-family group summary files:
 
 ```bash
-bash locales/scripts/review-locale-branches.sh consolidate "$REVIEW_DIR"
+bin/locale batch review-locale-branches consolidate "$REVIEW_DIR"
 ```
 
 For each family group it writes `${REVIEW_DIR}/${group}.md` by concatenating the
 per-locale `${REVIEW_DIR}/${loc}.md` files that exist, with a header and `---`
 separators. The family->locales mapping comes from the script's authoritative
-table (see `review-locale-branches.sh families`).
+table (see `bin/locale batch review-locale-branches families`).
 
 ### Stage 4: Triage and Fix
 

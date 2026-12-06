@@ -17,8 +17,8 @@
 #       files under locales/content/<locale>/ against that locale's resolved
 #       register, with the resolver's own lint_content.py from the checkout.
 #       A forbidden register token fails the scan. Before each locale,
-#       locales/scripts/register-coverage.py says whether its register can
-#       enforce anything; that report never fails the scan.
+#       `bin/locale governance register-coverage` says whether its register
+#       can enforce anything; that report never fails the scan.
 #
 # The checkout. TRANSLATION_RULES_REF is the release to derive at, a vX.Y.Z
 # tag or a 40-hex commit, and TRANSLATION_RULES_COMMIT is the commit it must
@@ -175,7 +175,9 @@ scan() {
     # A register with no forbidden tokens makes the lint below skip every
     # string and pass. This names that gap. It is advisory: an empty list is
     # the right answer for some locales.
-    python3 locales/scripts/register-coverage.py --resolved "$model" || true
+    # bin/locale of this checkout, which holds the tooling; the model path is
+    # absolute, so the report reads the same file wherever the scan runs.
+    "${CI_REPO_ROOT}/bin/locale" governance register-coverage --resolved "$model" || true
     # Exits 1 on a forbidden token, 2 on a configuration error and 3 when no
     # file matches. The shell expands the glob; with no file the linter gets
     # no path and exits 2. Each of them fails the scan.

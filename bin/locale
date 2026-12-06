@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+#
+# bin/locale — the entry point for the locale tooling (tools/locale/).
+#
+# ADR-042: this shim finds the repository root, starts the package through its
+# locked uv runtime, and passes arguments through. It holds no business logic
+# and parses nothing; `bin/locale --help` lists the command groups.
+#
+# The console script is `ots-locale`, not `locale`: uv puts the environment's
+# bin/ first on PATH, and a script named `locale` would shadow locale(1) for
+# every process the tool starts. tools/locale/README.md has the details.
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+if ! command -v uv > /dev/null 2>&1; then
+  cat >&2 <<'MSG'
+FAIL: bin/locale starts through uv, which is not on PATH.
+
+      Install it:  https://docs.astral.sh/uv/getting-started/installation/
+
+      uv resolves tools/locale/uv.lock, so everyone runs the same versions.
+MSG
+  # 127, as for any missing command. Not 2 or 69: `validate variables` exits
+  # with its discrepancy count (0 to 100), and CI reads that number.
+  exit 127
+fi
+
+# --locked: a pyproject.toml change without a re-lock is an error naming the
+# fix, not a silent rewrite of uv.lock.
+exec uv run --locked --project "$ROOT/tools/locale" --quiet ots-locale "$@"

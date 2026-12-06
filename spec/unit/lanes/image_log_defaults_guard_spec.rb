@@ -40,11 +40,13 @@ RSpec.describe 'OCI image log defaults guard' do
     tools/setup/lib.sh tools/setup/setup.sh
   ].freeze
 
-  # COPY sources not scanned: build manifests and frontend sources, which no
-  # Ruby process reads its logging settings from.
+  # COPY sources not scanned: build manifests, frontend sources and the
+  # locale compiler the build stage runs, none of which a Ruby process
+  # reads its logging settings from.
   unscanned_sources = %w[
     .ruby-version Gemfile Gemfile.lock package.json pnpm-lock.yaml pnpm-workspace.yaml
     eslint.config.ts tsconfig.json vite.config.ts locales public src
+    tools/locale/src
   ].freeze
 
   # Test-side directories. `COPY apps` brings apps/*/spec and apps/*/try

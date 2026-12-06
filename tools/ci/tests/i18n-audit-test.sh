@@ -2,7 +2,8 @@
 #
 # tools/ci/tests/i18n-audit-test.sh
 #
-# bin/ci i18n-audit against a stand-in `python3` on PATH.
+# bin/ci i18n-audit against a stand-in `uv` on PATH: the real bin/locale
+# starts it, so the command is checked through the shim CI runs.
 #
 # WHAT THIS PROTECTS
 #
@@ -32,11 +33,15 @@ mkdir -p "$STUBS"
 
 printf '%s\n' "$ASSERT_SUITE"
 
-cat > "${STUBS}/python3" << 'STUB'
+# bin/locale ends in `exec uv run ... ots-locale "$@"`. The stand-in records
+# the arguments that reach the CLI, under the name the caller used.
+cat > "${STUBS}/uv" << 'STUB'
 #!/usr/bin/env bash
-printf 'python3 %s\n' "$*" >> "$STUB_CALLS"
+while [ "$#" -gt 0 ] && [ "$1" != ots-locale ]; do shift; done
+[ "$#" -gt 0 ] && shift
+printf 'bin/locale %s\n' "$*" >> "$STUB_CALLS"
 printf 'audit output\n'
-exit "${STUB_PYTHON_STATUS:-0}"
+exit "${STUB_CLI_STATUS:-0}"
 STUB
 chmod +x "${STUBS}"/*
 
@@ -56,7 +61,7 @@ run() {
 }
 
 protects "i18n-audit runs the audit of GitHub's i18n-validate job"
-audit="python3 locales/scripts/i18n validate variables --summary"
+audit="bin/locale validate variables --summary"
 run -- i18n-audit
 assert_eq "the audit command, and nothing else" "$audit" "$CALLED"
 assert_contains "the audit's output is in the log" "audit output" "$OUT"
@@ -69,10 +74,10 @@ protects "i18n-audit reports the discrepancy count and never fails the job"
 run -- i18n-audit
 assert_eq "no discrepancy: exit 0" 0 "$RC"
 assert_not_contains "no discrepancy: no count line" "variable discrepancies" "$OUT"
-run STUB_PYTHON_STATUS=7 -- i18n-audit
+run STUB_CLI_STATUS=7 -- i18n-audit
 assert_eq "7 discrepancies: exit 0" 0 "$RC"
 assert_contains "7 discrepancies: the count is reported" "7 variable discrepancies across locales" "$OUT"
-run STUB_PYTHON_STATUS=100 -- i18n-audit
+run STUB_CLI_STATUS=100 -- i18n-audit
 assert_eq "the handler's cap of 100: exit 0" 0 "$RC"
 assert_contains "the cap is reported as the count" "100 variable discrepancies across locales" "$OUT"
 
