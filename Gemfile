@@ -156,6 +156,12 @@ gem 'jwt', '~> 3.2'
 # check is what the OAuth connect-intent binding relies on. The released
 # omniauth-gitlab 4.1.0 caps it at ~> 1.8.0, hence the fork above.
 gem 'omniauth-oauth2', '~> 1.9'
+# oauth2 is transitive (omniauth-oauth2, omniauth-google-oauth2), floored for
+# GHSA-h4fh-g8xf-8255: before 2.1.0 the Authorization header and client
+# credentials followed redirects to another origin. Without the floor,
+# `bundle update --conservative oauth2` resolves to 2.0.10, because 2.1.0
+# needs newer anonymous_loader, auth-sanitizer, snaky_hash and version_gem.
+gem 'oauth2', '~> 2.1'
 
 # SAML 2.0 SSO (#4450). ruby-saml is pinned EXACTLY, not pessimistically: it is
 # the XML-signature verifier the whole SAML trust decision rests on, and its
@@ -281,7 +287,11 @@ gem 'passforge', '~> 1.1'
 gem 'rbnacl', '~> 7.1', '>= 7.1.1'
 gem 'rotp', '~> 6.2'
 gem 'rqrcode', '~> 3.1'
-gem 'webauthn', '~> 3.0'
+# 3.4.5 fixes GHSA-97v8-p42x-qfhv (substring origin match) and
+# GHSA-g35w-vq7x-8qcv (unsafe CBOR decoding). Held on 3.4.x: 3.5.0 removes
+# TokenBinding verification and rejects authenticator data with BS set but
+# BE unset, so moving to 3.5 is its own change.
+gem 'webauthn', '~> 3.4.5'
 
 # ====================================
 # Ruby Standard Library Compatibility
