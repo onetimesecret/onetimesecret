@@ -7,7 +7,10 @@ Security
   Gemfile floor of ~> 2.1. oauth2 is a dependency of the OmniAuth OAuth2
   strategies. From 2.1.0 the gem refuses to follow a redirect to another
   origin during a token request, where earlier versions sent the
-  Authorization header and client credentials along.
+  Authorization header and client credentials along. A redirect that only
+  changes scheme or port (for example ``http://`` to ``https://``) counts as
+  another origin, so an SSO provider whose token endpoint redirects that way
+  now fails the token exchange with ``cross_origin_redirect_blocked``.
 - Upgraded webauthn to 3.4.5, which fixes GHSA-97v8-p42x-qfhv and
   GHSA-g35w-vq7x-8qcv, and held it at ~> 3.4.5. cbor moves to 0.6.2.2 and
   cose to 1.4.0 with it.
