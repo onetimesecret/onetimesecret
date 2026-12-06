@@ -1306,14 +1306,21 @@ module Onetime
           )
         end
 
-        # Certificate events reported for the earlier owner are not the new
-        # owner's. Kept out of the claim's MULTI: it is a separate hash, and
-        # losing it only leaves an old failure visible until the next event.
-        begin
-          existing.clear_certificate_issuance!
-        rescue StandardError => ex
-          OT.le "[CustomDomain.claim_orphaned_domain] Could not clear certificate events for " \
-                "#{existing.display_domain}: #{ex.message}"
+        # Certificate events recorded while the record was an orphan are not
+        # the new owner's. Only when this claim assigned the record: a repeat
+        # claim by the organization that already owns it (watch_and_assign_orphan
+        # returns the record) keeps that organization's events. A transfer
+        # between organizations keeps them too: the domain and its
+        # certificate are the same, and so is the failure. Kept out of the
+        # claim's MULTI: it is a separate hash, and losing the clear only
+        # leaves an old failure visible until the next event or probe.
+        unless result.equal?(existing)
+          begin
+            existing.clear_certificate_issuance!
+          rescue StandardError => ex
+            OT.le "[CustomDomain.claim_orphaned_domain] Could not clear certificate events for " \
+                  "#{existing.display_domain}: #{ex.message}"
+          end
         end
 
         existing

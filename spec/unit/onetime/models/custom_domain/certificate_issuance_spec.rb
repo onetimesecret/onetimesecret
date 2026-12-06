@@ -25,30 +25,47 @@ RSpec.describe Onetime::CustomDomain, 'certificate issuance', :datastore do
   end
 
   describe '#record_certificate_failure!' do
-    it 'records the time, the error and whether it was a renewal' do
-      domain.record_certificate_failure!(error: 'urn:ietf:params:acme:error:caa: CAA forbids', renewal: true, at: 1_700_000_000)
+    it 'records the time, the reason and whether it was a renewal' do
+      domain.record_certificate_failure!(error: 'urn:ietf:params:acme:error:caa: CAA forbids', renewal: true,
+                                         issuers: '[acme-v02.api.letsencrypt.org-directory]', at: 1_700_000_000)
 
       expect(domain.certificate_issuance_failure).to eq(
         failed_at: 1_700_000_000,
-        error: 'urn:ietf:params:acme:error:caa: CAA forbids',
+        reason: 'caa',
         renewal: true,
         failures: 1,
       )
+    end
+
+    it 'keeps the raw error and issuers out of the owner view and in the detail view' do
+      domain.record_certificate_failure!(error: 'order https://acme.example/acct/123: dial tcp 10.0.0.5:6379', issuers: '[a b]', at: 1_700_000_000)
+
+      expect(domain.certificate_issuance_failure).not_to include(:error, :issuers)
+      expect(domain.certificate_issuance_failure(detail: true)).to include(
+        error: 'order https://acme.example/acct/123: dial tcp 10.0.0.5:6379', issuers: '[a b]', reason: 'other',
+      )
+    end
+
+    it 'does not let an older attempt replace a newer failure' do
+      domain.record_certificate_failure!(error: 'newer CAA', at: 1_700_000_100)
+      domain.record_certificate_failure!(error: 'older timeout', at: 1_700_000_000)
+
+      expect(domain.certificate_issuance_failure(detail: true)).to include(failed_at: 1_700_000_100, error: 'newer CAA', failures: 2)
     end
 
     it 'counts failed attempts since the last success' do
       domain.record_certificate_failure!(error: 'first', at: 1_700_000_000)
       domain.record_certificate_failure!(error: 'second', at: 1_700_000_060)
 
-      expect(domain.certificate_issuance_failure).to include(failed_at: 1_700_000_060, error: 'second', failures: 2)
+      expect(domain.certificate_issuance_failure(detail: true)).to include(failed_at: 1_700_000_060, error: 'second', failures: 2)
     end
 
-    it 'stores the error as one bounded line' do
-      domain.record_certificate_failure!(error: "line one\nline two\t#{'x' * 2_000}", at: 1_700_000_000)
+    it 'stores the error as one bounded line without control or format characters' do
+      domain.record_certificate_failure!(error: "line one\nline\u202E two\u200B\t#{'x' * 2_000}", at: 1_700_000_000)
 
-      error = domain.certificate_issuance_failure[:error]
+      error = domain.certificate_issuance_failure(detail: true)[:error]
       expect(error).to start_with('line one line two x')
-      expect(error).not_to match(/[[:cntrl:]]/)
+      expect(error).not_to match(/[[:cntrl:]\p{Cf}]/)
       expect(error.length).to eq(described_class::CertificateIssuance::MAX_ERROR_LENGTH)
     end
   end
@@ -61,7 +78,14 @@ RSpec.describe Onetime::CustomDomain, 'certificate issuance', :datastore do
       expect(domain.certificate_issuance_failure).to be_nil
 
       domain.record_certificate_failure!(error: 'again', at: 1_700_000_200)
-      expect(domain.certificate_issuance_failure).to include(failures: 1, error: 'again')
+      expect(domain.certificate_issuance_failure(detail: true)).to include(failures: 1, error: 'again')
+    end
+
+    it 'leaves a failure that is newer than the success' do
+      domain.record_certificate_failure!(error: 'rate limited', at: 1_700_000_100)
+      domain.record_certificate_obtained!(at: 1_700_000_000)
+
+      expect(domain.certificate_issuance_failure).to include(failed_at: 1_700_000_100)
     end
   end
 
@@ -70,18 +94,39 @@ RSpec.describe Onetime::CustomDomain, 'certificate issuance', :datastore do
       expect(domain.certificate_issuance_failure).to be_nil
     end
 
-    it 'is nil once the TLS probe has seen a valid certificate after the failure' do
+    def probed(not_before)
+      { 'has_ssl' => true, 'ssl_active_from' => Time.at(not_before).utc.iso8601,
+        'ssl_checked_unix' => 1_700_009_000 }.to_json
+    end
+
+    it 'is nil once the TLS probe has seen a certificate issued after the failure' do
       domain.record_certificate_failure!(error: 'timeout', at: 1_700_000_000)
-      domain.vhost = { 'has_ssl' => true, 'ssl_checked_unix' => 1_700_000_500 }.to_json
+      domain.vhost = probed(1_700_000_500)
 
       expect(domain.certificate_issuance_failure).to be_nil
     end
 
-    it 'stays current when the probe saw a certificate only before the failure' do
+    it 'allows for a notBefore the CA backdated' do
       domain.record_certificate_failure!(error: 'timeout', at: 1_700_000_000)
-      domain.vhost = { 'has_ssl' => true, 'ssl_checked_unix' => 1_699_999_000 }.to_json
+      domain.vhost = probed(1_700_000_000 - 1_800)
 
-      expect(domain.certificate_issuance_failure).to include(error: 'timeout')
+      expect(domain.certificate_issuance_failure).to be_nil
+    end
+
+    # Regression (review of !5061): during a failing renewal the old
+    # certificate is still valid and the probe keeps seeing it.
+    it 'stays current for a failed renewal while the probe sees the old certificate' do
+      domain.record_certificate_failure!(error: 'urn:ietf:params:acme:error:caa: CAA', renewal: true, at: 1_700_000_000)
+      domain.vhost = probed(1_700_000_000 - (60 * 86_400))
+
+      expect(domain.certificate_issuance_failure).to include(reason: 'caa', renewal: true)
+    end
+
+    it 'stays current when the probe blob has no notBefore' do
+      domain.record_certificate_failure!(error: 'timeout', at: 1_700_000_000)
+      domain.vhost = { 'has_ssl' => true, 'ssl_checked_unix' => 1_700_009_000 }.to_json
+
+      expect(domain.certificate_issuance_failure).not_to be_nil
     end
   end
 
@@ -93,13 +138,15 @@ RSpec.describe Onetime::CustomDomain, 'certificate issuance', :datastore do
     stale.save
 
     expect(described_class.find_by_identifier(domain.identifier).certificate_issuance_failure)
-      .to include(error: 'CAA forbids')
+      .to include(reason: 'caa')
   end
 
   it 'is part of the safe dump' do
     domain.record_certificate_failure!(error: 'CAA forbids', at: 1_700_000_000)
 
-    expect(domain.safe_dump[:certificate_issuance_failure]).to include(error: 'CAA forbids', failed_at: 1_700_000_000)
+    dumped = domain.safe_dump[:certificate_issuance_failure]
+    expect(dumped).to include(reason: 'caa', failed_at: 1_700_000_000)
+    expect(dumped).not_to include(:error)
   end
 
   it 'is deleted with the domain' do
@@ -125,6 +172,32 @@ RSpec.describe Onetime::CustomDomain, 'certificate issuance', :datastore do
   ensure
     described_class.find_by_identifier(id)&.destroy! if id
     remove_legacy_custom_domain(id, orphan_name) if id
+  end
+
+  it 'is kept when the owning organization repeats its claim' do
+    allow(Onetime).to receive(:with_pinned_dbclient) { |&block| block.call(Familia.dbclient) }
+    domain.record_certificate_failure!(error: 'CAA forbids', at: 1_700_000_000)
+
+    described_class.claim_orphaned_domain(domain, org.objid)
+
+    expect(described_class.find_by_identifier(domain.identifier).certificate_issuance_failure).to include(reason: 'caa')
+  end
+
+  describe '.certificate_failure_reason' do
+    {
+      'urn:ietf:params:acme:error:caa: CAA record for x prevents issuance' => 'caa',
+      'urn:ietf:params:acme:error:rateLimited: too many certificates already issued' => 'rate_limited',
+      'urn:ietf:params:acme:error:rejectedIdentifier: policy forbids issuing' => 'rejected',
+      'urn:ietf:params:acme:error:dns: DNS problem: NXDOMAIN looking up A' => 'dns',
+      'urn:ietf:params:acme:error:connection: Timeout during connect (likely firewall problem)' => 'validation',
+      'urn:ietf:params:acme:error:unauthorized: Invalid response from http://x/.well-known' => 'validation',
+      'context deadline exceeded' => 'other',
+      '' => 'other',
+    }.each do |error, reason|
+      it "reads #{error[0, 40].inspect} as #{reason}" do
+        expect(described_class.certificate_failure_reason(error)).to eq(reason)
+      end
+    end
   end
 end
 # rubocop:enable RSpec/SpecFilePathFormat

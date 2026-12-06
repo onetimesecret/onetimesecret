@@ -616,27 +616,33 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
     let(:custom_domain) do
       instance_double(Onetime::CustomDomain, display_domain: 'shop.example.com')
     end
+    let(:now) { 1_800_000_000 }
 
     before do
-      allow(Onetime::CustomDomain).to receive(:load_by_display_domain).and_return(nil)
-      allow(Onetime::CustomDomain).to receive(:load_by_display_domain)
+      allow(Familia).to receive(:now).and_return(Time.at(now))
+      allow(Onetime::CustomDomain).to receive(:record_for_display_domain).and_return(nil)
+      allow(Onetime::CustomDomain).to receive(:record_for_display_domain)
         .with('shop.example.com').and_return(custom_domain)
     end
 
     context 'with cert_failed' do
-      it 'records the failure with the reason and returns 204' do
-        expect(custom_domain).to receive(:record_certificate_failure!)
-          .with(error: 'urn:ietf:params:acme:error:caa: CAA record forbids issuance', renewal: false)
+      it 'records the failure with the error, issuers and Caddy\'s event time and returns 204' do
+        expect(custom_domain).to receive(:record_certificate_failure!).with(
+          error: 'urn:ietf:params:acme:error:caa: CAA record forbids issuance', renewal: false,
+          issuers: '[acme-v02.api.letsencrypt.org-directory acme.zerossl.com-v2-DV90]', at: now - 5,
+        )
 
         post '/events', event: 'cert_failed', domain: 'shop.example.com',
-                        error: 'urn:ietf:params:acme:error:caa: CAA record forbids issuance', renewal: 'false'
+                        error: 'urn:ietf:params:acme:error:caa: CAA record forbids issuance', renewal: 'false',
+                        issuers: '[acme-v02.api.letsencrypt.org-directory acme.zerossl.com-v2-DV90]',
+                        at: ((now - 5) * 1000 + 123).to_s
 
         expect(last_response.status).to eq(204)
         expect(last_response.body).to be_empty
       end
 
       it 'passes renewal through' do
-        expect(custom_domain).to receive(:record_certificate_failure!).with(error: 'timeout', renewal: true)
+        expect(custom_domain).to receive(:record_certificate_failure!).with(hash_including(renewal: true))
 
         post '/events', event: 'cert_failed', domain: 'shop.example.com', error: 'timeout', renewal: 'true'
 
@@ -644,18 +650,32 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
       end
 
       it 'stores the error as one bounded line' do
-        expect(custom_domain).to receive(:record_certificate_failure!)
-          .with(error: 'one two', renewal: false)
+        expect(custom_domain).to receive(:record_certificate_failure!).with(hash_including(error: 'one two'))
 
         post '/events', event: 'cert_failed', domain: 'shop.example.com', error: "one\r\ntwo"
 
         expect(last_response.status).to eq(204)
       end
+
+      {
+        'missing' => nil,
+        'not a number' => 'soon',
+        'more than a day old' => ((1_800_000_000 - 90_000) * 1000).to_s,
+        'in the future' => ((1_800_000_000 + 3_600) * 1000).to_s,
+      }.each do |label, at|
+        it "uses the app's clock when the event time is #{label}" do
+          expect(custom_domain).to receive(:record_certificate_failure!).with(hash_including(at: now))
+
+          post '/events', { event: 'cert_failed', domain: 'shop.example.com', error: 'timeout', at: at }.compact
+
+          expect(last_response.status).to eq(204)
+        end
+      end
     end
 
     context 'with cert_obtained' do
       it 'records the success and returns 204' do
-        expect(custom_domain).to receive(:record_certificate_obtained!)
+        expect(custom_domain).to receive(:record_certificate_obtained!).with(at: now)
 
         post '/events', event: 'cert_obtained', domain: 'shop.example.com', renewal: 'false'
 
@@ -663,13 +683,15 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
       end
     end
 
-    it 'returns 404 for a name that is not a custom domain' do
+    # Caddy also reports the install's own site names. An error status
+    # would make it log every one of their renewals as a failed handler.
+    it 'returns 204 and records nothing for a name that is not a custom domain' do
       post '/events', event: 'cert_failed', domain: 'eu.onetimesecret.com', error: 'timeout'
-      expect(last_response.status).to eq(404)
+      expect(last_response.status).to eq(204)
     end
 
     it 'returns 400 for another event' do
-      expect(Onetime::CustomDomain).not_to receive(:load_by_display_domain)
+      expect(Onetime::CustomDomain).not_to receive(:record_for_display_domain)
       post '/events', event: 'cert_obtaining', domain: 'shop.example.com'
       expect(last_response.status).to eq(400)
     end
@@ -679,8 +701,16 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
       expect(last_response.status).to eq(400)
     end
 
-    it 'returns 500 and records nothing else when the write fails' do
+    it 'returns 500 when the write fails' do
       allow(custom_domain).to receive(:record_certificate_failure!).and_raise(Redis::CannotConnectError)
+      post '/events', event: 'cert_failed', domain: 'shop.example.com', error: 'timeout'
+      expect(last_response.status).to eq(500)
+    end
+
+    # Regression (review of !5061): load_by_display_domain answers nil on a
+    # datastore error, which read as "not a custom domain".
+    it 'returns 500, not a quiet success, when the lookup fails' do
+      allow(Onetime::CustomDomain).to receive(:record_for_display_domain).and_raise(Redis::CannotConnectError)
       post '/events', event: 'cert_failed', domain: 'shop.example.com', error: 'timeout'
       expect(last_response.status).to eq(500)
     end
@@ -698,7 +728,7 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
         'a loopback peer with Forwarded' => { 'REMOTE_ADDR' => '127.0.0.1', 'HTTP_FORWARDED' => 'for=203.0.113.9' },
       }.each do |label, env|
         it "returns 401 for #{label} and records nothing" do
-          expect(Onetime::CustomDomain).not_to receive(:load_by_display_domain)
+          expect(Onetime::CustomDomain).not_to receive(:record_for_display_domain)
           post '/events', { event: 'cert_failed', domain: 'shop.example.com', error: 'forged' }, env
           expect(last_response.status).to eq(401)
         end

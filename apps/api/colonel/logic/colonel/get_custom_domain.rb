@@ -74,6 +74,9 @@ module ColonelAPI
             verified_by_override: custom_domain.verified_by_override == true,
             resolving: custom_domain.resolving.to_s == 'true',
             ready: custom_domain.ready?,
+            # With the raw error and issuers, for support. The owner's view
+            # (safe_dump) has the reason category only.
+            certificate_issuance_failure: custom_domain.certificate_issuance_failure(detail: true),
             org_id: custom_domain.org_id,
             org_extid: org&.extid,
             org_name: org&.display_name,

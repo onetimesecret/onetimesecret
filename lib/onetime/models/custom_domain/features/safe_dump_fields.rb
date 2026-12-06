@@ -92,8 +92,9 @@ module Onetime::CustomDomain::Features
       base.safe_dump_field :vhost, ->(obj) { obj.parse_vhost }
       base.safe_dump_field :vhost_fetch_failed_at, ->(obj) { obj.vhost_fetch_failed_at&.to_i }
       # The last certificate issuance failure Caddy reported, while current;
-      # nil otherwise. { failed_at:, error:, renewal:, failures: }. See
-      # CustomDomain::CertificateIssuance.
+      # nil otherwise. { failed_at:, reason:, renewal:, failures: }: a reason
+      # category, never Caddy's raw error text, which only the colonel
+      # console gets. See CustomDomain::CertificateIssuance.
       base.safe_dump_field :certificate_issuance_failure, ->(obj) { obj.certificate_issuance_failure }
       # Native fields are real booleans; `!!` only maps nil (undetermined) to
       # false for the API's plain-boolean contract.

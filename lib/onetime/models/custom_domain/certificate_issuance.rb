@@ -20,52 +20,88 @@ module Onetime
     # be undone. Familia deletes the hash with the record (destroy!).
     #
     # Fields, all strings in the hash:
-    #   failed_at    epoch seconds of the last failed attempt
-    #   error        the error Caddy reported, as received (trimmed, see below)
+    #   failed_at    epoch seconds of the last failed attempt (Caddy's event
+    #                time when it sent one, else when the app received it)
+    #   error        the error Caddy reported, one line (see below)
+    #   issuers      the issuers Caddy tried, as Caddy printed the list
     #   renewal      'true' when the failed attempt was a renewal
     #   failures     failed attempts since the last success
     #   obtained_at  epoch seconds of the last successful issuance
     #
     # A success removes the failure fields. A failure is also no longer
-    # current once the TLS probe has seen a valid certificate after it
-    # (#certificate_issuance_failure), so a lost `cert_obtained` event does
-    # not leave a stale failure on the dashboard.
+    # current once the TLS probe has seen a valid certificate issued after
+    # it (#certificate_issuance_failure), so a lost `cert_obtained` event
+    # does not leave a stale failure on the dashboard. "Issued after" goes
+    # by the certificate's notBefore, not by when the probe ran: during a
+    # failing renewal the old certificate is still valid, and the failure
+    # must stay visible.
+    #
+    # Two views. The domain owner sees a reason category derived from the
+    # ACME problem type (#certificate_issuance_failure). The raw error text
+    # can name CA account URLs, internal storage addresses, or quote a third
+    # party's HTTP response, so only the colonel console and the app log get
+    # it (detail: true).
     module CertificateIssuance
       # Upper bound on the stored error text. ACME problem documents are
       # short; this only stops an odd error from growing the record.
       MAX_ERROR_LENGTH = 1_000
 
-      FAILURE_FIELDS = %w[failed_at error renewal failures].freeze
+      FAILURE_FIELDS = %w[failed_at error issuers renewal failures].freeze
 
-      # Records a failed issuance or renewal attempt.
+      # CAs may set notBefore somewhat before issuance (Let's Encrypt
+      # backdates by an hour). A certificate whose notBefore is within this
+      # much before a failure still counts as issued after it.
+      NOT_BEFORE_ALLOWANCE = 3_600
+
+      # Reason categories shown to the domain owner, matched in order
+      # against the error text. ACME problem types first
+      # (urn:ietf:params:acme:error:<type>, RFC 8555 section 6.7).
+      FAILURE_REASONS = [
+        ['caa', /acme:error:caa\b|\bCAA\b/i],
+        ['rate_limited', /acme:error:rateLimited|rate ?limit|too many (certificates|failed|requests|new orders)/i],
+        ['rejected', /acme:error:rejectedIdentifier|policy forbids/i],
+        ['dns', /acme:error:dns|NXDOMAIN|SERVFAIL|no valid A records|DNS problem/i],
+        ['validation', /acme:error:(connection|unauthorized|tls|incorrectResponse)|Timeout during connect|Invalid response|Connection refused/i],
+      ].freeze
+
+      # Records a failed issuance or renewal attempt. An attempt older than
+      # the failure already recorded only counts; it does not replace the
+      # newer one.
       #
       # @param error [String, nil] the error Caddy reported
       # @param renewal [Boolean] whether the attempt was a renewal
+      # @param issuers [String, nil] the issuers Caddy tried
       # @param at [Integer] epoch seconds of the attempt
       # @return [void]
-      def record_certificate_failure!(error:, renewal: false, at: Familia.now.to_i)
-        key = certificate_issuance
+      def record_certificate_failure!(error:, renewal: false, issuers: nil, at: Familia.now.to_i)
+        key     = certificate_issuance
+        current = key.dbclient.hget(key.dbkey, 'failed_at').to_i
         key.dbclient.multi do |tx|
-          tx.hset(
-            key.dbkey,
-            'failed_at' => at.to_i.to_s,
-            'error' => self.class.normalize_certificate_error(error),
-            'renewal' => (renewal == true).to_s,
-          )
+          if at.to_i >= current
+            tx.hset(
+              key.dbkey,
+              'failed_at' => at.to_i.to_s,
+              'error' => self.class.normalize_certificate_error(error),
+              'issuers' => self.class.normalize_certificate_error(issuers),
+              'renewal' => (renewal == true).to_s,
+            )
+          end
           tx.hincrby(key.dbkey, 'failures', 1)
         end
         nil
       end
 
-      # Records a successful issuance or renewal and clears any failure.
+      # Records a successful issuance or renewal. Clears the failure unless
+      # it is newer than this success (events can arrive out of order).
       #
       # @param at [Integer] epoch seconds of the issuance
       # @return [void]
       def record_certificate_obtained!(at: Familia.now.to_i)
-        key = certificate_issuance
+        key       = certificate_issuance
+        failed_at = key.dbclient.hget(key.dbkey, 'failed_at').to_i
         key.dbclient.multi do |tx|
           tx.hset(key.dbkey, 'obtained_at', at.to_i.to_s)
-          tx.hdel(key.dbkey, *FAILURE_FIELDS)
+          tx.hdel(key.dbkey, *FAILURE_FIELDS) if failed_at <= at.to_i
         end
         nil
       end
@@ -82,10 +118,13 @@ module Onetime
       # The current issuance failure, or nil when there is none.
       #
       # A failure is current while no success has been recorded at or after
-      # it and the TLS probe has not seen a valid certificate since.
+      # it and the TLS probe has not seen a certificate issued after it.
       #
-      # @return [Hash, nil] { failed_at:, error:, renewal:, failures: }
-      def certificate_issuance_failure
+      # @param detail [Boolean] include the raw error and issuers (colonel
+      #   console only; never for the domain owner)
+      # @return [Hash, nil] { failed_at:, reason:, renewal:, failures: },
+      #   plus error: and issuers: with detail
+      def certificate_issuance_failure(detail: false)
         # Raw read: the writers store plain strings with HSET, so Familia's
         # value deserialization (JSON) is not wanted here.
         key       = certificate_issuance
@@ -93,14 +132,17 @@ module Onetime
         failed_at = data['failed_at'].to_i
         return nil unless failed_at.positive?
         return nil if data['obtained_at'].to_i >= failed_at
-        return nil if certificate_seen_since?(failed_at)
+        return nil if certificate_issued_since?(failed_at)
 
-        {
+        failure = {
           failed_at: failed_at,
-          error: data['error'].to_s,
+          reason: self.class.certificate_failure_reason(data['error']),
           renewal: data['renewal'] == 'true',
           failures: [data['failures'].to_i, 1].max,
         }
+        return failure unless detail
+
+        failure.merge(error: data['error'].to_s, issuers: data['issuers'].to_s)
       rescue StandardError => ex
         OT.le "[CustomDomain#certificate_issuance_failure] #{display_domain}: #{ex.message}"
         nil
@@ -108,24 +150,40 @@ module Onetime
 
       private
 
-      # Whether the stored probe result shows a valid certificate observed
-      # after the given time. Reads the loaded vhost blob only.
-      def certificate_seen_since?(time)
+      # Whether the stored probe result shows a valid certificate whose
+      # notBefore is after the given time (less NOT_BEFORE_ALLOWANCE).
+      # Reads the loaded vhost blob only.
+      def certificate_issued_since?(time)
         blob = parse_vhost
-        return false unless blob.is_a?(Hash)
+        return false unless blob.is_a?(Hash) && blob['has_ssl'] == true
 
-        blob['has_ssl'] == true && blob['ssl_checked_unix'].to_i > time
+        not_before = Time.iso8601(blob['ssl_active_from'].to_s).to_i
+        not_before + NOT_BEFORE_ALLOWANCE > time
+      rescue ArgumentError
+        false
       end
 
       module ClassMethods
-        # Error text as stored: one line, printable, bounded.
+        # Error text as stored: one line, printable, bounded. Control and
+        # format characters (bidi overrides, zero-width) become spaces.
         #
         # @param error [Object]
         # @return [String]
         def normalize_certificate_error(error)
           text = error.to_s.encode('UTF-8', invalid: :replace, undef: :replace, replace: '?')
-          text = text.gsub(/[[:cntrl:]]+/, ' ').squeeze(' ').strip
+          text = text.gsub(/[[:cntrl:]\p{Cf}]+/, ' ').squeeze(' ').strip
           text.length > MAX_ERROR_LENGTH ? "#{text[0, MAX_ERROR_LENGTH - 1]}…" : text
+        end
+
+        # The reason category for an error text: caa, rate_limited,
+        # rejected, dns, validation or other.
+        #
+        # @param error [String, nil]
+        # @return [String]
+        def certificate_failure_reason(error)
+          text = error.to_s
+          FAILURE_REASONS.each { |name, pattern| return name if text.match?(pattern) }
+          'other'
         end
       end
 

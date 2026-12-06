@@ -64,28 +64,30 @@ module Internal
     # Handler for certificate events forwarded from Caddy.
     #
     # Caddy emits `cert_failed` when an issuance or renewal attempt fails and
-    # `cert_obtained` when one succeeds. The web hosts' Caddyfile subscribes
-    # to both with the events exec handler (the caddy-events-exec plugin,
-    # built into ots-caddy) and runs curl against this endpoint:
-    #
-    #   events {
-    #     on cert_failed exec curl ... --data-urlencode event=cert_failed
-    #       --data-urlencode domain={event.data.identifier}
-    #       --data-urlencode error={event.data.error}
-    #       --data-urlencode renewal={event.data.renewal} <this endpoint>
-    #   }
-    #
-    # It records the event on the domain (CustomDomain::CertificateIssuance),
-    # where the dashboard and the colonel console read it. Behind the same
+    # `cert_obtained` when one succeeds. The web hosts' Caddy forwards both
+    # here as a form POST (README, "Certificate events"), and the handler
+    # records them on the domain (CustomDomain::CertificateIssuance), where
+    # the dashboard and the colonel console read them. Behind the same
     # LocalhostOnly gate as the permission endpoint.
     #
+    # Parameters: event, domain ({event.data.identifier}), error
+    # ({event.data.error}), issuers ({event.data.issuers}), renewal
+    # ({event.data.renewal}), at ({event.time_unix}, milliseconds).
+    #
     # Response codes:
-    #   204 - recorded
+    #   204 - recorded, or ignored because the name is not a custom domain
+    #         (Caddy also reports the install's own site names; answering
+    #         them with an error would make Caddy log every renewal of
+    #         those as a failed handler)
     #   400 - missing domain, or an event other than the two above
-    #   404 - no custom domain by that name (the canonical site names get
-    #         their certificates from the same Caddy, and land here)
+    #   500 - the datastore failed; the event is lost
     class EventsHandler
       EVENTS = %w[cert_failed cert_obtained].freeze
+
+      # How far Caddy's event time may lie from the app's clock before the
+      # app's own clock is used instead.
+      MAX_EVENT_AGE  = 86_400
+      MAX_CLOCK_SKEW = 300
 
       def self.call(req, res)
         event  = req.params['event'].to_s
@@ -96,24 +98,46 @@ module Internal
           return respond(res, 400, 'Bad Request - event and domain required')
         end
 
-        custom_domain = Onetime::CustomDomain.load_by_display_domain(domain)
-        return respond(res, 404, 'Not Found') if custom_domain.nil?
-
-        renewal = req.params['renewal'].to_s == 'true'
-        if event == 'cert_failed'
-          error = Onetime::CustomDomain.normalize_certificate_error(req.params['error'])
-          custom_domain.record_certificate_failure!(error: error, renewal: renewal)
-          OT.le "[Internal::ACME] Certificate #{renewal ? 'renewal' : 'issuance'} failed for " \
-                "#{custom_domain.display_domain}: #{error}"
-        else
-          custom_domain.record_certificate_obtained!
-          OT.info "[Internal::ACME] Certificate #{renewal ? 'renewed' : 'obtained'} for #{custom_domain.display_domain}"
+        # record_for_display_domain, not load_by_display_domain: the latter
+        # answers nil on a datastore error, which would read as "not a
+        # custom domain" and drop the event without a trace.
+        custom_domain = Onetime::CustomDomain.record_for_display_domain(domain)
+        if custom_domain.nil?
+          OT.ld "[Internal::ACME] Certificate event #{event} for #{domain.inspect}: not a custom domain"
+          return respond(res, 204, nil)
         end
 
+        record(custom_domain, event, req.params)
         respond(res, 204, nil)
       rescue StandardError => ex
-        OT.le "[Internal::ACME] Error recording certificate event for #{domain.inspect}: #{ex.message}"
+        OT.le "[Internal::ACME] Error recording certificate event for #{domain.inspect}: #{ex.class}: #{ex.message}"
         respond(res, 500, 'Internal Server Error')
+      end
+
+      def self.record(custom_domain, event, params)
+        renewal = params['renewal'].to_s == 'true'
+        at      = event_time(params['at'])
+        if event == 'cert_failed'
+          error = Onetime::CustomDomain.normalize_certificate_error(params['error'])
+          custom_domain.record_certificate_failure!(
+            error: error, renewal: renewal, issuers: params['issuers'], at: at,
+          )
+          OT.le "[Internal::ACME] Certificate #{renewal ? 'renewal' : 'issuance'} failed for " \
+                "#{custom_domain.display_domain} (issuers #{params['issuers']}): #{error}"
+        else
+          custom_domain.record_certificate_obtained!(at: at)
+          OT.info "[Internal::ACME] Certificate #{renewal ? 'renewed' : 'obtained'} for #{custom_domain.display_domain}"
+        end
+      end
+
+      # Caddy's event time in epoch seconds when it is plausible, else now.
+      # Using it keeps a late-delivered event from overriding a newer one.
+      def self.event_time(millis)
+        now = Familia.now.to_i
+        return now unless millis.to_s.match?(/\A\d{1,16}\z/)
+
+        at = millis.to_i / 1000
+        at.between?(now - MAX_EVENT_AGE, now + MAX_CLOCK_SKEW) ? at : now
       end
 
       def self.respond(res, status, text)
@@ -125,7 +149,7 @@ module Internal
           res.body = []
         end
       end
-      private_class_method :respond
+      private_class_method :record, :event_time, :respond
     end
 
     # Middleware that admits only a direct local call.
