@@ -321,7 +321,7 @@ describe('useDomainStatus', () => {
     describe('verified domain whose certificate issuance failed', () => {
       const failure = {
         failed_at: 1700000000,
-        error: 'urn:ietf:params:acme:error:caa: CAA record forbids issuance',
+        reason: 'caa' as const,
         renewal: false,
         failures: 3,
       };

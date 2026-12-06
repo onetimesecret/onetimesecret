@@ -255,6 +255,30 @@
     "text": "Last attempt {when}. Failed attempts since the last success: {count}.",
     "content_hash": "4234f68b"
   },
+  "web.domains.certificate_failure_reason.caa": {
+    "text": "A CAA record on this domain does not allow our certificate authority. Add our certificate authority to the CAA record, or remove the record.",
+    "content_hash": "0b041147"
+  },
+  "web.domains.certificate_failure_reason.rate_limited": {
+    "text": "The certificate authority is limiting requests for this domain. It will be retried automatically.",
+    "content_hash": "3ede4076"
+  },
+  "web.domains.certificate_failure_reason.rejected": {
+    "text": "The certificate authority does not issue certificates for this name.",
+    "content_hash": "5a7532e2"
+  },
+  "web.domains.certificate_failure_reason.dns": {
+    "text": "The certificate authority could not look up this domain in DNS. Check that its DNS records exist and resolve.",
+    "content_hash": "aa49a80a"
+  },
+  "web.domains.certificate_failure_reason.validation": {
+    "text": "The certificate authority could not reach this domain on our servers. Check that its DNS points here and that nothing in between blocks the connection.",
+    "content_hash": "138d98c8"
+  },
+  "web.domains.certificate_failure_reason.other": {
+    "text": "It will be retried automatically. Contact support if this continues.",
+    "content_hash": "b76bac97"
+  },
   "web.domains.status_tooltip_certificate_failed": {
     "text": "The last attempt to issue a certificate failed",
     "content_hash": "ce3fc92f"

@@ -377,7 +377,9 @@ describe('AdminDomainDetail', () => {
         data: detailPayload({
           certificate_issuance_failure: {
             failed_at: 1700000000,
+            reason: 'rate_limited',
             error: 'urn:ietf:params:acme:error:rateLimited: too many certificates',
+            issuers: '[acme-v02.api.letsencrypt.org-directory]',
             renewal: false,
             failures: 4,
           },
@@ -392,6 +394,7 @@ describe('AdminDomainDetail', () => {
       expect(wrapper.find('[data-testid="certificate-failure-reason"]').text()).toBe(
         'urn:ietf:params:acme:error:rateLimited: too many certificates'
       );
+      expect(wrapper.find('[data-testid="certificate-failure-issuers"]').exists()).toBe(true);
     });
 
     it('shows nothing when there is no current failure', async () => {

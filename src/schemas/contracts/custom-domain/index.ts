@@ -166,20 +166,42 @@ export const vhostCanonical = z
  * @see {@link "shapes/v3/custom-domain"} - V3 wire format
  */
 /**
+ * Why a certificate could not be issued, as a category derived from the
+ * ACME problem type. `other` covers everything unrecognised.
+ */
+export const certificateFailureReasonValues = [
+  'caa',
+  'rate_limited',
+  'rejected',
+  'dns',
+  'validation',
+  'other',
+] as const;
+
+/**
  * The last certificate issuance failure Caddy reported for a domain, while
- * it is current (no success since, and the TLS probe has not seen a valid
- * certificate since). Server: CustomDomain::CertificateIssuance.
+ * it is current (no success since, and the TLS probe has not seen a
+ * certificate issued since). The domain owner gets a reason category only;
+ * Caddy's raw error text goes to the colonel console. Server:
+ * CustomDomain::CertificateIssuance.
  */
 export const certificateIssuanceFailureCanonical = z.object({
   /** Epoch seconds of the last failed attempt. */
   failed_at: z.number(),
-  /** The error Caddy reported, usually the CA's problem detail. */
-  error: z.string(),
+  /** Reason category; unknown values from a newer server read as `other`. */
+  reason: z.enum(certificateFailureReasonValues).catch('other'),
   /** True when the failed attempt was a renewal of a certificate in service. */
   renewal: z.boolean(),
   /** Failed attempts since the last success. */
   failures: z.number(),
 });
+
+/** The colonel console's view: adds Caddy's raw error and the issuers tried. */
+export const certificateIssuanceFailureDetailCanonical =
+  certificateIssuanceFailureCanonical.extend({
+    error: z.string(),
+    issuers: z.string().optional(),
+  });
 
 export type CertificateIssuanceFailure = z.infer<typeof certificateIssuanceFailureCanonical>;
 

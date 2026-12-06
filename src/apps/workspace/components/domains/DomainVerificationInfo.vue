@@ -81,8 +81,9 @@
 
   /**
    * Certificate failure notice: when the last attempt failed, how many
-   * attempts failed since the last success, and the reason the certificate
-   * authority (or Caddy) gave. Null when there is no current failure.
+   * attempts failed since the last success, and what usually causes the
+   * reported kind of failure. The raw error text is for support only and
+   * is not sent here. Null when there is no current failure.
    */
   const certificateFailureNotice = computed(() => {
     const failure = certificateFailure.value;
@@ -95,7 +96,7 @@
         when: formatDistanceToNow(failure.failed_at * 1000, { addSuffix: true }),
         count: failure.failures,
       }),
-      reason: failure.error,
+      reason: t(`web.domains.certificate_failure_reason.${failure.reason}`),
     };
   });
 
@@ -253,7 +254,7 @@
           <p
             v-if="certificateFailureNotice.reason"
             data-testid="certificate-failure-reason"
-            class="mt-2 break-words font-mono text-xs text-rose-700 dark:text-rose-400">
+            class="mt-2 text-sm text-rose-700 dark:text-rose-400">
             {{ certificateFailureNotice.reason }}
           </p>
         </div>

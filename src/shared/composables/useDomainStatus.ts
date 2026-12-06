@@ -143,7 +143,9 @@ export function useDomainStatus(domain: MaybeRefOrGetter<CustomDomain | null>) {
     return t('web.STATUS.inactive');
   });
 
-  // Same precedence as displayStatus.
+  // displayStatus's order, except that the amber states come before the two
+  // certificate states. They never overlap: both certificate states require
+  // `verified`, and needsOwnershipCheck requires it to be false.
   const appearance = computed(() => {
     if (isStale.value) return STATUS_APPEARANCE.stale;
     if (isActive.value) return STATUS_APPEARANCE.active;

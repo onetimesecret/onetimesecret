@@ -169,7 +169,7 @@ describe('DomainVerificationInfo', () => {
         createDomain({
           verified: true,
           vhost: { status: 'PENDING_SSL', last_monitored_unix: MONITORED },
-          certificate_issuance_failure: { failed_at: 1700000000, error: 'CAA', renewal: false, failures: 1 },
+          certificate_issuance_failure: { failed_at: 1700000000, reason: 'caa', renewal: false, failures: 1 },
         })
       );
 
@@ -224,12 +224,12 @@ describe('DomainVerificationInfo', () => {
   describe('certificate failure notice', () => {
     const failure = {
       failed_at: 1700000000,
-      error: 'urn:ietf:params:acme:error:caa: CAA record forbids issuance',
+      reason: 'caa',
       renewal: false,
       failures: 2,
     };
 
-    it('shows the reason for a failed issuance', () => {
+    it('shows the reason category for a failed issuance, not raw error text', () => {
       const wrapper = mountInfo(
         createDomain({
           vhost: { status: 'PENDING_SSL', last_monitored_unix: MONITORED },
@@ -240,7 +240,9 @@ describe('DomainVerificationInfo', () => {
       const notice = wrapper.find('[data-testid="certificate-failure"]');
       expect(notice.exists()).toBe(true);
       expect(notice.text()).toContain('web.domains.certificate_issuance_failed');
-      expect(wrapper.find('[data-testid="certificate-failure-reason"]').text()).toBe(failure.error);
+      expect(wrapper.find('[data-testid="certificate-failure-reason"]').text()).toBe(
+        'web.domains.certificate_failure_reason.caa'
+      );
     });
 
     it('names a failed renewal as such', () => {

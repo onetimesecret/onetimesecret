@@ -191,6 +191,10 @@
     "text": "Last attempt {when}. Failed attempts since the last success: {count}.",
     "content_hash": "4234f68b"
   },
+  "web.admin.domains.certificate.issuers": {
+    "text": "Issuers tried: {issuers}",
+    "content_hash": "283a9dfb"
+  },
   "web.admin.domains.dns.propagationNote": {
     "text": "DNS changes can take a few minutes to propagate before verification succeeds.",
     "content_hash": "7caf70a7"

@@ -180,6 +180,7 @@
         count: failure.failures,
       }),
       reason: failure.error,
+      issuers: failure.issuers ?? '',
     };
   });
 
@@ -735,6 +736,12 @@
           class="mt-2 break-words font-mono text-xs text-rose-800 dark:text-rose-200"
           data-testid="certificate-failure-reason">
           {{ certificateFailure.reason }}
+        </p>
+        <p
+          v-if="certificateFailure.issuers"
+          class="mt-1 font-mono text-xs text-rose-700 dark:text-rose-300"
+          data-testid="certificate-failure-issuers">
+          {{ t('web.admin.domains.certificate.issuers', { issuers: certificateFailure.issuers }) }}
         </p>
       </div>
 
