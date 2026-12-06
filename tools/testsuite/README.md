@@ -22,6 +22,7 @@ UPDATE_GOLDEN=1 bin/testsuite run sentry-status  # deliberately rewrite fixtures
 bin/testsuite logship -v              # logship package tests, mocked transports
 bin/testsuite logtide -v              # compatibility alias for logship
 bin/testsuite caddy -v                # real Caddy, bounded loopback listeners
+bin/testsuite datacheck               # tools/datacheck suite, scrubbed environment
 bin/testsuite verify-sentry-build --quick       # inspect existing build output
 ```
 
@@ -39,6 +40,10 @@ bin/testsuite verify-sentry-build --quick       # inspect existing build output
   [the SAML transport guide](../../docs/authentication/saml-callback-transport.md#validation-coverage)
   (2.11.4 with transform-encoder). It launches Caddy and a temporary HTTP backend
   on loopback; it does not need a Ruby lane or datastore.
+- **`datacheck`:** Ruby, Bundler and `redis-server` (or `valkey-server`). Runs
+  the [datacheck package](../datacheck/README.md)'s suite under its own locked
+  bundle with the caller's environment cleared, as `tests/lanes/run` does. The
+  suite starts its own loopback server. The GitLab `datacheck` job runs it.
 - **`verify-sentry-build`:** jq and the repository's installed Node/pnpm
   toolchain and dependencies. Without `--quick`, it removes `public/web/dist`
   and builds again. It is opt-in, not part of `run`.

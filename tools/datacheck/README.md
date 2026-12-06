@@ -100,8 +100,16 @@ indentation.
 ## Tests
 
 ```bash
-BUNDLE_GEMFILE=tools/datacheck/Gemfile bundle exec ruby tools/datacheck/test/run.rb
+bin/testsuite datacheck            # the whole suite
+bin/testsuite datacheck -n /json/  # minitest arguments pass through
 ```
+
+`bin/testsuite datacheck` runs `test/run.sh`, which clears the caller's
+environment the way `tests/lanes/run` does for the application suites
+([AGENTS.md](../../AGENTS.md#running-tests)). It keeps `PATH`, `HOME`, `CI`,
+`TMPDIR`, the locale and the variables that locate Ruby and its gems, then runs
+the suite under this package's locked bundle. Do not run `test/run.rb`
+directly.
 
 The suite needs `redis-server` (or `valkey-server`) on `PATH`. It starts its
 own server on a free port on 127.0.0.1, with no persistence, in a temporary
@@ -114,5 +122,7 @@ command reports, and a clean one that passes all four. The dirty dataset also
 pins the places where the checks differ from each other on purpose, such as
 which of them skip class-level keys like `custom_domain:owners:object`.
 
-No CI job runs the suite yet. It needs Ruby and a `redis-server` binary,
-which no lint job installs today; run it locally after changing a check.
+The GitLab `datacheck` job (`.gitlab/ci/lint.yml`) runs `bin/testsuite
+datacheck` when this package, `bin/datacheck` or the job changes. The
+`bundler-audit` job checks `tools/datacheck/Gemfile.lock` after the root
+lockfile, on GitLab and in GitHub's `static-analysis.yml`.

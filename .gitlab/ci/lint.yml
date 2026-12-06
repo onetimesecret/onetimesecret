@@ -6,6 +6,7 @@
 #
 #   shell-tests, shell-lint, logship, bundler-audit
 #                    the four jobs of .github/workflows/static-analysis.yml
+#   datacheck        the tools/datacheck suite (GitLab only)
 #   compose-quick-start
 #                    the documented Docker quick starts
 #   hygiene          GitHub's hygiene job (ci.yml)
@@ -108,6 +109,32 @@ bundler-audit:
     - gem install bundler-audit -v "${BUNDLER_AUDIT_VERSION}" --no-document
   script:
     - bundle-audit check --update
+    # tools/datacheck/ locks its own gems (ADR-042), apart from the root bundle.
+    - bundle-audit check tools/datacheck
+
+# The Redis integrity checks' suite (tools/datacheck/) through its scrubbed
+# runner. The suite starts its own redis-server on loopback, so the job
+# installs one; the Ruby image matches bundler-audit's.
+datacheck:
+  stage: lint
+  image: ruby:3.4.13-trixie@sha256:2cfc090f052933db5abcde345187115dde23f3a44f9620a0e7482cb33ecd9834
+  tags: [saas-linux-small-amd64]
+  needs: []
+  timeout: 10m
+  rules:
+    - !reference [.rules, not-weekly]
+    - !reference [.rules, not-nightly]
+    - changes:
+        - bin/datacheck
+        - tools/datacheck/**/*
+        - tools/testsuite/testsuite.sh
+        - .gitlab/ci/lint.yml
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq --no-install-recommends redis-server
+  script:
+    - bin/datacheck --help
+    - bin/testsuite datacheck
 
 # The pre-commit hooks that no other job runs (whitespace, end of file,
 # merge-conflict markers, private keys, large files, ADR references), over

@@ -97,6 +97,10 @@ jobs:
       - name: Check Gemfile.lock against the Ruby advisory database
         run: bundle-audit check --update
 
+      # tools/datacheck/ locks its own gems (ADR-042), apart from the root bundle.
+      - name: Check tools/datacheck/Gemfile.lock
+        run: bundle-audit check tools/datacheck
+
   shell-tests:
     name: shell tests
     runs-on: ubuntu-24.04
