@@ -26,8 +26,16 @@
     return '/dashboard';
   });
 
-  const { statusIcon, statusColor, isActive, isWarning, isAwaitingCertificate, isStale } =
-    useDomainStatus(() => props.domain);
+  const {
+    statusIcon,
+    statusColor,
+    isActive,
+    isWarning,
+    isAwaitingCertificate,
+    isCertificateFailed,
+    isStale,
+    certificateFailure,
+  } = useDomainStatus(() => props.domain);
 
   /**
    * Tooltip text that explains the actual status, not just "view status".
@@ -39,6 +47,7 @@
     if (isStale.value) return t('web.domains.status_tooltip_unverified');
     if (isActive.value) return t('web.domains.status_tooltip_active');
     if (isWarning.value) return t('web.domains.status_tooltip_dns_incorrect');
+    if (isCertificateFailed.value) return t('web.domains.status_tooltip_certificate_failed');
     if (isAwaitingCertificate.value) return t('web.domains.status_tooltip_pending_ssl');
     return t('web.domains.status_tooltip_not_verified');
   });
@@ -68,6 +77,26 @@
     const failedAt = props.domain?.vhost_fetch_failed_at;
     if (failedAt == null) return '';
     return formatDistanceToNow(Number(failedAt) * 1000, { addSuffix: true });
+  });
+
+  /**
+   * Certificate failure notice: when the last attempt failed, how many
+   * attempts failed since the last success, and the reason the certificate
+   * authority (or Caddy) gave. Null when there is no current failure.
+   */
+  const certificateFailureNotice = computed(() => {
+    const failure = certificateFailure.value;
+    if (!failure) return null;
+    return {
+      title: failure.renewal
+        ? t('web.domains.certificate_renewal_failed')
+        : t('web.domains.certificate_issuance_failed'),
+      when: t('web.domains.certificate_failed_when', {
+        when: formatDistanceToNow(failure.failed_at * 1000, { addSuffix: true }),
+        count: failure.failures,
+      }),
+      reason: failure.error,
+    };
   });
 
   /**
@@ -206,6 +235,27 @@
               fetchFailedHumanized
             }}</span>
           </div>
+        </div>
+
+        <div
+          v-if="certificateFailureNotice"
+          data-testid="certificate-failure"
+          role="status"
+          class="mt-4 rounded-md border border-rose-200 bg-rose-50 p-4 dark:border-rose-800/60 dark:bg-rose-950/40">
+          <p class="text-sm font-medium text-rose-800 dark:text-rose-300">
+            {{ certificateFailureNotice.title }}
+          </p>
+          <p
+            data-testid="certificate-failure-when"
+            class="mt-1 text-sm text-rose-700 dark:text-rose-400">
+            {{ certificateFailureNotice.when }}
+          </p>
+          <p
+            v-if="certificateFailureNotice.reason"
+            data-testid="certificate-failure-reason"
+            class="mt-2 break-words font-mono text-xs text-rose-700 dark:text-rose-400">
+            {{ certificateFailureNotice.reason }}
+          </p>
         </div>
       </div>
     </div>

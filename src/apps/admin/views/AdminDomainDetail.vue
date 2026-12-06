@@ -162,6 +162,27 @@
     ];
   });
 
+  // ---- Certificate issuance (read-only) ---------------------------------------
+
+  /**
+   * The last certificate issuance failure Caddy reported for this domain,
+   * while current, with the reason as received. Null when there is none.
+   */
+  const certificateFailure = computed(() => {
+    const failure = record.value?.certificate_issuance_failure;
+    if (!failure) return null;
+    return {
+      title: failure.renewal
+        ? t('web.admin.domains.certificate.renewalFailed')
+        : t('web.admin.domains.certificate.issuanceFailed'),
+      when: t('web.admin.domains.certificate.when', {
+        when: formatDisplayDateTime(new Date(failure.failed_at * 1000)),
+        count: failure.failures,
+      }),
+      reason: failure.error,
+    };
+  });
+
   // ---- Probe (read-only, no confirmation) ------------------------------------
 
   const probeDetails = ref<ColonelDomainProbeDetails | null>(null);
@@ -696,6 +717,25 @@
           :value="yesNo(record.ready)"
           icon="check-badge"
           testid="stat-ready" />
+      </div>
+
+      <!-- Certificate issuance failure reported by Caddy -->
+      <div
+        v-if="certificateFailure"
+        class="rounded-lg border border-rose-200 bg-rose-50 p-4 dark:border-rose-800 dark:bg-rose-950"
+        data-testid="certificate-failure">
+        <h4 class="text-sm font-medium text-rose-900 dark:text-rose-100">
+          {{ certificateFailure.title }}
+        </h4>
+        <p class="mt-1 text-xs text-rose-700 dark:text-rose-300">
+          {{ certificateFailure.when }}
+        </p>
+        <p
+          v-if="certificateFailure.reason"
+          class="mt-2 break-words font-mono text-xs text-rose-800 dark:text-rose-200"
+          data-testid="certificate-failure-reason">
+          {{ certificateFailure.reason }}
+        </p>
       </div>
 
       <!-- Override status inline form -->

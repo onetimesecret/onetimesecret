@@ -1077,6 +1077,10 @@
     "text": "Certificate pending",
     "content_hash": "dd34f305"
   },
+  "web.STATUS.certificate_failed": {
+    "text": "Certificate failed",
+    "content_hash": "73477f58"
+  },
   "web.FEATURES.unlimited_views": {
     "text": "Unlimited Views",
     "content_hash": "3f6859b0"

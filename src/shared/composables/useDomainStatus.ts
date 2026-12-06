@@ -1,7 +1,7 @@
 // src/shared/composables/useDomainStatus.ts
 
 import type { CustomDomain } from '@/schemas/shapes/v3';
-import { computed, type MaybeRefOrGetter, toValue } from 'vue';
+import { computed, type MaybeRefOrGetter, type Ref, toValue } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 // Treat the cache as stale when the most recent vhost fetch failed within
@@ -9,6 +9,39 @@ import { useI18n } from 'vue-i18n';
 // we fall back to the regular active/warning/error precedence (which itself
 // was likely written before the failure window started). See issue #3080.
 const STALE_FRESHNESS_WINDOW_SECONDS = 6 * 60 * 60;
+
+const ACTIVE_BLOB_STATUSES: readonly string[] = ['ACTIVE', 'ACTIVE_SSL', 'ACTIVE_SSL_PROXIED'];
+
+/** Icon and colour for each status, in displayStatus precedence order. */
+const STATUS_APPEARANCE = {
+  stale: { icon: 'help-circle', color: 'text-amber-500 dark:text-amber-400' },
+  active: { icon: 'check-circle', color: 'text-emerald-600 dark:text-emerald-400' },
+  attention: { icon: 'alert-circle', color: 'text-amber-500 dark:text-amber-400' },
+  certificateFailed: { icon: 'alert-circle', color: 'text-rose-600 dark:text-rose-500' },
+  awaitingCertificate: { icon: 'timer-outline', color: 'text-sky-600 dark:text-sky-400' },
+  inactive: { icon: 'close-circle', color: 'text-rose-600 dark:text-rose-500' },
+} as const;
+
+/**
+ * The last certificate issuance failure Caddy reported, while current, or
+ * null. Set by the edge's cert_failed event; cleared by cert_obtained or by a
+ * probe that sees a valid certificate afterwards (server side:
+ * CustomDomain::CertificateIssuance).
+ *
+ * `isCertificateFailed`: waiting for the first certificate, and the last
+ * attempt to get one failed. Unlike plain waiting, this usually needs the
+ * customer (a CAA record, DNS pointing elsewhere) or support (CA rate limits).
+ */
+function useCertificateFailure(
+  domain: MaybeRefOrGetter<CustomDomain | null>,
+  isAwaitingCertificate: Ref<boolean>
+) {
+  const certificateFailure = computed(() => toValue(domain)?.certificate_issuance_failure ?? null);
+  const isCertificateFailed = computed(
+    () => isAwaitingCertificate.value && certificateFailure.value !== null
+  );
+  return { certificateFailure, isCertificateFailed };
+}
 
 export function useDomainStatus(domain: MaybeRefOrGetter<CustomDomain | null>) {
   const { t } = useI18n(); // Must be called at setup time, not in computed callbacks
@@ -22,10 +55,9 @@ export function useDomainStatus(domain: MaybeRefOrGetter<CustomDomain | null>) {
   // weeks, so the probe keeps writing ACTIVE_SSL. An unverified domain is not
   // ready on the backend (no certificate issuance or renewal, no auth URLs),
   // whatever the blob says.
-  const hasActiveBlobStatus = computed(() => {
-    const status = toValue(domain)?.vhost?.status;
-    return status === 'ACTIVE' || status === 'ACTIVE_SSL' || status === 'ACTIVE_SSL_PROXIED';
-  });
+  const hasActiveBlobStatus = computed(() =>
+    ACTIVE_BLOB_STATUSES.includes(toValue(domain)?.vhost?.status ?? '')
+  );
 
   const isVerified = computed(() => toValue(domain)?.verified === true);
 
@@ -45,6 +77,7 @@ export function useDomainStatus(domain: MaybeRefOrGetter<CustomDomain | null>) {
    * serves for the name. Not an error and nothing for the customer to do.
    */
   const isAwaitingCertificate = computed(() => isPendingSsl.value && isVerified.value);
+  const certificate = useCertificateFailure(domain, isAwaitingCertificate);
 
   /**
    * The name resolves here per the blob (active or certificate pending), or
@@ -89,8 +122,10 @@ export function useDomainStatus(domain: MaybeRefOrGetter<CustomDomain | null>) {
    * the status into a link to the verification screen. A verified domain that
    * is only waiting for its first certificate is deliberately not included.
    */
-  const needsAttention = computed(
-    () => isWarning.value || isError.value || isStale.value || needsOwnershipCheck.value
+  const needsAttention = computed(() =>
+    [isWarning, isError, isStale, needsOwnershipCheck, certificate.isCertificateFailed].some(
+      (f) => f.value
+    )
   );
 
   // "Unverified" is the stale label only: the last status check failed, so we
@@ -102,32 +137,30 @@ export function useDomainStatus(domain: MaybeRefOrGetter<CustomDomain | null>) {
     if (isStale.value) return t('web.STATUS.unverified');
     if (isActive.value) return t('web.STATUS.active');
     if (isWarning.value) return t('web.STATUS.dns_incorrect');
+    if (certificate.isCertificateFailed.value) return t('web.STATUS.certificate_failed');
     if (isAwaitingCertificate.value) return t('web.STATUS.pending_ssl');
     if (needsOwnershipCheck.value) return t('web.domains.pending_verification');
     return t('web.STATUS.inactive');
   });
 
-  const statusIcon = computed(() => {
-    if (isStale.value) return 'help-circle';
-    if (isActive.value) return 'check-circle';
-    if (isWarning.value || needsOwnershipCheck.value) return 'alert-circle';
-    if (isAwaitingCertificate.value) return 'timer-outline';
-    return 'close-circle';
+  // Same precedence as displayStatus.
+  const appearance = computed(() => {
+    if (isStale.value) return STATUS_APPEARANCE.stale;
+    if (isActive.value) return STATUS_APPEARANCE.active;
+    if (isWarning.value || needsOwnershipCheck.value) return STATUS_APPEARANCE.attention;
+    if (certificate.isCertificateFailed.value) return STATUS_APPEARANCE.certificateFailed;
+    if (isAwaitingCertificate.value) return STATUS_APPEARANCE.awaitingCertificate;
+    return STATUS_APPEARANCE.inactive;
   });
-
-  const statusColor = computed(() => {
-    if (isStale.value) return 'text-amber-500 dark:text-amber-400';
-    if (isActive.value) return 'text-emerald-600 dark:text-emerald-400';
-    if (isWarning.value || needsOwnershipCheck.value) return 'text-amber-500 dark:text-amber-400';
-    if (isAwaitingCertificate.value) return 'text-sky-600 dark:text-sky-400';
-    return 'text-rose-600 dark:text-rose-500';
-  });
+  const statusIcon = computed(() => appearance.value.icon);
+  const statusColor = computed(() => appearance.value.color);
 
   return {
     isActive,
     isWarning,
     isError,
     isAwaitingCertificate,
+    ...certificate,
     needsOwnershipCheck,
     needsAttention,
     isStale,

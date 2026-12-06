@@ -243,6 +243,22 @@
     "text": "last check failed {0}",
     "content_hash": "ddfb6412"
   },
+  "web.domains.certificate_issuance_failed": {
+    "text": "The certificate for this domain could not be issued",
+    "content_hash": "b8cb0fe7"
+  },
+  "web.domains.certificate_renewal_failed": {
+    "text": "The certificate for this domain could not be renewed",
+    "content_hash": "b90309d2"
+  },
+  "web.domains.certificate_failed_when": {
+    "text": "Last attempt {when}. Failed attempts since the last success: {count}.",
+    "content_hash": "4234f68b"
+  },
+  "web.domains.status_tooltip_certificate_failed": {
+    "text": "The last attempt to issue a certificate failed",
+    "content_hash": "ce3fc92f"
+  },
   "web.domains.verify_now": {
     "text": "Verify now",
     "content_hash": "db383efb"

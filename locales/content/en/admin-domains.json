@@ -179,6 +179,18 @@
     "text": "This domain has its own validation strategy ({strategy}), so its records differ from other domains on this install.",
     "content_hash": "0956ff07"
   },
+  "web.admin.domains.certificate.issuanceFailed": {
+    "text": "Certificate issuance failed",
+    "content_hash": "15f36be7"
+  },
+  "web.admin.domains.certificate.renewalFailed": {
+    "text": "Certificate renewal failed",
+    "content_hash": "cc4b0d21"
+  },
+  "web.admin.domains.certificate.when": {
+    "text": "Last attempt {when}. Failed attempts since the last success: {count}.",
+    "content_hash": "4234f68b"
+  },
   "web.admin.domains.dns.propagationNote": {
     "text": "DNS changes can take a few minutes to propagate before verification succeeds.",
     "content_hash": "7caf70a7"

@@ -165,6 +165,24 @@ export const vhostCanonical = z
  * @see {@link "shapes/v2/custom-domain"} - V2 wire format
  * @see {@link "shapes/v3/custom-domain"} - V3 wire format
  */
+/**
+ * The last certificate issuance failure Caddy reported for a domain, while
+ * it is current (no success since, and the TLS probe has not seen a valid
+ * certificate since). Server: CustomDomain::CertificateIssuance.
+ */
+export const certificateIssuanceFailureCanonical = z.object({
+  /** Epoch seconds of the last failed attempt. */
+  failed_at: z.number(),
+  /** The error Caddy reported, usually the CA's problem detail. */
+  error: z.string(),
+  /** True when the failed attempt was a renewal of a certificate in service. */
+  renewal: z.boolean(),
+  /** Failed attempts since the last success. */
+  failures: z.number(),
+});
+
+export type CertificateIssuanceFailure = z.infer<typeof certificateIssuanceFailureCanonical>;
+
 export const customDomainCanonical = z.object({
   // ─────────────────────────────────────────────────────────────────────────
   // Identity fields
@@ -279,6 +297,12 @@ export const customDomainCanonical = z.object({
    * indicator on the domains list (see issue #3080).
    */
   vhost_fetch_failed_at: z.number().nullable().optional(),
+
+  /**
+   * The last certificate issuance failure Caddy reported, or null when there
+   * is none current. Drives the certificate failure row on the domain page.
+   */
+  certificate_issuance_failure: certificateIssuanceFailureCanonical.nullable().optional(),
 
   // ─────────────────────────────────────────────────────────────────────────
   // Nested objects
