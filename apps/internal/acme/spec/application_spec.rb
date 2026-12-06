@@ -4,6 +4,7 @@
 
 require 'spec_helper'
 require 'rack/test'
+require 'rack/mock_request'
 require_relative '../../../../apps/internal/acme/application'
 
 RSpec.describe Internal::ACME::Application, type: :request, acme_integration: true do
@@ -426,6 +427,189 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
       end
     end
 
+    # A reverse proxy on the same host reaches the app over loopback, so
+    # every request it relays has a loopback peer. Caddy's own permission
+    # request sends no forwarding header; a relayed one always carries one.
+    context 'with a loopback peer that relayed the request' do
+      {
+        'X-Forwarded-For' => { 'HTTP_X_FORWARDED_FOR' => '203.0.113.9' },
+        'X-Forwarded-For naming loopback' => { 'HTTP_X_FORWARDED_FOR' => '127.0.0.1' },
+        'X-Real-IP' => { 'HTTP_X_REAL_IP' => '198.51.100.7' },
+        'X-Client-IP' => { 'HTTP_X_CLIENT_IP' => '198.51.100.7' },
+        'Forwarded' => { 'HTTP_FORWARDED' => 'for=203.0.113.9' },
+        'X-Forwarded-Host only' => { 'HTTP_X_FORWARDED_HOST' => 'example.com' },
+        'X-Forwarded-Proto only' => { 'HTTP_X_FORWARDED_PROTO' => 'https' },
+        'Via' => { 'HTTP_VIA' => '1.1 proxy' },
+        'CF-Connecting-IP' => { 'HTTP_CF_CONNECTING_IP' => '203.0.113.9' },
+        'True-Client-IP' => { 'HTTP_TRUE_CLIENT_IP' => '203.0.113.9' },
+      }.each do |label, headers|
+        it "returns 401 Unauthorized for #{label}" do
+          get '/ask', { domain: 'example.com' }, { 'REMOTE_ADDR' => '127.0.0.1' }.merge(headers)
+          expect(last_response.status).to eq(401)
+        end
+      end
+
+      it 'returns 401 over IPv6 loopback too' do
+        get '/ask', { domain: 'example.com' }, 'REMOTE_ADDR' => '::1', 'HTTP_X_FORWARDED_FOR' => '203.0.113.9'
+        expect(last_response.status).to eq(401)
+      end
+
+      it 'does not call the domain lookup' do
+        expect(Onetime::CustomDomain).not_to receive(:load_by_display_domain)
+        get '/ask', { domain: 'example.com' }, 'REMOTE_ADDR' => '127.0.0.1', 'HTTP_X_FORWARDED_FOR' => '203.0.113.9'
+      end
+
+      # Fallback path only (no privacy middleware in front). In the real
+      # stack the privacy middleware rewrites any present address header,
+      # so a blank one is refused there; see the real-stack examples below.
+      it 'ignores a blank forwarding header on the fallback path' do
+        get '/ask', { domain: 'example.com' }, 'REMOTE_ADDR' => '127.0.0.1', 'HTTP_X_FORWARDED_FOR' => ' '
+        expect(last_response.status).to eq(200)
+      end
+    end
+
+    # In the main process IPPrivacyMiddleware runs first. It records its
+    # verdicts on the raw peer and the original headers, then may rewrite
+    # REMOTE_ADDR to the resolved client and delete forwarding headers.
+    # The records decide; the rewritten REMOTE_ADDR does not.
+    context 'with the privacy middleware records' do
+      it 'refuses a non-loopback peer whose resolved address is loopback' do
+        get '/ask', { domain: 'example.com' },
+            'REMOTE_ADDR' => '127.0.0.1', 'otto.peer_loopback' => false, 'otto.peer_relayed' => false
+        expect(last_response.status).to eq(401)
+      end
+
+      it 'refuses a relayed request whose forwarding headers were scrubbed' do
+        get '/ask', { domain: 'example.com' },
+            'REMOTE_ADDR' => '127.0.0.1', 'otto.peer_loopback' => true, 'otto.peer_relayed' => true
+        expect(last_response.status).to eq(401)
+      end
+
+      it 'refuses a forwarding header still present when the record says direct' do
+        get '/ask', { domain: 'example.com' },
+            'REMOTE_ADDR' => '127.0.0.1', 'HTTP_X_FORWARDED_FOR' => '203.0.113.9',
+            'otto.peer_loopback' => true, 'otto.peer_relayed' => false
+        expect(last_response.status).to eq(401)
+      end
+
+      it 'allows a direct loopback call whose REMOTE_ADDR was masked' do
+        get '/ask', { domain: 'example.com' },
+            'REMOTE_ADDR' => '192.0.2.0', 'otto.peer_loopback' => true, 'otto.peer_relayed' => false
+        expect(last_response.status).to eq(200)
+      end
+
+      it 'falls back to REMOTE_ADDR when the record is not a boolean' do
+        get '/ask', { domain: 'example.com' },
+            'REMOTE_ADDR' => '8.8.8.8', 'otto.peer_loopback' => 'true'
+        expect(last_response.status).to eq(401)
+      end
+
+      it 'falls back to the live headers when the relay record is not a boolean' do
+        get '/ask', { domain: 'example.com' },
+            'REMOTE_ADDR' => '127.0.0.1', 'HTTP_X_FORWARDED_FOR' => '203.0.113.9',
+            'otto.peer_loopback' => true, 'otto.peer_relayed' => 'false'
+        expect(last_response.status).to eq(401)
+      end
+    end
+
+    # The examples above inject the records by hand. These run the real
+    # IPPrivacyMiddleware with the production config in front of the gate,
+    # so a middleware reorder, an otto key rename or a dropped privacy mount
+    # fails here: the gate would fall back to the masked REMOTE_ADDR, which
+    # refuses IPv6-loopback Caddy and admits relays whose headers were
+    # scrubbed.
+    context 'behind the real IP privacy middleware' do
+      def through_stack(remote_addr, headers = {})
+        gate = Internal::ACME::LocalhostOnly.new(->(_env) { [200, {}, ['OK']] })
+        security_config = Onetime::Application::MiddlewareStack.ip_privacy_security_config
+        stack = Otto::Security::Middleware::IPPrivacyMiddleware.new(gate, security_config)
+        env = Rack::MockRequest.env_for('/ask?domain=example.com', { 'REMOTE_ADDR' => remote_addr }.merge(headers))
+        stack.call(env).first
+      end
+
+      def network_conf(network)
+        allow(OT).to receive(:conf).and_return(Onetime::Config.wrap('site' => { 'network' => network }))
+      end
+
+      before { allow(OT).to receive(:le) }
+
+      context 'with no trusted proxy configured' do
+        before { network_conf({}) }
+
+        it 'admits a direct IPv4 loopback call' do
+          expect(through_stack('127.0.0.1')).to eq(200)
+        end
+
+        it 'admits a direct IPv6 loopback call, whose REMOTE_ADDR is masked' do
+          expect(through_stack('::1')).to eq(200)
+        end
+
+        it 'refuses a loopback peer that relayed X-Forwarded-For' do
+          expect(through_stack('127.0.0.1', 'HTTP_X_FORWARDED_FOR' => '203.0.113.9')).to eq(401)
+        end
+
+        it 'refuses a loopback peer that relayed only Forwarded' do
+          expect(through_stack('127.0.0.1', 'HTTP_FORWARDED' => 'for=203.0.113.9')).to eq(401)
+        end
+
+        it 'refuses a loopback peer that relayed a blank X-Forwarded-For' do
+          expect(through_stack('127.0.0.1', 'HTTP_X_FORWARDED_FOR' => ' ')).to eq(401)
+        end
+
+        it 'refuses a private peer claiming loopback in X-Forwarded-For' do
+          expect(through_stack('10.0.0.5', 'HTTP_X_FORWARDED_FOR' => '127.0.0.1')).to eq(401)
+        end
+      end
+
+      # Filter mode trusts the private ranges, loopback included, so a
+      # co-located proxy's forwarded address is resolved into REMOTE_ADDR.
+      context 'with filter-mode proxy trust' do
+        before do
+          network_conf('trusted_proxy' => { 'enabled' => true, 'mode' => 'filter' })
+        end
+
+        it 'admits a direct loopback call' do
+          expect(through_stack('127.0.0.1')).to eq(200)
+          expect(through_stack('::1')).to eq(200)
+        end
+
+        it 'refuses a loopback proxy relaying a public client' do
+          expect(through_stack('127.0.0.1', 'HTTP_X_FORWARDED_FOR' => '203.0.113.9')).to eq(401)
+        end
+
+        it 'refuses a loopback proxy relaying a private client' do
+          expect(through_stack('127.0.0.1', 'HTTP_X_FORWARDED_FOR' => '10.1.2.3')).to eq(401)
+        end
+
+        it 'refuses a private proxy forwarding a loopback client address' do
+          expect(through_stack('10.0.0.5', 'HTTP_X_FORWARDED_FOR' => '127.0.0.1')).to eq(401)
+        end
+      end
+
+      # A trust list that leaves loopback out makes the loopback peer
+      # untrusted, and the middleware scrubs Forwarded and X-Forwarded-Host
+      # before the gate runs. The pre-scrub record still refuses. Built from
+      # an Otto config directly: the OTS filter mode always trusts loopback.
+      context 'when the untrusted-peer scrub deletes the relay headers' do
+        def through_scrubbing_stack(headers)
+          gate = Internal::ACME::LocalhostOnly.new(->(_env) { [200, {}, ['OK']] })
+          config = Otto::Security::Config.new
+          config.ip_privacy_config.mask_private_ips = true
+          config.add_trusted_proxy('10.0.0.0/8')
+          stack = Otto::Security::Middleware::IPPrivacyMiddleware.new(gate, config)
+          stack.call(Rack::MockRequest.env_for('/ask?domain=example.com', { 'REMOTE_ADDR' => '127.0.0.1' }.merge(headers))).first
+        end
+
+        it 'refuses a relay that sent only Forwarded or X-Forwarded-Host' do
+          expect(through_scrubbing_stack('HTTP_FORWARDED' => 'for=203.0.113.9')).to eq(401)
+          expect(through_scrubbing_stack('HTTP_X_FORWARDED_HOST' => 'example.com')).to eq(401)
+        end
+
+        it 'admits a direct loopback call' do
+          expect(through_scrubbing_stack({})).to eq(200)
+        end
+      end
+    end
   end
 
   describe '#domain_allowed?' do

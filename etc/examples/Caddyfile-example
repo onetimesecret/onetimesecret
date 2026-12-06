@@ -133,6 +133,19 @@
 	}
 	respond @blocklist 404
 
+	# Block public access to the internal ACME permission endpoint, which
+	# the app mounts when features.domains.acme.enabled is true. Caddy's
+	# on_demand_tls permission check calls the backend directly and is not
+	# routed through these rules, so certificate issuance is unaffected.
+	# A `handle` block, not a bare `respond`: Caddy orders `respond` after
+	# `handle`, so the catch-all `handle` in onetime-proxy would answer
+	# first. Handle blocks with a matcher sort ahead of that catch-all.
+	# See apps/internal/acme/README.md.
+	@internal_acme path /api/internal/acme /api/internal/acme/*
+	handle @internal_acme {
+		respond 404
+	}
+
 	# Block path traversal attempts
 	@path_traversal {
 		path_regexp (\.\./|\.\.%2[Ff]|%00|%0[Dd]%0[Aa])

@@ -8,8 +8,9 @@
 # Provides endpoints for Caddy's on-demand TLS feature to validate
 # custom domains before issuing certificates.
 #
-# Security: This app MUST only respond to requests from localhost/127.0.0.1
-# to prevent unauthorized domain validation checks.
+# Security: This app MUST only respond to direct requests from the local
+# Caddy process (loopback peer, no forwarding headers) to prevent
+# unauthorized domain validation checks. See LocalhostOnly.
 #
 # Caddy Configuration:
 #   on_demand_tls {
@@ -22,10 +23,11 @@
 # Response Codes:
 #   200 - Domain is allowed (verified in CustomDomain database)
 #   400 - Bad request (missing domain parameter)
-#   401 - Unauthorized (request not from localhost - security violation)
+#   401 - Unauthorized (not a direct local call - security violation)
 #   403 - Forbidden (domain not verified or not found)
 #
 
+require 'otto'
 require 'onetime/application'
 
 module Internal
@@ -57,39 +59,93 @@ module Internal
       end
     end
 
-    # Middleware to restrict access to localhost only.
+    # Middleware that admits only a direct local call.
     #
     # Defined at module level (not inside Application) so it is available
     # for the class-level `use` directive when Application is parsed.
     #
-    # Relies on IPPrivacyMiddleware (from the universal MiddlewareStack) running
-    # first to resolve the real client IP from forwarded headers into REMOTE_ADDR.
-    # If middleware ordering changes, add a Caddy-level block as defense in depth
-    # (see README Security section).
+    # The endpoint's only legitimate caller is Caddy's on-demand TLS
+    # permission check, a plain HTTP GET from the Caddy process over the
+    # loopback interface. Two things must both hold:
+    #
+    # 1. The TCP peer is loopback. This is the RAW socket peer, not the
+    #    client address resolved from forwarded headers: IPPrivacyMiddleware
+    #    runs outermost and may already have rewritten REMOTE_ADDR, so its
+    #    verdict on the original peer (env['otto.peer_loopback']) is read
+    #    first. Resolving first would let a trusted proxy's forwarded
+    #    address, or a private address chain, pass as localhost.
+    #
+    # 2. The request carries no forwarding headers. Caddy's permission
+    #    request sends none, while a request relayed by a reverse proxy
+    #    does (X-Forwarded-For, X-Real-IP, Forwarded, X-Forwarded-Host and
+    #    the rest of Otto::Utils::RELAY_MARKER_HEADERS). This is what keeps
+    #    the endpoint closed when the main process is mounted behind a
+    #    proxy that reaches it over loopback: every proxied request has a
+    #    loopback peer, but it also carries a forwarding header.
+    #    IPPrivacyMiddleware may delete some of those headers before this
+    #    middleware runs, so its pre-scrub record (env['otto.peer_relayed'])
+    #    is read first.
+    #
+    # Both records are honored only when they are real booleans; otherwise
+    # the check falls back to REMOTE_ADDR. The live headers are always
+    # scanned as well, so a recorded "not relayed" never outweighs a
+    # forwarding header that is still present. Every Base app (mounted or
+    # standalone config.ru) runs IPPrivacyMiddleware first, so the fallback
+    # is reached only when the class is used outside Base, as in specs.
+    # The rule follows Otto::CaddyTLS::LocalhostGuard, is stricter on the
+    # live scan, and shares its Otto::Utils helpers.
+    #
+    # The header check sees only proxies that add a header: a TCP-level
+    # forwarder on loopback adds none. Isolation still comes from running
+    # the standalone app on loopback or blocking /api/internal/acme at the
+    # proxy (README Security section, etc/examples/Caddyfile-example).
     class LocalhostOnly
       def initialize(app)
         @app = app
-        # Lazy-load ipaddr as it's part of the standard library but not always needed.
-        require 'ipaddr' unless defined?(IPAddr)
       end
 
       def call(env)
-        remote_addr = env['REMOTE_ADDR']
-        is_loopback = false
-
-        begin
-          # IPAddr.new will raise an error for nil or invalid IP strings.
-          is_loopback = remote_addr && IPAddr.new(remote_addr).loopback?
-        rescue IPAddr::InvalidAddressError
-          # is_loopback remains false, correctly denying the request.
-        end
-
-        unless is_loopback
-          OT.le "[Internal::ACME] Unauthorized access attempt from #{remote_addr}"
+        unless self.class.direct_local_call?(env)
+          OT.le "[Internal::ACME] Unauthorized access attempt from #{env['REMOTE_ADDR']}"
           return [401, { 'content-type' => 'text/plain' }, ['Unauthorized - localhost only']]
         end
 
         @app.call(env)
+      end
+
+      # Headers that a relaying proxy or CDN may add and Caddy's permission
+      # request never sends: otto's relay markers, the vendor client-address
+      # headers and Via.
+      RELAY_HEADERS = (
+        Otto::Utils::RELAY_MARKER_HEADERS +
+        Otto::Utils::VENDOR_CLIENT_ADDRESS_HEADERS +
+        %w[HTTP_VIA]
+      ).uniq.freeze
+
+      class << self
+        # @param env [Hash] Rack environment
+        # @return [Boolean] true for a loopback peer that sent no forwarding header
+        def direct_local_call?(env)
+          loopback_peer?(env) && !relayed?(env)
+        end
+
+        private
+
+        def loopback_peer?(env)
+          recorded = env['otto.peer_loopback']
+          return recorded if [true, false].include?(recorded)
+
+          Otto::Utils.loopback_address?(env['REMOTE_ADDR'])
+        end
+
+        def relayed?(env)
+          recorded = env['otto.peer_relayed']
+          # A recorded "not relayed" is still checked against the live
+          # headers: a header present now was present before any scrub.
+          return true if recorded == true
+
+          RELAY_HEADERS.any? { |header| !env[header].to_s.strip.empty? }
+        end
       end
     end
 
@@ -116,10 +172,10 @@ module Internal
       # registry components.
       middleware_profile :internal
 
-      # Security: restrict to localhost. Runs after the universal MiddlewareStack
-      # (including IPPrivacyMiddleware which resolves the real client IP from
-      # forwarded headers), so REMOTE_ADDR reflects the true client even when
-      # the main process runs behind a reverse proxy.
+      # Security: admit only a direct local call (loopback peer, no
+      # forwarding headers). Runs after the universal MiddlewareStack, whose
+      # IPPrivacyMiddleware records the raw peer and relay verdicts this
+      # middleware reads; see LocalhostOnly.
       use LocalhostOnly
 
       # Only load when ACME endpoint is explicitly enabled in config
