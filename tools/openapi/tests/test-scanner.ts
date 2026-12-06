@@ -77,38 +77,39 @@ try {
 }
 
 // ---------------------------------------------------------------------------
-// Test 2: SCHEMA values resolve to responseSchemas keys
+// Test 2: SCHEMA response keys resolve in their API's registry
 // ---------------------------------------------------------------------------
-console.log('Test 2: Response keys resolve to their API version\'s registry');
+console.log('Test 2: Response keys resolve to their API registry');
 try {
   // The scanner validates each entry against the registry of its own API
   // version (V1, V2, V3, internal, incoming; V3 for models), so this does too.
   const inRegistry = (className: string, key: string): boolean =>
     Object.hasOwn(getRegistryForVersion(extractVersion(className)), key);
 
-  // Check covered entries have valid response keys
+  let checkedResponses = 0;
+  let invalidResponses = 0;
   for (const entry of result.covered) {
     const key = entry.schema.response;
-    if (key && !inRegistry(entry.className, key)) {
-      fail(`Covered entry ${entry.className} has key "${key}" not in its version's responseSchemas`);
+    if (!key) continue;
+    checkedResponses++;
+    if (!inRegistry(entry.className, key)) {
+      fail(`Covered entry ${entry.className} has response key "${key}" outside its API registry`);
+      invalidResponses++;
     }
   }
 
-  if (result.covered.length > 0) {
-    pass(`${result.covered.length} covered entries all resolve to valid responseSchemas keys`);
+  if (checkedResponses === 0) {
+    fail('No covered response keys found');
+  } else if (invalidResponses === 0) {
+    pass(`${checkedResponses} covered response keys resolve in their API registries`);
+  }
+
+  if (result.broken.length === 0) {
+    pass('No broken SCHEMA entries');
   } else {
-    fail('No covered entries found');
-  }
-
-  // Broken entries should have keys NOT in the registry
-  for (const entry of result.broken) {
-    const key = entry.schema.response;
-    if (key && inRegistry(entry.className, key)) {
-      fail(`Broken entry ${entry.className} has key "${key}" that IS in its version's responseSchemas`);
+    for (const entry of result.broken) {
+      fail(`Broken SCHEMA entry: ${entry.className}`);
     }
-  }
-  if (result.broken.length > 0) {
-    pass(`${result.broken.length} broken entries correctly flagged (keys not in registry)`);
   }
   console.log('');
 } catch (error) {

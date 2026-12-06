@@ -93,7 +93,7 @@ OpenAPI definitions are generated build artifacts in `generated/openapi/`; they 
 bin/openapi generate
 ```
 
-Without `--target`, this writes all four definitions: v1, v2, v3 and internal. The v1 API is frozen (no new fields or endpoints), but the generator still writes its definition. To write only some, name them:
+Without `--target`, this writes all four definitions: v1, v2, v3, and internal. To write only some, name them:
 
 ```bash
 bin/openapi generate --target v2,v3
