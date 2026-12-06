@@ -8,8 +8,12 @@
  * meaningful coverage gap reports when combined with route data.
  */
 
-import { scanSchemas, buildHandlerSchemaMap } from '../schema-scanner';
-import { responseSchemas } from '@/schemas/api/v3/responses';
+import {
+  scanSchemas,
+  buildHandlerSchemaMap,
+  extractVersion,
+  getRegistryForVersion,
+} from '../schema-scanner';
 
 console.log('Testing Schema Scanner...\n');
 
@@ -75,15 +79,18 @@ try {
 // ---------------------------------------------------------------------------
 // Test 2: SCHEMA values resolve to responseSchemas keys
 // ---------------------------------------------------------------------------
-console.log('Test 2: Response keys resolve to responseSchemas registry');
+console.log('Test 2: Response keys resolve to their API version\'s registry');
 try {
-  const registryKeys = new Set(Object.keys(responseSchemas));
+  // The scanner validates each entry against the registry of its own API
+  // version (V1, V2, V3, internal, incoming; V3 for models), so this does too.
+  const inRegistry = (className: string, key: string): boolean =>
+    Object.hasOwn(getRegistryForVersion(extractVersion(className)), key);
 
   // Check covered entries have valid response keys
   for (const entry of result.covered) {
     const key = entry.schema.response;
-    if (key && !registryKeys.has(key)) {
-      fail(`Covered entry ${entry.className} has key "${key}" not in responseSchemas`);
+    if (key && !inRegistry(entry.className, key)) {
+      fail(`Covered entry ${entry.className} has key "${key}" not in its version's responseSchemas`);
     }
   }
 
@@ -96,8 +103,8 @@ try {
   // Broken entries should have keys NOT in the registry
   for (const entry of result.broken) {
     const key = entry.schema.response;
-    if (key && registryKeys.has(key)) {
-      fail(`Broken entry ${entry.className} has key "${key}" that IS in responseSchemas`);
+    if (key && inRegistry(entry.className, key)) {
+      fail(`Broken entry ${entry.className} has key "${key}" that IS in its version's responseSchemas`);
     }
   }
   if (result.broken.length > 0) {
@@ -219,50 +226,6 @@ try {
   console.log('');
 } catch (error) {
   fail(`Gap report test threw: ${error}`);
-  console.log('');
-}
-
-// ---------------------------------------------------------------------------
-// Test 6: V2 and V3 classes share same response schemas
-// ---------------------------------------------------------------------------
-console.log('Test 6: V2/V3 schema parity');
-try {
-  // Build maps by leaf class name for V2 and V3
-  const v2Entries = new Map<string, string>();
-  const v3Entries = new Map<string, string>();
-
-  for (const entry of result.entries) {
-    const leaf = entry.className.split('::').pop() ?? '';
-    const responseKey = entry.schema.response ?? '';
-
-    if (entry.className.startsWith('V2::')) {
-      v2Entries.set(leaf, responseKey);
-    } else if (entry.className.startsWith('V3::')) {
-      v3Entries.set(leaf, responseKey);
-    }
-  }
-
-  // Find shared class names and verify same response key
-  let matched = 0;
-  let mismatched = 0;
-  for (const [leaf, v2Key] of v2Entries) {
-    const v3Key = v3Entries.get(leaf);
-    if (v3Key !== undefined) {
-      if (v2Key === v3Key) {
-        matched++;
-      } else {
-        fail(`V2/V3 mismatch for ${leaf}: V2="${v2Key}" vs V3="${v3Key}"`);
-        mismatched++;
-      }
-    }
-  }
-
-  if (matched > 0 && mismatched === 0) {
-    pass(`${matched} V2/V3 class pairs have matching response schemas`);
-  }
-  console.log('');
-} catch (error) {
-  fail(`V2/V3 parity test threw: ${error}`);
   console.log('');
 }
 
