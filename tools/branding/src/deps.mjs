@@ -5,7 +5,9 @@
 // versions and fails, rather than re-resolving, when package.json and the
 // lockfile disagree, so every machine renders with the same sharp, libvips and
 // world-atlas. After a successful install a stamp in node_modules records the
-// lockfile's hash; later runs skip npm while the lockfile is unchanged.
+// hash of package.json and the lockfile together; later runs skip npm while
+// both are unchanged, so a package.json edit without a re-lock still reaches
+// npm ci and fails there.
 //
 // This package keeps its own lockfile, apart from the root pnpm workspace, so
 // the native sharp build never enters the application bundle or
@@ -18,11 +20,16 @@ import { resolve } from 'node:path';
 
 import { PACKAGE_DIR } from './paths.mjs';
 
+const MANIFEST = resolve(PACKAGE_DIR, 'package.json');
 const LOCKFILE = resolve(PACKAGE_DIR, 'package-lock.json');
 const STAMP = resolve(PACKAGE_DIR, 'node_modules', '.branding-lock-sha256');
 
 export function ensureLockedDependencies() {
-  const want = createHash('sha256').update(readFileSync(LOCKFILE)).digest('hex');
+  const want = createHash('sha256')
+    .update(readFileSync(MANIFEST))
+    .update('\0')
+    .update(readFileSync(LOCKFILE))
+    .digest('hex');
   if (existsSync(STAMP) && readFileSync(STAMP, 'utf8').trim() === want) return;
 
   const result = spawnSync('npm', ['ci', '--no-audit', '--no-fund'], {

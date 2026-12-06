@@ -25,7 +25,7 @@ bin/branding favicons                   # neutral pack → public/branding/defau
 bin/branding favicons --preset maruhi   # a preset → public/branding/maruhi/
 bin/branding check                      # CI drift guard over the committed neutral text assets
 bin/branding test                       # unit tests (node --test)
-bin/branding globes                     # rebuild OtsSprites.vue, plus preview SVGs in src/globes/out/
+bin/branding globes                     # rebuild OtsSprites.vue, plus previews in tools/branding/src/globes/out/
 bin/branding globes --check             # exit 1 when OtsSprites.vue is stale
 bin/branding globes earth-japan         # preview SVGs only; the sprite is written on a full build
 ```
@@ -46,8 +46,9 @@ parses its own flags and its output and exit status are the command's.
 they pull in, are pinned in `package-lock.json`.
 
 Before `favicons` or `globes` runs, the CLI installs that lockfile with `npm ci`,
-unless `node_modules` already came from this exact lockfile: after each install
-a stamp in `node_modules` records the lockfile's hash. `npm ci` refuses to
+unless `node_modules` already came from these exact files: after each install
+a stamp in `node_modules` records the hash of `package.json` and the lockfile.
+`npm ci` refuses to
 install when `package.json` and the lockfile disagree, so a dependency edit
 without a re-lock fails instead of quietly changing what everyone renders with.
 To change a dependency, edit `package.json`, run
@@ -105,7 +106,7 @@ bin/branding test
 CI runs `bin/branding test` and then `bin/branding check` in GitHub's
 `build-assets` job (`.github/workflows/ci.yml`) and GitLab's `frontend-build`
 job (`.gitlab/ci/frontend.yml`). `bin/branding globes --check` runs in no CI
-job; run it after editing `src/globes/`.
+job; run it after editing `tools/branding/src/globes/`.
 
 ## Preset-per-pack convention
 
@@ -193,9 +194,9 @@ ungenerated pack can't silently ship the neutral assets.
 
 ## Globes
 
-`src/globes/presets.mjs` has one entry per icon; its symbol id is `ots-<name>`,
+`tools/branding/src/globes/presets.mjs` has one entry per icon; its symbol id is `ots-<name>`,
 used as `<OIcon collection="ots" name="<name>" />`. Edit a preset, then run
 `bin/branding globes` and commit the regenerated `OtsSprites.vue`. The pipeline
 is pure JavaScript with no rasterizing, so its output is deterministic and
 `bin/branding globes --check` can compare it with the committed sprite. Preview
-SVGs for each icon go to `src/globes/out/`, which is gitignored.
+SVGs for each icon go to `tools/branding/src/globes/out/`, which is gitignored.
