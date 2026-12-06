@@ -240,6 +240,47 @@ RSpec.describe 'Tenant Connect re-authentication with a WebAuthn second factor (
         teardown_mock_auth
       end
     end
+
+    # GHSA-97v8-p42x-qfhv: the webauthn gem compares the client origin with
+    # expected_origin.include?, a substring match when expected_origin is a
+    # String. The assertion below is valid in every other respect (same key,
+    # same RP ID, a live challenge); only its origin is a strict prefix of
+    # the server's.
+    it 'refuses a passkey assertion from an origin that is a substring of the server origin' do
+      host       = "passkey-origin-#{SecureRandom.hex(6)}.tenant.example.com"
+      email      = unique_test_email('tenant-connect-passkey-origin')
+      account_id = seed_account_with_password(email)
+      provision_tenant(host, account_id)
+
+      authenticator = WebAuthn::FakeAuthenticator.new
+      header 'Host', host
+      passkey = register_passkey_as_sent(
+        email: email, rp_id: host, origin: passkey_origin(host), authenticator: authenticator,
+      )
+      login_with_password_and_passkey(host, email: email, passkey: passkey)
+      sid     = current_sid
+      Onetime::Session::Sidecar.delete(sid, reauth_key)
+
+      lookalike = WebAuthn::FakeClient.new(passkey.origin.delete_suffix('m'), authenticator: authenticator)
+      expect(passkey.origin).to include(lookalike.origin)
+
+      header 'Host', host
+      csrf_json_post('/auth/reauth', method: 'webauthn')
+      expect(last_response.status).to eq(200)
+      challenge_body = json_body
+      challenge      = challenge_body['webauthn_auth_challenge']
+
+      csrf_json_post(
+        '/auth/reauth',
+        method: 'webauthn',
+        webauthn_auth: lookalike.get(challenge: challenge, rp_id: passkey.rp_id, user_verified: true),
+        webauthn_auth_challenge: challenge,
+        webauthn_auth_challenge_hmac: challenge_body['webauthn_auth_challenge_hmac'],
+      )
+      expect(last_response.status).to eq(401), last_response.body
+      expect(json_body['error_code']).to eq('invalid_webauthn')
+      expect(Onetime::Session::Sidecar.exists?(sid, reauth_key)).to be(false)
+    end
   end
 
   context 'with the only passkey registered for the platform RP ID' do

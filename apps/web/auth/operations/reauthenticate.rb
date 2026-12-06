@@ -170,10 +170,14 @@ module Auth
         end
         return error(401, 'Passkey authentication failed.', 'invalid_webauthn', !primary) unless valid_challenge_hmac?(params)
 
-        origin = @rodauth.webauthn_origin
+        # An Array, not the String: the webauthn gem checks the origin with
+        # expected_origin.include?(client_origin), which on a String is a
+        # substring match (GHSA-97v8-p42x-qfhv). Its 3.4.5 fix covers
+        # RelyingParty#allowed_origins only, not an origin passed to #verify.
+        origins = [@rodauth.webauthn_origin]
         credential.response.define_singleton_method(:verify) do |expected_challenge, expected_origin = nil, **options|
           options[:rp_id] = rp_id
-          super(expected_challenge, expected_origin || origin, **options)
+          super(expected_challenge, expected_origin || origins, **options)
         end
 
         challenge = params['webauthn_auth_challenge'].to_s
