@@ -167,7 +167,7 @@
     "@vue/runtime-core": "3.5.43",
     "@vueuse/core": "14.3.0",
     "@vueuse/integrations": "14.3.0",
-    "axios": "1.20.0",
+    "axios": "1.21.1",
     "codemirror": "6.0.2",
     "date-fns": "4.1.0",
     "dompurify": "3.4.17",
