@@ -160,6 +160,8 @@ module Onetime
     hashkey :brand
     hashkey :logo # image fields need a corresponding v2 route and logic class
     hashkey :icon
+    # What Caddy last reported about certificate issuance (CertificateIssuance).
+    hashkey :certificate_issuance
 
     # Legacy JSON blob. Read-only; consumed by the migrate_incoming_secrets_to_config
     # chore that copies entries into the IncomingConfig Familia model. The field
@@ -821,6 +823,9 @@ module Onetime
     require_relative 'custom_domain/serving_policy'
     include ServingPolicy
 
+    require_relative 'custom_domain/certificate_issuance'
+    include CertificateIssuance
+
     # Clears the ownership evidence and provider status an earlier owner left
     # on this record, and gives the TXT challenge a new value. Used when an
     # orphaned record is adopted by an organization
@@ -1299,6 +1304,16 @@ module Onetime
           raise Onetime::TemporarilyUnavailable.new(
             'The domain could not be added right now. Please try again shortly.', reason: :concurrent_write
           )
+        end
+
+        # Certificate events reported for the earlier owner are not the new
+        # owner's. Kept out of the claim's MULTI: it is a separate hash, and
+        # losing it only leaves an old failure visible until the next event.
+        begin
+          existing.clear_certificate_issuance!
+        rescue StandardError => ex
+          OT.le "[CustomDomain.claim_orphaned_domain] Could not clear certificate events for " \
+                "#{existing.display_domain}: #{ex.message}"
         end
 
         existing
