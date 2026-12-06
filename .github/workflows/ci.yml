@@ -195,7 +195,7 @@ jobs:
               - '.github/scripts/check-api-v3-fresh-schemas.sh'
               - 'tools/testsuite/api-v3-fresh-schemas-test.sh'
               - 'src/**'
-              - 'scripts/openapi/**'
+              - 'tools/openapi/**'
               - 'package.json'
               - 'pnpm-lock.yaml'
               - 'tsconfig*.json'
@@ -214,6 +214,8 @@ jobs:
               - 'vite.config.ts'
               - 'vitest.config.ts'
               - 'vitest.smoke.config.ts'
+              - 'tools/openapi/**'
+              - 'bin/openapi'
               - 'eslint.config.ts'
               - '.eslintrc*'
               - '.nvmrc'
@@ -387,6 +389,9 @@ jobs:
 
       - name: Run linting
         run: pnpm lint
+
+      - name: Test the OpenAPI tool
+        run: bin/openapi test
 
   # Runs the pre-commit hygiene hooks (whitespace, EOF, private-key,
   # merge-conflict, large-file) that no other CI job covers — a safety net for

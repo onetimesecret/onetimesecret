@@ -58,7 +58,7 @@ module ColonelAPI
       class ManageMembershipEntitlementOverride < ColonelAPI::Logic::Base
         include MembershipResolvers
 
-        # Cross-referenced by OpenAPI generation (scripts/openapi) against the
+        # Cross-referenced by OpenAPI generation (tools/openapi) against the
         # internal response registry key in registry.ts.
         SCHEMAS = { response: 'colonelMembershipEntitlementOverride' }.freeze
 

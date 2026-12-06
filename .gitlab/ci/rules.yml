@@ -51,7 +51,7 @@
     - .github/scripts/check-api-v3-fresh-schemas.sh
     - tools/testsuite/api-v3-fresh-schemas-test.sh
     - src/**/*
-    - scripts/openapi/**/*
+    - tools/openapi/**/*
     - package.json
     - pnpm-lock.yaml
     - tsconfig*.json
@@ -70,6 +70,8 @@
     - vite.config.ts
     - vitest.config.ts
     - vitest.smoke.config.ts
+    - tools/openapi/**/*
+    - bin/openapi
     - eslint.config.ts
     - .eslintrc*
     - .nvmrc
@@ -136,7 +138,8 @@
   api-docs:
     - 'src/schemas/**/*.ts'
     - 'apps/api/*/routes.txt'
-    - 'scripts/openapi/**/*'
+    - 'tools/openapi/**/*'
+    - 'bin/openapi'
   # What the config-validate job reads: the defaults file, the Zod sources
   # the JSON Schema is generated from, the validator and its command, and the
   # lockfiles of the two toolchains. This list has no GitHub source:

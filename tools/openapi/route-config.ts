@@ -1,4 +1,4 @@
-// scripts/openapi/route-config.ts
+// tools/openapi/route-config.ts
 
 // =============================================================================
 // Types

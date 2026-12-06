@@ -1,4 +1,4 @@
-// scripts/openapi/otto-routes-parser.ts
+// tools/openapi/otto-routes-parser.ts
 
 /**
  * Otto Routes Parser

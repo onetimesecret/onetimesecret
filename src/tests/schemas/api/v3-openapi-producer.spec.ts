@@ -3,8 +3,8 @@ import SwaggerParser from '@apidevtools/swagger-parser';
 import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { generateDocument } from '../../../../scripts/openapi/generate-openapi';
-import { standardErrorResponses } from '../../../../scripts/openapi/route-config';
+import { generateDocument } from '../../../../tools/openapi/generate-openapi';
+import { standardErrorResponses } from '../../../../tools/openapi/route-config';
 import { captures } from '../../contracts/fixtures/v3-http-captures';
 
 const documents = { v2: generateDocument('v2'), v3: generateDocument('v3') };

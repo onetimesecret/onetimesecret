@@ -72,3 +72,9 @@ bin/envref resolve v0.26.4 # release step: unreleased -> a real version
 See [`docs/development/config-version-annotations.md`](../docs/development/config-version-annotations.md)
 for the marker contract and
 [`tools/envref/README.md`](../tools/envref/README.md) for the package.
+
+## OpenAPI
+
+OpenAPI spec generation and the SCHEMA constant scanner are the tool package
+[`tools/openapi/`](../tools/openapi/README.md), reached through `bin/openapi`.
+The npm scripts `openapi:generate` and `schemas:scan` call that command.

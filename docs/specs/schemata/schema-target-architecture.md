@@ -151,7 +151,7 @@ pulling its weight. Two additions:
 
 - **Every response a logic class emits must resolve to a registered
   schema.** The V3 logic classes already declare `SCHEMAS = { response:
-  'receipt' }` — today consumed only by `scripts/openapi/schema-scanner.ts`.
+  'receipt' }` — today consumed only by `tools/openapi/schema-scanner.ts`.
   That constant becomes load-bearing: a convention-scoped CI check asserts
   every `SCHEMAS[:response]` name has a generated
   `api/v3/<name>-response.schema.json` (closes the registry-coverage gap for
@@ -415,7 +415,7 @@ layer through the coarse registries (`gracefulParse(responseSchemas.secret,
 …)`, `secretStore.ts:109`), not per-file imports; the per-endpoint files
 serve the OpenAPI generator and `schema-scanner.ts` (which iterate registry
 keys), not the runtime. The v1/v2 TS surfaces have no frontend consumer at
-all — they feed `scripts/openapi/*` and `scripts/api-validation/*`
+all — they feed `tools/openapi/*` and `scripts/api-validation/*`
 exclusively, and earn their keep as *documentation* for the still-served
 Ruby `/api/v1` and `/api/v2` apps, not as 54 separate files. Real
 per-endpoint logic concentrates in ~8–10 files that deserve to remain
@@ -439,7 +439,7 @@ Plan, preserving every registry key (the tooling and store contract):
    `base.ts` factories while touching them.
 5. Expected end state: 165 files → ~35–45, −2,500 lines or more, zero
    behavior change, verified by the existing contract tests plus
-   `pnpm run schemas:scan` and `pnpm run openapi:generate` producing
+   `bin/openapi scan` and `bin/openapi generate` producing
    identical output.
 
 This is deletion-shaped work. Do it *after* the bridge, so backend
@@ -455,7 +455,7 @@ has CI-level schema-sync checks watching it.
 - Proof: `docs/specs/schemata/proofs/emission_boundary_proof.rb`
 - Seam: otto 2.5.0 `lib/otto/response_handlers/json.rb:19-27`;
   `apps/api/v3/logic/secrets.rb` (`SCHEMAS` constants);
-  `scripts/openapi/schema-scanner.ts:292`
+  `tools/openapi/schema-scanner.ts:292`
 - Familia 2.11.2: `lib/familia/features/schema_validation.rb`,
   `lib/familia/schema_registry.rb`, `lib/familia/horreum/serialization.rb`,
   `lib/familia/migration/*`, `docs/schema-validation.md`

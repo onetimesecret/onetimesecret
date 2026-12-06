@@ -1,4 +1,4 @@
-// scripts/openapi/tests/test-parser.ts
+// tools/openapi/tests/test-parser.ts
 
 /**
  * Test Otto Routes Parser

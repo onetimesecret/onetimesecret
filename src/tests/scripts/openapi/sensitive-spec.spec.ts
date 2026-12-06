@@ -12,7 +12,7 @@ import {
   PARAM_VALUE_PATTERN,
   parseSensitiveSpec,
   pathToRegexPattern,
-} from '../../../../scripts/openapi/sensitive-spec';
+} from '../../../../tools/openapi/sensitive-spec';
 
 const ID20 = 'abcdefghijklmnopqrst';
 

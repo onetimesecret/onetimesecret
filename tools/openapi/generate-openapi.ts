@@ -1,6 +1,6 @@
 #!/usr/bin/env tsx
 
-// scripts/openapi/generate-openapi.ts
+// tools/openapi/generate-openapi.ts
 
 /**
  * Convention-Based OpenAPI 3.1 Generator
@@ -15,13 +15,13 @@
  * 4. Emits OpenAPI 3.1 JSON (uses JSON Schema 2020-12 natively)
  *
  * Usage:
- *   pnpm run openapi:generate                  # Generate spec
- *   pnpm run openapi:generate -- --dry-run     # Preview without writing
- *   pnpm run openapi:generate -- --verbose     # Show per-route details
- *   pnpm run openapi:generate -- --no-tags     # Omit OpenAPI tags from operations
- *   pnpm run openapi:generate -- --sort path   # Sort paths lexicographically
- *   pnpm run openapi:generate -- --sort method # Sort methods per REST convention
- *   pnpm run openapi:generate -- --sort path,method
+ *   bin/openapi generate                    # Generate spec
+ *   bin/openapi generate --dry-run          # Preview without writing
+ *   bin/openapi generate --verbose          # Show per-route details
+ *   bin/openapi generate --no-tags          # Omit OpenAPI tags from operations
+ *   bin/openapi generate --sort path        # Sort paths lexicographically
+ *   bin/openapi generate --sort method      # Sort methods per REST convention
+ *   bin/openapi generate --sort path,method
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';

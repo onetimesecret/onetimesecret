@@ -19,7 +19,7 @@ import {
 import {
   PARAM_VALUE_PATTERN,
   pathToRegexPattern,
-} from '../../../scripts/openapi/sensitive-spec';
+} from '../../../tools/openapi/sensitive-spec';
 
 // A representative 20-char lowercase identifier.
 const ID20 = 'abcdefghijklmnopqrst';

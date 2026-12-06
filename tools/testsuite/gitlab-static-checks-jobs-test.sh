@@ -262,11 +262,12 @@ assert_contains "bump-api-docs.yml's diff job names main and develop" \
 # --- steps --------------------------------------------------------------------
 
 protects "typescript-lint and i18n-validate run the steps of their GitHub jobs"
-assert_eq "typescript-lint script is ci.yml's two steps" \
+assert_eq "typescript-lint script is ci.yml's three steps" \
   "$(workflow_runs ci.yml typescript-lint)" "$(job_list "$FRONTEND_JOBS" typescript-lint script)"
 assert_eq "ci.yml's typescript-lint steps" "\
 pnpm type-check
-pnpm lint" "$(workflow_runs ci.yml typescript-lint)"
+pnpm lint
+bin/openapi test" "$(workflow_runs ci.yml typescript-lint)"
 assert_eq "typescript-lint installs Node and the node modules first" "\
 bin/ci toolchain
 bin/ci prepare pnpm" "$(job_list "$FRONTEND_JOBS" typescript-lint before_script)"
