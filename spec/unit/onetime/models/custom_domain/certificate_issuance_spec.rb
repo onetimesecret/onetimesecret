@@ -129,6 +129,20 @@ RSpec.describe Onetime::CustomDomain, 'certificate issuance', :datastore do
       expect(domain.certificate_issuance_failure).to be_nil
     end
 
+    # Regression (review of !5061): a certificate the probe already showed
+    # when the failure arrived must not clear it, even inside the allowance
+    # (issued by another web host shortly before, or by a CA that does not
+    # backdate notBefore).
+    it 'stays current when the probe still sees the certificate it saw at the failure' do
+      domain.vhost = probed(1_700_000_000 - 600)
+      domain.record_certificate_failure!(error: 'urn:ietf:params:acme:error:caa: CAA', at: 1_700_000_000)
+
+      expect(domain.certificate_issuance_failure).to include(reason: 'caa')
+
+      domain.vhost = probed(1_700_000_000 + 60)
+      expect(domain.certificate_issuance_failure).to be_nil
+    end
+
     # Regression (review of !5061): during a failing renewal the old
     # certificate is still valid and the probe keeps seeing it.
     it 'stays current for a failed renewal while the probe sees the old certificate' do

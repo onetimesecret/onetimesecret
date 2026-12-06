@@ -24,6 +24,8 @@ module Onetime
     #                time when it sent one, else when the app received it)
     #   error        the error Caddy reported, one line (see below)
     #   issuers      the issuers Caddy tried, as Caddy printed the list
+    #   seen_not_before  notBefore of the certificate the probe showed when
+    #                the failure was recorded (it cannot clear the failure)
     #   renewal      'true' when the failed attempt was a renewal
     #   failures     failed attempts since the last success
     #   obtained_at  epoch seconds of the last successful issuance
@@ -46,7 +48,7 @@ module Onetime
       # short; this only stops an odd error from growing the record.
       MAX_ERROR_LENGTH = 1_000
 
-      FAILURE_FIELDS = %w[failed_at error issuers renewal failures].freeze
+      FAILURE_FIELDS = %w[failed_at error issuers renewal failures seen_not_before].freeze
 
       # CAs may set notBefore somewhat before issuance (Let's Encrypt
       # backdates by an hour). A certificate whose notBefore is within this
@@ -67,7 +69,8 @@ module Onetime
       # Several web hosts can report on the same domain at once, so each
       # write compares and sets in one script rather than reading first.
       #
-      # KEYS[1] the hash; ARGV: at, error, issuers, renewal. A failure no
+      # KEYS[1] the hash; ARGV: at, error, issuers, renewal,
+      # seen_not_before. A failure no
       # newer than the last success is ignored. One older than the failure
       # already recorded only counts; it does not replace the newer one.
       RECORD_FAILURE_LUA = <<~LUA
@@ -77,7 +80,7 @@ module Onetime
         local current = tonumber(redis.call('HGET', KEYS[1], 'failed_at') or '0') or 0
         if at >= current then
           redis.call('HSET', KEYS[1], 'failed_at', ARGV[1], 'error', ARGV[2],
-                     'issuers', ARGV[3], 'renewal', ARGV[4])
+                     'issuers', ARGV[3], 'renewal', ARGV[4], 'seen_not_before', ARGV[5])
         end
         redis.call('HINCRBY', KEYS[1], 'failures', 1)
         return 1
@@ -112,6 +115,7 @@ module Onetime
             self.class.normalize_certificate_error(error),
             self.class.normalize_certificate_error(issuers),
             (renewal == true).to_s,
+            probed_not_before.to_s,
           ],
         )
         nil
@@ -155,7 +159,7 @@ module Onetime
         failed_at = data['failed_at'].to_i
         return nil unless failed_at.positive?
         return nil if data['obtained_at'].to_i >= failed_at
-        return nil if certificate_issued_since?(failed_at)
+        return nil if certificate_issued_since?(failed_at, data['seen_not_before'])
 
         failure = {
           failed_at: failed_at,
@@ -178,16 +182,29 @@ module Onetime
       private
 
       # Whether the stored probe result shows a valid certificate whose
-      # notBefore is after the given time (less NOT_BEFORE_ALLOWANCE).
-      # Reads the loaded vhost blob only.
-      def certificate_issued_since?(time)
-        blob = parse_vhost
-        return false unless blob.is_a?(Hash) && blob['has_ssl'] == true
+      # notBefore is after the given time (less NOT_BEFORE_ALLOWANCE) and
+      # that is not the certificate the probe already showed when the
+      # failure was recorded. Without that second check, a certificate
+      # issued less than the allowance before a failure (another web host,
+      # or a CA that does not backdate) would hide it. Reads the loaded
+      # vhost blob only.
+      def certificate_issued_since?(time, seen_not_before)
+        not_before = probed_not_before
+        return false if not_before.nil? || not_before == seen_not_before.to_s
 
-        not_before = Time.iso8601(blob['ssl_active_from'].to_s).to_i
-        not_before + NOT_BEFORE_ALLOWANCE > time
+        Time.iso8601(not_before).to_i + NOT_BEFORE_ALLOWANCE > time
       rescue ArgumentError
         false
+      end
+
+      # notBefore of the valid certificate the probe last saw, as stored
+      # (ISO 8601), or nil.
+      def probed_not_before
+        blob = parse_vhost
+        return nil unless blob.is_a?(Hash) && blob['has_ssl'] == true
+
+        value = blob['ssl_active_from'].to_s
+        value.empty? ? nil : value
       end
 
       module ClassMethods
