@@ -21,7 +21,7 @@ from. The header of each script says what it checks and why.
 |---|---|---|
 | `shell` | `scripts/check-shell-lint.sh` | GitLab `shell-lint`; GitHub `static-analysis.yml` |
 | `install-shell-tools` | `scripts/install-shell-lint-tools.sh` | GitLab `shell-lint` |
-| `version-pins` | `scripts/check-version-pins.sh` | GitLab `drift-guards`; GitHub `drift-guards.yml`, `validate-config.yml`, `build-and-publish-oci-images.yml`; `bin/setup --doctor` |
+| `version-pins` | `scripts/check-version-pins.sh` | GitLab `drift-guards`; GitHub `drift-guards.yml`, `validate-config.yml`, and `build-and-publish-oci-images.yml` (through the wrapper); `bin/setup --doctor` |
 | `ci-secrets` | `scripts/check-ci-secrets.sh` | GitLab `drift-guards`; GitHub `drift-guards.yml` |
 | `adr` | `scripts/adr-lint.rb` | the `adr-lint` pre-commit hook, so GitLab `hygiene` and GitHub `ci.yml` hygiene |
 
@@ -73,9 +73,10 @@ arguments:
 - `scripts/adr-lint.rb` runs `bin/lint adr`. ADR-036 names this path, and
   accepted ADR text is not edited.
 - `scripts/check-version-pins.sh` runs `bin/lint version-pins`.
-  `build-and-publish-oci-images.yml` on `main` checks out the branch named in
-  its `source_branch` input and runs this path there. It can go once `main`
-  calls `bin/lint version-pins`.
+  `build-and-publish-oci-images.yml` checks out the branch named in its
+  `source_branch` input and runs this path there, so it keeps working on
+  release branches cut before `tools/lint/` (such as `rel/0.26`). Both the
+  wrapper and that call can go once no such branch is built any more.
 
 ## Tests
 
