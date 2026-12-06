@@ -20,7 +20,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # This file is tools/locale/src/ots_locale/sh/<name>; the repository root is
 # five directories up.
 LOCALES_DIR="$(cd "$SCRIPT_DIR/../../../../.." && pwd)/locales"
-LOCALE_CLI="$(dirname "$LOCALES_DIR")/bin/locale"
+REPO_ROOT="$(dirname "$LOCALES_DIR")"
+LOCALE_CLI="$REPO_ROOT/bin/locale"
 CONTENT_DIR="$LOCALES_DIR/content"
 
 DRY_RUN=false
@@ -74,16 +75,17 @@ main() {
         # Get stats for commit message
         stats=$(get_stats "$locale")
 
-        # Check if there are actual changes
-        if ! git diff --quiet "$CONTENT_DIR/$locale" 2>/dev/null; then
+        # Check if there are actual changes. Git runs in the repository root,
+        # not the caller's directory, so this works from anywhere.
+        if ! git -C "$REPO_ROOT" diff --quiet -- "$CONTENT_DIR/$locale" 2>/dev/null; then
             echo "[$locale] Exported translations ($stats)"
 
             if [[ "$DRY_RUN" == "true" ]]; then
                 echo "  Would commit: Update $locale translations ($stats)"
             else
                 # Stage and commit
-                git add "$CONTENT_DIR/$locale"
-                git commit -m "Update $locale translations ($stats)"
+                git -C "$REPO_ROOT" add -- "$CONTENT_DIR/$locale"
+                git -C "$REPO_ROOT" commit -m "Update $locale translations ($stats)"
             fi
             ((exported++)) || true
         else
