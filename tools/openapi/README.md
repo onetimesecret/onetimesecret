@@ -9,8 +9,7 @@ scripts `openapi:generate` and `schemas:scan` call it too.
 
 ```bash
 bin/openapi --help                                # The commands
-bin/openapi generate                              # Generate all non-frozen specs
-bin/openapi generate --force                      # Include frozen specs (v1)
+bin/openapi generate                              # Generate all four specs (v1, v2, v3, internal)
 bin/openapi generate --target v3                  # Generate only v3 spec
 bin/openapi generate --target v2,v3               # Generate v2 and v3 specs
 bin/openapi generate --dry-run                    # Preview without writing
@@ -23,9 +22,9 @@ bin/openapi scan                                  # Scan Ruby SCHEMA constants, 
 bin/openapi test                                  # Run the tests in tests/ (see Tests)
 ```
 
-Today no target in `openapi.config.json` is marked frozen and the generator
-does not read `--force`, so a run without `--target` writes all four files,
-v1 included.
+No target in `openapi.config.json` is marked frozen, so a run without
+`--target` writes all four files, v1 included. The generator accepts `--force`
+and ignores it.
 
 `pnpm run openapi:generate -- <flags>` and `pnpm run schemas:scan` run the
 same commands. CI calls the npm script: `.github/workflows/bump-api-docs.yml`
@@ -121,7 +120,7 @@ The generator produces one self-contained OpenAPI 3.1 spec per API surface:
 
 ```
 generated/openapi/
-├── openapi.v1.json          # v1 routes (frozen — skipped unless --force)
+├── openapi.v1.json          # v1 routes (the v1 API is frozen; the spec is still generated)
 ├── openapi.v2.json          # v2 routes
 ├── openapi.v3.json          # v3 routes
 └── openapi.internal.json    # account + colonel + domains + organizations + invite
