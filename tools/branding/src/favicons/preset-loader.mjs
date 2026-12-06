@@ -1,6 +1,6 @@
-// scripts/branding/preset-loader.mjs
+// tools/branding/src/favicons/preset-loader.mjs
 //
-// Loads a named branding preset (scripts/branding/presets/<name>.mjs) and
+// Loads a named branding preset (presets/<name>.mjs beside this file) and
 // applies its MARK_* values as process.env *defaults*, so the shared generator
 // (generate-favicons.mjs) can produce that pack. Kept separate from the
 // generator so the validation logic is unit-testable (mark.test.mjs) without
@@ -47,7 +47,8 @@ export function validatePresetName(name) {
 }
 
 // Applies a preset's values as env defaults — an explicit env var always wins,
-// so `MARK_PRIMARY_COLOR=… pnpm run gen:favicons:maruhi` overrides the preset.
+// so `MARK_PRIMARY_COLOR=… bin/branding favicons --preset maruhi` overrides the
+// preset.
 // Returns { applied, skipped } for logging/tests. `env` and `importer` are
 // injectable so unit tests can exercise validation without the filesystem.
 export async function applyPreset(name, { env = process.env, importer } = {}) {
@@ -62,7 +63,7 @@ export async function applyPreset(name, { env = process.env, importer } = {}) {
     mod = await load(name);
   } catch (err) {
     throw new Error(
-      `Could not load preset '${name}' (expected scripts/branding/presets/${name}.mjs): ${err.message}`
+      `Could not load preset '${name}' (expected tools/branding/src/favicons/presets/${name}.mjs): ${err.message}`
     );
   }
 

@@ -228,7 +228,8 @@ jobs:
             frontend:
               - 'src/**'
               - 'public/**'
-              - 'scripts/branding/**'
+              - 'tools/branding/**'
+              - 'bin/branding'
               - 'package.json'
               - 'pnpm-lock.yaml'
               - 'vite.config.ts'
@@ -495,11 +496,15 @@ jobs:
         uses: ./.github/actions/setup-node-env
 
       # Guard against branding asset drift: the committed neutral favicon/icon
-      # text assets must match scripts/branding/mark.mjs (the single source of
-      # truth). Node-only, no sharp install required. See
-      # docs/customization/branding-favicon.md.
+      # text assets must match tools/branding/src/favicons/mark.mjs (the single
+      # source of truth). The generator's unit tests run first. Both are
+      # Node-only, no sharp install required. See
+      # docs/product/branding-favicon.md.
+      - name: Run branding generator tests
+        run: bin/branding test
+
       - name: Verify branding assets are in sync
-        run: pnpm run gen:favicons:check
+        run: bin/branding check
 
       - name: Build assets
         run: pnpm run build

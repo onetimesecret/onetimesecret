@@ -1,4 +1,4 @@
-// scripts/branding/generate-favicons.mjs
+// tools/branding/src/favicons/generate-favicons.mjs
 //
 // Favicon + mobile/social variety-pack generator.
 //
@@ -23,14 +23,13 @@
 //
 // USAGE
 // -----
-//   cd scripts/branding
-//   npm install          # installs the isolated sharp + png-to-ico deps
-//   npm run generate     # writes the neutral default pack into
-//                        # ../../public/branding/default and ../../src/assets/branding
+//   bin/branding favicons   # installs the locked sharp + png-to-ico deps, then
+//                           # writes the neutral default pack into
+//                           # public/branding/default and src/assets/branding
 //
-// This folder is intentionally isolated from the root pnpm workspace so the
+// This package is intentionally isolated from the root pnpm workspace so the
 // heavy native `sharp` dependency never enters the application bundle or the
-// project lockfile.
+// project lockfile; it has its own tools/branding/package-lock.json.
 //
 // CUSTOM PACKS
 // ------------
@@ -41,12 +40,12 @@
 //
 //   - One-off overrides: set MARK_* inline, e.g.
 //       MARK_PRIMARY_COLOR='#DC4A22' MARK_PATH='M32 2C…' \
-//         MARK_NATIVE_WIDTH=64 MARK_NATIVE_HEIGHT=64 pnpm run gen:favicons
+//         MARK_NATIVE_WIDTH=64 MARK_NATIVE_HEIGHT=64 bin/branding favicons
 //
-//   - A named bundle: drop the overrides in scripts/branding/presets/<name>.mjs
+//   - A named bundle: drop the overrides in presets/<name>.mjs beside this file
 //     (default-exporting a plain { MARK_*: value } object) and select it with
 //     `--preset <name>` (or MARK_PRESET=<name>). The OTS "maruhi" mark ships as
-//     one — see `pnpm run gen:favicons:maruhi`.
+//     one — see `bin/branding favicons --preset maruhi`.
 //
 // A neutral run writes to public/branding/default + src/assets/branding; a
 // custom/preset run would overwrite those committed neutral defaults, so point
@@ -56,15 +55,12 @@
 
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import sharp from 'sharp';
 import pngToIco from 'png-to-ico';
 
+import { REPO_ROOT } from '../paths.mjs';
 import { applyPreset } from './preset-loader.mjs';
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = resolve(__dirname, '..', '..');
 
 // A preset is a named bag of MARK_* overrides (presets/<name>.mjs, see
 // preset-loader.mjs). Select it with `--preset <name>` — shell-portable, so it
@@ -119,7 +115,7 @@ function brandManifestYaml(preset) {
   const esc = (s) => String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
   return (
     `# public/branding/${preset}/brand.yaml\n` +
-    `# Starter manifest written by scripts/branding/generate-favicons.mjs (preset: ${preset}).\n` +
+    `# Starter manifest written by tools/branding/src/favicons/generate-favicons.mjs (preset: ${preset}).\n` +
     `# Identity scalars for this pack, absorbed into OT.conf['brand'] at boot (#3774).\n` +
     `# Precedence: pack brand.yaml < operator \`brand:\` config < BRAND_* env.\n` +
     `# Add more identity keys (support_email, logo_url, …) by hand — regeneration preserves this file.\n` +

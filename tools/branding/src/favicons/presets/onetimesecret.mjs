@@ -1,4 +1,4 @@
-// scripts/branding/presets/onetimesecret.mjs
+// tools/branding/src/favicons/presets/onetimesecret.mjs
 //
 // Branding preset for the historical "Onetime Secret" mark — onetime-logo-v3:
 // the white "S" swoosh on a solid #DC4A22 tile. This was the repo's default
@@ -6,7 +6,7 @@
 // root-served pack for a generic blue keyhole. Regenerates that identity as a
 // runtime brand pack (public/branding/onetimesecret/, #3739).
 //
-//   pnpm run gen:favicons:onetimesecret     # or: --preset onetimesecret
+//   bin/branding favicons --preset onetimesecret   # or: pnpm run gen:favicons:onetimesecret
 //
 // Like every preset, this is a data-only bundle of MARK_* overrides for the
 // shared generator (generate-favicons.mjs) — NOT a second implementation. It

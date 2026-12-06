@@ -7,8 +7,9 @@
 # regenerate the company's historical marks). Demonstrates that an operator can
 # fully re-skin the product: name, mark, and palette, together as one pack.
 # The static assets in this directory are generated from the `vshare` preset
-# (scripts/branding/presets/vshare.mjs); the scalars below are the matching
-# identity values. Regenerate with `pnpm run gen:favicons:vshare`.
+# (tools/branding/src/favicons/presets/vshare.mjs); the scalars below are the
+# matching identity values. Regenerate with
+# `bin/branding favicons --preset vshare` (or `pnpm run gen:favicons:vshare`).
 #
 # Precedence (lowest to highest):
 #     built-in defaults  <  pack brand.yaml  <  operator `brand:` config  <  BRAND_* env

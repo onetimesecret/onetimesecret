@@ -1,4 +1,4 @@
-// scripts/branding/presets/linkdepot.mjs
+// tools/branding/src/favicons/presets/linkdepot.mjs
 //
 // Branding preset for "LinkDepot" — a second sample general-purpose brand
 // identity for the brand-pack system (alongside `vshare`), with a name/mark/
@@ -8,7 +8,7 @@
 // A chain-link mark on a teal tile — the link is the product's core object.
 // Run it with:
 //
-//   pnpm run gen:favicons:linkdepot          # = --preset linkdepot
+//   bin/branding favicons --preset linkdepot   # or: pnpm run gen:favicons:linkdepot
 //
 // Data-only bundle of MARK_* overrides for the shared generator — NOT a second
 // implementation. Writes to public/branding/linkdepot/ (a tracked sample pack)

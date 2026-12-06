@@ -71,19 +71,22 @@ as the authoring template. See `default/brand.yaml`.
 
 ## Generating a pack
 
-Packs are produced by the branding presets under `scripts/branding/presets/*.mjs`
-(company packs are never committed — regenerate on demand):
+Packs are produced by the branding presets under
+`tools/branding/src/favicons/presets/*.mjs` (company packs are never committed —
+regenerate on demand):
 
 ```bash
-pnpm run gen:favicons             # regenerate the neutral default/ pack (tracked)
-pnpm run gen:favicons:maruhi      # example preset → public/branding/maruhi/
-pnpm run gen:favicons:vshare      # sample general-purpose preset → public/branding/vshare/
-pnpm run gen:favicons:linkdepot   # sample general-purpose preset → public/branding/linkdepot/
+bin/branding favicons                      # regenerate the neutral default/ pack (tracked)
+bin/branding favicons --preset maruhi      # example preset → public/branding/maruhi/
+bin/branding favicons --preset vshare      # sample general-purpose preset → public/branding/vshare/
+bin/branding favicons --preset linkdepot   # sample general-purpose preset → public/branding/linkdepot/
 ```
+
+`pnpm run gen:favicons` and `pnpm run gen:favicons:<preset>` are aliases.
 
 A preset run also emits an active `brand.yaml` (colour + product name) into its
 pack; the neutral `default` keeps its value-free template. See
-[`scripts/branding/README.md`](../../scripts/branding/README.md).
+[`tools/branding/README.md`](../../tools/branding/README.md).
 
 ## Selecting a pack at runtime
 

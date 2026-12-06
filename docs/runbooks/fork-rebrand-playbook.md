@@ -49,11 +49,11 @@ Known gaps to watch for (record as memory / follow-up, don't block):
 git checkout -b integration/<version>-brandpack rel/<version>
 ```
 
-- Author `scripts/branding/presets/<name>.mjs` (copy `maruhi.mjs`): colors via
-  `MARK_*` vars, output to `public/branding/<name>/` and
+- Author `tools/branding/src/favicons/presets/<name>.mjs` (copy `maruhi.mjs`):
+  colors via `MARK_*` vars, output to `public/branding/<name>/` and
   `src/assets/branding/<name>/`. Wordmarks rarely work as favicon glyphs —
   keep a simple mark that reads at 16–32px.
-- Generate: `pnpm run gen:favicons -- --preset <name>`.
+- Generate: `bin/branding favicons --preset <name>`.
 - In `public/branding/<name>/`: `brand.yaml` (`primary_color`, `logo_url:
 "/brand-logo.svg"`, product name/support email if known), `brand-logo.svg`
   (the wordmark), the fork's real `favicon.ico` if it should carry over.
@@ -63,7 +63,7 @@ git checkout -b integration/<version>-brandpack rel/<version>
 
 ## 5. Verify
 
-- `pnpm run gen:favicons:check` — neutral defaults untouched.
+- `bin/branding check` — neutral defaults untouched.
 - `git diff rel/<version>..HEAD --stat` — only the pack, preset, and
   deployment commits.
 - `brand.yaml` keys ⊆ `BRAND_MANIFEST_KEYS` (`lib/onetime/config.rb`).

@@ -37,9 +37,11 @@ frontend-build:
   script:
     - bin/ci toolchain
     - bin/ci prepare pnpm
-    # The committed favicon and icon text assets must match
-    # scripts/branding/mark.mjs (docs/customization/branding-favicon.md).
-    - pnpm run gen:favicons:check
+    # The branding generator's unit tests, then the committed favicon and
+    # icon text assets must match tools/branding/src/favicons/mark.mjs
+    # (docs/product/branding-favicon.md). Node built-ins only, no install.
+    - bin/branding test
+    - bin/branding check
     - pnpm run build
   artifacts:
     expire_in: 1 day

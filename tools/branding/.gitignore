@@ -1,0 +1,3 @@
+node_modules/
+# Preview SVGs that `bin/branding globes` writes beside the generator.
+src/globes/out/

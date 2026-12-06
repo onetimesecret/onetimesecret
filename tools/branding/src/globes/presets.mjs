@@ -1,4 +1,4 @@
-// scripts/globes/presets.mjs
+// tools/branding/src/globes/presets.mjs
 //
 // One entry per committed globe icon. build.mjs renders each with makeGlobe()
 // and writes src/shared/components/icons/sprites/OtsSprites.vue.

@@ -1,11 +1,11 @@
-// scripts/branding/mark.test.mjs
+// tools/branding/tests/mark.test.mjs
 //
 // Dependency-free unit tests for the favicon generator's pure logic — the mark
 // builders (mark.mjs) and the preset loader's validation (preset-loader.mjs).
 // Uses only node:test + node:assert (no sharp), so it runs in CI without the
 // isolated generator deps:
 //
-//   node --test scripts/branding/        # or: pnpm run gen:favicons:test
+//   bin/branding test        # or: pnpm run gen:favicons:test
 //
 // These complement check.mjs (which guards committed output) by exercising the
 // branches that check.mjs can't reach: alternate env, presets, and bad input.
@@ -24,9 +24,13 @@ import {
   NATIVE_HEIGHT,
   KEYHOLE_PATH,
   PRIMARY_COLOUR,
-} from './mark.mjs';
+} from '../src/favicons/mark.mjs';
 
-import { applyPreset, validatePresetName, KNOWN_MARK_KEYS } from './preset-loader.mjs';
+import {
+  applyPreset,
+  validatePresetName,
+  KNOWN_MARK_KEYS,
+} from '../src/favicons/preset-loader.mjs';
 
 test('numEnv: unset / empty / non-numeric fall back to the default', () => {
   delete process.env.__MARK_TEST;
