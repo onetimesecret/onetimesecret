@@ -28,17 +28,23 @@ const STATUS_APPEARANCE = {
  * probe that sees a valid certificate afterwards (server side:
  * CustomDomain::CertificateIssuance).
  *
- * `isCertificateFailed`: waiting for the first certificate, and the last
- * attempt to get one failed. Unlike plain waiting, this usually needs the
- * customer (a CAA record, DNS pointing elsewhere) or support (CA rate limits).
+ * `isCertificateFailed`: verified, no certificate seen yet (the probe says
+ * PENDING_SSL, or has not written a blob yet), and the last attempt to get
+ * one failed. The event can arrive before the first probe does. Unlike
+ * plain waiting, this usually needs the customer (a CAA record, DNS pointing
+ * elsewhere) or support (CA rate limits).
  */
 function useCertificateFailure(
   domain: MaybeRefOrGetter<CustomDomain | null>,
-  isAwaitingCertificate: Ref<boolean>
+  isVerified: Ref<boolean>,
+  isPendingSsl: Ref<boolean>
 ) {
   const certificateFailure = computed(() => toValue(domain)?.certificate_issuance_failure ?? null);
   const isCertificateFailed = computed(
-    () => isAwaitingCertificate.value && certificateFailure.value !== null
+    () =>
+      isVerified.value &&
+      (isPendingSsl.value || !toValue(domain)?.vhost?.status) &&
+      certificateFailure.value !== null
   );
   return { certificateFailure, isCertificateFailed };
 }
@@ -77,7 +83,7 @@ export function useDomainStatus(domain: MaybeRefOrGetter<CustomDomain | null>) {
    * serves for the name. Not an error and nothing for the customer to do.
    */
   const isAwaitingCertificate = computed(() => isPendingSsl.value && isVerified.value);
-  const certificate = useCertificateFailure(domain, isAwaitingCertificate);
+  const certificate = useCertificateFailure(domain, isVerified, isPendingSsl);
 
   /**
    * The name resolves here per the blob (active or certificate pending), or
@@ -102,7 +108,8 @@ export function useDomainStatus(domain: MaybeRefOrGetter<CustomDomain | null>) {
       !hasActiveBlobStatus.value &&
       !isWarning.value &&
       !isPendingSsl.value &&
-      !needsOwnershipCheck.value
+      !needsOwnershipCheck.value &&
+      !certificate.isCertificateFailed.value
   );
 
   /**

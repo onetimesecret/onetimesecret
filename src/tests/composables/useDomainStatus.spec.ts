@@ -362,6 +362,39 @@ describe('useDomainStatus', () => {
         expect(status.displayStatus.value).toBe('Active');
         expect(status.certificateFailure.value).toMatchObject({ renewal: true });
       });
+
+      // The event can arrive before the first probe writes a status blob.
+      it('reads "Certificate failed" before the first probe, not "Inactive"', () => {
+        const status = useDomainStatus(
+          ref(
+            createMockDomain({
+              verified: true,
+              vhost: null,
+              certificate_issuance_failure: failure,
+            })
+          )
+        );
+
+        expect(status.isCertificateFailed.value).toBe(true);
+        expect(status.isError.value).toBe(false);
+        expect(status.displayStatus.value).toBe('Certificate failed');
+        expect(status.statusIcon.value).toBe('alert-circle');
+      });
+
+      it('leaves a DNS-incorrect domain as it is', () => {
+        const status = useDomainStatus(
+          ref(
+            createMockDomain({
+              verified: true,
+              vhost: { status: 'DNS_INCORRECT', last_monitored_unix: MOCK_DATE },
+              certificate_issuance_failure: failure,
+            })
+          )
+        );
+
+        expect(status.isCertificateFailed.value).toBe(false);
+        expect(status.displayStatus.value).toBe('DNS Incorrect');
+      });
     });
 
     describe('domain whose TXT check has not passed', () => {
