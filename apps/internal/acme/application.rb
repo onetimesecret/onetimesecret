@@ -26,6 +26,8 @@
 #   401 - Unauthorized (not a direct local call - security violation)
 #   403 - Forbidden (domain not verified or not found)
 #
+# POST /events records certificate events Caddy reports; see EventsHandler.
+#
 
 require 'otto'
 require 'onetime/application'
@@ -57,6 +59,99 @@ module Internal
         res['content-type'] = 'text/plain'
         res.body            = [allowed ? 'OK' : 'Forbidden']
       end
+    end
+
+    # Handler for certificate events forwarded from Caddy.
+    #
+    # Caddy emits `cert_failed` when an issuance or renewal attempt fails and
+    # `cert_obtained` when one succeeds. The web hosts' Caddy forwards both
+    # here as a form POST (README, "Certificate events"), and the handler
+    # records them on the domain (CustomDomain::CertificateIssuance), where
+    # the dashboard and the colonel console read them. Behind the same
+    # LocalhostOnly gate as the permission endpoint.
+    #
+    # Parameters: event, domain ({event.data.identifier}), error
+    # ({event.data.error}), issuers ({event.data.issuers}), renewal
+    # ({event.data.renewal}), at ({event.time_unix}, milliseconds).
+    #
+    # Response codes:
+    #   204 - recorded, or ignored because the name is not a custom domain
+    #         (Caddy also reports the install's own site names; answering
+    #         them with an error would make Caddy log every renewal of
+    #         those as a failed handler)
+    #   400 - missing domain, or an event other than the two above
+    #   500 - the datastore failed; the event is lost
+    class EventsHandler
+      EVENTS = %w[cert_failed cert_obtained].freeze
+
+      # How far Caddy's event time may lie from the app's clock before the
+      # app's own clock is used instead, in milliseconds.
+      MAX_EVENT_AGE  = 86_400_000
+      MAX_CLOCK_SKEW = 300_000
+
+      def self.call(req, res)
+        event  = req.params['event'].to_s
+        domain = req.params['domain'].to_s.strip
+
+        unless EVENTS.include?(event) && !domain.empty?
+          OT.ld "[Internal::ACME] Ignored certificate event #{event.inspect} for #{domain.inspect}"
+          return respond(res, 400, 'Bad Request - event and domain required')
+        end
+
+        # record_for_display_domain, not load_by_display_domain: the latter
+        # answers nil on a datastore error, which would read as "not a
+        # custom domain" and drop the event without a trace.
+        custom_domain = Onetime::CustomDomain.record_for_display_domain(domain)
+        if custom_domain.nil?
+          OT.ld "[Internal::ACME] Certificate event #{event} for #{domain.inspect}: not a custom domain"
+          return respond(res, 204, nil)
+        end
+
+        record(custom_domain, event, req.params)
+        respond(res, 204, nil)
+      rescue StandardError => ex
+        OT.le "[Internal::ACME] Error recording certificate event for #{domain.inspect}: #{ex.class}: #{ex.message}"
+        respond(res, 500, 'Internal Server Error')
+      end
+
+      def self.record(custom_domain, event, params)
+        renewal = params['renewal'].to_s == 'true'
+        at_ms   = event_time(params['at'])
+        if event == 'cert_failed'
+          error = Onetime::CustomDomain.normalize_certificate_error(params['error'])
+          custom_domain.record_certificate_failure!(
+            error: error, renewal: renewal, issuers: params['issuers'], at_ms: at_ms,
+          )
+          OT.le "[Internal::ACME] Certificate #{renewal ? 'renewal' : 'issuance'} failed for " \
+                "#{custom_domain.display_domain} (issuers #{params['issuers']}): #{error}"
+        else
+          custom_domain.record_certificate_obtained!(at_ms: at_ms)
+          OT.info "[Internal::ACME] Certificate #{renewal ? 'renewed' : 'obtained'} for #{custom_domain.display_domain}"
+        end
+      end
+
+      # Caddy's event time in epoch milliseconds when it is plausible, else
+      # now. Kept to the millisecond: events from different web hosts within
+      # one second must still order. Using it keeps a late-delivered event
+      # from overriding a newer one.
+      def self.event_time(millis)
+        now = (Familia.now.to_f * 1000).to_i
+        return now unless millis.to_s.match?(/\A\d{1,16}\z/)
+
+        at = millis.to_i
+        at.between?(now - MAX_EVENT_AGE, now + MAX_CLOCK_SKEW) ? at : now
+      end
+
+      def self.respond(res, status, text)
+        res.status = status
+        if text
+          res['content-type'] = 'text/plain'
+          res.body            = [text]
+        else
+          res.body = []
+        end
+      end
+      private_class_method :record, :event_time, :respond
     end
 
     # Middleware that admits only a direct local call.

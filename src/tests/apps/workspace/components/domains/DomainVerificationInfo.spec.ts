@@ -164,6 +164,20 @@ describe('DomainVerificationInfo', () => {
       expect(result.classes).not.toContain('text-rose-600');
     });
 
+    it('verified domain whose certificate issuance failed', () => {
+      const result = icon(
+        createDomain({
+          verified: true,
+          vhost: { status: 'PENDING_SSL', last_monitored_unix: MONITORED },
+          certificate_issuance_failure: { failed_at: 1700000000, reason: 'caa', renewal: false, failures: 1 },
+        })
+      );
+
+      expect(result.name).toBe('alert-circle');
+      expect(result.tooltip).toBe('web.domains.status_tooltip_certificate_failed');
+      expect(result.classes).toContain('text-rose-600');
+    });
+
     it('resolving domain whose TXT check has not passed asks for verification', () => {
       const result = icon(
         createDomain({
@@ -203,6 +217,54 @@ describe('DomainVerificationInfo', () => {
       expect(result.name).toBe('alert-circle');
       expect(result.tooltip).toBe('web.domains.status_tooltip_not_verified');
       expect(result.classes).toContain('text-amber-500');
+    });
+  });
+
+  // Caddy's cert_failed event, recorded as certificate_issuance_failure.
+  describe('certificate failure notice', () => {
+    const failure = {
+      failed_at: 1700000000,
+      reason: 'caa',
+      renewal: false,
+      failures: 2,
+    };
+
+    it('shows the reason category for a failed issuance, not raw error text', () => {
+      const wrapper = mountInfo(
+        createDomain({
+          vhost: { status: 'PENDING_SSL', last_monitored_unix: MONITORED },
+          certificate_issuance_failure: failure,
+        })
+      );
+
+      const notice = wrapper.find('[data-testid="certificate-failure"]');
+      expect(notice.exists()).toBe(true);
+      expect(notice.text()).toContain('web.domains.certificate_issuance_failed');
+      expect(wrapper.find('[data-testid="certificate-failure-reason"]').text()).toBe(
+        'web.domains.certificate_failure_reason.caa'
+      );
+    });
+
+    it('names a failed renewal as such', () => {
+      const wrapper = mountInfo(
+        createDomain({ certificate_issuance_failure: { ...failure, renewal: true } })
+      );
+
+      expect(wrapper.find('[data-testid="certificate-failure"]').text()).toContain(
+        'web.domains.certificate_renewal_failed'
+      );
+    });
+
+    it('shows nothing when there is no current failure', () => {
+      const wrapper = mountInfo(createDomain({ certificate_issuance_failure: null }));
+
+      expect(wrapper.find('[data-testid="certificate-failure"]').exists()).toBe(false);
+    });
+
+    it('shows the failure even before the first status probe', () => {
+      const wrapper = mountInfo(createDomain({ vhost: null, certificate_issuance_failure: failure }));
+
+      expect(wrapper.find('[data-testid="certificate-failure"]').exists()).toBe(true);
     });
   });
 });

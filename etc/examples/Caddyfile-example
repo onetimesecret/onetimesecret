@@ -83,6 +83,16 @@
 	#on_demand_tls {
 	#  permission http http://127.0.0.1:3000/api/internal/acme/ask
 	#}
+
+	# Report certificate failures and successes to the app, which shows
+	# them on the domain page (POST /api/internal/acme/events). Needs the
+	# events.handlers.ots_cert_report handler module, which stock Caddy
+	# lacks and without which this block is an error.
+	# See apps/internal/acme/README.md.
+	#events {
+	#  on cert_failed ots_cert_report http://127.0.0.1:3000/api/internal/acme/events
+	#  on cert_obtained ots_cert_report http://127.0.0.1:3000/api/internal/acme/events
+	#}
 }
 # Strip the whole query rather than selected names: malformed, encoded and
 # duplicate query keys must not expose SAML assertions or transport handles.

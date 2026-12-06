@@ -183,7 +183,7 @@
     </h2>
 
     <DomainVerificationInfo
-      v-if="domain && domain.vhost?.last_monitored_unix"
+      v-if="domain && (domain.vhost?.last_monitored_unix || domain.certificate_issuance_failure)"
       :domain="domain"
       mode="table" />
     <p

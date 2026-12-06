@@ -28,6 +28,7 @@ export const CUSTOM_DOMAIN_SAFE_DUMP_FIELDS = [
   'icon',
   'status',
   'vhost',
+  'certificate_issuance_failure',
   'ownership_verified',
   'verified',
   'created',

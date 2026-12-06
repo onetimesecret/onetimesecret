@@ -137,6 +137,7 @@ module Onetime
         owns_vhost      = owns_vhost?(custom_domain)
         cleanup_pending = approximated_cleanup_pending?(custom_domain) || !owns_vhost
 
+        note_certificate_seen(custom_domain, result)
         unless result.is_resolving.nil?
           status[:data] = vhost_data(
             custom_domain,
@@ -153,6 +154,21 @@ module Onetime
               "#{ex.class}: #{ex.message}"
         { ready: false, has_ssl: nil, is_resolving: nil, message: "Error: #{ex.message}" }
       end
+
+      # A valid certificate newer than a recorded issuance failure is the
+      # recovery whose cert_obtained event may have been lost; record it
+      # (CertificateIssuance#note_certificate_seen!) so it outlives this
+      # probe result. Never fails the status check.
+      def note_certificate_seen(custom_domain, result)
+        not_before = result.certificate&.not_before
+        return unless result.has_ssl == true && not_before
+
+        custom_domain.note_certificate_seen!(not_before)
+      rescue StandardError => ex
+        OT.le "[CaddyOnDemandStrategy] Could not note certificate for #{custom_domain.display_domain}: " \
+              "#{ex.class}: #{ex.message}"
+      end
+      private :note_certificate_seen
 
       # No-op for Caddy - certificate lifecycle managed by Caddy.
       #

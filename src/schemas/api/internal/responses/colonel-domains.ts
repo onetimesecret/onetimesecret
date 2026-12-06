@@ -20,6 +20,7 @@
  */
 
 import { createApiResponseSchema } from '@/schemas/api/base';
+import { certificateIssuanceFailureDetailCanonical } from '@/schemas/contracts/custom-domain';
 import { transforms } from '@/schemas/transforms';
 import { z } from 'zod';
 
@@ -119,6 +120,9 @@ export const colonelDomainDetailRecordSchema = z.object({
   // domain's own (ADR-015) and not the install's.
   validation_strategy: z.string().nullable().optional(),
   validation_strategy_overridden: z.boolean().nullable().optional(),
+  // The last certificate issuance failure Caddy reported, while current,
+  // with the raw error (colonel only).
+  certificate_issuance_failure: certificateIssuanceFailureDetailCanonical.nullable().optional(),
   // DNS ownership-validation record the operator must publish.
   txt_validation_host: z.string().nullable().optional(),
   txt_validation_value: z.string().nullable().optional(),
