@@ -46,8 +46,9 @@ frontend-build:
     paths:
       - public/web/dist/
 
-# `pnpm type-check` and `pnpm lint`, the two steps of GitHub's typescript-lint
-# job. It needs Node and the node modules: no gems, no services. The Ruby
+# `pnpm type-check`, `pnpm lint` and `bin/openapi test`, the three steps of
+# GitHub's typescript-lint job. It needs Node and the node modules: no gems, no
+# services. The Ruby
 # image is here because bin/ci toolchain installs Node into it, as in
 # frontend-build.
 typescript-lint:
@@ -68,6 +69,7 @@ typescript-lint:
   script:
     - pnpm type-check
     - pnpm lint
+    - bin/openapi test
 
 # The locale checks of GitHub's i18n-validate job, in its order. The variable
 # audit reports and never fails the job (bin/ci i18n-audit). The other two

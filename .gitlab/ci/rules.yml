@@ -70,6 +70,8 @@
     - vite.config.ts
     - vitest.config.ts
     - vitest.smoke.config.ts
+    - tools/openapi/**/*
+    - bin/openapi
     - eslint.config.ts
     - .eslintrc*
     - .nvmrc
