@@ -456,6 +456,21 @@ describe('DomainVerify', () => {
       expect(wrapper.find('[data-testid="dns-widget"]').exists()).toBe(false);
     });
 
+    // The failed badge links here, and a certificate failure can be
+    // reported before the first status check has run.
+    it('shows DomainVerificationInfo for a certificate failure before the first check', async () => {
+      mockDomain.value = createMockDomain({
+        verified: true,
+        vhost: null,
+        certificate_issuance_failure: { failed_at: 1704067200, reason: 'caa', renewal: false, failures: 2 },
+      });
+      mockDetails.value = { cluster: createMockCluster() };
+
+      const wrapper = await mountComponent();
+
+      expect(wrapper.find('[data-testid="domain-verification-info"]').exists()).toBe(true);
+    });
+
     it('shows loading message when domain is null', async () => {
       mockDomain.value = null;
       mockDetails.value = null;
