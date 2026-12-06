@@ -16,7 +16,7 @@ docker/
 
 Dockerfile                 App stages only: dependencies, frontend-dependencies → build → final-s6 / final
 `.oci-build.json            Repo-side Gitolite build contract (base + variant declarations)
-`build-and-deploy.py`      External Gitolite post-receive hook (not in this repository)
+`build-and-deploy.py`      Gitolite post-receive hook; reference copy in scripts/, deployed on the build server
 ```
 
 ## Build Graph
@@ -73,10 +73,11 @@ Tag logic is computed in a shell step as `EXTRA_TAGS` (comma-separated), passed 
 
 ### Path 2: Gitolite Build Server (Podman)
 
-`build-and-deploy.py` is deployment infrastructure and is not tracked in this
-repository. This document records the contract it consumes from
-`.oci-build.json`; operators changing hook behavior must use their build
-server's deployment source and configuration.
+`build-and-deploy.py` is deployment infrastructure that runs on the build
+server. A reference copy is kept at `scripts/build-and-deploy.py`; the copy
+deployed on the build server is the one that runs, so operators changing hook
+behavior must use the build server's deployment source and configuration.
+This document records the contract the hook consumes from `.oci-build.json`.
 
 ```
 git push build main
@@ -196,9 +197,9 @@ When present, these override the corresponding `.oci-build.json` fields. When ab
 
 ### External `build-and-deploy.py` integration
 
-The following helper is a contract for the external Gitolite hook, not code
-that can be edited or run from this repository. The hook reads gitolite options
-from the bare repo's git config:
+The following helper is part of the contract for the Gitolite hook. Editing
+the reference copy in `scripts/` does not change the hook the build server
+runs. The hook reads gitolite options from the bare repo's git config:
 
 ```python
 def _gitolite_option(repo: Repo, key: str) -> str | None:
