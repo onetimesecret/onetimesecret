@@ -93,12 +93,17 @@ logship:
     - bin/logship --help
     - bin/testsuite logship -q
 
-bundler-audit:
+# The Ruby jobs share one image literal, so the .ruby-version guard
+# (bin/lint version-pins reads the first `image: ruby:` here) covers both.
+.lint-ruby:
   stage: lint
   image: ruby:3.4.13-trixie@sha256:2cfc090f052933db5abcde345187115dde23f3a44f9620a0e7482cb33ecd9834
   tags: [saas-linux-small-amd64]
   needs: []
   timeout: 10m
+
+bundler-audit:
+  extends: .lint-ruby
   rules:
     - !reference [.rules, unscheduled]
   variables:
@@ -107,25 +112,26 @@ bundler-audit:
     BUNDLER_AUDIT_VERSION: '0.9.3'
   before_script:
     - gem install bundler-audit -v "${BUNDLER_AUDIT_VERSION}" --no-document
+  # tools/datacheck/ locks its own gems (ADR-042), apart from the root
+  # bundle. Both lockfiles are checked even when the first check fails, so a
+  # root advisory cannot hide one in the package.
   script:
-    - bundle-audit check --update
-    # tools/datacheck/ locks its own gems (ADR-042), apart from the root bundle.
-    - bundle-audit check tools/datacheck
+    - status=0
+    - bundle-audit check --update || status=$?
+    - bundle-audit check tools/datacheck || status=$?
+    - exit "$status"
 
 # The Redis integrity checks' suite (tools/datacheck/) through its scrubbed
 # runner. The suite starts its own redis-server on loopback, so the job
-# installs one; the Ruby image matches bundler-audit's.
+# installs one.
 datacheck:
-  stage: lint
-  image: ruby:3.4.13-trixie@sha256:2cfc090f052933db5abcde345187115dde23f3a44f9620a0e7482cb33ecd9834
-  tags: [saas-linux-small-amd64]
-  needs: []
-  timeout: 10m
+  extends: .lint-ruby
   rules:
     - !reference [.rules, not-weekly]
     - !reference [.rules, not-nightly]
     - changes:
         - bin/datacheck
+        - bin/testsuite
         - tools/datacheck/**/*
         - tools/testsuite/testsuite.sh
         - .gitlab/ci/lint.yml

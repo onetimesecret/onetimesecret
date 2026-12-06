@@ -107,8 +107,9 @@ bin/testsuite datacheck -n /json/  # minitest arguments pass through
 `bin/testsuite datacheck` runs `test/run.sh`, which clears the caller's
 environment the way `tests/lanes/run` does for the application suites
 ([AGENTS.md](../../AGENTS.md#running-tests)). It keeps `PATH`, `HOME`, `CI`,
-`TMPDIR`, the locale and the variables that locate Ruby and its gems, then runs
-the suite under this package's locked bundle. Do not run `test/run.rb`
+`TMPDIR`, the variables that locate Ruby and its gems, and the proxy and CA
+settings, pins the locale to `C.UTF-8`, then runs the suite under this
+package's locked bundle. Do not run `test/run.rb`
 directly.
 
 The suite needs `redis-server` (or `valkey-server`) on `PATH`. It starts its
