@@ -19,7 +19,8 @@ The container's s6 service definitions are in `docker/s6/`.
 
 - `build-and-deploy.py` - Gitolite post-receive hook that builds and pushes
   OCI images with Podman for repositories with a `.oci-build.json` at their
-  root, such as this one. It runs on the build server, not in CI.
+  root, such as this one. This is a reference copy: the build server runs its
+  own deployed copy, as `docs/architecture/build-architecture.md` describes.
 
 ## Tool packages
 
