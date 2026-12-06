@@ -919,7 +919,8 @@ RSpec.describe Onetime::DomainValidation::CaddyOnDemandStrategy do
            validation_record: '_onetime-challenge-abc123.example.com',
            verified: verified,
            verified_confirmed_at: verified_confirmed_at,
-           parse_vhost: stored_vhost)
+           parse_vhost: stored_vhost,
+           note_certificate_seen!: false)
   end
   let(:stored_vhost) { {} }
   let(:verified) { false }
@@ -1145,6 +1146,21 @@ RSpec.describe Onetime::DomainValidation::CaddyOnDemandStrategy do
         )
         expect(result[:data]['last_monitored_unix']).to be_a(Integer)
         expect { result[:data].to_json }.not_to raise_error
+      end
+
+      # A lost cert_obtained event: the probe records the recovery
+      # (CustomDomain::CertificateIssuance#note_certificate_seen!).
+      it 'tells the domain which certificate it saw' do
+        result
+        expect(custom_domain).to have_received(:note_certificate_seen!).with(Time.utc(2026, 9, 1))
+      end
+
+      it 'still reports the status when noting the certificate fails' do
+        allow(custom_domain).to receive(:note_certificate_seen!).and_raise(Redis::CannotConnectError)
+        allow(OT).to receive(:le)
+
+        expect(result).to include(ready: true, has_ssl: true)
+        expect(OT).to have_received(:le).with(/Could not note certificate for example.com/)
       end
 
       it 'dates the certificate observation to this check and makes no inconclusive mark' do

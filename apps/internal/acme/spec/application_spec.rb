@@ -626,10 +626,10 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
     end
 
     context 'with cert_failed' do
-      it 'records the failure with the error, issuers and Caddy\'s event time and returns 204' do
+      it 'records the failure with the error, issuers and Caddy\'s event time to the millisecond and returns 204' do
         expect(custom_domain).to receive(:record_certificate_failure!).with(
           error: 'urn:ietf:params:acme:error:caa: CAA record forbids issuance', renewal: false,
-          issuers: '[acme-v02.api.letsencrypt.org-directory acme.zerossl.com-v2-DV90]', at: now - 5,
+          issuers: '[acme-v02.api.letsencrypt.org-directory acme.zerossl.com-v2-DV90]', at_ms: ((now - 5) * 1000) + 123,
         )
 
         post '/events', event: 'cert_failed', domain: 'shop.example.com',
@@ -664,7 +664,7 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
         'in the future' => ((1_800_000_000 + 3_600) * 1000).to_s,
       }.each do |label, at|
         it "uses the app's clock when the event time is #{label}" do
-          expect(custom_domain).to receive(:record_certificate_failure!).with(hash_including(at: now))
+          expect(custom_domain).to receive(:record_certificate_failure!).with(hash_including(at_ms: now * 1000))
 
           post '/events', { event: 'cert_failed', domain: 'shop.example.com', error: 'timeout', at: at }.compact
 
@@ -675,7 +675,7 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
 
     context 'with cert_obtained' do
       it 'records the success and returns 204' do
-        expect(custom_domain).to receive(:record_certificate_obtained!).with(at: now)
+        expect(custom_domain).to receive(:record_certificate_obtained!).with(at_ms: now * 1000)
 
         post '/events', event: 'cert_obtained', domain: 'shop.example.com', renewal: 'false'
 

@@ -162,6 +162,7 @@ module Onetime
     hashkey :icon
     # What Caddy last reported about certificate issuance (CertificateIssuance).
     hashkey :certificate_issuance
+    sorted_set :certificate_failure_attempts
 
     # Legacy JSON blob. Read-only; consumed by the migrate_incoming_secrets_to_config
     # chore that copies entries into the IncomingConfig Familia model. The field
@@ -1306,23 +1307,6 @@ module Onetime
           )
         end
 
-        # Certificate events recorded while the record was an orphan are not
-        # the new owner's. Only when this claim assigned the record: a repeat
-        # claim by the organization that already owns it (watch_and_assign_orphan
-        # returns the record) keeps that organization's events. A transfer
-        # between organizations keeps them too: the domain and its
-        # certificate are the same, and so is the failure. Kept out of the
-        # claim's MULTI: it is a separate hash, and losing the clear only
-        # leaves an old failure visible until the next event or probe.
-        unless result.equal?(existing)
-          begin
-            existing.clear_certificate_issuance!
-          rescue StandardError => ex
-            OT.le "[CustomDomain.claim_orphaned_domain] Could not clear certificate events for " \
-                  "#{existing.display_domain}: #{ex.message}"
-          end
-        end
-
         existing
       end
 
@@ -1365,6 +1349,12 @@ module Onetime
               existing.org_id  = org_id
               existing.updated = OT.now.to_i
               existing.reset_verification_for_adoption
+              # Certificate events recorded while the record was an orphan
+              # are not the new owner's. Queued in this MULTI, so an event
+              # recorded after the claim is kept and a failed clear fails
+              # the claim. Only here: a repeat claim by the owning
+              # organization returns above and keeps its events.
+              existing.clear_certificate_issuance!
               existing.add_to_organization_domains(org) if org
 
               # Update owners hash (Location E) to reflect new org ownership

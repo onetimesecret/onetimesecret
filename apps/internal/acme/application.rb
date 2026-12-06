@@ -85,9 +85,9 @@ module Internal
       EVENTS = %w[cert_failed cert_obtained].freeze
 
       # How far Caddy's event time may lie from the app's clock before the
-      # app's own clock is used instead.
-      MAX_EVENT_AGE  = 86_400
-      MAX_CLOCK_SKEW = 300
+      # app's own clock is used instead, in milliseconds.
+      MAX_EVENT_AGE  = 86_400_000
+      MAX_CLOCK_SKEW = 300_000
 
       def self.call(req, res)
         event  = req.params['event'].to_s
@@ -116,27 +116,29 @@ module Internal
 
       def self.record(custom_domain, event, params)
         renewal = params['renewal'].to_s == 'true'
-        at      = event_time(params['at'])
+        at_ms   = event_time(params['at'])
         if event == 'cert_failed'
           error = Onetime::CustomDomain.normalize_certificate_error(params['error'])
           custom_domain.record_certificate_failure!(
-            error: error, renewal: renewal, issuers: params['issuers'], at: at,
+            error: error, renewal: renewal, issuers: params['issuers'], at_ms: at_ms,
           )
           OT.le "[Internal::ACME] Certificate #{renewal ? 'renewal' : 'issuance'} failed for " \
                 "#{custom_domain.display_domain} (issuers #{params['issuers']}): #{error}"
         else
-          custom_domain.record_certificate_obtained!(at: at)
+          custom_domain.record_certificate_obtained!(at_ms: at_ms)
           OT.info "[Internal::ACME] Certificate #{renewal ? 'renewed' : 'obtained'} for #{custom_domain.display_domain}"
         end
       end
 
-      # Caddy's event time in epoch seconds when it is plausible, else now.
-      # Using it keeps a late-delivered event from overriding a newer one.
+      # Caddy's event time in epoch milliseconds when it is plausible, else
+      # now. Kept to the millisecond: events from different web hosts within
+      # one second must still order. Using it keeps a late-delivered event
+      # from overriding a newer one.
       def self.event_time(millis)
-        now = Familia.now.to_i
+        now = (Familia.now.to_f * 1000).to_i
         return now unless millis.to_s.match?(/\A\d{1,16}\z/)
 
-        at = millis.to_i / 1000
+        at = millis.to_i
         at.between?(now - MAX_EVENT_AGE, now + MAX_CLOCK_SKEW) ? at : now
       end
 

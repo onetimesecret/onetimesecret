@@ -68,7 +68,7 @@ Form-encoded body:
 | 401 | Not a direct local call (same gate as `/ask`) |
 | 500 | The datastore failed; the event is lost |
 
-A failure stays on the domain until Caddy reports a later success, or until the TLS probe sees a certificate whose notBefore is after the failure (less an hour for CAs that backdate). A failed renewal therefore stays visible while the old certificate is still being served. It is not stored in the domain hash itself, so a verification run that saves a copy it loaded earlier cannot erase it.
+A failure stays on the domain until Caddy reports a later success, or until the TLS probe sees a new certificate (not the one it showed when the failure arrived) whose notBefore is after the failure, less an hour for CAs that backdate; the probe then records that recovery, so a later failed handshake does not bring the failure back. A failed renewal stays visible while the old certificate is still being served. Events are ordered by Caddy's time to the millisecond, a redelivered event counts once, and the attempt count covers only attempts after the last success. The record is kept in its own keys, not the domain hash, so a verification run that saves a copy it loaded earlier cannot erase it, and an event that arrives after the domain was deleted writes nothing.
 
 ## Security
 

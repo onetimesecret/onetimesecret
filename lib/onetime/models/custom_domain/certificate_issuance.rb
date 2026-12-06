@@ -2,6 +2,8 @@
 #
 # frozen_string_literal: true
 
+require 'digest'
+
 module Onetime
   class CustomDomain < Familia::Horreum
     # What Caddy last reported about certificate issuance for this domain.
@@ -13,30 +15,45 @@ module Onetime
     # probe, which says that a name has no certificate but not why, and
     # reaches each domain only every few hours.
     #
-    # The record lives in its own hash (the `certificate_issuance` hashkey),
-    # not in fields of the domain hash. A full #save writes every field of
-    # the copy in hand, and verification and the scheduled refresh hold a
-    # copy for seconds before saving; an event that lands in between would
-    # be undone. Familia deletes the hash with the record (destroy!).
+    # Two keys of their own, not fields of the domain hash: a full #save
+    # writes every field of the copy in hand, and verification and the
+    # scheduled refresh hold a copy for seconds before saving, so an event
+    # landing in between would be undone. Familia deletes both with the
+    # record (destroy!).
     #
-    # Fields, all strings in the hash:
-    #   failed_at    epoch seconds of the last failed attempt (Caddy's event
-    #                time when it sent one, else when the app received it)
-    #   error        the error Caddy reported, one line (see below)
-    #   issuers      the issuers Caddy tried, as Caddy printed the list
-    #   seen_not_before  notBefore of the certificate the probe showed when
-    #                the failure was recorded (it cannot clear the failure)
-    #   renewal      'true' when the failed attempt was a renewal
-    #   failures     failed attempts since the last success
-    #   obtained_at  epoch seconds of the last successful issuance
+    # `certificate_issuance` (hash, plain strings):
+    #   failed_at        event time of the last failed attempt, epoch ms
+    #                    (Caddy's time when plausible, else the app's)
+    #   error            the error Caddy reported, one line (see below)
+    #   issuers          the issuers Caddy tried, as Caddy printed the list
+    #   renewal          'true' when the failed attempt was a renewal
+    #   seen_not_before  notBefore (ISO 8601) of the certificate the probe
+    #                    showed when the failure was recorded; that
+    #                    certificate cannot clear the failure
+    #   obtained_at      epoch ms of the last success, or of the failure a
+    #                    probe-observed certificate superseded; only grows
     #
-    # A success removes the failure fields. A failure is also no longer
-    # current once the TLS probe has seen a valid certificate issued after
-    # it (#certificate_issuance_failure), so a lost `cert_obtained` event
-    # does not leave a stale failure on the dashboard. "Issued after" goes
-    # by the certificate's notBefore, not by when the probe ran: during a
-    # failing renewal the old certificate is still valid, and the failure
-    # must stay visible.
+    # `certificate_failure_attempts` (sorted set): one member per failed
+    # attempt, scored by its event time. The member is the event's identity
+    # (time and content), so a redelivered event counts once. The attempt
+    # count shown is the number of members after obtained_at, so attempts
+    # that a late-arriving success came after drop out of it.
+    #
+    # Ordering. Several web hosts report on the same domain, and events can
+    # arrive late or twice. Every write is one Lua script that compares and
+    # sets, and checks that the domain record still exists so an event in
+    # flight cannot recreate the keys after destroy!. A failure at or
+    # before obtained_at is ignored; one older than the recorded failure
+    # only counts. A success clears the failure unless the failure is newer.
+    #
+    # A lost `cert_obtained` is covered by the TLS probe: once it sees a
+    # valid certificate that was not the one seen at the failure and whose
+    # notBefore (less NOT_BEFORE_ALLOWANCE) is after the failure, the
+    # recovery is recorded against that failure (#note_certificate_seen!),
+    # so a later refused handshake does not bring it back, while a newer
+    # failure recorded meanwhile stays. "After" goes by notBefore, not by
+    # when the probe ran: during a failing renewal the old certificate is
+    # still valid, and the failure must stay visible.
     #
     # Two views. The domain owner sees a reason category derived from the
     # ACME problem type (#certificate_issuance_failure). The raw error text
@@ -48,32 +65,43 @@ module Onetime
       # short; this only stops an odd error from growing the record.
       MAX_ERROR_LENGTH = 1_000
 
-      FAILURE_FIELDS = %w[failed_at error issuers renewal failures seen_not_before].freeze
+      # Attempts kept per domain; older ones are dropped from the count.
+      MAX_ATTEMPTS = 1_000
+
+      FAILURE_FIELDS = %w[failed_at error issuers renewal seen_not_before].freeze
 
       # CAs may set notBefore somewhat before issuance (Let's Encrypt
       # backdates by an hour). A certificate whose notBefore is within this
       # much before a failure still counts as issued after it.
       NOT_BEFORE_ALLOWANCE = 3_600
 
-      # Reason categories shown to the domain owner, matched in order
-      # against the error text. ACME problem types first
-      # (urn:ietf:params:acme:error:<type>, RFC 8555 section 6.7).
-      FAILURE_REASONS = [
-        ['caa', /acme:error:caa\b|\bCAA\b/i],
-        ['rate_limited', /acme:error:rateLimited|rate ?limit|too many (certificates|failed|requests|new orders)/i],
-        ['rejected', /acme:error:rejectedIdentifier|policy forbids/i],
-        ['dns', /acme:error:dns|NXDOMAIN|SERVFAIL|no valid A records|DNS problem/i],
-        ['validation', /acme:error:(connection|unauthorized|tls|incorrectResponse)|Timeout during connect|Invalid response|Connection refused/i],
+      # The ACME problem type decides the category when the error names one
+      # (urn:ietf:params:acme:error:<type>, RFC 8555 section 6.7). Free-text
+      # keywords are only a fallback: they can match a hostname inside the
+      # message ("NXDOMAIN looking up A for caa.example.com").
+      PROBLEM_TYPE_REASONS = {
+        'caa' => 'caa',
+        'rateLimited' => 'rate_limited',
+        'rejectedIdentifier' => 'rejected',
+        'dns' => 'dns',
+        'connection' => 'validation',
+        'unauthorized' => 'validation',
+        'tls' => 'validation',
+        'incorrectResponse' => 'validation',
+      }.freeze
+      PROBLEM_TYPE = /urn:ietf:params:acme:error:([A-Za-z]+)/
+      KEYWORD_REASONS = [
+        ['rate_limited', /rate ?limit|too many (certificates|failed|requests|new orders)/i],
+        ['rejected', /policy forbids/i],
+        ['dns', /NXDOMAIN|SERVFAIL|no valid A records|DNS problem/i],
+        ['validation', /Timeout during connect|Invalid response|Connection refused/i],
+        ['caa', /\bCAA\b/], # case-sensitive: hostnames are lowercase
       ].freeze
 
-      # Several web hosts can report on the same domain at once, so each
-      # write compares and sets in one script rather than reading first.
-      #
-      # KEYS[1] the hash; ARGV: at, error, issuers, renewal,
-      # seen_not_before. A failure no
-      # newer than the last success is ignored. One older than the failure
-      # already recorded only counts; it does not replace the newer one.
+      # KEYS: hash, attempts, domain record. ARGV: at, error, issuers,
+      # renewal, seen_not_before, attempt id, max attempts.
       RECORD_FAILURE_LUA = <<~LUA
+        if redis.call('EXISTS', KEYS[3]) == 0 then return -1 end
         local at = tonumber(ARGV[1])
         local obtained = tonumber(redis.call('HGET', KEYS[1], 'obtained_at') or '0') or 0
         if at <= obtained then return 0 end
@@ -82,18 +110,35 @@ module Onetime
           redis.call('HSET', KEYS[1], 'failed_at', ARGV[1], 'error', ARGV[2],
                      'issuers', ARGV[3], 'renewal', ARGV[4], 'seen_not_before', ARGV[5])
         end
-        redis.call('HINCRBY', KEYS[1], 'failures', 1)
+        redis.call('ZADD', KEYS[2], at, ARGV[6])
+        redis.call('ZREMRANGEBYRANK', KEYS[2], 0, -(tonumber(ARGV[7]) + 1))
         return 1
       LUA
 
-      # KEYS[1] the hash; ARGV: at, then the failure fields. obtained_at
-      # only moves forward; the failure is cleared unless it is newer.
+      # KEYS: hash, attempts, domain record. ARGV: at, then FAILURE_FIELDS.
       RECORD_OBTAINED_LUA = <<~LUA
+        if redis.call('EXISTS', KEYS[3]) == 0 then return -1 end
         local at = tonumber(ARGV[1])
         local obtained = tonumber(redis.call('HGET', KEYS[1], 'obtained_at') or '0') or 0
         if at > obtained then redis.call('HSET', KEYS[1], 'obtained_at', ARGV[1]) end
+        redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', at)
         local failed = tonumber(redis.call('HGET', KEYS[1], 'failed_at') or '0') or 0
         if failed <= at then redis.call('HDEL', KEYS[1], unpack(ARGV, 2)) end
+        return 1
+      LUA
+
+      # A probe saw a newer certificate than the failure. Recorded only
+      # against that failure: a newer one written meanwhile stays.
+      # KEYS: hash, attempts, domain record. ARGV: failed_at, then
+      # FAILURE_FIELDS.
+      RECORD_RECOVERED_LUA = <<~LUA
+        if redis.call('EXISTS', KEYS[3]) == 0 then return -1 end
+        if redis.call('HGET', KEYS[1], 'failed_at') ~= ARGV[1] then return 0 end
+        local at = tonumber(ARGV[1])
+        local obtained = tonumber(redis.call('HGET', KEYS[1], 'obtained_at') or '0') or 0
+        if at > obtained then redis.call('HSET', KEYS[1], 'obtained_at', ARGV[1]) end
+        redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', at)
+        redis.call('HDEL', KEYS[1], unpack(ARGV, 2))
         return 1
       LUA
 
@@ -103,69 +148,75 @@ module Onetime
       # @param error [String, nil] the error Caddy reported
       # @param renewal [Boolean] whether the attempt was a renewal
       # @param issuers [String, nil] the issuers Caddy tried
-      # @param at [Integer] epoch seconds of the attempt
+      # @param at_ms [Integer] epoch milliseconds of the attempt
       # @return [void]
-      def record_certificate_failure!(error:, renewal: false, issuers: nil, at: Familia.now.to_i)
-        key = certificate_issuance
-        key.dbclient.eval(
+      def record_certificate_failure!(error:, at_ms:, renewal: false, issuers: nil)
+        error    = self.class.normalize_certificate_error(error)
+        issuers  = self.class.normalize_certificate_error(issuers)
+        renewal  = (renewal == true).to_s
+        identity = Digest::SHA256.hexdigest([at_ms.to_i, error, issuers, renewal].join("\0"))[0, 32]
+        run_certificate_script(
           RECORD_FAILURE_LUA,
-          keys: [key.dbkey],
-          argv: [
-            at.to_i.to_s,
-            self.class.normalize_certificate_error(error),
-            self.class.normalize_certificate_error(issuers),
-            (renewal == true).to_s,
-            probed_not_before.to_s,
-          ],
+          [at_ms.to_i.to_s, error, issuers, renewal, probed_not_before.to_s, identity, MAX_ATTEMPTS.to_s],
         )
-        nil
       end
 
       # Records a successful issuance or renewal. Clears the failure unless
       # it is newer than this success (events can arrive out of order).
-      # Within the same second the success wins.
+      # Within the same millisecond the success wins.
       #
-      # @param at [Integer] epoch seconds of the issuance
+      # @param at_ms [Integer] epoch milliseconds of the issuance
       # @return [void]
-      def record_certificate_obtained!(at: Familia.now.to_i)
-        key = certificate_issuance
-        key.dbclient.eval(RECORD_OBTAINED_LUA, keys: [key.dbkey], argv: [at.to_i.to_s, *FAILURE_FIELDS])
-        nil
+      def record_certificate_obtained!(at_ms:)
+        run_certificate_script(RECORD_OBTAINED_LUA, [at_ms.to_i.to_s, *FAILURE_FIELDS])
       end
 
-      # Forgets everything recorded, e.g. when an orphaned record is adopted
-      # by a new organization.
+      # Called with each TLS probe result: when the certificate it saw
+      # supersedes the recorded failure, records the recovery so it outlives
+      # the probe result.
+      #
+      # @param not_before [Time, String, nil] the certificate's notBefore
+      # @return [Boolean] whether a recovery was recorded
+      def note_certificate_seen!(not_before)
+        data = certificate_issuance_data
+        return false unless data['failed_at'].to_i.positive?
+
+        seen = not_before.respond_to?(:utc) ? not_before.utc.iso8601 : not_before.to_s
+        return false unless certificate_supersedes?(seen, data)
+
+        run_certificate_script(RECORD_RECOVERED_LUA, [data['failed_at'], *FAILURE_FIELDS])
+        true
+      end
+
+      # Forgets everything recorded. Outside a transaction it deletes now;
+      # inside one (adoption, CustomDomain.watch_and_assign_orphan) it is
+      # queued with the ownership change.
       #
       # @return [void]
       def clear_certificate_issuance!
         certificate_issuance.delete!
+        certificate_failure_attempts.delete!
         nil
       end
 
       # The current issuance failure, or nil when there is none.
       #
-      # A failure is current while no success has been recorded at or after
-      # it and the TLS probe has not seen a certificate issued after it.
-      #
       # @param detail [Boolean] include the raw error and issuers (colonel
       #   console only; never for the domain owner)
-      # @return [Hash, nil] { failed_at:, reason:, renewal:, failures: },
-      #   plus error: and issuers: with detail
+      # @return [Hash, nil] { failed_at: (epoch seconds), reason:, renewal:,
+      #   failures: }, plus error: and issuers: with detail
       def certificate_issuance_failure(detail: false)
-        # Raw read: the writers store plain strings with HSET, so Familia's
-        # value deserialization (JSON) is not wanted here.
-        key       = certificate_issuance
-        data      = key.dbclient.hgetall(key.dbkey) || {}
+        data      = certificate_issuance_data
         failed_at = data['failed_at'].to_i
         return nil unless failed_at.positive?
         return nil if data['obtained_at'].to_i >= failed_at
-        return nil if certificate_issued_since?(failed_at, data['seen_not_before'])
+        return nil if certificate_supersedes?(probed_not_before, data)
 
         failure = {
-          failed_at: failed_at,
+          failed_at: failed_at / 1000,
           reason: self.class.certificate_failure_reason(data['error']),
           renewal: data['renewal'] == 'true',
-          failures: [data['failures'].to_i, 1].max,
+          failures: [failure_attempts_since(data['obtained_at'].to_i), 1].max,
         }
         return failure unless detail
 
@@ -181,18 +232,34 @@ module Onetime
 
       private
 
-      # Whether the stored probe result shows a valid certificate whose
-      # notBefore is after the given time (less NOT_BEFORE_ALLOWANCE) and
-      # that is not the certificate the probe already showed when the
-      # failure was recorded. Without that second check, a certificate
-      # issued less than the allowance before a failure (another web host,
-      # or a CA that does not backdate) would hide it. Reads the loaded
-      # vhost blob only.
-      def certificate_issued_since?(time, seen_not_before)
-        not_before = probed_not_before
-        return false if not_before.nil? || not_before == seen_not_before.to_s
+      # Raw read: the scripts store plain strings, so Familia's value
+      # deserialization (JSON) is not wanted here.
+      def certificate_issuance_data
+        key = certificate_issuance
+        key.dbclient.hgetall(key.dbkey) || {}
+      end
 
-        Time.iso8601(not_before).to_i + NOT_BEFORE_ALLOWANCE > time
+      def failure_attempts_since(obtained_ms)
+        key = certificate_failure_attempts
+        key.dbclient.zcount(key.dbkey, "(#{obtained_ms}", '+inf').to_i
+      end
+
+      # @return [Integer] the script's result; -1 when the domain record no
+      #   longer exists and nothing was written
+      def run_certificate_script(script, argv)
+        keys = [certificate_issuance.dbkey, certificate_failure_attempts.dbkey, dbkey]
+        certificate_issuance.dbclient.eval(script, keys: keys, argv: argv)
+      end
+
+      # Whether a valid certificate with this notBefore supersedes the
+      # recorded failure: it is not the certificate the probe showed when
+      # the failure was recorded (another web host may have issued it just
+      # before, or the CA may not backdate), and its notBefore, less
+      # NOT_BEFORE_ALLOWANCE, is after the failure.
+      def certificate_supersedes?(not_before, data)
+        return false if not_before.to_s.empty? || not_before.to_s == data['seen_not_before'].to_s
+
+        (Time.iso8601(not_before.to_s).to_i + NOT_BEFORE_ALLOWANCE) * 1000 > data['failed_at'].to_i
       rescue ArgumentError
         false
       end
@@ -226,7 +293,11 @@ module Onetime
         # @return [String]
         def certificate_failure_reason(error)
           text = error.to_s
-          FAILURE_REASONS.each { |name, pattern| return name if text.match?(pattern) }
+          if (type = text[PROBLEM_TYPE, 1])
+            return PROBLEM_TYPE_REASONS.fetch(type, 'other')
+          end
+
+          KEYWORD_REASONS.each { |name, pattern| return name if text.match?(pattern) }
           'other'
         end
       end
