@@ -171,6 +171,10 @@ module Onetime
         nil
       end
 
+      def self.included(base)
+        base.extend(ClassMethods)
+      end
+
       private
 
       # Whether the stored probe result shows a valid certificate whose
@@ -208,10 +212,6 @@ module Onetime
           FAILURE_REASONS.each { |name, pattern| return name if text.match?(pattern) }
           'other'
         end
-      end
-
-      def self.included(base)
-        base.extend(ClassMethods)
       end
     end
   end

@@ -86,8 +86,9 @@ module AuthRouteFailureCodes
     ].freeze,
     # Authenticated by the Stripe signature in the handler; never a 401.
     'apps/web/billing/routes.txt' => ['POST /webhook'].freeze,
-    # Internal ACME challenge answer, reached only by the TLS terminator.
-    'apps/internal/acme/routes.txt' => ['GET /ask'].freeze,
+    # Internal ACME permission check and certificate event report, reached
+    # only by the TLS terminator; LocalhostOnly admits direct local calls.
+    'apps/internal/acme/routes.txt' => ['GET /ask', 'POST /events'].freeze,
     # SPA shell pages for full-page loads of the auth app's own flows
     # (Core::Controllers::Page#index); the JSON API behind them is /auth.
     'apps/web/core/routes.txt' => [
