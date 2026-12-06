@@ -50,7 +50,7 @@ pnpm run build                                  # required before the Ruby unit 
 tests/lanes/run unit                            # Tryouts + RSpec fast suite (see: tests/lanes/run --list)
 pnpm test                                       # Vitest (frontend; no services needed)
 bin/testsuite run                               # shell tests for the CI scripts (no services needed)
-scripts/check-shell-lint.sh                     # shellcheck + actionlint against the recorded baseline
+bin/lint shell                                  # shellcheck + actionlint against the recorded baseline
 ```
 
 Ruby tests run through the lane runner, which scrubs ambient dev env vars
@@ -76,9 +76,12 @@ Sentry sourcemap delivery reporters in `.github/scripts/`, whose failure mode is
 a green check next to a summary that says nothing shipped. They are outside
 the lane runner on purpose: no datastore, no Ruby, no network. Each test
 scrubs the ambient `SENTRY_*` variables, so a shell configured against the
-self-hosted Sentry does not change the result. `scripts/check-shell-lint.sh`
+self-hosted Sentry does not change the result. `bin/lint shell`
 runs shellcheck and actionlint over the repo and fails on anything above the
 baseline in `.github/lint-baseline/`; both run in CI as `Static analysis`.
+`bin/lint install-shell-tools <dir>` installs the pinned versions on Linux
+x86_64, and `bin/lint --help` lists the other checks
+([tools/lint/](../../tools/lint/README.md)).
 
 ### Choosing Tryouts or RSpec for Ruby model tests
 

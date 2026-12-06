@@ -155,7 +155,7 @@ OTS_IMAGE_TAG=vX.Y.Z docker compose up
 
 At release time, bump the pinned tag in the root README and in the
 `docker/compose/*.yml` defaults together.
-`scripts/check-version-pins.sh` fails CI if they drift (see #3892).
+`bin/lint version-pins` fails CI if they drift (see #3892).
 
 ## Data Persistence
 

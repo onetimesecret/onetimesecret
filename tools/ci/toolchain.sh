@@ -11,8 +11,9 @@
 #
 #   apt     iptables, iproute2, kmod, mount, procps, util-linux, xz-utils:
 #           for dockerd and bin/ci docker up. python3: the locale compiler
-#           (`pnpm run locales:sync`; locales/scripts/pyproject.toml asks for
-#           3.11 or newer). libsodium23: rbnacl loads it at runtime (Gemfile).
+#           (`pnpm run locales:sync` runs it through locales/scripts/i18n;
+#           tools/locale/pyproject.toml asks for 3.11 or newer).
+#           libsodium23: rbnacl loads it at runtime (Gemfile).
 #   docker  Docker Engine and the compose plugin from Docker's apt repository,
 #           as https://docs.docker.com/engine/install/debian/ describes.
 #   node    the latest release of the major in .node-version, checked against

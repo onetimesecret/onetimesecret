@@ -21,7 +21,7 @@ assert simple.index('setup-node-env') < simple.index('bash .github/scripts/check
 assert 'continue-on-error:' not in simple
 assert "needs.changes.outputs.ruby == 'true'" in simple
 ruby_filter = workflow.split('            ruby:\n', 1)[1].split('            typescript:\n', 1)[0]
-for path in ('.github/scripts/check-api-v3-fresh-schemas.sh', 'tools/testsuite/api-v3-fresh-schemas-test.sh', 'src/**', 'scripts/openapi/**', 'package.json', 'pnpm-lock.yaml', 'tsconfig*.json', 'vitest*.ts', 'vite.config.ts', '.node-version'):
+for path in ('.github/scripts/check-api-v3-fresh-schemas.sh', 'tools/testsuite/api-v3-fresh-schemas-test.sh', 'src/**', 'tools/openapi/**', 'package.json', 'pnpm-lock.yaml', 'tsconfig*.json', 'vitest*.ts', 'vite.config.ts', '.node-version'):
     assert f"- '{path}'" in ruby_filter, path
 historical = workflow.split('  typescript-unit:\n', 1)[1].split('  ruby-integration-simple:\n', 1)[0]
 assert 'pnpm test:base run --printConsoleTrace' in historical

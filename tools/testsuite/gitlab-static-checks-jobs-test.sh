@@ -262,22 +262,28 @@ assert_contains "bump-api-docs.yml's diff job names main and develop" \
 # --- steps --------------------------------------------------------------------
 
 protects "typescript-lint and i18n-validate run the steps of their GitHub jobs"
-assert_eq "typescript-lint script is ci.yml's two steps" \
+assert_eq "typescript-lint script is ci.yml's three steps" \
   "$(workflow_runs ci.yml typescript-lint)" "$(job_list "$FRONTEND_JOBS" typescript-lint script)"
 assert_eq "ci.yml's typescript-lint steps" "\
 pnpm type-check
-pnpm lint" "$(workflow_runs ci.yml typescript-lint)"
+pnpm lint
+bin/openapi test" "$(workflow_runs ci.yml typescript-lint)"
 assert_eq "typescript-lint installs Node and the node modules first" "\
 bin/ci toolchain
 bin/ci prepare pnpm" "$(job_list "$FRONTEND_JOBS" typescript-lint before_script)"
 # The audit is a `run: |` block on GitHub and bin/ci i18n-audit here; the two
-# steps that fail the job are one-line commands on both sides.
+# steps that fail the job are one-line commands on both sides. GitHub's uv
+# install is a step; here it is before_script.
+i18n_steps="$(workflow_runs ci.yml i18n-validate | grep -v '^python -m pip install ')"
 assert_eq "i18n-validate script: the audit, then ci.yml's two blocking steps" "\
 bin/ci i18n-audit
-$(workflow_runs ci.yml i18n-validate)" "$(job_list "$FRONTEND_JOBS" i18n-validate script)"
+${i18n_steps}" "$(job_list "$FRONTEND_JOBS" i18n-validate script)"
 assert_eq "ci.yml's i18n-validate blocking steps" "\
-python3 locales/scripts/i18n validate hashes
-python3 -m unittest discover -s locales/scripts/tests -v" "$(workflow_runs ci.yml i18n-validate)"
+bin/locale validate hashes
+uv run --locked --project tools/locale python -m unittest discover -s tools/locale/tests -v" "$i18n_steps"
+# shellcheck disable=SC2016 # a GitLab CI variable, matched as frontend.yml writes it
+assert_contains "i18n-validate installs the pinned uv that bin/locale starts" '"uv==${LOCALE_UV_VERSION}"' \
+  "$(job_list "$FRONTEND_JOBS" i18n-validate before_script)"
 
 protects "hygiene runs pre-commit over the merge request's change"
 assert_eq "hygiene script" "bin/ci hygiene" "$(job_list "$LINT_JOBS" hygiene script)"
@@ -286,10 +292,13 @@ hygiene_setup="$(job_list "$LINT_JOBS" hygiene before_script)"
 assert_contains "hygiene installs the pinned pre-commit" '"pre-commit==${PRE_COMMIT_VERSION}"' "$hygiene_setup"
 assert_matches "hygiene pins one pre-commit release" '^[0-9]+\.[0-9]+\.[0-9]+$' \
   "$(job_variable "$LINT_JOBS" hygiene PRE_COMMIT_VERSION)"
-# scripts/adr-lint.rb is a hook of the hygiene set and needs a Ruby.
+# bin/lint adr is a hook of the hygiene set and runs a Ruby script.
 assert_matches "hygiene installs Ruby for the ADR reference hook" 'apt-get install .* ruby$' "$hygiene_setup"
-assert_contains "the ADR reference hook is a Ruby script" "entry: scripts/adr-lint.rb" \
+assert_contains "the ADR reference hook is bin/lint adr" "entry: bin/lint adr" \
   "$(cat "${REPO_ROOT}/.pre-commit-config.yaml")"
+# shellcheck disable=SC2016 # a shell line, matched as lint.sh writes it
+assert_contains "bin/lint adr runs a Ruby script" 'exec ruby "${HERE}/adr.rb"' \
+  "$(cat "${REPO_ROOT}/tools/lint/lint.sh")"
 
 protects "drift-guards runs every guard of drift-guards.yml, in order, then the documented-command check"
 drift_script="$(job_list "$LINT_JOBS" drift-guards script)"
@@ -372,6 +381,20 @@ expected="$(workflow_values drift-guards.yml "s/.*'uv==([0-9.]+)'.*/\\1/p")"
 assert_matches "drift-guards.yml installs one uv version" '^[0-9]+\.[0-9]+\.[0-9]+$' "$expected"
 assert_eq "drift-guards ENVREF_UV_VERSION matches drift-guards.yml" \
   "$expected" "$(job_variable "$LINT_JOBS" drift-guards ENVREF_UV_VERSION)"
+# bin/locale runs the locale checks on both hosts: ci.yml's i18n-validate
+# and validate-register.yml's coverage report install the same uv, and the
+# GitLab jobs copy it.
+expected="$(workflow_values ci.yml "s/.*'uv==([0-9.]+)'.*/\\1/p")"
+assert_matches "ci.yml installs one uv version" '^[0-9]+\.[0-9]+\.[0-9]+$' "$expected"
+assert_eq "validate-register.yml installs ci.yml's uv" \
+  "$expected" "$(workflow_values validate-register.yml "s/.*'uv==([0-9.]+)'.*/\\1/p")"
+assert_eq "i18n-validate LOCALE_UV_VERSION matches ci.yml" \
+  "$expected" "$(job_variable "$FRONTEND_JOBS" i18n-validate LOCALE_UV_VERSION)"
+assert_eq ".register-gate LOCALE_UV_VERSION matches ci.yml" \
+  "$expected" "$(job_variable "$FRONTEND_JOBS" .register-gate LOCALE_UV_VERSION)"
+# shellcheck disable=SC2016 # a GitLab CI variable, matched as frontend.yml writes it
+assert_contains ".register-gate installs the pinned uv for the coverage report" '"uv==${LOCALE_UV_VERSION}"' \
+  "$(job_list "$FRONTEND_JOBS" .register-gate before_script)"
 expected="$(workflow_values bump-api-docs.yml 's/.*npm install -g bump-cli@([0-9.]+)$/\1/p')"
 assert_matches "bump-api-docs.yml installs one bump-cli version" '^[0-9]+\.[0-9]+\.[0-9]+$' "$expected"
 assert_eq "api-docs-diff BUMP_CLI_VERSION matches bump-api-docs.yml" \

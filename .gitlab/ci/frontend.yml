@@ -37,17 +37,20 @@ frontend-build:
   script:
     - bin/ci toolchain
     - bin/ci prepare pnpm
-    # The committed favicon and icon text assets must match
-    # scripts/branding/mark.mjs (docs/customization/branding-favicon.md).
-    - pnpm run gen:favicons:check
+    # The branding generator's unit tests, then the committed favicon and
+    # icon text assets must match tools/branding/src/favicons/mark.mjs
+    # (docs/product/branding-favicon.md). Node built-ins only, no install.
+    - bin/branding test
+    - bin/branding check
     - pnpm run build
   artifacts:
     expire_in: 1 day
     paths:
       - public/web/dist/
 
-# `pnpm type-check` and `pnpm lint`, the two steps of GitHub's typescript-lint
-# job. It needs Node and the node modules: no gems, no services. The Ruby
+# `pnpm type-check`, `pnpm lint` and `bin/openapi test`, the three steps of
+# GitHub's typescript-lint job. It needs Node and the node modules: no gems, no
+# services. The Ruby
 # image is here because bin/ci toolchain installs Node into it, as in
 # frontend-build.
 typescript-lint:
@@ -68,20 +71,28 @@ typescript-lint:
   script:
     - pnpm type-check
     - pnpm lint
+    - bin/openapi test
 
 # The locale checks of GitHub's i18n-validate job, in its order. The variable
 # audit reports and never fails the job (bin/ci i18n-audit). The other two
 # fail it: every English source key's content_hash matches its text, and the
-# tests of the locale scripts pass. Python only, on the image of the lint
-# jobs (.lint-python is in lint.yml).
+# tests of the locale tooling pass. Python only, on the image of the lint
+# jobs (.lint-python is in lint.yml). bin/locale starts tools/locale through
+# uv, so the job installs the uv that ci.yml installs.
 i18n-validate:
   extends: .lint-python
   rules:
     - !reference [.rules, typescript-checks]
+  variables:
+    # Same as the uv install in ci.yml's i18n-validate job
+    # (gitlab-static-checks-jobs-test.sh).
+    LOCALE_UV_VERSION: '0.9.7'
+  before_script:
+    - python -m pip install --disable-pip-version-check --root-user-action=ignore "uv==${LOCALE_UV_VERSION}"
   script:
     - bin/ci i18n-audit
-    - python3 locales/scripts/i18n validate hashes
-    - python3 -m unittest discover -s locales/scripts/tests -v
+    - bin/locale validate hashes
+    - uv run --locked --project tools/locale python -m unittest discover -s tools/locale/tests -v
 
 # The register gates (plan §4.10). Both derive the resolved register of every
 # governed locale from onetimesecret/translation-rules, which is what the
@@ -102,7 +113,9 @@ i18n-validate:
 # equivalent.
 #
 # Python 3.11 and the three packages are what the derive action installs
-# (.github/actions/derive/action.yml at the pinned commit).
+# (.github/actions/derive/action.yml at the pinned commit). uv is for the
+# scan's register coverage report (bin/locale governance register-coverage),
+# the uv validate-register.yml installs.
 .register-gate:
   stage: lint
   image: python:3.11.17-trixie@sha256:8f6593e62e991b818dc28750c0c67c340046a70ab5cf79df52116005ec9cbf56
@@ -112,8 +125,10 @@ i18n-validate:
   variables:
     TRANSLATION_RULES_REF: v0.1.1
     TRANSLATION_RULES_COMMIT: 658c4109b629ffb7d1926a7c8c00e2c08076228a
+    LOCALE_UV_VERSION: '0.9.7'
   before_script:
     - python -m pip install --disable-pip-version-check --root-user-action=ignore 'jsonschema>=4.21,<5' 'referencing>=0.32,<1' 'pyyaml>=6,<7'
+    - python -m pip install --disable-pip-version-check --root-user-action=ignore "uv==${LOCALE_UV_VERSION}"
 
 # Shipped locale content against each locale's resolved register: a forbidden
 # register token fails the job. The authority's own lint is off here, as in

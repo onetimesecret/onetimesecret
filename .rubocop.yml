@@ -45,6 +45,9 @@ AllCops:
     - 'apps/**/try/**/*'
     - 'scripts/*'
     - 'scripts/upgrades/**/*'
+    # The ADR reference check moved here from scripts/, which is excluded
+    # above. Formatting it is a change of its own (tools/lint/README.md).
+    - 'tools/lint/adr.rb'
     - 'tmp/**/*'
     - 'vendor/**/*'
 

@@ -61,6 +61,28 @@ assert_contains "unittest argument preserved" "arg=[-v]" "$out"
 PATH="$WORK/stubs:$PATH" STUB_EXIT=9 "$INTERP" "$ENTRY" logtide > /dev/null
 assert_eq "Python failure passes through" "9" "$?"
 
+protects "the datacheck suite runs under its locked bundle with the caller's environment cleared"
+mkdir -p "$WORK/repo/tools/datacheck/test" "$WORK/bundle-stub"
+cp "$REPO_ROOT/tools/datacheck/test/run.sh" "$WORK/repo/tools/datacheck/test/run.sh"
+cat > "$WORK/bundle-stub/bundle" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" = check ] && exit 0
+printf 'gemfile=%s\nfrozen=%s\nvalkey=%s\nsecret=%s\nkept=%s\n' \
+  "${BUNDLE_GEMFILE:-}" "${BUNDLE_FROZEN:-}" "${VALKEY_URL-unset}" "${SECRET-unset}" "${GEM_HOME-unset}"
+for arg in "$@"; do printf 'arg=[%s]\n' "$arg"; done
+exit "${STUB_EXIT:-0}"
+STUB
+chmod +x "$WORK/bundle-stub/bundle"
+out="$(cd "$WORK" && PATH="$WORK/bundle-stub:$PATH" VALKEY_URL=redis://dev SECRET=dev GEM_HOME=/gems \
+  "$INTERP" "$ENTRY" datacheck -n 'two words')"
+assert_contains "package Gemfile" "gemfile=$WORK/repo/tools/datacheck/Gemfile" "$out"
+assert_contains "frozen bundle" "frozen=true" "$out"
+assert_contains "datastore URL cleared" "valkey=unset" "$out"
+assert_contains "other exports cleared" "secret=unset" "$out"
+assert_contains "gem location kept" "kept=/gems" "$out"
+assert_contains "suite runner selected" $'arg=[exec]\narg=[ruby]\narg=['"$WORK"'/repo/tools/datacheck/test/run.rb]' "$out"
+assert_contains "minitest arguments preserved" $'arg=[-n]\narg=[two words]' "$out"
+
 protects "build checks resolve repository-relative output from any working directory"
 out="$(cd "$WORK" && "$INTERP" "$ENTRY" verify-sentry-build --quick)"
 assert_contains "build check selected" "script=verify-sentry-build.sh" "$out"

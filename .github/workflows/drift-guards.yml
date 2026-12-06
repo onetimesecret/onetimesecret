@@ -5,27 +5,28 @@
 # these four checks are the ratchets that keep manifests honest, so they get an
 # always-on lane.
 #
-# Three of them are still grep/sed-only and cost seconds. The fourth now starts
-# through bin/envref, which ADR-042 makes the supported entry point for that
-# tooling, so this job sets up Python and uv. Its check uses Bash and awk;
-# the added cost is the one-time environment setup, ~100ms per
-# invocation once warm. Calling the package-private script path directly would
-# save that and reintroduce exactly the by-path coupling ADR-042 removed.
+# Every check is grep, sed or awk and costs seconds. Two of them start through
+# bin/lint (tools/lint/), which needs only Bash. The other two start through
+# bin/envref, which ADR-042 makes the supported entry point for the
+# .env.reference tooling, so this job sets up Python and uv. The added cost is
+# the one-time environment setup, ~100ms per invocation once warm. Calling the
+# package-private script paths directly would save that and reintroduce
+# exactly the by-path coupling ADR-042 removed.
 #
-#   check-version-pins.sh    Docker image tags + devcontainer toolchain match
+#   bin/lint version-pins    Docker image tags + devcontainer toolchain match
 #                            .ruby-version/.node-version (VER series, C8 note)
-#   check-env-reference.sh   every consumed env var is documented in
+#   bin/envref coverage      every consumed env var is documented in
 #                            .env.reference or explicitly ignored (QS-11)
-#   check-ci-secrets.sh      every secrets.X a workflow reads is documented
+#   bin/lint ci-secrets      every secrets.X a workflow reads is documented
 #                            in that workflow's header comment, or explicitly
 #                            ignored (CI secrets are a separate surface from
-#                            .env.reference — see scripts/check-ci-secrets.sh)
+#                            .env.reference; see tools/lint/ci-secrets.sh)
 #   bin/envref check         every new key in .env.reference and
 #                            etc/defaults/*.yaml carries a "# Since" marker,
 #                            and markers already on the PR's base branch are
 #                            unchanged (tools/envref/, ADR-042)
 #
-# No path filter: check-env-reference.sh scans ENV reads across lib/, apps/,
+# No path filter: bin/envref coverage scans ENV reads across lib/, apps/,
 # etc/ — nearly any code change can introduce a new variable, and the checks
 # themselves still cost seconds. The Python and uv setup above is the bulk of
 # the job's wall-clock now; it is the price of one entry point, not of the
@@ -76,13 +77,13 @@ jobs:
         run: python -m pip install --disable-pip-version-check 'uv==0.8.17'
 
       - name: Assert Docker/devcontainer tags match version pin files
-        run: bash scripts/check-version-pins.sh
+        run: bin/lint version-pins
 
       - name: Assert .env.reference documents every consumed env var
-        run: bash scripts/check-env-reference.sh
+        run: bin/envref coverage
 
       - name: Assert workflow headers document every consumed CI secret
-        run: bash scripts/check-ci-secrets.sh
+        run: bin/lint ci-secrets
 
       # Run here rather than in a path-filtered job of its own: this suite
       # pins the marker recognizer against the contract document and asserts

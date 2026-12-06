@@ -24,7 +24,7 @@ retry handling here.
 ## Entry point (the only one)
 
 ```
-python3 locales/scripts/i18n <group> <cmd>        # --help lists: content tasks db validate
+bin/locale <group> <cmd>        # --help lists: content tasks db validate governance batch
 ```
 
 The older `locales/scripts/tasks/*.py`, `store.py`, and `migrate` paths were
@@ -36,7 +36,7 @@ that still reference them.
 Discover, do not assume. Run these yourself in the main loop first:
 
 1. **Does the DB exist?** `tasks.db` is gitignored and may be absent in this
-   worktree. If absent, rebuild it: `i18n db init` then `i18n db import`
+   worktree. If absent, rebuild it: `bin/locale db init` then `bin/locale db import`
    (loads committed glossary/session_log).
 2. **Candidate targets.** If `$ARGUMENTS` is non-empty, use those locale codes
    verbatim; otherwise enumerate `locales/content/*` dirs as candidates. (Do NOT
@@ -46,7 +46,7 @@ Discover, do not assume. Run these yourself in the main loop first:
 3. **Derive governance, then check eligibility.** Governance is derived on demand
    (no-vendor) into the gitignored `generated/i18n/` cache — run it first:
    ```bash
-   locales/scripts/derive-governance.sh   # writes generated/i18n/.resolved/<loc>.json at the canonical pin
+   bin/locale governance derive   # writes generated/i18n/.resolved/<loc>.json at the canonical pin
    ```
    A locale is eligible for automated drain **only if**
    `generated/i18n/.resolved/<loc>.json` exists with a populated `register` and a
@@ -64,8 +64,8 @@ Discover, do not assume. Run these yourself in the main loop first:
    exit 3 without writing — `tasks export <loc>` to keep it, `--reopen` to
    discard it):
    ```bash
-   i18n tasks create <loc> --apply             # per eligible target
-   i18n tasks next <loc> --stats               # keep targets now showing pending > 0
+   bin/locale tasks create <loc> --apply             # per eligible target
+   bin/locale tasks next <loc> --stats               # keep targets now showing pending > 0
    ```
    The default enqueues both **missing** and **stale** keys (translated
    but `en` changed since — target `source_hash` ≠ en `content_hash`), so a
@@ -138,15 +138,15 @@ return { results }
 ## Done
 
 DONE = every targeted (eligible) locale shows `pending:0` via
-`python3 locales/scripts/i18n tasks next <loc> --stats`. Verify this in the main
+`bin/locale tasks next <loc> --stats`. Verify this in the main
 loop after the Workflow returns, then report final per-locale counts (and list any
 locales skipped for missing resolved governance).
 
 Then handle glossary candidates: collect the `glossary_candidates` from each
 locale's result, review them (drop any already bound in the resolved glossary or
 in a `declined` decision), and insert the accepted ones —
-`i18n db query "INSERT INTO glossary (locale, term, translation, notes) VALUES (…)"`.
-Optionally audit with `i18n validate glossary <loc>` (advisory).
+`bin/locale db query "INSERT INTO glossary (locale, term, translation, notes) VALUES (…)"`.
+Optionally audit with `bin/locale validate glossary <loc>` (advisory).
 
 Do **not** export, do **not** `pnpm sync`, do **not** commit.
 

@@ -195,7 +195,7 @@ jobs:
               - '.github/scripts/check-api-v3-fresh-schemas.sh'
               - 'tools/testsuite/api-v3-fresh-schemas-test.sh'
               - 'src/**'
-              - 'scripts/openapi/**'
+              - 'tools/openapi/**'
               - 'package.json'
               - 'pnpm-lock.yaml'
               - 'tsconfig*.json'
@@ -214,21 +214,28 @@ jobs:
               - 'vite.config.ts'
               - 'vitest.config.ts'
               - 'vitest.smoke.config.ts'
+              - 'tools/openapi/**'
+              - 'bin/openapi'
               - 'eslint.config.ts'
               - '.eslintrc*'
               - '.nvmrc'
               - '.node-version'
               - 'tests/**'
-              # The i18n-validate job runs the locales/scripts tests; trigger it
-              # on changes to those scripts. Edits to the pin-bearing derive
-              # workflows are covered separately — any .github/** change forces
-              # every path-filter output true (see compute-path-filter-outputs.sh),
-              # so a gate pin rename always runs this job.
+              # The i18n-validate job runs the locale tooling (bin/locale,
+              # tools/locale/) and its tests; trigger it on changes to them and
+              # to the locales/scripts/i18n wrapper. Edits to the pin-bearing
+              # derive workflows are covered separately — any .github/** change
+              # forces every path-filter output true (see
+              # compute-path-filter-outputs.sh), so a gate pin rename always
+              # runs this job.
               - 'locales/scripts/**'
+              - 'tools/locale/**'
+              - 'bin/locale'
             frontend:
               - 'src/**'
               - 'public/**'
-              - 'scripts/branding/**'
+              - 'tools/branding/**'
+              - 'bin/branding'
               - 'package.json'
               - 'pnpm-lock.yaml'
               - 'vite.config.ts'
@@ -383,6 +390,9 @@ jobs:
       - name: Run linting
         run: pnpm lint
 
+      - name: Test the OpenAPI tool
+        run: bin/openapi test
+
   # Runs the pre-commit hygiene hooks (whitespace, EOF, private-key,
   # merge-conflict, large-file) that no other CI job covers — a safety net for
   # commits pushed with `--no-verify` or without hooks installed. Scoped to the
@@ -442,15 +452,19 @@ jobs:
         with:
           python-version: '3.14'
 
+      # bin/locale starts tools/locale through uv and its uv.lock (ADR-042).
+      - name: Install uv
+        run: python -m pip install --disable-pip-version-check 'uv==0.9.7'
+
       - name: Run variable audit
         run: |
           echo "## i18n Variable Audit" >> $GITHUB_STEP_SUMMARY
           # Report-only: the handler exits with the discrepancy count (capped at
           # 100). `|| true` would mask that count behind true's 0, so instead
           # disable errexit around the pipeline and read PIPESTATUS[0] — the
-          # python exit, not tee's — to keep the summary accurate under pipefail.
+          # CLI's exit, not tee's — to keep the summary accurate under pipefail.
           set +e
-          python3 locales/scripts/i18n validate variables --summary | tee -a $GITHUB_STEP_SUMMARY
+          bin/locale validate variables --summary | tee -a $GITHUB_STEP_SUMMARY
           ISSUES=${PIPESTATUS[0]}
           set -e
           if [ "$ISSUES" -gt 0 ]; then
@@ -463,16 +477,17 @@ jobs:
       # Hash-freshness gate: every en source key's content_hash must match its
       # text (sha256[:8]). Stale hashes make staleness detection lie downstream
       # (tasks --missing-only, export watermarks). Enforcing — repair with
-      # `python3 locales/scripts/i18n content hashes`.
+      # `bin/locale content hashes`.
       - name: Verify en content_hash freshness
-        run: python3 locales/scripts/i18n validate hashes
+        run: bin/locale validate hashes
 
       # Executable invariants for the i18n CLI and the on-demand governance
       # derive (no-vendor model, ADR-005). The derive-governance pin-contract
       # tests guard the gate<->script link that silently broke once
-      # (PINNED_RULES_REF -> TRANSLATION_RULES_REF). Zero third-party deps.
-      - name: Run i18n script tests
-        run: python3 -m unittest discover -s locales/scripts/tests -v
+      # (PINNED_RULES_REF -> TRANSLATION_RULES_REF). Standard library only,
+      # in the package's locked environment.
+      - name: Run locale tooling tests
+        run: uv run --locked --project tools/locale python -m unittest discover -s tools/locale/tests -v
 
   build-assets:
     name: T1 · Build Frontend Assets
@@ -483,7 +498,7 @@ jobs:
     # selected (a label, a frontend auth path) when the Ruby flag is off.
     # TypeScript likewise: smoke-test runs on a TypeScript change alone and
     # downloads this build, and a few TypeScript paths (eslint.config.ts,
-    # .nvmrc, locales/scripts/**) set neither the Ruby nor the frontend flag.
+    # .nvmrc, the locale tooling) set neither the Ruby nor the frontend flag.
     # Billing likewise: the nightly run is a run_all run and has every flag
     # on, but a manual dispatch with run_all on a ref that moved no path
     # still needs the build the billing jobs download.
@@ -495,11 +510,15 @@ jobs:
         uses: ./.github/actions/setup-node-env
 
       # Guard against branding asset drift: the committed neutral favicon/icon
-      # text assets must match scripts/branding/mark.mjs (the single source of
-      # truth). Node-only, no sharp install required. See
-      # docs/customization/branding-favicon.md.
+      # text assets must match tools/branding/src/favicons/mark.mjs (the single
+      # source of truth). The generator's unit tests run first. Both are
+      # Node-only, no sharp install required. See
+      # docs/product/branding-favicon.md.
+      - name: Run branding generator tests
+        run: bin/branding test
+
       - name: Verify branding assets are in sync
-        run: pnpm run gen:favicons:check
+        run: bin/branding check
 
       - name: Build assets
         run: pnpm run build

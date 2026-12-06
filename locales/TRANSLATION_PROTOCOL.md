@@ -34,14 +34,14 @@ Captures terminology decisions as we translate. When we decide "secret" → "sek
 en keys carry a `content_hash`; each translated key carries a `source_hash` watermark recording which en hash it translated. A key is **stale** when the two no longer match (English changed after translation). An absent watermark is treated as current (it can't prove drift), so un-watermarked legacy keys are never mass-requeued. Each task snapshots the en `content_hash` per leaf at creation (`source_hashes_json`), and `tasks export` stamps that snapshot onto the target key's `source_hash` — advancing the watermark so the re-translation is marked current, and giving newly created keys a truthful watermark immediately instead of waiting for `content hashes` to seed the *current* en hash (which would mislabel a key that drifted in the interim as fresh). Consequence: `0 pending` does not mean current — a drained queue can still hide stale keys; the `tasks next <locale> --stats` coverage block (current/stale/missing/skipped) is the real signal.
 
 ### Translator Guides
-Locale-specific translation guidance now lives in translation-rules (`_references/local-guides/for-translators/{locale}.md`) and is derived on demand into `generated/i18n/guides/for-translators/{locale}.md` (run `locales/scripts/derive-governance.sh`) — it is no longer vendored under `locales/`. Read once per session to establish context. Mature locales (de, fr) have detailed guides; new locales (eo) build them as we go.
+Locale-specific translation guidance now lives in translation-rules (`_references/local-guides/for-translators/{locale}.md`) and is derived on demand into `generated/i18n/guides/for-translators/{locale}.md` (run `bin/locale governance derive`) — it is no longer vendored under `locales/`. Read once per session to establish context. Mature locales (de, fr) have detailed guides; new locales (eo) build them as we go.
 
 ### Handoff
 To continue work in a new session, generate a handoff document that preserves key decisions and context. Use `/handoff` or write one manually.
 
 ## Architecture
 
-All tooling is one command — `python3 locales/scripts/i18n --help` lists the content / tasks / db / validate groups.
+All tooling is one command — `bin/locale --help` lists the content / tasks / db / validate / governance / batch groups.
 
 - **Task = one JSON level** - sibling keys grouped by parent path
 - **SQLite is working state** - translations live in `locales/db/tasks.db` until synced
@@ -64,8 +64,8 @@ Replace `[LOCALE]` with the target locale code (e.g., `eo`, `fr_CA`, `de`).
 
 ### 0. Generate tasks (if not already done)
 ```bash
-python3 locales/scripts/i18n tasks create eo            # preview (writes nothing)
-python3 locales/scripts/i18n tasks create eo --apply    # enqueue for real
+bin/locale tasks create eo            # preview (writes nothing)
+bin/locale tasks create eo --apply    # enqueue for real
 ```
 Without `--apply`, `create` is a preview: it prints what would be enqueued and writes nothing. This populates the `translation_tasks` table required by `tasks next`. Run once per locale, or re-run to refresh after English source changes — it enqueues only the keys that still need work: **missing** (untranslated) plus **stale** (translated, but en changed since: the target `source_hash` no longer matches en's `content_hash`), never re-touching still-current reviewed strings. A brand-new locale needs no flag: with no `content/<locale>` yet, every key is missing. `tasks next <locale> --stats` prints a `current/stale/missing` coverage block so you can see drift even before enqueuing it.
 
@@ -89,12 +89,12 @@ Tasks are grouped by parent path (e.g., all keys under `web.COMMON.buttons`). Th
 
 ### 1. Check status
 ```bash
-python3 locales/scripts/i18n tasks next eo --stats
+bin/locale tasks next eo --stats
 ```
 
 ### 2. Claim next task
 ```bash
-python3 locales/scripts/i18n tasks next eo --claim
+bin/locale tasks next eo --claim
 ```
 Outputs formatted table with Key, English, Esperanto columns.
 
@@ -107,23 +107,23 @@ Assistant proposes translations. Respond with:
 
 ### 4. On accept, update task
 ```bash
-python3 locales/scripts/i18n tasks update TASK_ID '{"key": "translation", ...}'
+bin/locale tasks update TASK_ID '{"key": "translation", ...}'
 ```
 
 ### 5. Record glossary decisions
 ```bash
-python3 locales/scripts/i18n db query "INSERT INTO glossary (locale, term, translation, notes) VALUES ('eo', 'secret', 'sekreto', 'core concept')"
+bin/locale db query "INSERT INTO glossary (locale, term, translation, notes) VALUES ('eo', 'secret', 'sekreto', 'core concept')"
 ```
 
 ### 6. End session - export to content
 ```bash
-python3 locales/scripts/i18n tasks audit eo --strict
-python3 locales/scripts/i18n tasks export eo
-python3 locales/scripts/i18n db export
+bin/locale tasks audit eo --strict
+bin/locale tasks export eo
+bin/locale db export
 ```
 The frontend auto-generates `generated/locales/` on startup from `locales/content/`.
 
-`tasks export` is per-locale — run it once for each finished locale, and only when the locale is both drained (`tasks next <locale> --stats` shows `pending: 0`) and audit-clean (`tasks audit <locale> --strict` exits 0, having found no stranded `in_progress` row, no key-set or blank-translation defect, and no lost interpolation token; the English-leak check is advisory and never gates). A partial locale would write half-translated content; a drained-but-dirty one would write broken content just as happily, which is why `pending: 0` is not the export condition — note that `pending: 0` does not even prove the locale is drained, since an abandoned `in_progress` claim is counted separately, which is why the audit checks for those too. Fix findings with `tasks update <ID> --validate --strict` and re-audit before exporting. `export-all.sh` applies both gates automatically across all locales. `db export` is locale-independent — it dumps the committable tables (glossary, session_log, translation_issues) to `db/*.sql` and regenerates `checksums.sha256` — so run it once after the per-locale loop, not inside it.
+`tasks export` is per-locale — run it once for each finished locale, and only when the locale is both drained (`tasks next <locale> --stats` shows `pending: 0`) and audit-clean (`tasks audit <locale> --strict` exits 0, having found no stranded `in_progress` row, no key-set or blank-translation defect, and no lost interpolation token; the English-leak check is advisory and never gates). A partial locale would write half-translated content; a drained-but-dirty one would write broken content just as happily, which is why `pending: 0` is not the export condition — note that `pending: 0` does not even prove the locale is drained, since an abandoned `in_progress` claim is counted separately, which is why the audit checks for those too. Fix findings with `tasks update <ID> --validate --strict` and re-audit before exporting. `bin/locale batch export-all` applies both gates automatically across all locales. `db export` is locale-independent — it dumps the committable tables (glossary, session_log, translation_issues) to `db/*.sql` and regenerates `checksums.sha256` — so run it once after the per-locale loop, not inside it.
 
 ### 7. Commit
 ```bash
@@ -137,17 +137,17 @@ After exporting multiple locales, create isolated branches for independent revie
 
 ```bash
 # Preview (default)
-locales/scripts/branch-per-locale.sh --changed
+bin/locale batch branch-per-locale --changed
 
 # Execute
-locales/scripts/branch-per-locale.sh --changed --execute
+bin/locale batch branch-per-locale --changed --execute
 ```
 
 Creates `i18n/update-{locale}` branches off develop. Each branch contains only one locale's changes.
 
 ### 9. Review branches
 
-Follow `locales/slash_commands/review-locale-branches.md` (installable as a slash command) to orchestrate parallel code-reviewer agents grouped by language family; it drives `locales/scripts/review-locale-branches.sh` (`validate|consolidate|init|families`) for the deterministic stages. The workflow:
+Follow `locales/slash_commands/review-locale-branches.md` (installable as a slash command) to orchestrate parallel code-reviewer agents grouped by language family; it drives `bin/locale batch review-locale-branches` (`validate|consolidate|init|families`) for the deterministic stages. The workflow:
 1. Automated variable validation (catches mechanical issues)
 2. Agent review by family (linguistic/quality checks)
 3. Triage and fix critical findings before merge
@@ -179,21 +179,24 @@ Sorted by English text length.
 ## Key Files
 
 ```
-locales/scripts/
-  i18n/                 # unified CLI — run: python3 locales/scripts/i18n <group> <cmd>
-    cli.py              # argparse dispatcher (groups: content, tasks, db, validate)
+bin/locale              # the entry point — run: bin/locale <group> <cmd>
+tools/locale/           # the package (its README covers layout, names, tests)
+  src/ots_locale/
+    cli.py              # argparse dispatcher (groups: content, tasks, db, validate, governance, batch)
     config.py           # all paths, SOURCE_LOCALE, env overrides (I18N_DB_FILE, I18N_DEFAULT_LOCALE)
     io.py               # JSON load/save + key-walk helpers (was keys.py)
     db.py               # sqlite connection + schema init/migrate
     console.py          # rich-optional table rendering
     commands/
-      content.py        # compile, decompile, hashes, add-field
-      tasks.py          # create, next, update, export
-      store.py          # group "db": init, migrate, query, export, import
-      validate.py       # pr, variables, glossary
-  create-all.sh         # bulk: generate tasks for every locale
-  export-and-commit.sh  # bulk: export completed locales + commit
-  pyproject.toml
+      content.py        # compile, decompile, hashes, add-field, remove-key
+      tasks.py          # create, next, update, export, audit
+      store.py          # group "db": init, migrate, query, export, import, session
+      validate.py       # pr, variables, glossary, hashes
+      governance.py     # derive, register-coverage
+      batch.py          # create-all, export-all, export-and-commit, ... (sh/)
+    sh/                 # the batch scripts and derive-governance.sh
+  pyproject.toml, uv.lock
+locales/scripts/i18n    # compatibility wrapper: the same CLI on a bare python3
 
 locales/db/
   schema.sql            # table definitions
@@ -210,14 +213,14 @@ generated/locales/         # app-consumable JSON (built by `content compile`)
 - `translation_issues` - QC findings requiring manual review
 - `glossary` - terminology decisions per locale
 - `session_log` - one row per translation round, with verbatim notes. No process
-  writes it automatically — record each round with `i18n db session add` (then
-  `i18n db export session_log`); `i18n db session list` to inspect.
+  writes it automatically — record each round with `bin/locale db session add` (then
+  `bin/locale db export session_log`); `bin/locale db session list` to inspect.
 - `schema_migrations` - applied schema versions
 
 Export committable tables (`glossary`, `session_log`, `translation_issues`) to SQL for version control:
 ```bash
-python3 locales/scripts/i18n db export   # Export to locales/db/*.sql
-python3 locales/scripts/i18n db import   # Restore from SQL files
+bin/locale db export   # Export to locales/db/*.sql
+bin/locale db import   # Restore from SQL files
 ```
 
 ## Quality Control Protocol
@@ -257,7 +260,7 @@ One locale per agent. Report quality issues and glossary term suggestions.
 
 2. **Query issues by priority**
 ```bash
-python3 locales/scripts/i18n db query \
+bin/locale db query \
   "SELECT locale, issue_type, severity, description
    FROM translation_issues
    WHERE status = 'open'
@@ -272,7 +275,7 @@ Fix [LOCALE] translation issues:
 
 4. **Update issue status after fixes**
 ```bash
-python3 locales/scripts/i18n db query \
+bin/locale db query \
   "UPDATE translation_issues
    SET status = 'resolved', resolved_at = datetime('now'), resolved_by = 'agent'
    WHERE id IN (1, 2, 3)"
@@ -293,7 +296,7 @@ Monitor with single-poll pattern (see "Monitoring the process" section). Agents 
 ### Adding QC Findings to Database
 
 ```bash
-python3 locales/scripts/i18n db query \
+bin/locale db query \
   "INSERT INTO translation_issues
    (locale, file, key_path, issue_type, severity, description, detected_by)
    VALUES ('tr', 'secret-manage.json', 'web.private.key_name',
@@ -305,7 +308,7 @@ python3 locales/scripts/i18n db query \
 QC reviews often surface high-quality translation choices worth standardizing:
 
 ```bash
-python3 locales/scripts/i18n db query \
+bin/locale db query \
   "INSERT INTO glossary (locale, term, translation, context, notes)
    VALUES ('de', 'passphrase', 'Passphrase', 'security feature',
            'Keep as loanword - standard in German tech')"
@@ -324,10 +327,10 @@ English source uses a bound term but whose translation lacks that term's
 rendering; findings are prompts for review, so eyeball each one.
 
 ```bash
-locales/scripts/derive-governance.sh                       # once, if not derived
-python3 locales/scripts/i18n validate glossary de          # one locale
-python3 locales/scripts/i18n validate glossary             # all governed locales
-python3 locales/scripts/i18n validate glossary de --strict # exit non-zero (CI gate)
+bin/locale governance derive                       # once, if not derived
+bin/locale validate glossary de          # one locale
+bin/locale validate glossary             # all governed locales
+bin/locale validate glossary de --strict # exit non-zero (CI gate)
 ```
 
 ## Monitoring the process
@@ -338,4 +341,4 @@ Avoid: each sleep N && command spawned as a background task creates an independe
 
 ## Esperanto Status
 
-Run `python3 locales/scripts/i18n tasks next eo --stats` to check current progress.
+Run `bin/locale tasks next eo --stats` to check current progress.

@@ -5,7 +5,8 @@
  * All TypeScript and Vue files must include a filename comment header:
  * - TypeScript: // src/path/to/file.ts
  * - Vue: <!-- src/path/to/file.vue -->
- * Followed by a blank line. This is enforced via scripts/validate_headers.rb
+ * Followed by a blank line. Checked by `pnpm run validate:headers`
+ * (scripts/update-file-headers.rb).
  *
  * IMPORTANT: Beware of conditional ts parser assignment based on the extension of this file.
  *

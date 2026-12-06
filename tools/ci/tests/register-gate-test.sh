@@ -3,9 +3,10 @@
 # tools/ci/tests/register-gate-test.sh
 #
 # bin/ci register-gate against two scratch git repositories, one standing in
-# for onetimesecret/translation-rules and one for this checkout, and a
-# stand-in `python3` on PATH that records what it was asked to run. No
-# network: the clone source is a file:// URL.
+# for onetimesecret/translation-rules and one for this checkout, and
+# stand-ins for `python3` and `uv` (which this checkout's bin/locale starts)
+# on PATH that record what they were asked to run. No network: the clone
+# source is a file:// URL.
 #
 # WHAT THIS PROTECTS
 #
@@ -56,9 +57,11 @@ git_as() { # <repository> <git arguments...>
 }
 
 # python3: records its working directory and arguments, then stands in for
-# the three scripts the command runs. The resolver writes a model for each
-# locale in STUB_MODELS; the content linter fails for the locales in
-# STUB_LINT_FAIL; the coverage report exits STUB_COVERAGE_STATUS.
+# the two translation-rules scripts the command runs. The resolver writes a
+# model for each locale in STUB_MODELS; the content linter fails for the
+# locales in STUB_LINT_FAIL. uv: stands in for the locale CLI that bin/locale
+# starts (`exec uv run ... ots-locale "$@"`); it records the arguments that
+# reach the CLI, and the coverage report exits STUB_COVERAGE_STATUS.
 cat > "${STUBS}/python3" << 'STUB'
 #!/usr/bin/env bash
 printf 'python3 [%s] %s\n' "$PWD" "$*" >> "$STUB_CALLS"
@@ -74,7 +77,6 @@ case "$1" in
     done
     exit "${STUB_RESOLVE_STATUS:-0}"
     ;;
-  */register-coverage.py) exit "${STUB_COVERAGE_STATUS:-0}" ;;
   */lint_content.py)
     for locale in ${STUB_LINT_FAIL-}; do
       case "$*" in *"/.resolved/${locale}.json "*) exit 1 ;; esac
@@ -82,6 +84,13 @@ case "$1" in
     exit 0
     ;;
 esac
+STUB
+cat > "${STUBS}/uv" << 'STUB'
+#!/usr/bin/env bash
+while [ "$#" -gt 0 ] && [ "$1" != ots-locale ]; do shift; done
+[ "$#" -gt 0 ] && shift
+printf 'bin/locale [%s] %s\n' "$PWD" "$*" >> "$STUB_CALLS"
+exit "${STUB_COVERAGE_STATUS:-0}"
 STUB
 chmod +x "${STUBS}"/*
 
@@ -237,9 +246,9 @@ assert_contains "the linter gets the locale's model and each of its files" \
   "$CALLED"
 assert_eq "the coverage report runs before each locale's lint" \
   "coverage lint coverage lint coverage lint " \
-  "$(printf '%s\n' "$CALLED" | sed -nE -e 's#.*register-coverage\.py.*#coverage#p' -e 's#.*lint_content\.py.*#lint#p' | tr '\n' ' ')"
+  "$(printf '%s\n' "$CALLED" | sed -nE -e 's#.*governance register-coverage.*#coverage#p' -e 's#.*lint_content\.py.*#lint#p' | tr '\n' ' ')"
 assert_contains "the coverage report reads the same model" \
-  "locales/scripts/register-coverage.py --resolved ${APP}/generated/i18n/.resolved/aa.json" "$CALLED"
+  "bin/locale [${APP}] governance register-coverage --resolved ${APP}/generated/i18n/.resolved/aa.json" "$CALLED"
 
 protects "scan: a forbidden token fails the scan, and the locales after it are still linted"
 run STUB_LINT_FAIL=aa -- register-gate scan

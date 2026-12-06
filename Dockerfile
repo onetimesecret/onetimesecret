@@ -138,6 +138,9 @@ WORKDIR ${APP_DIR}
 COPY public ./public
 COPY src ./src
 COPY locales ./locales
+# `pnpm run build` compiles the locales (prebuild -> locales:sync) through
+# locales/scripts/i18n, which runs this package on the base image's python3.
+COPY tools/locale/src ./tools/locale/src
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json vite.config.ts \
      eslint.config.ts ./
 

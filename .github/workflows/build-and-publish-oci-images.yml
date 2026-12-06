@@ -288,6 +288,10 @@ jobs:
       # version), so it's invariant across tag/nightly/dispatch builds and only
       # fails on genuine README<->compose drift — the class of bug that shipped
       # v0.25.11 in the compose files after v0.26.x released (#3892).
+      # Called by its scripts/ path, not bin/lint: this job checks out
+      # inputs.source_branch, and release branches cut before tools/lint/
+      # (rel/0.26) have only the script. On newer branches it forwards to
+      # bin/lint version-pins.
       - name: Assert compose image pins match README (drift gate)
         run: bash scripts/check-version-pins.sh
 

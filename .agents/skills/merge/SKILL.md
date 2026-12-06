@@ -93,7 +93,7 @@ Local runs are a safety net, not a substitute for the required pipeline.
 - Frontend (no services needed; scripts in `package.json`):
   `pnpm test`, `pnpm run lint`, `pnpm run type-check`.
 - CI shell scripts under `.github/scripts/`: `bin/testsuite run` and
-  `scripts/check-shell-lint.sh` (`AGENTS.md`, "Running tests").
+  `bin/lint shell` (`AGENTS.md`, "Running tests").
 
 If a check fails, fix the change or stop and report it. Do not bypass hooks
 (`--no-verify`) on the branch being merged.

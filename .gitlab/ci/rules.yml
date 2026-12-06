@@ -51,7 +51,7 @@
     - .github/scripts/check-api-v3-fresh-schemas.sh
     - tools/testsuite/api-v3-fresh-schemas-test.sh
     - src/**/*
-    - scripts/openapi/**/*
+    - tools/openapi/**/*
     - package.json
     - pnpm-lock.yaml
     - tsconfig*.json
@@ -70,12 +70,16 @@
     - vite.config.ts
     - vitest.config.ts
     - vitest.smoke.config.ts
+    - tools/openapi/**/*
+    - bin/openapi
     - eslint.config.ts
     - .eslintrc*
     - .nvmrc
     - .node-version
     - tests/**/*
     - locales/scripts/**/*
+    - tools/locale/**/*
+    - bin/locale
   # Auth coverage: the code that implements sign-up, sign-in, sessions, SSO,
   # MFA, invitations and tenant identity, and the tests and configuration
   # that only the auth lanes run. The brace and class patterns match under
@@ -134,7 +138,8 @@
   api-docs:
     - 'src/schemas/**/*.ts'
     - 'apps/api/*/routes.txt'
-    - 'scripts/openapi/**/*'
+    - 'tools/openapi/**/*'
+    - 'bin/openapi'
   # What the config-validate job reads: the defaults file, the Zod sources
   # the JSON Schema is generated from, the validator and its command, and the
   # lockfiles of the two toolchains. This list has no GitHub source:
@@ -169,7 +174,8 @@
   frontend:
     - src/**/*
     - public/**/*
-    - scripts/branding/**/*
+    - tools/branding/**/*
+    - bin/branding
     - package.json
     - pnpm-lock.yaml
     - vite.config.ts
@@ -203,6 +209,7 @@
     - bin/**/*
     - migrations/**/*
     - tools/setup/**/*
+    - tools/locale/src/**/*
     - locales/**/*
     - src/**/*
     - public/**/*

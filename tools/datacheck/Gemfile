@@ -1,0 +1,19 @@
+# tools/datacheck/Gemfile
+#
+# frozen_string_literal: true
+
+# The datacheck runtime: a Redis client and nothing of the application. The
+# checks never boot Onetime Secret, so they do not load its bundle.
+#
+# The versions are the ones the root Gemfile.lock resolves, where these checks
+# ran before they moved here (`bundle exec ruby scripts/...`). Gemfile.lock
+# pins them; bin/datacheck runs with BUNDLE_FROZEN so the two cannot drift
+# without an error.
+source 'https://rubygems.org'
+
+gem 'json', '~> 2.21'
+gem 'redis', '~> 5.4.0'
+
+group :test do
+  gem 'minitest', '~> 5.27'
+end

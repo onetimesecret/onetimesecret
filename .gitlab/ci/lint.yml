@@ -6,6 +6,7 @@
 #
 #   shell-tests, shell-lint, logship, bundler-audit
 #                    the four jobs of .github/workflows/static-analysis.yml
+#   datacheck        the tools/datacheck suite (GitLab only)
 #   compose-quick-start
 #                    the documented Docker quick starts
 #   hygiene          GitHub's hygiene job (ci.yml)
@@ -69,12 +70,13 @@ compose-quick-start:
     - setpriv --reuid=nobody --regid=nogroup --clear-groups --reset-env bin/testsuite-installer check-compose-quick-start
 
 # shellcheck over every tracked shell script and actionlint over the GitHub
-# workflows, against the recorded baselines in .github/lint-baseline/.
+# workflows, against the recorded baselines in .github/lint-baseline/
+# (bin/lint shell, tools/lint/README.md).
 shell-lint:
   extends: .lint-python
   script:
-    - scripts/install-shell-lint-tools.sh /usr/local/bin
-    - bash scripts/check-shell-lint.sh
+    - bin/lint install-shell-tools /usr/local/bin
+    - bin/lint shell
 
 # The log shipper's tests on the oldest and newest supported Python. uv
 # provides 3.11; the image provides 3.14.
@@ -92,12 +94,17 @@ logship:
     - bin/logship --help
     - bin/testsuite logship -q
 
-bundler-audit:
+# The Ruby jobs share one image literal, so the .ruby-version guard
+# (bin/lint version-pins reads the first `image: ruby:` here) covers both.
+.lint-ruby:
   stage: lint
   image: ruby:3.4.13-trixie@sha256:2cfc090f052933db5abcde345187115dde23f3a44f9620a0e7482cb33ecd9834
   tags: [saas-linux-small-amd64]
   needs: []
   timeout: 10m
+
+bundler-audit:
+  extends: .lint-ruby
   rules:
     - !reference [.rules, unscheduled]
   variables:
@@ -106,8 +113,35 @@ bundler-audit:
     BUNDLER_AUDIT_VERSION: '0.9.3'
   before_script:
     - gem install bundler-audit -v "${BUNDLER_AUDIT_VERSION}" --no-document
+  # tools/datacheck/ locks its own gems (ADR-042), apart from the root
+  # bundle. Both lockfiles are checked even when the first check fails, so a
+  # root advisory cannot hide one in the package.
   script:
-    - bundle-audit check --update
+    - status=0
+    - bundle-audit check --update || status=$?
+    - bundle-audit check tools/datacheck || status=$?
+    - exit "$status"
+
+# The Redis integrity checks' suite (tools/datacheck/) through its scrubbed
+# runner. The suite starts its own redis-server on loopback, so the job
+# installs one.
+datacheck:
+  extends: .lint-ruby
+  rules:
+    - !reference [.rules, not-weekly]
+    - !reference [.rules, not-nightly]
+    - changes:
+        - bin/datacheck
+        - bin/testsuite
+        - tools/datacheck/**/*
+        - tools/testsuite/testsuite.sh
+        - .gitlab/ci/lint.yml
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq --no-install-recommends redis-server
+  script:
+    - bin/datacheck --help
+    - bin/testsuite datacheck
 
 # The pre-commit hooks that no other job runs (whitespace, end of file,
 # merge-conflict markers, private keys, large files, ADR references), over
@@ -117,7 +151,7 @@ bundler-audit:
 # request pipelines and clones the full history.
 #
 # pre-commit is pinned here; GitHub runs whichever release `pipx run` finds.
-# Ruby is for the ADR reference hook (scripts/adr-lint.rb), which GitHub runs
+# Ruby is for the ADR reference hook (bin/lint adr), which GitHub runs
 # with the Ruby its runner image ships. The hook environments are built in
 # each job: a cache of them would be shared between merge requests.
 hygiene:
@@ -140,11 +174,11 @@ hygiene:
 # variable or move a documented command. GitHub selects the documented-command
 # check by path; here it runs with the others in every merge request.
 #
-#   check-version-pins.sh    image tags and toolchain pins match .ruby-version
+#   bin/lint version-pins    image tags and toolchain pins match .ruby-version
 #                            and .node-version
-#   check-env-reference.sh   every environment variable the code reads is in
+#   bin/envref coverage      every environment variable the code reads is in
 #                            .env.reference
-#   check-ci-secrets.sh      every secret a GitHub workflow reads is named in
+#   bin/lint ci-secrets      every secret a GitHub workflow reads is named in
 #                            that workflow's header. It reads the workflows
 #                            that remain under .github/workflows/.
 #   the envref tests         tools/envref/tests
@@ -183,9 +217,9 @@ drift-guards:
     - python -m pip install --disable-pip-version-check --root-user-action=ignore "uv==${ENVREF_UV_VERSION}"
     - git config remote.envref-release.url https://github.com/onetimesecret/onetimesecret.git
   script:
-    - bash scripts/check-version-pins.sh
-    - bash scripts/check-env-reference.sh
-    - bash scripts/check-ci-secrets.sh
+    - bin/lint version-pins
+    - bin/envref coverage
+    - bin/lint ci-secrets
     - uv run --locked --project tools/envref python -m unittest discover -s tools/envref/tests
     - CONFIG_VERSION_REQUIRE_BASE=1 CONFIG_VERSION_RELEASE_REMOTE=envref-release CONFIG_VERSION_BASE_REF="origin/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}" ./bin/envref check
     - bin/testsuite-installer check-docs-commands

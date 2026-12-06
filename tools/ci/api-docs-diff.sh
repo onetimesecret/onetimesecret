@@ -65,6 +65,8 @@ docs=generated/openapi
 out=tmp/api-docs-diff
 base_tree=tmp/api-docs-base
 
+# The npm script, not bin/openapi: a base commit from before tools/openapi/
+# has only the script, and the script runs bin/openapi where it exists.
 generate() { # <checkout>
   (cd "$1" && pnpm run openapi:generate -- --force)
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Test root and compatibility entry points without network or log ingestion.
+# Test the root entry point without network or log ingestion.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -8,9 +8,8 @@ source "$ROOT/tools/testsuite/lib/assert.sh"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-mkdir -p "$WORK/repo/bin" "$WORK/repo/scripts" "$WORK/stubs"
+mkdir -p "$WORK/repo/bin" "$WORK/stubs"
 cp "$ROOT/bin/logship" "$WORK/repo/bin/logship"
-cp "$ROOT/scripts/logtide-ship.py" "$WORK/repo/scripts/logtide-ship.py"
 cat > "$WORK/stubs/uv" <<'STUB'
 #!/usr/bin/env bash
 for arg in "$@"; do printf 'arg=[%s]\n' "$arg"; done
@@ -30,19 +29,5 @@ assert_eq "exit status preserved" 7 "$?"
 protects "a missing managed runtime fails without a bare-Python fallback"
 PATH=/usr/bin:/bin bash "$WORK/repo/bin/logship" --help >/dev/null 2>&1
 assert_eq "missing uv" 69 "$?"
-
-protects "the legacy Python command forwards arguments, input and exit status"
-cat > "$WORK/repo/bin/logship" <<'STUB'
-#!/usr/bin/env bash
-for arg in "$@"; do printf 'arg=[%s]\n' "$arg"; done
-cat
-exit "${STUB_EXIT:-0}"
-STUB
-chmod +x "$WORK/repo/bin/logship"
-out="$(printf 'input-line\n' | python3 "$WORK/repo/scripts/logtide-ship.py" batch 'two words')"
-assert_contains "legacy arguments preserved" $'arg=[batch]\narg=[two words]' "$out"
-assert_contains "legacy stdin preserved" 'input-line' "$out"
-STUB_EXIT=9 python3 "$WORK/repo/scripts/logtide-ship.py" batch service </dev/null >/dev/null
-assert_eq "legacy exit status preserved" 9 "$?"
 
 finish
