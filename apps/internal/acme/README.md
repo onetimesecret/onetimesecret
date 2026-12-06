@@ -42,6 +42,32 @@ GET /api/internal/acme/ask?domain=example.com
 | 401 | Not a direct local call (non-loopback peer, or a forwarding header present) |
 | 403 | Domain not found or not verified |
 
+### Certificate events
+
+```
+POST /api/internal/acme/events
+```
+
+Caddy reports the outcome of each certificate order or renewal as an event. The edge forwards `cert_failed` and `cert_obtained` here (see [Certificate events](#certificate-events-1) below), and the app records them on the domain (`CustomDomain::CertificateIssuance`). The domain page in the dashboard and the colonel console's domain detail show the current failure with the reason Caddy reported; the app log gets one error line per failure.
+
+Form-encoded body:
+
+| Parameter | Required | Description |
+|-----------|----------|-------------|
+| `event` | yes | `cert_failed` or `cert_obtained` |
+| `domain` | yes | The name the certificate was for (`{event.data.identifier}`) |
+| `error` | no | The error Caddy reported (`{event.data.error}`), stored as one line of at most 1,000 characters |
+| `renewal` | no | `true` when the attempt was a renewal (`{event.data.renewal}`) |
+
+| Status | Meaning |
+|--------|---------|
+| 204 | Recorded |
+| 400 | Missing `domain`, or another event |
+| 401 | Not a direct local call (same gate as `/ask`) |
+| 404 | No custom domain by that name (Caddy's own site names land here) |
+
+A failure stays on the domain until Caddy reports a success, or until the TLS probe sees a valid certificate after it. It is not stored in the domain hash itself, so a verification run that saves a copy it loaded earlier cannot erase it.
+
 ## Security
 
 - **Direct local calls only**: `LocalhostOnly` admits a request only when the TCP peer is loopback (127.0.0.1, ::1, ::ffff:127.0.0.1) **and** the request carries no forwarding header (`X-Forwarded-For`, `X-Real-IP`, `Forwarded`, `X-Forwarded-Host`, `Via`, CDN client-address headers such as `CF-Connecting-IP`, and the rest of `Otto::Utils::RELAY_MARKER_HEADERS` and `VENDOR_CLIENT_ADDRESS_HEADERS`). The peer is the raw socket peer, not the client address resolved from forwarded headers, so trusted-proxy settings never widen it. Caddy's permission request is a plain GET with no forwarding headers. Caddy's `reverse_proxy` always adds `X-Forwarded-For`, so a request it relays over loopback is refused; nginx and HAProxy add such headers only when configured to, and a TCP-level forwarder (socat, stunnel, `ssh -L`, `kubectl port-forward`) adds none. The header check therefore does not replace isolation: run the standalone app on loopback, or block the path at the proxy as below.
@@ -96,6 +122,21 @@ on_demand_tls {
 
 The endpoint always enforces DNS verification: only domains whose TXT challenge record has been verified get certificates. There is no query parameter to skip it.
 
+### Certificate events
+
+Caddy's events app emits `cert_failed` and `cert_obtained`. Running a command for an event needs the `events.handlers.exec` module from [caddy-events-exec](https://github.com/mholt/caddy-events-exec), which stock Caddy does not include (`caddy add-package github.com/mholt/caddy-events-exec`, or a custom build). With it, forward both events with curl:
+
+```caddyfile
+{
+	events {
+		on cert_failed exec /usr/bin/curl --disable --silent --show-error --fail --max-time 10 --noproxy "*" --output /dev/null --data-urlencode event=cert_failed --data-urlencode domain={event.data.identifier} --data-urlencode error={event.data.error} --data-urlencode renewal={event.data.renewal} http://127.0.0.1:12020/api/internal/acme/events
+		on cert_obtained exec /usr/bin/curl --disable --silent --show-error --fail --max-time 10 --noproxy "*" --output /dev/null --data-urlencode event=cert_obtained --data-urlencode domain={event.data.identifier} --data-urlencode renewal={event.data.renewal} http://127.0.0.1:12020/api/internal/acme/events
+	}
+}
+```
+
+The exec handler starts the command without a shell, one argument per token, after replacing the placeholders, so an error text with spaces or quotes stays one argument. It runs in the background and does not delay issuance. curl sends no forwarding header, so `LocalhostOnly` admits it. Use the same address as the permission endpoint. Without the plugin, Caddy refuses a config with an `events ... exec` subscription; leave the block out.
+
 ## Testing
 
 ### RSpec
@@ -148,6 +189,15 @@ Caddy TLS request
             → custom_domain.serving_authorized? && custom_domain.ready?
               (has an organization, DNS TXT verified?)
               → 200 OK / 403 Forbidden
+
+Caddy certificate event (cert_failed, cert_obtained)
+  → events exec handler runs curl
+    → POST /api/internal/acme/events
+      → LocalhostOnly middleware (401 unless a direct local call)
+        → EventsHandler
+          → CustomDomain.load_by_display_domain (404 if none)
+          → record_certificate_failure! / record_certificate_obtained!
+            → 204 No Content
 ```
 
 The app implements `should_skip_loading?` — it only loads when `features.domains.acme.enabled` is `true` in config. It uses `Rack::CommonLogger` in development (not the main app's `RequestLogger`) to stay self-contained.
