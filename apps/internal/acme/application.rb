@@ -26,6 +26,8 @@
 #   401 - Unauthorized (not a direct local call - security violation)
 #   403 - Forbidden (domain not verified or not found)
 #
+# POST /events records certificate events Caddy reports; see EventsHandler.
+#
 
 require 'otto'
 require 'onetime/application'
@@ -57,6 +59,73 @@ module Internal
         res['content-type'] = 'text/plain'
         res.body            = [allowed ? 'OK' : 'Forbidden']
       end
+    end
+
+    # Handler for certificate events forwarded from Caddy.
+    #
+    # Caddy emits `cert_failed` when an issuance or renewal attempt fails and
+    # `cert_obtained` when one succeeds. The web hosts' Caddyfile subscribes
+    # to both with the events exec handler (the caddy-events-exec plugin,
+    # built into ots-caddy) and runs curl against this endpoint:
+    #
+    #   events {
+    #     on cert_failed exec curl ... --data-urlencode event=cert_failed
+    #       --data-urlencode domain={event.data.identifier}
+    #       --data-urlencode error={event.data.error}
+    #       --data-urlencode renewal={event.data.renewal} <this endpoint>
+    #   }
+    #
+    # It records the event on the domain (CustomDomain::CertificateIssuance),
+    # where the dashboard and the colonel console read it. Behind the same
+    # LocalhostOnly gate as the permission endpoint.
+    #
+    # Response codes:
+    #   204 - recorded
+    #   400 - missing domain, or an event other than the two above
+    #   404 - no custom domain by that name (the canonical site names get
+    #         their certificates from the same Caddy, and land here)
+    class EventsHandler
+      EVENTS = %w[cert_failed cert_obtained].freeze
+
+      def self.call(req, res)
+        event  = req.params['event'].to_s
+        domain = req.params['domain'].to_s.strip
+
+        unless EVENTS.include?(event) && !domain.empty?
+          OT.ld "[Internal::ACME] Ignored certificate event #{event.inspect} for #{domain.inspect}"
+          return respond(res, 400, 'Bad Request - event and domain required')
+        end
+
+        custom_domain = Onetime::CustomDomain.load_by_display_domain(domain)
+        return respond(res, 404, 'Not Found') if custom_domain.nil?
+
+        renewal = req.params['renewal'].to_s == 'true'
+        if event == 'cert_failed'
+          error = Onetime::CustomDomain.normalize_certificate_error(req.params['error'])
+          custom_domain.record_certificate_failure!(error: error, renewal: renewal)
+          OT.le "[Internal::ACME] Certificate #{renewal ? 'renewal' : 'issuance'} failed for " \
+                "#{custom_domain.display_domain}: #{error}"
+        else
+          custom_domain.record_certificate_obtained!
+          OT.info "[Internal::ACME] Certificate #{renewal ? 'renewed' : 'obtained'} for #{custom_domain.display_domain}"
+        end
+
+        respond(res, 204, nil)
+      rescue StandardError => ex
+        OT.le "[Internal::ACME] Error recording certificate event for #{domain.inspect}: #{ex.message}"
+        respond(res, 500, 'Internal Server Error')
+      end
+
+      def self.respond(res, status, text)
+        res.status = status
+        if text
+          res['content-type'] = 'text/plain'
+          res.body            = [text]
+        else
+          res.body = []
+        end
+      end
+      private_class_method :respond
     end
 
     # Middleware that admits only a direct local call.

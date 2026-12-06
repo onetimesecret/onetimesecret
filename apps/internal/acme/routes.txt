@@ -1,6 +1,8 @@
 # apps/internal/acme/routes.txt
 
 # Internal ACME Routes
-# Caddy on-demand TLS domain validation endpoint
+# Caddy on-demand TLS domain validation endpoint, and the certificate
+# events Caddy reports (cert_failed, cert_obtained)
 
 GET /ask Internal::ACME::AskHandler.call
+POST /events Internal::ACME::EventsHandler.call
