@@ -48,9 +48,9 @@ they pull in, are pinned in `package-lock.json`.
 Before `favicons` or `globes` runs, the CLI installs that lockfile with `npm ci`,
 unless `node_modules` already came from these exact files: after each install
 a stamp in `node_modules` records the hash of `package.json` and the lockfile.
-`npm ci` refuses to
-install when `package.json` and the lockfile disagree, so a dependency edit
-without a re-lock fails instead of quietly changing what everyone renders with.
+`npm ci` refuses to install when `package.json` and the lockfile disagree, so a
+dependency edit without a re-lock fails instead of quietly changing what
+everyone renders with.
 To change a dependency, edit `package.json`, run
 
 ```bash
