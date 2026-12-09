@@ -43,6 +43,9 @@ overrides:
   # CVE-2026-73088 / GHSA-73wf-gq98-2v4g and CVE-2026-73089 /
   # GHSA-c83g-rgw3-j3cx fixed in 4.28.7.
   browserslist: '^4.28.7'
+  # GHSA-ghv9-86vm-4v8m and GHSA-m6qr-m48x-3xhh fixed in 7.1.0;
+  # GHSA-w3gc-668g-rf8f fixed in 7.1.1.
+  'cross-spawn@7': '^7.1.2'
   flatted: '^3.4.2'
   'follow-redirects@1': '^1.16.3'
   form-data: '>=4.0.6'
@@ -57,18 +60,16 @@ overrides:
   # CVE-2026-67213 / GHSA-2v37-7h3g-55p8 fixed in 3.3.18 (v3 line, via postcss).
   # The v5 line is a direct dependency, pinned in package.json above 5.1.6.
   'nanoid@3': '^3.3.18'
-  # CVE-2026-19534 / GHSA-rfgv-xxqx-mfg5, CVE-2026-18540 / GHSA-r53p-7pc4-xj5r,
-  # CVE-2026-85024 / GHSA-3wwx-pv8p-q78v fixed in 6.28.1.
-  # CVE-2026-104844 / GHSA-rj75-hqrm-r3gf is fixed only in 7.1.6; there is no
-  # patched 6.x. @tailwindcss/typography@0.5.20 (latest) pins 6.0.10 exactly,
-  # so this lifts it to v7. v7's one breaking change makes insertions during
-  # each()/walk() iteration safe; typography only calls astSync(), remove() and
-  # prepend() outside container iteration, and the built CSS is unchanged.
-  postcss-selector-parser: '^7.1.6'
+  # On v7, GHSA-rj75-hqrm-r3gf is fixed in 7.1.6 and GHSA-67xj-gfww-g738 in 7.1.8.
+  # This also replaces the affected 6.0.10 pin in @tailwindcss/typography@0.5.20.
+  postcss-selector-parser: '^7.2.1'
   # CVE-2026-93749 / GHSA-68fv-2mgg-jv7q fixed in 1.2.2.
   source-map-js: '^1.2.2'
+  # CVE-2026-19534 / GHSA-rfgv-xxqx-mfg5, CVE-2026-18540 / GHSA-r53p-7pc4-xj5r,
+  # CVE-2026-85024 / GHSA-3wwx-pv8p-q78v fixed in 6.28.1.
   undici: '>=6.29.1 <7'
-  ws: '>=8.21.0'
+  # CVE-2026-140009 / GHSA-37g9-w4hg-h9qr fixed in 8.23.0 on the 8.x line.
+  ws: '>=8.23.1 <9'
   yaml: '^2.8.3'
 
 peerDependencyRules:
