@@ -1,0 +1,9 @@
+# The ots-caddy build the acme-pebble CI job runs: Caddy plus the
+# events.handlers.ots_cert_report module, from the generic package registry
+# of onetime-internal/monorepo (debs/ots-caddy there). Keep it on the
+# version ots-confexts pins in web/scripts/ots-caddy.lock, so the job tests
+# the binary the web hosts run. fetch-ots-caddy.sh refuses a file whose
+# sha256 differs from the one below.
+OTS_CADDY_PROJECT_ID=88993257
+OTS_CADDY_VERSION=2.11.9-4
+OTS_CADDY_SHA256_amd64=a08d7dd8091195aebb1c99e8f16d09afbae760d2752d729fed17738fc9fb2e68

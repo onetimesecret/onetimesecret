@@ -1,0 +1,38 @@
+# .gitlab/ci/acme.yml
+#
+# Real certificate issuance (bin/acme-pebble, tools/acme-pebble/README.md):
+# an ots-caddy build with on-demand TLS and the ots_cert_report events
+# handler, Pebble as the CA, the app's permission endpoint and certificate
+# events, all on loopback in this job's container. No daemon and no test
+# services: the command starts its own Valkey.
+#
+# The ots-caddy binary comes from the generic package registry of
+# onetime-internal/monorepo (tools/acme-pebble/fetch-ots-caddy.sh, pinned
+# by tools/acme-pebble/ots-caddy.lock), read with the job token. That
+# project must list this one in its job token allowlist. Pebble comes from
+# its GitHub release, checked against tools/acme-pebble/pebble.lock.
+acme-pebble:
+  extends: .ruby-job
+  stage: test
+  tags: [saas-linux-small-amd64]
+  needs: []
+  # A run takes about two minutes; the bundle install is most of the rest.
+  timeout: 15m
+  rules:
+    - !reference [.rules, acme-pebble]
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq --no-install-recommends redis-server >/dev/null
+    - bin/ci prepare checkout etc bundle
+    - tools/acme-pebble/fetch-ots-caddy.sh
+  script:
+    - bin/acme-pebble --caddy tmp/acme-pebble-bin/ots-caddy/usr/bin/caddy
+  artifacts:
+    when: always
+    expire_in: 7 days
+    # The logs and results only: tmp/acme-pebble/ also holds throwaway keys
+    # and Caddy's certificate storage.
+    paths:
+      - tmp/acme-pebble/results.jsonl
+      - tmp/acme-pebble/*.log
+      - tmp/ci/

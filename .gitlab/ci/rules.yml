@@ -344,6 +344,22 @@
     - bin/testsuite-installer
     - tools/testsuite-installer/testsuite-installer.sh
     - tools/testsuite-installer/secret-rotation.sh
+  # The acme-pebble job (.gitlab/ci/acme.yml): the ACME endpoint, the
+  # certificate records it writes, the middleware and boot path it runs
+  # behind, and the harness itself. No GitHub workflow has a counterpart.
+  acme-pebble:
+    - apps/internal/acme/**/*
+    - lib/onetime/models/custom_domain.rb
+    - lib/onetime/models/custom_domain/**/*
+    - lib/onetime/domain_validation/**/*
+    - lib/onetime/application/**/*
+    - lib/onetime/middleware.rb
+    - lib/onetime/middleware/**/*
+    - lib/middleware/**/*
+    - config.ru
+    - Gemfile.lock
+    - bin/acme-pebble
+    - tools/acme-pebble/**/*
 
 # Rule sets, shared with !reference. A job's `rules:` starts with one of
 # them. docs/development/auth-ci.md describes the selection that the Ruby
@@ -520,3 +536,16 @@
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: !reference [.changes, visual]
     - if: '$CI_PIPELINE_SOURCE =~ /^(web|api)$/'
+  # The acme-pebble job: a merge request that changes its paths or the
+  # pipeline, the nightly pipeline and a manual run. Only in this project:
+  # the job reads the monorepo's package registry with its job token, which
+  # a fork's pipeline does not get access with.
+  acme-pebble:
+    - !reference [.rules, not-weekly]
+    - if: '$CI_PROJECT_PATH != "onetimesecret/onetimesecret"'
+      when: never
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: !reference [.changes, ci]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: !reference [.changes, acme-pebble]
+    - if: '$CI_PIPELINE_SOURCE =~ /^(schedule|web|api)$/'

@@ -1,0 +1,47 @@
+# tools/acme-pebble/Caddyfile.in, rendered by run.sh into tmp/acme-pebble/.
+#
+# The on-demand part of the production web Caddyfile (ots-confexts
+# web/__host__/etc/caddy/Caddyfile): a catch-all https site whose
+# certificates are obtained at the first handshake, after the app's
+# permission endpoint allows the name, with certificate events posted back
+# to the app. Pointed at Pebble instead of Let's Encrypt, on loopback ports,
+# with file storage under tmp/ instead of Valkey.
+#
+{
+	admin off
+	skip_install_trust
+	default_bind 127.0.0.1
+	http_port @HTTP_PORT@
+	https_port @HTTPS_PORT@
+
+	acme_ca https://127.0.0.1:@CA_PORT@/dir
+	acme_ca_root @CA_ROOT@
+	email acme-pebble@example.com
+	ocsp_stapling off
+
+	storage file_system {
+		root @STORAGE@
+	}
+
+	on_demand_tls {
+		permission http @ACME_BASE@/ask
+	}
+
+	events {
+		on cert_failed ots_cert_report @ACME_BASE@/events
+		on cert_obtained ots_cert_report @ACME_BASE@/events
+	}
+
+	log {
+		output file @LOG@
+		format json
+		level DEBUG
+	}
+}
+
+https:// {
+	tls {
+		on_demand
+	}
+	respond "acme-pebble {host}"
+}
