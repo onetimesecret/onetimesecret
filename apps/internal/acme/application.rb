@@ -31,6 +31,7 @@
 
 require 'otto'
 require 'onetime/application'
+require 'onetime/middleware'
 
 module Internal
   module ACME
