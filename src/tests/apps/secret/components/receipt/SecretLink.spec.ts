@@ -52,6 +52,35 @@ describe('Receipt link copy', () => {
     }
   );
 
+  it('preserves focus and selection in another field when a pending clipboard write is denied', async () => {
+    let rejectWrite!: (reason: Error) => void;
+    const pendingWrite = new Promise<void>((_, reject) => {
+      rejectWrite = reject;
+    });
+    const clipboard = { writeText: vi.fn().mockReturnValue(pendingWrite) };
+    vi.spyOn(window, 'navigator', 'get').mockReturnValue({ clipboard } as unknown as Navigator);
+    const receipt = mountReceipt();
+    const button = receipt.get('button');
+    const otherField = document.body.appendChild(document.createElement('textarea'));
+    try {
+      button.element.focus();
+      await button.trigger('click');
+      expect(clipboard.writeText).toHaveBeenCalledWith(shareUrl);
+
+      otherField.value = 'generated secret';
+      otherField.focus();
+      otherField.setSelectionRange(10, 16);
+      rejectWrite(new DOMException('Denied', 'NotAllowedError'));
+      await flushPromises();
+
+      expect(document.activeElement).toBe(otherField);
+      expect([otherField.selectionStart, otherField.selectionEnd]).toEqual([10, 16]);
+      expect(receipt.get('[role="status"]').text()).toBe(manualCopyKey);
+    } finally {
+      otherField.remove();
+    }
+  });
+
   it('writes the exact link and clears manual-copy feedback after a successful retry', async () => {
     const writeText = vi
       .fn()

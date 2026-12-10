@@ -20,10 +20,12 @@
   const linkInput = ref<HTMLTextAreaElement>();
   const showManualCopy = ref(false);
 
-  const offerManualCopy = () => {
+  const offerManualCopy = (focusUnchanged: boolean) => {
     showManualCopy.value = true;
-    linkInput.value?.focus();
-    linkInput.value?.select();
+    if (focusUnchanged) {
+      linkInput.value?.focus();
+      linkInput.value?.select();
+    }
   };
 </script>
 

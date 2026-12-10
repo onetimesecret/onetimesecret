@@ -19,7 +19,7 @@
     tooltip: undefined,
   });
 
-  const emit = defineEmits<{ copied: []; copyFailed: [] }>();
+  const emit = defineEmits<{ copied: []; copyFailed: [focusUnchanged: boolean] }>();
 
   const copied = ref(false);
   const showTooltip = ref(false);
@@ -61,6 +61,7 @@
     copied.value = false;
 
     copying = true;
+    const focusAtStart = document.activeElement;
     const succeeded = await writeToClipboard();
     copying = false;
 
@@ -69,7 +70,7 @@
       showCopied();
     } else {
       showTooltip.value = false;
-      emit('copyFailed');
+      emit('copyFailed', document.activeElement === focusAtStart);
     }
   };
 
