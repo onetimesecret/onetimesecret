@@ -7,6 +7,7 @@
 # certificates. run.sh calls it with the same environment as the ACME
 # endpoint it started, so both read the same datastore.
 #
+#   ruby tools/acme-pebble/fixtures.rb check-config        the run's datastore, before anything boots
 #   ruby tools/acme-pebble/fixtures.rb ready NAME...       registered, TXT verified and resolving
 #   ruby tools/acme-pebble/fixtures.rb unverified NAME...  registered, ownership not verified
 #   ruby tools/acme-pebble/fixtures.rb state NAME          one line of JSON (below)
@@ -30,7 +31,15 @@
 # Records are made through the app's own write paths
 # (Organization.create!, CustomDomain.create!), and verification is set
 # the way a passing TXT check leaves it: ownership_verified and resolving.
-# Run against an empty, throwaway datastore only: run.sh starts its own.
+#
+# Run against the throwaway datastore run.sh starts, and nothing else.
+# Every command first resolves the configuration the way boot does, without
+# connecting, and refuses unless redis.uri is REDIS_URL exactly: a literal
+# redis.uri in the checkout's etc/config.yaml wins over the environment.
+# check-config does only that, and run.sh runs it before it starts the app.
+# The other commands then boot and, before reading or writing, refuse unless
+# the server that answers is the one run.sh started (INFO's process_id is
+# ACME_PEBBLE_VALKEY_PID).
 
 require 'json'
 
@@ -39,7 +48,53 @@ $LOAD_PATH.unshift(File.join(ONETIME_HOME, 'lib'))
 Dir.chdir(ONETIME_HOME)
 
 require 'onetime'
+
+def redact(uri)
+  Onetime::Utils.redact_uri_userinfo(uri)
+end
+
+# The configuration as boot resolves it (Onetime.boot! runs the same three
+# steps), without connecting to anything.
+def check_config
+  expected = ENV.fetch('REDIS_URL') { abort 'fixtures.rb: REDIS_URL is not set (run through bin/acme-pebble)' }
+  Onetime::Config.before_load
+  conf     = Onetime::Config.after_load(Onetime::Config.load)
+  uri      = conf.dig('redis', 'uri').to_s.strip.gsub(/\A["']|["']\z/, '')
+  problems = []
+  if uri != expected
+    problems << "redis.uri resolves to #{redact(uri)}, not this run's datastore #{redact(expected)}"
+  end
+  problems << 'jobs.enabled is true, so the app would publish jobs to RabbitMQ' if conf.dig('jobs', 'enabled')
+  return if problems.empty?
+
+  abort <<~MSG
+    fixtures.rb: refusing to run against this configuration (#{Onetime::Config.path}):
+      #{problems.join("\n  ")}
+    The checkout's etc/*.yaml win over the environment bin/acme-pebble sets.
+    Run it from a clean checkout, for example:
+      git worktree add ../ots-acme-pebble HEAD && ../ots-acme-pebble/bin/acme-pebble ...
+  MSG
+end
+
+# After boot, before the first read or write: the server that answers must
+# be the redis-server run.sh started.
+def check_datastore
+  expected = ENV.fetch('ACME_PEBBLE_VALKEY_PID') do
+    abort 'fixtures.rb: ACME_PEBBLE_VALKEY_PID is not set (run through bin/acme-pebble)'
+  end
+  answered = Familia.dbclient.info('server')['process_id'].to_s
+  return if answered == expected
+
+  abort "fixtures.rb: the datastore at #{redact(Familia.uri.to_s)} is process #{answered}, " \
+        "not the one bin/acme-pebble started (#{expected})"
+end
+
+COMMAND, *NAMES = ARGV
+check_config
+exit 0 if COMMAND == 'check-config'
+
 Onetime.boot! :cli
+check_datastore
 require File.join(ONETIME_HOME, 'apps', 'internal', 'acme', 'application')
 
 def register(name, verified:)
@@ -116,13 +171,13 @@ def await(name, expect, reason = nil)
   end
 end
 
-command, *names = ARGV
-abort 'usage: fixtures.rb ready|unverified|state|await NAME...' if names.empty?
+names = NAMES
+abort 'usage: fixtures.rb check-config | ready|unverified|state|await NAME...' if names.empty?
 
-case command
+case COMMAND
 when 'ready' then names.each { |name| register(name, verified: true) }
 when 'unverified' then names.each { |name| register(name, verified: false) }
 when 'state' then names.each { |name| state(name) }
 when 'await' then await(*names.first(3))
-else abort "unknown command #{command.inspect}"
+else abort "unknown command #{COMMAND.inspect}"
 end

@@ -6,7 +6,8 @@
 #
 # Everything runs on loopback, in the foreground of this command:
 #
-#   valkey              a throwaway datastore (its own redis-server)
+#   valkey              a throwaway datastore: its own redis-server, with a
+#                       password made up for the run
 #   pebble-challtestsrv DNS for Pebble: every name is 127.0.0.1 unless a
 #                       scenario changes it
 #   pebble              the CA; it validates http-01 and tls-alpn-01
@@ -34,13 +35,25 @@
 #               shown as reason `validation`
 #   recovered   the same name once DNS points at Caddy again: a
 #               certificate, and cert_obtained clears the failure
-#   unknown     a name the app does not know: /ask answers 403, Caddy orders
-#               nothing, and nothing is recorded
+#   unknown     a name the app does not know: /ask answers 403 for it, Caddy
+#               asks and is refused, Pebble receives no order, and nothing is
+#               recorded
 #   unverified  a registered domain whose ownership is not verified: the same
 #
-# Evidence, under tmp/acme-pebble/ (kept after the run):
+# The run uses its own datastore and nothing else. Before the app starts,
+# fixtures.rb check-config resolves the configuration as boot does and
+# refuses unless redis.uri is the run's Valkey: a literal redis.uri in the
+# checkout's etc/config.yaml wins over the environment set here, so run it
+# from a clean checkout (git worktree add) if yours has one. Valkey is ready
+# only when the server on its port accepts the run's password and reports
+# the process id of the one started here, so a server that already had the
+# port is never used.
+#
+# Evidence, under tmp/acme-pebble/ (tmp/acme-pebble-standalone/ with
+# --standalone; kept after the run):
 #   results.jsonl   one line per scenario: name, ok, the state the app read
-#   *.log           each process's output; caddy.log is Caddy's JSON log
+#   *.log           each process's output; caddy.log is Caddy's JSON log,
+#                   ask.log the app's log line for each /ask request
 #
 # Exit status: 0 when every scenario passed, 1 when one failed, 2 when the
 # setup failed before any scenario ran.
@@ -75,7 +88,6 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${HERE}/../.." && pwd)"
-OUT="${REPO_ROOT}/tmp/acme-pebble"
 
 usage() { awk 'NR > 2 && !/^#/ { exit } NR > 2 { sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"; }
 
@@ -93,6 +105,9 @@ while [ "$#" -gt 0 ]; do
     *) printf 'unknown argument: %s (see --help)\n' "$1" >&2; exit 64 ;;
   esac
 done
+
+if [ "$STANDALONE" = true ]; then OUT="${REPO_ROOT}/tmp/acme-pebble-standalone"
+else OUT="${REPO_ROOT}/tmp/acme-pebble"; fi
 
 HTTPS_PORT="${ACME_PEBBLE_HTTPS_PORT:-5001}"
 HTTP_PORT="${ACME_PEBBLE_HTTP_PORT:-5002}"
@@ -239,11 +254,14 @@ wait_for() { # description, seconds, then a command that succeeds when ready
 }
 
 # The app's environment: production mode, its own datastore, the
-# caddy_on_demand strategy. Secrets are throwaway values, as in
-# tests/lanes/base.env.
+# caddy_on_demand strategy, no background jobs. Secrets are throwaway
+# values, as in tests/lanes/base.env. The datastore's password is made up
+# for this run, so only the redis-server started below accepts it.
+VALKEY_PASSWORD="$(openssl rand -hex 16)"
 export RACK_ENV=production
-export REDIS_URL="redis://127.0.0.1:${VALKEY_PORT}/0"
+export REDIS_URL="redis://:${VALKEY_PASSWORD}@127.0.0.1:${VALKEY_PORT}/0"
 export VALKEY_URL="$REDIS_URL"
+export JOBS_ENABLED=false
 export SECRET=decafbaddecafbaddecafbaddecafbaddecafbaddecafbaddecafbaddecafbad
 export SESSION_SECRET=deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef
 export AUTH_SECRET=cafef00dcafef00dcafef00dcafef00dcafef00dcafef00dcafef00dcafef00d
@@ -289,9 +307,41 @@ sed -e "s|@CA_PORT@|${CA_PORT}|g" -e "s|@CA_ROOT@|${OUT}/ca.pem|g" \
   -e "s|@LOG@|${OUT}/caddy.log|g" \
   "${HERE}/Caddyfile.in" >"${OUT}/Caddyfile"
 
+# Before anything boots: the configuration must point the app at the
+# datastore started below (fixtures.rb, "Run against the throwaway
+# datastore").
+(cd "$REPO_ROOT" && bundle exec ruby "${HERE}/fixtures.rb" check-config) >"${OUT}/check-config.log" 2>&1 || {
+  cat "${OUT}/check-config.log" >&2
+  die "the app's configuration does not use this run's datastore"
+}
+
+# True when the server on VALKEY_PORT accepts the run's password and is the
+# process started here. A TCP connect alone would also succeed against a
+# server that had the port first, while ours failed to bind.
+valkey_is_ours() (
+  local line
+  kill -0 "$VALKEY_PID" 2>/dev/null || exit 1
+  exec 3<>"/dev/tcp/127.0.0.1/${VALKEY_PORT}" || exit 1
+  printf 'AUTH %s\r\nINFO server\r\nQUIT\r\n' "$VALKEY_PASSWORD" >&3
+  IFS= read -r -t 2 line <&3 || exit 1
+  [ "${line%$'\r'}" = '+OK' ] || exit 1
+  while IFS= read -r -t 2 line <&3; do
+    line="${line%$'\r'}"
+    [ "${line#process_id:}" != "$line" ] || continue
+    [ "${line#process_id:}" = "$VALKEY_PID" ]
+    exit
+  done
+  exit 1
+)
+
 log "starting valkey on 127.0.0.1:${VALKEY_PORT}"
-start valkey "$VALKEY_SERVER" --bind 127.0.0.1 --port "$VALKEY_PORT" --save '' --appendonly no
-wait_for valkey 10 bash -c "exec 3<>/dev/tcp/127.0.0.1/${VALKEY_PORT}"
+# The password goes in a config file, not on the command line, where ps
+# would show it.
+(umask 077 && printf 'requirepass %s\n' "$VALKEY_PASSWORD" >"${OUT}/valkey.conf")
+start valkey "$VALKEY_SERVER" "${OUT}/valkey.conf" --bind 127.0.0.1 --port "$VALKEY_PORT" --save '' --appendonly no
+VALKEY_PID="${PIDS[${#PIDS[@]}-1]}"
+wait_for "valkey (our own server on port ${VALKEY_PORT}; is the port taken?)" 10 valkey_is_ours
+export ACME_PEBBLE_VALKEY_PID="$VALKEY_PID"
 
 log "starting pebble-challtestsrv (DNS 127.0.0.1:${DNS_PORT})"
 start challtestsrv "$CHALLTESTSRV_BIN" -defaultIPv4 127.0.0.1 -defaultIPv6 '' \
@@ -345,19 +395,48 @@ dns() { # path, JSON body: pebble-challtestsrv's management API
 # A later handshake for a name whose order is still retrying waits for the
 # next retry (recovered).
 handshake_issuer() {
-  local pem="${OUT}/handshake.pem" pid i
-  : >"$pem"
-  openssl s_client -connect "127.0.0.1:${HTTPS_PORT}" -servername "$1" </dev/null 2>/dev/null |
-    sed -n '/-----BEGIN CERTIFICATE-----/,/-----END CERTIFICATE-----/p' >"$pem" &
+  local out="${OUT}/handshake.out" pem="${OUT}/handshake.pem" pid i
+  : >"$out"
+  # No pipe: $! is then the openssl process itself, and only it is stopped.
+  openssl s_client -connect "127.0.0.1:${HTTPS_PORT}" -servername "$1" </dev/null >"$out" 2>/dev/null &
   pid=$!
   for ((i = 0; i < $2 * 4; i++)); do
     kill -0 "$pid" 2>/dev/null || break
     sleep 0.25
   done
-  pkill -f -- "-servername $1" 2>/dev/null || true
+  # Still waiting after $2 seconds: stop it.
+  if [ "$i" -ge $(($2 * 4)) ]; then kill "$pid" 2>/dev/null || true; fi
   wait "$pid" 2>/dev/null || true
+  sed -n '/-----BEGIN CERTIFICATE-----/,/-----END CERTIFICATE-----/p' "$out" >"$pem"
   [ -s "$pem" ] || return 0
   openssl x509 -noout -issuer -in "$pem" 2>/dev/null | sed 's/^issuer= *//'
+}
+
+# How many orders Pebble has received so far (each is a POST to its
+# newOrder URL, /order-plz, which it logs).
+pebble_orders() {
+  grep -c 'POST /order-plz' "${OUT}/pebble.log" 2>/dev/null || true
+}
+
+# The status of every /ask request so far, one per line, from the app's
+# request log. The log line has no query string, but the scenarios run one
+# at a time and nothing else calls /ask meanwhile, so the requests logged
+# during a handshake are Caddy's for that name.
+ask_log() {
+  grep -o '"path":"/api/internal/acme/ask","status":[0-9]*' "${OUT}/app.log" 2>/dev/null |
+    sed 's/.*://' || true
+}
+
+# The statuses of the /ask requests logged after the first $1,
+# comma-separated, once at least one is there (the app logs asynchronously,
+# so wait up to 5s); empty when there is none.
+ask_answers_since() {
+  local i
+  for ((i = 0; i < 20; i++)); do
+    [ "$(ask_log | wc -l)" -gt "$1" ] && break
+    sleep 0.25
+  done
+  ask_log | tail -n "+$(($1 + 1))" | sort -u | paste -sd, -
 }
 
 FAILED=0
@@ -402,17 +481,43 @@ expect_failure() { # scenario, name, reason
   fi
 }
 
-expect_refused() { # scenario, name: /ask refuses, so nothing is ordered
-  local issuer state
+# Caddy must have asked and been refused with 403 (not just failed: a 500
+# from /ask would also stop it), Pebble must have received no order during
+# the handshake, and /ask must answer 403 when asked directly too.
+expect_refused() { # scenario, name
+  local code issuer state orders_before orders_after asks_before asked
+  orders_before="$(pebble_orders)"
+  if [ "${orders_before:-0}" -eq 0 ]; then
+    # issued and recovered ran first, so Pebble's log must show their
+    # orders; if it does not, an absence below would prove nothing.
+    record "$1" false "pebble.log shows no orders at all, so it cannot show that none was made for $2" ""
+    return
+  fi
+  asks_before="$(ask_log | wc -l)"
   issuer="$(handshake_issuer "$2" 10)"
+  orders_after="$(pebble_orders)"
   if [ -n "$issuer" ]; then
     record "$1" false "$2 was served a certificate from ${issuer}" ""
     return
   fi
+  if [ "$orders_after" != "$orders_before" ]; then
+    record "$1" false "Pebble received $((orders_after - orders_before)) order(s) during the handshake for $2" ""
+    return
+  fi
+  asked="$(ask_answers_since "$asks_before")"
+  if [ "$asked" != 403 ]; then
+    record "$1" false "the endpoint answered Caddy ${asked:-nothing} for $2, not 403" ""
+    return
+  fi
+  code="$(curl -s -o /dev/null -w '%{http_code}' "${ACME_BASE}/ask?domain=$2")"
+  if [ "$code" != 403 ]; then
+    record "$1" false "/ask answered ${code} for $2, not 403" ""
+    return
+  fi
   if state="$(await "$2" untouched)"; then
-    record "$1" true "handshake refused; nothing recorded" "$state"
+    record "$1" true "/ask 403, Caddy refused, no order; nothing recorded" "$state"
   else
-    record "$1" false "handshake refused, but the app recorded an event" "$state"
+    record "$1" false "refused with no order, but the app recorded an event" "$state"
   fi
 }
 
@@ -429,9 +534,8 @@ expect_certificate recovered "$NAME_VALIDATION"
 expect_refused unknown "$NAME_UNKNOWN"
 expect_refused unverified "$NAME_UNVERIFIED"
 
-# The permission endpoint's own log line for each name, as evidence that
-# Caddy asked before ordering.
-grep -h 'Domain check:' "${OUT}/app.log" >"${OUT}/ask.log" 2>/dev/null || true
+# Every /ask request the app logged, with its status, in order.
+grep -h '"path":"/api/internal/acme/ask"' "${OUT}/app.log" >"${OUT}/ask.log" 2>/dev/null || true
 
 if [ "$FAILED" -eq 0 ]; then log "all scenarios passed (${OUT}/results.jsonl)"
 else log "some scenarios failed (${OUT}/results.jsonl, logs in ${OUT})"; fi
