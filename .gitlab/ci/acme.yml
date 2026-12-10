@@ -4,7 +4,10 @@
 # an ots-caddy build with on-demand TLS and the ots_cert_report events
 # handler, Pebble as the CA, the app's permission endpoint and certificate
 # events, all on loopback in this job's container. No daemon and no test
-# services: the command starts its own Valkey.
+# services: the command starts its own Valkey. It runs twice, once with the
+# endpoint mounted in the app as on the web hosts and once with the
+# standalone runner (apps/internal/acme/config.ru, --standalone), so a
+# regression in either mount fails the job.
 #
 # The ots-caddy binary comes from the generic package registry of
 # onetime-internal/monorepo (tools/acme-pebble/fetch-ots-caddy.sh, pinned
@@ -16,8 +19,11 @@ acme-pebble:
   stage: test
   tags: [saas-linux-small-amd64]
   needs: []
-  # A run takes about two minutes; the bundle install is most of the rest.
-  timeout: 15m
+  # A run takes about two minutes, so two take four; the bundle install is
+  # most of the rest.
+  timeout: 20m
+  variables:
+    OTS_CADDY_BIN: tmp/acme-pebble-bin/ots-caddy/usr/bin/caddy
   rules:
     - !reference [.rules, acme-pebble]
   before_script:
@@ -26,13 +32,26 @@ acme-pebble:
     - bin/ci prepare checkout etc bundle
     - tools/acme-pebble/fetch-ots-caddy.sh
   script:
-    - bin/acme-pebble --caddy tmp/acme-pebble-bin/ots-caddy/usr/bin/caddy
+    # The image points RubyGems and Bundler at /usr/local/bundle through
+    # these two. bin/ci prepare unsets them in its own process and installs
+    # into vendor/bundle, which the checkout's .bundle/config records; with
+    # them still set here, bundle exec would not find those gems.
+    - unset GEM_HOME BUNDLE_APP_CONFIG
+    # Both runs, whatever the first one's result, so each leaves its
+    # evidence; the job fails if either does.
+    - |
+      status=0
+      bin/acme-pebble --caddy "$OTS_CADDY_BIN" || status=$?
+      bin/acme-pebble --caddy "$OTS_CADDY_BIN" --standalone || status=$?
+      exit "$status"
   artifacts:
     when: always
     expire_in: 7 days
-    # The logs and results only: tmp/acme-pebble/ also holds throwaway keys
-    # and Caddy's certificate storage.
+    # The logs and results only: tmp/acme-pebble*/ also hold throwaway keys,
+    # the run's datastore password and Caddy's certificate storage.
     paths:
       - tmp/acme-pebble/results.jsonl
       - tmp/acme-pebble/*.log
+      - tmp/acme-pebble-standalone/results.jsonl
+      - tmp/acme-pebble-standalone/*.log
       - tmp/ci/

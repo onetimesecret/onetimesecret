@@ -9,8 +9,11 @@ Added
   ``POST /api/internal/acme/events``, all on loopback. It covers a
   certificate issued and recorded, a name the CA rejects, a challenge that
   cannot be answered, recovery after a failure, and names the app refuses.
-  A GitLab job (``acme-pebble``) runs it on changes to the ACME endpoint, the
-  certificate records, or the middleware they pass through.
+  It writes only to the Valkey it starts, and refuses to run when the
+  checkout's configuration points elsewhere. A GitLab job (``acme-pebble``)
+  runs it, with the endpoint mounted and with the standalone runner, on
+  changes to the ACME endpoint, the certificate records, or the middleware
+  they pass through.
 
 Fixed
 -----

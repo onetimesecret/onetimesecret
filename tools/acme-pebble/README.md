@@ -14,7 +14,18 @@ bin/acme-pebble --help
 
 `run.sh`'s header is the reference: what it starts, the scenarios, the
 ports, the evidence it keeps under `tmp/acme-pebble/`, and its exit status.
-A run takes under two minutes.
+A run takes under two minutes. The CI job runs it twice: with the endpoint
+mounted in the app, and with the standalone runner (`--standalone`).
+
+It writes only to the Valkey it starts. A literal `redis.uri` in the
+checkout's `etc/config.yaml` wins over the environment the command sets, so
+in that case it refuses to start rather than write fixtures to your
+datastore. Run it from a clean checkout instead:
+
+```bash
+git worktree add ../ots-acme-pebble HEAD
+../ots-acme-pebble/bin/acme-pebble --caddy /path/to/ots-caddy
+```
 
 | File | What it is |
 | --- | --- |
