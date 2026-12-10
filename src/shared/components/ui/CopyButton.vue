@@ -19,29 +19,63 @@
     tooltip: undefined,
   });
 
+  const emit = defineEmits<{ copied: []; copyFailed: [] }>();
+
   const copied = ref(false);
   const showTooltip = ref(false);
-  const ariaLabel = copied.value ? t('web.STATUS.copied') : t('web.LABELS.copy_to_clipboard');
-  const tooltipText = computed(() => props.tooltip ? props.tooltip : ariaLabel);
+  const ariaLabel = computed(() =>
+    copied.value ? t('web.STATUS.copied') : t('web.LABELS.copy_to_clipboard')
+  );
+  const tooltipText = computed(() => props.tooltip || ariaLabel.value);
 
-  let tooltipTimeout: number | null = null;
+  let tooltipTimeout: ReturnType<typeof setTimeout> | undefined;
+  let copying = false;
+  let unmounted = false;
 
-  const copyToClipboard = () => {
-    navigator.clipboard.writeText(props.text).then(() => {
-      copied.value = true;
-      showTooltip.value = true;
+  const writeToClipboard = async (): Promise<boolean> => {
+    try {
+      const clipboard = navigator.clipboard;
+      if (!clipboard?.writeText) return false;
+      await clipboard.writeText(props.text);
+      return true;
+    } catch {
+      return false;
+    }
+  };
 
-      if (tooltipTimeout) clearTimeout(tooltipTimeout);
+  const showCopied = () => {
+    copied.value = true;
+    showTooltip.value = true;
+    emit('copied');
 
-      setTimeout(() => {
-        copied.value = false;
-        showTooltip.value = false;
-      }, props.interval);
-    });
+    tooltipTimeout = setTimeout(() => {
+      copied.value = false;
+      showTooltip.value = false;
+      tooltipTimeout = undefined;
+    }, props.interval);
+  };
+
+  const copyToClipboard = async () => {
+    if (copying) return;
+    if (tooltipTimeout !== undefined) clearTimeout(tooltipTimeout);
+    copied.value = false;
+
+    copying = true;
+    const succeeded = await writeToClipboard();
+    copying = false;
+
+    if (unmounted) return;
+    if (succeeded) {
+      showCopied();
+    } else {
+      showTooltip.value = false;
+      emit('copyFailed');
+    }
   };
 
   onBeforeUnmount(() => {
-    if (tooltipTimeout) clearTimeout(tooltipTimeout);
+    unmounted = true;
+    if (tooltipTimeout !== undefined) clearTimeout(tooltipTimeout);
   });
 </script>
 

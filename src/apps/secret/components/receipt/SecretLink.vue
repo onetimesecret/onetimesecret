@@ -17,7 +17,14 @@
 
   defineProps<Props>();
 
-  const linkInput = ref<HTMLInputElement>();
+  const linkInput = ref<HTMLTextAreaElement>();
+  const showManualCopy = ref(false);
+
+  const offerManualCopy = () => {
+    showManualCopy.value = true;
+    linkInput.value?.focus();
+    linkInput.value?.select();
+  };
 </script>
 
 <template>
@@ -110,9 +117,21 @@
         <div class="ml-4 shrink-0">
           <CopyButton
             class="ml-auto transition-transform hover:scale-105"
-            :text="record.share_url ?? ''" />
+            :text="record.share_url ?? ''"
+            @copy-failed="offerManualCopy"
+            @copied="showManualCopy = false" />
         </div>
       </div>
+
+      <p
+        role="status"
+        class="px-5 text-sm text-gray-700 dark:text-gray-300">
+        <span
+          v-if="showManualCopy"
+          class="block pb-3">
+          {{ t('web.receipt.copy_link_manually') }}
+        </span>
+      </p>
 
       <!-- Security Notice with Enhanced Design -->
       <!-- prettier-ignore-attribute class -->
