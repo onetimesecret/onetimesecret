@@ -57,12 +57,16 @@ RSpec.describe 'Active Sessions Management', type: :integration do
   # Core::Controllers::Authentication also answers POST /auth/login
   # (apps/web/core/routes.txt, the simple-mode sign-in) and writes
   # `authenticated` with neither account_id nor join key: a Rack session the
-  # gate would exempt from revocation forever. What keeps it off the /auth
-  # surface in full mode is mount order alone: Auth::Application at /auth is
-  # mounted ahead of Core::Application at /, so URLMap never hands /auth/*
-  # to core. Pin that at the mount table and on the wire, so a registry
-  # change cannot quietly hand full-mode logins to the controller that mints
-  # unrevocable sessions.
+  # gate would exempt from revocation forever. Three things keep it off the
+  # /auth surface in full mode: Auth::Application at /auth is mounted ahead of
+  # Core::Application at /, so URLMap hands canonical /auth/* paths to
+  # Rodauth; Onetime::Application::MountBoundaryGuard refuses a path whose
+  # normalized form selects /auth while the raw form selects /; and the core
+  # handler refuses in full mode on its own
+  # (spec/integration/full/core_auth_routes_full_mode_spec.rb). Pin the first
+  # two at the mount table and on the wire, so a registry change cannot
+  # quietly hand full-mode logins to the controller that mints unrevocable
+  # sessions.
   describe 'the /auth surface is Rodauth in full mode' do
     let(:test_email) { "auth-surface-#{SecureRandom.hex(8)}@example.com" }
 
