@@ -1,0 +1,40 @@
+# Release notes
+
+Notes a person writes for one release, shown at the top of its release page: Deployment Notes, upgrade steps, a rollback procedure. The changelog does not go here; the release page gets it from `CHANGELOG.rst`.
+
+## How a release page is made
+
+1. A `v*` tag is pushed to GitLab.
+2. When every other job of the tag's pipeline has passed, the `gitlab-release` job creates the GitLab release (`bin/ci gitlab-release`). Its description is, in order:
+   - for a tag with a suffix, such as `v1.2.3-rc0`, a line that says it is a pre-release;
+   - `docs/release-notes/<tag>.md` as it is at the tag, when the file exists;
+   - the section of `CHANGELOG.rst` for the tag's version, as Markdown (a pre-release reads the section of the version it leads to);
+   - the container image names, and links to the changelog and to the changes since the release before.
+3. GitHub builds and publishes the images, then creates its release page as a copy of the GitLab release (`.github/workflows/github-release.yml`).
+
+A tag with no suffix must have a changelog section. Without one the job fails, the pipeline fails, and GitHub publishes no images for the tag.
+
+## Adding notes to a release
+
+Commit `docs/release-notes/<tag>.md` before tagging, named after the tag exactly: `v1.2.3.md` for `v1.2.3`, `v1.2.3-rc0.md` for `v1.2.3-rc0`. Write GitLab Flavored Markdown that GitHub also renders, starting at heading level 2 (`## Deployment Notes`). Alerts such as `> [!IMPORTANT]` work on both.
+
+See what a tag's page will say before pushing the tag:
+
+```console
+$ git tag v1.2.3
+$ bin/ci gitlab-release --tag v1.2.3 --dry-run
+```
+
+## Changing a release afterwards
+
+A release that exists is never replaced by the job. Edit it on GitLab. To bring the edit to GitHub, run the "GitHub release (mirror)" workflow by hand with the tag: it copies the GitLab text again into a page it created, and leaves a page a person wrote alone.
+
+## A tag with no release
+
+For a tag whose pipeline did not create a release, with a token that can write to the project:
+
+```console
+$ GITLAB_TOKEN=... bin/ci gitlab-release --tag v1.2.3
+```
+
+Then run the GitHub workflow by hand with the tag.

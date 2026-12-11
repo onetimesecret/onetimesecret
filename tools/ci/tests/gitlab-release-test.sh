@@ -1,0 +1,401 @@
+#!/usr/bin/env bash
+#
+# tools/ci/tests/gitlab-release-test.sh
+#
+# `bin/ci gitlab-release`, in a throwaway repository with its own tags and
+# changelog, against a stand-in for GitLab's Releases API on loopback. Also
+# the job that calls it (.gitlab/ci/release.yml).
+#
+# WHAT THIS PROTECTS
+#
+# GitHub's release page copies the GitLab release of the same tag, and the
+# product's footers link to it. v0.26.21 had a GitHub page and no GitLab
+# release, because the GitLab one was written by hand. The job must create
+# the release for every v* tag whose pipeline passes, and must not replace
+# one a person wrote. A release without a changelog section would publish an
+# empty page, so a tag with no suffix fails instead, before any request that
+# writes. The description is read by operators deciding whether to upgrade:
+# reStructuredText left in it (double backticks, `text <url>`__, `::`) shows
+# as noise on both hosts, so every section of the real CHANGELOG.rst is
+# converted here and checked for leftovers.
+set -uo pipefail
+
+TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${TEST_DIR}/../../.." && pwd)"
+# assert.sh is linted with tools/testsuite/, in another shellcheck run of the
+# strict tier, so this run cannot follow it.
+# shellcheck source=tools/testsuite/lib/assert.sh disable=SC1091
+source "${REPO_ROOT}/tools/testsuite/lib/assert.sh"
+
+BIN_CI="${REPO_ROOT}/bin/ci"
+SCRIPT="${REPO_ROOT}/tools/ci/gitlab-release.py"
+RELEASE_JOBS="${REPO_ROOT}/.gitlab/ci/release.yml"
+ROOT_CONFIG="${REPO_ROOT}/.gitlab-ci.yml"
+RULES="${REPO_ROOT}/.gitlab/ci/rules.yml"
+WORK="$(mktemp -d)"
+SERVER_PID=''
+cleanup() {
+  [ -z "$SERVER_PID" ] || kill "$SERVER_PID" 2> /dev/null
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+printf '%s\n' "$ASSERT_SUITE"
+
+# --- a repository with four tags ------------------------------------------------
+#
+#   v1.0.0      a release with a changelog section
+#   v1.1.0-rc1  a pre-release with no section for 1.1.0 yet
+#   v1.1.0-rc2  a pre-release with the 1.1.0 section
+#   v1.1.0      the release, with a notes file
+#   v1.2.0      a release whose changelog has no section for it
+
+REPO="${WORK}/repo"
+mkdir -p "$REPO"
+repo_git() {
+  git -C "$REPO" -c user.name=test -c user.email=test@example.com -c commit.gpgsign=false \
+    -c tag.gpgsign=false -c init.defaultBranch=main "$@"
+}
+commit_and_tag() { # <tag>
+  repo_git add -A
+  repo_git commit --quiet --allow-empty -m "$1"
+  repo_git tag "$1"
+}
+
+changelog_head() {
+  cat << 'RST'
+CHANGELOG
+=========
+
+All notable changes are documented here, in the format of
+`Keep a Changelog <https://keepachangelog.com/en/1.1.0/>`__.
+
+.. raw:: html
+
+   <!--scriv-insert-here-->
+
+RST
+}
+section_1_0_0() {
+  cat << 'RST'
+.. _changelog-1.0.0:
+
+1.0.0 — 2026-01-01
+==================
+
+Fixed
+-----
+
+- The first fix, written over
+  two lines. (#1)
+
+`Contribution records <https://example.com/compare/v0.9.0...v1.0.0>`__.
+
+RST
+}
+section_1_1_0() {
+  cat << 'RST'
+.. _changelog-1.1.0:
+
+1.1.0 — 2026-02-01
+==================
+
+Added
+-----
+
+- Set ``NEW_SETTING=true`` to turn it on. See the
+  `upgrade guide <https://example.com/upgrading>`__. (#2, !3)
+- Existing installs run a migration before resuming
+  traffic::
+
+      bin/ots migrate --run one
+      bin/ots migrate --run two
+
+  (#4)
+
+Security
+--------
+
+- Updated ``rack`` for GHSA-aaaa-bbbb-cccc.
+
+`Contribution records <https://example.com/compare/v1.0.0...v1.1.0>`__.
+
+RST
+}
+
+repo_git init --quiet
+{
+  changelog_head
+  section_1_0_0
+} > "${REPO}/CHANGELOG.rst"
+commit_and_tag v1.0.0
+commit_and_tag v1.1.0-rc1
+{
+  changelog_head
+  section_1_1_0
+  section_1_0_0
+} > "${REPO}/CHANGELOG.rst"
+commit_and_tag v1.1.0-rc2
+mkdir -p "${REPO}/docs/release-notes"
+cat > "${REPO}/docs/release-notes/v1.1.0.md" << 'MD'
+## Deployment Notes
+
+> [!IMPORTANT]
+> Set `NEW_SETTING` before you start this version.
+MD
+commit_and_tag v1.1.0
+commit_and_tag v1.2.0
+
+# --- a stand-in for the Releases API ----------------------------------------------
+#
+# Answers GET .../releases/<tag> with STUB_GET (a status; 200 carries the
+# tag's release) and POST .../releases with STUB_POST, and logs each request
+# as one JSON line.
+
+REQUESTS="${WORK}/requests.jsonl"
+PORT_FILE="${WORK}/port"
+cat > "${WORK}/api.py" << 'PY'
+import http.server
+import json
+import sys
+
+log, port_file, state_file = sys.argv[1:4]
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def answer(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(length).decode("utf-8")
+        with open(log, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps({
+                "method": self.command,
+                "path": self.path,
+                "job_token": self.headers.get("JOB-TOKEN"),
+                "private_token": self.headers.get("PRIVATE-TOKEN"),
+                "body": body,
+            }) + "\n")
+        with open(state_file, encoding="utf-8") as handle:
+            get_status, post_status = handle.read().split()
+        status = int(get_status if self.command == "GET" else post_status)
+        tag = self.path.rsplit("/", 1)[-1]
+        payload = json.dumps({"tag_name": tag} if status in (200, 201) else {"message": "stub"})
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(payload.encode("utf-8"))
+
+    do_GET = answer
+    do_POST = answer
+
+    def log_message(self, *args):
+        pass
+
+
+server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+with open(port_file, "w", encoding="utf-8") as handle:
+    handle.write(str(server.server_address[1]))
+server.serve_forever()
+PY
+STATE="${WORK}/state"
+echo "404 201" > "$STATE"
+python3 "${WORK}/api.py" "$REQUESTS" "$PORT_FILE" "$STATE" &
+SERVER_PID=$!
+for _ in $(seq 1 50); do
+  [ -s "$PORT_FILE" ] && break
+  sleep 0.1
+done
+if [ ! -s "$PORT_FILE" ]; then
+  printf 'FAIL: the API stand-in did not start\n' >&2
+  exit 1
+fi
+API="http://127.0.0.1:$(cat "$PORT_FILE")/api/v4"
+
+# run <GET status> <POST status> <env assignments...> -- <arguments...>: sets
+# OUT (stdout and stderr), RC, and REQUESTED (the requests of this run).
+run() {
+  echo "$1 $2" > "$STATE"
+  shift 2
+  local -a assignments=()
+  while [ "$#" -gt 0 ] && [ "$1" != -- ]; do
+    assignments+=("$1")
+    shift
+  done
+  shift
+  : > "$REQUESTS"
+  OUT="$(cd "$REPO" && env -u CI_COMMIT_TAG -u CI_JOB_TOKEN -u GITLAB_TOKEN -u CI_PROJECT_ID \
+    -u http_proxy -u HTTP_PROXY -u https_proxy -u HTTPS_PROXY -u all_proxy -u ALL_PROXY \
+    NO_PROXY=127.0.0.1 CI_API_V4_URL="$API" CI_PROJECT_URL=https://gitlab.example/group/project \
+    "${assignments[@]}" "$BIN_CI" gitlab-release "$@" 2>&1)"
+  RC=$?
+  REQUESTED="$(cat "$REQUESTS")"
+}
+methods() { jq -r '.method' <<< "$REQUESTED" | paste -sd ' ' -; }
+
+# --- the description ------------------------------------------------------------------
+
+protects "a release's description is its notes file, then its changelog section as Markdown"
+run 404 201 -- --tag v1.1.0 --dry-run
+assert_eq "a dry run exits 0" 0 "$RC"
+assert_eq "a dry run sends no request" "" "$REQUESTED"
+expected="$(
+  cat << 'MD'
+## Deployment Notes
+
+> [!IMPORTANT]
+> Set `NEW_SETTING` before you start this version.
+
+## Changes
+
+### Added
+
+- Set `NEW_SETTING=true` to turn it on. See the [upgrade guide](https://example.com/upgrading). (#2, !3)
+- Existing installs run a migration before resuming traffic:
+
+  ```
+  bin/ots migrate --run one
+  bin/ots migrate --run two
+  ```
+
+  (#4)
+
+### Security
+
+- Updated `rack` for GHSA-aaaa-bbbb-cccc.
+
+## Container images
+
+Use the `v1.1.0` tag for `onetimesecret/onetimesecret`, `onetimesecret/onetimesecret-s6` or `onetimesecret/onetimesecret-lite` on Docker Hub or GHCR once the publish workflow completes.
+
+[Changelog](https://gitlab.example/group/project/-/blob/v1.1.0/CHANGELOG.rst) · [Contribution records](https://gitlab.example/group/project/-/compare/v1.0.0...v1.1.0)
+MD
+)"
+assert_eq "the description of v1.1.0" "$expected" "$OUT"
+
+protects "a pre-release says so, reads the section of its version, and follows the pre-release before it"
+run 404 201 -- --tag v1.1.0-rc2 --dry-run
+assert_eq "v1.1.0-rc2 exits 0" 0 "$RC"
+assert_eq "v1.1.0-rc2 opens with the warning" "**Release candidate.** Not for production." "$(head -n 1 <<< "$OUT")"
+assert_contains "v1.1.0-rc2 has the 1.1.0 section" "- Updated \`rack\` for GHSA-aaaa-bbbb-cccc." "$OUT"
+assert_not_contains "v1.1.0-rc2 has no notes file" "Deployment Notes" "$OUT"
+assert_contains "v1.1.0-rc2 follows v1.1.0-rc1" "/-/compare/v1.1.0-rc1...v1.1.0-rc2)" "$OUT"
+run 404 201 -- --tag v1.1.0-rc1 --dry-run
+assert_eq "a pre-release with no section exits 0" 0 "$RC"
+assert_not_contains "v1.1.0-rc1 has no Changes heading" "## Changes" "$OUT"
+assert_contains "v1.1.0-rc1 follows v1.0.0" "/-/compare/v1.0.0...v1.1.0-rc1)" "$OUT"
+run 404 201 -- --tag v1.0.0 --dry-run
+assert_not_contains "the first release has no comparison" "Contribution records" "$OUT"
+assert_contains "a wrapped item is one line" "- The first fix, written over two lines. (#1)" "$OUT"
+
+protects "the tag comes from the pipeline when no option names it"
+run 404 201 CI_COMMIT_TAG=v1.0.0 -- --dry-run
+assert_eq "CI_COMMIT_TAG is read" 0 "$RC"
+assert_contains "CI_COMMIT_TAG's release is described" "the \`v1.0.0\` tag" "$OUT"
+
+# --- refusals ---------------------------------------------------------------------------
+
+protects "a release without a changelog section is not created"
+run 404 201 CI_JOB_TOKEN=job-token -- --tag v1.2.0
+assert_eq "v1.2.0 fails" 1 "$RC"
+assert_contains "the error names the missing section" "has no section for 1.2.0" "$OUT"
+assert_eq "nothing was created" "GET" "$(methods)"
+
+protects "only a release tag in this clone is released"
+run 404 201 CI_JOB_TOKEN=job-token -- --tag nightly
+assert_eq "a name that is not a release tag fails" 1 "$RC"
+assert_eq "and sends no request" "" "$REQUESTED"
+run 404 201 CI_JOB_TOKEN=job-token -- --tag v9.9.9
+assert_eq "a tag the clone does not have fails" 1 "$RC"
+assert_eq "and creates nothing" "GET" "$(methods)"
+run 404 201 --
+assert_eq "no tag is a usage error" 64 "$RC"
+run 404 201 -- --tag v1.0.0
+assert_eq "no token fails" 1 "$RC"
+assert_eq "no token sends no request" "" "$REQUESTED"
+
+# --- the API ------------------------------------------------------------------------------
+
+protects "the job creates the release once, with the job token"
+run 404 201 CI_JOB_TOKEN=job-token CI_PROJECT_ID=42 -- --tag v1.1.0
+assert_eq "creating exits 0" 0 "$RC"
+assert_eq "it looks, then creates" "GET POST" "$(methods)"
+assert_eq "it looks for the tag's release" "/api/v4/projects/42/releases/v1.1.0" "$(jq -r 'select(.method == "GET").path' <<< "$REQUESTED")"
+created="$(jq -c 'select(.method == "POST")' <<< "$REQUESTED")"
+assert_eq "it posts to the project's releases" "/api/v4/projects/42/releases" "$(jq -r '.path' <<< "$created")"
+assert_eq "it sends the job token" "job-token" "$(jq -r '.job_token' <<< "$created")"
+assert_eq "the release is named after the tag" "v1.1.0 v1.1.0" "$(jq -r '.body | fromjson | "\(.name) \(.tag_name)"' <<< "$created")"
+assert_eq "the description is the dry run's" "$expected" "$(jq -r '.body | fromjson | .description' <<< "$created")"
+assert_not_contains "the token is not printed" "job-token" "$OUT"
+
+run 404 201 GITLAB_TOKEN=personal-token -- --tag v1.0.0
+assert_eq "outside a job, a personal token is sent" "personal-token" "$(jq -r 'select(.method == "POST").private_token' <<< "$REQUESTED")"
+
+protects "a release that exists is left alone"
+run 200 201 CI_JOB_TOKEN=job-token -- --tag v1.1.0
+assert_eq "an existing release exits 0" 0 "$RC"
+assert_eq "an existing release is not written" "GET" "$(methods)"
+assert_contains "the log says it was left" "already exists; leaving it as is" "$OUT"
+run 404 409 CI_JOB_TOKEN=job-token -- --tag v1.1.0
+assert_eq "a release created meanwhile exits 0" 0 "$RC"
+
+protects "a request GitLab refuses fails the job"
+run 404 403 CI_JOB_TOKEN=job-token -- --tag v1.1.0
+assert_eq "a refused create fails" 1 "$RC"
+assert_contains "the error has the status" "HTTP 403" "$OUT"
+run 500 201 CI_JOB_TOKEN=job-token -- --tag v1.1.0
+assert_eq "a failed lookup fails" 1 "$RC"
+assert_eq "and creates nothing" "GET" "$(methods)"
+
+# --- the real changelog ---------------------------------------------------------------------
+
+protects "no section of CHANGELOG.rst leaves reStructuredText in a description"
+leftovers="$(
+  python3 - "$SCRIPT" "${REPO_ROOT}/CHANGELOG.rst" << 'PY'
+import importlib.util
+import re
+import sys
+
+spec = importlib.util.spec_from_file_location("gitlab_release", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+changelog = open(sys.argv[2], encoding="utf-8").read()
+versions = [m.group(1) for m in map(module.ANCHOR_RE.match, changelog.splitlines()) if m]
+print(f"sections {len(versions)}")
+for version in versions:
+    markdown = module.rst_to_markdown(module.changelog_section(changelog, version))
+    if not markdown.startswith("### "):
+        print(f"{version}: does not open with a category heading")
+    fenced = False
+    for line in markdown.splitlines():
+        if line.strip() == "```":
+            fenced = not fenced
+        elif not fenced and re.search(r"``|`__|::$|^\.\. |^[-=~^]{4,}$|Contribution records", line):
+            print(f"{version}: {line[:100]}")
+PY
+)"
+assert_at_least "sections converted" 20 "$(sed -n 's/^sections //p' <<< "$leftovers")" "sections"
+assert_eq "markup left behind" "" "$(grep -v '^sections ' <<< "$leftovers")"
+
+# --- the job ------------------------------------------------------------------------------------
+
+protects "the release job runs last, for release tags only, and calls the command"
+job="$(awk '/^gitlab-release:$/ { on = 1; print; next } on && /^[^ #]/ { exit } on' "$RELEASE_JOBS")"
+assert_contains "the job calls bin/ci gitlab-release" "    - bin/ci gitlab-release" "$job"
+assert_contains "the job is in the release stage" "  stage: release" "$job"
+assert_not_contains "the job waits for every stage before it" "needs:" "$job"
+assert_not_contains "the job is not allowed to fail" "allow_failure" "$job"
+assert_contains "the job cannot be cancelled by a later push" "  interruptible: false" "$job"
+assert_matches "the job's image is pinned by digest" '  image: python:[0-9.]+-[a-z]+@sha256:[0-9a-f]{64}' "$job"
+assert_contains "the job takes the release tag rule" "    - !reference [.rules, release-tag]" "$job"
+assert_eq "the job has no other rule" 1 "$(sed -n '/^  rules:$/,/^  [a-z]/p' <<< "$job" | grep -c '^    - ')"
+rule="$(awk '/^  release-tag:$/ { on = 1; next } on && /^  [^ ]/ { exit } on' "$RULES")"
+# shellcheck disable=SC2016 # GitLab CI variables, matched as rules.yml writes them
+assert_contains "the rule is a pushed release tag" \
+  '    - if: '"'"'$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$/'"'" "$rule"
+assert_eq "the rule has no other condition" 1 "$(grep -c ' if: ' <<< "$rule")"
+assert_eq "the job clones the tags before this one" "GIT_DEPTH: '0'" "$(sed -n 's/^    \(GIT_DEPTH: .*\)$/\1/p' <<< "$job")"
+stages="$(awk '/^stages:$/ { on = 1; next } on && /^  - / { print $2; next } on && /^  #/ { next } on { exit }' "$ROOT_CONFIG" | paste -sd ' ' -)"
+assert_matches "release is the last stage" ' release$' "$stages"
+assert_eq "no other job is in the release stage" 1 \
+  "$(cat "$ROOT_CONFIG" "${REPO_ROOT}"/.gitlab/ci/*.yml | grep -c '^  stage: release$')"
+
+finish

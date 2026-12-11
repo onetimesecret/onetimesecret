@@ -112,6 +112,8 @@ stages:
   - test
   - e2e
   - smoke
+  # The GitLab release of a tag, once every job before it has passed.
+  - release
 
 default:
   interruptible: true

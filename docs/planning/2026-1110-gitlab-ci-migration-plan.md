@@ -813,17 +813,26 @@ commits are mirrored there (inferred).
 
 **Release.** Each release has two pages.
 
-- The GitLab release is created on GitLab, by hand or by a future `release:`
-  job in the tag pipeline (GitLab's `glab`-based keyword). The scriv section
-  for a version exists only after someone runs `scriv collect` and commits it
-  before tagging, and it is reStructuredText. Proposal for that job: it fails
-  if `CHANGELOG.rst` has no section for the tag, and the release description
-  links to it.
+- The GitLab release is created by the `gitlab-release` job, alone in the
+  last stage of the tag pipeline (`bin/ci gitlab-release`, added 2026-12-11).
+  Its description is `docs/release-notes/<tag>.md`, when the tag has that
+  file, followed by the tag's section of `CHANGELOG.rst` converted to
+  Markdown. The scriv section for a version exists only after someone runs
+  `scriv collect` and commits it before tagging, so a tag with no suffix
+  and no section fails the job, and with it the pipeline and GitHub's
+  publish. A tag with a suffix is a pre-release and may have no section. A
+  release that already exists, such as one written by hand, is left as it
+  is. The job calls the Releases API with the job token, not the `release:`
+  keyword: the keyword needs an image with `glab`, and the description is
+  built by a script either way.
 - The GitHub release page is created by `github-release.yml` after the
-  images for the tag are published (§2.4). It links to the GitLab release
-  and to `CHANGELOG.rst` at the tag. A GitHub release that already exists,
-  such as one written by hand, is left as it is. Apart from that workflow,
-  no workflow creates a release.
+  images for the tag are published (§2.4), so after the GitLab release. It
+  copies the GitLab release's description
+  (`.github/scripts/github-release.sh`) and fails, creating nothing, when
+  GitLab has no release for the tag. A GitHub release that a person wrote
+  is left as it is; one the workflow created takes the GitLab release's
+  current text when the workflow runs again for the tag. Apart from that
+  workflow, no workflow creates a release.
 
 The product's footers link each version to a GitHub release page. They keep
 working while `github-release.yml` creates those pages, and need no change.
