@@ -772,8 +772,11 @@ RSpec.describe 'Colonel customer support features', type: :integration do
         Onetime::Application::Registry.prepare_application_registry
       end
 
+      # The memoized mount (Registry.rack_url_map), not a fresh
+      # generate_rack_url_map per example, which would reset class-level
+      # middleware state (registry.rb).
       def app
-        @app ||= Onetime::Application::Registry.generate_rack_url_map
+        Onetime::Application::Registry.rack_url_map
       end
 
       def v1_authcheck(cust, token)
