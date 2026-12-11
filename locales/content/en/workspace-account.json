@@ -87,14 +87,6 @@
     "text": "Updating...",
     "content_hash": "0a4e0b71"
   },
-  "web.account.timezone": {
-    "text": "Timezone",
-    "content_hash": "4ceca1d5"
-  },
-  "web.account.customer_id": {
-    "text": "Customer ID",
-    "content_hash": "62566c64"
-  },
   "web.account.account_id_customerid": {
     "text": "Account ID",
     "content_hash": "919bb4cb"

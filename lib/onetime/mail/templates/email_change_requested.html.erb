@@ -21,7 +21,9 @@
 
   <p style="color: #666666; background-color: #f5f5f5; padding: 12px; border-radius: 4px; margin-top: 24px;">
     <%= t('email.email_change_requested.not_you_notice') %>
-    <a href="<%= baseuri %><%= support_path %>" style="color: <%= brand_color %>;"><%= t('email.email_change_requested.contact_support') %></a>
+    <%- if support_url -%>
+    <a href="<%= h(support_url) %>" style="color: <%= brand_color %>;" rel="noopener noreferrer"><%= t('email.email_change_requested.contact_support') %></a>
+    <%- end -%>
   </p>
 </div>
 

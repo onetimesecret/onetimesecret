@@ -59,11 +59,10 @@ RSpec.describe 'EnsureDefaultWorkspace: claim_pending_federation policy' do
     created_pending_records.each { |rec| rec.destroy! rescue nil }
   end
 
-  # Verified, because this is the checkout cohort: they got here by paying,
-  # and the require_verification gate is not what is under test.
+  # This customer has proven mailbox control independently of checkout.
   let(:email) { "claim-policy-#{SecureRandom.hex(8)}@federation-test.example.com" }
   let(:customer) do
-    cust = Onetime::Customer.create!(email: email, role: 'customer', verified: true)
+    cust = Onetime::Customer.create!(email: email, role: 'customer', verified: true, verified_by: 'email')
     created_customers << cust
     cust
   end

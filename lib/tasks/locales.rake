@@ -20,10 +20,12 @@ namespace :locales do
   # a top-level require would put that cost on every rake invocation. Same
   # pattern as dev.rake and init.rake.
   #
-  # The entry point is the i18n CLI at locales/scripts/i18n; the standalone
-  # build/compile.py these tasks used to call no longer exists. `compile` is
-  # always merged now, so there is no --merged flag. Keep in lockstep with the
-  # locales:generate / locales:sync scripts in package.json.
+  # locales/scripts/i18n runs the locale CLI (tools/locale/, ADR-042) on a
+  # bare python3, as the build path needs; bin/locale is the same CLI through
+  # uv. The standalone build/compile.py these tasks used to call no longer
+  # exists. `compile` is always merged now, so there is no --merged flag. Keep
+  # in lockstep with the locales:generate / locales:sync scripts in
+  # package.json.
   def i18n_compile(*extra_args)
     require 'onetime'
     cli_path = File.join(Onetime::HOME, 'locales', 'scripts', 'i18n')

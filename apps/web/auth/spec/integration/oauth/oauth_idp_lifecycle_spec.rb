@@ -614,12 +614,13 @@ RSpec.describe 'OAuth/OIDC IdP token lifecycle', :sqlite_database, type: :integr
     end
 
     it 'is false for a Customer verified by an invite signup (verified_by invite_token)' do
-      # mailbox_verified? counts 'invite_token', but the invitation API also
-      # returns the signup token to the inviter, so the inviter can sign up
-      # as the invited address without access to its mailbox.
+      # The invitation API returns the signup token to the inviter, so the
+      # inviter can sign up as the invited address without access to its
+      # mailbox. 'invite_token' is therefore not mailbox proof either
+      # (Customer::MAILBOX_VERIFIED_BY).
       account  = create_verified_account
       customer = link_customer(account, verified_by: 'invite_token')
-      expect(customer.mailbox_verified?).to be(true)
+      expect(customer.mailbox_verified?).to be(false)
 
       id_payload, userinfo = claims_for(account)
 

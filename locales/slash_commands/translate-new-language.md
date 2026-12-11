@@ -1,7 +1,7 @@
 ---
 description: Translate locale files for a single target language using git diff detection, routed through the agent protocol
 argument-hint: <lang-code>
-allowed-tools: Bash(git diff:*), Bash(ls:*), Bash([ -f:*), Bash(jq:*), Bash(locales/scripts/derive-governance.sh:*), Bash(python3 locales/scripts/i18n tasks:*), Task, Read, Glob
+allowed-tools: Bash(git diff:*), Bash(ls:*), Bash([ -f:*), Bash(jq:*), Bash(bin/locale governance derive:*), Bash(bin/locale tasks:*), Task, Read, Glob
 ---
 
 # Translate a Single Language
@@ -20,8 +20,8 @@ its content just hasn't been drained yet. This command does **not** bootstrap a
 language from nothing: if the derived artifact is missing, add the language's
 governance in the `translation-rules` repo
 (`_references/authoring/backfill-locale.md`), bump the pin in
-`.github/workflows/resolved-derive-gate.yml`, and re-derive
-(`locales/scripts/derive-governance.sh`) first. The gate below enforces that
+`.gitlab/ci/frontend.yml`, and re-derive
+(`bin/locale governance derive`) first. The gate below enforces that
 ordering rather than silently producing ungoverned translations.
 
 ## Detect Locale Structure
@@ -41,7 +41,7 @@ compiled output. `generated/i18n/.resolved/` is required input, not output to ig
 it on demand into the gitignored `generated/i18n/` cache first:
 
 ```bash
-locales/scripts/derive-governance.sh   # writes generated/i18n/.resolved/<loc>.json at the canonical pin
+bin/locale governance derive   # writes generated/i18n/.resolved/<loc>.json at the canonical pin
 ```
 
 A language is eligible for automated drain **only if**
@@ -76,8 +76,8 @@ If not eligible, stop and report — do not translate without the resolved artif
 3. **Build the task queue** so the agent has pending work (`--apply` is
    required; bare `create` only previews):
    ```bash
-   python3 locales/scripts/i18n tasks create {lang} --apply
-   python3 locales/scripts/i18n tasks next {lang} --stats
+   bin/locale tasks create {lang} --apply
+   bin/locale tasks next {lang} --stats
    ```
 
 ## Route the translation to an agent
@@ -99,7 +99,7 @@ Task tool:
 
 ## Done
 
-DONE = `python3 locales/scripts/i18n tasks next {lang} --stats` shows 0 pending.
+DONE = `bin/locale tasks next {lang} --stats` shows 0 pending.
 Verify, then report. Do NOT export or commit — that's a separate human step.
 
 ## For Multiple Locales in Parallel

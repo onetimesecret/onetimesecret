@@ -20,7 +20,6 @@ module Onetime
         :welcome,
         :password_request,
         :incoming_secret,
-        :feedback_email,
         :secret_revealed,
         :expiration_warning,
         :organization_invitation,

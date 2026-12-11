@@ -503,7 +503,10 @@
 
   // Create-domain-for-org mutation. `createdExtid` captures the new domain's id
   // so we can reveal its DNS records immediately after creation.
+  // `createdOwnStrategy` is the strategy an adopted record kept (ADR-015): the
+  // modal's badge showed the install's, so the notice names the one in effect.
   const createdExtid = ref<string | null>(null);
+  const createdOwnStrategy = ref<string | null>(null);
   const {
     loading: createLoading,
     error: createError,
@@ -513,6 +516,7 @@
     const org = selectedOrg.value;
     if (!org) throw new Error('No organization selected');
     createdExtid.value = null;
+    createdOwnStrategy.value = null;
     const res = await $api.post('/api/colonel/domains', {
       org_id: org.extid,
       domain,
@@ -523,6 +527,9 @@
       'ColonelDomainDetailResponse'
     );
     createdExtid.value = parsed.ok ? parsed.data.record.extid : null;
+    if (parsed.ok && parsed.data.record.validation_strategy_overridden) {
+      createdOwnStrategy.value = parsed.data.record.validation_strategy ?? null;
+    }
   });
 
   function openAddDomain(): void {
@@ -535,7 +542,13 @@
     if (!ok) return; // error stays in the modal for retry.
 
     addDomainOpen.value = false;
-    notifications.show(t('web.admin.domains.addDomain.created', { domain }), 'success');
+    const ownStrategy = createdOwnStrategy.value;
+    notifications.show(
+      ownStrategy
+        ? t('web.admin.domains.addDomain.createdOwnStrategy', { domain, strategy: ownStrategy })
+        : t('web.admin.domains.addDomain.created', { domain }),
+      'success'
+    );
     await loadOrgDomains();
     // Reveal the freshly created domain's DNS records.
     const extid = createdExtid.value;

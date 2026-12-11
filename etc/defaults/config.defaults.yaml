@@ -209,7 +209,9 @@ site:
                 url: <%= ENV['ABOUT_URL'] || 'https://onetimesecret.com/about' %>
               - text: Contact
                 i18n_key: web.footer.contact
-                url: <%= ENV['CONTACT_URL'] || '/feedback' %>
+                # Replace with your contact or support page URL. Empty by
+                # default: the Contact link is hidden until this is set.
+                url: <%= (ENV['CONTACT_URL'] || '').to_json %>
       # Workspace footer links (authenticated users only)
       # Separate from footer_links which are for public pages
       workspace_links:
@@ -222,13 +224,13 @@ site:
         - text: Branding Guide
           i18n_key: web.footer.branding_guide
           url: <%= ENV['WORKSPACE_BRANDING_GUIDE_URL'] || 'https://docs.onetimesecret.com/' %>
-        <% if ENV['WORKSPACE_FEEDBACK_ENABLED'] != 'false' %>
-        - text: Feedback
-          i18n_key: web.TITLES.feedback
-          url: <%= ENV['WORKSPACE_FEEDBACK_URL'] || '/feedback' %>
-        <% end %>
       # Show or hide the version number in the workspace footer
       show_version: <%= ENV['FOOTER_VERSION_ENABLED'] != 'false' %>  # Since v0.25.5
+      # Where the "Have questions or need something custom?" block on the
+      # pricing page and the plan selector links. Empty by default: the block
+      # then links to the footer Contact URL (CONTACT_URL), and is hidden when
+      # that is unset too.
+      pricing_contact_url: <%= (ENV['PRICING_CONTACT_URL'] || '').to_json %>  # Since unreleased
       # Show or hide the "Need help?" modal trigger on secret pages
       help:
         enabled: <%= ENV['HELP_ENABLED'] != 'false' %>  # Since v0.25.5
@@ -454,6 +456,22 @@ site:
       window: <%= ENV['CREATE_ACCOUNT_RATE_LIMIT_WINDOW'] || 3600 %>  # Since v0.26.3
       # Lockout duration in seconds once the cap is hit (1 hour).
       lockout: <%= ENV['CREATE_ACCOUNT_RATE_LIMIT_LOCKOUT'] || 3600 %>  # Since v0.26.3
+    # Full mode: per-source cap on failed sign-ins across every account
+    # (wrong password, unknown login, failed WebAuthn second factor). The
+    # account lockout bounds guesses per account; this bounds one masked
+    # client IP spraying many accounts. Private, loopback and no-client-IP
+    # subjects are never throttled (they would be shared by every visitor
+    # behind an undeclared proxy). Enabled by default; set
+    # LOGIN_SOURCE_RATE_LIMIT_ENABLED=false to opt out. See
+    # lib/onetime/security/login_source_rate_limiter.rb.
+    login_source_rate_limit:
+      enabled: <%= ENV['LOGIN_SOURCE_RATE_LIMIT_ENABLED'] != 'false' %>  # Since unreleased
+      # Failed sign-ins permitted per window from one masked client IP (/24).
+      max_failures_per_ip: <%= ENV['LOGIN_SOURCE_RATE_LIMIT_MAX_FAILURES_PER_IP'] || 100 %>  # Since unreleased
+      # Counting window in seconds (15 minutes).
+      window: <%= ENV['LOGIN_SOURCE_RATE_LIMIT_WINDOW'] || 900 %>  # Since unreleased
+      # Lockout duration in seconds once the cap is hit (15 minutes).
+      lockout: <%= ENV['LOGIN_SOURCE_RATE_LIMIT_LOCKOUT'] || 900 %>  # Since unreleased
   # Links to documentation. For onetimesecret.com, this is
   # docs.onetimesecret.com.
   support:
@@ -1273,6 +1291,27 @@ features:
     #     outbound DNS and outbound TCP 443.
     validation_strategy: <%= ENV['DOMAINS_VALIDATION_STRATEGY'] || 'passthrough' %>  # Since v0.24.0
 
+    # Where customers point a custom domain when this install terminates
+    # the traffic itself: every validation_strategy except approximated,
+    # which shows its proxy settings below instead. Shown on the domain
+    # setup pages.
+    #
+    #   host  CNAME target for a subdomain, and the ALIAS/ANAME target for
+    #         an apex domain when no ip is set. Unset: the canonical domain,
+    #         then site.host. Set it when the canonical domain is not where
+    #         custom-domain traffic should arrive, for example because it
+    #         sits behind a CDN that does not know the customer's hostname.
+    #   ip    A record address for an apex domain. Unset: apex domains are
+    #         told to create an ALIAS/ANAME record to the host.
+    #
+    # After a move off approximated where this install's edge takes over the
+    # proxy addresses, set these to the former APPROXIMATED_PROXY_HOST and
+    # APPROXIMATED_PROXY_IP so new domains are sent to the same place as
+    # existing ones.
+    dns_target:
+      host: <%= ENV['DOMAINS_DNS_TARGET_HOST'] || nil %>  # Since unreleased
+      ip: <%= ENV['DOMAINS_DNS_TARGET_IP'] || nil %>  # Since unreleased
+
     # Approximated proxy configuration (required for 'approximated' strategy)
     approximated:
       api_key: <%= ENV['APPROXIMATED_API_KEY'] || nil %>  # Since v0.24.0
@@ -1289,15 +1328,18 @@ features:
     # main app's port (e.g. http://127.0.0.1:3000/api/internal/acme/ask).
     #
     # When enabled is false, the ACME app must be run as a standalone
-    # process: rackup apps/internal/acme/config.ru
-    # It will bind to the listen_address and port configured below.
+    # process, with the bind address passed as flags:
+    #   rackup apps/internal/acme/config.ru -o 127.0.0.1 -p 12020
+    # rackup does not read listen_address and port; without -o/-p it
+    # binds 0.0.0.0:9292 outside development.
     #
-    # The listen_address and port settings only apply to standalone mode.
+    # The listen_address and port settings only apply to standalone mode,
+    # where config.ru logs them as the expected bind.
     acme:
       enabled: <%= ENV['ACME_ENDPOINT_ENABLED'] == 'true' %>  # Since v0.24.0
       # IP address to bind to in standalone mode (should always be localhost)
       listen_address: <%= ENV['ACME_LISTEN_ADDRESS'] || '127.0.0.1' %>  # Since v0.24.0
-      # Port for standalone mode (Caddy's ask directive points here)
+      # Port for standalone mode (Caddy's permission endpoint points here)
       port: <%= ENV['ACME_PORT'] || '12020' %>  # Since v0.24.0
   # Organizations UI
   # Shows the organization switcher in the navigation bar. Organizations
@@ -1376,6 +1418,39 @@ features:
       window: <%= ENV['SENDER_TEST_EMAIL_RATE_LIMIT_WINDOW'] || 3600 %>  # Since v0.26.17
       # Lockout duration in seconds once the cap is hit (1 hour).
       lockout: <%= ENV['SENDER_TEST_EMAIL_RATE_LIMIT_LOCKOUT'] || 3600 %>  # Since v0.26.17
+    # Per-customer cap, kind `domain_verify`. Enabled by default; set
+    # DOMAIN_VERIFY_RATE_LIMIT_ENABLED=false to opt out. See
+    # lib/onetime/security/domain_verify_rate_limiter.rb.
+    domain_verify_rate_limit:
+      enabled: <%= ENV['DOMAIN_VERIFY_RATE_LIMIT_ENABLED'] != 'false' %>  # Since unreleased
+      # Checks permitted per window for one customer, across all their domains.
+      max_per_customer: <%= ENV['DOMAIN_VERIFY_RATE_LIMIT_MAX_PER_CUSTOMER'] || 60 %>  # Since unreleased
+      # Counting window in seconds.
+      window: <%= ENV['DOMAIN_VERIFY_RATE_LIMIT_WINDOW'] || 3600 %>  # Since unreleased
+      # Lockout duration in seconds once the cap is hit.
+      lockout: <%= ENV['DOMAIN_VERIFY_RATE_LIMIT_LOCKOUT'] || 900 %>  # Since unreleased
+    # Per-customer cap, kind `invitation_create`. Enabled by default; set
+    # INVITATION_CREATE_RATE_LIMIT_ENABLED=false to opt out. See
+    # lib/onetime/security/invitation_create_rate_limiter.rb.
+    invitation_create_rate_limit:
+      enabled: <%= ENV['INVITATION_CREATE_RATE_LIMIT_ENABLED'] != 'false' %>  # Since unreleased
+      # Invitations (new or resent) permitted per window for one customer, across all organizations.
+      max_per_customer: <%= ENV['INVITATION_CREATE_RATE_LIMIT_MAX_PER_CUSTOMER'] || 50 %>  # Since unreleased
+      # Counting window in seconds.
+      window: <%= ENV['INVITATION_CREATE_RATE_LIMIT_WINDOW'] || 3600 %>  # Since unreleased
+      # Lockout duration in seconds once the cap is hit.
+      lockout: <%= ENV['INVITATION_CREATE_RATE_LIMIT_LOCKOUT'] || 3600 %>  # Since unreleased
+    # Per-customer cap, kind `organization_delete`. Enabled by default; set
+    # ORGANIZATION_DELETE_RATE_LIMIT_ENABLED=false to opt out. See
+    # lib/onetime/security/organization_delete_rate_limiter.rb.
+    organization_delete_rate_limit:
+      enabled: <%= ENV['ORGANIZATION_DELETE_RATE_LIMIT_ENABLED'] != 'false' %>  # Since unreleased
+      # Delete attempts permitted per window for one customer.
+      max_per_customer: <%= ENV['ORGANIZATION_DELETE_RATE_LIMIT_MAX_PER_CUSTOMER'] || 10 %>  # Since unreleased
+      # Counting window in seconds.
+      window: <%= ENV['ORGANIZATION_DELETE_RATE_LIMIT_WINDOW'] || 3600 %>  # Since unreleased
+      # Lockout duration in seconds once the cap is hit.
+      lockout: <%= ENV['ORGANIZATION_DELETE_RATE_LIMIT_LOCKOUT'] || 3600 %>  # Since unreleased
   # Secret Activity Trail (collection)
   # The data-existence axis of the org secret-activity trail: whether events
   # are recorded at all (GDPR data minimization). UI + list API exposure is
@@ -1387,6 +1462,14 @@ features:
     # Newest events retained per organization (floor: 100). Lowering this
     # deletes (not hides) each org's oldest events on its next write.
     max_events: <%= ENV['SECRET_ACTIVITY_MAX_EVENTS'] || 10000 %>  # Since v0.26.4
+    # Newest events retained per organization for secrets guests created on
+    # its custom domains (floor: 100). Kept apart from max_events so guest
+    # activity can never evict members' events.
+    max_guest_events: <%= ENV['SECRET_ACTIVITY_MAX_GUEST_EVENTS'] || 10000 %>  # Since v0.27.0
+    # Seconds in which identical link and status fetches (same kind, secret,
+    # actor and network) collapse into one counted event. 0 records every
+    # fetch separately.
+    coalesce_window: <%= ENV['SECRET_ACTIVITY_COALESCE_WINDOW'] || 3600 %>  # Since v0.27.0
     # Country-level geo capture on Secret Activity events (#3989). A distinct
     # axis from `collect`: gates ONLY the net_country attribute, pending
     # counsel review of org-tier geo exposure (ADR-021 Decision 4 open
@@ -1456,7 +1539,6 @@ redis:
     customer: <%= ENV['VALKEY_DBS_CUSTOMER'] || ENV['REDIS_DBS_CUSTOMER'] || 0 %>
     metadata: <%= ENV['VALKEY_DBS_METADATA'] || ENV['REDIS_DBS_METADATA'] || 0 %>
     secret: <%= ENV['VALKEY_DBS_SECRET'] || ENV['REDIS_DBS_SECRET'] || 0 %>
-    feedback: <%= ENV['VALKEY_DBS_FEEDBACK'] || ENV['REDIS_DBS_FEEDBACK'] || 0 %>
 
 # Sending Emails
 emailer:
@@ -1482,7 +1564,7 @@ emailer:
   mode: <%= ENV['EMAILER_MODE'] || 'smtp' %>
   # Provider for custom mail sender domain provisioning (DNS/DKIM).
   # When set, decouples domain provisioning from the sending transport.
-  # Valid values: ses, sendgrid, lettermint, smtp2go, smtp
+  # Valid values: ses, sendgrid, lettermint, smtp2go, smtp, mailkube
   # If unset, falls back to mode (EMAILER_MODE).
   sender_provider: <%= ENV['CUSTOM_MAIL_PROVIDER'] || nil %>  # Since v0.25.8
   region: <%= ENV['EMAILER_REGION'] || 'smtp' %>
@@ -1500,10 +1582,6 @@ emailer:
   auth: <%= ENV['SMTP_AUTH'] || nil %>
   tls: <%= ENV['SMTP_TLS'] %>
   ssl: <%= ENV['SMTP_SSL'] %>  # Since v0.26.15
-  # Recipient ("To:") address for /feedback submissions.
-  # When set, feedback emails are delivered here instead of the first colonel
-  # in the database. Useful for routing to a shared inbox or alias.
-  feedback_to: <%= ENV['FEEDBACK_TO_EMAIL'] || nil %>  # Since v0.25.2
   # Whether to include the logo image in HTML emails (default: false).
   # Set to true only when recipients can reach the app's base URI to
   # load the image; otherwise a broken image looks less trustworthy.
@@ -1777,7 +1855,8 @@ jobs:
     dns_propagation_window: '24h'  # Since v0.26.14
 
   # Expiration warning emails
-  # Send email notifications before secrets expire to warn recipients
+  # Send email notifications before secrets expire to warn their owners
+  # (anonymous secrets are skipped)
   expiration_warnings:
     # Enable/disable expiration warning emails
     enabled: false  # Since v0.24.0

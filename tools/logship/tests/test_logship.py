@@ -434,6 +434,52 @@ class TestBuildEntryDispatch:
         assert e["time"].startswith("2022-")
 
 
+class TestCapabilityRedaction:
+    """Capability and account-token paths never reach a sink."""
+
+    @pytest.mark.parametrize(
+        ("path", "expected"),
+        [
+            ("/secret/abc123", "/secret/[REDACTED]"),
+            ("/api/v2/receipt/abc123/burn", "/api/v2/receipt/[REDACTED]"),
+            ("/forgot/resetkey", "/forgot/[REDACTED]"),
+            ("/api/invite/tok/signup", "/api/invite/[REDACTED]"),
+            ("/api/organizations/o1/invitations/tok", "/api/organizations/o1/invitations/[REDACTED]"),
+            ("/account/email/confirm/tok", "/account/email/confirm/[REDACTED]"),
+            ("/dashboard", "/dashboard"),
+            ("/secrets/abc", "/secrets/abc"),
+        ],
+    )
+    def test_redact_capability_paths(self, path, expected):
+        assert entries.redact_capability_paths(path) == expected
+
+    def test_caddy_mode_message_and_metadata(self):
+        raw = {
+            "ts": 1646861401.5,
+            "request": {"method": "GET", "uri": "/receipt/abc123", "host": "h"},
+            "status": 200,
+        }
+        e = entries._build_entry(json.dumps(raw), "svc", mode="caddy")
+        assert "abc123" not in json.dumps(e)
+        assert e["message"].startswith("GET /receipt/[REDACTED] 200")
+
+    def test_json_mode_redacts_inside_serialized_record(self):
+        raw = {"level": "info", "message": "x", "payload": {"path": "/secret/abc123"}}
+        e = entries._build_entry(json.dumps(raw), "svc", mode="json")
+        assert "abc123" not in e["message"]
+        assert "/secret/[REDACTED]" in e["message"]
+
+    def test_metadata_mode_redacts_payload(self):
+        raw = {"level": "info", "message": "GET /i/tok", "payload": {"uri": "/invite/tok"}}
+        e = entries._build_entry(json.dumps(raw), "svc", mode="metadata")
+        assert e["message"] == "GET /i/[REDACTED]"
+        assert e["metadata"]["uri"] == "/invite/[REDACTED]"
+
+    def test_plain_mode(self):
+        e = entries._build_entry("GET https://x.example/secret/abc123 200", "svc", mode="plain")
+        assert e["message"] == "GET https://x.example/secret/[REDACTED] 200"
+
+
 # -- _send_batch retry behavior ----------------------------------------
 
 

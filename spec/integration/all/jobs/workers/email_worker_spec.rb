@@ -38,6 +38,7 @@
 # Run with: pnpm run test:rspec spec/onetime/jobs/workers/email_worker_spec.rb
 
 require 'spec_helper'
+require 'climate_control'
 require 'support/amqp_stubs'
 require 'sneakers'
 require 'timeout'
@@ -339,6 +340,30 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
         expect(worker.acked?).to be true
         expect(Onetime::Mail).not_to have_received(:deliver)
         expect(Onetime::Mail).not_to have_received(:deliver_raw)
+      end
+
+      # OTS-LOGIC-worker-crash-after-claim-drops-message: the claim is a short
+      # lease while delivery is in flight, so a worker killed mid-delivery
+      # does not suppress the broker's redelivery for an hour.
+      it 'holds only the processing lease while delivery is in flight' do
+        lease_ttl = nil
+        allow(Onetime::Mail).to receive(:deliver) do |*|
+          lease_ttl = Familia.dbclient.ttl("job:processed:#{message_id}")
+          nil
+        end
+
+        worker.work_with_params(message, delivery_info, metadata)
+
+        expect(lease_ttl).to be_between(1, Onetime::Jobs::QueueConfig::PROCESSING_LEASE_TTL)
+        expect(Familia.dbclient.ttl("job:processed:#{message_id}"))
+          .to be > Onetime::Jobs::QueueConfig::PROCESSING_LEASE_TTL
+      end
+
+      it 'releases the claim and re-raises when a shutdown signal interrupts delivery' do
+        allow(Onetime::Mail).to receive(:deliver).and_raise(Interrupt)
+
+        expect { worker.work_with_params(message, delivery_info, metadata) }.to raise_error(Interrupt)
+        expect(Familia.dbclient.exists?("job:processed:#{message_id}")).to be_falsy
       end
 
       it 'creates Redis idempotency key after successful delivery' do
@@ -1169,6 +1194,324 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
             expect(recorded.first).to include('provider' => 'disabled')
           end
         end
+      end
+
+      context 'with the Mailkube backend' do
+        let(:endpoint) { 'https://api.mailkube.com/mta/v1/emails' }
+        let(:message) do
+          JSON.generate(
+            raw: true,
+            correlation_id: 'notif-msg-1',
+            email: { to: 'user@example.com', from: 'noreply@example.com', subject: 'Hello', body: 'Body' },
+          )
+        end
+
+        def stub_accepted
+          stub_request(:post, endpoint).to_return(
+            status: 200,
+            body: { 'id' => 'em_1', 'message_id' => '<em_1@mailkube.com>', 'status' => 'queued' }.to_json,
+            headers: { 'Content-Type' => 'application/json' },
+          )
+        end
+
+        def stub_api_error(status, name)
+          stub_request(:post, endpoint).to_return(
+            status: status,
+            body: { 'name' => name, 'message' => name }.to_json,
+            headers: { 'Content-Type' => 'application/json' },
+          )
+        end
+
+        def sent_body
+          body = nil
+          expect(a_request(:post, endpoint).with { |req| body = JSON.parse(req.body) }).to have_been_made.once
+          body
+        end
+
+        around do |example|
+          ClimateControl.modify(MAILKUBE_API_KEY: 'mk_test-key') { example.run }
+        end
+
+        before do
+          # Run the real mail path through Delivery::Mailkube; WebMock answers for the API.
+          allow(Onetime::Mail).to receive(:deliver).and_call_original
+          allow(Onetime::Mail).to receive(:deliver_raw).and_call_original
+          stub_emailer_config(OT.conf.get('emailer').to_h.merge('mode' => 'mailkube'))
+          Onetime::Mail::Mailer.reset!
+        end
+
+        after { Onetime::Mail::Mailer.reset! }
+
+        it 'acks and records one sent event with the Mailkube message id' do
+          stub_accepted
+
+          settled = worker.work_with_params(message, delivery_info, metadata)
+
+          expect(settled).to eq(:ack)
+          expect(Onetime::Mail::Mailer.delivery_backend).to be_a(Onetime::Mail::Delivery::Mailkube)
+          expect(recorded.size).to eq(1)
+          expect(recorded.first).to include(
+            'outcome' => 'sent',
+            'provider' => 'mailkube',
+            'provider_message_id' => 'em_1@mailkube.com',
+            'attempt_count' => 1,
+          )
+          expect(sent_body).to include(
+            'to' => 'user@example.com',
+            'from' => 'noreply@example.com',
+            'subject' => 'Hello',
+            'text' => 'Body',
+          )
+        end
+
+        context 'with a templated message' do
+          let(:message) do
+            JSON.generate(
+              template: 'secret_link',
+              data: { secret_key: 'abc123', share_domain: nil, recipient: 'user@example.com', sender_email: 'sender@example.com' },
+            )
+          end
+
+          it 'sends the rendered text and HTML bodies' do
+            stub_accepted
+
+            worker.work_with_params(message, delivery_info, metadata)
+
+            expect(worker.acked?).to be true
+            body = sent_body
+            expect(body['to']).to eq('user@example.com')
+            expect(body['text']).to include('abc123')
+            expect(body['html']).to include('abc123')
+          end
+        end
+
+        it 'retries a 429 three times, then rejects with retries_exhausted' do
+          stub_api_error(429, 'rate_limit_exceeded')
+
+          worker.work_with_params(message, delivery_info, metadata)
+
+          expect(worker.rejected?).to be true
+          expect(a_request(:post, endpoint)).to have_been_made.times(4)
+          expect(retry_delays.size).to eq(3)
+          expect(recorded.first).to include('outcome' => 'failed', 'reason' => 'retries_exhausted', 'attempt_count' => 4)
+        end
+
+        it 'waits inline for a short provider cooldown before retrying a 429' do
+          stub_request(:post, endpoint)
+            .to_return(status: 429, body: '{"name":"rate_limit_exceeded"}', headers: { 'Retry-After' => '10' })
+            .then.to_return(status: 200, body: '{"id":"em_1"}')
+
+          expect(worker.work_with_params(message, delivery_info, metadata)).to eq(:ack)
+          expect(retry_delays).to eq([10])
+        end
+
+        def declare_cooldown_queue(channel, delivery_queue, ttl: nil, bucket: 3600)
+          queues    = Onetime::Jobs::QueueConfig::MAILKUBE_COOLDOWN_QUEUES
+          options   = Onetime::Jobs::QueueDeclarator.queue_options_for(queues.fetch(bucket))
+          arguments = options.fetch(:arguments).merge('x-dead-letter-routing-key' => delivery_queue)
+          arguments['x-message-ttl'] = ttl if ttl
+          name = "#{delivery_queue}.cooldown"
+          stub_const('Onetime::Jobs::QueueConfig::MAILKUBE_COOLDOWN_QUEUES', queues.merge(bucket => name))
+          channel.queue(name, **options.merge(arguments: arguments))
+        end
+
+        def next_cooldown_delivery(queue)
+          Timeout.timeout(10, Timeout::Error, 'RabbitMQ did not release the cooling message') do
+            loop do
+              delivery = queue.pop(manual_ack: false)
+              return delivery if delivery.last
+
+              sleep 0.01
+            end
+          end
+        end
+
+        it 'parks a long cooldown in RabbitMQ and delivers after it expires' do
+          stub_request(:post, endpoint)
+            .to_return(status: 429, body: '{"name":"rate_limit_exceeded"}', headers: { 'Retry-After' => '3600' })
+          connection = Bunny.new(ENV.fetch('RABBITMQ_URL')).start
+          channel    = connection.create_channel
+          queue      = channel.queue("test.mailkube.expiry.#{SecureRandom.hex(6)}", durable: true)
+          cooldown   = declare_cooldown_queue(channel, queue.name, ttl: 250)
+          allow(worker).to receive(:opts).and_return(worker.opts.merge(amqp: ENV.fetch('RABBITMQ_URL'), vhost: nil))
+          claim_key = Onetime::Jobs::QueueConfig.processing_claim_key(message_id)
+
+          expect(worker.work_with_params(message, delivery_info, metadata)).to eq(:ack)
+          expect(Familia.dbclient.ttl(claim_key)).to be_between(3590, 3600)
+          redelivery_info, properties, payload = next_cooldown_delivery(queue)
+          expect(payload).to eq(message)
+          expect(properties.message_id).to eq(message_id)
+          expect(properties.headers).to include(metadata.headers)
+          expect(properties.headers.fetch('x-death').first).to include('reason' => 'expired', 'queue' => cooldown.name)
+
+          expect(worker.work_with_params(payload, redelivery_info, properties)).to eq(:ack)
+          expect(a_request(:post, endpoint)).to have_been_made.once
+          expect(retry_delays).to be_empty
+          expect(recorded).to be_empty
+
+          Familia.dbclient.expire(claim_key, 0)
+          stub_accepted
+          redelivery_info, properties, payload = next_cooldown_delivery(queue)
+          expect(properties.headers.fetch('x-death').first).to include('count' => 1)
+          expect(worker.work_with_params(payload, redelivery_info, properties)).to eq(:ack)
+          expect(recorded.first).to include('outcome' => 'sent')
+        ensure
+          cooldown&.delete
+          queue&.delete
+          connection&.close
+        end
+
+        it 'requeues the original if RabbitMQ cannot route the cooldown copy' do
+          stub_request(:post, endpoint)
+            .to_return(status: 429, body: '{"name":"rate_limit_exceeded"}', headers: { 'Retry-After' => '3600' })
+          queues = Onetime::Jobs::QueueConfig::MAILKUBE_COOLDOWN_QUEUES
+          stub_const('Onetime::Jobs::QueueConfig::MAILKUBE_COOLDOWN_QUEUES', queues.merge(3600 => "missing.#{SecureRandom.hex(6)}"))
+          allow(worker).to receive(:opts).and_return(worker.opts.merge(amqp: ENV.fetch('RABBITMQ_URL'), vhost: nil))
+          expect(worker).to receive(:sleep).with(15)
+
+          expect(worker.work_with_params(message, delivery_info, metadata)).to eq(:requeue)
+          claim_key = Onetime::Jobs::QueueConfig.processing_claim_key(message_id)
+          expect(Familia.dbclient.get(claim_key)).to eq('mailkube_cooldown')
+        end
+
+        it 'uses the cooldown TTL when another worker takes over the claim' do
+          dbclient  = Familia.dbclient
+          claim_key = Onetime::Jobs::QueueConfig.processing_claim_key(message_id)
+          dbclient.set(claim_key, 'mailkube_cooldown', ex: 10)
+
+          # Swap in the new processing claim as soon as the worker reads
+          # the cooldown state, including when it reads a transaction snapshot.
+          take_over = -> { dbclient.set(claim_key, '1', ex: Onetime::Jobs::QueueConfig::IDEMPOTENCY_TTL) }
+          allow(dbclient).to receive(:get).with(claim_key).and_wrap_original do |read, key|
+            read.call(key).tap { take_over.call }
+          end
+          allow(dbclient).to receive(:multi).and_wrap_original do |read, &block|
+            read.call(&block).tap { take_over.call }
+          end
+
+          route = Onetime::Jobs::QueueConfig::MAILKUBE_COOLDOWN_QUEUES.fetch(15)
+          expect(worker).to receive(:republish_with_confirmation).with(message, anything, routing_key: route).and_return(true)
+          expect(worker.work_with_params(message, delivery_info, metadata)).to eq(:ack)
+        end
+
+        [30, 3600].each do |retry_after|
+          it "delivers fresh mail within five seconds with four #{retry_after}-second cooldowns" do
+            thread_count = 4
+            queue_name   = "test.mailkube.cooldown.#{SecureRandom.hex(6)}"
+            broker_url   = ENV.fetch('RABBITMQ_URL')
+            allow(Sneakers).to receive(:logger).and_return(Onetime.bunny_logger)
+
+            cooling_ids     = Array.new(thread_count) { SecureRandom.uuid }
+            fresh_id        = SecureRandom.uuid
+            claim_keys      = (cooling_ids + [fresh_id]).map { |id| Onetime::Jobs::QueueConfig.processing_claim_key(id) }
+            cooling_keys    = claim_keys.first(thread_count)
+            fresh_recipient = 'fresh@example.com'
+            delivered_at    = Queue.new
+            cooling_started = Queue.new
+            # An inline retry must wait for real time so this checks thread availability.
+            allow(Onetime::Utils::RetryHelper).to receive(:sleep).and_call_original
+            stub_request(:post, endpoint).to_return do |request|
+              if JSON.parse(request.body).fetch('to') == fresh_recipient
+                delivered_at << Process.clock_gettime(Process::CLOCK_MONOTONIC)
+                { status: 200, body: '{"id":"em_fresh","message_id":"<em_fresh@mailkube.com>"}' }
+              else
+                cooling_started << true
+                { status: 429, body: '{"name":"rate_limit_exceeded"}', headers: { 'Retry-After' => retry_after.to_s } }
+              end
+            end
+
+            connection = Bunny.new(broker_url).start
+            channel    = connection.create_channel
+            cooldown   = declare_cooldown_queue(channel, queue_name, bucket: retry_after)
+            options    = described_class.queue_opts.merge(
+              amqp: broker_url,
+              vhost: nil,
+              exchange: '',
+              threads: thread_count,
+              prefetch: 10,
+              handler: Sneakers::Handlers::Oneshot,
+            )
+            allow(described_class).to receive_messages(queue_name: queue_name, queue_opts: options)
+
+            consumer = described_class.new
+            allow(consumer).to receive(:metrics).and_return(Sneakers::Metrics::NullMetrics.new)
+            consumer.run
+
+            publish = ->(id, recipient) do
+              payload = JSON.parse(message, symbolize_names: true)
+              payload.fetch(:email).store(:to, recipient)
+              channel.default_exchange.publish(payload.to_json, routing_key: queue_name, message_id: id, persistent: true)
+            end
+
+            cooling_ids.each { |id| publish.call(id, 'cooldown@example.com') }
+            thread_count.times { cooling_started.pop(timeout: 10) || raise('A Mailkube cooldown did not start') }
+
+            published_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+            publish.call(fresh_id, fresh_recipient)
+            accepted_at  = delivered_at.pop(timeout: 35) || raise('Fresh mail did not reach Mailkube within 35 seconds')
+            latency      = accepted_at - published_at
+            expect(latency).to be < 5, format('Fresh mail took %.2f seconds with four Mailkube cooldowns active', latency)
+            expect(cooling_keys.all? { |key| Familia.dbclient.get(key) == 'mailkube_cooldown' }).to be true
+            Timeout.timeout(10, Timeout::Error, 'RabbitMQ did not receive all four cooling messages') do
+              sleep 0.01 until cooldown.message_count == thread_count
+            end
+          ensure
+            consumer&.stop
+            consumer&.queue&.channel&.connection&.close
+            cooldown&.delete
+            channel&.queue_delete(queue_name)
+            connection&.close
+            Familia.dbclient.del(*claim_keys) if claim_keys
+          end
+        end
+
+        it 'keeps datastore failures in the delivery error path' do
+          stub_request(:post, endpoint)
+            .to_return(status: 429, body: '{"name":"rate_limit_exceeded"}', headers: { 'Retry-After' => '3600' })
+          claim_key = Onetime::Jobs::QueueConfig.processing_claim_key(message_id)
+          dbclient = Familia.dbclient
+          allow(dbclient).to receive(:set).and_call_original
+          allow(dbclient).to receive(:set).with(claim_key, 'mailkube_cooldown', ex: 3600)
+            .and_raise(RedisClient::CannotConnectError)
+          allow(dbclient).to receive(:get).with(claim_key).and_raise(RedisClient::CannotConnectError)
+
+          expect(worker.work_with_params(message, delivery_info, metadata)).to eq(:reject)
+          expect(recorded.first).to include('outcome' => 'failed', 'reason' => 'retries_exhausted')
+          expect(retry_delays).to be_empty
+        end
+
+        it 'reuses the same idempotency key and body after a timeout' do
+          requests = []
+          stub_request(:post, endpoint).to_return do |request|
+            requests << [request.headers['Idempotency-Key'], request.body]
+            case requests.size
+            when 1 then raise Net::ReadTimeout
+            when 2 then { status: 409, body: '{"name":"concurrent_idempotent_requests"}' }
+            else { status: 200, body: '{"id":"em_1"}' }
+            end
+          end
+
+          expect(worker.work_with_params(message, delivery_info, metadata)).to eq(:ack)
+          expect(requests.size).to eq(3)
+          expect(requests.first.first).to match(/\A[\da-f-]{36}\z/)
+          expect(requests.uniq).to eq([requests.first])
+        end
+
+        shared_examples 'a permanent Mailkube refusal' do |status, name|
+          it "rejects a #{status} #{name} without retrying" do
+            stub_api_error(status, name)
+
+            worker.work_with_params(message, delivery_info, metadata)
+
+            expect(worker.rejected?).to be true
+            expect(a_request(:post, endpoint)).to have_been_made.once
+            expect(retry_delays).to be_empty
+            expect(recorded.first).to include('outcome' => 'failed', 'reason' => 'permanent', 'attempt_count' => 1)
+          end
+        end
+
+        include_examples 'a permanent Mailkube refusal', 422, 'from_domain_not_allowed'
+        include_examples 'a permanent Mailkube refusal', 403, 'invalid_api_key'
       end
 
       context 'delivery status on the customer record' do

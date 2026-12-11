@@ -90,10 +90,16 @@ template = Onetime::Mail::Templates::MemberRemoved.new(data)
 template.removed_at_formatted
 #=> 'January 15, 2024 at 10:30 UTC'
 
-## MemberRemoved support_path returns expected path
+## MemberRemoved no longer links to the unrouted /support path
 template = Onetime::Mail::Templates::MemberRemoved.new(@valid_data)
-template.support_path
-#=> '/support'
+[template.respond_to?(:support_path), template.render_html.include?('/support'), template.render_text.include?('/support')]
+#=> [false, false, false]
+
+## MemberRemoved support_url is nil or a resolved contact target (see support_contact_link_try.rb)
+template = Onetime::Mail::Templates::MemberRemoved.new(@valid_data)
+url = template.support_url
+url.nil? || url.match?(%r{\A(https?://|mailto:)})
+#=> true
 
 ## MemberRemoved baseuri respects data override
 data = @valid_data.merge(baseuri: 'https://custom.example.com')

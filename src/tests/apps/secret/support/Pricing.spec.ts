@@ -62,13 +62,6 @@ vi.mock('@/shared/components/forms/BasicFormAlerts.vue', () => ({
   },
 }));
 
-vi.mock('@/shared/components/ui/FeedbackToggle.vue', () => ({
-  default: {
-    name: 'FeedbackToggle',
-    template: '<button class="feedback-toggle">Feedback</button>',
-  },
-}));
-
 // Mock error classifier
 vi.mock('@/schemas/errors', () => ({
   classifyError: (err: unknown) => ({

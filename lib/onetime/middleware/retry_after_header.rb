@@ -42,7 +42,7 @@ module Onetime
     #
     # Because the stash is driven by the body's `retry_after` field, this covers
     # EVERY limiter that raises LimitExceeded (Reset/Login/Incoming/
-    # InviteToken/Passphrase/Feedback/Dns), not just the reset-request one.
+    # InviteToken/Passphrase/Dns), not just the reset-request one.
     #
     # ## Scope: 429 and 503
     #

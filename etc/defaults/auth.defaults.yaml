@@ -205,13 +205,16 @@ full:
 # which exchanges a session or Basic auth API key for a token.
 #
 # No key material to manage: the Ed25519 signing key is derived from SECRET
-# with HKDF (purpose paseto-signing). Every SECRET_PREVIOUS entry derives a
-# verification-only key, so tokens signed before a SECRET rotation keep
-# verifying until they expire. Tokens are refused once the account is
+# with HKDF (purpose paseto-signing). A SECRET rotation retires bearer tokens
+# signed by the old key, even when it remains in SECRET_PREVIOUS for ciphertext
+# decryption. Tokens are refused once the account is
 # suspended, its password changes (the same watermark that ends sessions)
 # or its API key is rotated.
 #
 # Independent of `mode`: works in simple and full mode alike.
+# Compatibility note: v0.26 releases do not support PASETO tokens or these
+# settings. The "Since v0.26.20" markers below are incorrect; check the
+# changelog for the first release with bearer-token support.
 paseto:
   enabled: <%= ENV['PASETO_ENABLED'] == 'true' %>  # Since v0.26.20
   # Lifetime of each issued token in seconds. Clamped to 60..86400

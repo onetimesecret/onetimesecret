@@ -62,7 +62,7 @@
 ARG APP_DIR=/app
 ARG PUBLIC_DIR=/app/public
 ARG VERSION
-ARG RUBY_IMAGE_TAG=3.4-slim-trixie@sha256:d8fd978ffc10f0eddee04aa03eb82e5d247079471392ae655de5ae04bdaad914
+ARG RUBY_IMAGE_TAG=3.4.13-slim-trixie@sha256:2139ce9a85d720a874952570ae8537a506cb31737155fd6baf62cf2f3fdca7ee
 
 ##
 # DEPENDENCIES: Install Ruby dependencies
@@ -138,6 +138,9 @@ WORKDIR ${APP_DIR}
 COPY public ./public
 COPY src ./src
 COPY locales ./locales
+# `pnpm run build` compiles the locales (prebuild -> locales:sync) through
+# locales/scripts/i18n, which runs this package on the base image's python3.
+COPY tools/locale/src ./tools/locale/src
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json vite.config.ts \
      eslint.config.ts ./
 

@@ -19,7 +19,7 @@ require_relative '../../../../operations/process_webhook_event'
 RSpec.describe 'ProcessWebhookEvent: federation.no_match logging', :integration, :process_webhook_event do
   let(:stripe_customer_id) { 'cus_no_match_123' }
   let(:stripe_subscription_id) { 'sub_no_match_456' }
-  let(:unmatched_hash) { 'nomatch_hash_000000000000' }
+  let(:unmatched_hash) { 'abcd' * 8 }
 
   let(:created_customers) { [] }
   let(:created_organizations) { [] }
@@ -57,7 +57,7 @@ RSpec.describe 'ProcessWebhookEvent: federation.no_match logging', :integration,
         id: stripe_subscription_id,
         customer: stripe_customer_id,
         status: 'active',
-        metadata: { 'email_hash' => unmatched_hash },
+        metadata: { 'account_email_hash' => unmatched_hash },
       )
     end
 
@@ -71,7 +71,7 @@ RSpec.describe 'ProcessWebhookEvent: federation.no_match logging', :integration,
                                                       id: stripe_customer_id,
                                                       object: 'customer',
                                                       email: 'nobody@example.com',
-                                                      metadata: { 'email_hash' => unmatched_hash },
+                                                      metadata: { 'account_email_hash' => unmatched_hash },
                                                     }))
 
       allow(Onetime::Organization).to receive(:find_by_stripe_customer_id)

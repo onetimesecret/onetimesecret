@@ -23,8 +23,8 @@ module DomainsAPI
       #     authenticated user to prevent abuse.
       #   - Bypasses the Mailer's `enabled? && verified?` gate by building
       #     the email hash with from/reply_to pre-populated and calling
-      #     deliver_raw without a sender_config. The global backend handles
-      #     delivery; we just override the sender identity in the email hash.
+      #     the delivery backend directly. The test uses the global backend
+      #     for Mailkube and when no per-domain backend can be built.
       #   - Full authorization (domain ownership + entitlement) is enforced.
       #   - Rate limited per CUSTOMER (Onetime::Security::
       #     SenderTestEmailRateLimiter, kind `sender_test_email`, 10 sends
@@ -96,7 +96,6 @@ module DomainsAPI
           from_name      = @mailer_config.from_name.to_s.strip
           from_address   = @mailer_config.from_address
           reply_to       = @mailer_config.reply_to
-          provider       = @mailer_config.effective_provider || 'default'
           recipient      = cust.email
 
           # Format the From header with display name if present
@@ -117,11 +116,13 @@ module DomainsAPI
 
           sent_at = Time.now.utc
 
-          # Use the domain's own API key to build a per-domain backend.
-          # The global backend's token is scoped to the platform domain and
-          # will be rejected (422) by providers when sending from a custom
-          # sender address. Falls back to the global backend if no key stored.
-          build_test_backend.deliver(email)
+          backend  = build_test_backend
+          provider = if backend.is_a?(Onetime::Mail::Delivery::Mailkube)
+                       'mailkube'
+                     else
+                       @mailer_config.effective_provider || 'default'
+                     end
+          backend.deliver(email)
 
           {
             success: true,
@@ -181,6 +182,10 @@ module DomainsAPI
         #
         # @return [Onetime::Mail::Delivery::Base]
         def build_test_backend
+          # Verify that the actual Mailkube key can send from this address,
+          # even when the domain has credentials from a provisioning provider.
+          return Onetime::Mail::Mailer.delivery_backend if Onetime::Mail::Mailer.backend_provider == 'mailkube'
+
           provider = @mailer_config.effective_provider
           api_key  = @mailer_config.api_key.to_s.strip
 

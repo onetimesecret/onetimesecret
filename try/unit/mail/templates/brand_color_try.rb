@@ -466,9 +466,9 @@ offenders = files.select { |path| File.read(path).include?('onetime-logo-v3-xl.s
 offenders.map { |p| File.basename(p) }.sort
 #=> []
 
-## All 23 shipped HTML templates are present (count baseline)
+## All 22 shipped HTML templates are present (count baseline; feedback_email removed)
 Dir.glob(File.join(ENV.fetch('ONETIME_HOME'), 'lib/onetime/mail/templates/*.html.erb')).size
-#=> 23
+#=> 22
 
 ## [regression guard] no shipped email template hardcodes the 'Delano' sign-off
 files = Dir.glob(File.join(ENV.fetch('ONETIME_HOME'), 'lib/onetime/mail/templates/*.erb'))
@@ -545,7 +545,7 @@ end
 # TemplateContext fallback when OT.conf is nil (gap 7 — issue #3048)
 # ============================================================================
 #
-# conf_dig must guard against OT.conf being nil so that helpers degrade
+# The helpers read through OT.conf&.get, so with OT.conf nil they degrade
 # to GLOBAL_DEFAULTS-level fallbacks instead of raising. Setting @conf
 # directly (rather than via the setter) bypasses any wrapping behavior.
 

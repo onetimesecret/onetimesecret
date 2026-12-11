@@ -55,16 +55,8 @@ describe('operation-specific V3 producer boundaries', () => {
     expect(schemas.updateReceipt.safeParse({ record: { ...record, recipients: ['o***@example.com'] } }).success).toBe(true);
   });
 
-  it('models feedback as an acknowledgment, not a stored feedback entity', () => {
-    const feedback = body('feedback-actual');
-    expect(schemas.feedback.parse(feedback)).toEqual(feedback);
-    expect(schemas.feedback.safeParse({ record: {} }).success).toBe(false);
-    expect(schemas.feedback.safeParse({ record: {}, details: {} }).success).toBe(false);
-    expect(schemas.feedback.safeParse({ record: { msg: 'entity', stamp: 1 }, details: { received: true } }).success).toBe(false);
-  });
-
   it('rejects accidental plaintext or internal fields in these producer records', () => {
-    for (const [key, name] of [['secretStatus', 'status-found'], ['updateReceipt', 'auth-update-memo'], ['feedback', 'feedback-actual']]) {
+    for (const [key, name] of [['secretStatus', 'status-found'], ['updateReceipt', 'auth-update-memo']]) {
       const payload = body(name);
       for (const field of ['secret_value', 'value', 'passphrase', 'encryption_key']) {
         expect(schemas[key].safeParse({ ...payload, record: { ...payload.record, [field]: 'unexpected' } }).success).toBe(false);

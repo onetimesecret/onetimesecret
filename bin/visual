@@ -171,7 +171,9 @@ VISUAL_ENV=(
   DOCS_URL=https://docs.onetimesecret.com/
   STATUS_URL=https://status.onetimesecret.com/
   ABOUT_URL=https://onetimesecret.com/about
-  CONTACT_URL=/feedback
+  # Pinned non-empty so the footer Contact link (hidden when CONTACT_URL is
+  # empty, the default) still renders and baselines stay stable.
+  CONTACT_URL=https://onetimesecret.com/contact
   # Pinned for environment determinism (and prod parity — prod runs full).
   # The noauth visual pages currently render identically across auth modes,
   # but an ambient mode flip must never become a screenshot variable. The DB

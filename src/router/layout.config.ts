@@ -15,7 +15,6 @@ export const standardLayoutProps = {
   displayMasthead: true,
   displayNavigation: true,
   displayFooterLinks: true,
-  displayFeedback: true,
   displayPoweredBy: false,
   displayVersion: true,
   showSidebar: false,

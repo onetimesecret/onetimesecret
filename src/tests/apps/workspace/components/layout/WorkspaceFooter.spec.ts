@@ -43,7 +43,7 @@ describe('isExternalUrl helper', () => {
 
   describe('internal URLs (relative paths)', () => {
     it('detects relative path as internal', () => {
-      expect(isExternalUrl('/feedback')).toBe(false);
+      expect(isExternalUrl('/help')).toBe(false);
     });
 
     it('detects root path as internal', () => {
@@ -55,7 +55,7 @@ describe('isExternalUrl helper', () => {
     });
 
     it('detects relative path without leading slash as internal', () => {
-      expect(isExternalUrl('feedback')).toBe(false);
+      expect(isExternalUrl('help')).toBe(false);
     });
   });
 
@@ -270,8 +270,100 @@ describe('WorkspaceFooter footerLinks', () => {
       wrapper = mountComponent();
 
       const links = wrapper.findAll('a');
-      // Should have at least the footer links (API Docs, Branding Guide, Feedback)
-      expect(links.length).toBeGreaterThanOrEqual(3);
+      // Should have at least the footer links (API Docs, Branding Guide)
+      expect(links.length).toBeGreaterThanOrEqual(2);
+      // The end-user feedback form was removed, so no default link points at it.
+      expect(links.some((link) => link.attributes('href') === '/feedback')).toBe(false);
+      expect(links.some((link) => link.text() === 'web.TITLES.feedback')).toBe(false);
+    });
+  });
+
+  describe('contact link (CONTACT_URL)', () => {
+    const contactGroups = [
+      {
+        name: 'support',
+        links: [{ i18n_key: 'web.footer.contact', url: 'https://example.com/intake/support' }],
+      },
+    ];
+    const contactLinks = () =>
+      wrapper.findAll('a').filter((link) => link.text() === 'web.footer.contact');
+
+    it('is absent when no contact URL is configured', () => {
+      wrapper = mountComponent();
+
+      expect(contactLinks()).toHaveLength(0);
+    });
+
+    it('follows the default links, opening an absolute URL in a new tab', () => {
+      wrapper = mountComponent({
+        ui: { footer_links: { enabled: true, groups: contactGroups } },
+      });
+
+      expect(contactLinks()).toHaveLength(1);
+      expect(contactLinks()[0].attributes('href')).toBe('https://example.com/intake/support');
+      expect(contactLinks()[0].attributes('target')).toBe('_blank');
+      expect(contactLinks()[0].attributes('rel')).toBe('noopener noreferrer');
+    });
+
+    it('follows configured workspace_links', () => {
+      wrapper = mountComponent({
+        ui: {
+          footer_links: { enabled: true, groups: contactGroups },
+          workspace_links: {
+            enabled: true,
+            links: [{ text: 'API Docs', url: 'https://api.example.com/' }],
+          },
+        },
+      });
+
+      const texts = wrapper.findAll('a').map((link) => link.text());
+      expect(texts.indexOf('web.footer.contact')).toBeGreaterThan(texts.indexOf('API Docs'));
+    });
+
+    // The workspace row has its own toggle (WORKSPACE_LINKS). The public
+    // footer link list (FOOTER_LINKS) does not control it.
+    it.each([
+      { footer: true, workspace: true, shown: true },
+      { footer: false, workspace: true, shown: true },
+      { footer: true, workspace: false, shown: false },
+      { footer: false, workspace: false, shown: false },
+    ])(
+      'footer_links.enabled=$footer, workspace_links.enabled=$workspace: row shown=$shown',
+      ({ footer, workspace, shown }) => {
+        wrapper = mountComponent({
+          ui: {
+            footer_links: { enabled: footer, groups: contactGroups },
+            workspace_links: {
+              enabled: workspace,
+              links: [{ text: 'API Docs', url: 'https://api.example.com/' }],
+            },
+          },
+        });
+
+        const texts = wrapper.findAll('a').map((link) => link.text());
+        expect(texts.includes('API Docs')).toBe(shown);
+        expect(contactLinks()).toHaveLength(shown ? 1 : 0);
+      }
+    );
+
+    it('is hidden when the layout turns the row off', () => {
+      wrapper = mountComponent(
+        { ui: { footer_links: { enabled: true, groups: contactGroups } } },
+        { displayFooterLinks: false }
+      );
+
+      expect(contactLinks()).toHaveLength(0);
+    });
+
+    it('is hidden with the rest of the row when workspace_links is disabled', () => {
+      wrapper = mountComponent({
+        ui: {
+          footer_links: { enabled: true, groups: contactGroups },
+          workspace_links: { enabled: false, links: [] },
+        },
+      });
+
+      expect(contactLinks()).toHaveLength(0);
     });
   });
 
@@ -313,10 +405,10 @@ describe('WorkspaceFooter footerLinks', () => {
         },
       });
 
-      // Should fall back to default links (API Docs, Branding Guide, Feedback)
+      // Should fall back to default links (API Docs, Branding Guide)
       const links = wrapper.findAll('a');
       // Default links use i18n keys as labels in tests
-      expect(links.length).toBeGreaterThanOrEqual(3);
+      expect(links.length).toBeGreaterThanOrEqual(2);
     });
 
     it('uses default links when workspace_links not configured', async () => {
@@ -331,7 +423,7 @@ describe('WorkspaceFooter footerLinks', () => {
 
       // Should fall back to default links since no workspace_links
       const links = wrapper.findAll('a');
-      expect(links.length).toBeGreaterThanOrEqual(3);
+      expect(links.length).toBeGreaterThanOrEqual(2);
     });
   });
 
@@ -355,8 +447,8 @@ describe('WorkspaceFooter footerLinks', () => {
       const hiddenLink = links.find((link) => link.text() === 'Should Not Appear');
       expect(hiddenLink).toBeUndefined();
       // Also no default links should render
-      const feedbackLink = links.find((link) => link.text() === 'web.TITLES.feedback');
-      expect(feedbackLink).toBeUndefined();
+      const apiDocsLink = links.find((link) => link.text() === 'web.footer.api_docs');
+      expect(apiDocsLink).toBeUndefined();
     });
 
     it('shows default links when enabled is true but no links configured', async () => {
@@ -369,7 +461,7 @@ describe('WorkspaceFooter footerLinks', () => {
       });
 
       const links = wrapper.findAll('a');
-      expect(links.length).toBeGreaterThanOrEqual(3);
+      expect(links.length).toBeGreaterThanOrEqual(2);
     });
   });
 

@@ -61,7 +61,6 @@ POST   /guest/receipts                            V3::Logic::Secrets::ShowMultip
 GET    /supported-locales                         V3::Logic::Meta.get_supported_locales response=json
 GET    /status                                    V3::Logic::Meta.system_status response=json
 GET    /version                                   V3::Logic::Meta.system_version response=json auth=sessionauth,pasetoauth,basicauth
-POST   /feedback                                  V3::Logic::ReceiveFeedback response=json auth=noauth
 
 # NOTE: Incoming secrets have a dedicated API (apps/api/incoming/)
 # mounted at /api/incoming/* with separate routes.txt

@@ -50,8 +50,39 @@ module Onetime
         secret     = fetch_secret
 
         digest = OpenSSL::Digest.new('sha256')
-        hmac   = OpenSSL::HMAC.hexdigest(digest, secret, normalized)
+        # Old pending records and org indexes were keyed by billing contact.
+        hmac   = OpenSSL::HMAC.hexdigest(digest, secret, "verified-mailbox-v1\0#{normalized}")
         hmac[0...HASH_LENGTH]
+      end
+
+      def configured?
+        !configured_secret.to_s.empty?
+      end
+
+      # Only an account with proof of control may supply a federation identity.
+      def for_account(account)
+        compute(account.email) if account&.mailbox_verified?
+      end
+
+      def checkout_identity(account)
+        return 'unverified' unless account&.mailbox_verified?
+        return 'federation_disabled' unless configured?
+
+        compute(account.email) || 'unverified'
+      end
+
+      def subscription_identity(subscription, stripe_customer)
+        value = subscription.metadata&.[]('account_email_hash')
+        # Legacy subscriptions and verified pre-federation checkouts may use backfill.
+        value = stripe_customer.metadata&.[]('account_email_hash') if value.nil? || value == 'federation_disabled'
+        value if /\A[0-9a-f]{32}\z/.match?(value.to_s)
+      end
+
+      # Stripe merges metadata updates by key; an empty value removes the key.
+      def customer_metadata_update(metadata, verified_hash)
+        return if metadata['account_email_hash'].to_s == verified_hash.to_s && metadata['email_hash'].to_s.empty?
+
+        { 'account_email_hash' => verified_hash.to_s, 'email_hash' => '' }
       end
 
       # Check if two emails produce the same hash
@@ -104,16 +135,19 @@ module Onetime
       # @return [String] The HMAC secret
       # @raise [Onetime::Problem] If secret is not configured
       #
-      def fetch_secret
+      def configured_secret
         # Try environment variable first (allows testing without full OT boot)
         secret = ENV.fetch('FEDERATION_SECRET', nil)
 
         # Fall back to config if env var not set and OT.conf is available
         secret = OT.conf&.get('site.federation_secret', nil) if secret.to_s.empty?
 
-        if secret.to_s.empty?
-          raise Onetime::Problem, 'FEDERATION_SECRET not configured'
-        end
+        secret
+      end
+
+      def fetch_secret
+        secret = configured_secret
+        raise Onetime::Problem, 'FEDERATION_SECRET not configured' if secret.to_s.empty?
 
         secret
       end

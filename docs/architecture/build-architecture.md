@@ -16,7 +16,7 @@ docker/
 
 Dockerfile                 App stages only: dependencies, frontend-dependencies → build → final-s6 / final
 `.oci-build.json            Repo-side Gitolite build contract (base + variant declarations)
-`build-and-deploy.py`      External Gitolite post-receive hook (not in this repository)
+`build-and-deploy.py`      Gitolite post-receive hook; reference copy in scripts/, deployed on the build server
 ```
 
 ## Build Graph
@@ -55,17 +55,17 @@ base.dockerfile   Dockerfile                                    lite.dockerfile
 ### Path 1: GitHub Actions (Docker Bake)
 
 ```
-v* tag push → .github/workflows/ci.yml
-  → test jobs → ci-verdict
-    → publish-oci (only when ci-verdict succeeded)
-      → .github/workflows/build-and-publish-oci-images.yml (workflow_call)
+v* tag push (from GitLab, through the push mirror)
+  → .github/workflows/build-and-publish-oci-images.yml
+    → gitlab-gate (waits for GitLab's pipeline for the tag; passes only if it succeeded)
+      → build-and-publish
         → docker/bake-action@v7
           → reads docker/bake.hcl
             → resolves target DAG (base → main/s6, main → lite)
             → pushes to GHCR + DockerHub (or custom registry)
 ```
 
-The image workflow has no tag trigger of its own. A `v*` tag reaches it only through `publish-oci` in `ci.yml`, which runs after `ci-verdict` succeeds for the tagged commit, so a tag whose CI fails publishes no image. That includes a tagged commit whose message contains `[ci-skip]`: the verdict fails, and the image has to be published by manual dispatch (see `docs/development/testing-build-steps.md`). The nightly schedule and manual dispatch start the image workflow directly and are not gated on CI. A newer CI run on the same tag waits for the one in progress rather than cancelling it, so re-pushing a tag does not cut off a publish part-way.
+The tests run on GitLab. A `v*` tag is created there and reaches GitHub through the push mirror, where it starts the image workflow. Its first job, `gitlab-gate`, runs `.github/scripts/gitlab-pipeline-gate.sh`: it asks GitLab's API for the pipeline that the push of this tag created at this commit, waits for it to finish, and succeeds only if its status is `success`. `build-and-publish` needs that job, so a tag whose pipeline fails, is cancelled or skipped, never appears, or does not finish within 90 minutes publishes no image. Neither does a tagged commit with `[skip ci]` in its message: GitHub starts no push workflow for it. After a failed pipeline whose jobs were retried and passed, re-run the `gitlab-gate` job. To publish without the gate, dispatch the workflow by hand (see `docs/development/testing-build-steps.md`). The nightly schedule and manual dispatch are not gated. A second run for the same tag waits for the one in progress rather than cancelling it, so re-pushing a tag does not cut off a publish part-way.
 
 Single job replaced three parallel jobs. The old composite action (`.github/actions/build-and-publish-oci-image/`) was deleted — fully absorbed by bake.hcl.
 
@@ -73,10 +73,11 @@ Tag logic is computed in a shell step as `EXTRA_TAGS` (comma-separated), passed 
 
 ### Path 2: Gitolite Build Server (Podman)
 
-`build-and-deploy.py` is deployment infrastructure and is not tracked in this
-repository. This document records the contract it consumes from
-`.oci-build.json`; operators changing hook behavior must use their build
-server's deployment source and configuration.
+`build-and-deploy.py` is deployment infrastructure that runs on the build
+server. A reference copy is kept at `scripts/build-and-deploy.py`; the copy
+deployed on the build server is the one that runs, so operators changing hook
+behavior must use the build server's deployment source and configuration.
+This document records the contract the hook consumes from `.oci-build.json`.
 
 ```
 git push build main
@@ -196,9 +197,9 @@ When present, these override the corresponding `.oci-build.json` fields. When ab
 
 ### External `build-and-deploy.py` integration
 
-The following helper is a contract for the external Gitolite hook, not code
-that can be edited or run from this repository. The hook reads gitolite options
-from the bare repo's git config:
+The following helper is part of the contract for the Gitolite hook. Editing
+the reference copy in `scripts/` does not change the hook the build server
+runs. The hook reads gitolite options from the bare repo's git config:
 
 ```python
 def _gitolite_option(repo: Repo, key: str) -> str | None:

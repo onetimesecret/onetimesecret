@@ -152,7 +152,7 @@ end
 
 ## perform raises ArgumentError for models without the housekeeping shape
 begin
-  @job.perform(Onetime::Feedback)
+  @job.perform(Onetime::ColonelAuditEvent)
   false
 rescue ArgumentError => ex
   ex.message.include?('feature :housekeeping')

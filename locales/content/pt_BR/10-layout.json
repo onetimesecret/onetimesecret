@@ -47,10 +47,6 @@
     "text": "Informações Legais",
     "source_hash": "0a410c78"
   },
-  "web.feedback.when_you_submit_feedback_well_see": {
-    "text": "Quando você enviar feedback, veremos:",
-    "source_hash": "fe77172e"
-  },
   "web.footer.read_our_privacy_policy": {
     "text": "Leia nossa Política de Privacidade",
     "source_hash": "eb443229"
@@ -119,26 +115,6 @@
     "text": "Organizações",
     "source_hash": "2730183d"
   },
-  "web.site.website_version": {
-    "text": "Versão do Site",
-    "source_hash": "4d4a570f"
-  },
-  "web.meta.were_making_onetime_secret_available_in_multiple": {
-    "text": "Estamos disponibilizando o {onetime-secret} em vários idiomas. Como este é um recurso novo, você pode encontrar erros de tradução ou frases estranhas. Seu feedback nos ajuda a melhorar - se você encontrar algum problema, por favor {send-feedback}",
-    "source_hash": "3b482d7f"
-  },
-  "web.meta.translations_are_new_spotted_an_error": {
-    "text": "As traduções são novas. Encontrou um erro? {send-feedback}",
-    "source_hash": "31eca08d"
-  },
-  "web.meta.we_recently_added_translations": {
-    "text": "Adicionamos traduções recentemente. Encontrou um erro? {send-feedback}",
-    "source_hash": "6e2455c1"
-  },
-  "web.meta.privacy_and_security_should_be_accessible": {
-    "text": "Privacidade e segurança devem ser acessíveis a todos, independentemente do idioma. Estamos adicionando traduções para ajudar nossos usuários e os destinatários de suas mensagens a entender melhor como usar e acessar mensagens e links seguros com segurança. Como este é um recurso novo, você pode encontrar alguns erros de tradução ou instruções pouco claras. Para nos ajudar a melhorar a clareza e a precisão de nossas traduções, especialmente para conteúdo crítico relacionado à segurança, por favor {send-feedback} se você encontrar algum problema",
-    "source_hash": "1b8bb38f"
-  },
   "web.help.learn_more": {
     "text": "Saiba mais",
     "source_hash": "1445799c"
@@ -190,10 +166,6 @@
   "web.layout.toggle_dark_mode": {
     "text": "Alternar modo escuro",
     "source_hash": "ffe32a00"
-  },
-  "web.layout.provide_feedback": {
-    "text": "Enviar feedback",
-    "source_hash": "a70766ae"
   },
   "web.layout.company_logo": {
     "text": "Logo da empresa",

@@ -34,7 +34,7 @@ RSpec.describe ColonelAPI::Logic::Colonel::Elevation do
   def colonel_named(extid)
     instance_double(Onetime::Customer,
       objid: "cust_#{extid}", extid: extid, email: "#{extid}@example.com",
-      role: 'colonel', verified?: true, mailbox_verified?: true, anonymous?: false, has_passphrase?: true)
+      role: 'colonel', account_verified?: true, mailbox_verified?: true, anonymous?: false, has_passphrase?: true)
   end
 
   let(:alice) { colonel_named('ur_alice') }
@@ -137,7 +137,7 @@ RSpec.describe ColonelAPI::Logic::Colonel::Elevation do
     # externalized so the capability carries its own short TTL rather than
     # riding the 24h session blob.
     it 'is registered with the policy the design requires' do
-      policy = Onetime::SessionSidecar::FIELDS[described_class::SESSION_KEY]
+      policy = Onetime::Session::Sidecar::FIELDS[described_class::SESSION_KEY]
 
       expect(policy).to include(
         encrypted: true, merge_on_read: true, externalize: true, absent_when_falsy: true,

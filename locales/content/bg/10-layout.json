@@ -47,10 +47,6 @@
     "text": "Правни документи",
     "source_hash": "0a410c78"
   },
-  "web.feedback.when_you_submit_feedback_well_see": {
-    "text": "Когато изпратите обратна връзка, ще видим:",
-    "source_hash": "fe77172e"
-  },
   "web.footer.read_our_privacy_policy": {
     "text": "Прочетете нашата политика за поверителност",
     "source_hash": "eb443229"
@@ -119,26 +115,6 @@
     "text": "Организации",
     "source_hash": "2730183d"
   },
-  "web.site.website_version": {
-    "text": "Версия на уебсайта",
-    "source_hash": "4d4a570f"
-  },
-  "web.meta.were_making_onetime_secret_available_in_multiple": {
-    "text": "Правим {onetime-secret} достъпен на множество езици. Тъй като това е нова функция, може да срещнете грешки в превода или неловки формулировки. Вашата обратна връзка ни помага да се подобрим - ако забележите някакви проблеми, моля {send-feedback}",
-    "source_hash": "3b482d7f"
-  },
-  "web.meta.translations_are_new_spotted_an_error": {
-    "text": "Преводите са нови. Забелязахте грешка? {send-feedback}",
-    "source_hash": "31eca08d"
-  },
-  "web.meta.we_recently_added_translations": {
-    "text": "Наскоро добавихме преводи. Забелязахте грешка? {send-feedback}",
-    "source_hash": "6e2455c1"
-  },
-  "web.meta.privacy_and_security_should_be_accessible": {
-    "text": "Поверителността и сигурността трябва да бъдат достъпни за всички, независимо от езика. Добавяме преводи, за да помогнем както на нашите потребители, така и на получателите на техните съобщения да разберат по-добре как безопасно да използват и достъпват сигурни съобщения и връзки. Тъй като това е нова функция, може да срещнете грешки в превода или неясни инструкции. За да ни помогнете да подобрим яснотата и точността на нашите преводи, особено за критично съдържание, свързано със сигурността, моля {send-feedback}, ако забележите някакви проблеми",
-    "source_hash": "1b8bb38f"
-  },
   "web.help.learn_more": {
     "text": "Научете повече",
     "source_hash": "1445799c"
@@ -190,10 +166,6 @@
   "web.layout.toggle_dark_mode": {
     "text": "Превключи тъмен режим",
     "source_hash": "ffe32a00"
-  },
-  "web.layout.provide_feedback": {
-    "text": "Изпратете обратна връзка",
-    "source_hash": "a70766ae"
   },
   "web.layout.company_logo": {
     "text": "Фирмено лого",

@@ -539,14 +539,6 @@
     "text": "管理自定义域名和品牌",
     "source_hash": "808ee2cb"
   },
-  "web.colonel.feedback.send_feedback": {
-    "text": "发送反馈",
-    "source_hash": "8235980b"
-  },
-  "web.colonel.feedback.sending_ellipses": {
-    "text": "发送中...",
-    "source_hash": "286a3af7"
-  },
   "web.colonel.titles.index": {
     "text": "管理",
     "source_hash": "4b42c669"
@@ -586,10 +578,6 @@
   "web.colonel.titles.redis": {
     "text": "Redis",
     "source_hash": "a7f64157"
-  },
-  "web.colonel.feedback.when_you_submit_feedback_well_see": {
-    "text": "当您提交反馈时，我们会看到：",
-    "source_hash": "fe77172e"
   },
   "web.colonel.previewPlanMode": {
     "text": "方案预览模式",

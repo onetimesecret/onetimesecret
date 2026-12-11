@@ -243,6 +243,46 @@
     "text": "last check failed {0}",
     "content_hash": "ddfb6412"
   },
+  "web.domains.certificate_issuance_failed": {
+    "text": "The certificate for this domain could not be issued",
+    "content_hash": "b8cb0fe7"
+  },
+  "web.domains.certificate_renewal_failed": {
+    "text": "The certificate for this domain could not be renewed",
+    "content_hash": "b90309d2"
+  },
+  "web.domains.certificate_failed_when": {
+    "text": "Last attempt {when}. Failed attempts since the last success: {count}.",
+    "content_hash": "4234f68b"
+  },
+  "web.domains.certificate_failure_reason.caa": {
+    "text": "A CAA record on this domain does not allow our certificate authority. Add our certificate authority to the CAA record, or remove the record.",
+    "content_hash": "0b041147"
+  },
+  "web.domains.certificate_failure_reason.rate_limited": {
+    "text": "The certificate authority is limiting requests for this domain. It will be retried automatically.",
+    "content_hash": "3ede4076"
+  },
+  "web.domains.certificate_failure_reason.rejected": {
+    "text": "The certificate authority does not issue certificates for this name.",
+    "content_hash": "5a7532e2"
+  },
+  "web.domains.certificate_failure_reason.dns": {
+    "text": "The certificate authority could not look up this domain in DNS. Check that its DNS records exist and resolve.",
+    "content_hash": "aa49a80a"
+  },
+  "web.domains.certificate_failure_reason.validation": {
+    "text": "The certificate authority could not reach this domain on our servers. Check that its DNS points here and that nothing in between blocks the connection.",
+    "content_hash": "138d98c8"
+  },
+  "web.domains.certificate_failure_reason.other": {
+    "text": "It will be retried automatically. Contact support if this continues.",
+    "content_hash": "b76bac97"
+  },
+  "web.domains.status_tooltip_certificate_failed": {
+    "text": "The last attempt to issue a certificate failed",
+    "content_hash": "ce3fc92f"
+  },
   "web.domains.verify_now": {
     "text": "Verify now",
     "content_hash": "db383efb"
@@ -572,6 +612,18 @@
     "text": "The operator of this instance has not turned on organization SSO, so there is nothing to configure for {domain}.",
     "context": "Explanatory line under the heading above. {domain} is the custom domain's hostname.",
     "content_hash": "acc7d380"
+  },
+  "web.domains.sso.retry_access": {
+    "text": "Try again",
+    "content_hash": "d8b8392e"
+  },
+  "web.domains.sso.permission_required": {
+    "text": "Ask an organization administrator for SSO access.",
+    "content_hash": "12328f26"
+  },
+  "web.domains.sso.access_unconfirmed": {
+    "text": "Could not confirm your SSO access for this domain.",
+    "content_hash": "019fd20d"
   },
   "web.domains.sso.access_denied": {
     "text": "Access Denied",
@@ -1171,6 +1223,14 @@
     "text": "Recipients",
     "content_hash": "1e8568a8"
   },
+  "web.domains.incoming.recipients_list_heading": {
+    "text": "Configured",
+    "content_hash": "84aebc69"
+  },
+  "web.domains.incoming.recipients_usage": {
+    "text": "{count} / {max} recipients",
+    "content_hash": "2d925fc0"
+  },
   "web.domains.incoming.recipients_description": {
     "text": "Define who can receive incoming secrets on this domain. Recipients will receive email notifications when a secret is sent to them.",
     "content_hash": "026f9d9d"
@@ -1296,8 +1356,8 @@
     "content_hash": "2f396c3e"
   },
   "web.domains.incoming.remove_all_confirmation": {
-    "text": "Are you sure you want to remove all recipients? External users will no longer be able to send secrets to this domain.",
-    "content_hash": "06f9e551"
+    "text": "Delete this domain’s Incoming Secrets settings and recipients? Senders will lose access to the form.",
+    "content_hash": "7718ff75"
   },
   "web.domains.incoming.max_recipients_reached": {
     "text": "Maximum number of recipients reached",
@@ -1312,8 +1372,8 @@
     "content_hash": "f497862e"
   },
   "web.domains.incoming.delete_all_recipients": {
-    "text": "Delete All Recipients",
-    "content_hash": "207d0dbe"
+    "text": "Delete Incoming Secrets configuration",
+    "content_hash": "1b1d67de"
   },
   "web.domains.unsaved_changes_confirmation": {
     "text": "You have unsaved changes. Are you sure you want to leave?",
@@ -1350,6 +1410,10 @@
   "web.domains.dns.cname_heading": {
     "text": "Create a CNAME record",
     "content_hash": "11aeef5a"
+  },
+  "web.domains.dns.a_heading": {
+    "text": "Create an A record",
+    "content_hash": "b43055c8"
   },
   "web.domains.dns.apex_heading": {
     "text": "Create an ALIAS or ANAME record",
@@ -1892,5 +1956,25 @@
   "web.domains.sso.enforce_moved_notice": {
     "text": "To require SSO for all sign-ins on this domain, configure it in the domain's sign-in settings. SSO-only mode restricts the login page to the SSO provider configured here.",
     "content_hash": "d26627a5"
+  },
+  "web.domains.incoming.passphrase_required_by_instance": {
+    "text": "This installation requires a passphrase for every secret, so this cannot be turned off here.",
+    "content_hash": "ab0202aa"
+  },
+  "web.domains.incoming.passphrase_required_by_organization": {
+    "text": "The organization's sharing controls require a passphrase, so this cannot be turned off here.",
+    "content_hash": "5f55b315"
+  },
+  "web.domains.incoming.passphrase_required_by_domain": {
+    "text": "This domain's brand settings require a passphrase for every secret, so this cannot be turned off here.",
+    "content_hash": "14827767"
+  },
+  "web.domains.incoming.max_ttl": {
+    "text": "Maximum secret lifetime in seconds",
+    "content_hash": "813d3263"
+  },
+  "web.domains.incoming.max_ttl_hint": {
+    "text": "Enter 60 seconds or more. Leave blank to set no limit for this domain. Organization and plan limits still apply.",
+    "content_hash": "d8853553"
   }
 }

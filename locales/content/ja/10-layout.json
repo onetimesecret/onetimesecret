@@ -47,10 +47,6 @@
     "text": "法的情報",
     "source_hash": "0a410c78"
   },
-  "web.feedback.when_you_submit_feedback_well_see": {
-    "text": "フィードバックを送信すると、当社では次の情報を確認します:",
-    "source_hash": "fe77172e"
-  },
   "web.footer.read_our_privacy_policy": {
     "text": "プライバシーポリシーを読む",
     "source_hash": "eb443229"
@@ -119,26 +115,6 @@
     "text": "組織",
     "source_hash": "2730183d"
   },
-  "web.site.website_version": {
-    "text": "ウェブサイトのバージョン",
-    "source_hash": "4d4a570f"
-  },
-  "web.meta.were_making_onetime_secret_available_in_multiple": {
-    "text": "{onetime-secret}を複数の言語でご利用いただけるようにしています。新しい機能のため、翻訳の誤りや不自然な表現が含まれる場合があります。改善のためにご意見をお寄せください。問題を見つけた場合は{send-feedback}",
-    "source_hash": "3b482d7f"
-  },
-  "web.meta.translations_are_new_spotted_an_error": {
-    "text": "翻訳は新しい機能です。誤りを見つけましたか? {send-feedback}",
-    "source_hash": "31eca08d"
-  },
-  "web.meta.we_recently_added_translations": {
-    "text": "最近、翻訳を追加しました。誤りを見つけましたか? {send-feedback}",
-    "source_hash": "6e2455c1"
-  },
-  "web.meta.privacy_and_security_should_be_accessible": {
-    "text": "プライバシーとセキュリティは、言語を問わずすべての人が利用できるべきものです。当社は、ユーザーとメッセージの受信者の双方が、安全なメッセージやリンクの利用方法をより理解できるよう翻訳を追加しています。新しい機能のため、翻訳の誤りや分かりにくい説明が含まれる場合があります。特にセキュリティに関わる重要な内容について、翻訳の明確さと正確さを改善できるよう、問題を見つけた場合は{send-feedback}",
-    "source_hash": "1b8bb38f"
-  },
   "web.help.learn_more": {
     "text": "詳細を見る",
     "source_hash": "1445799c"
@@ -190,10 +166,6 @@
   "web.layout.toggle_dark_mode": {
     "text": "ダークモードを切り替え",
     "source_hash": "ffe32a00"
-  },
-  "web.layout.provide_feedback": {
-    "text": "フィードバックを送る",
-    "source_hash": "a70766ae"
   },
   "web.layout.company_logo": {
     "text": "会社ロゴ",

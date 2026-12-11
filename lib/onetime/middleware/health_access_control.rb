@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'otto/utils'
+require 'otto/env_keys'
 require_relative '../utils/client_ip'
 
 module Onetime
@@ -54,7 +55,7 @@ module Onetime
         # there is denied.
         client_ip = Onetime::Utils::ClientIp.from_request(Rack::Request.new(env))
 
-        unless trusted_ip?(client_ip)
+        unless trusted_ip?(client_ip) && !forwarded_for_unvouched_client?(env)
           @logger.warn 'Health endpoint access denied',
             {
               ip: client_ip,
@@ -68,7 +69,34 @@ module Onetime
         @app.call(env)
       end
 
+      # Headers a reverse proxy adds to say whom it forwards for.
+      FORWARDING_ENV_KEYS = %w[HTTP_X_FORWARDED_FOR HTTP_FORWARDED HTTP_X_REAL_IP].freeze
+      private_constant :FORWARDING_ENV_KEYS
+
       private
+
+      # Whether the request was forwarded on behalf of a client this app
+      # cannot identify (OTS-AUTHZ-health-gate-proxy-allow-all).
+      #
+      # With trusted_proxy disabled (the shipped default) the client IP is
+      # REMOTE_ADDR. Behind a reverse proxy on a private or loopback address
+      # that is the proxy for EVERY request, so the private-address check
+      # above admits anyone on the internet the proxy forwards. A request
+      # that carries a forwarding header and whose peer otto did not vouch
+      # for (Otto::EnvKeys::VIA_TRUSTED_PROXY is written only when proxy
+      # trust is configured, and is true only for a peer that passed it) is
+      # therefore refused: its real client is unknown.
+      #
+      # Health checkers (Docker, Kubernetes probes, load balancer and Caddy
+      # active checks) connect directly and send no forwarding header, so
+      # they are unaffected. To reach /health through the proxy, configure
+      # trusted_proxy: the resolved client is then the real one and is
+      # judged on its own address.
+      def forwarded_for_unvouched_client?(env)
+        return false if env[Otto::EnvKeys::VIA_TRUSTED_PROXY] == true
+
+        FORWARDING_ENV_KEYS.any? { |key| !env[key].to_s.strip.empty? }
+      end
 
       def trusted_ip?(client_ip)
         Otto::Privacy::IPPrivacy.private_or_localhost?(client_ip) ||

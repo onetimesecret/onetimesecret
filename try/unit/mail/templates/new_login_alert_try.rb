@@ -133,10 +133,16 @@ template = Onetime::Mail::Templates::NewLoginAlert.new(@valid_data)
 template.security_settings_path
 #=> '/account/settings/profile/security'
 
-## NewLoginAlert support_path returns expected path
+## NewLoginAlert no longer links to the unrouted /support path
 template = Onetime::Mail::Templates::NewLoginAlert.new(@valid_data)
-template.support_path
-#=> '/support'
+[template.respond_to?(:support_path), template.render_html.include?('/support'), template.render_text.include?('/support')]
+#=> [false, false, false]
+
+## NewLoginAlert support_url is nil or a resolved contact target (see support_contact_link_try.rb)
+template = Onetime::Mail::Templates::NewLoginAlert.new(@valid_data)
+url = template.support_url
+url.nil? || url.match?(%r{\A(https?://|mailto:)})
+#=> true
 
 ## NewLoginAlert baseuri respects data override
 data = @valid_data.merge(baseuri: 'https://custom.example.com')

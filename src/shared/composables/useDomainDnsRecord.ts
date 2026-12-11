@@ -30,6 +30,8 @@ export interface DomainDnsClusterSource {
   validation_strategy?: string | null;
   proxy_ip?: string | null;
   proxy_host?: string | null;
+  dns_target_host?: string | null;
+  dns_target_ip?: string | null;
 }
 
 /**
@@ -43,12 +45,16 @@ export interface DomainDnsClusterSource {
  * - Approximated installs: the Approximated proxy. An apex domain gets an A
  *   record to `cluster.proxy_ip`, a subdomain a CNAME to `cluster.proxy_host`.
  * - Every other install ('caddy_on_demand', 'passthrough'): this install
- *   itself, by name — the canonical domain, falling back to the site host. An
- *   apex domain cannot hold a CNAME, so it gets ALIAS/ANAME. The backend
- *   exposes no address for these strategies. The Approximated proxy fields
- *   are never read here: they are empty on a fresh install, and after a move
- *   off 'approximated' they are still configured (for the orphaned-vhost
- *   chore) but no longer where a domain should point.
+ *   itself. A subdomain gets a CNAME to `cluster.dns_target_host`
+ *   (features.domains.dns_target.host), falling back to the canonical domain
+ *   and then the site host. An apex domain gets an A record to
+ *   `cluster.dns_target_ip` when the operator has configured one; otherwise,
+ *   since an apex cannot hold a CNAME, ALIAS/ANAME to the same host. The
+ *   Approximated proxy fields are never read here: they are empty on a fresh
+ *   install, and after a move off 'approximated' they are still configured
+ *   (for the orphaned-vhost chore) whether or not a domain should still
+ *   point there. An operator whose edge took over those addresses says so by
+ *   setting dns_target to them.
  *
  * The strategy is taken from the domains API `cluster` when the caller has
  * one (it describes the response being rendered), otherwise from the
@@ -76,9 +82,18 @@ export function useDomainDnsRecord(
     return c ? isApproximatedDomainValidationOf({ domains: c }) : isApproximatedDomainValidation();
   });
 
+  // Operator-configured targets for an install that serves its own traffic.
+  // Only read off the approximated strategy, and only from a cluster: the
+  // bootstrap snapshot does not carry them.
+  const installTarget = computed(() => {
+    const c = usesApproximatedProxy.value ? null : toValue(cluster);
+    return { host: c?.dns_target_host?.trim() || '', ip: c?.dns_target_ip?.trim() || '' };
+  });
+
   const kind = computed<DomainDnsRecordKind>(() => {
     if (!isApex.value) return 'cname';
-    return usesApproximatedProxy.value ? 'a' : 'alias';
+    if (usesApproximatedProxy.value) return 'a';
+    return installTarget.value.ip ? 'a' : 'alias';
   });
 
   const recordType = computed(() => {
@@ -131,7 +146,8 @@ export function useDomainDnsRecord(
       const c = toValue(cluster);
       return (isApex.value ? c?.proxy_ip : c?.proxy_host) ?? '';
     }
-    return canonical_domain.value || site_host.value || '';
+    if (kind.value === 'a') return installTarget.value.ip;
+    return installTarget.value.host || canonical_domain.value || site_host.value || '';
   });
 
   return {

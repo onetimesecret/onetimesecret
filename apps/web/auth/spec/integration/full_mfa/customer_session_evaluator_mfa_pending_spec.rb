@@ -24,13 +24,13 @@ RSpec.describe 'Auth router MFA-pending session gate', :full_auth_mode, type: :i
     get '/auth/account', {}, 'HTTP_ACCEPT' => 'application/json'
 
     expect_mfa_pending_refusal
-    expect(last_request.env.fetch(Onetime::CustomerSessionEvaluator::ENV_KEY).reason).to eq(:awaiting_mfa)
+    expect(last_request.env.fetch(Onetime::Session::CustomerSessionEvaluator::ENV_KEY).reason).to eq(:awaiting_mfa)
 
     expect_any_instance_of(Auth::Config).not_to receive(:remove_all_active_sessions_except_current)
     csrf_json_post('/auth/remove-all-active-sessions', {})
 
     expect_mfa_pending_refusal
-    expect(last_request.env.fetch(Onetime::CustomerSessionEvaluator::ENV_KEY).reason).to eq(:awaiting_mfa)
+    expect(last_request.env.fetch(Onetime::Session::CustomerSessionEvaluator::ENV_KEY).reason).to eq(:awaiting_mfa)
 
     csrf_json_post('/auth/otp-auth', otp_code: ROTP::TOTP.new(@secret).now)
     expect(last_response.status).to eq(200), last_response.body
@@ -156,7 +156,7 @@ RSpec.describe 'Auth router MFA-pending session gate', :full_auth_mode, type: :i
   it 'refuses to complete MFA on a session presented on another surface' do
     sid = current_sid
     rewrite_session_blob(sid) do |blob|
-      blob[Onetime::SessionSurface::KEY] = { 'kind' => 'custom', 'id' => 'other-domain' }
+      blob[Onetime::Session::Surface::KEY] = { 'kind' => 'custom', 'id' => 'other-domain' }
     end
 
     csrf_json_post('/auth/otp-auth', otp_code: ROTP::TOTP.new(@secret).now)
@@ -168,6 +168,27 @@ RSpec.describe 'Auth router MFA-pending session gate', :full_auth_mode, type: :i
     get '/auth/account', {}, 'HTTP_ACCEPT' => 'application/json'
     expect(last_response.status).to eq(401)
     expect(last_response.body).not_to include(email)
+  end
+
+  # OTS-AUTH-mfa-incomplete-session-account-routes: once the 15-minute
+  # awaiting_mfa marker expires, the first-factor-only session must not reach
+  # the routes that gate on rodauth.logged_in? alone. The router destroys it.
+  it 'destroys a first-factor-only session whose MFA marker expired' do
+    sid = current_sid
+    Onetime::Session::Sidecar.delete(sid, 'awaiting_mfa')
+    rewrite_session_blob(sid) { |blob| blob.delete('awaiting_mfa') }
+
+    %w[/auth/account /auth/active-sessions /auth/identities /auth/webauthn-credentials].each do |path|
+      clear_body_headers
+      get path, {}, 'HTTP_ACCEPT' => 'application/json'
+      expect(last_response.status).to eq(401), "#{path}: #{last_response.body}"
+      expect(last_response.body).not_to include(email)
+    end
+    expect(session_key_for(sid)).to be_nil
+
+    # Nothing is left to complete: the second factor cannot promote it.
+    csrf_json_post('/auth/otp-auth', otp_code: ROTP::TOTP.new(@secret).now)
+    expect(last_response.status).not_to eq(200)
   end
 
   def expect_session_expired_refusal
@@ -203,7 +224,7 @@ RSpec.describe 'Auth router MFA-pending session gate', :full_auth_mode, type: :i
 
   def rewrite_session_blob(sid)
     db    = Familia.dbclient
-    codec = Onetime::SessionCodec.from_config
+    codec = Onetime::Session::Codec.from_config
     key   = session_key_for(sid)
     data  = Onetime::Operations::Sessions::Store.load_data(db, key, codec: codec)
     yield data

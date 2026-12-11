@@ -120,4 +120,42 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
     expect(stored(id)).to eq(adopted)
     expect(result.respond_to?(:skipped) && result.skipped).to be(true)
   end
+
+  # OTS-LOGIC-domain-verify-resurrects-removed-domain: the removal lands
+  # while the ownership check is in flight. The stale copy's save would write
+  # the record back and re-claim its name.
+  it 'does not write back a domain removed while it was being verified' do
+    owned = model.create!("removed-verify-#{suffix}.com", org.objid).tap { |rec| created << rec }
+    id    = owned.identifier
+    stale = reload(id)
+
+    allow(strategy).to receive(:validate_ownership) do
+      reload(id).destroy!
+      { validated: true, message: 'TXT record matches', data: { 'txt' => 'match' } }
+    end
+
+    result = described_class.new(domain: stale, strategy: strategy, persist: true).call
+
+    expect(model.dbclient.exists(model.dbkey(id))).to eq(0)
+    expect(result.persisted).to be(false)
+  end
+
+  it 'does not write back a domain moved to another organization while it was being verified' do
+    other = Onetime::Organization.new(display_name: "Verify other #{suffix}").tap(&:save)
+    owned = model.create!("moved-verify-#{suffix}.com", org.objid).tap { |rec| created << rec }
+    id    = owned.identifier
+    stale = reload(id)
+
+    allow(strategy).to receive(:validate_ownership) do
+      model.dbclient.hset(model.dbkey(id), 'org_id', other.objid.to_json)
+      { validated: true, message: 'TXT record matches', data: { 'txt' => 'match' } }
+    end
+
+    result = described_class.new(domain: stale, strategy: strategy, persist: true).call
+
+    expect(result.persisted).to be(false)
+    expect(reload(id).ownership_verified).not_to be(true)
+  ensure
+    other&.destroy!
+  end
 end

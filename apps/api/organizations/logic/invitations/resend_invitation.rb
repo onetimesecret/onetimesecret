@@ -2,16 +2,20 @@
 #
 # frozen_string_literal: true
 
+require 'onetime/security/invitation_create_rate_limiter'
+
 module OrganizationAPI::Logic
   module Invitations
     # Resend an invitation email
     #
     # POST /api/org/:extid/invitations/:token/resend
     #
-    # Requires: Owner or Admin role
+    # Requires the manage_members capability in the target organization.
     # Generates a new token and resets the expiration timer
     #
     class ResendInvitation < OrganizationAPI::Logic::Base
+      include Onetime::Security::InvitationCreateRateLimiter
+
       MAX_RESENDS = 3
 
       attr_reader :organization, :invitation
@@ -25,10 +29,10 @@ module OrganizationAPI::Logic
         verify_authenticated!
 
         @organization = load_organization(@extid)
-        require_entitlement_in!(@organization, 'manage_members')
+        require_capability_in!(@organization, 'manage_members')
 
         # Domain-scoped members cannot perform member operations
-        actor_membership = Onetime::OrganizationMembership.find_by_org_customer(@organization.objid, cust.objid)
+        actor_membership = membership_in(@organization)
         if actor_membership&.domain_scoped?
           raise_form_error(error_key: 'api.organizations.errors.domain_scoped_forbidden', error_type: :forbidden)
         end
@@ -50,7 +54,6 @@ module OrganizationAPI::Logic
         end
 
         # Rate limit resends
-        # rubocop:disable Style/GuardClause -- Guard clause inverts logic incorrectly here
         if @invitation.resend_count.to_i >= MAX_RESENDS
           raise_form_error(
             error_key: 'api.organizations.invitations.errors.resend_limit_reached',
@@ -59,7 +62,9 @@ module OrganizationAPI::Logic
             error_type: :rate_limited,
           )
         end
-        # rubocop:enable Style/GuardClause
+
+        # A resend is another invitation email; it shares the creation budget.
+        enforce_invitation_create_rate_limit!(cust.extid)
       end
 
       def process

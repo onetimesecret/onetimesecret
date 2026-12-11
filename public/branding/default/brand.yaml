@@ -24,7 +24,8 @@
 #
 # To author your OWN pack, copy this directory to public/branding/<name>/ (or
 # etc/branding/<name>/), replace the assets, and uncomment + set the keys below.
-# Presets under scripts/branding/presets/*.mjs emit this file with real values.
+# Presets under tools/branding/src/favicons/presets/*.mjs emit this file with
+# real values.
 #
 # Masthead logo (#3774): a pack can carry its own logo image instead of hosting
 # it externally. Drop `brand-logo.svg` and/or `brand-logo.png` in this directory

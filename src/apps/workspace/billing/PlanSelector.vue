@@ -5,9 +5,9 @@ import { useI18n } from 'vue-i18n';
 import BasicFormAlerts from '@/shared/components/forms/BasicFormAlerts.vue';
 import PlanCardSkeleton from '@/shared/components/billing/PlanCardSkeleton.vue';
 import BillingLayout from '@/shared/components/layout/BillingLayout.vue';
-import FeedbackToggle from '@/shared/components/ui/FeedbackToggle.vue';
 import OIcon from '@/shared/components/icons/OIcon.vue';
 import PlanCard from '@/shared/components/billing/PlanCard.vue';
+import CustomNeeds from '@/shared/components/billing/CustomNeeds.vue';
 import PlanChangeModal from './PlanChangeModal.vue';
 import CancelSubscriptionModal from './CancelSubscriptionModal.vue';
 import CurrencyMigrationModal from './CurrencyMigrationModal.vue';
@@ -754,17 +754,7 @@ aria-live="polite">
       </div>
 
       <!-- Custom Needs -->
-      <div class="rounded-lg border border-gray-200/60 bg-gray-50/60 p-8 text-center shadow-sm backdrop-blur-sm dark:border-gray-700/60 dark:bg-gray-900/50">
-        <h3 class="text-lg font-medium text-gray-600 dark:text-gray-300">
-          {{ t('web.billing.plans.custom_needs_title') }}
-        </h3>
-        <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
-          {{ t('web.billing.plans.custom_needs_description') }}
-        </p>
-        <div class="mt-4 flex justify-center">
-          <FeedbackToggle />
-        </div>
-      </div>
+      <CustomNeeds heading-tag="h3" />
     </div>
 
     <!-- Plan Change Modal (for existing subscribers) -->

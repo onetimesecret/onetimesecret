@@ -12,7 +12,6 @@ import {
   systemSettingsDetailsSchema,
   systemSettingsSchema,
 } from '@/schemas/contracts/config/config';
-import { feedbackSchema } from '@/schemas/shapes/v3/feedback';
 import { transforms } from '@/schemas/transforms';
 import { z } from 'zod';
 
@@ -400,24 +399,17 @@ export const colonelStatsDetailsSchema = z.object({
 
 export const colonelInfoDetailsSchema = z.object({
   recent_customers: z.array(recentCustomerSchema).default([]),
-  today_feedback: z.array(feedbackSchema).default([]),
-  yesterday_feedback: z.array(feedbackSchema).default([]),
-  older_feedback: z.array(feedbackSchema).nullable().default(null),
   dbclient_info: z.string().optional().default(''),
   billing_enabled: z.boolean().optional().default(false),
   counts: z.object({
     customer_count: z.number(),
     emails_sent: z.number(),
-    feedback_count: z.number(),
     receipt_count: z.number(),
-    older_feedback_count: z.number(),
     recent_customer_count: z.number(),
     secret_count: z.number(),
     secrets_created: z.number(),
     secrets_shared: z.number(),
     session_count: z.number(),
-    today_feedback_count: z.number(),
-    yesterday_feedback_count: z.number(),
   }),
 });
 

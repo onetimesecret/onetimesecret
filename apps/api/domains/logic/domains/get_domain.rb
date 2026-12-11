@@ -74,7 +74,7 @@ module DomainsAPI::Logic
           user_id: @cust.objid,
           record: custom_domain.safe_dump,
           details: {
-            cluster: Onetime::DomainValidation::Features.safe_dump,
+            cluster: Onetime::DomainValidation::Features.safe_dump_for(custom_domain),
           },
         }
       end

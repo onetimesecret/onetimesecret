@@ -24,6 +24,8 @@ export const customDomainDetailsSchema = z.object({
       proxy_name: z.string().nullable().optional(),
       proxy_host: z.string().nullable().optional(),
       vhost_target: z.string().nullable().optional(),
+      dns_target_host: z.string().nullable().optional(),
+      dns_target_ip: z.string().nullable().optional(),
       validation_strategy: z.string().nullable().optional(),
     })
     .strip()

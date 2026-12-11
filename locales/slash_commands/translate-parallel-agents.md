@@ -17,17 +17,17 @@ setup or retry handling here.
 
 ## Prerequisites
 
-1. Unified CLI at `locales/scripts/i18n` (`tasks create/next/update/export`,
+1. Unified CLI at `bin/locale` (`tasks create/next/update/export`,
    `db init/migrate/query/export/import`).
 2. SQLite task database at `locales/db/tasks.db` (table `translation_tasks`,
    schema `locales/db/schema.sql`). It is NOT in git — rebuild it from the
    committed schema + dumps:
    ```bash
-   python3 locales/scripts/i18n db init      # create tasks.db from schema.sql
-   python3 locales/scripts/i18n db import    # hydrate glossary/session_log/etc from db/*.sql
+   bin/locale db init      # create tasks.db from schema.sql
+   bin/locale db import    # hydrate glossary/session_log/etc from db/*.sql
    ```
 3. Per-locale governance at `generated/i18n/.resolved/{LOCALE}.json`, derived on
-   demand by `locales/scripts/derive-governance.sh` (see eligibility gate).
+   demand by `bin/locale governance derive` (see eligibility gate).
 4. Source locale JSON at `./locales/content/{locale}/*.json`.
 5. **Paths to IGNORE**: `./generated/locales/`, `./generated/types/` (compiled
    output — never edit). `generated/i18n/` is NOT ignorable output: `.resolved/`
@@ -44,10 +44,10 @@ setup or retry handling here.
 
 **Preflight — derive governance (no-vendor).** Governance is not committed; derive
 it on demand into the gitignored `generated/i18n/` cache first (re-run whenever the
-pin in `.github/workflows/resolved-derive-gate.yml` changes):
+pin in `.gitlab/ci/frontend.yml` changes):
 
 ```bash
-locales/scripts/derive-governance.sh   # writes generated/i18n/.resolved/<loc>.json at the canonical pin
+bin/locale governance derive   # writes generated/i18n/.resolved/<loc>.json at the canonical pin
 ```
 
 A locale is eligible for automated drain **only if**
@@ -86,7 +86,7 @@ re-create), or `--reopen` to discard it deliberately. This is what makes
 re-initializing a locale mid-drain safe rather than merely discouraged.
 
 ```bash
-python3 locales/scripts/i18n tasks create LOCALE --apply
+bin/locale tasks create LOCALE --apply
 ```
 
 The `create` summary breaks the enqueued keys into `missing` vs `stale`; a large
@@ -98,7 +98,7 @@ unexpected `stale` count usually means en drifted tree-wide (see
 ```bash
 for locale in fr_CA de es pt_BR eo; do
   echo "=== $locale ==="
-  python3 locales/scripts/i18n tasks next $locale --stats
+  bin/locale tasks next $locale --stats
 done
 ```
 
@@ -129,7 +129,7 @@ loops.** Proactively run a single poll, read the result, then poll again when re
 ```bash
 for locale in fr_CA de es pt_BR eo; do
   printf "%-6s: " "$locale"
-  python3 locales/scripts/i18n tasks next $locale --stats 2>/dev/null | grep -oE "(pending|completed): [0-9]+" | tr '\n' ' '
+  bin/locale tasks next $locale --stats 2>/dev/null | grep -oE "(pending|completed): [0-9]+" | tr '\n' ' '
   echo
 done
 ```
@@ -189,7 +189,7 @@ Do NOT run export until the user explicitly requests it.
 4. **Raw database queries**: use the CLI (`tasks next LOCALE --stats`), not raw
    `sqlite3` queries.
 5. **Forgetting data hydration**: the DB isn't in git — run
-   `python3 locales/scripts/i18n db init && python3 locales/scripts/i18n db import`.
+   `bin/locale db init && bin/locale db import`.
 
 ## Recovery
 
@@ -205,7 +205,7 @@ When approaching context limits, use `/compact` with continuation instructions:
 
 ```
 /compact with instructions to continue monitoring translation agents for fr_CA, de, es.
-Poll with: python3 locales/scripts/i18n tasks next LOCALE --stats
+Poll with: bin/locale tasks next LOCALE --stats
 Compaction loses the live-agent set, so re-derive which locales still have a
 running agent BEFORE relaunching, then relaunch only locales with pending > 0
 AND no agent currently running — one writer per locale (the queue is claim-free,
@@ -225,7 +225,7 @@ already fixed by the bound glossary in `generated/i18n/.resolved/<LOCALE>.json`
 or that conflicts with a `declined` decision), and insert the accepted ones:
 
 ```bash
-python3 locales/scripts/i18n db query \
+bin/locale db query \
   "INSERT INTO glossary (locale, term, translation, notes)
    VALUES ('<LOCALE>', '<term>', '<rendering>', '<why>')"
 ```
@@ -235,7 +235,7 @@ agent-drained locale accrues no glossary entries (only the standing QC pass
 would). Optionally audit the drained result against the bound renderings:
 
 ```bash
-python3 locales/scripts/i18n validate glossary <LOCALE>   # advisory
+bin/locale validate glossary <LOCALE>   # advisory
 ```
 
 ## Completion
@@ -243,16 +243,16 @@ python3 locales/scripts/i18n validate glossary <LOCALE>   # advisory
 When all locales show 0 pending:
 1. Verify with `--stats` (also shows the content-truth current/stale/missing split).
 2. Collect + insert glossary candidates (previous section).
-3. User can then run export: `python3 locales/scripts/i18n tasks export <locale>`.
+3. User can then run export: `bin/locale tasks export <locale>`.
 4. Run validation: `pnpm run locales:sync`.
 5. **Record the round in `session_log`** — once, after the export loop, so the
    round is preserved in version-controlled SQL (nothing else writes this table):
 
    ```bash
-   python3 locales/scripts/i18n db session add \
+   bin/locale db session add \
      --date <YYYY-MM-DD> --tasks <total-completed> \
      --notes 'N-locale drain; <verbatim notes: recoveries, glossary rows, audit result>'
-   python3 locales/scripts/i18n db export session_log   # persist to db/session_log.sql
+   bin/locale db export session_log   # persist to db/session_log.sql
    ```
 
    Keep `--notes` verbatim (recoveries, restart count, glossary rows inserted,

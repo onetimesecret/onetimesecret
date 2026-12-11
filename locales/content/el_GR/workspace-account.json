@@ -87,14 +87,6 @@
     "text": "Ενημέρωση...",
     "source_hash": "0a4e0b71"
   },
-  "web.account.timezone": {
-    "text": "Ζώνη ώρας",
-    "source_hash": "4ceca1d5"
-  },
-  "web.account.customer_id": {
-    "text": "Αναγνωριστικό πελάτη",
-    "source_hash": "62566c64"
-  },
   "web.account.account_id_customerid": {
     "text": "Αναγνωριστικό λογαριασμού",
     "source_hash": "919bb4cb"

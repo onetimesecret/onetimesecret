@@ -88,7 +88,6 @@
     displayPrimaryNav: false, // opt-in per layout (e.g. WorkspaceLayout)
     displayHeader: true,
     displayFooterLinks: true,
-    displayFeedback: true,
     displayVersion: true,
     displayPoweredBy: false, // used in only a few places
     displayToggles: true,
@@ -104,7 +103,6 @@
     'displayNavigation',
     'displayPrimaryNav',
     'displayFooterLinks',
-    'displayFeedback',
     'displayVersion',
     'displayPoweredBy',
     'displayToggles',

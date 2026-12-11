@@ -125,17 +125,19 @@ Facts that shape the design:
 - The project exists at `gitlab.com/onetimesecret/onetimesecret` (project id
   88874403). Development is there (§8). `main` and `develop` are protected
   branches, and `v*` is a protected tag that only Maintainers can create.
-- `.gitlab-ci.yml` has the workflow rules of §4.1 and two sets of jobs: the
+- `.gitlab-ci.yml` has the workflow rules of §4.1 and four sets of jobs: the
   TypeScript pilot (unit tests and test type checking,
-  `saas-linux-medium-amd64`, `ci/typescript-pilot/`, #4932) and
+  `saas-linux-medium-amd64`, `ci/typescript-pilot/`, #4932);
   `.gitlab/ci/lint.yml`, the jobs of `static-analysis.yml` on
-  `saas-linux-small-amd64` (Phase 2). Secret detection, dependency scanning
-  and advanced SAST jobs (`*-profile-*`) also run in merge request
-  pipelines; they are not defined in the repository and are allowed to
-  fail.
+  `saas-linux-small-amd64` (Phase 2); `.gitlab/ci/frontend.yml`, the
+  frontend build; and `.gitlab/ci/ruby.yml`, RuboCop and the Ruby lanes
+  (Phase 3). Secret detection, dependency scanning and advanced SAST jobs
+  (`*-profile-*`) also run in merge request pipelines; they are not defined
+  in the repository and are allowed to fail.
 - "Pipelines must succeed" is on, so a merge request merges only with a
-  green pipeline. The jobs above are the whole gate; the Ruby lanes and the
-  e2e suites run on GitHub after the merge (§2.4, Phase 3).
+  green pipeline. The jobs above are the whole gate. The e2e suites, and the
+  jobs of `ci.yml` that Phase 3 lists as open, run on GitHub after the merge
+  (§2.4).
 - `.agents/skills/merge/SKILL.md` (#4940) merges through GitLab merge
   requests with merge commits and treats `main` as protected.
 - Branch `ci-pilot/typescript` compared GitLab, CircleCI and GitHub runners for
@@ -350,8 +352,8 @@ Everything in this section is a proposal.
 | Merge train | `$CI_MERGE_REQUEST_EVENT_TYPE == "merge_train"` | what `merge_group` runs today: all main CI jobs except billing, full-auth and tenant-connect e2e |
 | `main` | push to `main` | the merge train set, static analysis, API docs deploy, register gates on locale changes |
 | `develop` | push to `develop`, unless `develop` is the source of an open merge request | register gates on locale changes, as today |
-| Tag | a pushed tag matching `v*` (`$CI_COMMIT_TAG`, source `push`) | the `main` set, billing, the validation image build, container e2e, the GitLab release (§4.6). It runs while GitHub publishes the same tag and does not gate that publish. |
-| Nightly | schedule input `schedule: nightly` | the `main` set, billing, migrations, Ruby preview; on `main` also container e2e. GitHub's own schedule builds and publishes the nightly image (§4.6). |
+| Tag | a pushed tag matching `v*` (`$CI_COMMIT_TAG`, source `push`) | the `main` set, billing, the validation image build, container e2e, the GitLab release (§4.6). GitHub's publish of the same tag waits for this pipeline and starts only if it succeeds (§4.6, "Publish"). |
+| Nightly | schedule input `schedule: nightly` | the `main` set, billing, migrations, Ruby preview: what GitHub's scheduled workflows run. GitHub's own schedule builds and publishes the nightly image (§4.6). |
 | Weekly | schedule input `schedule: weekly` | install and boot lanes, published-image smoke, full register scan |
 | Triage | schedule input `schedule: triage` | `gitlab-triage` |
 | Manual | web or API with inputs, on a branch or a tag | selected by inputs |
@@ -424,10 +426,13 @@ Notes:
   with the code, and the setting is beta.
 - Container e2e, visual and migration tests do not run on `main`, tag or
   merge-queue events today. Two additions are proposed: container e2e in
-  GitLab tag pipelines and the `main` nightly, which tests the commits that
-  GitHub publishes from but does not gate the publish (§4.6), and a nightly
-  schedule on `develop`, because a change to shared code can break an
-  auth-only job that its pull request did not select. The `develop` nightly
+  GitLab tag pipelines, which tests the commits that GitHub publishes from
+  but does not gate the publish (§4.6), and a nightly schedule on
+  `develop`, because a change to shared code can break an auth-only job
+  that its pull request did not select. Container e2e in the nightly was
+  proposed here too and is not in place: on 2026-11-27 the maintainer had
+  the jobs that the nightly ran beyond GitHub's scheduled workflows taken
+  out. The `develop` nightly
   builds the staging image that container validation needs (§4.6), as a
   merge request pipeline does. It publishes nothing; no GitLab pipeline
   does (§4.6).
@@ -758,14 +763,33 @@ matching sourcemaps unless the frontend stage is shared (inferred). Native
 arm64 builds are a question for the GitHub workflow, not for this migration.
 GitLab builds `linux/amd64` only, for testing, with the registry cache.
 
-**Publish.** The GitHub workflow publishes in three cases, as today
-(`build-and-publish-oci-images.yml:125-139`, `:400`): a pushed `v*` tag, the
-nightly schedule (on `main`), and a manual dispatch. A release tag is created
-on GitLab and reaches GitHub through the push mirror (§2.4). The publish
-workflow and CI start independently, so `latest` or `nightly` can be pushed
-while CI is failing, and `s6` and `lite` are published without ever being
-booted. That does not change: the GitLab tag pipeline runs while GitHub
-publishes and does not gate it.
+**Publish.** The GitHub workflow publishes in three cases: a pushed `v*`
+tag, the nightly schedule (on `main`), and a manual dispatch. A release tag
+is created on GitLab and reaches GitHub through the push mirror (§2.4).
+
+A tag build is gated on GitLab's pipeline for the tag. The workflow's first
+job, `gitlab-gate`, runs `.github/scripts/gitlab-pipeline-gate.sh`, which
+asks GitLab's pipelines API (public, no token) for the newest pipeline that
+the push of this tag created at this commit, waits for it, and succeeds only
+on the status `success`. The build job needs that job and compares its own
+checkout with the commit the gate checked. No pipeline within 10 minutes, a
+pipeline that is failed, cancelled or skipped, one that does not finish
+within 90 minutes, a pipeline started by hand or by a schedule, and an API
+that keeps failing all end without a publish
+(`tools/testsuite/gitlab-pipeline-gate-test.sh`). This replaces the
+`publish-oci` job of `ci.yml`, which called the image workflow after
+`ci-verdict` succeeded on GitHub. The gate is as wide as the tag pipeline:
+every job GitLab runs for a tag has to pass, the billing configurations
+among them. `ci-verdict` also required `typescript-lint`, `i18n-validate`,
+`host-proxy-wire` and `check-oci-image`; a release is gated on each of
+those from the commit that adds its GitLab job (Phase 3 lists what has
+none). A tag cut from a branch whose image workflow has no gate job
+(`rel/0.26`) publishes ungated, because a tag push runs the workflow file at
+the tagged commit.
+
+The nightly and a manual dispatch are not gated, so `nightly` can be pushed
+while tests are failing, and `s6` and `lite` are published without ever
+being booted.
 
 Proposal, for the GitHub workflow or a follow-up: make the push wait for a
 boot test of the images it pushes, and publish the digests that were booted,
@@ -1352,8 +1376,8 @@ here.
 #### Spike results
 
 Evidence status per spike: "run" means observed in a GitLab.com pipeline,
-"local" means run on a workstation and not on GitLab. S2 and S4 to S8 have
-no result.
+"local" means run on a workstation and not on GitLab. S2, S4, S5, S7 and
+S8 have no result.
 
 **S1, first pass (2026-11-12, run). The in-job daemon works on
 `saas-linux-medium-amd64` for the `unit` and `full-pg` lanes when its data
@@ -1464,6 +1488,66 @@ rewrite.**
   `$CI_MERGE_REQUEST_LABELS` in a real merge request pipeline, and
   `rules:changes` in a merged results pipeline.
 
+**S6 (2026-11-27, run). A full merge request pipeline is 297 compute
+minutes, 262 of them on medium runners. A nightly is about 270. The light
+jobs alone are 35.**
+
+Runs: pipeline 3122702192 (merge request !5025, every path-selected job) and
+3122596755 (a manual run with `schedule=nightly`, for the billing and
+preview lanes). Compute minutes are GitLab's own figure
+(`Pipeline.computeMinutes`); job time is the sum of job durations. The
+comparison with GitHub, job by job, is in
+[2026-1127-github-gitlab-ci-comparison.md](2026-1127-github-gitlab-ci-comparison.md).
+
+- **One full pipeline.** 59 jobs, 166 minutes of job time, 297.21 compute
+  minutes. The 36 jobs on `saas-linux-medium-amd64` are 131 minutes of job
+  time and 262 compute minutes: cost factor 2, as §4.12 expected, with no
+  discount for a public project. The 23 on small runners are 35, of which
+  the four scan jobs of the security policy are 14.
+- **By stage, job time.** test 62 minutes, smoke 44, e2e 24, lint 17, the
+  scan jobs 14, build 5.
+- **What a merge request selects.** GitLab: the job list `glci` gives for a
+  merge request that changes one file, with the job times of 3122702192;
+  the scan jobs are not counted. GitHub: every `pull_request` workflow run
+  of one or two pull requests of that kind from October and November, jobs
+  that ran, bookkeeping jobs included.
+
+  | Change | GitLab jobs | job minutes | compute minutes | GitHub jobs | job minutes |
+  |---|---|---|---|---|---|
+  | documents | 7 | 7 | 7 | 18 | 7 |
+  | Ruby, no auth path | 24 | 56 | 102 | 28 to 37 | 36 to 62 |
+  | Ruby, an auth path | 32 | 83 | 157 | 39 to 43 | 74 to 81 |
+  | `src/` | 29 | 72 | 130 | 37 to 40 | 71 to 75 |
+  | `Gemfile.lock` | 39 | 116 | 221 | 43 to 46 | 89 to 120 |
+  | `pnpm-lock.yaml` | 36 | 105 | 194 | 33 to 45 | 88 to 92 |
+  | a pipeline file other than `smoke.yml` | 45 | 109 | 199 | 43 to 45 | 91 to 96 |
+  | `smoke.yml` | 54 | 152 | 283 |  |  |
+
+  The two GitHub pull requests in the `src/` row also changed Ruby files.
+  The GitHub pipeline-file row is two action updates across 6 and 11
+  workflow files.
+- **Other pipelines.** A push to `develop` runs at most 35 jobs: 84 minutes
+  of job time and 154 compute minutes. GitHub's three push workflows ran 32
+  jobs and 71 minutes (f0ce4af5de). The nightly is 44 jobs, 140 minutes
+  and 270 compute minutes; GitHub's five scheduled workflows ran 51 jobs
+  and 94 minutes (2026-11-27, on `main`). The Ruby 4 preview is 42 minutes
+  against 20, in its first run here. The 21 jobs both run are 68 against
+  46; for `develop`'s code they take 60 on GitHub. The weekly is 13 jobs,
+  45 minutes for the 11 that have run, and about 85 compute minutes;
+  GitHub's seven workflows ran 14 jobs and 41 minutes (2026-11-23).
+- **Volume.** 115 merge request pipelines and 57 push pipelines, 36 of them
+  on `develop`, between 2026-11-13 and 2026-11-27. On 2026-11-27 the group
+  had used 23,184 compute minutes in November, 10,309 of them in this
+  project and 9,365 in the `macos` project.
+- **What this changes.** Every job is on hosted runners. At that volume
+  this project is on the order of 35,000 to 50,000 compute minutes a month,
+  and the nightly is 8,000 of them whatever is merged. The jobs on medium
+  runners are 88% of a full pipeline, so the metered share comes down with
+  the self-hosted fleet for the heavy jobs (§4.12), and not with trimming
+  the light ones. D1 can be decided from these numbers.
+- **Not covered.** The same jobs on small runners, a toolchain image, the
+  self-hosted fleet, and medians: each figure is one run.
+
 ### Phase 1: provider-neutral tooling, on GitHub
 
 1. `tools/oci/` with `bin/oci smoke`, and the container validation in
@@ -1565,19 +1649,147 @@ full-auth and tenant-connect. `docs/development/auth-ci.md` asks for CI,
 full-auth e2e and tenant-connect e2e to be green on a commit before it is
 tagged.
 
-State on 2026-11-14:
+State on 2026-11-27:
 
-- In place: the `smoke-lane` job in `ruby.yml`, the first Ruby job on
-  GitLab. It runs `tests/lanes/run smoke` on `saas-linux-medium-amd64` with
-  the S1 daemon recipe, as five `bin/ci` steps: `toolchain`, `docker up`,
-  `services up`, `prepare` and `lane` (`tools/ci/`, which has only those
-  commands). It needs no frontend build and waits on no other job.
-- Selection: three path lists in `rules.yml`, `ci`, `ruby` and
-  `typescript`. `tools/testsuite/gitlab-rules-paths-test.sh` fails when
-  `ruby` or `typescript` differs from the `ci.yml` filter of the same name by
-  more than the `/**` rewrite (§4.4).
-- Open: the other lanes, the selection tests for fixture scenarios (§4.4),
-  and the toolchain image, which replaces `bin/ci toolchain`.
+- In place, in `ruby.yml`: `rubocop`, and one job per lane and overlay pair
+  that `ci.yml` runs. `smoke-lane`; `ruby-lanes` (`unit`, `harness`,
+  `billing`, `api`, `full-sqlite`, `full-pg`, `disabled`, `strategies`) and
+  `ruby-lane-simple`, which first runs the API v3 fresh-schema check;
+  `ruby-auth-lanes` (`full-pg-agnostic`, `full-mfa`, `full-saml-platform`,
+  `full-webauthn-verify`) and `ruby-auth-browser`; `ruby-billing-lanes`
+  (`billing-integration`, and `full-sqlite`, `full-pg` and
+  `full-pg-agnostic` with the billing overlay). Each lane job runs
+  `tests/lanes/run` on `saas-linux-medium-amd64` with the S1 daemon recipe,
+  through `bin/ci`: `toolchain`, `docker up`, `services up`, `prepare` and
+  `lane` (`tools/ci/`). `rubocop` runs on `saas-linux-small-amd64` and
+  needs only `bin/ci prepare bundle`. `harness` is a job of its own; on
+  GitHub it is a second step of the unit job.
+- `bin/ci prepare` removes group and other write access from the checkout
+  root and the directories above it, where the job's user owns them and
+  they are not sticky. GitLab's Docker executor fetches the
+  sources with umask 0000, and `bin/setup --doctor --bundle`, which the unit
+  lane runs, refuses to write under a directory other users can write to
+  (`bundle_check_output_path` in `tools/setup/setup.sh`).
+- In place, in `frontend.yml`: `frontend-build`, the favicon check and the
+  build of GitHub's `build-assets`. Every lane job except `smoke-lane` takes
+  its `public/web/dist/` as an artifact. No lane waits on `rubocop`.
+- Selection: four path lists in `rules.yml` (`ci`, `ruby`, `typescript`,
+  `auth`) and three rule sets. `ruby-lanes`: a Ruby or pipeline change.
+  `auth-lanes`: in a merge request, an auth path or the `ci:auth` label; on
+  a push to `main` or `develop`, any Ruby change. `nightly-lanes`:
+  scheduled, web, API and tag pipelines. On GitHub a push ran every job
+  whatever it changed (`ci.yml:159`); here a push that changes no Ruby path
+  runs no lane. `tools/testsuite/gitlab-rules-paths-test.sh` fails when a
+  list differs from its GitHub source by more than the `/**` rewrite
+  (§4.4), when a job uses another rule set, or when a lane under
+  `tests/lanes/` is in no job.
+- Pipeline types: one input, `schedule` (`none`, `nightly`, `weekly`), which
+  jobs read as `PIPELINE_SCHEDULE` because an included file cannot read an
+  input. A pipeline schedule sets it; merge request, push and tag pipelines
+  get `none`. The weekly pipeline runs the weekly set only: `rules:changes`
+  is true in a scheduled pipeline, so every other rule set starts with
+  `not-weekly`, every job's rules start with a rule set, and no job is
+  without rules (the same suite fails otherwise). `nightly-only` selects the
+  nightly pipeline and no tag or manual run. The nightly pipeline runs what
+  GitHub's scheduled workflows run: a rule set whose workflow has no
+  schedule carries `not-nightly` after `not-weekly`. That keeps the four
+  `static-analysis.yml` jobs, `compose-quick-start`, `config-validate`, the
+  two register gates and the three container e2e lanes out of it. A later
+  push does not cancel a
+  scheduled or tag pipeline. The other inputs proposed in §4.1 (`run_all`,
+  `ruby_preview`, `rules_ref`, `debug`) do not exist: a manual run already
+  runs every path-selected job.
+- In place, in `lint.yml`: `hygiene` (pre-commit over the merge request's
+  change), `drift-guards` (the five guards of `drift-guards.yml` and the
+  documented-command check, in every merge request and manual run) and
+  `config-validate` (schema generation and `bin/ots config validate`, by
+  path).
+- In place, in `frontend.yml`: `typescript-lint` and `i18n-validate`, and
+  the register gates `validate-register` and `resolved-derive-gate`, which
+  clone translation-rules at `TRANSLATION_RULES_REF` and stop unless it is
+  `TRANSLATION_RULES_COMMIT`. `validate-register` scans every governed
+  locale on pushes and in the weekly pipeline, and the locales a merge
+  request changes otherwise. D14 is answered: the full scan passes today
+  (GitHub runs 45950016502 and 45122048394, 29 locales, no hits).
+- In place, in `release.yml`: `api-docs-diff`, for merge requests into
+  `main` or `develop`. It generates the OpenAPI documents for the merge
+  request and its base commit and has Bump.sh compare them without a token.
+  A comparison that fails is a job failure, not a breaking change.
+- In place, in `ruby.yml`: `host-proxy-wire` (`bin/host-seam wire-fixture`,
+  Caddy by digest); `ruby-migration-lanes` (`migrations-sqlite`,
+  `migrations-pg`) and `ruby-migration-concurrent-boot`, for a merge request
+  into `main`, `develop` or `rel/*` that changes one of the workflow's eight
+  paths, and in scheduled and manual pipelines; and, in the nightly pipeline
+  only, `ruby-preview-rubocop` and `ruby-preview-lanes` on
+  `ruby:4.0.2-bookworm`. `bin/ci ruby-preview` exits 90 for a failed
+  install, RuboCop run or lane, and the jobs allow that status and no
+  other. The concurrent-boot job fails when a boot exits non-zero or the
+  scratch database has no table; the GitHub job cannot fail on either.
+- In place, in `images.yml`: `image-build`, `container-validation` and
+  `container-e2e` (`simple`, `full`, `i18n`). `image-build` builds the bake
+  target `main` for `linux/amd64` once per pipeline, pushes it to the
+  project registry as `staging:pipeline-<pipeline id>` and passes
+  `OCI_IMAGE_REF=<name>@<digest>` on through a dotenv report; the other two
+  pull that reference and stop on an empty or tag-shaped one (`bin/oci`,
+  `tools/oci/`). `docker/bake.hcl` is unchanged.
+- In place, in `e2e.yml`: `e2e-full-auth` (rows `full-auth` and
+  `simple-auth`), `e2e-tenant-connect` and `visual`, through
+  `bin/ci e2e <profile>`. `auth-suites` is `auth-lanes` in a merge request
+  and unconditional in every other pipeline but the weekly one, as the
+  workflows run on every push; `frontend-build` uses it, so it runs in
+  every push, tag and nightly pipeline.
+- In place, in `smoke.yml`, the weekly set: `compose-smoke`,
+  `full-stack-smoke`, `app-boot-pinned`, `docker-run-readme`,
+  `baremetal-boot`, `secret-rotation`, `fresh-clone`, `clean-room`
+  (baremetal, posix, ruby-old), `bash-32-gate` and `devcontainer`. The
+  weekly pipeline runs all of them and `validate-register`, and nothing
+  else; a merge request runs a job for its workflow's paths, or for a
+  change to `smoke.yml` or a command its jobs call (the `install-lanes`
+  list). A change to another part of the pipeline selects none of them, as
+  a change to another workflow selects none on GitHub. They take no cache
+  and no artifact.
+- First runs on hosted runners. The Ruby and static jobs passed their first
+  pipelines (3122533210, 3122539179), and so did the image jobs
+  (3122564849) and eleven of the twelve install lanes (3122555626). Two
+  jobs needed a fix: the tenant Connect boot shim needed `bundler/setup`
+  ahead of it in `RUBYOPT` (green in 3122610281), and the access guard spec
+  needed a `SECRET` of its own in the devcontainer (green in 3122623786).
+  In 3122596755, a manual run with `schedule=nightly`, six preview lanes
+  ended with the allowed status 90, the same six that fail under Ruby 4.0.2
+  on GitHub. Test counts match the last green GitHub runs for the migration
+  lanes, the three e2e suites and the three container e2e lanes. The first
+  `visual` run found two baselines out of date (the incoming form), which
+  were taken from that run.
+- The other `ci.yml` jobs: `typescript-unit` is the pilot job, selected by
+  the `typescript` paths as it is on GitHub, and by a change to its own
+  runner (`ci/typescript-pilot/`). `changes`
+  and `ci-verdict` have no job here; `rules` and the pipeline status do
+  their work (§4.4, §4.5). `publish-oci` is gone from `ci.yml`: the image
+  workflow has its own tag trigger and gates it on this pipeline (§4.6).
+- Not ported: the RSpec results as JUnit reports and the aggregate report
+  (§4.7), the CI metrics (D10), the unit job's non-blocking hash-mismatch
+  probe, the pull request comments (visual, migrations), the fresh-clone
+  timing chart, the `rules_ref` override of the register gates, and a run
+  of the preview or of one install lane alone (a manual run takes the whole
+  nightly or weekly set).
+- Staying on GitHub: the publisher, `github-release.yml`,
+  `visual-archive.yml`, `mirror-issue-to-gitlab.yml`, the API docs deploy
+  (it needs the Bump.sh tokens), and the two macOS jobs (D4).
+- Project settings that are not in the repository: a nightly and a weekly
+  pipeline schedule, each setting the `schedule` input, and the registry
+  cleanup policy for `pipeline-\d+` tags (`tools/oci/README.md`). Until the
+  schedules exist, the billing configurations and the preview run only in
+  manual and tag pipelines, and the weekly set only in merge requests that
+  change its paths.
+- On GitHub, the Ruby jobs of `ci.yml` run again since f0ce4af5de, where
+  `ruby/setup-ruby` was raised to a release that knows Ruby 3.4.13; they
+  were skipped on `develop` from 2026-11-23 until then (run 45954526125).
+- Open: Phase 5 (disable the GitHub workflows these jobs replace), the
+  selection tests for fixture scenarios (§4.4), the reports above, and the
+  toolchain image, which replaces `bin/ci toolchain`. Renovate bumps the
+  translation-rules pins only in the two GitHub workflow files, and
+  `locales/scripts/tests/test_derive_governance.py` reads those files; both
+  need a change before the files are deleted (Phase 6).
 
 Exit, measured on the same commits on both hosts:
 

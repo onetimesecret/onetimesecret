@@ -2,18 +2,22 @@
 #
 # frozen_string_literal: true
 
+require 'onetime/security/invitation_create_rate_limiter'
+
 module OrganizationAPI::Logic
   module Invitations
     # Create an invitation to join an organization
     #
     # POST /api/org/:extid/invitations
     #
-    # Requires: Owner or Admin role
+    # Requires the manage_members capability in the target organization.
     # Params:
     #   - email (required): Email address to invite
     #   - role (optional): Role to assign ('member' or 'admin', default: 'member')
     #
     class CreateInvitation < OrganizationAPI::Logic::Base
+      include Onetime::Security::InvitationCreateRateLimiter
+
       # Maps an invitee's role to the role-specific plan limit resource.
       # The aggregate `total_members_per_org` count is checked separately.
       ROLE_LIMIT_RESOURCES = {
@@ -38,10 +42,10 @@ module OrganizationAPI::Logic
         verify_authenticated!
 
         @organization = load_organization(@extid)
-        require_entitlement_in!(@organization, 'manage_members')
+        require_capability_in!(@organization, 'manage_members')
 
         # Domain-scoped members cannot perform member operations
-        actor_membership = Onetime::OrganizationMembership.find_by_org_customer(@organization.objid, cust.objid)
+        actor_membership = membership_in(@organization)
         if actor_membership&.domain_scoped?
           raise_form_error(error_key: 'api.organizations.errors.domain_scoped_forbidden', error_type: :forbidden)
         end
@@ -80,6 +84,9 @@ module OrganizationAPI::Logic
 
         # Log-only: records member counts against the plan values.
         note_member_counts
+
+        # Every invitation is an email to an address the caller chooses.
+        enforce_invitation_create_rate_limit!(cust.extid)
       end
 
       def process

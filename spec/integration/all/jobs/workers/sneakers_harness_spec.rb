@@ -366,9 +366,13 @@ RSpec.describe 'Sneakers Worker Harness', type: :integration do
           expect([true, false]).to include(config[:durable])
         end
 
-        if config.dig(:arguments, 'x-dead-letter-exchange')
-          dlx = config.dig(:arguments, 'x-dead-letter-exchange')
-
+        dlx = config.dig(:arguments, 'x-dead-letter-exchange')
+        if dlx == ''
+          it 'routes expiry through the default exchange to a declared queue' do
+            destination = config.dig(:arguments, 'x-dead-letter-routing-key')
+            expect(Onetime::Jobs::QueueConfig::QUEUES).to have_key(destination)
+          end
+        elsif dlx
           it "DLX '#{dlx}' is defined in DEAD_LETTER_CONFIG" do
             expect(Onetime::Jobs::QueueConfig::DEAD_LETTER_CONFIG).to have_key(dlx)
           end

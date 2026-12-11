@@ -739,14 +739,6 @@
     "text": "Pending",
     "content_hash": "331551b0"
   },
-  "web.colonel.feedback.send_feedback": {
-    "text": "Send feedback",
-    "content_hash": "8235980b"
-  },
-  "web.colonel.feedback.sending_ellipses": {
-    "text": "Sending...",
-    "content_hash": "286a3af7"
-  },
   "web.colonel.titles.index": {
     "text": "Administration",
     "content_hash": "4b42c669"
@@ -786,10 +778,6 @@
   "web.colonel.titles.redis": {
     "text": "Redis",
     "content_hash": "a7f64157"
-  },
-  "web.colonel.feedback.when_you_submit_feedback_well_see": {
-    "text": "When you submit feedback, we'll see:",
-    "content_hash": "fe77172e"
   },
   "web.colonel.pagination.showing": {
     "text": "Showing {start}–{end} of {total}",

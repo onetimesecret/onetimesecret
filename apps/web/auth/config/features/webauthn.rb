@@ -68,10 +68,11 @@ module Auth::Config::Features
       # A passkey LOGIN whose authenticator reports user verification counts as
       # both factors natively (authenticated_by = ['webauthn',
       # 'webauthn-verification'] before after_login fires — gem
-      # webauthn_login.rb). Policy: a passkey first factor fully authenticates.
-      # The after_login hook (hooks/login.rb) extends the same treatment to the
-      # non-UV residual (e.g. a security key without PIN), so this flag is the
-      # honest/native half of that pair. Note the gem pins the login-ceremony
+      # webauthn_login.rb). Policy: a passkey first factor fully authenticates,
+      # and only a user-verifying one may be a first factor: hooks/webauthn.rb
+      # refuses a webauthn-login assertion with UV=0 (e.g. a security key
+      # without a PIN), which then works only as the second factor behind a
+      # password. Note the gem pins the login-ceremony
       # user verification to 'preferred' when this is on — identical to the
       # setting above, so no behavior change there.
       auth.webauthn_login_user_verification_additional_factor? true

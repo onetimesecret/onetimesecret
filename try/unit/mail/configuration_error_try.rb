@@ -93,6 +93,11 @@ ex = @config_error_from.call(Onetime::Mail::Delivery::Smtp2go, {})
 [ex.class, ex.provider]
 #=> [Onetime::Mail::ConfigurationError, 'smtp2go']
 
+## Mailkube without an API key raises ConfigurationError naming mailkube
+ex = @config_error_from.call(Onetime::Mail::Delivery::Mailkube, {})
+[ex.class, ex.provider]
+#=> [Onetime::Mail::ConfigurationError, 'mailkube']
+
 ## SMTP with a host builds
 @config_error_from.call(Onetime::Mail::Delivery::SMTP, { 'host' => 'smtp.example.com' })
 #=> nil

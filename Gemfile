@@ -63,12 +63,25 @@ source 'https://rubygems.org/'
 gem 'otto', '~> 2.13'
 gem 'rhales', '~> 0.7.1'
 gem 'roda', '~> 3.0'
+# Forked gems (rodauth, rodauth-oauth, omniauth-gitlab) are fetched from
+# gitlab.com/onetimesecret/upstream-forks, so `bundle install` does not depend
+# on GitHub. Each fork is developed where its upstream is hosted:
+#   - rodauth and omniauth-gitlab: on GitHub (github.com/onetimesecret/<name>).
+#     The GitLab projects are read-only pull mirrors; push to GitHub. A mirror
+#     trails GitHub until GitLab's next scheduled pull, so before pinning a new
+#     commit check that it is on the mirror (`git ls-remote` the GitLab URL) or
+#     start a pull with
+#     `glab api -X POST projects/onetimesecret%2Fupstream-forks%2F<name>/mirror/pull`.
+#   - rodauth-oauth (upstream os85/rodauth-oauth is on GitLab): on GitLab.
+# Every ref is a full commit SHA, so a mirror cannot serve different code
+# under the same pin.
+#
 # Rodauth 2.51.0 includes the WebAuthn fix for GHSA-jv3v-q542-9c26.
 # The fork retains the two changes from onetimesecret/rodauth#3: delete the
 # verification key after account verification, and use the account being
 # verified when adding recovery codes during passkey signup.
 gem 'rodauth',
-  git: 'https://github.com/onetimesecret/rodauth.git',
+  git: 'https://gitlab.com/onetimesecret/upstream-forks/rodauth.git',
   ref: 'a08f72421045306fc424ad59bf2d63f3d2b7d455'
 # Forked to add `oauth_mount_prefix`, which fixes the Rack::URLMap mount-prefix
 # mismatch (discovery URLs, issuer, and per-endpoint CSRF exemptions losing the
@@ -79,8 +92,9 @@ gem 'rodauth',
 # the change is upstreamed to os85/rodauth-oauth.
 #
 # The fork is at 1.6.6.ots1: upstream 1.6.6 merged on top of the mount-prefix
-# change (onetimesecret/rodauth-oauth#16). Two upstream decisions the app has
-# to account for, see doc/release_notes/1_6_6_ots1.md in the fork:
+# change (PR #16 on github.com/onetimesecret/rodauth-oauth, the fork's GitHub
+# copy). Two upstream decisions the app has to account for, see
+# doc/release_notes/1_6_6_ots1.md in the fork:
 #   - `oauth_pkce_allow_plain_method` defaults to true upstream (the fork used
 #     to default it to false); features/oauth.rb sets it to false explicitly.
 #   - the plain OAuth `POST /register` no longer returns
@@ -95,7 +109,7 @@ gem 'rodauth',
 # not.
 gem 'rodauth-oauth',
   '~> 1.6',
-  git: 'https://github.com/onetimesecret/rodauth-oauth.git',
+  git: 'https://gitlab.com/onetimesecret/upstream-forks/rodauth-oauth.git',
   ref: 'b0e7ceb0c26eb43226faa089bfd0a05bdddb8b1d'
 gem 'rodauth-omniauth', '~> 0.4'
 gem 'rodauth-tools', '~> 0.4.0'
@@ -111,10 +125,10 @@ gem 'rodauth-tools', '~> 0.4.0'
 # configures none of them never loads them. The cost of an entry is the
 # bundle, not the boot.
 #
-# omniauth-apple declares NO direct `omniauth` dependency (only
-# omniauth-oauth2 and json-jwt, both unversioned), so it would happily
-# resolve against OmniAuth 1.x. The floor is held by the other entries in
-# this block, all of which require `omniauth ~> 2.0`.
+# omniauth-apple declares no direct `omniauth` dependency (only
+# omniauth-oauth2 and json-jwt, both unversioned). Keep an explicit floor
+# for the host-header validation fix in OmniAuth 2.2.0.
+gem 'omniauth', '>= 2.2.0', '< 3.0'
 gem 'omniauth-apple', '~> 1.4'
 gem 'omniauth-entra-id', '~> 3.1'
 gem 'omniauth-github', '~> 2.0'
@@ -127,7 +141,7 @@ gem 'omniauth-github', '~> 2.0'
 # nothing reads extra.site. The fork's version is 4.1.0.1 (#3), so the lock
 # does not read as the released gem.
 gem 'omniauth-gitlab',
-  git: 'https://github.com/onetimesecret/omniauth-gitlab.git',
+  git: 'https://gitlab.com/onetimesecret/upstream-forks/omniauth-gitlab.git',
   ref: 'f9c4d0b1f25027a7ab6906937a252e5cf9761945'
 gem 'omniauth-google-oauth2', '~> 1.2'
 gem 'omniauth_openid_connect', '~> 0.8'
@@ -142,6 +156,12 @@ gem 'jwt', '~> 3.2'
 # check is what the OAuth connect-intent binding relies on. The released
 # omniauth-gitlab 4.1.0 caps it at ~> 1.8.0, hence the fork above.
 gem 'omniauth-oauth2', '~> 1.9'
+# oauth2 is transitive (omniauth-oauth2, omniauth-google-oauth2), floored for
+# GHSA-h4fh-g8xf-8255: before 2.1.0 the Authorization header and client
+# credentials followed redirects to another origin. Without the floor,
+# `bundle update --conservative oauth2` resolves to 2.0.10, because 2.1.0
+# needs newer anonymous_loader, auth-sanitizer, snaky_hash and version_gem.
+gem 'oauth2', '~> 2.1'
 
 # SAML 2.0 SSO (#4450). ruby-saml is pinned EXACTLY, not pessimistically: it is
 # the XML-signature verifier the whole SAML trust decision rests on, and its
@@ -194,13 +214,10 @@ gem 'rack-utf8_sanitizer', '~> 1.11'
 # HTTP client
 gem 'httparty'
 
-# DNS resolution. resolv is a default gem, so without this line the app runs
-# the copy bundled with Ruby: 0.7.1 in Ruby 3.4.10, which is affected by
-# CVE-2026-80212 (memory exhaustion from malicious DNS responses) and
-# CVE-2026-80213 (hostname validation bypass). Both are fixed in 0.7.2. The
-# SSO issuer SSRF check and the egress guard resolve tenant-supplied hosts.
-# Kept on the 0.7 line, which Ruby 3.4.11 and later bundle; drop this line
-# once .ruby-version is a Ruby that bundles resolv >= 0.7.2.
+# DNS resolution. The SSO issuer SSRF check and the egress guard resolve
+# tenant-supplied hosts. Keep resolv on the patched 0.7 line even if the
+# bundled default gem changes on a later Ruby update (CVE-2026-80212 and
+# CVE-2026-80213).
 gem 'resolv', '~> 0.7.2'
 
 # JSON and data validation
@@ -270,7 +287,11 @@ gem 'passforge', '~> 1.1'
 gem 'rbnacl', '~> 7.1', '>= 7.1.1'
 gem 'rotp', '~> 6.2'
 gem 'rqrcode', '~> 3.1'
-gem 'webauthn', '~> 3.0'
+# 3.4.5 fixes GHSA-97v8-p42x-qfhv (substring origin match) and
+# GHSA-g35w-vq7x-8qcv (unsafe CBOR decoding). Held on 3.4.x: 3.5.0 removes
+# TokenBinding verification and rejects authenticator data with BS set but
+# BE unset, so moving to 3.5 is its own change.
+gem 'webauthn', '~> 3.4.5'
 
 # ====================================
 # Ruby Standard Library Compatibility
@@ -306,6 +327,7 @@ gem 'rufus-scheduler', '~> 3.9'  # Cron-style job scheduling
 
 gem 'aws-sdk-sesv2', '~> 1.74', require: false
 gem 'lettermint', '~> 0.2.1', require: false
+gem 'mailkube', '~> 1.4', require: false
 gem 'sendgrid-ruby', require: false
 gem 'sentry-ruby', require: false
 gem 'stackprof', require: false

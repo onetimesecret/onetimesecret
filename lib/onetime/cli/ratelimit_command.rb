@@ -12,8 +12,8 @@ module Onetime
     # The CLI does not touch Redis itself. Output is meant to be piped into
     # valkey-cli, or pasted into a ticket / shell session for review first:
     #
-    #   bin/ots ratelimit keys feedback 1.2.3.4
-    #   bin/ots ratelimit keys feedback 1.2.3.4 | grep -v '^#' | valkey-cli
+    #   bin/ots ratelimit keys invite 1.2.3.4
+    #   bin/ots ratelimit keys invite 1.2.3.4 | grep -v '^#' | valkey-cli
     #
     # Adding a new limiter: add one row to LIMITERS with the key templates
     # used by the module's private *_key methods.

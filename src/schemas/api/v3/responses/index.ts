@@ -42,7 +42,6 @@ export type {
   ImagePropsResponse,
   JurisdictionResponse,
 } from './domains';
-export type { FeedbackResponse } from './feedback';
 export type { SupportedLocalesResponse, SystemStatusResponse, SystemVersionResponse } from './meta';
 export type { ReceiptListResponse, ReceiptResponse, UpdateReceiptResponse } from './receipts';
 export type { BearerToken, BearerTokenResponse } from './tokens';

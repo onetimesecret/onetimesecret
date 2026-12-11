@@ -312,14 +312,6 @@
     "text": "Back",
     "content_hash": "76900f1b"
   },
-  "web.COMMON.feedback_text": {
-    "text": "Share your thoughts, ideas, or experiences...",
-    "content_hash": "6bd0351a"
-  },
-  "web.COMMON.button_send_feedback": {
-    "text": "Send Feedback",
-    "content_hash": "84195de9"
-  },
   "web.COMMON.verification_sent_to": {
     "text": "A verification was sent to",
     "content_hash": "62da29c0"
@@ -508,10 +500,6 @@
     "text": "Press ESC to close",
     "content_hash": "5aa83883"
   },
-  "web.COMMON.enter": {
-    "text": "Enter",
-    "content_hash": "dc8659db"
-  },
   "web.COMMON.important": {
     "text": "Important",
     "content_hash": "ddca9a57"
@@ -628,18 +616,6 @@
     "text": "(min-width: 1024px)",
     "content_hash": "c8a306d0"
   },
-  "web.COMMON.ctrl_enter": {
-    "text": "Ctrl + Enter",
-    "content_hash": "78192e6e"
-  },
-  "web.COMMON.enter_0": {
-    "text": "⌘ + Enter",
-    "content_hash": "558acbab"
-  },
-  "web.COMMON.mac": {
-    "text": "Mac",
-    "content_hash": "8b3795aa"
-  },
   "web.COMMON.email_address_copied_to_clipboard": {
     "text": "Email address copied to clipboard!",
     "content_hash": "23238b4e"
@@ -739,6 +715,10 @@
   "web.LABELS.view_toggle.show_less": {
     "text": "Show Less",
     "content_hash": "0264d7b0"
+  },
+  "web.LABELS.required": {
+    "text": "Required",
+    "content_hash": "4850b174"
   },
   "web.LABELS.show_passphrase": {
     "text": "Show passphrase",
@@ -895,14 +875,6 @@
   "web.LABELS.passphrase_protected": {
     "text": "Protected with passphrase",
     "content_hash": "a52b9edf"
-  },
-  "web.LABELS.feedback_received": {
-    "text": "Feedback received.",
-    "content_hash": "3fa595ef"
-  },
-  "web.LABELS.sending_ellipses": {
-    "text": "Sending...",
-    "content_hash": "286a3af7"
   },
   "web.LABELS.title_recent_secrets": {
     "text": "Recent Secrets",
@@ -1105,6 +1077,10 @@
     "text": "Certificate pending",
     "content_hash": "dd34f305"
   },
+  "web.STATUS.certificate_failed": {
+    "text": "Certificate failed",
+    "content_hash": "73477f58"
+  },
   "web.FEATURES.unlimited_views": {
     "text": "Unlimited Views",
     "content_hash": "3f6859b0"
@@ -1184,10 +1160,6 @@
   "web.TITLES.incoming": {
     "text": "Incoming Secrets",
     "content_hash": "883dbca9"
-  },
-  "web.TITLES.feedback": {
-    "text": "Feedback",
-    "content_hash": "aac77df3"
   },
   "web.TITLES.help": {
     "text": "Help",

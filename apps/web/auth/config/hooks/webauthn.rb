@@ -2,6 +2,9 @@
 #
 # frozen_string_literal: true
 
+require 'onetime/utils/client_ip'
+require 'onetime/security/login_source_rate_limiter'
+
 #
 # ==============================================================================
 # USER JOURNEY: WEBAUTHN AUTHENTICATION (BIOMETRIC/SECURITY KEY)
@@ -149,14 +152,14 @@ module Auth::Config::Hooks
 
         # Stamp the surface_scope column with the descriptor of the surface
         # this credential was registered against (#4414). This is the SAME
-        # {Onetime::SessionSurface} classifier the login-side surface binding
+        # {Onetime::Session::Surface} classifier the login-side surface binding
         # (#4409) uses, so the two markers agree at ceremony time. Stored as
         # JSON so a NULL is distinguishable from a legitimate descriptor and
         # so read-side parsing can be tolerant. An :invalid request is
         # classified again, so a datastore blip still stamps the real
         # surface. A nil descriptor (a host we do not serve, an unresolved
         # :custom) is stored as NULL — the same value legacy rows carry —
-        # which {Onetime::ReauthPolicy} treats as :platform. An outage that
+        # which {Onetime::Session::ReauthPolicy} treats as :platform. An outage that
         # leaves the surface unreadable does not get here: the session
         # evaluator refuses the registration request first. That is
         # the right refusal shape here too: if we cannot classify the
@@ -169,7 +172,7 @@ module Auth::Config::Hooks
         # A failure here must not fail the registration ceremony the user
         # just completed.
         begin
-          surface_descriptor = Onetime::SessionSurface.for_env(request.env)
+          surface_descriptor = Onetime::Session::Surface.for_env(request.env)
           surface_payload    = surface_descriptor.nil? ? nil : JSON.generate(surface_descriptor)
           db[webauthn_keys_table]
             .where(webauthn_keys_account_id_column => account_id,
@@ -230,6 +233,83 @@ module Auth::Config::Hooks
       # - Much faster than password entry
       # - No typing required, works on mobile and desktop
       #
+      # A source locked out for failed sign-ins (LoginSourceRateLimiter) is
+      # refused on the passkey route too, so it cannot switch routes. WebAuthn
+      # login failures are not counted: an assertion cannot be guessed, and
+      # Rodauth has no failure hook on that route.
+      #
+      # Registered only where webauthn_login is enabled (production enables it
+      # with webauthn; a Rodauth config with webauthn alone has no such hook).
+      if auth.respond_to?(:before_webauthn_login_route)
+        auth.before_webauthn_login_route do
+          if request.post?
+            Onetime::Security::LoginSourceRateLimiter.check_login_source_rate_limit!(
+              Onetime::Utils::ClientIp.from_request(request),
+            )
+          end
+        end
+      end
+
+      # ========================================================================
+      # Passwordless login requires user verification
+      # ========================================================================
+      #
+      # A passkey that signs in WITHOUT a password must prove both factors
+      # itself: possession of the key AND the user's PIN or biometric (the
+      # UV flag in the signed authenticator data). A security key with no
+      # PIN reports UV=0: it is a single possession factor, and it is often
+      # the very key a user registered as the SECOND factor behind their
+      # password. Accepting it here let that key alone replace password +
+      # key. NIST SP 800-63B treats a non-verifying cryptographic device as
+      # single-factor; WebAuthn Level 3 calls passwordless without UV a
+      # single-factor login.
+      #
+      # So a webauthn-login assertion whose signature verified but whose
+      # authenticator did not verify the user is refused with 401. The user
+      # signs in with their password and uses the same key as the second
+      # factor (webauthn-auth, where UV is not required). Platform passkeys
+      # (Touch ID, Face ID, Windows Hello, synced passkeys) always verify,
+      # and a FIDO2 key with a PIN set prompts for it under 'preferred'.
+      #
+      # The check sits on the credential parse rather than a hook because
+      # before_webauthn_login receives no credential. It only applies on the
+      # webauthn_login route; the MFA route (webauthn_auth) is unchanged.
+      # rubocop:disable Lint/NestedMethodDefinition -- auth_class_eval evaluates in Auth class context
+      auth.auth_class_eval do
+        def webauthn_auth_credential_from_form_submission
+          credential = super
+          if current_route == :webauthn_login && !credential.response.authenticator_data.user_verified?
+            Onetime.get_logger('Auth::WebAuthn').info 'Passwordless login refused: authenticator did not verify the user',
+              account_id: account && account[:id]
+            @webauthn_user_verification_refused = true
+            throw_error_reason(
+              :webauthn_user_verification_required,
+              invalid_key_error_status,
+              webauthn_auth_param,
+              webauthn_user_verification_required_message,
+            )
+          end
+          credential
+        end
+
+        # The route reports webauthn_login_error_flash as the JSON `error`,
+        # which is what the sign-in page shows; the reason's message alone
+        # would only reach `field-error`.
+        def webauthn_login_error_flash
+          return webauthn_user_verification_required_message if @webauthn_user_verification_refused
+
+          super
+        end
+
+        # Worded for every account: an SSO-only account has no password.
+        def webauthn_user_verification_required_message
+          'This security key did not verify you with a PIN or biometric. ' \
+            'Use a passkey that asks for one, or sign in another way and use ' \
+            'this key as your second factor.'
+        end
+      end
+      # rubocop:enable Lint/NestedMethodDefinition
+
       auth.before_webauthn_auth do
         Onetime.get_logger('Auth::WebAuthn').debug 'Processing WebAuthn authentication',
           account_id: account[:id]
@@ -284,8 +364,11 @@ module Auth::Config::Hooks
           account_id: account[:id],
           email: account[:email]
 
-        # Failure logged for security monitoring
-        # Consider rate limiting or account alerts after repeated failures
+        # Counted against the source's failed sign-in budget, like a wrong
+        # password (LoginSourceRateLimiter).
+        Onetime::Security::LoginSourceRateLimiter.record_login_source_failure!(
+          Onetime::Utils::ClientIp.from_request(request),
+        )
       end
 
       # ========================================================================
@@ -353,7 +436,7 @@ module Auth::Config::Hooks
       # transaction, after the row is deleted.
       #
       auth.after_webauthn_remove do
-        Onetime::RecentReauth.clear(session)
+        Onetime::Session::RecentReauth.clear(session)
       end
         end
   end

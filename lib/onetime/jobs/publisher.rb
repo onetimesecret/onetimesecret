@@ -36,7 +36,7 @@ module Onetime
     #   Onetime::Jobs::Publisher.enqueue_email(:password_reset, data, fallback: :sync)
     #
     #   # Non-critical: just fail
-    #   Onetime::Jobs::Publisher.enqueue_email(:feedback, data, fallback: :none)
+    #   Onetime::Jobs::Publisher.enqueue_email(:secret_revealed, data, fallback: :none)
     #
     class Publisher
       # @return [SemanticLogger::Logger] Logger for job publishing operations

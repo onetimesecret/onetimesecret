@@ -2,7 +2,7 @@
 
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
-  import FeedbackToggle from '@/shared/components/ui/FeedbackToggle.vue';
+  import ContactLink from '@/shared/components/ui/ContactLink.vue';
   import JurisdictionToggle from '@/shared/components/ui/JurisdictionToggle.vue';
   import LanguageToggle from '@/shared/components/ui/LanguageToggle.vue';
   import FooterLinks from '@/shared/components/layout/FooterLinks.vue';
@@ -16,7 +16,6 @@
   import { computed } from 'vue';
 
   const props = withDefaults(defineProps<LayoutProps>(), {
-    displayFeedback: true,
     displayFooterLinks: true,
     displayVersion: true,
     displayToggles: true,
@@ -28,7 +27,6 @@
   const {
     regions_enabled,
     regions,
-    authentication,
     i18n_enabled,
     ot_version,
     ot_version_long,
@@ -129,11 +127,9 @@
             :compact="true"
             max-height="max-h-dvh" />
 
-          <!-- prettier-ignore-attribute class -->
-          <FeedbackToggle
-            v-if="displayFeedback && authentication?.enabled"
-            class="text-gray-500 transition-colors duration-200
-              hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-100" />
+          <!-- FooterLinks above already shows Contact (Support group) when
+               the grouped links are on; one Contact link per footer. -->
+          <ContactLink v-if="!(displayFooterLinks && ui?.footer_links?.enabled)" />
         </div>
       </div>
     </div>

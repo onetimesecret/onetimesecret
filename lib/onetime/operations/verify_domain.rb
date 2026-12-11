@@ -24,7 +24,8 @@ module Onetime
     #   - persist: Whether to save changes to Redis (default: true)
     #   - rate_limit: Delay in seconds between domains in bulk mode
     #     (default: nil, the strategy's own bulk_rate_limit)
-    #   - strategy: Custom validation strategy (default: from config)
+    #   - strategy: Custom validation strategy (default: the one in effect for
+    #     each domain, its own override or the install's)
     #
     class VerifyDomain
       include Onetime::LoggerMethods
@@ -181,8 +182,32 @@ module Onetime
         @domains&.any?
       end
 
+      # The strategy for the domain being verified: the injected one, else the
+      # one in effect for that domain (its own override or the install's,
+      # ADR-015). One page of a bulk run can therefore mix strategies.
       def strategy
-        @strategy ||= Onetime::DomainValidation::Strategy.for_config
+        strategy_for(@current_domain)
+      end
+
+      # One instance per distinct strategy for the life of the operation.
+      #
+      # @param domain [Onetime::CustomDomain, nil]
+      # @return [Onetime::DomainValidation::BaseStrategy]
+      def strategy_for(domain)
+        return @strategy if @strategy
+
+        key                 = Onetime::DomainValidation::Features.override_strategy_name(domain) || :install
+        @strategies       ||= {}
+        @strategies[key]  ||= Onetime::DomainValidation::Strategy.for_config(domain)
+      end
+
+      # A bulk run loads its records up front and can take minutes to reach
+      # one. `bin/ots domains strategy` may have changed that domain's
+      # strategy in the meantime, and the full save below would write the
+      # old value back. Re-read it before choosing the strategy and again
+      # before each save (CustomDomain#reload_validation_strategy!).
+      def current_strategy!(domain)
+        domain.reload_validation_strategy! if domain.is_a?(Onetime::CustomDomain)
       end
 
       # Verify a single domain
@@ -196,7 +221,10 @@ module Onetime
       # @param domain [Onetime::CustomDomain] Domain to verify
       # @return [Result] Verification result
       def verify_single(domain)
+        @current_domain = domain
         return skipped_result(domain) if domain.org_id.to_s.empty?
+
+        current_strategy!(domain)
 
         previous_state = domain.verification_state
 
@@ -292,13 +320,17 @@ module Onetime
       def verify_bulk
         start_time = Time.now
         results    = []
-        pause      = (@rate_limit.nil? ? strategy.bulk_rate_limit : @rate_limit).to_f
+        pause      = 0.0
 
         @domains.each_with_index do |domain, index|
           sleep(pause) if index.positive? && pause.positive?
 
           result = verify_single(domain)
           results << result
+
+          # The wait before the next domain follows the strategy that just
+          # ran: its provider is the one that was just called.
+          pause = (@rate_limit.nil? ? strategy_for(domain).bulk_rate_limit : @rate_limit).to_f
         end
 
         duration = Time.now - start_time
@@ -467,6 +499,7 @@ module Onetime
           if @persist && result[:data]
             domain.vhost   = result[:data].to_json
             domain.updated = OT.now.to_i
+            current_strategy!(domain)
             domain.save
           end
         else
@@ -512,6 +545,14 @@ module Onetime
       # @param window [ConfirmationWindow]
       # @return [Boolean] Whether changes were saved
       def persist_changes(domain, dns_result, status_result, window)
+        # The checks before this call can take seconds (upstream calls) and a
+        # bulk run minutes. A domain removed or moved to another organization
+        # in the meantime must not be written back by this copy. Checked here,
+        # before ownership_verified! (a fast writer that writes at once), and
+        # again just before the save. That narrows the race to the gap after
+        # the last check; it does not close it.
+        return skip_orphaned_write(domain) unless domain.still_stored_for_org?
+
         if (dns_result[:data] || dns_result[:mode]) && !dns_result[:validated].nil? &&
            !override_held?(domain, dns_result)
           domain.ownership_verified! dns_result[:validated]
@@ -543,6 +584,9 @@ module Onetime
         end
 
         domain.updated = OT.now.to_i
+        current_strategy!(domain)
+        return skip_orphaned_write(domain) unless domain.still_stored_for_org?
+
         domain.save
 
         true
@@ -550,6 +594,13 @@ module Onetime
         logger.error 'Failed to persist changes',
           domain: domain.display_domain,
           error: ex.message
+        false
+      end
+
+      # @return [false]
+      def skip_orphaned_write(domain)
+        logger.warn 'Domain removed or moved during verification; result not saved',
+          domain: domain.display_domain
         false
       end
 

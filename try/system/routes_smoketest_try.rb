@@ -55,11 +55,6 @@ response = @mock_request.get('/dashboard')
 [response.status, response.headers["location"]]
 #=> [302, "/signin?redirect=%2Fdashboard"]
 
-## Can access the feedback page
-response = @mock_request.get('/feedback')
-response.status
-#=> 200
-
 
 # API Routes
 

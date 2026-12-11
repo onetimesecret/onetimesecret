@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'onetime/utils/client_ip'
+require 'onetime/security/login_source_rate_limiter'
 
 # The shared emit-if-colonel guard behind the colonel.signin_failed security
 # event (#4339), used by after_login_failure below. Required explicitly
@@ -50,6 +51,31 @@ module Auth::Config::Hooks
       # across hook files. billing.rb's capture_plan_selection was moved here
       # after the hook-collision bug (#3275).
       #
+      #
+      # Hook: Before Login Route / After No Matching Login
+      #
+      # Per-source cap on failed sign-ins across every account
+      # (Onetime::Security::LoginSourceRateLimiter). The account-scoped
+      # lockout feature bounds guesses per account only; this bounds one
+      # source spraying many accounts. A locked source gets 429 before the
+      # login is looked up; every failure (unknown login here, wrong password
+      # in after_login_failure, a failed WebAuthn assertion in webauthn.rb)
+      # is counted.
+      #
+      auth.before_login_route do
+        if request.post?
+          Onetime::Security::LoginSourceRateLimiter.check_login_source_rate_limit!(
+            Onetime::Utils::ClientIp.from_request(request),
+          )
+        end
+      end
+
+      auth.after_no_matching_login do
+        Onetime::Security::LoginSourceRateLimiter.record_login_source_failure!(
+          Onetime::Utils::ClientIp.from_request(request),
+        )
+      end
+
       auth.before_login_attempt do
         # Billing: capture plan selection from query params before validation.
         # Method defined by Billing.configure via auth_class_eval; no-op if billing disabled.
@@ -131,7 +157,7 @@ module Auth::Config::Hooks
         # this hook fires, so authenticated_by.first is the PRIMARY login method:
         # 'password', 'email_auth' (magic link), 'webauthn', or 'omniauth'. This is
         # the only point where the mechanism is reliably known — downstream (e.g.
-        # Session#write_session) cannot re-derive it (the omniauth markers are
+        # Onetime::Session::RackStore#write_session) cannot re-derive it (the omniauth markers are
         # deleted later in the callback, and password/magic-link/webauthn leave no
         # trace in session_data). The value persists in the encrypted session and
         # is copied verbatim into the SessionMetadata sidecar (spec
@@ -245,11 +271,12 @@ module Auth::Config::Hooks
         # two_factor_partially_authenticated? after a passkey login, and
         # Rodauth-internal routes (change-password, webauthn-setup, ...) wall it
         # behind a second factor it may be unable to complete — webauthn-auth
-        # rejects re-use of the login type. This mirrors what Rodauth itself does
-        # natively when webauthn_login_user_verification_additional_factor? is on
-        # and the authenticator reported user verification (same auth type
-        # string, same session keys); we extend it to the non-UV residual case
-        # deliberately: possession + local gesture is the accepted bar.
+        # rejects re-use of the login type. Rodauth does this natively when
+        # webauthn_login_user_verification_additional_factor? is on and the
+        # authenticator reported user verification (same auth type string, same
+        # session keys). A non-verifying assertion never reaches this hook:
+        # hooks/webauthn.rb refuses it on webauthn-login, so this branch is the
+        # backstop for a session where the native step did not run.
         if webauthn_first_factor && !two_factor_authenticated? && uses_two_factor_authentication?
           two_factor_update_session('webauthn-verification')
         end
@@ -364,7 +391,7 @@ module Auth::Config::Hooks
 
           # Self-heal a DEFERRED SSO bind whose MFA prediction went stale
           # (#3877). The link-sso interstitial stashes a deferred bind (a
-          # sid-bound SessionSidecar key written in the rodauth.login block,
+          # sid-bound Onetime::Session::Sidecar key written in the rodauth.login block,
           # i.e. BEFORE this hook — #3858) only when its pre-login MFA check
           # said a second factor was pending. If the decision just made HERE
           # disagrees (the account's factors changed in the window between the
@@ -415,8 +442,8 @@ module Auth::Config::Hooks
           # covering the requirement. Only explicitly reviewed local primaries
           # may create proof; unknown and future methods remain fail-closed.
           # after_two_factor_authentication owns the MFA-completion path.
-          if Onetime::RecentReauth::LOCAL_PRIMARIES.include?(primary_auth)
-            Onetime::RecentReauth.record(
+          if Onetime::Session::RecentReauth::LOCAL_PRIMARIES.include?(primary_auth)
+            Onetime::Session::RecentReauth.record(
               session,
               request.env,
               account_id: account_id,
@@ -558,6 +585,10 @@ module Auth::Config::Hooks
         # other anonymous telemetry. Budget separation is the control here —
         # see the WRITE-FREQUENCY INVARIANT on Onetime::ColonelAuditEvent.
         Onetime::ColonelSigninFailure.record(auth_mode: 'full', login: email)
+
+        Onetime::Security::LoginSourceRateLimiter.record_login_source_failure!(
+          Onetime::Utils::ClientIp.from_request(request),
+        )
       end
     end
   end

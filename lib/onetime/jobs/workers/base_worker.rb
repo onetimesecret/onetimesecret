@@ -195,15 +195,57 @@ module Onetime
           #
           # @see Onetime::Utils::RetryHelper#with_retry
           #
-          def with_retry(max_retries: 3, base_delay: 1.0, retriable: nil, &)
+          def with_retry(max_retries: 3, base_delay: 1.0, retriable: nil, retry_after: nil, &)
             Onetime::Utils::RetryHelper.with_retry(
               max_retries: max_retries,
               base_delay: base_delay,
               retriable: retriable,
+              retry_after: retry_after,
               logger: logger,
               context: worker_name,
               &
             )
+          end
+
+          # A separate connection keeps publisher flow control from blocking
+          # consumer acknowledgements. A fresh copy starts a new quorum
+          # redelivery count. The caller settles the original after confirmation.
+          def republish_with_confirmation(payload, envelope, routing_key:)
+            publish_options    = opts.slice(:vhost, :heartbeat, :properties, :tls, :verify_peer, :tls_ca_certificates)
+              .merge(automatically_recover: false, logger: Sneakers.logger).compact
+            publish_connection = Bunny.new(opts.fetch(:amqp), publish_options)
+            publish_connection.start
+
+            publish_channel = publish_connection.create_channel
+            publish_channel.confirm_select
+            exchange        = publish_channel.default_exchange
+
+            returned = false
+            exchange.on_return do |*|
+              returned = true
+            end
+
+            headers = envelope.headers&.reject do |name, _|
+              name.start_with?('x-delivery-count', 'x-death', 'x-first-death', 'x-last-death')
+            end
+            exchange.publish(
+              payload,
+              routing_key: routing_key,
+              mandatory: true,
+              persistent: true,
+              message_id: envelope.message_id,
+              headers: headers,
+            )
+            publish_channel.wait_for_confirms && !returned
+          rescue StandardError => ex
+            log_error "Message republish failed: #{ex.class}", message_id: envelope.message_id
+            false
+          ensure
+            begin
+              publish_connection&.close
+            rescue StandardError => ex
+              log_error "Republish connection cleanup failed: #{ex.class}"
+            end
           end
 
           # A simple predicate to be used as a read-only check only. Hot path
@@ -220,10 +262,11 @@ module Onetime
           # Idempotency check.
           # Returns true if this call successfully claimed the message
           # Returns false if already claimed by another worker
-          def claim_for_processing(msg_id)
+          #
+          # @param ttl [Integer] claim lifetime in seconds
+          def claim_for_processing(msg_id, ttl: Onetime::Jobs::QueueConfig::IDEMPOTENCY_TTL)
             return false unless msg_id
 
-            ttl = Onetime::Jobs::QueueConfig::IDEMPOTENCY_TTL
             # Familia.dbclient.set returns true if SET NX succeeded, false if key existed
             Familia.dbclient.set(Onetime::Jobs::QueueConfig.processing_claim_key(msg_id), '1', nx: true, ex: ttl)
           end

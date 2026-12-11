@@ -34,6 +34,9 @@ module Onetime
   class Organization < Familia::Horreum
     include Familia::Features::Autoloader
 
+    require_relative 'organization/sharing_policy'
+    include SharingPolicy
+
     SCHEMA = 'models/organization'
 
     using Familia::Refinements::TimeLiterals
@@ -146,6 +149,12 @@ module Onetime
     # lookup via find_by_org_customer and checking membership.owner? role.
     def owner
       Onetime::Customer.load(owner_id) if owner_id
+    end
+
+    # Federation requires an unambiguous live owner; owner_id is not authority.
+    def federation_owner
+      owners = OrganizationMembership.active_for_org(self).select(&:owner?)
+      owners.first.customer if owners.one?
     end
 
     def owner?(customer)

@@ -369,6 +369,42 @@ describe('AdminDomainDetail', () => {
     });
   });
 
+  // Caddy's cert_failed event, recorded on the domain and dumped as
+  // certificate_issuance_failure.
+  describe('certificate issuance', () => {
+    it('shows the last failure with the reason', async () => {
+      mockApi.get.mockResolvedValue({
+        data: detailPayload({
+          certificate_issuance_failure: {
+            failed_at: 1700000000,
+            reason: 'rate_limited',
+            error: 'urn:ietf:params:acme:error:rateLimited: too many certificates',
+            issuers: '[acme-v02.api.letsencrypt.org-directory]',
+            renewal: false,
+            failures: 4,
+          },
+        }),
+      });
+      wrapper = mountView();
+      await flushPromises();
+
+      const notice = wrapper.find('[data-testid="certificate-failure"]');
+      expect(notice.exists()).toBe(true);
+      expect(notice.text()).toContain('web.admin.domains.certificate.issuanceFailed');
+      expect(wrapper.find('[data-testid="certificate-failure-reason"]').text()).toBe(
+        'urn:ietf:params:acme:error:rateLimited: too many certificates'
+      );
+      expect(wrapper.find('[data-testid="certificate-failure-issuers"]').exists()).toBe(true);
+    });
+
+    it('shows nothing when there is no current failure', async () => {
+      wrapper = mountView();
+      await flushPromises();
+
+      expect(wrapper.find('[data-testid="certificate-failure"]').exists()).toBe(false);
+    });
+  });
+
   describe('owning organization', () => {
     function organizationLink(w: VueWrapper) {
       return w

@@ -34,7 +34,7 @@
 # That caller now passes require_verification: true, and the operation defers
 # for an sso_jit record on EVERY path, so a later lazy creation cannot deliver
 # the benefit the JIT path withheld. Only Customer#mailbox_verified? (an
-# 'email'/'invite_token'/'cli_provision'/'colonel_admin' stamp) lets it through.
+# 'email'/'cli_provision'/'colonel_admin' stamp) lets it through.
 #
 # #4754 review, F1: the same record-based deferral covers an UNVERIFIED
 # standard signup while the deployment has a verification step
@@ -335,14 +335,11 @@ RSpec.describe 'EnsureDefaultWorkspace: federated subscription claim gate', type
       expect(pending_exists?(victim)).to be(true)
     end
 
-    # The address is checked once, before the federation lock. A billing
-    # email change that lands after the check is caught under the lock, where
-    # the claim re-reads the workspace and gives up when the hash it would
-    # claim is no longer the one it checked.
     it 'leaves it when the billing email moves to another address after the check' do
       email  = unique_email('link-race')
       victim = unique_email('link-race-victim')
       create_pending_for(victim)
+      create_pending_for(email)
       customer = create_customer(email: email, verified: false)
       org = deferred_signup_workspace(customer)
       allow(Billing::PendingFederatedSubscription).to receive(:with_federation_lock)
@@ -357,6 +354,7 @@ RSpec.describe 'EnsureDefaultWorkspace: federated subscription claim gate', type
       org.refresh!
       expect(org.subscription_federated?).to be(false)
       expect(pending_exists?(victim)).to be(true)
+      expect(pending_exists?(email)).to be(true)
     end
 
     # The operator change rewrites the workspace's contact email, which the
@@ -500,10 +498,7 @@ RSpec.describe 'EnsureDefaultWorkspace: federated subscription claim gate', type
         expect(pending_exists?(email)).to be(false)
       end
 
-      # The predicate deliberately leaves these alone: Rodauth never
-      # re-verifies a Verified row, so deferring would strand the plan until
-      # an operator stamped it, with no attacker path to the stamp.
-      it 'still claims for a verified record with a non-mailbox provenance (autoverify)' do
+      it 'keeps the grant pending for an autoverified account' do
         email = unique_email('autoverify-immediate')
         create_pending_for(email)
         customer = create_customer(email: email, verified: true, verified_by: 'autoverify')
@@ -513,15 +508,15 @@ RSpec.describe 'EnsureDefaultWorkspace: federated subscription claim gate', type
         org = Auth::Operations::EnsureDefaultWorkspace.new(customer: customer).call[:organization]
         created_organizations << org
 
-        expect(org.subscription_federated?).to be(true)
-        expect(pending_exists?(email)).to be(false)
+        expect(org.subscription_federated?).to be(false)
+        expect(pending_exists?(email)).to be(true)
       end
     end
 
-    context 'when the deployment has no verification step (the documented residual)' do
+    context 'when the deployment has no verification step' do
       before { allow(Onetime.auth_config).to receive(:verify_account_loaded?).and_return(false) }
 
-      it 'claims immediately and emits the security-audit warning' do
+      it 'keeps the grant pending until mailbox control is proven' do
         email = unique_email('residual-unverified')
         create_pending_for(email)
         customer = unverified_signup(email)
@@ -530,10 +525,10 @@ RSpec.describe 'EnsureDefaultWorkspace: federated subscription claim gate', type
         org = Auth::Operations::EnsureDefaultWorkspace.new(customer: customer).call[:organization]
         created_organizations << org
 
-        expect(org.subscription_federated?).to be(true)
-        expect(org.subscription_status.to_s).to eq('active')
-        expect(pending_exists?(email)).to be(false)
-        expect(auth_warnings).to include(a_string_matching(audit_message))
+        expect(org.subscription_federated?).to be(false)
+        expect(org.subscription_status.to_s).not_to eq('active')
+        expect(pending_exists?(email)).to be(true)
+        expect(auth_warnings).not_to include(a_string_matching(audit_message))
       end
     end
 
@@ -585,10 +580,10 @@ RSpec.describe 'EnsureDefaultWorkspace: federated subscription claim gate', type
   # Pre-verified callers claim immediately (no regression)
   # ---------------------------------------------------------------------------
   describe 'pre-verified callers claim immediately' do
-    it 'claims at creation for an already-verified customer (invite path)' do
+    it 'claims at creation for an already mailbox-verified customer' do
       email = unique_email('verified-immediate')
       create_pending_for(email)
-      customer = create_customer(email: email, verified: true, verified_by: 'invite_token')
+      customer = create_customer(email: email, verified: true, verified_by: 'email')
 
       result = Auth::Operations::EnsureDefaultWorkspace.new(customer: customer).call
       org = result[:organization]
@@ -597,6 +592,23 @@ RSpec.describe 'EnsureDefaultWorkspace: federated subscription claim gate', type
       expect(org.subscription_federated?).to be(true)
       expect(org.subscription_status.to_s).to eq('active')
       expect(pending_exists?(email)).to be(false)
+    end
+
+    # OTS-AUTHZ-invite-token-holder-mints-verified-account: the inviter can
+    # read the invitation token, so an invite signup is not mailbox proof and
+    # does not take a federated subscription pending for its address.
+    it 'does not claim at creation for an invite signup (verified_by invite_token)' do
+      email = unique_email('invite-no-claim')
+      create_pending_for(email)
+      customer = create_customer(email: email, verified: true, verified_by: 'invite_token')
+      expect(customer.mailbox_verified?).to be(false)
+
+      result = Auth::Operations::EnsureDefaultWorkspace.new(customer: customer).call
+      org = result[:organization]
+      created_organizations << org
+
+      expect(org.subscription_federated?).to be(false)
+      expect(pending_exists?(email)).to be(true)
     end
   end
 

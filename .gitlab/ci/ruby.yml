@@ -1,43 +1,35 @@
 # .gitlab/ci/ruby.yml
 #
-# Ruby test lanes (docs/planning/2026-1110-gitlab-ci-migration-plan.md, §4.2).
-# GitHub runs every lane on the commits the push mirror delivers to it, after
-# the merge (plan §2.4); the jobs here run before it.
+# RuboCop and the Ruby test lanes
+# (docs/planning/2026-1110-gitlab-ci-migration-plan.md, §4.2). These jobs run
+# in merge request pipelines, before the merge, and on main and develop after
+# it; .gitlab/ci/rules.yml has the rule sets that select them.
+#
+# After the lanes: the host proxy wire check, the migration jobs (GitHub's
+# migration-tests.yml) and the nightly Ruby preview (ruby-4-preview.yml).
 #
 # A lane job runs the lane through tests/lanes/run with the services from
 # compose.test.yml, the same command and services as a local run. The daemon
 # for those services runs inside the job container (bin/ci docker up, plan
 # §4.3). Each step is one bin/ci command (tools/ci/README.md).
-
-# The smoke lane (tests/lanes/smoke): the curated SMOKE_SPEC_GROUPS in
-# lib/tasks/spec.rake and the Vitest list in src/tests/smoke-files.ts. It
-# waits on no other job. Selected by the same paths as GitHub's smoke-test
-# job (any Ruby or TypeScript change) and by a change to the pipeline.
 #
-# Differences from GitHub's smoke-test job, on purpose:
-#   - no frontend build: the lane passes in a checkout with no
-#     public/web/dist/ (without the Vite manifest, the page helper renders an
-#     error script tag in place of the asset tags), so the job neither builds
-#     the frontend nor waits for a job that does;
-#   - no RuboCop prerequisite: GitLab has no RuboCop job yet.
-smoke-lane:
-  stage: test
-  # The image spike S1 ran the lanes on. Its Ruby is the .ruby-version pin.
-  image: ruby:3.4.10-bookworm@sha256:cc183c94af21fe763dcf1a89f731da75797b80b399e1c4d0a9408bcd3f87c63c
+# Each lane is its own job, as on GitHub, and no lane waits on RuboCop or on
+# another lane: a red job fails the pipeline, and the pipeline is the gate.
+# The lanes other than smoke wait for frontend-build
+# (.gitlab/ci/frontend.yml), because they need public/web/dist/
+# (tests/lanes/README.md, "Prerequisites").
+
+# The image spike S1 ran the lanes on. Its Ruby is the .ruby-version pin
+# (bin/lint version-pins reads the image line below). Every job that
+# calls bin/ci toolchain or installs the bundle uses it, so the gems in the
+# shared cache are built against one set of libraries.
+.ruby-job:
+  image: ruby:3.4.13-bookworm@sha256:a3d6cdfcefbf681f482be2ad848207f42193745d35695abe3a56327f45bdb515
   tags: [saas-linux-medium-amd64]
-  needs: []
-  # A cold run (no Bundler cache) is the longest. Tighten once measured.
-  timeout: 15m
-  rules:
-    - changes: !reference [.changes, ci]
-    - changes: !reference [.changes, ruby]
-    - changes: !reference [.changes, typescript]
-  variables:
-    # The daemon bin/ci docker up starts; see tools/ci/docker.sh.
-    DOCKER_HOST: unix:///var/run/docker.sock
   cache:
     # The image name is in the prefix so that gems built against another
-    # image's libraries are never restored here.
+    # image's libraries are never restored here. Lane jobs only read the
+    # cache; rubocop and smoke-lane, which run on every Ruby change, write it.
     key:
       files:
         - Gemfile.lock
@@ -45,12 +37,33 @@ smoke-lane:
       prefix: bundle-ruby-bookworm
     paths:
       - vendor/bundle/
-  script:
+    policy: pull
+
+# One lane. LANE is a directory under tests/lanes/. LANE_OVERLAY, when set, is
+# a file under tests/lanes/overlays/. LANE_EXTRA_SERVICES names what the lane
+# needs from compose.test.yml beyond valkey and rabbitmq, which base.env gives
+# every lane. LANE_PREPARE_STEPS names the steps of bin/ci prepare for a job
+# that must not run all four. A job leaves the last three unset when it has
+# none.
+.lane:
+  extends: .ruby-job
+  stage: test
+  needs:
+    - job: frontend-build
+      artifacts: true
+  # The longest lane job on GitHub (the unit lane) has a 15 minute limit; a
+  # job here also installs its toolchain and starts a daemon.
+  timeout: 20m
+  variables:
+    # The daemon bin/ci docker up starts; see tools/ci/docker.sh.
+    DOCKER_HOST: unix:///var/run/docker.sock
+  before_script:
     - bin/ci toolchain
     - bin/ci docker up
-    - bin/ci services up valkey rabbitmq
-    - bin/ci prepare
-    - bin/ci lane smoke
+    - bin/ci services up valkey rabbitmq $LANE_EXTRA_SERVICES
+    - bin/ci prepare $LANE_PREPARE_STEPS
+  script:
+    - bin/ci lane $LANE $LANE_OVERLAY
   artifacts:
     when: always
     expire_in: 3 days
@@ -58,6 +71,292 @@ smoke-lane:
     # has seen (as in the run-test-lane action).
     paths:
       - tmp/ci/
-      - tmp/lanes/smoke/base/app.log
-      - tmp/lanes/smoke/base/last.log
-      - tmp/rspec_smoke_results*.json
+      - tmp/lanes/*/*/app.log
+      - tmp/lanes/*/*/last.log
+      - tmp/rspec_*_results*.json
+
+# RuboCop with the options of GitHub's ruby-lint job (bin/ci rubocop). It
+# needs Ruby and the bundle, not the toolchain or the test services, and a
+# small runner is enough for it.
+rubocop:
+  extends: .ruby-job
+  stage: lint
+  tags: [saas-linux-small-amd64]
+  needs: []
+  timeout: 10m
+  rules:
+    - !reference [.rules, ruby-lanes]
+  cache:
+    policy: pull-push
+  script:
+    - bin/ci prepare bundle
+    - bin/ci rubocop
+  artifacts:
+    when: always
+    expire_in: 3 days
+    paths:
+      - tmp/rubocop_results.json
+
+# The smoke lane (tests/lanes/smoke): the curated SMOKE_SPEC_GROUPS in
+# lib/tasks/spec.rake and the Vitest list in src/tests/smoke-files.ts. It
+# waits on no other job. Selected by the same paths as GitHub's smoke-test
+# job (any Ruby or TypeScript change) and by a change to the pipeline.
+#
+# No frontend build, unlike GitHub's smoke-test job and the other lanes here:
+# the lane passes in a checkout with no public/web/dist/ (without the Vite
+# manifest, the page helper renders an error script tag in place of the asset
+# tags), so the job neither builds the frontend nor waits for the job that
+# does.
+smoke-lane:
+  extends: .lane
+  needs: []
+  # A cold run (no Bundler cache) is the longest. Tighten once measured.
+  timeout: 15m
+  rules:
+    - !reference [.rules, not-weekly]
+    - changes: !reference [.changes, ci]
+    - changes: !reference [.changes, ruby]
+    - changes: !reference [.changes, typescript]
+  variables:
+    LANE: smoke
+  cache:
+    policy: pull-push
+
+# The lanes every Ruby change runs. `harness` is the lane runner's own specs,
+# which GitHub runs as a second step of its unit job. `simple` is below: it
+# has a step of its own.
+ruby-lanes:
+  extends: .lane
+  rules:
+    - !reference [.rules, ruby-lanes]
+  parallel:
+    matrix:
+      - LANE: [unit, harness, billing, api, full-sqlite, disabled, strategies]
+      - LANE: full-pg
+        LANE_EXTRA_SERVICES: postgres
+
+# The simple lane, after the check that fresh Ruby payloads still match the
+# TypeScript schemas. Same job and same order as GitHub's
+# ruby-integration-simple; the check runs one spec of the lane and reads what
+# it captured.
+ruby-lane-simple:
+  extends: .lane
+  rules:
+    - !reference [.rules, ruby-lanes]
+  variables:
+    LANE: simple
+  script:
+    - bash .github/scripts/check-api-v3-fresh-schemas.sh
+    - bin/ci lane $LANE
+
+# Auth coverage: the database-agnostic full-mode suite a second time, on
+# PostgreSQL, and the three feature-specific boots.
+ruby-auth-lanes:
+  extends: .lane
+  rules:
+    - !reference [.rules, auth-lanes]
+  parallel:
+    matrix:
+      - LANE: [full-mfa, full-saml-platform, full-webauthn-verify]
+      - LANE: full-pg-agnostic
+        LANE_EXTRA_SERVICES: postgres
+
+# The SAML browser lane. Its tasks refuse to start without the Playwright
+# browsers; --with-deps also installs their OS packages.
+ruby-auth-browser:
+  extends: .lane
+  rules:
+    - !reference [.rules, auth-lanes]
+  variables:
+    LANE: browser
+  script:
+    - pnpm exec playwright install --with-deps chromium firefox webkit
+    - bin/ci lane $LANE
+
+# The billing configurations: billing's own integration tests, and the three
+# full-mode lanes repeated with the billing overlay (BILLING_ENABLED=true).
+ruby-billing-lanes:
+  extends: .lane
+  rules:
+    - !reference [.rules, nightly-lanes]
+  parallel:
+    matrix:
+      - LANE: billing-integration
+      - LANE: full-sqlite
+        LANE_OVERLAY: billing
+      - LANE: [full-pg, full-pg-agnostic]
+        LANE_OVERLAY: billing
+        LANE_EXTRA_SERVICES: postgres
+
+# The real-proxy wire check (tools/host-seam/README.md, "Real-proxy wire
+# acceptance"): a real Caddy with the header rewrites of
+# tools/host-seam/proxy-wire.caddy, in front of a header capture, with raw
+# HTTP/1.1 requests sent through it. GitHub's host-proxy-wire job, selected
+# like the lanes: by any Ruby change, whose list has tools/host-seam/.
+#
+# bin/host-seam wire-fixture copies the Caddy binary out of the image it
+# names by digest (GitHub pulls the same version by tag) and runs the check.
+# That needs python3 and a Docker daemon: bin/ci toolchain installs python3
+# and the engine, and bin/ci docker up starts the daemon. It needs no gems,
+# no test services and no frontend build.
+host-proxy-wire:
+  extends: .ruby-job
+  stage: lint
+  tags: [saas-linux-small-amd64]
+  needs: []
+  # GitHub's limit is 5 minutes; this job also installs its toolchain and
+  # starts a daemon.
+  timeout: 10m
+  cache: []
+  rules:
+    - !reference [.rules, ruby-lanes]
+  variables:
+    DOCKER_HOST: unix:///var/run/docker.sock
+  before_script:
+    - bin/ci toolchain
+    - bin/ci docker up
+  script:
+    - bin/host-seam wire-fixture
+  artifacts:
+    when: always
+    expire_in: 7 days
+    paths:
+      - tmp/ci/
+      - tmp/host-proxy-wire/results.jsonl
+      - tmp/host-proxy-wire/image-digest.json
+      - tmp/host-proxy-wire/version.txt
+
+# The migration and trigger specs of the auth database, on SQLite and on
+# PostgreSQL: the migration-tests-sqlite and migration-tests-postgres jobs of
+# .github/workflows/migration-tests.yml. That workflow's aggregate job, which
+# posts the results as a pull request comment, has no job here.
+#
+# Neither lane reads public/web/dist/ (the GitHub jobs download no frontend
+# artifact), so these jobs wait on no other job. Their code generation is the
+# Python locale compiler, so they install no node modules either.
+ruby-migration-lanes:
+  extends: .lane
+  needs: []
+  # GitHub's limits are 5 minutes (SQLite) and 10 (PostgreSQL); a job here
+  # also installs its toolchain and starts a daemon.
+  timeout: 15m
+  rules:
+    - !reference [.rules, migrations]
+  variables:
+    LANE_PREPARE_STEPS: checkout etc bundle
+  parallel:
+    matrix:
+      - LANE: migrations-sqlite
+      - LANE: migrations-pg
+        LANE_EXTRA_SERVICES: postgres
+  artifacts:
+    expire_in: 7 days
+
+# Five application boots at once against one empty auth database, then three
+# more in a row (bin/ci concurrent-boot): GitHub's migration-tests-concurrent
+# job. It is not a lane: it starts processes side by side and reads each
+# one's exit status, which is orchestration (tests/lanes/README.md, rule 4).
+# It starts valkey and postgres and no rabbitmq, as on GitHub, and writes its
+# findings to the job log.
+#
+# Two differences from the GitHub job, both stricter. A boot that exits
+# non-zero fails this job; on GitHub the step runs without pipefail, so the
+# boot's status is lost behind the `sed` that labels its output. And the
+# table and trigger listing fails this job when its query fails or finds no
+# table; on GitHub PostgreSQL rejects both queries and the step passes.
+ruby-migration-concurrent-boot:
+  extends: .ruby-job
+  stage: test
+  needs: []
+  # GitHub's limit is 5 minutes.
+  timeout: 10m
+  rules:
+    - !reference [.rules, migrations]
+  variables:
+    DOCKER_HOST: unix:///var/run/docker.sock
+  before_script:
+    - bin/ci toolchain
+    - bin/ci docker up
+    - bin/ci services up valkey postgres
+    - bin/ci prepare checkout etc bundle
+  script:
+    - bin/ci concurrent-boot
+  artifacts:
+    when: always
+    expire_in: 3 days
+    paths:
+      - tmp/ci/
+
+# The Ruby preview: RuboCop and ten lane and overlay pairs under a Ruby newer
+# than .ruby-version, every night, to show what an upgrade would break.
+# GitHub's ruby-4-preview.yml. The jobs are the main ones with another image.
+#
+# The image, RUBY_PREVIEW_VERSION and the cache prefix name one Ruby version,
+# the one ruby-4-preview.yml pins; tools/testsuite/gitlab-ruby-extra-jobs-test.sh
+# fails when one of them differs. bin/lint version-pins reads the
+# first Ruby image in this file, which is .ruby-job's, so this one stays
+# below it.
+#
+# bin/ci ruby-preview pins the checkout to that version, checks that the
+# job's Ruby is that version, and then installs the bundle and runs RuboCop
+# or the lane. A failure of the install, of RuboCop or of the lane exits 90,
+# which allow_failure accepts: the job shows a warning and the pipeline
+# passes, where the GitHub step is continue-on-error and shows green. A
+# failed pin, another Ruby than the one named, and the lane runner's own
+# errors (64 to 78, for example an unreachable service) keep their exit
+# status and fail the pipeline.
+#
+# The preview has a cache prefix of its own. GitLab computes the key from
+# Gemfile.lock and .ruby-version as committed; the pin rewrites both only in
+# the job's checkout, so with the default prefix the preview's gems and the
+# default Ruby's would share one key.
+.ruby-preview:
+  image: ruby:4.0.2-bookworm@sha256:bde6f7100ce88cc06e074627ffb2916c0a055b806613729c72e84bc4fbf03be4
+  variables:
+    RUBY_PREVIEW_VERSION: '4.0.2'
+  cache:
+    key:
+      prefix: bundle-ruby-4.0.2-bookworm
+  rules:
+    - !reference [.rules, nightly-only]
+  allow_failure:
+    exit_codes: 90
+
+# RuboCop under the preview Ruby: the rubocop job with the preview image. It
+# writes the preview's bundle cache, also when RuboCop finds offenses, so
+# that the lanes below do not each install the whole bundle.
+ruby-preview-rubocop:
+  extends: [rubocop, .ruby-preview]
+  cache:
+    when: always
+  script:
+    - bin/ci ruby-preview $RUBY_PREVIEW_VERSION rubocop
+  artifacts:
+    expire_in: 7 days
+
+# The lanes of ruby-4-preview.yml, one job each; on GitHub the billing and
+# billing-integration lanes share a job. The bundle is installed by
+# bin/ci ruby-preview, after the pin, so bin/ci prepare leaves it out.
+#
+# The jobs take public/web/dist/ from this pipeline's frontend-build; on
+# GitHub the workflow builds its own. frontend-build runs in every scheduled,
+# web and API pipeline (nightly-lanes), and only those can set the schedule
+# input. No RSpec results are kept, as on GitHub: a report that counted them
+# would add the preview's suites to the main ones.
+ruby-preview-lanes:
+  extends: [.lane, .ruby-preview]
+  variables:
+    LANE_PREPARE_STEPS: checkout etc pnpm
+  parallel:
+    matrix:
+      - LANE: [unit, billing, billing-integration, simple, disabled]
+      - LANE: [full-sqlite, full-mfa, full-saml-platform, full-webauthn-verify]
+      - LANE: full-sqlite
+        LANE_OVERLAY: billing
+  script:
+    - bin/ci ruby-preview $RUBY_PREVIEW_VERSION lane $LANE $LANE_OVERLAY
+  artifacts:
+    paths:
+      - tmp/ci/
+      - tmp/lanes/*/*/app.log
+      - tmp/lanes/*/*/last.log

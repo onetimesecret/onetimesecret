@@ -165,6 +165,46 @@ export const vhostCanonical = z
  * @see {@link "shapes/v2/custom-domain"} - V2 wire format
  * @see {@link "shapes/v3/custom-domain"} - V3 wire format
  */
+/**
+ * Why a certificate could not be issued, as a category derived from the
+ * ACME problem type. `other` covers everything unrecognised.
+ */
+export const certificateFailureReasonValues = [
+  'caa',
+  'rate_limited',
+  'rejected',
+  'dns',
+  'validation',
+  'other',
+] as const;
+
+/**
+ * The last certificate issuance failure Caddy reported for a domain, while
+ * it is current (no success since, and the TLS probe has not seen a
+ * certificate issued since). The domain owner gets a reason category only;
+ * Caddy's raw error text goes to the colonel console. Server:
+ * CustomDomain::CertificateIssuance.
+ */
+export const certificateIssuanceFailureCanonical = z.object({
+  /** Epoch seconds of the last failed attempt. */
+  failed_at: z.number(),
+  /** Reason category; unknown values from a newer server read as `other`. */
+  reason: z.enum(certificateFailureReasonValues).catch('other'),
+  /** True when the failed attempt was a renewal of a certificate in service. */
+  renewal: z.boolean(),
+  /** Failed attempts since the last success. */
+  failures: z.number(),
+});
+
+/** The colonel console's view: adds Caddy's raw error and the issuers tried. */
+export const certificateIssuanceFailureDetailCanonical =
+  certificateIssuanceFailureCanonical.extend({
+    error: z.string(),
+    issuers: z.string().optional(),
+  });
+
+export type CertificateIssuanceFailure = z.infer<typeof certificateIssuanceFailureCanonical>;
+
 export const customDomainCanonical = z.object({
   // ─────────────────────────────────────────────────────────────────────────
   // Identity fields
@@ -265,11 +305,26 @@ export const customDomainCanonical = z.object({
   resolving: z.boolean().optional(),
 
   /**
+   * Validation strategy in effect for this domain: its own when it has one,
+   * otherwise the install's (ADR-015).
+   */
+  validation_strategy: z.string().optional(),
+
+  /** Whether the domain has its own strategy, overriding the install's. */
+  validation_strategy_overridden: z.boolean().optional(),
+
+  /**
    * Epoch seconds of the most recent failed vhost-status fetch from the
    * provider, or null when the last fetch succeeded. Drives the staleness
    * indicator on the domains list (see issue #3080).
    */
   vhost_fetch_failed_at: z.number().nullable().optional(),
+
+  /**
+   * The last certificate issuance failure Caddy reported, or null when there
+   * is none current. Drives the certificate failure row on the domain page.
+   */
+  certificate_issuance_failure: certificateIssuanceFailureCanonical.nullable().optional(),
 
   // ─────────────────────────────────────────────────────────────────────────
   // Nested objects

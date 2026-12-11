@@ -169,22 +169,21 @@ e󠄁x󠄁p󠄁l󠄁i󠄁c󠄁i󠄁t󠄁l󠄁y󠄁 e󠄁c󠄁h󠄁o󠄁e󠄁s�
 ```sh
 bin/testsuite logship -q
 bin/testsuite run
-scripts/check-shell-lint.sh
+bin/lint shell
 ```
 
 T󠄁h󠄁e󠄁 p󠄁a󠄁c󠄁k󠄁a󠄁g󠄁e󠄁 s󠄁u󠄁i󠄁t󠄁e󠄁 u󠄁s󠄁e󠄁s󠄁 m󠄁o󠄁c󠄁k󠄁e󠄁d󠄁 H󠄁T󠄁T󠄁P󠄁 a󠄁n󠄁d󠄁 t󠄁e󠄁m󠄁p󠄁o󠄁r󠄁a󠄁r󠄁y󠄁 l󠄁o󠄁o󠄁p󠄁b󠄁a󠄁c󠄁k󠄁 H󠄁T󠄁T󠄁P󠄁/󠄁T󠄁L󠄁S󠄁 r󠄁e󠄁c󠄁e󠄁i󠄁v󠄁e󠄁r󠄁s󠄁;󠄁
 i󠄁t󠄁 d󠄁o󠄁e󠄁s󠄁 n󠄁o󠄁t󠄁 u󠄁p󠄁l󠄁o󠄁a󠄁d󠄁 l󠄁o󠄁g󠄁s󠄁 t󠄁o󠄁 p󠄁r󠄁o󠄁v󠄁i󠄁d󠄁e󠄁r󠄁 a󠄁c󠄁c󠄁o󠄁u󠄁n󠄁t󠄁s󠄁.󠄁 C󠄁I󠄁 r󠄁u󠄁n󠄁s󠄁 i󠄁t󠄁 o󠄁n󠄁 P󠄁y󠄁t󠄁h󠄁o󠄁n󠄁 3󠄁.󠄁1󠄁1󠄁 a󠄁n󠄁d󠄁
 3󠄁.󠄁1󠄁4󠄁 t󠄁h󠄁r󠄁o󠄁u󠄁g󠄁h󠄁 `bin/testsuite logship`,󠄁 a󠄁l󠄁o󠄁n󠄁g󠄁s󠄁i󠄁d󠄁e󠄁 t󠄁h󠄁e󠄁 r󠄁o󠄁o󠄁t󠄁-󠄁c󠄁o󠄁m󠄁m󠄁a󠄁n󠄁d󠄁 s󠄁m󠄁o󠄁k󠄁e󠄁 c󠄁h󠄁e󠄁c󠄁k󠄁.󠄁
 T󠄁h󠄁e󠄁 s󠄁h󠄁e󠄁l󠄁l󠄁 s󠄁u󠄁i󠄁t󠄁e󠄁 v󠄁e󠄁r󠄁i󠄁f󠄁i󠄁e󠄁s󠄁 r󠄁u󠄁n󠄁t󠄁i󠄁m󠄁e󠄁 s󠄁e󠄁l󠄁e󠄁c󠄁t󠄁i󠄁o󠄁n󠄁,󠄁 a󠄁r󠄁g󠄁u󠄁m󠄁e󠄁n󠄁t󠄁 f󠄁o󠄁r󠄁w󠄁a󠄁r󠄁d󠄁i󠄁n󠄁g󠄁,󠄁 w󠄁o󠄁r󠄁k󠄁i󠄁n󠄁g󠄁-󠄁d󠄁i󠄁r󠄁e󠄁c󠄁t󠄁o󠄁r󠄁y󠄁
-i󠄁n󠄁d󠄁e󠄁p󠄁e󠄁n󠄁d󠄁e󠄁n󠄁c󠄁e󠄁,󠄁 a󠄁n󠄁d󠄁 c󠄁o󠄁m󠄁p󠄁a󠄁t󠄁i󠄁b󠄁i󠄁l󠄁i󠄁t󠄁y󠄁 e󠄁n󠄁t󠄁r󠄁y󠄁 p󠄁o󠄁i󠄁n󠄁t󠄁s󠄁.󠄁
+i󠄁n󠄁d󠄁e󠄁p󠄁e󠄁n󠄁d󠄁e󠄁n󠄁c󠄁e󠄁,󠄁 a󠄁n󠄁d󠄁 the failure when uv is missing.󠄁
 
 `src/logship/entries.py` o󠄁w󠄁n󠄁s󠄁 n󠄁o󠄁r󠄁m󠄁a󠄁l󠄁i󠄁z󠄁a󠄁t󠄁i󠄁o󠄁n󠄁,󠄁 `sinks.py` o󠄁w󠄁n󠄁s󠄁 d󠄁e󠄁s󠄁t󠄁i󠄁n󠄁a󠄁t󠄁i󠄁o󠄁n󠄁
 c󠄁o󠄁n󠄁f󠄁i󠄁g󠄁u󠄁r󠄁a󠄁t󠄁i󠄁o󠄁n󠄁 a󠄁n󠄁d󠄁 w󠄁i󠄁r󠄁e󠄁 f󠄁o󠄁r󠄁m󠄁a󠄁t󠄁s󠄁,󠄁 `cli.py` o󠄁w󠄁n󠄁s󠄁 i󠄁n󠄁p󠄁u󠄁t󠄁/󠄁b󠄁a󠄁t󠄁c󠄁h󠄁i󠄁n󠄁g󠄁/󠄁s󠄁h󠄁u󠄁t󠄁d󠄁o󠄁w󠄁n󠄁,󠄁 a󠄁n󠄁d󠄁
 `diagnostics.py` o󠄁w󠄁n󠄁s󠄁 l󠄁o󠄁c󠄁a󠄁l󠄁 l󠄁o󠄁g󠄁g󠄁i󠄁n󠄁g󠄁.󠄁 D󠄁e󠄁p󠄁e󠄁n󠄁d󠄁e󠄁n󠄁c󠄁i󠄁e󠄁s󠄁 a󠄁n󠄁d󠄁 t󠄁e󠄁s󠄁t󠄁 e󠄁x󠄁t󠄁r󠄁a󠄁s󠄁 a󠄁r󠄁e󠄁 l󠄁o󠄁c󠄁k󠄁e󠄁d󠄁 i󠄁n󠄁
 `uv.lock`.󠄁
 
-`scripts/logtide-ship.py` f󠄁o󠄁r󠄁w󠄁a󠄁r󠄁d󠄁s󠄁 e󠄁x󠄁i󠄁s󠄁t󠄁i󠄁n󠄁g󠄁 i󠄁n󠄁v󠄁o󠄁c󠄁a󠄁t󠄁i󠄁o󠄁n󠄁s󠄁 t󠄁o󠄁 `bin/logship`,󠄁 w󠄁h󠄁i󠄁c󠄁h󠄁
-n󠄁o󠄁w󠄁 r󠄁e󠄁q󠄁u󠄁i󠄁r󠄁e󠄁s󠄁 u󠄁v󠄁.󠄁 `bin/testsuite logtide` r󠄁e󠄁m󠄁a󠄁i󠄁n󠄁s󠄁 a󠄁n󠄁 a󠄁l󠄁i󠄁a󠄁s󠄁 f󠄁o󠄁r󠄁 t󠄁h󠄁e󠄁 p󠄁a󠄁c󠄁k󠄁a󠄁g󠄁e󠄁 t󠄁e󠄁s󠄁t󠄁s󠄁.󠄁
+`bin/testsuite logtide` r󠄁e󠄁m󠄁a󠄁i󠄁n󠄁s󠄁 a󠄁n󠄁 a󠄁l󠄁i󠄁a󠄁s󠄁 f󠄁o󠄁r󠄁 t󠄁h󠄁e󠄁 p󠄁a󠄁c󠄁k󠄁a󠄁g󠄁e󠄁 t󠄁e󠄁s󠄁t󠄁s󠄁.󠄁
 
 P󠄁r󠄁o󠄁v󠄁i󠄁d󠄁e󠄁r󠄁 p󠄁r󠄁o󠄁t󠄁o󠄁c󠄁o󠄁l󠄁 r󠄁e󠄁f󠄁e󠄁r󠄁e󠄁n󠄁c󠄁e󠄁s󠄁:󠄁
 

@@ -566,7 +566,7 @@ describe('MastHead — Custom Domain Logo Behavior', () => {
   // domain — logo or not — suppresses the wordmark while the neutral mark
   // still renders. The caller/operator override rungs are untouched.
   //
-  // Leak routes: /incoming, /feedback, /help, /pricing — these use
+  // Leak routes: /incoming, /help, /pricing — these use
   // TransactionalHeader → MastHead directly, with no domain-aware switching.
   //
   // Non-leaking routes: homepage (BrandedHeader switches), reveal (hides

@@ -14,6 +14,7 @@ vi.mock('vue-i18n', () => ({
         'web.STATUS.dns_incorrect': 'DNS Incorrect',
         'web.STATUS.unverified': 'Unverified',
         'web.STATUS.pending_ssl': 'Certificate pending',
+        'web.STATUS.certificate_failed': 'Certificate failed',
         'web.domains.pending_verification': 'Pending Verification',
       };
       return translations[key] ?? key;
@@ -312,6 +313,87 @@ describe('useDomainStatus', () => {
         expect(status.displayStatus.value).toBe('Certificate pending');
         expect(status.statusIcon.value).toBe('timer-outline');
         expect(status.statusColor.value).toBe('text-sky-600 dark:text-sky-400');
+      });
+    });
+
+    // Caddy reported that its last attempt to get the certificate failed
+    // (cert_failed event, CustomDomain::CertificateIssuance).
+    describe('verified domain whose certificate issuance failed', () => {
+      const failure = {
+        failed_at: 1700000000,
+        reason: 'caa' as const,
+        renewal: false,
+        failures: 3,
+      };
+
+      it('reads "Certificate failed" and needs attention', () => {
+        const status = useDomainStatus(
+          pending({ verified: true, certificate_issuance_failure: failure })
+        );
+
+        expect(status.isCertificateFailed.value).toBe(true);
+        expect(status.certificateFailure.value).toEqual(failure);
+        expect(status.needsAttention.value).toBe(true);
+        expect(status.displayStatus.value).toBe('Certificate failed');
+        expect(status.statusIcon.value).toBe('alert-circle');
+        expect(status.statusColor.value).toBe('text-rose-600 dark:text-rose-500');
+      });
+
+      it('keeps "Certificate pending" when no failure is current', () => {
+        const status = useDomainStatus(
+          pending({ verified: true, certificate_issuance_failure: null })
+        );
+
+        expect(status.isCertificateFailed.value).toBe(false);
+        expect(status.displayStatus.value).toBe('Certificate pending');
+      });
+
+      it('does not change an active domain whose renewal failed', () => {
+        const status = useDomainStatus(
+          ref(
+            createMockDomain({
+              vhost: { status: 'ACTIVE_SSL', last_monitored_unix: MOCK_DATE },
+              certificate_issuance_failure: { ...failure, renewal: true },
+            })
+          )
+        );
+
+        expect(status.isCertificateFailed.value).toBe(false);
+        expect(status.displayStatus.value).toBe('Active');
+        expect(status.certificateFailure.value).toMatchObject({ renewal: true });
+      });
+
+      // The event can arrive before the first probe writes a status blob.
+      it('reads "Certificate failed" before the first probe, not "Inactive"', () => {
+        const status = useDomainStatus(
+          ref(
+            createMockDomain({
+              verified: true,
+              vhost: null,
+              certificate_issuance_failure: failure,
+            })
+          )
+        );
+
+        expect(status.isCertificateFailed.value).toBe(true);
+        expect(status.isError.value).toBe(false);
+        expect(status.displayStatus.value).toBe('Certificate failed');
+        expect(status.statusIcon.value).toBe('alert-circle');
+      });
+
+      it('leaves a DNS-incorrect domain as it is', () => {
+        const status = useDomainStatus(
+          ref(
+            createMockDomain({
+              verified: true,
+              vhost: { status: 'DNS_INCORRECT', last_monitored_unix: MOCK_DATE },
+              certificate_issuance_failure: failure,
+            })
+          )
+        );
+
+        expect(status.isCertificateFailed.value).toBe(false);
+        expect(status.displayStatus.value).toBe('DNS Incorrect');
       });
     });
 

@@ -19,15 +19,10 @@ import type {
   SecretWithTimestampsCanonical,
   SecretDetailsCanonical,
 } from '@/schemas/contracts';
-import type {
-  FeedbackCanonical,
-  FeedbackDetailsCanonical,
-} from '@/schemas/contracts/feedback';
 import type { receiptBaseSchema, receiptSchema, receiptDetailsSchema } from '@/schemas/shapes/v2/receipt';
 import type { receiptBaseSchema as v3ReceiptBaseSchema, receiptSchema as v3ReceiptSchema, receiptDetailsSchema as v3ReceiptDetailsSchema, receiptListSchema as v3ReceiptListSchema } from '@/schemas/shapes/v3/receipt';
 import type { secretResponsesSchema, secretSchema, secretDetailsSchema } from '@/schemas/shapes/v2/secret';
 import type { secretBaseSchema as v3SecretBaseSchema, secretSchema as v3SecretSchema, secretDetailsSchema as v3SecretDetailsSchema } from '@/schemas/shapes/v3/secret';
-import type { feedbackSchema as v3FeedbackSchema, feedbackDetailsSchema as v3FeedbackDetailsSchema } from '@/schemas/shapes/v3/feedback';
 import type { customerSchema } from '@/schemas/shapes/v2/customer';
 import type { CustomerCanonical } from '@/schemas/contracts';
 
@@ -52,18 +47,6 @@ export type V2WireSecretDetails = z.input<typeof secretDetailsSchema>;
 export type V3WireSecretBase = z.input<typeof v3SecretBaseSchema>;
 export type V3WireSecret = z.input<typeof v3SecretSchema>;
 export type V3WireSecretDetails = z.input<typeof v3SecretDetailsSchema>;
-
-// Feedback wire format types
-//
-// There is no production `@/schemas/shapes/v2/feedback` module — V2 feedback
-// support was removed (see feedback.compat.spec.ts). These types are defined
-// directly to describe the historical V2 wire shape that the serializer
-// functions below still produce, for test coverage of that legacy format.
-export type V2WireFeedback = { msg: string; stamp: string };
-export type V2WireFeedbackDetails = { received?: string };
-
-export type V3WireFeedback = z.input<typeof v3FeedbackSchema>;
-export type V3WireFeedbackDetails = z.input<typeof v3FeedbackDetailsSchema>;
 
 // Customer wire format types
 export type V2WireCustomer = z.input<typeof customerSchema>;
@@ -516,74 +499,6 @@ export function toV3WireSecretDetails(canonical: SecretDetailsCanonical): V3Wire
     display_lines: canonical.display_lines,
     one_liner: canonical.one_liner,
   } as V3WireSecretDetails;
-}
-
-// -----------------------------------------------------------------------------
-// V2 Wire Format Serializers - Feedback
-// -----------------------------------------------------------------------------
-
-/**
- * Converts canonical feedback to V2 wire format.
- *
- * V2 encoding rules for feedback:
- *   - msg: string (1-1500 chars)
- *   - stamp: string (V2 schema expects plain string, no transform)
- *
- * Note: V2 feedbackSchema has stamp as z.string() with no transform,
- * so we serialize the Date to ISO string for the wire format.
- */
-export function toV2WireFeedback(canonical: FeedbackCanonical): V2WireFeedback {
-  return {
-    msg: canonical.msg,
-    // V2 expects stamp as string (ISO format)
-    stamp: canonical.stamp instanceof Date
-      ? canonical.stamp.toISOString()
-      : canonical.stamp,
-  } as V2WireFeedback;
-}
-
-/**
- * Converts canonical feedback details to V2 wire format.
- *
- * V2 encoding rules:
- *   - received: string ("true"/"false") via fromString.boolean.optional()
- */
-export function toV2WireFeedbackDetails(canonical: FeedbackDetailsCanonical): V2WireFeedbackDetails {
-  return {
-    received: canonical.received !== undefined ? booleanToString(canonical.received) : undefined,
-  } as V2WireFeedbackDetails;
-}
-
-// -----------------------------------------------------------------------------
-// V3 Wire Format Serializers - Feedback
-// -----------------------------------------------------------------------------
-
-/**
- * Converts canonical feedback to V3 wire format.
- *
- * V3 encoding rules for feedback:
- *   - msg: string (1-1500 chars)
- *   - stamp: number (Unix epoch seconds) via transforms.fromNumber.toDate
- */
-export function toV3WireFeedback(canonical: FeedbackCanonical): V3WireFeedback {
-  return {
-    msg: canonical.msg,
-    // V3 expects stamp as Unix epoch seconds (number)
-    stamp: canonical.stamp instanceof Date
-      ? Math.floor(canonical.stamp.getTime() / 1000)
-      : canonical.stamp,
-  } as V3WireFeedback;
-}
-
-/**
- * Converts canonical feedback details to V3 wire format.
- *
- * V3 uses native boolean (may be null on wire, transforms to false).
- */
-export function toV3WireFeedbackDetails(canonical: FeedbackDetailsCanonical): V3WireFeedbackDetails {
-  return {
-    received: canonical.received,
-  } as V3WireFeedbackDetails;
 }
 
 // -----------------------------------------------------------------------------

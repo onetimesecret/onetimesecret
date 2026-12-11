@@ -47,10 +47,6 @@
     "text": "Pháp lý",
     "source_hash": "0a410c78"
   },
-  "web.feedback.when_you_submit_feedback_well_see": {
-    "text": "Khi bạn gửi phản hồi, chúng tôi sẽ thấy:",
-    "source_hash": "fe77172e"
-  },
   "web.footer.read_our_privacy_policy": {
     "text": "Đọc chính sách quyền riêng tư",
     "source_hash": "eb443229"
@@ -119,26 +115,6 @@
     "text": "Tổ chức",
     "source_hash": "2730183d"
   },
-  "web.site.website_version": {
-    "text": "Phiên bản website",
-    "source_hash": "4d4a570f"
-  },
-  "web.meta.were_making_onetime_secret_available_in_multiple": {
-    "text": "Chúng tôi đang cung cấp {onetime-secret} bằng nhiều ngôn ngữ. Vì đây là tính năng mới, bạn có thể gặp lỗi dịch thuật hoặc cách diễn đạt không tự nhiên. Phản hồi của bạn giúp chúng tôi cải thiện - nếu bạn phát hiện bất kỳ vấn đề nào, vui lòng {send-feedback}",
-    "source_hash": "3b482d7f"
-  },
-  "web.meta.translations_are_new_spotted_an_error": {
-    "text": "Bản dịch còn mới. Phát hiện lỗi? {send-feedback}",
-    "source_hash": "31eca08d"
-  },
-  "web.meta.we_recently_added_translations": {
-    "text": "Chúng tôi vừa thêm bản dịch. Phát hiện lỗi? {send-feedback}",
-    "source_hash": "6e2455c1"
-  },
-  "web.meta.privacy_and_security_should_be_accessible": {
-    "text": "Quyền riêng tư và bảo mật nên được tiếp cận bởi mọi người, bất kể ngôn ngữ. Chúng tôi đang thêm bản dịch để giúp cả người dùng và người nhận tin nhắn của họ hiểu rõ hơn về cách sử dụng và truy cập tin nhắn và liên kết an toàn một cách an toàn. Vì đây là tính năng mới, bạn có thể gặp một số lỗi dịch thuật hoặc hướng dẫn không rõ ràng. Để giúp chúng tôi cải thiện độ rõ ràng và chính xác của bản dịch, đặc biệt là nội dung quan trọng liên quan đến bảo mật, vui lòng {send-feedback} nếu bạn phát hiện bất kỳ vấn đề nào",
-    "source_hash": "1b8bb38f"
-  },
   "web.help.learn_more": {
     "text": "Tìm hiểu thêm",
     "source_hash": "1445799c"
@@ -190,10 +166,6 @@
   "web.layout.toggle_dark_mode": {
     "text": "Chuyển chế độ tối",
     "source_hash": "ffe32a00"
-  },
-  "web.layout.provide_feedback": {
-    "text": "Gửi phản hồi",
-    "source_hash": "a70766ae"
   },
   "web.layout.company_logo": {
     "text": "Logo công ty",

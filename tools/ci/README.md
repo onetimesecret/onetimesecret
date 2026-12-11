@@ -1,15 +1,74 @@
 # tools/ci
 
 The steps of a CI job that runs a test lane, behind one command, `bin/ci`
-(ADR-042). The GitLab `smoke-lane` job (`.gitlab/ci/ruby.yml`) calls them,
-one `script:` entry each:
+(ADR-042). The GitLab lane jobs (`.gitlab/ci/ruby.yml`) call them, one
+`before_script:` or `script:` entry each:
 
 ```console
 $ bin/ci toolchain              # apt packages, Docker Engine, Node, pnpm (interim)
 $ bin/ci docker up              # a Docker daemon inside the job container
-$ bin/ci services up valkey rabbitmq
-$ bin/ci prepare                # etc/ from etc/defaults, bundle and pnpm installs
-$ bin/ci lane smoke             # tests/lanes/run smoke with the CI log profile
+$ bin/ci services up valkey rabbitmq postgres
+$ bin/ci prepare                # checkout modes, etc/ from etc/defaults, bundle and pnpm installs
+$ bin/ci lane full-pg billing   # tests/lanes/run full-pg --overlay billing, CI log profile
+```
+
+Two jobs use part of it. `rubocop` needs only the gems, and
+`frontend-build` (`.gitlab/ci/frontend.yml`) only the node modules:
+
+```console
+$ bin/ci prepare bundle         # one or more of: checkout, etc, bundle, pnpm
+$ bin/ci rubocop                # the options of ci.yml's ruby-lint job
+```
+
+The static checks (`.gitlab/ci/lint.yml`, `frontend.yml`, `release.yml`)
+call a command here where a step is more than one command:
+
+```console
+$ bin/ci hygiene                      # pre-commit hygiene hooks over a merge request's change
+$ bin/ci i18n-audit                   # the locale variable audit; reports, never fails
+$ bin/ci config-validate              # bin/ots config validate, with the checkout's bundle
+$ bin/ci register-gate derive json    # resolve the locale registers from translation-rules
+$ bin/ci register-gate scan           # lint locale content against the resolved registers
+$ bin/ci api-docs-diff                # OpenAPI documents of a merge request against its base
+```
+
+Two commands carry the steps of a job that is not a plain lane run: the
+concurrent-boot job of the migration tests, and the nightly Ruby preview.
+
+```console
+$ bin/ci concurrent-boot                  # five boots at once against one auth database, then three in a row
+$ bin/ci ruby-preview 4.0.2 rubocop       # pin the checkout to that Ruby, install, run RuboCop
+$ bin/ci ruby-preview 4.0.2 lane full-sqlite billing
+```
+
+The browser suites (`.gitlab/ci/e2e.yml`) boot the application on the runner
+and run Playwright against it. They use the same preparation, then one
+command for the suite:
+
+```console
+$ bin/ci services up valkey mailpit rabbitmq   # mailpit adds compose.e2e.yml
+$ bin/ci e2e full-auth          # or simple-auth, tenant-connect, visual
+```
+
+`bin/ci e2e` calls three smaller commands, which also run on their own:
+
+```console
+$ bin/ci secrets tmp/e2e.env    # six random test secrets, appended as NAME=value
+$ bin/ci wait-http http://localhost:7143/ --contains __BOOTSTRAP_ME__ --attempts 60
+$ bin/ci flaky-gate             # fails when a Playwright test passed only on a retry
+```
+
+The install and boot lanes (`.gitlab/ci/smoke.yml`) each run one documented
+way to install or start the application, so they call `toolchain` and
+`docker up` and do not prepare the checkout as a lane job does. Two of
+them, `fresh-clone` and `devcontainer`, call `prepare checkout`, which
+changes directory modes and nothing else:
+
+```console
+$ bin/ci compose-smoke simple   # a Docker quick start: simple, full, pinned or docker-run
+$ bin/ci fresh-clone            # the contributor path, from bin/setup to a clean tree
+$ bin/ci bash32-gate            # the install scripts parse under bash 3.2
+$ bin/ci devcontainer           # build the devcontainer and run its test lane
 ```
 
 The design is in `docs/planning/2026-1110-gitlab-ci-migration-plan.md`:
@@ -23,14 +82,44 @@ their composite actions.
 |---|---|---|
 | `toolchain` | refuses | installs system packages as root |
 | `docker up` | nothing to do when `docker info` answers; refuses to start a daemon | starts `dockerd` in the job container unless one answers |
-| `services up <name>...` | `docker compose -f compose.test.yml up --wait -d <name>...` | the same, after `sysctl vm.overcommit_memory=1` |
-| `prepare` | refuses | rewrites the checkout's `.bundle/config`, installs gems and node modules |
-| `lane <lane>` | runs the lane | runs the lane |
+| `services up <name>...` | `docker compose -f compose.test.yml up --wait -d <name>...`, with `-f compose.e2e.yml` as well when a name is defined there | the same, after `sysctl vm.overcommit_memory=1` |
+| `prepare [<step>...]` | refuses | the named steps, or all four: removes group and other write access from the checkout root and the directories above it where the job's user owns them, seeds `etc/`, rewrites the checkout's `.bundle/config` and installs gems, installs node modules |
+| `lane <lane> [<overlay>]` | runs the lane | runs the lane |
+| `rubocop` | runs RuboCop through the bundle | the same |
+| `hygiene` | refuses: it needs a merge request's base and head commits | `pre-commit run` over the merge request's change |
+| `i18n-audit` | prints the audit, exits 0 | the same |
+| `config-validate` | runs `bin/ots config validate` | the same |
+| `register-gate derive` | clones translation-rules into `.translation-rules/`, writes `generated/i18n/` | the same |
+| `register-gate scan` | scans every governed locale | the same, except in a merge request pipeline: the locales it changes |
+| `api-docs-diff` | refuses without `CI_MERGE_REQUEST_DIFF_BASE_SHA`; with it, as in a job | generates the documents twice, sends both to Bump.sh |
+| `concurrent-boot` | refuses | creates the database `onetime_auth_test_concurrent` in the test PostgreSQL and boots the application against it eight times |
+| `ruby-preview <version> ...` | refuses | rewrites `.ruby-version` and the Ruby in `Gemfile.lock`, installs the bundle, runs RuboCop or the lane |
+| `secrets <env file>` | appends the secrets to the file | the same |
+| `wait-http <url> [...]` | requests the URL until it answers | the same |
+| `flaky-gate [<report>]` | reads the Playwright JSON report | the same |
+| `e2e <profile>` | boots the application on port 7143 and runs the suite | the same |
+| `compose-smoke <stack>` | refuses | brings the stack up as its documentation does and checks it answers; exits 110, which the job shows as a warning, when the image the stack pins is not published yet |
+| `fresh-clone` | refuses | runs `bin/setup`, its doctor, `bin/setup --test`, the unit and browser lanes and Vitest in the checkout, then requires a clean `git status` |
+| `bash32-gate` | runs `bash -n` over the install scripts in a `bash:3.2` container | the same |
+| `devcontainer` | refuses | builds the devcontainer with the devcontainer CLI as a non-root user and runs its test lane |
 
 The refusals key on `GITLAB_CI=true`. `toolchain`, `prepare` and the daemon
 start mount filesystems, move cgroups, switch the iptables backend, install
-packages or rewrite `.bundle/config`. Each of those is harmless in a job
-container that is discarded afterwards, and harmful on a workstation.
+packages, change directory modes or rewrite `.bundle/config`. Each of those
+is harmless in a job container that is discarded afterwards, and harmful on
+a workstation. `ruby-preview` rewrites `.ruby-version` and `Gemfile.lock`.
+`concurrent-boot` runs the auth migrations outside the lane runner, in the
+calling environment; its header says what that reaches.
+
+## The checkout's modes
+
+GitLab's Docker executor fetches the sources with umask 0000, so the
+checkout root and the directories above it are writable by every user.
+`bin/setup --doctor --bundle` refuses to write its archive under such a
+directory, and `spec/unit/setup/doctor_bundle_spec.rb` runs it in the unit
+lane. `bin/ci prepare checkout` removes group and other write access from
+each of those directories that the job's user owns; sticky ones are left as
+they are.
 
 ## The daemon inside the job
 
@@ -44,6 +133,97 @@ The job container is replaced before `after_script`, so the daemon and the
 services are gone there. `bin/ci services up` and `bin/ci lane` write
 `tmp/ci/services.log` themselves when they fail.
 
+## The Ruby image's Bundler variables
+
+The official Ruby image sets `GEM_HOME` and `BUNDLE_APP_CONFIG` to
+`/usr/local/bundle`. `tests/lanes/run` clears both, so `bin/ci prepare`
+installs into `vendor/bundle` and records that in the checkout's
+`.bundle/config`. A `bundle` command typed straight into a job's `script:`
+still has both variables and does not find those gems. `prepare`, `lane` and
+`rubocop` unset them; a new command that calls `bundle` has to as well.
+
+## The static checks' commands
+
+Each command's header says which GitHub step it is and where it differs.
+Three things are easy to miss:
+
+- `hygiene`, the merge request scan of `register-gate scan` and
+  `api-docs-diff` read the merge request's base commit
+  (`CI_MERGE_REQUEST_DIFF_BASE_SHA`), so their jobs clone with
+  `GIT_DEPTH: 0`.
+- `register-gate derive` runs Python from another repository. It checks the
+  fetched commit against `TRANSLATION_RULES_COMMIT` before it runs anything
+  from the clone.
+- `api-docs-diff` sends the generated OpenAPI documents, the internal one
+  included, to Bump.sh without a token. All four are generated from this
+  public repository.
+
+`config-validate` unsets the Ruby image's Bundler variables, like the three
+commands in the section above.
+
+## The Ruby preview's exit status
+
+The preview jobs run RuboCop and ten lanes under a Ruby newer than
+`.ruby-version`. What they find has to show without failing the nightly
+pipeline, so the jobs allow one exit status (`allow_failure:exit_codes` in
+`.gitlab/ci/ruby.yml`) and show a warning for it. `bin/ci ruby-preview`
+decides which failures get that status:
+
+| What fails | Exit status | The job |
+|---|---|---|
+| the pin (`.github/scripts/pin-ruby-version.sh`) | the pin's | fails |
+| the job's Ruby is not `<version>` | 1 | fails |
+| `tests/lanes/run --list`, before a lane | the runner's | fails |
+| the bundle install, RuboCop, or the lane | 90 | warning |
+| the lane, with one of the lane runner's own errors (64 to 78) | the runner's | fails |
+
+A job that could fail with any status would also pass when its pin failed,
+having tested nothing under the preview Ruby. The line the command prints
+before it exits names the step and its status.
+
+## The browser suites
+
+`bin/ci e2e <profile>` is the steps of one GitHub job, in its order, with its
+commands and pass conditions. `tools/ci/e2e.sh` lists the steps and what
+differs from the workflows.
+
+| Profile | GitHub job | Services |
+|---|---|---|
+| `full-auth` | `e2e-full-auth.yml`, row `full` | valkey, mailpit, rabbitmq |
+| `simple-auth` | `e2e-full-auth.yml`, row `simple` | valkey, mailpit |
+| `tenant-connect` | `e2e-tenant-connect.yml` | valkey |
+| `visual` | `visual.yml` (`bin/visual`, then `bin/visual --archive`) | valkey |
+
+- **One configuration.** The server, the worker, the seed script and
+  Playwright read the settings of `tmp/e2e-<profile>.env`, which the command
+  writes first and loads into itself. On GitHub `$GITHUB_ENV` does this. The
+  file has the secrets in it and is outside `tmp/ci/`, so it is not an
+  artifact. The log lists the settings and shows no secret or password.
+- **What the job provides.** The services, gems and node modules, `etc/`,
+  `generated/locales` and `generated/schemas`, the built frontend in
+  `public/web/dist/`, and `jq`. The first three profiles also need
+  Playwright's Chromium (`pnpm exec playwright install chromium --with-deps`).
+  `visual` needs a container runtime: `bin/visual` runs Playwright in the
+  image it names.
+- **Logs.** The server and worker logs are
+  `tmp/ci/e2e-<profile>-server.log` and `-worker.log`. After a failed step
+  the command prints their tails, the Mailpit mailbox and the RabbitMQ
+  queues where the profile uses them, and the state and logs of the test
+  services. `after_script` cannot do that: the daemon is gone by then.
+- **Verdict.** A failed step ends the run with that step's status. The flaky
+  gate runs after every Playwright run, a failed one included, and a missing
+  JSON report fails it.
+- **Reporters.** The command passes no `--reporter`: that would replace the
+  list in `e2e/playwright.config.ts`, and with it the JSON report the flaky
+  gate reads. A job that wants a JUnit report sets `PW_TEST_REPORTER=junit`
+  and `PLAYWRIGHT_JUNIT_OUTPUT_FILE`, which Playwright reads itself.
+- **`/dev/shm`.** A job has 64M. Playwright starts Chromium with
+  `--disable-dev-shm-usage`, so the browser does not use it, and no command
+  here remounts it. The env step prints its size.
+
+Outside a GitLab job these four commands run as they do in one. `bin/ci e2e`
+listens on port 7143 and writes to database 0 of the test Valkey.
+
 ## The toolchain command
 
 `bin/ci toolchain` is a stand-in for the toolchain image (plan §4.3). A job
@@ -52,7 +232,26 @@ that does.
 
 ## Tests
 
-`tools/ci/tests/ci-test.sh` runs under `bin/testsuite run`, offline. It
-covers dispatch, the refusals outside a GitLab job, and the commands that can
-run against stand-in `docker` and lane-runner executables. The daemon start
-and the installs run only in a GitLab job, which is where they are tested.
+The suites in `tools/ci/tests/` run under `bin/testsuite run`, offline.
+`ci-test.sh` covers dispatch, the refusals outside a GitLab job, and the
+commands that can run against stand-in `docker` and lane-runner executables.
+The daemon start and the installs run only in a GitLab job, which is where
+they are tested.
+
+Each static check's command has a suite of its own beside it
+(`hygiene-test.sh`, `i18n-audit-test.sh`, `config-validate-test.sh`,
+`register-gate-test.sh`, `api-docs-diff-test.sh`), with stand-ins for
+`pre-commit`, `python3`, `pnpm`, `node` and `bump` and scratch git
+repositories for the ones that read a diff. No suite reaches the network.
+
+`ruby-preview-test.sh` and `concurrent-boot-test.sh`, beside it, run those
+two commands against stand-ins: every exit status in the table above, and a
+boot that fails among the five.
+
+`e2e-test.sh` runs each profile in a scratch directory against stand-ins for
+`bin/ots`, `bin/visual`, `pnpm`, `bundle`, `curl` and `docker`. It compares
+the env file of each profile with what the workflow's provisioning step
+writes when that step is run in the suite, and the Playwright command with
+the workflow's. `secrets-test.sh`, `wait-http-test.sh`, `flaky-gate-test.sh`
+and `services-test.sh` cover the commands of those names. A real boot of the
+application, and `bin/visual`, run only in a job.

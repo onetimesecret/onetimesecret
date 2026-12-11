@@ -848,7 +848,7 @@ RSpec.describe "Onetime boot configuration process", type: :integration do
 
       expect(config['site']['host']).to eq('127.0.0.1:3000')
       expect(config['site']['ssl']).to eq(true)
-      expect(config['site']['secret']).to eq('SuP0r_53cRU7_t3st_0nly')
+      expect(config['site']['secret']).to eq('SuP0r_53cRU7_t3st_0nly_m1n_32_ch4rs')
       expect(config['internationalization']['enabled']).to eq(true)
       expect(config['internationalization']['default_locale']).to eq('en')
       expect(config['internationalization']['locales']).to include('en', 'fr_CA', 'fr_FR')

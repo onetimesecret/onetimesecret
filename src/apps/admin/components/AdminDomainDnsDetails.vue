@@ -26,9 +26,10 @@
    * Where the address record points comes from `useDomainDnsRecord`, the same
    * source the customer pages use, so an operator relays what the customer
    * sees: the Approximated proxy (`cluster.proxy_ip` / `proxy_host`) only when
-   * the strategy routes through it, otherwise this install by name. The proxy
-   * fields stay configured after a move off `approximated` and must not be
-   * read here directly.
+   * the strategy routes through it, otherwise this install: the configured
+   * `cluster.dns_target_host` / `dns_target_ip`, or the install by name. The
+   * proxy fields stay configured after a move off `approximated` and must not
+   * be read here directly.
    *
    * Both record names are shown in A-label form, the form they are created
    * under in DNS, and copied the same way as on the customer page: the TXT
@@ -64,7 +65,11 @@
   // Heading by record kind and by where the record points. "the proxy" is
   // only said when the target is the Approximated proxy.
   const addressStepHeading = computed(() => {
-    if (kind.value === 'a') return t('web.admin.domains.dns.aStep');
+    if (kind.value === 'a') {
+      return usesApproximatedProxy.value
+        ? t('web.admin.domains.dns.aStep')
+        : t('web.admin.domains.dns.aStepInstall');
+    }
     if (kind.value === 'alias') return t('web.admin.domains.dns.aliasStepInstall');
     return usesApproximatedProxy.value
       ? t('web.admin.domains.dns.cnameStep')
@@ -79,6 +84,15 @@
     <h5 class="mb-3 text-xs font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
       {{ t('web.admin.domains.dns.heading') }}
     </h5>
+
+    <!-- A domain with its own validation strategy points somewhere else
+         than the rest of the install; say so beside its records. -->
+    <p
+      v-if="record.validation_strategy_overridden"
+      data-testid="dns-own-strategy-note"
+      class="mb-3 text-xs text-gray-600 dark:text-gray-400">
+      {{ t('web.admin.domains.dns.ownStrategyNote', { strategy: record.validation_strategy ?? '' }) }}
+    </p>
 
     <div class="space-y-4">
       <!-- Step 1: TXT ownership record -->

@@ -69,6 +69,28 @@ RSpec.describe DomainsAPI::Logic::Domains::VerifyDomain do
     logic.instance_variable_set(:@custom_domain, custom_domain)
   end
 
+  describe '#raise_concerns' do
+    it "charges the acting customer's verify budget after GetDomain's guards" do
+      order = []
+      allow_any_instance_of(DomainsAPI::Logic::Domains::GetDomain)
+        .to receive(:raise_concerns) { order << :guards }
+      allow(logic).to receive(:enforce_domain_verify_rate_limit!) { |extid| order << [:charge, extid] }
+
+      logic.raise_concerns
+
+      expect(order).to eq([:guards, [:charge, 'ext-cust123']])
+    end
+
+    it 'does not charge a request the guards refuse' do
+      allow_any_instance_of(DomainsAPI::Logic::Domains::GetDomain)
+        .to receive(:raise_concerns).and_raise(Onetime::FormError, 'Domain not found')
+      allow(logic).to receive(:enforce_domain_verify_rate_limit!)
+
+      expect { logic.raise_concerns }.to raise_error(Onetime::FormError)
+      expect(logic).not_to have_received(:enforce_domain_verify_rate_limit!)
+    end
+  end
+
   describe '#process' do
     it 'runs the shared operation with persistence on' do
       process_with(operation_result)

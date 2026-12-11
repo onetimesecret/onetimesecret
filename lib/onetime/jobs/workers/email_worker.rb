@@ -52,7 +52,7 @@ module Onetime
       #   | reject  | `failed`  | `error`             | any other error, including one    |
       #   |         |           |                     | raised before delivery started    |
       #   | requeue | (none)    |                     | the mail backend is misconfigured |
-      #   |         |           |                     | (held, see hold_misconfigured)    |
+      #   | varies  | (none)    |                     | deferred during Mailkube cooldown |
       #   | reject  | `failed`  | `misconfigured`     | misconfigured, and the claim      |
       #   |         |           |                     | could not be released             |
       #
@@ -60,10 +60,10 @@ module Onetime
       # whether or not delivery was attempted. A message rejected before its
       # delivery finished releases its idempotency claim (see release_claim);
       # the DLQ replays release it again before they republish, so a replay
-      # of the same message id is delivered. Four paths write nothing: a
+      # of the same message id is delivered. Five paths write nothing: a
       # duplicate dropped by the idempotency claim (ack), a ping message
-      # (ack), a message held because the mail backend is misconfigured
-      # (requeue, not settled), and a non-StandardError such as a shutdown
+      # (ack), deferrals for a misconfigured backend or Mailkube cooldown,
+      # and a non-StandardError such as a shutdown
       # signal, which is re-raised without settling the message. Recording is
       # best-effort and does not change ack/reject behavior.
       #
@@ -76,7 +76,7 @@ module Onetime
         include Sneakers::Worker
         include BaseWorker
 
-        QUEUE_NAME = 'email.message.send'
+        QUEUE_NAME = QueueConfig::EMAIL_DELIVERY_QUEUE
 
         # A message that parsed as JSON but cannot be delivered as written:
         # wrong payload shape, or no message id to claim it by. Rejected to
@@ -91,6 +91,14 @@ module Onetime
         # message whose worker is killed during the pause is unacked and
         # returns to the queue.
         MISCONFIGURED_HOLD_SECONDS = 15
+
+        # Keep short provider waits inline; longer Mailkube cooldowns would
+        # occupy every delivery thread during a burst. Deferred cooldowns
+        # survive redelivery in the claim key.
+        MAILKUBE_MAX_INLINE_RETRY_AFTER = 15
+        MAILKUBE_HANDOFF_RETRY_SECONDS  = 15
+        MAILKUBE_COOLDOWN_STATE         = 'mailkube_cooldown'
+        private_constant :MAILKUBE_MAX_INLINE_RETRY_AFTER, :MAILKUBE_HANDOFF_RETRY_SECONDS, :MAILKUBE_COOLDOWN_STATE
 
         # What one work_with_params call knows about its message: the frozen
         # envelope, and two flags that change as the call proceeds. `recorded`
@@ -154,18 +162,29 @@ module Onetime
 
             validate_deliverable!(data, invocation.message_id)
 
-            # Atomic idempotency claim: only one worker can claim a message
-            unless claim_for_processing(invocation.message_id)
+            claim_status, remaining_seconds = claim_email(invocation.message_id)
+            case claim_status
+            when :deferred
+              return reschedule_mailkube_delivery(msg, envelope, remaining_seconds)
+            when :duplicate
               log_info "Skipping duplicate message: #{invocation.message_id}"
               return ack!
             end
+
             invocation.claim_held = true
 
             log_debug "Processing email: #{data[:template]} (metadata: #{envelope.summary})"
 
-            result                = with_retry(max_retries: 3, base_delay: 2.0, retriable: method(:retriable_error?)) do
-              attempts += 1
-              deliver_email(data)
+            result                = Onetime::Mail::Delivery::Mailkube.with_idempotent_delivery do
+              with_retry(
+                max_retries: 3,
+                base_delay: 2.0,
+                retriable: method(:retriable_error?),
+                retry_after: Onetime::Mail::Delivery::Mailkube.method(:retry_after),
+              ) do
+                attempts += 1
+                deliver_email(data)
+              end
             end
             # Delivery returned: the claim now stays, whatever happens next,
             # so a broker redelivery of this message is acked as a duplicate.
@@ -173,6 +192,7 @@ module Onetime
             # it republishes: a message rejected from here on can be sent a
             # second time by a replay (see release_claim).
             invocation.claim_held = false
+            extend_claim_to_idempotency_ttl(invocation.message_id)
 
             outcome, reason = delivery_outcome(result)
             if outcome == 'sent'
@@ -208,6 +228,10 @@ module Onetime
           flush_logs
           reject! # Send to DLQ
         rescue Onetime::Mail::DeliveryError => ex
+          if (delay = mailkube_deferred_delay(ex)) && defer_mailkube_delivery(invocation, delay)
+            return reschedule_mailkube_delivery(msg, envelope, delay)
+          end
+
           if ex.transient?
             log_error 'Transient delivery error (retries exhausted)', ex
           else
@@ -247,6 +271,13 @@ module Onetime
           # Catch non-StandardError exceptions (SignalException, SystemExit, etc.)
           # that would otherwise escape without logging
           log_error 'Fatal exception in email worker (non-StandardError)', ex
+          # A shutdown signal mid-delivery: let the broker's redelivery run
+          # the message again instead of acking it as a duplicate. Before
+          # delivery returned the mail may or may not have gone out; a
+          # second send beats a lost password-reset or verification link
+          # (OTS-LOGIC-worker-crash-after-claim-drops-message). After it
+          # returned, claim_held is false and this is a no-op.
+          release_claim(invocation) if invocation
           flush_logs
           raise # Re-raise to let Sneakers handle process-level exceptions
         end
@@ -256,14 +287,87 @@ module Onetime
 
         private
 
+        def claim_email(message_id)
+          key = QueueConfig.processing_claim_key(message_id)
+          loop do
+            return :claimed if claim_for_processing(message_id, ttl: QueueConfig::PROCESSING_LEASE_TTL)
+
+            # The key can change from cooldown to processing between reads.
+            # Use one snapshot so a processing claim cannot extend a cooldown.
+            state, ttl = Familia.dbclient.multi do |tx|
+              tx.get(key)
+              tx.ttl(key)
+            end
+            return :deferred, ttl if state == MAILKUBE_COOLDOWN_STATE
+            return :duplicate if state
+
+            # The existing key expired between the claim attempt and the read.
+            # Try claiming again instead of acknowledging an unsent message.
+          end
+        end
+
+        def mailkube_deferred_delay(error)
+          delay = Onetime::Mail::Delivery::Mailkube.retry_after(error)
+          delay if delay && delay > MAILKUBE_MAX_INLINE_RETRY_AFTER
+        end
+
+        def defer_mailkube_delivery(invocation, delay)
+          return false unless invocation.claim_held
+
+          key                   = Onetime::Jobs::QueueConfig.processing_claim_key(invocation.message_id)
+          # Replace the claim atomically. A worker killed after this write
+          # leaves a deferral marker that the next consumer will requeue.
+          # Limit oversized HTTP values to a representable Redis expiry.
+          return false unless Familia.dbclient.set(key, MAILKUBE_COOLDOWN_STATE, ex: [delay, 2_147_483_647].min)
+
+          invocation.claim_held = false
+          true
+        rescue StandardError => ex
+          log_error "Mailkube cooldown could not be recorded: #{ex.class}", message_id: invocation.message_id
+          return false unless mailkube_cooldown_recorded?(key)
+
+          invocation.claim_held = false
+          true
+        end
+
+        # Delivery returned: turn the short processing lease into the full
+        # idempotency window, so a broker redelivery within the hour is
+        # still acked as a duplicate. Best-effort: on a datastore error the
+        # lease expires early and a late redelivery may send again.
+        def extend_claim_to_idempotency_ttl(message_id)
+          key = Onetime::Jobs::QueueConfig.processing_claim_key(message_id)
+          Familia.dbclient.expire(key, Onetime::Jobs::QueueConfig::IDEMPOTENCY_TTL)
+        rescue StandardError => ex
+          log_error "Idempotency claim not extended: #{ex.class}", message_id: message_id
+        end
+
+        def mailkube_cooldown_recorded?(key)
+          Familia.dbclient.get(key) == MAILKUBE_COOLDOWN_STATE
+        rescue StandardError
+          false
+        end
+
+        def reschedule_mailkube_delivery(payload, envelope, remaining_seconds)
+          queues = QueueConfig::MAILKUBE_COOLDOWN_QUEUES
+          bucket = queues.keys.reverse.find { |seconds| seconds <= remaining_seconds } || queues.keys.first
+          return ack! if republish_with_confirmation(payload, envelope, routing_key: queues.fetch(bucket))
+
+          # A failed handoff leaves the original in the delivery queue.
+          # Back off so an unavailable destination cannot spin on requeue.
+          log_error 'Mailkube cooldown handoff failed, requeueing', message_id: envelope.message_id
+          sleep MAILKUBE_HANDOFF_RETRY_SECONDS
+          requeue!
+        end
+
         # Whether with_retry tries the delivery again after this error.
-        # Transient DeliveryErrors and plain StandardErrors are retried.
+        # Transient DeliveryErrors and plain StandardErrors are retried,
+        # except for provider cooldowns handled by broker redelivery.
         # Non-transient DeliveryErrors (auth failure, permanent rejection),
         # ArgumentErrors (the mailer refused the input, e.g. an unknown
         # template) and ConfigurationErrors (the mail backend cannot be built)
         # are not: a retry cannot change the result.
         def retriable_error?(ex)
-          return ex.transient? if ex.is_a?(Onetime::Mail::DeliveryError)
+          return ex.transient? && mailkube_deferred_delay(ex).nil? if ex.is_a?(Onetime::Mail::DeliveryError)
 
           !ex.is_a?(ArgumentError) && !ex.is_a?(Onetime::Mail::ConfigurationError)
         end

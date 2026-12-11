@@ -86,7 +86,7 @@
 
   const { isLoading, error, initWidget, stopWidget } = useDnsWidget({
     dnsRecords: dnsRecords,
-    domain: props.domain,
+    domain: () => props.domain,
     onRecordsVerified: (records) => emit('records-verified', records),
     onVerificationFailed: (records) => emit('verification-failed', records),
     onPartialVerification: (records) => emit('partial-verification', records),

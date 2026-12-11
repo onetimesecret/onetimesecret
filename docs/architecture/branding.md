@@ -175,7 +175,7 @@ module scope.
 
 The favicon/social-icon pack is a parallel concern: static files in a **brand
 pack** directory (not resolved strings), generated brand-neutral from one
-keyhole glyph by `scripts/branding/`. Since v2 (#3774) resolution ALWAYS lands
+keyhole glyph by `tools/branding/`. Since v2 (#3774) resolution ALWAYS lands
 on a pack — the tracked neutral `default` pack (`public/branding/default/`)
 unless an operator selects another. Override precedence mirrors the colour
 chain:
@@ -262,14 +262,14 @@ higher-precedence favicon. Routes: `/favicon.ico` (`get_favicon.rb`) and
 neutral manifest). Full how-to:
 [branding-favicon](../product/branding-favicon.md).
 
-`scripts/branding/mark.mjs` is the single source of truth for the mark geometry
-and neutral palette (`pnpm run gen:favicons` rasterizes the pack). Its three
-constants — `PRIMARY_COLOUR`, `BACKGROUND_COLOUR`, `KEYHOLE_PATH` — read
-generator-only env vars (`MARK_PRIMARY_COLOR`, `MARK_BACKGROUND_COLOR`,
-`MARK_PATH`; deliberately not the runtime `BRAND_*` vars, to keep an ambient
-`BRAND_PRIMARY_COLOR` from polluting the neutral defaults), so operators can
-generate a custom-coloured pack without editing the source. See the Usage block
-in that file.
+`tools/branding/src/favicons/mark.mjs` is the single source of truth for the
+mark geometry and neutral palette (`bin/branding favicons` rasterizes the
+pack). Its three constants — `PRIMARY_COLOUR`, `BACKGROUND_COLOUR`,
+`KEYHOLE_PATH` — read generator-only env vars (`MARK_PRIMARY_COLOR`,
+`MARK_BACKGROUND_COLOR`, `MARK_PATH`; deliberately not the runtime `BRAND_*`
+vars, to keep an ambient `BRAND_PRIMARY_COLOR` from polluting the neutral
+defaults), so operators can generate a custom-coloured pack without editing the
+source. See the Usage block in that file.
 
 ## Special cases
 

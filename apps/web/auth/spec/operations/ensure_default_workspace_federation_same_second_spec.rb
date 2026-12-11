@@ -150,7 +150,7 @@ RSpec.describe 'EnsureDefaultWorkspace: pending snapshot stored in the same seco
     allow(Stripe::Customer).to receive(:retrieve).with('cus_same_second').and_return(
       Stripe::Customer.construct_from(
         id: 'cus_same_second', object: 'customer', email: email,
-        metadata: { 'email_hash' => hash, 'region' => 'EU' },
+        metadata: { 'account_email_hash' => hash, 'region' => 'EU' },
       ),
     )
     allow(Stripe::Customer).to receive(:update).and_return(nil)

@@ -1,27 +1,61 @@
 # GitLab CI. The design is docs/planning/2026-1110-gitlab-ci-migration-plan.md
-# (§4); GitHub still runs the full suite on the commits the push mirror
-# delivers to it (§2.4).
+# (§4), and its Phase 3 lists what runs here and what stays on GitHub. One
+# file per group of jobs under .gitlab/ci/: lint, frontend, ruby, release,
+# images, e2e, smoke and acme.
 #
 # Pipelines run for merge requests; for pushes to main, develop and v* tags;
 # and for scheduled, web and API runs. A topic branch gets its pipeline
 # through its merge request. A push to develop while develop is the source of
 # an open merge request (a promotion) creates no branch pipeline, so the merge
 # check reads the promotion's own merge request pipeline (§4.1).
+#
+# A pipeline schedule says which set it runs through the `schedule` input
+# (§4.1): schedule variables are pipeline variables, which this project does
+# not accept. A manual run can set the input too. Merge request, push and tag
+# pipelines cannot, and get the default.
+spec:
+  inputs:
+    schedule:
+      description: >-
+        The scheduled set to run: `nightly` (what GitHub's scheduled
+        workflows run: the main CI jobs with the billing configurations, the
+        migration lanes, the auth e2e suites and the Ruby preview) or `weekly`
+        (the install and boot lanes only). `none` is every other pipeline.
+      options: ['none', 'nightly', 'weekly']
+      default: 'none'
+---
+variables:
+  # An included file cannot read an input, so jobs test this variable
+  # (.gitlab/ci/rules.yml). A project or group CI/CD variable of the same
+  # name would take precedence over it; none exists.
+  PIPELINE_SCHEDULE: $[[ inputs.schedule ]]
+
 workflow:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "develop" && $CI_OPEN_MERGE_REQUESTS'
       when: never
     - if: '$CI_PIPELINE_SOURCE == "push" && ($CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "develop")'
+    # A later push to the same ref does not cancel a release tag's pipeline
+    # or a scheduled one: the nightly is the only run of the billing
+    # configurations on a branch.
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_TAG =~ /^v/'
-    - if: '$CI_PIPELINE_SOURCE =~ /^(schedule|web|api)$/'
+      auto_cancel:
+        on_new_commit: none
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      auto_cancel:
+        on_new_commit: none
+    - if: '$CI_PIPELINE_SOURCE =~ /^(web|api)$/'
     - when: never
   auto_cancel:
     on_new_commit: interruptible
 
 stages:
   - lint
+  - build
   - test
+  - e2e
+  - smoke
 
 default:
   interruptible: true
@@ -29,10 +63,19 @@ default:
 include:
   - local: .gitlab/ci/rules.yml
   - local: .gitlab/ci/lint.yml
+  - local: .gitlab/ci/frontend.yml
   - local: .gitlab/ci/ruby.yml
+  - local: .gitlab/ci/release.yml
+  - local: .gitlab/ci/images.yml
+  - local: .gitlab/ci/e2e.yml
+  - local: .gitlab/ci/smoke.yml
+  - local: .gitlab/ci/acme.yml
 
 # TypeScript unit tests and test type checking, from the pilot
 # (ci/typescript-pilot/). Its replacement is frontend.yml (plan Phase 2).
+# Selected as GitHub's typescript-unit job is: by the `typescript` paths, or
+# by a change to the pipeline. Its own runner (ci/typescript-pilot/) is part
+# of neither list and selects it too.
 typescript-pilot:
   stage: test
   image: python:3.14.7-bookworm@sha256:bfb689a7986adc6d5f16722e06c78e755efe4062e56276715fef450cbad09436
@@ -40,6 +83,10 @@ typescript-pilot:
   needs: []
   timeout: 20m
   retry: 0
+  rules:
+    - !reference [.rules, typescript-checks]
+    - changes:
+        - ci/typescript-pilot/**/*
   variables:
     PILOT_RESOURCE_CLASS: saas-linux-medium-amd64
     PILOT_EXECUTOR: docker

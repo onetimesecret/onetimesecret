@@ -687,18 +687,6 @@
     "text": "Smazání této organizace",
     "source_hash": "9191d915"
   },
-  "web.organizations.default_org_delete_notice_before": {
-    "text": "Toto je tvá výchozí organizace a nelze ji z přehledu odebrat. Chceš-li ji smazat, kontaktuj nás prosím prostřednictvím",
-    "source_hash": "e203607d"
-  },
-  "web.organizations.default_org_delete_notice_link": {
-    "text": "formuláře zpětné vazby",
-    "source_hash": "94645a9e"
-  },
-  "web.organizations.default_org_delete_notice_after": {
-    "text": ".",
-    "source_hash": "cdb4ee2a"
-  },
   "web.organizations.leave_organization": {
     "text": "Opustit tuto organizaci",
     "source_hash": "d534cff9"

@@ -687,18 +687,6 @@
     "text": "Diese Organisation löschen",
     "source_hash": "9191d915"
   },
-  "web.organizations.default_org_delete_notice_before": {
-    "text": "Dies ist Ihre Standardorganisation und kann nicht über das Konto entfernt werden. Um sie zu löschen, wenden Sie sich bitte über das",
-    "source_hash": "e203607d"
-  },
-  "web.organizations.default_org_delete_notice_link": {
-    "text": "Feedback-Formular",
-    "source_hash": "94645a9e"
-  },
-  "web.organizations.default_org_delete_notice_after": {
-    "text": ".",
-    "source_hash": "cdb4ee2a"
-  },
   "web.organizations.leave_organization": {
     "text": "Diese Organisation verlassen",
     "source_hash": "d534cff9"

@@ -313,17 +313,13 @@
     "text": "Deleting this organization",
     "content_hash": "9191d915"
   },
-  "web.organizations.default_org_delete_notice_before": {
-    "text": "This is your default organization and can't be removed from the dashboard. To delete it, please reach out through the",
-    "content_hash": "e203607d"
+  "web.organizations.default_org_delete_notice": {
+    "text": "This is your default organization and can't be removed from the dashboard. To delete it, please {contact}.",
+    "content_hash": "c5237470"
   },
-  "web.organizations.default_org_delete_notice_link": {
-    "text": "feedback form",
-    "content_hash": "94645a9e"
-  },
-  "web.organizations.default_org_delete_notice_after": {
-    "text": ".",
-    "content_hash": "cdb4ee2a"
+  "web.organizations.default_org_delete_notice_contact": {
+    "text": "contact support",
+    "content_hash": "d80b0824"
   },
   "web.organizations.leave_organization": {
     "text": "Leave this organization",
@@ -652,6 +648,10 @@
     "text": "Loading invitation details",
     "content_hash": "58884885"
   },
+  "web.organizations.invitations.permission_required": {
+    "text": "Ask an organization administrator for permission to manage invitations.",
+    "content_hash": "226a31a2"
+  },
   "web.organizations.invitations.upgrade_to_invite": {
     "text": "Upgrade your plan to invite team members",
     "content_hash": "5e3f8df8"
@@ -687,6 +687,10 @@
   "web.organizations.tabs.activity": {
     "text": "Activity",
     "content_hash": "38da1505"
+  },
+  "web.organizations.tabs.sharing": {
+    "text": "Sharing",
+    "content_hash": "bbedc70e"
   },
   "web.organizations.audit.title": {
     "text": "Secret Activity",
@@ -793,8 +797,16 @@
     "content_hash": "62fb14c2"
   },
   "web.organizations.audit.capped_notice": {
-    "text": "Only the newest {max} events are retained; older activity has been trimmed.",
-    "content_hash": "da7901e2"
+    "text": "Only the newest {max} member events and {guest_max} guest events are retained; older activity has been trimmed.",
+    "content_hash": "43ecaff8"
+  },
+  "web.organizations.audit.repeat_badge": {
+    "text": "×{count}",
+    "content_hash": "816c0b50"
+  },
+  "web.organizations.audit.repeat_tooltip": {
+    "text": "{count} identical events, first {first}, last {last}",
+    "content_hash": "cfc4b93d"
   },
   "web.organizations.audit.collection_paused_notice": {
     "text": "Event collection is paused; new secret activity is not being recorded.",
@@ -1908,5 +1920,57 @@
   "web.organizations.sso.enabled_hint": {
     "text": "When enabled, organization members can sign in using this SSO provider",
     "content_hash": "d7da2fa2"
+  },
+  "web.organizations.sharing_policy.title": {
+    "text": "Sharing controls",
+    "content_hash": "b2f81f02"
+  },
+  "web.organizations.sharing_policy.description": {
+    "text": "These rules apply to new secrets created in this organization or on its domains.",
+    "content_hash": "ffcde941"
+  },
+  "web.organizations.sharing_policy.recipient_email": {
+    "text": "Recipient email",
+    "content_hash": "df5643c1"
+  },
+  "web.organizations.sharing_policy.unrestricted": {
+    "text": "Allow any recipient domain",
+    "content_hash": "e8c2c9d6"
+  },
+  "web.organizations.sharing_policy.restricted": {
+    "text": "Allow listed domains only",
+    "content_hash": "b7f67ca2"
+  },
+  "web.organizations.sharing_policy.disabled": {
+    "text": "Disable recipient email",
+    "content_hash": "5ee08e29"
+  },
+  "web.organizations.sharing_policy.domains": {
+    "text": "Allowed email domains",
+    "content_hash": "4e2b2beb"
+  },
+  "web.organizations.sharing_policy.domains_hint": {
+    "text": "Enter one domain per line. List each subdomain separately.",
+    "content_hash": "e26a204e"
+  },
+  "web.organizations.sharing_policy.require_passphrase": {
+    "text": "Require a passphrase for new secrets",
+    "content_hash": "22a1dfba"
+  },
+  "web.organizations.sharing_policy.passphrase_required_by_instance": {
+    "text": "This installation requires a passphrase for every secret, so this cannot be turned off here.",
+    "content_hash": "ab0202aa"
+  },
+  "web.organizations.sharing_policy.max_ttl": {
+    "text": "Maximum secret lifetime in seconds",
+    "content_hash": "813d3263"
+  },
+  "web.organizations.sharing_policy.ttl_hint": {
+    "text": "Enter 60 seconds or more. Seven days is 604800 seconds. Leave blank to set no limit for this organization. Plan limits still apply.",
+    "content_hash": "746a0fc9"
+  },
+  "web.organizations.sharing_policy.invalid_notice": {
+    "text": "The saved sharing controls could not be read. The strictest controls apply until you save new ones.",
+    "content_hash": "132012de"
   }
 }

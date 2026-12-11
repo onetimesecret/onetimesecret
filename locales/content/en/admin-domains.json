@@ -99,6 +99,10 @@
     "text": "Validation strategy",
     "content_hash": "a2e95531"
   },
+  "web.admin.domains.addDomain.strategyAdoptionNote": {
+    "text": "If this name belongs to an earlier record with no organization, that record is adopted. It may keep its own validation strategy if the deployment supports it.",
+    "content_hash": "c7c41c91"
+  },
   "web.admin.domains.addDomain.createButton": {
     "text": "Create",
     "content_hash": "4759498a"
@@ -106,6 +110,10 @@
   "web.admin.domains.addDomain.created": {
     "text": "{domain} was created.",
     "content_hash": "2263ec6a"
+  },
+  "web.admin.domains.addDomain.createdOwnStrategy": {
+    "text": "{domain} was created from an earlier record and keeps that record's own validation strategy ({strategy}).",
+    "content_hash": "f531e7b2"
   },
   "web.admin.domains.addDomain.strategy.approximated": {
     "text": "Approximated — DNS ownership check, no proxying.",
@@ -147,6 +155,10 @@
     "text": "2. Add an A record pointing the apex at the proxy.",
     "content_hash": "aedbf197"
   },
+  "web.admin.domains.dns.aStepInstall": {
+    "text": "2. Add an A record pointing the apex at this install.",
+    "content_hash": "b92a48c2"
+  },
   "web.admin.domains.dns.cnameStep": {
     "text": "2. Add a CNAME record pointing the subdomain at the proxy.",
     "content_hash": "5c626f53"
@@ -162,6 +174,26 @@
   "web.admin.domains.dns.apexNote": {
     "text": "An apex domain cannot hold a CNAME record. Where the DNS provider has no ALIAS or ANAME record, an A record to this server's IP address does the same job.",
     "content_hash": "f69e3032"
+  },
+  "web.admin.domains.dns.ownStrategyNote": {
+    "text": "This domain has its own validation strategy ({strategy}), so its records differ from other domains on this install.",
+    "content_hash": "0956ff07"
+  },
+  "web.admin.domains.certificate.issuanceFailed": {
+    "text": "Certificate issuance failed",
+    "content_hash": "15f36be7"
+  },
+  "web.admin.domains.certificate.renewalFailed": {
+    "text": "Certificate renewal failed",
+    "content_hash": "cc4b0d21"
+  },
+  "web.admin.domains.certificate.when": {
+    "text": "Last attempt {when}. Failed attempts since the last success: {count}.",
+    "content_hash": "4234f68b"
+  },
+  "web.admin.domains.certificate.issuers": {
+    "text": "Issuers tried: {issuers}",
+    "content_hash": "283a9dfb"
   },
   "web.admin.domains.dns.propagationNote": {
     "text": "DNS changes can take a few minutes to propagate before verification succeeds.",

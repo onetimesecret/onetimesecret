@@ -41,7 +41,6 @@ import { customerSchema } from './shapes/v3/customer';
 import { customDomainSchema } from './shapes/v3/custom-domain';
 import { secretSchema, secretDetailsSchema } from './shapes/v3/secret';
 import { receiptSchema, receiptDetailsSchema, receiptStateSchema } from './shapes/v3/receipt';
-import { feedbackSchema } from './shapes/v3/feedback';
 import { organizationSchema } from './shapes/organizations/organization';
 import { secretStateSchema } from './contracts/secret';
 
@@ -80,7 +79,6 @@ export const shapeSchemas = {
   'shapes/receipt': receiptSchema,
   'shapes/receipt-details': receiptDetailsSchema,
   'shapes/receipt-state': receiptStateSchema,
-  'shapes/feedback': feedbackSchema,
   'shapes/custom-domain': customDomainSchema,
   'shapes/organization': organizationSchema,
 } as const;

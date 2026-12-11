@@ -3,13 +3,14 @@
 # frozen_string_literal: true
 
 require 'onetime/operations/org/delete'
+require 'onetime/security/organization_delete_rate_limiter'
 
 module OrganizationAPI::Logic
   module Organizations
     # Delete Organization
     #
     # @api Permanently deletes an organization, removing all member
-    #   associations first. Requires the `manage_org` entitlement in the target
+    #   associations first. Requires the `manage_org` capability in the target
     #   organization. Returns a confirmation of deletion.
     #
     # THIN ADAPTER over {Onetime::Operations::Org::Delete} — the single
@@ -48,6 +49,8 @@ module OrganizationAPI::Logic
     # The op emits the single `organization.delete` ColonelAuditEvent on the
     # applied path. DO NOT audit here — a second event would double-record.
     class DeleteOrganization < OrganizationAPI::Logic::Base
+      include Onetime::Security::OrganizationDeleteRateLimiter
+
       SCHEMAS = { response: 'organizationDelete' }.freeze
 
       attr_reader :organization, :result
@@ -72,13 +75,17 @@ module OrganizationAPI::Logic
         # Load organization
         @organization = load_organization(@extid)
 
-        # Verify user has manage_org entitlement in this organization
-        require_entitlement_in!(@organization, 'manage_org')
+        require_org_wide_capability!(@organization, 'manage_org')
 
         # NO domain pre-check here. The op owns every guardrail, and a duplicate
         # `domain_count` refusal at this layer would short-circuit its drift
         # self-heal — the customer would be told to remove domains they cannot
         # see, instead of having the invisible ones repaired back into view.
+
+        # The op's drift check reads the system-wide domain owners hash before
+        # any guardrail refuses, and a refusal changes nothing, so attempts are
+        # charged to the acting customer here.
+        enforce_organization_delete_rate_limit!(cust.extid)
       end
 
       def process
@@ -103,7 +110,7 @@ module OrganizationAPI::Logic
           # trail: an owner can create and delete workspaces in a loop, and
           # each applied delete would otherwise evict one operator record. A
           # colonel passes the manage_org check on any org
-          # (require_entitlement_in!), and that delete is operator activity,
+          # (require_capability_in!), and that delete is operator activity,
           # so it keeps the operator trail and its fail-closed write.
           self_service: !has_system_role?('colonel'),
         ).call

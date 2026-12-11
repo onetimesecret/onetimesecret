@@ -33,6 +33,8 @@ module Onetime
         default: false,
         desc: 'Execute backfill (default is dry-run)'
 
+      option :reconcile_deleted, type: :string, desc: 'Reconcile one canceled Stripe subscription in this region'
+
       option :verbose,
         type: :boolean,
         default: false,
@@ -45,7 +47,7 @@ module Onetime
         aliases: ['h'],
         desc: 'Show help message'
 
-      def call(run: false, verbose: false, help: false, **)
+      def call(run: false, verbose: false, help: false, reconcile_deleted: nil, **)
         return show_usage_help if help
 
         boot_application!
@@ -55,6 +57,11 @@ module Onetime
 
         return unless verify_stripe_configured!
         return unless verify_federation_configured!
+
+        if reconcile_deleted
+          require 'billing/operations/reconcile_federated_deletion'
+          return puts Billing::Operations::ReconcileFederatedDeletion.call(reconcile_deleted, run: run)
+        end
 
         orgs_with_stripe = find_orgs_with_stripe
         return if orgs_with_stripe.empty?
@@ -124,14 +131,18 @@ module Onetime
         begin
           customer = Stripe::Customer.retrieve(org.stripe_customer_id)
 
-          if customer_has_hash?(customer, org, idx, total_orgs, stats, verbose)
+          email_hash = Onetime::Utils::EmailHash.for_account(org.federation_owner)
+          update     = Onetime::Utils::EmailHash.customer_metadata_update(customer.metadata, email_hash)
+          unless update
+            stats[email_hash ? :skipped_has_hash : :skipped_no_email] += 1
             return
           end
 
-          email_hash = compute_org_email_hash(org, idx, total_orgs, stats, verbose)
-          return unless email_hash
-
-          update_stripe_customer(org, customer, email_hash, idx, total_orgs, dry_run, verbose)
+          unless dry_run
+            Stripe::Customer.update(org.stripe_customer_id, metadata: update)
+            sleep(BATCH_DELAY_SECONDS)
+          end
+          puts "  [#{idx + 1}/#{total_orgs}] #{dry_run ? 'Would reconcile' : 'Reconciled'}: #{org.stripe_customer_id}" if verbose
           stats[:updated] += 1
           print_progress(stats[:total], total_orgs, verbose, 10, 'customers')
         rescue Stripe::RateLimitError => ex
@@ -148,40 +159,6 @@ module Onetime
           record_stripe_error(org, ex, idx, total_orgs, stats)
         rescue StandardError => ex
           record_general_error(org, ex, idx, total_orgs, stats)
-        end
-      end
-
-      def customer_has_hash?(customer, org, idx, total_orgs, stats, verbose)
-        return false if customer.metadata['email_hash'].to_s.empty?
-
-        stats[:skipped_has_hash] += 1
-        puts "  [#{idx + 1}/#{total_orgs}] Skipping (has hash): #{org.stripe_customer_id}" if verbose
-        true
-      end
-
-      def compute_org_email_hash(org, idx, total_orgs, stats, verbose)
-        email_hash = Onetime::Utils::EmailHash.compute(org.billing_email)
-        return email_hash if email_hash
-
-        stats[:skipped_no_email] += 1
-        puts "  [#{idx + 1}/#{total_orgs}] Skipping (no billing_email): #{org.extid}" if verbose
-        nil
-      end
-
-      def update_stripe_customer(org, customer, email_hash, idx, total_orgs, dry_run, verbose)
-        merged_metadata = customer.metadata.to_h.merge(
-          'email_hash' => email_hash,
-          'email_hash_created_at' => Time.now.to_i.to_s,
-          'email_hash_migrated' => 'true',
-          'region' => Billing::Metadata.current_region,
-        )
-
-        if dry_run
-          puts "  [#{idx + 1}/#{total_orgs}] Would update: #{org.stripe_customer_id} (#{OT::Utils.obscure_email(org.billing_email)})"
-        else
-          Stripe::Customer.update(org.stripe_customer_id, metadata: merged_metadata)
-          sleep(BATCH_DELAY_SECONDS)
-          puts "  [#{idx + 1}/#{total_orgs}] Updated: #{org.stripe_customer_id} -> #{email_hash[0..7]}..." if verbose
         end
       end
 
@@ -215,8 +192,8 @@ module Onetime
         puts "\nStatistics:"
         puts "  Total #{label}:".ljust(30) + stats[:total].to_s
         puts '  Updated:'.ljust(30) + stats[:updated].to_s
-        puts '  Skipped (no billing_email):'.ljust(30) + stats[:skipped_no_email].to_s
-        puts '  Skipped (already has hash):'.ljust(30) + stats[:skipped_has_hash].to_s
+        puts '  Skipped (no mailbox proof):'.ljust(30) + stats[:skipped_no_email].to_s
+        puts '  Skipped (already current):'.ljust(30) + stats[:skipped_has_hash].to_s
 
         return unless stats[:errors].any?
 
@@ -253,6 +230,7 @@ module Onetime
 
           Options:
             --run                 Execute backfill (default is dry-run)
+            --reconcile-deleted ID    Check a rollout-window cancellation in this region
             --verbose, -v         Show detailed progress for each customer
             --help, -h            Show this help message
 
@@ -266,17 +244,14 @@ module Onetime
             # Execute with verbose output
             bin/ots migrations backfill-stripe-email-hash --run --verbose
 
-          Metadata Fields Added:
-            - email_hash:            HMAC-SHA256 hash of billing_email (32 chars)
-            - email_hash_created_at: Unix timestamp when hash was added
-            - email_hash_migrated:   'true' flag indicating backfill (vs. creation-time)
-            - region:                Region where org was created
+          Metadata changes:
+            - Sets account_email_hash from the owner's proven account email.
+            - Removes the legacy email_hash. Other Stripe metadata is preserved.
 
           Notes:
-            - Command is idempotent (safe to run multiple times)
-            - Skips customers that already have email_hash metadata
-            - Skips organizations without billing_email
-            - Rate limited to ~10 requests/second for safety
+            - Deploy the new federation readers in every region before running.
+            - Preview and run both this command and migrations backfill-email-hash.
+            - Existing pending records in the legacy namespace are not claimed.
             - Requires STRIPE_API_KEY and FEDERATION_SECRET
 
         USAGE

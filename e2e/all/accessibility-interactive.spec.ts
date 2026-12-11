@@ -16,8 +16,8 @@
 // (e2e/accessibility-baseline.interactive.json) so interactive-state debt never
 // collides with the at-rest public baseline and rebaselining one never touches
 // the other. That baseline ships EMPTY (`{}`): the only violation this suite
-// surfaced (a dark-mode contrast bug in the feedback modal heading) was fixed
-// at source rather than baselined, so an empty file means "genuinely clean",
+// surfaced (a dark-mode contrast bug in a modal heading) was fixed at source
+// rather than baselined, so an empty file means "genuinely clean",
 // not "not yet populated".
 //
 //   Regression policy (identical to the at-rest spec):
@@ -145,27 +145,6 @@ const SCENARIOS: Scenario[] = [
       });
       // Guard against an unexpected successful login navigating away.
       await expect(page).toHaveURL(/\/signin/);
-    },
-  },
-  {
-    scope: '/#feedback-modal-open',
-    title: 'feedback modal open (footer)',
-    async drive(page) {
-      await page.goto('/');
-      await waitForAppReady(page);
-
-      // The footer feedback toggle opens a role="dialog" modal (FocusTrap).
-      // Match on the accessible name rather than a testid it doesn't expose;
-      // both the visible "Send feedback" label and the "Open feedback form"
-      // aria-label contain "feedback".
-      const openFeedback = page.getByRole('button', { name: /feedback/i }).first();
-      await expect(openFeedback).toBeVisible();
-      await openFeedback.scrollIntoViewIfNeeded();
-      await openFeedback.click();
-
-      const dialog = page.getByRole('dialog');
-      await expect(dialog).toBeVisible();
-      await expect(dialog).toHaveAttribute('aria-modal', 'true');
     },
   },
 ];

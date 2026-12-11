@@ -52,9 +52,6 @@ vi.mock('@/shared/components/billing/PlanCardSkeleton.vue', () => ({
 vi.mock('@/shared/components/forms/BasicFormAlerts.vue', () => ({
   default: { name: 'BasicFormAlerts', template: '<div class="form-alerts">{{ error }}</div>', props: ['error'] },
 }));
-vi.mock('@/shared/components/ui/FeedbackToggle.vue', () => ({
-  default: { name: 'FeedbackToggle', template: '<button class="feedback-toggle" />' },
-}));
 
 // --- Modals: stubbed so `open` is inspectable as a prop.
 vi.mock('@/apps/workspace/billing/PlanChangeModal.vue', () => ({

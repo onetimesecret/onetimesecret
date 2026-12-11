@@ -5,7 +5,10 @@ import type {
   ColonelDomainCluster,
   ColonelDomainDetailRecord,
 } from '@/schemas/api/internal/responses/colonel-domains';
-import { colonelDomainClusterSchema } from '@/schemas/api/internal/responses/colonel-domains';
+import {
+  colonelDomainClusterSchema,
+  colonelDomainDetailRecordSchema,
+} from '@/schemas/api/internal/responses/colonel-domains';
 import { setDomainValidationStrategy } from '@tests/support/domainValidationStrategy';
 import { mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -191,6 +194,44 @@ describe('AdminDomainDnsDetails', () => {
     });
   });
 
+  // ADR-015: the record says when the domain has its own strategy.
+  describe('own-strategy note', () => {
+    const note = '[data-testid="dns-own-strategy-note"]';
+
+    it('is shown for a domain with its own strategy', () => {
+      const parsed = colonelDomainDetailRecordSchema.parse({
+        domain_id: 'd1',
+        extid: 'dm-test-extid',
+        display_domain: 'secrets.customer.example',
+        verification_state: 'verified',
+        verified: true,
+        resolving: true,
+        ready: true,
+        validation_strategy: 'caddy_on_demand',
+        validation_strategy_overridden: true,
+      });
+      const { wrapper } = mountPanel(
+        { ...record(), ...parsed } as ColonelDomainDetailRecord,
+        cluster('caddy_on_demand')
+      );
+
+      expect(parsed.validation_strategy).toBe('caddy_on_demand');
+      expect(parsed.validation_strategy_overridden).toBe(true);
+      expect(wrapper.find(note).exists()).toBe(true);
+    });
+
+    it('is not shown otherwise', () => {
+      expect(mountPanel(record(), cluster('approximated')).wrapper.find(note).exists()).toBe(false);
+    });
+  });
+
+  it('ignores dns_target under approximated', () => {
+    const target = { dns_target_host: 'edge.example.net', dns_target_ip: '198.51.100.7' };
+
+    expect(mountPanel(record(), cluster('approximated', target)).target).toBe(PROXY_HOST);
+    expect(mountPanel(apexRecord(), cluster('approximated', target)).target).toBe(PROXY_IP);
+  });
+
   describe('approximated', () => {
     it('points a subdomain at the proxy host with a CNAME', () => {
       const panel = mountPanel(record(), cluster('approximated'));
@@ -233,6 +274,26 @@ describe('AdminDomainDnsDetails', () => {
       expect(panel.host).toBe('@');
       expect(panel.target).toBe('secrets.example.com');
       expect(panel.apexNote).toBe(true);
+    });
+
+    it('points at the configured dns_target: CNAME to the host, A record to the address', () => {
+      const target = { dns_target_host: 'edge.example.net', dns_target_ip: '198.51.100.7' };
+      const sub = mountPanel(record(), cluster(strategy, target));
+      const apex = mountPanel(apexRecord(), cluster(strategy, target));
+
+      expect(sub.type).toBe('CNAME');
+      expect(sub.target).toBe('edge.example.net');
+      expect(apex.heading).toBe('web.admin.domains.dns.aStepInstall');
+      expect(apex.type).toBe('A');
+      expect(apex.target).toBe('198.51.100.7');
+      expect(apex.apexNote).toBe(false);
+    });
+
+    it('uses ALIAS / ANAME to the configured host for an apex when no address is set', () => {
+      const panel = mountPanel(apexRecord(), cluster(strategy, { dns_target_host: 'edge.example.net' }));
+
+      expect(panel.heading).toBe('web.admin.domains.dns.aliasStepInstall');
+      expect(panel.target).toBe('edge.example.net');
     });
 
     it('never renders the Approximated proxy IP or host, or the proxy wording', () => {

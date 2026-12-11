@@ -22,195 +22,327 @@ linked release histories provide the underlying contribution records.
 
    <!--scriv-insert-here-->
 
-.. _changelog-0.26.20:
+.. _changelog-0.27.0:
 
-0.26.20 — 2026-11-11
-====================
+0.27.0 — 2026-12-11
+===================
 
 Added
 -----
 
-- The v3 API can issue short-lived PASETO v4.public bearer tokens. This is
-  off by default; with ``PASETO_ENABLED=true``, ``POST /api/v3/token``
-  exchanges a browser session or an API key for a token valid for
-  ``PASETO_TOKEN_TTL`` seconds (default one hour, at most one day). Tokens
-  are refused after the account is suspended, its password changes or its
-  API key is rotated; rotation does not sign the browser session out. A
-  rejected token gets a 401 with ``api_token_invalid`` or
-  ``api_token_expired`` and a ``WWW-Authenticate: Bearer`` challenge. When
-  the account's credential watermark is 60 seconds or more ahead of the
-  node's clock, ``POST /api/v3/token`` answers 503 with ``Retry-After``
-  (``reason: credential_watermark_ahead``). The signing key derives from
-  ``SECRET``, and ``SECRET_PREVIOUS`` keeps verifying tokens signed before a
-  rotation. See ``docs/authentication/api-bearer-tokens.md``. (#2427, #4871,
-  #4875)
-
-- Organization owners can open the Stripe Customer Portal from the billing
-  overview when the organization has a Stripe customer. With a Stripe custom
-  domain, set ``STRIPE_CHECKOUT_HOST``, as Checkout already requires; in
-  live mode, save the portal settings in the Stripe Dashboard first. (#4872)
-
-- ``bin/logship`` ships newline-delimited logs to LogTide, Papertrail,
-  Loki/Grafana Cloud or Datadog; ``scripts/logtide-ship.py`` now calls it.
-  Browser error reports carry the page's request ID and the
-  ``X-Request-ID`` of failed API calls, and the example Caddy configuration
-  generates and logs one per request. See ``tools/logship/README.md`` and
-  ``docs/development/frontend-diagnostics.md``. (#4874)
+- The v3 API can issue short-lived PASETO bearer tokens when
+  ``PASETO_ENABLED=true``. See ``docs/authentication/api-bearer-tokens.md``.
+  (#2427, #4871, #4875)
+- Organization owners can restrict recipient email, require a passphrase and
+  set a maximum lifetime for new secrets. Incoming Secrets supports a
+  passphrase requirement and a maximum lifetime too.
+- Organization owners with a Stripe customer can open the Stripe Customer
+  Portal from the billing overview. Set ``STRIPE_CHECKOUT_HOST`` when using a
+  Stripe custom domain. (#4872)
+- Secret Activity keeps guest events on an organization's custom domain in
+  their own partition (``SECRET_ACTIVITY_MAX_GUEST_EVENTS``, default 10,000),
+  stores repeated identical fetches as one row with a count
+  (``SECRET_ACTIVITY_COALESCE_WINDOW``, default 3600 seconds, 0 to turn off),
+  and also records shares on another organization's custom domain in that
+  domain owner's trail.
+- A custom domain can have its own validation strategy (ADR-015), set with
+  ``bin/ots domains strategy DOMAIN... --set approximated|caddy_on_demand``
+  or ``--clear`` (a dry run unless ``--apply``), to move an install off
+  ``approximated`` a few domains at a time. ``bin/ots domains doctor`` and the
+  domain API report the strategy in effect.
+- ``DOMAINS_DNS_TARGET_HOST`` and ``DOMAINS_DNS_TARGET_IP`` set the DNS target
+  that the domain setup pages show, for an install behind a CDN or after a
+  move off ``approximated``.
+- ``APPROXIMATED_VHOST_CLEANUP_TAKEN_OVER`` lets the
+  ``remove_orphaned_approximated_vhosts`` chore clean up vhosts for addresses
+  this install's own edge has taken over. It deletes only after DNS lookups
+  and a recent provider check confirm the takeover.
+- Certificate issuance failures appear on the domain page, with a reason and
+  a hint, and in the Colonel console. Caddy's ``ots_cert_report`` events
+  handler forwards ``cert_failed`` and ``cert_obtained`` to the new internal
+  endpoint ``POST /api/internal/acme/events``. See
+  ``etc/examples/Caddyfile-example``.
+- ``bin/acme-pebble`` and the ``acme-pebble`` CI job test certificate
+  issuance end to end against Pebble, with the endpoint mounted and with the
+  standalone runner. (!5070)
+- Mailkube email delivery: set ``EMAILER_MODE=mailkube`` and
+  ``MAILKUBE_API_KEY``.
+- ``bin/logship`` sends logs to LogTide, Papertrail, Loki/Grafana Cloud or
+  Datadog. Browser error reports and the example Caddy configuration carry
+  request IDs. (#4874)
+- New rate limits, on by default: failed full-mode sign-ins per client IP
+  (``LOGIN_SOURCE_RATE_LIMIT_*``), domain verification
+  (``DOMAIN_VERIFY_RATE_LIMIT_*``), invitations
+  (``INVITATION_CREATE_RATE_LIMIT_*``) and organization deletion
+  (``ORGANIZATION_DELETE_RATE_LIMIT_*``).
+- Contact links replace the feedback control when ``CONTACT_URL`` is set, and
+  ``GET /feedback`` redirects there on the canonical domain.
+  ``PRICING_CONTACT_URL`` sets the pricing page's "need something custom?"
+  link.
+- Auth database migration 015 adds a ``login`` column and three email
+  verification columns to ``accounts``, unused by this release (ADR-051,
+  first step). After upgrading, run ``bin/ots customers backfill-logins``
+  (a dry run; ``--confirm`` to write). ``bin/ots customers doctor`` reports
+  rows it has not reached. An earlier release refuses to start in full mode
+  against a database with 015 applied, so migrate the auth schema down with
+  this release's files before rolling back past it. (#4744)
 
 Changed
 -------
 
 - **Check** ``SMTP_AUTH`` **before upgrading.** SMTP delivery now uses the
-  configured mechanism (``plain``, ``login`` or ``cram_md5``; unset means
-  ``plain``) instead of always ``AUTH PLAIN``. ``SMTP_AUTH=login``, which
-  earlier example files shipped, now authenticates with ``AUTH LOGIN``,
-  which a PLAIN-only server refuses; an unrecognized value with SMTP
-  credentials fails delivery. If authentication fails after upgrading, set
-  ``SMTP_AUTH=plain`` or unset it. (#4889, #4890)
-
-- A mail backend that cannot be built from its configuration (no SMTP host,
-  missing provider credentials) no longer sends queued email to the
-  dead-letter queue as ``Invalid message format``. Boot logs
-  ``Mail configuration error, email cannot be sent`` and continues; workers
-  log ``Mail configuration error (provider: …)``, keep the message on
-  ``email.message.send`` and retry every 15 seconds. Held email goes out
-  once a worker starts with a working configuration, late enough that its
-  links may have expired. No DLQ alert fires for this; watch that log line
-  or the queue depth. (#4908)
-
-- Under the ``approximated`` validation strategy, the provider's virtual
-  host is created when a domain is verified, not when it is added, so an
-  unproven domain gets no certificate. Existing virtual hosts stay.
-  ``bin/ots domains create`` no longer takes ``--cert`` or ``--no-cert``;
-  run ``bin/ots domains verify`` once the TXT record is in place. (#4780,
+  configured mechanism (``plain``, ``login`` or ``cram_md5``), defaulting to
+  ``plain``. (#4889, #4890)
+- Development moved to GitLab:
+  https://gitlab.com/onetimesecret/onetimesecret. Issue and merge request
+  numbers carry over up to #4956, and GitHub is a read-only mirror. Images
+  are published under the same names and tags.
+- A v2 or v3 burn request without ``"continue": true`` now fails with 422
+  instead of answering 200 and leaving the secret intact. (#4878)
+- Secret and receipt identifiers come from the URL path only. Query, form and
+  JSON values no longer override them. (delano/otto#285, #4871, #4875)
+- ``HEAD`` on v2 and v3 read routes no longer consumes one-time secrets, and
+  ``OPTIONS`` on creation routes no longer creates them. (#4866, #4871)
+- Organization actions check the acting member's capabilities, not only the
+  plan. Missing permissions return 403 ``CapabilityRequired``, and listing
+  pending invitations needs organization-wide scope.
+  ``bin/ots migrations backfill-capabilities`` previews how existing grants
+  map to the new fields. (#3491)
+- With ``approximated`` validation, vhosts are created after verification:
+  run ``bin/ots domains verify`` after adding the TXT record.
+  ``domains create`` no longer accepts ``--cert`` or ``--no-cert``. (#4780,
   #4800)
+- Mail with invalid backend configuration stays queued for retry instead of
+  going to the dead-letter queue. (#4908)
+- Config keys are read as Strings on every load path. Two keys with the same
+  String form (``:host:`` and ``host:``) stop boot with a ``ConfigError``,
+  and a required setting missing from the loaded config raises an error that
+  names it. ``GET /api/colonel/config`` no longer returns the empty
+  ``logging`` section. (#3991)
+- ``CONTACT_URL`` defaults to empty, so the Contact link is hidden until you
+  set it. A leftover ``CONTACT_URL=/feedback`` is treated as unset and logs a
+  ``CONFIG DEPRECATION`` line. The "contact support" link in security emails
+  goes to ``CONTACT_URL``, or to ``BRAND_SUPPORT_EMAIL``.
+- The README Docker command and the simple Compose stack publish port 3000 on
+  loopback only. Use the full stack or a TLS proxy for remote access.
+- ``etc/examples/Caddyfile-example`` blocks ``/api/internal/acme`` from public
+  routing, and the ACME README recommends the standalone
+  ``apps/internal/acme/config.ru`` on loopback. If you mount the endpoint in
+  the main process, add the same block to your Caddyfile.
+- Existing Secret Activity history moves to the new storage on first access
+  and counts toward ``SECRET_ACTIVITY_MAX_EVENTS``. ``bin/ots migrate
+  migrations/2026-11-27/20261127_01_migrate_secret_activity_legacy.rb --run``
+  moves every organization at once.
+- "Remember me" sessions last 30 days, as the sign-in form says, instead of
+  14. ``SESSION_ABSOLUTE_TIMEOUT`` still caps them.
+- Sharing and password generation enforce a custom domain's saved
+  passphrase requirements.
+- Secret lifetimes are shown exactly ("1 hour, 2 seconds"), and the secret
+  form names the first passphrase rule broken.
 
-- ``HEAD`` on the one-time read routes (v2 and v3 ``secret`` and
-  ``receipt``, guest routes included) answers 405 instead of consuming the
-  secret. ``OPTIONS`` on v2 and v3 ``/secret/generate`` and
-  ``/secret/conceal`` answers 204 without running creation logic. (#4866,
-  #4871)
+Deprecated
+----------
 
-- A JSON request body no longer overrides a path identifier, such as the
-  secret or receipt key in the URL (otto 2.12). It still takes precedence
-  over query parameters. This release requires otto 2.12 and familia 2.13.
-  (#4871, #4875)
+- ``Customer#verified?`` and ``Customer#email_verified?`` are now
+  ``account_verified?`` and ``verified_by_email_link?``. The old names remain
+  as aliases. (!5009)
 
-- The v3 OpenAPI document matches what the API accepts: ``continue`` on
-  reveal and burn is a boolean or a string, burn documents ``passphrase``,
-  ``PATCH /receipt/:identifier`` documents ``memo``, and
-  ``GET /receipt/recent`` takes ``scope`` and ``domain_extid`` as query
-  parameters. (#4868, #4870)
+Removed
+-------
+
+- The end-user feedback feature: ``POST /api/v3/feedback``, the
+  ``/feedback`` page, form and modal, stored messages, the staff email and the
+  Colonel feedback lists. ``FEEDBACK_TO_EMAIL``,
+  ``VALKEY_DBS_FEEDBACK``/``REDIS_DBS_FEEDBACK``, ``WORKSPACE_FEEDBACK_URL``
+  and ``WORKSPACE_FEEDBACK_ENABLED`` have no effect and log a
+  ``CONFIG DEPRECATION`` line until removed. The optional migration
+  ``20261129_01_remove_feedback_data`` deletes stored feedback; export
+  ``feedback:instances`` first to keep the messages.
 
 Fixed
 -----
 
-- Secret creation commits the secret, its receipt and their registrations
-  in one datastore transaction; a failure returns an error, never a partial
-  pair. Receipt updates after a reveal or burn are conditional and atomic,
-  and the consumed secret is cleaned up immediately, with its ciphertext
-  removed even when that cleanup fails. Incoming secrets keep their
-  metadata from the first save. Malformed request input is answered as a
-  client error instead of a server error. (#4866, #4867, #4869, #4873,
-  #4931)
-
-- SMTP servers that accept only ``AUTH LOGIN``, such as Azure Communication
-  Services, deliver again with ``SMTP_AUTH=login``; since v0.24.0 the
-  setting was ignored. (#4889, #4890)
-
-- A customer record recreated at sign-in (an auth account with no
-  Customer) gets ``verified_by`` ``sso`` or ``legacy`` from auth state, and
-  a WARN log line, instead of being marked verified with no provenance.
-  Neither counts as mailbox proof. ``bin/ots customers doctor --all``
-  reports a recovered customer left unverified while its auth account is verified.
-  (#4892)
+- Secret creation no longer leaves a partial secret and receipt after a
+  failed write, and reveal and burn update the receipt atomically. Malformed
+  input returns a client error. (#4866, #4867, #4869, #4871, #4873)
+- Reveal notices go out for every reveal through any API version, and only
+  to verified owners. They and the expiration warning use the custom domain's
+  sender where the organization created the secret on its domain, and the
+  warning is sent in the owner's language. (!5006)
+- The expiration warning skips revealed and burned secrets, no longer misses
+  secrets queued behind ones already warned, and never goes to a blank
+  address. (!5006, !5009)
+- The frontend Sentry client honors ``SENTRY_SAMPLE_RATE`` and related
+  settings. It used to send every error event; set
+  ``SENTRY_SAMPLE_RATE=1.0`` to keep that.
+- ``FAMILIA_SAMPLE_RATE`` now applies to the database command log. (#3991)
+- V1 receipt, secret and burn responses build links on the secret's custom
+  domain when custom domains are on. (#3991)
+- Secrets created through the v1 API, and by guests on a custom domain,
+  appear in the organization's Secret Activity.
+- Email changes no longer report a reset verification while leaving the
+  account verified. (#4935)
+- Incoming secrets keep their metadata from the first save. (#4931)
+- Customer records recreated at sign-in record where their verification came
+  from. ``docs/runbooks/sso-accounts-unverified.md`` covers records that need
+  review. (#4892)
+- Organization members with invitation access can reach the invitation
+  screen, and tenant SSO settings show controls for every domain a member can
+  manage. (#3491)
+- Mailkube rate-limit cooldowns no longer hold up other mail, and an email
+  worker killed mid-send no longer blocks redelivery for an hour.
+- A domain removed or moved during verification is no longer written back,
+  and entitlement changes apply to memberships never materialized.
+- The public secret-status batch accepts at most 50 identifiers.
+- ``HEAD`` requests to Otto-routed apps return the ``GET`` route's status and
+  headers. (delano/otto#294)
+- The ACME endpoint admits Caddy over IPv6 loopback. The standalone runner
+  boots again and serves ``/api/internal/acme/ask`` and
+  ``/api/internal/acme/events``; pass ``-o 127.0.0.1 -p 12020`` to rackup.
+  (!5070)
+- The Compose quick start restricts an existing ``.env`` before adding
+  credentials, and direct Compose commands load it.
+- Secret form, dialog and menu fixes: passphrase rules shown and applied
+  consistently, banners no longer covering menus, dialogs closing the same
+  way, and the Burn link and "Remember me" hidden when turned off.
+- The receipt offers manual copying when the browser cannot copy a link.
+  (#4976)
 
 Security
 --------
 
-- **System roles and federated subscriptions require mailbox proof.**
-  SSO-asserted, payment, autoverify and legacy verification no longer count
-  as proof of the mailbox; ``verified_by`` must be ``email``,
-  ``invite_token``, ``cli_provision`` or ``colonel_admin``. That gates
-  colonel, admin and staff roles, impersonation and applying a deferred
-  federated subscription. SSO JIT accounts, and unverified accounts where
-  email verification is on, defer the subscription until the address is
-  verified; in simple mode the emailed verification link applies it, but
-  only a link sent after the upgrade. A link sent before it verifies the
-  account and applies nothing; such an account needs
-  ``bin/ots customers verify EMAIL``. Microsoft Entra's
-  ``xms_edov: false`` withholds verification, and ``xms_edov: true`` is
-  domain-owner verification only, never mailbox proof. **Before
-  deploying,** run ``bin/ots customers doctor --all``: a colonel, admin or
-  staff account without mailbox proof loses the role until
-  ``bin/ots customers verify EMAIL`` or Colonel verifies it. Export
-  ``AUTHENTICATION_MODE`` in every process that runs billing or customer
-  repair; without it a subscription stays pending and
-  ``customers doctor --repair`` refuses. The full-stack compose file now
-  sets it for ``worker-email`` and ``scheduler``. (#4735, #4754, #4914)
-
-- **Tenant SSO creates accounts only in proven email domains.** A custom
-  domain's identity provider creates an account only for an address in a
-  domain the organization has proven: the custom domain, a name below it,
-  or another of its custom domains, verified by a Colonel override or,
-  under ``approximated`` and ``caddy_on_demand``, by a recorded TXT check.
-  Before, a tenant identity provider could create an account for any
-  unclaimed address. People already signed in through a tenant keep
-  signing in; those outside proven domains are logged as
-  ``omniauth_tenant_email_domain_unverified`` and listed by
-  ``bin/ots sso audit-email-domains DOMAIN``. **After upgrading:** on
-  ``passthrough`` installs (the default) with tenant SSO, override each
-  tenant domain's verification in Colonel; on TXT-strategy installs, run
-  ``bin/ots domains verify --all``. Until then, new people are refused with
-  ``domain_not_allowed``. Tenants whose people use another email domain add
-  it as a custom domain and prove it the same way. See
-  ``docs/authentication/per-domain-sso.md``, "Passthrough installs".
-  (#4734, #4755)
-
-- ``verified_by`` tags are validated against
-  ``Onetime::Customer::VERIFIED_BY_VALUES``; an unknown tag raises before
-  any write. (#4892)
-
-- Updated dependencies for published advisories:
-
-  - ``rack`` 3.2.8: GHSA-5v64-555j-wjxm (High), GHSA-2j8w-xcrc-x985,
-    GHSA-wvg4-6p58-3gh3, GHSA-p8x9-v4hv-2w4g. (#4883)
-  - ``activesupport`` and ``activemodel`` 8.1.4.1: GHSA-8474-xrp6-wh69
-    (High), GHSA-2w9f-fxwj-w2qf; both arrive through
-    ``omniauth_openid_connect``. (#4915)
-  - ``resolv`` 0.7.2: CVE-2026-80212 (CVSS 7.5), CVE-2026-80213. Ruby
-    3.4.10 bundles 0.7.1, which bundler-audit does not check. (#4910)
-  - ``dompurify`` 3.4.17: GHSA-cg2g-xh64-v4q7 (Critical),
-    GHSA-mrv2-3pqr-j5jr (High), GHSA-c6gr-qvv4-5v3f. (#4853)
-  - ``omniauth`` 2.2.0: GHSA-m27g-v28p-f9fx (CVE-2026-63183), forged
-    request hosts in callback URLs. The new ``allowed_hosts`` guard stays
-    inactive here because ``OmniAuth.config.full_host`` is already set.
-    (#4941)
-  - ``zod`` 4.6.6: GHSA-mrhx-c7xc-m3w5 (High). (#4854, #4887)
-  - ``vue-i18n`` and ``@intlify/core`` 11.4.14: GHSA-83rm-6c8r-g728 (High),
-    GHSA-8rc2-428q-7ww3. (#4884, #4885)
-  - ``sqlite3`` 2.10.2: GHSA-4fqr-96q8-xrfx. (#4886)
-  - ``nokogiri`` 1.19.7 and ``loofah`` 2.25.3: GHSA-4p39-36wj-23h4,
-    GHSA-v995-44v6-5fqm, GHSA-3w22-6jfg-527w, GHSA-345x-3rq2-jfrm,
-    GHSA-h6v6-rg66-fqj4, GHSA-m3x9-938q-5767, GHSA-mf2j-8f84-cc9q,
-    GHSA-jcff-cj73-4w4f, GHSA-p9wj-w8xq-vjx6. (#4895)
-  - ``sanitize`` 7.0.1: GHSA-wgw9-qhqg-8hv5. (#4874)
+- **Check** ``STRIPE_WEBHOOK_SIGNING_SECRET`` **before upgrading.** Billing
+  webhooks refuse a blank or placeholder signing secret, which let a forged
+  event through, and a deployment with a real ``STRIPE_API_KEY`` and no
+  signing secret refuses to boot. Set it to the endpoint's ``whsec_``
+  value.
+- **Check your proxies before upgrading.** otto 2.13 reads the client IP
+  from ``X-Forwarded-For`` from the right, so a client can no longer steer
+  rate limits, bans and the admin gate with a forged header. Every proxy in
+  front of the app must be trusted: list a CDN or load balancer with a public
+  address in ``TRUSTED_PROXY_CIDRS``. Where clients have private addresses,
+  the edge must overwrite the header. A request with no client IP is denied
+  by the admin gate and shares one ``no-client-ip`` rate-limit bucket. See
+  ``docs/deployment/trusted-proxies.md``. (delano/otto#292)
+- **Check** ``FEDERATION_SECRET`` **before upgrading.** Billing federation
+  now matches a workspace by its sole active owner's verified account email,
+  and no stored hash matches. Follow "Roll out verified-mailbox federation"
+  in ``docs/development/data-migrations.md`` in every region. Its backfill
+  moves federated workspaces that cannot be matched to the free plan, and
+  does not restore them. (!5017)
+- **Plan tenant SSO domain proof before upgrading.** New tenant SSO accounts
+  require a proven email domain. See
+  ``docs/authentication/per-domain-sso.md``. (#4734, #4755)
+- System roles require mailbox proof, and SSO-created, invited and unverified
+  accounts don't count until verified. Federated subscriptions wait for
+  verification. See ``docs/authentication/per-install-sso.md``. (#4735,
+  #4754, #4914)
+- The OpenID Connect provider asserts ``email_verified: true`` only for
+  accounts with mailbox proof, and no longer takes claim values from the
+  ``claims`` request parameter. ``bin/ots customers verify`` gives an
+  account mailbox proof; for an invited account, run ``unverify`` first.
+  (#4735)
+- A full-mode sign-up for a registered address gets the same response as a
+  new one and changes nothing. The server log event
+  ``registration_blocked_redis_conflict`` is now
+  ``registration_duplicate_customer_record``.
+  ``bin/ots customers diagnose EXTERNAL_ID``, run with
+  ``AUTHENTICATION_MODE=full``, names the cause.
+- ``Referrer-Policy`` is ``strict-origin`` on every response and document.
+  Secret paths never leave in a ``Referer``, and SSO sign-in no longer fails
+  with 403. (#4542)
+- The README Docker quick start no longer publishes Redis without a password.
+  Installs made from the old recipe should restart Redis with
+  ``--requirepass`` and without ``-p 6379:6379``, and treat data held while
+  the port was open as possibly read.
+- V1 ``HEAD`` on receipt routes returns 405, so a link preview cannot use up
+  the creator's one view. (#4871)
+- The internal ACME permission endpoint answers only a direct call from the
+  local Caddy, with no forwarding header. ``/health`` refuses forwarded
+  requests from untrusted proxies.
+- Rotating ``SECRET`` retires bearer tokens signed with the old key, and
+  encrypted writes stop when the stored key verifier differs from the running
+  ``SECRET``. No PASETO key is derived from a ``SECRET`` under 32 characters.
+- Passwordless passkey sign-in requires user verification, passkey
+  re-authentication checks the origin exactly, and an expired MFA challenge
+  ends the session.
+- Logs redact reset keys, invitation tokens, SSO link handles and
+  email-change tokens. The Colonel DLQ view hides auth mail bodies. Support
+  bundles drop log excerpts and are readable only by their creator.
+- Upgraded rodauth to 2.50.0 (GHSA-26qw-xq5q-hv9w, MFA code replay), puma to
+  7.2.2 (puma 6 is no longer allowed), sanitize to 7.0.2, webauthn to 3.4.5
+  and oauth2 to 2.1.0. An SSO provider whose token endpoint redirects to
+  another scheme or port now fails with ``cross_origin_redirect_blocked``.
+  Passkey prompts opened before the upgrade need a fresh sign-in
+  (GHSA-jv3v-q542-9c26).
+- Updated Ruby and browser dependencies with published advisories, including
+  Rack, Active Support, Nokogiri, Loofah, OmniAuth, DOMPurify, Zod and
+  Vue I18n. (#4853, #4854, #4874, #4883–#4887, #4895, #4910, #4915, #4941)
 
 Documentation
 -------------
 
-- The SSO-accounts-unverified runbook explains that records with a
-  ``verification_hold`` are reported by the customers doctor but never
-  auto-repaired. (#4892)
+- ``docs/runbooks/sso-accounts-unverified.md`` covers verification holds that
+  customer diagnostics report but don't repair. (#4892)
+- The Caddy examples use ``permission http <url>`` instead of the deprecated
+  ``ask <url>``.
+- Plaintext Redis transport is recorded as an accepted risk
+  (RISK-2026-08-14-L07). Use ``rediss://`` with ``REDIS_REQUIRE_TLS=true``
+  for a remote Redis.
 
 AI Assistance
 -------------
 
-- Claude, per the commit trailers: API request handling and receipt
-  persistence, PASETO bearer tokens, mailbox-proof gating, tenant SSO email
-  domains, ``SMTP_AUTH``, mail configuration errors, virtual hosts on
-  verification, login-recovery provenance and the dependency advisory
-  updates. Claude also condensed these notes from the fragments.
+- Claude and Codex helped implement, test and review much of this release,
+  including the capability checks, sharing controls, feedback removal,
+  notification fixes, Mailkube cooldowns and the security fixes, and helped
+  prepare these notes. The contributing commits record the details.
+
+`Contribution records <https://gitlab.com/onetimesecret/onetimesecret/-/compare/v0.26.21...v0.27.0>`__.
+
+.. _changelog-0.26.21:
+
+0.26.21 — 2026-11-23
+====================
+
+Fixed
+-----
+
+- Organization owners can open the selected organization's billing portal.
+  (!4998)
+- Organization members no longer see the owner-only Invoices tab. (!4998)
+
+Security
+--------
+
+- Updated Ruby dependencies: ``rack`` 3.2.8 for GHSA-5v64-555j-wjxm, and
+  Loofah, Nokogiri, Puma, Sanitize, rack-protection, OmniAuth and the
+  Rodauth fork, among others. (!4998)
+
+AI Assistance
+-------------
+
+- AI assistance helped review security updates and billing paths.
+
+`Contribution records <https://github.com/onetimesecret/onetimesecret/compare/v0.26.20...v0.26.21>`__.
+
+.. _changelog-0.26.20:
+
+0.26.20 — 2026-11-22
+====================
+
+Security
+--------
+
+- Updated the bundled Ruby runtime to 3.4.13 for
+  `GHSA-34m4-m9fh-gqp5 <https://github.com/ruby/ruby/security/advisories/GHSA-34m4-m9fh-gqp5>`__.
+  Source installations should install Ruby 3.4.13 before setup. (!4990)
+
+AI Assistance
+-------------
+
+- Codex assisted with updating and validating the Ruby pins and preparing
+  the release.
 
 `Contribution records <https://github.com/onetimesecret/onetimesecret/compare/v0.26.19...v0.26.20>`__.
 

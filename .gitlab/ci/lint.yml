@@ -1,9 +1,19 @@
 # .gitlab/ci/lint.yml
 #
-# The jobs of .github/workflows/static-analysis.yml, on GitLab. They need no
-# services and run on small hosted runners. The GitHub workflow keeps running
-# on mirrored pushes to main until GitLab's runs have matched it (plan Phase 2,
-# docs/planning/2026-1110-gitlab-ci-migration-plan.md).
+# Linters, guards, audits and the tests of the repository's tooling
+# (docs/planning/2026-1110-gitlab-ci-migration-plan.md, §4.2). They need no
+# services and run on small hosted runners.
+#
+#   shell-tests, shell-lint, logship, bundler-audit
+#                    the four jobs of .github/workflows/static-analysis.yml
+#   datacheck        the tools/datacheck suite (GitLab only)
+#   compose-quick-start
+#                    the documented Docker quick starts
+#   hygiene          GitHub's hygiene job (ci.yml)
+#   drift-guards     .github/workflows/drift-guards.yml, without its macOS
+#                    job, and .github/workflows/docs-command-drift.yml
+#   config-validate  the two steps of .github/workflows/validate-config.yml
+#                    that no other job runs
 #
 # Images are referenced by digest literals: GitLab advises against image
 # references built from variables. Debian trixie is required for jq 1.7, which
@@ -15,6 +25,8 @@
   tags: [saas-linux-small-amd64]
   needs: []
   timeout: 10m
+  rules:
+    - !reference [.rules, unscheduled]
 
 # bin/testsuite run: the offline shell suites under tools/testsuite/, which pin
 # the GitHub workflow wiring and execute the scripts CI calls.
@@ -26,13 +38,45 @@ shell-tests:
   script:
     - bash bin/testsuite run
 
+compose-quick-start:
+  extends: .lint-python
+  variables:
+    COMPOSE_VERSION: 'v5.7.0'
+    COMPOSE_SHA256: '7758048ad38e580f22559603312874fec8bb638d021a9e64182385fc17cc12a2'
+  rules:
+    - !reference [.rules, not-weekly]
+    - !reference [.rules, not-nightly]
+    - changes:
+        - README.md
+        - .env.example
+        - docker/README.md
+        - docker-compose.yml
+        - docker/compose/**/*
+        - .gitlab/ci/lint.yml
+        - bin/testsuite-installer
+        - tools/testsuite-installer/check-compose-quick-start.sh
+        - tools/testsuite-installer/testsuite-installer.sh
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq --no-install-recommends acl ca-certificates curl docker-cli openssl
+    - |
+      plugin=/usr/local/lib/docker/cli-plugins/docker-compose
+      install -d "$(dirname "$plugin")"
+      curl -fsSL "https://github.com/docker/compose/releases/download/${COMPOSE_VERSION}/docker-compose-linux-x86_64" -o "$plugin"
+      printf '%s  %s\n' "$COMPOSE_SHA256" "$plugin" | sha256sum -c -
+      chmod 0755 "$plugin"
+  script:
+    # The README permission checks exercise a regular user. Compose config runs offline.
+    - setpriv --reuid=nobody --regid=nogroup --clear-groups --reset-env bin/testsuite-installer check-compose-quick-start
+
 # shellcheck over every tracked shell script and actionlint over the GitHub
-# workflows, against the recorded baselines in .github/lint-baseline/.
+# workflows, against the recorded baselines in .github/lint-baseline/
+# (bin/lint shell, tools/lint/README.md).
 shell-lint:
   extends: .lint-python
   script:
-    - scripts/install-shell-lint-tools.sh /usr/local/bin
-    - bash scripts/check-shell-lint.sh
+    - bin/lint install-shell-tools /usr/local/bin
+    - bin/lint shell
 
 # The log shipper's tests on the oldest and newest supported Python. uv
 # provides 3.11; the image provides 3.14.
@@ -50,17 +94,157 @@ logship:
     - bin/logship --help
     - bin/testsuite logship -q
 
-bundler-audit:
+# The Ruby jobs share one image literal, so the .ruby-version guard
+# (bin/lint version-pins reads the first `image: ruby:` here) covers both.
+.lint-ruby:
   stage: lint
-  image: ruby:3.4.10-trixie@sha256:ce3b7a999d9e430e59e1a12456c631fbea3dd18948c89cf8a913c3566c77b2ae
+  image: ruby:3.4.13-trixie@sha256:2cfc090f052933db5abcde345187115dde23f3a44f9620a0e7482cb33ecd9834
   tags: [saas-linux-small-amd64]
   needs: []
   timeout: 10m
+
+bundler-audit:
+  extends: .lint-ruby
+  rules:
+    - !reference [.rules, unscheduled]
   variables:
     # Same as static-analysis.yml; tools/testsuite/gitlab-lint-pins-test.sh
     # fails when the two differ.
     BUNDLER_AUDIT_VERSION: '0.9.3'
   before_script:
     - gem install bundler-audit -v "${BUNDLER_AUDIT_VERSION}" --no-document
+  # tools/datacheck/ locks its own gems (ADR-042), apart from the root
+  # bundle. Both lockfiles are checked even when the first check fails, so a
+  # root advisory cannot hide one in the package.
   script:
-    - bundle-audit check --update
+    - status=0
+    - bundle-audit check --update || status=$?
+    - bundle-audit check tools/datacheck || status=$?
+    - exit "$status"
+
+# The Redis integrity checks' suite (tools/datacheck/) through its scrubbed
+# runner. The suite starts its own redis-server on loopback, so the job
+# installs one.
+datacheck:
+  extends: .lint-ruby
+  rules:
+    - !reference [.rules, not-weekly]
+    - !reference [.rules, not-nightly]
+    - changes:
+        - bin/datacheck
+        - bin/testsuite
+        - tools/datacheck/**/*
+        - tools/testsuite/testsuite.sh
+        - .gitlab/ci/lint.yml
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq --no-install-recommends redis-server
+  script:
+    - bin/datacheck --help
+    - bin/testsuite datacheck
+
+# The pre-commit hooks that no other job runs (whitespace, end of file,
+# merge-conflict markers, private keys, large files, ADR references), over
+# the files the merge request changes: GitHub's hygiene job. bin/ci hygiene
+# has the command and the hooks it skips (tools/ci/hygiene.sh). It reads the
+# merge request's base and head commits, so the job exists only in merge
+# request pipelines and clones the full history.
+#
+# pre-commit is pinned here; GitHub runs whichever release `pipx run` finds.
+# Ruby is for the ADR reference hook (bin/lint adr), which GitHub runs
+# with the Ruby its runner image ships. The hook environments are built in
+# each job: a cache of them would be shared between merge requests.
+hygiene:
+  extends: .lint-python
+  rules:
+    - !reference [.rules, merge-requests]
+  variables:
+    GIT_DEPTH: '0'
+    PRE_COMMIT_VERSION: '4.7.0'
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq --no-install-recommends ruby
+    - python -m pip install --disable-pip-version-check --root-user-action=ignore "pre-commit==${PRE_COMMIT_VERSION}"
+  script:
+    - bin/ci hygiene
+
+# The drift guards of .github/workflows/drift-guards.yml, in its order, and
+# the documented-command check of docs-command-drift.yml as the last step.
+# No path selects this job: nearly any change can introduce an environment
+# variable or move a documented command. GitHub selects the documented-command
+# check by path; here it runs with the others in every merge request.
+#
+#   bin/lint version-pins    image tags and toolchain pins match .ruby-version
+#                            and .node-version
+#   bin/envref coverage      every environment variable the code reads is in
+#                            .env.reference
+#   bin/lint ci-secrets      every secret a GitHub workflow reads is named in
+#                            that workflow's header. It reads the workflows
+#                            that remain under .github/workflows/.
+#   the envref tests         tools/envref/tests
+#   bin/envref check         new keys in .env.reference and etc/defaults/
+#                            carry a "# Since" marker, and markers on the
+#                            base branch are unchanged
+#   check-docs-commands      the commands the contributor docs name exist
+#
+# bin/envref check compares against the merge-base with the merge request's
+# target branch and reads the release tags from GitHub, which receives every
+# tag through the mirror. Both need history, so the clone is full. With
+# CONFIG_VERSION_REQUIRE_BASE the check fails when it has no base or no
+# answer from GitHub, where it would otherwise check syntax only. Its
+# variables are set on that one command, as on GitHub, so the envref tests
+# before it do not see them. Outside a merge request the target branch is
+# empty, `origin/` is no ref, and the check falls back to origin/develop, as
+# a dispatched run does on GitHub.
+#
+# `git config` and not `git remote add`: it gives the same remote and does
+# not fail in a build directory that already has it.
+#
+# Node is for check-docs-commands, which reads package.json with `node -e`;
+# GitHub uses the Node its runner image ships.
+drift-guards:
+  extends: .lint-python
+  rules:
+    - !reference [.rules, merge-requests-and-manual]
+  variables:
+    GIT_DEPTH: '0'
+    # The uv of drift-guards.yml, which envref's lockfile is used with
+    # there; the logship job has another (gitlab-static-checks-jobs-test.sh).
+    ENVREF_UV_VERSION: '0.8.17'
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq --no-install-recommends nodejs
+    - python -m pip install --disable-pip-version-check --root-user-action=ignore "uv==${ENVREF_UV_VERSION}"
+    - git config remote.envref-release.url https://github.com/onetimesecret/onetimesecret.git
+  script:
+    - bin/lint version-pins
+    - bin/envref coverage
+    - bin/lint ci-secrets
+    - uv run --locked --project tools/envref python -m unittest discover -s tools/envref/tests
+    - CONFIG_VERSION_REQUIRE_BASE=1 CONFIG_VERSION_RELEASE_REMOTE=envref-release CONFIG_VERSION_BASE_REF="origin/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}" ./bin/envref check
+    - bin/testsuite-installer check-docs-commands
+
+# etc/defaults/config.defaults.yaml against the JSON Schema generated from
+# the Zod sources: the two steps of .github/workflows/validate-config.yml
+# that no other job runs. The three guards before them in that workflow are
+# in drift-guards. The workflow runs on dispatch only; this job is selected
+# by the paths its steps read (the config-validate list in rules.yml).
+#
+# bin/ots loads the bundle, so the job installs it, frozen; the workflow's
+# installs are not frozen. bin/ci config-validate is `bin/ots config
+# validate` without the Ruby image's Bundler variables (tools/ci/README.md).
+config-validate:
+  extends: .ruby-job
+  stage: lint
+  tags: [saas-linux-small-amd64]
+  needs: []
+  # The workflow sets no limit. A cold bundle install is the longest step.
+  timeout: 15m
+  rules:
+    - !reference [.rules, config-validate]
+  before_script:
+    - bin/ci toolchain
+    - bin/ci prepare bundle pnpm
+  script:
+    - pnpm run schemas:json:generate
+    - bin/ci config-validate

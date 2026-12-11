@@ -1,0 +1,165 @@
+# .gitlab/ci/frontend.yml
+#
+# The frontend build, the TypeScript checks and the locale checks
+# (docs/planning/2026-1110-gitlab-ci-migration-plan.md, §4.2). None of these
+# jobs needs the test services or a Docker daemon.
+#
+#   frontend-build         GitHub's build-assets (ci.yml)
+#   typescript-lint        GitHub's typescript-lint (ci.yml)
+#   i18n-validate          GitHub's i18n-validate (ci.yml)
+#   validate-register      .github/workflows/validate-register.yml
+#   resolved-derive-gate   .github/workflows/resolved-derive-gate.yml
+#
+# The TypeScript unit tests are the typescript-pilot job in .gitlab-ci.yml,
+# which takes the same rule set as typescript-lint.
+
+# The frontend build (plan §4.6): one job per pipeline, whose
+# public/web/dist/ the Ruby lanes take as an artifact. GitHub's build-assets
+# job, with the same two steps.
+#
+# It runs whenever a job that needs it does, so its rules are the rule sets
+# of the lane jobs and of the browser suites (.gitlab/ci/e2e.yml) together.
+# A job that needs it, selected in a pipeline that has no frontend-build,
+# would make GitLab refuse to create the pipeline.
+frontend-build:
+  extends: .ruby-job
+  stage: build
+  needs: []
+  timeout: 15m
+  # No gems are installed here, so the bundle cache is not restored.
+  cache: []
+  rules:
+    - !reference [.rules, ruby-lanes]
+    - !reference [.rules, auth-lanes]
+    - !reference [.rules, nightly-lanes]
+    - !reference [.rules, auth-suites]
+    - !reference [.rules, visual-regression]
+  script:
+    - bin/ci toolchain
+    - bin/ci prepare pnpm
+    # The branding generator's unit tests, then the committed favicon and
+    # icon text assets must match tools/branding/src/favicons/mark.mjs
+    # (docs/product/branding-favicon.md). Node built-ins only, no install.
+    - bin/branding test
+    - bin/branding check
+    - pnpm run build
+  artifacts:
+    expire_in: 1 day
+    paths:
+      - public/web/dist/
+
+# `pnpm type-check`, `pnpm lint` and `bin/openapi test`, the three steps of
+# GitHub's typescript-lint job. It needs Node and the node modules: no gems, no
+# services. The Ruby
+# image is here because bin/ci toolchain installs Node into it, as in
+# frontend-build.
+typescript-lint:
+  extends: .ruby-job
+  stage: lint
+  tags: [saas-linux-small-amd64]
+  needs: []
+  # GitHub's job has 10 minutes. This one also installs its toolchain, on a
+  # runner with half the cores.
+  timeout: 15m
+  # No gems are installed here, so the bundle cache is not restored.
+  cache: []
+  rules:
+    - !reference [.rules, typescript-checks]
+  before_script:
+    - bin/ci toolchain
+    - bin/ci prepare pnpm
+  script:
+    - pnpm type-check
+    - pnpm lint
+    - bin/openapi test
+
+# The locale checks of GitHub's i18n-validate job, in its order. The variable
+# audit reports and never fails the job (bin/ci i18n-audit). The other two
+# fail it: every English source key's content_hash matches its text, and the
+# tests of the locale tooling pass. Python only, on the image of the lint
+# jobs (.lint-python is in lint.yml). bin/locale starts tools/locale through
+# uv, so the job installs the uv that ci.yml installs.
+i18n-validate:
+  extends: .lint-python
+  rules:
+    - !reference [.rules, typescript-checks]
+  variables:
+    # Same as the uv install in ci.yml's i18n-validate job
+    # (gitlab-static-checks-jobs-test.sh).
+    LOCALE_UV_VERSION: '0.9.7'
+  before_script:
+    - python -m pip install --disable-pip-version-check --root-user-action=ignore "uv==${LOCALE_UV_VERSION}"
+  script:
+    - bin/ci i18n-audit
+    - bin/locale validate hashes
+    - uv run --locked --project tools/locale python -m unittest discover -s tools/locale/tests -v
+
+# The register gates (plan §4.10). Both derive the resolved register of every
+# governed locale from onetimesecret/translation-rules, which is what the
+# derive action of that repository does for the two GitHub workflows.
+# bin/ci register-gate has the steps (tools/ci/register-gate.sh).
+#
+# Two pins, as in the workflows. TRANSLATION_RULES_REF is the release whose
+# rules and resolver the gates run: the value of the same name in both
+# workflows. TRANSLATION_RULES_COMMIT is the commit that release is: the
+# digest on the workflows' `uses:` line. The command checks out the ref and
+# fails unless HEAD is that commit, so a tag that moved, or one pin raised
+# without the other, stops the job before any code from the clone runs.
+# tools/testsuite/gitlab-static-checks-jobs-test.sh fails when a pin here
+# differs from the workflows.
+#
+# A project CI/CD variable of either name replaces the value here, which is
+# the workflows' repository variable. Their `rules_ref` dispatch input has no
+# equivalent.
+#
+# Python 3.11 and the three packages are what the derive action installs
+# (.github/actions/derive/action.yml at the pinned commit). uv is for the
+# scan's register coverage report (bin/locale governance register-coverage),
+# the uv validate-register.yml installs.
+.register-gate:
+  stage: lint
+  image: python:3.11.17-trixie@sha256:8f6593e62e991b818dc28750c0c67c340046a70ab5cf79df52116005ec9cbf56
+  tags: [saas-linux-small-amd64]
+  needs: []
+  timeout: 10m
+  variables:
+    TRANSLATION_RULES_REF: v0.1.1
+    TRANSLATION_RULES_COMMIT: 658c4109b629ffb7d1926a7c8c00e2c08076228a
+    LOCALE_UV_VERSION: '0.9.7'
+  before_script:
+    - python -m pip install --disable-pip-version-check --root-user-action=ignore 'jsonschema>=4.21,<5' 'referencing>=0.32,<1' 'pyyaml>=6,<7'
+    - python -m pip install --disable-pip-version-check --root-user-action=ignore "uv==${LOCALE_UV_VERSION}"
+
+# Shipped locale content against each locale's resolved register: a forbidden
+# register token fails the job. The authority's own lint is off here, as in
+# the workflow, so only content can fail it.
+#
+# The scan covers every governed locale in the weekly pipeline, on a push to
+# main or develop, and in tag and manual pipelines, where rules:changes is
+# always true (the workflow has no tag run). The nightly pipeline does not
+# run it, as no nightly workflow does. In
+# a merge request it covers the locales whose content the merge request
+# changes, and every locale when the merge request changes this file or the
+# command, where the pins and the scan are defined (the workflow does the
+# same for a change to its own file). The scan reads the merge request's
+# diff, so the clone has full history.
+validate-register:
+  extends: .register-gate
+  rules:
+    - !reference [.rules, weekly]
+    - !reference [.rules, validate-register]
+  variables:
+    GIT_DEPTH: '0'
+  script:
+    - bin/ci register-gate derive json
+    - bin/ci register-gate scan
+
+# The derive itself, with the authority's lint on: it fails when the pinned
+# translation-rules release does not resolve and lint clean. It has no weekly
+# run, as on GitHub.
+resolved-derive-gate:
+  extends: .register-gate
+  rules:
+    - !reference [.rules, resolved-derive-gate]
+  script:
+    - bin/ci register-gate derive md,json --lint

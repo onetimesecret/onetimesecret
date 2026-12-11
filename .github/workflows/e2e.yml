@@ -126,6 +126,8 @@ jobs:
               - 'bin/**'
               - 'migrations/**'
               - 'tools/setup/**'
+              # The image build compiles the locales with it (Dockerfile).
+              - 'tools/locale/src/**'
               - 'locales/**'
               - 'src/**'
               - 'public/**'

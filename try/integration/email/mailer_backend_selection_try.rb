@@ -174,6 +174,26 @@ config = Onetime::Mail::Mailer.send(:build_provider_config, 'sendgrid')
 config.key?('api_key')
 #=> true
 
+## build_provider_config for mailkube includes api_key key (string keys per interface convention)
+saved_mk_key = ENV['MAILKUBE_API_KEY']
+begin
+  ENV['MAILKUBE_API_KEY'] = 'mk_test-key'
+  config = Onetime::Mail::Mailer.send(:build_provider_config, 'mailkube')
+ensure
+  saved_mk_key.nil? ? ENV.delete('MAILKUBE_API_KEY') : (ENV['MAILKUBE_API_KEY'] = saved_mk_key)
+end
+config.key?('api_key')
+#=> true
+
+## build_provider_config for mailkube without an api_key returns an empty hash
+saved_mk_key = ENV.delete('MAILKUBE_API_KEY')
+begin
+  Onetime::Mail::Mailer.send(:build_provider_config, 'mailkube')
+ensure
+  ENV['MAILKUBE_API_KEY'] = saved_mk_key if saved_mk_key
+end
+#=> {}
+
 ## build_provider_config for smtp2go without an api_key signals no-credentials
 ## with an empty hash (subdomain/base_url defaults must not survive, or the
 ## DomainValidationWorker/check_essentials! empty-guards can never trigger)

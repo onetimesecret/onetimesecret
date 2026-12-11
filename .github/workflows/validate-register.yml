@@ -37,7 +37,7 @@
 # exit 0 — visually identical to a full clean scan. Today de (informal/du, while
 # its sibling de_AT has 10 tokens) and ar are in that state, so neither got any
 # automated register enforcement. Each locale is therefore preceded by
-# locales/scripts/register-coverage.py, which emits a ::warning:: naming the
+# `bin/locale governance register-coverage`, which emits a ::warning:: naming the
 # gap. It is advisory: an empty list is sometimes the CORRECT authoring answer
 # (ar's dialect markers are substrings of valid MSA words), so the remedy is
 # upstream in translation-rules, not a red build here.
@@ -183,6 +183,12 @@ jobs:
           fi
           echo "validate-register: derived resolved registers at translation-rules ${REF} → ${GOT}"
 
+      # The register coverage report below runs through bin/locale, which
+      # starts tools/locale with uv (ADR-042). The derive action set up the
+      # Python this installs into; the version is ci.yml's.
+      - name: Install uv
+        run: python -m pip install --disable-pip-version-check 'uv==0.9.7'
+
       - name: Lint shipped content against each locale's resolved register
         env:
           EMIT_DIR: ${{ steps.derive.outputs.emit-dir }}
@@ -248,7 +254,7 @@ jobs:
             # are correct (ar's dialect markers are substrings of valid MSA
             # words and cannot be tokenized). Making it blocking is a deliberate
             # burndown decision — pass --fail-on-empty when that day comes.
-            python3 locales/scripts/register-coverage.py \
+            bin/locale governance register-coverage \
               --resolved "$model" --format github || true
             # lint_content.py is pure stdlib (no pip install): reads the resolved
             # register from <model>, scans rendered content strings, emits GitHub

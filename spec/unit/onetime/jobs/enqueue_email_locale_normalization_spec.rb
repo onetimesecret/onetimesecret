@@ -28,7 +28,6 @@ require 'auth/operations/disable_mfa'
 # Handlers self-register with ProcessWebhookEvent when their class body loads.
 require 'billing/operations/process_webhook_event'
 require 'billing/operations/webhook_handlers/subscription_updated'
-require 'v3/logic/feedback'
 
 RSpec.describe 'Email enqueue locale normalization (#3812)' do
   def capture_enqueued_payloads
@@ -128,41 +127,6 @@ RSpec.describe 'Email enqueue locale normalization (#3812)' do
     it 'carries a set owner locale through to the payload' do
       owner = double('Customer', email: 'owner@example.com', locale: 'fr')
       expect(enqueued_subscription_changed_locale(owner)).to eq('fr')
-    end
-  end
-
-  describe 'V3::Logic::ReceiveFeedback#send_feedback' do
-    # Here `locale` comes from Logic::Base (request context / params), so a
-    # blank request locale ("") is the failure mode rather than a record load.
-    def enqueued_feedback_locale(request_locale)
-      captured = capture_enqueued_payloads
-      customer = double('Customer', anonymous?: false, email: 'user@example.com', extid: 'ur_user_extid', organization_instances: [])
-
-      logic = V3::Logic::ReceiveFeedback.allocate
-      logic.instance_variable_set(:@cust, customer)
-      logic.instance_variable_set(:@tz, 'UTC')
-      logic.instance_variable_set(:@version, '1.0.0')
-      logic.instance_variable_set(:@display_domain, 'onetime.example')
-      logic.instance_variable_set(:@domain_strategy, :canonical)
-      logic.instance_variable_set(:@locale, request_locale)
-
-      logic.send(:send_feedback, 'admin@example.com', customer, 'hello world')
-
-      expect(captured.size).to eq(1),
-        "Expected exactly one :feedback_email, got #{captured.size}"
-      captured.first[:locale]
-    end
-
-    it 'falls back to the default locale when the request locale is blank' do
-      expect(enqueued_feedback_locale('')).to eq(OT.default_locale)
-    end
-
-    it 'falls back to the default locale when the request locale is whitespace-only' do
-      expect(enqueued_feedback_locale('   ')).to eq(OT.default_locale)
-    end
-
-    it 'carries a set request locale through to the payload' do
-      expect(enqueued_feedback_locale('fr')).to eq('fr')
     end
   end
 end

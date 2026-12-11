@@ -222,4 +222,37 @@ RSpec.describe Rack::DetectHost do
       expect(env).not_to have_key(described_class.userinfo_carriers_field_name)
     end
   end
+
+  describe 'an RFC 7239 host= that cannot be read' do
+    def forwarded(value)
+      detect(nil, 'HTTP_FORWARDED' => value)
+    end
+
+    {
+      'a header Rack rejects' => 'host=tenant.example.com;=x',
+      'a value that is no domain name' => 'for=192.0.2.1;host="tenant .example.com"',
+      'an IP literal' => 'host=192.0.2.7',
+    }.each do |name, value|
+      it "flags #{name} as unreadable and publishes no host" do
+        env = forwarded(value)
+
+        expect(env[described_class.rfc7239_unreadable_field_name]).to be(true)
+        expect(env[described_class.rfc7239_host_field_name]).to be_nil
+        expect(env[described_class.result_field_name]).to eq('origin.example.com')
+      end
+    end
+
+    it 'does not flag a readable host=' do
+      env = forwarded('for=192.0.2.1;host="tenant.example.com"')
+
+      expect(env[described_class.rfc7239_host_field_name]).to eq('tenant.example.com')
+      expect(env).not_to have_key(described_class.rfc7239_unreadable_field_name)
+    end
+
+    it 'does not flag a Forwarded header that names no host' do
+      env = forwarded('for=192.0.2.1;proto=https')
+
+      expect(env).not_to have_key(described_class.rfc7239_unreadable_field_name)
+    end
+  end
 end

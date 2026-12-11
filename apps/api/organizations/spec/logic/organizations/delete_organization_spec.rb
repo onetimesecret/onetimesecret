@@ -34,7 +34,7 @@ RSpec.describe OrganizationAPI::Logic::Organizations::DeleteOrganization do
       extid: 'ext-cust-123',
       email: 'owner@example.com',
       anonymous?: false,
-      verified?: true, mailbox_verified?: true,
+      account_verified?: true, mailbox_verified?: true,
       role: 'customer',
     )
   end
@@ -49,7 +49,7 @@ RSpec.describe OrganizationAPI::Logic::Organizations::DeleteOrganization do
   end
 
   let(:membership) do
-    instance_double(Onetime::OrganizationMembership, active?: true, can?: true)
+    instance_double(Onetime::OrganizationMembership, active?: true, has_capability?: true, domain_scoped?: false)
   end
 
   let(:strategy_result) do
@@ -138,12 +138,44 @@ RSpec.describe OrganizationAPI::Logic::Organizations::DeleteOrganization do
       expect { logic.raise_concerns }.to raise_error(Onetime::RecordNotFound)
     end
 
-    it 'still gates on the manage_org entitlement' do
-      allow(membership).to receive(:can?).with('manage_org').and_return(false)
-      allow(organization).to receive(:planid).and_return('free_v1')
+    it 'still gates on the manage_org capability' do
+      allow(membership).to receive(:has_capability?).with('manage_org').and_return(false)
 
-      # EntitlementRequired < Forbidden — the gate is unchanged by the rewire.
-      expect { logic.raise_concerns }.to raise_error(Onetime::EntitlementRequired)
+      expect { logic.raise_concerns }.to raise_error(Onetime::CapabilityRequired)
+      expect(Onetime::Operations::Org::Delete).not_to have_received(:new)
+    end
+
+    it 'denies a domain-scoped actor before starting organization deletion' do
+      allow(membership).to receive(:domain_scoped?).and_return(true)
+      expect { logic.raise_concerns }.to raise_error(Onetime::Forbidden) do |error|
+        expect(error.error_key).to eq('api.organizations.errors.domain_scoped_forbidden')
+      end
+      expect(Onetime::Operations::Org::Delete).not_to have_received(:new)
+    end
+  end
+
+  describe 'per-customer attempt limit (OrganizationDeleteRateLimiter)' do
+    it 'charges the acting customer once the capability check has passed' do
+      allow(logic).to receive(:enforce_organization_delete_rate_limit!)
+
+      logic.raise_concerns
+
+      expect(logic).to have_received(:enforce_organization_delete_rate_limit!).with('ext-cust-123')
+    end
+
+    it 'does not charge an actor without manage_org' do
+      allow(membership).to receive(:has_capability?).with('manage_org').and_return(false)
+      allow(logic).to receive(:enforce_organization_delete_rate_limit!)
+
+      expect { logic.raise_concerns }.to raise_error(Onetime::CapabilityRequired)
+      expect(logic).not_to have_received(:enforce_organization_delete_rate_limit!)
+    end
+
+    it 'refuses before the op runs once the customer is locked out' do
+      allow(logic).to receive(:enforce_organization_delete_rate_limit!)
+        .and_raise(Onetime::LimitExceeded.new('Too many delete attempts. Please try again later.', retry_after: 60, max_attempts: 10))
+
+      expect { logic.raise_concerns }.to raise_error(Onetime::LimitExceeded)
       expect(Onetime::Operations::Org::Delete).not_to have_received(:new)
     end
   end
@@ -181,7 +213,7 @@ RSpec.describe OrganizationAPI::Logic::Organizations::DeleteOrganization do
       expect(op_args.last).to include(self_service: true)
     end
 
-    # A colonel passes the manage_org check on any org (require_entitlement_in!),
+    # A colonel passes the manage_org check on any org (require_capability_in!),
     # and that delete is operator activity: operator trail, fail-closed.
     it 'does not run a colonel delete as self-service' do
       allow(customer).to receive(:role).and_return('colonel')

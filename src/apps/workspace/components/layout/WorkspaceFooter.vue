@@ -4,7 +4,8 @@
   Simplified footer for authenticated workspace users.
   Based on ManagementFooter with:
   - Removed: Region selector, color mode toggle, language toggle
-  - Added: Standard SaaS footer links (API Docs, Branding Guide, Feedback)
+  - Added: Standard SaaS footer links (API Docs, Branding Guide, and Contact
+    when CONTACT_URL is set)
 -->
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
@@ -12,7 +13,7 @@
   import { NEUTRAL_BRAND_DEFAULTS } from '@/shared/constants/brand';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { useDomainsStore, useReceiptListStore } from '@/shared/stores';
-  import { useFooterAnchor } from '@/shared/composables/useFooterConfig';
+  import { useContactUrl, useFooterAnchor } from '@/shared/composables/useFooterConfig';
   import type { LayoutProps } from '@/types/ui/layouts';
   import { isExternalUrl } from '@/utils/url';
   import { storeToRefs } from 'pinia';
@@ -112,13 +113,16 @@
       i18nKey: 'web.footer.branding_guide',
       href: () => `${docsBase.value}/${docsLocale.value}/custom-domains/brand-guide/`,
     },
-    {
-      i18nKey: 'web.TITLES.feedback',
-      href: () => '/feedback',
-    },
   ];
 
   const workspaceLinksEnabled = computed(() => ui.value?.workspace_links?.enabled ?? true);
+
+  const { contactUrl } = useContactUrl();
+
+  // The site contact page (CONTACT_URL), last in the row. Absent when unset.
+  const contactLinks = computed((): FooterLink[] =>
+    contactUrl.value ? [{ label: t('web.footer.contact'), href: contactUrl.value }] : []
+  );
 
   const footerLinks = computed((): FooterLink[] => {
     if (!workspaceLinksEnabled.value) {
@@ -126,18 +130,24 @@
     }
     const links = ui.value?.workspace_links?.links;
     if (links?.length) {
-      return links
-        .filter(link => link.url?.trim())
-        .map((link) => ({
-          label: link.i18n_key ? t(link.i18n_key) : (link.text || ''),
-          href: link.url!,
-        }));
+      return [
+        ...links
+          .filter(link => link.url?.trim())
+          .map((link) => ({
+            label: link.i18n_key ? t(link.i18n_key) : (link.text || ''),
+            href: link.url!,
+          })),
+        ...contactLinks.value,
+      ];
     }
     // Fallback to computed defaults
-    return defaultLinks.map(def => ({
-      label: t(def.i18nKey),
-      href: def.href(),
-    }));
+    return [
+      ...defaultLinks.map(def => ({
+        label: t(def.i18nKey),
+        href: def.href(),
+      })),
+      ...contactLinks.value,
+    ];
   });
 
   // Check if a route is active
@@ -201,6 +211,7 @@
   <!-- prettier-ignore-attribute class -->
   <nav
     ref="mobileNavEl"
+    data-viewport-bottom-bar
     class="
       fixed inset-x-0 bottom-0 z-20
       border-t border-gray-200
@@ -242,6 +253,7 @@
   <!-- prettier-ignore-attribute class -->
   <footer
     ref="footerEl"
+    data-viewport-bottom-bar
     class="
       z-10 w-full
       min-w-[320px]
@@ -254,7 +266,7 @@
     <div class="container mx-auto max-w-4xl px-4">
       <!-- Footer Links Section -->
       <div
-        v-if="displayFooterLinks && ui?.footer_links?.enabled !== false"
+        v-if="displayFooterLinks && footerLinks.length > 0"
         class="mb-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
         <template
           v-for="link in footerLinks"

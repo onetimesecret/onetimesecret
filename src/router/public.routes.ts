@@ -62,7 +62,6 @@ function getLayoutPropsForMode(componentMode: string, domainStrategy: string): L
     displayMasthead: true,
     displayNavigation: true,
     displayFooterLinks: true,
-    displayFeedback: true,
     displayPoweredBy: false,
     displayVersion: true,
     displayToggles: true,
@@ -77,7 +76,6 @@ function getLayoutPropsForMode(componentMode: string, domainStrategy: string): L
         ...layoutProps,
         displayMasthead: false,
         displayNavigation: false,
-        displayFeedback: false,
         displayVersion: false,
       };
       break;
@@ -94,7 +92,6 @@ function getLayoutPropsForMode(componentMode: string, domainStrategy: string): L
         ...layoutProps,
         displayHeader: false,
         displayMasthead: false,
-        displayFeedback: false,
         displayVersion: false,
       };
       break;
@@ -110,7 +107,6 @@ function getLayoutPropsForMode(componentMode: string, domainStrategy: string): L
       displayMasthead: false, // Logo goes in page content for centered experience
       displayNavigation: true, // Sign In handled by TransactionalHeader minimal nav
       displayFooterLinks: false,
-      displayFeedback: false,
       displayVersion: false,
       displayPoweredBy: true, // Show "Powered by Onetime Secret"
     };
@@ -165,7 +161,6 @@ const routes: Array<RouteRecordRaw> = [
         displayMasthead: true,
         displayNavigation: true,
         displayFooterLinks: true,
-        displayFeedback: true,
         displayPoweredBy: false,
         displayVersion: true,
         displayToggles: true,
@@ -196,23 +191,6 @@ const routes: Array<RouteRecordRaw> = [
     },
   },
   {
-    path: '/feedback',
-    name: 'Feedback',
-    component: () => import('@/apps/secret/support/Feedback.vue'),
-    meta: {
-      title: 'web.TITLES.feedback',
-      requiresAuth: false,
-      layout: TransactionalLayout,
-      layoutProps: {
-        displayMasthead: true,
-        displayFooterLinks: true,
-        displayFeedback: false,
-      },
-      scopesAvailable: SCOPE_PRESETS.hideBoth,
-      sentryScrubParams: false,
-    },
-  },
-  {
     path: '/help',
     name: 'Help',
     component: () => import('@/apps/secret/support/Help.vue'),
@@ -223,7 +201,6 @@ const routes: Array<RouteRecordRaw> = [
       layoutProps: {
         displayMasthead: true,
         displayFooterLinks: true,
-        displayFeedback: true,
       },
       scopesAvailable: SCOPE_PRESETS.hideBoth,
       sentryScrubParams: false,
@@ -242,7 +219,6 @@ const routes: Array<RouteRecordRaw> = [
       layoutProps: {
         displayMasthead: true,
         displayFooterLinks: true,
-        displayFeedback: false, // Pricing page has its own feedback toggle
       },
       scopesAvailable: SCOPE_PRESETS.hideBoth,
       sentryScrubParams: false,
@@ -265,7 +241,6 @@ const routes: Array<RouteRecordRaw> = [
       layoutProps: {
         displayMasthead: true,
         displayFooterLinks: true,
-        displayFeedback: false,
       },
       scopesAvailable: SCOPE_PRESETS.hideBoth,
       sentryScrubParams: false,
@@ -284,7 +259,6 @@ const routes: Array<RouteRecordRaw> = [
       layoutProps: {
         displayMasthead: true,
         displayFooterLinks: true,
-        displayFeedback: false,
       },
       scopesAvailable: SCOPE_PRESETS.hideBoth,
       sentryScrubParams: false,
@@ -303,7 +277,6 @@ const routes: Array<RouteRecordRaw> = [
         displayMasthead: false,
         displayNavigation: false,
         displayFooterLinks: false,
-        displayFeedback: false,
         displayPoweredBy: false,
         displayVersion: false,
         displayToggles: false,
@@ -338,7 +311,6 @@ const routes: Array<RouteRecordRaw> = [
         displayMasthead: false,
         displayNavigation: true,
         displayFooterLinks: true,
-        displayFeedback: false,
         displayPoweredBy: false,
         displayVersion: false,
         displayToggles: true,

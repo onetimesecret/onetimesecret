@@ -13,12 +13,12 @@ require_relative 'delivery/ses'
 require_relative 'delivery/sendgrid'
 require_relative 'delivery/lettermint'
 require_relative 'delivery/smtp2go'
+require_relative 'delivery/mailkube'
 require_relative 'views/base'
 require_relative 'views/secret_link'
 require_relative 'views/welcome'
 require_relative 'views/password_request'
 require_relative 'views/incoming_secret'
-require_relative 'views/feedback_email'
 require_relative 'views/secret_revealed'
 require_relative 'views/expiration_warning'
 require_relative 'views/organization_invitation'
@@ -204,7 +204,7 @@ module Onetime
         # which provider list to pull).
         #
         # @return [String] provider name: 'ses' | 'sendgrid' | 'lettermint' |
-        #   'smtp2go' | 'smtp' | 'logger' (the safe fallback).
+        #   'smtp2go' | 'smtp' | 'mailkube' | 'logger' (the safe fallback).
         def determine_provider
           mode = OT.conf&.get('emailer.mode', nil).to_s.strip.downcase
 
@@ -270,8 +270,6 @@ module Onetime
             Templates::PasswordRequest
           when :incoming_secret
             Templates::IncomingSecret
-          when :feedback_email
-            Templates::FeedbackEmail
           when :secret_revealed
             Templates::SecretRevealed
           when :expiration_warning
@@ -447,6 +445,18 @@ module Onetime
               present(OT.conf&.get('emailer.pass', nil)) ||
               present(ENV.fetch('SENDGRID_API_KEY', nil)),
           }
+        end
+
+        def mailkube_provider_config
+          api_key = present(ENV.fetch('MAILKUBE_API_KEY', nil))
+          # No key, no credentials: {} as smtp2go_provider_config signals it,
+          # so the suffix never makes a keyless hash look configured.
+          return {} unless api_key
+
+          {
+            'api_key' => api_key,
+            'user_agent_suffix' => present(ENV.fetch('MAILKUBE_USER_AGENT_SUFFIX', nil)),
+          }.compact
         end
 
         def lettermint_provider_config

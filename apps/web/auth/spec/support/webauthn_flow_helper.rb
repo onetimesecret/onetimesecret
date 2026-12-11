@@ -61,8 +61,12 @@ module WebauthnFlowHelper
     # Sign a server-issued challenge. The RP ID defaults to the registration
     # RP ID: a fake authenticator only holds keys for the RP it created them
     # for, exactly like hardware.
-    def assert(challenge:, rp_id: self.rp_id)
-      client.get(challenge: challenge, rp_id: rp_id)
+    #
+    # user_verified defaults to true, like a platform passkey or a key with a
+    # PIN: passwordless webauthn-login refuses an assertion without it
+    # (hooks/webauthn.rb). Pass false for a security key with no PIN.
+    def assert(challenge:, rp_id: self.rp_id, user_verified: true)
+      client.get(challenge: challenge, rp_id: rp_id, user_verified: user_verified)
     end
   end
 
@@ -101,7 +105,7 @@ module WebauthnFlowHelper
   #            password}                       -> 200
   # after_webauthn_setup (config/hooks/webauthn.rb) then stamps rp_id and
   # surface_scope from THIS request's host, which is what makes the credential
-  # a tenant credential (or a platform one) for Onetime::ReauthPolicy.
+  # a tenant credential (or a platform one) for Onetime::Session::ReauthPolicy.
   #
   # Logs the account in with its password first (the account must not yet
   # require a second factor) and clears cookies on the way out, so the flow
@@ -165,16 +169,18 @@ module WebauthnFlowHelper
   # Ends with after_two_factor_authentication having run, i.e. a fully
   # authenticated session whose authenticated_by is ['password', 'webauthn'].
   # ==========================================================================
-  def login_with_password_and_passkey(host, email:, passkey:, password: AuthTestConstants::TEST_PASSWORD)
+  def login_with_password_and_passkey(host, email:, passkey:, password: AuthTestConstants::TEST_PASSWORD,
+                                      user_verified: true)
     header 'Host', host
-    login_with_password_and_passkey_as_sent(email: email, passkey: passkey, password: password)
+    login_with_password_and_passkey_as_sent(email: email, passkey: passkey, password: password,
+                                            user_verified: user_verified)
   end
 
   # The same login for a request whose headers the caller has already set.
   # `expected_status` is the status of the assertion POST: 200 completes the
   # login; anything else leaves the session at the second-factor step.
   def login_with_password_and_passkey_as_sent(email:, passkey:, password: AuthTestConstants::TEST_PASSWORD,
-                                              expected_status: 200)
+                                              expected_status: 200, user_verified: true)
     csrf_json_post('/auth/login', login: email, password: password)
     expect(last_response.status).to eq(200),
       "Precondition failed: password login (#{last_response.status}: #{last_response.body})"
@@ -192,7 +198,7 @@ module WebauthnFlowHelper
 
     csrf_json_post(
       '/auth/webauthn-auth',
-      webauthn_auth: passkey.assert(challenge: challenge),
+      webauthn_auth: passkey.assert(challenge: challenge, user_verified: user_verified),
       webauthn_auth_challenge: challenge,
       webauthn_auth_challenge_hmac: hmac,
     )

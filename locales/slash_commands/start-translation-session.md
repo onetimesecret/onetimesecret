@@ -21,10 +21,10 @@ the main session tracks progress with TodoWrite and replaces agents as they fini
 
 Governance is **not committed** — derive it on demand into the gitignored
 `generated/i18n/` cache before the eligibility gate (re-run whenever the pin in
-`.github/workflows/resolved-derive-gate.yml` changes):
+`.gitlab/ci/frontend.yml` changes):
 
 ```bash
-locales/scripts/derive-governance.sh   # writes generated/i18n/.resolved/<loc>.json at the canonical pin
+bin/locale governance derive   # writes generated/i18n/.resolved/<loc>.json at the canonical pin
 ```
 
 ## Eligibility gate (check per target locale)
@@ -52,7 +52,7 @@ Only launch agents for `ELIGIBLE` locales.
 
 ```bash
 # See stats for a locale
-python3 locales/scripts/i18n tasks next fr_CA --stats
+bin/locale tasks next fr_CA --stats
 ```
 
 ## Session Workflow
@@ -72,7 +72,7 @@ whose translations were never exported. If you hit the refusal, run
 on purpose.
 
 ```bash
-python3 locales/scripts/i18n tasks create LOCALE --apply
+bin/locale tasks create LOCALE --apply
 ```
 
 ### 2. Track Agents with TodoWrite
@@ -113,7 +113,7 @@ then poll again when ready:
 ```bash
 for locale in $ELIGIBLE_LOCALES; do
   printf "%-6s: " "$locale"
-  python3 locales/scripts/i18n tasks next $locale --stats
+  bin/locale tasks next $locale --stats
 done
 ```
 
@@ -141,7 +141,7 @@ When all locales show 0 pending:
 1. Run stats to see current state:
    ```bash
    for locale in fr_CA de es pt_BR eo; do
-     echo "=== $locale ===" && python3 locales/scripts/i18n tasks next $locale --stats
+     echo "=== $locale ===" && bin/locale tasks next $locale --stats
    done
    ```
 
@@ -169,6 +169,6 @@ When all locales show 0 pending:
 User runs export manually when ready:
 
 ```bash
-python3 locales/scripts/i18n tasks export LOCALE
+bin/locale tasks export LOCALE
 pnpm run locales:sync
 ```

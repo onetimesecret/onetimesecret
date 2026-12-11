@@ -47,10 +47,6 @@
     "text": "Rechtliches",
     "source_hash": "0a410c78"
   },
-  "web.feedback.when_you_submit_feedback_well_see": {
-    "text": "Wenn du Feedback sendest, sehen wir:",
-    "source_hash": "fe77172e"
-  },
   "web.footer.read_our_privacy_policy": {
     "text": "Unsere Datenschutzerklärung lesen",
     "source_hash": "eb443229"
@@ -119,26 +115,6 @@
     "text": "Organisationen",
     "source_hash": "2730183d"
   },
-  "web.site.website_version": {
-    "text": "Website-Version",
-    "source_hash": "4d4a570f"
-  },
-  "web.meta.were_making_onetime_secret_available_in_multiple": {
-    "text": "Wir machen {onetime-secret} in mehreren Sprachen verfügbar. Da dies eine neue Funktion ist, können Übersetzungsfehler oder umständliche Formulierungen auftreten. Dein Feedback hilft uns bei der Verbesserung - wenn du Probleme entdeckst, bitte {send-feedback}",
-    "source_hash": "3b482d7f"
-  },
-  "web.meta.translations_are_new_spotted_an_error": {
-    "text": "Übersetzungen sind neu. Fehler entdeckt? {send-feedback}",
-    "source_hash": "31eca08d"
-  },
-  "web.meta.we_recently_added_translations": {
-    "text": "Wir haben kürzlich Übersetzungen hinzugefügt. Einen Fehler entdeckt? {send-feedback}",
-    "source_hash": "6e2455c1"
-  },
-  "web.meta.privacy_and_security_should_be_accessible": {
-    "text": "Datenschutz und Sicherheit sollten für jeden zugänglich sein, unabhängig von der Sprache. Wir fügen Übersetzungen hinzu, um sowohl unseren Benutzern als auch den Empfängern ihrer Nachrichten zu helfen, besser zu verstehen, wie sie sichere Nachrichten und Links sicher verwenden und darauf zugreifen können. Da dies eine neue Funktion ist, könntest du auf Übersetzungsfehler oder unklare Anweisungen stoßen. Um uns zu helfen, die Klarheit und Genauigkeit unserer Übersetzungen zu verbessern, insbesondere bei kritischen sicherheitsrelevanten Inhalten, bitte {send-feedback}, wenn du Probleme entdeckst",
-    "source_hash": "1b8bb38f"
-  },
   "web.help.learn_more": {
     "text": "Mehr erfahren",
     "source_hash": "1445799c"
@@ -190,10 +166,6 @@
   "web.layout.toggle_dark_mode": {
     "text": "Dunkelmodus umschalten",
     "source_hash": "ffe32a00"
-  },
-  "web.layout.provide_feedback": {
-    "text": "Feedback geben",
-    "source_hash": "a70766ae"
   },
   "web.layout.company_logo": {
     "text": "Firmenlogo",

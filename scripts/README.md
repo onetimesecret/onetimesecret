@@ -8,28 +8,53 @@ Utility and operational scripts for Onetime Secret.
 
 ## Directories
 
-- `ci/` - Scripts the OCI build workflow runs (Sentry sourcemap delivery and
-  its status reporting). Covered by `tools/testsuite/` via `bin/testsuite run`;
-  see the [testsuite package README](../tools/testsuite/README.md).
 - `upgrades/` - Data transformation scripts for major version upgrades
-- `s6-rc.d/` - s6 service definitions for container supervision
+- `diagnostics/` - Diagnostics for stored Redis data and the Entra SSO token exchange
+
+CI workflows run scripts from both `scripts/` and `.github/scripts/`.
+The `tools/testsuite/` suite tests CI scripts via `bin/testsuite run`.
+The container's s6 service definitions are in `docker/s6/`.
+
+## Build server hook
+
+- `build-and-deploy.py` - Gitolite post-receive hook that builds and pushes
+  OCI images with Podman for repositories with a `.oci-build.json` at their
+  root, such as this one. This is a reference copy: the build server runs its
+  own deployed copy, as `docs/architecture/build-architecture.md` describes.
 
 ## Tool packages
 
+- [`tools/branding/`](../tools/branding/) - The favicon pack generator, its
+  drift check and the regional globe icons, reached through `bin/branding`.
+  The `gen:favicons` npm scripts call that command.
 - [`tools/logship/`](../tools/logship/) -󠄁 S󠄁t󠄁d󠄁i󠄁n󠄁 l󠄁o󠄁g󠄁 s󠄁h󠄁i󠄁p󠄁p󠄁i󠄁n󠄁g󠄁 t󠄁h󠄁r󠄁o󠄁u󠄁g󠄁h󠄁
-  `bin/logship`.󠄁 `logtide-ship.py` i󠄁s󠄁 a󠄁 c󠄁o󠄁m󠄁p󠄁a󠄁t󠄁i󠄁b󠄁i󠄁l󠄁i󠄁t󠄁y󠄁 w󠄁r󠄁a󠄁p󠄁p󠄁e󠄁r󠄁 f󠄁o󠄁r󠄁 t󠄁h󠄁a󠄁t󠄁 m󠄁a󠄁n󠄁a󠄁g󠄁e󠄁d󠄁
-  c󠄁o󠄁m󠄁m󠄁a󠄁n󠄁d󠄁;󠄁 d󠄁e󠄁p󠄁e󠄁n󠄁d󠄁e󠄁n󠄁c󠄁i󠄁e󠄁s󠄁 a󠄁n󠄁d󠄁 t󠄁e󠄁s󠄁t󠄁s󠄁 b󠄁e󠄁l󠄁o󠄁n󠄁g󠄁 t󠄁o󠄁 t󠄁h󠄁e󠄁 t󠄁o󠄁o󠄁l󠄁 p󠄁a󠄁c󠄁k󠄁a󠄁g󠄁e󠄁.󠄁
+  `bin/logship`.󠄁 De󠄁p󠄁e󠄁n󠄁d󠄁e󠄁n󠄁c󠄁i󠄁e󠄁s󠄁 a󠄁n󠄁d󠄁 t󠄁e󠄁s󠄁t󠄁s󠄁 b󠄁e󠄁l󠄁o󠄁n󠄁g󠄁 t󠄁o󠄁 t󠄁h󠄁e󠄁 t󠄁o󠄁o󠄁l󠄁 p󠄁a󠄁c󠄁k󠄁a󠄁g󠄁e󠄁.󠄁
 - [`tools/testsuite-installer/`](../tools/testsuite-installer/) - Installation
   and onboarding checks, reached through `bin/testsuite-installer`. The
   clean-room harnesses require Docker and remain separate from the offline
   CI-script test suite in `tools/testsuite/`.
+- [`tools/datacheck/`](../tools/datacheck/) - Read-only Redis integrity checks
+  (display domain index, organization domain membership, orphan domain leaks,
+  phantom receipts), reached through `bin/datacheck`. They replace the three
+  `validate_*.rb` scripts and `detect_phantom_receipts.rb` that were here.
 
 ## Checks
 
-- `check-shell-lint.sh` - shellcheck + actionlint over the repo, failing only on
-  findings above `.github/lint-baseline/`. `--update` re-records the baseline.
-- `check-version-pins.sh`, `check-env-reference.sh` - manifest drift guards run
-  by `.github/workflows/drift-guards.yml`
+The lint checks and drift guards are the tool package
+[`tools/lint/`](../tools/lint/README.md), reached through `bin/lint`:
+
+```bash
+bin/lint --help            # the subcommands
+bin/lint shell             # shellcheck + actionlint above .github/lint-baseline/
+bin/lint version-pins      # drift guard, also run by drift-guards.yml
+bin/lint ci-secrets        # drift guard, also run by drift-guards.yml
+bin/lint adr               # ADR-NNN#slug references resolve
+```
+
+`check-shell-lint.sh`, `check-version-pins.sh` and `adr-lint.rb` here are
+compatibility wrappers for `bin/lint shell`, `bin/lint version-pins` and
+`bin/lint adr`. The `.env.reference` drift guard is
+`bin/envref coverage`, in [`tools/envref/`](../tools/envref/README.md).
 
 ## Config version annotations
 
@@ -47,3 +72,9 @@ bin/envref resolve v0.26.4 # release step: unreleased -> a real version
 See [`docs/development/config-version-annotations.md`](../docs/development/config-version-annotations.md)
 for the marker contract and
 [`tools/envref/README.md`](../tools/envref/README.md) for the package.
+
+## OpenAPI
+
+OpenAPI spec generation and the SCHEMA constant scanner are the tool package
+[`tools/openapi/`](../tools/openapi/README.md), reached through `bin/openapi`.
+The npm scripts `openapi:generate` and `schemas:scan` call that command.

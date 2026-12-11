@@ -226,6 +226,38 @@ RSpec.describe Onetime::DomainValidation::AddressResolver do
     end
   end
 
+  describe '#lookup_complete' do
+    it 'queries both families and accepts an empty AAAA answer' do
+      target = Resolv::DNS::Name.create('Edge.Example.NET.')
+      server = start_server do |s, q, _|
+        answers = [[nil, cname.new(target)]]
+        answers << [target, a.new('93.184.216.34')] if q.question.first[1] == a
+        s.reply_to(q, answers: answers)
+      end
+
+      answer = resolver_for(server).lookup_complete(hostname)
+
+      expect(server.questions).to eq([a, aaaa])
+      expect(answer.addresses).to eq(['93.184.216.34'])
+      expect(answer.cnames).to eq(['edge.example.net'])
+    end
+
+    it 'keeps AAAA addresses when A also answers' do
+      server = start_family_server(a => [a.new('93.184.216.34')], aaaa => [aaaa.new('2606:2800:220:1::1')])
+
+      expect(resolver_for(server).lookup_complete(hostname).addresses).to eq(['93.184.216.34', '2606:2800:220:1::1'])
+    end
+
+    [rcode::ServFail, rcode::Refused, rcode::NXDomain, :silent].each do |failure|
+      it "rejects an A address with an incomplete or contradictory AAAA reply (#{failure})" do
+        server = start_family_server(a => [a.new('93.184.216.34')], aaaa => failure)
+
+        expect { resolver_for(server, timeout: 0.6).lookup_complete(hostname) }
+          .to raise_error(described_class::NoReplyError, /Incomplete A\/AAAA reply/)
+      end
+    end
+  end
+
   describe '#close' do
     it 'leaves no socket open after a lookup' do
       server   = start_family_server(a => [a.new('93.184.216.34')])

@@ -219,15 +219,6 @@ get '/api/v3/supported-locales',
 last_response.status
 #=> 200
 
-## V3 feedback endpoint accepts anonymous submissions
-clear_cookies
-post '/api/v3/feedback',
-  { message: 'Test feedback', email: 'test@example.com' }.to_json,
-  { 'CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json' }
-# Should not require authentication (auth=noauth in routes)
-last_response.status < 500
-#=> true
-
 # Note: Tests for guest routes disabled behavior would require a separate test
 # config file with guest_routes.enabled=false. The config is frozen at runtime
 # and cannot be modified during tests. See try/integration/api/v3/guest_routes_disabled_try.rb

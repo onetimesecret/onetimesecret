@@ -23,7 +23,6 @@
   const props = withDefaults(defineProps<LayoutProps>(), {
     displayMasthead: true,
     displayNavigation: true,
-    displayFeedback: true,
     displayFooterLinks: true,
     displayVersion: true,
     displayToggles: true,

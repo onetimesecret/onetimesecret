@@ -47,10 +47,6 @@
     "text": "Ture",
     "source_hash": "0a410c78"
   },
-  "web.feedback.when_you_submit_feedback_well_see": {
-    "text": "I te wā e tuku urupare ana koe, ka kite mātou i:",
-    "source_hash": "fe77172e"
-  },
   "web.footer.read_our_privacy_policy": {
     "text": "Pānuihia tā mātou Kaupapahere Matatapu",
     "source_hash": "eb443229"
@@ -119,26 +115,6 @@
     "text": "Whakahaere",
     "source_hash": "2730183d"
   },
-  "web.site.website_version": {
-    "text": "Putanga Paetukutuku",
-    "source_hash": "4d4a570f"
-  },
-  "web.meta.were_making_onetime_secret_available_in_multiple": {
-    "text": "Kei te whakarato mātou i a {onetime-secret} i roto i ngā reo maha. I te mea he āhuatanga hou tēnei, ka tūtaki pea koe ki ngā hapa whakamaori, kupu whakatakoto pōrearea rānei. Ka āwhina tō urupare i a mātou ki te whakapai ake - mēnā ka kitea e koe he take, tēnā {send-feedback}",
-    "source_hash": "3b482d7f"
-  },
-  "web.meta.translations_are_new_spotted_an_error": {
-    "text": "He hou ngā whakamaoritanga. Kua kitea he hapa? {send-feedback}",
-    "source_hash": "31eca08d"
-  },
-  "web.meta.we_recently_added_translations": {
-    "text": "Kua tāpiri mātou i ngā whakamāoritanga i tata nei. Kua kite koe i tētahi hapa? {send-feedback}",
-    "source_hash": "6e2455c1"
-  },
-  "web.meta.privacy_and_security_should_be_accessible": {
-    "text": "Me wātea te matatapu me te haumaru ki te katoa, ahakoa te reo. Kei te tāpiri mātou i ngā whakamaoritanga hei āwhina i ā mātou kaiwhakamahi me ā rātou kaiwhiwhi karere ki te mārama pai ake me pēhea te whakamahi haumaru me te uru ki ngā karere me ngā hononga haumaru. I te mea he āhuatanga hou tēnei, ka tūtaki pea koe ki ētahi hapa whakamaori, tohutohu mārama kore rānei. Hei āwhina i a mātou ki te whakapai ake i te mārama me te tika o ā mātou whakamaoritanga, otirā mō ngā ihirangi e pā ana ki te haumaru-tino, tēnā {send-feedback} mēnā ka kitea e koe he take",
-    "source_hash": "1b8bb38f"
-  },
   "web.help.learn_more": {
     "text": "Ako atu",
     "source_hash": "1445799c"
@@ -190,10 +166,6 @@
   "web.layout.toggle_dark_mode": {
     "text": "Huri aratau pōuri",
     "source_hash": "ffe32a00"
-  },
-  "web.layout.provide_feedback": {
-    "text": "Homai urupare",
-    "source_hash": "a70766ae"
   },
   "web.layout.company_logo": {
     "text": "Tohu kamupene",

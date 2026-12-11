@@ -2,6 +2,7 @@
 #
 # frozen_string_literal: true
 
+require 'onetime/utils/email_hash'
 require 'securerandom'
 
 require 'onetime/models/colonel_audit_event'
@@ -138,6 +139,7 @@ module Billing
               tier: tier,
               region: detect_region,
               customer_extid: customer.extid,
+              account_email_hash: Onetime::Utils::EmailHash.checkout_identity(customer),
             },
           },
         }

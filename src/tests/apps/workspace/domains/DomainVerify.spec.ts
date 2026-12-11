@@ -456,6 +456,21 @@ describe('DomainVerify', () => {
       expect(wrapper.find('[data-testid="dns-widget"]').exists()).toBe(false);
     });
 
+    // The failed badge links here, and a certificate failure can be
+    // reported before the first status check has run.
+    it('shows DomainVerificationInfo for a certificate failure before the first check', async () => {
+      mockDomain.value = createMockDomain({
+        verified: true,
+        vhost: null,
+        certificate_issuance_failure: { failed_at: 1704067200, reason: 'caa', renewal: false, failures: 2 },
+      });
+      mockDetails.value = { cluster: createMockCluster() };
+
+      const wrapper = await mountComponent();
+
+      expect(wrapper.find('[data-testid="domain-verification-info"]').exists()).toBe(true);
+    });
+
     it('shows loading message when domain is null', async () => {
       mockDomain.value = null;
       mockDetails.value = null;
@@ -594,6 +609,15 @@ describe('DomainVerify', () => {
 
       expect(wrapper.text()).toContain('web.domains.dns.apex_notice');
       expect(wrapper.text()).not.toContain('web.domains.please_note_that_for_apex_domains');
+    });
+
+    it('shows A-record instructions for an apex domain with a configured IPv4 target', async () => {
+      mockDomain.value = createMockDomain({ is_apex: true });
+      mockDetails.value = { cluster: createCaddyCluster({ dns_target_ip: '198.51.100.7' }) };
+      const wrapper = await mountComponent();
+
+      expect(wrapper.text()).toContain('web.domains.a_cname_record_is_not_allowed_instead_youll_need');
+      expect(wrapper.find('[data-testid="manual-dns-target"]').exists()).toBe(false);
     });
 
     it('keeps the written steps next to the status table once the probe has run', async () => {

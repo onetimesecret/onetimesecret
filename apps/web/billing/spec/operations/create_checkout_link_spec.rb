@@ -31,7 +31,7 @@ RSpec.describe Billing::Operations::CreateCheckoutLink do
   include_context 'with_stubbed_checkout'
 
   let(:customer) do
-    double('Customer', extid: 'ur_target', email: 'target@example.com')
+    double('Customer', mailbox_verified?: false, extid: 'ur_target', email: 'target@example.com')
   end
 
   let(:stripe_customer_id) { nil }
@@ -131,6 +131,7 @@ RSpec.describe Billing::Operations::CreateCheckoutLink do
         hash_including(
           subscription_data: {
             metadata: hash_including(
+              account_email_hash: 'unverified',
               customer_extid: 'ur_target',
               orgid: 'org_obj_1',
               plan_id: 'identity_plus_v1',
@@ -141,6 +142,15 @@ RSpec.describe Billing::Operations::CreateCheckoutLink do
         ),
         anything,
       )
+    end
+
+    it 'captures the account identity for events that arrive before checkout completion' do
+      allow(Onetime::Utils::EmailHash).to receive(:configured?).and_return(true)
+      allow(customer).to receive(:mailbox_verified?).and_return(true)
+      allow(Onetime::Utils::EmailHash).to receive(:compute).with(customer.email).and_return('ab' * 16)
+      call_op
+      expect(Stripe::Checkout::Session).to have_received(:create).with(
+        hash_including(subscription_data: { metadata: hash_including(account_email_hash: 'ab' * 16) }), anything)
     end
 
     it 'binds the session to the customer email and org reference' do

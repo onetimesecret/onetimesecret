@@ -539,14 +539,6 @@
     "text": "Whakahaere rohe ritenga me te waitohu",
     "source_hash": "808ee2cb"
   },
-  "web.colonel.feedback.send_feedback": {
-    "text": "Tuku urupare",
-    "source_hash": "8235980b"
-  },
-  "web.colonel.feedback.sending_ellipses": {
-    "text": "E tuku ana...",
-    "source_hash": "286a3af7"
-  },
   "web.colonel.titles.index": {
     "text": "Whakahaere",
     "source_hash": "4b42c669"
@@ -586,10 +578,6 @@
   "web.colonel.titles.redis": {
     "text": "Redis",
     "source_hash": "a7f64157"
-  },
-  "web.colonel.feedback.when_you_submit_feedback_well_see": {
-    "text": "I te wā e tuku urupare ana koe, ka kite mātou i:",
-    "source_hash": "fe77172e"
   },
   "web.colonel.previewPlanMode": {
     "text": "Aratau arokite mahere",

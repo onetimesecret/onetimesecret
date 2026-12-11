@@ -19,7 +19,7 @@
 // spendForcedReload uses it up for a test that needs the outcome without the
 // reload. When the reload is refused, the page opens in English (or keeps the
 // language it shows) with an inline notice (LocaleLoadNotice) that names the
-// language that failed and links to the feedback form.
+// language that failed.
 //
 // "First content" is measured in the page: an init script records every
 // distinct state of #app from the first byte (see recordAppStates). Vue sets
@@ -430,8 +430,8 @@ function localeNotice(page: Page) {
 
 /**
  * The notice for a language that did not load: an alert naming it (in its
- * own name, with its BCP 47 lang) and English as the language shown, with a
- * link to the feedback form. Its copy is English because the page is.
+ * own name, with its BCP 47 lang) and English as the language shown. Its copy
+ * is English because the page is.
  */
 async function expectLocaleNotice(page: Page, tag: string, name: string): Promise<void> {
   const notice = localeNotice(page);
@@ -439,9 +439,7 @@ async function expectLocaleNotice(page: Page, tag: string, name: string): Promis
   await expect(notice).toHaveAttribute('role', 'alert');
   await expect(notice.locator(`span[lang="${tag}"]`)).toHaveText(name);
   await expect(notice.locator('span[lang="en"]')).toHaveText('English');
-  await expect(
-    notice.getByRole('link', { name: 'let us know through the feedback form' })
-  ).toHaveAttribute('href', '/feedback');
+  await expect(notice.locator('a[href="/feedback"]')).toHaveCount(0);
 }
 
 async function dismissLocaleNotice(page: Page): Promise<void> {

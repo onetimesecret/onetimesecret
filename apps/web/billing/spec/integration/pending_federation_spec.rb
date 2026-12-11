@@ -75,7 +75,7 @@ RSpec.describe 'PendingFederation: Webhook Storage', :integration, :process_webh
         id: stripe_subscription_id,
         customer: stripe_customer_id,
         status: 'active',
-        metadata: { 'email_hash' => email_hash },
+        metadata: { 'account_email_hash' => email_hash },
       )
     end
 
@@ -86,7 +86,7 @@ RSpec.describe 'PendingFederation: Webhook Storage', :integration, :process_webh
       stripe_customer = build_stripe_customer(
         id: stripe_customer_id,
         email: unknown_email,
-        metadata: { 'email_hash' => email_hash, 'region' => 'EU' },
+        metadata: { 'account_email_hash' => email_hash, 'region' => 'EU' },
       )
       allow(Stripe::Customer).to receive(:retrieve)
         .with(stripe_customer_id)
@@ -161,7 +161,7 @@ RSpec.describe 'PendingFederation: Webhook Storage', :integration, :process_webh
         id: stripe_subscription_id,
         customer: stripe_customer_id,
         status: 'active',
-        metadata: { 'email_hash' => email_hash },
+        metadata: { 'account_email_hash' => email_hash },
       )
     end
 
@@ -172,7 +172,7 @@ RSpec.describe 'PendingFederation: Webhook Storage', :integration, :process_webh
       stripe_customer = build_stripe_customer(
         id: stripe_customer_id,
         email: unknown_email,
-        metadata: { 'email_hash' => email_hash },
+        metadata: { 'account_email_hash' => email_hash },
       )
       allow(Stripe::Customer).to receive(:retrieve).and_return(stripe_customer)
       allow(Onetime::Organization).to receive(:find_by_stripe_customer_id).and_return(nil)
@@ -188,7 +188,7 @@ RSpec.describe 'PendingFederation: Webhook Storage', :integration, :process_webh
         id: stripe_subscription_id,
         customer: stripe_customer_id,
         status: 'past_due',
-        metadata: { 'email_hash' => email_hash },
+        metadata: { 'account_email_hash' => email_hash },
       )
       updated_event = build_stripe_event(type: 'customer.subscription.updated', data_object: updated_subscription)
       Billing::Operations::ProcessWebhookEvent.new(event: updated_event).call
@@ -204,7 +204,7 @@ RSpec.describe 'PendingFederation: Webhook Storage', :integration, :process_webh
         id: stripe_subscription_id,
         customer: stripe_customer_id,
         status: 'canceled',
-        metadata: { 'email_hash' => email_hash },
+        metadata: { 'account_email_hash' => email_hash },
       )
     end
 
@@ -215,7 +215,7 @@ RSpec.describe 'PendingFederation: Webhook Storage', :integration, :process_webh
       stripe_customer = build_stripe_customer(
         id: stripe_customer_id,
         email: unknown_email,
-        metadata: { 'email_hash' => email_hash },
+        metadata: { 'account_email_hash' => email_hash },
       )
       allow(Stripe::Customer).to receive(:retrieve).and_return(stripe_customer)
       allow(Onetime::Organization).to receive(:find_by_stripe_customer_id).and_return(nil)
@@ -252,7 +252,7 @@ RSpec.describe 'PendingFederation: Webhook Storage', :integration, :process_webh
         id: stripe_subscription_id,
         customer: stripe_customer_id,
         status: 'active',
-        metadata: { 'email_hash' => owner_org.email_hash },
+        metadata: { 'account_email_hash' => owner_org.email_hash },
       )
     end
 
@@ -263,7 +263,7 @@ RSpec.describe 'PendingFederation: Webhook Storage', :integration, :process_webh
       stripe_customer = build_stripe_customer(
         id: stripe_customer_id,
         email: owner_email,
-        metadata: { 'email_hash' => owner_org.email_hash },
+        metadata: { 'account_email_hash' => owner_org.email_hash },
       )
       allow(Stripe::Customer).to receive(:retrieve).and_return(stripe_customer)
       allow(Onetime::Organization).to receive(:find_by_stripe_customer_id)
@@ -289,7 +289,7 @@ RSpec.describe 'PendingFederation: Webhook Storage', :integration, :process_webh
     end
   end
 
-  describe 'no email_hash in metadata: computed hash used' do
+  describe 'a legacy Stripe contact without an account identity' do
     let(:legacy_email) { "legacy-customer-#{SecureRandom.hex(4)}@example.com" }
     let(:computed_hash) { Onetime::Utils::EmailHash.compute(legacy_email) }
 
@@ -319,7 +319,7 @@ RSpec.describe 'PendingFederation: Webhook Storage', :integration, :process_webh
     it 'stores pending with computed hash from email' do
       operation.call
       pending = track_pending(Billing::PendingFederatedSubscription.find_by_email_hash(computed_hash))
-      expect(pending).not_to be_nil
+      expect(pending).to be_nil
     end
   end
 end

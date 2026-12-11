@@ -30,12 +30,33 @@ module Onetime
     # auto_delete, so workers MUST use queue_options: hash.
     #
     module QueueConfig
+      EMAIL_DELIVERY_QUEUE     = 'email.message.send'
+      MAILKUBE_COOLDOWN_QUEUES = [15, 30, 60, 600, 3600].to_h do |seconds|
+        [seconds, "email.message.cooldown.#{seconds}s"]
+      end.freeze
+
       QUEUES = {
-        'email.message.send' => {
+        EMAIL_DELIVERY_QUEUE => {
           durable: true,
           auto_delete: false,
           arguments: { 'x-dead-letter-exchange' => 'dlx.email.message' },
         },
+        # Equal message lifetimes within each queue keep a long cooldown
+        # from blocking a shorter one. Expiry routes back to delivery.
+        **MAILKUBE_COOLDOWN_QUEUES.to_h do |seconds, name|
+          [name, {
+            durable: true,
+            auto_delete: false,
+            arguments: {
+              'x-queue-type' => 'quorum',
+              'x-message-ttl' => seconds * 1000,
+              'x-dead-letter-exchange' => '',
+              'x-dead-letter-routing-key' => EMAIL_DELIVERY_QUEUE,
+              'x-dead-letter-strategy' => 'at-least-once',
+              'x-overflow' => 'reject-publish',
+            },
+          }]
+        end,
         # email.message.schedule (same DLX, x-message-ttl 24h) is retired. No
         # worker ever consumed it, so every message published to it expired
         # into dlq.email.message. A broker that declared it keeps the durable
@@ -144,6 +165,16 @@ module Onetime
 
       # TTL for processed message idempotency keys (1 hour)
       IDEMPOTENCY_TTL = 3600
+
+      # TTL of an email worker's claim while delivery is in flight. A worker
+      # killed mid-delivery (SIGKILL, OOM) runs no rescue and cannot release
+      # its claim; the broker redelivers at once, and under a one-hour claim
+      # that redelivery was acked as a duplicate and the mail was lost
+      # (OTS-LOGIC-worker-crash-after-claim-drops-message). The lease is
+      # long enough for the worst inline delivery (three retries, a Mailkube
+      # Retry-After up to MAILKUBE_MAX_INLINE_RETRY_AFTER, SMTP timeouts)
+      # and is extended to IDEMPOTENCY_TTL once delivery returns.
+      PROCESSING_LEASE_TTL = 600
 
       # Datastore key of the idempotency claim a worker takes on a message
       # id. The only definition of the key: the workers claim and release

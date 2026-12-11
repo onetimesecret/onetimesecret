@@ -4,7 +4,7 @@
 
 #
 # The one seam between Rodauth's error reasons and the stable failure codes
-# (#4469; vocabulary in Onetime::SessionFailureCode).
+# (#4469; vocabulary in Onetime::Session::FailureCode).
 #
 # Rodauth renders its own JSON error body and offers no hook into it, but it
 # names every error it throws: `set_error_reason(reason)` runs first in
@@ -76,6 +76,11 @@ module Auth
       # the reason for a malformed assertion too, but answers that with
       # `invalid_field_error_status` (422), which the middleware leaves alone.
       invalid_webauthn_auth_param: :invalid_credentials,
+      # A passwordless passkey login whose authenticator did not verify the
+      # user (no PIN or biometric; hooks/webauthn.rb). The signature was
+      # valid, but the key alone is one factor, so it is a rejected
+      # credential for this route (401).
+      webauthn_user_verification_required: :invalid_credentials,
       # 403s. Rodauth already tells these apart from a wrong password by
       # message, so a matching code is no new disclosure.
       account_locked_out: :account_locked,
@@ -100,15 +105,15 @@ module Auth
         key = reason&.to_sym
 
         if CREDENTIAL_REASONS.key?(key)
-          Onetime::SessionFailureCode.stash(env, CREDENTIAL_REASONS.fetch(key))
+          Onetime::Session::FailureCode.stash(env, CREDENTIAL_REASONS.fetch(key))
         elsif SESSION_REASONS.key?(key)
           mapped = SESSION_REASONS.fetch(key)
-          Onetime::SessionFailureCode.stash(env, mapped) if mapped
+          Onetime::Session::FailureCode.stash(env, mapped) if mapped
         else
-          Onetime::SessionFailureCode.forget(env)
+          Onetime::Session::FailureCode.forget(env)
         end
 
-        env.is_a?(Hash) ? env[Onetime::SessionFailureCode::ENV_KEY] : nil
+        env.is_a?(Hash) ? env[Onetime::Session::FailureCode::ENV_KEY] : nil
       end
     end
   end

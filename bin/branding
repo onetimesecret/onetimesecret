@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+#
+# bin/branding — the favicon pack generator and its drift check, and the
+# regional globe icons. `bin/branding --help` lists the commands.
+#
+# ADR-042: this shim finds the repository root, starts tools/branding/ with
+# Node, and passes arguments through. It has no business logic and parses
+# nothing; the commands live in tools/branding/src/cli.mjs.
+#
+# The generators' modules are pinned in tools/branding/package-lock.json, kept
+# apart from the root pnpm workspace so the native sharp build stays out of
+# the application bundle. The commands that need them install that lockfile
+# with `npm ci` first; `check` and `test` use only Node built-ins.
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+if ! command -v node > /dev/null 2>&1; then
+  cat >&2 <<'MSG'
+FAIL: bin/branding runs on Node.js, which is not on PATH.
+
+      Install the version named in .nvmrc: https://nodejs.org/en/download
+      npm, which installs tools/branding/package-lock.json, comes with it.
+MSG
+  exit 69
+fi
+
+exec node "$ROOT/tools/branding/src/cli.mjs" "$@"

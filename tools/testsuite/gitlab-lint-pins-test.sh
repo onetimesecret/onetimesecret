@@ -7,17 +7,17 @@
 # WHAT THIS PROTECTS
 #
 # .github/workflows/static-analysis.yml and .gitlab/ci/lint.yml run the same
-# checks on two hosts. scripts/install-shell-lint-tools.sh reads the shellcheck
+# checks on two hosts. bin/lint install-shell-tools reads the shellcheck
 # and actionlint pins from the workflow, so those cannot drift between hosts.
 # Three pins are copies:
 #
 #   * BUNDLER_AUDIT_VERSION in lint.yml, copied from the workflow's env block;
 #   * UV_VERSION in lint.yml, copied from the workflow's `uv==` install step;
-#   * SHELLCHECK_VERSION and ACTIONLINT_VERSION in check-shell-lint.sh, which
+#   * SHELLCHECK_VERSION and ACTIONLINT_VERSION in tools/lint/shell.sh, which
 #     name the versions its baselines were recorded under.
 #
 # A bump on one side only would make the two hosts run different tool
-# versions, or make check-shell-lint.sh compare findings against a baseline
+# versions, or make bin/lint shell compare findings against a baseline
 # from another version, and neither shows up as a failure anywhere else.
 set -uo pipefail
 
@@ -28,7 +28,7 @@ source "${TEST_DIR}/lib/assert.sh"
 
 WORKFLOW="${REPO_ROOT}/.github/workflows/static-analysis.yml"
 GITLAB_LINT="${REPO_ROOT}/.gitlab/ci/lint.yml"
-SHELL_LINT="${REPO_ROOT}/scripts/check-shell-lint.sh"
+SHELL_LINT="${REPO_ROOT}/tools/lint/shell.sh"
 
 printf '%s\n' "$ASSERT_SUITE"
 
@@ -63,11 +63,11 @@ assert_matches "static-analysis.yml installs one uv version" '^[0-9]+\.[0-9]+\.[
 assert_eq "lint.yml UV_VERSION matches static-analysis.yml" \
   "$expected" "$(lint_variable UV_VERSION)"
 
-protects "check-shell-lint.sh names the versions its baselines were recorded under"
+protects "tools/lint/shell.sh names the versions its baselines were recorded under"
 for tool in SHELLCHECK ACTIONLINT; do
   expected="$(workflow_env "${tool}_VERSION")"
   assert_matches "static-analysis.yml pins one ${tool}_VERSION" '^[0-9]+\.[0-9]+\.[0-9]+$' "$expected"
-  assert_eq "check-shell-lint.sh ${tool}_VERSION matches static-analysis.yml" \
+  assert_eq "tools/lint/shell.sh ${tool}_VERSION matches static-analysis.yml" \
     "$expected" "$(shell_lint_pin "${tool}_VERSION")"
 done
 

@@ -8,12 +8,13 @@
 # Provides endpoints for Caddy's on-demand TLS feature to validate
 # custom domains before issuing certificates.
 #
-# Security: This app MUST only respond to requests from localhost/127.0.0.1
-# to prevent unauthorized domain validation checks.
+# Security: This app MUST only respond to direct requests from the local
+# Caddy process (loopback peer, no forwarding headers) to prevent
+# unauthorized domain validation checks. See LocalhostOnly.
 #
 # Caddy Configuration:
 #   on_demand_tls {
-#     ask http://127.0.0.1:12020/api/internal/acme/ask
+#     permission http http://127.0.0.1:12020/api/internal/acme/ask
 #   }
 #
 # When Caddy receives a TLS request for a domain, it will call this endpoint
@@ -22,11 +23,15 @@
 # Response Codes:
 #   200 - Domain is allowed (verified in CustomDomain database)
 #   400 - Bad request (missing domain parameter)
-#   401 - Unauthorized (request not from localhost - security violation)
+#   401 - Unauthorized (not a direct local call - security violation)
 #   403 - Forbidden (domain not verified or not found)
 #
+# POST /events records certificate events Caddy reports; see EventsHandler.
+#
 
+require 'otto'
 require 'onetime/application'
+require 'onetime/middleware'
 
 module Internal
   module ACME
@@ -57,39 +62,186 @@ module Internal
       end
     end
 
-    # Middleware to restrict access to localhost only.
+    # Handler for certificate events forwarded from Caddy.
+    #
+    # Caddy emits `cert_failed` when an issuance or renewal attempt fails and
+    # `cert_obtained` when one succeeds. The web hosts' Caddy forwards both
+    # here as a form POST (README, "Certificate events"), and the handler
+    # records them on the domain (CustomDomain::CertificateIssuance), where
+    # the dashboard and the colonel console read them. Behind the same
+    # LocalhostOnly gate as the permission endpoint.
+    #
+    # Parameters: event, domain ({event.data.identifier}), error
+    # ({event.data.error}), issuers ({event.data.issuers}), renewal
+    # ({event.data.renewal}), at ({event.time_unix}, milliseconds).
+    #
+    # Response codes:
+    #   204 - recorded, or ignored because the name is not a custom domain
+    #         (Caddy also reports the install's own site names; answering
+    #         them with an error would make Caddy log every renewal of
+    #         those as a failed handler)
+    #   400 - missing domain, or an event other than the two above
+    #   500 - the datastore failed; the event is lost
+    class EventsHandler
+      EVENTS = %w[cert_failed cert_obtained].freeze
+
+      # How far Caddy's event time may lie from the app's clock before the
+      # app's own clock is used instead, in milliseconds.
+      MAX_EVENT_AGE  = 86_400_000
+      MAX_CLOCK_SKEW = 300_000
+
+      def self.call(req, res)
+        event  = req.params['event'].to_s
+        domain = req.params['domain'].to_s.strip
+
+        unless EVENTS.include?(event) && !domain.empty?
+          OT.ld "[Internal::ACME] Ignored certificate event #{event.inspect} for #{domain.inspect}"
+          return respond(res, 400, 'Bad Request - event and domain required')
+        end
+
+        # record_for_display_domain, not load_by_display_domain: the latter
+        # answers nil on a datastore error, which would read as "not a
+        # custom domain" and drop the event without a trace.
+        custom_domain = Onetime::CustomDomain.record_for_display_domain(domain)
+        if custom_domain.nil?
+          OT.ld "[Internal::ACME] Certificate event #{event} for #{domain.inspect}: not a custom domain"
+          return respond(res, 204, nil)
+        end
+
+        record(custom_domain, event, req.params)
+        respond(res, 204, nil)
+      rescue StandardError => ex
+        OT.le "[Internal::ACME] Error recording certificate event for #{domain.inspect}: #{ex.class}: #{ex.message}"
+        respond(res, 500, 'Internal Server Error')
+      end
+
+      def self.record(custom_domain, event, params)
+        renewal = params['renewal'].to_s == 'true'
+        at_ms   = event_time(params['at'])
+        if event == 'cert_failed'
+          error = Onetime::CustomDomain.normalize_certificate_error(params['error'])
+          custom_domain.record_certificate_failure!(
+            error: error, renewal: renewal, issuers: params['issuers'], at_ms: at_ms,
+          )
+          OT.le "[Internal::ACME] Certificate #{renewal ? 'renewal' : 'issuance'} failed for " \
+                "#{custom_domain.display_domain} (issuers #{params['issuers']}): #{error}"
+        else
+          custom_domain.record_certificate_obtained!(at_ms: at_ms)
+          OT.info "[Internal::ACME] Certificate #{renewal ? 'renewed' : 'obtained'} for #{custom_domain.display_domain}"
+        end
+      end
+
+      # Caddy's event time in epoch milliseconds when it is plausible, else
+      # now. Kept to the millisecond: events from different web hosts within
+      # one second must still order. Using it keeps a late-delivered event
+      # from overriding a newer one.
+      def self.event_time(millis)
+        now = (Familia.now.to_f * 1000).to_i
+        return now unless millis.to_s.match?(/\A\d{1,16}\z/)
+
+        at = millis.to_i
+        at.between?(now - MAX_EVENT_AGE, now + MAX_CLOCK_SKEW) ? at : now
+      end
+
+      def self.respond(res, status, text)
+        res.status = status
+        if text
+          res['content-type'] = 'text/plain'
+          res.body            = [text]
+        else
+          res.body = []
+        end
+      end
+      private_class_method :record, :event_time, :respond
+    end
+
+    # Middleware that admits only a direct local call.
     #
     # Defined at module level (not inside Application) so it is available
     # for the class-level `use` directive when Application is parsed.
     #
-    # Relies on IPPrivacyMiddleware (from the universal MiddlewareStack) running
-    # first to resolve the real client IP from forwarded headers into REMOTE_ADDR.
-    # If middleware ordering changes, add a Caddy-level block as defense in depth
-    # (see README Security section).
+    # The endpoint's only legitimate caller is Caddy's on-demand TLS
+    # permission check, a plain HTTP GET from the Caddy process over the
+    # loopback interface. Two things must both hold:
+    #
+    # 1. The TCP peer is loopback. This is the RAW socket peer, not the
+    #    client address resolved from forwarded headers: IPPrivacyMiddleware
+    #    runs outermost and may already have rewritten REMOTE_ADDR, so its
+    #    verdict on the original peer (env['otto.peer_loopback']) is read
+    #    first. Resolving first would let a trusted proxy's forwarded
+    #    address, or a private address chain, pass as localhost.
+    #
+    # 2. The request carries no forwarding headers. Caddy's permission
+    #    request sends none, while a request relayed by a reverse proxy
+    #    does (X-Forwarded-For, X-Real-IP, Forwarded, X-Forwarded-Host and
+    #    the rest of Otto::Utils::RELAY_MARKER_HEADERS). This is what keeps
+    #    the endpoint closed when the main process is mounted behind a
+    #    proxy that reaches it over loopback: every proxied request has a
+    #    loopback peer, but it also carries a forwarding header.
+    #    IPPrivacyMiddleware may delete some of those headers before this
+    #    middleware runs, so its pre-scrub record (env['otto.peer_relayed'])
+    #    is read first.
+    #
+    # Both records are honored only when they are real booleans; otherwise
+    # the check falls back to REMOTE_ADDR. The live headers are always
+    # scanned as well, so a recorded "not relayed" never outweighs a
+    # forwarding header that is still present. Every Base app (mounted or
+    # standalone config.ru) runs IPPrivacyMiddleware first, so the fallback
+    # is reached only when the class is used outside Base, as in specs.
+    # The rule follows Otto::CaddyTLS::LocalhostGuard, is stricter on the
+    # live scan, and shares its Otto::Utils helpers.
+    #
+    # The header check sees only proxies that add a header: a TCP-level
+    # forwarder on loopback adds none. Isolation still comes from running
+    # the standalone app on loopback or blocking /api/internal/acme at the
+    # proxy (README Security section, etc/examples/Caddyfile-example).
     class LocalhostOnly
       def initialize(app)
         @app = app
-        # Lazy-load ipaddr as it's part of the standard library but not always needed.
-        require 'ipaddr' unless defined?(IPAddr)
       end
 
       def call(env)
-        remote_addr = env['REMOTE_ADDR']
-        is_loopback = false
-
-        begin
-          # IPAddr.new will raise an error for nil or invalid IP strings.
-          is_loopback = remote_addr && IPAddr.new(remote_addr).loopback?
-        rescue IPAddr::InvalidAddressError
-          # is_loopback remains false, correctly denying the request.
-        end
-
-        unless is_loopback
-          OT.le "[Internal::ACME] Unauthorized access attempt from #{remote_addr}"
+        unless self.class.direct_local_call?(env)
+          OT.le "[Internal::ACME] Unauthorized access attempt from #{env['REMOTE_ADDR']}"
           return [401, { 'content-type' => 'text/plain' }, ['Unauthorized - localhost only']]
         end
 
         @app.call(env)
+      end
+
+      # Headers that a relaying proxy or CDN may add and Caddy's permission
+      # request never sends: otto's relay markers, the vendor client-address
+      # headers and Via.
+      RELAY_HEADERS = (
+        Otto::Utils::RELAY_MARKER_HEADERS +
+        Otto::Utils::VENDOR_CLIENT_ADDRESS_HEADERS +
+        %w[HTTP_VIA]
+      ).uniq.freeze
+
+      class << self
+        # @param env [Hash] Rack environment
+        # @return [Boolean] true for a loopback peer that sent no forwarding header
+        def direct_local_call?(env)
+          loopback_peer?(env) && !relayed?(env)
+        end
+
+        private
+
+        def loopback_peer?(env)
+          recorded = env['otto.peer_loopback']
+          return recorded if [true, false].include?(recorded)
+
+          Otto::Utils.loopback_address?(env['REMOTE_ADDR'])
+        end
+
+        def relayed?(env)
+          recorded = env['otto.peer_relayed']
+          # A recorded "not relayed" is still checked against the live
+          # headers: a header present now was present before any scrub.
+          return true if recorded == true
+
+          RELAY_HEADERS.any? { |header| !env[header].to_s.strip.empty? }
+        end
       end
     end
 
@@ -116,10 +268,10 @@ module Internal
       # registry components.
       middleware_profile :internal
 
-      # Security: restrict to localhost. Runs after the universal MiddlewareStack
-      # (including IPPrivacyMiddleware which resolves the real client IP from
-      # forwarded headers), so REMOTE_ADDR reflects the true client even when
-      # the main process runs behind a reverse proxy.
+      # Security: admit only a direct local call (loopback peer, no
+      # forwarding headers). Runs after the universal MiddlewareStack, whose
+      # IPPrivacyMiddleware records the raw peer and relay verdicts this
+      # middleware reads; see LocalhostOnly.
       use LocalhostOnly
 
       # Only load when ACME endpoint is explicitly enabled in config

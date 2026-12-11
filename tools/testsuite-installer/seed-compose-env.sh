@@ -5,12 +5,16 @@
 # Seeds throwaway secrets for the full-stack compose smoke lanes and writes
 # both targets compose needs:
 #
-#   $GITHUB_ENV  — satisfies ${SECRET:?} / ${VALKEY_PASSWORD:?} /
+#   an env file  — satisfies ${SECRET:?} / ${VALKEY_PASSWORD:?} /
 #                  ${RABBITMQ_USER:?} / ${RABBITMQ_PASS:?} interpolation for
 #                  every `config`/`build`/`up`, plus AUTH_SECRET /
 #                  ACCOUNT_ID_SECRET, which rodauth-tools' hmac_secret_guard
 #                  and account_id_obfuscation fail closed on in production
-#                  (an unset RACK_ENV counts as production).
+#                  (an unset RACK_ENV counts as production). The file is
+#                  $SEED_ENV_FILE when that is set, else $GITHUB_ENV. GitHub
+#                  Actions exports $GITHUB_ENV's KEY=value lines to the
+#                  steps that follow; any other caller names a file in
+#                  SEED_ENV_FILE and sources it (bin/ci compose-smoke does).
 #   .env         — the `env_file: ../../.env` target, which must exist at
 #                  container runtime. That path resolves to the repo root, so
 #                  this script writes there by script location rather than by
@@ -22,9 +26,10 @@
 #
 set -euo pipefail
 
-: "${GITHUB_ENV:?GITHUB_ENV must be set — this helper runs inside GitHub Actions}"
+ENV_OUT="${SEED_ENV_FILE:-${GITHUB_ENV:-}}"
+: "${ENV_OUT:?set SEED_ENV_FILE to a file to source, or run inside GitHub Actions (GITHUB_ENV)}"
 
-# Repo root regardless of how the script is invoked (matches check-version-pins.sh).
+# Repo root regardless of how the script is invoked (matches tools/lint/version-pins.sh).
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$REPO_ROOT"
 
@@ -42,7 +47,7 @@ rabbitmq_pass="$(openssl rand -hex 16)"
   echo "VALKEY_PASSWORD=$valkey_password"
   echo "RABBITMQ_USER=ots"
   echo "RABBITMQ_PASS=$rabbitmq_pass"
-} >> "$GITHUB_ENV"
+} >> "$ENV_OUT"
 
 # env_file: target consumed by the containers at runtime.
 {

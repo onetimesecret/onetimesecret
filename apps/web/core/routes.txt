@@ -7,7 +7,7 @@ GET   /500                                       Core::Controllers::Page#server_
 GET   /robots.txt                                Core::Controllers::Page#robots_txt auth=noauth
 GET   /favicon.ico                               Core::Controllers::Page#favicon auth=noauth
 GET   /site.webmanifest                          Core::Controllers::Page#webmanifest auth=noauth
-GET   /feedback                                  Core::Controllers::Page#index auth=noauth
+GET   /feedback                                  Core::Controllers::Page#feedback_redirect auth=noauth
 GET   /health                                    Core::Controllers::Health#index auth=noauth
 GET   /health/advanced                           Core::Controllers::Health#advanced auth=noauth
 
@@ -54,7 +54,7 @@ GET   /sso-link-confirm/*                        Core::Controllers::Page#index
 # Bootstrap endpoint - returns initialization data for the current session.
 # activity=passive (#4455): the client polls this on a timer, so it verifies
 # the session in full but never moves an inactivity clock. See
-# Onetime::SessionActivity. A page load is a user action and stays activity.
+# Onetime::Session::Activity. A page load is a user action and stays activity.
 GET   /bootstrap/me                              Core::Controllers::Page#bootstrap_me auth=noauth activity=passive
 
 # Configuration Generator API - public JSON endpoints (no auth, no DB).

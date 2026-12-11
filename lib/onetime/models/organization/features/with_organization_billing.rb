@@ -68,9 +68,9 @@ module Onetime
           base.field :subscription_period_end  # Unix epoch seconds as an Integer (legacy rows may hold a String)
           base.field :stripe_checkout_email    # Not necessarily the same as billing_email
 
-          # HMAC email hash for cross-region federation (computed from billing_email)
+          # HMAC email hash for cross-region federation (computed from the owner's proven account email)
           # Used to match accounts across regions without exposing email addresses.
-          # The hash is immutable once set in Stripe customer metadata.
+          # The subscription keeps the identity captured when checkout began.
           base.field :email_hash
           base.field :email_hash_synced_at  # Format: YYYY-MM-DD@HH:MMZ
 
@@ -149,7 +149,9 @@ module Onetime
             return [] unless all_matching
 
             # Filter to only those without stripe_customer_id (not owners)
-            all_matching.select { |org| org.stripe_customer_id.to_s.empty? }
+            all_matching.select do |org|
+              org.stripe_customer_id.to_s.empty? && Onetime::Utils::EmailHash.for_account(org.federation_owner) == email_hash
+            end
           end
 
           # Create-time attributes that claim a Stripe customer for a new org.
@@ -301,16 +303,16 @@ module Onetime
           # These methods support cross-region subscription federation using HMAC email hashes.
           # See: https://github.com/onetimesecret/onetimesecret/issues/2471
 
-          # Compute and store the HMAC email hash from billing_email
+          # Compute and store the HMAC email hash from the owner's proven account email
           #
           # The hash is computed using FEDERATION_SECRET and is deterministic:
           # same email + same secret = same hash across all regions.
           #
-          # @return [String, nil] The computed email hash, or nil if billing_email is empty
+          # @return [String, nil] The computed email hash, or nil while the owner has no proven mailbox
           # @raise [Onetime::Problem] If FEDERATION_SECRET is not configured
           #
           def compute_email_hash!
-            self.email_hash           = Onetime::Utils::EmailHash.compute(billing_email)
+            self.email_hash           = Onetime::Utils::EmailHash.for_account(federation_owner)
             self.email_hash_synced_at = Time.now.utc.strftime('%Y-%m-%d@%H:%MZ')
             email_hash
           end

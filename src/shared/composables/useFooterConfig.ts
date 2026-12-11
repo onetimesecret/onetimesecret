@@ -7,6 +7,7 @@
 import { computed, toValue, type MaybeRefOrGetter } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
+import { isExternalUrl } from '@/utils/url';
 
 export function useFooterConfig() {
   const bootstrapStore = useBootstrapStore();
@@ -46,7 +47,7 @@ export interface FooterAnchorOptions {
  *
  * WHY this exists: that bar is a two-ended flex row — `justify-between` with
  * the version/attribution cell on one end and the toggle cluster (region,
- * theme, language, feedback) on the other. It only reads as a bar when BOTH
+ * theme, language) on the other. It only reads as a bar when BOTH
  * ends are occupied. Its two possible left-hand occupants are now each
  * conditional and frequently both off at once:
  *
@@ -123,4 +124,55 @@ export function useFooterAnchor(opts: FooterAnchorOptions) {
     hasAnchor,
     isCustomDomain,
   };
+}
+
+/** i18n key of the footer Contact link, whose URL comes from CONTACT_URL. */
+export const CONTACT_FOOTER_I18N_KEY = 'web.footer.contact';
+
+/**
+ * The configured site contact URL: the footer Contact link's url
+ * (CONTACT_URL), trimmed, or null when it is unset or blank.
+ *
+ * Read from `ui.footer_links` regardless of `footer_links.enabled`, so a
+ * contact page an operator configured still reaches the in-app "contact
+ * support" prompts when the footer link list itself is turned off. Mirrors
+ * `Onetime::Config.contact_url` on the backend.
+ */
+export function useContactUrl() {
+  const { ui } = storeToRefs(useBootstrapStore());
+
+  const contactUrl = computed((): string | null => {
+    for (const group of ui.value?.footer_links?.groups ?? []) {
+      for (const link of group.links ?? []) {
+        if (link.i18n_key !== CONTACT_FOOTER_I18N_KEY) continue;
+        const url = link.url?.trim();
+        if (url) return url;
+      }
+    }
+    return null;
+  });
+
+  /** True for an absolute http(s) URL, which opens in a new tab. */
+  const contactUrlIsExternal = computed(
+    () => contactUrl.value !== null && isExternalUrl(contactUrl.value)
+  );
+
+  return { contactUrl, contactUrlIsExternal };
+}
+
+/**
+ * Where the "custom needs" block on the pricing pages links: the pricing
+ * contact URL (PRICING_CONTACT_URL, `ui.pricing_contact_url`), or the site
+ * contact URL (CONTACT_URL) when that is unset. Null when neither is set, and
+ * the block is then not rendered.
+ */
+export function usePricingContactUrl() {
+  const { ui } = storeToRefs(useBootstrapStore());
+  const { contactUrl } = useContactUrl();
+
+  const pricingContactUrl = computed(
+    (): string | null => ui.value?.pricing_contact_url?.trim() || contactUrl.value
+  );
+
+  return { pricingContactUrl };
 }

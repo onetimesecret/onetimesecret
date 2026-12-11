@@ -2,6 +2,8 @@
 #
 # frozen_string_literal: true
 
+require_relative '../../features/entitlement_set_operations'
+
 module Onetime
   module Models
     module Features
@@ -72,6 +74,8 @@ module Onetime
         end
 
         module InstanceMethods
+          include EntitlementSetOperations
+
           # Materialize entitlements for this membership based on role.
           #
           # Computes: org.materialized_entitlements ∩ ROLE_ENTITLEMENTS[role]
@@ -112,33 +116,6 @@ module Onetime
             end
           end
 
-          # Reconcile effective entitlements from sources
-          #
-          # Order: entitlements_plan + entitlements_grants - entitlements_revokes
-          #
-          # Wraps the write operations in MULTI/EXEC via Familia#transaction.
-          # Source-set reads happen BEFORE the transaction.
-          #
-          # @return [Array<String>] Effective entitlements after reconciliation
-          def apply_entitlements
-            # Snapshot source sets outside the transaction
-            plan_members   = entitlements_plan.to_a
-            grant_members  = entitlements_grants.to_a
-            revoke_members = entitlements_revokes.to_a
-
-            # Compute effective set in Ruby first, then write once.
-            # Reduces Redis commands inside transaction from clear + N + M + K
-            # to clear + effective_count.
-            effective = (plan_members + grant_members) - revoke_members
-
-            transaction do
-              materialized_entitlements.clear
-              effective.each { |e| materialized_entitlements.add(e) }
-            end
-
-            materialized_entitlements.to_a
-          end
-
           # Check if entitlements are materialized
           #
           # @return [Boolean] True if entitlements have been materialized
@@ -158,8 +135,8 @@ module Onetime
           #
           # Otherwise: if materialized, returns from
           # materialized_entitlements; else computes on-the-fly from
-          # org ∩ role (fallback for memberships created before
-          # materialization was wired in).
+          # (org ∩ role ∪ grants) − revokes (fallback for memberships
+          # created before materialization was wired in).
           #
           # @return [Array<String>] List of entitlement strings
           def entitlements
@@ -169,8 +146,14 @@ module Onetime
               return materialized_entitlements.to_a
             end
 
-            # Fallback: compute from org + role without persisting
-            compute_entitlements_from_role
+            # Fallback: compute from org + role without persisting, then apply
+            # the operator overrides the materialized set would carry.
+            # Grant/revoke write those sets whether or not the membership was
+            # ever materialized; without this, a revoke on such a membership
+            # was reported applied while #entitlements still answered org ∩
+            # role (OTS-LOGIC-entitlement-revoke-silent-noop). Same order as
+            # publish_entitlement_sets: (plan ∪ grants) − revokes.
+            (compute_entitlements_from_role | entitlements_grants.to_a) - entitlements_revokes.to_a
           end
 
           # Check if membership has a specific entitlement
@@ -179,39 +162,6 @@ module Onetime
           # @return [Boolean] True if membership has the entitlement
           def can?(entitlement)
             entitlements.include?(entitlement.to_s)
-          end
-
-          # Grant an entitlement to this membership (operator override)
-          #
-          # @param entitlement [String] Entitlement to grant
-          # @return [Boolean] True if added (false if already present)
-          def grant_entitlement(entitlement)
-            ent    = entitlement.to_s
-            entitlements_revokes.remove_element(ent)
-            result = entitlements_grants.add(ent)
-            apply_entitlements
-            result
-          end
-
-          # Revoke an entitlement from this membership (operator override)
-          #
-          # @param entitlement [String] Entitlement to revoke
-          # @return [Boolean] True if added (false if already present)
-          def revoke_entitlement(entitlement)
-            ent    = entitlement.to_s
-            entitlements_grants.remove_element(ent)
-            result = entitlements_revokes.add(ent)
-            apply_entitlements
-            result
-          end
-
-          # Clear all operator overrides
-          #
-          # @return [Array<String>] Effective entitlements after clearing
-          def clear_entitlement_overrides
-            entitlements_grants.clear
-            entitlements_revokes.clear
-            apply_entitlements
           end
 
           # Parse materialized_entitlements_at into components

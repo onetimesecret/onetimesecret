@@ -131,6 +131,17 @@ module Onetime
     integer_field :verified_confirmed_at # epoch seconds of the last passing TXT check
     integer_field :verified_unconfirmed_since # epoch seconds of the first indeterminate check since; nil when none
     field :vhost_fetch_failed_at # epoch seconds; non-nil while last vhost fetch failed
+    # Operator-set override of features.domains.validation_strategy for this
+    # one domain (ADR-015). nil for nearly every record: the install's
+    # strategy applies. Set only by Operations::Domains::SetValidationStrategy
+    # (bin/ots domains strategy). Read through #validation_strategy_override,
+    # which ignores a value that is not an overridable strategy.
+    #
+    # A full #save writes every field of the copy in hand, this one included,
+    # so a copy loaded before the operator's change would undo it. Code that
+    # holds a record for long before saving (verification, the scheduled
+    # refresh) calls #reload_validation_strategy! first.
+    field :validation_strategy
     field :created
     field :updated
     field :_original_value
@@ -149,6 +160,9 @@ module Onetime
     hashkey :brand
     hashkey :logo # image fields need a corresponding v2 route and logic class
     hashkey :icon
+    # What Caddy last reported about certificate issuance (CertificateIssuance).
+    hashkey :certificate_issuance
+    sorted_set :certificate_failure_attempts
 
     # Legacy JSON blob. Read-only; consumed by the migrate_incoming_secrets_to_config
     # chore that copies entries into the IncomingConfig Familia model. The field
@@ -810,6 +824,9 @@ module Onetime
     require_relative 'custom_domain/serving_policy'
     include ServingPolicy
 
+    require_relative 'custom_domain/certificate_issuance'
+    include CertificateIssuance
+
     # Clears the ownership evidence and provider status an earlier owner left
     # on this record, and gives the TXT challenge a new value. Used when an
     # orphaned record is adopted by an organization
@@ -1332,6 +1349,12 @@ module Onetime
               existing.org_id  = org_id
               existing.updated = OT.now.to_i
               existing.reset_verification_for_adoption
+              # Certificate events recorded while the record was an orphan
+              # are not the new owner's. Queued in this MULTI, so an event
+              # recorded after the claim is kept and a failed clear fails
+              # the claim. Only here: a repeat claim by the owning
+              # organization returns above and keeps its events.
+              existing.clear_certificate_issuance!
               existing.add_to_organization_domains(org) if org
 
               # Update owners hash (Location E) to reflect new org ownership

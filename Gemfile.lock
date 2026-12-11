@@ -1,5 +1,5 @@
 GIT
-  remote: https://github.com/onetimesecret/omniauth-gitlab.git
+  remote: https://gitlab.com/onetimesecret/upstream-forks/omniauth-gitlab.git
   revision: f9c4d0b1f25027a7ab6906937a252e5cf9761945
   ref: f9c4d0b1f25027a7ab6906937a252e5cf9761945
   specs:
@@ -8,7 +8,7 @@ GIT
       omniauth-oauth2 (~> 1.8)
 
 GIT
-  remote: https://github.com/onetimesecret/rodauth-oauth.git
+  remote: https://gitlab.com/onetimesecret/upstream-forks/rodauth-oauth.git
   revision: b0e7ceb0c26eb43226faa089bfd0a05bdddb8b1d
   ref: b0e7ceb0c26eb43226faa089bfd0a05bdddb8b1d
   specs:
@@ -17,7 +17,7 @@ GIT
       rodauth (~> 2.28)
 
 GIT
-  remote: https://github.com/onetimesecret/rodauth.git
+  remote: https://gitlab.com/onetimesecret/upstream-forks/rodauth.git
   revision: a08f72421045306fc424ad59bf2d63f3d2b7d455
   ref: a08f72421045306fc424ad59bf2d63f3d2b7d455
   specs:
@@ -43,20 +43,20 @@ GEM
       securerandom (>= 0.3)
       tzinfo (~> 2.0, >= 2.0.5)
       uri (>= 0.13.1)
-    addressable (2.9.1)
+    addressable (2.10.0)
       public_suffix (>= 2.0.2, < 8.0)
     aes_key_wrap (1.1.0)
     amq-protocol (2.10.0)
     android_key_attestation (0.3.0)
-    anonymous_loader (0.1.3)
-      version_gem (~> 1.1, >= 1.1.14)
+    anonymous_loader (0.1.5)
+      version_gem (~> 1.1, >= 1.1.17)
     argon2 (2.3.3)
       ffi (~> 1.15)
       ffi-compiler (~> 1.0)
     ast (2.4.3)
     attr_required (1.0.2)
-    auth-sanitizer (0.2.3)
-      version_gem (~> 1.1, >= 1.1.14)
+    auth-sanitizer (0.2.5)
+      version_gem (~> 1.1, >= 1.1.16)
     aws-eventstream (1.4.0)
     aws-partitions (1.1289.0)
     aws-sdk-core (3.257.0)
@@ -84,15 +84,15 @@ GEM
       sorted_set (~> 1, >= 1.0.2)
     bunny-mock (1.7.0)
       bunny (>= 1.7)
-    cbor (0.5.10.3)
+    cbor (0.6.2.2)
     chunky_png (1.4.0)
     climate_control (1.2.0)
     commander (5.0.0)
       highline (~> 3.0.0)
     concurrent-ruby (1.3.8)
     connection_pool (2.5.5)
-    cose (1.3.1)
-      cbor (~> 0.5.9)
+    cose (1.4.0)
+      cbor (~> 0.6.2.2)
       openssl-signature_algorithm (~> 1.0)
     crack (1.0.1)
       bigdecimal
@@ -214,6 +214,7 @@ GEM
       net-imap
       net-pop
       net-smtp
+    mailkube (1.4.1)
     mini_mime (1.1.5)
     mini_portile2 (2.8.9)
     minitest (5.27.0)
@@ -250,16 +251,16 @@ GEM
       racc (~> 1.4)
     nokogiri (1.19.7-x86_64-linux-musl)
       racc (~> 1.4)
-    oauth2 (2.0.25)
-      anonymous_loader (~> 0.1, >= 0.1.3)
-      auth-sanitizer (~> 0.2, >= 0.2.3)
+    oauth2 (2.1.0)
+      anonymous_loader (~> 0.1, >= 0.1.5)
+      auth-sanitizer (~> 0.2, >= 0.2.5)
       faraday (>= 0.17.3, < 4.0)
       jwt (>= 1.0, < 4.0)
       logger (~> 1.2)
       multi_xml (~> 0.5)
       rack (>= 1.2, < 4)
-      snaky_hash (~> 2.0, >= 2.0.7)
-      version_gem (~> 1.1, >= 1.1.14)
+      snaky_hash (~> 2.0, >= 2.0.9)
+      version_gem (~> 1.1, >= 1.1.17)
     observer (0.1.2)
     oj (3.17.4)
       bigdecimal (>= 3.0)
@@ -349,7 +350,7 @@ GEM
       nio4r (~> 2.0)
     raabro (1.4.0)
     racc (1.8.1)
-    rack (3.2.8)
+    rack (3.2.9)
     rack-contrib (2.5.0)
       rack (< 4)
     rack-oauth2 (2.3.0)
@@ -507,9 +508,9 @@ GEM
     simplecov-html (0.13.2)
     simplecov_json_formatter (0.1.4)
     simpleidn (0.2.3)
-    snaky_hash (2.0.7)
+    snaky_hash (2.0.9)
       hashie (>= 0.1.0, < 6)
-      version_gem (~> 1.1, >= 1.1.14)
+      version_gem (~> 1.1, >= 1.1.16)
     solargraph (0.60.4)
       ast (~> 2.4.3)
       backport (~> 1.2)
@@ -601,12 +602,12 @@ GEM
       activemodel (>= 3.0.0)
       public_suffix
     vcr (6.4.0)
-    version_gem (1.1.15)
-    webauthn (3.4.3)
+    version_gem (1.1.17)
+    webauthn (3.4.5)
       android_key_attestation (~> 0.3.0)
       bindata (~> 2.4)
-      cbor (~> 0.5.9)
-      cose (~> 1.1)
+      cbor (~> 0.6.2.2)
+      cose (~> 1.4)
       openssl (>= 2.2)
       safety_net_attestation (~> 0.5.0)
       tpm-key_attestation (~> 0.14.0)
@@ -664,6 +665,9 @@ DEPENDENCIES
   lettermint (~> 0.2.1)
   logger
   mail
+  mailkube (~> 1.4)
+  oauth2 (~> 2.1)
+  omniauth (>= 2.2.0, < 3.0)
   omniauth-apple (~> 1.4)
   omniauth-entra-id (~> 3.1)
   omniauth-github (~> 2.0)
@@ -736,11 +740,11 @@ DEPENDENCIES
   tryouts (~> 4.0.0.pre1)
   uri-valkey (~> 1.4.0)
   vcr (~> 6.0)
-  webauthn (~> 3.0)
+  webauthn (~> 3.4.5)
   webmock (~> 3.0)
 
 RUBY VERSION
-  ruby 3.4.10
+  ruby 3.4.13
 
 BUNDLED WITH
   4.0.9

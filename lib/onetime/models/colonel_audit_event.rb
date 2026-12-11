@@ -60,9 +60,8 @@ module Onetime
   # - The set is trimmed to MAX_EVENTS on every write. An unbounded audit set is a
   #   memory risk in Valkey (see epic D4) — the count cap is a hard memory bound.
   #
-  # This mirrors the Feedback capped-sorted-set precedent (a class-level sorted set
-  # trimmed on write, with no per-instance Horreum hashes that could orphan when the
-  # index is trimmed).
+  # A capped class-level sorted set trimmed on write, with no per-instance Horreum
+  # hashes that could orphan when the index is trimmed.
   #
   # ## No destructive primitive in the audit API (#4334)
   #

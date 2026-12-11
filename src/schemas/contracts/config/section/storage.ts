@@ -22,7 +22,6 @@ const redisDbsSchema = z.object({
   customer: z.number().optional(),
   metadata: z.number().optional(),
   secret: z.number().optional(),
-  feedback: z.number().optional(),
 });
 
 /**

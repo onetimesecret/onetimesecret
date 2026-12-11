@@ -875,18 +875,6 @@
     "text": "이 조직 삭제",
     "source_hash": "9191d915"
   },
-  "web.organizations.default_org_delete_notice_before": {
-    "text": "이것은 기본 조직이며 대시보드에서 제거할 수 없습니다. 삭제하려면 다음을 통해 문의해 주세요:",
-    "source_hash": "e203607d"
-  },
-  "web.organizations.default_org_delete_notice_link": {
-    "text": "피드백 양식",
-    "source_hash": "94645a9e"
-  },
-  "web.organizations.default_org_delete_notice_after": {
-    "text": ".",
-    "source_hash": "cdb4ee2a"
-  },
   "web.organizations.leave_organization": {
     "text": "이 조직 나가기",
     "source_hash": "d534cff9"

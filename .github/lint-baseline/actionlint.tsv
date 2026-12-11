@@ -1,7 +1,7 @@
 # .github/lint-baseline/actionlint.tsv
 #
 # Pre-existing actionlint findings, accepted at the time the static-analysis
-# lane was introduced. Regenerate with: scripts/check-shell-lint.sh --update
+# lane was introduced. Regenerate with: bin/lint shell --update
 #
 # Format: <file><TAB><rule><TAB><count>. Rules prefixed 'shellcheck:' come from
 # actionlint running shellcheck over a 'run:' block.

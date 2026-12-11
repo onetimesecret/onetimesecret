@@ -20,6 +20,7 @@
  */
 
 import { createApiResponseSchema } from '@/schemas/api/base';
+import { certificateIssuanceFailureDetailCanonical } from '@/schemas/contracts/custom-domain';
 import { transforms } from '@/schemas/transforms';
 import { z } from 'zod';
 
@@ -115,6 +116,13 @@ export const colonelDomainDetailRecordSchema = z.object({
   resolving: z.boolean(),
   ready: z.boolean(),
   is_apex: z.boolean().nullable().optional(),
+  // Validation strategy in effect for this domain, and whether it is the
+  // domain's own (ADR-015) and not the install's.
+  validation_strategy: z.string().nullable().optional(),
+  validation_strategy_overridden: z.boolean().nullable().optional(),
+  // The last certificate issuance failure Caddy reported, while current,
+  // with the raw error (colonel only).
+  certificate_issuance_failure: certificateIssuanceFailureDetailCanonical.nullable().optional(),
   // DNS ownership-validation record the operator must publish.
   txt_validation_host: z.string().nullable().optional(),
   txt_validation_value: z.string().nullable().optional(),
@@ -140,6 +148,10 @@ export const colonelDomainClusterSchema = z
   .object({
     proxy_ip: z.string().nullable().optional(),
     proxy_host: z.string().nullable().optional(),
+    // Where a domain points when the strategy does not route through the
+    // proxy (features.domains.dns_target).
+    dns_target_host: z.string().nullable().optional(),
+    dns_target_ip: z.string().nullable().optional(),
     // Canonical strategy name. Decides whether the proxy fields above are
     // where a domain points at all (see useDomainDnsRecord); they stay
     // configured after a move off `approximated`.

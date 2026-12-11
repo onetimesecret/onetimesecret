@@ -30,7 +30,7 @@ project uses direnv via `.envrc`; there is no `source .env.sh`).
 
 Per-locale governance is **derived on demand, not vendored** (no-vendor model;
 translation-rules ADR-005). Before draining, the orchestrator runs
-`locales/scripts/derive-governance.sh`, which derives every governed locale from
+`bin/locale governance derive`, which derives every governed locale from
 translation-rules at the canonical pin into the gitignored cache
 `generated/i18n/.resolved/<LOCALE>.json`. Nothing is committed.
 
@@ -65,7 +65,7 @@ the resolved governance above.
 
 ```bash
 # Does this locale enforce anything at all? (WARNING when it does not)
-python3 locales/scripts/register-coverage.py \
+bin/locale governance register-coverage \
   --resolved generated/i18n/.resolved/<locale>.json
 
 # exit 0 = clean; 1 = lists each hit
@@ -78,7 +78,7 @@ python3 .translation-rules/lib/resolver/lint_content.py \
 **A clean lint is not proof of enforcement.** When `register.forbidden_tokens`
 is empty the linter has nothing to search for: it reports `0 string(s) scanned`
 and exits 0, which looks exactly like a full clean pass. Today `de` and `ar`
-are in that state. Run `register-coverage.py` first — it prints the tokens
+are in that state. Run `bin/locale governance register-coverage` first — it prints the tokens
 enforced, or a WARNING when the answer is "none". An empty list is sometimes
 correct (`ar`'s dialectal markers are substrings of valid MSA words and cannot
 be tokenized); when it is not, the fix belongs upstream in `translation-rules`
@@ -90,7 +90,7 @@ Loop this until the queue is dry:
 
 1. **Get the next task** as JSON:
    ```bash
-   python3 locales/scripts/i18n tasks next <LOCALE> --json
+   bin/locale tasks next <LOCALE> --json
    ```
    Stop when there is no pending task. There is **one writer per locale**, so
    `tasks next` (which returns only *pending* rows) advances with zero orphans —
@@ -111,7 +111,7 @@ Loop this until the queue is dry:
 
 4. **Save it back** with the write gate:
    ```bash
-   python3 locales/scripts/i18n tasks update <ID> --file /tmp/trans_<LOCALE>.json --validate --strict
+   bin/locale tasks update <ID> --file /tmp/trans_<LOCALE>.json --validate --strict
    ```
 
 5. **Check the exit status.** `--strict` makes the key-set check a **gate**: on
@@ -124,7 +124,7 @@ Loop this until the queue is dry:
 
 6. **Loop** back to step 1. Continue until:
    ```bash
-   python3 locales/scripts/i18n tasks next <LOCALE> --stats
+   bin/locale tasks next <LOCALE> --stats
    ```
    shows `pending: 0`. That ends the loop, not the job — go to
    [Audit stage](#audit-stage-after-a-locale-drains).
@@ -146,7 +146,7 @@ queue, not that what it wrote is correct. **A drained locale is done only when
 the audit exits 0.** Run it on the completed rows in the DB, before any export:
 
 ```bash
-python3 locales/scripts/i18n tasks audit <LOCALE> --strict
+bin/locale tasks audit <LOCALE> --strict
 ```
 
 `--strict` exits 1 on any **error** finding, and also when zero completed rows
@@ -178,9 +178,9 @@ key, severity, and which check failed:
 Fix each **error** finding in place: rewrite `/tmp/trans_<LOCALE>.json` with the
 corrected object for that task ID and re-run
 ```bash
-python3 locales/scripts/i18n tasks update <ID> --file /tmp/trans_<LOCALE>.json --validate --strict
+bin/locale tasks update <ID> --file /tmp/trans_<LOCALE>.json --validate --strict
 ```
-then re-run the audit. Loop until it exits 0. `export-all.sh` runs the same
+then re-run the audit. Loop until it exits 0. `bin/locale batch export-all` runs the same
 `--strict` audit as its export gate, so a locale you leave with error findings
 is not exported at all. Advisory findings do not block the export; report the
 ones you believe are genuine leaks alongside your glossary candidates.

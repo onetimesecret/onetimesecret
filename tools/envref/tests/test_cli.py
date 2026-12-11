@@ -17,7 +17,7 @@ from envref import cli
 from envref.cli import app
 from envref.paths import RootNotFound, sh_script
 
-EXPECTED = {"annotate", "archaeology", "check", "docs", "map", "resolve"}
+EXPECTED = {"annotate", "archaeology", "check", "coverage", "docs", "map", "resolve"}
 
 
 class CommandSurfaceTest(unittest.TestCase):
@@ -39,6 +39,7 @@ class CommandSurfaceTest(unittest.TestCase):
     def test_shell_subcommands_have_their_implementations_bundled(self):
         for script in (
             "check-config-versions.sh",
+            "check-env-reference.sh",
             "config-version-archaeology.sh",
             "resolve-unreleased-versions.sh",
         ):

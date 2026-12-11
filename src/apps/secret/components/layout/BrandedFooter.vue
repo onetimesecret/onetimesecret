@@ -2,7 +2,7 @@
 
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
-  import FeedbackToggle from '@/shared/components/ui/FeedbackToggle.vue';
+  import ContactLink from '@/shared/components/ui/ContactLink.vue';
   import JurisdictionToggle from '@/shared/components/ui/JurisdictionToggle.vue';
   import LanguageToggle from '@/shared/components/ui/LanguageToggle.vue';
   import ThemeToggle from '@/shared/components/ui/ThemeToggle.vue';
@@ -21,7 +21,6 @@ const { t } = useI18n();
   const {
     regions_enabled,
     regions,
-    authentication,
     i18n_enabled,
   } = storeToRefs(bootstrapStore);
 
@@ -47,10 +46,7 @@ const { t } = useI18n();
             v-if="i18n_enabled"
             :compact="true"
             max-height="max-h-dvh" />
-          <FeedbackToggle
-            v-if="displayFeedback && authentication?.enabled"
-            class="text-gray-500 transition-colors duration-200 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-100"
-            :aria-label="t('web.layout.provide_feedback')" />
+          <ContactLink />
         </div>
       </div>
     </div>

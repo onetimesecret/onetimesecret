@@ -12,7 +12,7 @@ module V2::Logic
     class UpdateReceipt < V2::Logic::Base
       SCHEMAS = { response: 'receipt' }.freeze
 
-      # Maximum length for memo field (matches feedback message limit)
+      # Maximum length for memo field
       MEMO_MAX_LENGTH = 500
 
       # Working variables
@@ -26,7 +26,7 @@ module V2::Logic
 
       def raise_concerns
         require_entitlement!('api_access')
-        raise OT::MissingSecret, "identifier: #{identifier}" if receipt.nil?
+        raise OT::MissingSecret if receipt.nil?
         raise OT::Unauthorized, 'Not authorized to update this receipt' unless receipt.owner?(cust)
       end
 
@@ -34,12 +34,12 @@ module V2::Logic
         # V3 inherits this operation; the model owns the conditional write,
         # while success_data retains the safe_dump boundary and wire shape.
         if memo
-          raise OT::MissingSecret, "identifier: #{identifier}" unless receipt.update_memo!(memo)
+          raise OT::MissingSecret unless receipt.update_memo!(memo)
 
           # Refresh the response projection, not the write precondition. The
           # atomic model operation already protected lifecycle fields and TTL.
           @receipt = Onetime::Receipt.load(identifier)
-          raise OT::MissingSecret, "identifier: #{identifier}" if receipt.nil?
+          raise OT::MissingSecret if receipt.nil?
         end
 
         success_data

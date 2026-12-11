@@ -237,6 +237,16 @@ module Auth
       MFA_PENDING_CUSTOM_ROUTES.fetch(request_method, []).include?(path)
     end
 
+    # Whether this Rodauth login presented one factor for an account that
+    # uses two (Rodauth's two_factor_partially_authenticated?). Only read for
+    # a session the evaluator answered :not_authenticated, i.e. without the
+    # awaiting_mfa marker of a live challenge.
+    def mfa_challenge_abandoned?
+      return false unless rodauth.respond_to?(:two_factor_partially_authenticated?)
+
+      rodauth.two_factor_partially_authenticated?
+    end
+
     # How the gate's :revoked branch answers `path`: the logout is answered
     # here, a route Rodauth serves without a login continues as anonymous,
     # everything else is refused.
@@ -265,7 +275,7 @@ module Auth
     def inflight_session_state
       omniauth_keys  = OMNIAUTH_FLOW_KEYS.reject { |key| session[key].nil? }
       sidecar_fields = begin
-        Onetime::SessionSidecar.inflight_fields(session.id&.public_id)
+        Onetime::Session::Sidecar.inflight_fields(session.id&.public_id)
       rescue StandardError
         []
       end
@@ -277,9 +287,9 @@ module Auth
     #
     # This codebase overrides Rodauth's clear_session to `session.destroy`
     # (see Auth::Config::Base), so rodauth.clear_session routes through the
-    # store's delete path (Onetime::Session#delete_session). That path
+    # store's delete path (Onetime::Session::RackStore#delete_session). That path
     # already DELs the session blob, purges the sid's sidecar registry keys
-    # (SessionSidecar.purge — including the explicit-use hand-off stashes
+    # (Onetime::Session::Sidecar.purge — including the explicit-use hand-off stashes
     # sso_connect_intent / link_sso_pending_bind), and runs the in-flight
     # tripwire that warns if a session is destroyed while a hand-off field
     # still holds a live value. A purge failure there is logged and the
@@ -287,8 +297,8 @@ module Auth
     # needed here — the destroy leaves nothing behind.
     def clear_gated_session
       rodauth.clear_session
-      Onetime::CustomerSessionEvaluator.forget(env)
-      Onetime::ActiveSessionGate.forget(env)
+      Onetime::Session::CustomerSessionEvaluator.forget(env)
+      Onetime::Session::ActiveSessionGate.forget(env)
     end
 
     # A session refusal body. The stable `code` / `code_scope` pair (#4462),
@@ -305,8 +315,8 @@ module Auth
     # evaluator's. Logged here, once per refusal, with the same code and the
     # request id (#4461).
     def session_refusal(body, reason)
-      Onetime::SessionFailureCode.log_refusal(reason, env)
-      Onetime::SessionFailureCode.stash(env, reason)
+      Onetime::Session::FailureCode.log_refusal(reason, env)
+      Onetime::Session::FailureCode.stash(env, reason)
       body
     end
 
@@ -413,7 +423,7 @@ module Auth
       # Invariant: every other rejection is definitive and is never
       # overwritten by a fallback :active_session_unavailable, which would
       # preserve the cookie.
-      customer_session_verdict = Onetime::CustomerSessionEvaluator.evaluate(session, env: env)
+      customer_session_verdict = Onetime::Session::CustomerSessionEvaluator.evaluate(session, env: env)
       auth_session_reason      = Auth::SessionRecheck.reason_for(customer_session_verdict, session, env)
 
       case auth_session_reason
@@ -492,8 +502,8 @@ module Auth
             level: :warn,
             path: r.path_info,
             account_id: session['account_id'],
-            recorded_surface: Onetime::SessionSurface.recorded(session),
-            request_surface: Onetime::SessionSurface.for_env(env),
+            recorded_surface: Onetime::Session::Surface.recorded(session),
+            request_surface: Onetime::Session::Surface.for_env(env),
             outcome: outcome,
           )
         end
@@ -557,7 +567,26 @@ module Auth
         # the same middleware. Rodauth's other errors replace or withdraw it
         # through Auth::CredentialFailureCode; the SSO-linking routes withdraw
         # it themselves, as their 401s are about a token.
-        Onetime::SessionFailureCode.stash(env, auth_session_reason)
+        Onetime::Session::FailureCode.stash(env, auth_session_reason)
+
+        # An abandoned second-factor challenge. The awaiting_mfa marker is a
+        # short-lived sidecar field; once it expires, a session that presented
+        # only its first factor reads as :not_authenticated, like the autologin
+        # above, while still carrying Rodauth's account_id. The custom routes
+        # (account, active sessions, identities, passkeys) gate on
+        # rodauth.logged_in? alone, so that session would reach them. A Rodauth
+        # login whose account uses two factors but which has presented one is
+        # never a completed sign-in: destroy it and continue as anonymous.
+        if auth_session_reason == :not_authenticated && mfa_challenge_abandoned?
+          Auth::Logging.log_auth_event(
+            :mfa_challenge_expired,
+            level: :info,
+            path: r.path_info,
+            account_id: session['account_id'],
+            **inflight_session_state,
+          )
+          clear_gated_session
+        end
       when :identity_missing, :customer_not_found, :account_suspended, :stale_credentials,
            :admin_session_expired
         # A definitive rejection destroys the invalid session before dispatch.
@@ -611,7 +640,7 @@ module Auth
       # Rodauth's login/2FA/verify hooks mutate session['authenticated'] and
       # session['awaiting_mfa'] in-band, and it uses `throw :halt` when it
       # answers a route. That halts before any post-r.rodauth invalidation runs,
-      # so the CustomerSessionEvaluator memo (populated at the top of this
+      # so the Onetime::Session::CustomerSessionEvaluator memo (populated at the top of this
       # route block) would go stale for anyone else reading env[ENV_KEY] later.
       # An `ensure` block is the only reliable invalidation point for both the
       # halt and pass-through paths. Delete on a hash — cheap and always safe.
@@ -621,8 +650,8 @@ module Auth
         # Both memos: the active-session sub-verdict was computed for the same
         # pre-Rodauth identity (a login mints a new join key, a logout removes
         # the row), and Auth::SessionRecheck reads it on its own.
-        Onetime::CustomerSessionEvaluator.forget(env)
-        Onetime::ActiveSessionGate.forget(env)
+        Onetime::Session::CustomerSessionEvaluator.forget(env)
+        Onetime::Session::ActiveSessionGate.forget(env)
       end
 
       # Account routes (mfa-status, account info)

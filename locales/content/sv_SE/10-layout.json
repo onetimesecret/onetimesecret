@@ -47,10 +47,6 @@
     "text": "Juridiskt",
     "source_hash": "0a410c78"
   },
-  "web.feedback.when_you_submit_feedback_well_see": {
-    "text": "När du skickar återkoppling ser vi:",
-    "source_hash": "fe77172e"
-  },
   "web.footer.read_our_privacy_policy": {
     "text": "Läs vår integritetspolicy",
     "source_hash": "eb443229"
@@ -119,26 +115,6 @@
     "text": "Organisationer",
     "source_hash": "2730183d"
   },
-  "web.site.website_version": {
-    "text": "Webbplatsversion",
-    "source_hash": "4d4a570f"
-  },
-  "web.meta.were_making_onetime_secret_available_in_multiple": {
-    "text": "Vi gör {onetime-secret} tillgängligt på flera språk. Eftersom detta är en ny funktion kan du stöta på översättningsfel eller klumpiga formuleringar. Din feedback hjälper oss att förbättra - om du upptäcker några problem, vänligen {send-feedback}",
-    "source_hash": "3b482d7f"
-  },
-  "web.meta.translations_are_new_spotted_an_error": {
-    "text": "Översättningar är nya. Upptäckt ett fel? {send-feedback}",
-    "source_hash": "31eca08d"
-  },
-  "web.meta.we_recently_added_translations": {
-    "text": "Vi har nyligen lagt till översättningar. Upptäckte du ett fel? {send-feedback}",
-    "source_hash": "6e2455c1"
-  },
-  "web.meta.privacy_and_security_should_be_accessible": {
-    "text": "Integritet och säkerhet bör vara tillgängligt för alla, oavsett språk. Vi lägger till översättningar för att hjälpa både våra användare och deras meddelandemottagare att bättre förstå hur man säkert använder och får åtkomst till säkra meddelanden och länkar. Eftersom detta är en ny funktion kan du stöta på några översättningsfel eller oklara instruktioner. För att hjälpa oss att förbättra tydligheten och noggrannheten i våra översättningar, särskilt för kritiskt säkerhetsrelaterat innehåll, vänligen {send-feedback} om du upptäcker några problem",
-    "source_hash": "1b8bb38f"
-  },
   "web.help.learn_more": {
     "text": "Läs mer",
     "source_hash": "1445799c"
@@ -190,10 +166,6 @@
   "web.layout.toggle_dark_mode": {
     "text": "Växla mörkt läge",
     "source_hash": "ffe32a00"
-  },
-  "web.layout.provide_feedback": {
-    "text": "Ge återkoppling",
-    "source_hash": "a70766ae"
   },
   "web.layout.company_logo": {
     "text": "Företagslogotyp",

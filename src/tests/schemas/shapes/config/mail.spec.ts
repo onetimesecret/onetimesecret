@@ -33,6 +33,14 @@ describe('emailerShape — SMTP defaults and bounds', () => {
     expect(result.port).toBe(587);
   });
 
+  it('tolerates a leftover feedback_to key from older configs', () => {
+    // emailer.feedback_to was removed with the feedback feature; an old
+    // config file that still sets it must keep validating.
+    const result = emailerShape.safeParse({ feedback_to: 'staff@example.com' });
+    expect(result.success).toBe(true);
+    expect(result.data).not.toHaveProperty('feedback_to');
+  });
+
   it.each([
     ['zero', 0],
     ['negative', -25],
@@ -50,12 +58,14 @@ describe('emailerShape — SMTP defaults and bounds', () => {
 describe('emailerShape — provider constraints', () => {
   it('accepts registered delivery providers and non-provider transport modes', () => {
     expect(emailDeliveryModeSchema.parse('smtp2go')).toBe('smtp2go');
+    expect(emailDeliveryModeSchema.parse('mailkube')).toBe('mailkube');
     expect(emailDeliveryModeSchema.parse('logger')).toBe('logger');
     expect(() => emailerShape.parse({ mode: 'unknown-provider' })).toThrow();
   });
 
   it('keeps sender_provider nullable while rejecting non-provider transports', () => {
     expect(emailSenderProviderSchema.parse('smtp2go')).toBe('smtp2go');
+    expect(emailSenderProviderSchema.parse('mailkube')).toBe('mailkube');
     expect(emailerShape.parse({ sender_provider: null }).sender_provider).toBeNull();
     expect(() => emailerShape.parse({ sender_provider: 'logger' })).toThrow();
   });

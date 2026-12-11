@@ -19,7 +19,7 @@ require 'onetime/operations/email/recipient_lookup'
 RSpec.describe Onetime::Mail::ProviderRegistry do
   describe '.providers' do
     it 'lists every provider in detection-precedence order' do
-      expect(described_class.providers).to eq(%w[ses sendgrid lettermint smtp2go smtp])
+      expect(described_class.providers).to eq(%w[ses sendgrid lettermint smtp2go smtp mailkube])
     end
   end
 
@@ -51,6 +51,20 @@ RSpec.describe Onetime::Mail::ProviderRegistry do
         'lettermint' => %w[team_token],
         'smtp2go' => %w[api_key],
         'smtp' => %w[host],
+        'mailkube' => %w[api_key],
+      )
+    end
+
+    it 'declares mailkube delivery only, never detected' do
+      mailkube = described_class.descriptor('mailkube')
+      expect(mailkube.provisioning).to be false
+      expect(mailkube.feedback).to be false
+      expect(mailkube.detect_keys).to eq([])
+    end
+
+    it 'recognizes the SMTP AUTH mechanism as an optional smtp credential key' do
+      expect(described_class.descriptor('smtp').optional_credential_keys).to eq(
+        %w[port username password auth domain tls allow_unauthenticated_fallback],
       )
     end
 
@@ -61,9 +75,9 @@ RSpec.describe Onetime::Mail::ProviderRegistry do
       end
     end
 
-    it 'resolves every validation strategy class name to a real class (smtp has none)' do
+    it 'resolves every validation strategy class name to a real class (smtp and mailkube have none)' do
       described_class.descriptors.each do |descriptor|
-        if descriptor.name == 'smtp'
+        if %w[smtp mailkube].include?(descriptor.name)
           expect(descriptor.validation_strategy_class).to be_nil
         else
           expect(descriptor.validation_strategy_class).to be_a(Class), descriptor.name
@@ -185,6 +199,10 @@ RSpec.describe Onetime::Mail::ProviderRegistry do
       expect(detect('host' => 'h')).to eq('smtp')
     end
 
+    it 'detects no provider from emailer.pass alone' do
+      expect(detect('pass' => 'k')).to be_nil
+    end
+
     it 'returns nil when nothing matches (caller falls back to logger)' do
       expect(detect({})).to be_nil
       expect(detect(nil)).to be_nil
@@ -206,6 +224,7 @@ RSpec.describe Onetime::Mail::ProviderRegistry do
         'lettermint' => strategies::LettermintSenderStrategy,
         'smtp2go' => strategies::Smtp2goSenderStrategy,
         'smtp' => strategies::SMTPSenderStrategy,
+        'mailkube' => strategies::SMTPSenderStrategy,
       )
     end
 
@@ -226,7 +245,7 @@ RSpec.describe Onetime::Mail::ProviderRegistry do
 
     it 'MailerConfig::PROVIDER_TYPES keeps its historical content and ordering' do
       expect(Onetime::CustomDomain::MailerConfig::PROVIDER_TYPES)
-        .to eq(%w[smtp ses sendgrid lettermint smtp2go])
+        .to eq(%w[smtp ses sendgrid lettermint smtp2go mailkube])
       expect(Onetime::CustomDomain::MailerConfig::PROVIDER_TYPES).to be_frozen
     end
 

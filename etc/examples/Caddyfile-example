@@ -28,7 +28,7 @@
 			# Match onetime-log-redaction below; global options cannot import
 			# a snippet declared later in the Caddyfile.
 			fields {
-				request>uri regexp "[?].*" ""
+				request>uri regexp "(/(?:secret|receipt|private|metadata|incoming|l|forgot|reset-password|invite|i|invitations|link-sso|sso-link-confirm|confirm))/[^?]*|[?].*" "$1"
 				request>headers>Referer delete
 				resp_headers>Location delete
 				headers>Location delete
@@ -74,13 +74,36 @@
 		client_ip_headers X-Forwarded-For X-Real-IP
 	}
 
+	# On-demand TLS for customer domains (validation_strategy
+	# caddy_on_demand). Caddy asks the app before each certificate order
+	# and appends ?domain=<name>; only a 2xx answer allows it. The
+	# endpoint answers only on loopback (apps/internal/acme/README.md).
+	# `permission http` replaces the older `ask` subdirective (same
+	# request, same JSON once adapted).
 	#on_demand_tls {
-	#  # @see allowed-domains
-	#  ask http://localhost:3001/ask
+	#  permission http http://127.0.0.1:3000/api/internal/acme/ask
+	#}
+
+	# Report certificate failures and successes to the app, which shows
+	# them on the domain page (POST /api/internal/acme/events). Needs the
+	# events.handlers.ots_cert_report handler module, which stock Caddy
+	# lacks and without which this block is an error.
+	# See apps/internal/acme/README.md.
+	#events {
+	#  on cert_failed ots_cert_report http://127.0.0.1:3000/api/internal/acme/events
+	#  on cert_obtained ots_cert_report http://127.0.0.1:3000/api/internal/acme/events
 	#}
 }
 # Strip the whole query rather than selected names: malformed, encoded and
 # duplicate query keys must not expose SAML assertions or transport handles.
+# The same expression cuts the path after a capability or account-token
+# segment (/secret/<id>, /receipt/<id>/burn, /forgot/<key>, /invite/<token>,
+# /api/organizations/<org>/invitations/<token>, ...): the logged URI keeps the
+# route name and loses everything after it, so the identifier never reaches
+# the access log or a log shipper. Keep the list in step with
+# Onetime::Application::RequestLogger::CAPABILITY_ROUTES. Caddy matches the
+# raw request URI, so a percent-encoded route name (/%73ecret/...) is not cut
+# here; the application's own request log decodes before it classifies.
 # Filters affect log encoding only, not forwarded requests or client redirects.
 # These filters cover only the configured Caddy log fields. They do not configure
 # upstream ingress, custom request-body capture, APM agents or hosted Sentry.
@@ -89,7 +112,7 @@
 # does not update an existing deployment's ingress or monitoring configuration.
 (onetime-log-redaction) {
 	fields {
-		request>uri regexp "[?].*" ""
+		request>uri regexp "(/(?:secret|receipt|private|metadata|incoming|l|forgot|reset-password|invite|i|invitations|link-sso|sso-link-confirm|confirm))/[^?]*|[?].*" "$1"
 		request>headers>Referer delete
 		resp_headers>Location delete
 		# reverse_proxy debug records response headers under this field.
@@ -119,6 +142,19 @@
 		header_regexp User-Agent (nmap|nikto|sqlmap|gobuster|masscan|zmap|zgrab|dirbuster|metasploit|burp)
 	}
 	respond @blocklist 404
+
+	# Block public access to the internal ACME permission endpoint, which
+	# the app mounts when features.domains.acme.enabled is true. Caddy's
+	# on_demand_tls permission check calls the backend directly and is not
+	# routed through these rules, so certificate issuance is unaffected.
+	# A `handle` block, not a bare `respond`: Caddy orders `respond` after
+	# `handle`, so the catch-all `handle` in onetime-proxy would answer
+	# first. Handle blocks with a matcher sort ahead of that catch-all.
+	# See apps/internal/acme/README.md.
+	@internal_acme path /api/internal/acme /api/internal/acme/*
+	handle @internal_acme {
+		respond 404
+	}
 
 	# Block path traversal attempts
 	@path_traversal {

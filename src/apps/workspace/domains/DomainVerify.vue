@@ -167,7 +167,7 @@
   <div class="min-h-screen bg-gray-50 dark:bg-gray-900">
     <!-- Header Section. Back folded into the header row (opt-in affordance),
          so there's no separate Back row above it. -->
-    <div class="sticky top-0 z-30">
+    <div class="sticky top-[var(--stale-session-notice-height,0px)] z-30">
       <DomainHeader
         :domain="domain"
         :has-unsaved-changes="false"
@@ -183,7 +183,7 @@
     </h2>
 
     <DomainVerificationInfo
-      v-if="domain && domain.vhost?.last_monitored_unix"
+      v-if="domain && (domain.vhost?.last_monitored_unix || domain.certificate_issuance_failure)"
       :domain="domain"
       mode="table" />
     <p
@@ -202,7 +202,9 @@
       bg-color="bg-white dark:bg-gray-800">
       <div class="prose max-w-none">
         <div class="text-base text-gray-600 dark:text-gray-300">
-          <p>
+          <!-- The CNAME wording does not fit an apex pointed at an address
+               (dns_target.ip): the notice below and the record say it all. -->
+          <p v-if="addressRecordKind !== 'a'">
             {{ t('web.domains.in_order_to_connect_your_domain_youll_need_to_ha') }}
             <span
               class="bg-white px-2 font-bold text-brand-600 dark:bg-gray-800 dark:text-brand-400">{{ domain?.display_domain }}</span>

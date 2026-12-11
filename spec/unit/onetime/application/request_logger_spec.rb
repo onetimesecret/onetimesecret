@@ -235,6 +235,18 @@ RSpec.describe Onetime::Application::RequestLogger do
         ['/secret%2Fbearer-secret-value', '/secret/[REDACTED]'],
         ['/secret/bearer%2Dsecret%2Dvalue', '/secret/[REDACTED]'],
         ['/receipt/bearer-receipt-value/bearer-secret-value', '/receipt/[REDACTED]/[REDACTED]'],
+        # Account tokens: password reset, invitations, SSO linking, email change
+        ['/forgot/bearer-secret-value', '/forgot/[REDACTED]'],
+        ['/auth/reset-password/bearer-secret-value', '/auth/reset-password/[REDACTED]'],
+        ['/invite/bearer-secret-value', '/invite/[REDACTED]'],
+        ['/i/bearer-secret-value', '/i/[REDACTED]'],
+        ['/api/invite/bearer-secret-value', '/api/invite/[REDACTED]'],
+        ['/api/invite/bearer-secret-value/signup', '/api/invite/[REDACTED]/signup'],
+        ['/api/organizations/org1/invitations/bearer-secret-value/resend',
+         '/api/organizations/org1/invitations/[REDACTED]/resend'],
+        ['/link-sso/bearer-secret-value', '/link-sso/[REDACTED]'],
+        ['/sso-link-confirm/bearer-secret-value', '/sso-link-confirm/[REDACTED]'],
+        ['/account/email/confirm/bearer-secret-value', '/account/email/confirm/[REDACTED]'],
       ].each do |path, redacted|
         it "redacts #{path}" do
           _level, payload = call(path: path)
@@ -280,6 +292,12 @@ RSpec.describe Onetime::Application::RequestLogger do
           expect(captured.last.last['path']).to eq(path)
         end
         expect(call(path: '/incoming').last['path']).to eq('/incoming')
+      end
+
+      it 'keeps token-route collection paths readable' do
+        %w[/forgot /auth/reset-password /api/organizations/org1/invitations].each do |path|
+          expect(call(path: path).last['path']).to eq(path)
+        end
       end
 
       it 'does not exempt incoming API action names on the SPA route' do

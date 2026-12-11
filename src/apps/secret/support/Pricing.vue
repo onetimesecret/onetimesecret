@@ -6,7 +6,7 @@
   import BasicFormAlerts from '@/shared/components/forms/BasicFormAlerts.vue';
   import PlanCardSkeleton from '@/shared/components/billing/PlanCardSkeleton.vue';
   import PlanCard from '@/shared/components/billing/PlanCard.vue';
-  import FeedbackToggle from '@/shared/components/ui/FeedbackToggle.vue';
+  import CustomNeeds from '@/shared/components/billing/CustomNeeds.vue';
   import { classifyError } from '@/schemas/errors';
   import { BillingService, type Plan as BillingPlan } from '@/services/billing.service';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
@@ -308,18 +308,7 @@
       </div>
 
       <!-- Custom Needs Section -->
-      <div
-        class="mt-12 rounded-lg border border-gray-200 bg-gray-50 p-8 text-center dark:border-gray-700 dark:bg-gray-900/50">
-        <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
-          {{ t('web.billing.plans.custom_needs_title') }}
-        </h2>
-        <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
-          {{ t('web.billing.plans.custom_needs_description') }}
-        </p>
-        <div class="mt-4 flex justify-center">
-          <FeedbackToggle />
-        </div>
-      </div>
+      <CustomNeeds class="mt-12" />
 
       <!-- Sign in prompt for existing users -->
       <div

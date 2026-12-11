@@ -91,12 +91,25 @@ module Onetime::CustomDomain::Features
       base.safe_dump_field :status
       base.safe_dump_field :vhost, ->(obj) { obj.parse_vhost }
       base.safe_dump_field :vhost_fetch_failed_at, ->(obj) { obj.vhost_fetch_failed_at&.to_i }
+      # The last certificate issuance failure Caddy reported, while current;
+      # nil otherwise. { failed_at:, reason:, renewal:, failures: }: a reason
+      # category, never Caddy's raw error text, which only the colonel
+      # console gets. See CustomDomain::CertificateIssuance.
+      base.safe_dump_field :certificate_issuance_failure, ->(obj) { obj.certificate_issuance_failure }
       # Native fields are real booleans; `!!` only maps nil (undetermined) to
       # false for the API's plain-boolean contract.
       base.safe_dump_field :ownership_verified, ->(obj) { !!obj.ownership_verified } # boolean_field native
       # Legacy API alias; this is ownership alone, not the derived lifecycle.
       base.safe_dump_field :verified, ->(obj) { !!obj.ownership_verified } # boolean_field native
       base.safe_dump_field :resolving, ->(obj) { !!obj.resolving } # boolean_field native
+      # The strategy in effect for this domain, canonical name (ADR-015), and
+      # whether it comes from the domain's own override. A list response
+      # carries one install-level `cluster` for all rows, so this is where a
+      # row's own strategy is available. The list pages do not need it
+      # today: both strategies a domain can have check ownership, so the
+      # install-level answer they use is right for every row.
+      base.safe_dump_field :validation_strategy, ->(obj) { obj.effective_validation_strategy }
+      base.safe_dump_field :validation_strategy_overridden, ->(obj) { !obj.validation_strategy_override.nil? }
       base.safe_dump_field :created
       base.safe_dump_field :updated
 

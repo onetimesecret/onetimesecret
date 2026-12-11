@@ -6,7 +6,7 @@
 #
 # Attack vector:
 # 1. Attacker subscribes with attacker@evil.com
-# 2. System computes email_hash from attacker's billing_email
+# 2. System computes email_hash from the verified account email
 # 3. email_hash stored immutably in Stripe customer metadata
 # 4. Attacker changes their Stripe email to victim@example.com
 # 5. Webhook fires - what happens?
@@ -33,8 +33,8 @@ def setup_attack_scenario
   @victim_email = generate_unique_test_email('victim')
 
   # Create attacker and victim customers
-  @attacker_customer = Onetime::Customer.create!(@attacker_email)
-  @victim_customer = Onetime::Customer.create!(@victim_email)
+  @attacker_customer = Onetime::Customer.create!(email: @attacker_email, verified: true, verified_by: 'email')
+  @victim_customer = Onetime::Customer.create!(email: @victim_email, verified: true, verified_by: 'email')
 
   # Create organizations with unique contact_emails and billing_emails
   @attacker_org = Onetime::Organization.create!(
@@ -128,7 +128,7 @@ setup_attack_scenario
 
 ## DEFENSE CHECK 10: EmailHash.compute is deterministic
 setup_attack_scenario
-recomputed = Onetime::Utils::EmailHash.compute(@attacker_org.billing_email)
+recomputed = Onetime::Utils::EmailHash.compute(@attacker_email)
 recomputed == @stripe_metadata_hash
 #=> true
 
@@ -136,7 +136,7 @@ recomputed == @stripe_metadata_hash
 setup_attack_scenario
 original_secret = ENV['FEDERATION_SECRET']
 ENV['FEDERATION_SECRET'] = 'different-secret-for-comparison'
-different_hash = Onetime::Utils::EmailHash.compute(@attacker_org.billing_email)
+different_hash = Onetime::Utils::EmailHash.compute(@attacker_email)
 ENV['FEDERATION_SECRET'] = original_secret
 different_hash != @stripe_metadata_hash
 #=> true

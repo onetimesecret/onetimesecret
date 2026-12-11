@@ -199,6 +199,7 @@ bin/ots migrations backfill-email-hash            # Organization email_hash for 
 bin/ots migrations backfill-stripe-email-hash     # same hash into Stripe customer metadata
 bin/ots migrations backfill-subscription-status   # subscription fields from Stripe
 bin/ots migrations backfill-secret-counts         # per-customer secrets_active recount
+bin/ots migrations backfill-capabilities          # compare legacy and v0.27 authorization data
 bin/ots migrations grant-probono-entitlements     # legacy identity-plan customers
 bin/ots migrations dedupe-instances               # JSON-quoted duplicates in class sorted sets
 bin/ots migrations dedupe-participations          # same, per-instance participation sets
@@ -209,6 +210,70 @@ The convention is a thin CLI adapter over an operation or job class that
 owns the logic, so the scheduled job and the manual command are one
 implementation. `backfill-secret-counts` over `SecretCountReconcileJob` is
 the reference example. Follow it for new commands.
+
+### Roll out verified-mailbox federation
+
+1. Record the UTC start time **before the first region deploys**. Deploy the
+   new readers in all regions before changing Stripe metadata.
+2. Preview `bin/ots migrations backfill-email-hash` in every region, then
+   run it with `--run`. Do the same for `backfill-stripe-email-hash` in
+   every region that owns Stripe customers. Resolve reported errors before
+   recording the UTC completion time.
+
+   `backfill-email-hash --run` moves a workspace with a federated plan to
+   the free plan, sets its subscription status to `canceled` and clears
+   its federated status when its stored hash differs from the new one,
+   which every hash an earlier release wrote does, or when it has no sole
+   active owner with mailbox proof. The preview counts these workspaces
+   under `Updated`, together with plain hash updates; `--verbose` lists
+   each one as `Would reconcile`. Nothing in this procedure restores them.
+3. In Stripe Events, list **all** `customer.subscription.deleted` events
+   between those timestamps (inclusive), including successful deliveries.
+   Save their subscription IDs before Stripe's event retention expires.
+   An acknowledged deletion may have found neither a workspace nor a hash.
+4. For each ID, confirm no other customer for the same verified mailbox
+   has a continuing subscription; resolve ambiguous identities manually.
+   In **each receiving region**, using the originating Stripe account, run:
+
+   ```sh
+   bin/ots migrations backfill-stripe-email-hash --reconcile-deleted sub_ID
+   bin/ots migrations backfill-stripe-email-hash --reconcile-deleted sub_ID --run
+   ```
+
+   Review the workspace and pending-record counts before applying. A region
+   with zero matching workspaces can still have a pending grant to retire.
+   Investigate unexpected zeroes, missing proof, or API errors using the
+   verified account identity. The command checks current subscriptions and
+   skips customers with a non-terminal replacement. Verify that the affected
+   workspaces now have free-tier entitlements.
+
+### Roll out the v0.27 authorization fields
+
+1. On a copy of the target data, run `bin/ots migrations backfill-capabilities`.
+   The command compares each organization's feature list and its active members'
+   four pre-v0.27 capabilities with the older inputs. Investigate reported
+   differences. Use `--org PUBLIC_ID` to retry one organization.
+2. Run the comparison on the deployment, then add `--run` to populate the
+   new fields. Repeating it reconciles fields after an interruption. Current
+   servers also refresh the fields when reading permissions. Both versions
+   continue to read legacy member feature overrides.
+3. Remove older servers and workers from rotation before using typed overrides.
+   The existing Colonel override routes accept `kind=feature` for an organization
+   and `kind=capability` for a membership. Grant and revoke receive the name in
+   `entitlement`. A clear with a kind removes overrides of that kind. Omit
+   `kind` to use the existing mixed override operation. A typed feature grant or
+   revoke applies even in standalone mode and unmaterialized plan fallback.
+   Historical organization overrides in those modes keep their previous effect.
+   An older worker can clear a typed override's legacy copy and later add it
+   again without recording either change in the typed fields. Drain those workers
+   before the first typed edit.
+4. Before starting an older binary, suspend override edits and run
+   `bin/ots migrations backfill-capabilities --check-rollback` on current data.
+   A nonzero exit reports an organization where the older reader would answer
+   differently or an override for a capability introduced in v0.27. Keep v0.27
+   serving until the operator reconciles the discrepancy and the check passes.
+   Clearing overrides changes access and requires the normal operator decision.
+   Legacy entitlement sets remain available to the previous release.
 
 The three `dedupe-*` commands exist because Familia v2 JSON-encodes scalar
 values, so the JSON-encoded member `"abc"` (including the quote characters)
@@ -333,9 +398,19 @@ indexes add-only: a value change SADDs into the new bucket and leaves the
 old membership in place. Only a full `save` through the app's override
 removes it.
 
-Standalone read-only validators live in `scripts/`:
-`validate_display_domain_index.rb`, `validate_org_domain_membership.rb`,
-`validate_orphan_domain_zset_leaks.rb`, `detect_phantom_receipts.rb`.
+Standalone read-only validators live in `tools/datacheck/`, behind
+`bin/datacheck`. They need only the Redis URL, not the application:
+
+```bash
+bin/datacheck display-domain-index --redis-url=URL
+bin/datacheck org-domain-membership --redis-url=URL
+bin/datacheck orphan-domain-zset-leaks --redis-url=URL
+bin/datacheck phantom-receipts --redis-url=URL --json
+```
+
+Each exits 1 when it finds inconsistencies. See
+[`tools/datacheck/README.md`](../../tools/datacheck/README.md) for the
+categories and options.
 
 ## Record-level primitives
 

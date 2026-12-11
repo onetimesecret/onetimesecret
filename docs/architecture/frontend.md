@@ -151,7 +151,7 @@ export const useExampleStore = defineStore('example', () => {
 **Location:** `src/router/index.ts`
 
 **Route Modules:**
-- `public.routes.ts` - Public pages (home, feedback)
+- `public.routes.ts` - Public pages (home, help, pricing)
 - `auth.routes.ts` - Authentication (signin, signup)
 - `secret.routes.ts` - Secret sharing/viewing
 - `dashboard.routes.ts` - Dashboard (authenticated)

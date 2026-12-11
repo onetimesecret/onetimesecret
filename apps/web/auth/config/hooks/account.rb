@@ -180,7 +180,7 @@ module Auth::Config::Hooks
         # resolves to no record (customer_record_found: false). In
         # development, instances sharing one Redis.
         if leftover.nil? && Onetime::Customer.email_exists?(email)
-          customer = Onetime::Customer.find_by_email(email)
+          customer        = Onetime::Customer.find_by_email(email)
           diagnostic_hint = <<~HINT.strip
             Sign-up answered as a new one and nothing was created: a customer
             record exists for this address but no open auth account does, so
@@ -342,18 +342,21 @@ module Auth::Config::Hooks
             # dead state they never use.
             #
             # Auto-verify at both the Redis (customer) and SQL (account) layers.
-            # The invite link itself proves email ownership — before_create_account
-            # already validated the token and that the signup email matches the
-            # invited email, so we can mark the customer verified here without
-            # a separate email round-trip.
+            # before_create_account already validated the token and that the
+            # signup email matches the invited email, so the account opens
+            # without a separate email round-trip. The token is NOT mailbox
+            # proof: the inviter holds it too, so 'invite_token' is outside
+            # Customer::MAILBOX_VERIFIED_BY and grants no authority that
+            # needs mailbox control (OTS-AUTHZ-invite-token-holder-mints-
+            # verified-account).
             Onetime::ErrorHandler.safe_execute('auto_verify_invite_signup', external_id: customer.extid) do
               customer.verified    = true
               customer.verified_by = 'invite_token'
               customer.save
 
-              # The migration 015 columns move with the status: the invite
-              # link is mailbox proof for this address
-              # (Auth::AccountEmailVerification).
+              # The migration 015 columns move with the status. They record
+              # mailbox proof only, so for an invite signup they stay
+              # cleared (Auth::AccountEmailVerification.values).
               opened = { account_status_column => account_open_status_value }
               if Auth::AccountEmailVerification.columns?(db)
                 opened.merge!(Auth::AccountEmailVerification.values(verified: true, verified_by: 'invite_token'))
@@ -393,21 +396,9 @@ module Auth::Config::Hooks
             # creation for this customer with the default flag defers too
             # (#4754 review, F1).
             #
-            # When the verify_account feature is not loaded (neither the
-            # verify_account flag nor webauthn_verify_account, which depends on
-            # it: Onetime.auth_config.verify_account_loaded?) there is no
-            # verification step to defer to, so we preserve the immediate-claim
-            # behavior (require_verification: false) rather than never claiming.
-            #
-            # RESIDUAL: in that verify-disabled config the immediate claim
-            # happens with NO proof of email ownership — an attacker who knows a
-            # subscriber's email could register it here and claim their pending
-            # federated subscription. We deliberately do not gate on verified?
-            # here (the Redis customer.verified flag never becomes true without
-            # verify_account, so gating would disable federated claims entirely);
-            # EnsureDefaultWorkspace instead emits a loud security-audit log for
-            # each such unverified immediate claim. See
-            # EnsureDefaultWorkspace#apply_pending_federation! and #initialize.
+            # With no signup verification step, the workspace still needs a
+            # mailbox-verified owner to acquire a federation identity. An
+            # operator verification can apply the pending subscription later.
             require_verification = Onetime.auth_config.verify_account_loaded?
 
             Onetime::ErrorHandler.safe_execute('ensure_default_workspace', external_id: customer.extid) do
@@ -965,7 +956,7 @@ module Auth::Config::Hooks
         # The credential that produced any recent full re-authentication proof
         # no longer exists, so the proof must not outlive it (#4420). Cleared on
         # the PRE-rotation sid, before the :renew below re-keys the session.
-        Onetime::RecentReauth.clear(session)
+        Onetime::Session::RecentReauth.clear(session)
 
         # Rodauth is the source of truth for password management. Here, we sync
         # metadata to the customer record — including the credential watermark
@@ -1168,7 +1159,7 @@ module Auth::Config::Hooks
         # ROTATION (session-fixation finding): a credential change is a privilege
         # boundary, so the sid that existed before the change must not remain
         # valid after it. Setting :renew makes Rack's commit path call
-        # Onetime::Session#delete_session (which DELETES the old sid's blob) and
+        # Onetime::Session::RackStore#delete_session (which DELETES the old sid's blob) and
         # re-persist the session data under a fresh sid — the same lever the
         # logout controller uses. write_session then re-creates the sidecar +
         # index entry for the NEW sid via TrackMetadata, so only the old sid's

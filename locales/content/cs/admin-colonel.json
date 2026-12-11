@@ -539,14 +539,6 @@
     "text": "Správa vlastních domén a značky",
     "source_hash": "808ee2cb"
   },
-  "web.colonel.feedback.send_feedback": {
-    "text": "Odeslat zpětnou vazbu",
-    "source_hash": "8235980b"
-  },
-  "web.colonel.feedback.sending_ellipses": {
-    "text": "Odesílání...",
-    "source_hash": "286a3af7"
-  },
   "web.colonel.titles.index": {
     "text": "Administrace",
     "source_hash": "4b42c669"
@@ -586,10 +578,6 @@
   "web.colonel.titles.redis": {
     "text": "Redis",
     "source_hash": "a7f64157"
-  },
-  "web.colonel.feedback.when_you_submit_feedback_well_see": {
-    "text": "Když odešli zpětnou vazbu, uvidíme:",
-    "source_hash": "fe77172e"
   },
   "web.colonel.previewPlanMode": {
     "text": "Režim náhledu plánu",

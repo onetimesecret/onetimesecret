@@ -147,7 +147,7 @@ The workspace decides what to show from two predicates in `src/utils/features.ts
 | `isDomainOwnershipChecked()` (mirrors `proves_ownership?`): status badge, TXT record, verify button, `DomainVerify` page | Yes            | Yes               | No, plain `DomainDns` page |
 | `isApproximatedDomainValidation()`: address record points at `proxy_ip` / `proxy_host`, DNS widget                       | Yes            | No                | No                         |
 
-Without the Approximated proxy the address record points at this install by name: a CNAME, or ALIAS/ANAME for an apex domain, to the canonical domain, falling back to the site host (`useDomainDnsRecord`). `proxy_ip` / `proxy_host` are never shown under `caddy_on_demand`, including when they stay configured for the cleanup chore below. The Colonel domain DNS panel (`AdminDomainDnsDetails`) takes its address record from the same composable, reading the strategy from the `cluster` in the Colonel response, so an operator sees the record the customer sees.
+Without the Approximated proxy the address record points at this install (`useDomainDnsRecord`). A subdomain gets a CNAME to `dns_target.host`, falling back to the canonical domain and then the site host. An apex domain gets an A record to `dns_target.ip` when one is configured, otherwise ALIAS/ANAME to the same host. `dns_target.ip` must be one IPv4 address; any other value is ignored and logged at boot. The `passthrough` DNS page (`DomainDns`) and the verification page (`DomainVerify`) both read these from the `cluster` of the domain's own response. Set `dns_target` when the canonical domain is not where custom-domain traffic should arrive, for example because it is behind a CDN that does not know the customer's hostname. `proxy_ip` / `proxy_host` are never shown under `caddy_on_demand`, including when they stay configured for the cleanup chore below. The Colonel domain DNS panel (`AdminDomainDnsDetails`) takes its address record from the same composable, reading the strategy from the `cluster` in the Colonel response, so an operator sees the record the customer sees.
 
 The badge reads the blob's `status` together with `verified` (`useDomainStatus.ts`). The blob says what was last seen on the network; `verified` says whether the TXT check has passed, and the badge never promises more than `verified` allows. A resolving domain (`ACTIVE`, `ACTIVE_SSL`, `ACTIVE_SSL_PROXIED` or `PENDING_SSL`) that is not verified shows "Pending Verification" in the warning style, links to the verification page and does not get the Manage quick action. That covers a new domain whose TXT record is not published yet, and a demoted one: after the record is removed the certificate issued earlier keeps serving, so the probe keeps writing `ACTIVE_SSL` while `verified` is false. A verified domain reads "Active" for the active statuses and "Certificate pending" for `PENDING_SSL`, and is not flagged. "Unverified" is reserved for a failed status check (`vhost_fetch_failed_at` within the freshness window): "could not tell" and "not verified" have different text, and the status link's accessible name carries that text. An absent `has_ssl` shows as "Unknown" in the status table, not "Inactive". The table hides the target address row when the blob has no `target_address` (the probe writes none) and derives "Last monitored" from `last_monitored_unix` when there is no `last_monitored_humanized`.
 
@@ -167,18 +167,55 @@ features:
       proxy_host: proxy.example.com
       proxy_name: Production Proxy
       vhost_target: target.example.com
+    # Every strategy except approximated: where customers point a domain.
+    # Both optional. See Customer pages above.
+    dns_target:
+      host: edge.example.com # DOMAINS_DNS_TARGET_HOST
+      ip: 203.0.113.10 # DOMAINS_DNS_TARGET_IP
 ```
 
 `validation_strategy` is matched without regard to letter case, and `caddy` and `external` are accepted as aliases for `caddy_on_demand` and `passthrough` (`Features::STRATEGY_ALIASES`, which `Strategy.for_config` also reads). API payloads always carry the canonical name of the strategy in effect (`Features.effective_strategy_name`, used by `Features.safe_dump` and the bootstrap `domains.validation_strategy`), so the frontend capability table in `src/utils/features.ts` lists canonical names only. An unknown value runs, and is reported, as `passthrough` unless `strict_strategy` is set.
+
+## Per-domain strategy
+
+A domain can have its own strategy, which overrides `validation_strategy` for that domain alone (ADR-015). It exists so an install can move off `approximated` a few domains at a time, and keep chosen domains on `approximated` after the install strategy has changed. Only `approximated` and `caddy_on_demand` can be set per domain. Any other stored value is ignored. A domain's own strategy is honored only while the install strategy is itself `approximated` or `caddy_on_demand`: on a `passthrough` install, or one whose strategy cannot be built, every stored value is ignored and the install behaves as if the field did not exist (`bin/ots domains doctor` flags such values).
+
+```bash
+bin/ots domains strategy secrets.example.com                         # show
+bin/ots domains strategy secrets.example.com --set caddy_on_demand   # dry run
+bin/ots domains strategy secrets.example.com --set caddy_on_demand --apply
+bin/ots domains strategy --file batch.txt --set approximated --apply # one domain per line
+bin/ots domains strategy secrets.example.com --clear --apply         # back to the install strategy
+bin/ots domains doctor --all                                         # count per strategy, and each domain with its own
+```
+
+A change writes the strategy field and records a `domain.validation_strategy.set` audit event. Ownership state, the TXT fields, `resolving` and the stored `vhost` are kept, so the domain keeps being served. Run `bin/ots domains verify DOMAIN` afterwards to refresh its status under the new strategy at once. Reverting is the same command with the other value, or `--clear`. A domain keeps its strategy when it is transferred to, or adopted by, another organization: the strategy follows where its DNS points, not who owns it.
+
+A change can be made while a verification or the scheduled refresh is running. Those runs re-read the domain's strategy before they check it and before they save, so a record they loaded earlier does not write the old value back.
+
+The command refuses to set a strategy while the install strategy is `passthrough`, and refuses to move a verified domain with no TXT pass on record onto `caddy_on_demand`: such a domain loses its verified state there on the first lookup that gets no answer. Verify it on its current strategy first, or pass `--allow-unconfirmed`.
+
+Everything that acts on one domain follows that domain's strategy: verification and the scheduled refresh (one bulk run can mix strategies, paced by the strategy that just ran), serving and ownership decisions, removal, the `details.cluster` payload its setup pages read, and the DNS widget token. The ACME permission endpoint does not depend on the strategy: it answers yes for any domain that is authorized to be served and ready, whichever edge its DNS points at.
+
+Moving one domain off `approximated`:
+
+1. Check that its DNS already points at this install's edge, or will after the customer's change. If the canonical domain is not that edge, set `dns_target` first: the moved domain's setup pages show `dns_target`, falling back to the canonical domain.
+2. `bin/ots domains strategy DOMAIN --set caddy_on_demand --apply`, then `bin/ots domains verify DOMAIN`.
+3. Load the domain over HTTPS and confirm the certificate comes from this install's edge.
+4. Run the cleanup chore below. It skips every domain whose strategy is still `approximated`.
+
+To keep a domain on `approximated` after the install strategy changes, set it to `approximated` before the change. Its setup pages keep showing `proxy_host` and the first single address in `proxy_ip`.
 
 ## Moving off `approximated`
 
 Changing `validation_strategy` away from `approximated` does not delete anything on Approximated. Each domain provisioned before the change keeps its remote vhost there (billable, and able to serve the hostname for as long as DNS points at the cluster). Under `caddy_on_demand`, the next known probe result replaces the old UI-facing `vhost` JSON with current status and a cleanup marker. The `remove_orphaned_approximated_vhosts` housekeeping chore uses either the old blob or that marker to clean up the remote vhost and local state.
 
-Keep `approximated.api_key` and `proxy_ip` / `proxy_host` configured after the cutover. The chore needs the key to delete and the proxy address to tell which domains still point at the cluster. The chore reads `proxy_ip` as one or more entries separated by commas or spaces, each a single address or a CIDR range such as `203.0.113.0/24`. Under `approximated` the same value is shown to customers as the A record target in the domain setup screens, so only widen it before the cutover if no domain is still being set up against Approximated. After the cutover the customer pages no longer read it (see Customer pages above).
+Keep `approximated.api_key` and `proxy_ip` / `proxy_host` configured after the cutover. The chore needs the key to delete and the proxy address to tell which domains still point at the cluster. The chore reads `proxy_ip` as one or more entries separated by commas or spaces, each a single address or a CIDR range such as `203.0.113.0/24`. The customer pages show the first entry that is a single address as the A record target, under an `approximated` install and for any domain kept on `approximated` afterwards. Put that address first and add ranges after it.
+
+If this install's edge takes over the cluster addresses at the cutover, so that existing customers change nothing in DNS, set `dns_target.host` to the former `proxy_host` and `dns_target.ip` to the single IPv4 address the edge serves for apex domains. If `proxy_ip` lists several addresses or CIDR ranges, enter one IPv4 address from the edge configuration. Domains added after the cutover are then sent to the same edge as the existing ones.
 
 ```bash
-# Dry run (default): lists deletion candidates, makes no Approximated API call
+# Dry run (default): lists DNS candidates without takeover configured
 bin/ots housekeeping run Onetime::CustomDomain remove_orphaned_approximated_vhosts
 
 # Delete
@@ -191,7 +228,22 @@ For nightly cleanup, run the scheduler and enable **both** `jobs.maintenance.ena
 
 Under `caddy_on_demand`, a known status probe replaces old Approximated UI data immediately and retains `approximated_vhost_pending_cleanup: true`. The chore processes probe blobs with that marker and ignores ordinary probe blobs that only have `source: tls_probe`.
 
-Re-run until the dry run reports no candidates. Domains that are skipped every time (no DNS answer, proxied, renamed, or a stored `vhost` value that is not valid JSON, which is logged as a warning) need a manual decision in the Approximated dashboard.
+### When this install's edge takes over the cluster addresses
+
+When this install's edge takes over `proxy_host` or a `proxy_ip` address, tell the chore which addresses have moved. Before applying cleanup after a DNS change, let the previous DNS TTL expire so clients can refresh cached records.
+
+```bash
+APPROXIMATED_VHOST_CLEANUP_TAKEN_OVER=proxy.example.net bin/ots housekeeping run Onetime::CustomDomain remove_orphaned_approximated_vhosts
+APPROXIMATED_VHOST_CLEANUP_TAKEN_OVER="proxy.example.net 203.0.113.10" APPROXIMATED_VHOST_CLEANUP=apply bin/ots housekeeping run Onetime::CustomDomain remove_orphaned_approximated_vhosts
+```
+
+Separate entries with commas or spaces. List `proxy_host` itself or addresses and ranges inside `proxy_ip`. Other entries produce a warning and are ignored. If a customer CNAME still targets `proxy_host`, list that hostname explicitly after its takeover, even if you already listed all of its IP addresses.
+
+With a valid takeover entry, both A and AAAA lookups must succeed. Either family may return no records. Domains still pointing to unlisted cluster addresses or using the `approximated` strategy are skipped. A domain that CNAMEs to the listed `proxy_host` or resolves entirely to listed IP addresses then uses the takeover check.
+
+The takeover check requires `apx_hit: false` and a `last_monitored_unix` timestamp at most five minutes old. It skips deletion when either field is missing, null or invalid, when the timestamp is stale or in the future, or when the provider status is `ACTIVE_SSL_PROXIED` or `UNKNOWN`. The check uses these fields in place of `is_resolving`, since the listed DNS addresses can still match the provider's configuration. [Approximated's read endpoint](https://approximated.app/docs/#read-virtual-host) reports its most recent recorded check.
+
+For a takeover candidate, the dry run reads provider status and reports the verdict. `idle` qualifies for deletion, `gone` qualifies for local cleanup, and `serving` or `indeterminate` skips both. Review the verdicts before applying. Each apply run checks DNS and provider status again. For nightly runs, set the takeover list in the scheduler's environment.
 
 ## Files
 
@@ -220,7 +272,7 @@ The Approximated strategy supports a DNS widget that auto-detects DNS providers 
 - `dnswidget.v1.js`
 - `dnswidget.v1.css`
 
-The widget renders only when `validation_strategy === 'approximated'` (see `DomainVerify.vue`).
+The widget renders only when `validation_strategy === 'approximated'` (see `DomainVerify.vue`). The token request names the domain, and the endpoint answers for the strategy in effect for that domain.
 
 ## Usage
 

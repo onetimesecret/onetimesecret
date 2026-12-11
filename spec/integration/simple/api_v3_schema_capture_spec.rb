@@ -110,8 +110,8 @@ RSpec.describe 'V3 mounted producer schema captures', type: :integration do
       observe("auth-reveal-#{proceed}", :post, "/api/v3/secret/#{secret}/reveal", payload: { continue: proceed },
         response_schema: 'secret', request_schema: 'revealSecret', authenticated: true)
       # A burn is refused without continue=true (#4878): 422 on the continue
-      # field and the secret stays. The false capture is a rejected example,
-      # like feedback-documented; only the true capture is a receipt.
+      # field and the secret stays. The false capture is a rejected example;
+      # only the true capture is a receipt.
       observe("auth-burn-#{proceed}", :post, "/api/v3/receipt/#{generated_receipt}/burn", payload: { continue: proceed },
         response_schema: 'receipt', request_schema: 'burnSecret', status: proceed ? 200 : 422, authenticated: true)
     end
@@ -157,14 +157,6 @@ RSpec.describe 'V3 mounted producer schema captures', type: :integration do
     body = observe('auth-token', :post, '/api/v3/token', payload: {}, response_schema: 'bearerToken', authenticated: true)
     expect(body.dig('record', 'token')).to start_with('v4.public.')
     expect(body.dig('record', 'token_type')).to eq('Bearer')
-  end
-
-  it 'captures accepted feedback and the rejected historical request shape' do
-    observe('feedback-documented', :post, '/api/v3/feedback',
-      payload: { message: 'schema audit obsolete body', email: 'schema@example.com' },
-      response_schema: 'feedback', request_schema: 'receiveFeedback', status: 422)
-    observe('feedback-actual', :post, '/api/v3/feedback', payload: { msg: 'schema audit feedback', tz: 'UTC' },
-      response_schema: 'feedback', request_schema: 'receiveFeedback')
   end
 
   it 'captures Incoming config, recipient validation and nested creation' do
