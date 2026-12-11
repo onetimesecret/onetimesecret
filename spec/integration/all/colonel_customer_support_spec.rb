@@ -5,6 +5,7 @@
 require 'spec_helper'
 require 'securerandom'
 require 'json'
+require 'rack/test'
 
 # Load the ColonelAPI application and its dependencies
 # (apps/api is in the load path from spec_helper).
@@ -757,6 +758,51 @@ RSpec.describe 'Colonel customer support features', type: :integration do
         logic.raise_concerns
         expect { logic.process }.not_to raise_error
         expect(logic.greenlighted).to be(true)
+      end
+    end
+
+    # V1 parses Basic auth itself (V1::Controllers::Base#authorized) instead
+    # of going through BasicAuthStrategy, and suspension does not rotate the
+    # API token, so the V1 gate has to refuse a suspended account on its own.
+    describe 'V1 API basic auth (V1::Controllers::Base#authorized)' do
+      include Rack::Test::Methods
+
+      before(:all) do
+        Onetime.boot! :test
+        Onetime::Application::Registry.prepare_application_registry
+      end
+
+      def app
+        @app ||= Onetime::Application::Registry.generate_rack_url_map
+      end
+
+      def v1_authcheck(cust, token)
+        basic_authorize(cust.email, token)
+        header 'Accept', 'application/json'
+        get '/api/v1/authcheck'
+        last_response
+      end
+
+      it 'refuses a suspended account whose API token is still valid' do
+        token = target.regenerate_apitoken
+        expect(v1_authcheck(target, token).status).to eq(200)
+        wrong_token_status = v1_authcheck(target, "#{token}-wrong").status
+
+        suspend!(Onetime::Customer.load(target.objid))
+
+        refused = v1_authcheck(target, token)
+        expect(refused.status).to eq(wrong_token_status)
+        expect(refused.body).not_to include('nominal')
+      end
+
+      it 'accepts the same API token again once unsuspended (reversible)' do
+        token = target.regenerate_apitoken
+        suspend!(Onetime::Customer.load(target.objid))
+        Auth::Operations::Customers::SetSuspension.new(
+          customer: Onetime::Customer.load(target.objid), suspended: false, actor: colonel.extid,
+        ).call
+
+        expect(v1_authcheck(target, token).status).to eq(200)
       end
     end
 
