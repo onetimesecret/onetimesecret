@@ -1,0 +1,24 @@
+{
+  "pebble": {
+    "listenAddress": "127.0.0.1:@CA_PORT@",
+    "managementListenAddress": "127.0.0.1:@CA_MGMT_PORT@",
+    "certificate": "@CERT@",
+    "privateKey": "@KEY@",
+    "httpPort": @HTTP_PORT@,
+    "tlsPort": @HTTPS_PORT@,
+    "ocspResponderURL": "",
+    "externalAccountBindingRequired": false,
+    "domainBlocklist": ["@REJECTED@"],
+    "retryAfter": {
+      "authz": 1,
+      "order": 1
+    },
+    "keyAlgorithm": "ecdsa",
+    "profiles": {
+      "default": {
+        "description": "acme-pebble",
+        "validityPeriod": 7776000
+      }
+    }
+  }
+}

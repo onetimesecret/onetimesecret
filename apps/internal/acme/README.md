@@ -23,6 +23,8 @@ rackup apps/internal/acme/config.ru -o 127.0.0.1 -p 12020
 
 Pass `-o` and `-p` every time. rackup chooses the bind address before it evaluates `config.ru`, so it never reads `listen_address` or `port`, and without the flags it binds `0.0.0.0:9292` outside development. `config.ru` logs the configured values as the expected bind.
 
+The standalone runner maps the application at `/api/internal/acme`, the same prefix as in the main process, so the URLs below are the same in both modes. Before that it served `/ask` and `/events` at the root, where the universal middleware's CSRF check refused `POST /events` with 403, and it did not boot at all without the main process's middleware loaded.
+
 Point Caddy's permission endpoint at whichever of the two you run (see [Caddy Integration](#caddy-integration)). Caddy and the endpoint must share a network namespace (same host or same container). Standalone on loopback is the stronger isolation: the public proxy never routes to that port. Mounted in the main process, `/api/internal/acme` is also reachable through the public proxy, so block it there as well (see below).
 
 ## Endpoint
@@ -161,6 +163,14 @@ bundle exec rake spec:apps:all
 The specs mock `Onetime::CustomDomain` and stub `MiddlewareStack.configure`, so no
 live database is needed. They do require `spec_helper` for the OT logging environment
 (`OT.ld`, `OT.info`, `OT.le`).
+
+### Real issuance against Pebble: `bin/acme-pebble`
+
+The specs above bypass the universal middleware stack and post events by hand. `bin/acme-pebble` (`tools/acme-pebble/README.md`) runs the whole path on loopback instead: an ots-caddy build with on-demand TLS and the `ots_cert_report` handler, [Pebble](https://github.com/letsencrypt/pebble) as the CA, this endpoint mounted in the main process (or standalone with `--standalone`), and a throwaway Valkey. It checks that a ready domain gets a certificate and the app records `cert_obtained`, that a name the CA refuses and a challenge that cannot be answered show as `rejected` and `validation` failures, that a later success clears the failure, and that unknown or unverified names are refused before any order.
+
+```bash
+bin/acme-pebble --caddy /path/to/ots-caddy          # or --caddy-src <monorepo>/debs/ots-caddy/src
+```
 
 ### Manual curl
 

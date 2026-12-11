@@ -1,7 +1,7 @@
 # GitLab CI. The design is docs/planning/2026-1110-gitlab-ci-migration-plan.md
 # (§4), and its Phase 3 lists what runs here and what stays on GitHub. One
 # file per group of jobs under .gitlab/ci/: lint, frontend, ruby, release,
-# images, e2e and smoke.
+# images, e2e, smoke and acme.
 #
 # Pipelines run for merge requests; for pushes to main, develop and v* tags;
 # and for scheduled, web and API runs. A topic branch gets its pipeline
@@ -69,6 +69,7 @@ include:
   - local: .gitlab/ci/images.yml
   - local: .gitlab/ci/e2e.yml
   - local: .gitlab/ci/smoke.yml
+  - local: .gitlab/ci/acme.yml
 
 # TypeScript unit tests and test type checking, from the pilot
 # (ci/typescript-pilot/). Its replacement is frontend.yml (plan Phase 2).
