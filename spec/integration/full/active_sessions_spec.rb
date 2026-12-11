@@ -91,6 +91,51 @@ RSpec.describe 'Active Sessions Management', type: :integration do
       row_key = test_db[:account_active_session_keys].where(account_id: account[:id]).get(:session_id)
       expect(row_key).to eq(blob['active_session_id_hmac'])
     end
+
+    # Mount order guards only the canonical spelling. Rack::URLMap matches
+    # the mount prefix against the raw PATH_INFO, and the application it
+    # selects normalizes the path before routing (Rack::Protection::
+    # PathTraversal, then Otto's unescape). Each spelling below misses the
+    # /auth mount, falls to Core::Application at /, and normalizes there to
+    # /auth/login. The customer carries a Redis passphrase, the shape an
+    # account carried over from simple mode has, so the core sign-in would
+    # accept the password if it ran.
+    describe 'with a path that normalizes to /auth/login from outside the /auth mount' do
+      let(:customer) do
+        cust          = Onetime::Customer.new(email: test_email)
+        cust.update_passphrase(test_password)
+        cust.verified = 'true'
+        cust.save
+        cust
+      end
+
+      before do
+        create_verified_account(db: test_db, email: test_email, password: test_password)
+        customer
+        allow(Core::Logic::Authentication::AuthenticateSession).to receive(:new).and_call_original
+        clear_cookies
+      end
+
+      after do
+        customer.destroy!
+      rescue StandardError => ex
+        warn "[active_sessions spec] customer cleanup failed: #{ex.message}"
+      end
+
+      ['/auth%2flogin', '/auth%2Flogin', '/./auth/login', '/x/../auth/login', '/%2e%2e/auth/login'].each do |spelling|
+        it "does not reach the core sign-in for POST #{spelling}", :aggregate_failures do
+          post_json spelling, { login: test_email, password: test_password }
+
+          expect(Core::Logic::Authentication::AuthenticateSession).not_to have_received(:new)
+          expect(last_response.status).not_to eq(200), last_response.body[0, 300]
+          expect(last_response.body).not_to include('You have been logged in')
+
+          sid  = rack_mock_session.cookie_jar['onetime.session']
+          blob = sid ? session_blob(sid) : nil
+          expect(blob.to_h['authenticated']).not_to be(true)
+        end
+      end
+    end
   end
 
   describe 'with authenticated session' do
