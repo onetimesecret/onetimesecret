@@ -25,7 +25,7 @@
 # shared cache are built against one set of libraries.
 .ruby-job:
   image: ruby:3.4.13-bookworm@sha256:a3d6cdfcefbf681f482be2ad848207f42193745d35695abe3a56327f45bdb515
-  tags: [saas-linux-medium-amd64]
+  tags: [$RUNNER_HEAVY]
   cache:
     # The image name is in the prefix so that gems built against another
     # image's libraries are never restored here. Lane jobs only read the
@@ -81,7 +81,7 @@
 rubocop:
   extends: .ruby-job
   stage: lint
-  tags: [saas-linux-small-amd64]
+  tags: [$RUNNER_LIGHT]
   needs: []
   timeout: 10m
   rules:
@@ -202,7 +202,7 @@ ruby-billing-lanes:
 host-proxy-wire:
   extends: .ruby-job
   stage: lint
-  tags: [saas-linux-small-amd64]
+  tags: [$RUNNER_LIGHT_DOCKER]
   needs: []
   # GitHub's limit is 5 minutes; this job also installs its toolchain and
   # starts a daemon.

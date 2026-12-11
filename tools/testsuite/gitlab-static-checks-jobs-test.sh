@@ -444,7 +444,7 @@ for job in $JOBS; do
   definition="$(job_and_template "$(job_file "$job")" "$job")"
   assert_at_least "${job} found" 5 "$(count "$definition")" "lines"
   assert_contains "${job} is in the lint stage" "  stage: lint" "$definition"
-  assert_matches "${job} names a hosted runner" '^  tags: \[saas-linux-(small|medium)-amd64\]' "$definition"
+  assert_matches "${job} names a runner class" '^  tags: \[\$RUNNER_(LIGHT|HEAVY)\]$' "$definition"
   assert_contains "${job} waits on no job" "  needs: []" "$definition"
   assert_matches "${job} has a timeout" '^  timeout: [0-9]+m' "$definition"
   assert_not_contains "${job} is not allowed to fail" "allow_failure" "$definition"
