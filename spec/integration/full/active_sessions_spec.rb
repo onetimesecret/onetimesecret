@@ -83,6 +83,15 @@ RSpec.describe 'Active Sessions Management', type: :integration do
       expect(mappings['/']).to eq(Core::Application)
     end
 
+    # The guard is wired into Registry.generate_rack_url_map, the stack
+    # config.ru runs. Without it this request reaches Core::Application.
+    it 'answers 400 to a path that selects / raw and /auth once normalized', :aggregate_failures do
+      post_json '/auth%2flogin', { login: test_email, password: test_password }
+
+      expect(last_response.status).to eq(400)
+      expect(last_response.body).to eq('Bad Request')
+    end
+
     it 'mints a login session carrying account_id and the join key, the shape only login_session writes' do
       account = create_verified_account(db: test_db, email: test_email, password: test_password)
       login!(email: test_email)
