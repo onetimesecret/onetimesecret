@@ -50,6 +50,10 @@ RSpec.describe 'Domain-scope enforcement (#3384)', type: :integration do
 
   let(:run_id) { "scope_#{Familia.now.to_i}_#{SecureRandom.hex(4)}" }
 
+  # Hostnames take no underscore (UpdateDomainContext#normalize_domain
+  # refuses one), so the domains use a hyphenated run_id.
+  let(:host_id) { run_id.tr('_', '-') }
+
   # Owner creates and owns the org
   let!(:owner) do
     Onetime::Customer.create!(email: "#{run_id}_owner@test.com")
@@ -66,7 +70,7 @@ RSpec.describe 'Domain-scope enforcement (#3384)', type: :integration do
   # Domain A: the domain our scoped admin is locked to
   let!(:domain_a) do
     domain = Onetime::CustomDomain.new
-    domain.display_domain = "#{run_id}-a.example.com"
+    domain.display_domain = "#{host_id}-a.example.com"
     domain.org_id = organization.objid
     domain.save
     organization.domains.add(domain.objid)
@@ -76,7 +80,7 @@ RSpec.describe 'Domain-scope enforcement (#3384)', type: :integration do
   # Domain B: a different domain in the same org (off-limits to scoped admin)
   let!(:domain_b) do
     domain = Onetime::CustomDomain.new
-    domain.display_domain = "#{run_id}-b.example.com"
+    domain.display_domain = "#{host_id}-b.example.com"
     domain.org_id = organization.objid
     domain.save
     organization.domains.add(domain.objid)
@@ -552,6 +556,179 @@ RSpec.describe 'Domain-scope enforcement (#3384)', type: :integration do
       logic.process_params
 
       expect { logic.raise_concerns }.not_to raise_error
+    end
+  end
+
+  # ==========================================================================
+  # Customer#custom_domains_list: the domain-context picker's source
+  # ==========================================================================
+  #
+  # custom_domains_list feeds the bootstrap custom_domains list
+  # (DomainSerializer) and the domain-context admission check
+  # (UpdateDomainContext#valid_domain?). It lists, per organization, only the
+  # domains the customer's active membership can access.
+  #
+
+  describe 'Customer#custom_domains_list scope filtering', :shared_db_state do
+    def listed_ids(customer)
+      customer.custom_domains_list.map(&:objid)
+    end
+
+    it 'domain-scoped admin lists only their scoped domain' do
+      expect(listed_ids(scoped_admin)).to eq([domain_a.objid])
+    end
+
+    it 'org-scoped admin lists every domain of the organization' do
+      expect(listed_ids(org_admin)).to contain_exactly(domain_a.objid, domain_b.objid)
+    end
+
+    it 'owner lists every domain of the organization' do
+      expect(listed_ids(owner)).to contain_exactly(domain_a.objid, domain_b.objid)
+    end
+
+    context 'with a membership that is not active' do
+      let!(:inactive_member) do
+        customer   = Onetime::Customer.create!(email: "#{run_id}_inactive@test.com")
+        membership = organization.add_members_instance(
+          customer,
+          through_attrs: { role: 'member', status: 'accepted' },
+        )
+        membership.materialize_for_role! if membership.respond_to?(:materialize_for_role!)
+        customer
+      end
+
+      after do
+        Onetime::OrganizationMembership.find_by_org_customer(organization.objid, inactive_member.objid)&.destroy!
+        inactive_member.destroy!
+      end
+
+      it 'is still a participant of the organization', :aggregate_failures do
+        expect(inactive_member.organization_instances.map(&:objid)).to include(organization.objid)
+        expect(Onetime::OrganizationMembership.find_by_org_customer(organization.objid, inactive_member.objid)&.active?).to be(false)
+      end
+
+      it 'lists no domains from that organization' do
+        expect(inactive_member.custom_domains_list).to be_empty
+      end
+    end
+
+    context 'with no membership record' do
+      let!(:unrecorded_member) do
+        customer = Onetime::Customer.create!(email: "#{run_id}_unrecorded@test.com")
+        organization.add_members_instance(
+          customer,
+          through_attrs: { role: 'member', status: 'active' },
+        )
+        Onetime::OrganizationMembership.find_by_org_customer(organization.objid, customer.objid).destroy!
+        customer
+      end
+
+      after do
+        unrecorded_member.destroy!
+      end
+
+      it 'is still a participant of the organization', :aggregate_failures do
+        expect(unrecorded_member.organization_instances.map(&:objid)).to include(organization.objid)
+        expect(Onetime::OrganizationMembership.find_by_org_customer(organization.objid, unrecorded_member.objid)).to be_nil
+      end
+
+      it 'lists no domains from that organization' do
+        expect(unrecorded_member.custom_domains_list).to be_empty
+      end
+    end
+  end
+
+  # ==========================================================================
+  # Bootstrap (GET /bootstrap/me) and POST /api/account/update-domain-context
+  # ==========================================================================
+  #
+  # Both read Customer#custom_domains_list. A served domain is required for
+  # either to list or accept it (CustomDomain#served_as_tenant?), so the
+  # fixtures are served here, and each example also asserts the scoped
+  # domain is present so a sibling cannot look hidden for that reason.
+  #
+
+  describe 'domain-context picker scope', :shared_db_state do
+    before(:all) do
+      require 'core/views/serializers'
+      require 'account/logic'
+    end
+
+    before do
+      allow(Onetime::CustomDomain).to receive(:serve_unverified?).and_return(true)
+    end
+
+    describe 'DomainSerializer' do
+      def bootstrap_for(customer, domain_context: nil)
+        Core::Views::DomainSerializer.serialize(
+          'authenticated' => true,
+          'cust' => customer,
+          'sess' => { 'domain_context' => domain_context },
+          'features' => { 'domains' => { 'enabled' => true } },
+          'domain_strategy' => :canonical,
+          'display_domain' => nil,
+        )
+      end
+
+      it 'lists only the scoped domain for a domain-scoped admin' do
+        expect(bootstrap_for(scoped_admin)['custom_domains']).to eq([domain_a.display_domain])
+      end
+
+      it 'lists both domains for an org-scoped admin' do
+        expect(bootstrap_for(org_admin)['custom_domains'])
+          .to eq([domain_a.display_domain, domain_b.display_domain].sort)
+      end
+
+      it 'omits a stored sibling domain_context for a domain-scoped admin' do
+        result = bootstrap_for(scoped_admin, domain_context: domain_b.display_domain)
+        expect(result['domain_context']).to be_nil
+      end
+
+      it 'keeps a stored domain_context the membership can access' do
+        result = bootstrap_for(scoped_admin, domain_context: domain_a.display_domain)
+        expect(result['domain_context']).to eq(domain_a.display_domain)
+      end
+    end
+
+    describe 'UpdateDomainContext' do
+      let(:session) { { 'domain_context' => nil } }
+
+      before do
+        allow(OT.conf).to receive(:get).and_call_original
+        allow(OT.conf).to receive(:get).with('features.domains.enabled', false).and_return(true)
+      end
+
+      def update_context_for(customer, domain)
+        result = Otto::Security::Authentication::StrategyResult.new(
+          session: session,
+          user: customer,
+          auth_method: 'sessionauth',
+          strategy_name: 'sessionauth',
+          metadata: {},
+        )
+        AccountAPI::Logic::Account::UpdateDomainContext.new(result, { 'domain' => domain })
+      end
+
+      it 'accepts the scoped domain for a domain-scoped admin', :aggregate_failures do
+        logic = update_context_for(scoped_admin, domain_a.display_domain)
+        expect { logic.raise_concerns }.not_to raise_error
+        logic.process
+        expect(session['domain_context']).to eq(domain_a.display_domain)
+      end
+
+      it 'rejects a sibling domain for a domain-scoped admin', :aggregate_failures do
+        logic = update_context_for(scoped_admin, domain_b.display_domain)
+        expect { logic.raise_concerns }.to raise_error(Onetime::FormError, 'Invalid domain')
+        logic.process
+        expect(session['domain_context']).to be_nil
+      end
+
+      it 'accepts either domain for an org-scoped admin' do
+        [domain_a, domain_b].each do |domain|
+          logic = update_context_for(org_admin, domain.display_domain)
+          expect { logic.raise_concerns }.not_to raise_error
+        end
+      end
     end
   end
 end
