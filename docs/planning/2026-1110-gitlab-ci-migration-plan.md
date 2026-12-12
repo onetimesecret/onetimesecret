@@ -829,7 +829,10 @@ commits are mirrored there (inferred).
   images for the tag are published (§2.4), so after the GitLab release. It
   copies the GitLab release's description
   (`.github/scripts/github-release.sh`) and fails, creating nothing, when
-  GitLab has no release for the tag. A GitHub release that a person wrote
+  GitLab has no release for the tag, or when no run of the image workflow
+  for the push of the tag succeeded at the tag's commit. The second check
+  is what keeps a run started by hand from creating a page before the
+  images exist. A GitHub release that a person wrote
   is left as it is; one the workflow created takes the GitLab release's
   current text when the workflow runs again for the tag. Apart from that
   workflow, no workflow creates a release.

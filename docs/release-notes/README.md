@@ -10,7 +10,7 @@ Notes a person writes for one release, shown at the top of its release page: Dep
    - `docs/release-notes/<tag>.md` as it is at the tag, when the file exists;
    - the section of `CHANGELOG.rst` for the tag's version, as Markdown (a pre-release reads the section of the version it leads to);
    - the container image names, and links to the changelog and to the changes since the release before.
-3. GitHub builds and publishes the images, then creates its release page as a copy of the GitLab release (`.github/workflows/github-release.yml`).
+3. GitHub builds and publishes the images, then creates its release page as a copy of the GitLab release (`.github/workflows/github-release.yml`). No page is created for a tag whose images were not published.
 
 A tag with no suffix must have a changelog section. Without one the job fails, the pipeline fails, and GitHub publishes no images for the tag.
 
@@ -37,4 +37,4 @@ For a tag whose pipeline did not create a release, with a token that can write t
 $ GITLAB_TOKEN=... bin/ci gitlab-release --tag v1.2.3
 ```
 
-Then run the GitHub workflow by hand with the tag.
+Then run the GitHub workflow by hand with the tag. It creates the GitHub page only if the image workflow succeeded for that tag at the tag's commit; if it did not, re-run the image workflow instead, and the page follows it.

@@ -20,9 +20,11 @@ name: GitHub release (mirror)
 # always read from the default branch (main), not from the tagged commit, and
 # so is the script it checks out.
 #
-# A run started by hand with a tag creates the page for a tag that has none,
-# and copies the GitLab release's notes again into a page this workflow
-# created: that is how an edit made on GitLab reaches GitHub.
+# A run started by hand with a tag copies the GitLab release's notes again
+# into a page this workflow created: that is how an edit made on GitLab
+# reaches GitHub. It creates a page for a tag that has none only when the
+# image workflow succeeded for the push of that tag at the tag's commit; the
+# script asks for that run, for a run this trigger started too.
 #
 # Idempotent: when a release for the tag already exists that a person wrote
 # (for example with its Deployment Notes), it is left alone.
@@ -47,7 +49,7 @@ on:
 
 permissions:
   contents: write  # gh release create, gh release edit
-  actions: write   # gh workflow run visual-archive.yml
+  actions: write   # gh workflow run visual-archive.yml; reading the image workflow's runs
 
 concurrency:
   group: github-release-${{ github.event.workflow_run.head_branch || inputs.tag }}

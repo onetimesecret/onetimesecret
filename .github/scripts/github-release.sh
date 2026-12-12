@@ -13,18 +13,27 @@
 # (`bin/ci gitlab-release --tag <tag>`), then run the workflow by hand with
 # that tag.
 #
+# A new page also needs the images: it is created only when a run of the
+# image workflow, started by the push of this tag, succeeded at the commit the
+# tag points to. The script asks GitHub for that run itself, so a run of this
+# workflow started by hand cannot create a page for a tag whose images were
+# never published, whatever GitLab has.
+#
 # What it does with a GitHub release that already exists:
 #
 #   - written by a person: left as it is.
 #   - created by this workflow: its notes are replaced with the GitLab
 #     release's as they are now. Running the workflow by hand with a tag is
-#     how an edit made on GitLab reaches GitHub.
+#     how an edit made on GitLab reaches GitHub. The image run is not asked
+#     for again: the page exists because one succeeded.
 #
 # Environment:
 #   GH_TOKEN, GH_REPO       for the gh CLI (required)
 #   TAG                     the release tag (required)
 #   RUN_SHA                 the commit the images were built from; empty for
 #                           a run started by hand
+#   IMAGE_WORKFLOW          the image workflow's file name
+#                           (build-and-publish-oci-images.yml)
 #   GITLAB_PROJECT_ID       the numeric GitLab project id (required)
 #   GITLAB_API              default https://gitlab.com/api/v4
 #   GITLAB_URL              default https://gitlab.com/onetimesecret/onetimesecret
@@ -46,6 +55,7 @@ GITLAB_API="${GITLAB_API:-https://gitlab.com/api/v4}"
 GITLAB_URL="${GITLAB_URL:-https://gitlab.com/onetimesecret/onetimesecret}"
 RELEASE_WAIT_ATTEMPTS="${RELEASE_WAIT_ATTEMPTS:-10}"
 RELEASE_WAIT_SECONDS="${RELEASE_WAIT_SECONDS:-30}"
+IMAGE_WORKFLOW="${IMAGE_WORKFLOW:-build-and-publish-oci-images.yml}"
 
 usage_error() {
   echo "::error::github-release: $1"
@@ -72,6 +82,8 @@ output() { # <name=value>
 [[ "$RELEASE_WAIT_SECONDS" =~ ^[0-9]+$ ]] \
   || usage_error "RELEASE_WAIT_SECONDS must be a whole number (got '${RELEASE_WAIT_SECONDS}')"
 [ -n "${GH_REPO:-}" ] || usage_error "GH_REPO is not set"
+[[ "$IMAGE_WORKFLOW" =~ ^[A-Za-z0-9._-]+\.ya?ml$ ]] \
+  || usage_error "IMAGE_WORKFLOW must be a workflow file name (got '${IMAGE_WORKFLOW}')"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -93,6 +105,27 @@ if author="$(gh release view "$TAG" --json author --jq .author.login 2> /dev/nul
       exit 0
       ;;
   esac
+fi
+
+# A new page is for published images: a successful run of the image workflow
+# for the push of this tag, at the commit the tag points to now. The filters
+# are sent to GitHub and applied again here. A request that fails, or an
+# answer that is not the expected JSON, creates nothing.
+if [ "$own" != true ]; then
+  runs="$(gh api --method GET "repos/${GH_REPO}/actions/workflows/${IMAGE_WORKFLOW}/runs" \
+    -f event=push -f branch="$TAG" -f head_sha="$tag_sha" -f status=success -F per_page=100)" \
+    || fail "could not list the runs of ${IMAGE_WORKFLOW} for ${TAG}"
+  published="$(jq -r --arg tag "$TAG" --arg sha "$tag_sha" '
+    if type == "object" and (.workflow_runs | type) == "array" then . else error("not a list of runs") end
+    | [.workflow_runs[]
+       | select(type == "object" and .event == "push" and .head_branch == $tag and .head_sha == $sha
+                and .status == "completed" and .conclusion == "success")]
+    | length' <<< "$runs")" \
+    || fail "the answer listing the runs of ${IMAGE_WORKFLOW} for ${TAG} is not the expected JSON"
+  if [ "$published" -lt 1 ]; then
+    fail "no run of ${IMAGE_WORKFLOW} for the push of ${TAG} succeeded at ${tag_sha}, so the images are not published and no release page is created. Re-run the image workflow for the tag; this workflow follows it."
+  fi
+  echo "The image workflow succeeded for ${TAG} at ${tag_sha}."
 fi
 
 # The GitLab release's description, written to notes.md. A release that is

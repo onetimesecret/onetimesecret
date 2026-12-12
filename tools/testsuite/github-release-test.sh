@@ -15,6 +15,10 @@
 # A page a person wrote must stay as written. A page this workflow created
 # must take the GitLab release's current text, so an edit on GitLab can be
 # brought over. A pre-release tag must not become GitHub's "latest".
+# The page also tells readers which image tags to pull, and the GitLab
+# release exists before the images do. The workflow can be started by hand
+# for any tag, so the script must find the successful image run for that tag
+# and commit itself before it creates a page.
 #
 # gh, curl and sleep are stubs on PATH. curl answers the request for the
 # GitLab release from a queue of `<status> <body file>` lines; the queue's
@@ -43,7 +47,8 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/stubs"
 
-# gh: `api .../commits/<tag>` prints STUB_TAG_SHA. `release view` prints
+# gh: `api .../commits/<tag>` prints STUB_TAG_SHA, and `api .../runs` prints
+# image-runs.json or exits with STUB_RUNS_STATUS. `release view` prints
 # STUB_RELEASE_AUTHOR, or fails when it is empty. `release create` and
 # `release edit` are logged, and the notes file they name is kept.
 cat > "$WORK/stubs/gh" << 'STUB'
@@ -51,7 +56,16 @@ cat > "$WORK/stubs/gh" << 'STUB'
 set -euo pipefail
 printf '%s\n' "$*" >> "$RELEASE_TEST_DIR/gh.log"
 case "$1 ${2:-}" in
-  api\ *) printf '%s\n' "$STUB_TAG_SHA" ;;
+  api\ *)
+    case "$*" in
+      */commits/*) printf '%s\n' "$STUB_TAG_SHA" ;;
+      */actions/workflows/*/runs*)
+        [ "${STUB_RUNS_STATUS:-0}" -eq 0 ] || exit "$STUB_RUNS_STATUS"
+        cat "$RELEASE_TEST_DIR/image-runs.json"
+        ;;
+      *) echo "gh stub: unexpected api call: $*" >&2; exit 99 ;;
+    esac
+    ;;
   release\ view)
     [ -n "${STUB_RELEASE_AUTHOR:-}" ] || exit 1
     printf '%s\n' "$STUB_RELEASE_AUTHOR"
@@ -94,8 +108,26 @@ SHA=0123456789abcdef0123456789abcdef01234567
 OTHER_SHA=89abcdef0123456789abcdef0123456789abcdef
 PROJECT=4242
 
-# Starts a scenario: empty logs, and the GitLab release of <tag> with a
-# two-line description as the only queued response.
+# One run of the image workflow as GitHub's API returns it: the successful
+# run for the push of <tag> at $SHA. Arguments are jq assignments that
+# replace a field, for example `.conclusion = "failure"`.
+image_run() { # <tag> [<jq assignment>...]
+  local tag="$1" filter='.'
+  shift
+  local edit
+  for edit in "$@"; do filter="${filter} | ${edit}"; done
+  jq -cn --arg tag "$tag" --arg sha "$SHA" \
+    '{event: "push", head_branch: $tag, head_sha: $sha, status: "completed", conclusion: "success"}' \
+    | jq -c "$filter"
+}
+# Sets the image runs GitHub lists: each argument is one run.
+image_runs() {
+  printf '%s\n' "$@" | jq -cs '{total_count: length, workflow_runs: .}' > "$WORK/run/image-runs.json"
+}
+
+# Starts a scenario: empty logs, one successful image run for <tag>, and the
+# GitLab release of <tag> with a two-line description as the only queued
+# response.
 scenario() { # <tag>
   rm -rf "$WORK/run"
   mkdir -p "$WORK/run"
@@ -106,6 +138,7 @@ scenario() { # <tag>
   jq -n --arg tag "$1" '{tag_name: $tag, description: "## Changes\n\n- One `change`. (#1)"}' > "$WORK/run/release.json"
   echo '{"message":"404 Not Found"}' > "$WORK/run/missing.json"
   echo "200 release.json" > "$WORK/run/queue"
+  image_runs "$(image_run "$1")"
 }
 # run <tag> [<env assignments>...]: sets OUT, RC, GH (the gh calls), NOTES
 # (the notes file a create or edit was given) and OUTPUT (GITHUB_OUTPUT).
@@ -129,6 +162,8 @@ run v1.2.3
 assert_eq "a tag with a GitLab release exits 0" 0 "$RC"
 assert_contains "it asks GitLab for the tag's release" \
   "https://gitlab.com/api/v4/projects/${PROJECT}/releases/v1.2.3" "$(cat "$WORK/run/curl.log")"
+assert_contains "it asks GitHub for the tag's successful image runs at its commit" \
+  "api --method GET repos/owner/repo/actions/workflows/build-and-publish-oci-images.yml/runs -f event=push -f branch=v1.2.3 -f head_sha=${SHA} -f status=success" "$GH"
 assert_contains "it creates the release for the tag" "release create v1.2.3 --verify-tag --title v1.2.3 --notes-file" "$GH"
 expected="$(
   cat << 'MD'
@@ -150,6 +185,54 @@ scenario v1.2.3-rc0
 run v1.2.3-rc0
 assert_eq "a pre-release exits 0" 0 "$RC"
 assert_contains "it is created as a pre-release" "--prerelease --latest=false" "$GH"
+
+# --- no published images ---------------------------------------------------------------
+
+protects "no page is created for a tag whose images were not published"
+# The case a run started by hand can meet: the tag is on GitHub and GitLab
+# has its release, but the image workflow never succeeded for it. Such a run
+# has no RUN_SHA.
+scenario v1.2.3
+jq -cn '{total_count: 0, workflow_runs: []}' > "$WORK/run/image-runs.json"
+run v1.2.3 RUN_SHA=
+assert_eq "tag and notes without images fails" 1 "$RC"
+assert_not_contains "nothing was created" "release create" "$GH"
+assert_eq "GitLab is not asked" "" "$(cat "$WORK/run/curl.log")"
+assert_contains "the error says the images are missing" "the images are not published" "$OUT"
+assert_eq "nothing is dispatched" "" "$OUTPUT"
+
+scenario v1.2.3
+run v1.2.3 RUN_SHA=
+assert_eq "a run started by hand creates the page once the images exist" 0 "$RC"
+assert_contains "the page is created" "release create v1.2.3" "$GH"
+
+# GitHub is asked for successful push runs of this tag at this commit. A run
+# that is none of those must not count if the answer has one anyway.
+for edit in '.conclusion = "failure"' '.conclusion = "cancelled"' '.status = "in_progress" | .conclusion = null' \
+  ".head_sha = \"${OTHER_SHA}\"" '.head_branch = "v1.2.4"' '.event = "workflow_dispatch"' '.event = "schedule"'; do
+  scenario v1.2.3
+  image_runs "$(image_run v1.2.3 "$edit")"
+  run v1.2.3 RUN_SHA=
+  assert_eq "an image run with ${edit} creates nothing" "1 0" "${RC} $(grep -c 'release create' <<< "$GH")"
+done
+
+scenario v1.2.3
+image_runs "$(image_run v1.2.3 '.conclusion = "failure"')" "$(image_run v1.2.3)"
+run v1.2.3 RUN_SHA=
+assert_eq "one successful run among failed ones is enough" 0 "$RC"
+
+scenario v1.2.3
+run v1.2.3 RUN_SHA= STUB_RUNS_STATUS=1
+assert_eq "a failed request for the runs creates nothing" "1 0" "${RC} $(grep -c 'release create' <<< "$GH")"
+scenario v1.2.3
+echo '[]' > "$WORK/run/image-runs.json"
+run v1.2.3 RUN_SHA=
+assert_eq "an answer that is not a list of runs creates nothing" "1 0" "${RC} $(grep -c 'release create' <<< "$GH")"
+
+protects "the image run is the one for the commit the tag points to now"
+scenario v1.2.3
+run v1.2.3 RUN_SHA= STUB_TAG_SHA="$OTHER_SHA"
+assert_eq "a tag that moved since its images were built gets no page" "1 0" "${RC} $(grep -c 'release create' <<< "$GH")"
 
 # --- no GitLab release ---------------------------------------------------------------
 
@@ -201,6 +284,7 @@ assert_contains "its notes are replaced" "release edit v1.2.3 --notes-file" "$GH
 assert_not_contains "it is not created again" "release create" "$GH"
 assert_eq "the notes are the GitLab release's" "$expected" "$NOTES"
 assert_eq "the archive is dispatched again" "dispatch_archive=true" "$OUTPUT"
+assert_not_contains "the image runs are not asked for again" "actions/workflows" "$GH"
 
 # --- refusals ----------------------------------------------------------------------------
 
@@ -234,6 +318,12 @@ assert_eq "it is the project the image workflow's gate asks" \
 # shellcheck disable=SC2016 # GitHub expressions, matched as the workflow writes them
 assert_contains "the tag is the image run's, or the one typed" \
   '          TAG: ${{ github.event.workflow_run.head_branch || inputs.tag }}' "$workflow"
+image_workflow="$(sed -nE 's/^IMAGE_WORKFLOW="\$\{IMAGE_WORKFLOW:-([^}]+)\}"$/\1/p' "$SCRIPT")"
+assert_eq "the script asks for the runs of the workflow that starts this one" \
+  "$(sed -nE "s/^name: (.+)$/\\1/p" "${REPO_ROOT}/.github/workflows/${image_workflow}")" \
+  "$(sed -nE "s/^    workflows: \['(.+)'\]$/\\1/p" "$WORKFLOW")"
+assert_contains "the job may read workflow runs" "  actions: write " "$workflow"
+)  actions: write' "$workflow"
 assert_contains "the archive step reads the script's output" \
   "        if: steps.create.outputs.dispatch_archive == 'true'" "$workflow"
 
