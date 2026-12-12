@@ -92,7 +92,11 @@ Changed
 
 - **Check** ``SMTP_AUTH`` **before upgrading.** SMTP delivery now uses the
   configured mechanism (``plain``, ``login`` or ``cram_md5``), defaulting to
-  ``plain``. (#4889, #4890)
+  ``plain``. v0.26.21 ignored ``SMTP_AUTH`` and always sent ``AUTH PLAIN``,
+  while its sample ``.env.reference`` set ``SMTP_AUTH=login``: a config
+  copied from that sample now sends ``AUTH LOGIN``. Set ``SMTP_AUTH=plain``
+  or remove the line to keep the v0.26.21 behaviour. With SMTP credentials
+  set, any other value is a configuration error. (#4889, #4890)
 - Development moved to GitLab:
   https://gitlab.com/onetimesecret/onetimesecret. Issue and merge request
   numbers carry over up to #4956, and GitHub is a read-only mirror. Images
@@ -269,15 +273,14 @@ Security
 - Logs redact reset keys, invitation tokens, SSO link handles and
   email-change tokens. The Colonel DLQ view hides auth mail bodies. Support
   bundles drop log excerpts and are readable only by their creator.
-- Upgraded rodauth to 2.50.0 (GHSA-26qw-xq5q-hv9w, MFA code replay), puma to
-  7.2.2 (puma 6 is no longer allowed), sanitize to 7.0.2, webauthn to 3.4.5
-  and oauth2 to 2.1.0. An SSO provider whose token endpoint redirects to
-  another scheme or port now fails with ``cross_origin_redirect_blocked``.
-  Passkey prompts opened before the upgrade need a fresh sign-in
-  (GHSA-jv3v-q542-9c26).
-- Updated Ruby and browser dependencies with published advisories, including
-  Rack, Active Support, Nokogiri, Loofah, OmniAuth, DOMPurify, Zod and
-  Vue I18n. (#4853, #4854, #4874, #4883–#4887, #4895, #4910, #4915, #4941)
+- Upgraded oauth2 to 2.1.0 (GHSA-h4fh-g8xf-8255) and webauthn to 3.4.5
+  (GHSA-97v8-p42x-qfhv, GHSA-g35w-vq7x-8qcv; cbor 0.6.2.2, cose 1.4.0). An SSO
+  provider whose token endpoint redirects to another scheme or port now fails
+  with ``cross_origin_redirect_blocked``.
+- Updated rack to 3.2.9, otto to 2.13.0, addressable to 2.10.0 and added
+  resolv 0.7.2. rodauth (the 2.51.0 fork), puma and sanitize are unchanged
+  from v0.26.21. Browser dependencies with published advisories: DOMPurify
+  3.5.0, Zod 4.6.6, Vue I18n and ``@intlify/core`` 11.4.24, axios 1.21.1.
 
 Documentation
 -------------
