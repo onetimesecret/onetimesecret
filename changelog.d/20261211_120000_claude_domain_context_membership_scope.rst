@@ -16,3 +16,12 @@ Security
   member's scope is no longer returned. Creating a secret with a sibling
   domain as ``share_domain``, and reading or managing a sibling domain
   through the domains API, were already refused and are unchanged.
+
+- Adding a custom domain (``POST /api/domains/add``) is now refused for a
+  member whose membership is scoped to one domain, with the same error the
+  organization APIs use for actions that need an org-wide membership. A
+  domain added that way would sit outside the member's own scope.
+
+- The domain-context picker and ``update-domain-context`` no longer list or
+  accept domains of archived organizations, which the organization list and
+  the permissions API already leave out.
