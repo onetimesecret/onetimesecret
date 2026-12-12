@@ -18,3 +18,7 @@ Security
   segments, other percent-escapes) belongs to a different mounted
   application than the path as sent. Encoded characters that stay inside one
   application's paths are unaffected.
+
+- The simple-mode password reset logic now refuses in full authentication
+  mode with the same ``404 Not Found``, in addition to the controller check.
+  It no longer writes the Redis password if another caller reaches it.
