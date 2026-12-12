@@ -40,6 +40,7 @@ RSpec.describe 'Domain-scope enforcement (#3384)', type: :integration do
     require 'domains/logic/domains/get_domain'
     require 'domains/logic/domains/get_domain_brand'
     require 'domains/logic/domains/get_domain_image'
+    require 'domains/logic/domains/add_domain'
     require 'organizations/logic/base'
     require 'organizations/logic/invitations/create_invitation'
     require 'organizations/logic/invitations/resend_invitation'
@@ -409,6 +410,44 @@ RSpec.describe 'Domain-scope enforcement (#3384)', type: :integration do
         { 'extid' => organization.extid, 'email' => "invite-#{run_id}@test.com", 'role' => 'member' },
       )
       expect { logic.raise_concerns }.not_to raise_error
+    end
+  end
+
+  # ==========================================================================
+  # AddDomain: a domain-scoped admin cannot add domains to the organization
+  # ==========================================================================
+  #
+  # A domain-scoped membership covers one domain. A domain it adds would sit
+  # outside its own scope, so AddDomain refuses it the way the organization
+  # APIs refuse org-wide actions (require_org_wide_capability!).
+  #
+  describe 'AddDomain scope enforcement', :shared_db_state do
+    def add_domain_logic(customer)
+      DomainsAPI::Logic::Domains::AddDomain.new(
+        strategy_result_for(customer),
+        { 'domain' => "#{host_id}-new.example.com" },
+      )
+    end
+
+    it 'domain-scoped admin cannot add a domain' do
+      expect { add_domain_logic(scoped_admin).raise_concerns }.to raise_error(OT::FormError) do |e|
+        expect(e.error_type).to eq(:forbidden)
+        expect(e.error_key).to eq('api.organizations.errors.domain_scoped_forbidden')
+      end
+    end
+
+    it 'domain-scoped admin cannot add a domain by naming the organization' do
+      logic = DomainsAPI::Logic::Domains::AddDomain.new(
+        strategy_result_for(scoped_admin),
+        { 'domain' => "#{host_id}-new.example.com", 'org_id' => organization.extid },
+      )
+      expect { logic.raise_concerns }.to raise_error(OT::FormError) do |e|
+        expect(e.error_key).to eq('api.organizations.errors.domain_scoped_forbidden')
+      end
+    end
+
+    it 'org-scoped admin can add a domain' do
+      expect { add_domain_logic(org_admin).raise_concerns }.not_to raise_error
     end
   end
 

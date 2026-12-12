@@ -66,6 +66,13 @@ module DomainsAPI::Logic
         # organization may add a custom domain. Colonels bypass via require_entitlement_in!.
         require_entitlement_in!(@target_organization, 'custom_domains')
 
+        # A domain-scoped membership covers one domain, so a domain it adds
+        # would sit outside its own scope. Refused like the org-wide actions
+        # in the organization APIs (require_org_wide_capability!).
+        if membership_in(@target_organization)&.domain_scoped?
+          raise_form_error(error_key: 'api.organizations.errors.domain_scoped_forbidden', error_type: :forbidden)
+        end
+
         # Custom domains are now available to all plans (free included)
         # Entitlement check removed - this feature is universally available
 
