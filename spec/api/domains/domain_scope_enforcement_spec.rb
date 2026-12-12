@@ -651,6 +651,16 @@ RSpec.describe 'Domain-scope enforcement (#3384)', type: :integration do
       end
     end
 
+    context 'with an archived organization' do
+      before { organization.archive!('domain-scope spec') }
+
+      it 'lists no domains from that organization', :aggregate_failures do
+        expect(owner.custom_domains_list).to be_empty
+        expect(org_admin.custom_domains_list).to be_empty
+        expect(scoped_admin.custom_domains_list).to be_empty
+      end
+    end
+
     context 'with no membership record' do
       let!(:unrecorded_member) do
         customer = Onetime::Customer.create!(email: "#{run_id}_unrecorded@test.com")

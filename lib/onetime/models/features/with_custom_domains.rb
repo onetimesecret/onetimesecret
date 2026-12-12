@@ -27,6 +27,8 @@ module Onetime
           # there can access: none without an active membership, all of them
           # for an org-scoped membership, and only the scoped domain for a
           # domain-scoped one (OrganizationMembership#can_access_domain?).
+          # Archived organizations contribute none, as OrganizationLoader,
+          # ListOrganizations and GetPermissions skip them.
           #
           # Feeds the bootstrap custom_domains list (DomainSerializer) and the
           # domain-context check (Account::UpdateDomainContext). Memberships
@@ -37,6 +39,8 @@ module Onetime
           def custom_domains_list
             snapshot = Onetime::MembershipSnapshot.for(self)
             snapshot.organizations.flat_map do |org|
+              next [] if org.archived?
+
               membership = snapshot.membership(org)
               next [] unless membership&.active?
 
