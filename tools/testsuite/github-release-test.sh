@@ -323,7 +323,6 @@ assert_eq "the script asks for the runs of the workflow that starts this one" \
   "$(sed -nE "s/^name: (.+)$/\\1/p" "${REPO_ROOT}/.github/workflows/${image_workflow}")" \
   "$(sed -nE "s/^    workflows: \['(.+)'\]$/\\1/p" "$WORKFLOW")"
 assert_contains "the job may read workflow runs" "  actions: write " "$workflow"
-)  actions: write' "$workflow"
 assert_contains "the archive step reads the script's output" \
   "        if: steps.create.outputs.dispatch_archive == 'true'" "$workflow"
 
