@@ -8,3 +8,7 @@ Security
   refused it. The refusal uses the same response as a wrong token and is
   checked only after the token is verified. Unsuspending the account restores
   v1 access with the same token.
+
+- The development-only Basic auth strategy (``dev_`` credentials, never
+  enabled in production) now refuses a suspended account the same way the
+  regular Basic auth strategy does.
