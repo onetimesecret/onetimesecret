@@ -52,6 +52,28 @@ module DomainsAPI
           'Organization SSO is not enabled on this instance'
         end
 
+        # grant_org_scope makes a member who joins through this domain's SSO
+        # org-wide instead of scoped to the domain (JoinDomainOrganization),
+        # and the caller chooses the IdP that decides who joins. A
+        # domain-scoped membership may not add org-wide members (the
+        # organization APIs refuse it every member operation), so it may not
+        # turn the grant on. Keeping a grant an org-wide owner set, and
+        # turning it off, stay allowed.
+        #
+        # @param requested [Boolean] whether this write turns the grant on
+        # @param existing [Onetime::CustomDomain::SsoConfig, nil] the stored config
+        # @raise [Onetime::Forbidden] for a domain-scoped caller turning it on
+        def refuse_org_scope_grant_from_domain_scoped!(requested, existing)
+          return unless requested
+          return if existing&.grant_org_scope?
+          return unless membership_in(@organization)&.domain_scoped?
+
+          raise Onetime::Forbidden.new(
+            'Domain-scoped members cannot perform this action',
+            error_key: 'api.organizations.errors.domain_scoped_forbidden',
+          )
+        end
+
         # Full authorization check for domain SSO config operations.
         # Loads domain and organization, verifies ownership and entitlement.
         #

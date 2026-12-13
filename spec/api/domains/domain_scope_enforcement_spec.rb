@@ -42,6 +42,9 @@ RSpec.describe 'Domain-scope enforcement (#3384)', type: :integration do
     require 'domains/logic/domains/get_domain_image'
     require 'domains/logic/domains/add_domain'
     require 'domains/logic/domains/get_dns_widget_token'
+    require 'domains/logic/sso_config/get_sso_config'
+    require 'domains/logic/sso_config/put_sso_config'
+    require 'domains/logic/sso_config/patch_sso_config'
     require 'organizations/logic/base'
     require 'organizations/logic/invitations/create_invitation'
     require 'organizations/logic/invitations/resend_invitation'
@@ -472,6 +475,128 @@ RSpec.describe 'Domain-scope enforcement (#3384)', type: :integration do
 
     it 'org-scoped admin gets the answer for any domain' do
       expect(named_domain_for(org_admin, domain_b)&.objid).to eq(domain_b.objid)
+    end
+  end
+
+  # A domain's SSO settings need manage_org and manage_sso (owner by
+  # default), so only a domain-scoped owner reaches these checks. The
+  # settings list the organization's proven email domains, which name its
+  # other custom domains, and grant_org_scope makes members who join through
+  # the domain's SSO org-wide.
+  describe 'SSO settings scope enforcement', :shared_db_state do
+    let!(:scoped_owner) do
+      customer   = Onetime::Customer.create!(email: "#{run_id}_sso_scopedowner@test.com")
+      membership = organization.add_members_instance(
+        customer,
+        through_attrs: { role: 'owner', status: 'active', domain_scope_id: domain_a.objid },
+      )
+      membership.materialize_for_role! if membership.respond_to?(:materialize_for_role!)
+      customer
+    end
+
+    let(:entra_params) do
+      {
+        'extid' => domain_a.extid,
+        'provider_type' => 'entra_id',
+        'display_name' => 'Scoped Entra',
+        'client_id' => 'scoped-client-id',
+        'client_secret' => 'scoped-client-secret',
+        'tenant_id' => '12345678-1234-1234-1234-123456789abc',
+        'enabled' => 'true',
+      }
+    end
+
+    before do
+      conf             = OT.conf.dup
+      conf['features'] = (conf['features'] || {}).merge(
+        'organizations' => (conf.dig('features', 'organizations') || {}).merge('sso_enabled' => true),
+      )
+      allow(OT).to receive(:conf).and_return(OT::Config.wrap(conf))
+    end
+
+    after do
+      Onetime::CustomDomain::SsoConfig.delete_for_domain!(domain_a.identifier) rescue nil
+      m = Onetime::OrganizationMembership.find_by_org_customer(organization.objid, scoped_owner.objid)
+      m&.destroy! rescue nil
+      scoped_owner&.destroy! rescue nil
+    end
+
+    def put_logic(customer, params)
+      DomainsAPI::Logic::SsoConfig::PutSsoConfig.new(strategy_result_for(customer), params)
+    end
+
+    def store_config(grant_org_scope:)
+      Onetime::CustomDomain::SsoConfig.create!(
+        domain_id: domain_a.identifier,
+        provider_type: 'entra_id',
+        display_name: 'Stored Entra',
+        client_id: 'stored-client-id',
+        client_secret: 'stored-client-secret',
+        tenant_id: '12345678-1234-1234-1234-123456789abc',
+        enabled: true,
+        grant_org_scope: grant_org_scope,
+      )
+    end
+
+    def expect_domain_scoped_forbidden(&)
+      expect(&).to raise_error(Onetime::Forbidden) do |e|
+        expect(e.error_key).to eq('api.organizations.errors.domain_scoped_forbidden')
+      end
+    end
+
+    it 'domain-scoped owner cannot turn grant_org_scope on with PUT' do
+      logic = put_logic(scoped_owner, entra_params.merge('grant_org_scope' => 'true'))
+
+      expect_domain_scoped_forbidden { logic.raise_concerns }
+    end
+
+    it 'domain-scoped owner cannot turn grant_org_scope on with PATCH' do
+      store_config(grant_org_scope: false)
+      logic = DomainsAPI::Logic::SsoConfig::PatchSsoConfig.new(
+        strategy_result_for(scoped_owner),
+        { 'extid' => domain_a.extid, 'grant_org_scope' => 'true' },
+      )
+
+      expect_domain_scoped_forbidden { logic.raise_concerns }
+    end
+
+    it 'domain-scoped owner can save the config without grant_org_scope' do
+      expect { put_logic(scoped_owner, entra_params).raise_concerns }.not_to raise_error
+    end
+
+    it 'domain-scoped owner can keep a grant_org_scope an org-wide owner set' do
+      store_config(grant_org_scope: true)
+
+      expect { put_logic(scoped_owner, entra_params.merge('grant_org_scope' => 'true')).raise_concerns }.not_to raise_error
+    end
+
+    it 'org-scoped owner can turn grant_org_scope on' do
+      expect { put_logic(owner, entra_params.merge('grant_org_scope' => 'true')).raise_concerns }.not_to raise_error
+    end
+
+    context 'with both domains proven' do
+      before do
+        [domain_a, domain_b].each do |domain|
+          domain.ownership_verified   = true
+          domain.verified_by_override = true
+          domain.save
+        end
+        store_config(grant_org_scope: false)
+      end
+
+      def verified_email_domains_for(customer)
+        logic = DomainsAPI::Logic::SsoConfig::GetSsoConfig.new(strategy_result_for(customer), { 'extid' => domain_a.extid })
+        logic.raise_concerns
+        logic.success_data[:record][:verified_email_domains]
+      end
+
+      it 'lists only the scoped domain to a domain-scoped owner' do
+        expect(verified_email_domains_for(scoped_owner)).to eq([domain_a.display_domain])
+      end
+
+      it 'lists every proven domain to an org-scoped owner' do
+        expect(verified_email_domains_for(owner)).to eq([domain_a.display_domain, domain_b.display_domain].sort)
+      end
     end
   end
 

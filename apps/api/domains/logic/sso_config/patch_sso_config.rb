@@ -100,6 +100,8 @@ module DomainsAPI
           # Check if config already exists
           @existing_config = Onetime::CustomDomain::SsoConfig.find_by_domain_id(@custom_domain.identifier)
 
+          refuse_org_scope_grant_from_domain_scoped!(@grant_org_scope_provided && @grant_org_scope, @existing_config)
+
           validate_against_stored_config
         end
 
@@ -143,7 +145,7 @@ module DomainsAPI
         def success_data
           {
             user_id: cust.extid,
-            record: serialize_sso_config(@sso_config),
+            record: serialize_sso_config(@sso_config, viewer: membership_in(@organization)),
           }
         end
 
