@@ -144,12 +144,10 @@ module Auth
       session.respond_to?(:[]) && !session['account_id'].to_s.empty?
     end
 
-    # @param suspended [#call, nil]
-    # @return [Symbol, nil] :suspended, :unavailable, or nil (not suspended,
-    #   or no lookup given)
+    # @param suspended [#call]
+    # @return [Symbol, nil] :suspended, :unavailable, or nil (not suspended).
+    #   A lookup that is not callable raises and answers :unavailable.
     def suspension_status(suspended)
-      return nil unless suspended
-
       suspended.call ? :suspended : nil
     rescue StandardError => ex
       OT.le "[auth_session_recheck] Suspension lookup failed: #{ex.class}: #{ex.message}"
