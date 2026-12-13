@@ -125,6 +125,22 @@ RSpec.describe 'Memberships Doctor Command stale member repair', :datastore do
       expect(Onetime::OrganizationMembership.find_by_org_customer(org.objid, member.objid)).to be_nil
       expect(org.members.to_a).not_to include(member.objid)
       expect(report[:repaired].map { |r| r[:action] }).to eq([:domain_scoped_membership_destroyed])
+      expect(Onetime::ColonelAuditEvent.recent(1).first).to include('verb' => 'membership.remove', 'target' => member.extid)
+    end
+
+    # Memberships::Remove refuses the last owner, so the org keeps one.
+    it 'leaves an organization last owner for manual repair', :aggregate_failures do
+      org                        = create_org('scope-owner')
+      owner                      = @customers.last
+      membership                 = Onetime::OrganizationMembership.find_by_org_customer(org.objid, owner.objid)
+      membership.domain_scope_id = "deleted-domain-#{suffix}"
+      membership.save
+
+      issues = run_domain_scope_check(membership, repair: true)
+
+      expect(Onetime::OrganizationMembership.find_by_org_customer(org.objid, owner.objid)).not_to be_nil
+      expect(issues.first).to include(repairable: false)
+      expect(report[:repaired]).to be_empty
     end
 
     it 'skips a membership an earlier check already destroyed' do
