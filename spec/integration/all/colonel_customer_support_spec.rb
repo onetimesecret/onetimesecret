@@ -700,6 +700,16 @@ RSpec.describe 'Colonel customer support features', type: :integration do
     # reached for the suspend button on a named account and that attempt is
     # recorded — under the same verb, marked `outcome: 'no_change'`, so a
     # reviewer sees every attempt rather than only the ones that moved.
+    # The count, or 'failed', is the operator's cue to suspend again; an
+    # install without OAuth grants (simple mode, or no provider tables) has
+    # nothing to report.
+    it 'reports oauth_grants_revoked where the install has OAuth grants to revoke' do
+      data = run_logic(ColonelAPI::Logic::Colonel::SuspendUser, { 'user_id' => target.extid })
+
+      grants = Onetime.auth_config.full_enabled? && Auth::Database.connection.table_exists?(:oauth_grants)
+      expect(data[:details].key?(:oauth_grants_revoked)).to be(grants)
+    end
+
     it 'is idempotent in effect but still audits the attempt, reporting changed=false' do
       run_logic(ColonelAPI::Logic::Colonel::SuspendUser, { 'user_id' => target.extid })
       audit_before = Onetime::ColonelAuditEvent.count

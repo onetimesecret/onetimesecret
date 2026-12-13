@@ -10,8 +10,9 @@
 #   bin/ots customers suspend 123 --yes                           # skip confirmation
 #   bin/ots customers suspend user@example.com --json             # machine output
 #
-# The actual mutation + session sweep + admin audit event is performed by the
-# shared Auth::Operations::Customers::SetSuspension op (the single
+# The actual mutation + session sweep + OAuth grant revocation (full mode) +
+# admin audit event is performed by the shared
+# Auth::Operations::Customers::SetSuspension op (the single
 # implementation; the colonel SuspendUser Logic class is the other adapter).
 # This command owns only CLI concerns (identifier parsing, confirmation prompt,
 # output). The CLI runs outside the auth app's autoloader, so require the op
@@ -85,6 +86,10 @@ module Onetime
         else
           output_text(result, obscured)
         end
+        return unless result.oauth_grants_revoked == 'failed'
+
+        warn 'Revoking the OAuth grants failed; they stay usable. Run this command again.'
+        exit 1
       rescue Auth::Operations::Customers::SetSuspension::PrivilegedAccount => ex
         error_exit(ex.message, json: json)
       end
