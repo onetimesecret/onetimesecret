@@ -25,10 +25,15 @@ Security
   access token at ``/auth/userinfo`` and its refresh token at ``/auth/token``,
   and since the refresh token rotates on each use, it kept access for as long
   as it kept refreshing. Unsuspending the account does not restore them; the
-  relying party asks for consent again. Suspending an account that is already
-  suspended revokes its grants again, which covers accounts suspended before
-  this release. ``bin/ots customers suspend`` and the suspend audit event
-  report how many grants were revoked, or that the revocation failed.
+  relying party asks for consent again. ``bin/ots customers suspend``, the
+  colonel suspend action and the suspend audit event report how many grants
+  were revoked, or that the revocation failed.
+
+- Suspending an account that is already suspended now reruns the OAuth grant
+  revocation. Accounts suspended before this release keep their grants until
+  an operator suspends each of them once more, with ``bin/ots customers
+  suspend <email-or-extid>`` or the colonel suspend action. A failed
+  revocation makes ``bin/ots customers suspend`` exit non-zero.
 
 - The suspension checks for Rodauth-only sessions and OAuth grants find an
   account that has no ``external_id`` yet by its email, as sign-in does.
