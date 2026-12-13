@@ -783,7 +783,9 @@ module Onetime
       # denial, never a bypass.
       def request_path(env)
         forms = Onetime::Application::PathForms.forms_in(env, "#{env['SCRIPT_NAME']}#{env['PATH_INFO']}")
-        forms.reverse_each.find { |path| admin_surface?(path) } || forms.first
+        path  = forms.reverse_each.find { |form| admin_surface?(form) } || forms.first
+        # The forms are binary; this path also goes into log payloads.
+        path.dup.force_encoding(Encoding::UTF_8).scrub
       rescue StandardError => ex
         @logger.warn 'Admin surface path normalization failed; judging it as an admin surface',
           { error: "#{ex.class}: #{ex.message}" }
