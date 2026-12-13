@@ -249,10 +249,10 @@ module Auth
 
     # Whether the Rodauth account of this session belongs to a suspended
     # customer. Read for sessions the evaluator answered before its own
-    # suspension check (Auth::SessionRecheck.reason_for). Resolved by the
-    # account's external_id, as the evaluator resolves sessions and as
-    # authorize_omniauth_connect_lookups does; an account without a row or a
-    # customer is left to Rodauth.
+    # suspension check (Auth::SessionRecheck.reason_for). The customer is
+    # resolved as Hooks::Account.resolve_customer resolves it: by external_id,
+    # or by email for an account with no external_id yet. An account without
+    # a row or a customer is left to Rodauth.
     #
     # Read from the accounts table directly, not through rodauth.account!:
     # Rodauth allows one account retrieval per route, so loading it from the
@@ -262,10 +262,10 @@ module Auth
       db = ::Auth::Database.connection
       return false unless db
 
-      external_id = db[:accounts].where(id: session['account_id']).get(:external_id).to_s
-      return false if external_id.empty?
+      account = db[:accounts].where(id: session['account_id']).select(:external_id, :email).first
+      return false unless account
 
-      Onetime::Customer.find_by_extid(external_id)&.suspended? || false
+      Auth::Config::Hooks::Account.resolve_customer(account)&.suspended? || false
     end
 
     # How the gate's :revoked branch answers `path`: the logout is answered

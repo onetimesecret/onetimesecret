@@ -32,6 +32,7 @@ RSpec.describe Auth::Operations::Customers::SetSuspension do
       :suspended_reason= => nil,
     )
   end
+  let(:empty_db) { dbclient_with_sessions({}) }
 
   # Redis-like double for the session sweep. `scan_each` returns an Array
   # (Store.scan_keys calls .first on it), `get` serves plain-JSON payloads.
@@ -43,7 +44,6 @@ RSpec.describe Auth::Operations::Customers::SetSuspension do
     db
   end
 
-  let(:empty_db) { dbclient_with_sessions({}) }
 
   before { allow(Onetime::ColonelAuditEvent).to receive(:record) }
 
@@ -79,6 +79,51 @@ RSpec.describe Auth::Operations::Customers::SetSuspension do
         # current flag, so the write is fail-closed.
         fail_closed: true,
       )
+    end
+
+    context 'with the OAuth provider tables (full mode)' do
+      let(:accounts)     { double('accounts dataset') }
+      let(:oauth_grants) { double('oauth_grants dataset') }
+      let(:auth_db)      { double('auth db', table_exists?: true) }
+
+      before do
+        allow(Onetime.auth_config).to receive(:full_enabled?).and_return(true)
+        stub_const('Auth::Database', double('Auth::Database', connection: auth_db))
+        allow(auth_db).to receive(:[]).with(:accounts).and_return(accounts)
+        allow(auth_db).to receive(:[]).with(:oauth_grants).and_return(oauth_grants)
+      end
+
+      def suspend!
+        described_class.new(
+          customer: customer, suspended: true, actor: 'ur_col',
+          reason: 'abuse report', dbclient: empty_db,
+        ).call
+      end
+
+      it 'records the revoked grant count in the audit event' do
+        allow(accounts).to receive_message_chain(:where, :select_map).and_return([7])
+        allow(oauth_grants).to receive(:where).with(account_id: [7], revoked_at: nil)
+          .and_return(double(update: 2))
+
+        suspend!
+
+        expect(Onetime::ColonelAuditEvent).to have_received(:record).with(
+          hash_including(detail: { reason: 'abuse report', sessions_revoked: 0, oauth_grants_revoked: 2 }),
+        )
+      end
+
+      # The suspension is saved before the sweep, so a failed revocation is
+      # recorded rather than raised as a failed suspend.
+      it 'records a failed revocation in the audit event and still suspends', :aggregate_failures do
+        allow(accounts).to receive(:where).and_raise(RuntimeError, 'auth db down')
+
+        result = suspend!
+
+        expect(result.status).to eq(:success)
+        expect(Onetime::ColonelAuditEvent).to have_received(:record).with(
+          hash_including(detail: { reason: 'abuse report', sessions_revoked: 0, oauth_grants_revoked: 'failed' }),
+        )
+      end
     end
 
     it 'revokes only sessions whose identity EXACTLY matches the customer' do

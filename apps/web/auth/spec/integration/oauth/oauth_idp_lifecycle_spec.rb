@@ -433,6 +433,23 @@ RSpec.describe 'OAuth/OIDC IdP token lifecycle', :sqlite_database, type: :integr
       post_token_for_refresh(redeemed.fetch('refresh_token'))
       expect(last_response.status).to eq(400)
     end
+
+    # An account created before the external_id backfill is matched by email,
+    # as Hooks::Account.resolve_customer matches it.
+    it 'revokes the grants of a suspended account that has no external_id', :aggregate_failures do
+      redeemed   = redeem_fresh_grant(with_refresh: true, link_verified_by: 'email')
+      account_id = redeemed['account'][:id]
+      customer   = Onetime::Customer.find_by_extid(auth_db[:accounts].where(id: account_id).get(:external_id))
+      auth_db[:accounts].where(id: account_id).update(external_id: nil)
+
+      Auth::Operations::Customers::SetSuspension.new(
+        customer: customer, suspended: true, actor: 'oauth-lifecycle-spec',
+      ).call
+
+      expect(auth_db[:oauth_grants].where(id: redeemed['grant_id']).get(:revoked_at)).not_to be_nil
+      post_token_for_refresh(redeemed.fetch('refresh_token'))
+      expect(last_response.status).to eq(400)
+    end
   end
 
   # ─── ID-token claim completeness ─────────────────────────────────────────

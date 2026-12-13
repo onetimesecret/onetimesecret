@@ -134,7 +134,7 @@ module Auth
           # session gate's suspension check never sees them. Revoke them on
           # suspend. Unsuspending does not restore them: the relying party
           # asks for consent again.
-          revoke_oauth_grants if @suspended
+          oauth_grants_revoked = revoke_oauth_grants if @suspended
 
           # One audit event per successful mutation, emitted from the op layer.
           #
@@ -147,7 +147,7 @@ module Auth
             verb: @suspended ? AUDIT_VERB_SUSPEND : AUDIT_VERB_UNSUSPEND,
             target: @customer.extid,
             result: :success,
-            detail: audit_detail(sessions_revoked),
+            detail: audit_detail(sessions_revoked, oauth_grants_revoked),
             fail_closed: true,
           )
 
@@ -182,10 +182,12 @@ module Auth
         # depends on it. On UNSUSPEND — a release, whose own why is worth just
         # as much — it follows the #4338 rule instead: present only when the
         # operator gave one.
-        def audit_detail(sessions_revoked)
+        def audit_detail(sessions_revoked, oauth_grants_revoked = nil)
           return with_reason(sessions_revoked: sessions_revoked) unless @suspended
 
-          { reason: @reason, sessions_revoked: sessions_revoked }
+          detail                        = { reason: @reason, sessions_revoked: sessions_revoked }
+          detail[:oauth_grants_revoked] = oauth_grants_revoked unless oauth_grants_revoked.nil?
+          detail
         end
 
         # A no-change attempt (#4337) — the OPERATOR trail, not the observation
@@ -221,22 +223,31 @@ module Auth
         #
         # @return [Integer] number of session keys deleted
         # Full mode only: simple mode has no accounts or oauth_grants tables.
-        # A failure is logged at error level and does not undo the suspension,
-        # which is already saved; the grants then stay valid until they
-        # expire, so the log line is the operator's cue to revoke them.
+        # The customer's accounts are matched as Hooks::Account.resolve_customer
+        # matches them the other way: by external_id, or by email for an
+        # account with no external_id yet.
         #
-        # @return [Integer] grants revoked
+        # A failure does not undo the suspension, which is already saved. It
+        # is logged at error level and recorded as 'failed' in the audit
+        # event; the grants then stay valid until they expire, so either is
+        # the operator's cue to revoke them.
+        #
+        # @return [Integer, String, nil] grants revoked, 'failed', or nil
+        #   when the install has no OAuth grants to revoke
         def revoke_oauth_grants
-          return 0 unless Onetime.auth_config.full_enabled?
+          return nil unless Onetime.auth_config.full_enabled?
 
           db = ::Auth::Database.connection
-          return 0 unless db&.table_exists?(:oauth_grants)
+          return nil unless db&.table_exists?(:oauth_grants)
 
-          account_id = db[:accounts].where(external_id: @customer.extid).get(:id)
-          return 0 unless account_id
+          account_ids = customer_account_ids(db)
+          if account_ids.empty?
+            auth_logger.warn '[suspend] No auth account for OAuth grant revocation', customer: @customer.extid
+            return 0
+          end
 
           revoked = db[:oauth_grants]
-            .where(account_id: account_id, revoked_at: nil)
+            .where(account_id: account_ids, revoked_at: nil)
             .update(revoked_at: Sequel::CURRENT_TIMESTAMP)
           auth_logger.info '[suspend] Revoked OAuth grants', customer: @customer.extid, revoked: revoked if revoked.positive?
           revoked
@@ -245,7 +256,16 @@ module Auth
             customer: @customer.extid,
             error: ex.class.name,
             message: ex.message
-          0
+          'failed'
+        end
+
+        def customer_account_ids(db)
+          by_extid = Sequel.expr(external_id: @customer.extid)
+          by_email = Sequel.&(
+            Sequel.|({ external_id: nil }, { external_id: '' }),
+            { email: @customer.email.to_s },
+          )
+          db[:accounts].where(Sequel.|(by_extid, by_email)).select_map(:id)
         end
 
         def revoke_sessions
