@@ -3,22 +3,37 @@
 Security
 --------
 
-- In full authentication mode, Rodauth continues to serve ``POST /auth/login``,
-  ``/auth/create-account``, ``/auth/reset-password-request``,
-  ``/auth/reset-password`` and ``/auth/reset-password/:key``. The simple-mode
-  handlers that the core application registers for the same paths now answer
-  ``404 Not Found`` if a request reaches them. Before, a request path that did
-  not match the ``/auth`` mount but resolved to one of these paths after
-  decoding reached the core handlers. They checked and wrote the account
-  password stored in Redis, which full mode's password change, lockout and
-  session revocation do not touch. Logout and simple mode are unchanged.
+- In full authentication mode, the simple-mode sign-in, sign-up and password
+  reset handlers that the core application registers under ``/auth``
+  (``POST /auth/login``, ``/auth/create-account``,
+  ``/auth/reset-password-request``, ``/auth/reset-password`` and
+  ``/auth/reset-password/:key``) now answer ``404 Not Found``, and the
+  simple-mode password reset logic refuses as well. Rodauth still serves the
+  full-mode sign-in, sign-up and reset routes. Before, a request path that did
+  not match the ``/auth`` mount as sent but resolved to one of these paths
+  after decoding reached the core handlers. They checked and wrote the
+  password stored in Redis, outside full mode's second factor, lockout and
+  session revocation. Logout and simple mode are unchanged.
 
-- The server now answers ``400 Bad Request`` when the decoded form of a
-  request path (``%2f``, ``%2e``, ``%5c``, backslashes, ``.`` and ``..``
-  segments, other percent-escapes) belongs to a different mounted
-  application than the path as sent. Encoded characters that stay inside one
-  application's paths are unaffected.
+- The server now answers ``400 Bad Request`` when a normalized form of a
+  request path belongs to a different mounted application than the path as
+  sent. The normalizations are those the applications apply before routing:
+  decoding ``%2f``, ``%2e``, ``%5c`` and other percent-escapes, dropping NUL
+  bytes, folding backslashes and resolving ``.`` and ``..`` segments. Encoded
+  characters that stay inside one application's paths are unaffected.
 
-- The simple-mode password reset logic now refuses in full authentication
-  mode with the same ``404 Not Found``, in addition to the controller check.
-  It no longer writes the Redis password if another caller reaches it.
+- In full authentication mode, a signed-in session without a Rodauth account
+  (``account_id``) is now refused. Only the simple-mode sign-in writes such a
+  session: before an install switched to full mode, or through the handlers
+  above. Users who signed in under simple mode sign in again once after the
+  install switches to full mode.
+
+- CSRF exemptions (SSO routes, the email login link, anonymous API requests,
+  the billing webhook and the OAuth provider endpoints) now apply only when
+  every normalized form of the path qualifies. Before, ``/auth/sso/../login``
+  skipped the CSRF check and was routed as ``/auth/login``.
+
+- The private-address restriction on ``/health`` and the colonel host and
+  network allowlists now apply to every normalized form of the path. Before,
+  ``/x/../health/advanced`` and ``/x/../colonel`` passed those checks and were
+  then routed to the restricted handlers.
