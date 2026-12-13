@@ -40,5 +40,5 @@ Security
   session now apply to every normalized form of the path. Before,
   ``/x/../health/advanced`` and ``/x/../colonel`` passed those checks and were
   then routed to the restricted handlers, and an impersonating operator could
-  reach a blocked route such as a consuming secret read through
-  ``/api/v3/secret/./<id>``.
+  reach a blocked route, for example ``/billing/./portal``, which opens a
+  billing portal session for the customer.
