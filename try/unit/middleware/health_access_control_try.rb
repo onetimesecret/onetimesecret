@@ -93,6 +93,19 @@ end
 @middleware.health_endpoint?('/%68ealth')
 #=> true
 
+## health_endpoint? - Matches /x/../health/advanced (PathTraversal resolves
+## the dot segment before the router sees it)
+@middleware.health_endpoint?('/x/../health/advanced')
+#=> true
+
+## health_endpoint? - Matches /he%00alth (UTF8Sanitizer drops the NUL)
+@middleware.health_endpoint?('/he%00alth')
+#=> true
+
+## health_endpoint? - Does not match /x/../healthy
+@middleware.health_endpoint?('/x/../healthy')
+#=> false
+
 ## health_endpoint? - Does NOT match root path
 @middleware.health_endpoint?('/')
 #=> false
@@ -265,6 +278,13 @@ Otto::Privacy::IPPrivacy.private_or_localhost?('not_an_ip')
 ## call - Blocks the percent-encoded alias /health%2Fadvanced from a public IP
 ## (the router would dispatch it as /health/advanced, so the gate must catch it)
 @env = create_env('/health%2Fadvanced', '8.8.8.8')
+@status, @headers, @body = @middleware.call(@env)
+@status
+#=> 403
+
+## call - Blocks the dot-segment alias /x/../health/advanced from a public IP
+@env = create_env('/', '8.8.8.8')
+@env['PATH_INFO'] = '/x/../health/advanced'
 @status, @headers, @body = @middleware.call(@env)
 @status
 #=> 403
