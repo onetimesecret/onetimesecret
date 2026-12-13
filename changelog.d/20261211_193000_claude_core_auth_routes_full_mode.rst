@@ -19,8 +19,10 @@ Security
   request path belongs to a different mounted application than the path as
   sent. The normalizations are those the applications apply before routing:
   decoding ``%2f``, ``%2e``, ``%5c`` and other percent-escapes, dropping NUL
-  bytes, folding backslashes and resolving ``.`` and ``..`` segments. Encoded
-  characters that stay inside one application's paths are unaffected.
+  bytes and invalid UTF-8, folding backslashes and resolving ``.`` and ``..``
+  segments. Encoded characters that stay inside one application's paths are
+  unaffected. A path longer than 4096 bytes, or one whose decoded forms keep
+  changing or grow far beyond its own size, is also answered ``400``.
 
 - In full authentication mode, a signed-in session without a Rodauth account
   (``account_id``) is now refused. Only the simple-mode sign-in writes such a
@@ -33,7 +35,10 @@ Security
   every normalized form of the path qualifies. Before, ``/auth/sso/../login``
   skipped the CSRF check and was routed as ``/auth/login``.
 
-- The private-address restriction on ``/health`` and the colonel host and
-  network allowlists now apply to every normalized form of the path. Before,
+- The private-address restriction on ``/health``, the colonel host and
+  network allowlists, and the read-only restriction on an impersonating
+  session now apply to every normalized form of the path. Before,
   ``/x/../health/advanced`` and ``/x/../colonel`` passed those checks and were
-  then routed to the restricted handlers.
+  then routed to the restricted handlers, and an impersonating operator could
+  reach a blocked route such as a consuming secret read through
+  ``/api/v3/secret/./<id>``.
