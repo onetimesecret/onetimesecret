@@ -12,3 +12,16 @@ Security
 - The development-only Basic auth strategy (``dev_`` credentials, never
   enabled in production) now refuses a suspended account the same way the
   regular Basic auth strategy does.
+
+- In full authentication mode, a suspended account can no longer use a
+  session that Rodauth signed in without the app's own sign-in step: the
+  session started by following an email verification link, or one waiting
+  for its second factor. Before, such a session could still reach the
+  account, password change, passkey and close-account routes under
+  ``/auth``.
+
+- Suspending an account now revokes the tokens it granted through the
+  optional OAuth/OIDC provider. Before, a relying party could keep using its
+  access token at ``/auth/userinfo`` and its refresh token at ``/auth/token``
+  until they expired, up to 30 days for a refresh token. Unsuspending the
+  account does not restore them; the relying party asks for consent again.
