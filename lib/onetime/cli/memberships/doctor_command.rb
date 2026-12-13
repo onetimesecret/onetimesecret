@@ -403,6 +403,9 @@ module Onetime
         domain = Onetime::CustomDomain.load(membership.domain_scope_id)
         return if domain
 
+        # An orphan check above may have destroyed it already under --repair.
+        return unless membership.exists?
+
         issues << {
           check: :domain_scope_deleted,
           severity: :warning,
@@ -410,17 +413,25 @@ module Onetime
           membership_objid: membership.objid,
           domain_scope_id: membership.domain_scope_id,
           repairable: true,
-          repair_action: 'Clear domain_scope_id field',
+          repair_action: 'Destroy membership scoped to a deleted domain',
         }
 
         return unless repair
 
-        membership.domain_scope_id = nil
-        membership.save
-        OT.info "[memberships doctor] Cleared domain_scope_id on membership #{membership.objid}"
+        # Clearing domain_scope_id would turn the membership org-wide and
+        # widen the member's access to every domain of the organization.
+        # Remove it instead, as CustomDomain.destroy! does for the memberships
+        # scoped to the domain it deletes. Until then the dangling scope reaches
+        # no domain, so the membership fails closed.
+        org      = Onetime::Organization.load(membership.organization_objid)
+        customer = Onetime::Customer.load(membership.customer_objid) unless membership.customer_objid.to_s.empty?
+        org.remove_members_instance(customer) if org && customer
+        membership.destroy_with_index_cleanup!
+        OT.info "[memberships doctor] Destroyed membership #{membership.objid} scoped to deleted domain #{membership.domain_scope_id}"
         report[:repaired] << {
-          action: :domain_scope_cleared,
+          action: :domain_scoped_membership_destroyed,
           membership_objid: membership.objid,
+          reason: :domain_deleted,
         }
       end
 
