@@ -129,6 +129,13 @@ module Auth
           # -suspended account could re-authenticate.
           sessions_revoked = @suspended ? revoke_sessions : 0
 
+          # OAuth provider grants (opt-in) authenticate at /auth/token and
+          # /auth/userinfo with their own tokens and no Rack session, so the
+          # session gate's suspension check never sees them. Revoke them on
+          # suspend. Unsuspending does not restore them: the relying party
+          # asks for consent again.
+          revoke_oauth_grants if @suspended
+
           # One audit event per successful mutation, emitted from the op layer.
           #
           # FAIL-CLOSED (#4333): suspension revokes the customer's sessions and
@@ -213,6 +220,34 @@ module Auth
         # audit trail; here the single suspend event carries the revoked count.
         #
         # @return [Integer] number of session keys deleted
+        # Full mode only: simple mode has no accounts or oauth_grants tables.
+        # A failure is logged at error level and does not undo the suspension,
+        # which is already saved; the grants then stay valid until they
+        # expire, so the log line is the operator's cue to revoke them.
+        #
+        # @return [Integer] grants revoked
+        def revoke_oauth_grants
+          return 0 unless Onetime.auth_config.full_enabled?
+
+          db = ::Auth::Database.connection
+          return 0 unless db&.table_exists?(:oauth_grants)
+
+          account_id = db[:accounts].where(external_id: @customer.extid).get(:id)
+          return 0 unless account_id
+
+          revoked = db[:oauth_grants]
+            .where(account_id: account_id, revoked_at: nil)
+            .update(revoked_at: Sequel::CURRENT_TIMESTAMP)
+          auth_logger.info '[suspend] Revoked OAuth grants', customer: @customer.extid, revoked: revoked if revoked.positive?
+          revoked
+        rescue StandardError => ex
+          auth_logger.error '[suspend] OAuth grant revocation failed',
+            customer: @customer.extid,
+            error: ex.class.name,
+            message: ex.message
+          0
+        end
+
         def revoke_sessions
           store   = Onetime::Operations::Sessions::Store
           db      = @dbclient || Familia.dbclient

@@ -411,6 +411,28 @@ RSpec.describe 'OAuth/OIDC IdP token lifecycle', :sqlite_database, type: :integr
       expect(last_response.status).to eq(401),
         "Expected 401 after revoke; got #{last_response.status}: #{last_response.body}"
     end
+
+    # The token and userinfo endpoints carry no Rack session, so the session
+    # gate's suspension check never sees them. Suspending the account revokes
+    # its grants instead (Auth::Operations::Customers::SetSuspension).
+    it 'revokes the access and refresh tokens of an account when it is suspended', :aggregate_failures do
+      redeemed = redeem_fresh_grant(with_refresh: true, link_verified_by: 'email')
+      customer = Onetime::Customer.find_by_extid(
+        auth_db[:accounts].where(id: redeemed['account'][:id]).get(:external_id),
+      )
+      get_userinfo(redeemed.fetch('access_token'))
+      expect(last_response.status).to eq(200), "Pre-suspend userinfo failed: #{last_response.body}"
+
+      Auth::Operations::Customers::SetSuspension.new(
+        customer: customer, suspended: true, actor: 'oauth-lifecycle-spec',
+      ).call
+
+      expect(auth_db[:oauth_grants].where(id: redeemed['grant_id']).get(:revoked_at)).not_to be_nil
+      get_userinfo(redeemed.fetch('access_token'))
+      expect(last_response.status).to eq(401)
+      post_token_for_refresh(redeemed.fetch('refresh_token'))
+      expect(last_response.status).to eq(400)
+    end
   end
 
   # ─── ID-token claim completeness ─────────────────────────────────────────
