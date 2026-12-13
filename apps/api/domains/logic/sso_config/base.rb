@@ -52,26 +52,31 @@ module DomainsAPI
           'Organization SSO is not enabled on this instance'
         end
 
-        # grant_org_scope makes a member who joins through this domain's SSO
-        # org-wide instead of scoped to the domain (JoinDomainOrganization),
-        # and whoever writes the config chooses the IdP that decides who
-        # joins. A domain-scoped membership may not add org-wide members (the
-        # organization APIs refuse it every member operation), so it may not
-        # save a config that leaves the grant on: neither turn it on nor edit
-        # a config where an org-wide owner turned it on, since an edit can
-        # point that config at another IdP. Turning it off, and a PATCH that
-        # only disables SSO, stay allowed.
+        # A domain's SSO configuration decides identity for the organization,
+        # not only for the domain: the IdP it names creates accounts for any
+        # email domain the organization has proven, activates pending
+        # invitations (org-wide ones included) for the addresses it asserts,
+        # signs in accounts already bound to it, and with grant_org_scope makes
+        # new members org-wide. A domain-scoped membership may not add
+        # org-wide members (the organization APIs refuse it every member
+        # operation), so it may not change that configuration either, as it
+        # may not add a domain. Reading it, testing the connection and running
+        # diagnostics without activation stay allowed.
         #
-        # @param resulting [Boolean] grant_org_scope as this write leaves it
         # @raise [Onetime::Forbidden] for a domain-scoped caller
-        def refuse_org_scope_grant_from_domain_scoped!(resulting)
-          return unless resulting
-          return unless membership_in(@organization)&.domain_scoped?
+        def refuse_domain_scoped_sso_change!
+          return unless domain_scoped_caller?
 
           raise Onetime::Forbidden.new(
             'Domain-scoped members cannot perform this action',
             error_key: 'api.organizations.errors.domain_scoped_forbidden',
           )
+        end
+
+        # Whether the caller's membership in the domain's organization is
+        # scoped to one domain. false for a colonel, who has no membership.
+        def domain_scoped_caller?
+          membership_in(@organization)&.domain_scoped? || false
         end
 
         # Full authorization check for domain SSO config operations.

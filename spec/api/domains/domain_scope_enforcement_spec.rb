@@ -45,6 +45,8 @@ RSpec.describe 'Domain-scope enforcement (#3384)', type: :integration do
     require 'domains/logic/sso_config/get_sso_config'
     require 'domains/logic/sso_config/put_sso_config'
     require 'domains/logic/sso_config/patch_sso_config'
+    require 'domains/logic/sso_config/delete_sso_config'
+    require 'domains/logic/sso_config/run_diagnostics'
     require 'organizations/logic/base'
     require 'organizations/logic/invitations/create_invitation'
     require 'organizations/logic/invitations/resend_invitation'
@@ -479,10 +481,10 @@ RSpec.describe 'Domain-scope enforcement (#3384)', type: :integration do
   end
 
   # A domain's SSO settings need manage_org and manage_sso (owner by
-  # default), so only a domain-scoped owner reaches these checks. The
-  # settings list the organization's proven email domains, which name its
-  # other custom domains, and grant_org_scope makes members who join through
-  # the domain's SSO org-wide.
+  # default), so only a domain-scoped owner reaches these checks. The IdP a
+  # config names decides identity for the whole organization, so changing it
+  # needs an org-wide membership; the settings also list the organization's
+  # proven email domains, which name its other custom domains.
   describe 'SSO settings scope enforcement', :shared_db_state do
     let!(:scoped_owner) do
       customer   = Onetime::Customer.create!(email: "#{run_id}_sso_scopedowner@test.com")
@@ -521,11 +523,11 @@ RSpec.describe 'Domain-scope enforcement (#3384)', type: :integration do
       scoped_owner&.destroy! rescue nil
     end
 
-    def put_logic(customer, params)
-      DomainsAPI::Logic::SsoConfig::PutSsoConfig.new(strategy_result_for(customer), params)
+    def sso_logic(klass, customer, params = {})
+      klass.new(strategy_result_for(customer), { 'extid' => domain_a.extid }.merge(params))
     end
 
-    def store_config(grant_org_scope:)
+    def store_config(grant_org_scope: false, enabled: false)
       Onetime::CustomDomain::SsoConfig.create!(
         domain_id: domain_a.identifier,
         provider_type: 'entra_id',
@@ -533,7 +535,7 @@ RSpec.describe 'Domain-scope enforcement (#3384)', type: :integration do
         client_id: 'stored-client-id',
         client_secret: 'stored-client-secret',
         tenant_id: '12345678-1234-1234-1234-123456789abc',
-        enabled: true,
+        enabled: enabled,
         grant_org_scope: grant_org_scope,
       )
     end
@@ -544,62 +546,41 @@ RSpec.describe 'Domain-scope enforcement (#3384)', type: :integration do
       end
     end
 
-    it 'domain-scoped owner cannot turn grant_org_scope on with PUT' do
-      logic = put_logic(scoped_owner, entra_params.merge('grant_org_scope' => 'true'))
-
-      expect_domain_scoped_forbidden { logic.raise_concerns }
+    it 'domain-scoped owner cannot create the config' do
+      expect_domain_scoped_forbidden { sso_logic(DomainsAPI::Logic::SsoConfig::PutSsoConfig, scoped_owner, entra_params).raise_concerns }
     end
 
-    it 'domain-scoped owner cannot turn grant_org_scope on with PATCH' do
-      store_config(grant_org_scope: false)
-      expect_domain_scoped_forbidden { patch_logic(scoped_owner, 'grant_org_scope' => 'true').raise_concerns }
-    end
+    context 'with a stored config' do
+      before { store_config }
 
-    it 'domain-scoped owner can save the config without grant_org_scope' do
-      expect { put_logic(scoped_owner, entra_params).raise_concerns }.not_to raise_error
-    end
-
-    def patch_logic(customer, params)
-      DomainsAPI::Logic::SsoConfig::PatchSsoConfig.new(
-        strategy_result_for(customer),
-        { 'extid' => domain_a.extid }.merge(params),
-      )
-    end
-
-    # An edit could point the config at another IdP while the grant stays on.
-    context 'when an org-wide owner turned grant_org_scope on' do
-      before { store_config(grant_org_scope: true) }
-
-      it 'domain-scoped owner cannot save it with the grant kept on', :aggregate_failures do
-        expect_domain_scoped_forbidden { put_logic(scoped_owner, entra_params.merge('grant_org_scope' => 'true')).raise_concerns }
-        expect_domain_scoped_forbidden { patch_logic(scoped_owner, 'display_name' => 'Renamed').raise_concerns }
+      it 'domain-scoped owner cannot change or delete it', :aggregate_failures do
+        expect_domain_scoped_forbidden { sso_logic(DomainsAPI::Logic::SsoConfig::PutSsoConfig, scoped_owner, entra_params).raise_concerns }
+        expect_domain_scoped_forbidden do
+          sso_logic(DomainsAPI::Logic::SsoConfig::PatchSsoConfig, scoped_owner, 'display_name' => 'Renamed').raise_concerns
+        end
+        expect_domain_scoped_forbidden do
+          sso_logic(DomainsAPI::Logic::SsoConfig::PatchSsoConfig, scoped_owner, 'grant_org_scope' => 'true').raise_concerns
+        end
+        expect_domain_scoped_forbidden { sso_logic(DomainsAPI::Logic::SsoConfig::DeleteSsoConfig, scoped_owner).raise_concerns }
       end
 
-      it 'domain-scoped owner can turn the grant off', :aggregate_failures do
-        expect { put_logic(scoped_owner, entra_params).raise_concerns }.not_to raise_error
-        expect { patch_logic(scoped_owner, 'grant_org_scope' => 'false').raise_concerns }.not_to raise_error
+      it 'org-scoped owner can change it, grant_org_scope included', :aggregate_failures do
+        params = entra_params.merge('grant_org_scope' => 'true')
+        expect { sso_logic(DomainsAPI::Logic::SsoConfig::PutSsoConfig, owner, params).raise_concerns }.not_to raise_error
+        expect { sso_logic(DomainsAPI::Logic::SsoConfig::DeleteSsoConfig, owner).raise_concerns }.not_to raise_error
       end
 
-      it 'domain-scoped owner can disable SSO' do
-        expect { patch_logic(scoped_owner, 'enabled' => false).raise_concerns }.not_to raise_error
+      # Diagnostics can switch a passing config on; a domain-scoped caller
+      # still runs the checks, but activation is refused.
+      it 'diagnostics never activate for a domain-scoped owner', :aggregate_failures do
+        scoped = sso_logic(DomainsAPI::Logic::SsoConfig::RunDiagnostics, scoped_owner, 'activate' => true)
+        scoped.raise_concerns
+        org_wide = sso_logic(DomainsAPI::Logic::SsoConfig::RunDiagnostics, owner, 'activate' => true)
+        org_wide.raise_concerns
+
+        expect(scoped.send(:activation_permitted?)).to be(false)
+        expect(org_wide.send(:activation_permitted?)).to be(true)
       end
-    end
-
-    # update_for_domain! re-reads the record under WATCH; the grant is judged
-    # on that record, not on the one raise_concerns loaded.
-    it 'refuses a PATCH when the grant was turned on after raise_concerns' do
-      store_config(grant_org_scope: false)
-      logic = patch_logic(scoped_owner, 'display_name' => 'Renamed')
-      logic.raise_concerns
-
-      Onetime::CustomDomain::SsoConfig.update_for_domain!(domain_a.identifier) { |stored| stored.grant_org_scope = 'true' }
-
-      expect_domain_scoped_forbidden { logic.process }
-      expect(Onetime::CustomDomain::SsoConfig.find_by_domain_id(domain_a.identifier).display_name).to eq('Stored Entra')
-    end
-
-    it 'org-scoped owner can turn grant_org_scope on' do
-      expect { put_logic(owner, entra_params.merge('grant_org_scope' => 'true')).raise_concerns }.not_to raise_error
     end
 
     context 'with both domains proven' do
@@ -609,11 +590,11 @@ RSpec.describe 'Domain-scope enforcement (#3384)', type: :integration do
           domain.verified_by_override = true
           domain.save
         end
-        store_config(grant_org_scope: false)
+        store_config
       end
 
       def verified_email_domains_for(customer)
-        logic = DomainsAPI::Logic::SsoConfig::GetSsoConfig.new(strategy_result_for(customer), { 'extid' => domain_a.extid })
+        logic = sso_logic(DomainsAPI::Logic::SsoConfig::GetSsoConfig, customer)
         logic.raise_concerns
         logic.success_data[:record][:verified_email_domains]
       end

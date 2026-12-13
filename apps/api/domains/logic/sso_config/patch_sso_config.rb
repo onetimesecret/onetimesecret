@@ -96,6 +96,7 @@ module DomainsAPI
 
           # Load domain and organization, verify ownership and entitlement
           authorize_domain_sso!(@domain_id)
+          refuse_domain_scoped_sso_change!
 
           # Check if config already exists
           @existing_config = Onetime::CustomDomain::SsoConfig.find_by_domain_id(@custom_domain.identifier)
@@ -177,14 +178,6 @@ module DomainsAPI
           # Decided before the saml switch check below, which exempts exactly
           # this request shape.
           @disable_only = disable_only_request?
-
-          # Judged on the record the write applies to (this runs again under
-          # WATCH): an omitted grant_org_scope keeps the stored value.
-          unless @disable_only
-            refuse_org_scope_grant_from_domain_scoped!(
-              @grant_org_scope_provided ? @grant_org_scope : @existing_config&.grant_org_scope?,
-            )
-          end
 
           # A saml config cannot be introduced or edited while the
           # install-wide switch is off (#4604; see SamlFields). The

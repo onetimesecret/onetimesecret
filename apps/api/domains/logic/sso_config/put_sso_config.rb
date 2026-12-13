@@ -80,12 +80,10 @@ module DomainsAPI
 
           # Load domain and organization, verify ownership and entitlement
           authorize_domain_sso!(@domain_id)
+          refuse_domain_scoped_sso_change!
 
           # Check if config already exists
           @existing_config = Onetime::CustomDomain::SsoConfig.find_by_domain_id(@custom_domain.identifier)
-
-          # PUT replaces every field, so the grant it leaves is the request's.
-          refuse_org_scope_grant_from_domain_scoped!(@grant_org_scope)
 
           # Validate provider_type
           validate_provider_type
