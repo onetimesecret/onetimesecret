@@ -137,8 +137,6 @@ RSpec.describe 'Auth::Router customer-session gate' do
     JSON.parse(last_response.body)['reason']
   end
 
-
-
   describe '/auth-local surface and active-session re-check' do
     let(:app) { recheck_app }
 
@@ -328,7 +326,6 @@ RSpec.describe 'Auth::Router customer-session gate' do
       end
     end
   end
-
 
   describe 'memo invalidation after r.rodauth (invariant 2)' do
     let(:app) { memo_forget_app }
