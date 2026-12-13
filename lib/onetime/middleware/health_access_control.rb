@@ -140,10 +140,16 @@ module Onetime
       # spelling would let the others through to the handler ungated.
       #
       # @param env [Hash] the Rack env, for the per-request memo of the forms
+      #
+      # A path PathForms cannot judge is treated as a health path, so the
+      # failure restricts rather than opens. The mount guard refuses such a
+      # path before any application runs; this covers a mount-relative suffix.
       def health_endpoint?(path, env = {})
         Onetime::Application::PathForms.any?(env, path) do |form|
           form == '/health' || form.start_with?('/health/')
         end
+      rescue StandardError
+        true
       end
 
       def forbidden_response

@@ -27,15 +27,34 @@ module Onetime
     #
     # The order the normalizations run in differs between stacks and each can
     # expose input for another, so .forms applies all of them to every form
-    # found so far, in rounds, until no new form appears or MAX_ROUNDS is
-    # reached. A check that must hold wherever the request is routed asks
-    # whether every form passes (.all?) or whether any form is restricted
-    # (.any?) instead of judging one spelling.
+    # found so far, in rounds, until no new form appears. A check that must
+    # hold wherever the request is routed asks whether every form passes
+    # (.all?) or whether any form is restricted (.any?) instead of judging
+    # one spelling.
+    #
+    # A path whose forms do not settle within MAX_ROUNDS, or grow past
+    # BUDGET_FACTOR times its own size, raises TooComplex instead of being
+    # judged on a partial list. UTF8Sanitizer replaces each invalid byte with
+    # a nine-byte escape, so a crafted path can grow every round; the budget
+    # keeps the work for one request near a few passes over the raw path.
     module PathForms
-      # Rounds of normalization applied to the forms found so far. The forms
-      # stop changing after one or two rounds for any path a browser sends;
-      # each extra round costs little because only new forms are processed.
-      MAX_ROUNDS = 3
+      # More rounds than the deepest stack has normalizers (three), so a
+      # path that still changes after them is refused rather than missed.
+      MAX_ROUNDS = 6
+
+      # The forms of one path may total this many times the raw path's
+      # bytes, or MIN_BUDGET, whichever is larger. Forms of a real path total
+      # a few times its size.
+      BUDGET_FACTOR = 8
+      MIN_BUDGET    = 4096
+
+      # No route has a path near this long; a longer one is refused before
+      # any normalization runs.
+      MAX_PATH_BYTES = 4096
+
+      # Raised when a path's forms do not settle within the limits above.
+      # Callers treat it as a path they cannot judge: refuse, or restrict.
+      class TooComplex < StandardError; end
 
       PATH_TRAVERSAL = Rack::Protection::PathTraversal.new(nil)
 
@@ -58,19 +77,36 @@ module Onetime
       #   PATH_INFO)
       # @return [Array<String>] binary strings, the raw path first, each form
       #   once
+      # @raise [TooComplex] when the forms do not settle within MAX_ROUNDS
+      #   or exceed the byte budget
       def forms(path)
         raw      = path.to_s.b
+        raise TooComplex, "path longer than #{MAX_PATH_BYTES} bytes" if raw.bytesize > MAX_PATH_BYTES
+
+        budget   = [MIN_BUDGET, raw.bytesize * BUDGET_FACTOR].max
+        total    = raw.bytesize
         seen     = [raw]
         frontier = [raw]
 
         MAX_ROUNDS.times do
-          frontier = frontier.flat_map { |form| normalizations(form) }.uniq - seen
-          break if frontier.empty?
+          found = []
+          frontier.each do |form|
+            each_normalization(form) do |candidate|
+              next if seen.include?(candidate) || found.include?(candidate)
 
-          seen.concat(frontier)
+              total += candidate.bytesize
+              raise TooComplex, "path forms exceed #{budget} bytes" if total > budget
+
+              found << candidate
+            end
+          end
+          return seen if found.empty?
+
+          seen.concat(found)
+          frontier = found
         end
 
-        seen
+        raise TooComplex, "path forms still changing after #{MAX_ROUNDS} rounds"
       end
 
       # .forms, memoized in +env+ for the request so the guard and the checks
@@ -97,8 +133,12 @@ module Onetime
         forms_in(env, path).any?(&)
       end
 
-      def normalizations(path)
-        [path_traversal_form(path), otto_form(path), *utf8_forms(path)]
+      # Yields each normalized form of +path+ in turn, so the caller can stop
+      # at the budget before computing the rest.
+      def each_normalization(path)
+        yield path_traversal_form(path)
+        yield otto_form(path)
+        UTF8_SANITIZERS.each { |sanitizer| yield utf8_form(sanitizer, path) }
       end
 
       # The path Rack::Protection::PathTraversal hands the application. It
@@ -118,13 +158,11 @@ module Onetime
       # The PATH_INFO Rack::UTF8Sanitizer hands the application, from its own
       # #call. Errors propagate: a form that silently dropped out would let
       # the spellings it produces through every check that relies on it.
-      def utf8_forms(path)
-        UTF8_SANITIZERS.map do |sanitizer|
-          form = sanitizer.call(Rack::PATH_INFO => path.dup)
-          raise TypeError, "UTF8Sanitizer returned #{form.class}, not a path" unless form.is_a?(String)
+      def utf8_form(sanitizer, path)
+        form = sanitizer.call(Rack::PATH_INFO => path.dup)
+        raise TypeError, "UTF8Sanitizer returned #{form.class}, not a path" unless form.is_a?(String)
 
-          form.b
-        end
+        form.b
       end
     end
   end

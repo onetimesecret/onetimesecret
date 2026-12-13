@@ -102,6 +102,10 @@ end
 @middleware.health_endpoint?('/he%00alth')
 #=> true
 
+## health_endpoint? - A path PathForms cannot judge is restricted, not opened
+@middleware.health_endpoint?("/#{'a' * 5000}")
+#=> true
+
 ## health_endpoint? - Does not match /x/../healthy
 @middleware.health_endpoint?('/x/../healthy')
 #=> false

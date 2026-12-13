@@ -72,6 +72,27 @@ RSpec.describe Onetime::Application::PathForms do
       expect(described_class.forms('/x/../colonel')).to include('/colonel')
     end
 
+    it 'raises TooComplex when the forms outgrow the byte budget' do
+      expect { described_class.forms("/#{'%FF' * 1300}%00") }.to raise_error(described_class::TooComplex, /bytes/)
+    end
+
+    it 'raises TooComplex for a path longer than MAX_PATH_BYTES' do
+      expect { described_class.forms("/#{'a' * described_class::MAX_PATH_BYTES}") }
+        .to raise_error(described_class::TooComplex, /longer/)
+    end
+
+    it 'raises TooComplex when the forms are still changing after MAX_ROUNDS' do
+      stub_const("#{described_class}::MAX_ROUNDS", 1)
+
+      expect { described_class.forms('/%%36%31uth/login') }.to raise_error(described_class::TooComplex, /rounds/)
+    end
+
+    it 'judges an ordinary long path with encoded slashes' do
+      path = "/secret/#{'a%2Fb' * 300}"
+
+      expect(described_class.forms(path)).to include(path, "/secret/#{'a/b' * 300}")
+    end
+
     it 'propagates a normalizer error instead of dropping the form' do
       allow(described_class::UTF8_SANITIZERS.first).to receive(:call).and_raise(ArgumentError, 'boom')
 

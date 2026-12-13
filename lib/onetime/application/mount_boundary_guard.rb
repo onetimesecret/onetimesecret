@@ -51,7 +51,8 @@ module Onetime
 
       def call(env)
         raw   = env[Rack::PATH_INFO].to_s.b
-        forms = PathForms.forms_in(env, raw).drop(1)
+        forms = normalized_forms(env, raw)
+        return refuse(env, nil, nil, reason: 'path cannot be normalized') if forms.nil?
         return @app.call(env) if forms.empty?
 
         selected = mount_for(env, raw)
@@ -62,6 +63,17 @@ module Onetime
       end
 
       private
+
+      # The forms of +raw+ after the raw path itself, or nil when PathForms
+      # cannot judge it (too long, too many rounds, over budget, or a
+      # normalizer error). A path that cannot be judged is refused: passing
+      # it would hand the applications a spelling no check has seen.
+      def normalized_forms(env, raw)
+        PathForms.forms_in(env, raw).drop(1)
+      rescue StandardError => ex
+        http_logger.info 'Path normalization refused', { error: ex.class.name, bytes: raw.bytesize }
+        nil
+      end
 
       # The location of the mount URLMap selects for +path+ on this request's
       # host, or nil when no mount matches.
@@ -78,8 +90,8 @@ module Onetime
 
       # Logs the two mounts, not the path: a path can carry a secret key or
       # a token.
-      def refuse(env, raw_mount, normalized_mount)
-        http_logger.info 'Request refused: normalized path selects another mount',
+      def refuse(env, raw_mount, normalized_mount, reason: 'normalized path selects another mount')
+        http_logger.info "Request refused: #{reason}",
           {
             method: env[Rack::REQUEST_METHOD],
             raw_mount: raw_mount,

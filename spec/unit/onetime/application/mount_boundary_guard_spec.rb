@@ -150,6 +150,25 @@ RSpec.describe Onetime::Application::MountBoundaryGuard do
     end
   end
 
+  describe 'paths PathForms cannot judge' do
+    # Each invalid byte becomes a nine-byte escape under UTF8Sanitizer, so a
+    # crafted path can grow every round; it is refused, not judged on a
+    # partial list of forms.
+    it 'refuses a path whose forms exceed the byte budget' do
+      expect(call_with("/#{'%FF' * 1300}%00").first).to eq(400)
+    end
+
+    it 'refuses a path longer than any route' do
+      expect(call_with("/secret/#{'a' * 5000}").first).to eq(400)
+    end
+
+    it 'refuses when a normalizer raises' do
+      allow(Onetime::Application::PathForms).to receive(:forms).and_raise(ArgumentError, 'boom')
+
+      expect(call_with('/secret/abc').first).to eq(400)
+    end
+  end
+
   describe 'without a root mount' do
     let(:locations) { %w[/auth /api/v2] }
 
