@@ -31,8 +31,11 @@ Security
   scope.
 
 - ``bin/ots memberships doctor --repair`` now removes a membership whose
-  domain scope points to a deleted domain. It used to clear the scope, which
-  made the member org-wide and gave them every domain of the organization.
+  domain scope points to a deleted domain, and records the removal in the
+  audit trail. It used to clear the scope, which made the member org-wide and
+  gave them every domain of the organization. An organization's last owner is
+  reported for manual repair instead. Run the doctor without ``--repair``
+  first to review which members it would remove.
 
 - The domain-context picker and ``update-domain-context`` no longer list or
   accept domains of archived organizations, which the organization list and
