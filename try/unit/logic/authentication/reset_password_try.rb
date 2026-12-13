@@ -130,6 +130,7 @@ params                                           = {
 }
 logic                                            = AccountAPI::Logic::Authentication::ResetPassword.new MockStrategyResult.anonymous, params
 auth_cfg                                         = Onetime.auth_config
+saved_mode                                       = auth_cfg.instance_variable_get(:@config)['mode']
 auth_cfg.instance_variable_get(:@config)['mode'] = 'full'
 begin
   logic.raise_concerns
@@ -138,7 +139,7 @@ begin
 rescue StandardError => ex
   ex.class
 ensure
-  auth_cfg.instance_variable_get(:@config)['mode'] = 'simple'
+  auth_cfg.instance_variable_get(:@config)['mode'] = saved_mode
 end
 #=> Onetime::RecordNotFound
 
