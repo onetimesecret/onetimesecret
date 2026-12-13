@@ -78,7 +78,7 @@ module Onetime
         ).call
 
         OT.info "[cli-customers-suspend] #{obscured} status=#{result.status} " \
-                "sessions_revoked=#{result.sessions_revoked}"
+                "sessions_revoked=#{result.sessions_revoked} oauth_grants_revoked=#{result.oauth_grants_revoked.inspect}"
 
         if json
           output_json(result)
@@ -94,11 +94,11 @@ module Onetime
       def output_text(result, obscured)
         if result.status == :no_change
           puts "#{obscured} is already suspended"
-          return
+        else
+          puts "Suspended: #{obscured}"
+          puts "  sessions revoked: #{result.sessions_revoked}"
         end
-
-        puts "Suspended: #{obscured}"
-        puts "  sessions revoked: #{result.sessions_revoked}"
+        puts "  oauth grants revoked: #{result.oauth_grants_revoked}" unless result.oauth_grants_revoked.nil?
       end
 
       def output_json(result)
@@ -108,6 +108,7 @@ module Onetime
           email: result.customer.obscure_email,
           suspended: result.suspended,
           sessions_revoked: result.sessions_revoked,
+          oauth_grants_revoked: result.oauth_grants_revoked,
         )
       end
 

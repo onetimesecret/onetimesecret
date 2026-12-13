@@ -7,6 +7,7 @@ require 'onetime/audited_failure'
 require 'onetime/audit_reason'
 require 'onetime/operations/audit_attempt'
 require 'onetime/operations/sessions/store'
+require 'auth/database'
 
 module Auth
   module Operations
@@ -25,8 +26,11 @@ module Auth
       #
       # ## Reversible by design (unlike purge)
       #
-      # Suspension destroys NO data: it flips `suspended` to 'true' and stamps
-      # who/when/why. Unsuspending clears all of it. The enforcement lives at
+      # Suspension destroys no customer data: it flips `suspended` to 'true'
+      # and stamps who/when/why, and unsuspending clears those fields. It does
+      # revoke the customer's OAuth provider grants (full mode), which
+      # unsuspending does not restore: the relying party asks for consent
+      # again. The enforcement lives at
       # the auth layer — login (Core::Logic::Authentication::AuthenticateSession)
       # rejects suspended customers after credential verification, and
       # BaseSessionAuthStrategy refuses their sessions on every request — so
@@ -71,7 +75,13 @@ module Auth
 
         # @!attribute status [r]
         #   @return [Symbol] :success (state changed) or :no_change (already there)
-        Result = Data.define(:status, :customer, :suspended, :sessions_revoked)
+        # oauth_grants_revoked: grants revoked, 'failed', or nil when the
+        # install has no OAuth grants (see #revoke_oauth_grants).
+        Result = Data.define(:status, :customer, :suspended, :sessions_revoked, :oauth_grants_revoked) do
+          def initialize(oauth_grants_revoked: nil, **)
+            super
+          end
+        end
 
         # @param customer [Onetime::Customer] target (caller ensures non-nil,
         #   non-anonymous)
@@ -101,12 +111,17 @@ module Auth
           end
 
           if @customer.suspended? == @suspended
-            record_no_change_event
+            # Suspending an already suspended account sweeps its OAuth grants
+            # again, which is idempotent: it is the repair for an account
+            # suspended before the sweep existed, or whose sweep failed.
+            oauth_grants_revoked = revoke_oauth_grants if @suspended
+            record_no_change_event(oauth_grants_revoked)
             return Result.new(
               status: :no_change,
               customer: @customer,
               suspended: @suspended,
               sessions_revoked: 0,
+              oauth_grants_revoked: oauth_grants_revoked,
             )
           end
 
@@ -131,7 +146,8 @@ module Auth
 
           # OAuth provider grants (opt-in) authenticate at /auth/token and
           # /auth/userinfo with their own tokens and no Rack session, so the
-          # session gate's suspension check never sees them. Revoke them on
+          # session gate's suspension check never sees them, and a refresh
+          # token rotates on each use, so they would not lapse. Revoke them on
           # suspend. Unsuspending does not restore them: the relying party
           # asks for consent again.
           oauth_grants_revoked = revoke_oauth_grants if @suspended
@@ -161,6 +177,7 @@ module Auth
             customer: @customer,
             suspended: @suspended,
             sessions_revoked: sessions_revoked,
+            oauth_grants_revoked: oauth_grants_revoked,
           )
         end
 
@@ -210,18 +227,12 @@ module Auth
         # even when the account was already in the target state, and the
         # customer row records nothing on this path for a reviewer to fall back
         # on.
-        def record_no_change_event
-          record_no_change_attempt(with_reason(suspended: @suspended))
+        def record_no_change_event(oauth_grants_revoked = nil)
+          detail                        = { suspended: @suspended }
+          detail[:oauth_grants_revoked] = oauth_grants_revoked unless oauth_grants_revoked.nil?
+          record_no_change_attempt(with_reason(**detail))
         end
 
-        # Delete every readable session belonging to this customer. Bounded by
-        # construction: the same capped, string-typed cursor scan the session
-        # listing uses (Sessions::Store — CONTRACT 6, never a blocking KEYS).
-        # Deliberately does NOT route through Sessions::Delete: that op writes
-        # one `session.delete` audit event per session, which would spam the
-        # audit trail; here the single suspend event carries the revoked count.
-        #
-        # @return [Integer] number of session keys deleted
         # Full mode only: simple mode has no accounts or oauth_grants tables.
         # The customer's accounts are matched as Hooks::Account.resolve_customer
         # matches them the other way: by external_id, or by email for an
@@ -229,8 +240,9 @@ module Auth
         #
         # A failure does not undo the suspension, which is already saved. It
         # is logged at error level and recorded as 'failed' in the audit
-        # event; the grants then stay valid until they expire, so either is
-        # the operator's cue to revoke them.
+        # event and the Result. The grants then stay usable, and a refresh
+        # token rotates on each use, so suspending the account again (which
+        # reruns this sweep) is the operator's repair.
         #
         # @return [Integer, String, nil] grants revoked, 'failed', or nil
         #   when the install has no OAuth grants to revoke
@@ -259,15 +271,29 @@ module Auth
           'failed'
         end
 
+        # A blank extid or email matches nothing: `external_id: nil` would
+        # select every account without an external_id.
         def customer_account_ids(db)
-          by_extid = Sequel.expr(external_id: @customer.extid)
-          by_email = Sequel.&(
-            Sequel.|({ external_id: nil }, { external_id: '' }),
-            { email: @customer.email.to_s },
-          )
-          db[:accounts].where(Sequel.|(by_extid, by_email)).select_map(:id)
+          extid      = @customer.extid.to_s
+          email      = @customer.email.to_s
+          conditions = []
+          conditions << Sequel.expr(external_id: extid) unless extid.empty?
+          unless email.empty?
+            conditions << Sequel.&(Sequel.|({ external_id: nil }, { external_id: '' }), { email: email })
+          end
+          return [] if conditions.empty?
+
+          db[:accounts].where(Sequel.|(*conditions)).select_map(:id)
         end
 
+        # Delete every readable session belonging to this customer. Bounded by
+        # construction: the same capped, string-typed cursor scan the session
+        # listing uses (Sessions::Store — CONTRACT 6, never a blocking KEYS).
+        # Deliberately does NOT route through Sessions::Delete: that op writes
+        # one `session.delete` audit event per session, which would spam the
+        # audit trail; here the single suspend event carries the revoked count.
+        #
+        # @return [Integer] number of session keys deleted
         def revoke_sessions
           store   = Onetime::Operations::Sessions::Store
           db      = @dbclient || Familia.dbclient

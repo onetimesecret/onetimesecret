@@ -44,7 +44,6 @@ RSpec.describe Auth::Operations::Customers::SetSuspension do
     db
   end
 
-
   before { allow(Onetime::ColonelAuditEvent).to receive(:record) }
 
   describe 'suspend' do
@@ -110,6 +109,38 @@ RSpec.describe Auth::Operations::Customers::SetSuspension do
         expect(Onetime::ColonelAuditEvent).to have_received(:record).with(
           hash_including(detail: { reason: 'abuse report', sessions_revoked: 0, oauth_grants_revoked: 2 }),
         )
+      end
+
+      it 'returns the revoked grant count in the result' do
+        allow(accounts).to receive_message_chain(:where, :select_map).and_return([7])
+        allow(oauth_grants).to receive(:where).and_return(double(update: 2))
+
+        expect(suspend!.oauth_grants_revoked).to eq(2)
+      end
+
+      # The repair for an account suspended before the sweep existed.
+      it 'sweeps the grants again when the account is already suspended', :aggregate_failures do
+        allow(customer).to receive(:suspended?).and_return(true)
+        allow(accounts).to receive_message_chain(:where, :select_map).and_return([7])
+        allow(oauth_grants).to receive(:where).with(account_id: [7], revoked_at: nil)
+          .and_return(double(update: 1))
+
+        result = suspend!
+
+        expect(result.status).to eq(:no_change)
+        expect(result.oauth_grants_revoked).to eq(1)
+        expect(customer).not_to have_received(:save)
+        expect(Onetime::ColonelAuditEvent).to have_received(:record).with(
+          hash_including(detail: hash_including(outcome: 'no_change', suspended: true, oauth_grants_revoked: 1)),
+        )
+      end
+
+      it 'matches no account when the customer has neither extid nor email', :aggregate_failures do
+        allow(customer).to receive_messages(extid: '', email: '')
+        allow(accounts).to receive(:where)
+
+        expect(suspend!.oauth_grants_revoked).to eq(0)
+        expect(accounts).not_to have_received(:where)
       end
 
       # The suspension is saved before the sweep, so a failed revocation is

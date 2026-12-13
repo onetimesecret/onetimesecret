@@ -434,6 +434,27 @@ RSpec.describe 'OAuth/OIDC IdP token lifecycle', :sqlite_database, type: :integr
       expect(last_response.status).to eq(400)
     end
 
+    # An account suspended before the sweep existed keeps its grants until an
+    # operator suspends it again, which reruns the sweep.
+    it 'revokes the grants of an already suspended account when it is suspended again', :aggregate_failures do
+      redeemed           = redeem_fresh_grant(with_refresh: true, link_verified_by: 'email')
+      customer           = Onetime::Customer.find_by_extid(
+        auth_db[:accounts].where(id: redeemed['account'][:id]).get(:external_id),
+      )
+      customer.suspended = true
+      customer.save
+
+      result = Auth::Operations::Customers::SetSuspension.new(
+        customer: customer, suspended: true, actor: 'oauth-lifecycle-spec',
+      ).call
+
+      expect(result.status).to eq(:no_change)
+      expect(result.oauth_grants_revoked).to eq(1)
+      expect(auth_db[:oauth_grants].where(id: redeemed['grant_id']).get(:revoked_at)).not_to be_nil
+      post_token_for_refresh(redeemed.fetch('refresh_token'))
+      expect(last_response.status).to eq(400)
+    end
+
     # An account created before the external_id backfill is matched by email,
     # as Hooks::Account.resolve_customer matches it.
     it 'revokes the grants of a suspended account that has no external_id', :aggregate_failures do
