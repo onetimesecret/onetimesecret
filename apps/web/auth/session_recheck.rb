@@ -89,11 +89,21 @@ module Auth
     # row of a live challenge fresh, which is the intended reading of
     # "in use".
     #
+    # The evaluator also answers :awaiting_mfa and :not_authenticated before
+    # its suspension check, so a suspended account's MFA-pending or autologin
+    # session would otherwise reach Rodauth's login-required routes (account,
+    # change-password, passkeys, close-account). `suspended` is the router's
+    # lookup of the Rodauth account's customer; a true answer becomes the
+    # evaluator's own :account_suspended, which the router destroys. A lookup
+    # that raises is the evaluator's outage verdict, :customer_unavailable.
+    #
     # @param verdict [Onetime::Session::CustomerSessionEvaluator::Verdict]
     # @param session [#[]] the Rack session (string keys)
     # @param env [Hash] the Rack env
+    # @param suspended [#call, nil] answers whether the session's account is
+    #   suspended; nil skips the check
     # @return [Symbol] one of Onetime::Session::CustomerSessionEvaluator::REASONS
-    def reason_for(verdict, session, env)
+    def reason_for(verdict, session, env, suspended: nil)
       reason = verdict.reason
       return reason if verdict.authenticated?
       return reason unless rodauth_logged_in?(session)
@@ -104,6 +114,11 @@ module Auth
         case Onetime::Session::Surface.match_status(session, env)
         when :mismatch then return :surface_mismatch
         when :unavailable then reason = :customer_unavailable
+        else
+          case suspension_status(suspended)
+          when :suspended then return :account_suspended
+          when :unavailable then reason = :customer_unavailable
+          end
         end
       elsif !BEFORE_ACTIVE_SESSION.include?(reason)
         return reason
@@ -125,6 +140,18 @@ module Auth
     # Rack session has none, and neither check applies to it.
     def rodauth_logged_in?(session)
       session.respond_to?(:[]) && !session['account_id'].to_s.empty?
+    end
+
+    # @param suspended [#call, nil]
+    # @return [Symbol, nil] :suspended, :unavailable, or nil (not suspended,
+    #   or no lookup given)
+    def suspension_status(suspended)
+      return nil unless suspended
+
+      suspended.call ? :suspended : nil
+    rescue StandardError => ex
+      OT.le "[auth_session_recheck] Suspension lookup failed: #{ex.class}: #{ex.message}"
+      :unavailable
     end
   end
 end
