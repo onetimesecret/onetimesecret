@@ -41,6 +41,7 @@ RSpec.describe 'Domain-scope enforcement (#3384)', type: :integration do
     require 'domains/logic/domains/get_domain_brand'
     require 'domains/logic/domains/get_domain_image'
     require 'domains/logic/domains/add_domain'
+    require 'domains/logic/domains/get_dns_widget_token'
     require 'organizations/logic/base'
     require 'organizations/logic/invitations/create_invitation'
     require 'organizations/logic/invitations/resend_invitation'
@@ -430,8 +431,7 @@ RSpec.describe 'Domain-scope enforcement (#3384)', type: :integration do
     end
 
     it 'domain-scoped admin cannot add a domain' do
-      expect { add_domain_logic(scoped_admin).raise_concerns }.to raise_error(OT::FormError) do |e|
-        expect(e.error_type).to eq(:forbidden)
+      expect { add_domain_logic(scoped_admin).raise_concerns }.to raise_error(Onetime::Forbidden) do |e|
         expect(e.error_key).to eq('api.organizations.errors.domain_scoped_forbidden')
       end
     end
@@ -441,13 +441,37 @@ RSpec.describe 'Domain-scope enforcement (#3384)', type: :integration do
         strategy_result_for(scoped_admin),
         { 'domain' => "#{host_id}-new.example.com", 'org_id' => organization.extid },
       )
-      expect { logic.raise_concerns }.to raise_error(OT::FormError) do |e|
+      expect { logic.raise_concerns }.to raise_error(Onetime::Forbidden) do |e|
         expect(e.error_key).to eq('api.organizations.errors.domain_scoped_forbidden')
       end
     end
 
     it 'org-scoped admin can add a domain' do
       expect { add_domain_logic(org_admin).raise_concerns }.not_to raise_error
+    end
+  end
+
+  # GetDnsWidgetToken answers for the named domain's validation strategy
+  # when the caller can reach that domain, and for the install's otherwise.
+  describe 'GetDnsWidgetToken scope enforcement', :shared_db_state do
+    def named_domain_for(customer, domain)
+      logic = DomainsAPI::Logic::Domains::GetDnsWidgetToken.new(
+        strategy_result_for(customer),
+        { 'domain' => domain.display_domain },
+      )
+      logic.send(:named_domain)
+    end
+
+    it 'domain-scoped admin gets the install answer for a sibling domain' do
+      expect(named_domain_for(scoped_admin, domain_b)).to be_nil
+    end
+
+    it 'domain-scoped admin gets the answer for their scoped domain' do
+      expect(named_domain_for(scoped_admin, domain_a)&.objid).to eq(domain_a.objid)
+    end
+
+    it 'org-scoped admin gets the answer for any domain' do
+      expect(named_domain_for(org_admin, domain_b)&.objid).to eq(domain_b.objid)
     end
   end
 
@@ -776,6 +800,25 @@ RSpec.describe 'Domain-scope enforcement (#3384)', type: :integration do
         [domain_a, domain_b].each do |domain|
           logic = update_context_for(org_admin, domain.display_domain)
           expect { logic.raise_concerns }.not_to raise_error
+        end
+      end
+
+      context 'with a sibling domain stored before the scope check' do
+        let(:session) { { 'domain_context' => domain_b.display_domain } }
+
+        it 'does not echo it as the previous domain context', :aggregate_failures do
+          logic = update_context_for(scoped_admin, domain_a.display_domain)
+          logic.raise_concerns
+          logic.process
+          expect(logic.success_data[:domain_context]).to eq(domain_a.display_domain)
+          expect(logic.success_data[:previous_domain_context]).to be_nil
+        end
+
+        it 'echoes it for a member whose scope reaches it' do
+          logic = update_context_for(org_admin, domain_a.display_domain)
+          logic.raise_concerns
+          logic.process
+          expect(logic.success_data[:previous_domain_context]).to eq(domain_b.display_domain)
         end
       end
     end
