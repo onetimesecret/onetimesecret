@@ -31,15 +31,16 @@ Security
   scope.
 
 - A custom domain's SSO settings now respect the caller's domain scope. A
-  member scoped to that domain who may manage its SSO saw the organization's
-  other proven custom domains in the settings' list of verified email
-  domains, and could turn on the setting that makes members who join through
-  the domain's SSO org-wide, which let accounts from an identity provider
-  they chose join every domain of the organization. The list now names only
-  the domains the caller's membership can access. A domain-scoped member can
-  no longer save the SSO settings with that setting on, whoever turned it
-  on, and gets the same 403 response as for adding a domain; they can still
-  turn it off or switch SSO off.
+  member scoped to that domain who could manage its SSO saw the
+  organization's other proven custom domains in the settings' list of
+  verified email domains, and could set the identity provider, which decides
+  sign-in for the whole organization: it creates accounts for any email
+  domain the organization has proven, activates pending invitations for the
+  addresses it asserts, and can make new members org-wide. The list now names
+  only the domains the member can access, and creating, changing, deleting or
+  activating a domain's SSO settings needs an organization-wide membership,
+  as adding a domain does (same 403 response). Reading the settings, testing
+  the connection and running diagnostics stay available.
 
 - ``bin/ots memberships doctor --repair`` now removes a membership whose
   domain scope points to a deleted domain, and records the removal in the
