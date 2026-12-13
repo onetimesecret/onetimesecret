@@ -25,3 +25,8 @@ Security
   access token at ``/auth/userinfo`` and its refresh token at ``/auth/token``
   until they expired, up to 30 days for a refresh token. Unsuspending the
   account does not restore them; the relying party asks for consent again.
+  The suspend audit event records how many grants were revoked, or that the
+  revocation failed.
+
+- The suspension checks for Rodauth-only sessions and OAuth grants find an
+  account that has no ``external_id`` yet by its email, as sign-in does.
