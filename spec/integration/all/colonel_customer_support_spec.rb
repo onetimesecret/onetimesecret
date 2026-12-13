@@ -770,6 +770,8 @@ RSpec.describe 'Colonel customer support features', type: :integration do
             # #4409: hand-seeded sessions need the surface marker the login hooks record.
             Onetime::Session::Surface::KEY => Onetime::Session::Surface::CANONICAL,
             'external_id' => cust.extid,
+            # Full mode refuses a signed-in session without the Rodauth account id its login records.
+            'account_id' => 1,
             'email' => cust.email,
           },
           'onetime.domain_strategy' => :canonical,
