@@ -37,10 +37,14 @@ Security
   sign-in for the whole organization: it creates accounts for any email
   domain the organization has proven, activates pending invitations for the
   addresses it asserts, and can make new members org-wide. The list now names
-  only the domains the member can access, and creating, changing, deleting or
-  activating a domain's SSO settings needs an organization-wide membership,
-  as adding a domain does (same 403 response). Reading the settings, testing
-  the connection and running diagnostics stay available.
+  only the domains the member can access. Creating, changing or deleting a
+  domain's SSO settings now needs an organization-wide membership, as adding
+  a domain does (same 403 response), and a diagnostics run no longer switches
+  the settings on for a domain-scoped member (activation reports
+  ``not_permitted``). Reading the settings, testing the connection and
+  running diagnostics stay available, and site operators are not affected.
+  Settings saved before the upgrade stay in effect; see the upgrade notes
+  for how to review them.
 
 - ``bin/ots memberships doctor --repair`` now removes a membership whose
   domain scope points to a deleted domain, and records the removal in the
