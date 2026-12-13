@@ -266,6 +266,16 @@ RSpec.describe 'CSRF Enforcement', type: :integration do
         expect(allow_if.call(env)).to be false
       end
 
+      it 'does NOT bypass a POST whose path leaves /api/ through a dot segment' do
+        env = {
+          'PATH_INFO' => '/api/../account/update',
+          'REQUEST_METHOD' => 'POST',
+          'rack.session' => { 'authenticated' => false }
+        }
+
+        expect(allow_if.call(env)).to be false
+      end
+
       it 'bypasses an anonymous (unauthenticated) session API POST' do
         # Anonymous SPA guest flows carry a session cookie but authenticated=false,
         # so there is no sensitive ambient authority to abuse => bypass. (The SPA
@@ -321,6 +331,16 @@ RSpec.describe 'CSRF Enforcement', type: :integration do
         expect(result).to be false
       end
 
+      # The check runs before Rack::Protection::PathTraversal and the router
+      # normalize the path, so the exemption must hold for every form of it.
+      ['/auth/sso/../login', '/auth/sso/%2e%2e/login', '/auth/sso/..%2flogin'].each do |path|
+        it "does NOT bypass CSRF for #{path}, which routes as /auth/login" do
+          allow_if = Onetime::Middleware::Security.middleware_components['AuthenticityToken'][:options][:allow_if]
+
+          expect(allow_if.call({ 'PATH_INFO' => path, 'REQUEST_METHOD' => 'POST' })).to be false
+        end
+      end
+
       it 'does NOT bypass CSRF for /authentication route' do
         middleware_config = Onetime::Middleware::Security.middleware_components['AuthenticityToken']
         allow_if = middleware_config[:options][:allow_if]
@@ -368,6 +388,11 @@ RSpec.describe 'CSRF Enforcement', type: :integration do
         it 'normalizes a trailing slash on exact-match paths (/auth/token/)' do
           env = { 'PATH_INFO' => '/auth/token/', 'REQUEST_METHOD' => 'POST' }
           expect(allow_if.call(env)).to be true
+        end
+
+        it 'does NOT bypass CSRF for a dot segment that leaves /auth/.well-known/' do
+          env = { 'PATH_INFO' => '/auth/.well-known/../login', 'REQUEST_METHOD' => 'POST' }
+          expect(allow_if.call(env)).to be false
         end
 
         it 'does NOT bypass CSRF for /auth/authorize (browser-driven consent POST)' do

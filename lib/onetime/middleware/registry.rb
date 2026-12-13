@@ -30,6 +30,7 @@ require 'rack'
 require 'rack/protection'
 require 'rack/utf8_sanitizer'
 
+require_relative '../application/path_forms'
 require_relative 'cookie_tossing'
 require_relative 'http_origin_options'
 require_relative 'instrumented_authenticity_token'
@@ -101,6 +102,12 @@ module Onetime
         # to present a CSRF token (the allow_if lambda enforces this by checking for an
         # authenticated session cookie).
         #
+        # Each exemption holds only when EVERY form of the path satisfies it
+        # (Application::PathForms): this check runs before
+        # Rack::Protection::PathTraversal and the router's normalization, so
+        # judging the raw string would exempt /auth/sso/../login, which routes
+        # as /auth/login.
+        #
         # See also: apps/web/auth/config/hooks/omniauth.rb for Rodauth-side bypass
         'AuthenticityToken' => {
           key: :authenticity_token,
@@ -112,16 +119,17 @@ module Onetime
           options: {
             authenticity_param: 'shrimp',
             allow_if: ->(env) {
-              req = Rack::Request.new(env)
+              req   = Rack::Request.new(env)
+              every = ->(&test) { Onetime::Application::PathForms.all?(env, req.path, &test) }
 
               # SSO routes use OAuth state parameter for CSRF protection
-              return true if req.path.start_with?('/auth/sso/')
+              return true if every.call { |path| path.start_with?('/auth/sso/') }
 
               # Magic link routes: The email-auth token itself provides CSRF protection
               # - Token is cryptographically random, one-time use, and time-limited
               # - User arrives from external email client without existing session/CSRF token
               # - Similar to SSO: the authentication token validates the request
-              return true if req.path == '/auth/email-login'
+              return true if every.call { |path| path == '/auth/email-login' }
 
               # API routes: bypass CSRF ONLY when there is no ambient session cookie to
               # forge against. A CSRF attack rides the victim's session cookie, so the
@@ -151,7 +159,7 @@ module Onetime
               #     a cookie jar separate from its browser login. This is intended: a
               #     request carrying a forgeable ambient credential is treated as
               #     forgeable regardless of what else it carries.
-              if req.path.start_with?('/api/')
+              if every.call { |path| path.start_with?('/api/') }
                 session = env['rack.session']
                 return true unless session && session['authenticated'] == true
                 # else: session-authenticated API request -> fall through, require token
@@ -162,7 +170,7 @@ module Onetime
 
               # Webhook endpoints use their own signature-based verification (e.g., Stripe-Signature header)
               # They're called server-to-server, not from browsers, so CSRF doesn't apply
-              return true if req.path == '/billing/webhook'
+              return true if every.call { |path| path == '/billing/webhook' }
 
               # OAuth/OIDC IdP endpoints that are reached programmatically by SP
               # clients (not by the resource owner's browser): /token, /userinfo,
@@ -184,12 +192,11 @@ module Onetime
               # feature that justifies it (#3239 review). The check is cheap —
               # feature_enabled? short-circuits to false unless auth runs in full mode.
               if Onetime.auth_config&.oauth_enabled?
-                path = req.path.chomp('/')
-                return true if path == '/auth/token'
-                return true if path == '/auth/userinfo'
-                return true if path == '/auth/revoke'
-                return true if path == '/auth/jwks'
-                return true if req.path.start_with?('/auth/.well-known/')
+                idp_endpoint = ->(path) do
+                  %w[/auth/token /auth/userinfo /auth/revoke /auth/jwks].include?(path.chomp('/')) ||
+                    path.start_with?('/auth/.well-known/')
+                end
+                return true if every.call(&idp_endpoint)
               end
 
               false
