@@ -4,7 +4,6 @@
 
 require 'json'
 require 'rack/request'
-require 'otto/utils'
 
 require_relative '../application/path_forms'
 require_relative '../session/impersonation'
@@ -188,11 +187,14 @@ module Onetime
       # The positive list. Anything this does not affirm is denied — including
       # a request whose path could not be normalized (forms is nil). The stop
       # endpoint must be the stop endpoint in every form; a path is blocked
-      # when any form is.
+      # when any form is. Trailing slashes are dropped first, as the router
+      # does, so `/plans/` is the page `/plans` and not its subtree.
       def permitted?(env, forms)
         return false if forms.nil?
-        return true if forms.all?(STOP_PATH)
-        return false if forms.any? { |form| blocked_path?(form) }
+
+        paths = forms.map { |form| form.sub(%r{(?<=.)/+\z}, '') }
+        return true if paths.all?(STOP_PATH)
+        return false if paths.any? { |path| blocked_path?(path) }
         return false unless SAFE_METHODS.include?(env['REQUEST_METHOD'])
 
         !reveal_intent?(env)

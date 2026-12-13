@@ -203,6 +203,16 @@ RSpec.describe Onetime::Middleware::ImpersonationContext do
       expect(middleware.call(env_for('GET', '', '/co%00lonel/customers')).first).to eq(403)
     end
 
+    # The router drops a trailing slash, so `/plans/` is the plans page, not
+    # its checkout subtree, and the stop endpoint answers with one.
+    it 'treats a trailing slash as the router does', :aggregate_failures do
+      expect(middleware.call(env_for('GET', '', '/plans/')).first).to eq(200)
+      expect(middleware.call(env_for('GET', '', '/billing/plans/')).first).to eq(200)
+      expect(middleware.call(env_for('POST', '/api/account', '/impersonation/stop/')).first).to eq(200)
+      expect(middleware.call(env_for('GET', '', '/plans/pro/')).first).to eq(403)
+      expect(middleware.call(env_for('GET', '/api/v3', '/secret/abc123/')).first).to eq(403)
+    end
+
     it 'does not deny paths that merely start with the same letters' do
       expect(middleware.call(env_for('GET', '', '/colonelize')).first).to eq(200)
       expect(middleware.call(env_for('GET', '/api/v2', '/authors')).first).to eq(200)
