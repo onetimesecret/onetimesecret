@@ -36,9 +36,10 @@ Security
   domains, and could turn on the setting that makes members who join through
   the domain's SSO org-wide, which let accounts from an identity provider
   they chose join every domain of the organization. The list now names only
-  the domains the caller's membership can access, and turning the setting on
-  is refused for a domain-scoped member with the same 403 response as adding
-  a domain. A setting an org-wide owner turned on stays on.
+  the domains the caller's membership can access. A domain-scoped member can
+  no longer save the SSO settings with that setting on, whoever turned it
+  on, and gets the same 403 response as for adding a domain; they can still
+  turn it off or switch SSO off.
 
 - ``bin/ots memberships doctor --repair`` now removes a membership whose
   domain scope points to a deleted domain, and records the removal in the
