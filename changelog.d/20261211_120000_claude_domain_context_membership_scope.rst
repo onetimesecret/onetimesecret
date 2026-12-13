@@ -30,6 +30,16 @@ Security
   membership. A domain added that way would sit outside the member's own
   scope.
 
+- A custom domain's SSO settings now respect the caller's domain scope. A
+  member scoped to that domain who may manage its SSO saw the organization's
+  other proven custom domains in the settings' list of verified email
+  domains, and could turn on the setting that makes members who join through
+  the domain's SSO org-wide, which let accounts from an identity provider
+  they chose join every domain of the organization. The list now names only
+  the domains the caller's membership can access, and turning the setting on
+  is refused for a domain-scoped member with the same 403 response as adding
+  a domain. A setting an org-wide owner turned on stays on.
+
 - ``bin/ots memberships doctor --repair`` now removes a membership whose
   domain scope points to a deleted domain, and records the removal in the
   audit trail. It used to clear the scope, which made the member org-wide and
