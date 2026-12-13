@@ -564,10 +564,51 @@ RSpec.describe 'Domain-scope enforcement (#3384)', type: :integration do
         expect_domain_scoped_forbidden { sso_logic(DomainsAPI::Logic::SsoConfig::DeleteSsoConfig, scoped_owner).raise_concerns }
       end
 
+      # Switching SSO off is a change too: the rule does not judge direction.
+      it 'domain-scoped owner cannot switch it off' do
+        expect_domain_scoped_forbidden do
+          sso_logic(DomainsAPI::Logic::SsoConfig::PatchSsoConfig, scoped_owner, 'enabled' => 'false').raise_concerns
+        end
+      end
+
       it 'org-scoped owner can change it, grant_org_scope included', :aggregate_failures do
         params = entra_params.merge('grant_org_scope' => 'true')
         expect { sso_logic(DomainsAPI::Logic::SsoConfig::PutSsoConfig, owner, params).raise_concerns }.not_to raise_error
+        expect do
+          sso_logic(DomainsAPI::Logic::SsoConfig::PatchSsoConfig, owner, 'grant_org_scope' => 'true').raise_concerns
+        end.not_to raise_error
         expect { sso_logic(DomainsAPI::Logic::SsoConfig::DeleteSsoConfig, owner).raise_concerns }.not_to raise_error
+      end
+
+      context 'with a site operator' do
+        let!(:colonel_user) do
+          customer             = Onetime::Customer.create!(email: "#{run_id}_sso_colonel@test.com")
+          customer.role        = 'colonel'
+          customer.verified    = 'true'
+          customer.verified_by = 'email'
+          customer.save
+          customer
+        end
+
+        after do
+          m = Onetime::OrganizationMembership.find_by_org_customer(organization.objid, colonel_user.objid)
+          m&.destroy! rescue nil
+          colonel_user&.destroy! rescue nil
+        end
+
+        it 'is not refused without a membership' do
+          expect { sso_logic(DomainsAPI::Logic::SsoConfig::PutSsoConfig, colonel_user, entra_params).raise_concerns }.not_to raise_error
+        end
+
+        it 'is refused with a domain-scoped membership' do
+          membership = organization.add_members_instance(
+            colonel_user,
+            through_attrs: { role: 'owner', status: 'active', domain_scope_id: domain_a.objid },
+          )
+          membership.materialize_for_role! if membership.respond_to?(:materialize_for_role!)
+
+          expect_domain_scoped_forbidden { sso_logic(DomainsAPI::Logic::SsoConfig::PutSsoConfig, colonel_user, entra_params).raise_concerns }
+        end
       end
 
       # Diagnostics can switch a passing config on; a domain-scoped caller

@@ -16,6 +16,8 @@ module DomainsAPI
       #   3. Load Organization via domain.org_id
       #   4. Verify the actor has manage_org
       #   5. Verify the actor has manage_sso
+      #   6. For a change (PUT, PATCH, DELETE, diagnostics activation): refuse
+      #      a domain-scoped membership (#refuse_domain_scoped_sso_change!)
       #
       class Base < DomainsAPI::Logic::Base
         include DomainsAPI::Policies::DomainConfigAuthorization
@@ -74,7 +76,10 @@ module DomainsAPI
         end
 
         # Whether the caller's membership in the domain's organization is
-        # scoped to one domain. false for a colonel, who has no membership.
+        # scoped to one domain. false for a caller with no membership there,
+        # which past authorize_domain_sso! is a colonel acting as operator; a
+        # colonel who holds a domain-scoped membership is refused, as
+        # AddDomain refuses one.
         def domain_scoped_caller?
           membership_in(@organization)&.domain_scoped? || false
         end

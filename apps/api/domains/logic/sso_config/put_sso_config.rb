@@ -17,7 +17,9 @@ module DomainsAPI
       # @api Creates or replaces the SSO configuration for a custom domain.
       #   Uses PUT semantics: the request body IS the new state.
       #   Empty string or null clears optional fields.
-      #   Requires the requesting user to be an organization owner with manage_sso.
+      #   Requires the requesting user to be an organization owner with manage_sso
+      #   whose membership is organization-wide (see
+      #   Base#refuse_domain_scoped_sso_change!).
       #
       # Request body:
       # - provider_type: Required. One of: oidc, entra_id, saml (issuerless
