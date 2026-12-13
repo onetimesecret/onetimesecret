@@ -70,9 +70,9 @@ module V1
           @cust = verify_apitoken(possible, apitoken)
           raise OT::Unauthorized, 'Invalid credentials' if cust.nil?
 
-          # A suspended account is refused here as on every other access gate
-          # (BasicAuthStrategy, which V1 does not use, and the session
-          # evaluator). Suspension does not rotate the API token, so without
+          # A suspended account is refused here as BasicAuthStrategy (which V1
+          # does not use), PasetoAuthStrategy and the session evaluator refuse
+          # it. Suspension does not rotate the API token, so without
           # this check the token keeps working on V1. Checked after the token
           # is verified, with the generic message, so the answer is the same
           # as for a wrong token and reveals nothing to a caller without

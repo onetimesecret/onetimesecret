@@ -761,10 +761,10 @@ RSpec.describe 'Colonel customer support features', type: :integration do
       end
     end
 
-    # V1 parses Basic auth itself (V1::Controllers::Base#authorized) instead
+    # V1 parses Basic auth itself (V1::ControllerBase#authorized) instead
     # of going through BasicAuthStrategy, and suspension does not rotate the
     # API token, so the V1 gate has to refuse a suspended account on its own.
-    describe 'V1 API basic auth (V1::Controllers::Base#authorized)' do
+    describe 'V1 API basic auth (V1::ControllerBase#authorized)' do
       include Rack::Test::Methods
 
       before(:all) do
@@ -779,23 +779,59 @@ RSpec.describe 'Colonel customer support features', type: :integration do
         Onetime::Application::Registry.rack_url_map
       end
 
-      def v1_authcheck(cust, token)
-        basic_authorize(cust.email, token)
+      def v1_authcheck(cust, token, username: cust.email)
+        basic_authorize(username, token)
         header 'Accept', 'application/json'
         get '/api/v1/authcheck'
         last_response
       end
 
+      def v1_share(cust, token)
+        basic_authorize(cust.email, token)
+        header 'Accept', 'application/json'
+        post '/api/v1/share', { 'secret' => 'suspended-share-probe' }
+        last_response
+      end
+
+      # The refusal is the wrong-token answer, byte for byte: same status,
+      # body and intended status, so a caller learns nothing more from it.
+      def expect_wrong_token_answer(refused, wrong)
+        expect(refused.status).to eq(wrong.status)
+        expect(refused.body).to eq(wrong.body)
+        expect(refused.headers['X-OTS-Intended-Status']).to eq('401')
+        expect(wrong.headers['X-OTS-Intended-Status']).to eq('401')
+      end
+
       it 'refuses a suspended account whose API token is still valid' do
         token = target.regenerate_apitoken
         expect(v1_authcheck(target, token).status).to eq(200)
-        wrong_token_status = v1_authcheck(target, "#{token}-wrong").status
+        wrong = v1_authcheck(target, "#{token}-wrong")
 
         suspend!(Onetime::Customer.load(target.objid))
 
-        refused = v1_authcheck(target, token)
-        expect(refused.status).to eq(wrong_token_status)
-        expect(refused.body).not_to include('nominal')
+        expect_wrong_token_answer(v1_authcheck(target, token), wrong)
+      end
+
+      it 'refuses a suspended account that names itself by extid' do
+        token = target.regenerate_apitoken
+        expect(v1_authcheck(target, token, username: target.extid).status).to eq(200)
+        wrong = v1_authcheck(target, "#{token}-wrong", username: target.extid)
+
+        suspend!(Onetime::Customer.load(target.objid))
+
+        expect_wrong_token_answer(v1_authcheck(target, token, username: target.extid), wrong)
+      end
+
+      it 'refuses a suspended account on a route that also allows anonymous callers' do
+        token = target.regenerate_apitoken
+        wrong = v1_share(target, "#{token}-wrong")
+
+        suspend!(Onetime::Customer.load(target.objid))
+
+        # Credentials are presented, so the route does not fall back to an
+        # anonymous share: no secret is created for anyone.
+        expect_wrong_token_answer(v1_share(target, token), wrong)
+        expect(last_response.body).not_to include('secret_key')
       end
 
       it 'accepts the same API token again once unsuspended (reversible)' do
