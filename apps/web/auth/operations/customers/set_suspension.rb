@@ -30,7 +30,8 @@ module Auth
       # and stamps who/when/why, and unsuspending clears those fields. It does
       # revoke the customer's OAuth provider grants (full mode), which
       # unsuspending does not restore: the relying party asks for consent
-      # again. The enforcement lives at
+      # again. Suspending an already suspended account reruns that revocation
+      # and audits it as an applied effect when it revoked or failed. The enforcement lives at
       # the auth layer — login (Core::Logic::Authentication::AuthenticateSession)
       # rejects suspended customers after credential verification, and
       # BaseSessionAuthStrategy refuses their sessions on every request — so
@@ -115,7 +116,7 @@ module Auth
             # again, which is idempotent: it is the repair for an account
             # suspended before the sweep existed, or whose sweep failed.
             oauth_grants_revoked = revoke_oauth_grants if @suspended
-            record_no_change_event(oauth_grants_revoked)
+            record_repeat_suspend_event(oauth_grants_revoked)
             return Result.new(
               status: :no_change,
               customer: @customer,
@@ -227,10 +228,34 @@ module Auth
         # even when the account was already in the target state, and the
         # customer row records nothing on this path for a reviewer to fall back
         # on.
-        def record_no_change_event(oauth_grants_revoked = nil)
-          detail                        = { suspended: @suspended }
-          detail[:oauth_grants_revoked] = oauth_grants_revoked unless oauth_grants_revoked.nil?
-          record_no_change_attempt(with_reason(**detail))
+        def record_no_change_event
+          record_no_change_attempt(with_reason(suspended: @suspended))
+        end
+
+        # The audit event for a suspend of an already suspended account.
+        #
+        # The repeat sweep may revoke grants, which unsuspending does not
+        # restore, or fail. Either is an applied effect, recorded fail-closed
+        # under the suspend verb with `already_suspended: true`, so a reviewer
+        # who filters out no_change rows still sees it. A sweep that revoked
+        # nothing (0) or had nothing to sweep (nil) is the plain no-change
+        # attempt.
+        def record_repeat_suspend_event(oauth_grants_revoked)
+          return record_no_change_event if [nil, 0].include?(oauth_grants_revoked)
+
+          Onetime::ColonelAuditEvent.record(
+            actor: @actor,
+            verb: AUDIT_VERB_SUSPEND,
+            target: @customer.extid,
+            result: :success,
+            detail: {
+              reason: @reason,
+              already_suspended: true,
+              sessions_revoked: 0,
+              oauth_grants_revoked: oauth_grants_revoked,
+            },
+            fail_closed: true,
+          )
         end
 
         # Full mode only: simple mode has no accounts or oauth_grants tables.
