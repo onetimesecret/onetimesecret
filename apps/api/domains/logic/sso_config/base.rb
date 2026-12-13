@@ -54,18 +54,18 @@ module DomainsAPI
 
         # grant_org_scope makes a member who joins through this domain's SSO
         # org-wide instead of scoped to the domain (JoinDomainOrganization),
-        # and the caller chooses the IdP that decides who joins. A
-        # domain-scoped membership may not add org-wide members (the
+        # and whoever writes the config chooses the IdP that decides who
+        # joins. A domain-scoped membership may not add org-wide members (the
         # organization APIs refuse it every member operation), so it may not
-        # turn the grant on. Keeping a grant an org-wide owner set, and
-        # turning it off, stay allowed.
+        # save a config that leaves the grant on: neither turn it on nor edit
+        # a config where an org-wide owner turned it on, since an edit can
+        # point that config at another IdP. Turning it off, and a PATCH that
+        # only disables SSO, stay allowed.
         #
-        # @param requested [Boolean] whether this write turns the grant on
-        # @param existing [Onetime::CustomDomain::SsoConfig, nil] the stored config
-        # @raise [Onetime::Forbidden] for a domain-scoped caller turning it on
-        def refuse_org_scope_grant_from_domain_scoped!(requested, existing)
-          return unless requested
-          return if existing&.grant_org_scope?
+        # @param resulting [Boolean] grant_org_scope as this write leaves it
+        # @raise [Onetime::Forbidden] for a domain-scoped caller
+        def refuse_org_scope_grant_from_domain_scoped!(resulting)
+          return unless resulting
           return unless membership_in(@organization)&.domain_scoped?
 
           raise Onetime::Forbidden.new(

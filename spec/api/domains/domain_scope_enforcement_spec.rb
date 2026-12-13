@@ -552,22 +552,50 @@ RSpec.describe 'Domain-scope enforcement (#3384)', type: :integration do
 
     it 'domain-scoped owner cannot turn grant_org_scope on with PATCH' do
       store_config(grant_org_scope: false)
-      logic = DomainsAPI::Logic::SsoConfig::PatchSsoConfig.new(
-        strategy_result_for(scoped_owner),
-        { 'extid' => domain_a.extid, 'grant_org_scope' => 'true' },
-      )
-
-      expect_domain_scoped_forbidden { logic.raise_concerns }
+      expect_domain_scoped_forbidden { patch_logic(scoped_owner, 'grant_org_scope' => 'true').raise_concerns }
     end
 
     it 'domain-scoped owner can save the config without grant_org_scope' do
       expect { put_logic(scoped_owner, entra_params).raise_concerns }.not_to raise_error
     end
 
-    it 'domain-scoped owner can keep a grant_org_scope an org-wide owner set' do
-      store_config(grant_org_scope: true)
+    def patch_logic(customer, params)
+      DomainsAPI::Logic::SsoConfig::PatchSsoConfig.new(
+        strategy_result_for(customer),
+        { 'extid' => domain_a.extid }.merge(params),
+      )
+    end
 
-      expect { put_logic(scoped_owner, entra_params.merge('grant_org_scope' => 'true')).raise_concerns }.not_to raise_error
+    # An edit could point the config at another IdP while the grant stays on.
+    context 'when an org-wide owner turned grant_org_scope on' do
+      before { store_config(grant_org_scope: true) }
+
+      it 'domain-scoped owner cannot save it with the grant kept on', :aggregate_failures do
+        expect_domain_scoped_forbidden { put_logic(scoped_owner, entra_params.merge('grant_org_scope' => 'true')).raise_concerns }
+        expect_domain_scoped_forbidden { patch_logic(scoped_owner, 'display_name' => 'Renamed').raise_concerns }
+      end
+
+      it 'domain-scoped owner can turn the grant off', :aggregate_failures do
+        expect { put_logic(scoped_owner, entra_params).raise_concerns }.not_to raise_error
+        expect { patch_logic(scoped_owner, 'grant_org_scope' => 'false').raise_concerns }.not_to raise_error
+      end
+
+      it 'domain-scoped owner can disable SSO' do
+        expect { patch_logic(scoped_owner, 'enabled' => false).raise_concerns }.not_to raise_error
+      end
+    end
+
+    # update_for_domain! re-reads the record under WATCH; the grant is judged
+    # on that record, not on the one raise_concerns loaded.
+    it 'refuses a PATCH when the grant was turned on after raise_concerns' do
+      store_config(grant_org_scope: false)
+      logic = patch_logic(scoped_owner, 'display_name' => 'Renamed')
+      logic.raise_concerns
+
+      Onetime::CustomDomain::SsoConfig.update_for_domain!(domain_a.identifier) { |stored| stored.grant_org_scope = 'true' }
+
+      expect_domain_scoped_forbidden { logic.process }
+      expect(Onetime::CustomDomain::SsoConfig.find_by_domain_id(domain_a.identifier).display_name).to eq('Stored Entra')
     end
 
     it 'org-scoped owner can turn grant_org_scope on' do

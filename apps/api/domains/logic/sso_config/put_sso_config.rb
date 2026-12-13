@@ -84,7 +84,8 @@ module DomainsAPI
           # Check if config already exists
           @existing_config = Onetime::CustomDomain::SsoConfig.find_by_domain_id(@custom_domain.identifier)
 
-          refuse_org_scope_grant_from_domain_scoped!(@grant_org_scope, @existing_config)
+          # PUT replaces every field, so the grant it leaves is the request's.
+          refuse_org_scope_grant_from_domain_scoped!(@grant_org_scope)
 
           # Validate provider_type
           validate_provider_type
