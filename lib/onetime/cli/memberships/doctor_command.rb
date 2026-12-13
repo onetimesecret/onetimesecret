@@ -107,6 +107,8 @@ module Onetime
             4. token_lookup entries are pending memberships (MEDIUM)
             5. pending_invitations count matches actual (WARNING)
             6. domain_scope_id points to existing domain (WARNING)
+               --repair removes such a membership: clearing the scope would
+               widen it to every domain of the organization.
         USAGE
       end
 
@@ -478,8 +480,8 @@ module Onetime
               puts "  #{r[:org]}: cleaned #{r[:count]} stale pending invitation(s)"
             when :orphan_membership_destroyed
               puts "  Destroyed orphan membership #{r[:membership_objid]} (#{r[:reason]})"
-            when :domain_scope_cleared
-              puts "  Cleared domain_scope_id on #{r[:membership_objid]}"
+            when :domain_scoped_membership_destroyed
+              puts "  Destroyed membership #{r[:membership_objid]} (scoped to a deleted domain)"
             when :token_lookup_cleaned
               puts "  Cleaned #{r[:count]} phantom token_lookup entries"
             else

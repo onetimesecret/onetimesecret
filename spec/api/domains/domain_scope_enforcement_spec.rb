@@ -685,6 +685,28 @@ RSpec.describe 'Domain-scope enforcement (#3384)', type: :integration do
       end
     end
 
+    # memberships doctor leaves such a membership in place without --repair,
+    # relying on this: a scope that names no domain reaches none.
+    context 'with a domain scope whose domain was deleted' do
+      let!(:dangling_member) do
+        customer = Onetime::Customer.create!(email: "#{run_id}_dangling@test.com")
+        organization.add_members_instance(
+          customer,
+          through_attrs: { role: 'admin', status: 'active', domain_scope_id: "deleted-#{run_id}" },
+        )
+        customer
+      end
+
+      after do
+        Onetime::OrganizationMembership.find_by_org_customer(organization.objid, dangling_member.objid)&.destroy!
+        dangling_member.destroy!
+      end
+
+      it 'lists no domains from that organization' do
+        expect(dangling_member.custom_domains_list).to be_empty
+      end
+    end
+
     context 'with no membership record' do
       let!(:unrecorded_member) do
         customer = Onetime::Customer.create!(email: "#{run_id}_unrecorded@test.com")
