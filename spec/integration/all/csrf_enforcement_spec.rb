@@ -341,6 +341,17 @@ RSpec.describe 'CSRF Enforcement', type: :integration do
         end
       end
 
+      # Without its own rescue the lambda would rely on rack-protection's
+      # blanket rescue in #accepts? to turn the error into a 403.
+      it 'does NOT bypass CSRF when the path forms cannot be computed' do
+        allow_if = Onetime::Middleware::Security.middleware_components['AuthenticityToken'][:options][:allow_if]
+        allow(Onetime::Application::PathForms).to receive(:forms).and_raise(ArgumentError, 'boom')
+        allow(OT).to receive(:le)
+
+        expect(allow_if.call({ 'PATH_INFO' => '/auth/sso/callback', 'REQUEST_METHOD' => 'POST' })).to be false
+        expect(OT).to have_received(:le).with(/path normalization failed/)
+      end
+
       it 'does NOT bypass CSRF for /authentication route' do
         middleware_config = Onetime::Middleware::Security.middleware_components['AuthenticityToken']
         allow_if = middleware_config[:options][:allow_if]

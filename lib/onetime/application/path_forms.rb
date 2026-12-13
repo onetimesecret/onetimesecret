@@ -110,15 +110,25 @@ module Onetime
       end
 
       # .forms, memoized in +env+ for the request so the guard and the checks
-      # inside each application share one computation per distinct path.
+      # inside each application share one computation per distinct path. A
+      # failure is memoized too, so each later caller raises it again without
+      # repeating the work.
       #
       # @param env [Hash] the Rack env
       # @param path [String]
       # @return [Array<String>]
+      # @raise [StandardError] what .forms raised for this path
       def forms_in(env, path)
-        memo        = (env[ENV_KEY] ||= {})
-        key         = path.to_s.b
-        memo[key] ||= forms(key)
+        memo   = (env[ENV_KEY] ||= {})
+        key    = path.to_s.b
+        result = (memo[key] ||= begin
+          forms(key)
+        rescue StandardError => ex
+          ex
+        end)
+        raise result if result.is_a?(StandardError)
+
+        result
       end
 
       # Whether every form of +path+ satisfies the block: for an exemption,

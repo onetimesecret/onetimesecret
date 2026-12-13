@@ -162,10 +162,13 @@ RSpec.describe Onetime::Application::MountBoundaryGuard do
       expect(call_with("/secret/#{'a' * 5000}").first).to eq(400)
     end
 
-    it 'refuses when a normalizer raises' do
+    it 'refuses when a normalizer raises, and logs it as an error' do
       allow(Onetime::Application::PathForms).to receive(:forms).and_raise(ArgumentError, 'boom')
+      logger = instance_double(SemanticLogger::Logger, error: nil, info: nil)
+      allow(guard).to receive(:http_logger).and_return(logger)
 
       expect(call_with('/secret/abc').first).to eq(400)
+      expect(logger).to have_received(:error).with('Path normalization failed', hash_including(message: 'boom'))
     end
   end
 

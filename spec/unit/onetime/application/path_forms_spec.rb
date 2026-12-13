@@ -109,6 +109,16 @@ RSpec.describe Onetime::Application::PathForms do
 
       expect(described_class).to have_received(:forms).once
     end
+
+    it 'raises a memoized failure again without recomputing' do
+      env  = {}
+      path = "/#{'%FF' * 1300}%00"
+      allow(described_class).to receive(:forms).and_call_original
+
+      2.times { expect { described_class.forms_in(env, path) }.to raise_error(described_class::TooComplex) }
+
+      expect(described_class).to have_received(:forms).once
+    end
   end
 
   describe '.all? and .any?' do

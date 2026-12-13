@@ -120,7 +120,17 @@ module Onetime
             authenticity_param: 'shrimp',
             allow_if: ->(env) {
               req   = Rack::Request.new(env)
-              every = ->(&test) { Onetime::Application::PathForms.all?(env, req.path, &test) }
+              # A path whose forms cannot be computed gets no exemption: the
+              # request must carry the token.
+              forms = begin
+                Onetime::Application::PathForms.forms_in(env, req.path)
+              rescue StandardError => ex
+                OT.le "[csrf] path normalization failed, requiring the token: #{ex.class}"
+                nil
+              end
+              return false if forms.nil?
+
+              every = ->(&test) { forms.all?(&test) }
 
               # SSO routes use OAuth state parameter for CSRF protection
               return true if every.call { |path| path.start_with?('/auth/sso/') }

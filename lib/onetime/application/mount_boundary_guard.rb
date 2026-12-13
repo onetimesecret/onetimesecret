@@ -70,8 +70,13 @@ module Onetime
       # it would hand the applications a spelling no check has seen.
       def normalized_forms(env, raw)
         PathForms.forms_in(env, raw).drop(1)
+      rescue PathForms::TooComplex => ex
+        http_logger.info 'Path normalization refused', { reason: ex.message, bytes: raw.bytesize }
+        nil
       rescue StandardError => ex
-        http_logger.info 'Path normalization refused', { error: ex.class.name, bytes: raw.bytesize }
+        # A normalizer that raises refuses every request that reaches it, so
+        # this is logged as an error with the message.
+        http_logger.error 'Path normalization failed', { error: ex.class.name, message: ex.message }
         nil
       end
 
