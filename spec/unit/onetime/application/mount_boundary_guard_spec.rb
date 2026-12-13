@@ -110,6 +110,12 @@ RSpec.describe Onetime::Application::MountBoundaryGuard do
       '/auth/..%2fcolonel',
       '/billing/../auth/login',
       '/%252e%252e/auth/login',
+      # Rack::UTF8Sanitizer drops the NUL and decodes the unreserved escape
+      # the first round of decoding exposes.
+      '/au%00th/login',
+      '/auth%%32%66login',
+      '/%%36%31uth/login',
+      '/api/v2/../col%00onel/stats',
     ].each do |path|
       it "refuses #{path.inspect} with 400 before any application runs", :aggregate_failures do
         status, headers, body = call_with(path, method: 'POST')
