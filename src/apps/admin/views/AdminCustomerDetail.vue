@@ -152,6 +152,13 @@
   const pendingRole = ref('');
   /** Optional operator-supplied suspension reason (sent with the suspend POST). */
   const suspendReason = ref('');
+  /**
+   * The last suspend reported `oauth_grants_revoked: 'failed'`: the account is
+   * suspended, but the tokens it granted through the OAuth provider still
+   * work. Only suspending again retries the revocation, which the console
+   * does not offer for a suspended account, so the warning names the CLI.
+   */
+  const grantRevocationFailed = ref(false);
   /** REQUIRED operator reason for impersonation (the API 422s without one). */
   const impersonateReason = ref('');
   /**
@@ -198,6 +205,12 @@
         : await $api.post(path, opts.body ?? {}, headerConfig);
     gracefulParse(colonelUserMutationResponseSchema, response.data, 'ColonelUserMutationResponse');
     return response.data;
+  }
+
+  /** Suspend only: the ack says the OAuth grant revocation failed. */
+  function oauthGrantRevocationFailed(data: unknown): boolean {
+    const details = (data as { details?: { oauth_grants_revoked?: unknown } } | null)?.details;
+    return details?.oauth_grants_revoked === 'failed';
   }
 
   function humanizeLifecycleKey(value: string): string {
@@ -418,14 +431,17 @@
         return callMutation('post', `${userUrl()}/verify`);
       case 'unverify':
         return callMutation('post', `${userUrl()}/unverify`, { headers });
-      case 'suspend':
+      case 'suspend': {
         // Suspend keeps its own on-page reason field (it predates #4338 and is
         // also stored on the customer row, not only in the trail), so the
         // dialog does not ask a second time — see REASON_ACTIONS.
-        return callMutation('post', `${userUrl()}/suspend`, {
+        const data = await callMutation('post', `${userUrl()}/suspend`, {
           body: reasonBody(suspendReason.value),
           headers,
         });
+        grantRevocationFailed.value = oauthGrantRevocationFailed(data);
+        return data;
+      }
       case 'unsuspend':
         // A RELEASE has no on-page field, and unsuspending CLEARS the row's
         // who/when/why stamps — so the audit event is the only place its why
@@ -661,6 +677,7 @@
     (key: ActionKey) => {
       activeAction.value = key;
       resetMutation();
+      grantRevocationFailed.value = false;
       dialogOpen.value = true;
     },
     {
@@ -705,6 +722,15 @@
     await requestAction('setRole');
   }
 
+  /** The success toast, or a warning when a suspend left OAuth grants usable. */
+  function notifyDone(key: ActionKey): void {
+    if (key === 'suspend' && grantRevocationFailed.value) {
+      notifications.show(t('web.admin.customers.actions.suspend.oauthGrantsFailed'), 'warning');
+      return;
+    }
+    notifications.show(t(successMessageKey[key]), 'success');
+  }
+
   async function onConfirm(reason?: string): Promise<void> {
     const key = activeAction.value;
     if (!key) return;
@@ -713,7 +739,7 @@
     if (!ok) return; // Failure message stays in the dialog for retry/cancel.
 
     dialogOpen.value = false;
-    notifications.show(t(successMessageKey[key]), 'success');
+    notifyDone(key);
 
     if (key === 'impersonate') {
       // HARD navigation, not router.push: the session now presents as the
@@ -1218,8 +1244,19 @@
                   </button>
                 </template>
               </template>
+              <p
+                v-if="record.suspended && grantRevocationFailed"
+                class="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-200"
+                role="alert"
+                data-testid="oauth-grants-failed-warning">
+                {{
+                  t('web.admin.customers.actions.suspend.oauthGrantsFailedDetail', {
+                    command: `bin/ots customers suspend ${record.extid}`,
+                  })
+                }}
+              </p>
               <button
-                v-else
+                v-if="record.suspended"
                 type="button"
                 data-testid="unsuspend-button"
                 :disabled="actionOpening || dialogOpen || mutationLoading"

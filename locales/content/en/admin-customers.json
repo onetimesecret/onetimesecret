@@ -527,6 +527,14 @@
     "text": "Account suspended.",
     "content_hash": "04c5f996"
   },
+  "web.admin.customers.actions.suspend.oauthGrantsFailed": {
+    "text": "Account suspended, but its OAuth grants could not be revoked.",
+    "content_hash": "79c69421"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
+    "text": "The OAuth grants this account gave to other apps could not be revoked, so those apps can still use them. Run {command} to try again.",
+    "content_hash": "d9497119"
+  },
   "web.admin.customers.actions.unsuspend.button": {
     "text": "Unsuspend account",
     "content_hash": "35a10fb5"

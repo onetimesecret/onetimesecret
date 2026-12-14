@@ -574,6 +574,52 @@ describe('AdminCustomerDetail (ticket #22)', () => {
       );
     });
 
+    // The account is suspended, but the tokens it granted through the OAuth
+    // provider still work: a plain "Account suspended." would hide that.
+    it('warns instead of reporting success when the OAuth grant revocation failed', async () => {
+      mockApi.post.mockResolvedValue({
+        data: { ...mutationAck(), details: { message: 'ok', oauth_grants_revoked: 'failed' } },
+      });
+      mockApi.get.mockResolvedValue({ data: detailPayload({ suspended: true }) });
+
+      await wrapper.find('[data-testid="suspend-button"]').trigger('click');
+      await dialogInput(wrapper).setValue(PURGE_TOKEN);
+      await wrapper.find('form').trigger('submit');
+      await flushPromises();
+
+      expect(showMock).toHaveBeenCalledWith(
+        'web.admin.customers.actions.suspend.oauthGrantsFailed',
+        'warning'
+      );
+      expect(showMock).not.toHaveBeenCalledWith(
+        'web.admin.customers.actions.suspend.success',
+        'success'
+      );
+      const warning = wrapper.find('[data-testid="oauth-grants-failed-warning"]');
+      expect(warning.exists()).toBe(true);
+      expect(warning.attributes('role')).toBe('alert');
+      expect(warning.text()).toContain('web.admin.customers.actions.suspend.oauthGrantsFailedDetail');
+      expect(wrapper.find('[data-testid="unsuspend-button"]').exists()).toBe(true);
+    });
+
+    it('shows no grant warning when the revocation succeeded', async () => {
+      mockApi.post.mockResolvedValue({
+        data: { ...mutationAck(), details: { message: 'ok', oauth_grants_revoked: 2 } },
+      });
+      mockApi.get.mockResolvedValue({ data: detailPayload({ suspended: true }) });
+
+      await wrapper.find('[data-testid="suspend-button"]').trigger('click');
+      await dialogInput(wrapper).setValue(PURGE_TOKEN);
+      await wrapper.find('form').trigger('submit');
+      await flushPromises();
+
+      expect(showMock).toHaveBeenCalledWith(
+        'web.admin.customers.actions.suspend.success',
+        'success'
+      );
+      expect(wrapper.find('[data-testid="oauth-grants-failed-warning"]').exists()).toBe(false);
+    });
+
     it('does NOT suspend when submitted without a matching token', async () => {
       mockApi.post.mockResolvedValue({ data: mutationAck() });
 
