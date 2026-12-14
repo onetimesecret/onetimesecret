@@ -424,12 +424,14 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
       end
 
       # Publishes the message to a new queue, works the first delivery until
-      # it is killed, and closes its channel without settling it.
+      # it is killed, and closes its channel without settling it. The queue is
+      # exclusive to the connection, so closing the connection removes it even
+      # when this raises before the example has the queue to delete.
       #
       # @return [String] the queue name
       def kill_first_broker_delivery(connection)
         channel = connection.create_channel
-        queue   = channel.queue("test.email.redelivery.#{SecureRandom.hex(6)}", durable: false)
+        queue   = channel.queue("test.email.redelivery.#{SecureRandom.hex(6)}", durable: false, exclusive: true)
         queue.publish(message, message_id: message_id, headers: metadata.headers)
 
         info, props, payload = pop_unsettled(queue)
@@ -443,7 +445,7 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
       # RabbitMQ hands the message out again with the redelivered flag set.
       it 'sends the copy RabbitMQ redelivers after the channel closed without settling', :aggregate_failures do
         connection = Bunny.new(ENV.fetch('RABBITMQ_URL')).start
-        queue      = connection.create_channel.queue(kill_first_broker_delivery(connection), durable: false)
+        queue      = connection.create_channel.queue(kill_first_broker_delivery(connection), durable: false, exclusive: true)
 
         info, props, payload = pop_unsettled(queue)
 
@@ -455,18 +457,32 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
         connection&.close
       end
 
-      # A message that kills its worker on every delivery (out of memory on
-      # that payload, say) runs once and is taken over three times; the next
-      # redelivery goes to the DLQ instead of looping without end.
-      it 'rejects the fourth redelivery of a message whose worker keeps dying, without sending it', :aggregate_failures do
+      # Kills the first delivery and three redeliveries, then lets delivery
+      # return normally again.
+      def kill_four_deliveries
         kill_first_delivery
         allow(Onetime::Mail).to receive(:deliver) { throw :killed }
         3.times { catch(:killed) { test_worker_class.new.work_with_params(message, redelivered_info, metadata) } }
+        allow(Onetime::Mail).to receive(:deliver).and_return(nil)
+      end
+
+      def events_for_message
+        Onetime::DeliveryEvent.recent(50).select { |event| event['message_id'] == message_id }
+      end
+
+      # A message whose worker dies on every delivery (out of memory on that
+      # payload, say) runs once and is taken over three times; the next
+      # redelivery goes to the DLQ instead of looping without end. Delivery
+      # would succeed this time, so only the limit stops it.
+      it 'rejects the fourth redelivery of a message whose worker keeps dying, without sending it', :aggregate_failures do
+        kill_four_deliveries
         last = test_worker_class.new
 
         expect(last.work_with_params(message, redelivered_info, metadata)).to eq(:reject)
-        expect([last.rejected?, last.acked?]).to eq([true, false])
         expect(Onetime::Mail).to have_received(:deliver).exactly(4).times
+        expect(Familia.dbclient.get(claim_key)).to eq("#{Onetime::Jobs::Workers::BaseWorker::CLAIM_PROCESSING}:3")
+        expect(events_for_message.map { |event| event.values_at('outcome', 'error_class') })
+          .to eq([['failed', 'Onetime::Jobs::Workers::BaseWorker::LeaseTakeoverLimitReached']])
       end
 
       def claim_key
