@@ -233,6 +233,36 @@ Security
 - **Plan tenant SSO domain proof before upgrading.** New tenant SSO accounts
   require a proven email domain. See
   ``docs/authentication/per-domain-sso.md``. (#4734, #4755)
+- **Expect one more sign-in on installs that switched from simple to full
+  mode.** Full mode now refuses a signed-in session without a Rodauth
+  account. Only the simple-mode sign-in writes such a session, so users still
+  signed in from before the switch sign in again once. Sessions that Rodauth
+  signed in are not affected.
+- **Suspend suspended accounts again if you run the OAuth provider.**
+  Suspending an account now revokes the OAuth grants it gave, but accounts
+  suspended before this release keep theirs until they are suspended once
+  more. ``bin/ots customers list --suspended`` lists them. Run
+  ``AUTHENTICATION_MODE=full bin/ots customers suspend EXTID`` for each: a
+  shell without ``AUTHENTICATION_MODE`` resolves simple mode and revokes
+  nothing. The command exits non-zero when the revocation fails. The console
+  has no suspend action for a suspended account.
+- **Review custom-domain SSO settings after upgrading.** Changing a domain's
+  SSO settings now needs an organization-wide membership, but settings a
+  domain-scoped member saved before the upgrade stay in effect, and the
+  identity provider they name decides sign-in for the whole organization. In
+  each organization with domain-scoped members, have an org-wide owner check
+  every custom domain's SSO settings (provider, issuer and
+  ``grant_org_scope``) and change or delete what they did not intend. The
+  server log records each change as a ``[DOMAIN_SSO_CHANGE]`` line naming the
+  domain, the organization and the actor. ``bin/ots sso audit-email-domains
+  DOMAIN`` lists the domain's SSO identities outside the organization's
+  proven email domains.
+- **Run** ``bin/ots memberships doctor --all`` **without** ``--repair``
+  **first.** ``--repair`` now removes a membership whose domain scope points
+  to a deleted domain, and records the removal in the audit trail, where it
+  used to clear the scope and so made the member org-wide. An organization's
+  last owner is reported for manual repair instead. If automation runs
+  ``--repair``, run the doctor once without it and read the report.
 - System roles require mailbox proof, and SSO-created, invited and unverified
   accounts don't count until verified. Federated subscriptions wait for
   verification. See ``docs/authentication/per-install-sso.md``. (#4735,
