@@ -1061,7 +1061,7 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
         shared_examples 'an observable parse rejection' do
           it 'records one failed event using only the envelope id and zero delivery attempts' do
             expect(worker).to receive(:reject!).once.and_call_original
-            expect(worker).not_to receive(:claim_for_processing)
+            expect(worker).not_to receive(:claim_processing_lease)
 
             settled = worker.work_with_params(invalid_message, delivery_info, invalid_metadata)
 
@@ -1586,7 +1586,7 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
 
         shared_examples 'a rejected invalid message' do
           it 'rejects without delivering and records exactly one failed invalid_message event' do
-            expect(worker).not_to receive(:claim_for_processing)
+            expect(worker).not_to receive(:claim_processing_lease)
 
             settled = worker.work_with_params(invalid_message, delivery_info, metadata)
 
@@ -1698,7 +1698,7 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
       end
 
       it 'records one failed event when the idempotency claim raises' do
-        allow(worker).to receive(:claim_for_processing).and_raise(RedisClient::CannotConnectError, 'down')
+        allow(worker).to receive(:claim_processing_lease).and_raise(RedisClient::CannotConnectError, 'down')
 
         settled = worker.work_with_params(message, delivery_info, metadata)
 
@@ -1804,7 +1804,7 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
 
       it 'records nothing for a ping message' do
         ping = JSON.generate(template: 'ping_test', data: { test: true, ping_id: 'ping-1' })
-        expect(worker).not_to receive(:claim_for_processing)
+        expect(worker).not_to receive(:claim_processing_lease)
         expect(Onetime::DeliveryEvent).not_to receive(:record)
 
         worker.work_with_params(ping, delivery_info, metadata)

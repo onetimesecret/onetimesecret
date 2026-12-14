@@ -30,6 +30,23 @@ module Onetime
       # Kicks settles a message from the value work_with_params returns, so
       # every path ends in ack!, reject! or requeue!.
       #
+      # ## Idempotency claims
+      #
+      # A worker takes a claim on the message id before the work, under
+      # QueueConfig.processing_claim_key. There are two kinds:
+      #
+      # - claim_for_processing: a flat claim ('1', IDEMPOTENCY_TTL). A copy
+      #   of the message within the hour is acked as a duplicate, including
+      #   the broker's redelivery after the worker was killed mid-job, so
+      #   that message is dropped. Used by workers whose job is re-run
+      #   another way (by the user, or by a scheduled job).
+      # - claim_processing_lease: a lease (CLAIM_PROCESSING,
+      #   PROCESSING_LEASE_TTL), replaced by CLAIM_DONE with IDEMPOTENCY_TTL
+      #   once the work returns (complete_processing_claim). A redelivery
+      #   that finds a lease takes it over and works the message again: the
+      #   earlier delivery was never settled, so its worker died or lost its
+      #   connection. CLAIM_DONE, or any other value, is a duplicate.
+      #
       # Example:
       #   class MyWorker
       #     include Sneakers::Worker
@@ -55,6 +72,27 @@ module Onetime
       #   end
       #
       module BaseWorker
+        # Claim value while a worker is on the message (claim_processing_lease).
+        CLAIM_PROCESSING = 'processing'
+
+        # Claim value once the work on the message returned
+        # (complete_processing_claim).
+        CLAIM_DONE = 'done'
+
+        # Keys: the claim key. ARGV: CLAIM_PROCESSING, PROCESSING_LEASE_TTL.
+        # Takes the lease when there is no claim (returns 1), or takes over a
+        # lease an unsettled delivery left behind (returns 2). Any other value
+        # (CLAIM_DONE, a flat claim, the email worker's cooldown) is left as
+        # it is (returns 0). One script, so a worker that completes the
+        # claim between the read and the write is never overwritten.
+        TAKE_LEASE_ON_REDELIVERY_LUA = <<~LUA
+          local current = redis.call('GET', KEYS[1])
+          if current ~= false and current ~= ARGV[1] then return 0 end
+          redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
+          if current == false then return 1 end
+          return 2
+        LUA
+
         def self.included(base)
           base.extend(ClassMethods)
           base.include(InstanceMethods)
@@ -259,16 +297,77 @@ module Onetime
             Familia.dbclient.exists?(Onetime::Jobs::QueueConfig.processing_claim_key(msg_id))
           end
 
-          # Idempotency check.
+          # Idempotency check: a flat claim for IDEMPOTENCY_TTL (see the
+          # module comment). A worker whose dropped message nothing re-runs
+          # uses claim_processing_lease instead.
           # Returns true if this call successfully claimed the message
           # Returns false if already claimed by another worker
-          #
-          # @param ttl [Integer] claim lifetime in seconds
-          def claim_for_processing(msg_id, ttl: Onetime::Jobs::QueueConfig::IDEMPOTENCY_TTL)
+          def claim_for_processing(msg_id)
             return false unless msg_id
 
+            ttl = Onetime::Jobs::QueueConfig::IDEMPOTENCY_TTL
             # Familia.dbclient.set returns true if SET NX succeeded, false if key existed
             Familia.dbclient.set(Onetime::Jobs::QueueConfig.processing_claim_key(msg_id), '1', nx: true, ex: ttl)
+          end
+
+          # Idempotency check that survives a worker killed mid-job: takes the
+          # processing lease (CLAIM_PROCESSING, PROCESSING_LEASE_TTL) on a
+          # message id. Call complete_processing_claim once the work returns.
+          #
+          # A first delivery takes the lease only when there is no claim
+          # (SET NX). A delivery the broker marked redelivered also takes over
+          # a CLAIM_PROCESSING lease it finds: the broker redelivers a message
+          # only after the channel that had it closed without settling it, so
+          # the worker that took the lease died or lost its connection. A
+          # worker that is still running on a dropped connection may finish
+          # too, and the message is then processed twice (at-least-once). Any
+          # other value (CLAIM_DONE, a flat '1' claim, the email worker's
+          # cooldown) means the message is not worked here.
+          #
+          # Raises on a datastore error, like the other claim helpers.
+          #
+          # @param msg_id [String, nil] Message ID to claim
+          # @param redelivered [Boolean, nil] Envelope#redelivered? of this
+          #   delivery; nil (no delivery info) counts as a first delivery
+          # @return [Boolean] true if this call now has the lease, false if
+          #   the message is a duplicate or has no id
+          def claim_processing_lease(msg_id, redelivered:)
+            return false unless msg_id
+
+            key   = Onetime::Jobs::QueueConfig.processing_claim_key(msg_id)
+            lease = Onetime::Jobs::QueueConfig::PROCESSING_LEASE_TTL
+            return Familia.dbclient.set(key, CLAIM_PROCESSING, nx: true, ex: lease) unless redelivered == true
+
+            case Familia.dbclient.eval(TAKE_LEASE_ON_REDELIVERY_LUA, keys: [key], argv: [CLAIM_PROCESSING, lease])
+            when 1 then true
+            when 2
+              log_info 'Took over the processing lease of an unsettled delivery', message_id: msg_id
+              true
+            else false
+            end
+          end
+
+          # Mark the work on a message id as done: the lease becomes CLAIM_DONE
+          # with IDEMPOTENCY_TTL, so a later copy of the message (a
+          # redelivery after a lost ack, a publisher retry) is acked as a
+          # duplicate instead of repeating the work.
+          #
+          # Call it once the work returned, before ack!. It never raises: the
+          # work is done, and failing the message now would send it to the
+          # DLQ for a replay that repeats it. On a datastore error the lease
+          # stays until its TTL, and the error is logged.
+          #
+          # @param msg_id [String, nil] Message ID whose claim to complete
+          # @return [Boolean] true when the claim was marked done
+          def complete_processing_claim(msg_id)
+            return false unless msg_id
+
+            key = Onetime::Jobs::QueueConfig.processing_claim_key(msg_id)
+            Familia.dbclient.set(key, CLAIM_DONE, ex: Onetime::Jobs::QueueConfig::IDEMPOTENCY_TTL)
+            true
+          rescue StandardError => ex
+            log_error "Idempotency claim not marked done: #{ex.class}", message_id: msg_id
+            false
           end
 
           # Release a previously-taken idempotency claim. A failure path that

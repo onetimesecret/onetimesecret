@@ -166,14 +166,19 @@ module Onetime
       # TTL for processed message idempotency keys (1 hour)
       IDEMPOTENCY_TTL = 3600
 
-      # TTL of an email worker's claim while delivery is in flight. A worker
-      # killed mid-delivery (SIGKILL, OOM) runs no rescue and cannot release
-      # its claim; the broker redelivers at once, and under a one-hour claim
-      # that redelivery was acked as a duplicate and the mail was lost
-      # (OTS-LOGIC-worker-crash-after-claim-drops-message). The lease is
-      # long enough for the worst inline delivery (three retries, a Mailkube
-      # Retry-After up to MAILKUBE_MAX_INLINE_RETRY_AFTER, SMTP timeouts)
-      # and is extended to IDEMPOTENCY_TTL once delivery returns.
+      # TTL of a worker's processing lease (BaseWorker#claim_processing_lease)
+      # while its job is in flight. A worker killed mid-delivery (SIGKILL,
+      # OOM) runs no rescue and cannot release its claim; the broker
+      # redelivers at once, and under a one-hour claim that redelivery was
+      # acked as a duplicate and the mail was lost
+      # (OTS-LOGIC-worker-crash-after-claim-drops-message). The redelivery
+      # takes over the lease it finds. This TTL bounds how long another
+      # first delivery of the same message id (a publisher retry) is skipped
+      # behind a lease that no worker completes. The lease is long enough for
+      # the worst inline delivery (three retries, a Mailkube Retry-After up
+      # to MAILKUBE_MAX_INLINE_RETRY_AFTER, SMTP timeouts) and is replaced by
+      # the done marker, with IDEMPOTENCY_TTL, once the work returns
+      # (BaseWorker#complete_processing_claim).
       PROCESSING_LEASE_TTL = 600
 
       # Datastore key of the idempotency claim a worker takes on a message
