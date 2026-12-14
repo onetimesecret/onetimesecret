@@ -252,6 +252,18 @@ RSpec.describe Onetime::Jobs::Workers::BaseWorker, type: :integration do
         expect(Familia.dbclient.get(redis_key)).to eq(exhausted)
       end
 
+      # Only a run of digits after the prefix is a count. Lua's tonumber
+      # would read these as 1.5, -5, 16 and NaN.
+      %w[1.5 -5 0x10 nan].each do |count|
+        it "leaves a lease whose count is #{count} alone" do
+          malformed = "#{described_class::CLAIM_PROCESSING}:#{count}"
+          Familia.dbclient.set(redis_key, malformed, ex: lease_ttl)
+
+          expect([worker.claim_processing_lease(msg_id, redelivered: true), Familia.dbclient.get(redis_key)])
+            .to eq([false, malformed])
+        end
+      end
+
       it 'takes the lease when no claim is left' do
         expect([worker.claim_processing_lease(msg_id, redelivered: true), Familia.dbclient.get(redis_key)])
           .to eq([true, described_class::CLAIM_PROCESSING])

@@ -103,8 +103,10 @@ module Onetime
         # (CLAIM_PROCESSING, or CLAIM_PROCESSING:<count>), storing the
         # takeover count in the value. Returns 3, writing nothing, when the
         # lease was already taken over MAX_LEASE_TAKEOVERS times. Any other
-        # value (CLAIM_DONE, a flat claim, the email worker's cooldown) is
-        # left as it is (returns 0). One script, so a worker that completes
+        # value (CLAIM_DONE, a flat claim, the email worker's cooldown, a
+        # count that is not a run of digits) is left as it is (returns 0).
+        # The count is matched as digits, not read with tonumber, which
+        # accepts 1.5, -5, 0x10 and nan. One script, so a worker that completes
         # the claim between the read and the write is never overwritten and
         # two redeliveries cannot both count the same takeover.
         TAKE_LEASE_ON_REDELIVERY_LUA = <<~LUA
@@ -119,7 +121,8 @@ module Onetime
           else
             local prefix = ARGV[1] .. ':'
             if string.sub(current, 1, #prefix) == prefix then
-              count = tonumber(string.sub(current, #prefix + 1))
+              local digits = string.match(string.sub(current, #prefix + 1), '^%d+$')
+              if digits then count = tonumber(digits) end
             end
           end
           if count == nil then return 0 end
