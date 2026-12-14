@@ -8,4 +8,5 @@ Fixed
   password reset or verification link, for example) or the billing event
   was lost and never reached the dead letter queue. If a worker loses its
   connection while it is still working, the message can now be processed
-  twice.
+  twice. A message whose worker is killed on four deliveries in a row is
+  sent to the dead letter queue instead of being redelivered again.
