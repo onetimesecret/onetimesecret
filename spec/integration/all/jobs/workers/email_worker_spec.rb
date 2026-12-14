@@ -390,8 +390,13 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
       # runs. The claim is neither released nor completed and the message is
       # not settled.
       def kill_first_delivery
+        kill_first_delivery_with(message, delivery_info, metadata)
+      end
+
+      # @param first [Array] the arguments of the first work_with_params call
+      def kill_first_delivery_with(*first)
         allow(Onetime::Mail).to receive(:deliver) { throw :killed }
-        catch(:killed) { worker.work_with_params(message, delivery_info, metadata) }
+        catch(:killed) { worker.work_with_params(*first) }
         allow(Onetime::Mail).to receive(:deliver).and_return(nil)
       end
 
@@ -405,6 +410,49 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
 
         expect(Onetime::Mail).to have_received(:deliver).twice
         expect([worker.acked?, worker.rejected?, redelivery.acked?]).to eq([false, false, true])
+      end
+
+      def pop_unsettled(queue)
+        Timeout.timeout(10, Timeout::Error, 'RabbitMQ did not deliver the message') do
+          loop do
+            delivery = queue.pop(manual_ack: true)
+            return delivery if delivery.last
+
+            sleep 0.01
+          end
+        end
+      end
+
+      # Publishes the message to a new queue, works the first delivery until
+      # it is killed, and closes its channel without settling it.
+      #
+      # @return [String] the queue name
+      def kill_first_broker_delivery(connection)
+        channel = connection.create_channel
+        queue   = channel.queue("test.email.redelivery.#{SecureRandom.hex(6)}", durable: false)
+        queue.publish(message, message_id: message_id, headers: metadata.headers)
+
+        info, props, payload = pop_unsettled(queue)
+        kill_first_delivery_with(payload, info, props)
+        channel.close
+        queue.name
+      end
+
+      # Same as above with a real broker instead of DeliveryInfoStub: the
+      # channel that had the first delivery closes without settling it, and
+      # RabbitMQ hands the message out again with the redelivered flag set.
+      it 'sends the copy RabbitMQ redelivers after the channel closed without settling', :aggregate_failures do
+        connection = Bunny.new(ENV.fetch('RABBITMQ_URL')).start
+        queue      = connection.create_channel.queue(kill_first_broker_delivery(connection), durable: false)
+
+        info, props, payload = pop_unsettled(queue)
+
+        expect(info.redelivered?).to be true
+        expect(test_worker_class.new.work_with_params(payload, info, props)).to eq(:ack)
+        expect(Onetime::Mail).to have_received(:deliver).twice
+      ensure
+        queue&.delete
+        connection&.close
       end
 
       # A message that kills its worker on every delivery (out of memory on
