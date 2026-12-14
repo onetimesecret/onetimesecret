@@ -327,6 +327,50 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         end
       end
 
+      # load_multi_by_keys reaches instantiate_from_hash, a Familia method
+      # marked @api private. If a Familia release stops building instances
+      # there, this example fails instead of the guard failing open.
+      it 'refuses save of a copy from load_multi_by_keys', :aggregate_failures do
+        rec  = create
+        copy = described_class.load_multi_by_keys([rec.dbkey]).first
+        rec.destroy!
+
+        expect { copy.save }.to raise_error(Onetime::RecordNotFound, 'The custom domain no longer exists')
+        expect(stored_state(copy)).to eq([false, nil, nil, false, false])
+      end
+
+      # Familia's refresh! does not raise for a missing key (its EXISTS check
+      # reads an Integer, which is always truthy) and reads no fields. A new
+      # object refreshed that way is still a new record.
+      it 'leaves a new object unmarked when refresh! finds no key' do
+        fresh = build
+        fresh.refresh!
+
+        expect([fresh.save, fresh.exists?]).to eq([true, true])
+      end
+
+      # Organization#remove_domain refuses first (the record no longer
+      # loads), before the transfer's save.
+      it 'refuses Domains::Transfer of a copy of a removed record, and moves nothing', :aggregate_failures do
+        other    = Onetime::Organization.new(display_name: "Guard transfer #{suffix}").tap(&:save)
+        transfer = Onetime::Operations::Domains::Transfer.new(domain: removed_copy, to_org: other, actor: 'spec',
+                                                              dry_run: false)
+
+        expect { transfer.call }.to raise_error(Onetime::Problem, /Custom domain not found/)
+        expect([*stored_state(records.first), other.domains.members]).to eq([false, nil, nil, false, false, []])
+      ensure
+        other&.destroy!
+      end
+
+      # The fields of CustomDomain are all defined before IdentityGuard is
+      # prepended. A field added after it would get an unguarded fast writer.
+      it 'wraps the fast writer of every field' do
+        names = described_class.field_types.values.filter_map(&:fast_method_name)
+
+        expect(names.map { |name| described_class.instance_method(name).owner }.uniq)
+          .to eq([described_class::IdentityGuard])
+      end
+
       it 'still writes fields of a copy whose record is stored' do
         rec  = create
         copy = reload(rec)
