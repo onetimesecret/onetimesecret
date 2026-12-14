@@ -4,7 +4,7 @@
   import { useI18n } from 'vue-i18n';
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import { useReceipt } from '@/shared/composables/useReceipt';
-  import { onMounted } from 'vue';
+  import { onMounted, onUnmounted } from 'vue';
 
   interface Props {
     receiptIdentifier: string;
@@ -12,11 +12,13 @@
   const props = defineProps<Props>();
 
   const { t } = useI18n();
-  const { record, details, isLoading, passphrase, fetch, burn } = useReceipt(props.receiptIdentifier);
+  const { record, details, isLoading, passphrase, fetch, burn, reset } = useReceipt(props.receiptIdentifier);
 
   onMounted(() => {
     fetch();
   });
+
+  onUnmounted(reset);
 </script>
 
 <template>

@@ -93,6 +93,9 @@ const routes: Array<RouteRecordRaw> = [
     ...withValidatedReceiptKey,
     meta: {
       title: 'web.TITLES.receipt',
+      // A second GET may no longer include the generated value. Keep this
+      // view for incidental URL edits but refresh after a burn (useReceipt).
+      viewKeyQuery: ['ts'],
       layout: SecretLayout,
       layoutProps: {
         displayMasthead: true,

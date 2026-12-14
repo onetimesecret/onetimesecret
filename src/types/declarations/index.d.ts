@@ -78,5 +78,8 @@ declare module 'vue-router' {
      * page shows (:extid): a new record must get a fresh instance.
      */
     keepMountedAcrossParams?: readonly string[];
+
+    /** When set, only these query keys affect the view key and the fragment is ignored. */
+    viewKeyQuery?: readonly string[];
   }
 }

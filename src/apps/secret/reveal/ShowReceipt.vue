@@ -33,6 +33,7 @@
   const warningMessage = ref<HTMLElement | null>(null);
 
   const { record, details, isLoading, error, fetch, reset } = useReceipt(props.receiptIdentifier);
+  const started = ref(false);
 
   // A failed request can leave a previous receipt in the shared store.
   // Only an explicit missing or gone response warrants the unavailable view.
@@ -81,6 +82,7 @@
   );
 
   onMounted(() => {
+    started.value = true;
     fetch();
 
     // Handle expiration events at page level
@@ -123,14 +125,14 @@
         {{ t('web.COMMON.back') }}
       </button>
 
-      <ReceiptSkeleton v-if="isLoading || (!record && !error)" />
+      <ReceiptSkeleton v-if="isLoading || (!started && !record)" />
 
       <div v-else-if="isUnavailable">
         <UnknownReceipt />
       </div>
 
       <p
-        v-else-if="error || !details"
+        v-else-if="error || !record || !details"
         role="alert"
         data-testid="receipt-load-error"
         class="mx-auto my-14 max-w-3xl text-center text-gray-800 dark:text-gray-200">

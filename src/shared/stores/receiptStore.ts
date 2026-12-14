@@ -69,6 +69,9 @@ export const useReceiptStore = defineStore('receipt', () => {
   const details = ref<ReceiptDetails | null>(null);
   const _initialized = ref(false);
   const apiMode = ref<ApiMode>('authenticated');
+  // The routed views share this store. A later GET or a reset supersedes
+  // pending reads, including remounts with the same receipt identifier.
+  let fetchVersion = 0;
 
   /**
    * Returns the appropriate endpoint path based on current API mode.
@@ -138,7 +141,16 @@ export const useReceiptStore = defineStore('receipt', () => {
    */
   async function fetch(key: string) {
     const endpoint = getEndpoint(`/receipt/${key}`);
-    const response = await $api.get(endpoint);
+    const version = ++fetchVersion;
+    let response;
+    try {
+      response = await $api.get(endpoint);
+    } catch (error) {
+      if (version !== fetchVersion) return;
+      throw error;
+    }
+    if (version !== fetchVersion) return;
+
     const result = gracefulParse(
       responseSchemas.receipt,
       response.data,
@@ -201,6 +213,7 @@ export const useReceiptStore = defineStore('receipt', () => {
    * old component unmount.
    */
   function $reset() {
+    fetchVersion++;
     record.value = null;
     details.value = null;
     _initialized.value = false;
