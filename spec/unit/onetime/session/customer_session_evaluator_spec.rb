@@ -45,6 +45,11 @@ RSpec.describe Onetime::Session::CustomerSessionEvaluator do
   let(:effective_customer) { principal }
 
   before do
+    # Simple mode unless a context below says otherwise: the session above
+    # has no account_id, and the order asserted in the first example is
+    # simple mode's. Without this, the result would follow whatever mode the
+    # process happened to boot in.
+    allow(Onetime.auth_config).to receive(:full_enabled?).and_return(false)
     allow(Onetime::Session::Surface).to receive(:match_status) do
       events << :surface
       :match
