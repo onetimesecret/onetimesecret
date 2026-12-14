@@ -145,7 +145,7 @@ The count has limits:
 
 - It expires with the lease: each takeover sets the ten-minute TTL again. A message whose worker dies more than ten minutes after taking the lease is redelivered without limit.
 - A worker killed before it takes the claim (while it decodes the payload) leaves nothing to count, and such a message is redelivered without limit.
-- `complete_processing_claim` and `release_processing_claim` write without checking which worker has the lease. A worker still running on a dropped channel that then fails releases the key, and the count of the worker that took the message over starts again.
+- `complete_processing_claim` and `release_processing_claim` write without checking which worker has the lease. An email or session sweep worker still running on a dropped channel that then fails releases the key, and the count of the worker that took the message over starts again. The billing and notification workers keep the key when they fail.
 
 The key's TTL cannot tell the two states apart, so the lease uses its own values. A `1` left by an older release is treated as done.
 
