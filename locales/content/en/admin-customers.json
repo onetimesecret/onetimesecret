@@ -532,8 +532,8 @@
     "content_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
-    "text": "The OAuth grants this account gave to other apps could not be revoked, so those apps can still use them. Run {command} to try again.",
-    "content_hash": "d9497119"
+    "text": "The OAuth grants this account gave to other apps could not be revoked, so those apps can still use them. To try again, run {command} in the server's environment, with the same AUTHENTICATION_MODE and AUTH_DATABASE_URL (for example through docker compose exec app).",
+    "content_hash": "5f87eebb"
   },
   "web.admin.customers.actions.unsuspend.button": {
     "text": "Unsuspend account",

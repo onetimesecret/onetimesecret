@@ -602,10 +602,10 @@ describe('AdminCustomerDetail (ticket #22)', () => {
       expect(wrapper.find('[data-testid="unsuspend-button"]').exists()).toBe(true);
     });
 
-    // The OAuth provider runs only in full mode, and a shell without
-    // AUTHENTICATION_MODE resolves simple mode, where a repeat suspend
-    // revokes nothing: the retry the warning names must set the mode.
-    it('names the retry command with the full auth mode', async () => {
+    // The retry must run in the server's environment (the copy says so): a
+    // host shell's AUTHENTICATION_MODE=full alone would reach another auth
+    // database. The command itself is the bare CLI call, set as code.
+    it('names the retry command as code', async () => {
       // TestI18n types only `t`; the instance is a full vue-i18n composer.
       const messages = i18n.global as unknown as {
         mergeLocaleMessage: (locale: string, message: unknown) => void;
@@ -626,8 +626,11 @@ describe('AdminCustomerDetail (ticket #22)', () => {
         await flushPromises();
 
         expect(wrapper.find('[data-testid="oauth-grants-failed-warning"]').text()).toBe(
-          `Run AUTHENTICATION_MODE=full bin/ots customers suspend ${PUBLIC_ID}`
+          `Run bin/ots customers suspend ${PUBLIC_ID}`
         );
+        const command = wrapper.find('[data-testid="oauth-grants-retry-command"]');
+        expect(command.element.tagName).toBe('CODE');
+        expect(command.text()).toBe(`bin/ots customers suspend ${PUBLIC_ID}`);
       } finally {
         messages.setLocaleMessage('en', {});
       }

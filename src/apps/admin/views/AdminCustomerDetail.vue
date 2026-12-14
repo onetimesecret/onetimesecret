@@ -157,9 +157,10 @@
    * suspended, but the tokens it granted through the OAuth provider still
    * work. Only suspending again retries the revocation, which the console
    * does not offer for a suspended account, so the warning names the CLI.
-   * The OAuth provider runs only in full mode, and a shell without
-   * AUTHENTICATION_MODE resolves simple mode, where suspend revokes no
-   * grants, so the command names the mode.
+   * The retry must run in the server's environment: a shell without its
+   * AUTHENTICATION_MODE resolves simple mode, where the command refuses, and
+   * one without its AUTH_DATABASE_URL reaches another auth database, where
+   * the command finds no account and says so.
    */
   const grantRevocationFailed = ref(false);
   /** REQUIRED operator reason for impersonation (the API 422s without one). */
@@ -1258,11 +1259,18 @@
                 class="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-200"
                 role="alert"
                 data-testid="oauth-grants-failed-warning">
-                {{
-                  t('web.admin.customers.actions.suspend.oauthGrantsFailedDetail', {
-                    command: `AUTHENTICATION_MODE=full bin/ots customers suspend ${record.extid}`,
-                  })
-                }}
+                <i18n-t
+                  keypath="web.admin.customers.actions.suspend.oauthGrantsFailedDetail"
+                  tag="span"
+                  scope="global">
+                  <template #command>
+                    <code
+                      class="font-mono"
+                      data-testid="oauth-grants-retry-command"
+                      >bin/ots customers suspend {{ record.extid }}</code
+                    >
+                  </template>
+                </i18n-t>
               </p>
               <button
                 v-if="record.suspended"
