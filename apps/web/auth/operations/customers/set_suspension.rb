@@ -76,21 +76,25 @@ module Auth
 
         # @!attribute status [r]
         #   @return [Symbol] :success (state changed) or :no_change (already there)
-        # oauth_grants_revoked: grants revoked, 'failed', or nil when the
-        # install has no OAuth grants (see #revoke_oauth_grants).
-        # auth_account_missing: true when the sweep found no auth account for
-        # the customer, so its 0 checked nothing. That is right for a customer
-        # with no account, and also what a process reaching the wrong auth
-        # database sees for every customer, so callers say so.
+        # oauth_grants_revoked: grants revoked, 'failed', or nil when there
+        # are no OAuth grants to check (see #revoke_oauth_grants).
+        # oauth_grants_unchecked: nil, or why a full-mode sweep checked no
+        # grants. :no_grants_table: the auth database has no oauth_grants
+        # table, which migration 013 always creates, so it is not the server's
+        # or is unmigrated (oauth_grants_revoked is nil, as in simple mode).
+        # :no_auth_account: no auth account matches the customer (its 0
+        # checked nothing), which is right for a customer with no account and
+        # also what a process on the wrong auth database sees for every
+        # customer. Callers say the grants were not checked.
         Result = Data.define(
           :status,
           :customer,
           :suspended,
           :sessions_revoked,
           :oauth_grants_revoked,
-          :auth_account_missing,
+          :oauth_grants_unchecked,
         ) do
-          def initialize(oauth_grants_revoked: nil, auth_account_missing: false, **)
+          def initialize(oauth_grants_revoked: nil, oauth_grants_unchecked: nil, **)
             super
           end
         end
@@ -108,12 +112,12 @@ module Auth
         # @param dbclient [Object, nil] Redis-like client for the session sweep;
         #   defaults to Familia.dbclient.
         def initialize(customer:, suspended:, actor:, reason: nil, dbclient: nil)
-          @customer             = customer
-          @suspended            = suspended ? true : false
-          @actor                = actor
-          @reason               = normalize_reason(reason)
-          @dbclient             = dbclient
-          @auth_account_missing = false
+          @customer               = customer
+          @suspended              = suspended ? true : false
+          @actor                  = actor
+          @reason                 = normalize_reason(reason)
+          @dbclient               = dbclient
+          @oauth_grants_unchecked = nil
         end
 
         # @return [Result]
@@ -135,7 +139,7 @@ module Auth
               suspended: @suspended,
               sessions_revoked: 0,
               oauth_grants_revoked: oauth_grants_revoked,
-              auth_account_missing: @auth_account_missing,
+              oauth_grants_unchecked: @oauth_grants_unchecked,
             )
           end
 
@@ -192,7 +196,7 @@ module Auth
             suspended: @suspended,
             sessions_revoked: sessions_revoked,
             oauth_grants_revoked: oauth_grants_revoked,
-            auth_account_missing: @auth_account_missing,
+            oauth_grants_unchecked: @oauth_grants_unchecked,
           )
         end
 
@@ -283,19 +287,24 @@ module Auth
         # token rotates on each use, so suspending the account again (which
         # reruns this sweep) is the operator's repair.
         #
-        # @return [Integer, String, nil] grants revoked, 'failed', or nil
-        #   when the install has no OAuth grants to revoke. A 0 because no auth
-        #   account matched also sets @auth_account_missing (see Result).
+        # @return [Integer, String, nil] grants revoked, 'failed', or nil in
+        #   simple mode. A nil for a database without the oauth_grants table,
+        #   or a 0 because no auth account matched, also sets
+        #   @oauth_grants_unchecked (see Result).
         def revoke_oauth_grants
           return nil unless Onetime.auth_config.full_enabled?
 
           db = ::Auth::Database.connection
-          return nil unless db&.table_exists?(:oauth_grants)
+          unless db&.table_exists?(:oauth_grants)
+            auth_logger.warn '[suspend] No oauth_grants table for OAuth grant revocation', customer: @customer.extid
+            @oauth_grants_unchecked = :no_grants_table
+            return nil
+          end
 
           account_ids = customer_account_ids(db)
           if account_ids.empty?
             auth_logger.warn '[suspend] No auth account for OAuth grant revocation', customer: @customer.extid
-            @auth_account_missing = true
+            @oauth_grants_unchecked = :no_auth_account
             return 0
           end
 

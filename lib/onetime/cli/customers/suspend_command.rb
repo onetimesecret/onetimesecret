@@ -30,9 +30,10 @@ module Onetime
     class CustomersSuspendCommand < Command
       include Customers::Shared
 
-      # bin/ots resolves simple auth mode whenever AUTHENTICATION_MODE is not
-      # exported into its shell (Onetime::AuthConfig#simple_by_default?). A
-      # suspend in that state flags the account but revokes none of the OAuth
+      # Simple mode is in force and AUTHENTICATION_MODE is not exported
+      # (Onetime::AuthConfig#simple_by_default?): the config file renders the
+      # mode from that variable with a simple fallback, so the shell may run
+      # simple mode only because nothing chose one. A suspend in that state flags the account but revokes none of the OAuth
       # grants it gave (SetSuspension#revoke_oauth_grants is full mode only),
       # and a repeat suspend, the documented retry for a failed revocation,
       # prints "already suspended" and exits 0. As the destructive customer
@@ -44,17 +45,30 @@ module Onetime
         "in the server's environment (the same AUTHENTICATION_MODE and AUTH_DATABASE_URL), or export " \
         'AUTHENTICATION_MODE=simple if that is what this install runs, and re-run.'
 
-      # Printed when the grant sweep found no auth account for the customer
-      # (SetSuspension::Result#auth_account_missing), so its 0 checked
-      # nothing. A customer with no auth account has no grants, but a shell
-      # whose AUTH_DATABASE_URL is not the server's (bin/ots then falls back
-      # to sqlite://data/auth.db) sees no account for every customer. The
-      # command cannot tell the two apart, so it exits non-zero, as it does
-      # when the revocation fails.
-      NO_AUTH_ACCOUNT_MESSAGE =
-        'No auth account matches this customer in the auth database this shell uses, so its OAuth ' \
-        "grants were not checked. If it has one, run this command in the server's environment (the " \
-        'same AUTH_DATABASE_URL). A customer with no auth account has no OAuth grants.'
+      # Printed when the grant sweep checked nothing
+      # (SetSuspension::Result#oauth_grants_unchecked). bin/ots never runs the
+      # auth migrations, so a shell whose AUTH_DATABASE_URL is not the
+      # server's (it then falls back to sqlite://data/auth.db) reaches an
+      # empty database without the oauth_grants table, or another migrated
+      # one where no account matches any customer. A customer with no auth
+      # account has no grants, but the command cannot tell that from a wrong
+      # database, so every case exits non-zero, as a failed revocation does.
+      UNCHECKED_MESSAGES = {
+        no_grants_table:
+          'The auth database this shell uses has no oauth_grants table, so it is not the ' \
+          "server's or has not been migrated, and the OAuth grants were not checked. Run this " \
+          "command in the server's environment (the same AUTHENTICATION_MODE and AUTH_DATABASE_URL).",
+        no_auth_account:
+          'No auth account matches this customer in the auth database this shell uses, so its OAuth ' \
+          "grants were not checked. If it has one, run this command in the server's environment (the " \
+          'same AUTH_DATABASE_URL). A customer with no auth account has no OAuth grants.',
+      }.freeze
+
+      # The auth database could not be read or written: from a shell outside
+      # the server's environment, running it again there is the repair.
+      FAILED_MESSAGE =
+        'Revoking the OAuth grants failed; they stay usable. Run this command again in the ' \
+        "server's environment (the same AUTHENTICATION_MODE and AUTH_DATABASE_URL)."
 
       desc 'Suspend a customer account (trust & safety pause)'
 
@@ -115,10 +129,10 @@ module Onetime
         else
           output_text(result, obscured)
         end
-        exit 1 if result.auth_account_missing
+        exit 1 if result.oauth_grants_unchecked
         return unless result.oauth_grants_revoked == 'failed'
 
-        warn 'Revoking the OAuth grants failed; they stay usable. Run this command again.'
+        warn FAILED_MESSAGE
         exit 1
       rescue Auth::Operations::Customers::SetSuspension::PrivilegedAccount => ex
         error_exit(ex.message, json: json)
@@ -133,8 +147,8 @@ module Onetime
           puts "Suspended: #{obscured}"
           puts "  sessions revoked: #{result.sessions_revoked}"
         end
-        if result.auth_account_missing
-          puts NO_AUTH_ACCOUNT_MESSAGE
+        if result.oauth_grants_unchecked
+          puts UNCHECKED_MESSAGES.fetch(result.oauth_grants_unchecked)
         elsif !result.oauth_grants_revoked.nil?
           puts "  oauth grants revoked: #{result.oauth_grants_revoked}"
         end
@@ -148,7 +162,7 @@ module Onetime
           suspended: result.suspended,
           sessions_revoked: result.sessions_revoked,
           oauth_grants_revoked: result.oauth_grants_revoked,
-          auth_account_missing: result.auth_account_missing,
+          oauth_grants_unchecked: result.oauth_grants_unchecked&.to_s,
         )
       end
 
