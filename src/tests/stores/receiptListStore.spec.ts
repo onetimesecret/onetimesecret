@@ -656,6 +656,90 @@ describe('receiptListStore', () => {
     });
   });
 
+  describe('updateMemo queue', () => {
+    const receiptId = mockReceiptRecentRecords[0].identifier;
+    const otherId = 'other-receipt';
+
+    function ack(id: string, memo: string) {
+      return { record: { identifier: id, key: id, memo } };
+    }
+
+    function holdFirstSave() {
+      let settle!: (reply: [number, unknown]) => void;
+      const response = new Promise<[number, unknown]>((resolve) => {
+        settle = resolve;
+      });
+      const dispatched: string[] = [];
+      axiosMock.onPatch(`/api/v3/receipt/${receiptId}`).reply((request) => {
+        const { memo } = JSON.parse(request.data);
+        dispatched.push(memo);
+        return dispatched.length === 1 ? response : [200, ack(receiptId, memo)];
+      });
+      return { dispatched, settle };
+    }
+
+    it('sends same-receipt saves in order and lets another receipt save in parallel', async () => {
+      const { dispatched, settle } = holdFirstSave();
+      const first = store.updateMemo(receiptId, 'first edit');
+      await vi.waitFor(() => expect(dispatched).toEqual(['first edit']));
+      const second = store.updateMemo(receiptId, 'second edit');
+
+      const otherAck = ack(otherId, 'other edit');
+      axiosMock.onPatch(`/api/v3/receipt/${otherId}`).replyOnce(200, otherAck);
+      await expect(store.updateMemo(otherId, 'other edit')).resolves.toEqual(otherAck);
+      const sentBeforeFirstSettled = [...dispatched];
+
+      const firstAck = ack(receiptId, 'first acknowledged');
+      settle([200, firstAck]);
+      await expect(first).resolves.toEqual(firstAck);
+      await expect(second).resolves.toEqual(ack(receiptId, 'second edit'));
+
+      expect(sentBeforeFirstSettled).toEqual(['first edit']);
+      expect(dispatched).toEqual(['first edit', 'second edit']);
+    });
+
+    it('sends the next edit after a rejection and preserves the first error', async () => {
+      const { dispatched, settle } = holdFirstSave();
+      const first = store.updateMemo(receiptId, 'failing edit');
+      const rejection = expect(first).rejects.toThrow();
+      await vi.waitFor(() => expect(dispatched).toEqual(['failing edit']));
+      const second = store.updateMemo(receiptId, 'retry edit');
+
+      axiosMock.onPatch(`/api/v3/receipt/${otherId}`).replyOnce(200, ack(otherId, 'other edit'));
+      await store.updateMemo(otherId, 'other edit');
+      const sentBeforeRejection = [...dispatched];
+
+      settle([500, {}]);
+      await rejection;
+      await expect(second).resolves.toEqual(ack(receiptId, 'retry edit'));
+
+      expect(sentBeforeRejection).toEqual(['failing edit']);
+      expect(dispatched).toEqual(['failing edit', 'retry edit']);
+    });
+
+    it('drops queued edits on reset and keeps a fresh edit behind the active save', async () => {
+      const { dispatched, settle } = holdFirstSave();
+      const active = store.updateMemo(receiptId, 'active before reset');
+      await vi.waitFor(() => expect(dispatched).toEqual(['active before reset']));
+      const queued = store.updateMemo(receiptId, 'queued before reset');
+
+      store.$reset();
+      const fresh = store.updateMemo(receiptId, 'after reset');
+      axiosMock.onGet('/api/v3/receipt/recent').replyOnce(200, mockReceiptRecent);
+      await store.fetchList();
+      const sentBeforeActiveSettled = [...dispatched];
+
+      const activeAck = ack(receiptId, 'old acknowledgement');
+      settle([200, activeAck]);
+      const results = await Promise.all([active, queued, fresh]);
+
+      expect(sentBeforeActiveSettled).toEqual(['active before reset']);
+      expect(dispatched).toEqual(['active before reset', 'after reset']);
+      expect(results).toEqual([activeAck, undefined, ack(receiptId, 'after reset')]);
+      expect(store.records?.[0].memo).toBe('after reset');
+    });
+  });
+
   describe('receiptStore error handling and loading states', () => {
     // Note: Uses same setup as main describe block above
     describe('error propagation and classification', () => {

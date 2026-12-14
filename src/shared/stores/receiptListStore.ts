@@ -95,6 +95,8 @@ export const useReceiptListStore = defineStore('receiptList', () => {
   let lastListRequestId = 0;
   let listWriteCutoff = 0;
   let pendingListMemos = new Set<Map<string, ReceiptMemo>>();
+  // Keep dispatched saves ordered even when the receipt cache is reset.
+  const memoSaveTails = new Map<string, Promise<unknown>>();
 
   // State
   const _initialized = ref(false);
@@ -193,8 +195,21 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     return workspaceEntryRefresh;
   }
 
-  async function updateMemo(id: string, memo: string) {
+  function updateMemo(id: string, memo: string) {
     const pendingLists = pendingListMemos;
+    const save = () => saveMemo(id, memo, pendingLists);
+    const previous = memoSaveTails.get(id);
+    const next = previous ? previous.then(save, save) : save();
+
+    memoSaveTails.set(id, next);
+    return next.finally(() => {
+      if (memoSaveTails.get(id) === next) memoSaveTails.delete(id);
+    });
+  }
+
+  async function saveMemo(id: string, memo: string, pendingLists: typeof pendingListMemos) {
+    if (pendingLists !== pendingListMemos) return;
+
     const { data } = await $api.patch(`/api/v3/receipt/${id}`, { memo });
     const updatedRecord: ReceiptMemoUpdate | undefined = data?.record;
     if (pendingLists !== pendingListMemos || !updatedRecord) return data;
