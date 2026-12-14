@@ -6,7 +6,8 @@ import { gracefulParse } from '@/utils/schemaValidation';
 import { useApi } from '@/shared/composables/useApi';
 import type { AxiosRequestConfig } from 'axios';
 import { defineStore, PiniaCustomProperties } from 'pinia';
-import { computed, ref, type Ref } from 'vue';
+import { computed, inject, ref, type Ref } from 'vue';
+import { routerKey, type RouteLocationNormalizedLoaded } from 'vue-router';
 
 /**
  * Options for filtering receipt list queries.
@@ -61,6 +62,7 @@ export type ReceiptListStore = {
 /* eslint max-lines-per-function: off */
 export const useReceiptListStore = defineStore('receiptList', () => {
   const $api = useApi();
+  const router = inject(routerKey, null);
 
   // State
   const _initialized = ref(false);
@@ -69,7 +71,9 @@ export const useReceiptListStore = defineStore('receiptList', () => {
   const count = ref<number | null>(null);
   const currentScope = ref<FetchListOptions['scope']>(undefined);
   const scopeLabel = ref<string | null>(null);
-  let workspaceEntryRefresh: Promise<void> | undefined;
+  let workspaceEntryRefresh:
+    | { route: RouteLocationNormalizedLoaded | undefined; promise: Promise<void> }
+    | undefined;
 
   // Getters
   // Whether the list has been fetched. Not "init() has run": the auto-init
@@ -85,7 +89,7 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     return { isLoaded };
   }
 
-  async function fetchList(options: FetchListOptions = {}) {
+  async function loadList(options: FetchListOptions, shouldApply = () => true) {
     // Build query params based on options
     const params: Record<string, string> = {};
     if (options.scope) params.scope = options.scope;
@@ -95,6 +99,7 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     if (options.passive === true) config.passive = true;
 
     const response = await $api.get('/api/v3/receipt/recent', config);
+    if (!shouldApply()) return;
 
     const result = gracefulParse(
       responseSchemas.receiptList,
@@ -119,6 +124,10 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     return validated;
   }
 
+  function fetchList(options: FetchListOptions = {}) {
+    return loadList(options);
+  }
+
   /**
    * Load the list unless it is already loaded; `force` reloads it.
    *
@@ -131,19 +140,25 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     await fetchList(options);
   }
 
-  // The workspace layout and receipt views can mount during the same read.
-  // Share their active, unfiltered entry request while it is pending.
+  // The layout and receipt view can mount in the same navigation. The router
+  // supplies a new route object on each navigation, even on a return visit.
   function refreshOnWorkspaceEntry(force = false): Promise<void> {
     if (!force && isLoaded.value) return Promise.resolve();
 
-    if (!workspaceEntryRefresh) {
-      const pending = refreshRecords(force).finally(() => {
-        if (workspaceEntryRefresh === pending) workspaceEntryRefresh = undefined;
-      });
-      workspaceEntryRefresh = pending;
+    const route = router?.currentRoute.value;
+    if (workspaceEntryRefresh && workspaceEntryRefresh.route === route) {
+      return workspaceEntryRefresh.promise;
     }
 
-    return workspaceEntryRefresh;
+    // A response from an earlier entry must not replace this entry's list.
+    const isCurrent = () => workspaceEntryRefresh?.promise === pending;
+    const pending: Promise<void> = loadList({}, isCurrent)
+      .then(() => undefined)
+      .finally(() => {
+        if (isCurrent()) workspaceEntryRefresh = undefined;
+      });
+    workspaceEntryRefresh = { route, promise: pending };
+    return pending;
   }
 
   async function updateMemo(id: string, memo: string) {
