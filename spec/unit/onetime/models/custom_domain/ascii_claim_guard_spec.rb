@@ -245,6 +245,70 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         expect { copy.save }.to raise_error(Onetime::Problem, 'The custom domain no longer exists')
         expect(stored_state(copy)).to eq([false, nil, nil, false, false])
       end
+
+      def removed_copy
+        rec  = create
+        copy = reload(rec)
+        rec.destroy!
+        copy
+      end
+
+      {
+        'save' => ->(rec) { rec.save },
+        'commit_fields' => ->(rec) { rec.commit_fields },
+        'save_if_not_exists!' => ->(rec) { rec.save_if_not_exists! },
+      }.each do |writer, write|
+        it "refuses #{writer} of a copy from a finder, and stores nothing and takes no entry" do
+          copy        = removed_copy
+          copy.status = 'stale'
+
+          expect { write.call(copy) }.to raise_error(Onetime::Problem, 'The custom domain no longer exists')
+          expect(stored_state(copy)).to eq([false, nil, nil, false, false])
+        end
+      end
+
+      it 'refuses save of a copy from load_multi (the refresh job loader)' do
+        rec  = create
+        copy = described_class.load_multi([rec.identifier]).first
+        rec.destroy!
+
+        expect { copy.save }.to raise_error(Onetime::Problem, 'The custom domain no longer exists')
+        expect(stored_state(copy)).to eq([false, nil, nil, false, false])
+      end
+
+      it 'refuses save of the object create! returned' do
+        rec = create
+        reload(rec).destroy!
+
+        expect { rec.save }.to raise_error(Onetime::Problem, 'The custom domain no longer exists')
+        expect(stored_state(rec)).to eq([false, nil, nil, false, false])
+      end
+
+      it 'refuses save of a record this object stored itself without create!' do
+        rec = build
+        rec.save
+        reload(rec).destroy!
+
+        expect { rec.save }.to raise_error(Onetime::Problem, 'The custom domain no longer exists')
+        expect([rec.exists?, index.get(ascii_name)]).to eq([false, nil])
+      end
+
+      it 'refuses save of a refreshed copy' do
+        rec  = create
+        copy = described_class.new(objid: rec.identifier).refresh
+        rec.destroy!
+
+        expect { copy.save }.to raise_error(Onetime::Problem, 'The custom domain no longer exists')
+        expect(stored_state(copy)).to eq([false, nil, nil, false, false])
+      end
+
+      it 'still saves a copy whose record is stored' do
+        rec         = create
+        copy        = reload(rec)
+        copy.status = 'reviewed'
+
+        expect([copy.save, reload(rec).status]).to eq([true, 'reviewed'])
+      end
     end
 
     # Records written before field values were JSON-encoded hold plain
