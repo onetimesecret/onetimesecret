@@ -16,6 +16,7 @@
 require 'spec_helper'
 require 'securerandom'
 require 'onetime/operations/verify_domain'
+require 'onetime/operations/domains/transfer'
 
 RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organization', :datastore do
   include LegacyCustomDomainRecords
@@ -198,9 +199,20 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
       end
     end
 
+    # The transfer listed the domain under other, which refuses removal
+    # while it has domains, so the domain goes first.
+    def remove_moved(rec, other)
+      reload(rec.identifier)&.destroy! if rec
+      other&.destroy!
+    end
+
+    # The move an operator makes (colonel endpoint, CLI): org_id, both
+    # organization listings and the owners index.
     def moved_during_check(rec, other)
       allow(strategy).to receive(:validate_ownership) do
-        model.dbclient.hset(model.dbkey(rec.identifier), 'org_id', other.objid.to_json)
+        Onetime::Operations::Domains::Transfer.new(
+          domain: reload(rec.identifier), to_org: other, actor: 'spec', dry_run: false,
+        ).call
         passing_check
       end
     end
@@ -244,7 +256,7 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
       expect(reload(rec.identifier).then { |now| [now.org_id, now.ownership_verified == true, result.persisted] })
         .to eq([other.objid, false, false])
     ensure
-      other&.destroy!
+      remove_moved(rec, other)
     end
 
     # The change arrives while the provider creates the virtual host, after
