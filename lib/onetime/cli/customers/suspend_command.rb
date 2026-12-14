@@ -30,6 +30,20 @@ module Onetime
     class CustomersSuspendCommand < Command
       include Customers::Shared
 
+      # bin/ots resolves simple auth mode whenever AUTHENTICATION_MODE is not
+      # exported into its shell (Onetime::AuthConfig#simple_by_default?). A
+      # suspend in that state flags the account but revokes none of the OAuth
+      # grants it gave (SetSuspension#revoke_oauth_grants is full mode only),
+      # and a repeat suspend, the documented retry for a failed revocation,
+      # prints "already suspended" and exits 0. As the destructive customer
+      # commands do (Customers::Shared#auth_mode_refusal), suspend refuses
+      # until the shell says which mode the install runs.
+      AUTH_MODE_MESSAGE =
+        'AUTHENTICATION_MODE is not set in this shell, so simple auth mode was resolved by default. ' \
+        'In that mode a suspend revokes none of the OAuth grants the account gave. Run this command ' \
+        "in the server's environment (the same AUTHENTICATION_MODE and AUTH_DATABASE_URL), or export " \
+        'AUTHENTICATION_MODE=simple if that is what this install runs, and re-run.'
+
       desc 'Suspend a customer account (trust & safety pause)'
 
       argument :identifier,
@@ -53,6 +67,9 @@ module Onetime
 
       def call(identifier:, reason: nil, yes: false, json: false, **)
         boot_application!
+
+        # Before anything is resolved: see AUTH_MODE_MESSAGE.
+        error_exit(AUTH_MODE_MESSAGE, json: json) if Onetime.auth_config.simple_by_default?
 
         customer = resolve_target(identifier, json: json)
         obscured = customer.obscure_email
