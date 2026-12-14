@@ -22,6 +22,7 @@ const i18n = createTestI18n();
 
 interface Overrides {
   domain_logo?: string | null;
+  display_domain?: string;
   domain_branding?: Record<string, unknown>;
 }
 
@@ -44,7 +45,7 @@ const mountHero = (props: HeroProps = {}, overrides: Overrides = {}): VueWrapper
             ? overrides.domain_logo
             : 'https://cdn.example/acme-logo.png',
         domains_enabled: true,
-        display_domain: 'secrets.acme.com',
+        display_domain: overrides.display_domain ?? 'secrets.acme.com',
         site_host: 'onetimesecret.com',
         canonical_domain: 'onetimesecret.com',
         domain_id: 'cd_acme',
@@ -140,6 +141,32 @@ describe('BrandedHero logo', () => {
     await nextTick();
 
     expect(wrapper.find('img').attributes('alt')).toBe('Acme Corp');
+  });
+
+  it.each([
+    { description: 'Acme Corp', domain: 'vault.example', link: '/', name: 'Acme Corp' },
+    { description: '', domain: 'vault.example', link: '/', name: 'vault.example' },
+    { description: '   ', domain: 'vault.example', link: '/', name: 'vault.example' },
+    { description: '\u00a0', domain: 'vault.example', link: '/', name: 'vault.example' },
+    { description: '   ', domain: 'vault.example', link: undefined, name: 'vault.example' },
+    { description: '   ', domain: '  ', link: '/', name: 'Secure Links' },
+  ])('names both logo variants with $name (case $#)', async ({ description, domain, link, name }) => {
+    wrapper = mountHero(
+      { title: undefined, subtitle: undefined, logoLinkTo: link },
+      {
+        display_domain: domain,
+        domain_branding: {
+          description,
+          primary_color: '#36454F',
+          logo_dark_url: 'https://cdn.example/acme-logo-dark.png',
+        },
+      }
+    );
+    await nextTick();
+
+    expect(wrapper.find('a').exists()).toBe(!!link);
+    const images = wrapper.findAll(link ? 'a img' : 'img');
+    expect(images.map((image) => image.attributes('alt'))).toEqual([name, name]);
   });
 
   it('hides the logo block entirely when no logo is configured', async () => {

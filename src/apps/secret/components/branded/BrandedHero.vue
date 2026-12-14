@@ -32,8 +32,14 @@
   }>();
 
   const identityStore = useProductIdentity();
-  const { logoUri, logoDarkSource, displayName, cornerClass, headingFontClass, fontFamilyClass } =
-    storeToRefs(identityStore);
+  const {
+    logoUri,
+    logoDarkSource,
+    productNameForHeader,
+    cornerClass,
+    headingFontClass,
+    fontFamilyClass,
+  } = storeToRefs(identityStore);
 </script>
 
 <template>
@@ -74,7 +80,7 @@
         <BrandMark
           :logo-uri="logoUri"
           :logo-dark-uri="logoDarkSource"
-          :alt="displayName"
+          :alt="productNameForHeader"
           :img-class="[cornerClass, 'mb-8 h-16 w-auto max-w-full object-contain sm:h-20']"
           data-testid="brand-logo" />
       </component>
