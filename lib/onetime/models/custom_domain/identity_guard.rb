@@ -109,9 +109,15 @@ module Onetime
       end
       private_class_method :guard_fast_writers
 
+      # Familia refresh! does not raise for a missing key (its EXISTS check
+      # reads an Integer, which is always truthy); it reads no fields and
+      # returns the names of the fields it set. The copy is marked only when
+      # it read some, so a new object refreshed against a missing key stays
+      # a new record.
       def refresh!(...)
-        result = super
-        mark_stored!
+        result      = super
+        read_fields = result.is_a?(Array) ? result.any? : exists?
+        mark_stored! if read_fields
         result
       end
 

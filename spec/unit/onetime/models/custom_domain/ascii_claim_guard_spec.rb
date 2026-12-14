@@ -349,15 +349,18 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         expect([fresh.save, fresh.exists?]).to eq([true, true])
       end
 
+      def transfer(copy, to_org)
+        Onetime::Operations::Domains::Transfer.new(domain: copy, to_org: to_org, actor: 'spec', dry_run: false).call
+      end
+
       # Organization#remove_domain refuses first (the record no longer
       # loads), before the transfer's save.
       it 'refuses Domains::Transfer of a copy of a removed record, and moves nothing', :aggregate_failures do
-        other    = Onetime::Organization.new(display_name: "Guard transfer #{suffix}").tap(&:save)
-        transfer = Onetime::Operations::Domains::Transfer.new(domain: removed_copy, to_org: other, actor: 'spec',
-                                                              dry_run: false)
+        other = Onetime::Organization.new(display_name: "Guard transfer #{suffix}").tap(&:save)
+        copy  = removed_copy
 
-        expect { transfer.call }.to raise_error(Onetime::Problem, /Custom domain not found/)
-        expect([*stored_state(records.first), other.domains.members]).to eq([false, nil, nil, false, false, []])
+        expect { transfer(copy, other) }.to raise_error(Onetime::Problem, /Custom domain not found/)
+        expect([*stored_state(copy), other.domains.members]).to eq([false, nil, nil, false, false, []])
       ensure
         other&.destroy!
       end
