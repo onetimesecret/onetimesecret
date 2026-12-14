@@ -64,6 +64,8 @@ RSpec.describe 'Admin Interface', type: :integration do
     # mint a masked CSRF token backed by this exact hash's :csrf key.
     @test_session = {
       'external_id' => user.extid,
+      # Full mode refuses a signed-in session without the Rodauth account id its login records.
+      'account_id' => 1,
       'authenticated' => true,
       # #4409: hand-seeded sessions need the surface marker the login hooks record.
       Onetime::Session::Surface::KEY => Onetime::Session::Surface::CANONICAL,

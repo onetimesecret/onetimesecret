@@ -2,6 +2,8 @@
 #
 # frozen_string_literal: true
 
+require_relative 'mount_boundary_guard'
+
 module Onetime
   module Application
     # Application Registry
@@ -53,6 +55,12 @@ module Onetime
         # 1. More specific paths first to avoid being shadowed by general ones
         # 2. Auth app (when present) mounted before core web app to take over auth endpoints
         # 3. Rack processes mounts sequentially using "first match wins"
+        #
+        # The URLMap is returned wrapped in MountBoundaryGuard. URLMap selects
+        # a mount from the raw PATH_INFO and the selected app normalizes the
+        # path again before routing, so mount order alone does not keep a path
+        # such as /auth%2flogin away from the app at /. The guard refuses a
+        # request whose normalized path selects a different mount.
         def generate_rack_url_map
           # Sort mappings by path specificity (longer/more specific paths first)
           sorted_mappings = mount_mappings.sort_by { |path, _| [-path.length, path] }.to_h
@@ -71,7 +79,7 @@ module Onetime
             instance
           end
 
-          Rack::URLMap.new(mappings)
+          MountBoundaryGuard.new(Rack::URLMap.new(mappings), mappings.keys)
         end
 
         # The mounted stack, built once and reused until its inputs change.

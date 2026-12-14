@@ -196,6 +196,8 @@ RSpec.describe Onetime::Application::AuthStrategies::SessionAuthStrategy, type: 
             'authenticated' => true,
             Onetime::Session::Surface::KEY => Onetime::Session::Surface::CANONICAL,
             'external_id' => "nonexistent_#{SecureRandom.uuid}",
+            # Full mode refuses a signed-in session without the Rodauth account id its login records.
+            'account_id' => 1,
             'email' => 'nobody@example.com',
           },
           'REMOTE_ADDR' => '127.0.0.1',
@@ -228,6 +230,8 @@ RSpec.describe Onetime::Application::AuthStrategies::SessionAuthStrategy, type: 
           'authenticated' => true,
           Onetime::Session::Surface::KEY => Onetime::Session::Surface::CANONICAL,
           'external_id' => test_customer.extid,
+          # Full mode refuses a signed-in session without the Rodauth account id its login records.
+          'account_id' => 1,
           'email' => test_customer.email,
         }
         session['authenticated_at'] = value unless value.nil?
