@@ -61,6 +61,8 @@ export type ReceiptListStore = {
 /* eslint max-lines-per-function: off */
 export const useReceiptListStore = defineStore('receiptList', () => {
   const $api = useApi();
+  let lastListRequestId = 0;
+  let listWriteCutoff = 0;
 
   // State
   const _initialized = ref(false);
@@ -86,6 +88,7 @@ export const useReceiptListStore = defineStore('receiptList', () => {
   }
 
   async function fetchList(options: FetchListOptions = {}) {
+    const requestId = ++lastListRequestId;
     // Build query params based on options
     const params: Record<string, string> = {};
     if (options.scope) params.scope = options.scope;
@@ -102,6 +105,9 @@ export const useReceiptListStore = defineStore('receiptList', () => {
       'ReceiptListResponse'
     );
 
+    // A newer validated snapshot or a reset has already superseded this read.
+    if (requestId <= listWriteCutoff) return result.ok ? result.data : null;
+
     if (!result.ok) {
       records.value = [];
       details.value = {} as ReceiptListDetails;
@@ -110,6 +116,7 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     }
 
     const validated = result.data;
+    listWriteCutoff = requestId;
     records.value = validated.records ?? [];
     details.value = (validated.details ?? {}) as ReceiptListDetails;
     count.value = validated.count ?? 0;
@@ -171,6 +178,7 @@ export const useReceiptListStore = defineStore('receiptList', () => {
    * Implementation of $reset() for setup stores since it's not automatically available.
    */
   function $reset() {
+    listWriteCutoff = lastListRequestId;
     workspaceEntryRefresh = undefined;
     records.value = null;
     details.value = null;
