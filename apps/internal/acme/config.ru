@@ -10,6 +10,12 @@
 # the main config). Caddy's on-demand TLS `permission http` endpoint
 # should point at whatever address and port this process binds to.
 #
+# The application is mapped at its own prefix, /api/internal/acme, as in
+# the main process, so the URLs are the same in both modes
+# (/api/internal/acme/ask and /api/internal/acme/events). It is not only
+# cosmetic: the universal middleware's CSRF check exempts /api/ requests
+# without a session, and at the root POST /events was refused with 403.
+#
 # Usage (always pass the bind address):
 #
 #   $ rackup apps/internal/acme/config.ru -o 127.0.0.1 -p 12020
@@ -43,4 +49,6 @@ port = OT.conf.get('features.domains.acme.port', '12020').to_s
 Onetime.app_logger.info "Starting standalone ACME endpoint; expected bind #{host}:#{port} " \
                         "(rackup apps/internal/acme/config.ru -o #{host} -p #{port})"
 
-run Internal::ACME::Application.new
+map Internal::ACME::Application.uri_prefix do
+  run Internal::ACME::Application.new
+end

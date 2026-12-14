@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+#
+# bin/acme-pebble — real certificate issuance through Caddy's on-demand TLS
+# against Pebble, with the app's permission endpoint and certificate events
+# in the loop. `bin/acme-pebble --help` says what it runs and needs.
+#
+# ADR-042: this shim finds the repository root, starts tools/acme-pebble/ and
+# passes arguments through. It holds no business logic and parses nothing;
+# the command lives in tools/acme-pebble/run.sh.
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+exec "${BASH:-bash}" "$ROOT/tools/acme-pebble/run.sh" "$@"
