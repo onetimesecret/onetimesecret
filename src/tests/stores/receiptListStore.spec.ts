@@ -133,6 +133,87 @@ describe('receiptListStore', () => {
     });
   });
 
+  describe('refreshOnWorkspaceEntry', () => {
+    let respond: ((status?: number) => void)[];
+
+    beforeEach(() => {
+      respond = [];
+      axiosMock.onGet('/api/v3/receipt/recent').reply(
+        () =>
+          new Promise((resolve) => {
+            respond.push((status = 200) => resolve([status, mockReceiptRecent]));
+          })
+      );
+    });
+
+    it.each([false, true])('shares a cold read when the first call uses force=%s', async (force) => {
+      const first = store.refreshOnWorkspaceEntry(force);
+      const second = store.refreshOnWorkspaceEntry(!force);
+      await vi.waitFor(() => expect(respond).toHaveLength(1));
+      respond[0]();
+      await Promise.all([first, second]);
+      expect(store.isLoaded).toBe(true);
+      expect(axiosMock.history.get).toHaveLength(1);
+
+      const forced = store.refreshOnWorkspaceEntry(true);
+      await vi.waitFor(() => expect(respond).toHaveLength(2));
+      await store.refreshOnWorkspaceEntry();
+      expect(axiosMock.history.get).toHaveLength(2);
+      respond[1]();
+      await forced;
+    });
+
+    it('keeps ordinary, passive and scoped requests independent', async () => {
+      const requests = [
+        store.refreshOnWorkspaceEntry(),
+        store.refreshRecords(true),
+        store.refreshRecords(true, { passive: true, silent: true }),
+        store.fetchList({ scope: 'domain', domainExtid: 'example-id' }),
+      ];
+      await vi.waitFor(() => expect(respond).toHaveLength(4));
+      expect(axiosMock.history.get.map((request) => [request.passive, request.params])).toEqual([
+        [undefined, {}],
+        [undefined, {}],
+        [true, {}],
+        [undefined, { scope: 'domain', domain_extid: 'example-id' }],
+      ]);
+      respond.forEach((resolve) => resolve());
+      await Promise.all(requests);
+    });
+
+    it('rejects both waiters and allows a retry', async () => {
+      const failed = Promise.allSettled([
+        store.refreshOnWorkspaceEntry(),
+        store.refreshOnWorkspaceEntry(true),
+      ]);
+      await vi.waitFor(() => expect(respond).toHaveLength(1));
+      respond[0](500);
+      expect((await failed).map(({ status }) => status)).toEqual(['rejected', 'rejected']);
+      expect(store.isLoaded).toBe(false);
+
+      const retried = store.refreshOnWorkspaceEntry();
+      await vi.waitFor(() => expect(respond).toHaveLength(2));
+      respond[1]();
+      await retried;
+      expect(store.isLoaded).toBe(true);
+    });
+
+    it('does not reuse a pre-reset entry read or clear its replacement', async () => {
+      const beforeReset = store.refreshOnWorkspaceEntry();
+      await vi.waitFor(() => expect(respond).toHaveLength(1));
+      store.$reset();
+
+      const afterReset = store.refreshOnWorkspaceEntry();
+      await vi.waitFor(() => expect(respond).toHaveLength(2));
+      respond[0]();
+      await beforeReset;
+      const joined = store.refreshOnWorkspaceEntry(true);
+      respond[1]();
+      await Promise.all([afterReset, joined]);
+      expect(axiosMock.history.get).toHaveLength(2);
+    });
+  });
+
   describe('loading state', () => {
     it('successfully fetches data with async operation', async () => {
       const mockResponse = {

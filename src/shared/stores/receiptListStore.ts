@@ -48,6 +48,7 @@ export type ReceiptListStore = {
   // Actions
   fetchList: (options?: FetchListOptions) => Promise<void>;
   refreshRecords: (force?: boolean, options?: FetchListOptions) => Promise<void>;
+  refreshOnWorkspaceEntry: (force?: boolean) => Promise<void>;
   updateMemo: (id: string, memo: string) => Promise<void>;
   $reset: () => void;
 } & PiniaCustomProperties;
@@ -68,6 +69,7 @@ export const useReceiptListStore = defineStore('receiptList', () => {
   const count = ref<number | null>(null);
   const currentScope = ref<FetchListOptions['scope']>(undefined);
   const scopeLabel = ref<string | null>(null);
+  let workspaceEntryRefresh: Promise<void> | undefined;
 
   // Getters
   // Whether the list has been fetched. Not "init() has run": the auto-init
@@ -129,6 +131,21 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     await fetchList(options);
   }
 
+  // The workspace layout and Recents view can mount during the same read.
+  // Share this active, unfiltered entry request between those two callers.
+  function refreshOnWorkspaceEntry(force = false): Promise<void> {
+    if (!force && isLoaded.value) return Promise.resolve();
+
+    if (!workspaceEntryRefresh) {
+      const pending = refreshRecords(force).finally(() => {
+        if (workspaceEntryRefresh === pending) workspaceEntryRefresh = undefined;
+      });
+      workspaceEntryRefresh = pending;
+    }
+
+    return workspaceEntryRefresh;
+  }
+
   async function updateMemo(id: string, memo: string) {
     const response = await $api.patch(`/api/v3/receipt/${id}`, { memo });
 
@@ -154,6 +171,7 @@ export const useReceiptListStore = defineStore('receiptList', () => {
    * Implementation of $reset() for setup stores since it's not automatically available.
    */
   function $reset() {
+    workspaceEntryRefresh = undefined;
     records.value = null;
     details.value = null;
     count.value = null;
@@ -178,6 +196,7 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     // Actions
     fetchList,
     refreshRecords,
+    refreshOnWorkspaceEntry,
     updateMemo,
     $reset,
   };

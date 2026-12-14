@@ -15,7 +15,7 @@
   defineProps<Props>();
 
   const { t } = useI18n(); // auto-import
-  const { details, recordCount, isLoading, refreshRecords, refreshInBackground, error } =
+  const { details, recordCount, isLoading, refreshOnWorkspaceEntry, refreshInBackground, error } =
     useReceiptList();
 
   const sectionId = ref(`dashboard-recent-${Math.random().toString(36).substring(2, 9)}`);
@@ -35,7 +35,7 @@
 
   // The load on arrival is navigation: an ordinary, active request.
   onMounted(() => {
-    refreshRecords();
+    refreshOnWorkspaceEntry();
     backgroundRefresh.start();
   });
 </script>
