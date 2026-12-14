@@ -93,11 +93,13 @@
   };
 
   const saveMemo = () => {
+    if (!isEditingMemo.value) return;
+    isEditingMemo.value = false;
+
     const trimmed = memoInputValue.value.trim();
     if (trimmed !== (props.record.memo || '')) {
       emit('update:memo', props.record.id, trimmed);
     }
-    isEditingMemo.value = false;
   };
 
   const cancelEditingMemo = () => {

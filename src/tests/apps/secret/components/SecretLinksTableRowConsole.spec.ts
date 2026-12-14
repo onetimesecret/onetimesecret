@@ -6,6 +6,9 @@
 // broken /secret/undefined link.
 
 import SecretLinksTableRowConsole from '@/apps/secret/components/SecretLinksTableRowConsole.vue';
+import SecretLinksTableRowLedger from '@/apps/secret/components/SecretLinksTableRowLedger.vue';
+import SecretLinksTableRowSlotMachine from '@/apps/secret/components/SecretLinksTableRowSlotMachine.vue';
+import SecretLinksTableRowTimeline from '@/apps/secret/components/SecretLinksTableRowTimeline.vue';
 import type { RecentSecretRecord } from '@/shared/composables/useRecentSecrets';
 import { createTestingPinia } from '@pinia/testing';
 import { createTestI18n } from '@tests/setup';
@@ -45,9 +48,13 @@ function createRecord(overrides: Partial<RecentSecretRecord> = {}): RecentSecret
   };
 }
 
-function mountRow(record: RecentSecretRecord) {
-  return mount(SecretLinksTableRowConsole, {
-    props: { record, index: 1, isLast: true },
+function mountRow(
+  record: RecentSecretRecord,
+  component = SecretLinksTableRowConsole,
+  onUpdateMemo?: (id: string, memo: string) => void
+) {
+  return mount(component, {
+    props: { record, index: 1, isLast: true, 'onUpdate:memo': onUpdateMemo },
     global: {
       plugins: [
         createTestI18n(),
@@ -101,5 +108,76 @@ describe('SecretLinksTableRowConsole share link (M10)', () => {
     expect(wrapper.find('a[target="_blank"]').exists()).toBe(false);
     expect(wrapper.html()).not.toContain('/secret/undefined');
     expect(wrapper.findAll('button').some((b) => b.text().includes('COPY'))).toBe(false);
+  });
+});
+
+describe.each([
+  ['Console', SecretLinksTableRowConsole],
+  ['Ledger', SecretLinksTableRowLedger],
+  ['SlotMachine', SecretLinksTableRowSlotMachine],
+  ['Timeline', SecretLinksTableRowTimeline],
+] as const)('%s row memo editor', (_name, component) => {
+  const memoButton = 'button[class~="group/memo"]';
+  const memoInput = 'input[maxlength="100"]';
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('emits once when the Enter save listener triggers blur synchronously', async () => {
+    const record = createRecord({ memo: 'existing memo' });
+    const onUpdateMemo = vi.fn<(id: string, memo: string) => void>();
+    const wrapper = mountRow(record, component, onUpdateMemo);
+    await wrapper.get(memoButton).trigger('click');
+    const input = wrapper.get<HTMLInputElement>(memoInput);
+    await input.setValue('  changed memo  ');
+
+    // Deliver blur while the Enter handler is still calling its listeners.
+    onUpdateMemo.mockImplementationOnce(() => {
+      input.element.dispatchEvent(new FocusEvent('blur'));
+    });
+    await input.trigger('keydown', { key: 'Enter' });
+
+    expect(onUpdateMemo.mock.calls).toEqual([[record.id, 'changed memo']]);
+    expect(wrapper.find(memoInput).exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('cancels with Escape, ignores unchanged text, and saves the next edit on blur', async () => {
+    const record = createRecord({ memo: 'existing memo' });
+    const wrapper = mountRow(record, component);
+    await wrapper.get(memoButton).trigger('click');
+    const canceled = wrapper.get<HTMLInputElement>(memoInput);
+    await canceled.setValue('discard this draft');
+    const finishCancel = canceled.trigger('keydown', { key: 'Escape' });
+    canceled.element.dispatchEvent(new FocusEvent('blur'));
+    await finishCancel;
+    expect(wrapper.emitted('update:memo')).toBeUndefined();
+
+    await wrapper.get(memoButton).trigger('click');
+    const unchanged = wrapper.get<HTMLInputElement>(memoInput);
+    expect(unchanged.element.value).toBe('existing memo');
+    await unchanged.setValue('  existing memo  ');
+    await unchanged.trigger('keydown', { key: 'Enter' });
+    expect(wrapper.emitted('update:memo')).toBeUndefined();
+
+    await wrapper.get(memoButton).trigger('click');
+    const edited = wrapper.get<HTMLInputElement>(memoInput);
+    await edited.setValue('  the next memo  ');
+    await edited.trigger('blur');
+
+    expect(wrapper.emitted('update:memo')).toEqual([[record.id, 'the next memo']]);
+    expect(wrapper.find(memoInput).exists()).toBe(false);
+    wrapper.unmount();
   });
 });
