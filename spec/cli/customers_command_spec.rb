@@ -61,6 +61,35 @@ RSpec.describe 'Customers Command', type: :cli do
       output = run_cli_command_quietly('customers', 'list')
       expect(output[:stdout]).to include('1 customers')
     end
+
+    # The upgrade notes send operators here to find accounts suspended before
+    # suspension revoked OAuth grants: each one is suspended once more.
+    it 'lists only the suspended accounts with --suspended' do
+      allow(customer1).to receive_messages(
+        suspended?: true, suspended_at: '1767225600', extid: 'ur_one', obscure_email: 'cu***@example.com',
+      )
+      allow(customer2).to receive(:suspended?).and_return(false)
+
+      output = run_cli_command_quietly('customers', 'list', '--suspended')
+
+      expect(output[:stdout]).to include('1 suspended')
+      expect(output[:stdout]).to include('ur_one  2026-01-01T00:00:00Z  cu***@example.com')
+      expect(output[:stdout]).not_to include('example.com 2')
+    end
+
+    it 'orders --suspended by suspension time, oldest first' do
+      allow(customer1).to receive_messages(
+        suspended?: true, suspended_at: '1767225600', extid: 'ur_one', obscure_email: 'one',
+      )
+      allow(customer2).to receive_messages(
+        suspended?: true, suspended_at: '1735689600', extid: 'ur_two', obscure_email: 'two',
+      )
+
+      stdout = run_cli_command_quietly('customers', 'list', '--suspended')[:stdout]
+
+      expect(stdout).to include('2 suspended')
+      expect(stdout.index('ur_two')).to be < stdout.index('ur_one')
+    end
   end
 
   describe 'without options' do
