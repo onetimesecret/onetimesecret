@@ -29,7 +29,7 @@
 api-docs-diff:
   extends: .ruby-job
   stage: lint
-  tags: [saas-linux-small-amd64]
+  tags: [$RUNNER_LIGHT]
   needs: []
   # The workflow sets no limit; its two jobs take about a minute together.
   # This job installs its toolchain and the node modules of two checkouts.
