@@ -517,7 +517,7 @@ describe('AdminCustomerDetail (ticket #22)', () => {
 
   // ---- Suspend / unsuspend ----------------------------------------------------
 
-  describe('suspend — typed-confirmation gate (reversible pause)', () => {
+  describe('suspend — typed-confirmation gate', () => {
     beforeEach(async () => {
       mockApi.get.mockResolvedValue({ data: detailPayload() });
       wrapper = mountView();
@@ -555,7 +555,7 @@ describe('AdminCustomerDetail (ticket #22)', () => {
         'web.admin.customers.actions.suspend.success',
         'success'
       );
-      // Stays on the page and refreshes (suspension is reversible — not purge).
+      // Stays on the page and refreshes (suspension keeps the record — not purge).
       expect(pushMock).not.toHaveBeenCalled();
     });
 

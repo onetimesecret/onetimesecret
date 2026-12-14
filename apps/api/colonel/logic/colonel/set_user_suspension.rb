@@ -9,9 +9,9 @@ module ColonelAPI
   module Logic
     module Colonel
       # Base for the colonel suspend / unsuspend endpoints — the trust & safety
-      # "pause button" (reversible, destroys no customer data; contrast
-      # PurgeUser). Suspending revokes OAuth provider grants, which
-      # unsuspending does not restore.
+      # "pause button" (destroys no customer data; contrast PurgeUser).
+      # Suspending revokes OAuth provider grants, which unsuspending does not
+      # restore.
       #
       # Thin adapter over Auth::Operations::Customers::SetSuspension (the single
       # implementation). The op performs the mutation, revokes the customer's

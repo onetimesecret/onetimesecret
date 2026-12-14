@@ -24,7 +24,7 @@ module Auth
       # attempt is the fact a reviewer needs — whether the account was already
       # in that state is the outcome, not the question.
       #
-      # ## Reversible by design (unlike purge)
+      # ## Destroys no data (unlike purge), but not fully reversible
       #
       # Suspension destroys no customer data: it flips `suspended` to 'true'
       # and stamps who/when/why, and unsuspending clears those fields. It does

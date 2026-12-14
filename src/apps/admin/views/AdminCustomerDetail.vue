@@ -57,9 +57,10 @@
    * - Guarded actions (CONTRACT 3 / D4): set-role, verify, unverify and
    *   unsuspend go through a simple confirm; PURGE, SUSPEND and IMPERSONATE
    *   require typed confirmation (retype the public id — purge asks for the
-   *   email) via {@link AdminConfirmDialog} in danger mode. Suspension is the reversible trust & safety pause (no data
-   *   destroyed — unlike purge); colonel accounts cannot be suspended. Audit
-   *   is emitted server-side; nothing here logs it.
+   *   email) via {@link AdminConfirmDialog} in danger mode. Suspension is the
+   *   trust & safety pause: no data is destroyed (unlike purge), but the OAuth
+   *   grants it revokes do not come back on unsuspend. Colonel accounts cannot
+   *   be suspended. Audit is emitted server-side; nothing here logs it.
    */
   const props = defineProps<{
     /** The customer's public id (route param), forwarded from the router. */
@@ -1217,7 +1218,8 @@
               </p>
             </div>
 
-            <!-- Suspend / unsuspend (reversible trust & safety pause).
+            <!-- Suspend / unsuspend (trust & safety pause; unsuspending does not
+                 restore the OAuth grants a suspend revoked).
                  Colonel accounts cannot be suspended (privilege guard); the
                  backend refuses too — hiding the block avoids a dead button. -->
             <div
@@ -1290,7 +1292,7 @@
             <!-- Impersonate (time-boxed, READ-ONLY support session). Amber,
                  not red: nothing is destroyed, but the operator leaves the
                  console and continues as this customer, so it is set apart
-                 from the reversible actions above. Reason is REQUIRED — it is
+                 from the actions above. Reason is REQUIRED — it is
                  what the audit entry carries — and the button stays disabled
                  (with a stated reason) for colonel, anonymous and suspended
                  targets, which the API refuses anyway. -->
