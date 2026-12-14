@@ -222,7 +222,7 @@
 </script>
 
 <template>
-  <div class="mx-auto min-w-[320px] max-w-2xl space-y-6">
+  <div class="mx-auto max-w-2xl space-y-6">
     <!--
       Alert Display. Kept below the header menus (UserMenu and ScopeSwitcher,
       z-50) and the footer language menu (z-[49]) so an open menu is not
