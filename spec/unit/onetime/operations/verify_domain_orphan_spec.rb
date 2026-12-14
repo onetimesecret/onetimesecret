@@ -245,5 +245,38 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
     ensure
       other&.destroy!
     end
+
+    # The change arrives while the provider creates the virtual host, after
+    # the record was read before that call.
+    def change_during_vhost_request
+      allow(strategy).to receive(:request_certificate) do
+        yield
+        { status: 'requested', message: 'Virtual host created', data: { 'status' => 'PENDING' } }
+      end
+    end
+
+    it 'stores nothing for a domain removed while its virtual host was being created' do
+      rec   = owned('removed-during-vhost')
+      stale = reload(rec.identifier)
+      change_during_vhost_request { reload(rec.identifier).destroy! }
+
+      result = described_class.new(domain: stale, strategy: strategy, persist: true).call
+
+      expect([*stored_state(stale), result.persisted]).to eq([false, nil, nil, false, false, false])
+    end
+
+    it 'keeps the move of a domain moved to another organization while its virtual host was being created' do
+      other = Onetime::Organization.new(display_name: "Verify other #{suffix}").tap(&:save)
+      rec   = owned('moved-during-vhost')
+      stale = reload(rec.identifier)
+      change_during_vhost_request { model.dbclient.hset(model.dbkey(rec.identifier), 'org_id', other.objid.to_json) }
+
+      result = described_class.new(domain: stale, strategy: strategy, persist: true).call
+
+      expect(reload(rec.identifier).then { |now| [now.org_id, now.ownership_verified == true, result.persisted] })
+        .to eq([other.objid, false, false])
+    ensure
+      other&.destroy!
+    end
   end
 end

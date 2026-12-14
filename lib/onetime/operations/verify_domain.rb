@@ -488,8 +488,23 @@ module Onetime
 
       # Ensure the vhost exists in the SSL provider
       #
+      # The copy was loaded before the TXT check. A domain removed in the
+      # meantime (Domains::Teardown deleted the record and its virtual host)
+      # or moved to another organization gets no new virtual host from it.
+      # The record is read again before the provider call and again before
+      # the save after it, as persist_changes does: a save of this copy would
+      # otherwise move a transferred record back to its old organization,
+      # and persist_changes would then find it stored for that organization.
+      # A removal after the last read is refused by CustomDomain::IdentityGuard.
+      #
       # @param domain [Onetime::CustomDomain]
       def ensure_vhost_exists(domain)
+        unless domain.still_stored_for_org?
+          logger.warn 'Domain removed or moved during verification; vhost not created',
+            domain: domain.display_domain
+          return
+        end
+
         result = strategy.request_certificate(domain)
 
         if %w[requested success].include?(result[:status])
@@ -500,6 +515,8 @@ module Onetime
             domain.vhost   = result[:data].to_json
             domain.updated = OT.now.to_i
             current_strategy!(domain)
+            return skip_orphaned_write(domain) unless domain.still_stored_for_org?
+
             domain.save
           end
         else
