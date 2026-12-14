@@ -20,6 +20,10 @@ RSpec.describe Onetime::Operations::FetchDomainFavicon, '#call', :datastore do
   let(:org) { Onetime::Organization.new(display_name: "Favicon removed #{suffix}").tap(&:save) }
   let(:fetcher) { instance_double(Onetime::Http::SafeFetch) }
   let(:domain) { model.create!("favicon-removed-#{suffix}.com", org.objid) }
+  # A valid 16x16 PNG header (FastImage reads :png, [16, 16]).
+  let(:png) do
+    "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x10\x00\x00\x00\x10\x08\x06\x00\x00\x00\x1f\xf3\xffa".b
+  end
 
   after do
     model.find_by_identifier(domain.identifier)&.destroy!
@@ -43,11 +47,6 @@ RSpec.describe Onetime::Operations::FetchDomainFavicon, '#call', :datastore do
 
     expect([model.dbclient.exists(domain.dbkey), model.instances.member?(domain.identifier)]).to eq([0, false])
     expect(result.not_found).to be(true)
-  end
-
-  # A valid 16x16 PNG header (FastImage reads :png, [16, 16]).
-  let(:png) do
-    "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x10\x00\x00\x00\x10\x08\x06\x00\x00\x00\x1f\xf3\xffa".b
   end
 
   # The icon is found: write_icon stores it before record_success is
