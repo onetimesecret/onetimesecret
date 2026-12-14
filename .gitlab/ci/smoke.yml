@@ -85,7 +85,7 @@
 # (tools/ci/compose-smoke.sh).
 compose-smoke:
   extends: .smoke-docker
-  tags: [saas-linux-small-amd64]
+  tags: [$RUNNER_LIGHT_DOCKER]
   timeout: 20m
   rules:
     - !reference [.rules, weekly]
@@ -131,7 +131,7 @@ full-stack-smoke:
 # a tag that is not published yet.
 app-boot-pinned:
   extends: .smoke-docker
-  tags: [saas-linux-small-amd64]
+  tags: [$RUNNER_LIGHT_DOCKER]
   timeout: 25m
   rules:
     - !reference [.rules, weekly]
@@ -143,7 +143,7 @@ app-boot-pinned:
 # exists and boots. Weekly only, for the same reason as app-boot-pinned.
 docker-run-readme:
   extends: .smoke-docker
-  tags: [saas-linux-small-amd64]
+  tags: [$RUNNER_LIGHT_DOCKER]
   timeout: 20m
   rules:
     - !reference [.rules, weekly]
@@ -230,7 +230,7 @@ clean-room:
 # bash macOS ships (GitHub: bash-32-gate).
 bash-32-gate:
   extends: .smoke-docker
-  tags: [saas-linux-small-amd64]
+  tags: [$RUNNER_LIGHT_DOCKER]
   timeout: 10m
   rules:
     - !reference [.rules, weekly]
