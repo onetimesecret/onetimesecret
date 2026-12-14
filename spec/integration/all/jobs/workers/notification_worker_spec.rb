@@ -421,6 +421,20 @@ RSpec.describe Onetime::Jobs::Workers::NotificationWorker, type: :integration do
       expect(worker.acked?).to be true
       expect(Familia.dbclient.get(claim_key)).to eq(Onetime::Jobs::Workers::BaseWorker::CLAIM_DONE)
     end
+
+    # The lease was taken over MAX_LEASE_TAKEOVERS times already: this
+    # redelivery goes to the DLQ without sending, and the count stays.
+    it 'rejects a redelivery past the takeover limit without sending it', :aggregate_failures do
+      claim_key = "job:processed:#{message_id}"
+      at_limit  = "#{Onetime::Jobs::Workers::BaseWorker::CLAIM_PROCESSING}:3"
+      Familia.dbclient.set(claim_key, at_limit, ex: 600)
+
+      worker.work_with_params(message, delivery_info_redelivered, metadata)
+
+      expect([worker.rejected?, worker.acked?]).to eq([true, false])
+      expect(operation_instance).not_to have_received(:call)
+      expect(Familia.dbclient.get(claim_key)).to eq(at_limit)
+    end
   end
 
   describe 'operation result handling' do
