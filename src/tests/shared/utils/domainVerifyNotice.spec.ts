@@ -29,6 +29,16 @@ describe('domainVerifyNotice', () => {
     });
   });
 
+  // has_ssl can be carried from an earlier probe while the current one could
+  // not confirm TLS. Ownership is what this check confirmed.
+  it('a carried certificate with an inconclusive probe reads as ownership verified', () => {
+    const domain = { verified: true, resolving: true, vhost: { has_ssl: true, ssl_inconclusive: true } };
+    expect(domainVerifyNotice({ dns_outcome: 'validated' }, domain)).toEqual({
+      messageKey: 'web.domains.verify_outcome.ownership_verified',
+      severity: 'success',
+    });
+  });
+
   it.each(['indeterminate', 'confirmation_expired'])(
     '%s reads as "could not complete the check", not as a missing record',
     (dns_outcome) => {

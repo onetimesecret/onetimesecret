@@ -9,7 +9,7 @@ import { useDomainsManager } from '@/shared/composables/useDomainsManager';
 import { domainVerifyNotice, type DomainVerifyNotice } from '@/shared/utils/domainVerifyNotice';
 import { CustomDomainProxy, type CustomDomainResponse } from '@/schemas/api/v3/responses/domains';
 import { type CustomDomain } from '@/schemas/shapes/v3/custom-domain';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 import BasicFormAlerts from '@/shared/components/forms/BasicFormAlerts.vue';
 import DetailField from '@/shared/components/ui/DetailField.vue';
@@ -58,6 +58,23 @@ const addressRecordHeading = computed(() => {
 // success; "could not tell" and "record not found" get their own alert so the
 // customer is not steered to change DNS that may be correct.
 const notice = ref<DomainVerifyNotice | null>(null);
+
+// When the stored check the notice came from. The parent keeps reading the
+// domain in the background, and Caddy or the scheduled checks can verify it
+// after a manual check failed. A newer stored check that shows the domain
+// verified supersedes the notice, so it is cleared rather than left telling
+// the customer to change DNS that now works.
+const checkedAt = (domain: CustomDomain | null | undefined): number =>
+  domain?.vhost?.last_monitored_unix?.getTime?.() ?? domain?.updated?.getTime?.() ?? 0;
+let noticeCheckedAt = 0;
+
+watch(
+  () => props.domain,
+  (domain) => {
+    if (!notice.value || !domain?.verified) return;
+    if (checkedAt(domain) > noticeCheckedAt) notice.value = null;
+  }
+);
 const success = computed(() =>
   notice.value?.severity === 'success' ? t(notice.value.messageKey) : undefined
 );
@@ -75,6 +92,7 @@ const verify = async () => {
     const result = await verifyDomain(props.domain.extid);
     if (result) {
       notice.value = domainVerifyNotice(result.details, result.record);
+      noticeCheckedAt = checkedAt(result.record);
       emit('domainVerify', result);
 
       buttonDisabledDelay.value = true;

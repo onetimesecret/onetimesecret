@@ -339,6 +339,67 @@ describe('VerifyDomainDetails', () => {
     });
   });
 
+  // The page keeps reading the stored status after a manual check. Caddy or
+  // the scheduled checks can verify the domain later; the manual result must
+  // not keep telling the customer to change DNS that now works.
+  describe('a newer stored check', () => {
+    const outcomeAlert = '[data-testid="verify-outcome-alert"]';
+    const manualCheck = new Date('2026-12-14T06:00:00Z');
+    const laterCheck = new Date('2026-12-14T06:00:10Z');
+
+    const failedCheck = async () => {
+      mockVerifyDomain.mockResolvedValueOnce({
+        record: createDomain({ verified: false, vhost: { last_monitored_unix: manualCheck } }),
+        details: { dns_outcome: 'failed', dns_indeterminate: false },
+      });
+      const wrapper = mountComponent();
+      await wrapper.find('[data-testid="verify-domain-details-button"]').trigger('click');
+      await flushPromises();
+      expect(wrapper.find(outcomeAlert).exists()).toBe(true);
+      return wrapper;
+    };
+
+    it('clears the alert once a later check shows the domain verified', async () => {
+      const wrapper = await failedCheck();
+
+      await wrapper.setProps({
+        domain: createDomain({
+          verified: true,
+          resolving: true,
+          vhost: { last_monitored_unix: laterCheck, has_ssl: true, status: 'ACTIVE_SSL' },
+        }),
+      } as never);
+
+      expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+    });
+
+    it('keeps the alert while later checks still find the domain unverified', async () => {
+      const wrapper = await failedCheck();
+
+      await wrapper.setProps({
+        domain: createDomain({ verified: false, vhost: { last_monitored_unix: laterCheck } }),
+      } as never);
+
+      expect(wrapper.find(outcomeAlert).text()).toBe('web.domains.verify_outcome.record_not_found');
+    });
+
+    it('keeps the alert for the refetch of the same check', async () => {
+      mockVerifyDomain.mockResolvedValueOnce({
+        record: createDomain({ verified: true, vhost: { last_monitored_unix: manualCheck } }),
+        details: { dns_outcome: 'override_held', dns_indeterminate: false },
+      });
+      const wrapper = mountComponent();
+      await wrapper.find('[data-testid="verify-domain-details-button"]').trigger('click');
+      await flushPromises();
+
+      await wrapper.setProps({
+        domain: createDomain({ verified: true, vhost: { last_monitored_unix: manualCheck } }),
+      } as never);
+
+      expect(wrapper.find(outcomeAlert).text()).toBe('web.domains.verify_outcome.record_not_found');
+    });
+  });
+
   describe('accessibility', () => {
     it('the verify action is a real button with a text label', () => {
       const button = mountComponent().find('[data-testid="verify-domain-details-button"]');

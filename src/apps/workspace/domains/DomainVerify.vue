@@ -10,6 +10,7 @@
   import VerifyDomainDetails from '@/apps/workspace/components/domains/VerifyDomainDetails.vue';
   import { useDomainsManager } from '@/shared/composables/useDomainsManager';
   import { useDomain } from '@/shared/composables/useDomain';
+  import { useDomainContext } from '@/shared/composables/useDomainContext';
   import { useDomainDnsRecord } from '@/shared/composables/useDomainDnsRecord';
   import { useDomainStatus } from '@/shared/composables/useDomainStatus';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
@@ -39,6 +40,8 @@
 
   // Keep useDomainsManager for verifyDomain (used by triggerVerification)
   const { verifyDomain } = useDomainsManager();
+  // The link-domain picker's snapshot; see useDomainContext.refreshDomains.
+  const { refreshDomains } = useDomainContext();
 
   const handleBack = () => {
     router.push(`/org/${props.orgid}/domains/${props.extid}`);
@@ -122,8 +125,16 @@
     checksOwnership.value && !usesApproximatedProxy.value &&
     (!isActive.value || isStale.value || domain.value.vhost?.has_ssl !== true)
   );
+  // A background read that sees ownership change (the scheduler verified the
+  // domain, or a later check demoted it) changes whether the domain is served.
+  // Re-read the picker snapshot as the manual verify path does, so the
+  // link-domain picker offers the domain without another refresh.
   const { pause, resume } = useTimeoutPoll(async () => {
-    await refreshDomain();
+    const wasVerified = domain.value?.verified === true;
+    const landed = await refreshDomain();
+    if (landed && (domain.value?.verified === true) !== wasVerified) {
+      await refreshDomains();
+    }
   }, 10_000, { immediate: false });
   watch(shouldPollStatus, (shouldPoll) => {
     if (shouldPoll) resume();

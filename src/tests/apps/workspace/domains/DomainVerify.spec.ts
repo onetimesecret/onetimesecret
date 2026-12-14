@@ -97,6 +97,15 @@ vi.mock('@/shared/composables/useDomainsManager', () => ({
   }),
 }));
 
+// The link-domain picker snapshot (useDomainContext.refreshDomains)
+const mockRefreshDomains = vi.fn();
+
+vi.mock('@/shared/composables/useDomainContext', () => ({
+  useDomainContext: () => ({
+    refreshDomains: mockRefreshDomains,
+  }),
+}));
+
 // Mock bootstrapStore with feature flags
 const mockCust = ref({
   feature_flags: {
@@ -362,6 +371,57 @@ describe('DomainVerify', () => {
       expect(mockVerifyDomain).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(20_000);
       expect(mockRefresh).toHaveBeenCalledTimes(1);
+      wrapper.unmount();
+    });
+
+    it('refreshes the link-domain picker when a background read sees ownership verified', async () => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      const wrapper = await mountComponent();
+      mockRefreshDomains.mockClear();
+      mockRefresh.mockImplementationOnce(async () => {
+        mockDomain.value = createMockDomain({
+          verified: true,
+          resolving: true,
+          vhost: { last_monitored_unix: 1704067201, status: 'PENDING_SSL' },
+        });
+        return true;
+      });
+
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(mockRefreshDomains).toHaveBeenCalledTimes(1);
+      expect(mockVerifyDomain).not.toHaveBeenCalled();
+      wrapper.unmount();
+    });
+
+    it('leaves the picker alone when ownership did not change', async () => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      const wrapper = await mountComponent();
+      mockRefreshDomains.mockClear();
+      mockRefresh.mockImplementationOnce(async () => {
+        mockDomain.value = createMockDomain({
+          vhost: { last_monitored_unix: 1704067201, status: 'DNS_INCORRECT' },
+        });
+        return true;
+      });
+
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(mockRefresh).toHaveBeenCalledTimes(1);
+      expect(mockRefreshDomains).not.toHaveBeenCalled();
+      wrapper.unmount();
+    });
+
+    it('leaves the picker alone when the background read did not land', async () => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      const wrapper = await mountComponent();
+      mockRefreshDomains.mockClear();
+      mockRefresh.mockResolvedValueOnce(undefined);
+
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(mockRefresh).toHaveBeenCalledTimes(1);
+      expect(mockRefreshDomains).not.toHaveBeenCalled();
       wrapper.unmount();
     });
 
