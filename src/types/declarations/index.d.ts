@@ -13,6 +13,8 @@ declare module 'vue-router' {
     requiresAuth?: boolean;
     layout?: Component;
     layoutProps?: LayoutProps | ImprovedLayoutProps;
+    /** Recompute custom-domain layout overrides on every navigation. */
+    customDomainLayout?: (hasDomainLogo: boolean) => LayoutProps;
 
     // TODO: Do a find for this key and replace with data loading approach
     initialData?: AxiosResponse<unknown>;

@@ -55,30 +55,20 @@ const withValidatedReceiptKey = {
     if (!isReceiptCapabilityEnabled()) {
       return { name: 'NotFound' };
     }
-
-    // Configure layout for custom domains
-    const bootstrapStore = useBootstrapStore();
-    const domainStrategy = bootstrapStore.domain_strategy as string;
-
-    if (domainStrategy === 'custom') {
-      // Only show masthead if the custom domain has its own logo;
-      // otherwise hide it to avoid displaying the canonical OTS logo.
-      const hasDomainLogo = !!bootstrapStore.domain_logo;
-      to.meta.layoutProps = {
-        ...to.meta.layoutProps,
-        displayMasthead: hasDomainLogo,
-        displayNavigation: false,
-        displayFooterLinks: false,
-        displayVersion: true,
-        displayPoweredBy: true,
-        displayToggles: true,
-      };
-    }
   },
   props: (route: RouteLocationNormalized) => ({
     receiptIdentifier: route.params.receiptIdentifier as string,
   }),
 } as const;
+
+// Receipt and burn use the tenant's own logo and keep the attribution
+// even when the tenant has no logo.
+const customReceiptLayout = (hasDomainLogo: boolean) => ({
+  displayMasthead: hasDomainLogo,
+  displayPoweredBy: true,
+  displayVersion: true,
+  displayToggles: true,
+});
 
 /**
  * Routes for viewing and managing receipts:
@@ -102,6 +92,7 @@ const routes: Array<RouteRecordRaw> = [
         displayVersion: true,
         displayToggles: true,
       },
+      customDomainLayout: customReceiptLayout,
       scopesAvailable: SCOPE_PRESETS.lockBoth,
     },
   },
@@ -126,6 +117,7 @@ const routes: Array<RouteRecordRaw> = [
         displayVersion: true,
         displayPoweredBy: true,
       },
+      customDomainLayout: customReceiptLayout,
       scopesAvailable: SCOPE_PRESETS.hideBoth,
     },
   },
