@@ -131,8 +131,8 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     await fetchList(options);
   }
 
-  // The workspace layout and Recents view can mount during the same read.
-  // Share this active, unfiltered entry request between those two callers.
+  // The workspace layout and receipt views can mount during the same read.
+  // Share their active, unfiltered entry request while it is pending.
   function refreshOnWorkspaceEntry(force = false): Promise<void> {
     if (!force && isLoaded.value) return Promise.resolve();
 
