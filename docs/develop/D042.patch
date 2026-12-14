@@ -1,0 +1,256 @@
+diff --git a/src/router/navigationAttempts.ts b/src/router/navigationAttempts.ts
+index d028b8c6e0..28cc82baf9 100644
+--- a/src/router/navigationAttempts.ts
++++ b/src/router/navigationAttempts.ts
+@@ -1,9 +1,15 @@
+-import type { Router } from 'vue-router';
++import type { RouteLocation, RouteLocationNormalized, Router } from 'vue-router';
+ 
+-const attempts = new WeakMap<Router, number>();
++interface NavigationState {
++  sequence: number;
++  pending: WeakSet<RouteLocation> | null;
++}
++const attempts = new WeakMap<Router, NavigationState>();
+ 
+-export function navigationAttempt(router: Router): number {
+-  return attempts.get(router) ?? 0;
++/** An action started during a navigation cannot own a later redirect. */
++export function navigationAttempt(router: Router): number | null {
++  const state = attempts.get(router);
++  return state?.pending ? null : state?.sequence ?? 0;
+ }
+ 
+ /**
+@@ -11,7 +17,19 @@ export function navigationAttempt(router: Router): number {
+  * A redirect from an earlier action must yield even if that change is cancelled.
+  */
+ export function watchNavigationAttempts(router: Router): void {
+-  router.beforeEach(() => {
+-    attempts.set(router, navigationAttempt(router) + 1);
++  if (attempts.has(router)) return;
++  const state: NavigationState = { sequence: 0, pending: null };
++  attempts.set(router, state);
++
++  router.beforeEach(to => {
++    state.sequence++;
++    // A redirect back to the current location can finish without another
++    // beforeEach. Match the original attempt without retaining its URL.
++    state.pending = new WeakSet([to.redirectedFrom ?? to]);
+   });
++  const settle = (to: RouteLocationNormalized) => {
++    if (state.pending?.has(to.redirectedFrom ?? to)) state.pending = null;
++  };
++  router.afterEach(settle);
++  router.onError((_error, to) => settle(to));
+ }
+diff --git a/src/shared/composables/useReceipt.ts b/src/shared/composables/useReceipt.ts
+index 54d1c3196a..abbcdc093c 100644
+--- a/src/shared/composables/useReceipt.ts
++++ b/src/shared/composables/useReceipt.ts
+@@ -75,7 +75,7 @@ export function useReceipt(receiptIdentifier: string, options?: ReceiptOptions)
+       const result = await store.burn(receiptIdentifier, passphrase.value);
+       // While a guard is pending, keep the terminal receipt for a cancelled
+       // navigation without overriding the user's destination.
+-      if (result === undefined || attempt !== navigationAttempt(router)) return;
++      if (result === undefined || attempt === null || attempt !== navigationAttempt(router)) return;
+ 
+       await router.push({
+         name: 'Receipt link',
+diff --git a/src/tests/components/ReceiptBurnNavigation.spec.ts b/src/tests/components/ReceiptBurnNavigation.spec.ts
+index d2c1e5e25a..1f74c8fab8 100644
+--- a/src/tests/components/ReceiptBurnNavigation.spec.ts
++++ b/src/tests/components/ReceiptBurnNavigation.spec.ts
+@@ -1,8 +1,8 @@
+ // All requests use the test adapter. Exercise the actual forms and memory router.
+ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
+-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+ import { defineComponent, h, type Component } from 'vue';
+-import { createMemoryHistory, createRouter, RouterView, useRoute } from 'vue-router';
++import { createMemoryHistory, createRouter, RouterView, useRoute, type Router } from 'vue-router';
+ 
+ import receiptRoutes from '@/apps/secret/routes/receipt';
+ import { watchNavigationAttempts } from '@/router/navigationAttempts';
+@@ -41,6 +41,34 @@ const burned = {
+   details: mockBurnedReceiptDetailsRaw,
+ };
+ 
++async function delayNavigation(router: Router, path: string) {
++  let decide!: (decision: boolean | string) => void;
++  const remove = router.beforeEach(to => to.fullPath === path
++    ? new Promise<boolean | string>(resolve => { decide = resolve; })
++    : true);
++  const navigation = router.push(path);
++  await flushPromises();
++  remove();
++  expect(decide).toBeTypeOf('function');
++  return async (decision: boolean | string) => {
++    decide(decision);
++    await navigation;
++    await flushPromises();
++  };
++}
++
++it('installs the navigation observers only once per router', () => {
++  const router = createRouter({ history: createMemoryHistory(), routes: receiptRoutes });
++  const before = vi.spyOn(router, 'beforeEach');
++  const after = vi.spyOn(router, 'afterEach');
++  const error = vi.spyOn(router, 'onError');
++  watchNavigationAttempts(router);
++  watchNavigationAttempts(router);
++  expect(before).toHaveBeenCalledOnce();
++  expect(after).toHaveBeenCalledOnce();
++  expect(error).toHaveBeenCalledOnce();
++});
++
+ describe.each(['/receipt/first', '/receipt/first/burn'])('burn submitted on %s', path => {
+   let setup: Awaited<ReturnType<typeof setupTestPinia>>;
+ 
+@@ -53,7 +81,9 @@ describe.each(['/receipt/first', '/receipt/first/burn'])('burn submitted on %s',
+     setup.axiosMock?.reset();
+   });
+ 
+-  async function submit(guard?: { to: string; check: () => Promise<boolean>; tryBeforeSubmit?: boolean }) {
++  type Guard = { to: string; check: () => Promise<boolean | string>; tryBeforeSubmit?: boolean };
++
++  async function open(guard?: Guard) {
+     const mock = setup.axiosMock;
+     if (!mock) throw new Error('Missing mock adapter');
+     let finish!: (reply: [number, unknown]) => void;
+@@ -72,6 +102,7 @@ describe.each(['/receipt/first', '/receipt/first/burn'])('burn submitted on %s',
+     await router.push(path);
+     await router.isReady();
+     const page = mount(Shell, {
++      attachTo: document.body,
+       global: {
+         plugins: [setup.pinia, createTestI18n(), router],
+         provide: { api: setup.api },
+@@ -90,23 +121,112 @@ describe.each(['/receipt/first', '/receipt/first/burn'])('burn submitted on %s',
+       },
+     });
+     await flushPromises();
+-    if (guard?.tryBeforeSubmit) {
+-      await router.push(guard.to);
+-      expect(router.currentRoute.value.fullPath).toBe(path);
+-    }
+-    if (path.endsWith('/burn')) {
+-      await page.get('form').trigger('submit');
+-      expect(page.find('form').exists()).toBe(false);
+-    } else {
+-      await page.get('[data-testid="burn-secret-btn"]').trigger('click');
+-      await page.get('[data-testid="burn-confirm-btn"]').trigger('click');
+-      expect(page.get('[data-testid="burn-confirm-btn"]').attributes('disabled')).toBeDefined();
+-    }
+-    await flushPromises();
+-    expect(mock.history.post.map(req => req.url)).toEqual([endpoint('first') + '/burn']);
+-    return { router, page, store: useReceiptStore(), finish };
++    return { router, page, store: useReceiptStore(), finish, mock };
+   }
+ 
++  async function confirm({ page, mock }: Awaited<ReturnType<typeof open>>) {
++    // Use the mounted, enabled buttons. Native click also submits the
++    // dedicated form, so this cannot pass by invoking a hidden handler.
++    if (!path.endsWith('/burn')) {
++      page.get<HTMLButtonElement>('[data-testid="burn-secret-btn"]').element.click();
++      await flushPromises();
++    }
++    const button = page.get<HTMLButtonElement>('form button[type="submit"]');
++    expect(button.isVisible()).toBe(true);
++    expect(button.element.isConnected).toBe(true);
++    expect(button.element.disabled).toBe(false);
++    button.element.click();
++    await flushPromises();
++    if (path.endsWith('/burn')) expect(page.find('form').exists()).toBe(false);
++    else expect(button.element.disabled).toBe(true);
++    expect(mock.history.post.map(req => req.url)).toEqual([endpoint('first') + '/burn']);
++  }
++
++  async function submit(guard?: Guard) {
++    const context = await open(guard);
++    if (guard?.tryBeforeSubmit) {
++      await context.router.push(guard.to);
++      expect(context.router.currentRoute.value.fullPath).toBe(path);
++    }
++    await confirm(context);
++    return context;
++  }
++
++  it.each([
++    { to: '/away', decision: true, destination: '/away' },
++    { to: '/away', decision: false, destination: path },
++    { to: path.replace('first', 'second'), decision: true, destination: path.replace('first', 'second') },
++    { to: '/away', decision: '/receipt/second', destination: '/receipt/second' },
++  ])('preserves an earlier navigation to $to with decision $decision', async ({ to, decision, destination }) => {
++    const context = await open();
++    const { router, page, store, finish, mock } = context;
++    const settle = await delayNavigation(router, to);
++    expect(router.currentRoute.value.fullPath).toBe(path);
++    await confirm(context);
++    finish([200, burned]);
++    await flushPromises();
++    expect.soft(router.currentRoute.value.fullPath).toBe(path);
++    expect.soft(store.record?.is_burned).toBe(true);
++    expect.soft(page.find('form').exists()).toBe(false);
++
++    await settle(decision);
++    expect.soft(router.currentRoute.value.fullPath).toBe(destination);
++    expect.soft(mock.history.get.filter(req => req.url === endpoint('first'))).toHaveLength(1);
++    if (destination === path) expect(store.record?.is_burned).toBe(true);
++    else if (destination === '/away') expect(store.record).toBeNull();
++    else expect(store.record?.identifier).toBe('second');
++  });
++
++  it.each([true, false])('preserves the earlier decision %s made before the reply', async allowed => {
++    const context = await open();
++    const settle = await delayNavigation(context.router, '/away');
++    await confirm(context);
++    await settle(allowed);
++    context.finish([200, burned]);
++    await flushPromises();
++    expect(context.router.currentRoute.value.fullPath).toBe(allowed ? '/away' : path);
++    expect(context.mock.history.get).toHaveLength(1);
++    if (allowed) expect(context.store.record).toBeNull();
++    else expect(context.store.record?.is_burned).toBe(true);
++  });
++
++  it.each(['rejection', 'redirect'])('allows ordinary submission after a guard %s', async mode => {
++    const context = await open({
++      to: '/away',
++      check: async () => {
++        if (mode === 'rejection') throw new Error('synthetic guard failure');
++        return path;
++      },
++    });
++    const { router, finish } = context;
++    const observeError = vi.fn();
++    router.onError(observeError);
++    if (mode === 'rejection') {
++      await expect(router.push('/away')).rejects.toThrow('synthetic guard failure');
++      expect(observeError).toHaveBeenCalledOnce();
++    } else {
++      await router.push('/away');
++    }
++    expect(router.currentRoute.value.fullPath).toBe(path);
++    await confirm(context);
++    finish([200, burned]);
++    await flushPromises();
++    expect(router.currentRoute.value.fullPath).toMatch(/^\/receipt\/first\?ts=\d+$/);
++  });
++
++  it('ignores a superseded guard settling while a newer navigation is pending', async () => {
++    const context = await open();
++    const { router, finish } = context;
++    const earlier = await delayNavigation(router, '/away?old');
++    const newer = await delayNavigation(router, '/away');
++    await earlier(false);
++    await confirm(context);
++    finish([200, burned]);
++    await flushPromises();
++    await newer(true);
++    expect(router.currentRoute.value.fullPath).toBe('/away');
++  });
++
+   it.each([200, 503])('ignores a late HTTP %i after opening another receipt', async status => {
+     const logs = captureAppLogs();
+     const { router, page, store, finish } = await submit();

@@ -1,0 +1,89 @@
+diff --git a/src/apps/session/views/Login.vue b/src/apps/session/views/Login.vue
+index 0e59805225..0afa77186c 100644
+--- a/src/apps/session/views/Login.vue
++++ b/src/apps/session/views/Login.vue
+@@ -111,15 +111,22 @@ const authNoticeMessages: Record<string, string> = {
+ // <router-view> by $route.fullPath and forces a fresh component instance on any
+ // route change (query-only changes included), so a router.replace() dropping the
+ // param would REMOUNT this view and discard the banner we just set — the same
+-// fullPath-remount trap the verifiedNotice handling above sidesteps. replaceState
+-// updates only the URL bar, leaving Vue Router's route (and this instance)
+-// intact, so the banner survives while a refresh no longer re-shows it.
++// fullPath-remount trap the verifiedNotice handling above sidesteps. Keep the
++// current component mounted and update the browser entry in place.
+ const stripConsumedQueryParam = (name: string) => {
+   if (typeof window === 'undefined') return;
+   const url = new URL(window.location.href);
+   if (!url.searchParams.has(name)) return;
+   url.searchParams.delete(name);
+-  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
++  // Vue Router uses state.current when it saves the previous entry on push.
++  // Clean its base-relative path separately so Back cannot revive the banner.
++  let state = window.history.state;
++  if (typeof state?.current === 'string' && state.current.startsWith('/')) {
++    const current = new URL(state.current, url.origin);
++    current.searchParams.delete(name);
++    state = { ...state, current: `${current.pathname}${current.search}${current.hash}` };
++  }
++  window.history.replaceState(state, '', `${url.pathname}${url.search}${url.hash}`);
+ };
+ 
+ onMounted(() => {
+diff --git a/src/tests/apps/session/views/Login.spec.ts b/src/tests/apps/session/views/Login.spec.ts
+index 7eba4853aa..39e2fbbfea 100644
+--- a/src/tests/apps/session/views/Login.spec.ts
++++ b/src/tests/apps/session/views/Login.spec.ts
+@@ -31,7 +31,7 @@ import { flushPromises, mount, VueWrapper } from '@vue/test-utils';
+ import { afterEach, describe, expect, it, vi } from 'vitest';
+ import { useRealRouter } from '@/tests/utils/routerSetup';
+ import { nextTick } from 'vue';
+-import { createMemoryHistory, createRouter, Router } from 'vue-router';
++import { createMemoryHistory, createRouter, createWebHistory, Router } from 'vue-router';
+ 
+ // Mounts with a real router; see useRealRouter.
+ useRealRouter();
+@@ -111,10 +111,11 @@ describe('Login.vue auth_error handling', () => {
+   const createWrapper = async (
+     query: Record<string, string> = {},
+     initialState: Record<string, unknown> = {},
+-    historyState: Record<string, unknown> | null = null
++    historyState: Record<string, unknown> | null = null,
++    history = createMemoryHistory()
+   ) => {
+     router = createRouter({
+-      history: createMemoryHistory(),
++      history,
+       routes: [
+         { path: '/signin', name: 'signin', component: Login },
+         { path: '/signup', name: 'signup', component: { template: '<div />' } },
+@@ -159,6 +160,30 @@ describe('Login.vue auth_error handling', () => {
+     mockIsPasswordSignInOffered.mockReturnValue(true);
+   });
+ 
++  it.each([
++    ['auth_error', 'sso_failed'],
++    ['auth_notice', 'link_verification_sent'],
++  ])('keeps a consumed %s out of the sign-in entry on Back', async (key, value) => {
++    const history = createWebHistory();
++    try {
++      wrapper = await createWrapper({ [key]: value, keep: 'yes' }, {}, null, history);
++      await flushPromises();
++      expect(window.location.search).toBe('?keep=yes');
++      await router.push('/signup');
++      const popped = new Promise<void>((resolve) => {
++        window.addEventListener('popstate', () => resolve(), { once: true });
++      });
++      router.back();
++      await popped;
++      await flushPromises();
++      expect(window.location.pathname).toBe('/signin');
++      expect(window.location.search).toBe('?keep=yes');
++      expect(router.currentRoute.value.query).toEqual({ keep: 'yes' });
++    } finally {
++      history.destroy();
++    }
++  });
++
+   describe('error code handling', () => {
+     it('displays SSO error when auth_error=sso_failed', async () => {
+       wrapper = await createWrapper({ auth_error: 'sso_failed' });

@@ -1,0 +1,313 @@
+diff --git a/locales/content/en/secret-manage.json b/locales/content/en/secret-manage.json
+index d82505160a..2a2c773da9 100644
+--- a/locales/content/en/secret-manage.json
++++ b/locales/content/en/secret-manage.json
+@@ -127,6 +127,10 @@
+     "text": "Secret content copied to clipboard",
+     "content_hash": "decf849f"
+   },
++  "web.secrets.copy_content_manually": {
++    "text": "Could not copy. Select and copy the text manually.",
++    "content_hash": "59adfd54"
++  },
+   "web.secrets.secret_content": {
+     "text": "Secret content",
+     "content_hash": "a0c96d15"
+diff --git a/src/apps/secret/components/branded/SecretDisplayCase.vue b/src/apps/secret/components/branded/SecretDisplayCase.vue
+index 548427541b..65b9031723 100644
+--- a/src/apps/secret/components/branded/SecretDisplayCase.vue
++++ b/src/apps/secret/components/branded/SecretDisplayCase.vue
+@@ -6,7 +6,7 @@
+   import { SecretDisplayType } from '@/schemas/contracts/secret';
+   import { brandSettingsSchema } from '@/schemas/shapes/v3/custom-domain';
+   import type { Secret, SecretDetails } from '@/schemas/shapes/v3/secret';
+-  import { useClipboard } from '@/shared/composables/useClipboard';
++  import { useSecretCopy } from '@/apps/secret/composables/useSecretCopy';
+   import { useProductIdentity } from '@/shared/stores/identityStore';
+   import { computed } from 'vue';
+   import { useI18n } from 'vue-i18n';
+@@ -49,25 +49,7 @@
+       props.submissionStatus?.status === 'success',
+   }));
+ 
+-  const { isCopied, copyToClipboard } = useClipboard();
+-
+-  const copySecretContent = async () => {
+-    if (props.record?.secret_value === undefined) {
+-      return;
+-    }
+-
+-    await copyToClipboard(props.record?.secret_value);
+-
+-    // Announce copy success to screen readers
+-    const announcement = document.createElement('div');
+-    announcement.setAttribute('role', 'status');
+-    announcement.setAttribute('aria-live', 'polite');
+-    announcement.textContent = t('web.secrets.secret_content_copied_to_clipboard');
+-    document.body.appendChild(announcement);
+-    setTimeout(() => announcement.remove(), 1000);
+-  };
+-
+-  const isCopiedText = computed(() => isCopied ? t('web.STATUS.copied') : t('web.LABELS.copy_to_clipboard') );
++  const { isCopied, copyButtonText, copyFailed, copyStatus, copySecretContent } = useSecretCopy();
+ </script>
+ 
+ <template>
+@@ -155,15 +137,14 @@
+ 
+     <template #action-button>
+       <button
+-        @click="copySecretContent"
+-        :title="isCopiedText"
++        @click="copySecretContent(record?.secret_value)"
++        :title="copyButtonText"
+         class="inline-flex items-center justify-center rounded-md bg-brand-500 px-4 py-2.5 text-sm font-medium shadow-sm transition-colors duration-150 ease-in-out hover:bg-brand-600 hover:shadow focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+         :class="[
+           fontFamilyClass,
+           cornerClass,
+           productIdentity.buttonTextLight ? 'text-white' : 'text-gray-900',
+         ]"
+-        aria-live="polite"
+         :aria-label="isCopied ? t('web.COMMON.secret_copied_to_clipboard') : t('web.COMMON.copy_secret_to_clipboard')"
+         :aria-pressed="isCopied">
+         <svg
+@@ -194,8 +175,14 @@
+             stroke-width="2"
+             d="M5 13l4 4L19 7" />
+         </svg>
+-        <span>{{ isCopied ? t('web.STATUS.copied') : t('web.LABELS.copy_to_clipboard') }}</span>
++        <span>{{ copyButtonText }}</span>
+       </button>
++      <p
++        role="status"
++        aria-live="polite"
++        :class="copyFailed ? 'mt-2 text-sm text-red-700 dark:text-red-300' : 'sr-only'">
++        {{ copyStatus }}
++      </p>
+     </template>
+   </BaseSecretDisplay>
+ </template>
+diff --git a/src/apps/secret/components/canonical/SecretDisplayCase.vue b/src/apps/secret/components/canonical/SecretDisplayCase.vue
+index cb3f1abb78..c922ca25d6 100644
+--- a/src/apps/secret/components/canonical/SecretDisplayCase.vue
++++ b/src/apps/secret/components/canonical/SecretDisplayCase.vue
+@@ -6,7 +6,7 @@
+   import SecretDisplayHelpContent from '@/apps/secret/components/SecretDisplayHelpContent.vue';
+   import SecretMarkdownContent from '@/apps/secret/components/SecretMarkdownContent.vue';
+   import { SecretDisplayType } from '@/schemas/contracts/secret';
+-  import { useClipboard } from '@/shared/composables/useClipboard';
++  import { useSecretCopy } from '@/apps/secret/composables/useSecretCopy';
+   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
+   import type { Secret, SecretDetails } from '@/schemas/shapes/v3/secret';
+   import { computed } from 'vue';
+@@ -48,28 +48,7 @@
+       props.submissionStatus?.status === 'success',
+   }));
+ 
+-  const { isCopied, copyToClipboard } = useClipboard();
+-
+-  // Use different translation keys for copy button text based on state
+-  const copyButtonText = computed(() =>
+-    isCopied.value ? t('web.STATUS.copied') : t('web.LABELS.copy_to_clipboard')
+-  );
+-
+-  const copySecretContent = async () => {
+-    if (props.record?.secret_value === undefined) {
+-      return;
+-    }
+-
+-    await copyToClipboard(props.record?.secret_value);
+-
+-    // Announce copy success to screen readers
+-    const announcement = document.createElement('div');
+-    announcement.setAttribute('role', 'status');
+-    announcement.setAttribute('aria-live', 'polite');
+-    announcement.textContent = t('web.secrets.secret_content_copied_to_clipboard');
+-    document.body.appendChild(announcement);
+-    setTimeout(() => announcement.remove(), 1000);
+-  };
++  const { isCopied, copyButtonText, copyFailed, copyStatus, copySecretContent } = useSecretCopy();
+ </script>
+ 
+ <template>
+@@ -196,7 +175,7 @@
+       <div class="mt-4">
+         <!-- prettier-ignore-attribute class -->
+         <button
+-          @click="copySecretContent"
++          @click="copySecretContent(record?.secret_value)"
+           :title="copyButtonText"
+           class="inline-flex items-center justify-center rounded-md
+             bg-brand-500 px-4 py-2.5 text-sm font-medium
+@@ -243,6 +222,12 @@
+           </svg>
+           <span>{{ copyButtonText }}</span>
+         </button>
++        <p
++          role="status"
++          aria-live="polite"
++          :class="copyFailed ? 'mt-2 text-sm text-red-700 dark:text-red-300' : 'sr-only'">
++          {{ copyStatus }}
++        </p>
+ 
+         <!-- Navigation -->
+         <div
+diff --git a/src/apps/secret/composables/useSecretCopy.ts b/src/apps/secret/composables/useSecretCopy.ts
+new file mode 100644
+index 0000000000..13d4be0354
+--- /dev/null
++++ b/src/apps/secret/composables/useSecretCopy.ts
+@@ -0,0 +1,34 @@
++import { useClipboard } from '@/shared/composables/useClipboard';
++import { computed, ref } from 'vue';
++import { useI18n } from 'vue-i18n';
++
++/** Keep the visible button and the recipient's live region in sync. */
++export function useSecretCopy() {
++  const { t } = useI18n();
++  const { isCopied, copyToClipboard } = useClipboard();
++  const copyFailed = ref(false);
++  let writing = false;
++
++  const copyButtonText = computed(() =>
++    isCopied.value ? t('web.STATUS.copied') : t('web.LABELS.copy_to_clipboard')
++  );
++  const copyStatus = computed(() => {
++    if (copyFailed.value) return t('web.secrets.copy_content_manually');
++    return isCopied.value ? t('web.secrets.secret_content_copied_to_clipboard') : '';
++  });
++
++  async function copySecretContent(value?: string) {
++    if (value === undefined || writing) return;
++    writing = true;
++    // A second attempt can begin before the first success indicator expires.
++    isCopied.value = false;
++    copyFailed.value = false;
++    try {
++      copyFailed.value = !(await copyToClipboard(value));
++    } finally {
++      writing = false;
++    }
++  }
++
++  return { isCopied, copyButtonText, copyFailed, copyStatus, copySecretContent };
++}
+diff --git a/src/tests/components/RecipientCopyStatus.spec.ts b/src/tests/components/RecipientCopyStatus.spec.ts
+new file mode 100644
+index 0000000000..a3a7fd3327
+--- /dev/null
++++ b/src/tests/components/RecipientCopyStatus.spec.ts
+@@ -0,0 +1,113 @@
++// Both recipient screens use the real clipboard helper against synthetic writes.
++import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++import Branded from '@/apps/secret/components/branded/SecretDisplayCase.vue';
++import Canonical from '@/apps/secret/components/canonical/SecretDisplayCase.vue';
++import { mockSecretRecord } from '@tests/fixtures/receipt.fixture';
++import { createTestI18n, setupTestPinia } from '@tests/setup';
++import { captureConsole } from '@tests/utils/appLogs';
++
++enableAutoUnmount(afterEach);
++
++const value = 'Synthetic selection';
++const copied = 'web.secrets.secret_content_copied_to_clipboard';
++const failed = 'web.secrets.copy_content_manually';
++const writeText = vi.fn<(text: string) => Promise<void>>();
++let setup: Awaited<ReturnType<typeof setupTestPinia>>;
++
++beforeEach(async () => {
++  writeText.mockReset().mockResolvedValue(undefined);
++  vi.stubGlobal('navigator', { clipboard: { writeText } });
++  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Unexpected fetch')));
++  setup = await setupTestPinia({ mountApp: false, mockAxios: true });
++  setup.axiosMock?.onAny().reply(503, {});
++});
++
++afterEach(() => {
++  // The old handlers appended temporary status nodes outside their components.
++  document.querySelectorAll('body > [role="status"]').forEach(node => node.remove());
++  expect(setup.axiosMock?.history.get).toHaveLength(0);
++  expect(setup.axiosMock?.history.post).toHaveLength(0);
++  expect(globalThis.fetch).not.toHaveBeenCalled();
++  setup.axiosMock?.reset();
++  vi.unstubAllGlobals();
++});
++
++function messages() {
++  return Array.from(document.querySelectorAll('[role="status"]'), el => el.textContent?.trim());
++}
++
++describe.each(['canonical', 'branded'])('%s recipient copy status', layout => {
++  function display() {
++    const props = { record: { ...mockSecretRecord, secret_value: value }, details: null };
++    const global = {
++      plugins: [setup.pinia, createTestI18n()],
++      provide: { api: setup.api },
++      stubs: { NeedHelpModal: true, OIcon: true, RouterLink: true },
++    };
++    const page = layout === 'branded'
++      ? mount(Branded, { props: { ...props, domainId: 'synthetic' }, global, attachTo: document.body })
++      : mount(Canonical, { props, global, attachTo: document.body });
++    const button = page.get('button[title][aria-pressed]');
++    const click = async () => {
++      await button.trigger('click');
++      await flushPromises();
++    };
++    return { page, button, click };
++  }
++
++  it('shows the copy action before the first write', () => {
++    const { button } = display();
++    expect(button.attributes('title')).toBe('web.LABELS.copy_to_clipboard');
++    expect(button.attributes('aria-pressed')).toBe('false');
++    expect(messages()).not.toContain(copied);
++  });
++
++  it('announces a successful write and clears that state on a denied retry', async () => {
++    const errors = captureConsole('error');
++    const { button, click } = display();
++    await click();
++    expect(writeText).toHaveBeenCalledExactlyOnceWith(value);
++    expect(messages()).toContain(copied);
++    expect(button.attributes('title')).toBe('web.STATUS.copied');
++    expect(button.attributes('aria-pressed')).toBe('true');
++    writeText.mockRejectedValueOnce(new Error('Denied'));
++    await click();
++    expect(errors).toHaveBeenCalledOnce();
++    expect(messages()).not.toContain(copied);
++    expect(messages()).toContain(failed);
++    expect(button.attributes('title')).toBe('web.LABELS.copy_to_clipboard');
++    expect(button.attributes('aria-pressed')).toBe('false');
++  });
++
++  it.each(['denied', 'unavailable'])('offers manual copy when %s', async mode => {
++    const errors = captureConsole('error');
++    if (mode === 'unavailable') vi.stubGlobal('navigator', {});
++    else writeText.mockRejectedValueOnce(new Error('Denied'));
++    const { page, button, click } = display();
++    await click();
++    expect(errors).toHaveBeenCalledOnce();
++    expect(writeText).toHaveBeenCalledTimes(mode === 'denied' ? 1 : 0);
++    expect(messages()).not.toContain(copied);
++    expect(messages()).toContain(failed);
++    expect(page.get('[role="status"]').classes()).not.toContain('sr-only');
++    expect(button.attributes('aria-pressed')).toBe('false');
++    if (mode === 'denied') {
++      await click();
++      expect(messages()).not.toContain(failed);
++      expect(messages()).toContain(copied);
++    }
++  });
++
++  it('does not announce a late success after leaving the page', async () => {
++    let finish!: () => void;
++    writeText.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
++    const { page, click } = display();
++    await click();
++    expect(messages()).not.toContain(copied);
++    page.unmount();
++    finish();
++    await flushPromises();
++    expect(messages()).not.toContain(copied);
++  });
++});

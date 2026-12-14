@@ -1,0 +1,92 @@
+diff --git a/src/schemas/api/v3/requests/generate-secret.ts b/src/schemas/api/v3/requests/generate-secret.ts
+index e24976c5a3..ec4a3c7f4a 100644
+--- a/src/schemas/api/v3/requests/generate-secret.ts
++++ b/src/schemas/api/v3/requests/generate-secret.ts
+@@ -3,8 +3,7 @@
+ // Request schema for V3::Logic::Secrets::GenerateSecret
+ // POST /secret/generate
+ //
+-// V3 inherits V2's nesting — params nested under a "secret" key:
+-//   @payload = params['secret'] || {}
++// V3 inherits V2's nesting. Omitting "secret" selects the server defaults.
+ // See: apps/api/v2/logic/secrets/base_secret_action.rb#process_params
+ // V3::Logic::Secrets::GenerateSecret < V2::Logic::Secrets::GenerateSecret
+ 
+@@ -12,9 +11,12 @@ import { z } from 'zod';
+ 
+ import { generatePayloadSchema } from './content/generate';
+ 
+-export const generateSecretRequestSchema = z.object({
+-  /** Transport wrapper — inherited from V2 BaseSecretAction */
+-  secret: generatePayloadSchema,
+-});
++export const generateSecretRequestSchema = z.union([
++  z.object({ secret: generatePayloadSchema }),
++  // Keep the field optional in generated types. A bare empty object can
++  // become Record<string, never> and hide an absent secret from readers.
++  // Strict parsing rejects misplaced top-level options like { length: 24 }.
++  z.strictObject({ secret: generatePayloadSchema.optional() }),
++]);
+ 
+ export type GenerateSecretRequest = z.infer<typeof generateSecretRequestSchema>;
+diff --git a/src/tests/schemas/api/v3-openapi-producer.spec.ts b/src/tests/schemas/api/v3-openapi-producer.spec.ts
+index 9dff3e895b..8d33418bae 100644
+--- a/src/tests/schemas/api/v3-openapi-producer.spec.ts
++++ b/src/tests/schemas/api/v3-openapi-producer.spec.ts
+@@ -59,12 +59,25 @@ describe('actual OpenAPI generator, without generated output writes', () => {
+       ).resolves.toBeDefined();
+     });
+ 
++    for (const prefix of ['', '/guest']) {
++      const base = `/api/${version}${prefix}/secret`;
++      it(`${base} accepts defaults and keeps generation options nested`, () => {
++        const generate = request(version, `${base}/generate`);
++        const conceal = request(version, `${base}/conceal`);
++        expect(validatePayload(generate, {})).toBe(true);
++        expect(validatePayload(generate, { secret: { ttl: 3600 } })).toBe(true);
++        expect(validatePayload(generate, { secret: { length: 24 } })).toBe(true);
++        expect(validatePayload(generate, { secret: {}, extra: true })).toBe(true);
++        expect(validatePayload(generate, { length: 24 })).toBe(false);
++        expect(validatePayload(generate, { secret: null })).toBe(false);
++        expect(validatePayload(generate, { secret: [] })).toBe(false);
++        expect(validatePayload(generate, { secret: false })).toBe(false);
++        expect(validatePayload(conceal, { secret: { secret: 'example' } })).toBe(true);
++        expect(validatePayload(conceal, {})).toBe(false);
++      });
++    }
++
+     it(`${version}: shared request corrections and query filters are documented`, () => {
+-      for (const name of ['conceal', 'generate']) {
+-        const schema = request(version, `/api/${version}/secret/${name}`).properties.secret;
+-        expect(schema.required ?? []).not.toContain('kind');
+-        expect(schema.required ?? []).not.toContain('share_domain');
+-      }
+       const reveal = request(version, `/api/${version}/secret/{identifier}/reveal`);
+       const burn = request(version, `/api/${version}/receipt/{identifier}/burn`);
+       for (const schema of [reveal, burn]) {
+diff --git a/src/tests/schemas/api/v3-operation-requests.spec.ts b/src/tests/schemas/api/v3-operation-requests.spec.ts
+index 8a04615555..88af83100e 100644
+--- a/src/tests/schemas/api/v3-operation-requests.spec.ts
++++ b/src/tests/schemas/api/v3-operation-requests.spec.ts
+@@ -1,6 +1,6 @@
+ import * as incoming from '@/schemas/api/incoming/requests/incoming-secret';
+ import * as requests from '@/schemas/api/v3/requests';
+-import { describe, expect, it } from 'vitest';
++import { describe, expect, expectTypeOf, it } from 'vitest';
+ import { z } from 'zod';
+ 
+ describe('V3 operation requests reflect producer parsing', () => {
+@@ -49,6 +49,13 @@ describe('V3 operation requests reflect producer parsing', () => {
+       requests.concealSecretRequestSchema.parse({ secret: { secret: 'synthetic value' } })
+     ).toEqual({ secret: { secret: 'synthetic value' } });
+     expect(requests.generateSecretRequestSchema.parse({ secret: {} })).toEqual({ secret: {} });
++    const defaults = requests.generateSecretRequestSchema.parse({});
++    expect(defaults).toEqual({});
++    expectTypeOf(defaults.secret).toBeNullable();
++    expect(requests.generateSecretRequestSchema.parse({ secret: {}, extra: true })).toEqual({
++      secret: {},
++    });
++    expect(requests.generateSecretRequestSchema.safeParse({ length: 24 }).success).toBe(false);
+     for (const schema of [
+       requests.concealSecretRequestSchema,
+       requests.generateSecretRequestSchema,

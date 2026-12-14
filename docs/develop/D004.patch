@@ -1,0 +1,210 @@
+diff --git a/apps/api/domains/spec/integration/simple/domain_sender_config_spec.rb b/apps/api/domains/spec/integration/simple/domain_sender_config_spec.rb
+index 5cdc685833..cc5e398727 100644
+--- a/apps/api/domains/spec/integration/simple/domain_sender_config_spec.rb
++++ b/apps/api/domains/spec/integration/simple/domain_sender_config_spec.rb
+@@ -541,6 +541,47 @@ RSpec.describe 'Domain Sender Config API', type: :integration do
+         expect(record).to have_key('dns_records')
+         expect(record).to have_key('provider_dns_data')
+       end
++
++      def read_dns_results(records, checks)
++        existing_config.dns_records.value       = records
++        existing_config.dns_check_results.value = checks
++        json_get api_path(test_custom_domain.extid)
++        json_body.fetch('record').fetch('dns_records')
++      end
++
++      it 'keeps MX and SPF check results separate on the same SES mail host' do
++        host   = 'mail.example.com'
++        mx     = { 'type' => 'MX', 'name' => host, 'value' => 'feedback.example.com' }
++        spf    = { 'type' => 'TXT', 'name' => host, 'value' => 'v=spf1 ~all' }
++        checks = [
++          mx.merge('dns_exists' => true, 'value_matches' => true),
++          spf.merge('dns_exists' => false, 'value_matches' => false),
++        ]
++        rows   = read_dns_results([mx, spf], checks)
++        expect(rows.map { |r| r.values_at('type', 'status', 'dns_exists', 'value_matches') })
++          .to eq([['MX', 'verified', true, true], ['TXT', 'failed', false, false]])
++      end
++
++      it 'exposes only known DNS failure codes on the affected records' do
++        records = %w[timeout duplicate unexpected].map do |host|
++          { 'type' => 'TXT', 'name' => "#{host}.example.com", 'value' => 'v=spf1 ~all' }
++        end
++        errors  = ['timeout', 'ambiguous_record_set', 'internal resolver detail']
++        checks  = records.zip(errors).map do |record, error|
++          record.merge('error' => error, 'dns_exists' => error == 'ambiguous_record_set', 'value_matches' => false)
++        end
++        rows    = read_dns_results(records, checks)
++        expect(rows.map { |r| r['error'] }).to eq(['timeout', 'ambiguous_record_set', nil])
++      end
++
++      it 'does not reuse a check for an advisory record or a changed expected value' do
++        record = { 'type' => 'TXT', 'name' => 'mail.example.com', 'value' => 'v=spf1 ~all' }
++        check  = record.merge('value_matches' => false, 'error' => 'timeout')
++        inputs = [record, record.merge('optional' => true), record.merge('value' => 'v=spf1 -all')]
++        rows   = read_dns_results(inputs, [check])
++        expect(rows.map { |r| r.values_at('status', 'error') })
++          .to eq([%w[failed timeout], ['pending', nil], ['pending', nil]])
++      end
+     end
+ 
+     context 'when sender config does not exist' do
+diff --git a/lib/onetime/models/custom_domain/mailer_config.rb b/lib/onetime/models/custom_domain/mailer_config.rb
+index 08294b1772..b4315bd26e 100644
+--- a/lib/onetime/models/custom_domain/mailer_config.rb
++++ b/lib/onetime/models/custom_domain/mailer_config.rb
+@@ -43,6 +43,9 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
+   # See lib/onetime/mail/mailer.rb for provider implementations.
+   PROVIDER_TYPES = (%w[smtp] + (Onetime::Mail::ProviderRegistry.providers - %w[smtp])).freeze
+ 
++  # Other check errors can contain raw resolver exception messages.
++  PUBLIC_DNS_ERRORS = %w[timeout ambiguous_record_set].freeze
++
+   prefix :custom_domain__mailer_config
+ 
+   feature :encrypted_fields
+@@ -383,19 +386,24 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
+     domain_provider_status = provider_data['status']
+     current_status         = verification_status || 'pending'
+ 
+-    data.map do |record|
+-      name  = record['name']
+-      check = dns_checks.find { |c| c['name'] == name }
++    # SES provisions an MX and an SPF TXT record at the same name.
++    # Match the facts to the exact input the worker checked.
++    checks_by_record = dns_checks.to_h do |fact|
++      [fact.values_at('name', 'type', 'value'), fact]
++    end
+ 
++    data.map do |record|
++      name        = record['name']
+       is_optional = [true, 'true'].include?(record['optional'])
++      check       = checks_by_record[[name, record['type'].to_s.upcase, record['value'].to_s]] unless is_optional
+ 
+       # Per-record status from DNS check facts when available;
+       # fall back to overall status only when no check data exists yet.
+       # Optional records are never DNS-checked, so they stay 'pending'.
+-      per_record_status = if is_optional
+-                            'pending'
+-                          elsif check
++      per_record_status = if check
+                             check['value_matches'] ? 'verified' : 'failed'
++                          elsif is_optional || dns_checks.any?
++                            'pending'
+                           else
+                             current_status
+                           end
+@@ -406,10 +414,11 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
+         'value' => record['value'],
+         'status' => per_record_status,
+       }
+-      result['optional'] = true if [true, 'true'].include?(record['optional'])
++      result['optional'] = true if is_optional
+       if check
+         result['dns_exists']    = check['dns_exists']
+         result['value_matches'] = check['value_matches']
++        result['error']         = check['error'] if !check['value_matches'] && PUBLIC_DNS_ERRORS.include?(check['error'])
+       end
+ 
+       apply_provider_verification(result, name, provider_records, domain_provider_status)
+diff --git a/locales/content/en/workspace-domains.json b/locales/content/en/workspace-domains.json
+index 259195b333..1301a70e8d 100644
+--- a/locales/content/en/workspace-domains.json
++++ b/locales/content/en/workspace-domains.json
+@@ -1015,6 +1015,14 @@
+     "text": "Provider",
+     "content_hash": "472590ae"
+   },
++  "web.domains.email.dns_error_timeout": {
++    "text": "The DNS lookup timed out. Try checking again in a few minutes.",
++    "content_hash": "a29b3f9b"
++  },
++  "web.domains.email.dns_error_ambiguous": {
++    "text": "Multiple records match this policy. Check this hostname for duplicate SPF or DMARC records.",
++    "content_hash": "4720c1a2"
++  },
+   "web.domains.email.dns_optional_label": {
+     "text": "Recommended",
+     "content_hash": "d70604e8"
+diff --git a/src/apps/workspace/components/domains/DomainEmailDnsRecords.vue b/src/apps/workspace/components/domains/DomainEmailDnsRecords.vue
+index d0cf99be22..f323a319a9 100644
+--- a/src/apps/workspace/components/domains/DomainEmailDnsRecords.vue
++++ b/src/apps/workspace/components/domains/DomainEmailDnsRecords.vue
+@@ -226,6 +226,19 @@ const formatDate = (date: Date): string => new Intl.DateTimeFormat(undefined, {
+           </div>
+         </div>
+ 
++        <p
++          v-if="record.status === 'failed' && record.error === 'timeout'"
++          class="mt-2 text-sm text-rose-700 dark:text-rose-300"
++          data-testid="dns-record-error">
++          {{ t('web.domains.email.dns_error_timeout') }}
++        </p>
++        <p
++          v-else-if="record.status === 'failed' && record.error === 'ambiguous_record_set'"
++          class="mt-2 text-sm text-rose-700 dark:text-rose-300"
++          data-testid="dns-record-error">
++          {{ t('web.domains.email.dns_error_ambiguous') }}
++        </p>
++
+         <!-- Name field -->
+         <div class="mt-3">
+           <div class="flex items-start justify-between gap-2">
+diff --git a/src/schemas/contracts/email-config.ts b/src/schemas/contracts/email-config.ts
+index 34296c97d5..3f1a2d29d7 100644
+--- a/src/schemas/contracts/email-config.ts
++++ b/src/schemas/contracts/email-config.ts
+@@ -121,6 +121,9 @@ export const emailDnsRecordSchema = z.object({
+   /** Whether the DNS record value matches the provisioned value. Null if not yet checked. */
+   value_matches: z.boolean().nullable().optional(),
+ 
++  /** Per-record DNS diagnostic. Only known codes have display text. */
++  error: z.string().nullish(),
++
+   /**
+    * Whether the provider (e.g. Lettermint) has verified this specific
+    * record. Absent if no provider data yet.
+diff --git a/src/tests/apps/workspace/components/domains/DomainEmailDnsRecords.spec.ts b/src/tests/apps/workspace/components/domains/DomainEmailDnsRecords.spec.ts
+index 2b7748c5b1..c20d43341f 100644
+--- a/src/tests/apps/workspace/components/domains/DomainEmailDnsRecords.spec.ts
++++ b/src/tests/apps/workspace/components/domains/DomainEmailDnsRecords.spec.ts
+@@ -13,6 +13,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+ import { createTestingPinia } from '@pinia/testing';
+ import { createTestI18n } from '@tests/setup';
+ import DomainEmailDnsRecords from '@/apps/workspace/components/domains/DomainEmailDnsRecords.vue';
++import { emailDnsRecordSchema } from '@/schemas/contracts/email-config';
+ import type { EmailDnsRecord, EmailValidationStatus } from '@/schemas/contracts/email-config';
+ 
+ // ─────────────────────────────────────────────────────────────────────────────
+@@ -152,6 +153,30 @@ describe('DomainEmailDnsRecords', () => {
+   // ─────────────────────────────────────────────────────────────────────────
+ 
+   describe('Per-record dual indicators (DNS + Resolving)', () => {
++    it('shows each known DNS failure only on the matching card', () => {
++      const base = { type: 'TXT', value: 'v=spf1 ~all', status: 'failed' };
++      const dnsRecords = [
++        { name: 'first.example.com', error: 'timeout' },
++        { name: 'second.example.com', error: 'ambiguous_record_set' },
++        { name: 'third.example.com', error: 'internal resolver detail' },
++        { name: 'fourth.example.com', error: null },
++        { name: 'fifth.example.com' },
++      ].map((row) => emailDnsRecordSchema.parse({ ...base, ...row }));
++
++      wrapper = mountComponent({ dnsRecords, validationStatus: 'failed' });
++
++      const cards = wrapper.findAll('[data-testid="dns-record-card"]');
++      const messages = cards.map((card) => card.find('[data-testid="dns-record-error"]'));
++      expect(messages.map((message) => message.exists() ? message.text() : null)).toEqual([
++        'web.domains.email.dns_error_timeout',
++        'web.domains.email.dns_error_ambiguous',
++        null,
++        null,
++        null,
++      ]);
++      expect(wrapper.text()).not.toContain('internal resolver detail');
++    });
++
+     it('shows DNS and Resolving labels in each card', () => {
+       wrapper = mountComponent();
+ 

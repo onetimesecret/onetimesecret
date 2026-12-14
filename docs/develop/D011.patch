@@ -1,0 +1,81 @@
+diff --git a/src/apps/session/views/MfaChallenge.vue b/src/apps/session/views/MfaChallenge.vue
+index aef0e9b337..edff652907 100644
+--- a/src/apps/session/views/MfaChallenge.vue
++++ b/src/apps/session/views/MfaChallenge.vue
+@@ -59,7 +59,7 @@
+    */
+   const initialMode = ref<ChallengeMode>('otp');
+   const mfaStatus = ref<MfaStatus | null>(null);
+-  const otpInputRef = ref<HTMLInputElement | null>(null);
++  const otpInputRef = ref<InstanceType<typeof OtpCodeInput> | null>(null);
+ 
+   // Per-factor flags. The additive status fields are optional (older backends
+   // omit them) — undefined is treated as false everywhere.
+@@ -203,10 +203,7 @@
+       // Clear input on error
+       loggingService.debug('[MfaChallenge] OTP failed, clearing input');
+       otpCode.value = '';
+-      if (otpInputRef.value) {
+-        otpInputRef.value.value = '';
+-        otpInputRef.value.focus();
+-      }
++      otpInputRef.value?.clear();
+     }
+   };
+ 
+diff --git a/src/tests/apps/session/views/MfaChallenge.spec.ts b/src/tests/apps/session/views/MfaChallenge.spec.ts
+index dcc494bb91..98e750244f 100644
+--- a/src/tests/apps/session/views/MfaChallenge.spec.ts
++++ b/src/tests/apps/session/views/MfaChallenge.spec.ts
+@@ -53,16 +53,6 @@ vi.mock('@/apps/session/components/AuthView.vue', () => ({
+   }),
+ }));
+ 
+-// OtpCodeInput: six-input widget, irrelevant here — expose the complete emit.
+-vi.mock('@/apps/session/components/OtpCodeInput.vue', () => ({
+-  default: defineComponent({
+-    name: 'OtpCodeInput',
+-    props: ['disabled', 'ariaDescribedby'],
+-    emits: ['complete'],
+-    template: '<input data-testid="otp-input-stub" />',
+-  }),
+-}));
+-
+ // Mock useMfa composable
+ const mockMfaState = {
+   isLoading: ref(false),
+@@ -176,8 +166,9 @@ describe('MfaChallenge', () => {
+     }
+   });
+ 
+-  const mountChallenge = async () => {
++  const mountChallenge = async (attachTo?: HTMLElement) => {
+     const w = mount(MfaChallenge, {
++      attachTo,
+       global: {
+         plugins: [
+           i18n,
+@@ -774,4 +765,23 @@ describe('MfaChallenge', () => {
+       expect(routerPushMock).toHaveBeenCalledWith('/');
+     });
+   });
++
++  it('clears all six digits after rejection and waits for a complete replacement', async () => {
++    mockMfaState.verifyOtp.mockResolvedValue(false);
++    wrapper = await mountChallenge(document.body);
++    const digits = byTestId(wrapper, 'otp-code-group').findAll('input');
++    expect(digits).toHaveLength(6);
++    for (const [index, input] of digits.entries()) {
++      await input.setValue(String(index + 1));
++    }
++    await flushPromises();
++    expect(mockMfaState.verifyOtp).toHaveBeenCalledOnce();
++    expect(mockMfaState.verifyOtp).toHaveBeenCalledWith('123456');
++    expect.soft(digits.map((digit) => digit.element.value)).toEqual(Array(6).fill(''));
++    expect.soft(document.activeElement).toBe(digits[0].element);
++    await digits[0].setValue('7');
++    await flushPromises();
++    expect.soft(mockMfaState.verifyOtp).toHaveBeenCalledOnce();
++    expect(routerPushMock).not.toHaveBeenCalled();
++  });
+ });

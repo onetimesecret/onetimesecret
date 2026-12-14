@@ -1,0 +1,104 @@
+diff --git a/src/apps/secret/reveal/ShowReceipt.vue b/src/apps/secret/reveal/ShowReceipt.vue
+index 4bafd1e3c9..26ed8c2a06 100644
+--- a/src/apps/secret/reveal/ShowReceipt.vue
++++ b/src/apps/secret/reveal/ShowReceipt.vue
+@@ -125,7 +125,7 @@
+         {{ t('web.COMMON.back') }}
+       </button>
+ 
+-      <ReceiptSkeleton v-if="isLoading || (!started && !record)" />
++      <ReceiptSkeleton v-if="!started || isLoading" />
+ 
+       <div v-else-if="isUnavailable">
+         <UnknownReceipt />
+diff --git a/src/tests/components/ShowReceiptCapabilities.spec.ts b/src/tests/components/ShowReceiptCapabilities.spec.ts
+index 1122e324b9..0a0df094b8 100644
+--- a/src/tests/components/ShowReceiptCapabilities.spec.ts
++++ b/src/tests/components/ShowReceiptCapabilities.spec.ts
+@@ -3,7 +3,7 @@
+ import { enableAutoUnmount, mount } from '@vue/test-utils';
+ import { createTestingPinia } from '@pinia/testing';
+ import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
+-import { ref } from 'vue';
++import { nextTick, ref } from 'vue';
+ import ShowReceipt from '@/apps/secret/reveal/ShowReceipt.vue';
+ import BurnButtonForm from '@/apps/secret/components/receipt/BurnButtonForm.vue';
+ import { hasUnrecoverableContent } from '@/utils/unrecoverableContent';
+@@ -113,23 +113,27 @@ describe('ShowReceipt - burn capability gating', () => {
+     vi.clearAllMocks();
+   });
+ 
+-  it('hides the Burn action when ui.capabilities.burn is false', () => {
++  it('hides the Burn action when ui.capabilities.burn is false', async () => {
+     const wrapper = mountReceipt(false);
++    await nextTick();
+     expect(wrapper.findComponent(BurnButtonForm).exists()).toBe(false);
+   });
+ 
+-  it('shows the Burn action when ui.capabilities.burn is true', () => {
++  it('shows the Burn action when ui.capabilities.burn is true', async () => {
+     const wrapper = mountReceipt(true);
++    await nextTick();
+     expect(wrapper.findComponent(BurnButtonForm).exists()).toBe(true);
+   });
+ 
+-  it('shows the Burn action when the capability flag is unset (default enabled)', () => {
++  it('shows the Burn action when the capability flag is unset (default enabled)', async () => {
+     const wrapper = mountReceipt(undefined);
++    await nextTick();
+     expect(wrapper.findComponent(BurnButtonForm).exists()).toBe(true);
+   });
+ 
+-  it('keeps the Burn action hidden for an unavailable receipt regardless of capability', () => {
++  it('keeps the Burn action hidden for an unavailable receipt regardless of capability', async () => {
+     const wrapper = mountReceipt(true, burnedRecord());
++    await nextTick();
+     expect(wrapper.findComponent(BurnButtonForm).exists()).toBe(false);
+   });
+ });
+diff --git a/src/tests/components/ShowReceiptResponses.spec.ts b/src/tests/components/ShowReceiptResponses.spec.ts
+index daee8ddd90..28148d0c7e 100644
+--- a/src/tests/components/ShowReceiptResponses.spec.ts
++++ b/src/tests/components/ShowReceiptResponses.spec.ts
+@@ -48,19 +48,39 @@ describe('ShowReceipt fetch outcomes', () => {
+     });
+   }
+ 
+-  async function renderReceipt() {
+-    const wrapper = shallowMount(ShowReceipt, {
++  function mountReceipt() {
++    return shallowMount(ShowReceipt, {
+       props: { receiptIdentifier: key },
+       global: {
+         plugins: [setup.pinia, createTestI18n()],
+         provide: { api: setup.api },
+       },
+     });
++  }
++
++  async function renderReceipt() {
++    const wrapper = mountReceipt();
+     await flushPromises();
+     expect(setup.axiosMock?.history.get.map(request => request.url)).toEqual([url]);
+     return wrapper;
+   }
+ 
++  it('does not insert an earlier receipt before the new GET starts', async () => {
++    const store = useReceiptStore();
++    store.record = { ...mockReceiptRecord, identifier: 'earlier', key: 'earlier' };
++    store.details = { ...mockReceiptDetails, show_secret: true, secret_value: 'previous' };
++    setup.axiosMock?.onGet(url).reply(200, good);
++
++    const wrapper = mountReceipt();
++    // Synchronous by design. The previous card is gone after the next flush.
++    expect(wrapper.find(card).exists()).toBe(false);
++    expect(wrapper.find('textarea').exists()).toBe(false);
++    await flushPromises();
++    expect(wrapper.find(card).exists()).toBe(true);
++    expect(wrapper.get('textarea').element.value).toBe(mockReceiptDetailsRaw.secret_value);
++    expect(setup.axiosMock?.history.get).toHaveLength(1);
++  });
++
+   it('shows a valid receipt', async () => {
+     setup.axiosMock?.onGet(url).reply(200, good);
+     const wrapper = await renderReceipt();

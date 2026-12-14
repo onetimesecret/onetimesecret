@@ -1,0 +1,100 @@
+diff --git a/src/apps/secret/components/branded/BrandedHero.vue b/src/apps/secret/components/branded/BrandedHero.vue
+index 006ffcab9f..d58beace7d 100644
+--- a/src/apps/secret/components/branded/BrandedHero.vue
++++ b/src/apps/secret/components/branded/BrandedHero.vue
+@@ -25,2 +25,3 @@
+   import { storeToRefs } from 'pinia';
++  import { useI18n } from 'vue-i18n';
+   import { RouterLink } from 'vue-router';
+@@ -33,2 +34,3 @@
+ 
++  const { t } = useI18n();
+   const identityStore = useProductIdentity();
+@@ -42,14 +44,6 @@
+     class="text-center">
+-    <!-- Logo via BrandMark: renders the light/dark pair and owns 404 handling,
+-         so a broken or absent logo leaves the branded page text-only with no
+-         generic placeholder (empty fallback slot). The tenant's dark variant
+-         (logoDarkSource → BrandSettings.logo_dark_url) swaps in under the
+-         site's class-based dark mode, matching MastHead.
+-
+-         The logo→heading gap (mb-8) rides on the image itself (via imgClass),
+-         not this wrapper: the wrapper is gated on logoUri (non-null), which
+-         stays true when the asset 404s, so putting the margin here would leave
+-         a phantom 2rem gap above the heading once BrandMark falls back to its
+-         empty slot. On the image, the spacing collapses with the image — the
+-         same reason IncomingForm carries its spacing in imgClass. -->
++    <!-- BrandMark handles the light/dark pair and retries when the URL changes.
++         Keep a linked logo usable on error with visible text in the same link.
++         An unlinked logo can simply disappear. The image owns its margin so
++         neither case leaves a gap where the image used to be. -->
+     <!--
+@@ -78,3 +72,11 @@
+           :img-class="[cornerClass, 'mb-8 h-16 w-auto max-w-full object-contain sm:h-20']"
+-          data-testid="brand-logo" />
++          data-testid="brand-logo">
++          <template #fallback>
++            <span
++              v-if="logoLinkTo"
++              class="text-sm text-gray-700 underline dark:text-gray-200">
++              {{ logoLinkTo === '/' ? t('web.layout.return_home') : t('web.receipt.open_link') }}
++            </span>
++          </template>
++        </BrandMark>
+       </component>
+diff --git a/src/tests/apps/secret/components/branded/BrandedHero.spec.ts b/src/tests/apps/secret/components/branded/BrandedHero.spec.ts
+index d38092b3ec..32f54abd9b 100644
+--- a/src/tests/apps/secret/components/branded/BrandedHero.spec.ts
++++ b/src/tests/apps/secret/components/branded/BrandedHero.spec.ts
+@@ -19,2 +19,3 @@ import { nextTick } from 'vue';
+ import BrandedHero from '@/apps/secret/components/branded/BrandedHero.vue';
++import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
+ 
+@@ -187,2 +188,40 @@ describe('BrandedHero logo', () => {
+ 
++  it.each([
++    ['/', 'web.layout.return_home'],
++    ['/team', 'web.receipt.open_link'],
++  ])('keeps the link to %s named after a failed load and retries a new URL', async (to, label) => {
++    wrapper = mountHero({ logoLinkTo: to, title: undefined, subtitle: undefined });
++    const link = wrapper.get('a').element;
++
++    await wrapper.get('img').trigger('error');
++    expect(wrapper.find('img').exists()).toBe(false);
++    expect(wrapper.get('a').element).toBe(link);
++    expect(wrapper.get('a').text()).toBe(label);
++
++    useBootstrapStore().$patch({ domain_logo: '/replacement.svg' });
++    await nextTick();
++    expect(wrapper.get('a img').attributes('src')).toBe('/replacement.svg');
++    expect(wrapper.get('a').text()).toBe('');
++  });
++
++  it('keeps a usable light logo linked after a dark error and labels a later light error', async () => {
++    wrapper = mountHero(
++      { logoLinkTo: '/' },
++      {
++        domain_branding: {
++          description: 'Acme Corp',
++          primary_color: '#36454F',
++          logo_dark_url: 'https://cdn.example/acme-logo-dark.png',
++        },
++      }
++    );
++    await wrapper.get('[data-testid="logo-dark"]').trigger('error');
++    expect(wrapper.get('a img').attributes('alt')).toBe('Acme Corp');
++    expect(wrapper.get('a').text()).toBe('');
++
++    await wrapper.get('img').trigger('error');
++    expect(wrapper.get('a').text()).toBe('web.layout.return_home');
++    expect(wrapper.get('h1').text()).toBe('Send a secret');
++  });
++
+   it('renders a bare img when logoLinkTo is absent', async () => {
+@@ -193,2 +232,6 @@ describe('BrandedHero logo', () => {
+     expect(wrapper.find('a').exists()).toBe(false);
++
++    await wrapper.get('img').trigger('error');
++    expect(wrapper.find('a').exists()).toBe(false);
++    expect(wrapper.text()).not.toContain('web.layout.return_home');
+   });

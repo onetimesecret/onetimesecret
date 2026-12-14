@@ -1,0 +1,41 @@
+diff --git a/src/schemas/api/v3/requests/generate-secret.ts b/src/schemas/api/v3/requests/generate-secret.ts
+index 1aeeefff3d..d1378467e2 100644
+--- a/src/schemas/api/v3/requests/generate-secret.ts
++++ b/src/schemas/api/v3/requests/generate-secret.ts
+@@ -12,7 +12,8 @@ import { z } from 'zod';
+ import { generatePayloadSchema } from './content/generate';
+ 
+ export const generateSecretRequestSchema = z.union([
+-  z.object({ secret: generatePayloadSchema }),
++  // BaseSecretAction also selects defaults when the wrapper is JSON null.
++  z.object({ secret: generatePayloadSchema.nullable() }),
+   // Only an empty object may omit the wrapper. Otherwise Zod would silently
+   // strip misplaced top-level options such as { length: 24 }.
+   z.strictObject({}),
+diff --git a/src/tests/schemas/api/v3-openapi-producer.spec.ts b/src/tests/schemas/api/v3-openapi-producer.spec.ts
+index 8f2bb64ce8..21c3c3b096 100644
+--- a/src/tests/schemas/api/v3-openapi-producer.spec.ts
++++ b/src/tests/schemas/api/v3-openapi-producer.spec.ts
+@@ -65,6 +65,9 @@ describe('actual OpenAPI generator, without generated output writes', () => {
+         const generate = request(version, `${base}/generate`);
+         const conceal = request(version, `${base}/conceal`);
+         expect(validatePayload(generate, {})).toBe(true);
++        expect(validatePayload(generate, { secret: null })).toBe(true);
++        expect(validatePayload(generate, { secret: [] })).toBe(false);
++        expect(validatePayload(conceal, { secret: null })).toBe(false);
+         expect(validatePayload(generate, { secret: { ttl: 3600 } })).toBe(true);
+         expect(validatePayload(generate, { secret: { length: 24 } })).toBe(true);
+         expect(validatePayload(generate, { length: 24 })).toBe(false);
+diff --git a/src/tests/schemas/api/v3-operation-requests.spec.ts b/src/tests/schemas/api/v3-operation-requests.spec.ts
+index 3d450e748f..e9eefffeef 100644
+--- a/src/tests/schemas/api/v3-operation-requests.spec.ts
++++ b/src/tests/schemas/api/v3-operation-requests.spec.ts
+@@ -50,6 +50,8 @@ describe('V3 operation requests reflect producer parsing', () => {
+     ).toEqual({ secret: { secret: 'synthetic value' } });
+     expect(requests.generateSecretRequestSchema.parse({ secret: {} })).toEqual({ secret: {} });
+     expect(requests.generateSecretRequestSchema.parse({})).toEqual({});
++    expect(requests.generateSecretRequestSchema.parse({ secret: null })).toEqual({ secret: null });
++    expect(requests.generateSecretRequestSchema.safeParse({ secret: [] }).success).toBe(false);
+     expect(requests.generateSecretRequestSchema.safeParse({ length: 24 }).success).toBe(false);
+     for (const schema of [
+       requests.concealSecretRequestSchema,

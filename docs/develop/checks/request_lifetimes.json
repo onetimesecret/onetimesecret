@@ -1,0 +1,10 @@
+[
+  ["integer", 3600, 3600, true],
+  ["digit string", "3600", 3600, true],
+  ["whole float token", 3600.0, 3600, true],
+  ["leading zeroes", "03600", 3600, true],
+  ["second duration", 1800, 1800, true],
+  ["decimal notation string", "3600.0", 3600, false],
+  ["fraction", 1800.5, 1800, false],
+  ["fraction string", "1800.5", 1800, false]
+]

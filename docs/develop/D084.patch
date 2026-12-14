@@ -1,0 +1,274 @@
+diff --git a/src/apps/secret/components/SecretLinksTableRowConsole.vue b/src/apps/secret/components/SecretLinksTableRowConsole.vue
+index c7e216a290..06bc605566 100644
+--- a/src/apps/secret/components/SecretLinksTableRowConsole.vue
++++ b/src/apps/secret/components/SecretLinksTableRowConsole.vue
+@@ -86,5 +86,8 @@
+   const memoInputRef = ref<HTMLInputElement | null>(null);
++  let memoAtOpen = '';
++  const currentMemo = () => props.record.pendingMemo ?? props.record.memo ?? '';
+ 
+   const startEditingMemo = async () => {
+-    memoInputValue.value = props.record.memo || '';
++    memoInputValue.value = currentMemo();
++    memoAtOpen = memoInputValue.value.trim();
+     isEditingMemo.value = true;
+@@ -99,3 +102,3 @@
+     const trimmed = memoInputValue.value.trim();
+-    if (trimmed !== (props.record.memo || '')) {
++    if (trimmed !== memoAtOpen && trimmed !== currentMemo().trim()) {
+       emit('update:memo', props.record.id, trimmed);
+diff --git a/src/apps/secret/components/SecretLinksTableRowLedger.vue b/src/apps/secret/components/SecretLinksTableRowLedger.vue
+index 90844ab777..fed68d4328 100644
+--- a/src/apps/secret/components/SecretLinksTableRowLedger.vue
++++ b/src/apps/secret/components/SecretLinksTableRowLedger.vue
+@@ -44,5 +44,8 @@
+   const memoInputRef = ref<HTMLInputElement | null>(null);
++  let memoAtOpen = '';
++  const currentMemo = () => props.record.pendingMemo ?? props.record.memo ?? '';
+ 
+   const startEditingMemo = async () => {
+-    memoInputValue.value = props.record.memo || '';
++    memoInputValue.value = currentMemo();
++    memoAtOpen = memoInputValue.value.trim();
+     isEditingMemo.value = true;
+@@ -57,3 +60,3 @@
+     const trimmed = memoInputValue.value.trim();
+-    if (trimmed !== (props.record.memo || '')) {
++    if (trimmed !== memoAtOpen && trimmed !== currentMemo().trim()) {
+       emit('update:memo', props.record.id, trimmed);
+diff --git a/src/apps/secret/components/SecretLinksTableRowSlotMachine.vue b/src/apps/secret/components/SecretLinksTableRowSlotMachine.vue
+index 63a63d2af4..fb3f9f24ed 100644
+--- a/src/apps/secret/components/SecretLinksTableRowSlotMachine.vue
++++ b/src/apps/secret/components/SecretLinksTableRowSlotMachine.vue
+@@ -51,5 +51,8 @@
+   const memoInputRef = ref<HTMLInputElement | null>(null);
++  let memoAtOpen = '';
++  const currentMemo = () => props.record.pendingMemo ?? props.record.memo ?? '';
+ 
+   const startEditingMemo = async () => {
+-    memoInputValue.value = props.record.memo || '';
++    memoInputValue.value = currentMemo();
++    memoAtOpen = memoInputValue.value.trim();
+     isEditingMemo.value = true;
+@@ -64,3 +67,3 @@
+     const trimmed = memoInputValue.value.trim();
+-    if (trimmed !== (props.record.memo || '')) {
++    if (trimmed !== memoAtOpen && trimmed !== currentMemo().trim()) {
+       emit('update:memo', props.record.id, trimmed);
+diff --git a/src/apps/secret/components/SecretLinksTableRowTimeline.vue b/src/apps/secret/components/SecretLinksTableRowTimeline.vue
+index d16c3a7f1e..1573cda7f4 100644
+--- a/src/apps/secret/components/SecretLinksTableRowTimeline.vue
++++ b/src/apps/secret/components/SecretLinksTableRowTimeline.vue
+@@ -44,5 +44,8 @@
+   const memoInputRef = ref<HTMLInputElement | null>(null);
++  let memoAtOpen = '';
++  const currentMemo = () => props.record.pendingMemo ?? props.record.memo ?? '';
+ 
+   const startEditingMemo = async () => {
+-    memoInputValue.value = props.record.memo || '';
++    memoInputValue.value = currentMemo();
++    memoAtOpen = memoInputValue.value.trim();
+     isEditingMemo.value = true;
+@@ -57,3 +60,3 @@
+     const trimmed = memoInputValue.value.trim();
+-    if (trimmed !== (props.record.memo || '')) {
++    if (trimmed !== memoAtOpen && trimmed !== currentMemo().trim()) {
+       emit('update:memo', props.record.id, trimmed);
+diff --git a/src/shared/composables/useRecentSecrets.ts b/src/shared/composables/useRecentSecrets.ts
+index 6a73b2a318..655d6a87e9 100644
+--- a/src/shared/composables/useRecentSecrets.ts
++++ b/src/shared/composables/useRecentSecrets.ts
+@@ -60,2 +60,4 @@ export interface RecentSecretRecord {
+   memo?: string;
++  /** Latest submitted memo for reopening the editor while a save is pending. */
++  pendingMemo?: string;
+ }
+@@ -260,3 +262,9 @@ function useApiRecentSecrets(
+     if (!storeRecords.value) return [];
+-    return storeRecords.value.filter((record) => !!record.secret_shortid).map(transformApiRecord);
++    return storeRecords.value
++      .filter((record) => !!record.secret_shortid)
++      .map((record) => {
++        const recent = transformApiRecord(record);
++        recent.pendingMemo = store.pendingMemoFor(recent.id);
++        return recent;
++      });
+   });
+diff --git a/src/shared/stores/receiptListStore.ts b/src/shared/stores/receiptListStore.ts
+index e13723a267..aeacbea7f7 100644
+--- a/src/shared/stores/receiptListStore.ts
++++ b/src/shared/stores/receiptListStore.ts
+@@ -8,3 +8,3 @@ import type { AxiosRequestConfig } from 'axios';
+ import { defineStore, PiniaCustomProperties } from 'pinia';
+-import { computed, ref, type Ref } from 'vue';
++import { computed, ref, shallowReactive, type Ref } from 'vue';
+ 
+@@ -51,2 +51,3 @@ export type ReceiptListStore = {
+   updateMemo: (id: string, memo: string) => Promise<void>;
++  pendingMemoFor: (id: string) => string | undefined;
+   $reset: () => void;
+@@ -98,2 +99,3 @@ export const useReceiptListStore = defineStore('receiptList', () => {
+   const memoSaveTails = new Map<string, Promise<unknown>>();
++  const pendingMemos = shallowReactive(new Map<string, string>());
+ 
+@@ -180,2 +182,6 @@ export const useReceiptListStore = defineStore('receiptList', () => {
+ 
++  function pendingMemoFor(id: string) {
++    return pendingMemos.get(id);
++  }
++
+   function updateMemo(id: string, memo: string) {
+@@ -187,4 +193,8 @@ export const useReceiptListStore = defineStore('receiptList', () => {
+     memoSaveTails.set(id, next);
++    pendingMemos.set(id, memo);
+     return next.finally(() => {
+-      if (memoSaveTails.get(id) === next) memoSaveTails.delete(id);
++      if (memoSaveTails.get(id) === next) {
++        memoSaveTails.delete(id);
++        pendingMemos.delete(id);
++      }
+     });
+@@ -223,2 +233,3 @@ export const useReceiptListStore = defineStore('receiptList', () => {
+     listWriteCutoff = lastListRequestId;
++    pendingMemos.clear();
+     records.value = null;
+@@ -248,2 +259,3 @@ export const useReceiptListStore = defineStore('receiptList', () => {
+     updateMemo,
++    pendingMemoFor,
+     $reset,
+diff --git a/src/tests/apps/secret/components/SecretLinksTableRowConsole.spec.ts b/src/tests/apps/secret/components/SecretLinksTableRowConsole.spec.ts
+index d6f939f31e..03c85da9a4 100644
+--- a/src/tests/apps/secret/components/SecretLinksTableRowConsole.spec.ts
++++ b/src/tests/apps/secret/components/SecretLinksTableRowConsole.spec.ts
+@@ -182,2 +182,47 @@ describe.each([
+   });
++
++  it('opens with the submitted memo and can restore the accepted value before acknowledgement', async () => {
++    const record = createRecord({ memo: 'accepted memo', pendingMemo: 'submitted memo' });
++    const wrapper = mountRow(record, component);
++    expect(wrapper.get(memoButton).text()).toContain('accepted memo');
++    await wrapper.get(memoButton).trigger('click');
++    const input = wrapper.get<HTMLInputElement>(memoInput);
++    const openedWith = input.element.value;
++    await input.setValue('  accepted memo  ');
++    await input.trigger('keydown', { key: 'Enter' });
++
++    const saves = wrapper.emitted('update:memo');
++    wrapper.unmount();
++    expect({ openedWith, saves }).toEqual({
++      openedWith: 'submitted memo',
++      saves: [[record.id, 'accepted memo']],
++    });
++  });
++
++  it('keeps an untouched pending clear in the editor when the accepted value changes', async () => {
++    const record = createRecord({ memo: 'accepted memo', pendingMemo: '' });
++    const wrapper = mountRow(record, component);
++    await wrapper.get(memoButton).trigger('click');
++    const input = wrapper.get<HTMLInputElement>(memoInput);
++    const openedWith = input.element.value;
++
++    await wrapper.setProps({ record: createRecord({ memo: 'server memo' }) });
++    const valueAfterSettlement = input.element.value;
++    await input.trigger('blur');
++    await wrapper.get(memoButton).trigger('click');
++    const next = wrapper.get<HTMLInputElement>(memoInput);
++    const nextValue = next.element.value;
++    await next.setValue('already accepted');
++    await wrapper.setProps({ record: createRecord({ memo: 'already accepted' }) });
++    await next.trigger('keydown', { key: 'Enter' });
++
++    const saves = wrapper.emitted('update:memo');
++    wrapper.unmount();
++    expect({ openedWith, valueAfterSettlement, saves, nextValue }).toEqual({
++      openedWith: '',
++      valueAfterSettlement: '',
++      saves: undefined,
++      nextValue: 'server memo',
++    });
++  });
+ });
+diff --git a/src/tests/composables/useRecentSecrets.spec.ts b/src/tests/composables/useRecentSecrets.spec.ts
+index fe4c4f75d8..a27442de88 100644
+--- a/src/tests/composables/useRecentSecrets.spec.ts
++++ b/src/tests/composables/useRecentSecrets.spec.ts
+@@ -33,2 +33,3 @@ const mockHasMessages = ref(false);
+ const mockIsInitialized = ref(false);
++const mockPendingMemos = ref(new Map<string, string>());
+ 
+@@ -63,2 +64,3 @@ vi.mock('@/shared/stores/receiptListStore', () => ({
+     }),
++    pendingMemoFor: (id: string) => mockPendingMemos.value.get(id),
+   })),
+@@ -132,2 +134,3 @@ describe('useRecentSecrets', () => {
+     mockApiRecords.value = [];
++    mockPendingMemos.value.clear();
+ 
+@@ -309,2 +312,17 @@ describe('useRecentSecrets', () => {
+   describe('transformApiRecord', () => {
++    it('projects a queued clear separately from the accepted memo', () => {
++      vi.mocked(useAuthStore).mockReturnValue({
++        isFullyAuthenticated: true,
++      } as ReturnType<typeof useAuthStore>);
++      const receipt = { ...createMockApiRecord(), memo: 'accepted memo' };
++      mockApiRecords.value = [receipt];
++      const { records } = useRecentSecrets();
++
++      mockPendingMemos.value.set(receipt.identifier, '');
++      expect(records.value[0]).toMatchObject({ memo: 'accepted memo', pendingMemo: '' });
++      mockPendingMemos.value.delete(receipt.identifier);
++      expect(records.value[0].pendingMemo).toBeUndefined();
++      expect(records.value[0].memo).toBe('accepted memo');
++    });
++
+     it('uses secret_identifier when available (preferred over secret_shortid)', async () => {
+diff --git a/src/tests/stores/receiptListStore.spec.ts b/src/tests/stores/receiptListStore.spec.ts
+index 9d1efa24e3..0775b33587 100644
+--- a/src/tests/stores/receiptListStore.spec.ts
++++ b/src/tests/stores/receiptListStore.spec.ts
+@@ -556,2 +556,45 @@ describe('receiptListStore', () => {
+     });
++
++    it('keeps the latest queued draft separate from the acknowledged memo', async () => {
++      const id = initial.identifier;
++      const first = holdReply();
++      const second = holdReply();
++      axiosMock.onPatch(memoPath).replyOnce(() => first.response);
++      axiosMock.onPatch(memoPath).replyOnce(() => second.response);
++
++      const firstSave = store.updateMemo(id, 'first draft');
++      expect(store.pendingMemoFor(id)).toBe('first draft');
++      const clearSave = store.updateMemo(id, '');
++      const rejection = expect(clearSave).rejects.toThrow();
++      expect(store.pendingMemoFor(id)).toBe('');
++      expect(store.pendingMemoFor('another-receipt')).toBeUndefined();
++      expect(store.records?.[0].memo).toBe('initial memo');
++
++      first.respond([200, memoReply('normalized first memo')]);
++      await firstSave;
++      expect(store.pendingMemoFor(id)).toBe('');
++      expect(store.records?.[0].memo).toBe('normalized first memo');
++
++      second.respond([500, {}]);
++      await rejection;
++      expect(store.pendingMemoFor(id)).toBeUndefined();
++      expect(store.records?.[0].memo).toBe('normalized first memo');
++    });
++
++    it('clears the edit hint when resetting while a save is in flight', async () => {
++      const held = holdReply();
++      axiosMock.onPatch(memoPath).replyOnce(() => held.response);
++      const save = store.updateMemo(initial.identifier, 'draft before reset');
++      await vi.waitFor(() => expect(axiosMock.history.patch).toHaveLength(1));
++      const beforeReset = store.pendingMemoFor(initial.identifier);
++      store.$reset();
++      const afterReset = store.pendingMemoFor(initial.identifier);
++
++      held.respond([200, memoReply('old acknowledgement')]);
++      await save;
++      expect(beforeReset).toBe('draft before reset');
++      expect(afterReset).toBeUndefined();
++      expect(store.pendingMemoFor(initial.identifier)).toBeUndefined();
++      expect(store.records).toBeNull();
++    });
+   });

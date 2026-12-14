@@ -1,0 +1,316 @@
+diff --git a/src/apps/secret/components/layout/BrandedMastHead.vue b/src/apps/secret/components/layout/BrandedMastHead.vue
+index 28a50a4379..c82d386415 100644
+--- a/src/apps/secret/components/layout/BrandedMastHead.vue
++++ b/src/apps/secret/components/layout/BrandedMastHead.vue
+@@ -3,6 +3,7 @@
+ <script setup lang="ts">
+   import BrandedHero from '@/apps/secret/components/branded/BrandedHero.vue';
+   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
++  import { useProductIdentity } from '@/shared/stores/identityStore';
+   import type { LayoutProps } from '@/types/ui/layouts';
+   import { storeToRefs } from 'pinia';
+   import { computed } from 'vue';
+@@ -11,6 +12,7 @@
+   const { t } = useI18n();
+ 
+   const bootstrapStore = useBootstrapStore();
++  const identity = useProductIdentity();
+   const { homepage_config } = storeToRefs(bootstrapStore);
+ 
+   /**
+@@ -69,7 +71,7 @@
+       <router-link
+         v-if="showSignIn"
+         to="/signin"
+-        :title="t('web.homepage.log_in_to_onetime_secret')"
++        :title="t('web.homepage.log_in_to_onetime_secret', { product_name: identity.productNameForHeader })"
+         data-testid="branded-signin-link"
+         class="text-sm text-gray-600 transition-colors duration-200
+           hover:text-gray-800 dark:text-gray-300 dark:hover:text-white">
+diff --git a/src/shared/components/layout/MastHead.vue b/src/shared/components/layout/MastHead.vue
+index 85479794e2..2cd8672600 100644
+--- a/src/shared/components/layout/MastHead.vue
++++ b/src/shared/components/layout/MastHead.vue
+@@ -21,8 +21,8 @@
+ 
+   // Brand identity resolves through the central resolver so the masthead shares
+   // one neutral-safe source of truth with every other surface — the header reads
+-  // no raw brand/identity bootstrap fields directly. `productName` replaces the
+-  // hand-rolled `brand_product_name ?? NEUTRAL` snippet; `showPlatformIdentity`
++  // no raw brand/identity bootstrap fields directly. `productNameForHeader`
++  // supplies the name for this domain and `showPlatformIdentity`
+   // is the base "may we show the platform wordmark?" decision (custom domains /
+   // per-tenant logos suppress it — the A3 leak); `logoSource` supplies the
+   // logo image on the identity axis: tenant logo, else the operator's
+@@ -31,8 +31,7 @@
+   // logo no longer comes from ui.header.branding).
+   const identityStore = useProductIdentity();
+   const {
+-    productName,
+-    displayName,
++    productNameForHeader,
+     showPlatformIdentity,
+     installLogoUri,
+     installLogoAlt,
+@@ -83,15 +82,8 @@
+   // not the OS scheme.
+   const getLogoDarkUrl = () => (props.logo?.url ? null : logoDarkSource.value);
+   // Alt text: caller > operator BRAND_LOGO_ALT (only while the install logo
+-  // is the asset being shown) > the resolver's productName, read directly.
+-  // When platform identity is suppressed (custom domain / tenant logo), the
+-  // accessible name must not leak the operator's product name either — use
+-  // the tenant-facing displayName (brand description or display domain),
+-  // mirroring what BrandedMastHead does for the same surface.
+-  const getLogoAlt = () =>
+-    props.logo?.alt ||
+-    installLogoAlt.value ||
+-    (showPlatformIdentity.value ? productName.value : displayName.value);
++  // is the asset being shown) > the resolver's header name.
++  const getLogoAlt = () => props.logo?.alt || installLogoAlt.value || productNameForHeader.value;
+   const getLogoHref = () => props.logo?.href || headerConfig.value?.logo?.href || '/';
+ 
+   // Custom install-wide logo: operator set BRAND_LOGO_URL. Distinct from the
+@@ -136,28 +128,14 @@
+ 
+     return !isCustomStaticLogo.value && !isUserPresent.value;
+   };
+-  // The wordmark text is the resolver's productName (brand.product_name or
+-  // the neutral default) — the deprecated header.branding.site_name is
+-  // absorbed into brand.product_name by Config#normalize_brand (#3612).
+-  //
+-  // Read from the resolver directly rather than through the
+-  // `web.homepage.one_time_secret_literal` i18n key. That key is a bare
+-  // `{product_name}` passthrough in every locale today, so this is not a
+-  // behavior change — it removes the indirection, and with it the risk that
+-  // a future locale edit replaces the placeholder with a literal brand
+-  // string and reintroduces the platform-brand leak on a neutral or
+-  // private-label install (#3571). A brand-neutral value should not be
+-  // translatable in the first place.
+-  const getSiteName = () => props.logo?.siteName || productName.value;
+-
+-  // Sign-in tooltip: genuinely translatable copy, so it stays an i18n message
+-  // with the resolver's product name interpolated. Computed in script so the
+-  // ref read is an explicit `.value`, consistent with every other resolver
+-  // read in this component (the template would otherwise rely on auto-unwrap).
++  // Keep the wordmark independent of translations (#3571). Only the
++  // surrounding sign-in copy needs translation.
++  const getSiteName = () => props.logo?.siteName || productNameForHeader.value;
+   const signInLinkTitle = computed(() =>
+-    t('web.homepage.log_in_to_onetime_secret', { product_name: productName.value })
++    t('web.homepage.log_in_to_onetime_secret', { product_name: productNameForHeader.value })
+   );
+-  const getAriaLabel = () => props.logo?.ariaLabel;
++  // DefaultLogo reads ariaLabel on the fallback mark.
++  const getAriaLabel = () => props.logo?.ariaLabel || getLogoAlt();
+   const getIsColonelArea = () => props.logo?.isColonelArea ?? props.colonel;
+ 
+   // Helper function to get logo configuration
+diff --git a/src/shared/components/layout/TransactionalHeader.vue b/src/shared/components/layout/TransactionalHeader.vue
+index eecbb5dae1..787f42bd8b 100644
+--- a/src/shared/components/layout/TransactionalHeader.vue
++++ b/src/shared/components/layout/TransactionalHeader.vue
+@@ -6,6 +6,7 @@
+   import { useHeaderEnabled } from '@/shared/composables/useHeaderEnabled';
+   import { useAuthStore } from '@/shared/stores/authStore';
+   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
++  import { useProductIdentity } from '@/shared/stores/identityStore';
+   import type { LayoutProps } from '@/types/ui/layouts';
+   import { storeToRefs } from 'pinia';
+   import { computed } from 'vue';
+@@ -20,6 +21,7 @@
+   });
+ 
+   const authStore = useAuthStore();
++  const identity = useProductIdentity();
+   const bootstrapStore = useBootstrapStore();
+   const { authentication, homepage_config } = storeToRefs(bootstrapStore);
+ 
+@@ -91,7 +93,7 @@
+           <router-link
+             v-if="authentication?.signin && showDomainSignin"
+             to="/signin"
+-            :title="t('web.homepage.log_in_to_onetime_secret')"
++            :title="t('web.homepage.log_in_to_onetime_secret', { product_name: identity.productNameForHeader })"
+             data-testid="header-signin-link"
+             class="text-gray-600 transition-colors duration-200
+               hover:text-gray-800 dark:text-gray-300 dark:hover:text-white">
+diff --git a/src/shared/stores/identityStore.ts b/src/shared/stores/identityStore.ts
+index 632a14ed25..75818e398e 100644
+--- a/src/shared/stores/identityStore.ts
++++ b/src/shared/stores/identityStore.ts
+@@ -236,6 +236,14 @@ export const useProductIdentity = defineStore('productIdentity', () => {
+    */
+   const showPlatformIdentity = computed(() => isOperatorHost.value && !logoUri.value);
+ 
++  // Use the same identity for the header wordmark, accessible name and
++  // sign-in tooltip. A missing tenant label falls back to the neutral name.
++  const productNameForHeader = computed(() =>
++    showPlatformIdentity.value
++      ? productName.value
++      : displayName.value || NEUTRAL_BRAND_DEFAULTS.product_name
++  );
++
+   /**
+    * Operator-configured install-wide logo asset (BRAND_LOGO_URL /
+    * brand.logo_url, flattened to `brand_logo_url` in the bootstrap payload).
+@@ -373,6 +381,7 @@ export const useProductIdentity = defineStore('productIdentity', () => {
+     isSubdomain,
+     displayName,
+     productName,
++    productNameForHeader,
+     showPlatformIdentity,
+     installLogoUri,
+     installLogoDarkUri,
+diff --git a/src/tests/shared/components/layout/MastHead.locales.spec.ts b/src/tests/shared/components/layout/MastHead.locales.spec.ts
+new file mode 100644
+index 0000000000..a8594e2d8b
+--- /dev/null
++++ b/src/tests/shared/components/layout/MastHead.locales.spec.ts
+@@ -0,0 +1,147 @@
++// Check the resolved names in real rendered headers, including the fallback SVG.
++import { readdirSync } from 'node:fs';
++import { createTestingPinia } from '@pinia/testing';
++import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
++import { afterEach, describe, expect, it, vi } from 'vitest';
++import BrandedHeader from '@/apps/secret/components/layout/BrandedHeader.vue';
++import { createI18nInstance } from '@/i18n';
++import MastHead from '@/shared/components/layout/MastHead.vue';
++import TransactionalHeader from '@/shared/components/layout/TransactionalHeader.vue';
++import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
++import { useProductIdentity } from '@/shared/stores/identityStore';
++
++enableAutoUnmount(afterEach);
++
++const locales = readdirSync('generated/locales')
++  .filter(file => file.endsWith('.json'))
++  .map(file => file.slice(0, -5))
++  .sort();
++const operator = 'Harbor Desk';
++const tenant = 'Lakeside Portal';
++const custom = {
++  domain_strategy: 'custom',
++  domain_branding: { description: tenant, primary_color: '#445566' },
++  brand_product_name: operator,
++};
++const signIn = '[data-testid="header-signin-link"]';
++
++function headerState(bootstrap: Record<string, unknown> = {}) {
++  const i18n = createI18nInstance();
++  const pinia = createTestingPinia({
++    createSpy: vi.fn,
++    stubActions: false,
++    initialState: {
++      bootstrap: {
++        domain_strategy: 'canonical',
++        domains_enabled: true,
++        display_domain: 'vault.example',
++        domain_logo: null,
++        domain_branding: null,
++        brand_product_name: null,
++        brand_logo_url: null,
++        brand_logo_alt: null,
++        ui: { header: { enabled: true, navigation: { enabled: true }, logo: { show_name: null } } },
++        authentication: { enabled: true, signin: true, signup: false },
++        homepage_config: { signin_enabled: true, signup_enabled: false },
++        ...bootstrap,
++      },
++    },
++  });
++  const global = {
++    plugins: [i18n.instance, pinia],
++    stubs: { RouterLink: { template: '<a><slot /></a>', props: ['to'] } },
++  };
++  return { ...i18n, pinia, global };
++}
++
++describe('header identity with compiled locale messages', () => {
++  it('has generated locale data', () => {
++    expect(locales).toContain('en');
++    expect(locales.length).toBeGreaterThan(1);
++  });
++
++  it.each(locales)('renders neutral and configured labels in %s', async code => {
++    const { setLocale, pinia, global } = headerState();
++    await setLocale(code);
++    const page = mount(MastHead, { global });
++    const bootstrap = useBootstrapStore(pinia);
++    const identity = useProductIdentity(pinia);
++    for (const [setting, name] of [[null, 'Secure Links'], ['', 'Secure Links'], [operator, operator]] as const) {
++      bootstrap.brand_product_name = setting;
++      await flushPromises();
++      expect(identity.productName).toBe(name);
++      expect(page.get('#logo .font-brand').text()).toBe(name);
++      expect(page.get('#logo svg').attributes('aria-label')).toBe(name);
++      expect(page.get(signIn).attributes('title')).toContain(name);
++    }
++    bootstrap.brand_logo_url = '/synthetic.svg';
++    await flushPromises();
++    expect(page.get('img#logo').attributes('alt')).toBe(operator);
++    expect(page.get('[data-testid="header-logo-link"]').attributes('aria-label')).toBe(operator);
++    bootstrap.brand_logo_alt = 'Custom logo';
++    await flushPromises();
++    expect(page.get('img#logo').attributes('alt')).toBe('Custom logo');
++  });
++
++  it('honors explicit caller labels', async () => {
++    const { global } = headerState(custom);
++    const page = mount(MastHead, {
++      props: {
++        logo: { ariaLabel: 'Caller mark', siteName: 'Caller name', showSiteName: true, isUserPresent: false },
++      },
++      global,
++    });
++    await flushPromises();
++    expect(page.get('#logo svg').attributes('aria-label')).toBe('Caller mark');
++    expect(page.get('#logo .font-brand').text()).toBe('Caller name');
++  });
++
++  it.each([
++    { state: custom, name: tenant },
++    { state: { ...custom, domain_branding: null }, name: 'vault.example' },
++    { state: { ...custom, domain_strategy: 'invalid', domain_branding: null, display_domain: '' }, name: 'Secure Links' },
++  ])('uses $name on the fallback mark and sign-in title', async ({ state, name }) => {
++    const { global } = headerState(state);
++    const page = mount(MastHead, { global });
++    await flushPromises();
++    expect.soft(page.get('#logo svg').attributes('aria-label')).toBe(name);
++    expect.soft(page.get(signIn).attributes('title')).toBe('Log in to ' + name);
++    expect(page.find('#logo .font-brand').exists()).toBe(false);
++  });
++
++  it('pairs an uploaded tenant logo with the same sign-in name', async () => {
++    const { global } = headerState({ ...custom, domain_logo: '/tenant.svg' });
++    const page = mount(MastHead, { global });
++    await flushPromises();
++    expect(page.get('img#logo').attributes('alt')).toBe(tenant);
++    expect(page.get(signIn).attributes('title')).toBe('Log in to ' + tenant);
++  });
++
++  it('interpolates the tenant name in the branded header across locale changes', async () => {
++    const { global, setLocale } = headerState(custom);
++    const page = mount(BrandedHeader, { global });
++    for (const code of locales) {
++      await setLocale(code);
++      await flushPromises();
++      expect.soft(page.get('[data-testid="branded-signin-link"]').attributes('title'), code).toContain(tenant);
++    }
++  });
++
++  it.each([
++    { state: custom, name: tenant },
++    { state: { ...custom, domain_branding: null }, name: 'vault.example' },
++    { state: { brand_product_name: operator }, name: operator },
++    { state: {}, name: 'Secure Links' },
++  ])('interpolates $name in the minimal header across locale changes', async ({ state, name }) => {
++    const { global, setLocale } = headerState(state);
++    const page = mount(TransactionalHeader, {
++      props: { displayMasthead: false, displayNavigation: true },
++      global,
++    });
++    for (const code of locales) {
++      await setLocale(code);
++      await flushPromises();
++      expect.soft(page.get(signIn).attributes('title'), code).toContain(name);
++    }
++  });
++});

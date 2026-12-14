@@ -1,0 +1,60 @@
+diff --git a/apps/api/v1/spec/controllers/show_receipt_recent_spec.rb b/apps/api/v1/spec/controllers/show_receipt_recent_spec.rb
+index 24a7e0d60a..9b2c85bebb 100644
+--- a/apps/api/v1/spec/controllers/show_receipt_recent_spec.rb
++++ b/apps/api/v1/spec/controllers/show_receipt_recent_spec.rb
+@@ -56,6 +56,55 @@ RSpec.describe V1::Controllers::Index, '#show_receipt_recent' do
+     allow(app).to receive(:authorized).and_yield
+   end
+ 
++  describe 'recent receipt URLs' do
++    # Keep the actual controller, ShowReceiptList and V1 serializer in the path.
++    # The customer index and the receipt lookup are synthetic.
++    [true, false].each do |enabled|
++      context "with domains enabled = #{enabled}" do
++        before do
++          config = Onetime::Config.wrap({
++            'site' => { 'host' => 'site.example', 'ssl' => true },
++            'features' => { 'domains' => { 'enabled' => enabled } },
++          })
++          allow(Onetime).to receive(:conf).and_return(config)
++          allow(customer).to receive(:receipts).and_return(double(rangebyscore: ['receipt_1']))
++          expect(V1::Logic::Secrets::ShowReceiptList).to receive(:new).and_wrap_original do |build, *args|
++            build.call(*args).tap { |list| expect(list.domains_enabled).to be(enabled) }
++          end
++        end
++
++        [['new', 'tenant.example'], ['burned', 'tenant.example'], ['new', '']].each do |state, domain|
++          it "serializes a #{state} receipt with share_domain #{domain.inspect}", :aggregate_failures do
++            receipt = double('Onetime::Receipt',
++              to_h: { 'state' => state, 'share_domain' => domain },
++              identifier: 'receipt_1',
++              updated: 1_700_000_000,
++              secret_ttl: 3600,
++              current_expiration: 7000)
++            allow(receipt).to receive(:state?) { |name| name.to_s == state }
++            expect(Onetime::Receipt).to receive(:find_by_identifier).with('receipt_1').and_return(receipt)
++            captured = nil
++            allow(app).to receive(:json) { |rows| captured = rows }
++
++            app.show_receipt_recent
++
++            host = domain.empty? ? 'site.example' : domain
++            url  = "https://#{host}/receipt/receipt_1"
++            expect(captured.length).to eq(1)
++            expect(captured.first).to include(
++              'metadata_key' => 'receipt_1',
++              'state' => state,
++              'share_domain' => domain,
++              'metadata_url' => url,
++              'receipt_url' => url,
++            )
++            expect(captured.first).not_to have_key('secret_key')
++          end
++        end
++      end
++    end
++  end
++
+   describe '#show_receipt_recent' do
+     let(:logic) { instance_double(V1::Logic::Secrets::ShowReceiptList) }
+ 

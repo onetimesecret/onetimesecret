@@ -1,0 +1,77 @@
+diff --git a/src/apps/secret/components/SecretReceiptTableItem.vue b/src/apps/secret/components/SecretReceiptTableItem.vue
+index 11051e8ba9..d17368fb83 100644
+--- a/src/apps/secret/components/SecretReceiptTableItem.vue
++++ b/src/apps/secret/components/SecretReceiptTableItem.vue
+@@ -241,7 +241,7 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
+       </div>
+ 
+       <!-- Header line: #N  padlock  SYMBOL STATUS  Memo/ID -->
+-      <div class="relative flex items-start gap-2">
++      <div class="relative flex flex-wrap items-start gap-2">
+         <!-- Index prefix (links to receipt) -->
+         <router-link
+           :to="receiptRoute"
+@@ -317,7 +317,7 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
+           <span
+             v-if="secretReceipt.memo"
+             :class="[
+-              'truncate',
++              'block truncate',
+               isActive
+                 ? 'text-gray-900 dark:text-gray-100'
+                 : 'text-gray-600 dark:text-gray-400',
+@@ -334,7 +334,7 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
+         <!-- Actions (header line, right side) — stop propagation to prevent row click -->
+         <div
+           v-if="isActive"
+-          class="flex flex-shrink-0 items-center gap-1 sm:gap-2"
++          class="ml-auto flex flex-shrink-0 items-center gap-1 sm:gap-2"
+           @click.stop>
+           <!-- Copy button: icon-only on mobile, text on sm+ -->
+           <button
+@@ -415,7 +415,9 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
+               >&#9500;&#9472;</span
+             >
+             <span class="text-gray-400 dark:text-gray-500">via:</span>
+-            <span class="ml-1 text-gray-500 dark:text-gray-400">{{ secretReceipt.share_domain }}</span>
++            <span class="ml-1 min-w-0 wrap-anywhere text-gray-500 dark:text-gray-400">
++              {{ secretReceipt.share_domain }}
++            </span>
+           </div>
+ 
+           <!-- Recipients line (if shown) -->
+@@ -428,7 +430,9 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
+               >&#9500;&#9472;</span
+             >
+             <span class="text-gray-400 dark:text-gray-500">to:</span>
+-            <span class="ml-1 text-gray-500 dark:text-gray-400">{{ secretReceipt.recipients }}</span>
++            <span class="ml-1 min-w-0 wrap-anywhere text-gray-500 dark:text-gray-400">
++              {{ secretReceipt.recipients }}
++            </span>
+           </div>
+ 
+           <!-- Expires line with timestamp on right -->
+@@ -476,7 +480,9 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
+               >&#9500;&#9472;</span
+             >
+             <span class="text-gray-400 dark:text-gray-500">via:</span>
+-            <span class="ml-1 text-gray-500 dark:text-gray-400">{{ secretReceipt.share_domain }}</span>
++            <span class="ml-1 min-w-0 wrap-anywhere text-gray-500 dark:text-gray-400">
++              {{ secretReceipt.share_domain }}
++            </span>
+           </div>
+ 
+           <div class="flex items-center justify-between">
+diff --git a/src/apps/workspace/dashboard/DashboardRecent.vue b/src/apps/workspace/dashboard/DashboardRecent.vue
+index 3c0f300658..7083c458ec 100644
+--- a/src/apps/workspace/dashboard/DashboardRecent.vue
++++ b/src/apps/workspace/dashboard/DashboardRecent.vue
+@@ -37,7 +37,7 @@
+ </script>
+ 
+ <template>
+-  <div class="container mx-auto min-w-[320px] max-w-2xl">
++  <div class="container mx-auto max-w-2xl">
+     <section
+       :id="sectionId"
+       aria-labelledby="dashboard-recent-heading"

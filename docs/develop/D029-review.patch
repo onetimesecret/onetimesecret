@@ -1,0 +1,85 @@
+diff --git a/src/shared/components/layout/MastHead.vue b/src/shared/components/layout/MastHead.vue
+index 2cd8672600..fd22a36748 100644
+--- a/src/shared/components/layout/MastHead.vue
++++ b/src/shared/components/layout/MastHead.vue
+@@ -83,7 +83,10 @@
+   const getLogoDarkUrl = () => (props.logo?.url ? null : logoDarkSource.value);
+   // Alt text: caller > operator BRAND_LOGO_ALT (only while the install logo
+   // is the asset being shown) > the resolver's header name.
+-  const getLogoAlt = () => props.logo?.alt || installLogoAlt.value || productNameForHeader.value;
++  const getLogoAlt = () =>
++    props.logo?.alt ||
++    (getLogoUrl() === installLogoUri.value && installLogoAlt.value) ||
++    productNameForHeader.value;
+   const getLogoHref = () => props.logo?.href || headerConfig.value?.logo?.href || '/';
+ 
+   // Custom install-wide logo: operator set BRAND_LOGO_URL. Distinct from the
+diff --git a/src/shared/stores/identityStore.ts b/src/shared/stores/identityStore.ts
+index 75818e398e..c564609b8c 100644
+--- a/src/shared/stores/identityStore.ts
++++ b/src/shared/stores/identityStore.ts
+@@ -241,7 +241,9 @@ export const useProductIdentity = defineStore('productIdentity', () => {
+   const productNameForHeader = computed(() =>
+     showPlatformIdentity.value
+       ? productName.value
+-      : displayName.value || NEUTRAL_BRAND_DEFAULTS.product_name
++      : state.brand?.description?.trim() ||
++        state.displayDomain?.trim() ||
++        NEUTRAL_BRAND_DEFAULTS.product_name
+   );
+ 
+   /**
+diff --git a/src/tests/shared/components/layout/MastHead.locales.spec.ts b/src/tests/shared/components/layout/MastHead.locales.spec.ts
+index a8594e2d8b..2c23d6d89a 100644
+--- a/src/tests/shared/components/layout/MastHead.locales.spec.ts
++++ b/src/tests/shared/components/layout/MastHead.locales.spec.ts
+@@ -7,6 +7,7 @@ import BrandedHeader from '@/apps/secret/components/layout/BrandedHeader.vue';
+ import { createI18nInstance } from '@/i18n';
+ import MastHead from '@/shared/components/layout/MastHead.vue';
+ import TransactionalHeader from '@/shared/components/layout/TransactionalHeader.vue';
++import { DEFAULT_LOGO_COMPONENT } from '@/shared/constants/brand';
+ import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
+ import { useProductIdentity } from '@/shared/stores/identityStore';
+ 
+@@ -96,11 +97,40 @@ describe('header identity with compiled locale messages', () => {
+     expect(page.get('#logo .font-brand').text()).toBe('Caller name');
+   });
+ 
++  it('keeps the accessible name paired with the displayed asset across caller changes', async () => {
++    const { global } = headerState({
++      brand_product_name: operator,
++      brand_logo_url: '/operator.svg',
++      brand_logo_alt: 'Operator picture',
++    });
++    const page = mount(MastHead, { global });
++    await flushPromises();
++    expect(page.get('img#logo').attributes('alt')).toBe('Operator picture');
++
++    const logo = { url: DEFAULT_LOGO_COMPONENT, isUserPresent: false };
++    await page.setProps({ logo });
++    await flushPromises();
++    expect.soft(page.get('#logo svg').attributes('aria-label')).toBe(operator);
++    await page.setProps({ logo: { ...logo, ariaLabel: 'Caller mark' } });
++    expect(page.get('#logo svg').attributes('aria-label')).toBe('Caller mark');
++
++    await page.setProps({ logo: { ...logo, url: '/caller.svg' } });
++    await flushPromises();
++    expect.soft(page.get('img#logo').attributes('alt')).toBe(operator);
++    expect.soft(page.get('[data-testid="header-logo-link"]').attributes('aria-label')).toBe(operator);
++    await page.setProps({ logo: { ...logo, url: '/caller.svg', alt: 'Caller image' } });
++    expect(page.get('img#logo').attributes('alt')).toBe('Caller image');
++    await page.setProps({ logo: { ...logo, url: '/operator.svg' } });
++    expect(page.get('img#logo').attributes('alt')).toBe('Operator picture');
++  });
++
+   it.each([
+     { state: custom, name: tenant },
+     { state: { ...custom, domain_branding: null }, name: 'vault.example' },
++    { state: { ...custom, domain_branding: { ...custom.domain_branding, description: '   ' } }, name: 'vault.example' },
++    { state: { ...custom, domain_branding: null, display_domain: '   ' }, name: 'Secure Links' },
+     { state: { ...custom, domain_strategy: 'invalid', domain_branding: null, display_domain: '' }, name: 'Secure Links' },
+-  ])('uses $name on the fallback mark and sign-in title', async ({ state, name }) => {
++  ])('uses $name on the fallback mark and sign-in title (case $#)', async ({ state, name }) => {
+     const { global } = headerState(state);
+     const page = mount(MastHead, { global });
+     await flushPromises();
