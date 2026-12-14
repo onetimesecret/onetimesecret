@@ -112,7 +112,8 @@ describe('Login.vue auth_error handling', () => {
     query: Record<string, string> = {},
     initialState: Record<string, unknown> = {},
     historyState: Record<string, unknown> | null = null,
-    history = createMemoryHistory()
+    history = createMemoryHistory(),
+    hash = ''
   ) => {
     router = createRouter({
       history,
@@ -122,7 +123,7 @@ describe('Login.vue auth_error handling', () => {
       ],
     });
 
-    await router.push({ path: '/signin', query });
+    await router.push({ path: '/signin', query, hash });
     await router.isReady();
 
     // The post-verification signal arrives via browser History state (as
@@ -179,6 +180,51 @@ describe('Login.vue auth_error handling', () => {
       expect(window.location.pathname).toBe('/signin');
       expect(window.location.search).toBe('?keep=yes');
       expect(router.currentRoute.value.query).toEqual({ keep: 'yes' });
+    } finally {
+      history.destroy();
+    }
+  });
+
+  it('preserves a nested base, query and fragment across Back and Forward', async () => {
+    const history = createWebHistory('/embedded/');
+    const traverse = async (direction: -1 | 1) => {
+      const popped = new Promise<void>((resolve) => {
+        window.addEventListener('popstate', () => resolve(), { once: true });
+      });
+      router.go(direction);
+      await popped;
+      await flushPromises();
+    };
+    try {
+      wrapper = await createWrapper(
+        { auth_error: 'sso_failed', keep: 'a b', auth_notice: 'link_verification_sent' },
+        {},
+        null,
+        history,
+        '#return'
+      );
+      await flushPromises();
+      expect(wrapper.find('[role="alert"]').exists()).toBe(true);
+      expect(window.location.pathname).toBe('/embedded/signin');
+      expect(window.history.state.current).toBe('/signin?keep=a+b#return');
+      await router.push('/signup');
+      await traverse(-1);
+      expect(window.location.pathname).toBe('/embedded/signin');
+      expect(window.location.hash).toBe('#return');
+      expect(router.currentRoute.value.query).toEqual({ keep: 'a b' });
+      const reloaded = mount(Login, {
+        global: { plugins: [router, i18n, createTestingPinia({ createSpy: vi.fn })] },
+      });
+      try {
+        await flushPromises();
+        expect(reloaded.find('[role="alert"]').exists()).toBe(false);
+      } finally {
+        reloaded.unmount();
+      }
+      await traverse(1);
+      expect(window.location.pathname).toBe('/embedded/signup');
+      await traverse(-1);
+      expect(router.currentRoute.value.fullPath).toBe('/signin?keep=a+b#return');
     } finally {
       history.destroy();
     }
