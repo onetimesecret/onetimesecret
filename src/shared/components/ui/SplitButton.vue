@@ -4,7 +4,7 @@
 
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
-  import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
+  import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue';
   import { useMagicKeys, whenever } from '@vueuse/core';
   import { useMenuPlacement } from '@/shared/composables/useMenuPlacement';
 
@@ -16,6 +16,7 @@
   const props = defineProps({
     content: { type: String, default: '' },
     withGenerate: { type: Boolean, default: false },
+    isSubmitting: { type: Boolean, default: false },
     disabled: { type: Boolean, default: false },
     disableGenerate: { type: Boolean, default: false },
     cornerClass: { type: String, default: '' },
@@ -41,6 +42,8 @@
   const { placement } = useMenuPlacement(toggleRef, dropdownRef);
   const isContentEmpty = computed(() => !props.content.trim());
   const isMainButtonDisabled = computed(() => {
+    if (props.isSubmitting) return true;
+
     // Disable the Create Link action when no content
     if (selectedAction.value === 'create-link') {
       return props.disabled || (!isContentEmpty.value && !props.content);
@@ -86,6 +89,10 @@
       'generate-password': t('web.COMMON.button_generate_secret_short'),
     };
     return labels[selectedAction.value];
+  });
+
+  watch(() => props.isSubmitting, (isSubmitting) => {
+    if (isSubmitting) isDropdownOpen.value = false;
   });
 
   function handleDropdownToggle() {
@@ -237,6 +244,7 @@ ry="2" />
         'border-l p-3.5 transition-all duration-300',
         'hover:opacity-100 hover:shadow-[0_8px_20px_-4px_var(--button-shadow-color)]',
         'active:scale-[0.98]',
+        'disabled:cursor-not-allowed disabled:opacity-60',
       ]"
       :style="{
         backgroundColor: `${primaryColor}`,
@@ -246,6 +254,7 @@ ry="2" />
         '--button-shadow-color': primaryColor || 'var(--color-brand-500)',
       }"
       ref="toggleRef"
+      :disabled="props.isSubmitting"
       @click="handleDropdownToggle"
       data-testid="split-button-dropdown-toggle"
       aria-label="Show more actions"
