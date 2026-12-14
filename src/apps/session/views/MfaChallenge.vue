@@ -24,6 +24,7 @@
   const {
     verifyOtp,
     verifyRecoveryCode,
+    recoveryCodeInvalid,
     fetchMfaStatus,
     verifyResponse,
     isLoading,
@@ -388,8 +389,8 @@
                 v-model="recoveryCode"
                 type="text"
                 :disabled="isLoading"
-                :aria-invalid="error ? 'true' : undefined"
-                :aria-describedby="error ? 'recovery-code-error' : undefined"
+                :aria-invalid="recoveryCodeInvalid ? 'true' : undefined"
+                :aria-describedby="recoveryCodeInvalid ? 'recovery-code-error' : undefined"
                 :placeholder="t('web.auth.mfa.recovery_code_placeholder')"
                 class="block w-full appearance-none rounded-md border border-gray-300 px-3 py-2 placeholder:text-gray-400 focus:border-brand-500 focus:outline-none focus:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder:text-gray-500"
                 data-testid="mfa-recovery-code-input" />

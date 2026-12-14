@@ -625,10 +625,11 @@ describe('useMfa', () => {
 
       axiosMock.onPost('/auth/recovery-auth').reply(200, errorResponse);
 
-      const { verifyRecoveryCode, error } = useMfa();
+      const { verifyRecoveryCode, error, recoveryCodeInvalid } = useMfa();
       const result = await verifyRecoveryCode('USED_CODE');
 
       expect(result).toBe(false);
+      expect(recoveryCodeInvalid.value).toBe(true);
       expect(error.value).toBe('web.auth.security.recovery_code_used');
     });
 
@@ -649,12 +650,24 @@ describe('useMfa', () => {
     it('handles 410 status for used codes', async () => {
       axiosMock.onPost('/auth/recovery-auth').reply(410, { error: 'Code already used' });
 
-      const { verifyRecoveryCode, error } = useMfa();
+      const { verifyRecoveryCode, error, recoveryCodeInvalid } = useMfa();
       const result = await verifyRecoveryCode('USED_CODE');
 
       expect(result).toBe(false);
+      expect(recoveryCodeInvalid.value).toBe(false);
       expect(error.value).toBe('web.auth.security.internal_error');
     });
+  });
+
+  it.each([429, 503])('keeps HTTP %i separate from recovery code rejection', async (status) => {
+    axiosMock.onPost('/auth/recovery-auth').replyOnce(200, { error: 'Invalid recovery code' });
+    axiosMock.onPost('/auth/recovery-auth').replyOnce(status, { error: 'Unavailable' });
+    const mfa = useMfa();
+    expect(await mfa.verifyRecoveryCode('synthetic')).toBe(false);
+    expect(mfa.recoveryCodeInvalid.value).toBe(true);
+    expect(await mfa.verifyRecoveryCode('synthetic')).toBe(false);
+    expect(mfa.error.value).toBeTruthy();
+    expect(mfa.recoveryCodeInvalid.value).toBe(false);
   });
 
   describe('Loading states', () => {

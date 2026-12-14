@@ -61,6 +61,7 @@ const mockMfaState = {
   // REAL usePostAuthRedirect, which is deliberately not mocked here.
   verifyResponse: ref<OtpVerifySuccess | null>(null),
   fetchMfaStatus: vi.fn(),
+  recoveryCodeInvalid: ref(false),
   verifyOtp: vi.fn(),
   verifyRecoveryCode: vi.fn(),
   clearError: vi.fn(),
@@ -149,6 +150,7 @@ describe('MfaChallenge', () => {
     mockRoute.query = {};
     mockMfaState.isLoading.value = false;
     mockMfaState.error.value = null;
+    mockMfaState.recoveryCodeInvalid.value = false;
     mockMfaState.verifyResponse.value = null;
     mockMfaState.fetchMfaStatus.mockResolvedValue(otpOnly());
     mockMfaState.verifyOtp.mockResolvedValue(true);
@@ -239,6 +241,7 @@ describe('MfaChallenge', () => {
 
     it('still identifies a rejected recovery code as invalid', async () => {
       mockMfaState.verifyRecoveryCode.mockImplementationOnce(async () => {
+        mockMfaState.recoveryCodeInvalid.value = true;
         mockMfaState.error.value = 'web.auth.mfa.invalid_code';
         return false;
       });
@@ -252,6 +255,24 @@ describe('MfaChallenge', () => {
       expect(input.attributes('aria-describedby')).toBe('recovery-code-error');
       expect(wrapper.get('#recovery-code-error').text()).toContain('web.auth.mfa.invalid_code');
       expect(useAuthStore().setAuthenticated).not.toHaveBeenCalled();
+    });
+
+    it('announces a recovery service failure without marking the code invalid', async () => {
+      mockMfaState.verifyRecoveryCode.mockImplementationOnce(async () => {
+        mockMfaState.error.value = 'web.auth.security.internal_error';
+        return false;
+      });
+      wrapper = await mountChallenge();
+      await byTestId(wrapper, 'mfa-use-recovery-code').trigger('click');
+      const input = byTestId(wrapper, 'mfa-recovery-code-input');
+      await input.setValue('synthetic');
+      await panel(wrapper, 'recovery').get('form').trigger('submit');
+      await flushPromises();
+      expect(wrapper.get('[role="alert"]').text()).toContain('web.auth.security.internal_error');
+      expect(input.attributes('aria-invalid')).toBeUndefined();
+      expect(input.attributes('aria-describedby')).toBeUndefined();
+      expect(useAuthStore().setAuthenticated).not.toHaveBeenCalled();
+      expect(routerPushMock).not.toHaveBeenCalled();
     });
 
     it('clears a session alert on a new attempt and respects supersession', async () => {
