@@ -38,13 +38,20 @@
           }
         }
       });
-    } else {
-      // Return focus to trigger button when closed
-      nextTick(() => {
-        triggerRef.value?.focus();
-      });
     }
   });
+
+  async function restoreTriggerFocus() {
+    // Wait for Vue to remove the dialog's focus trap after leave.
+    await nextTick();
+    const trigger = triggerRef.value;
+    if (showHelp.value || !trigger?.isConnected || trigger.disabled) return;
+
+    const { activeElement, body } = trigger.ownerDocument;
+    if (activeElement && activeElement !== body) return;
+
+    trigger.focus({ preventScroll: true });
+  }
 
   interface Props {
     linkTextLabel?: string;
@@ -80,7 +87,8 @@
     <TransitionRoot
       appear
       :show="showHelp"
-      as="template">
+      as="template"
+      @after-leave="restoreTriggerFocus">
       <Dialog
         as="div"
         @close="showHelp = false"
