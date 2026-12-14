@@ -234,7 +234,7 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
          described_class.instances.member?(copy.identifier), org.domains.members.include?(copy.identifier)]
       end
 
-      it 'refuses save of a copy loaded before Domains::Teardown removed the record, and stores nothing' do
+      it 'refuses save of a copy loaded before Domains::Teardown removed the record, and stores nothing', :aggregate_failures do
         rec         = create
         copy        = reload(rec)
         copy.status = 'stale'
@@ -258,7 +258,7 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         'commit_fields' => ->(rec) { rec.commit_fields },
         'save_if_not_exists!' => ->(rec) { rec.save_if_not_exists! },
       }.each do |writer, write|
-        it "refuses #{writer} of a copy from a finder, and stores nothing and takes no entry" do
+        it "refuses #{writer} of a copy from a finder, and stores nothing and takes no entry", :aggregate_failures do
           copy        = removed_copy
           copy.status = 'stale'
 
@@ -267,7 +267,7 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         end
       end
 
-      it 'refuses save of a copy from load_multi (the refresh job loader)' do
+      it 'refuses save of a copy from load_multi (the refresh job loader)', :aggregate_failures do
         rec  = create
         copy = described_class.load_multi([rec.identifier]).first
         rec.destroy!
@@ -276,7 +276,7 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         expect(stored_state(copy)).to eq([false, nil, nil, false, false])
       end
 
-      it 'refuses save of the object create! returned' do
+      it 'refuses save of the object create! returned', :aggregate_failures do
         rec = create
         reload(rec).destroy!
 
@@ -284,7 +284,7 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         expect(stored_state(rec)).to eq([false, nil, nil, false, false])
       end
 
-      it 'refuses save of a record this object stored itself without create!' do
+      it 'refuses save of a record this object stored itself without create!', :aggregate_failures do
         rec = build
         rec.save
         reload(rec).destroy!
@@ -293,7 +293,7 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         expect([rec.exists?, index.get(ascii_name)]).to eq([false, nil])
       end
 
-      it 'refuses save of a refreshed copy' do
+      it 'refuses save of a refreshed copy', :aggregate_failures do
         rec  = create
         copy = described_class.new(objid: rec.identifier).refresh
         rec.destroy!
