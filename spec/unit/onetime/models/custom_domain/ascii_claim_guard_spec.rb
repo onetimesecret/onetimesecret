@@ -23,6 +23,7 @@
 require 'spec_helper'
 require 'delegate'
 require 'securerandom'
+require 'onetime/operations/domains/teardown'
 require 'onetime/operations/domains/transfer'
 require 'onetime/operations/verify_domain'
 
@@ -219,6 +220,31 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         expect { blank.commit_fields }.to raise_error(Onetime::Problem, 'The domain name of a custom domain cannot be changed')
       end
       expect(reload(rec).display_domain).to eq(unicode_name)
+    end
+
+    # A copy loaded before the record was removed (the refresh job loads a
+    # page, then checks one domain at a time; the verify endpoint loads the
+    # record before its DNS calls) is not stored again once the removal has
+    # finished: not as a new record, and without the index entries the
+    # removal released. The WATCH alone does not cover this: the guard's
+    # first read already finds no key.
+    context 'when the record was removed after this copy was loaded' do
+      def stored_state(copy)
+        [copy.exists?, index.get(ascii_name), described_class.display_domain_index.get(unicode_name),
+         described_class.instances.member?(copy.identifier), org.domains.members.include?(copy.identifier)]
+      end
+
+      it 'refuses save of a copy loaded before Domains::Teardown removed the record, and stores nothing' do
+        rec         = create
+        copy        = reload(rec)
+        copy.status = 'stale'
+        # The removal the domains API and the CLI run (RemoveDomain,
+        # Domains::Remove): provider vhost, sender identity, then destroy!.
+        Onetime::Operations::Domains::Teardown.new(domain: reload(rec)).call
+
+        expect { copy.save }.to raise_error(Onetime::Problem, 'The custom domain no longer exists')
+        expect(stored_state(copy)).to eq([false, nil, nil, false, false])
+      end
     end
 
     # Records written before field values were JSON-encoded hold plain

@@ -158,4 +158,91 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
   ensure
     other&.destroy!
   end
+
+  # The provider has no virtual host for the name (Teardown deleted it with
+  # the record), so a check that verifies ownership creates one
+  # (check_status, ensure_vhost_exists) and stores its data with a save of
+  # the copy. That save runs before persist_changes reads the record again.
+  context 'when the provider has no virtual host for the name' do
+    let(:strategy) do
+      instance_double(
+        Onetime::DomainValidation::BaseStrategy,
+        validate_ownership: passing_check,
+        check_status: { ready: false, message: 'Error: Could not find Virtual Host: example' },
+        request_certificate: { status: 'requested', message: 'Virtual host created', data: { 'status' => 'PENDING' } },
+        proves_ownership?: true,
+        bulk_rate_limit: 0,
+      )
+    end
+
+    def owned(prefix)
+      model.create!("#{prefix}-#{suffix}.com", org.objid).tap { |rec| created << rec }
+    end
+
+    # Whether the record, its index entries and its listings are stored.
+    def stored_state(rec)
+      name = rec.display_domain
+      [rec.exists?, model.ascii_display_domain_index.get(name), model.display_domain_index.get(name),
+       model.instances.member?(rec.identifier), org.domains.members.include?(rec.identifier)]
+    end
+
+    def passing_check
+      { validated: true, message: 'TXT record matches', data: { 'txt' => 'match' } }
+    end
+
+    def removed_during_check(rec)
+      allow(strategy).to receive(:validate_ownership) do
+        reload(rec.identifier).destroy!
+        passing_check
+      end
+    end
+
+    def moved_during_check(rec, other)
+      allow(strategy).to receive(:validate_ownership) do
+        model.dbclient.hset(model.dbkey(rec.identifier), 'org_id', other.objid.to_json)
+        passing_check
+      end
+    end
+
+    it 'creates no virtual host and writes nothing for a domain removed while it was being verified', :aggregate_failures do
+      rec   = owned('removed-vhost')
+      stale = reload(rec.identifier)
+      removed_during_check(rec)
+
+      result = described_class.new(domain: stale, strategy: strategy, persist: true).call
+
+      expect(strategy).not_to have_received(:request_certificate)
+      expect(stored_state(stale)).to eq([false, nil, nil, false, false])
+      expect([result.persisted, result.error]).to eq([false, nil])
+    end
+
+    it 'leaves the name free for another organization after a domain removed while it was being verified' do
+      rec   = owned('released-vhost')
+      stale = reload(rec.identifier)
+      removed_during_check(rec)
+      described_class.new(domain: stale, strategy: strategy, persist: true).call
+      other = Onetime::Organization.new(display_name: "Verify next owner #{suffix}").tap(&:save)
+
+      again = model.create!(rec.display_domain, other.objid).tap { |domain| created << domain }
+
+      expect([again.org_id, again.ownership_verified == true]).to eq([other.objid, false])
+    ensure
+      other&.destroy!
+    end
+
+    it 'creates no virtual host for a domain moved to another organization while it was being verified', :aggregate_failures do
+      other = Onetime::Organization.new(display_name: "Verify other #{suffix}").tap(&:save)
+      rec   = owned('moved-vhost')
+      stale = reload(rec.identifier)
+      moved_during_check(rec, other)
+
+      result = described_class.new(domain: stale, strategy: strategy, persist: true).call
+
+      expect(strategy).not_to have_received(:request_certificate)
+      expect(reload(rec.identifier).then { |now| [now.org_id, now.ownership_verified == true, result.persisted] })
+        .to eq([other.objid, false, false])
+    ensure
+      other&.destroy!
+    end
+  end
 end
