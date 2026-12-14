@@ -350,13 +350,31 @@ describe('SplitButton Keyboard Shortcuts', () => {
       expect(mainButton.attributes('aria-label')).toBe('Create Link');
     });
 
-    it('has aria-haspopup on dropdown toggle', () => {
-      wrapper = mountComponent({
-        withGenerate: true,
-      });
+    it.each([
+      { withGenerate: false, labels: ['Create Link'] },
+      { withGenerate: true, labels: ['Create Link', 'Generate'] },
+    ])('discloses native action buttons with withGenerate=$withGenerate', async ({
+      withGenerate,
+      labels,
+    }) => {
+      wrapper = mountComponent({ withGenerate });
+      const toggleButton = wrapper.get('button[aria-label="Show more actions"]');
+      const collapsedHasPopup = toggleButton.attributes('aria-haspopup');
+      expect(toggleButton.attributes('aria-expanded')).toBe('false');
+      expect(toggleButton.attributes('aria-controls')).toBeUndefined();
 
-      const toggleButton = wrapper.find('button[aria-label="Show more actions"]');
-      expect(toggleButton.attributes('aria-haspopup')).toBe('true');
+      await toggleButton.trigger('click');
+
+      const dropdown = wrapper.get('#split-button-dropdown');
+      expect(toggleButton.attributes('aria-expanded')).toBe('true');
+      expect(toggleButton.attributes('aria-controls')).toBe(dropdown.attributes('id'));
+      expect(dropdown.attributes('role')).not.toBe('menu');
+      expect(dropdown.find('[role~="menuitem"]').exists()).toBe(false);
+
+      const options = dropdown.findAll('button[type="button"]');
+      expect(options.map((option) => option.text())).toEqual(labels);
+      expect(collapsedHasPopup).toBeUndefined();
+      expect(toggleButton.attributes('aria-haspopup')).toBeUndefined();
     });
 
     it('has aria-expanded that changes with dropdown state', async () => {
