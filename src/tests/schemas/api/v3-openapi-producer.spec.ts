@@ -103,6 +103,23 @@ describe('actual OpenAPI generator, without generated output writes', () => {
       ]);
       expect(list.responses['422']).toEqual(standardErrorResponses[422]);
     });
+
+    for (const prefix of ['', '/guest']) {
+      it.each(['conceal', 'generate'])(`${version}${prefix}: %s documents whole-second TTLs`, (name) => {
+        const schema = request(version, `/api/${version}${prefix}/secret/${name}`);
+        const fields = name === 'conceal' ? { secret: 'example' } : {};
+        expect(validatePayload(schema, { secret: fields })).toBe(true);
+        for (const ttl of [3600, '3600', '03600']) {
+          expect(validatePayload(schema, { secret: { ...fields, ttl } })).toBe(true);
+        }
+        for (const ttl of ['3600.0', 1800.5, '1800.5']) {
+          expect(validatePayload(schema, { secret: { ...fields, ttl } })).toBe(false);
+        }
+        for (const branch of schema.anyOf ?? [schema]) {
+          expect(branch.properties.secret.properties.ttl.description).toMatch(/whole seconds/i);
+        }
+      });
+    }
   }
 
   it('V2 response mappings, deprecated aliases, and access metadata are unchanged', () => {
