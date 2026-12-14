@@ -13,7 +13,8 @@ import { mount, VueWrapper } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestI18n } from '@tests/setup';
 
-vi.mock('vue-router', () => ({
+vi.mock('vue-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('vue-router')>()),
   useRoute: () => ({ path: '/', name: 'Home', params: {}, query: {} }),
 }));
 
