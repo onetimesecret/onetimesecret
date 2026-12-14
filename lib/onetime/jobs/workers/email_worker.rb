@@ -274,9 +274,8 @@ module Onetime
           # A shutdown signal mid-delivery: let the broker's redelivery run
           # the message again instead of acking it as a duplicate. Before
           # delivery returned the mail may or may not have gone out; a
-          # second send beats a lost password-reset or verification link
-          # (OTS-LOGIC-worker-crash-after-claim-drops-message). After it
-          # returned, claim_held is false and this is a no-op.
+          # second send beats a lost password-reset or verification link.
+          # After it returned, claim_held is false and this is a no-op.
           release_claim(invocation) if invocation
           flush_logs
           raise # Re-raise to let Sneakers handle process-level exceptions

@@ -345,9 +345,9 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
         expect(Onetime::Mail).not_to have_received(:deliver_raw)
       end
 
-      # OTS-LOGIC-worker-crash-after-claim-drops-message: the claim is a short
-      # lease while delivery is in flight, so a worker killed mid-delivery
-      # does not suppress the broker's redelivery for an hour.
+      # The claim is a short lease while delivery is in flight, so a worker
+      # killed mid-delivery does not leave a one-hour claim that would make
+      # the broker's redelivery an acked duplicate.
       it 'holds only the processing lease while delivery is in flight' do
         lease_ttl = nil
         allow(Onetime::Mail).to receive(:deliver) do |*|
