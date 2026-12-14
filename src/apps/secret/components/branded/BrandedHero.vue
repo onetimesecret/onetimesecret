@@ -23,6 +23,7 @@
   import BrandMark from '@/shared/components/logos/BrandMark.vue';
   import { useProductIdentity } from '@/shared/stores/identityStore';
   import { storeToRefs } from 'pinia';
+  import { useI18n } from 'vue-i18n';
   import { RouterLink } from 'vue-router';
 
   defineProps<{
@@ -31,6 +32,7 @@
     logoLinkTo?: string;
   }>();
 
+  const { t } = useI18n();
   const identityStore = useProductIdentity();
   const {
     logoUri,
@@ -46,18 +48,10 @@
   <div
     :class="fontFamilyClass"
     class="text-center">
-    <!-- Logo via BrandMark: renders the light/dark pair and owns 404 handling,
-         so a broken or absent logo leaves the branded page text-only with no
-         generic placeholder (empty fallback slot). The tenant's dark variant
-         (logoDarkSource → BrandSettings.logo_dark_url) swaps in under the
-         site's class-based dark mode, matching MastHead.
-
-         The logo→heading gap (mb-8) rides on the image itself (via imgClass),
-         not this wrapper: the wrapper is gated on logoUri (non-null), which
-         stays true when the asset 404s, so putting the margin here would leave
-         a phantom 2rem gap above the heading once BrandMark falls back to its
-         empty slot. On the image, the spacing collapses with the image — the
-         same reason IncomingForm carries its spacing in imgClass. -->
+    <!-- BrandMark handles the light/dark pair and retries when the URL changes.
+         Keep a linked logo usable on error with visible text in the same link.
+         An unlinked logo can simply disappear. The image owns its margin so
+         neither case leaves a gap where the image used to be. -->
     <!--
       Sizing: a fixed height with `w-auto max-w-full` lets wide, rectangular
       logos (common when they include the company name) use the full column
@@ -82,7 +76,15 @@
           :logo-dark-uri="logoDarkSource"
           :alt="productNameForHeader"
           :img-class="[cornerClass, 'mb-8 h-16 w-auto max-w-full object-contain sm:h-20']"
-          data-testid="brand-logo" />
+          data-testid="brand-logo">
+          <template #fallback>
+            <span
+              v-if="logoLinkTo"
+              class="text-sm text-gray-700 underline dark:text-gray-200">
+              {{ logoLinkTo === '/' ? t('web.layout.return_home') : t('web.receipt.open_link') }}
+            </span>
+          </template>
+        </BrandMark>
       </component>
     </div>
     <h1
