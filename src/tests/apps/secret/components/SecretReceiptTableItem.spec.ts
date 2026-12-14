@@ -2,7 +2,7 @@
 
 import { mount, VueWrapper } from '@vue/test-utils';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { ComponentPublicInstance } from 'vue';
+import { nextTick, type ComponentPublicInstance } from 'vue';
 import { ReceiptState } from '@/schemas/shapes/v3/receipt';
 import type { ReceiptList } from '@/schemas/shapes/v3/receipt';
 
@@ -160,6 +160,26 @@ describe('SecretReceiptTableItem', () => {
       },
     });
   }
+
+  it.each(['focus', 'mouseenter'])('dismisses the encryption hint after %s on Escape', async (event) => {
+    const wrapper = mountComponent({ has_passphrase: true });
+    try {
+      const badge = wrapper.get('[role="img"][tabindex="0"]');
+      const tooltip = '[role="img"][tabindex="0"] > div';
+      await badge.trigger(event);
+      expect(wrapper.get(tooltip).text()).toContain('web.LABELS.passphrase_protected');
+
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true }));
+      await nextTick();
+      expect(wrapper.find(tooltip).exists()).toBe(true);
+
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      await vi.waitFor(() => expect(wrapper.find(tooltip).exists()).toBe(false));
+      expect(badge.attributes('aria-label')).toContain('web.LABELS.passphrase_protected');
+    } finally {
+      wrapper.unmount();
+    }
+  });
 
   describe('display key rendering', () => {
     it('displays truncated secret_shortid when present', () => {
