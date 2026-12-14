@@ -6,7 +6,7 @@ import { gracefulParse } from '@/utils/schemaValidation';
 import { useApi } from '@/shared/composables/useApi';
 import type { AxiosRequestConfig } from 'axios';
 import { defineStore, PiniaCustomProperties } from 'pinia';
-import { computed, ref, type Ref } from 'vue';
+import { computed, ref, shallowReactive, type Ref } from 'vue';
 
 /**
  * Options for filtering receipt list queries.
@@ -50,6 +50,7 @@ export type ReceiptListStore = {
   refreshRecords: (force?: boolean, options?: FetchListOptions) => Promise<void>;
   refreshOnWorkspaceEntry: (force?: boolean) => Promise<void>;
   updateMemo: (id: string, memo: string) => Promise<void>;
+  pendingMemoFor: (id: string) => string | undefined;
   $reset: () => void;
 } & PiniaCustomProperties;
 
@@ -97,6 +98,7 @@ export const useReceiptListStore = defineStore('receiptList', () => {
   let pendingListMemos = new Set<Map<string, ReceiptMemo>>();
   // Keep dispatched saves ordered even when the receipt cache is reset.
   const memoSaveTails = new Map<string, Promise<unknown>>();
+  const pendingMemos = shallowReactive(new Map<string, string>());
 
   // State
   const _initialized = ref(false);
@@ -195,6 +197,10 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     return workspaceEntryRefresh;
   }
 
+  function pendingMemoFor(id: string) {
+    return pendingMemos.get(id);
+  }
+
   function updateMemo(id: string, memo: string) {
     const pendingLists = pendingListMemos;
     const save = () => saveMemo(id, memo, pendingLists);
@@ -202,8 +208,12 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     const next = previous ? previous.then(save, save) : save();
 
     memoSaveTails.set(id, next);
+    pendingMemos.set(id, memo);
     return next.finally(() => {
-      if (memoSaveTails.get(id) === next) memoSaveTails.delete(id);
+      if (memoSaveTails.get(id) === next) {
+        memoSaveTails.delete(id);
+        pendingMemos.delete(id);
+      }
     });
   }
 
@@ -238,6 +248,7 @@ export const useReceiptListStore = defineStore('receiptList', () => {
   function $reset() {
     pendingListMemos = new Set();
     listWriteCutoff = lastListRequestId;
+    pendingMemos.clear();
     workspaceEntryRefresh = undefined;
     records.value = null;
     details.value = null;
@@ -265,6 +276,7 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     refreshRecords,
     refreshOnWorkspaceEntry,
     updateMemo,
+    pendingMemoFor,
     $reset,
   };
 });

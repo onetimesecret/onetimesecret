@@ -58,6 +58,8 @@ export interface RecentSecretRecord {
   originalRecord: LocalReceipt | ReceiptList;
   /** Optional user-defined memo for identifying the secret */
   memo?: string;
+  /** Latest submitted memo for reopening the editor while a save is pending. */
+  pendingMemo?: string;
 }
 
 /**
@@ -260,7 +262,13 @@ function useApiRecentSecrets(
   // Filter out records with missing secret_shortid to prevent broken share links
   const records = computed<RecentSecretRecord[]>(() => {
     if (!storeRecords.value) return [];
-    return storeRecords.value.filter((record) => !!record.secret_shortid).map(transformApiRecord);
+    return storeRecords.value
+      .filter((record) => !!record.secret_shortid)
+      .map((record) => {
+        const recent = transformApiRecord(record);
+        recent.pendingMemo = store.pendingMemoFor(recent.id);
+        return recent;
+      });
   });
 
   const hasRecords = computed(() => records.value.length > 0);

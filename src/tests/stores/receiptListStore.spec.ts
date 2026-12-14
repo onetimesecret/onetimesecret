@@ -635,6 +635,49 @@ describe('receiptListStore', () => {
       expect(store.records?.[0].memo).toBe('later after reset');
       expect(store.details?.pending_receipts?.[0].memo).toBe('later after reset');
     });
+
+    it('keeps the latest queued draft separate from the acknowledged memo', async () => {
+      const id = initial.identifier;
+      const first = holdReply();
+      const second = holdReply();
+      axiosMock.onPatch(memoPath).replyOnce(() => first.response);
+      axiosMock.onPatch(memoPath).replyOnce(() => second.response);
+
+      const firstSave = store.updateMemo(id, 'first draft');
+      expect(store.pendingMemoFor(id)).toBe('first draft');
+      const clearSave = store.updateMemo(id, '');
+      const rejection = expect(clearSave).rejects.toThrow();
+      expect(store.pendingMemoFor(id)).toBe('');
+      expect(store.pendingMemoFor('another-receipt')).toBeUndefined();
+      expect(store.records?.[0].memo).toBe('initial memo');
+
+      first.respond([200, memoReply('normalized first memo')]);
+      await firstSave;
+      expect(store.pendingMemoFor(id)).toBe('');
+      expect(store.records?.[0].memo).toBe('normalized first memo');
+
+      second.respond([500, {}]);
+      await rejection;
+      expect(store.pendingMemoFor(id)).toBeUndefined();
+      expect(store.records?.[0].memo).toBe('normalized first memo');
+    });
+
+    it('clears the edit hint when resetting while a save is in flight', async () => {
+      const held = holdReply();
+      axiosMock.onPatch(memoPath).replyOnce(() => held.response);
+      const save = store.updateMemo(initial.identifier, 'draft before reset');
+      await vi.waitFor(() => expect(axiosMock.history.patch).toHaveLength(1));
+      const beforeReset = store.pendingMemoFor(initial.identifier);
+      store.$reset();
+      const afterReset = store.pendingMemoFor(initial.identifier);
+
+      held.respond([200, memoReply('old acknowledgement')]);
+      await save;
+      expect(beforeReset).toBe('draft before reset');
+      expect(afterReset).toBeUndefined();
+      expect(store.pendingMemoFor(initial.identifier)).toBeUndefined();
+      expect(store.records).toBeNull();
+    });
   });
 
   // Add hydration test if the feature is actually used

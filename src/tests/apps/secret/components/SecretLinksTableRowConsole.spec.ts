@@ -180,4 +180,49 @@ describe.each([
     expect(wrapper.find(memoInput).exists()).toBe(false);
     wrapper.unmount();
   });
+
+  it('opens with the submitted memo and can restore the accepted value before acknowledgement', async () => {
+    const record = createRecord({ memo: 'accepted memo', pendingMemo: 'submitted memo' });
+    const wrapper = mountRow(record, component);
+    expect(wrapper.get(memoButton).text()).toContain('accepted memo');
+    await wrapper.get(memoButton).trigger('click');
+    const input = wrapper.get<HTMLInputElement>(memoInput);
+    const openedWith = input.element.value;
+    await input.setValue('  accepted memo  ');
+    await input.trigger('keydown', { key: 'Enter' });
+
+    const saves = wrapper.emitted('update:memo');
+    wrapper.unmount();
+    expect({ openedWith, saves }).toEqual({
+      openedWith: 'submitted memo',
+      saves: [[record.id, 'accepted memo']],
+    });
+  });
+
+  it('keeps an untouched pending clear in the editor when the accepted value changes', async () => {
+    const record = createRecord({ memo: 'accepted memo', pendingMemo: '' });
+    const wrapper = mountRow(record, component);
+    await wrapper.get(memoButton).trigger('click');
+    const input = wrapper.get<HTMLInputElement>(memoInput);
+    const openedWith = input.element.value;
+
+    await wrapper.setProps({ record: createRecord({ memo: 'server memo' }) });
+    const valueAfterSettlement = input.element.value;
+    await input.trigger('blur');
+    await wrapper.get(memoButton).trigger('click');
+    const next = wrapper.get<HTMLInputElement>(memoInput);
+    const nextValue = next.element.value;
+    await next.setValue('already accepted');
+    await wrapper.setProps({ record: createRecord({ memo: 'already accepted' }) });
+    await next.trigger('keydown', { key: 'Enter' });
+
+    const saves = wrapper.emitted('update:memo');
+    wrapper.unmount();
+    expect({ openedWith, valueAfterSettlement, saves, nextValue }).toEqual({
+      openedWith: '',
+      valueAfterSettlement: '',
+      saves: undefined,
+      nextValue: 'server memo',
+    });
+  });
 });

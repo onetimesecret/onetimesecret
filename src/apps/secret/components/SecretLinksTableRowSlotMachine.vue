@@ -49,9 +49,12 @@
   const isEditingMemo = ref(false);
   const memoInputValue = ref('');
   const memoInputRef = ref<HTMLInputElement | null>(null);
+  let memoAtOpen = '';
+  const currentMemo = () => props.record.pendingMemo ?? props.record.memo ?? '';
 
   const startEditingMemo = async () => {
-    memoInputValue.value = props.record.memo || '';
+    memoInputValue.value = currentMemo();
+    memoAtOpen = memoInputValue.value.trim();
     isEditingMemo.value = true;
     await nextTick();
     memoInputRef.value?.focus();
@@ -62,7 +65,7 @@
     isEditingMemo.value = false;
 
     const trimmed = memoInputValue.value.trim();
-    if (trimmed !== (props.record.memo || '')) {
+    if (trimmed !== memoAtOpen && trimmed !== currentMemo().trim()) {
       emit('update:memo', props.record.id, trimmed);
     }
   };
