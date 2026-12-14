@@ -122,9 +122,9 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
     expect(result.respond_to?(:skipped) && result.skipped).to be(true)
   end
 
-  # OTS-LOGIC-domain-verify-resurrects-removed-domain: the removal lands
-  # while the ownership check is in flight. The stale copy's save would write
-  # the record back and re-claim its name.
+  # A verification must not bring back a domain removed while its ownership
+  # check runs. Saving the copy loaded before the removal would write the
+  # record back and take its name again.
   it 'does not write back a domain removed while it was being verified' do
     owned = model.create!("removed-verify-#{suffix}.com", org.objid).tap { |rec| created << rec }
     id    = owned.identifier
