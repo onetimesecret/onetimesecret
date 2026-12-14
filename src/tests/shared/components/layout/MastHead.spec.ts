@@ -3,6 +3,7 @@
 import MastHead from '@/shared/components/layout/MastHead.vue';
 import { NEUTRAL_BRAND_DEFAULTS } from '@/shared/constants/brand';
 import { useAuthStore } from '@/shared/stores/authStore';
+import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { createTestingPinia } from '@pinia/testing';
 import { createTestI18n } from '@tests/setup';
 import { mount, VueWrapper } from '@vue/test-utils';
@@ -776,6 +777,7 @@ describe('MastHead', () => {
             },
             layout: {
               main_navigation: 'Main Navigation',
+              return_home: 'Return home',
             },
             COMMON: {
               header_create_account: 'Create Account',
@@ -1049,6 +1051,97 @@ describe('MastHead', () => {
 
       const siteName = wrapper.find('span.font-brand.text-lg');
       expect(siteName.exists()).toBe(false);
+    });
+  });
+
+  describe('Static logo failure', () => {
+    const installation = {
+      brand_logo_url: '/img/missing.svg',
+      brand_logo_alt: 'North emblem',
+      brand_product_name: 'North Studio',
+    };
+    const linkSelector = '[data-testid="header-logo-link"]';
+
+    it.each([null, false])(
+      'keeps the logo link visible and restores the image after a URL change (show_name=%s)',
+      async (showName) => {
+        wrapper = mountComponent(
+          {},
+          { ...installation, header_logo: { href: '/welcome', show_name: showName } }
+        );
+        const link = wrapper.get(linkSelector);
+        const originalLink = link.element;
+
+        expect(link.text()).toBe('');
+        expect(link.get('img').attributes('src')).toBe('/img/missing.svg');
+        await link.get('img').trigger('error');
+
+        expect(link.find('img').exists()).toBe(false);
+        expect(link.text()).toBe('North emblem');
+        expect(wrapper.get(linkSelector).element).toBe(originalLink);
+        expect(link.attributes('href')).toBe('/welcome');
+        expect(link.attributes('aria-label')).toBe('North emblem');
+
+        useBootstrapStore().$patch({ brand_logo_url: '/img/recovered.svg' });
+        await nextTick();
+
+        expect(link.get('img').attributes('src')).toBe('/img/recovered.svg');
+        expect(link.text()).toBe('');
+        expect(wrapper.get(linkSelector).element).toBe(originalLink);
+      }
+    );
+
+    it('keeps the enabled wordmark as the only visible text after a logo error', async () => {
+      wrapper = mountComponent(
+        {},
+        { ...installation, header_logo: { href: '/welcome', show_name: true } }
+      );
+      const link = wrapper.get(linkSelector);
+      expect(link.text()).toBe('North Studio');
+      await link.get('img').trigger('error');
+
+      expect(link.find('img').exists()).toBe(false);
+      expect(link.text()).toBe('North Studio');
+      expect(link.attributes('href')).toBe('/welcome');
+      expect(link.attributes('aria-label')).toBe('North emblem');
+    });
+
+    it('uses the link action if the text describing the missing logo is blank', async () => {
+      wrapper = mountComponent(
+        {},
+        {
+          ...installation,
+          brand_logo_alt: ' \u00a0 ',
+          header_logo: { href: '/welcome', show_name: false },
+        }
+      );
+      const link = wrapper.get(linkSelector);
+      await link.get('img').trigger('error');
+
+      expect(link.text()).toBe('web.receipt.open_link');
+      expect(link.attributes('href')).toBe('/welcome');
+    });
+
+    it('uses a caller logo label and destination after the caller logo fails', async () => {
+      wrapper = mountComponent(
+        {
+          logo: {
+            url: '/img/caller.svg',
+            alt: 'Workspace emblem',
+            href: '/dashboard',
+            showSiteName: false,
+            isUserPresent: false,
+          },
+        },
+        { ...installation, header_logo: { href: '/', show_name: true } }
+      );
+      const link = wrapper.get(linkSelector);
+      expect(link.get('img').attributes('src')).toBe('/img/caller.svg');
+      await link.get('img').trigger('error');
+
+      expect(link.text()).toBe('Workspace emblem');
+      expect(link.attributes('href')).toBe('/dashboard');
+      expect(link.attributes('aria-label')).toBe('Workspace emblem');
     });
   });
 

@@ -157,6 +157,16 @@
   // Simplified logo configuration with prop override support
   const logoConfig = computed(getLogoConfig);
 
+  const showStaticSiteName = computed(
+    () => logoConfig.value.showSiteName && !!logoConfig.value.siteName.trim()
+  );
+  const staticLogoLinkLabel = computed(() => {
+    const { alt, href, siteName } = logoConfig.value;
+    if (alt.trim()) return alt;
+    if (showStaticSiteName.value) return siteName;
+    return t(href === '/' ? 'web.layout.return_home' : 'web.receipt.open_link');
+  });
+
   // When a caller passes an explicit pixel size via props.logo.size, we must NOT
   // apply a Tailwind h-* class (the class would override the pixel value). In that
   // case we render the height via an inline style and skip the responsive class.
@@ -255,11 +265,7 @@
             :href="logoConfig.href"
             data-testid="header-logo-link"
             class="flex items-center gap-3"
-            :aria-label="logoConfig.alt">
-            <!-- Light/dark img pair + dark-mode swap live in BrandMark; the
-                 fallback slot stays empty because logoConfig.url is always a
-                 real asset URL here (the sentinel takes the component branch
-                 above). A 404'd logo simply renders nothing. -->
+            :aria-label="staticLogoLinkLabel">
             <BrandMark
               id="logo"
               :logo-uri="logoConfig.url"
@@ -267,9 +273,19 @@
               :alt="logoConfig.alt"
               :img-class="['w-auto object-contain transition-transform', imgHeightClass]"
               :img-style="imgInlineStyle"
-              :height="logoConfig.size" />
+              :height="logoConfig.size">
+              <template #fallback>
+                <!-- prettier-ignore-attribute class -->
+                <span
+                  v-if="!showStaticSiteName"
+                  class="max-w-[min(18rem,70vw)] font-brand text-lg leading-tight font-bold
+                    wrap-anywhere text-gray-700 underline dark:text-gray-200">
+                  {{ staticLogoLinkLabel }}
+                </span>
+              </template>
+            </BrandMark>
             <span
-              v-if="logoConfig.showSiteName"
+              v-if="showStaticSiteName"
               class="font-brand text-lg leading-tight font-bold">
               {{ logoConfig.siteName }}
             </span>
