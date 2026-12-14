@@ -598,7 +598,9 @@ describe('AdminCustomerDetail (ticket #22)', () => {
       const warning = wrapper.find('[data-testid="oauth-grants-failed-warning"]');
       expect(warning.exists()).toBe(true);
       expect(warning.attributes('role')).toBe('alert');
-      expect(warning.text()).toContain('web.admin.customers.actions.suspend.oauthGrantsFailedDetail');
+      expect(warning.text()).toContain(
+        'web.admin.customers.actions.suspend.oauthGrantsFailedDetail'
+      );
       expect(wrapper.find('[data-testid="unsuspend-button"]').exists()).toBe(true);
     });
 
@@ -612,7 +614,11 @@ describe('AdminCustomerDetail (ticket #22)', () => {
         setLocaleMessage: (locale: string, message: unknown) => void;
       };
       messages.mergeLocaleMessage('en', {
-        web: { admin: { customers: { actions: { suspend: { oauthGrantsFailedDetail: 'Run {command}' } } } } },
+        web: {
+          admin: {
+            customers: { actions: { suspend: { oauthGrantsFailedDetail: 'Run {command}' } } },
+          },
+        },
       });
       try {
         mockApi.post.mockResolvedValue({
