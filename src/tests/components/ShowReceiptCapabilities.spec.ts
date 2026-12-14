@@ -3,7 +3,7 @@
 import { enableAutoUnmount, mount } from '@vue/test-utils';
 import { createTestingPinia } from '@pinia/testing';
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
-import { ref } from 'vue';
+import { nextTick, ref } from 'vue';
 import ShowReceipt from '@/apps/secret/reveal/ShowReceipt.vue';
 import BurnButtonForm from '@/apps/secret/components/receipt/BurnButtonForm.vue';
 import { hasUnrecoverableContent } from '@/utils/unrecoverableContent';
@@ -113,23 +113,27 @@ describe('ShowReceipt - burn capability gating', () => {
     vi.clearAllMocks();
   });
 
-  it('hides the Burn action when ui.capabilities.burn is false', () => {
+  it('hides the Burn action when ui.capabilities.burn is false', async () => {
     const wrapper = mountReceipt(false);
+    await nextTick();
     expect(wrapper.findComponent(BurnButtonForm).exists()).toBe(false);
   });
 
-  it('shows the Burn action when ui.capabilities.burn is true', () => {
+  it('shows the Burn action when ui.capabilities.burn is true', async () => {
     const wrapper = mountReceipt(true);
+    await nextTick();
     expect(wrapper.findComponent(BurnButtonForm).exists()).toBe(true);
   });
 
-  it('shows the Burn action when the capability flag is unset (default enabled)', () => {
+  it('shows the Burn action when the capability flag is unset (default enabled)', async () => {
     const wrapper = mountReceipt(undefined);
+    await nextTick();
     expect(wrapper.findComponent(BurnButtonForm).exists()).toBe(true);
   });
 
-  it('keeps the Burn action hidden for an unavailable receipt regardless of capability', () => {
+  it('keeps the Burn action hidden for an unavailable receipt regardless of capability', async () => {
     const wrapper = mountReceipt(true, burnedRecord());
+    await nextTick();
     expect(wrapper.findComponent(BurnButtonForm).exists()).toBe(false);
   });
 });

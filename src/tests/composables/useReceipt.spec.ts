@@ -155,7 +155,7 @@ describe('useReceipt', () => {
       // block above for why), so this bridges through `unknown` rather than
       // matching Store<"receipt", ...>'s unwrapped shape directly.
       const storeMock = {
-        burn: vi.fn().mockResolvedValue(undefined),
+        burn: vi.fn().mockResolvedValue({ record: mockBurnedReceiptRecord }),
         canBurn: ref(true),
         fetch: vi.fn(),
         record: ref(null),
