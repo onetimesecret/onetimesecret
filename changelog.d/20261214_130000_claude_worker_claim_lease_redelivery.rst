@@ -1,0 +1,11 @@
+Fixed
+-----
+
+- An email, billing event, notification or session revocation sweep whose
+  worker is killed mid-job (SIGKILL, out of memory) is now processed when
+  RabbitMQ redelivers the message. Before, the redelivery found the
+  worker's idempotency key and was acked as a duplicate, so the email (a
+  password reset or verification link, for example) or the billing event
+  was lost and never reached the dead letter queue. If a worker loses its
+  connection while it is still working, the message can now be processed
+  twice.
