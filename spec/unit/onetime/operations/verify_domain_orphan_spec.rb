@@ -223,10 +223,11 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
       described_class.new(domain: stale, strategy: strategy, persist: true).call
       other = Onetime::Organization.new(display_name: "Verify next owner #{suffix}").tap(&:save)
 
-      again = model.create!(rec.display_domain, other.objid).tap { |domain| created << domain }
+      again = model.create!(rec.display_domain, other.objid)
 
       expect([again.org_id, again.ownership_verified == true]).to eq([other.objid, false])
     ensure
+      again&.destroy!
       other&.destroy!
     end
 

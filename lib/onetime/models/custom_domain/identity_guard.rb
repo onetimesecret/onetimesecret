@@ -43,6 +43,19 @@ module Onetime
     # caller must not hold its own WATCH on the pinned connection across a
     # full write.
     #
+    # The WATCH only covers a destroy! that runs during the write. A copy
+    # that came from a stored record (loaded by a finder or load_multi,
+    # refreshed, or written once by a full write) and whose key is gone by
+    # the time it is written is refused the same way, instead of being
+    # treated as a new record: writing it would store the hash again, with
+    # its old organization and verification, without the organization
+    # listing and sibling configs destroy! removed, and take the index
+    # entries destroy! released. VerifyDomain works on such a copy for the
+    # length of its DNS and provider calls. The copy is marked when it is
+    # hydrated (instantiate_from_hash, refresh!) and when the guard sees it
+    # stored. Only a record built with new, never stored, takes the
+    # new-record path.
+    #
     # Raw hash commands (hset, hmset, remove_field) are not guarded: they are
     # the plumbing the writers above use inside their own transactions.
     #
@@ -51,6 +64,25 @@ module Onetime
     module IdentityGuard
       # The fields derived from, or equal to, the domain name.
       IDENTITY_FIELDS = [:display_domain, :base_domain, :subdomain, :trd, :tld, :sld].freeze
+
+      # Every loader (find_by_identifier, load_multi, load_multi_by_keys and
+      # their aliases) builds its instances here. The instance is marked as
+      # a copy of a stored record.
+      module ClassMethods
+        def instantiate_from_hash(...)
+          super.tap { |instance| instance.send(:mark_stored!) }
+        end
+      end
+
+      def self.prepended(base)
+        base.singleton_class.prepend(ClassMethods)
+      end
+
+      def refresh!(...)
+        result = super
+        mark_stored!
+        result
+      end
 
       def save(...)
         guard_identity_full_write { super }
@@ -116,30 +148,34 @@ module Onetime
         return yield if Fiber[:familia_transaction] || Fiber[:familia_pipeline]
 
         with_guarded_connection do |conn|
-          was_stored = false
-          result     = nil
+          result = nil
           ATTEMPTS.times do
             conn.watch(dbkey)
             begin
               stored = stored_identity
               if stored.nil?
-                # Stored at the previous read: destroy! took it in between.
-                # Writing now would store the hash again, without the rest
-                # of the record (organization listing, sibling configs,
-                # ASCII claim) that destroy! removed.
-                raise Onetime::Problem, 'The custom domain no longer exists' if was_stored
+                # Stored when this copy was loaded, or at the previous read:
+                # destroy! took it in between. Writing now would store the
+                # hash again, without the rest of the record (organization
+                # listing, sibling configs, ASCII entry) that destroy!
+                # removed.
+                if stored_record?
+                  OT.lw "[CustomDomain] Refused to store #{extid} again: the record was removed"
+                  raise Onetime::Problem, 'The custom domain no longer exists'
+                end
 
                 conn.unwatch
                 return guard_new_record_full_write(&)
               end
 
+              mark_stored!
+
               # Familia retries create-only saves internally, without re-reading
               # this guard. Never let it recreate a record we observed as stored.
               raise Familia::RecordExistsError, dbkey if create_only
 
-              was_stored = true
               refuse_identity_change!(stored)
-              result     = yield
+              result = yield
             ensure
               # No-op after EXEC; otherwise clears a WATCH that would follow
               # the connection back into the pool.
@@ -177,8 +213,27 @@ module Onetime
           release_claim_unless_stored(ascii_name) if created
           raise
         end
-        release_claim_unless_stored(ascii_name) if created && !write_landed?(result)
+        if write_landed?(result)
+          mark_stored!
+        elsif created
+          release_claim_unless_stored(ascii_name)
+        end
         result
+      end
+
+      # Whether this copy came from a stored record: hydrated by a loader or
+      # refresh!, or seen stored by the guard (including a full write of its
+      # own that went through). A copy built with new and never written is
+      # not one. See the module comment: such a copy is not stored again once
+      # its key is gone.
+      #
+      # @return [Boolean]
+      def stored_record?
+        @identity_guard_stored == true
+      end
+
+      def mark_stored!
+        @identity_guard_stored = true
       end
 
       # Releases a claim this write took, unless the record was stored after
