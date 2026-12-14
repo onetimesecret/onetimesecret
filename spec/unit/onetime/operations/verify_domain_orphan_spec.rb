@@ -170,6 +170,7 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
         validate_ownership: passing_check,
         check_status: { ready: false, message: 'Error: Could not find Virtual Host: example' },
         request_certificate: { status: 'requested', message: 'Virtual host created', data: { 'status' => 'PENDING' } },
+        delete_vhost: { deleted: true, message: 'Deleted vhost' },
         proves_ownership?: true,
         bulk_rate_limit: 0,
       )
@@ -255,17 +256,48 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
       end
     end
 
-    it 'stores nothing for a domain removed while its virtual host was being created' do
+    def vhost_for(name)
+      an_object_having_attributes(display_domain: name)
+    end
+
+    # Teardown deleted the virtual host before the request returned, so the
+    # one the provider just created belongs to no record.
+    it 'deletes the virtual host it created and stores nothing for a domain removed while it was being created',
+      :aggregate_failures do
       rec   = owned('removed-during-vhost')
       stale = reload(rec.identifier)
       change_during_vhost_request { reload(rec.identifier).destroy! }
 
       result = described_class.new(domain: stale, strategy: strategy, persist: true).call
 
+      expect(strategy).to have_received(:delete_vhost).with(vhost_for(rec.display_domain)).once
       expect([*stored_state(stale), result.persisted]).to eq([false, nil, nil, false, false, false])
     end
 
-    it 'keeps the move of a domain moved to another organization while its virtual host was being created' do
+    # The provider keys a virtual host by name, so it now serves the record
+    # registered since.
+    it 'keeps the virtual host when another record registered the name while it was being created',
+      :aggregate_failures do
+      other = Onetime::Organization.new(display_name: "Verify next owner #{suffix}").tap(&:save)
+      rec   = owned('reregistered-during-vhost')
+      stale = reload(rec.identifier)
+      again = nil
+      change_during_vhost_request do
+        reload(rec.identifier).destroy!
+        again = model.create!(rec.display_domain, other.objid)
+      end
+
+      described_class.new(domain: stale, strategy: strategy, persist: true).call
+
+      expect(strategy).not_to have_received(:delete_vhost)
+      expect(model.find_by_identifier(again.identifier).org_id).to eq(other.objid)
+    ensure
+      again&.destroy!
+      other&.destroy!
+    end
+
+    it 'keeps the move, and the virtual host, of a domain moved to another organization while it was being created',
+      :aggregate_failures do
       other = Onetime::Organization.new(display_name: "Verify other #{suffix}").tap(&:save)
       rec   = owned('moved-during-vhost')
       stale = reload(rec.identifier)
@@ -273,6 +305,7 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
 
       result = described_class.new(domain: stale, strategy: strategy, persist: true).call
 
+      expect(strategy).not_to have_received(:delete_vhost)
       expect(reload(rec.identifier).then { |now| [now.org_id, now.ownership_verified == true, result.persisted] })
         .to eq([other.objid, false, false])
     ensure
