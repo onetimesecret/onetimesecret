@@ -82,7 +82,7 @@ image-build:
 container-validation:
   extends: .image-job
   stage: test
-  tags: [saas-linux-small-amd64]
+  tags: [$RUNNER_LIGHT_DOCKER]
   needs:
     - job: image-build
       artifacts: true
