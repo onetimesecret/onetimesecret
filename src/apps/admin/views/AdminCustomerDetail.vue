@@ -161,7 +161,9 @@
    * The retry must run in the server's environment: a shell without its
    * AUTHENTICATION_MODE resolves simple mode, where the command refuses, and
    * one without its AUTH_DATABASE_URL reaches another auth database, where
-   * the command finds no account and says so.
+   * the command says the grants were not checked and exits non-zero. Each
+   * suspend sets the flag from its response; a successful unsuspend clears
+   * it. A new customer id remounts the view (App.vue keys it by path).
    */
   const grantRevocationFailed = ref(false);
   /** REQUIRED operator reason for impersonation (the API 422s without one). */
@@ -171,13 +173,6 @@
    * captured from the ack and consumed by the hard navigation in onConfirm.
    */
   const impersonateRedirect = ref<string | null>(null);
-
-  // The flag describes the last suspend of THIS account. Every suspend sets it
-  // afresh, and other actions leave it alone: the grants stay live until a
-  // repeat suspend revokes them. Only a different account clears it.
-  watch(publicId, () => {
-    grantRevocationFailed.value = false;
-  });
 
   // Keep the role selector in sync with the loaded record.
   watch(
@@ -454,11 +449,18 @@
         grantRevocationFailed.value = oauthGrantRevocationFailed(data);
         return data;
       }
-      case 'unsuspend':
+      case 'unsuspend': {
         // A RELEASE has no on-page field, and unsuspending CLEARS the row's
         // who/when/why stamps — so the audit event is the only place its why
         // can live. Hence the dialog asks here.
-        return callMutation('post', `${userUrl()}/unsuspend`, { body: reasonBody(reason) });
+        const data = await callMutation('post', `${userUrl()}/unsuspend`, {
+          body: reasonBody(reason),
+        });
+        // The warning described the suspension just lifted. A later suspend
+        // sets the flag from its own response.
+        grantRevocationFailed.value = false;
+        return data;
+      }
       case 'impersonate':
         return startImpersonation(headers);
       case 'purge':

@@ -666,8 +666,10 @@ describe('AdminCustomerDetail (ticket #22)', () => {
       expect(wrapper.find('[data-testid="oauth-grants-failed-warning"]').exists()).toBe(true);
     });
 
-    // The router reuses this view for another customer's detail page.
-    it('drops the grant warning when the page shows another account', async () => {
+    // The warning describes the suspend that failed. Once that suspension is
+    // lifted it is stale: if the account is suspended again elsewhere (the
+    // CLI), the refreshed page must not bring the old warning back.
+    it('clears the grant warning on a successful unsuspend', async () => {
       mockApi.post.mockResolvedValue({
         data: { ...mutationAck(), details: { message: 'ok', oauth_grants_revoked: 'failed' } },
       });
@@ -679,9 +681,19 @@ describe('AdminCustomerDetail (ticket #22)', () => {
       await flushPromises();
       expect(wrapper.find('[data-testid="oauth-grants-failed-warning"]').exists()).toBe(true);
 
-      await wrapper.setProps({ id: 'ur_bob' });
+      // The refresh after the unsuspend still reads a suspended account.
+      mockApi.post.mockResolvedValue({ data: mutationAck() });
+      await wrapper.find('[data-testid="unsuspend-button"]').trigger('click');
+      await flushPromises();
+      await wrapper.find('form').trigger('submit');
       await flushPromises();
 
+      expect(mockApi.post).toHaveBeenLastCalledWith(
+        '/api/colonel/users/ur_alice/unsuspend',
+        {},
+        undefined
+      );
+      expect(wrapper.find('[data-testid="unsuspend-button"]').exists()).toBe(true);
       expect(wrapper.find('[data-testid="oauth-grants-failed-warning"]').exists()).toBe(false);
     });
 
