@@ -276,7 +276,7 @@ describe('VerifyDomainDetails', () => {
     it('validated: the success text, and no outcome alert', async () => {
       const wrapper = await verifyWith({ dns_outcome: 'validated', dns_indeterminate: false });
 
-      expect(wrapper.text()).toContain('web.domains.domain_verification_initiated_successfully');
+      expect(wrapper.text()).toContain('web.domains.verify_outcome.ownership_verified');
       expect(wrapper.find(outcomeAlert).exists()).toBe(false);
     });
 
@@ -290,7 +290,7 @@ describe('VerifyDomainDetails', () => {
         expect(alert.attributes('data-severity')).toBe('warning');
         expect(alert.attributes('role')).toBe('status');
         expect(wrapper.text()).not.toContain(
-          'web.domains.domain_verification_initiated_successfully'
+          'web.domains.verify_outcome.ownership_verified'
         );
         expect(wrapper.text()).not.toContain('web.domains.verify_outcome.record_not_found');
       }
@@ -303,7 +303,7 @@ describe('VerifyDomainDetails', () => {
       expect(alert.text()).toBe('web.domains.verify_outcome.record_not_found');
       expect(alert.attributes('data-severity')).toBe('info');
       expect(wrapper.text()).not.toContain(
-        'web.domains.domain_verification_initiated_successfully'
+        'web.domains.verify_outcome.ownership_verified'
       );
       expect(wrapper.text()).not.toContain('web.domains.verify_outcome.indeterminate');
     });
@@ -311,7 +311,7 @@ describe('VerifyDomainDetails', () => {
     it('a response without an outcome keeps the neutral success text', async () => {
       const wrapper = await verifyWith(undefined);
 
-      expect(wrapper.text()).toContain('web.domains.domain_verification_initiated_successfully');
+      expect(wrapper.text()).toContain('web.domains.verify_outcome.check_complete');
       expect(wrapper.find(outcomeAlert).exists()).toBe(false);
     });
 
@@ -332,7 +332,7 @@ describe('VerifyDomainDetails', () => {
 
         expect(mockVerifyDomain).toHaveBeenCalledTimes(2);
         expect(wrapper.find(outcomeAlert).exists()).toBe(false);
-        expect(wrapper.text()).toContain('web.domains.domain_verification_initiated_successfully');
+        expect(wrapper.text()).toContain('web.domains.verify_outcome.ownership_verified');
       } finally {
         vi.useRealTimers();
       }

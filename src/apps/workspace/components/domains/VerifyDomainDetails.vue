@@ -74,7 +74,7 @@ const verify = async () => {
   try {
     const result = await verifyDomain(props.domain.extid);
     if (result) {
-      notice.value = domainVerifyNotice(result.details);
+      notice.value = domainVerifyNotice(result.details, result.record);
       emit('domainVerify', result);
 
       buttonDisabledDelay.value = true;
@@ -95,7 +95,7 @@ const verify = async () => {
       {{ t('web.domains.domain_verification_steps') }}
     </h2>
     <p class="mb-6 text-lg text-gray-600 dark:text-gray-300">
-      {{ t('web.domains.follow_these_steps_to_verify_domain_ownership_an') }}
+      {{ t('web.domains.verify_dns_instructions') }}
     </p>
 
     <BasicFormAlerts

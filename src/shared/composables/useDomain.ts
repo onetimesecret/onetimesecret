@@ -2,7 +2,8 @@
 
 import { ApplicationError } from '@/schemas/errors';
 import { useDomainsStore, useNotificationsStore } from '@/shared/stores';
-import { computed, ref } from 'vue';
+import { domainVerifyNotice } from '@/shared/utils/domainVerifyNotice';
+import { computed, getCurrentScope, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
@@ -53,6 +54,7 @@ export function useDomain(domainId?: string) {
   };
 
   const { wrap } = useAsyncHandler(defaultAsyncHandlerOptions);
+  const { wrap: wrapBackground } = useAsyncHandler({ notify: false });
 
   const canVerify = computed(() => {
     if (!domain.value) return false;
@@ -62,25 +64,34 @@ export function useDomain(domainId?: string) {
     return !lastMonitored || currentTime - domainUpdated >= 10;
   });
 
+  // A background read can finish after a post-verification refresh. Keep
+  // the newer request's result and discard reads that outlive the page.
+  const scope = getCurrentScope();
+  let loadRevision = 0;
+
+  const load = async () => {
+    if (!domainId) return false;
+    const revision = ++loadRevision;
+    const data = await store.getDomain(domainId);
+    if (scope?.active === false || revision !== loadRevision) return false;
+    domain.value = data.record;
+    details.value = data.details;
+    isInitialized.value = true;
+    return true;
+  };
+
   // Resolves to `true` only when the refetch actually landed. `wrap` returns
   // `undefined` (and surfaces an error notification) when getDomain throws,
   // so callers can gate success feedback on a real refresh instead of
   // assuming one happened.
-  const initialize = () =>
-    wrap(async () => {
-      if (!domainId) return false;
-      const data = await store.getDomain(domainId);
-      domain.value = data.record;
-      details.value = data.details;
-      isInitialized.value = true;
-      return true;
-    });
+  const initialize = () => wrap(load);
 
   const verify = () =>
     wrap(async () => {
       if (!domainId) return;
-      await store.verifyDomain(domainId);
-      notifications.show(t('web.domains.domain_verification_initiated_successfully'), 'success', 'top');
+      const result = await store.verifyDomain(domainId);
+      const notice = domainVerifyNotice(result.details, result.record);
+      notifications.show(t(notice.messageKey), notice.severity, 'top');
       await initialize();
     });
 
@@ -100,6 +111,7 @@ export function useDomain(domainId?: string) {
     details,
     canVerify,
     initialize,
+    refresh: () => wrapBackground(load),
     verify,
     remove,
   };
