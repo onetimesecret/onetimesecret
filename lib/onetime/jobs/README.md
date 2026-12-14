@@ -134,6 +134,19 @@ The TTL handles cleanup automatically—no maintenance required. An hour is typi
 
 You need shared state across worker processes/machines. Redis is fast, ephemeral (appropriate for this use case), and you likely already have it. The alternative—database checks—adds latency and load to your primary datastore for what's essentially transient bookkeeping.
 
+### The Workers' Claim Key
+
+Each worker writes `job:processed:<message_id>` (`QueueConfig.processing_claim_key`) with `SET NX EX` before it starts the work, and acks a message that finds the key already set as a duplicate. `BaseWorker` has two kinds of claim:
+
+- **Flat claim** (`claim_for_processing`): value `1` for one hour. Used by the DNS record check, sender domain validation and favicon fetch workers. If the worker is killed mid-job (SIGKILL, out of memory), no code removes the key, and the broker's redelivery of the unsettled message is acked as a duplicate: the job is dropped. These jobs are run again another way: the user runs the sender check again, and `FaviconBackfillJob` re-enqueues a favicon fetch left at processing.
+- **Processing lease** (`claim_processing_lease`): value `processing` for ten minutes (`PROCESSING_LEASE_TTL`), replaced by `done` for one hour (`complete_processing_claim`) once the work returns. Used by the email, billing, notification and session revocation sweep workers, because nothing else runs their work again. A delivery the broker flags as redelivered takes over a `processing` lease, in one Lua script: the earlier delivery was never acked or rejected, so its worker died or lost its connection. Any other value (`done`, `1`, the email worker's Mailkube cooldown) is a duplicate. A first delivery that finds a lease is a concurrent copy and is skipped; if the first worker died, the lease TTL bounds how long such copies are skipped.
+
+The key's TTL cannot tell the two states apart, so the lease uses its own values. A `1` left by an older release is treated as done.
+
+The lease covers the case where no worker code runs at all. On an error, the email worker (any exception, including a shutdown signal) and the session sweep worker release the key before they reject or re-raise; the other workers reject to the DLQ, and a replay releases the key (see below).
+
+A takeover can run the work twice: if a worker loses its broker connection while it is still working, the broker redelivers the message and a second worker starts on it. For an email or a notification that means a second copy, which is preferred to losing an auth email or a billing event.
+
 ---
 
 ## Dead Letter Queues (DLQ)
