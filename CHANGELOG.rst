@@ -299,6 +299,43 @@ Security
 - Logs redact reset keys, invitation tokens, SSO link handles and
   email-change tokens. The Colonel DLQ view hides auth mail bodies. Support
   bundles drop log excerpts and are readable only by their creator.
+- The v1 API refuses Basic auth from a suspended account, with the response
+  a wrong token gets; unsuspending restores access with the same token. The
+  development-only ``dev_`` Basic auth strategy refuses one too.
+- In full mode, a suspended account can no longer use a session that Rodauth
+  signed in without the app's own sign-in step: one started by an email
+  verification link, or one waiting for its second factor.
+- Suspending an account revokes the tokens it granted through the OAuth/OIDC
+  provider, and suspending it again reruns the revocation. Unsuspending does
+  not restore them: the relying party asks for consent again. The CLI, the
+  colonel suspend action and the audit event report how many grants were
+  revoked, or that the revocation failed, which makes ``bin/ots customers
+  suspend`` exit non-zero and the console show a warning. These suspension
+  checks find an account without an ``external_id`` by its email.
+- In full mode, the simple-mode sign-in, sign-up and password reset handlers
+  under ``/auth`` answer 404 and the simple-mode reset logic refuses. A path
+  that reached them only after decoding skipped full mode's second factor,
+  lockout and session revocation. A signed-in session without a Rodauth
+  account is refused (see the upgrade note above).
+- A request whose decoded path (``%2f``, ``%2e``, backslashes, ``..``
+  segments) belongs to a different mounted application than the path as sent
+  gets 400, as does a path over 4096 bytes or one whose decoded forms keep
+  changing or grow far beyond its own size.
+- CSRF exemptions, the ``/health`` private-address check, the colonel host
+  and network allowlists and the read-only guard on an impersonating session
+  apply to every decoded form of the path.
+- A member scoped to one custom domain sees and can choose only that domain
+  as the domain context, in the bootstrap data and through
+  ``update-domain-context``. The DNS widget token gives such a member the
+  install's answer for a sibling domain, and adding a domain needs an
+  org-wide membership (403). Domains of archived organizations are no longer
+  listed or accepted as the domain context.
+- A domain's SSO settings list only the verified email domains the member
+  can access. Creating, changing or deleting them needs an organization-wide
+  membership (403); reading them, testing the connection and running
+  diagnostics stay available, and diagnostics report activation as
+  ``not_permitted`` for a domain-scoped member. A site operator acting
+  without a membership is not refused.
 - Upgraded rodauth to 2.50.0 (GHSA-26qw-xq5q-hv9w, MFA code replay), puma to
   7.2.2 (puma 6 is no longer allowed), sanitize to 7.0.2, webauthn to 3.4.5
   and oauth2 to 2.1.0. An SSO provider whose token endpoint redirects to
@@ -326,7 +363,11 @@ AI Assistance
 - Claude and Codex helped implement, test and review much of this release,
   including the capability checks, sharing controls, feedback removal,
   notification fixes, Mailkube cooldowns and the security fixes, and helped
-  prepare these notes. The contributing commits record the details.
+  prepare these notes. Claude fixed and tested the reported v1 suspended
+  account, full-mode core sign-in and domain-context gaps, found and fixed
+  the related gaps in suspension, path normalization and domain scope, and
+  reviewed the changes with independent review agents. The contributing
+  commits record the details.
 
 `Contribution records <https://gitlab.com/onetimesecret/onetimesecret/-/compare/v0.26.21...v0.27.0>`__.
 
