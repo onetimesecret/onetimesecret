@@ -491,11 +491,21 @@ module Onetime
       # The copy was loaded before the TXT check. A domain removed in the
       # meantime (Domains::Teardown deleted the record and its virtual host)
       # or moved to another organization gets no new virtual host from it.
-      # The record is read again before the provider call and again before
-      # the save after it, as persist_changes does: a save of this copy would
-      # otherwise move a transferred record back to its old organization,
-      # and persist_changes would then find it stored for that organization.
-      # A removal after the last read is refused by CustomDomain::IdentityGuard.
+      # The record is read again before the provider call and again after
+      # it, before the save, as persist_changes does: a save of this copy
+      # would otherwise move a transferred record back to its old
+      # organization, and persist_changes would then find it stored for that
+      # organization.
+      #
+      # A removal that finishes during the provider call leaves the virtual
+      # host it created with no record, so it is deleted again
+      # (discard_orphaned_vhost). This narrows the window for a virtual host
+      # nothing deletes; it does not close it. A verification that runs
+      # entirely between Teardown's vhost deletion and its destroy! (the
+      # sender cleanup runs in between) sees the record stored throughout and
+      # keeps the virtual host it created. A removal after the last read is
+      # refused by CustomDomain::IdentityGuard; a move after it is written
+      # back by the save, as in persist_changes.
       #
       # @param domain [Onetime::CustomDomain]
       def ensure_vhost_exists(domain)
@@ -509,14 +519,13 @@ module Onetime
 
         if %w[requested success].include?(result[:status])
           logger.info 'Created vhost', domain: domain.display_domain
+          return discard_orphaned_vhost(domain) unless domain.still_stored_for_org?
 
           # Store the vhost data if returned and persistence is enabled
           if @persist && result[:data]
             domain.vhost   = result[:data].to_json
             domain.updated = OT.now.to_i
             current_strategy!(domain)
-            return skip_orphaned_write(domain) unless domain.still_stored_for_org?
-
             domain.save
           end
         else
@@ -618,6 +627,26 @@ module Onetime
       def skip_orphaned_write(domain)
         logger.warn 'Domain removed or moved during verification; result not saved',
           domain: domain.display_domain
+        false
+      end
+
+      # The record changed while the provider created its virtual host. A
+      # record moved to another organization still exists and the virtual
+      # host serves it. A removed one has no virtual host left after
+      # Teardown, except the one just created: it is deleted, unless another
+      # record has registered the name since, which the virtual host (keyed
+      # by name) now serves. A failed read raises, and the virtual host is
+      # kept (see the rescue in ensure_vhost_exists).
+      #
+      # @return [false]
+      def discard_orphaned_vhost(domain)
+        return skip_orphaned_write(domain) if domain.exists?
+        return skip_orphaned_write(domain) if Onetime::CustomDomain.record_for_display_domain(domain.display_domain)
+
+        result = strategy.delete_vhost(domain)
+        logger.warn 'Domain removed during verification; deleted the vhost created for it',
+          domain: domain.display_domain,
+          deleted: result.is_a?(Hash) ? result[:deleted] : nil
         false
       end
 

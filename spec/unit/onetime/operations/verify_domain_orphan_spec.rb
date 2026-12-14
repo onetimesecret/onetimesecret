@@ -276,23 +276,32 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
 
     # The provider keys a virtual host by name, so it now serves the record
     # registered since.
-    it 'keeps the virtual host when another record registered the name while it was being created',
-      :aggregate_failures do
-      other = Onetime::Organization.new(display_name: "Verify next owner #{suffix}").tap(&:save)
-      rec   = owned('reregistered-during-vhost')
-      stale = reload(rec.identifier)
-      again = nil
+    # Removes the record and registers its name for +other+ while the
+    # provider creates the virtual host.
+    #
+    # @return [Array<Onetime::CustomDomain>] filled with the new record
+    def reregister_during_vhost_request(rec, other)
+      registered = []
       change_during_vhost_request do
         reload(rec.identifier).destroy!
-        again = model.create!(rec.display_domain, other.objid)
+        registered << model.create!(rec.display_domain, other.objid)
       end
+      registered
+    end
+
+    it 'keeps the virtual host when another record registered the name while it was being created',
+      :aggregate_failures do
+      other      = Onetime::Organization.new(display_name: "Verify next owner #{suffix}").tap(&:save)
+      rec        = owned('reregistered-during-vhost')
+      stale      = reload(rec.identifier)
+      registered = reregister_during_vhost_request(rec, other)
 
       described_class.new(domain: stale, strategy: strategy, persist: true).call
 
       expect(strategy).not_to have_received(:delete_vhost)
-      expect(model.find_by_identifier(again.identifier).org_id).to eq(other.objid)
+      expect(registered.map { |again| reload(again.identifier).org_id }).to eq([other.objid])
     ensure
-      again&.destroy!
+      registered&.each(&:destroy!)
       other&.destroy!
     end
 
