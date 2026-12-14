@@ -172,9 +172,12 @@ module Onetime
       # redelivers at once, and under a one-hour claim that redelivery was
       # acked as a duplicate and the mail was lost
       # (OTS-LOGIC-worker-crash-after-claim-drops-message). The redelivery
-      # takes over the lease it finds. This TTL bounds how long another
-      # first delivery of the same message id (a publisher retry) is skipped
-      # behind a lease that no worker completes. The lease is long enough for
+      # takes over the lease it finds, up to BaseWorker::MAX_LEASE_TAKEOVERS
+      # times. This TTL bounds how long a lease that no worker completes
+      # stays; a copy of the message not flagged redelivered is skipped
+      # behind it. The publisher gives every message a new id
+      # (Publisher#publish), so such a copy only comes from a republish
+      # under the original id. The lease is long enough for
       # the worst inline delivery (three retries, a Mailkube Retry-After up
       # to MAILKUBE_MAX_INLINE_RETRY_AFTER, SMTP timeouts) and is replaced by
       # the done marker, with IDEMPOTENCY_TTL, once the work returns

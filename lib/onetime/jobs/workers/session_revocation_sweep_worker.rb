@@ -119,9 +119,10 @@ module Onetime
         rescue StandardError => ex
           # The operation is stateless and idempotent (already-deleted blobs
           # simply aren't found again), so replaying this message from the DLQ
-          # is safe. Releasing the claim is safe for exactly that reason — and
-          # required: without it the claim's 1h TTL turns an operator's
-          # immediate DLQ replay into a silent ack-no-op duplicate skip.
+          # is safe. Releasing the claim is safe for exactly that reason. The
+          # DLQ replay also releases it before it republishes; without either,
+          # the processing lease (PROCESSING_LEASE_TTL, ten minutes) would
+          # turn a replay inside that window into a silent duplicate skip.
           #
           # The error is logged first, and the release cannot raise, so a
           # datastore outage still ends in this log line and the reject. Only
