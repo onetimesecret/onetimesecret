@@ -366,9 +366,23 @@ module Onetime
           # The lease counts its takeovers. A redelivery that finds it taken
           # over MAX_LEASE_TAKEOVERS times already raises
           # LeaseTakeoverLimitReached, which the worker's rescue turns into a
-          # reject! to the DLQ: the message has killed its worker on every
-          # delivery. A DLQ replay releases the claim, so a replay starts the
-          # count again.
+          # reject! to the DLQ. The count is of unsettled deliveries of the
+          # message, not of deliveries that killed the worker: when a process
+          # dies, every message it was working on is redelivered and counted,
+          # so a healthy message that shared a process with one that kills it
+          # can reach the limit too, and should be replayed. A DLQ replay
+          # releases the claim, so a replay starts the count again.
+          #
+          # Limits of the count:
+          # - Each takeover sets the PROCESSING_LEASE_TTL again, and the count
+          #   goes with the lease. A message whose worker dies more than that
+          #   long after taking the lease is redelivered without limit.
+          # - A worker killed before it takes the claim (while it decodes the
+          #   payload) leaves nothing to count.
+          # - complete_processing_claim and release_processing_claim do not
+          #   check who holds the lease. A worker still running on a dropped
+          #   channel that then fails releases the key, and the count of the
+          #   worker that took the message over starts again.
           #
           # Raises on a datastore error, like the other claim helpers.
           #

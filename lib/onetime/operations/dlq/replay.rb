@@ -57,16 +57,21 @@ module Onetime
       # ## Idempotency claims
       #
       # Queue workers take a claim on each message id and skip a later message
-      # with the same id as a duplicate (BaseWorker#claim_for_processing). The
-      # claim drops broker redeliveries and double publishes. Most workers keep
-      # it when they reject a message, and a replay republishes under the
-      # original message id, so the worker would ack the replayed message
-      # without processing it. A replay is an explicit request to process the
-      # message again: the claim on each message id is released before the
-      # message is republished. This applies to every queue. A message with no
-      # message id has no claim. A message whose claim cannot be released (the
-      # datastore is unreachable) is not republished: it is left unacked so it
-      # stays in the DLQ, and is counted as failed with the error.
+      # with the same id as a duplicate. The flat claim
+      # (BaseWorker#claim_for_processing) drops broker redeliveries and double
+      # publishes. The processing lease (BaseWorker#claim_processing_lease,
+      # used by the email, billing, notification and session sweep workers)
+      # drops double publishes, but lets a broker redelivery take over an
+      # unsettled delivery, up to BaseWorker::MAX_LEASE_TAKEOVERS times. Most
+      # workers keep the claim when they reject a message, and a replay
+      # republishes under the original message id, so the worker would ack
+      # the replayed message without processing it. A replay is an explicit
+      # request to process the message again: the claim on each message id
+      # is released before the message is republished. This applies to every
+      # queue. A message with no message id has no claim. A message whose
+      # claim cannot be released (the datastore is unreachable) is not
+      # republished: it is left unacked so it stays in the DLQ, and is
+      # counted as failed with the error.
       #
       # ## Audit (exactly once)
       #
