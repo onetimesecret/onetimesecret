@@ -499,13 +499,16 @@ module Onetime
       #
       # A removal that finishes during the provider call leaves the virtual
       # host it created with no record, so it is deleted again
-      # (discard_orphaned_vhost). This narrows the window for a virtual host
-      # nothing deletes; it does not close it. A verification that runs
-      # entirely between Teardown's vhost deletion and its destroy! (the
-      # sender cleanup runs in between) sees the record stored throughout and
-      # keeps the virtual host it created. A removal after the last read is
-      # refused by CustomDomain::IdentityGuard; a move after it is written
-      # back by the save, as in persist_changes.
+      # (discard_orphaned_vhost). So is one that finishes after the last
+      # read: CustomDomain::IdentityGuard refuses the save. This narrows the
+      # window for a virtual host nothing deletes; it does not close it. A
+      # verification that runs entirely between Teardown's vhost deletion
+      # and its destroy! (the sender cleanup runs in between) sees the record
+      # stored throughout and keeps the virtual host it created. A move
+      # after the last read is written back by the save, as in
+      # persist_changes. A name registered again between the check in
+      # discard_orphaned_vhost and the delete loses its virtual host until
+      # its next verification creates one.
       #
       # @param domain [Onetime::CustomDomain]
       def ensure_vhost_exists(domain)
@@ -533,6 +536,11 @@ module Onetime
             domain: domain.display_domain,
             message: result[:message]
         end
+      rescue Onetime::RecordNotFound
+        # CustomDomain::IdentityGuard refused the save: the record was
+        # removed after the last read, and the virtual host just created
+        # belongs to no record.
+        discard_vhost_of_removed_record(domain)
       rescue StandardError => ex
         logger.error 'Error creating vhost',
           domain: domain.display_domain,
@@ -638,15 +646,34 @@ module Onetime
       # by name) now serves. A failed read raises, and the virtual host is
       # kept (see the rescue in ensure_vhost_exists).
       #
+      # The check and the delete are two calls: a record that registers the
+      # name between them loses the virtual host until its next
+      # verification creates one.
+      #
       # @return [false]
       def discard_orphaned_vhost(domain)
         return skip_orphaned_write(domain) if domain.exists?
         return skip_orphaned_write(domain) if Onetime::CustomDomain.record_for_display_domain(domain.display_domain)
 
-        result = strategy.delete_vhost(domain)
-        logger.warn 'Domain removed during verification; deleted the vhost created for it',
+        result  = strategy.delete_vhost(domain)
+        outcome = result.is_a?(Hash) && result[:deleted] == true ? 'deleted' : 'not deleted'
+        logger.warn "Domain removed during verification; the vhost created for it was #{outcome}",
           domain: domain.display_domain,
-          deleted: result.is_a?(Hash) ? result[:deleted] : nil
+          message: result.is_a?(Hash) ? result[:message] : nil
+        false
+      end
+
+      # discard_orphaned_vhost from a rescue clause, where an error it raises
+      # (a failed read, a provider error) would leave the method: logged
+      # instead, and the virtual host is kept.
+      #
+      # @return [false]
+      def discard_vhost_of_removed_record(domain)
+        discard_orphaned_vhost(domain)
+      rescue StandardError => ex
+        logger.error 'Error deleting the vhost of a removed domain',
+          domain: domain.display_domain,
+          error: ex.message
         false
       end
 

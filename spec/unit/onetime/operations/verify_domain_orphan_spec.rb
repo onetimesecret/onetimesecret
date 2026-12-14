@@ -289,11 +289,11 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
     # Removes the record right after the read that follows the provider
     # call (the second still_stored_for_org?), so only the save finds it gone.
     def removed_after_last_read(stale, rec)
-      reads = 0
+      reads = []
       allow(stale).to receive(:still_stored_for_org?).and_wrap_original do |original|
-        stored = original.call
-        reload(rec.identifier).destroy! if (reads += 1) == 2
-        stored
+        reads << original.call
+        reload(rec.identifier).destroy! if reads.size == 2
+        reads.last
       end
     end
 
