@@ -1,0 +1,15 @@
+# Pebble, the ACME test CA bin/acme-pebble issues from, and its DNS and
+# challenge test server, as released at
+# https://github.com/letsencrypt/pebble/releases. run.sh downloads the
+# archive for this machine and refuses one whose sha256 differs from the
+# one below. To move to a new release, set the version and every sha256
+# (sha256sum of each <name>-<os>-<arch>.tar.gz asset).
+PEBBLE_VERSION=v2.10.3
+PEBBLE_SHA256_pebble_linux_amd64=7e33cf3e426b67e9e647c44e8cc91683caa8ab331f7a99e5e27fcee291c4c7e2
+PEBBLE_SHA256_pebble_linux_arm64=1dc8fa9b1dd68529eb62fe685d3a40d5929cea8a17fefbff0940aed0901a1a47
+PEBBLE_SHA256_pebble_darwin_amd64=bc1bbf5f923e355ee7f4f3ca88b9eb606e95ec7c326787ce09e83330bb8480b2
+PEBBLE_SHA256_pebble_darwin_arm64=4d829e2bcb4541e6d4ecd0a9cf3d1350e83699d8929a51bba5cb500aef599096
+PEBBLE_SHA256_pebble_challtestsrv_linux_amd64=00b2c5ef525cd8ad56cda898a7cac6169a10b0fd3f2a7456fe0cec92e7b36cb6
+PEBBLE_SHA256_pebble_challtestsrv_linux_arm64=3e8af6b09afbe06f8274caeeabccf4972fd433226d6592e6cc7bf90006cc1982
+PEBBLE_SHA256_pebble_challtestsrv_darwin_amd64=d241a3a59b54cf554b175c1f2f01248ddf66dbf52744bd8fcc142906de0e1b90
+PEBBLE_SHA256_pebble_challtestsrv_darwin_arm64=e1153fa0f723d5c55779225c5762c93c9290fcaafdab816cd4f9afdc2ce67796
