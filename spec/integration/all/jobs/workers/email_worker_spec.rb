@@ -458,8 +458,10 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
       end
 
       # Kills the first delivery and three redeliveries, then lets delivery
-      # return normally again.
+      # return normally again. Clears the delivery events first: message_id
+      # is the same in every example of this context.
       def kill_four_deliveries
+        Onetime::DeliveryEvent.events.clear
         kill_first_delivery
         allow(Onetime::Mail).to receive(:deliver) { throw :killed }
         3.times { catch(:killed) { test_worker_class.new.work_with_params(message, redelivered_info, metadata) } }
