@@ -10,4 +10,6 @@ Fixed
   connection while it is still working, the message can now be processed
   more than once. A message whose worker dies during four deliveries in a row is
   redelivered a fifth time and that copy is sent to the dead letter queue
-  without being processed.
+  without being processed. Every message the dying worker was working on
+  counts a delivery, so a healthy message can be sent there too; replay it
+  rather than discard it.
