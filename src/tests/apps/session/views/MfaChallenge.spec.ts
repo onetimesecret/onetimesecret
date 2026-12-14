@@ -207,6 +207,90 @@ describe('MfaChallenge', () => {
     w.find(`[data-testid="mfa-${name}-panel"]`);
   const byTestId = (w: VueWrapper, id: string) => w.find(`[data-testid="${id}"]`);
 
+  describe('feedback after factor verification', () => {
+    const unavailable = 'web.auth.session.verification_unavailable_title';
+
+    it('announces an exhausted refresh after passkey verification', async () => {
+      vi.useFakeTimers();
+      try {
+        mockMfaState.fetchMfaStatus.mockResolvedValue(webauthnOnly());
+        wrapper = await mountChallenge();
+        const store = useAuthStore();
+        vi.mocked(store.setAuthenticated).mockResolvedValue('failed');
+        vi.mocked(store.refresh).mockResolvedValue('failed');
+        await byTestId(wrapper, 'mfa-verify-webauthn-submit').trigger('click');
+        await vi.runAllTimersAsync();
+        await flushPromises();
+        expect(mockWebAuthnState.verifyWebAuthnMfa).toHaveBeenCalledTimes(1);
+        expect(store.refresh).toHaveBeenCalledTimes(2);
+        expect(routerPushMock).not.toHaveBeenCalled();
+        expect(wrapper.find('[role="alert"]').exists()).toBe(true);
+        expect(wrapper.get('[role="alert"]').text()).toContain(unavailable);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('keeps recovery code validity separate from session status', async () => {
+      wrapper = await mountChallenge();
+      vi.mocked(useAuthStore().setAuthenticated).mockResolvedValueOnce('applied');
+      await byTestId(wrapper, 'mfa-use-recovery-code').trigger('click');
+      const input = byTestId(wrapper, 'mfa-recovery-code-input');
+      await input.setValue('synthetic');
+      await panel(wrapper, 'recovery').get('form').trigger('submit');
+      await flushPromises();
+      expect(mockMfaState.verifyRecoveryCode).toHaveBeenCalledOnce();
+      expect(routerPushMock).not.toHaveBeenCalled();
+      expect(input.attributes('aria-invalid')).toBeUndefined();
+      expect(input.attributes('aria-describedby')).toBeUndefined();
+      expect(wrapper.get('[role="alert"]').text()).toContain(unavailable);
+    });
+
+    it('still identifies a rejected recovery code as invalid', async () => {
+      mockMfaState.verifyRecoveryCode.mockImplementationOnce(async () => {
+        mockMfaState.error.value = 'web.auth.mfa.invalid_code';
+        return false;
+      });
+      wrapper = await mountChallenge();
+      await byTestId(wrapper, 'mfa-use-recovery-code').trigger('click');
+      const input = byTestId(wrapper, 'mfa-recovery-code-input');
+      await input.setValue('synthetic');
+      await panel(wrapper, 'recovery').get('form').trigger('submit');
+      await flushPromises();
+      expect(input.attributes('aria-invalid')).toBe('true');
+      expect(input.attributes('aria-describedby')).toBe('recovery-code-error');
+      expect(wrapper.get('#recovery-code-error').text()).toContain('web.auth.mfa.invalid_code');
+      expect(useAuthStore().setAuthenticated).not.toHaveBeenCalled();
+    });
+
+    it('clears a session alert on a new attempt and respects supersession', async () => {
+      wrapper = await mountChallenge();
+      vi.mocked(useAuthStore().setAuthenticated)
+        .mockResolvedValueOnce('applied')
+        .mockResolvedValueOnce('superseded');
+      const otp = wrapper.findComponent({ name: 'OtpCodeInput' });
+      otp.vm.$emit('complete', '123456');
+      await flushPromises();
+      expect(wrapper.get('[role="alert"]').text()).toContain(unavailable);
+      otp.vm.$emit('complete', '123456');
+      await flushPromises();
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+      expect(routerPushMock).not.toHaveBeenCalled();
+    });
+
+    it('dismisses the session alert on a mode change', async () => {
+      mockMfaState.fetchMfaStatus.mockResolvedValue(bothFactors());
+      wrapper = await mountChallenge();
+      vi.mocked(useAuthStore().setAuthenticated).mockResolvedValueOnce('applied');
+      wrapper.findComponent({ name: 'OtpCodeInput' }).vm.$emit('complete', '123456');
+      await flushPromises();
+      expect(wrapper.get('[role="alert"]').text()).toContain(unavailable);
+      await byTestId(wrapper, 'mfa-use-webauthn').trigger('click');
+      expect(panel(wrapper, 'webauthn').exists()).toBe(true);
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    });
+  });
+
   // -------------------------------------------------------------------------
   // Initial mode truth table
   // -------------------------------------------------------------------------
