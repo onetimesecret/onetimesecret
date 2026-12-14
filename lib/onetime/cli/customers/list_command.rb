@@ -31,6 +31,13 @@ module Onetime
         desc: 'List the suspended accounts (extid, suspension time, email) instead'
 
       def call(by_email: false, suspended: false, **)
+        # --suspended lists accounts, not domains, so --by-email has nothing
+        # to group. Refuse the pair rather than ignore one of them.
+        if suspended && by_email
+          puts 'Error: --suspended cannot be combined with --by-email'
+          exit 1
+        end
+
         boot_application!
 
         puts format('%d customers', Onetime::Customer.instances.size)

@@ -90,6 +90,25 @@ RSpec.describe 'Customers Command', type: :cli do
       expect(stdout).to include('2 suspended')
       expect(stdout.index('ur_two')).to be < stdout.index('ur_one')
     end
+
+    it 'prints - for a suspended account with no suspension time' do
+      allow(customer1).to receive_messages(
+        suspended?: true, suspended_at: nil, extid: 'ur_one', obscure_email: 'cu***@example.com',
+      )
+      allow(customer2).to receive(:suspended?).and_return(false)
+
+      stdout = run_cli_command_quietly('customers', 'list', '--suspended')[:stdout]
+
+      expect(stdout).to include('ur_one  -  cu***@example.com')
+    end
+
+    it 'refuses --suspended with --by-email', :aggregate_failures do
+      output = run_cli_command_quietly('customers', 'list', '--suspended', '--by-email')
+
+      expect(output[:stdout]).to include('--suspended cannot be combined with --by-email')
+      expect(output[:stdout]).not_to include('customers')
+      expect(last_exit_code).to eq(1)
+    end
   end
 
   describe 'without options' do
