@@ -1,0 +1,210 @@
+// Both recipient screens use the real clipboard helper against synthetic writes.
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import Branded from '@/apps/secret/components/branded/SecretDisplayCase.vue';
+import Canonical from '@/apps/secret/components/canonical/SecretDisplayCase.vue';
+import { createI18nInstance } from '@/i18n';
+import { SecretDisplayType } from '@/schemas/contracts/secret';
+import { mockSecretRecord } from '@tests/fixtures/receipt.fixture';
+import { createTestI18n, setupTestPinia } from '@tests/setup';
+import { captureConsole } from '@tests/utils/appLogs';
+
+enableAutoUnmount(afterEach);
+
+const value = 'Synthetic selection';
+const markdown = 'A **sample**\n\nSecond paragraph';
+const copied = 'web.secrets.secret_content_copied_to_clipboard';
+const failed = 'web.secrets.copy_content_manually';
+const writeText = vi.fn<(text: string) => Promise<void>>();
+let setup: Awaited<ReturnType<typeof setupTestPinia>>;
+
+beforeEach(async () => {
+  writeText.mockReset().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Unexpected fetch')));
+  setup = await setupTestPinia({ mountApp: false, mockAxios: true });
+  setup.axiosMock?.onAny().reply(503, {});
+});
+
+afterEach(() => {
+  // The old handlers appended temporary status nodes outside their components.
+  document.querySelectorAll('body > [role="status"]').forEach(node => node.remove());
+  expect(setup.axiosMock?.history.get).toHaveLength(0);
+  expect(setup.axiosMock?.history.post).toHaveLength(0);
+  expect(globalThis.fetch).not.toHaveBeenCalled();
+  setup.axiosMock?.reset();
+  vi.unstubAllGlobals();
+});
+
+function messages() {
+  return Array.from(document.querySelectorAll('[role="status"]'), el => el.textContent?.trim());
+}
+
+describe.each(['canonical', 'branded'])('%s recipient copy status', layout => {
+  function display(locale?: ReturnType<typeof createI18nInstance>, showMarkdown = false) {
+    const props = {
+      record: {
+        ...mockSecretRecord,
+        display_type: showMarkdown ? SecretDisplayType.MARKDOWN : SecretDisplayType.TEXT,
+        secret_value: showMarkdown ? markdown : value,
+      },
+      details: null,
+    };
+    const global = {
+      plugins: [setup.pinia, locale?.instance ?? createTestI18n()],
+      provide: { api: setup.api },
+      stubs: { NeedHelpModal: true, OIcon: true, RouterLink: true },
+    };
+    const page = layout === 'branded'
+      ? mount(Branded, { props: { ...props, domainId: 'synthetic' }, global, attachTo: document.body })
+      : mount(Canonical, { props, global, attachTo: document.body });
+    const button = page.get('button[title][aria-pressed]');
+    const click = async () => {
+      await button.trigger('click');
+      await flushPromises();
+    };
+    return { page, button, click };
+  }
+
+  it('shows the copy action before the first write', () => {
+    const { button } = display();
+    expect(button.attributes('title')).toBe('web.LABELS.copy_to_clipboard');
+    expect(button.attributes('aria-pressed')).toBe('false');
+    expect(messages()).not.toContain(copied);
+  });
+
+  it('announces a successful write and clears that state on a denied retry', async () => {
+    const errors = captureConsole('error');
+    const { button, click } = display();
+    await click();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(value);
+    expect(messages()).toContain(copied);
+    expect(button.attributes('title')).toBe('web.STATUS.copied');
+    expect(button.attributes('aria-pressed')).toBe('true');
+    writeText.mockRejectedValueOnce(new Error('Denied'));
+    await click();
+    expect(errors).toHaveBeenCalledOnce();
+    expect(messages()).not.toContain(copied);
+    expect(messages()).toContain(failed);
+    expect(button.attributes('title')).toBe('web.LABELS.copy_to_clipboard');
+    expect(button.attributes('aria-pressed')).toBe('false');
+  });
+
+  it.each(['denied', 'unavailable'])('offers manual copy when %s', async mode => {
+    const errors = captureConsole('error');
+    if (mode === 'unavailable') vi.stubGlobal('navigator', {});
+    else writeText.mockRejectedValueOnce(new Error('Denied'));
+    const { page, button, click } = display();
+    await click();
+    expect(errors).toHaveBeenCalledOnce();
+    expect(writeText).toHaveBeenCalledTimes(mode === 'denied' ? 1 : 0);
+    expect(messages()).not.toContain(copied);
+    expect(messages()).toContain(failed);
+    expect(page.get('[role="status"]').classes()).not.toContain('sr-only');
+    expect(button.attributes('aria-pressed')).toBe('false');
+    if (mode === 'denied') {
+      await click();
+      expect(messages()).not.toContain(failed);
+      expect(messages()).toContain(copied);
+    }
+  });
+
+  it('does not announce a late success after leaving the page', async () => {
+    let finish!: () => void;
+    writeText.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
+    const { page, click } = display();
+    await click();
+    expect(messages()).not.toContain(copied);
+    page.unmount();
+    finish();
+    await flushPromises();
+    expect(messages()).not.toContain(copied);
+  });
+
+  it('exposes one pending write and accepts a retry after rejection', async () => {
+    const errors = captureConsole('error');
+    let deny!: () => void;
+    writeText.mockReturnValueOnce(new Promise<void>((_, reject) => {
+      deny = () => reject(new Error('Denied'));
+    }));
+    const { button, click } = display();
+    await click();
+    await click();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(value);
+    expect(button.attributes('aria-busy')).toBe('true');
+    expect(button.attributes('aria-disabled')).toBe('true');
+    deny();
+    await flushPromises();
+    expect(errors).toHaveBeenCalledOnce();
+    expect(messages()).toContain(failed);
+    expect(button.attributes('aria-busy')).toBe('false');
+    expect(button.attributes('aria-disabled')).toBe('false');
+    await click();
+    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(messages()).toContain(copied);
+  });
+
+  async function compiledLocale(code: string) {
+    const locale = createI18nInstance();
+    // The second locale exercises fallback for missing messages.
+    locale.composer.missingWarn = false;
+    locale.composer.fallbackWarn = false;
+    expect(await locale.setLocale(code)).toBe(true);
+    return locale;
+  }
+
+  it.each(['en', 'de'])('renders compiled plain-text guidance in %s', async code => {
+    const errors = captureConsole('error');
+    const locale = await compiledLocale(code);
+    const { page, click } = display(locale);
+    writeText.mockRejectedValueOnce(new Error('Denied'));
+    await click();
+    expect(errors).toHaveBeenCalledOnce();
+    const text = page.get('[role="status"]').text();
+    expect(text).not.toContain('web.secrets.');
+    if (code === 'en' || !locale.composer.te(failed, code)) {
+      expect(text).toBe('Could not copy. Select and copy the text manually.');
+    }
+  });
+
+  it.each(['en', 'de'])('names the Source control for raw Markdown in %s', async code => {
+    const errors = captureConsole('error');
+    const locale = await compiledLocale(code);
+    const { page, click } = display(locale, true);
+    const source = page.get('[data-testid="secret-markdown-view-source"]');
+    const rendered = page.get('[data-testid="secret-content-markdown"]');
+    await vi.waitFor(() => expect(rendered.text()).toContain('sample'));
+    expect(rendered.text()).not.toContain('**sample**');
+    let deny!: () => void;
+    writeText.mockReturnValueOnce(new Promise<void>((_, reject) => {
+      deny = () => reject(new Error('Denied'));
+    }));
+    await click();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(markdown);
+    (source.element as HTMLButtonElement).focus();
+    deny();
+    await flushPromises();
+    expect(document.activeElement).toBe(source.element);
+    expect(source.attributes('aria-pressed')).toBe('false');
+    const status = page.get('[role="status"]');
+    expect(status.text()).toContain(source.text());
+    expect(status.text()).not.toContain('web.secrets.');
+    if (code === 'en' || !locale.composer.te('web.secrets.copy_markdown_manually', code)) {
+      expect(status.text()).toBe(
+        'Could not copy. Select and copy the original Markdown in ' + source.text() + ' view.'
+      );
+    }
+    await source.trigger('click');
+    const textarea = page.get('[data-testid="secret-content"]').element as HTMLTextAreaElement;
+    expect(textarea.value).toBe(markdown);
+    expect(textarea.readOnly).toBe(true);
+    writeText.mockRejectedValueOnce(new Error('Denied'));
+    await click();
+    expect(errors).toHaveBeenCalledTimes(2);
+    expect(writeText).toHaveBeenNthCalledWith(2, markdown);
+    expect(status.text()).toContain(source.text());
+    await click();
+    expect(writeText).toHaveBeenNthCalledWith(3, markdown);
+    expect(status.text()).toBe(locale.composer.t(copied));
+  });
+});
