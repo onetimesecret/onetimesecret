@@ -249,14 +249,16 @@ Security
 - **Review custom-domain SSO settings after upgrading.** Changing a domain's
   SSO settings now needs an organization-wide membership, but settings a
   domain-scoped member saved before the upgrade stay in effect, and the
-  identity provider they name decides sign-in for the whole organization. In
-  each organization with domain-scoped members, have an org-wide owner check
-  every custom domain's SSO settings (provider, issuer and
-  ``grant_org_scope``) and change or delete what they did not intend. The
-  server log records each change as a ``[DOMAIN_SSO_CHANGE]`` line naming the
-  domain, the organization and the actor. ``bin/ots sso audit-email-domains
-  DOMAIN`` lists the domain's SSO identities outside the organization's
-  proven email domains.
+  identity provider they name decides sign-in for the whole organization.
+  Domain-scoped memberships come from tenant SSO sign-ins on a domain with
+  ``grant_org_scope`` off. Have an org-wide owner check every custom domain
+  that has SSO settings: the provider and its issuer (for SAML, the IdP
+  entity ID, SSO URL and certificate) and ``grant_org_scope``, and change or
+  delete what they did not intend. The server log records each change as a
+  ``[DOMAIN_SSO_CHANGE]`` line naming the domain, the organization and the
+  actor. ``bin/ots sso audit-email-domains DOMAIN`` lists the domain's SSO
+  identities outside the organization's proven email domains. See
+  ``docs/authentication/per-domain-sso.md``.
 - **Run** ``bin/ots memberships doctor --all`` **without** ``--repair``
   **first.** ``--repair`` now removes a membership whose domain scope points
   to a deleted domain, and records the removal in the audit trail, where it
@@ -335,7 +337,8 @@ Security
   membership (403); reading them, testing the connection and running
   diagnostics stay available, and diagnostics report activation as
   ``not_permitted`` for a domain-scoped member. A site operator acting
-  without a membership is not refused.
+  without a membership is not refused. Settings saved before the upgrade
+  stay in effect (see the upgrade note above).
 - Upgraded rodauth to 2.50.0 (GHSA-26qw-xq5q-hv9w, MFA code replay), puma to
   7.2.2 (puma 6 is no longer allowed), sanitize to 7.0.2, webauthn to 3.4.5
   and oauth2 to 2.1.0. An SSO provider whose token endpoint redirects to
