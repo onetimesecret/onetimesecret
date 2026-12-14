@@ -541,6 +541,47 @@ RSpec.describe 'Domain Sender Config API', type: :integration do
         expect(record).to have_key('dns_records')
         expect(record).to have_key('provider_dns_data')
       end
+
+      def read_dns_results(records, checks)
+        existing_config.dns_records.value       = records
+        existing_config.dns_check_results.value = checks
+        json_get api_path(test_custom_domain.extid)
+        json_body.fetch('record').fetch('dns_records')
+      end
+
+      it 'keeps MX and SPF check results separate on the same SES mail host' do
+        host   = 'mail.example.com'
+        mx     = { 'type' => 'MX', 'name' => host, 'value' => 'feedback.example.com' }
+        spf    = { 'type' => 'TXT', 'name' => host, 'value' => 'v=spf1 ~all' }
+        checks = [
+          mx.merge('dns_exists' => true, 'value_matches' => true),
+          spf.merge('dns_exists' => false, 'value_matches' => false),
+        ]
+        rows   = read_dns_results([mx, spf], checks)
+        expect(rows.map { |r| r.values_at('type', 'status', 'dns_exists', 'value_matches') })
+          .to eq([['MX', 'verified', true, true], ['TXT', 'failed', false, false]])
+      end
+
+      it 'exposes only known DNS failure codes on the affected records' do
+        records = %w[timeout duplicate unexpected].map do |host|
+          { 'type' => 'TXT', 'name' => "#{host}.example.com", 'value' => 'v=spf1 ~all' }
+        end
+        errors  = ['timeout', 'ambiguous_record_set', 'internal resolver detail']
+        checks  = records.zip(errors).map do |record, error|
+          record.merge('error' => error, 'dns_exists' => error == 'ambiguous_record_set', 'value_matches' => false)
+        end
+        rows    = read_dns_results(records, checks)
+        expect(rows.map { |r| r['error'] }).to eq(['timeout', 'ambiguous_record_set', nil])
+      end
+
+      it 'does not reuse a check for an advisory record or a changed expected value' do
+        record = { 'type' => 'TXT', 'name' => 'mail.example.com', 'value' => 'v=spf1 ~all' }
+        check  = record.merge('value_matches' => false, 'error' => 'timeout')
+        inputs = [record, record.merge('optional' => true), record.merge('value' => 'v=spf1 -all')]
+        rows   = read_dns_results(inputs, [check])
+        expect(rows.map { |r| r.values_at('status', 'error') })
+          .to eq([%w[failed timeout], ['pending', nil], ['pending', nil]])
+      end
     end
 
     context 'when sender config does not exist' do
