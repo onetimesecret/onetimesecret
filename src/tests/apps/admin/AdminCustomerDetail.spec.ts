@@ -602,6 +602,37 @@ describe('AdminCustomerDetail (ticket #22)', () => {
       expect(wrapper.find('[data-testid="unsuspend-button"]').exists()).toBe(true);
     });
 
+    // The OAuth provider runs only in full mode, and a shell without
+    // AUTHENTICATION_MODE resolves simple mode, where a repeat suspend
+    // revokes nothing: the retry the warning names must set the mode.
+    it('names the retry command with the full auth mode', async () => {
+      // TestI18n types only `t`; the instance is a full vue-i18n composer.
+      const messages = i18n.global as unknown as {
+        mergeLocaleMessage: (locale: string, message: unknown) => void;
+        setLocaleMessage: (locale: string, message: unknown) => void;
+      };
+      messages.mergeLocaleMessage('en', {
+        web: { admin: { customers: { actions: { suspend: { oauthGrantsFailedDetail: 'Run {command}' } } } } },
+      });
+      try {
+        mockApi.post.mockResolvedValue({
+          data: { ...mutationAck(), details: { message: 'ok', oauth_grants_revoked: 'failed' } },
+        });
+        mockApi.get.mockResolvedValue({ data: detailPayload({ suspended: true }) });
+
+        await wrapper.find('[data-testid="suspend-button"]').trigger('click');
+        await dialogInput(wrapper).setValue(PURGE_TOKEN);
+        await wrapper.find('form').trigger('submit');
+        await flushPromises();
+
+        expect(wrapper.find('[data-testid="oauth-grants-failed-warning"]').text()).toBe(
+          `Run AUTHENTICATION_MODE=full bin/ots customers suspend ${PUBLIC_ID}`
+        );
+      } finally {
+        messages.setLocaleMessage('en', {});
+      }
+    });
+
     it('shows no grant warning when the revocation succeeded', async () => {
       mockApi.post.mockResolvedValue({
         data: { ...mutationAck(), details: { message: 'ok', oauth_grants_revoked: 2 } },

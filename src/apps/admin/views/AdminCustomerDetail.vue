@@ -157,6 +157,9 @@
    * suspended, but the tokens it granted through the OAuth provider still
    * work. Only suspending again retries the revocation, which the console
    * does not offer for a suspended account, so the warning names the CLI.
+   * The OAuth provider runs only in full mode, and a shell without
+   * AUTHENTICATION_MODE resolves simple mode, where suspend revokes no
+   * grants, so the command names the mode.
    */
   const grantRevocationFailed = ref(false);
   /** REQUIRED operator reason for impersonation (the API 422s without one). */
@@ -1251,7 +1254,7 @@
                 data-testid="oauth-grants-failed-warning">
                 {{
                   t('web.admin.customers.actions.suspend.oauthGrantsFailedDetail', {
-                    command: `bin/ots customers suspend ${record.extid}`,
+                    command: `AUTHENTICATION_MODE=full bin/ots customers suspend ${record.extid}`,
                   })
                 }}
               </p>
