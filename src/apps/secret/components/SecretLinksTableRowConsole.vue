@@ -111,6 +111,8 @@
   };
 
   const handleMemoKeydown = (event: KeyboardEvent) => {
+    if (event.isComposing || event.keyCode === 229) return;
+
     if (event.key === 'Enter') {
       saveMemo();
     } else if (event.key === 'Escape') {

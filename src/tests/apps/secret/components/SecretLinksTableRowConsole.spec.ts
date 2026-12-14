@@ -68,6 +68,102 @@ function mountRow(
   });
 }
 
+describe.each(['console', 'ledger', 'slotmachine', 'timeline'] as const)(
+  '%s row memo input composition',
+  (variant) => {
+    beforeEach(() => {
+      vi.stubGlobal(
+        'IntersectionObserver',
+        class {
+          observe() {}
+          disconnect() {}
+        }
+      );
+    });
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    it.each([
+      { key: 'Enter', isComposing: true, keyCode: 0 },
+      { key: 'Escape', isComposing: true, keyCode: 0 },
+      { key: 'Enter', isComposing: false, keyCode: 229 },
+    ])('lets the input method handle $key (composing=$isComposing, code=$keyCode)', async ({
+      key,
+      isComposing,
+      keyCode,
+    }) => {
+      const { default: Row } = await import('@/apps/secret/components/SecretLinksTableRow.vue');
+      const record = createRecord({ memo: 'original memo' });
+      const wrapper = mount(Row, {
+        props: { record, index: 1, isLast: true, variant },
+        global: {
+          plugins: [
+            createTestI18n(),
+            createTestingPinia({
+              createSpy: vi.fn,
+              initialState: { bootstrap: { site_host: 'onetimesecret.com' } },
+            }),
+          ],
+          stubs: { RouterLink: RouterLinkStub, OIcon: OIconStub, Transition: false },
+        },
+      });
+
+      try {
+        await vi.dynamicImportSettled();
+        await wrapper.get('button[class~="group/memo"]').trigger('click');
+        const selector = 'input[maxlength="100"]';
+        const editor = wrapper.get<HTMLInputElement>(selector);
+        await editor.setValue('memo');
+        editor.element.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+        editor.element.value = 'memo 日本';
+        editor.element.dispatchEvent(
+          new InputEvent('input', {
+            bubbles: true,
+            data: '日本',
+            isComposing: true,
+            inputType: 'insertCompositionText',
+          })
+        );
+
+        const finishComposition = () => editor.element.dispatchEvent(
+          new CompositionEvent('compositionend', { bubbles: true, data: '日本' })
+        );
+        // The legacy boundary event arrives after compositionend.
+        if (!isComposing) finishComposition();
+        const composingKey = new KeyboardEvent('keydown', {
+          key,
+          isComposing,
+          bubbles: true,
+          cancelable: true,
+        });
+        if (keyCode === 229) Object.defineProperty(composingKey, 'keyCode', { value: keyCode });
+        editor.element.dispatchEvent(composingKey);
+        await wrapper.vm.$nextTick();
+
+        expect({
+          open: wrapper.find(selector).exists(),
+          saves: wrapper.emitted('update:memo'),
+          prevented: composingKey.defaultPrevented,
+        }).toEqual({ open: true, saves: undefined, prevented: false });
+        expect(editor.element.value).toBe('memo 日本');
+
+        if (isComposing) finishComposition();
+        const ordinaryKey = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+        editor.element.dispatchEvent(ordinaryKey);
+        await wrapper.vm.$nextTick();
+
+        expect(ordinaryKey.defaultPrevented).toBe(false);
+        expect(wrapper.find(selector).exists()).toBe(false);
+        expect(wrapper.emitted('update:memo')).toEqual(
+          key === 'Enter' ? [[record.id, 'memo 日本']] : undefined
+        );
+      } finally {
+        wrapper.unmount();
+      }
+    });
+  }
+);
+
 describe('SecretLinksTableRowConsole share link (M10)', () => {
   let writeText: ReturnType<typeof vi.fn>;
 
