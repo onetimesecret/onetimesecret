@@ -5,7 +5,6 @@
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
   import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
-  import { useMagicKeys, whenever } from '@vueuse/core';
   import { useMenuPlacement } from '@/shared/composables/useMenuPlacement';
 
   const { t } = useI18n();
@@ -106,12 +105,14 @@
 
   onMounted(() => {
     document.addEventListener('click', handleClickOutside);
+    window.addEventListener('keydown', handleShortcut);
     // Emit initial action
     emit('update:action', selectedAction.value);
   });
 
   onBeforeUnmount(() => {
     document.removeEventListener('click', handleClickOutside);
+    window.removeEventListener('keydown', handleShortcut);
   });
 
   // Platform detection for keyboard hint
@@ -120,18 +121,26 @@
   );
   const shortcutHint = computed(() => (isMac.value ? '⌘ Enter' : 'Ctrl Enter'));
 
-  // Keyboard shortcut: Cmd+Enter (Mac) or Ctrl+Enter (Windows/Linux)
-  const keys = useMagicKeys();
-  const submitShortcut = computed(
-    () => props.keyboardShortcutEnabled && (keys['Meta+Enter'].value || keys['Control+Enter'].value)
-  );
-
-  whenever(submitShortcut, () => {
-    if (!isMainButtonDisabled.value) {
-      // Programmatically click the submit button to trigger native form submission
-      submitButtonRef.value?.click();
+  function handleShortcut(event: KeyboardEvent) {
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.keyCode === 229 ||
+      event.key !== 'Enter' ||
+      !(event.metaKey || event.ctrlKey) ||
+      !props.keyboardShortcutEnabled ||
+      isMainButtonDisabled.value
+    ) {
+      return;
     }
-  });
+
+    const button = submitButtonRef.value;
+    if (!button) return;
+
+    // Prevent native activation if the submit button already has focus.
+    event.preventDefault();
+    if (!event.repeat) button.click();
+  }
 </script>
 
 <template>
