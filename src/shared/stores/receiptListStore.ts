@@ -58,11 +58,43 @@ export type ReceiptListStore = {
  * Handles fetching, caching, and state management of receipt listings.
  */
 
+type ReceiptMemo = Pick<ReceiptList, 'memo'>;
+type ReceiptMemoUpdate = Pick<ReceiptList, 'identifier' | 'key' | 'memo'>;
+
+function mergeSavedMemos(receipts: ReceiptList[], savedMemos: ReadonlyMap<string, ReceiptMemo>) {
+  if (savedMemos.size === 0) return receipts;
+  return receipts.map((receipt) => {
+    const saved = savedMemos.get(`id:${receipt.identifier}`) ?? savedMemos.get(`key:${receipt.key}`);
+    return saved ? { ...receipt, memo: saved.memo } : receipt;
+  });
+}
+
+function mergeDetailMemos(
+  details: ReceiptListDetails,
+  savedMemos: ReadonlyMap<string, ReceiptMemo>
+) {
+  if (savedMemos.size === 0) return details;
+  const merged = { ...details };
+  for (const group of ['pending_receipts', 'revealed_receipts'] as const) {
+    const receipts = details[group];
+    if (receipts) merged[group] = mergeSavedMemos(receipts, savedMemos);
+  }
+  return merged;
+}
+
+function updateCachedMemo(receipts: ReceiptList[] | null | undefined, update: ReceiptMemoUpdate) {
+  const receipt = receipts?.find((row) =>
+    row.identifier === update.identifier || row.key === update.key
+  );
+  if (receipt) receipt.memo = update.memo;
+}
+
 /* eslint max-lines-per-function: off */
 export const useReceiptListStore = defineStore('receiptList', () => {
   const $api = useApi();
   let lastListRequestId = 0;
   let listWriteCutoff = 0;
+  let pendingListMemos = new Set<Map<string, ReceiptMemo>>();
 
   // State
   const _initialized = ref(false);
@@ -97,7 +129,15 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     const config: AxiosRequestConfig = { params };
     if (options.passive === true) config.passive = true;
 
-    const response = await $api.get('/api/v3/receipt/recent', config);
+    const pendingLists = pendingListMemos;
+    const savedMemos = new Map<string, ReceiptMemo>();
+    pendingLists.add(savedMemos);
+    let response;
+    try {
+      response = await $api.get('/api/v3/receipt/recent', config);
+    } finally {
+      pendingLists.delete(savedMemos);
+    }
 
     const result = gracefulParse(
       responseSchemas.receiptList,
@@ -117,8 +157,8 @@ export const useReceiptListStore = defineStore('receiptList', () => {
 
     const validated = result.data;
     listWriteCutoff = requestId;
-    records.value = validated.records ?? [];
-    details.value = (validated.details ?? {}) as ReceiptListDetails;
+    records.value = mergeSavedMemos(validated.records ?? [], savedMemos);
+    details.value = mergeDetailMemos((validated.details ?? {}) as ReceiptListDetails, savedMemos);
     count.value = validated.count ?? 0;
     currentScope.value = options.scope;
     scopeLabel.value = validated.details?.scope_label ?? null;
@@ -154,23 +194,26 @@ export const useReceiptListStore = defineStore('receiptList', () => {
   }
 
   async function updateMemo(id: string, memo: string) {
-    const response = await $api.patch(`/api/v3/receipt/${id}`, { memo });
+    const pendingLists = pendingListMemos;
+    const { data } = await $api.patch(`/api/v3/receipt/${id}`, { memo });
+    const updatedRecord: ReceiptMemoUpdate | undefined = data?.record;
+    if (pendingLists !== pendingListMemos || !updatedRecord) return data;
 
-    // Update the local record with the response from the API
-    if (records.value && response.data?.record) {
-      const updatedRecord = response.data.record;
-      const index = records.value.findIndex((r) =>
-        r.identifier === updatedRecord.identifier ||
-        r.key === updatedRecord.key
-      );
-
-      if (index !== -1) {
-        // Update just the memo field to preserve reactivity
-        records.value[index].memo = updatedRecord.memo;
+    // Carry the acknowledged memo into list reads that were already pending.
+    const savedMemo = { memo: updatedRecord.memo };
+    for (const savedMemos of pendingLists) {
+      if (typeof updatedRecord.identifier === 'string' && updatedRecord.identifier) {
+        savedMemos.set(`id:${updatedRecord.identifier}`, savedMemo);
+      }
+      if (typeof updatedRecord.key === 'string' && updatedRecord.key) {
+        savedMemos.set(`key:${updatedRecord.key}`, savedMemo);
       }
     }
 
-    return response.data;
+    updateCachedMemo(records.value, updatedRecord);
+    updateCachedMemo(details.value?.pending_receipts, updatedRecord);
+    updateCachedMemo(details.value?.revealed_receipts, updatedRecord);
+    return data;
   }
 
   /**
@@ -178,6 +221,7 @@ export const useReceiptListStore = defineStore('receiptList', () => {
    * Implementation of $reset() for setup stores since it's not automatically available.
    */
   function $reset() {
+    pendingListMemos = new Set();
     listWriteCutoff = lastListRequestId;
     workspaceEntryRefresh = undefined;
     records.value = null;
