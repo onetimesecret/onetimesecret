@@ -295,6 +295,32 @@ describe('MfaChallenge', () => {
       expect(panel(wrapper, 'webauthn').exists()).toBe(false);
     });
 
+    it('disables submission after editing a complete code down to five digits', async () => {
+      const { default: OtpCodeInput } = await vi.importActual<
+        typeof import('@/apps/session/components/OtpCodeInput.vue')
+      >('@/apps/session/components/OtpCodeInput.vue');
+      wrapper = mount(MfaChallenge, {
+        global: {
+          plugins: [i18n, createTestingPinia({ createSpy: vi.fn })],
+          stubs: { OtpCodeInput },
+        },
+      });
+      await flushPromises();
+      vi.mocked(useAuthStore().setAuthenticated).mockResolvedValueOnce('applied');
+      const digits = byTestId(wrapper, 'otp-code-group').findAll('input');
+      expect(digits).toHaveLength(6);
+      for (const [index, input] of digits.entries()) {
+        await input.setValue(String(index + 1));
+      }
+      await flushPromises();
+      const submit = byTestId(wrapper, 'mfa-verify-otp-submit');
+      expect(submit.attributes('disabled')).toBeUndefined();
+      await digits[5].setValue('');
+      await flushPromises();
+      expect(submit.attributes('disabled')).toBeDefined();
+      expect(mockMfaState.verifyOtp).toHaveBeenCalledOnce();
+    });
+
     it('starts in webauthn mode for a webauthn-only account', async () => {
       mockMfaState.fetchMfaStatus.mockResolvedValue(webauthnOnly());
       wrapper = await mountChallenge();

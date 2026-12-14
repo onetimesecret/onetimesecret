@@ -315,6 +315,7 @@
               ref="otpInputRef"
               :disabled="isLoading"
               :aria-describedby="error ? 'otp-error' : 'otp-instructions'"
+              @input="otpCode = $event"
               @complete="handleOtpComplete" />
           </div>
 
