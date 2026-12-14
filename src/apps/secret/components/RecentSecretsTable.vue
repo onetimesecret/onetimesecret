@@ -155,7 +155,6 @@
 
     <div
       :id="tableId"
-      role="region"
       aria-live="polite">
       <SecretLinksTable
         :records="records"
