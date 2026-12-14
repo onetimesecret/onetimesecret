@@ -2,6 +2,7 @@
 
 <script setup lang="ts">
   import BrandedHero from '@/apps/secret/components/branded/BrandedHero.vue';
+  import { useHeaderEnabled } from '@/shared/composables/useHeaderEnabled';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import type { LayoutProps } from '@/types/ui/layouts';
   import { storeToRefs } from 'pinia';
@@ -9,6 +10,7 @@
   import { useI18n } from 'vue-i18n';
 
   const { t } = useI18n();
+  const { navigationEnabled } = useHeaderEnabled();
 
   const bootstrapStore = useBootstrapStore();
   const { homepage_config } = storeToRefs(bootstrapStore);
@@ -46,7 +48,7 @@
   <div class="relative bg-white py-8 transition-colors duration-200 dark:bg-gray-900">
     <!-- Auth Links (Sign Up / Sign In for custom domain users) -->
     <nav
-      v-if="showSignUp || showSignIn"
+      v-if="navigationEnabled && (showSignUp || showSignIn)"
       class="absolute top-4 right-4 flex items-center gap-2"
       role="navigation"
       :aria-label="t('web.layout.main_navigation')">

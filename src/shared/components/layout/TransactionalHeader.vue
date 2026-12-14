@@ -29,7 +29,7 @@
   // disabled, the entire <header> banner landmark collapses — no empty
   // landmark, no padding band. Distinct from displayHeader (per-route
   // concern); both must hold to render (see template v-if).
-  const { headerEnabled } = useHeaderEnabled();
+  const { headerEnabled, navigationEnabled } = useHeaderEnabled();
 
   // Per-domain link toggles. This header renders on BOTH the canonical site
   // and custom-domain transactional pages, so the null case must mean "show":
@@ -58,8 +58,9 @@
 </script>
 
 <template>
+  <!-- Without a masthead this wrapper only contains navigation. -->
   <header
-    v-if="displayHeader && headerEnabled"
+    v-if="displayHeader && headerEnabled && (displayMasthead || navigationEnabled)"
     class="bg-white dark:bg-gray-900">
     <div class="container mx-auto min-w-[320px] max-w-2xl p-4">
       <MastHead v-if="displayMasthead" v-bind="props" />
