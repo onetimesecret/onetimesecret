@@ -375,6 +375,34 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
         expect(ttl).to be > 0
         expect(ttl).to be <= Onetime::Jobs::QueueConfig::IDEMPOTENCY_TTL
       end
+
+      # The broker's redelivery of a message it handed out before and that was
+      # never settled.
+      def redelivered_info
+        DeliveryInfoStub.new(delivery_tag: 2, routing_key: 'email.message.send', redelivered?: true)
+      end
+
+      # Ends the first delivery the way a hard kill (SIGKILL, OOM) does: throw
+      # unwinds the stack without raising, so no rescue clause in the worker
+      # runs. The claim is neither released nor completed and the message is
+      # not settled.
+      def kill_first_delivery
+        allow(Onetime::Mail).to receive(:deliver) { throw :killed }
+        catch(:killed) { worker.work_with_params(message, delivery_info, metadata) }
+        allow(Onetime::Mail).to receive(:deliver).and_return(nil)
+      end
+
+      # The broker redelivers the unsettled message at once, flagged as
+      # redelivered. It must be sent, not acked as a duplicate.
+      it 'delivers a redelivered message whose worker was killed mid-delivery', :aggregate_failures do
+        kill_first_delivery
+        redelivery = test_worker_class.new
+
+        redelivery.work_with_params(message, redelivered_info, metadata)
+
+        expect(Onetime::Mail).to have_received(:deliver).twice
+        expect([worker.acked?, worker.rejected?, redelivery.acked?]).to eq([false, false, true])
+      end
     end
 
     context 'failure handling' do
