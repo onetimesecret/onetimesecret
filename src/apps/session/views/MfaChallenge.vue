@@ -66,7 +66,7 @@
    */
   const initialMode = ref<ChallengeMode>('otp');
   const mfaStatus = ref<MfaStatus | null>(null);
-  const otpInputRef = ref<HTMLInputElement | null>(null);
+  const otpInputRef = ref<InstanceType<typeof OtpCodeInput> | null>(null);
 
   // Per-factor flags. The additive status fields are optional (older backends
   // omit them) — undefined is treated as false everywhere.
@@ -205,10 +205,7 @@
       // Clear input on error
       loggingService.debug('[MfaChallenge] OTP failed, clearing input');
       otpCode.value = '';
-      if (otpInputRef.value) {
-        otpInputRef.value.value = '';
-        otpInputRef.value.focus();
-      }
+      otpInputRef.value?.clear();
     }
   };
 

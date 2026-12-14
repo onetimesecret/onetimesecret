@@ -53,16 +53,6 @@ vi.mock('@/apps/session/components/AuthView.vue', () => ({
   }),
 }));
 
-// OtpCodeInput: six-input widget, irrelevant here — expose the complete emit.
-vi.mock('@/apps/session/components/OtpCodeInput.vue', () => ({
-  default: defineComponent({
-    name: 'OtpCodeInput',
-    props: ['disabled', 'ariaDescribedby'],
-    emits: ['complete'],
-    template: '<input data-testid="otp-input-stub" />',
-  }),
-}));
-
 // Mock useMfa composable
 const mockMfaState = {
   isLoading: ref(false),
@@ -176,8 +166,9 @@ describe('MfaChallenge', () => {
     }
   });
 
-  const mountChallenge = async () => {
+  const mountChallenge = async (attachTo?: HTMLElement) => {
     const w = mount(MfaChallenge, {
+      attachTo,
       global: {
         plugins: [
           i18n,
@@ -857,5 +848,24 @@ describe('MfaChallenge', () => {
 
       expect(routerPushMock).toHaveBeenCalledWith('/');
     });
+  });
+
+  it('clears all six digits after rejection and waits for a complete replacement', async () => {
+    mockMfaState.verifyOtp.mockResolvedValue(false);
+    wrapper = await mountChallenge(document.body);
+    const digits = byTestId(wrapper, 'otp-code-group').findAll('input');
+    expect(digits).toHaveLength(6);
+    for (const [index, input] of digits.entries()) {
+      await input.setValue(String(index + 1));
+    }
+    await flushPromises();
+    expect(mockMfaState.verifyOtp).toHaveBeenCalledOnce();
+    expect(mockMfaState.verifyOtp).toHaveBeenCalledWith('123456');
+    expect.soft(digits.map((digit) => digit.element.value)).toEqual(Array(6).fill(''));
+    expect.soft(document.activeElement).toBe(digits[0].element);
+    await digits[0].setValue('7');
+    await flushPromises();
+    expect.soft(mockMfaState.verifyOtp).toHaveBeenCalledOnce();
+    expect(routerPushMock).not.toHaveBeenCalled();
   });
 });
