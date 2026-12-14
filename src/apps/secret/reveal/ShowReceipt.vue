@@ -125,7 +125,7 @@
         {{ t('web.COMMON.back') }}
       </button>
 
-      <ReceiptSkeleton v-if="isLoading || (!started && !record)" />
+      <ReceiptSkeleton v-if="!started || isLoading" />
 
       <div v-else-if="isUnavailable">
         <UnknownReceipt />
