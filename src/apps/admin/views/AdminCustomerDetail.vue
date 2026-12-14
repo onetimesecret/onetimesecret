@@ -170,6 +170,13 @@
    */
   const impersonateRedirect = ref<string | null>(null);
 
+  // The flag describes the last suspend of THIS account. Every suspend sets it
+  // afresh, and other actions leave it alone: the grants stay live until a
+  // repeat suspend revokes them. Only a different account clears it.
+  watch(publicId, () => {
+    grantRevocationFailed.value = false;
+  });
+
   // Keep the role selector in sync with the loaded record.
   watch(
     record,
@@ -680,7 +687,6 @@
     (key: ActionKey) => {
       activeAction.value = key;
       resetMutation();
-      grantRevocationFailed.value = false;
       dialogOpen.value = true;
     },
     {

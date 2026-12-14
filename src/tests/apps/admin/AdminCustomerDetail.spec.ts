@@ -633,6 +633,49 @@ describe('AdminCustomerDetail (ticket #22)', () => {
       }
     });
 
+    // The grants stay live until a repeat suspend revokes them, so opening and
+    // cancelling another action's dialog must not hide the warning.
+    it('keeps the grant warning after another action dialog is cancelled', async () => {
+      mockApi.post.mockResolvedValue({
+        data: { ...mutationAck(), details: { message: 'ok', oauth_grants_revoked: 'failed' } },
+      });
+      mockApi.get.mockResolvedValue({ data: detailPayload({ suspended: true }) });
+
+      await wrapper.find('[data-testid="suspend-button"]').trigger('click');
+      await dialogInput(wrapper).setValue(PURGE_TOKEN);
+      await wrapper.find('form').trigger('submit');
+      await flushPromises();
+      expect(wrapper.find('[data-testid="oauth-grants-failed-warning"]').exists()).toBe(true);
+
+      await wrapper.find('[data-testid="unsuspend-button"]').trigger('click');
+      await flushPromises();
+      expect(wrapper.find('[data-testid="admin-confirm-dialog"]').exists()).toBe(true);
+      await wrapper.find('[data-testid="admin-confirm-cancel"]').trigger('click');
+      await flushPromises();
+
+      expect(wrapper.find('[data-testid="admin-confirm-dialog"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="oauth-grants-failed-warning"]').exists()).toBe(true);
+    });
+
+    // The router reuses this view for another customer's detail page.
+    it('drops the grant warning when the page shows another account', async () => {
+      mockApi.post.mockResolvedValue({
+        data: { ...mutationAck(), details: { message: 'ok', oauth_grants_revoked: 'failed' } },
+      });
+      mockApi.get.mockResolvedValue({ data: detailPayload({ suspended: true }) });
+
+      await wrapper.find('[data-testid="suspend-button"]').trigger('click');
+      await dialogInput(wrapper).setValue(PURGE_TOKEN);
+      await wrapper.find('form').trigger('submit');
+      await flushPromises();
+      expect(wrapper.find('[data-testid="oauth-grants-failed-warning"]').exists()).toBe(true);
+
+      await wrapper.setProps({ id: 'ur_bob' });
+      await flushPromises();
+
+      expect(wrapper.find('[data-testid="oauth-grants-failed-warning"]').exists()).toBe(false);
+    });
+
     it('shows no grant warning when the revocation succeeded', async () => {
       mockApi.post.mockResolvedValue({
         data: { ...mutationAck(), details: { message: 'ok', oauth_grants_revoked: 2 } },
