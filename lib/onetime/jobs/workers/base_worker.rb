@@ -380,7 +380,7 @@ module Onetime
           # - A worker killed before it takes the claim (while it decodes the
           #   payload) leaves nothing to count.
           # - complete_processing_claim and release_processing_claim do not
-          #   check who holds the lease. A worker still running on a dropped
+          #   check which worker has the lease. A worker still running on a dropped
           #   channel that then fails releases the key, and the count of the
           #   worker that took the message over starts again.
           #
