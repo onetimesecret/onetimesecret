@@ -14,8 +14,9 @@
 #       * already_processed? returns true when key exists (read-only check)
 #       * already_processed? returns false when key absent
 #       * claim_for_processing atomically claims message with SET NX EX
-#       * claim_processing_lease takes the short processing lease, takes
-#         over a stale lease on a redelivery, and skips a done or flat claim
+#       * claim_processing_lease takes the short processing lease; on a
+#         redelivery it takes over a lease of any age, counting takeovers,
+#         refuses a fourth takeover, and skips a done or flat claim
 #       * complete_processing_claim replaces the lease with done for an hour
 #
 #   - Message parsing (Unit):
@@ -194,6 +195,12 @@ RSpec.describe Onetime::Jobs::Workers::BaseWorker, type: :integration do
       expect(Familia.dbclient.ttl(redis_key)).to be <= 30
     end
 
+    it 'skips a first delivery that finds a lease taken over before' do
+      Familia.dbclient.set(redis_key, "#{described_class::CLAIM_PROCESSING}:3", ex: 30)
+
+      expect(worker.claim_processing_lease(msg_id, redelivered: false)).to be false
+    end
+
     it 'treats nil redelivered (no delivery info) as a first delivery' do
       Familia.dbclient.set(redis_key, described_class::CLAIM_PROCESSING, ex: lease_ttl)
 
@@ -205,17 +212,44 @@ RSpec.describe Onetime::Jobs::Workers::BaseWorker, type: :integration do
     end
 
     # The earlier delivery took the lease and was never settled: its worker
-    # died before ack!/reject!.
+    # died before ack!/reject!. The redelivered flag decides the takeover;
+    # the lease's age does not.
     context 'when the broker redelivers the message' do
-      it 'takes over a stale lease and renews it', :aggregate_failures do
+      it 'takes over the lease an unsettled delivery left, counts the takeover and renews it', :aggregate_failures do
         Familia.dbclient.set(redis_key, described_class::CLAIM_PROCESSING, ex: 5)
         allow(worker).to receive(:log_info)
 
         expect(worker.claim_processing_lease(msg_id, redelivered: true)).to be true
-        expect(Familia.dbclient.get(redis_key)).to eq(described_class::CLAIM_PROCESSING)
+        expect(Familia.dbclient.get(redis_key)).to eq("#{described_class::CLAIM_PROCESSING}:1")
         expect(Familia.dbclient.ttl(redis_key)).to be_between(lease_ttl - 1, lease_ttl)
         expect(worker).to have_received(:log_info)
           .with(/Took over the processing lease/, message_id: msg_id)
+      end
+
+      it 'counts each takeover of the same lease' do
+        Familia.dbclient.set(redis_key, described_class::CLAIM_PROCESSING, ex: lease_ttl)
+        allow(worker).to receive(:log_info)
+
+        values = Array.new(described_class::MAX_LEASE_TAKEOVERS) do
+          worker.claim_processing_lease(msg_id, redelivered: true)
+          Familia.dbclient.get(redis_key)
+        end
+
+        expect(values).to eq(%w[processing:1 processing:2 processing:3])
+      end
+
+      # The message killed its worker on every delivery: run it again and
+      # it would be redelivered without end (work queues have no delivery
+      # limit). The worker's rescue rejects it to the DLQ.
+      it 'refuses a redelivery once the lease was taken over three times', :aggregate_failures do
+        exhausted = "#{described_class::CLAIM_PROCESSING}:#{described_class::MAX_LEASE_TAKEOVERS}"
+        Familia.dbclient.set(redis_key, exhausted, ex: lease_ttl)
+        allow(worker).to receive(:log_error)
+
+        expect { worker.claim_processing_lease(msg_id, redelivered: true) }
+          .to raise_error(described_class::LeaseTakeoverLimitReached)
+        expect(worker).to have_received(:log_error).with(/already taken over 3 times/, message_id: msg_id)
+        expect(Familia.dbclient.get(redis_key)).to eq(exhausted)
       end
 
       it 'takes the lease when no claim is left' do

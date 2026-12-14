@@ -45,7 +45,9 @@ module Onetime
       #   once the work returns (complete_processing_claim). A redelivery
       #   that finds a lease takes it over and works the message again: the
       #   earlier delivery was never settled, so its worker died or lost its
-      #   connection. CLAIM_DONE, or any other value, is a duplicate.
+      #   connection. After MAX_LEASE_TAKEOVERS takeovers a redelivery is
+      #   rejected to the DLQ instead. CLAIM_DONE, or any other value, is a
+      #   duplicate.
       #
       # Example:
       #   class MyWorker
@@ -73,23 +75,56 @@ module Onetime
       #
       module BaseWorker
         # Claim value while a worker is on the message (claim_processing_lease).
+        # After a takeover the value carries the takeover count:
+        # "processing:1", "processing:2", ...
         CLAIM_PROCESSING = 'processing'
 
         # Claim value once the work on the message returned
         # (complete_processing_claim).
         CLAIM_DONE = 'done'
 
-        # Keys: the claim key. ARGV: CLAIM_PROCESSING, PROCESSING_LEASE_TTL.
-        # Takes the lease when there is no claim (returns 1), or takes over a
-        # lease an unsettled delivery left behind (returns 2). Any other value
-        # (CLAIM_DONE, a flat claim, the email worker's cooldown) is left as
-        # it is (returns 0). One script, so a worker that completes the
-        # claim between the read and the write is never overwritten.
+        # Takeovers of one message's lease before a redelivery is refused.
+        # Work queues have no delivery limit, so a message that kills its
+        # worker every time (out of memory on that payload, say) would
+        # otherwise be redelivered and taken over without end.
+        MAX_LEASE_TAKEOVERS = 3
+
+        # Raised by claim_processing_lease when a redelivery would take over
+        # the lease more than MAX_LEASE_TAKEOVERS times. A StandardError, so
+        # each worker's existing rescue rejects the message to its DLQ
+        # without running the job.
+        class LeaseTakeoverLimitReached < StandardError; end
+
+        # Keys: the claim key. ARGV: CLAIM_PROCESSING, PROCESSING_LEASE_TTL,
+        # MAX_LEASE_TAKEOVERS.
+        #
+        # Returns 1 after taking the lease when there is no claim. Returns 2
+        # after taking over a lease an unsettled delivery left behind
+        # (CLAIM_PROCESSING, or CLAIM_PROCESSING:<count>), storing the
+        # takeover count in the value. Returns 3, writing nothing, when the
+        # lease was already taken over MAX_LEASE_TAKEOVERS times. Any other
+        # value (CLAIM_DONE, a flat claim, the email worker's cooldown) is
+        # left as it is (returns 0). One script, so a worker that completes
+        # the claim between the read and the write is never overwritten and
+        # two redeliveries cannot both count the same takeover.
         TAKE_LEASE_ON_REDELIVERY_LUA = <<~LUA
           local current = redis.call('GET', KEYS[1])
-          if current ~= false and current ~= ARGV[1] then return 0 end
-          redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
-          if current == false then return 1 end
+          if current == false then
+            redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
+            return 1
+          end
+          local count = nil
+          if current == ARGV[1] then
+            count = 0
+          else
+            local prefix = ARGV[1] .. ':'
+            if string.sub(current, 1, #prefix) == prefix then
+              count = tonumber(string.sub(current, #prefix + 1))
+            end
+          end
+          if count == nil then return 0 end
+          if count >= tonumber(ARGV[3]) then return 3 end
+          redis.call('SET', KEYS[1], ARGV[1] .. ':' .. (count + 1), 'EX', ARGV[2])
           return 2
         LUA
 
@@ -316,13 +351,21 @@ module Onetime
           #
           # A first delivery takes the lease only when there is no claim
           # (SET NX). A delivery the broker marked redelivered also takes over
-          # a CLAIM_PROCESSING lease it finds: the broker redelivers a message
-          # only after the channel that had it closed without settling it, so
-          # the worker that took the lease died or lost its connection. A
-          # worker that is still running on a dropped connection may finish
-          # too, and the message is then processed twice (at-least-once). Any
-          # other value (CLAIM_DONE, a flat '1' claim, the email worker's
-          # cooldown) means the message is not worked here.
+          # a processing lease it finds, whatever its age: the broker
+          # redelivers a message only after the channel that had it closed
+          # without settling it, so the worker that took the lease died or
+          # lost its connection. A worker that is still running on a dropped
+          # connection may finish too, and the message is then processed
+          # twice (at-least-once). Any other value (CLAIM_DONE, a flat '1'
+          # claim, the email worker's cooldown) means the message is not
+          # worked here.
+          #
+          # The lease counts its takeovers. A redelivery that finds it taken
+          # over MAX_LEASE_TAKEOVERS times already raises
+          # LeaseTakeoverLimitReached, which the worker's rescue turns into a
+          # reject! to the DLQ: the message has killed its worker on every
+          # delivery. A DLQ replay releases the claim, so a replay starts the
+          # count again.
           #
           # Raises on a datastore error, like the other claim helpers.
           #
@@ -331,6 +374,7 @@ module Onetime
           #   delivery; nil (no delivery info) counts as a first delivery
           # @return [Boolean] true if this call now has the lease, false if
           #   the message is a duplicate or has no id
+          # @raise [LeaseTakeoverLimitReached] when the redelivery is refused
           def claim_processing_lease(msg_id, redelivered:)
             return false unless msg_id
 
@@ -338,13 +382,24 @@ module Onetime
             lease = Onetime::Jobs::QueueConfig::PROCESSING_LEASE_TTL
             return Familia.dbclient.set(key, CLAIM_PROCESSING, nx: true, ex: lease) unless redelivered == true
 
-            case Familia.dbclient.eval(TAKE_LEASE_ON_REDELIVERY_LUA, keys: [key], argv: [CLAIM_PROCESSING, lease])
+            argv = [CLAIM_PROCESSING, lease, MAX_LEASE_TAKEOVERS]
+            case Familia.dbclient.eval(TAKE_LEASE_ON_REDELIVERY_LUA, keys: [key], argv: argv)
             when 1 then true
             when 2
               log_info 'Took over the processing lease of an unsettled delivery', message_id: msg_id
               true
+            when 3
+              refuse_lease_takeover(msg_id)
             else false
             end
+          end
+
+          # Logs and raises for a redelivery past MAX_LEASE_TAKEOVERS.
+          def refuse_lease_takeover(msg_id)
+            reason = "Processing lease already taken over #{MAX_LEASE_TAKEOVERS} times; " \
+                     'rejecting the message to the DLQ without running it'
+            log_error reason, message_id: msg_id
+            raise LeaseTakeoverLimitReached, reason
           end
 
           # Mark the work on a message id as done: the lease becomes CLAIM_DONE

@@ -407,6 +407,20 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
         expect([worker.acked?, worker.rejected?, redelivery.acked?]).to eq([false, false, true])
       end
 
+      # A message that kills its worker on every delivery (out of memory on
+      # that payload, say) runs once and is taken over three times; the next
+      # redelivery goes to the DLQ instead of looping without end.
+      it 'rejects the fourth redelivery of a message whose worker keeps dying, without sending it', :aggregate_failures do
+        kill_first_delivery
+        allow(Onetime::Mail).to receive(:deliver) { throw :killed }
+        3.times { catch(:killed) { test_worker_class.new.work_with_params(message, redelivered_info, metadata) } }
+        last = test_worker_class.new
+
+        expect(last.work_with_params(message, redelivered_info, metadata)).to eq(:reject)
+        expect([last.rejected?, last.acked?]).to eq([true, false])
+        expect(Onetime::Mail).to have_received(:deliver).exactly(4).times
+      end
+
       def claim_key
         Onetime::Jobs::QueueConfig.processing_claim_key(message_id)
       end
