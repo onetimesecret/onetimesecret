@@ -257,7 +257,7 @@ RSpec.describe Onetime::Jobs::Workers::SessionRevocationSweepWorker, type: :inte
         # Another delivery of the same message id holds the claim; the
         # error here is raised before this invocation claims anything.
         Familia.dbclient.set("job:processed:#{message_id}", '1')
-        allow(worker).to receive(:claim_for_processing).and_raise(StandardError, 'boom')
+        allow(worker).to receive(:claim_processing_lease).and_raise(StandardError, 'boom')
 
         worker.work_with_params(message, delivery_info, metadata)
 

@@ -78,8 +78,10 @@ module Onetime
               return ack!
             end
 
-            # Atomic idempotency claim: only one worker can claim a message
-            unless claim_for_processing(envelope.message_id)
+            # Atomic idempotency claim: only one worker can claim a message.
+            # A redelivery whose earlier delivery was never settled takes over
+            # the processing lease: no other path runs this sweep again.
+            unless claim_processing_lease(envelope.message_id, redelivered: envelope.redelivered?)
               log_info "Skipping duplicate message: #{envelope.message_id}"
               return ack!
             end
@@ -111,6 +113,7 @@ module Onetime
                 untracked_deleted: result.untracked_deleted
             end
 
+            complete_processing_claim(envelope.message_id)
             ack!
           end
         rescue StandardError => ex
