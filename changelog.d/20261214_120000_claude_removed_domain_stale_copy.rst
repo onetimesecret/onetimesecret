@@ -8,10 +8,10 @@ Fixed
   missing from the organization's domain list, and with its name blocked
   for every organization. A passing verification that had to create the
   virtual host did the same, with the domain marked verified. A favicon
-  fetch or another verification could leave a partial record of the fields
-  it wrote, and a favicon fetch the icon it found. The domain now stays
-  removed, and a brand update or image removal still in progress for it
-  answers 404.
+  fetch, or a verification that did not need to create the virtual host,
+  could leave a partial record of the fields it wrote, and a favicon fetch
+  the icon it found. The domain now stays removed, and a brand update or
+  image removal still in progress for it answers 404.
 
 - A domain verification that passes for a domain removed or moved to
   another organization while the check ran no longer moves a transferred
