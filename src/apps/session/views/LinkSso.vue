@@ -59,6 +59,12 @@
   // prose below ("You signed in with SSO"). See utils/features.ts.
   const providerDisplayName = computed(() => providerLabel(challenge.value?.provider ?? ''));
 
+  const unavailableTitle = computed(() =>
+    !token.value || errorCode.value === 'invalid_token'
+      ? t('web.link_sso.unavailable_title')
+      : t('web.COMMON.error')
+  );
+
   // Dead-end-panel body: the specific classified reason when one was set
   // (spent token / conflict), else the generic expired copy (e.g. the token was
   // missing from the URL entirely, so no request ever ran). Mirrors
@@ -103,7 +109,7 @@
 
     const context = await fetchChallenge(token.value);
     if (!context) {
-      // Token spent / expired / unknown — keep the H-3 refusal, point at settings.
+      // No challenge to display. Show the failure and the sign-in action.
       challengeUnavailable.value = true;
     }
   });
@@ -184,20 +190,11 @@
       return;
     }
 
-    if (errorCode.value === 'link_rate_limited' || errorCode.value === 'invalid_request') {
-      // Not a password verdict — leave the form as-is; clearing and refocusing
-      // the field would misrepresent either failure as a wrong password.
-      // - link_rate_limited: throttled BEFORE the token was consumed, so the
-      //   challenge is still live and a retry after the lockout can succeed;
-      //   the inline error says "wait". An immediate retype would re-trip it.
-      // - invalid_request: malformed submit (missing token/password) that the
-      //   guards above should make impossible; surface its copy inline.
-      return;
+    // Keep the field intact for request failures, throttling and generic errors.
+    if (errorCode.value === 'invalid_password') {
+      password.value = '';
+      passwordInputRef.value?.focus();
     }
-
-    // Wrong password: clear the field and let the user try again.
-    password.value = '';
-    passwordInputRef.value?.focus();
   };
 
   // Cancel / dead-end: an unauthenticated user is sent to sign in with their
@@ -256,7 +253,7 @@
             tabindex="-1"
             aria-describedby="link-sso-unavailable-message"
             class="text-lg font-medium text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:text-white">
-            {{ t('web.link_sso.unavailable_title') }}
+            {{ unavailableTitle }}
           </h2>
           <p
             id="link-sso-unavailable-message"
@@ -310,7 +307,7 @@
                 type="password"
                 autocomplete="current-password"
                 :disabled="isLoading"
-                :aria-invalid="error ? 'true' : undefined"
+                :aria-invalid="errorCode === 'invalid_password' ? 'true' : undefined"
                 :aria-describedby="error ? 'link-sso-error' : 'link-sso-instructions'"
                 :placeholder="t('web.link_sso.password_placeholder')"
                 class="block w-full appearance-none rounded-md border border-gray-300 px-3 py-2 placeholder:text-gray-400 focus:border-brand-500 focus:outline-none focus:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder:text-gray-500"
