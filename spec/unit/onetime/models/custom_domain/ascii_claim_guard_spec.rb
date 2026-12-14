@@ -242,7 +242,7 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         # Domains::Remove): provider vhost, sender identity, then destroy!.
         Onetime::Operations::Domains::Teardown.new(domain: reload(rec)).call
 
-        expect { copy.save }.to raise_error(Onetime::Problem, 'The custom domain no longer exists')
+        expect { copy.save }.to raise_error(Onetime::RecordNotFound, 'The custom domain no longer exists')
         expect(stored_state(copy)).to eq([false, nil, nil, false, false])
       end
 
@@ -262,7 +262,7 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
           copy        = removed_copy
           copy.status = 'stale'
 
-          expect { write.call(copy) }.to raise_error(Onetime::Problem, 'The custom domain no longer exists')
+          expect { write.call(copy) }.to raise_error(Onetime::RecordNotFound, 'The custom domain no longer exists')
           expect(stored_state(copy)).to eq([false, nil, nil, false, false])
         end
       end
@@ -272,7 +272,7 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         copy = described_class.load_multi([rec.identifier]).first
         rec.destroy!
 
-        expect { copy.save }.to raise_error(Onetime::Problem, 'The custom domain no longer exists')
+        expect { copy.save }.to raise_error(Onetime::RecordNotFound, 'The custom domain no longer exists')
         expect(stored_state(copy)).to eq([false, nil, nil, false, false])
       end
 
@@ -280,7 +280,7 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         rec = create
         reload(rec).destroy!
 
-        expect { rec.save }.to raise_error(Onetime::Problem, 'The custom domain no longer exists')
+        expect { rec.save }.to raise_error(Onetime::RecordNotFound, 'The custom domain no longer exists')
         expect(stored_state(rec)).to eq([false, nil, nil, false, false])
       end
 
@@ -289,7 +289,7 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         rec.save
         reload(rec).destroy!
 
-        expect { rec.save }.to raise_error(Onetime::Problem, 'The custom domain no longer exists')
+        expect { rec.save }.to raise_error(Onetime::RecordNotFound, 'The custom domain no longer exists')
         expect([rec.exists?, index.get(ascii_name)]).to eq([false, nil])
       end
 
@@ -298,7 +298,7 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         copy = described_class.new(objid: rec.identifier).refresh
         rec.destroy!
 
-        expect { copy.save }.to raise_error(Onetime::Problem, 'The custom domain no longer exists')
+        expect { copy.save }.to raise_error(Onetime::RecordNotFound, 'The custom domain no longer exists')
         expect(stored_state(copy)).to eq([false, nil, nil, false, false])
       end
 
@@ -353,7 +353,7 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         rec   = create
         reads = between_read_and_write(rec) { other.del(rec.dbkey) }
 
-        expect { rec.save }.to raise_error(Onetime::Problem, 'The custom domain no longer exists')
+        expect { rec.save }.to raise_error(Onetime::RecordNotFound, 'The custom domain no longer exists')
         expect([rec.exists?, reads.call]).to eq([false, 2])
       ensure
         # The raw DEL left the organization's listing behind; destroy! would

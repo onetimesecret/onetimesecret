@@ -34,6 +34,7 @@ RSpec.describe 'PUT /api/domains/:extid/brand for a removed domain', type: :inte
 
   let!(:owner) do
     customer = Onetime::Customer.new(email: "brand-removed-#{test_run_id}@test.local")
+
     customer.update_passphrase(test_password)
     customer.verified = 'true'
     customer.role     = 'customer'

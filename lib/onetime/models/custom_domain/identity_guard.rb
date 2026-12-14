@@ -158,10 +158,11 @@ module Onetime
                 # destroy! took it in between. Writing now would store the
                 # hash again, without the rest of the record (organization
                 # listing, sibling configs, ASCII entry) that destroy!
-                # removed.
+                # removed. RecordNotFound, so a request that loaded the
+                # record before the removal answers 404.
                 if stored_record?
                   OT.lw "[CustomDomain] Refused to store #{extid} again: the record was removed"
-                  raise Onetime::Problem, 'The custom domain no longer exists'
+                  raise Onetime::RecordNotFound, 'The custom domain no longer exists'
                 end
 
                 conn.unwatch
