@@ -327,6 +327,24 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         end
       end
 
+      # The colonel verification override writes with atomic_write and
+      # answers 404 through this RecordNotFound.
+      it 'refuses atomic_write on a copy of a removed record, and stores nothing', :aggregate_failures do
+        copy = removed_copy
+
+        expect { copy.atomic_write { copy.status = 'stale' } }
+          .to raise_error(Onetime::RecordNotFound, 'The custom domain no longer exists')
+        expect(stored_state(copy)).to eq([false, nil, nil, false, false])
+      end
+
+      # A Redis::Future is a BasicObject: it has no nil?, so the check for
+      # it comes first.
+      it 'treats a fast writer given a Redis::Future as a read' do
+        future = Redis::Future.new([:hget, 'key', 'status'], nil, false)
+
+        expect(removed_copy.send(:fast_writer_read?, [future])).to be(true)
+      end
+
       # load_multi_by_keys reaches instantiate_from_hash, a Familia method
       # marked @api private. If a Familia release stops building instances
       # there, this example fails instead of the guard failing open.

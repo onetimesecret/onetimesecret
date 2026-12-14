@@ -61,8 +61,9 @@ module Onetime
     # named fields and lists the record in instances again whether or not
     # its key exists, which would leave a hash of those fields alone
     # (FetchDomainFavicon's outcome, SetValidationStrategy, the fast
-    # writers VerifyDomain uses). This check is one EXISTS before the
-    # write, not a WATCH: a removal between the two is not caught.
+    # writers VerifyDomain uses). This check reads the key before the
+    # write (exists?: EXISTS, then HLEN), not under WATCH: a removal
+    # between the read and the write is not caught.
     #
     # Both refusals raise Onetime::RecordNotFound, so a request that loaded
     # the record before the removal answers 404.
@@ -138,7 +139,10 @@ module Onetime
 
         stored = stored_identity
         if stored.nil?
-          raise Onetime::RecordNotFound, 'The custom domain no longer exists' if stored_record?
+          if stored_record?
+            OT.lw "[CustomDomain] Refused atomic_write to #{extid}: the record was removed"
+            raise Onetime::RecordNotFound, 'The custom domain no longer exists'
+          end
 
           raise Onetime::Problem,
             'A custom domain is created with create! or save, not atomic_write'
@@ -321,8 +325,9 @@ module Onetime
         raise Onetime::RecordNotFound, 'The custom domain no longer exists'
       end
 
+      # A Redis::Future is a BasicObject with no nil?, so it is checked first.
       def fast_writer_read?(args)
-        args.empty? || args.first.nil? || args.first.is_a?(Redis::Future)
+        args.empty? || args.first.is_a?(Redis::Future) || args.first.nil?
       end
 
       def refuse_identity_partial_write!(names)
