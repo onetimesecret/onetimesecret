@@ -286,6 +286,30 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
       expect([*stored_state(stale), result.persisted]).to eq([false, nil, nil, false, false, false])
     end
 
+    # Removes the record right after the read that follows the provider
+    # call (the second still_stored_for_org?), so only the save finds it gone.
+    def removed_after_last_read(stale, rec)
+      reads = 0
+      allow(stale).to receive(:still_stored_for_org?).and_wrap_original do |original|
+        stored = original.call
+        reload(rec.identifier).destroy! if (reads += 1) == 2
+        stored
+      end
+    end
+
+    # IdentityGuard refuses the save; the virtual host just created belongs
+    # to no record and goes too.
+    it 'deletes the virtual host it created when the save finds the domain removed', :aggregate_failures do
+      rec   = owned('removed-before-vhost-save')
+      stale = reload(rec.identifier)
+      removed_after_last_read(stale, rec)
+
+      result = described_class.new(domain: stale, strategy: strategy, persist: true).call
+
+      expect(strategy).to have_received(:delete_vhost).with(vhost_for(rec.display_domain)).once
+      expect([*stored_state(stale), result.persisted]).to eq([false, nil, nil, false, false, false])
+    end
+
     # The provider keys a virtual host by name, so it now serves the record
     # registered since.
     # Removes the record and registers its name for +other+ while the
