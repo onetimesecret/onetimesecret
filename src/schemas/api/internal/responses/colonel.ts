@@ -809,6 +809,11 @@ export const colonelUserMutationDetailsSchema = z.object({
   changed: z.boolean().optional(),
   /** Suspend only: how many readable sessions the sweep revoked. */
   sessions_revoked: z.number().optional(),
+  /**
+   * Suspend only, when the install runs the OAuth provider: grants revoked,
+   * or 'failed' (suspend again to retry).
+   */
+  oauth_grants_revoked: z.union([z.number(), z.literal('failed')]).optional(),
   message: z.string(),
 });
 

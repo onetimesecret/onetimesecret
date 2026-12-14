@@ -10,8 +10,9 @@
 #   bin/ots customers suspend 123 --yes                           # skip confirmation
 #   bin/ots customers suspend user@example.com --json             # machine output
 #
-# The actual mutation + session sweep + admin audit event is performed by the
-# shared Auth::Operations::Customers::SetSuspension op (the single
+# The actual mutation + session sweep + OAuth grant revocation (full mode) +
+# admin audit event is performed by the shared
+# Auth::Operations::Customers::SetSuspension op (the single
 # implementation; the colonel SuspendUser Logic class is the other adapter).
 # This command owns only CLI concerns (identifier parsing, confirmation prompt,
 # output). The CLI runs outside the auth app's autoloader, so require the op
@@ -78,13 +79,17 @@ module Onetime
         ).call
 
         OT.info "[cli-customers-suspend] #{obscured} status=#{result.status} " \
-                "sessions_revoked=#{result.sessions_revoked}"
+                "sessions_revoked=#{result.sessions_revoked} oauth_grants_revoked=#{result.oauth_grants_revoked.inspect}"
 
         if json
           output_json(result)
         else
           output_text(result, obscured)
         end
+        return unless result.oauth_grants_revoked == 'failed'
+
+        warn 'Revoking the OAuth grants failed; they stay usable. Run this command again.'
+        exit 1
       rescue Auth::Operations::Customers::SetSuspension::PrivilegedAccount => ex
         error_exit(ex.message, json: json)
       end
@@ -94,11 +99,11 @@ module Onetime
       def output_text(result, obscured)
         if result.status == :no_change
           puts "#{obscured} is already suspended"
-          return
+        else
+          puts "Suspended: #{obscured}"
+          puts "  sessions revoked: #{result.sessions_revoked}"
         end
-
-        puts "Suspended: #{obscured}"
-        puts "  sessions revoked: #{result.sessions_revoked}"
+        puts "  oauth grants revoked: #{result.oauth_grants_revoked}" unless result.oauth_grants_revoked.nil?
       end
 
       def output_json(result)
@@ -108,6 +113,7 @@ module Onetime
           email: result.customer.obscure_email,
           suspended: result.suspended,
           sessions_revoked: result.sessions_revoked,
+          oauth_grants_revoked: result.oauth_grants_revoked,
         )
       end
 

@@ -362,6 +362,32 @@ dummy = Onetime::Customer.dummy
 ]
 #=> [true, true, true]
 
+## DevBasicAuth#authenticate refuses a suspended dev account, as BasicAuthStrategy does
+@susp_username = "dev_suspended_#{SecureRandom.hex(4)}"
+@susp_apikey = "dev_suspkey_#{SecureRandom.hex(8)}"
+@susp_header = "Basic #{Base64.strict_encode64("#{@susp_username}:#{@susp_apikey}")}"
+@susp_env = -> { { 'HTTP_AUTHORIZATION' => @susp_header, 'rack.session' => {}, 'REMOTE_ADDR' => '127.0.0.1', 'HTTP_USER_AGENT' => 'Test/1.0' } }
+@susp_cust = DevBasicAuth.new.authenticate(@susp_env.call, nil).user
+@susp_cust.suspended = 'true'
+@susp_cust.save
+@susp_env_used = @susp_env.call
+@result_susp = DevBasicAuth.new.authenticate(@susp_env_used, nil)
+[
+  @result_susp.class.name,
+  @result_susp.terminal?,
+  @result_susp.failure_reason.include?('ACCOUNT_SUSPENDED'),
+  @susp_env_used[Onetime::Session::FailureCode::ENV_KEY]
+]
+#=> ['Otto::Security::Authentication::AuthFailure', true, true, :suspended_credentials]
+
+## DevBasicAuth#authenticate checks suspension only after the credentials verify
+@susp_wrong_env = @susp_env.call.merge(
+  'HTTP_AUTHORIZATION' => "Basic #{Base64.strict_encode64("#{@susp_username}:dev_notthekey_000")}",
+)
+@result_susp_wrong = DevBasicAuth.new.authenticate(@susp_wrong_env, nil)
+[@result_susp_wrong.failure_reason.include?('CREDENTIALS_INVALID'), @result_susp_wrong.failure_reason.include?('SUSPENDED')]
+#=> [true, false]
+
 # =============================================================================
 # DevSessionAuthStrategy#authenticate Tests
 # =============================================================================
