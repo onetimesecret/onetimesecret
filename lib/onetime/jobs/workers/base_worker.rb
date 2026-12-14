@@ -30,7 +30,7 @@ module Onetime
       # Kicks settles a message from the value work_with_params returns, so
       # every path ends in ack!, reject! or requeue!.
       #
-      # ## Idempotency claims
+      # ## Idempotency key
       #
       # A worker takes a claim on the message id before the work, under
       # QueueConfig.processing_claim_key. There are two kinds:
