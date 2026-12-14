@@ -529,6 +529,73 @@ RSpec.describe 'Domain Sender Config API', type: :integration do
         expect(record['updated_at']).to be_a(Integer)
       end
 
+      def check_ses(dkim_status, mail_status)
+        require 'aws-sdk-sesv2'
+        require 'onetime/operations/check_provider_verification'
+        require 'onetime/mail/sender_strategies'
+        require 'onetime/mail/sender_strategies/ses_sender_strategy'
+
+        client = Aws::SESV2::Client.new(stub_responses: true, region: 'us-east-1')
+        client.stub_responses(
+          :get_email_identity,
+          identity_type: 'DOMAIN',
+          dkim_attributes: { status: dkim_status, tokens: ['abc'], signing_enabled: true },
+          mail_from_attributes: {
+            mail_from_domain: 'mail.acme-corp.example.com',
+            mail_from_domain_status: mail_status,
+            behavior_on_mx_failure: 'USE_DEFAULT_VALUE',
+          },
+        )
+
+        strategy = Onetime::Mail::SenderStrategies::SESSenderStrategy.new
+        allow(strategy).to receive(:build_ses_client).and_return(client)
+        allow(Onetime::Mail::SenderStrategies).to receive(:for_provider).with('ses').and_return(strategy)
+        allow(Onetime::Mail::Mailer).to receive(:provider_credentials).with('ses').and_return(
+          access_key_id: 'test', secret_access_key: 'test', region: 'us-east-1',
+        )
+
+        Onetime::Operations::CheckProviderVerification.new(
+          mailer_config: existing_config,
+          domain_id: existing_config.domain_id,
+          dns_all_verified: true,
+        ).call
+      end
+
+      def ses_display_records
+        domain = 'acme-corp.example.com'
+        sender = "mail.#{domain}"
+        [
+          { type: 'CNAME', name: "abc._domainkey.#{domain}", value: 'abc.dkim.amazonses.com' },
+          { type: 'MX', name: sender, value: 'feedback-smtp.us-east-1.amazonses.com' },
+          { type: 'TXT', name: sender, value: 'v=spf1 include:amazonses.com ~all' },
+          { type: 'TXT', name: "_dmarc.#{domain}", value: 'v=DMARC1; p=none;', optional: true },
+          { type: 'CNAME', name: "old._domainkey.#{domain}", value: 'old.dkim.amazonses.com' },
+        ]
+      end
+
+      [
+        ['SUCCESS', 'PENDING', [true, false, false, false, false]],
+        ['PENDING', 'SUCCESS', [false, true, true, false, false]],
+        ['FAILED', 'FAILED', [false, false, false, false, false]],
+      ].each do |status, mail_status, expected|
+        it "reports DKIM #{status} and MAIL FROM #{mail_status} separately", :aggregate_failures do
+          existing_config.dns_records.value = ses_display_records
+          check_ses(status, mail_status)
+          json_get api_path(test_custom_domain.extid)
+          expect(last_response.status).to eq(200)
+          record = json_body.fetch('record')
+          expect(record.dig('provider_dns_data', 'status')).to eq(status.downcase)
+          expect(record.fetch('dns_records').map { |r| r['provider_verified'] }).to eq(expected)
+        end
+      end
+
+      it 'keeps the domain fallback when detailed results are absent' do
+        existing_config.dns_records.value       = ses_display_records
+        existing_config.provider_dns_data.value = { status: 'verified' }
+        json_get api_path(test_custom_domain.extid)
+        expect(json_body.dig('record', 'dns_records', 0, 'provider_verified')).to be(true)
+      end
+
       it 'returns verification fields' do
         json_get api_path(test_custom_domain.extid)
 
