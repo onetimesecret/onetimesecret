@@ -248,15 +248,17 @@ Security
   environment, with its ``AUTHENTICATION_MODE`` and ``AUTH_DATABASE_URL``.
   With the shipped compose files::
 
-      for extid in $(docker compose exec -T app bin/ots customers list --suspended | awk 'NF == 3 { print $1 }'); do
+      for extid in $(docker compose exec -T app bin/ots customers list --suspended | awk '$1 ~ /^ur[0-9a-z]+$/ { print $1 }'); do
         docker compose exec -T app bin/ots customers suspend "$extid" --yes
       done
 
-  The command refuses to run without ``AUTHENTICATION_MODE``. It exits
-  non-zero when the revocation fails, and when no auth account matches the
-  customer, which it reports for every customer when it reaches another
-  auth database; a customer with no auth account has no grants. The console
-  has no suspend action for a suspended account.
+  The command refuses to run when simple mode is in force only because
+  ``AUTHENTICATION_MODE`` is not set. It exits non-zero when the revocation
+  fails, and when it could not check the grants: the auth database has no
+  ``oauth_grants`` table (``bin/ots`` does not run the auth migrations, so
+  another database is usually empty), or no auth account matches the
+  customer. A customer with no auth account has no grants. The console has
+  no suspend action for a suspended account.
 - **Review custom-domain SSO settings after upgrading.** Changing a domain's
   SSO settings now needs an organization-wide membership, but settings a
   domain-scoped member saved before the upgrade stay in effect, and the
@@ -324,11 +326,12 @@ Security
   colonel suspend action and the audit event report how many grants were
   revoked, or that the revocation failed, which makes ``bin/ots customers
   suspend`` exit non-zero and the console show a warning.
-  ``bin/ots customers suspend`` refuses to run when ``AUTHENTICATION_MODE``
-  is not set (on a simple-mode install, export ``AUTHENTICATION_MODE=simple``)
-  and exits non-zero when no auth account matches the customer. The grant
-  revocation and the Rodauth session check above find an account without an
-  ``external_id`` by its email, as sign-in does.
+  ``bin/ots customers suspend`` refuses to run when simple mode is in force
+  only because ``AUTHENTICATION_MODE`` is not set (on a simple-mode install,
+  export ``AUTHENTICATION_MODE=simple``), and exits non-zero when it could
+  not check the grants. The grant revocation and the Rodauth session check
+  above find an account without an ``external_id`` by its email, as sign-in
+  does.
 - In full mode, the simple-mode sign-in, sign-up and password reset handlers
   under ``/auth`` answer 404 and the simple-mode reset logic refuses. A path
   that reached them only after decoding skipped full mode's second factor,
