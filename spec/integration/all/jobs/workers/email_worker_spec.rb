@@ -22,7 +22,10 @@
 #      - Uses real Redis instance with mocked Mail module
 #
 #   4. Idempotency mark (Integration)
-#      - Tests that successful delivery creates Redis idempotency key
+#      - Tests that successful delivery creates Redis idempotency key and
+#        marks it done
+#      - Tests that a redelivery takes over a processing lease left by a
+#        worker killed mid-delivery, and skips a done or flat claim
 #      - Uses real Redis instance with mocked Mail module
 #
 #   5. Failure handling (Unit)
@@ -402,6 +405,74 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
 
         expect(Onetime::Mail).to have_received(:deliver).twice
         expect([worker.acked?, worker.rejected?, redelivery.acked?]).to eq([false, false, true])
+      end
+
+      def claim_key
+        Onetime::Jobs::QueueConfig.processing_claim_key(message_id)
+      end
+
+      it 'marks the claim done for the full TTL after successful delivery', :aggregate_failures do
+        worker.work_with_params(message, delivery_info, metadata)
+
+        expect(Familia.dbclient.get(claim_key)).to eq(Onetime::Jobs::Workers::BaseWorker::CLAIM_DONE)
+        expect(Familia.dbclient.ttl(claim_key)).to be > Onetime::Jobs::QueueConfig::PROCESSING_LEASE_TTL
+      end
+
+      it 'skips a redelivered message whose claim is done', :aggregate_failures do
+        Familia.dbclient.set(claim_key, Onetime::Jobs::Workers::BaseWorker::CLAIM_DONE, ex: 3600)
+
+        worker.work_with_params(message, redelivered_info, metadata)
+
+        expect(worker.acked?).to be true
+        expect(Onetime::Mail).not_to have_received(:deliver)
+      end
+
+      # Written by workers before the lease; left behind by a rolling deploy.
+      # Treated as done, so the rollout never sends twice.
+      it 'skips a redelivered message with a flat claim', :aggregate_failures do
+        Familia.dbclient.setex(claim_key, 3600, '1')
+
+        worker.work_with_params(message, redelivered_info, metadata)
+
+        expect(worker.acked?).to be true
+        expect(Onetime::Mail).not_to have_received(:deliver)
+      end
+
+      it 'skips a first delivery while another worker has the processing lease', :aggregate_failures do
+        lease = Onetime::Jobs::QueueConfig::PROCESSING_LEASE_TTL
+        Familia.dbclient.set(claim_key, Onetime::Jobs::Workers::BaseWorker::CLAIM_PROCESSING, ex: lease)
+
+        worker.work_with_params(message, delivery_info, metadata)
+
+        expect(worker.acked?).to be true
+        expect(Onetime::Mail).not_to have_received(:deliver)
+      end
+
+      # The takeover is for a lease only: a redelivery during a Mailkube
+      # cooldown is rescheduled, not sent.
+      it 'reschedules a redelivered message during a Mailkube cooldown', :aggregate_failures do
+        Familia.dbclient.set(claim_key, 'mailkube_cooldown', ex: 30)
+        allow(worker).to receive(:republish_with_confirmation).and_return(true)
+
+        expect(worker.work_with_params(message, redelivered_info, metadata)).to eq(:ack)
+        expect(worker).to have_received(:republish_with_confirmation).with(message, anything, routing_key: anything)
+        expect(Onetime::Mail).not_to have_received(:deliver)
+      end
+
+      # End to end on the signal path: the rescue releases the claim before
+      # it re-raises, and the broker's redelivery sends the mail.
+      it 'works the redelivery after a shutdown signal interrupted the first delivery', :aggregate_failures do
+        allow(Onetime::Mail).to receive(:deliver).and_raise(Interrupt)
+
+        expect { worker.work_with_params(message, delivery_info, metadata) }.to raise_error(Interrupt)
+        expect([worker.acked?, worker.rejected?, Familia.dbclient.exists?(claim_key)]).to eq([false, false, false])
+
+        allow(Onetime::Mail).to receive(:deliver).and_return(nil)
+        worker.work_with_params(message, redelivered_info, metadata)
+
+        expect(worker.acked?).to be true
+        expect(Onetime::Mail).to have_received(:deliver).twice
+        expect(Familia.dbclient.get(claim_key)).to eq(Onetime::Jobs::Workers::BaseWorker::CLAIM_DONE)
       end
     end
 
