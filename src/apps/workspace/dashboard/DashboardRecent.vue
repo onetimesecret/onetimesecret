@@ -8,7 +8,7 @@
   import SecretReceiptTable from '@/apps/secret/components/SecretReceiptTable.vue';
   import { useBackgroundRefresh } from '@/shared/composables/useBackgroundRefresh';
   import { useReceiptList } from '@/shared/composables/useReceiptList';
-  import { onMounted, computed, ref } from 'vue';
+  import { onMounted, computed, ref, useId } from 'vue';
 
   // Define props
   interface Props {}
@@ -19,6 +19,10 @@
     useReceiptList();
 
   const sectionId = ref(`dashboard-recent-${Math.random().toString(36).substring(2, 9)}`);
+  const recentHeadingId = `dashboard-recent-heading-${useId()}`;
+  const hasVisibleHeading = computed(
+    () => !error.value && !isLoading.value && recordCount.value > 0
+  );
 
   // Add computed properties for revealed and pending receipts
   const revealedReceipts = computed(() => details.value?.revealed_receipts ?? []);
@@ -40,7 +44,8 @@
   <div class="container mx-auto max-w-2xl">
     <section
       :id="sectionId"
-      aria-labelledby="dashboard-recent-heading"
+      :aria-labelledby="hasVisibleHeading ? recentHeadingId : undefined"
+      :aria-label="hasVisibleHeading ? undefined : t('web.LABELS.title_recent_secrets')"
       class="mt-6">
       <ErrorDisplay
         v-if="error"
@@ -53,12 +58,12 @@
       <div v-else>
         <!-- Section header with count -->
         <div
-          v-if="recordCount > 0"
+          v-if="hasVisibleHeading"
           class="mb-4 flex items-center justify-between">
           <!-- prettier-ignore-attribute class -->
           <div>
             <h2
-              id="dashboard-recent-heading"
+              :id="recentHeadingId"
               class="text-lg font-medium text-gray-600 dark:text-gray-300">
               {{ t('web.LABELS.title_recent_secrets') }}
             </h2>
@@ -73,15 +78,12 @@
         </div>
 
         <!-- Content area -->
-        <div
-          role="region"
-          aria-live="polite">
+        <div aria-live="polite">
           <SecretReceiptTable
             v-if="recordCount > 0"
             :pending-receipts="pendingReceipts"
             :revealed-receipts="revealedReceipts"
-            :is-loading="isLoading"
-            :aria-labelledby="'dashboard-recent-heading'" />
+            :is-loading="isLoading" />
           <EmptyState
             :showAction="true"
             v-else
