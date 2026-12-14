@@ -157,6 +157,12 @@ module Onetime
           domain: custom_domain&.display_domain,
           error: ex.message
         raise
+      rescue Onetime::RecordNotFound
+        # Removed after it loaded: CustomDomain::IdentityGuard refused the
+        # status write rather than store the record again. The same outcome
+        # as a domain that did not load, so the worker acks.
+        logger.warn 'Favicon fetch stopped: CustomDomain removed during the fetch', domain_id: @domain_id
+        not_found_result
       rescue StandardError => ex
         # Unexpected/terminal — record FAILED and re-raise so the worker DLQs.
         record_failure(custom_domain, ex) if custom_domain

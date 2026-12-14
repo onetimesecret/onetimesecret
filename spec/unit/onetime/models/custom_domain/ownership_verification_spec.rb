@@ -123,7 +123,10 @@ RSpec.describe Onetime::CustomDomain do
 
     before do
       domain.verified = false
+      # A hydrated copy whose key is gone is refused a partial write
+      # (IdentityGuard); this one is never stored, so report it stored.
       allow(domain).to receive_messages(
+        exists?: true,
         prepare_for_partial_write: [],
         auto_update_class_indexes: nil,
         touch_instances!: nil,

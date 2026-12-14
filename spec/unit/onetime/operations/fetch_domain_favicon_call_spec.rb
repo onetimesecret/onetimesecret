@@ -1,4 +1,4 @@
-# spec/unit/onetime/operations/fetch_domain_favicon_removed_domain_spec.rb
+# spec/unit/onetime/operations/fetch_domain_favicon_call_spec.rb
 #
 # frozen_string_literal: true
 
@@ -14,7 +14,7 @@ require 'onetime/operations/fetch_domain_favicon'
 # message to the DLQ.
 #
 # Real datastore: the examples compare what is stored afterwards.
-RSpec.describe Onetime::Operations::FetchDomainFavicon, 'for a domain removed during the fetch', :datastore do
+RSpec.describe Onetime::Operations::FetchDomainFavicon, '#call', :datastore do
   let(:model) { Onetime::CustomDomain }
   let(:suffix) { SecureRandom.hex(4) }
   let(:org) { Onetime::Organization.new(display_name: "Favicon removed #{suffix}").tap(&:save) }

@@ -27,7 +27,8 @@ module Onetime
     #   refuses an identity change made inside its block.
     # - Partial writes (save_fields, multi_field_update,
     #   multi_field_fast_write, the fast writers such as display_domain!) are
-    #   refused when they name an identity field. Others pass through.
+    #   refused when they name an identity field, and refused for a copy of a
+    #   removed record (see below). Others pass through.
     #
     # Stored values are read with HMGET and compared with the in-memory
     # values. Dirty tracking cannot be used: new and the loaders set fields
@@ -56,8 +57,20 @@ module Onetime
     # stored. Only a record built with new, never stored, takes the
     # new-record path.
     #
+    # A partial write of such a copy is refused too: Familia writes the
+    # named fields and lists the record in instances again whether or not
+    # its key exists, which would leave a hash of those fields alone
+    # (FetchDomainFavicon's outcome, SetValidationStrategy, the fast
+    # writers VerifyDomain uses). This check is one EXISTS before the
+    # write, not a WATCH: a removal between the two is not caught.
+    #
+    # Both refusals raise Onetime::RecordNotFound, so a request that loaded
+    # the record before the removal answers 404.
+    #
     # Raw hash commands (hset, hmset, remove_field) are not guarded: they are
     # the plumbing the writers above use inside their own transactions.
+    # Writes to the related keys (brand, logo, icon) are not guarded either:
+    # a copy of a removed record can still create those keys again.
     #
     # Prepended so the fast writers Familia generates for each field can be
     # wrapped, and so the guard runs before CustomDomain#save's own checks.
@@ -76,7 +89,25 @@ module Onetime
 
       def self.prepended(base)
         base.singleton_class.prepend(ClassMethods)
+        guard_fast_writers(base)
       end
+
+      # Wraps the fast writer of every field defined so far (all of
+      # CustomDomain's fields are defined before the prepend) except the
+      # identity fields, which have their own wrappers below. A fast writer
+      # given no value is a read (HGET) and passes through.
+      def self.guard_fast_writers(base)
+        base.field_types.each_value do |field_type|
+          name = field_type.fast_method_name
+          next if name.nil? || IDENTITY_FIELDS.include?(field_type.name)
+
+          define_method(name) do |*args|
+            refuse_partial_write_of_removed_record! unless fast_writer_read?(args)
+            super(*args)
+          end
+        end
+      end
+      private_class_method :guard_fast_writers
 
       def refresh!(...)
         result = super
@@ -101,6 +132,8 @@ module Onetime
 
         stored = stored_identity
         if stored.nil?
+          raise Onetime::RecordNotFound, 'The custom domain no longer exists' if stored_record?
+
           raise Onetime::Problem,
             'A custom domain is created with create! or save, not atomic_write'
         end
@@ -115,23 +148,26 @@ module Onetime
 
       def save_fields(*names, **)
         refuse_identity_partial_write!(names)
+        refuse_partial_write_of_removed_record!
         super
       end
 
       def multi_field_update(**fields)
         refuse_identity_partial_write!(fields.keys - [:update_expiration])
+        refuse_partial_write_of_removed_record!
         super
       end
 
       def multi_field_fast_write(**fields)
         refuse_identity_partial_write!(fields.keys - [:update_expiration])
+        refuse_partial_write_of_removed_record!
         super
       end
 
       IDENTITY_FIELDS.each do |name|
         # With no value the fast writer is a read (HGET); only a write is refused.
         define_method(:"#{name}!") do |*args|
-          refuse_identity_partial_write!([name]) unless args.empty? || args.first.nil? || args.first.is_a?(Redis::Future)
+          refuse_identity_partial_write!([name]) unless fast_writer_read?(args)
           super(*args)
         end
       end
@@ -265,6 +301,22 @@ module Onetime
 
         OT.le "[CustomDomain] Refused identity change on #{extid}: #{changed.join(', ')}"
         raise Onetime::Problem, 'The domain name of a custom domain cannot be changed'
+      end
+
+      # @raise [Onetime::RecordNotFound] for a copy of a stored record whose
+      #   key is gone (see the module comment)
+      def refuse_partial_write_of_removed_record!
+        # Inside a transaction or pipeline a read returns a future.
+        return if Fiber[:familia_transaction] || Fiber[:familia_pipeline]
+        return unless stored_record?
+        return if exists?
+
+        OT.lw "[CustomDomain] Refused a partial write to #{extid}: the record was removed"
+        raise Onetime::RecordNotFound, 'The custom domain no longer exists'
+      end
+
+      def fast_writer_read?(args)
+        args.empty? || args.first.nil? || args.first.is_a?(Redis::Future)
       end
 
       def refuse_identity_partial_write!(names)
