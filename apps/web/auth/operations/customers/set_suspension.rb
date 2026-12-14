@@ -78,8 +78,19 @@ module Auth
         #   @return [Symbol] :success (state changed) or :no_change (already there)
         # oauth_grants_revoked: grants revoked, 'failed', or nil when the
         # install has no OAuth grants (see #revoke_oauth_grants).
-        Result = Data.define(:status, :customer, :suspended, :sessions_revoked, :oauth_grants_revoked) do
-          def initialize(oauth_grants_revoked: nil, **)
+        # auth_account_missing: true when the sweep found no auth account for
+        # the customer, so its 0 checked nothing. That is right for a customer
+        # with no account, and also what a process reaching the wrong auth
+        # database sees for every customer, so callers say so.
+        Result = Data.define(
+          :status,
+          :customer,
+          :suspended,
+          :sessions_revoked,
+          :oauth_grants_revoked,
+          :auth_account_missing,
+        ) do
+          def initialize(oauth_grants_revoked: nil, auth_account_missing: false, **)
             super
           end
         end
@@ -97,11 +108,12 @@ module Auth
         # @param dbclient [Object, nil] Redis-like client for the session sweep;
         #   defaults to Familia.dbclient.
         def initialize(customer:, suspended:, actor:, reason: nil, dbclient: nil)
-          @customer  = customer
-          @suspended = suspended ? true : false
-          @actor     = actor
-          @reason    = normalize_reason(reason)
-          @dbclient  = dbclient
+          @customer             = customer
+          @suspended            = suspended ? true : false
+          @actor                = actor
+          @reason               = normalize_reason(reason)
+          @dbclient             = dbclient
+          @auth_account_missing = false
         end
 
         # @return [Result]
@@ -123,6 +135,7 @@ module Auth
               suspended: @suspended,
               sessions_revoked: 0,
               oauth_grants_revoked: oauth_grants_revoked,
+              auth_account_missing: @auth_account_missing,
             )
           end
 
@@ -179,6 +192,7 @@ module Auth
             suspended: @suspended,
             sessions_revoked: sessions_revoked,
             oauth_grants_revoked: oauth_grants_revoked,
+            auth_account_missing: @auth_account_missing,
           )
         end
 
@@ -270,7 +284,8 @@ module Auth
         # reruns this sweep) is the operator's repair.
         #
         # @return [Integer, String, nil] grants revoked, 'failed', or nil
-        #   when the install has no OAuth grants to revoke
+        #   when the install has no OAuth grants to revoke. A 0 because no auth
+        #   account matched also sets @auth_account_missing (see Result).
         def revoke_oauth_grants
           return nil unless Onetime.auth_config.full_enabled?
 
@@ -280,6 +295,7 @@ module Auth
           account_ids = customer_account_ids(db)
           if account_ids.empty?
             auth_logger.warn '[suspend] No auth account for OAuth grant revocation', customer: @customer.extid
+            @auth_account_missing = true
             return 0
           end
 

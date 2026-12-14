@@ -112,11 +112,35 @@ RSpec.describe Auth::Operations::Customers::SetSuspension do
         )
       end
 
-      it 'returns the revoked grant count in the result' do
+      it 'returns the revoked grant count in the result', :aggregate_failures do
         allow(accounts).to receive_message_chain(:where, :select_map).and_return([7])
         allow(oauth_grants).to receive(:where).and_return(double(update: 2))
 
-        expect(suspend!.oauth_grants_revoked).to eq(2)
+        result = suspend!
+
+        expect(result.oauth_grants_revoked).to eq(2)
+        expect(result.auth_account_missing).to be(false)
+      end
+
+      # A 0 with no account checked nothing: right for a customer without
+      # one, and also what a process on the wrong auth database sees for
+      # every customer. The result says which 0 it is.
+      it 'reports that no auth account matched', :aggregate_failures do
+        allow(accounts).to receive_message_chain(:where, :select_map).and_return([])
+        allow(oauth_grants).to receive(:where)
+
+        result = suspend!
+
+        expect(result.oauth_grants_revoked).to eq(0)
+        expect(result.auth_account_missing).to be(true)
+        expect(oauth_grants).not_to have_received(:where)
+      end
+
+      it 'reports a missing auth account on a repeat suspend too' do
+        allow(customer).to receive(:suspended?).and_return(true)
+        allow(accounts).to receive_message_chain(:where, :select_map).and_return([])
+
+        expect(suspend!.auth_account_missing).to be(true)
       end
 
       # The repair for an account suspended before the sweep existed.

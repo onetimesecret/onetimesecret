@@ -44,6 +44,18 @@ module Onetime
         "in the server's environment (the same AUTHENTICATION_MODE and AUTH_DATABASE_URL), or export " \
         'AUTHENTICATION_MODE=simple if that is what this install runs, and re-run.'
 
+      # Printed when the grant sweep found no auth account for the customer
+      # (SetSuspension::Result#auth_account_missing), so its 0 checked
+      # nothing. A customer with no auth account has no grants, but a shell
+      # whose AUTH_DATABASE_URL is not the server's (bin/ots then falls back
+      # to sqlite://data/auth.db) sees no account for every customer. The
+      # command cannot tell the two apart, so it exits non-zero, as it does
+      # when the revocation fails.
+      NO_AUTH_ACCOUNT_MESSAGE =
+        'No auth account matches this customer in the auth database this shell uses, so its OAuth ' \
+        "grants were not checked. If it has one, run this command in the server's environment (the " \
+        'same AUTH_DATABASE_URL). A customer with no auth account has no OAuth grants.'
+
       desc 'Suspend a customer account (trust & safety pause)'
 
       argument :identifier,
@@ -103,6 +115,7 @@ module Onetime
         else
           output_text(result, obscured)
         end
+        exit 1 if result.auth_account_missing
         return unless result.oauth_grants_revoked == 'failed'
 
         warn 'Revoking the OAuth grants failed; they stay usable. Run this command again.'
@@ -120,7 +133,11 @@ module Onetime
           puts "Suspended: #{obscured}"
           puts "  sessions revoked: #{result.sessions_revoked}"
         end
-        puts "  oauth grants revoked: #{result.oauth_grants_revoked}" unless result.oauth_grants_revoked.nil?
+        if result.auth_account_missing
+          puts NO_AUTH_ACCOUNT_MESSAGE
+        elsif !result.oauth_grants_revoked.nil?
+          puts "  oauth grants revoked: #{result.oauth_grants_revoked}"
+        end
       end
 
       def output_json(result)
@@ -131,6 +148,7 @@ module Onetime
           suspended: result.suspended,
           sessions_revoked: result.sessions_revoked,
           oauth_grants_revoked: result.oauth_grants_revoked,
+          auth_account_missing: result.auth_account_missing,
         )
       end
 
