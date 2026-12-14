@@ -4,7 +4,7 @@
 
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
-  import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
+  import { ref, computed, nextTick, onMounted, onBeforeUnmount } from 'vue';
   import { useMagicKeys, whenever } from '@vueuse/core';
   import { useMenuPlacement } from '@/shared/composables/useMenuPlacement';
 
@@ -36,7 +36,7 @@
   const submitButtonRef = ref<HTMLButtonElement | null>(null);
   const selectedAction = ref<ActionType>('create-link');
   // Opens upward near the bottom so the mobile nav and footer don't cover it.
-  const toggleRef = ref<HTMLElement | null>(null);
+  const toggleRef = ref<HTMLButtonElement | null>(null);
   const dropdownRef = ref<HTMLElement | null>(null);
   const { placement } = useMenuPlacement(toggleRef, dropdownRef);
   const isContentEmpty = computed(() => !props.content.trim());
@@ -92,10 +92,22 @@
     isDropdownOpen.value = !isDropdownOpen.value;
   }
 
-  function setAction(action: ActionType) {
+  async function setAction(action: ActionType, event: MouseEvent) {
+    const toggle = toggleRef.value;
+    const restoreFocus =
+      event.detail === 0 && toggle?.ownerDocument.activeElement === event.currentTarget;
+
     selectedAction.value = action;
     isDropdownOpen.value = false;
     emit('update:action', action);
+
+    if (!restoreFocus || !toggle) return;
+    await nextTick();
+
+    const { ownerDocument } = toggle;
+    if (toggle.isConnected && !toggle.disabled && ownerDocument.activeElement === ownerDocument.body) {
+      toggle.focus();
+    }
   }
 
   function handleClickOutside(event: MouseEvent) {
@@ -290,7 +302,7 @@ ry="2" />
           hover:bg-gray-100/80 hover:pl-5
           dark:text-gray-200 dark:hover:bg-gray-700/80
           group"
-        @click="setAction('create-link')"
+        @click="setAction('create-link', $event)"
         data-testid="split-button-option-create-link">
         <span class="flex items-center text-current transition-transform duration-200 group-hover:scale-110">
           <svg
@@ -324,7 +336,7 @@ ry="2" />
           hover:bg-gray-100/80 hover:pl-5
           dark:text-gray-200 dark:hover:bg-gray-700/80
           group"
-        @click="setAction('generate-password')"
+        @click="setAction('generate-password', $event)"
         data-testid="split-button-option-generate-password">
         <span class="flex items-center text-brand-500 dark:text-brand-400 transition-transform duration-200 group-hover:scale-110">
           <svg

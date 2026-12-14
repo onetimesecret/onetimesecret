@@ -650,3 +650,98 @@ describe('SplitButton Platform Detection', () => {
     expect(shortcutHint).toBe('Ctrl Enter');
   });
 });
+
+describe('SplitButton action selection focus', () => {
+  type Action = 'create-link' | 'generate-password';
+  let host: HTMLElement;
+  let outside: HTMLButtonElement;
+  let wrapper: VueWrapper | undefined;
+
+  beforeEach(() => {
+    host = document.createElement('div');
+    outside = document.createElement('button');
+    outside.textContent = 'Outside action';
+    host.append(outside);
+    document.body.append(host);
+  });
+
+  afterEach(() => {
+    wrapper?.unmount();
+    host.remove();
+  });
+
+  function mountAttached({
+    withGenerate = true,
+    onAction,
+  }: { withGenerate?: boolean; onAction?: (action: Action) => void } = {}) {
+    const attached = mount(SplitButton, {
+      attachTo: host,
+      props: { withGenerate, 'onUpdate:action': onAction },
+    });
+    wrapper = attached;
+    const toggle = attached.get<HTMLButtonElement>('[data-testid="split-button-dropdown-toggle"]');
+    const availableOption = (action: Action) =>
+      attached.get<HTMLButtonElement>(`[data-testid="split-button-option-${action}"]`);
+
+    async function select(action: Action, detail: number, focusedAction = action) {
+      await toggle.trigger('click');
+      const focused = availableOption(focusedAction).element;
+      focused.focus();
+      expect(document.activeElement).toBe(focused);
+      const option = availableOption(action).element;
+      option.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail }));
+      await nextTick();
+      expect(option.isConnected).toBe(false);
+      expect(toggle.attributes('aria-expanded')).toBe('false');
+    }
+
+    return { attached, toggle, select };
+  }
+
+  it.each([
+    { action: 'generate-password', withGenerate: true },
+    { action: 'create-link', withGenerate: true },
+    { action: 'create-link', withGenerate: false },
+  ] as const)('returns keyboard-style selection of $action to the toggle (Generate available: $withGenerate)', async ({
+    action,
+    withGenerate,
+  }) => {
+    const { attached, toggle, select } = mountAttached({ withGenerate });
+    const switchBack = action === 'create-link' && withGenerate;
+    if (switchBack) await select('generate-password', 1);
+
+    await select(action, 0);
+
+    expect(attached.emitted('update:action')).toEqual(
+      switchBack ? [['create-link'], ['generate-password'], [action]] : [['create-link'], [action]]
+    );
+    expect(document.activeElement?.tagName).toBe('BUTTON');
+    expect(document.activeElement).toBe(toggle.element);
+  });
+
+  it.each([
+    { detail: 1, focusedAction: 'generate-password' },
+    { detail: 0, focusedAction: 'create-link' },
+  ] as const)('does not move focus after click detail $detail with $focusedAction focused', async ({
+    detail,
+    focusedAction,
+  }) => {
+    const { attached, toggle, select } = mountAttached();
+    await select('generate-password', detail, focusedAction);
+
+    expect(attached.emitted('update:action')).toEqual([['create-link'], ['generate-password']]);
+    expect(document.activeElement).not.toBe(toggle.element);
+  });
+
+  it('keeps focus that the parent moved during keyboard-style selection', async () => {
+    const { attached, select } = mountAttached({
+      onAction: (action) => {
+        if (action === 'generate-password') outside.focus();
+      },
+    });
+    await select('generate-password', 0);
+
+    expect(attached.emitted('update:action')).toEqual([['create-link'], ['generate-password']]);
+    expect(document.activeElement).toBe(outside);
+  });
+});
