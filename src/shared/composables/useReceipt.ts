@@ -1,5 +1,6 @@
 // src/shared/composables/useReceipt.ts
 
+import { navigationAttempt } from '@/router/navigationAttempts';
 import { ApplicationError } from '@/schemas';
 import { useAuthStore } from '@/shared/stores/authStore';
 import { useReceiptStore } from '@/shared/stores/receiptStore';
@@ -70,10 +71,11 @@ export function useReceipt(receiptIdentifier: string, options?: ReceiptOptions) 
         throw createError('Cannot burn this secret', 'human', 'error'); // fires synchronously fyi
       }
 
-      await store.burn(receiptIdentifier, passphrase.value);
-
-      // Should be handled by the async handler
-      //notifications.show('Secret burned successfully', 'success');
+      const attempt = navigationAttempt(router);
+      const result = await store.burn(receiptIdentifier, passphrase.value);
+      // While a guard is pending, keep the terminal receipt for a cancelled
+      // navigation without overriding the user's destination.
+      if (result === undefined || attempt === null || attempt !== navigationAttempt(router)) return;
 
       await router.push({
         name: 'Receipt link',

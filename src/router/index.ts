@@ -11,6 +11,8 @@ import workspaceRoutes from '@/apps/workspace/routes';
 
 // Cross-cutting routes
 import { watchRouteLoads } from '@/utils/routeLoadFailure';
+
+import { watchNavigationAttempts } from './navigationAttempts';
 import { installPiiQueryDevWarning } from './piiQueryGuard';
 import publicRoutes from './public.routes';
 import { keepsRoutedView } from './viewKey';
@@ -149,6 +151,7 @@ export function createAppRouter(): Router {
    * exists: route guards via setupRouterGuards(), the global error boundary
    * (globalErrorBoundary.ts) and useAsyncHandler in navigation guards.
    */
+  watchNavigationAttempts(router);
   watchRouteLoads(router);
 
   // Dev-only: warn when PII rides in a URL query. Registered here (not in

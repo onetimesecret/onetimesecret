@@ -70,7 +70,7 @@ export const useReceiptStore = defineStore('receipt', () => {
   const _initialized = ref(false);
   const apiMode = ref<ApiMode>('authenticated');
   // The routed views share this store. A later GET or a reset supersedes
-  // pending reads, including remounts with the same receipt identifier.
+  // pending reads and burn responses, even on a remount of the same receipt.
   let fetchVersion = 0;
 
   /**
@@ -173,6 +173,7 @@ export const useReceiptStore = defineStore('receipt', () => {
    *
    * @param key - Receipt identifier
    * @param passphrase - Optional passphrase required for some secrets
+   * @returns The parsed response, or undefined after another fetch or reset.
    * @throws {ApplicationError} When receipt cannot be burned
    * @throws {ZodError} When response fails schema validation (dev/test only)
    * @throws In production, throws generic error on schema failure after logging
@@ -183,11 +184,20 @@ export const useReceiptStore = defineStore('receipt', () => {
       throw createError('Cannot burn this receipt', 'human', 'error');
     }
 
-    const endpoint = getEndpoint(`/receipt/${key}/burn`);
-    const response = await $api.post(endpoint, {
-      passphrase,
-      continue: true,
-    });
+    // The POST may still take effect after navigation. Only the view that
+    // submitted it should receive its result or error.
+    const version = fetchVersion;
+    let response;
+    try {
+      response = await $api.post(getEndpoint(`/receipt/${key}/burn`), {
+        passphrase,
+        continue: true,
+      });
+    } catch (error) {
+      if (version !== fetchVersion) return;
+      throw error;
+    }
+    if (version !== fetchVersion) return;
 
     const result = gracefulParse(
       responseSchemas.receipt,
