@@ -444,6 +444,7 @@ for job in $JOBS; do
   definition="$(job_and_template "$(job_file "$job")" "$job")"
   assert_at_least "${job} found" 5 "$(count "$definition")" "lines"
   assert_contains "${job} is in the lint stage" "  stage: lint" "$definition"
+  # shellcheck disable=SC2016 # \$RUNNER_ is the YAML's own text, matched as written
   assert_matches "${job} names a runner class" '^  tags: \[\$RUNNER_(LIGHT|HEAVY)\]$' "$definition"
   assert_contains "${job} waits on no job" "  needs: []" "$definition"
   assert_matches "${job} has a timeout" '^  timeout: [0-9]+m' "$definition"
