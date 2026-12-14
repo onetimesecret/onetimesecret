@@ -59,12 +59,25 @@ describe('actual OpenAPI generator, without generated output writes', () => {
       ).resolves.toBeDefined();
     });
 
+    for (const prefix of ['', '/guest']) {
+      const base = `/api/${version}${prefix}/secret`;
+      it(`${base} accepts defaults and keeps generation options nested`, () => {
+        const generate = request(version, `${base}/generate`);
+        const conceal = request(version, `${base}/conceal`);
+        expect(validatePayload(generate, {})).toBe(true);
+        expect(validatePayload(generate, { secret: { ttl: 3600 } })).toBe(true);
+        expect(validatePayload(generate, { secret: { length: 24 } })).toBe(true);
+        expect(validatePayload(generate, { secret: {}, extra: true })).toBe(true);
+        expect(validatePayload(generate, { length: 24 })).toBe(false);
+        expect(validatePayload(generate, { secret: null })).toBe(false);
+        expect(validatePayload(generate, { secret: [] })).toBe(false);
+        expect(validatePayload(generate, { secret: false })).toBe(false);
+        expect(validatePayload(conceal, { secret: { secret: 'example' } })).toBe(true);
+        expect(validatePayload(conceal, {})).toBe(false);
+      });
+    }
+
     it(`${version}: shared request corrections and query filters are documented`, () => {
-      for (const name of ['conceal', 'generate']) {
-        const schema = request(version, `/api/${version}/secret/${name}`).properties.secret;
-        expect(schema.required ?? []).not.toContain('kind');
-        expect(schema.required ?? []).not.toContain('share_domain');
-      }
       const reveal = request(version, `/api/${version}/secret/{identifier}/reveal`);
       const burn = request(version, `/api/${version}/receipt/{identifier}/burn`);
       for (const schema of [reveal, burn]) {

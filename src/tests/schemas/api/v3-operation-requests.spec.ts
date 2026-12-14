@@ -1,6 +1,6 @@
 import * as incoming from '@/schemas/api/incoming/requests/incoming-secret';
 import * as requests from '@/schemas/api/v3/requests';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import { z } from 'zod';
 
 describe('V3 operation requests reflect producer parsing', () => {
@@ -49,6 +49,13 @@ describe('V3 operation requests reflect producer parsing', () => {
       requests.concealSecretRequestSchema.parse({ secret: { secret: 'synthetic value' } })
     ).toEqual({ secret: { secret: 'synthetic value' } });
     expect(requests.generateSecretRequestSchema.parse({ secret: {} })).toEqual({ secret: {} });
+    const defaults = requests.generateSecretRequestSchema.parse({});
+    expect(defaults).toEqual({});
+    expectTypeOf(defaults.secret).toBeNullable();
+    expect(requests.generateSecretRequestSchema.parse({ secret: {}, extra: true })).toEqual({
+      secret: {},
+    });
+    expect(requests.generateSecretRequestSchema.safeParse({ length: 24 }).success).toBe(false);
     for (const schema of [
       requests.concealSecretRequestSchema,
       requests.generateSecretRequestSchema,
