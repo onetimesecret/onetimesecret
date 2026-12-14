@@ -435,5 +435,18 @@ RSpec.describe Billing::Workers::BillingWorker, :billing do
       expect(worker.acked?).to be true
       expect(operation_instance).not_to have_received(:call)
     end
+
+    # A worker killed mid-job leaves its processing lease behind and never
+    # settles the message; the broker's redelivery must do the work.
+    it 'processes a redelivered message whose earlier delivery left its lease', :aggregate_failures do
+      claim_key = "job:processed:#{message_id}"
+      Familia.dbclient.set(claim_key, Onetime::Jobs::Workers::BaseWorker::CLAIM_PROCESSING, ex: 600)
+
+      worker.work_with_params(message, delivery_info_redelivered, metadata)
+
+      expect(operation_instance).to have_received(:call)
+      expect(worker.acked?).to be true
+      expect(Familia.dbclient.get(claim_key)).to eq(Onetime::Jobs::Workers::BaseWorker::CLAIM_DONE)
+    end
   end
 end

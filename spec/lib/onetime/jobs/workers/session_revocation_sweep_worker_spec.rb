@@ -203,6 +203,20 @@ RSpec.describe Onetime::Jobs::Workers::SessionRevocationSweepWorker, type: :inte
         expect(Onetime::Operations::Sessions::RevokeAllForCustomerExceptCurrent)
           .not_to have_received(:new)
       end
+
+      # A worker killed mid-sweep leaves its processing lease behind and
+      # never settles the message; nothing else runs the sweep again.
+      it 'runs the sweep for a redelivery whose earlier delivery left its lease', :aggregate_failures do
+        claim_key = "job:processed:#{message_id}"
+        Familia.dbclient.set(claim_key, Onetime::Jobs::Workers::BaseWorker::CLAIM_PROCESSING, ex: 600)
+        redelivered = DeliveryInfoStub.new(delivery_tag: 2, routing_key: 'session.revoke.sweep', redelivered?: true)
+
+        worker.work_with_params(message, redelivered, metadata)
+
+        expect(operation).to have_received(:call)
+        expect(worker.acked?).to be true
+        expect(Familia.dbclient.get(claim_key)).to eq(Onetime::Jobs::Workers::BaseWorker::CLAIM_DONE)
+      end
     end
 
     context 'parse failure' do
