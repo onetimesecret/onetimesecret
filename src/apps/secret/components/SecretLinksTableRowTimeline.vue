@@ -42,6 +42,7 @@
   const isEditingMemo = ref(false);
   const memoInputValue = ref('');
   const memoInputRef = ref<HTMLInputElement | null>(null);
+  const memoButtonRef = ref<HTMLButtonElement | null>(null);
   let memoAtOpen = '';
   const currentMemo = () => props.record.pendingMemo ?? props.record.memo ?? '';
 
@@ -68,13 +69,27 @@
     memoInputValue.value = props.record.memo || '';
   };
 
-  const handleMemoKeydown = (event: KeyboardEvent) => {
+  const handleMemoKeydown = async (event: KeyboardEvent) => {
     if (event.isComposing || event.keyCode === 229) return;
+    if (event.key !== 'Enter' && event.key !== 'Escape') return;
+
+    const input = memoInputRef.value;
+    const wasFocused = input && input.ownerDocument.activeElement === input;
 
     if (event.key === 'Enter') {
+      // Enter would otherwise activate the button when focus returns to it.
+      event.preventDefault();
       saveMemo();
-    } else if (event.key === 'Escape') {
+    } else {
       cancelEditingMemo();
+    }
+
+    if (!wasFocused) return;
+    await nextTick();
+
+    const button = memoButtonRef.value;
+    if (button?.isConnected && button.ownerDocument.activeElement === button.ownerDocument.body) {
+      button.focus();
     }
   };
 
@@ -232,6 +247,7 @@
               </template>
               <template v-else>
                 <button
+                  ref="memoButtonRef"
                   type="button"
                   @click="startEditingMemo"
                   class="group/memo -ml-0.5 inline-flex max-w-full items-center gap-1.5 rounded px-0.5 py-0.5 text-left transition-colors hover:bg-gray-50 dark:hover:bg-gray-800/50"

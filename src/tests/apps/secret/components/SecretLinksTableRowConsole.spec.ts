@@ -152,7 +152,7 @@ describe.each(['console', 'ledger', 'slotmachine', 'timeline'] as const)(
         editor.element.dispatchEvent(ordinaryKey);
         await wrapper.vm.$nextTick();
 
-        expect(ordinaryKey.defaultPrevented).toBe(false);
+        expect(ordinaryKey.defaultPrevented).toBe(key === 'Enter');
         expect(wrapper.find(selector).exists()).toBe(false);
         expect(wrapper.emitted('update:memo')).toEqual(
           key === 'Enter' ? [[record.id, 'memo 日本']] : undefined
