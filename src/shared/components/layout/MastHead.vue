@@ -21,8 +21,8 @@
 
   // Brand identity resolves through the central resolver so the masthead shares
   // one neutral-safe source of truth with every other surface — the header reads
-  // no raw brand/identity bootstrap fields directly. `productName` replaces the
-  // hand-rolled `brand_product_name ?? NEUTRAL` snippet; `showPlatformIdentity`
+  // no raw brand/identity bootstrap fields directly. `productNameForHeader`
+  // supplies the name for this domain and `showPlatformIdentity`
   // is the base "may we show the platform wordmark?" decision (custom domains /
   // per-tenant logos suppress it — the A3 leak); `logoSource` supplies the
   // logo image on the identity axis: tenant logo, else the operator's
@@ -31,8 +31,7 @@
   // logo no longer comes from ui.header.branding).
   const identityStore = useProductIdentity();
   const {
-    productName,
-    displayName,
+    productNameForHeader,
     showPlatformIdentity,
     installLogoUri,
     installLogoAlt,
@@ -83,15 +82,11 @@
   // not the OS scheme.
   const getLogoDarkUrl = () => (props.logo?.url ? null : logoDarkSource.value);
   // Alt text: caller > operator BRAND_LOGO_ALT (only while the install logo
-  // is the asset being shown) > the resolver's productName, read directly.
-  // When platform identity is suppressed (custom domain / tenant logo), the
-  // accessible name must not leak the operator's product name either — use
-  // the tenant-facing displayName (brand description or display domain),
-  // mirroring what BrandedMastHead does for the same surface.
+  // is the asset being shown) > the resolver's header name.
   const getLogoAlt = () =>
     props.logo?.alt ||
-    installLogoAlt.value ||
-    (showPlatformIdentity.value ? productName.value : displayName.value);
+    (getLogoUrl() === installLogoUri.value && installLogoAlt.value) ||
+    productNameForHeader.value;
   const getLogoHref = () => props.logo?.href || headerConfig.value?.logo?.href || '/';
 
   // Custom install-wide logo: operator set BRAND_LOGO_URL. Distinct from the
@@ -136,28 +131,14 @@
 
     return !isCustomStaticLogo.value && !isUserPresent.value;
   };
-  // The wordmark text is the resolver's productName (brand.product_name or
-  // the neutral default) — the deprecated header.branding.site_name is
-  // absorbed into brand.product_name by Config#normalize_brand (#3612).
-  //
-  // Read from the resolver directly rather than through the
-  // `web.homepage.one_time_secret_literal` i18n key. That key is a bare
-  // `{product_name}` passthrough in every locale today, so this is not a
-  // behavior change — it removes the indirection, and with it the risk that
-  // a future locale edit replaces the placeholder with a literal brand
-  // string and reintroduces the platform-brand leak on a neutral or
-  // private-label install (#3571). A brand-neutral value should not be
-  // translatable in the first place.
-  const getSiteName = () => props.logo?.siteName || productName.value;
-
-  // Sign-in tooltip: genuinely translatable copy, so it stays an i18n message
-  // with the resolver's product name interpolated. Computed in script so the
-  // ref read is an explicit `.value`, consistent with every other resolver
-  // read in this component (the template would otherwise rely on auto-unwrap).
+  // Keep the wordmark independent of translations (#3571). Only the
+  // surrounding sign-in copy needs translation.
+  const getSiteName = () => props.logo?.siteName || productNameForHeader.value;
   const signInLinkTitle = computed(() =>
-    t('web.homepage.log_in_to_onetime_secret', { product_name: productName.value })
+    t('web.homepage.log_in_to_onetime_secret', { product_name: productNameForHeader.value })
   );
-  const getAriaLabel = () => props.logo?.ariaLabel;
+  // DefaultLogo reads ariaLabel on the fallback mark.
+  const getAriaLabel = () => props.logo?.ariaLabel || getLogoAlt();
   const getIsColonelArea = () => props.logo?.isColonelArea ?? props.colonel;
 
   // Helper function to get logo configuration
