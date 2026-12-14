@@ -86,6 +86,8 @@ Added
   rows it has not reached. An earlier release refuses to start in full mode
   against a database with 015 applied, so migrate the auth schema down with
   this release's files before rolling back past it. (#4744)
+- ``bin/ots customers list --suspended`` lists suspended accounts with their
+  suspension time, oldest first.
 
 Changed
 -------
@@ -242,9 +244,18 @@ Security
   Suspending an account now revokes the OAuth grants it gave, but accounts
   suspended before this release keep theirs until they are suspended once
   more. ``bin/ots customers list --suspended`` lists them. Run
-  ``AUTHENTICATION_MODE=full bin/ots customers suspend EXTID`` for each: a
-  shell without ``AUTHENTICATION_MODE`` resolves simple mode and revokes
-  nothing. The command exits non-zero when the revocation fails. The console
+  ``bin/ots customers suspend EXTID --yes`` for each in the server's
+  environment, with its ``AUTHENTICATION_MODE`` and ``AUTH_DATABASE_URL``.
+  With the shipped compose files::
+
+      for extid in $(docker compose exec -T app bin/ots customers list --suspended | awk 'NF == 3 { print $1 }'); do
+        docker compose exec -T app bin/ots customers suspend "$extid" --yes
+      done
+
+  The command refuses to run without ``AUTHENTICATION_MODE``. It exits
+  non-zero when the revocation fails, and when no auth account matches the
+  customer, which it reports for every customer when it reaches another
+  auth database; a customer with no auth account has no grants. The console
   has no suspend action for a suspended account.
 - **Review custom-domain SSO settings after upgrading.** Changing a domain's
   SSO settings now needs an organization-wide membership, but settings a
@@ -312,8 +323,12 @@ Security
   not restore them: the relying party asks for consent again. The CLI, the
   colonel suspend action and the audit event report how many grants were
   revoked, or that the revocation failed, which makes ``bin/ots customers
-  suspend`` exit non-zero and the console show a warning. These suspension
-  checks find an account without an ``external_id`` by its email.
+  suspend`` exit non-zero and the console show a warning.
+  ``bin/ots customers suspend`` refuses to run when ``AUTHENTICATION_MODE``
+  is not set (on a simple-mode install, export ``AUTHENTICATION_MODE=simple``)
+  and exits non-zero when no auth account matches the customer. The grant
+  revocation and the Rodauth session check above find an account without an
+  ``external_id`` by its email, as sign-in does.
 - In full mode, the simple-mode sign-in, sign-up and password reset handlers
   under ``/auth`` answer 404 and the simple-mode reset logic refuses. A path
   that reached them only after decoding skipped full mode's second factor,
