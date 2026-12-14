@@ -60,8 +60,8 @@ export function useReceipt(receiptIdentifier: string, options?: ReceiptOptions) 
 
   const fetch = async () =>
     wrap(async () => {
-      const result = await store.fetch(receiptIdentifier);
-      return result;
+      error.value = null;
+      return store.fetch(receiptIdentifier);
     });
 
   const burn = () =>
