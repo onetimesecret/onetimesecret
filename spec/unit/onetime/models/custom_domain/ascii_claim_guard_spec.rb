@@ -309,6 +309,31 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
 
         expect([copy.save, reload(rec).status]).to eq([true, 'reviewed'])
       end
+
+      # A partial write stores a hash of just the written fields and lists
+      # the record in instances again (FetchDomainFavicon, SetValidationStrategy
+      # and VerifyDomain write this way).
+      {
+        'save_fields' => ->(rec) { rec.tap { |copy| copy.status = 'stale' }.save_fields(:status) },
+        'multi_field_update' => ->(rec) { rec.multi_field_update(status: 'stale') },
+        'multi_field_fast_write' => ->(rec) { rec.multi_field_fast_write(status: 'stale') },
+        'a fast writer' => ->(rec) { rec.status!('stale') },
+      }.each do |writer, write|
+        it "refuses #{writer} on a copy of a removed record, and stores nothing", :aggregate_failures do
+          copy = removed_copy
+
+          expect { write.call(copy) }.to raise_error(Onetime::RecordNotFound, 'The custom domain no longer exists')
+          expect(stored_state(copy)).to eq([false, nil, nil, false, false])
+        end
+      end
+
+      it 'still writes fields of a copy whose record is stored' do
+        rec  = create
+        copy = reload(rec)
+        copy.multi_field_update(status: 'reviewed')
+
+        expect(reload(rec).status).to eq('reviewed')
+      end
     end
 
     # Records written before field values were JSON-encoded hold plain
