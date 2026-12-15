@@ -1,6 +1,6 @@
 // src/tests/apps/workspace/domains/DomainVerify.spec.ts
 
-import { mount, flushPromises } from '@vue/test-utils';
+import { mount, flushPromises, type VueWrapper } from '@vue/test-utils';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import DomainVerify from '@/apps/workspace/domains/DomainVerify.vue';
@@ -68,6 +68,7 @@ vi.mock('@/apps/workspace/components/domains/VerifyDomainDetails.vue', () => ({
 const mockDomain = ref<any>(null);
 const mockDetails = ref<any>(null);
 const mockInitialize = vi.fn();
+const mockRefresh = vi.fn();
 const mockUseDomainIsLoading = ref(false);
 
 vi.mock('@/shared/composables/useDomain', () => ({
@@ -75,6 +76,7 @@ vi.mock('@/shared/composables/useDomain', () => ({
     domain: mockDomain,
     details: mockDetails,
     initialize: mockInitialize,
+    refresh: mockRefresh,
     isLoading: mockUseDomainIsLoading,
     isInitialized: ref(true),
     error: ref(null),
@@ -92,6 +94,15 @@ vi.mock('@/shared/composables/useDomainsManager', () => ({
     verifyDomain: mockVerifyDomain,
     isLoading: mockIsLoading,
     error: mockError,
+  }),
+}));
+
+// The link-domain picker snapshot (useDomainContext.refreshDomains)
+const mockRefreshDomains = vi.fn();
+
+vi.mock('@/shared/composables/useDomainContext', () => ({
+  useDomainContext: () => ({
+    refreshDomains: mockRefreshDomains,
   }),
 }));
 
@@ -166,6 +177,8 @@ const createCaddyCluster = (overrides = {}) => ({
 });
 
 describe('DomainVerify', () => {
+  const mountedWrappers: Array<Pick<VueWrapper, 'exists' | 'unmount'>> = [];
+
   beforeEach(() => {
     setActivePinia(createPinia());
     vi.clearAllMocks();
@@ -186,6 +199,9 @@ describe('DomainVerify', () => {
   });
 
   afterEach(() => {
+    for (const wrapper of mountedWrappers.splice(0)) {
+      if (wrapper.exists()) wrapper.unmount();
+    }
     vi.useRealTimers();
   });
 
@@ -200,6 +216,7 @@ describe('DomainVerify', () => {
         },
       },
     });
+    mountedWrappers.push(wrapper);
     await flushPromises();
     return wrapper;
   };
@@ -304,6 +321,146 @@ describe('DomainVerify', () => {
 
         expect(mockVerifyDomain).not.toHaveBeenCalled();
       });
+    });
+  });
+
+  describe('background status refresh', () => {
+    beforeEach(() => {
+      mockDetails.value = { cluster: createCaddyCluster() };
+      mockDomain.value = createMockDomain({
+        vhost: { last_monitored_unix: 1704067200, status: 'DNS_INCORRECT' },
+      });
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('shows the issuance event while the stored TLS probe is still pending', async () => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      const wrapper = await mountComponent();
+      mockRefresh.mockImplementationOnce(async () => {
+        mockDetails.value = { cluster: createCaddyCluster(), certificate_obtained_since_probe: true };
+        mockDomain.value = createMockDomain({
+          verified: true,
+          resolving: true,
+          vhost: { last_monitored_unix: 1704067201, status: 'PENDING_SSL' },
+        });
+      });
+
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(wrapper.get('[role="status"]').text()).toBe('web.domains.certificate_issued_awaiting_probe');
+      expect(mockVerifyDomain).not.toHaveBeenCalled();
+    });
+
+    it('shows the active certificate from a background read and stops polling', async () => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      const wrapper = await mountComponent();
+      const activeDomain = createMockDomain({
+        verified: true,
+        vhost: { last_monitored_unix: 1704067201, status: 'ACTIVE_SSL', has_ssl: true },
+      });
+      mockRefresh.mockImplementationOnce(async () => {
+        mockDomain.value = activeDomain;
+      });
+
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(wrapper.findComponent({ name: 'DomainVerificationInfo' }).props('domain')).toEqual(activeDomain);
+      expect(mockVerifyDomain).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(mockRefresh).toHaveBeenCalledTimes(1);
+      wrapper.unmount();
+    });
+
+    it('keeps reading while the latest TLS check could not tell', async () => {
+      // An inconclusive probe keeps the last known ACTIVE_SSL and has_ssl.
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      mockDomain.value = createMockDomain({
+        verified: true,
+        vhost: {
+          last_monitored_unix: 1704067200,
+          status: 'ACTIVE_SSL',
+          has_ssl: true,
+          ssl_inconclusive: true,
+        },
+      });
+      const wrapper = await mountComponent();
+
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(mockRefresh).toHaveBeenCalledTimes(1);
+      expect(mockVerifyDomain).not.toHaveBeenCalled();
+      wrapper.unmount();
+    });
+
+    it('refreshes the link-domain picker when a background read sees ownership verified', async () => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      const wrapper = await mountComponent();
+      mockRefreshDomains.mockClear();
+      mockRefresh.mockImplementationOnce(async () => {
+        mockDomain.value = createMockDomain({
+          verified: true,
+          resolving: true,
+          vhost: { last_monitored_unix: 1704067201, status: 'PENDING_SSL' },
+        });
+        return true;
+      });
+
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(mockRefreshDomains).toHaveBeenCalledTimes(1);
+      expect(mockVerifyDomain).not.toHaveBeenCalled();
+      wrapper.unmount();
+    });
+
+    it('leaves the picker alone when ownership did not change', async () => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      const wrapper = await mountComponent();
+      mockRefreshDomains.mockClear();
+      mockRefresh.mockImplementationOnce(async () => {
+        mockDomain.value = createMockDomain({
+          vhost: { last_monitored_unix: 1704067201, status: 'DNS_INCORRECT' },
+        });
+        return true;
+      });
+
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(mockRefresh).toHaveBeenCalledTimes(1);
+      expect(mockRefreshDomains).not.toHaveBeenCalled();
+      wrapper.unmount();
+    });
+
+    it('leaves the picker alone when the background read did not land', async () => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      const wrapper = await mountComponent();
+      mockRefreshDomains.mockClear();
+      mockRefresh.mockResolvedValueOnce(undefined);
+
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(mockRefresh).toHaveBeenCalledTimes(1);
+      expect(mockRefreshDomains).not.toHaveBeenCalled();
+      wrapper.unmount();
+    });
+
+    it('pauses reads in a hidden tab and cancels them on unmount', async () => {
+      const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      const wrapper = await mountComponent();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(mockRefresh).not.toHaveBeenCalled();
+
+      visibility.mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+      await flushPromises();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(mockRefresh).toHaveBeenCalledTimes(1);
+
+      wrapper.unmount();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(mockRefresh).toHaveBeenCalledTimes(1);
     });
   });
 

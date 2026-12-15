@@ -86,4 +86,14 @@ RSpec.describe Billing::Initializers::StripeSetup do
       end
     end
   end
+
+  [nil, '', 'nostripekey'].each do |stripe_key|
+    it "explains that plan entitlements still apply when the Stripe key is #{stripe_key.inspect}" do
+      allow(billing_config).to receive(:stripe_key).and_return(stripe_key)
+      expect(logger).to receive(:warn).with(/Stripe checkout is unavailable and plan entitlements still apply/)
+      expect(Stripe).not_to receive(:api_key=)
+
+      initializer.execute(nil)
+    end
+  end
 end
