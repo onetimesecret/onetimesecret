@@ -163,11 +163,14 @@ treat partial output as a complete result or an error as an empty list.
    as described in `AGENTS.md`. When authorized to merge and the review
    checks pass, mark the draft ready with
    `glab mr update <iid> -R onetimesecret/onetimesecret --ready`.
-   A draft pipeline covers lint and build only. Inspect the MR's pipelines
-   for an existing run after it became ready. If none exists for the
-   current head, request one from the MR's Pipelines tab or
+   A draft pipeline covers lint and build; a ready MR's pipeline adds the
+   smoke lane. The full suite runs in the merge train. Inspect the MR's
+   pipelines for an existing run after it became ready. If none exists
+   for the current head, request one from the MR's Pipelines tab or
    `glab api --method POST projects/onetimesecret%2Fonetimesecret/merge_requests/<iid>/pipelines`.
    Never create a duplicate while a matching run is queued or running.
+   Add the `ci:full` label before requesting it only when the change
+   needs the full suite before queueing (CI, auth or migration work).
 5. **Verify the run.** Use the MR's latest applicable pipeline ID. For a
    detached MR pipeline, match its SHA to the reviewed source SHA. For
    merged results and trains, verify this MR's ref and check the pipeline
@@ -176,8 +179,11 @@ treat partial output as a complete result or an error as an empty list.
    An unrelated branch pipeline or external review check cannot satisfy
    this step. If the head changes, review the new changes and repeat the
    checks before queueing.
-6. **Wait for success.** Require a successful full MR pipeline for the
-   verified revision before requesting auto-merge. Monitor existing queue
+6. **Wait for success.** Require a successful MR pipeline for the
+   verified revision before requesting auto-merge: lint, build and the
+   smoke lane, or the full suite with `ci:full`. The train pipeline is
+   the full run; when it fails, the MR leaves the train: diagnose it as
+   in step 5 before queueing again. Monitor existing queue
    entries and follow replacements when the target changes. Stop on
    missing, skipped or unverifiable results or a cancellation without a
    replacement. Inspect failed jobs before retrying. Compare examples

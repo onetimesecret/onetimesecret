@@ -116,10 +116,19 @@ merge, and nobody can push to `develop`. At most two train pipelines run
 at once; a third MR waits in the queue. Merges use merge commits. Never
 squash.
 
-[Draft pipelines](.gitlab/ci/rules.yml) run lint and build checks. Marking
-an MR ready does not start a new pipeline. Check the MR's Pipelines tab
-for a run on the current revision after it became ready. If missing, use
-**Run pipeline** there once. A later push also starts a new run.
+The full suite runs once per MR, in its merge train pipeline
+([tiers](.gitlab/ci/rules.yml), `full-suite`). A draft's pipeline runs
+lint and build. A ready MR's pipeline adds the smoke lane. Container e2e
+and the install and boot lanes run every night on `develop`; an MR that
+changes their paths offers them as manual jobs. Marking an MR ready does
+not start a new pipeline: push, or use **Run pipeline** on the MR's
+Pipelines tab once.
+
+For a full run before queueing, for example on CI, auth or migration
+work, add the `ci:full` label, then start a pipeline. GitLab reads labels
+when it creates a pipeline, so the label alone starts nothing. `ci:auth`
+selects the auth jobs in the train; on the MR's own pipeline it needs
+`ci:full` as well.
 
 Check the target branch before retrying failures. If several MRs fail
 on the same example, compare their logs with the target's and prioritize
