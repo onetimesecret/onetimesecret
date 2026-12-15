@@ -106,9 +106,8 @@ RSpec.describe 'Invite signup via Rodauth internal_request (issue #3221)', type:
     expect(account_row).not_to be_nil
     expect(account_row[:status_id]).to eq(2)
     # Migration 015 (ADR-051): the invite token is NOT mailbox proof, since
-    # the inviter holds it too
-    # (OTS-AUTHZ-invite-token-holder-mints-verified-account), so the proof
-    # columns stay empty while the account opens verified.
+    # the inviter holds it too, so the proof columns stay empty while the
+    # account opens verified.
     expect(account_row[:email_verified_at]).to be_nil
     expect(account_row[:email_verified_by]).to be_nil
 

@@ -17,7 +17,9 @@ module DomainsAPI
       # @api Creates or replaces the SSO configuration for a custom domain.
       #   Uses PUT semantics: the request body IS the new state.
       #   Empty string or null clears optional fields.
-      #   Requires the requesting user to be an organization owner with manage_sso.
+      #   Requires the requesting user to be an organization owner with manage_sso
+      #   whose membership is organization-wide (see
+      #   Base#refuse_domain_scoped_sso_change!).
       #
       # Request body:
       # - provider_type: Required. One of: oidc, entra_id, saml (issuerless
@@ -80,6 +82,7 @@ module DomainsAPI
 
           # Load domain and organization, verify ownership and entitlement
           authorize_domain_sso!(@domain_id)
+          refuse_domain_scoped_sso_change!
 
           # Check if config already exists
           @existing_config = Onetime::CustomDomain::SsoConfig.find_by_domain_id(@custom_domain.identifier)
@@ -144,7 +147,7 @@ module DomainsAPI
         def success_data
           {
             user_id: cust.extid,
-            record: serialize_sso_config(@sso_config),
+            record: serialize_sso_config(@sso_config, viewer: membership_in(@organization)),
           }
         end
 

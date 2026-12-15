@@ -154,6 +154,31 @@ module Core
 
       protected
 
+      # Mode gate for the simple-mode sign-in, sign-up and password-reset
+      # handlers (Authentication#authenticate and the Registration actions).
+      #
+      # apps/web/core/routes.txt registers them under /auth/* in every auth
+      # mode. In full mode Auth::Application (Rodauth) owns /auth and these
+      # handlers must not run: they check and write the Redis passphrase,
+      # which Rodauth's password change, lockout and session revocation do
+      # not touch, and the sessions they mint carry no active-session join
+      # key. Mount order keeps the canonical paths away from them, but a path
+      # that Rack::URLMap does not match to /auth and the core app then
+      # normalizes to /auth/... still reaches them, so the handler refuses on
+      # its own.
+      #
+      # Same reject shape as the restrict_to gate
+      # (ADR-034#reject-as-not-found-not-forbidden): Onetime::RecordNotFound,
+      # rendered as a 404 by otto_hooks. Runs before the signin/signup 302s so
+      # the answer in full mode does not depend on those settings.
+      #
+      # @raise [Onetime::RecordNotFound] in full auth mode
+      def refuse_in_full_auth_mode!
+        return unless Onetime.auth_config.full_enabled?
+
+        raise Onetime::RecordNotFound, 'Not Found'
+      end
+
       # Runtime gate for POST /signin.
       #
       # Custom domains default OFF: sign-in is closed unless the domain owner
