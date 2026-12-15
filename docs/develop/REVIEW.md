@@ -761,3 +761,389 @@ reconciled the final wrapper and test diff.
 | D086-R19 | The deliberate outside-click blur sends exactly one PATCH on all trees in both engines. |
 | D086-R20 | Escape closes the editor and sends zero PATCHes in both engines. |
 | D086-R21 | The exact transferred unit suite reproduced one callback failure and passed 13 controls on develop. Both candidate trees pass the removal test and live blur control. |
+
+## Workspace memo keyboard focus
+
+Three agents independently reviewed the focus lifecycle, built the
+attached-row regression and replayed the native dashboard. Reviewers
+checked the final application and test diff, including the Enter
+default-action adjustment discovered during browser replay.
+
+| ID | Disposition |
+|---|---|
+| D087-R1 | Confirmed on the real dashboard and all four attached variants. Enter and Escape leave focus on the body on develop. |
+| D087-R2 | Fixed in both patches. Close synchronously, then restore focus to the connected replacement button when the editor had focus and its document now focuses the body. An unmounted row supplies no connected button. |
+| D087-R3 | Verified that IME exits first and blur still follows the existing save handler. Native Tab and Shift+Tab and the synchronous outside-focus controls pass. |
+| D087-R4 | The attached regressions assert the exact replacement button. The native unchanged-Enter case makes no PATCH. The combined tree keeps the existing D083 duplicate-save coverage. |
+| D087-R9 | Inspected all four variants. Each focuses the input on open and reintroduces the memo button when closed. Each now uses the same restoration condition. |
+| D087-R10 | Chromium and WebKit exercise the actual dashboard console row. The next native Tab advances to Copy once the button regains focus. |
+| D087-R11 | Only keyboard close can schedule restoration. The input must have been active and the document must have fallen back to the body. |
+| D087-R12 | The browser asserts focus, Tab destination, PATCH counts and response settlement. The attached tests add deliberate outside and listener-directed focus. |
+| D087-R13 | The frozen suite mounts all four lazy variants in an attached host. Enter, Escape, ordinary blur and synchronous listener focus are tested in each. |
+| D087-R14 | The domain homepage selector already uses nextTick for keyboard focus restoration. The memo editor has its own replacement trigger and restores it in the first render after closing. |
+| D087-R15 | Escape, deliberate blur and composition retain their existing defaults. Native findings superseded the preliminary assumption about ordinary Enter. The candidate cancels only the Enter default after the IME guard. |
+| D087-R16 | Changed Enter falls to the body on develop and next Tab reselects the memo. Both candidates restore the trigger and advance to Copy. Combined sends exactly one save per browser. |
+| D087-R17 | Escape from a changed memo restores the trigger and discards the draft in both browsers. Every tree sends zero PATCHes. |
+| D087-R18 | Unchanged Enter follows the keyboard focus path and sends zero PATCHes in every tree. |
+| D087-R19 | Tab directly from the draft focuses Copy, saves once and retains focus after acknowledgement. |
+| D087-R20 | Shift+Tab directly from the draft focuses Encrypted, saves once and retains focus after acknowledgement. |
+| D087-R21 | The attached suite failed eight focus checks on the D085-only tree and passed eight deliberate-focus controls. Both final trees pass all 16. |
+| D087-R22 | Both browsers reopened the editor after the initial restoration patch. A trace recorded the trusted keydown, focus on the replacement button and trusted click. Enter-only cancellation suppressed the click in both engines. The D085 test separately checks ordinary versus composing keys. |
+| D087-R23 | A global modified-Enter listener also exists on the dashboard creation form. D088 records the possible interaction with the editor for native verification. |
+
+## Workspace memo and creation shortcut
+
+Three agents traced the two listeners and their callers, recorded
+native browser actions and replaced the simulated shortcut tests
+with real key and form events. The adversarial reviewer reconciled
+the final runtime and regression changes.
+
+| ID | Disposition |
+|---|---|
+| D088-R1 | Confirmed that the memo and window shortcut both acted on modified Enter. The prior combined tree still submitted after D087 canceled the event. |
+| D088-R2 | The actual workspace sibling components produced a memo PATCH and synthetic conceal POST. A valid mocked response reached the real creation success callback and cleared the separate draft. |
+| D088-R3 | WorkspaceSecretForm and SecretForm are the two enabled application callers. Both display the shortcut within the form. Browser validation covered the workspace caller, and the canonical homepage sibling path was traced in source. |
+| D088-R4 | The shared button now handles the bubbling keydown with the originating event's default, composition, modifier and eligibility state. It keeps the native button click path. |
+| D088-R5 | The shortcut still listens on window. No new form-focus or input-type filter was added. The creation textarea and focused submit-button controls passed. |
+| D088-R6 | Accepted shortcuts cancel native activation. Repeats are canceled and skipped for the programmatic click. Registration and removal use the same callback and window. |
+| D088-R7 | Both modifiers, disabled creation, ordinary Enter, focused submit and workspace textarea passed in both engines. Component tests also cover modern IME, legacy 229, feature opt-out and direct click. The repeat assertion was corrected and verified in the final diff. |
+| D088-R8 | Reversed order of Control after Enter is held no longer results in a shortcut. A real key-event component test records this behavior. |
+| D088-R9 | The dashboard mounts the creation form beside the memo table. The form's actual submit handler chooses conceal or generate based on its selected action. The reproduced case selected conceal. |
+| D088-R10 | The installed VueUse implementation defaults to the window and tracks key state without observing default prevention. The shared listener now preserves the event itself. |
+| D088-R11 | The old shortcut logic tests duplicated boolean expressions. The replacement dispatches actual bubbling events to an attached form and checks the SubmitEvent submitter. |
+| D088-R12 | Every native case uses synthetic content. The enabled creation draft provides the conflicting action and the disabled control isolates the memo save. |
+| D088-R13 | The regression uses modifier-down and Enter-down sequences, including reverse order and repeated Enter on a focused submit button. It releases both keys. |
+| D088-R14 | The final implementation kept the window scope instead of narrowing the shortcut to a form. It gates on event ownership and preserves the existing disabled action and feature opt-out behavior. |
+| D088-R15 | The public and workspace forms share the button. The exact neutral/global scope beyond the measured textarea and button behavior was traced in source. |
+| D088-R16 | Control+Enter from the memo triggered a conceal POST on develop in both engines. Both candidates kept the memo save and creation draft with zero POSTs. |
+| D088-R17 | Meta+Enter from the memo produced the same baseline conflict and candidate outcome. |
+| D088-R18 | Control+Enter in the creation textarea still dispatches one submit and one mocked conceal POST without a memo PATCH. |
+| D088-R19 | Meta+Enter in the creation textarea has the same intended result. |
+| D088-R20 | Control+Enter on the focused Create Link button produces one actual submit event and one mocked POST on every tested tree. |
+| D088-R21 | Meta+Enter on the focused Create Link button produces one actual submit event and one mocked POST on every tested tree. |
+| D088-R22 | Control+Enter with the creation button disabled saves only the changed memo. Every tree sends zero creation POSTs. |
+| D088-R23 | Meta+Enter with the creation button disabled gives the same control outcome. |
+| D088-R24 | Ordinary memo Enter saves the memo and makes no creation request. D083 separately accounts for duplicate PATCHes outside the combined tree. |
+| D088-R25 | Ordinary Enter in the creation textarea inserts a newline and sends neither endpoint a request. |
+| D088-R26 | The exact transferred tests report eight failures and 39 passes with pristine application code. All 47 pass on each final candidate. |
+| D088-R27 | Both forms can hide a nonempty draft by switching to Generate, which changes the disabled prop. Success handlers clear text. D089 queues native verification with an empty-draft and mode-switch control. |
+
+## Generate submission with a draft
+
+Three agents traced the eligibility and submit paths, exercised both
+real forms in Chromium and WebKit, and added an attached component
+regression. The adversarial review reconciled the final diff.
+
+| ID | Disposition |
+|---|---|
+| D089-R1 | Both forms made the Generate disabled prop depend on the selected mode. Binding the existing trimmed draft state keeps the guard active after selection. |
+| D089-R2 | Native baseline replay confirmed that success clears the hidden draft in both forms. Workspace navigates to a fixture receipt, and the canonical Stay control clears in place. |
+| D089-R3 | ADR-046 addresses page unload. The proposed mode behavior follows the existing shared button's documented code intent and the earlier canonical binding. Mode selection remains reversible. |
+| D089-R4 | The Generate menu item remains selectable. The primary submit button becomes disabled while a nonblank draft exists. Switching back returns the original text. |
+| D089-R5 | Both form handlers honor the same live draft predicate. The mounted fixture dispatches a direct submit and confirms it never invokes Generate. |
+| D089-R6 | Empty and whitespace-only Generate remain eligible in real browser and attached tests. Both existing success paths still run in the corresponding controls. |
+| D089-R7 | Reviewed both actual forms, native menu interaction, the direct submit blocker and the observed request and draft state. Both browser engines passed. |
+| D089-R8 | Source suggests a separate duplicate-submission race while the primary action is pending. D090 records a held-response replay. The wider Generate payload contract remains outside this fix. |
+| D089-R9 | Verified that both parent props switched off the guard on entering Generate. The shared primary action already accepts the guard on both branches. |
+| D089-R10 | Each baseline fixture received the exact synthetic draft in the Generate JSON. These are mocked client observations. |
+| D089-R11 | The initial native menu-disable suggestion was superseded by evidence of reversible selection and historical separation of menu and primary eligibility. The candidate guards submission. |
+| D089-R12 | The regression mounts the real parent forms, textarea and SplitButton. The same draft makes the Generate primary button disabled and blocks a directly dispatched form submit. |
+| D089-R13 | Both forms can submit Generate after clearing the field to empty or whitespace. The existing withGenerate availability remains at the shared option. |
+| D089-R14 | The final regression uses the two actual parents with a scoped submit mock, covering the parent binding and handler rather than a simulated predicate. |
+| D089-R15 | Native mode selection can remove the focused option and leave focus on the body. D091 tracks this distinct keyboard continuation behavior. |
+| D089-R16 | The workspace baseline sends the hidden draft to the mocked authenticated Generate endpoint and clears it. The candidate sends no request for that action. |
+| D089-R17 | The canonical baseline sends the hidden draft to the mocked guest Generate endpoint and clears it. The candidate sends no request for that action. |
+| D089-R18 | Selection followed by switching back, without submitting, preserves the exact text and sends no request on both trees. |
+| D089-R19 | Keyboard selection remains possible. A keyboard Generate attempt with a draft sends zero requests in the candidate. |
+| D089-R20 | Empty Generate succeeds once in both engines with either form on both trees. |
+| D089-R21 | Whitespace-only Generate succeeds once in both engines with either form on both trees. |
+| D089-R22 | Browser success focus and navigation differ by form and interaction. D089 preserves existing routes and records separate focus evidence for D091. |
+| D089-R23 | The exact mounted fixture distinguished two failing draft-submit cases and four passing controls on develop. All six pass with the candidate. The publishable diff contains the two form edits and the mounted regression. |
+
+## Creation submission lifecycle
+
+Three agents traced the shared creation callback, built a held-response
+browser replay for both forms, and wrote mounted and composable
+regressions. The adversarial reviewer reconciled the final diff.
+
+| ID | Disposition |
+|---|---|
+| D090-R1 | Confirmed on both real forms and modes that an enabled control admits another request during the first operation. The native replay and tests cover the duplicate and early busy reset. |
+| D090-R2 | The per-instance guard is at the submit entry, before the wrapper can set loading, validate or send. No global lock was introduced. |
+| D090-R3 | The existing wrapper releases busy for success and failure after its awaited operation. Tests hold the success callback and exercise an ordinary rejection and retry. |
+| D090-R4 | A default-off pending prop disables both native controls. The pending transition closes an open menu. The mounted test and browser control verify deliberate reopening after settlement. |
+| D090-R5 | Verified the Workspace Generate mode-switch baseline and its corrected receipt behavior. Locking the mode controls preserves the original action through the existing callback in normal UI use. |
+| D090-R6 | The current callback starts router navigation without awaiting it. The lock is scoped to the request and callback. D092 tracks a deliberately delayed follow-on navigation. |
+| D090-R7 | Both real forms and both modes pass pointer, shortcut, error and retry probes. Composable tests also exercise a direct submit attempt and a held callback. |
+| D090-R8 | The guard is per form instance. A test verifies two separate instances can submit independently. |
+| D090-R9 | Both callers now pass their existing busy state to the split button. The D089 draft eligibility behavior is independent and passes in combination. |
+| D090-R10 | Source and exact unit tests show that the real wrapper sets loading synchronously and retains it across the awaited success callback. |
+| D090-R11 | The generic async wrapper remains shared by callers whose operations can overlap. The guard belongs to secret creation. |
+| D090-R12 | The same-instance held-request tests exercise both modes, same-tick activation, one API call and absence of additional validation or notification. |
+| D090-R13 | Both modes accept a deliberate retry after a rejected request. A held callback keeps the guard active after the response. |
+| D090-R14 | Actual buttons, shortcut dispatch, busy state, receipt results and retry are measured before and after releasing the mocked response. Native disabled controls are checked on the candidate. |
+| D090-R15 | The previously speculative mode-switch effect was confirmed on Workspace Generate in both engines and addressed by the pending mode lock. |
+| D090-R16 | Repeated conceal click produces a second submit and POST on develop in both actual forms. The candidate produces one of each. |
+| D090-R17 | A second Control+Enter during held conceal produces a second submit and POST on develop. The candidate produces one of each. |
+| D090-R18 | Repeated Generate click produces two submits and POSTs on develop and one on the candidate. |
+| D090-R19 | Repeated Generate shortcut produces two submits and POSTs on develop and one on the candidate. |
+| D090-R20 | Develop clears busy after the first of two responses while the second is still held on same-page flows. The candidate continues to report busy until its only operation settles. |
+| D090-R21 | Both responses produce fixture receipts on develop. Workspace Generate visits two fixture receipt destinations. The candidate completes the single expected flow. |
+| D090-R22 | Rejecting a synthetic creation preserves the conceal draft and shows the error. One deliberate retry produces one successful result. |
+| D090-R23 | Changing to Create Link during Workspace Generate makes develop stay in place. Both candidate engines preserve the Generate receipt route. |
+| D090-R24 | A shortcut started with the menu open leaves it open on develop. The candidate closes it, disables the toggle and allows reopening after settlement. |
+| D090-R25 | The exact tests-only run on develop had five failed assertions and 98 passing tests, plus two expected failures and one skip. The complete candidate selection passes. |
+
+## Creation mode keyboard focus
+
+Three agents traced the native options, recorded both engines on
+actual forms, and added an attached regression. The independent
+review verified the real toggle type and the pending-submit boundary.
+
+| ID | Disposition |
+|---|---|
+| D091-R1 | The focused native option is removed when shared action selection closes the menu. Both parent forms update the action without setting focus. |
+| D091-R2 | Trusted Enter and Space selection moves focus to the body on develop across both browsers. The candidate returns focus to the toggle. |
+| D091-R3 | The handler uses the existing native click and snapshots whether its keyboard-style activation owned focus. It restores to the same enabled and connected toggle after rendering if the document fell back to its body. |
+| D091-R4 | Pointer, different-option, and parent-directed outside focus controls pass. The candidate reacts to option selection only. |
+| D091-R5 | Escape leaves the menu open on develop and in the candidate. D093 records that behavior for the keyboard coverage already tracked by #3650. |
+| D091-R6 | Both action labels and ordinary Tab order remain available. Choosing a mode does not submit a form. The D090 busy close and disabled toggle still pass in the combination. |
+| D091-R7 | The project policy sets the WCAG 2.1 AA target. APG focus persistence informs the local choice of toggle as the destination. |
+| D091-R8 | The trigger advertises a popup while its action options are native buttons in a plain container. D094 tracks evaluating the announced role and keyboard contract separately. |
+| D091-R9 | Both option buttons use the same native click handler. The source and replay trace removal of the selected option when it owned focus. |
+| D091-R10 | Earlier tests covered mounting, open state and action emission. The new attached tests add active-element checks. |
+| D091-R11 | Attached tests use bubbling click detail 0 with the option actually focused. Real Chromium and WebKit confirm Enter and Space activate that path. |
+| D091-R12 | The stable destination is the toggle. The main action can be disabled by empty Create or nonblank Generate draft conditions. |
+| D091-R13 | The tests and browser matrix cover both mode directions, pointer selection, outside focus and the branded Create-only configuration. |
+| D091-R14 | D090's pending watcher still closes the open menu and disables the toggle. D091 does not run a broad close watcher, and skips a disabled toggle. |
+| D091-R15 | Detail 0 is treated as keyboard-style activation on the actually focused option. The replay logs trusted native activation and distinguishes pointer detail 1. |
+| D091-R16 | Enter selects Generate and moves focus to the body on develop. The candidate restores Show more actions before the next native Tab. |
+| D091-R17 | Space selects Generate with the same baseline loss and candidate restoration. |
+| D091-R18 | Enter selects Create Link with the same baseline loss and candidate restoration. |
+| D091-R19 | Space selects Create Link with the same baseline loss and candidate restoration. |
+| D091-R20 | Clicking the outside textarea closes the menu and keeps textarea focus on both trees. |
+| D091-R21 | Pointer selection still uses the existing focus behavior and does not move focus to the toggle. |
+| D091-R22 | Escape keeps the current option focused. The toggle can subsequently be reached and used with the keyboard. |
+| D091-R23 | Native Tab can continue outside the action group. The workspace and canonical next target is Stay on page on both trees. |
+| D091-R24 | The branded form exposes Create Link only. Its focused selection restores the toggle and preserves the next native Tab target in each engine. |
+| D091-R25 | Three tests-only focus assertions failed on develop with 43 passes. The candidate passes and the native toggle ref type supports the enabled check in both TypeScript projects. |
+
+## Workspace receipt navigation
+
+[D092](D092.md) compares develop, D090 alone and the final signed
+candidate. The adversarial reviewer rechecked the two-file production
+and test diff. The browser replay separately checks actual route
+unmount and recovery from Recent Secrets.
+
+| ID | Disposition |
+|---|---|
+| D092-R1 | The Workspace success callback previously returned while the guard was pending. The candidate awaits the push so D090's submission guard stays active. |
+| D092-R2 | The accepted navigation matrix selects the Workspace Generate receipt even when Stay is enabled. The candidate preserves that branch and leaves router guard behavior in effect. |
+| D092-R3 | Resolved success or refusal releases busy naturally. A rejected push stays on the router error path and does not produce a creation failure for an accepted response. |
+| D092-R4 | Receipt insertion, reset and the created event still precede navigation. The actual Recent Secrets row remains accessible after a refused transition and opens the same receipt with one POST. |
+| D092-R5 | The existing Recent Secrets link provides verified recovery after a guard refusal. |
+| D092-R6 | The existing Workspace receipt branch waits for both applicable creation actions. Workspace Create Link in Stay and canonical Stay settle without waiting for navigation. |
+| D092-R7 | The mounted regression covers a held guard, refusal, thrown guard with no creation notice, and a deliberate retry following API failure. |
+| D092-R8 | The candidate covers the pending navigation of this form. The browser separately observed the former form disconnect after a successful transition. |
+| D092-R9 | On D090 alone, the form stays busy during HTTP and clears after acknowledgement while the guard remains held. Canonical non-Stay is tracked as D095. |
+| D092-R10 | The form's routing branch still follows the accepted navigation matrix in the case report. The two Stay controls pass. |
+| D092-R11 | The shared composable already awaits the complete callback. The candidate changes the Workspace call site and preserves the order of accepted creation effects. |
+| D092-R12 | The actual form, production concealer and real memory router prove busy state and request counts through a held guard. |
+| D092-R13 | The new regression gates every receipt transition before settling the test. API failure produces no created event and permits one later deliberate attempt. Canonical Stay passes in the browser. |
+| D092-R14 | In the real-router abort test the current route stays on Workspace, busy clears, and exactly one receipt was accepted. The native replay opens it through its real row. |
+| D092-R15 | The app router's preexisting route-load handler owns diagnostics. The thrown-guard test verifies that the router sees the error and the creation form shows no error notice. |
+| D092-R16 | A second physical click sent another POST on develop and D090 alone. The candidate disables the primary while the route is pending. |
+| D092-R17 | Control+Enter sent another POST on both baseline trees. The candidate sends no additional submit event or POST. |
+| D092-R18 | Both baseline receipt rows rendered and the second route superseded the first. The candidate retains one receipt and reaches its route. |
+| D092-R19 | Ordinary Workspace Generate reaches the first receipt with one POST on all three trees. |
+| D092-R20 | Canonical Stay accepts a subsequent deliberate creation after the first settles on all three trees. |
+| D092-R21 | A refused transition leaves the accepted Workspace receipt in Recent Secrets and clears busy. Opening its link goes to the same receipt with one total POST on all three trees. |
+
+## Creation menu Escape dismissal
+
+[D093](D093.md) compares the unmodified develop checkout and the final
+signed candidate. The reviewer checked the exact two-file diff against
+the source and the keyboard contract exercised by the tests.
+
+| ID | Disposition |
+|---|---|
+| D093-R1 | The existing keyboard path never closed the action menu on Escape. Chromium and WebKit both reproduced the open state and unchanged focused control. |
+| D093-R2 | The keyboard acceptance criteria in #3650 explicitly mention Escape. This case covers its creation dropdown behavior and references the broader issue. |
+| D093-R3 | The !5109 diff restores focus after action selection. D093 closes through its own Escape handler. |
+| D093-R4 | A local handler acts only for an open menu and an unclaimed, non-composing key. It cancels and stops that event before ancestor handlers can also react. |
+| D093-R5 | Focus moves from a focused option to the toggle before the node is removed. The browser records unchanged focus on the toggle, primary or outside textarea for their respective gestures. |
+| D093-R6 | The patch adds the Escape path to the group. The tests preserve existing selection, outside dismissal and shortcut behavior. |
+| D093-R7 | The attached spec covers three internal key origins, outside focus and click, closed state, composition and pre-consumed events. |
+| D093-R8 | The APG disclosure example informs focus behavior. D094 tracks the popup announcement and semantics. |
+| D093-R11 | Escape is its own dismissal path. The original test suite and !5109 selection patch did not cover it. |
+| D093-R12 | Attached tests assert menu removal, collapsed ARIA state, focus, event ownership, selected action and no submit. The native replay verifies actual route forms. |
+| D093-R13 | Closed Escape and Escape outside the split button reach enclosing handlers and keep focus. Outside pointer dismissal remains available. |
+| D093-R14 | The spec covers the composing flag, legacy key code 229 and a key already canceled by another handler. All leave the current popup and focus intact. |
+| D093-R15 | The popup uses conditional rendering without a Vue leave transition. The candidate restores option focus synchronously and the spec observes collapse after the next Vue tick. |
+| D093-R16 | Escape on the open toggle dismisses and focuses the same control on the candidate. |
+| D093-R17 | Escape on the focused Create Link option dismisses and returns focus to Show more actions before removal. |
+| D093-R18 | Escape on the focused Generate option follows the same dismissal and focus path. |
+| D093-R19 | A focused Generate primary stays focused when the popup dismisses, with the Generate action still selected. |
+| D093-R20 | Escape at the focused outside textarea keeps the menu open and reaches its own event path. |
+| D093-R21 | The first Escape closes the popup and is consumed. The repeated gesture after closure is available to surrounding handlers. |
+| D093-R22 | The already-closed toggle stays closed and leaves Escape unconsumed. |
+| D093-R23 | An outside pointer click closes the popup and keeps focus on the textarea. |
+| D093-R24 | The real branded Create-only flow also preserves selection and dismisses from its focused option. All browser checks produce zero submits and POSTs. |
+
+## Creation action disclosure semantics
+
+[D094](D094.md) compares develop and the signed candidate. The
+independent reviewer reconciled the exact production and test diff.
+
+| ID | Disposition |
+|---|---|
+| D094-R1 | WAI-ARIA 1.2 maps `aria-haspopup="true"` to `menu`. The open SplitButton panel is a plain container of native buttons, so the candidate removes the menu hint. |
+| D094-R2 | The existing rendering and Tab behavior match the APG disclosure pattern. The toggle exposes an expanded state and a valid open-target relationship. |
+| D094-R3 | The older audit documents the conditional controls reference. The mounted test verifies its presence only when the panel is rendered. |
+| D094-R4 | The supported Workspace, canonical and branded paths each expose one controlled panel in the native replay. The source trace found mutually exclusive production mounts. |
+| D094-R5 | The !5109 and !5112 diffs cover selection focus and Escape. The accessibility metadata change applies directly to develop. |
+| D094-R6 | The one-line app edit removes the type mismatch. The replacement unit cases check the actual control for one and two available actions. |
+| D094-R7 | Chromium verifies the accessibility protocol property directly. The WebKit evidence comes from DOM attributes, Playwright ARIA snapshots and native key input. |
+| D094-R8 | The standalone native checks exercise disclosure traversal. The combined replay checks the neighboring keyboard behavior on the same component. |
+| D094-R11 | Existing native options conflict with the old menu metadata. Both action counts reproduced the mismatch with the same tests on develop. |
+| D094-R12 | The disclosure state and panel reference continue to describe the native button interaction. The WAI-ARIA and APG sources are recorded in the case. |
+| D094-R13 | The old positive haspopup assertion is replaced by tests that exercise collapsed and expanded state and follow the actual controls reference to native choices. |
+| D094-R14 | All four existing axe cases passed on develop and the candidate. The new regression covers a role mismatch that the axe cases allowed. |
+| D094-R15 | The test checks native button type and absence of menu semantics. The reported observation is renderer output and keyboard behavior. |
+| D094-R16 | Chromium exposes `hasPopup: menu` on the collapsed toggle on develop. The candidate leaves out that property. |
+| D094-R17 | The open trigger continues to expose expanded state and its linked panel. The candidate removes the menu property in the open state as well. |
+| D094-R18 | Create Link and Generate are accessible buttons with native Tab order. Each surface reached its expected next page control. |
+| D094-R19 | The branded Create-only surface exposes one native option and the same disclosure behavior. |
+| D094-R20 | Real LanguageToggle still exposes a menu and menuitems. Synthetic supported locales supplied items for this control in both engines. |
+| D094-R21 | The WebKit snapshot distinguishes buttons and menuitems. Chromium supplies the raw `hasPopup` comparison. |
+
+## Canonical receipt navigation
+
+[D095](D095.md) compares unchanged develop, the exact D090 head and
+the final candidate. The independent reviewer checked both files
+and the router ownership boundary. Native replay checks the real
+canonical and branded surfaces.
+
+| ID | Disposition |
+|---|---|
+| D095-R1 | The canonical change relies on the guard and disabled controls in !5108. The Workspace-only !5111 is a sibling with separate app and test paths. |
+| D095-R2 | The form records and emits the accepted receipt before navigation. Awaiting the route lets the existing shared callback timing cover the complete transition. |
+| D095-R3 | Generate remains eligible after a draft reset when busy is released early. The replay separates an empty Create Link attempt from creation of a fresh, different draft. |
+| D095-R4 | The native canonical guest replay recovers the accepted receipt through its real Recent Secrets link. Branded Create Link is verified through its own receipt transition. |
+| D095-R5 | The accepted route matrix chooses receipt navigation when Stay is off and stays in place when it is on. The candidate uses the same branch condition. |
+| D095-R6 | A refused route resolves and releases busy. A thrown guard reaches the router's error path and the accepted creation stays intact. |
+| D095-R7 | The real-form spec covers guard acceptance, refusal and throw, Stay, API error retry, and ordinary Create Link. Native replay checks route replacement and unmount. |
+| D095-R8 | The observed boundary is navigation settlement while a single form instance remains mounted. Receipt content loading and concurrent tabs are outside this measurement. |
+| D095-R11 | On D090 alone, the guard covers HTTP and then releases before the detached route promise settles. The new await extends that same guard. |
+| D095-R12 | The canonical homepage passes the stored Stay preference. Branded and smaller dashboard callers use the same navigating form branch. The focused selection includes the dashboard variants. |
+| D095-R13 | The attached spec mounts the real form, concealer and memory router against an injected synthetic POST. It verifies actual busy and disabled state. |
+| D095-R14 | On D090 alone, both held cases observed two POSTs after attempted direct re-entry. They each observe one on the candidate. |
+| D095-R15 | The frozen D090-only spec surfaced a real unhandled guard rejection. The candidate still observes the router error, preserves one accepted receipt, and shows no creation error notice. |
+| D095-R16 | A physical click after the acknowledged Generate sent a second POST on develop and D090 alone. The candidate holds the native control disabled. |
+| D095-R17 | Control+Enter also started a second request on both baselines. The candidate keeps one submit and one POST. |
+| D095-R18 | An empty Create Link attempt after reset sent zero additional requests on all three versions. |
+| D095-R19 | The baseline accepted a new, distinct Create Link draft while the earlier receipt route was pending. The candidate textarea stays disabled through that interval. |
+| D095-R20 | Ordinary Generate reaches its first receipt on all three trees. |
+| D095-R21 | Canonical Stay accepts a deliberate subsequent Generate after the first settles and keeps the route in place. |
+| D095-R22 | A refused transition releases busy. Choosing the real canonical recent row opens the accepted receipt with one total POST. |
+| D095-R23 | Branded Create Link waits for its own receipt route to settle. It reaches that route on guard release. |
+
+## Receipt lock label visibility
+
+[D075](D075.md) records the unchanged develop baseline, the receipt
+tooltip candidate and the combination with !5088.
+
+| ID | Disposition |
+|---|---|
+| D075-R1 | First-row labels extended above the card clip. Long labels could also extend left of the card. The pending and revealed buckets both reproduced these effects. |
+| D075-R2 | Temporarily clearing only the card clip restored first-row text on desktop. Later short-label rows stayed visible on unchanged develop. |
+| D075-R3 | The candidate aligns the bubble to the header and wraps text within its width. All 48 focused labels were visible in both verified candidates. |
+| D075-R4 | A below-only version let the mobile bar cover the label in both browsers. The final version flips above when needed and returns below after scrolling. |
+| D075-R5 | The wrapped Russian row lost the pointer path in WebKit on the first combined candidate. Keeping the hover area across the header resolved it in both candidate trees. |
+| D075-R6 | Escape dismisses the bubble opened by focus or hover. Its focused badge and label remain available. The component tests also cover composition-marked Escape. |
+| D075-R7 | Exact !5088 changes wrapping and region labels. The combined replay preserved its wrapped header and the tooltip mouseleave handler. The standalone change targets develop. |
+| D075-R8 | The probe checks rendered bounds and hit points on synthetic workspace receipts. It leaves the earlier page-width issue and other presentation variants to their respective cases. |
+
+## Recent Secrets live markup
+
+[D078](D078.md) compares the current develop baseline and candidate
+on the canonical home and Workspace creation routes.
+
+| ID | Disposition |
+|---|---|
+| D078-R1 | The inner wrapper declared a region without a name inside the named Receipts landmark. The candidate removes that explicit role. |
+| D078-R2 | Browser controls checked the real heading and the relationship that names the outer section. The named region and receipt links remain in the snapshots. |
+| D078-R3 | Playwright showed an unnamed entry on develop. Chromium's protocol already mapped that node to generic. Both versions expose the polite property. |
+| D078-R4 | Canonical Create Link and Dismiss update the same live wrapper through the empty and populated states. |
+| D078-R5 | Workspace creation adds a row alongside the seeded receipt in the same wrapper. Both routes passed in Chromium and WebKit. |
+| D078-R6 | The tests-only comparison failed on the old explicit role. The candidate passed 76 focused tests, including the wrapper identity check. |
+| D078-R7 | The replay measures markup, browser accessibility properties and DOM updates. Screen-reader speech remains a separate manual check. |
+
+## Short workspace privacy sheet
+
+[D073](D073.md) compares the actual workspace dashboard sheet on
+develop and the viewport-capped candidate.
+
+| ID | Disposition |
+|---|---|
+| D073-R1 | The bottom-aligned 428 px panel opened at y=−108 in the 568 × 320 viewport. The title was entirely above the viewport and the panel could not scroll. |
+| D073-R2 | At 480 × 250 the lifetime label was above the viewport and the initially focused TTL field was mostly clipped. The 390 × 800 control fit on develop. |
+| D073-R3 | A dynamic viewport height cap and internal scrolling keep the title and first field on-screen at both short heights. |
+| D073-R4 | Wheel input moved the panel while the page stayed fixed. Keyboard traversal reached the Done button after expanded validation content in both engines. |
+| D073-R5 | The tall control retained its dimensions. Done and Escape closed the panel and reopening preserved the synthetic field values. |
+| D073-R6 | Both engines missed restoring focus to Privacy Options after both close paths, on develop and on the candidate. D096 tracks the distinct focus behavior. |
+| D073-R7 | The Playwright measurement targets the rendered panel and waits for the slide to settle. The zero-height portal wrapper is a fixture concern. |
+| D073-R8 | Production frontend builds, the app type check, lint and 60 focused tests passed. The local geometry replay covers the browser behavior. |
+
+## Workspace privacy sheet focus
+
+[D096](D096.md) uses the actual workspace privacy controls. The original
+reviewer inspected the implementation again after the baseline and
+candidate browser checks.
+
+| ID | Disposition |
+|---|---|
+| D096-R1 | The bar owns the opener, so it retains the native button ref and handles restoration. |
+| D096-R2 | Done, Escape and the backdrop use the same close path. The sheet emits after leave without intercepting normal dismissal. All 20 focused candidate checks passed. |
+| D096-R3 | Vue removes the focus trap after the transition emits. The handler waits for the DOM update, then checks open state, connection and disabled state. The wide resize control passed in all eight configurations. |
+| D096-R4 | The fallback acts when focus has fallen to the body and keeps a non-body active element. Normal and reduced motion both passed. The guard does not manufacture an outside focus target. |
+| D096-R5 | The modal focus expectation comes from the W3C APG. The patch targets the existing opener and skips it after the desktop breakpoint removes it. The native comparison dialog restored focus in all eight configurations. |
+| D096-R6 | The app's Need Help comparison also lost focus after Escape. D097 records a check through its actual caller, with the native modal as a positive control. |
+
+## Need Help keyboard focus
+
+The [D097 replay](D097.md) exercised the real canonical confirmation and
+unavailable-secret callers. The original reviewer checked the final diff.
+
+| ID | Disposition |
+|---|---|
+| D097-R1 | Both caller views mounted the shared Help UI and produced one real opener. D098 queues the separate question of caller-supplied trigger markup and attributes. |
+| D097-R2 | Escape and both Close buttons failed in all 24 baseline keyboard checks. The root `after-leave` event and Vue DOM update cover all three paths in the candidate. |
+| D097-R3 | The connected, enabled opener is used when focus has fallen to the body. Backdrop and native-dialog controls passed, and navigation away during dismissal removed the old opener without error. |
+| D097-R4 | Both views kept initial focus on the header Close button. The next Tab reached the same target as before opening for each supplied viewport, browser and caller. The focused unit tests cover caller behavior, and the browser replay verifies focus. |
+| D097-R5 | Ordinary and reduced-motion media preferences passed with the current transition styles. The result covers those media settings with the existing animations. |
+
+## Footer language placement
+
+[D074](D074.md) measured both edges, label visibility and hit targets
+in the real footer adapters. The original reviewer checked the final
+shared-component diff.
+
+| ID | Disposition |
+|---|---|
+| D074-R1 | The 224 px right-aligned panel crossed the left edge in 26 baseline observations. The candidate clamps the start to an 8 px inset. |
+| D074-R2 | Regions and Contact shift the trigger. Measuring its unshifted edge prevents feedback from the last panel offset. The width cap and right clamp kept both edges inside in all 140 observations. |
+| D074-R3 | Resize, resize-back and live Contact reflow passed in both engines with the same open panel. The watcher stops the frame callback when the conditional panel closes or unmounts. |
+| D074-R4 | Right alignment stayed at 768 and 1100 px. Noncompact, tab, Escape, outside-click and i18n-disabled controls passed. The checks measure the layout viewport. |
+| D074-R5 | The existing ArrowDown focus error reproduced in both engines before and after the geometry fix. D099 tracks it using the real menu. |
+
+## Footer language keyboard navigation
+
+The reviewer inspected the [D099 diff and regression](D099.md) after
+the baseline checks.
+
+| ID | Disposition |
+|---|---|
+| D099-R1 | The native event targets the current popup and the handler queries mounted choices at each press. Empty lists return early. The existing Enter, Space, Tab and Escape behavior passed in both engines. |
+| D099-R2 | The branch adds no positioning logic and uses a separate browser spec. Git identified a conflict where !5125 adds its ref beside the removed cache. The local combination kept the ref and watcher, removed the cache, and passed both specs. |
+| D099-R3 | The committed browser regression exercises entry through Enter and Tab, both arrows, both wraps, and Space reopening. All 50 fixture presses passed on the candidate and the combination. |

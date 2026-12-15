@@ -1,0 +1,14 @@
+diff --git a/src/apps/workspace/components/forms/privacy-options/PrivacyOptionsSheet.vue b/src/apps/workspace/components/forms/privacy-options/PrivacyOptionsSheet.vue
+index e9c7b65873..ca4646baa2 100644
+--- a/src/apps/workspace/components/forms/privacy-options/PrivacyOptionsSheet.vue
++++ b/src/apps/workspace/components/forms/privacy-options/PrivacyOptionsSheet.vue
+@@ -117,7 +117,8 @@
+           leave-from="translate-y-0"
+           leave-to="translate-y-full">
+           <DialogPanel
+-            class="w-full rounded-t-2xl bg-white p-6 pb-safe dark:bg-gray-800">
++            class="max-h-dvh w-full overflow-y-auto overscroll-contain rounded-t-2xl
++              bg-white p-6 pb-safe dark:bg-gray-800">
+             <!-- Drag handle indicator -->
+             <div class="mb-4 flex justify-center">
+               <div
