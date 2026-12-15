@@ -304,8 +304,9 @@ RSpec.describe 'MembershipMaterializedEntitlements', billing: true do
   # Section 5: Operator grants/revokes
   # ---------------------------------------------------------------------------
 
-  # OTS-LOGIC-entitlement-revoke-silent-noop: an override on a membership
-  # that was never materialized must change what #entitlements answers.
+  # An override on a membership that was never materialized must change
+  # what #entitlements answers; a revoke used to be reported applied and
+  # change nothing.
   describe 'overrides on a never-materialized membership' do
     before do
       membership.role = 'member'

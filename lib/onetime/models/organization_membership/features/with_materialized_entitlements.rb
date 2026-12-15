@@ -151,8 +151,8 @@ module Onetime
             # Grant/revoke write those sets whether or not the membership was
             # ever materialized; without this, a revoke on such a membership
             # was reported applied while #entitlements still answered org ∩
-            # role (OTS-LOGIC-entitlement-revoke-silent-noop). Same order as
-            # publish_entitlement_sets: (plan ∪ grants) − revokes.
+            # role. Same order as publish_entitlement_sets:
+            # (plan ∪ grants) − revokes.
             (compute_entitlements_from_role | entitlements_grants.to_a) - entitlements_revokes.to_a
           end
 

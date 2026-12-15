@@ -26,6 +26,14 @@ module AccountAPI::Logic
       end
 
       def raise_concerns
+        # Simple mode only. In full mode Rodauth owns credentials, and the
+        # Redis passphrase this class writes is outside its password change,
+        # lockout and session revocation. The core controller gate
+        # (Core::Controllers::Base#refuse_in_full_auth_mode!) refuses first;
+        # this check keeps the logic safe if another caller reaches it, and
+        # answers the same way (ADR-034#reject-as-not-found-not-forbidden).
+        raise Onetime::RecordNotFound, 'Not Found' if Onetime.auth_config.full_enabled?
+
         raise OT::MissingSecret if secret.nil?
         # Legacy v1 secrets carry custid; new-format secrets (owner_id keyword)
         # leave it empty, so guard the owner_id form too — a secret owned by no

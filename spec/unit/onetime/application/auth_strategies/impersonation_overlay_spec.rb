@@ -51,6 +51,9 @@ RSpec.describe 'impersonation overlay at the identity call sites' do
       'authenticated' => true,
       'authenticated_at' => now,
       'external_id' => 'ur_colonel',
+      # Full mode refuses a session without its Rodauth account
+      # (CustomerSessionEvaluator); simple mode ignores it.
+      'account_id' => 1,
       'role' => 'colonel',
       # #4409: the strategy's surface-bound check runs BEFORE the customer
       # load and impersonation resolution, so the session needs a matching

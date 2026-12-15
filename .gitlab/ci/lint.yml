@@ -22,7 +22,7 @@
 .lint-python:
   stage: lint
   image: python:3.14.7-trixie@sha256:0876e54cf728d89fd9d0fdaf5837b9ee879ea5fbbd6fd0cddbe5eb0cce3f5f9e
-  tags: [saas-linux-small-amd64]
+  tags: [$RUNNER_LIGHT]
   needs: []
   timeout: 10m
   rules:
@@ -99,7 +99,7 @@ logship:
 .lint-ruby:
   stage: lint
   image: ruby:3.4.13-trixie@sha256:2cfc090f052933db5abcde345187115dde23f3a44f9620a0e7482cb33ecd9834
-  tags: [saas-linux-small-amd64]
+  tags: [$RUNNER_LIGHT]
   needs: []
   timeout: 10m
 
@@ -236,7 +236,7 @@ drift-guards:
 config-validate:
   extends: .ruby-job
   stage: lint
-  tags: [saas-linux-small-amd64]
+  tags: [$RUNNER_LIGHT]
   needs: []
   # The workflow sets no limit. A cold bundle install is the longest step.
   timeout: 15m
