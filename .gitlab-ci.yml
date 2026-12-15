@@ -41,8 +41,8 @@ variables:
   # RUNNER_LIGHT_DOCKER: the same size, and the job starts a daemon
   # (bin/ci docker up), which needs a privileged job container.
   # RUNNER_HEAVY: the Ruby lanes, the browser suites, the image and install
-  # jobs, frontend-build and typescript-pilot, on 4 vCPU. Most of them start
-  # a daemon.
+  # jobs, and frontend-build, on 4 vCPU. Most of them start a daemon.
+  # Jobs with amd64-only dependencies pin an amd64 tag directly.
   RUNNER_LIGHT: saas-linux-small-amd64
   RUNNER_LIGHT_DOCKER: saas-linux-small-amd64
   RUNNER_HEAVY: saas-linux-medium-amd64
@@ -96,7 +96,8 @@ include:
 typescript-pilot:
   stage: test
   image: python:3.14.7-bookworm@sha256:bfb689a7986adc6d5f16722e06c78e755efe4062e56276715fef450cbad09436
-  tags: [$RUNNER_HEAVY]
+  # The pilot bootstrap requires Linux amd64 and pins the x64 Node archive.
+  tags: [saas-linux-medium-amd64]
   needs: []
   timeout: 20m
   retry: 0
@@ -105,8 +106,8 @@ typescript-pilot:
     - changes:
         - ci/typescript-pilot/**/*
   variables:
-    # Recorded in the pilot's results as the runner it ran on.
-    PILOT_RESOURCE_CLASS: $RUNNER_HEAVY
+    # Keep the runner tag recorded in the results in sync with tags above.
+    PILOT_RESOURCE_CLASS: saas-linux-medium-amd64
     PILOT_EXECUTOR: docker
     GIT_STRATEGY: clone
     GIT_DEPTH: '1'

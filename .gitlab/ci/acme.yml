@@ -17,9 +17,8 @@
 acme-pebble:
   extends: .ruby-job
   stage: test
-  # No daemon, so the light class. Its runners must be amd64: the ots-caddy
-  # build is published for amd64 only.
-  tags: [$RUNNER_LIGHT]
+  # The job downloads and runs the pinned amd64 ots-caddy package.
+  tags: [saas-linux-small-amd64]
   needs: []
   # A run takes about two minutes, so two take four; the bundle install is
   # most of the rest.
