@@ -113,6 +113,7 @@ smoke-lane:
   # A cold run (no Bundler cache) is the longest. Tighten once measured.
   timeout: 15m
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, not-weekly]
     - changes: !reference [.changes, ci]
     - changes: !reference [.changes, ruby]
@@ -128,6 +129,7 @@ smoke-lane:
 ruby-lanes:
   extends: .lane
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, ruby-lanes]
   parallel:
     matrix:
@@ -142,6 +144,7 @@ ruby-lanes:
 ruby-lane-simple:
   extends: .lane
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, ruby-lanes]
   variables:
     LANE: simple
@@ -154,6 +157,7 @@ ruby-lane-simple:
 ruby-auth-lanes:
   extends: .lane
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, auth-lanes]
   parallel:
     matrix:
@@ -166,6 +170,7 @@ ruby-auth-lanes:
 ruby-auth-browser:
   extends: .lane
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, auth-lanes]
   variables:
     LANE: browser
@@ -241,6 +246,7 @@ ruby-migration-lanes:
   # also installs its toolchain and starts a daemon.
   timeout: 15m
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, migrations]
   variables:
     LANE_PREPARE_STEPS: checkout etc bundle
@@ -271,6 +277,7 @@ ruby-migration-concurrent-boot:
   # GitHub's limit is 5 minutes.
   timeout: 10m
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, migrations]
   variables:
     DOCKER_HOST: unix:///var/run/docker.sock

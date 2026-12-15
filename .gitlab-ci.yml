@@ -101,6 +101,7 @@ typescript-pilot:
   timeout: 20m
   retry: 0
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, typescript-checks]
     - changes:
         - ci/typescript-pilot/**/*

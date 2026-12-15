@@ -224,7 +224,8 @@ assert_eq "the selector runs auth on every event but a pull request" yes \
 assert_eq "the selector reads the ci:auth label" yes "$(in_file "$SELECTOR" 'index("ci:auth")')"
 
 protects "each auth suite uses the auth-suites rule set, through one template"
-assert_eq "the template's rules are that set and nothing else" "!reference [.rules, auth-suites]" \
+assert_eq "the template's rules are not-draft, then that set" "!reference [.rules, not-draft]
+!reference [.rules, auth-suites]" \
   "$(job_list .auth-suite 2 rules)"
 for job in e2e-full-auth e2e-tenant-connect; do
   assert_eq "${job} extends the template" ".auth-suite" "$(job_value "$job" 2 extends)"
@@ -255,7 +256,8 @@ assert_eq "rules.yml visual-regression, as written" "\
     - if: '\$CI_PIPELINE_SOURCE == \"merge_request_event\"'
       changes: !reference [.changes, visual]
     - if: '\$CI_PIPELINE_SOURCE =~ /^(web|api)\$/'" "$(rule_set visual-regression)"
-assert_eq "the visual job's rules are that set and nothing else" "!reference [.rules, visual-regression]" \
+assert_eq "the visual job's rules are not-draft, then that set" "!reference [.rules, not-draft]
+!reference [.rules, visual-regression]" \
   "$(job_list visual 2 rules)"
 
 # ── The frontend build ───────────────────────────────────────────────────

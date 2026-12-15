@@ -89,6 +89,7 @@ container-validation:
   # 10 minutes on GitHub, for the build as well.
   timeout: 15m
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, container-image]
   before_script:
     - bin/ci toolchain
@@ -123,6 +124,7 @@ container-e2e:
   # image; here it installs its toolchain and pulls.
   timeout: 35m
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, container-playwright]
   parallel:
     matrix:

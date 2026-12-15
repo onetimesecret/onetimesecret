@@ -348,7 +348,7 @@ done
     '$PIPELINE_SCHEDULE == "nightly"' "$(gitlab_block .rules nightly-only)"
 }
 while read -r name; do
-  case "$name" in not-weekly | not-nightly | nightly-only | weekly) continue ;; esac
+  case "$name" in not-weekly | not-nightly | not-draft | nightly-only | weekly) continue ;; esac
   assert_eq "rule set ${name} starts with not-weekly" \
     "!reference [.rules, not-weekly]" "$(gitlab_block .rules "$name" | head -n 1)"
 done <<< "$sets"
@@ -406,9 +406,11 @@ first_entry_of() { printf '%s\n' "$first_entries" | awk -F'\t' -v job="$1" '$1 =
 for job in .lint-python bundler-audit; do
   assert_eq "${job} uses unscheduled" '!reference [.rules, unscheduled]' "$(first_entry_of "$job")"
 done
-for job in compose-quick-start smoke-lane; do
-  assert_eq "${job} starts with not-weekly" '!reference [.rules, not-weekly]' "$(first_entry_of "$job")"
-done
+assert_eq "compose-quick-start starts with not-weekly" '!reference [.rules, not-weekly]' "$(first_entry_of compose-quick-start)"
+# smoke-lane is in the test stage, so not-draft comes first (see below).
+assert_eq "smoke-lane starts with not-draft, then not-weekly" "\
+!reference [.rules, not-draft]
+!reference [.rules, not-weekly]" "$(printf '%s\n' "$entries" | awk -F'\t' '$1 == "smoke-lane" { print $2 }' | head -n 2)"
 
 protects "the nightly pipeline runs what GitHub's scheduled workflows run, and no job from a workflow that has no schedule"
 # rules:changes is true in a scheduled pipeline, so without this entry the
@@ -457,13 +459,55 @@ protects "the Vitest job is selected as GitHub's typescript-unit job is, and by 
 # on a medium runner. The runner under ci/typescript-pilot/ is in neither the
 # typescript list nor the ci list: without an entry of its own, a change to
 # run.py or to its tests would merge without the job that runs them.
-assert_eq "typescript-pilot's rules are the typescript-checks set, then one path list" "\
+assert_eq "typescript-pilot's rules are not-draft, the typescript-checks set, then one path list" "\
+!reference [.rules, not-draft]
 !reference [.rules, typescript-checks]
 changes:" "$(printf '%s\n' "$entries" | awk -F'\t' '$1 == "typescript-pilot" { print $2 }')"
 assert_eq "that list is the job's own runner directory" "        - ci/typescript-pilot/**/*" \
   "$(gitlab_job "$ROOT_CONFIG" typescript-pilot | awk '$0 == "    - changes:" { on = 1; next } on && /^        - / { print; next } on { exit }')"
 assert_eq "the runner directory holds the command the job runs" "ci/typescript-pilot/run.py" \
   "$(git -C "$REPO_ROOT" ls-files -- ci/typescript-pilot/run.py)"
+
+protects "a draft merge request's pipeline runs the lint and build stages and nothing else"
+# The test, e2e and smoke jobs that a merge request pipeline can select list
+# not-draft first; no lint or build job lists it. A job added to those stages
+# without it would run in every draft's pipeline and queue on the runners.
+# shellcheck disable=SC2016 # GitLab CI variables, matched as rules.yml writes them
+assert_contains "not-draft matches a draft merge request outside a merge train" \
+  '$CI_MERGE_REQUEST_DRAFT == "true" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train"' \
+  "$(gitlab_block .rules not-draft)"
+assert_eq "not-draft keeps the job out of it" "      when: never" \
+  "$(awk '$0 == "  not-draft:" { on = 1; next } on && /^      / { print; exit }' "$RULES")"
+assert_eq "rule set not-draft has one entry" 1 "$(count "$(gitlab_block .rules not-draft)")"
+draft_ref='!reference [.rules, not-draft]'
+draft_jobs="\
+.auth-suite
+acme-pebble
+baremetal-boot
+bash-32-gate
+clean-room
+compose-smoke
+container-e2e
+container-validation
+devcontainer
+fresh-clone
+full-stack-smoke
+ruby-auth-browser
+ruby-auth-lanes
+ruby-lane-simple
+ruby-lanes
+ruby-migration-concurrent-boot
+ruby-migration-lanes
+secret-rotation
+smoke-lane
+typescript-pilot
+visual"
+assert_eq "the jobs that list not-draft" "$draft_jobs" \
+  "$(printf '%s\n' "$entries" | awk -F'\t' -v ref="$draft_ref" '$2 == ref { print $1 }' | LC_ALL=C sort -u)"
+while read -r job; do
+  assert_eq "${job}: not-draft is its first rule" "$draft_ref" "$(first_entry_of "$job")"
+done <<< "$draft_jobs"
+assert_not_contains "no rule set includes not-draft" "$draft_ref" "$(sed -n '/^\.rules:/,$p' "$RULES" | grep -v '^  not-draft:')"
 
 protects "which pipelines exist, and that a later push cancels neither a release tag's pipeline nor a scheduled one"
 # The nightly is the only run of the billing configurations on a branch, and
