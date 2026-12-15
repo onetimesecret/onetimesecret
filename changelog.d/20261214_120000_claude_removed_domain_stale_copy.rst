@@ -13,6 +13,12 @@ Fixed
   the icon it found. The domain now stays removed, and a brand update or
   image removal still in progress for it answers 404.
 
+- Moving a custom domain to another organization while a brand update or
+  image removal for it was still running could move the domain back: the
+  previous organization got it again and the new owner lost it. The
+  domain now stays with the organization it moved to, with its brand
+  settings and images as they were, and the request answers 404.
+
 - A domain verification that passes for a domain removed or moved to
   another organization while the check ran no longer moves a transferred
   domain back to its previous organization. It no longer creates a virtual
