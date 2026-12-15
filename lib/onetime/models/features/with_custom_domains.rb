@@ -21,11 +21,30 @@ module Onetime
         end
 
         module InstanceMethods
+          # The custom domains this customer may use, across the organizations
+          # they belong to. Domains are owned by organizations, and each
+          # organization contributes only the domains the customer's membership
+          # there can access: none without an active membership, all of them
+          # for an org-scoped membership, and only the scoped domain for a
+          # domain-scoped one (OrganizationMembership#can_access_domain?).
+          # Archived organizations contribute none, as OrganizationLoader,
+          # ListOrganizations and GetPermissions skip them.
+          #
+          # Feeds the bootstrap custom_domains list (DomainSerializer) and the
+          # domain-context check (Account::UpdateDomainContext). Memberships
+          # are read through the request's MembershipSnapshot, once per
+          # organization.
+          #
+          # @return [Array<Onetime::CustomDomain>]
           def custom_domains_list
-            # Domains are now owned by organizations, not individual customers
-            # Get domains from all organizations this customer belongs to
-            organization_instances.flat_map do |org|
-              org.list_domains
+            snapshot = Onetime::MembershipSnapshot.for(self)
+            snapshot.organizations.flat_map do |org|
+              next [] if org.archived?
+
+              membership = snapshot.membership(org)
+              next [] unless membership&.active?
+
+              org.list_domains.select { |domain| membership.can_access_domain?(domain) }
             rescue StandardError => ex
               OT.le "[custom_domains_list] Error loading domains for org #{org.objid}: #{ex.message}"
               []

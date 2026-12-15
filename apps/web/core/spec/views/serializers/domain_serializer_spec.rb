@@ -114,14 +114,75 @@ RSpec.describe Core::Views::DomainSerializer do
         }
       end
 
-      it 'returns domain_context from session' do
+      before do
+        allow(Onetime::Middleware::DomainStrategy).to receive(:canonical_host?) do |host|
+          host == canonical_domain
+        end
+      end
+
+      it 'returns a canonical domain_context from session' do
+        session['domain_context'] = canonical_domain
+        result                    = described_class.serialize(view_vars)
+        expect(result['domain_context']).to eq(canonical_domain)
+      end
+
+      it 'returns nil when domain_context is not set in session' do
+        session['domain_context'] = nil
+        result                    = described_class.serialize(view_vars)
+        expect(result['domain_context']).to be_nil
+      end
+    end
+
+    # The stored value is re-checked with the rule
+    # UpdateDomainContext#valid_domain? applies when it is set: a canonical
+    # host, or one of the custom domains listed for the user. A value set
+    # before the user lost access to that domain is not echoed back.
+    context 'when an authenticated session holds a custom domain' do
+      let(:listed_domain) do
+        instance_double(
+          Onetime::CustomDomain,
+          display_domain: 'custom.example.com',
+          served_as_tenant?: true,
+          ready?: true,
+        )
+      end
+
+      let(:customer) do
+        instance_double(Onetime::Customer, custom_domains_list: [listed_domain])
+      end
+
+      let(:view_vars) do
+        {
+          'authenticated' => true,
+          'cust' => customer,
+          'sess' => session,
+          'features' => { 'domains' => { 'enabled' => true } },
+          'domain_strategy' => :canonical,
+          'display_domain' => canonical_domain,
+        }
+      end
+
+      before do
+        allow(Onetime::Middleware::DomainStrategy).to receive(:canonical_host?) do |host|
+          host == canonical_domain
+        end
+      end
+
+      it 'returns a domain_context that is listed in custom_domains' do
         session['domain_context'] = 'custom.example.com'
         result                    = described_class.serialize(view_vars)
         expect(result['domain_context']).to eq('custom.example.com')
       end
 
-      it 'returns nil when domain_context is not set in session' do
-        session['domain_context'] = nil
+      it 'returns nil for a domain_context that is not listed in custom_domains' do
+        session['domain_context'] = 'sibling.example.com'
+        result                    = described_class.serialize(view_vars)
+        expect(result['domain_context']).to be_nil
+      end
+
+      it 'returns nil for a custom domain_context when domains are disabled' do
+        view_vars['features']     = { 'domains' => { 'enabled' => false } }
+        session['domain_context'] = 'custom.example.com'
         result                    = described_class.serialize(view_vars)
         expect(result['domain_context']).to be_nil
       end

@@ -42,7 +42,8 @@ compose-quick-start:
   extends: .lint-python
   variables:
     COMPOSE_VERSION: 'v5.7.0'
-    COMPOSE_SHA256: '7758048ad38e580f22559603312874fec8bb638d021a9e64182385fc17cc12a2'
+    COMPOSE_SHA256_AMD64: '7758048ad38e580f22559603312874fec8bb638d021a9e64182385fc17cc12a2'
+    COMPOSE_SHA256_ARM64: '15861535d14e26555736b49376c95e14bfd94285366c8446bfac7156a972e76f'
   rules:
     - !reference [.rules, not-weekly]
     - !reference [.rules, not-nightly]
@@ -60,10 +61,16 @@ compose-quick-start:
     - apt-get update -qq
     - apt-get install -y -qq --no-install-recommends acl ca-certificates curl docker-cli openssl
     - |
+      compose_arch=$(uname -m)
+      case "$compose_arch" in
+        x86_64) compose_sha256=$COMPOSE_SHA256_AMD64 ;;
+        aarch64) compose_sha256=$COMPOSE_SHA256_ARM64 ;;
+        *) printf 'Unsupported Docker Compose architecture: %s\n' "$compose_arch" >&2; exit 1 ;;
+      esac
       plugin=/usr/local/lib/docker/cli-plugins/docker-compose
       install -d "$(dirname "$plugin")"
-      curl -fsSL "https://github.com/docker/compose/releases/download/${COMPOSE_VERSION}/docker-compose-linux-x86_64" -o "$plugin"
-      printf '%s  %s\n' "$COMPOSE_SHA256" "$plugin" | sha256sum -c -
+      curl -fsSL "https://github.com/docker/compose/releases/download/${COMPOSE_VERSION}/docker-compose-linux-${compose_arch}" -o "$plugin" || exit 1
+      printf '%s  %s\n' "$compose_sha256" "$plugin" | sha256sum -c - || exit 1
       chmod 0755 "$plugin"
   script:
     # The README permission checks exercise a regular user. Compose config runs offline.

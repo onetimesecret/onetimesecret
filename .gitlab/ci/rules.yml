@@ -1,5 +1,11 @@
 # .gitlab/ci/rules.yml
 #
+# Hosted runner tags already select amd64. The conditional includes in
+# .gitlab-ci.yml add the architecture tag for each self-managed class.
+.amd64:
+  light: [$RUNNER_LIGHT]
+  medium: [$RUNNER_MEDIUM]
+
 # Path lists for rules:changes, shared with !reference
 # (docs/planning/2026-1110-gitlab-ci-migration-plan.md, §4.4).
 #

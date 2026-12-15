@@ -275,13 +275,32 @@ module Core
         end
 
         # Persists the user's domain context preference across pages/tabs/restarts.
+        #
+        # The stored value is checked again here, with the rule
+        # Account::UpdateDomainContext#valid_domain? applied when it was
+        # set: a canonical host, or one of the custom domains listed for the
+        # user in output['custom_domains'] (apply_custom_domains_list, which
+        # runs first). A value set before the user lost access to that
+        # domain, or before the membership scope filter existed, is not
+        # echoed back. The session itself is left as it is.
         def apply_session_context(output, view_vars)
           return unless view_vars['authenticated']
 
           sess = view_vars['sess']
           return unless sess
 
-          output['domain_context'] = sess['domain_context']
+          output['domain_context'] = permitted_domain_context(sess['domain_context'], output['custom_domains'])
+        end
+
+        # @param value [String, nil] the session's stored domain context
+        # @param custom_domains [Array<String>, nil] the listed custom domains
+        # @return [String, nil] value when it is still permitted, else nil
+        def permitted_domain_context(value, custom_domains)
+          return nil if value.to_s.empty?
+          return value if Onetime::Middleware::DomainStrategy.canonical_host?(value)
+          return value if Array(custom_domains).include?(value)
+
+          nil
         end
       end
 

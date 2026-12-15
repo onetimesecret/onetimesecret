@@ -25,6 +25,9 @@ GET   /reset-password                            Core::Controllers::Page#index a
 # Authentication routes - handled here in basic mode, by Auth app in advanced
 # mode. The Vue frontend uses the same /auth/* endpoints regardless of which
 # mode is enabled. The Auth app provides many more routes in addition to these.
+# The login, create-account and reset-password handlers answer 404 in full
+# mode (Core::Controllers::Base#refuse_in_full_auth_mode!); logout stays
+# served in both modes.
 GET   /logout                                    Core::Controllers::Authentication#logout auth=noauth
 POST  /logout                                    Core::Controllers::Authentication#logout auth=noauth
 GET   /auth/logout                               Core::Controllers::Authentication#logout auth=noauth response=json
