@@ -951,6 +951,10 @@
     "text": "Sağlayıcı ayarları kontrol edilemedi",
     "source_hash": "3d7a4ea6"
   },
+  "web.organizations.sso.provider_check_next": {
+    "text": "Bu bir oturum açma testi değildir. Ardından kayıtlı yapılandırmayı kontrol etmek için “{action}” düğmesine tıklayın.",
+    "source_hash": "e1c02467"
+  },
   "web.organizations.sso.auth_endpoint": {
     "text": "Yetkilendirme Uç Noktası",
     "source_hash": "b42b956f"
@@ -1354,6 +1358,18 @@
   "web.organizations.sso.diagnostics_button": {
     "text": "Kayıtlı Yapılandırmayı Kontrol Et",
     "source_hash": "5c68357a"
+  },
+  "web.organizations.sso.diagnostics_save_and_check": {
+    "text": "Kaydet ve Kontrol Et",
+    "source_hash": "0a9315c0"
+  },
+  "web.organizations.sso.diagnostics_check_and_activate": {
+    "text": "Kontrol Et ve Aç",
+    "source_hash": "96ce6e12"
+  },
+  "web.organizations.sso.diagnostics_activation_hint": {
+    "text": "Bu kontrol başarılı olduğunda SSO açılır. Kontrol başarısız olursa veya tamamlanmazsa SSO kapalı kalır.",
+    "source_hash": "533dc500"
   },
   "web.organizations.sso.diagnostics_running": {
     "text": "Kontrol ediliyor...",

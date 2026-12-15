@@ -951,6 +951,10 @@
     "text": "Det gick inte att kontrollera leverantörsinställningarna",
     "source_hash": "3d7a4ea6"
   },
+  "web.organizations.sso.provider_check_next": {
+    "text": "Det här är inget inloggningstest. Välj sedan ”{action}” för att kontrollera den sparade konfigurationen.",
+    "source_hash": "e1c02467"
+  },
   "web.organizations.sso.auth_endpoint": {
     "text": "Auktoriseringsslutpunkt",
     "source_hash": "b42b956f"
@@ -1354,6 +1358,18 @@
   "web.organizations.sso.diagnostics_button": {
     "text": "Kontrollera sparad konfiguration",
     "source_hash": "5c68357a"
+  },
+  "web.organizations.sso.diagnostics_save_and_check": {
+    "text": "Spara och kontrollera",
+    "source_hash": "0a9315c0"
+  },
+  "web.organizations.sso.diagnostics_check_and_activate": {
+    "text": "Kontrollera och slå på",
+    "source_hash": "96ce6e12"
+  },
+  "web.organizations.sso.diagnostics_activation_hint": {
+    "text": "När kontrollen godkänns slås SSO på. Om kontrollen misslyckas eller inte slutförs förblir SSO avstängt.",
+    "source_hash": "533dc500"
   },
   "web.organizations.sso.diagnostics_running": {
     "text": "Kontrollerar...",

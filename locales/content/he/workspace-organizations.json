@@ -832,7 +832,7 @@
     "source_hash": "4d03ba8a"
   },
   "web.organizations.sso.issuer_hint": {
-    "text": "כתובת ה-URL של המנפיק (Issuer) של ספק הזהויות שלך, למשל https://idp.example.com. אין להזין את כתובת ה-URL של מסמך הגילוי: /.well-known/openid-configuration מתווסף אוטומטית לכתובת המנפיק.",
+    "text": "כתובת ה-URL של המנפיק (Issuer) של ספק הזהויות שלך, למשל https://idp.example.com. אין להזין את כתובת ה-URL של מסמך הגילוי: \u2066/.well-known/openid-configuration\u2069 מתווסף אוטומטית לכתובת המנפיק.",
     "source_hash": "af0ba289"
   },
   "web.organizations.sso.issuer_placeholder": {
@@ -950,6 +950,10 @@
   "web.organizations.sso.test_error": {
     "text": "לא ניתן היה לבדוק את הגדרות הספק",
     "source_hash": "3d7a4ea6"
+  },
+  "web.organizations.sso.provider_check_next": {
+    "text": "בשלב זה לא מתבצעת בדיקת כניסה. כעת לחץ על “{action}” כדי לבדוק את התצורה השמורה.",
+    "source_hash": "e1c02467"
   },
   "web.organizations.sso.auth_endpoint": {
     "text": "נקודת קצה לאישור",
@@ -1354,6 +1358,18 @@
   "web.organizations.sso.diagnostics_button": {
     "text": "בדוק תצורה שמורה",
     "source_hash": "5c68357a"
+  },
+  "web.organizations.sso.diagnostics_save_and_check": {
+    "text": "שמור ובדוק",
+    "source_hash": "0a9315c0"
+  },
+  "web.organizations.sso.diagnostics_check_and_activate": {
+    "text": "בדוק והפעל",
+    "source_hash": "96ce6e12"
+  },
+  "web.organizations.sso.diagnostics_activation_hint": {
+    "text": "אם הבדיקה תעבור בהצלחה, החיבור ל-SSO יופעל. אם הבדיקה תיכשל או לא תושלם, החיבור יישאר כבוי.",
+    "source_hash": "533dc500"
   },
   "web.organizations.sso.diagnostics_running": {
     "text": "בודק...",

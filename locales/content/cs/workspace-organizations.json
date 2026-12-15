@@ -951,6 +951,10 @@
     "text": "Nastavení poskytovatele se nepodařilo zkontrolovat",
     "source_hash": "3d7a4ea6"
   },
+  "web.organizations.sso.provider_check_next": {
+    "text": "Tento krok netestuje přihlášení. Teď zvol „{action}“ a zkontroluj uloženou konfiguraci.",
+    "source_hash": "e1c02467"
+  },
   "web.organizations.sso.auth_endpoint": {
     "text": "Autorizační endpoint",
     "source_hash": "b42b956f"
@@ -1354,6 +1358,18 @@
   "web.organizations.sso.diagnostics_button": {
     "text": "Zkontrolovat uloženou konfiguraci",
     "source_hash": "5c68357a"
+  },
+  "web.organizations.sso.diagnostics_save_and_check": {
+    "text": "Uložit a zkontrolovat",
+    "source_hash": "0a9315c0"
+  },
+  "web.organizations.sso.diagnostics_check_and_activate": {
+    "text": "Zkontrolovat a zapnout",
+    "source_hash": "96ce6e12"
+  },
+  "web.organizations.sso.diagnostics_activation_hint": {
+    "text": "Po úspěšné kontrole se SSO zapne. Pokud kontrola selže nebo se nedokončí, SSO zůstane vypnuté.",
+    "source_hash": "533dc500"
   },
   "web.organizations.sso.diagnostics_running": {
     "text": "Kontrola probíhá...",

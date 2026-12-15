@@ -735,6 +735,10 @@
     "text": "无法检查提供商设置",
     "source_hash": "3d7a4ea6"
   },
+  "web.organizations.sso.provider_check_next": {
+    "text": "这不是登录测试。接下来，请选择「{action}」以检查已保存的配置。",
+    "source_hash": "e1c02467"
+  },
   "web.organizations.sso.auth_endpoint": {
     "text": "授权端点",
     "source_hash": "b42b956f"
@@ -1354,6 +1358,18 @@
   "web.organizations.sso.diagnostics_button": {
     "text": "检查已保存的配置",
     "source_hash": "5c68357a"
+  },
+  "web.organizations.sso.diagnostics_save_and_check": {
+    "text": "保存并检查",
+    "source_hash": "0a9315c0"
+  },
+  "web.organizations.sso.diagnostics_check_and_activate": {
+    "text": "检查并开启",
+    "source_hash": "96ce6e12"
+  },
+  "web.organizations.sso.diagnostics_activation_hint": {
+    "text": "此项检查通过后，SSO 将自动开启。如果检查失败或未完成，SSO 将保持关闭。",
+    "source_hash": "533dc500"
   },
   "web.organizations.sso.diagnostics_running": {
     "text": "检查中...",

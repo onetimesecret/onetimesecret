@@ -951,6 +951,10 @@
     "text": "Настройките на доставчика не можаха да бъдат проверени",
     "source_hash": "3d7a4ea6"
   },
+  "web.organizations.sso.provider_check_next": {
+    "text": "Това не е тест за влизане. След това изберете „{action}“, за да проверите запазената конфигурация.",
+    "source_hash": "e1c02467"
+  },
   "web.organizations.sso.auth_endpoint": {
     "text": "Крайна точка за оторизация",
     "source_hash": "b42b956f"
@@ -1354,6 +1358,18 @@
   "web.organizations.sso.diagnostics_button": {
     "text": "Проверка на запазената конфигурация",
     "source_hash": "5c68357a"
+  },
+  "web.organizations.sso.diagnostics_save_and_check": {
+    "text": "Запазване и проверка",
+    "source_hash": "0a9315c0"
+  },
+  "web.organizations.sso.diagnostics_check_and_activate": {
+    "text": "Проверка и включване",
+    "source_hash": "96ce6e12"
+  },
+  "web.organizations.sso.diagnostics_activation_hint": {
+    "text": "При успешна проверка SSO се включва. Ако проверката е неуспешна или не завърши, SSO остава изключено.",
+    "source_hash": "533dc500"
   },
   "web.organizations.sso.diagnostics_running": {
     "text": "Проверяване...",

@@ -735,6 +735,10 @@
     "text": "Não foi possível verificar as configurações do provedor",
     "source_hash": "3d7a4ea6"
   },
+  "web.organizations.sso.provider_check_next": {
+    "text": "Esta verificação não testa o início de sessão. Em seguida, use “{action}” para verificar a configuração salva.",
+    "source_hash": "e1c02467"
+  },
   "web.organizations.sso.auth_endpoint": {
     "text": "Endpoint de Autorização",
     "source_hash": "b42b956f"
@@ -1320,7 +1324,7 @@
     "source_hash": "e7a4283d"
   },
   "web.organizations.sso.last_sign_in_none": {
-    "text": "Nenhum início de sessão por SSO por este domínio foi registrado ainda.",
+    "text": "Ainda não foi registrado nenhum início de sessão com SSO por este domínio.",
     "source_hash": "cbf2fd10"
   },
   "web.organizations.sso.last_sign_in_succeeded": {
@@ -1354,6 +1358,18 @@
   "web.organizations.sso.diagnostics_button": {
     "text": "Verificar configuração salva",
     "source_hash": "5c68357a"
+  },
+  "web.organizations.sso.diagnostics_save_and_check": {
+    "text": "Salvar e verificar",
+    "source_hash": "0a9315c0"
+  },
+  "web.organizations.sso.diagnostics_check_and_activate": {
+    "text": "Verificar e ativar",
+    "source_hash": "96ce6e12"
+  },
+  "web.organizations.sso.diagnostics_activation_hint": {
+    "text": "Se a verificação for aprovada, o SSO será ativado. Se falhar ou ficar incompleta, o SSO continuará desativado.",
+    "source_hash": "533dc500"
   },
   "web.organizations.sso.diagnostics_running": {
     "text": "Verificando...",

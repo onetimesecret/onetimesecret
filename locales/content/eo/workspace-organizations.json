@@ -735,6 +735,10 @@
     "text": "Ne eblis kontroli la agordojn de la provizanto",
     "source_hash": "3d7a4ea6"
   },
+  "web.organizations.sso.provider_check_next": {
+    "text": "Ĉi tiu kontrolo ne testas ensaluton. Poste uzu \"{action}\" por kontroli la konservitan agordon.",
+    "source_hash": "e1c02467"
+  },
   "web.organizations.sso.auth_endpoint": {
     "text": "Rajtigiga Finpunkto",
     "source_hash": "b42b956f"
@@ -1354,6 +1358,18 @@
   "web.organizations.sso.diagnostics_button": {
     "text": "Kontroli Konservitan Agordon",
     "source_hash": "5c68357a"
+  },
+  "web.organizations.sso.diagnostics_save_and_check": {
+    "text": "Konservi kaj kontroli",
+    "source_hash": "0a9315c0"
+  },
+  "web.organizations.sso.diagnostics_check_and_activate": {
+    "text": "Kontroli kaj ŝalti",
+    "source_hash": "96ce6e12"
+  },
+  "web.organizations.sso.diagnostics_activation_hint": {
+    "text": "Se ĉi tiu kontrolo sukcesas, SSO ŝaltiĝas. Se ĝi malsukcesas aŭ restas nekompleta, SSO restas malŝaltita.",
+    "source_hash": "533dc500"
   },
   "web.organizations.sso.diagnostics_running": {
     "text": "Kontrolante...",

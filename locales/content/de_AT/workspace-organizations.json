@@ -951,6 +951,10 @@
     "text": "Anbietereinstellungen konnten nicht geprüft werden",
     "source_hash": "3d7a4ea6"
   },
+  "web.organizations.sso.provider_check_next": {
+    "text": "Dies ist kein Anmeldetest. Wählen Sie als Nächstes „{action}“, um die gespeicherte Konfiguration zu prüfen.",
+    "source_hash": "e1c02467"
+  },
   "web.organizations.sso.auth_endpoint": {
     "text": "Autorisierungsendpunkt",
     "source_hash": "b42b956f"
@@ -1354,6 +1358,18 @@
   "web.organizations.sso.diagnostics_button": {
     "text": "Gespeicherte Konfiguration prüfen",
     "source_hash": "5c68357a"
+  },
+  "web.organizations.sso.diagnostics_save_and_check": {
+    "text": "Speichern und prüfen",
+    "source_hash": "0a9315c0"
+  },
+  "web.organizations.sso.diagnostics_check_and_activate": {
+    "text": "Prüfen und einschalten",
+    "source_hash": "96ce6e12"
+  },
+  "web.organizations.sso.diagnostics_activation_hint": {
+    "text": "Bei erfolgreicher Prüfung wird SSO eingeschaltet. Schlägt die Prüfung fehl oder bleibt sie unvollständig, bleibt SSO ausgeschaltet.",
+    "source_hash": "533dc500"
   },
   "web.organizations.sso.diagnostics_running": {
     "text": "Wird geprüft...",

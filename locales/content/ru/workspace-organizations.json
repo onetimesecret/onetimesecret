@@ -735,6 +735,10 @@
     "text": "Не удалось проверить настройки провайдера",
     "source_hash": "3d7a4ea6"
   },
+  "web.organizations.sso.provider_check_next": {
+    "text": "Это не проверка входа в систему. Теперь нажмите «{action}», чтобы проверить сохранённую конфигурацию.",
+    "source_hash": "e1c02467"
+  },
   "web.organizations.sso.auth_endpoint": {
     "text": "Endpoint авторизации",
     "source_hash": "b42b956f"
@@ -1354,6 +1358,18 @@
   "web.organizations.sso.diagnostics_button": {
     "text": "Проверить сохранённую конфигурацию",
     "source_hash": "5c68357a"
+  },
+  "web.organizations.sso.diagnostics_save_and_check": {
+    "text": "Сохранить и проверить",
+    "source_hash": "0a9315c0"
+  },
+  "web.organizations.sso.diagnostics_check_and_activate": {
+    "text": "Проверить и включить",
+    "source_hash": "96ce6e12"
+  },
+  "web.organizations.sso.diagnostics_activation_hint": {
+    "text": "Если проверка пройдёт успешно, SSO включится. Если проверка не пройдёт или не завершится, SSO останется выключенным.",
+    "source_hash": "533dc500"
   },
   "web.organizations.sso.diagnostics_running": {
     "text": "Проверка...",

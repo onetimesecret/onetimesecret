@@ -951,6 +951,10 @@
     "text": "Impossibile verificare le impostazioni del provider",
     "source_hash": "3d7a4ea6"
   },
+  "web.organizations.sso.provider_check_next": {
+    "text": "Questo non è un test di accesso. Ora usa “{action}” per controllare la configurazione salvata.",
+    "source_hash": "e1c02467"
+  },
   "web.organizations.sso.auth_endpoint": {
     "text": "Authorization Endpoint",
     "source_hash": "b42b956f"
@@ -1032,7 +1036,7 @@
     "source_hash": "62fb14c2"
   },
   "web.organizations.audit.capped_notice": {
-    "text": "Vengono conservati solo i {max} eventi dei membri e i {guest_max} eventi degli ospiti più recenti; le attività più vecchie sono state eliminate.",
+    "text": "Vengono conservati solo gli ultimi {max} eventi dei membri e gli ultimi {guest_max} eventi degli ospiti. Le attività più vecchie sono state eliminate.",
     "source_hash": "43ecaff8"
   },
   "web.organizations.audit.collection_paused_notice": {
@@ -1354,6 +1358,18 @@
   "web.organizations.sso.diagnostics_button": {
     "text": "Controlla configurazione salvata",
     "source_hash": "5c68357a"
+  },
+  "web.organizations.sso.diagnostics_save_and_check": {
+    "text": "Salva e controlla",
+    "source_hash": "0a9315c0"
+  },
+  "web.organizations.sso.diagnostics_check_and_activate": {
+    "text": "Controlla e attiva",
+    "source_hash": "96ce6e12"
+  },
+  "web.organizations.sso.diagnostics_activation_hint": {
+    "text": "Se il controllo ha esito positivo, l'SSO si attiva. Se il controllo non riesce o è incompleto, l'SSO rimane disattivato.",
+    "source_hash": "533dc500"
   },
   "web.organizations.sso.diagnostics_running": {
     "text": "Controllo in corso...",

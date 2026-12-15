@@ -932,7 +932,7 @@
     "source_hash": "4a960fe4"
   },
   "web.organizations.sso.test_connection": {
-    "text": "Preveri nastavitve ponudnika (neobvezno)",
+    "text": "Preverite nastavitve ponudnika (neobvezno)",
     "source_hash": "447b1969"
   },
   "web.organizations.sso.test_connection_hint": {
@@ -940,7 +940,7 @@
     "source_hash": "1a6f8c9a"
   },
   "web.organizations.sso.test_button": {
-    "text": "Preveri nastavitve ponudnika",
+    "text": "Preverite nastavitve ponudnika",
     "source_hash": "f4474adf"
   },
   "web.organizations.sso.testing": {
@@ -950,6 +950,10 @@
   "web.organizations.sso.test_error": {
     "text": "Nastavitev ponudnika ni bilo mogoče preveriti",
     "source_hash": "3d7a4ea6"
+  },
+  "web.organizations.sso.provider_check_next": {
+    "text": "To ni preizkus prijave. Nato izberite „{action}“, da preverite shranjeno konfiguracijo.",
+    "source_hash": "e1c02467"
   },
   "web.organizations.sso.auth_endpoint": {
     "text": "Authorization Endpoint",
@@ -1312,7 +1316,7 @@
     "source_hash": "168681cf"
   },
   "web.organizations.sso.diagnostics_title": {
-    "text": "Preveri shranjeno konfiguracijo",
+    "text": "Preverite shranjeno konfiguracijo",
     "source_hash": "5c68357a"
   },
   "web.organizations.sso.diagnostics_hint": {
@@ -1352,8 +1356,20 @@
     "source_hash": "1ebbb776"
   },
   "web.organizations.sso.diagnostics_button": {
-    "text": "Preveri shranjeno konfiguracijo",
+    "text": "Preverite shranjeno konfiguracijo",
     "source_hash": "5c68357a"
+  },
+  "web.organizations.sso.diagnostics_save_and_check": {
+    "text": "Shranite in preverite",
+    "source_hash": "0a9315c0"
+  },
+  "web.organizations.sso.diagnostics_check_and_activate": {
+    "text": "Preverite in vklopite",
+    "source_hash": "96ce6e12"
+  },
+  "web.organizations.sso.diagnostics_activation_hint": {
+    "text": "Ko preverjanje uspe, se SSO vklopi. Če preverjanje ne uspe ali se ne konča, SSO ostane izklopljen.",
+    "source_hash": "533dc500"
   },
   "web.organizations.sso.diagnostics_running": {
     "text": "Preverjanje ...",

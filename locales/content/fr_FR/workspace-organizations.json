@@ -735,6 +735,10 @@
     "text": "Impossible de vérifier les paramètres du fournisseur",
     "source_hash": "3d7a4ea6"
   },
+  "web.organizations.sso.provider_check_next": {
+    "text": "Il ne s'agit pas d'un test de connexion. Sélectionnez ensuite « {action} » pour vérifier la configuration enregistrée.",
+    "source_hash": "e1c02467"
+  },
   "web.organizations.sso.auth_endpoint": {
     "text": "Point de terminaison d'autorisation",
     "source_hash": "b42b956f"
@@ -1276,7 +1280,7 @@
     "source_hash": "ccaf6ca7"
   },
   "web.organizations.sso.test_connection_hint_saml": {
-    "text": "Vérifie localement l'URL, l'ID d'entité et le certificat ci-dessus. Ne contacte pas le fournisseur d'identité et ne termine aucune connexion.",
+    "text": "Vérifie localement l'URL, l'ID d'entité et le certificat ci-dessus. Ne contacte pas le fournisseur d'identité et ne connecte aucun utilisateur.",
     "source_hash": "9d2e8cb0"
   },
   "web.organizations.sso.configured_issuer": {
@@ -1316,7 +1320,7 @@
     "source_hash": "5c68357a"
   },
   "web.organizations.sso.diagnostics_hint": {
-    "text": "Vérifie les paramètres enregistrés et la découverte du fournisseur. La vérification du secret client n'est pas disponible pour OIDC générique. Ne termine pas la connexion d'un utilisateur.",
+    "text": "Vérifie les paramètres enregistrés et la découverte du fournisseur. La vérification du secret client n'est pas disponible pour OIDC générique. Cette vérification ne connecte aucun utilisateur.",
     "source_hash": "e7a4283d"
   },
   "web.organizations.sso.last_sign_in_none": {
@@ -1354,6 +1358,18 @@
   "web.organizations.sso.diagnostics_button": {
     "text": "Vérifier la configuration enregistrée",
     "source_hash": "5c68357a"
+  },
+  "web.organizations.sso.diagnostics_save_and_check": {
+    "text": "Enregistrer et vérifier",
+    "source_hash": "0a9315c0"
+  },
+  "web.organizations.sso.diagnostics_check_and_activate": {
+    "text": "Vérifier et activer",
+    "source_hash": "96ce6e12"
+  },
+  "web.organizations.sso.diagnostics_activation_hint": {
+    "text": "Si cette vérification réussit, le SSO s'active. Si elle échoue ou reste incomplète, le SSO reste désactivé.",
+    "source_hash": "533dc500"
   },
   "web.organizations.sso.diagnostics_running": {
     "text": "Vérification en cours...",

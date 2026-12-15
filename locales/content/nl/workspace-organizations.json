@@ -735,6 +735,10 @@
     "text": "Providerinstellingen konden niet worden gecontroleerd",
     "source_hash": "3d7a4ea6"
   },
+  "web.organizations.sso.provider_check_next": {
+    "text": "Hiermee test je het inloggen niet. Kies vervolgens \"{action}\" om de opgeslagen configuratie te controleren.",
+    "source_hash": "e1c02467"
+  },
   "web.organizations.sso.auth_endpoint": {
     "text": "Autorisatie-endpoint",
     "source_hash": "b42b956f"
@@ -1354,6 +1358,18 @@
   "web.organizations.sso.diagnostics_button": {
     "text": "Opgeslagen configuratie controleren",
     "source_hash": "5c68357a"
+  },
+  "web.organizations.sso.diagnostics_save_and_check": {
+    "text": "Opslaan en controleren",
+    "source_hash": "0a9315c0"
+  },
+  "web.organizations.sso.diagnostics_check_and_activate": {
+    "text": "Controleren en inschakelen",
+    "source_hash": "96ce6e12"
+  },
+  "web.organizations.sso.diagnostics_activation_hint": {
+    "text": "Als de controle slaagt, wordt SSO ingeschakeld. Als de controle mislukt of onvolledig is, blijft SSO uitgeschakeld.",
+    "source_hash": "533dc500"
   },
   "web.organizations.sso.diagnostics_running": {
     "text": "Controleren...",

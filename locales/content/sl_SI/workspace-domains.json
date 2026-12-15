@@ -1356,11 +1356,11 @@
     "source_hash": "c439214b"
   },
   "web.domains.sso.edit_credentials": {
-    "text": "Uredi poverilnice",
+    "text": "Uredite poverilnice",
     "source_hash": "5a6622b6"
   },
   "web.domains.sso.configure_button": {
-    "text": "Konfiguriraj",
+    "text": "Konfigurirajte",
     "source_hash": "6defafa2"
   },
   "web.domains.sso.upgrade_required": {
@@ -1588,7 +1588,7 @@
     "source_hash": "43b96022"
   },
   "web.domains.sso.connection_disabled_hint": {
-    "text": "Poverilnice SSO so shranjene, vendar povezava še ni vklopljena. Odprite „Dokončaj nastavitev“ in zaženite preverjanje; SSO se vklopi, ko preverjanje uspe.",
+    "text": "Poverilnice SSO so shranjene, vendar povezava še ni vklopljena. Odprite „Dokončajte nastavitev“ in zaženite preverjanje. SSO se vklopi, ko preverjanje uspe.",
     "source_hash": "a080309e"
   },
   "web.domains.sso.status_active_badge": {
@@ -1696,7 +1696,7 @@
     "source_hash": "fdbdeaf6"
   },
   "web.domains.sso.finish_setup_button": {
-    "text": "Dokončaj nastavitev",
+    "text": "Dokončajte nastavitev",
     "source_hash": "bc01ae77"
   }
 }

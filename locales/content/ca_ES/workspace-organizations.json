@@ -951,6 +951,10 @@
     "text": "No s'ha pogut comprovar la configuració del proveïdor",
     "source_hash": "3d7a4ea6"
   },
+  "web.organizations.sso.provider_check_next": {
+    "text": "Això no és una prova d'inici de sessió. A continuació, fes servir «{action}» per comprovar la configuració desada.",
+    "source_hash": "e1c02467"
+  },
   "web.organizations.sso.auth_endpoint": {
     "text": "Punt de connexió d'autorització",
     "source_hash": "b42b956f"
@@ -1354,6 +1358,18 @@
   "web.organizations.sso.diagnostics_button": {
     "text": "Comprova la configuració desada",
     "source_hash": "5c68357a"
+  },
+  "web.organizations.sso.diagnostics_save_and_check": {
+    "text": "Desa i comprova",
+    "source_hash": "0a9315c0"
+  },
+  "web.organizations.sso.diagnostics_check_and_activate": {
+    "text": "Comprova i activa",
+    "source_hash": "96ce6e12"
+  },
+  "web.organizations.sso.diagnostics_activation_hint": {
+    "text": "Si se supera aquesta comprovació, s'activa l'SSO. Si falla o queda incompleta, l'SSO continua desactivat.",
+    "source_hash": "533dc500"
   },
   "web.organizations.sso.diagnostics_running": {
     "text": "S'està comprovant...",

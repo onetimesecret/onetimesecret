@@ -951,6 +951,10 @@
     "text": "Δεν ήταν δυνατός ο έλεγχος των ρυθμίσεων παρόχου",
     "source_hash": "3d7a4ea6"
   },
+  "web.organizations.sso.provider_check_next": {
+    "text": "Δεν πρόκειται για δοκιμή σύνδεσης χρήστη. Στη συνέχεια, επιλέξτε «{action}» για να ελέγξετε την αποθηκευμένη διαμόρφωση.",
+    "source_hash": "e1c02467"
+  },
   "web.organizations.sso.auth_endpoint": {
     "text": "Τελικό σημείο εξουσιοδότησης",
     "source_hash": "b42b956f"
@@ -1354,6 +1358,18 @@
   "web.organizations.sso.diagnostics_button": {
     "text": "Έλεγχος αποθηκευμένης διαμόρφωσης",
     "source_hash": "5c68357a"
+  },
+  "web.organizations.sso.diagnostics_save_and_check": {
+    "text": "Αποθήκευση και έλεγχος",
+    "source_hash": "0a9315c0"
+  },
+  "web.organizations.sso.diagnostics_check_and_activate": {
+    "text": "Έλεγχος και ενεργοποίηση",
+    "source_hash": "96ce6e12"
+  },
+  "web.organizations.sso.diagnostics_activation_hint": {
+    "text": "Αν ο έλεγχος είναι επιτυχής, το SSO ενεργοποιείται. Αν αποτύχει ή δεν ολοκληρωθεί, το SSO παραμένει απενεργοποιημένο.",
+    "source_hash": "533dc500"
   },
   "web.organizations.sso.diagnostics_running": {
     "text": "Έλεγχος...",

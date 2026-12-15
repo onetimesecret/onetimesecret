@@ -880,7 +880,7 @@
     "source_hash": "b34401c8"
   },
   "web.admin.domains.override.verified": {
-    "text": "Ejerskab bekræftet",
+    "text": "Ejerskab verificeret",
     "source_hash": "7ba47ed1"
   },
   "web.admin.domains.override.resolving": {

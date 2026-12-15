@@ -951,6 +951,10 @@
     "text": "Não foi possível verificar as definições do fornecedor",
     "source_hash": "3d7a4ea6"
   },
+  "web.organizations.sso.provider_check_next": {
+    "text": "Esta verificação não testa o início de sessão. A seguir, usa “{action}” para verificar a configuração guardada.",
+    "source_hash": "e1c02467"
+  },
   "web.organizations.sso.auth_endpoint": {
     "text": "Endpoint de autorização",
     "source_hash": "b42b956f"
@@ -1354,6 +1358,18 @@
   "web.organizations.sso.diagnostics_button": {
     "text": "Verificar configuração guardada",
     "source_hash": "5c68357a"
+  },
+  "web.organizations.sso.diagnostics_save_and_check": {
+    "text": "Guardar e verificar",
+    "source_hash": "0a9315c0"
+  },
+  "web.organizations.sso.diagnostics_check_and_activate": {
+    "text": "Verificar e ativar",
+    "source_hash": "96ce6e12"
+  },
+  "web.organizations.sso.diagnostics_activation_hint": {
+    "text": "Se a verificação for aprovada, o SSO é ativado. Se falhar ou ficar incompleta, o SSO mantém-se desativado.",
+    "source_hash": "533dc500"
   },
   "web.organizations.sso.diagnostics_running": {
     "text": "A verificar...",

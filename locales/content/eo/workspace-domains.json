@@ -784,7 +784,7 @@
     "source_hash": "2f396c3e"
   },
   "web.domains.incoming.remove_all_confirmation": {
-    "text": "Ĉu forigi la agordojn de envenantaj sekretoj kaj la ricevantojn de ĉi tiu domajno? Sendintoj perdos aliron al la formularo.",
+    "text": "Ĉu forigi la agordojn de envenantaj sekretoj kaj la ricevantojn de ĉi tiu domajno? Sendantoj perdos aliron al la formularo.",
     "source_hash": "7718ff75"
   },
   "web.domains.incoming.max_recipients_reached": {

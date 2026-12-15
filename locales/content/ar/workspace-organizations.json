@@ -832,7 +832,7 @@
     "source_hash": "4d03ba8a"
   },
   "web.organizations.sso.issuer_hint": {
-    "text": "رابط المُصدِر (Issuer) لموفّر الهوية الخاص بك، مثل https://idp.example.com. لا تُدخل رابط مستند الاكتشاف: تتم إضافة /.well-known/openid-configuration إلى رابط المُصدِر.",
+    "text": "رابط المُصدِر (Issuer) لموفّر الهوية الخاص بك، مثل https://idp.example.com. لا تُدخل رابط مستند الاكتشاف: تتم إضافة \u2066/.well-known/openid-configuration\u2069 إلى رابط المُصدِر.",
     "source_hash": "af0ba289"
   },
   "web.organizations.sso.issuer_placeholder": {
@@ -950,6 +950,10 @@
   "web.organizations.sso.test_error": {
     "text": "تعذّر فحص إعدادات الموفّر",
     "source_hash": "3d7a4ea6"
+  },
+  "web.organizations.sso.provider_check_next": {
+    "text": "هذا ليس اختباراً لتسجيل الدخول. بعد ذلك، اختر \"{action}\" لفحص الإعداد المحفوظ.",
+    "source_hash": "e1c02467"
   },
   "web.organizations.sso.auth_endpoint": {
     "text": "نقطة نهاية التفويض",
@@ -1354,6 +1358,18 @@
   "web.organizations.sso.diagnostics_button": {
     "text": "فحص الإعداد المحفوظ",
     "source_hash": "5c68357a"
+  },
+  "web.organizations.sso.diagnostics_save_and_check": {
+    "text": "حفظ وفحص",
+    "source_hash": "0a9315c0"
+  },
+  "web.organizations.sso.diagnostics_check_and_activate": {
+    "text": "فحص وتفعيل",
+    "source_hash": "96ce6e12"
+  },
+  "web.organizations.sso.diagnostics_activation_hint": {
+    "text": "يُفعَّل تسجيل الدخول الموحّد (SSO) عند نجاح هذا الفحص. إذا فشل الفحص أو لم يكتمل، يظل تسجيل الدخول الموحّد معطّلاً.",
+    "source_hash": "533dc500"
   },
   "web.organizations.sso.diagnostics_running": {
     "text": "جارٍ الفحص...",

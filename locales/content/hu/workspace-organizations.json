@@ -951,6 +951,10 @@
     "text": "Nem sikerült ellenőrizni a szolgáltatóbeállításokat",
     "source_hash": "3d7a4ea6"
   },
+  "web.organizations.sso.provider_check_next": {
+    "text": "Ez a lépés nem teszteli a bejelentkezést. A mentett konfiguráció ellenőrzéséhez kattintson az űrlap „{action}” gombjára.",
+    "source_hash": "e1c02467"
+  },
   "web.organizations.sso.auth_endpoint": {
     "text": "Engedélyezési végpont",
     "source_hash": "b42b956f"
@@ -1032,7 +1036,7 @@
     "source_hash": "62fb14c2"
   },
   "web.organizations.audit.capped_notice": {
-    "text": "Csak a legújabb {max} taghoz kapcsolódó esemény és {guest_max} vendéghez kapcsolódó esemény van megőrizve; a régebbi tevékenység törölve lett.",
+    "text": "Csak a tagok legutóbbi {max} eseményét és a vendégek legutóbbi {guest_max} eseményét őrizzük meg. A korábbi eseményeket töröltük.",
     "source_hash": "43ecaff8"
   },
   "web.organizations.audit.collection_paused_notice": {
@@ -1354,6 +1358,18 @@
   "web.organizations.sso.diagnostics_button": {
     "text": "Mentett konfiguráció ellenőrzése",
     "source_hash": "5c68357a"
+  },
+  "web.organizations.sso.diagnostics_save_and_check": {
+    "text": "Mentés és ellenőrzés",
+    "source_hash": "0a9315c0"
+  },
+  "web.organizations.sso.diagnostics_check_and_activate": {
+    "text": "Ellenőrzés és bekapcsolás",
+    "source_hash": "96ce6e12"
+  },
+  "web.organizations.sso.diagnostics_activation_hint": {
+    "text": "Ha az ellenőrzés sikeres, az SSO bekapcsol. Ha az ellenőrzés sikertelen vagy nem fejeződik be, az SSO kikapcsolva marad.",
+    "source_hash": "533dc500"
   },
   "web.organizations.sso.diagnostics_running": {
     "text": "Ellenőrzés...",

@@ -735,6 +735,10 @@
     "text": "No se pudo comprobar la configuración del proveedor",
     "source_hash": "3d7a4ea6"
   },
+  "web.organizations.sso.provider_check_next": {
+    "text": "Esta no es una prueba de inicio de sesión. A continuación, usa «{action}» para comprobar la configuración guardada.",
+    "source_hash": "e1c02467"
+  },
   "web.organizations.sso.auth_endpoint": {
     "text": "Punto de autorización",
     "source_hash": "b42b956f"
@@ -1354,6 +1358,18 @@
   "web.organizations.sso.diagnostics_button": {
     "text": "Comprobar la configuración guardada",
     "source_hash": "5c68357a"
+  },
+  "web.organizations.sso.diagnostics_save_and_check": {
+    "text": "Guardar y comprobar",
+    "source_hash": "0a9315c0"
+  },
+  "web.organizations.sso.diagnostics_check_and_activate": {
+    "text": "Comprobar y activar",
+    "source_hash": "96ce6e12"
+  },
+  "web.organizations.sso.diagnostics_activation_hint": {
+    "text": "Si se supera esta comprobación, se activa el SSO. Si falla o queda incompleta, el SSO sigue desactivado.",
+    "source_hash": "533dc500"
   },
   "web.organizations.sso.diagnostics_running": {
     "text": "Comprobando...",

@@ -951,6 +951,10 @@
     "text": "Không thể kiểm tra cài đặt nhà cung cấp",
     "source_hash": "3d7a4ea6"
   },
+  "web.organizations.sso.provider_check_next": {
+    "text": "Đây không phải là bước kiểm tra đăng nhập. Tiếp theo, hãy chọn “{action}” để kiểm tra cấu hình đã lưu.",
+    "source_hash": "e1c02467"
+  },
   "web.organizations.sso.auth_endpoint": {
     "text": "Điểm cuối ủy quyền",
     "source_hash": "b42b956f"
@@ -1354,6 +1358,18 @@
   "web.organizations.sso.diagnostics_button": {
     "text": "Kiểm tra cấu hình đã lưu",
     "source_hash": "5c68357a"
+  },
+  "web.organizations.sso.diagnostics_save_and_check": {
+    "text": "Lưu và kiểm tra",
+    "source_hash": "0a9315c0"
+  },
+  "web.organizations.sso.diagnostics_check_and_activate": {
+    "text": "Kiểm tra và bật",
+    "source_hash": "96ce6e12"
+  },
+  "web.organizations.sso.diagnostics_activation_hint": {
+    "text": "SSO sẽ được bật khi quá trình kiểm tra này thành công. Nếu quá trình kiểm tra thất bại hoặc chưa hoàn tất, SSO vẫn ở trạng thái tắt.",
+    "source_hash": "533dc500"
   },
   "web.organizations.sso.diagnostics_running": {
     "text": "Đang kiểm tra...",

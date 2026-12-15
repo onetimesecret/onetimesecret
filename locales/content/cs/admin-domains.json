@@ -876,7 +876,7 @@
     "source_hash": "66dbebb2"
   },
   "web.admin.domains.override.description": {
-    "text": "Ručně nastav ověření vlastnictví a příznaky řešení nezávisle na sobě. Používej opatrně.",
+    "text": "Ručně a nezávisle na sobě nastav, zda je vlastnictví ověřené a zda se doména překládá v DNS. Používej opatrně.",
     "source_hash": "b34401c8"
   },
   "web.admin.domains.override.verified": {
