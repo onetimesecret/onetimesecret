@@ -381,10 +381,12 @@ protects "every job states its stage, runner, timeout, needs and rules, itself o
 assert_contains ".gitlab-ci.yml has the e2e stage" "  - e2e" "$(cat "$ROOT_CONFIG")"
 assert_contains ".gitlab-ci.yml includes e2e.yml" "  - local: .gitlab/ci/e2e.yml" "$(cat "$ROOT_CONFIG")"
 assert_eq "the shared template is in the e2e stage" "e2e" "$(job_value .browser-suite 2 stage)"
-assert_eq "the shared template takes the image, the runner and the cache of the lane jobs" ".ruby-job" \
+assert_eq "the shared template takes the image and the cache of the lane jobs" ".ruby-job" \
   "$(job_value .browser-suite 2 extends)"
-assert_matches "that template names a runner" '^  tags: \[saas-linux-[a-z0-9-]+\]$' \
+assert_matches "the lane template names a runner class" '^  tags: \[\$RUNNER_HEAVY\]$' \
   "$(gitlab_job "$RUBY_JOBS" .ruby-job | grep '^  tags:')"
+assert_matches "the shared template names the medium runner class" '^  tags: \[\$RUNNER_MEDIUM\]$' \
+  "$(gitlab_job "$E2E_JOBS" .browser-suite | grep '^  tags:')"
 assert_matches "and an image by digest" '^  image: [a-z0-9./-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$' \
   "$(gitlab_job "$RUBY_JOBS" .ruby-job | grep '^  image:')"
 assert_not_contains "no job in e2e.yml names another image" "image:" "$jobs_text"

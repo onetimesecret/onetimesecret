@@ -17,7 +17,8 @@
 acme-pebble:
   extends: .ruby-job
   stage: test
-  tags: [saas-linux-small-amd64]
+  # The job downloads and runs the pinned amd64 ots-caddy package.
+  tags: !reference [.amd64, light]
   needs: []
   # A run takes about two minutes, so two take four; the bundle install is
   # most of the rest.
