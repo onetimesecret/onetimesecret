@@ -84,8 +84,8 @@
     "source_hash": "cbfa275b"
   },
   "web.admin.customers.actions.suspend.confirmDescription": {
-    "text": "Megakadályozza, hogy a(z) {email} bejelentkezzen, és visszavonja az aktív munkameneteit. Nem törlődik adat — ez visszafordítható.",
-    "source_hash": "e5d046bc"
+    "text": "Megakadályozza, hogy a(z) {email} bejelentkezzen, visszavonja az aktív munkameneteit, és visszavonja azt az OAuth-hozzáférést, amelyet más alkalmazásoknak adott. Nem törlődik adat. A felfüggesztés feloldása visszaállítja a bejelentkezést, de ezt az OAuth-hozzáférést nem: ezeknek az alkalmazásoknak újra hozzájárulást kell kérniük.",
+    "source_hash": "a5fe1148"
   },
   "web.admin.customers.actions.suspend.success": {
     "text": "A fiók felfüggesztve.",
@@ -838,5 +838,13 @@
   "web.admin.customers.list.orphanedAccounts.status.unknown": {
     "text": "Ismeretlen",
     "source_hash": "b764cdc0"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailed": {
+    "text": "A fiók felfüggesztve, de az OAuth-engedélyeit nem sikerült visszavonni.",
+    "source_hash": "79c69421"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
+    "text": "A fiók által más alkalmazásoknak adott OAuth-engedélyeket nem sikerült visszavonni, ezért ezek az alkalmazások még használhatják őket. Az újrapróbáláshoz futtassa a(z) {command} parancsot a kiszolgáló környezetében, a kiszolgálóéval azonos AUTHENTICATION_MODE és AUTH_DATABASE_URL értékekkel (például a docker compose exec app használatával).",
+    "source_hash": "5f87eebb"
   }
 }

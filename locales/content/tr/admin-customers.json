@@ -84,8 +84,8 @@
     "source_hash": "cbfa275b"
   },
   "web.admin.customers.actions.suspend.confirmDescription": {
-    "text": "{email} adresinin oturum açmasını engeller ve etkin oturumlarını sonlandırır. Hiçbir veri silinmez — bu işlem geri alınabilir.",
-    "source_hash": "e5d046bc"
+    "text": "{email} adresinin oturum açmasını engeller, etkin oturumlarını sonlandırır ve diğer uygulamalara verdiği OAuth erişimini iptal eder. Hiçbir veri silinmez. Hesap askısını kaldırmak oturum açmayı geri yükler, ancak bu OAuth erişimini geri yüklemez: bu uygulamaların yeniden onay istemesi gerekir.",
+    "source_hash": "a5fe1148"
   },
   "web.admin.customers.actions.suspend.success": {
     "text": "Hesap askıya alındı.",
@@ -838,5 +838,13 @@
   "web.admin.customers.list.orphanedAccounts.status.unknown": {
     "text": "Bilinmiyor",
     "source_hash": "b764cdc0"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailed": {
+    "text": "Hesap askıya alındı, ancak OAuth yetkileri iptal edilemedi.",
+    "source_hash": "79c69421"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
+    "text": "Bu hesabın diğer uygulamalara verdiği OAuth yetkileri iptal edilemedi, bu nedenle bu uygulamalar bunları kullanmaya devam edebilir. Yeniden denemek için sunucu ortamında, sunucuyla aynı AUTHENTICATION_MODE ve AUTH_DATABASE_URL değerleriyle {command} komutunu çalıştırın (örneğin docker compose exec app üzerinden).",
+    "source_hash": "5f87eebb"
   }
 }

@@ -84,8 +84,8 @@
     "source_hash": "cbfa275b"
   },
   "web.admin.customers.actions.suspend.confirmDescription": {
-    "text": "Chặn {email} đăng nhập và thu hồi các phiên đang hoạt động của họ. Không có dữ liệu nào bị xóa — thao tác này có thể hoàn tác.",
-    "source_hash": "e5d046bc"
+    "text": "Chặn {email} đăng nhập, thu hồi các phiên đang hoạt động của họ và thu hồi quyền truy cập OAuth mà họ đã cấp cho các ứng dụng khác. Không có dữ liệu nào bị xóa. Bỏ đình chỉ sẽ khôi phục quyền đăng nhập nhưng không khôi phục quyền truy cập OAuth đó: các ứng dụng ấy phải yêu cầu sự đồng ý lại.",
+    "source_hash": "a5fe1148"
   },
   "web.admin.customers.actions.suspend.success": {
     "text": "Đã đình chỉ tài khoản.",
@@ -838,5 +838,13 @@
   "web.admin.customers.list.orphanedAccounts.status.unknown": {
     "text": "Không xác định",
     "source_hash": "b764cdc0"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailed": {
+    "text": "Đã đình chỉ tài khoản, nhưng không thể thu hồi các quyền OAuth đã cấp.",
+    "source_hash": "79c69421"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
+    "text": "Không thể thu hồi các quyền OAuth mà tài khoản này đã cấp cho các ứng dụng khác, nên các ứng dụng đó vẫn có thể sử dụng chúng. Để thử lại, hãy chạy {command} trong môi trường của máy chủ, với cùng AUTHENTICATION_MODE và AUTH_DATABASE_URL như máy chủ (ví dụ qua docker compose exec app).",
+    "source_hash": "5f87eebb"
   }
 }

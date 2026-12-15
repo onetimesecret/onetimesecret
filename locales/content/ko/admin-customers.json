@@ -84,8 +84,8 @@
     "source_hash": "cbfa275b"
   },
   "web.admin.customers.actions.suspend.confirmDescription": {
-    "text": "{email}의 로그인을 차단하고 활성 세션을 취소합니다. 데이터는 삭제되지 않으며 — 되돌릴 수 있습니다.",
-    "source_hash": "e5d046bc"
+    "text": "{email}의 로그인을 차단하고, 활성 세션을 취소하며, 이 계정이 다른 앱에 부여한 OAuth 접근 권한도 취소합니다. 데이터는 삭제되지 않습니다. 정지를 해제하면 로그인은 복구되지만 해당 OAuth 접근 권한은 복구되지 않으며, 해당 앱은 다시 동의를 요청해야 합니다.",
+    "source_hash": "a5fe1148"
   },
   "web.admin.customers.actions.suspend.success": {
     "text": "계정이 정지되었습니다.",
@@ -838,5 +838,13 @@
   "web.admin.customers.list.orphanedAccounts.status.unknown": {
     "text": "알 수 없음",
     "source_hash": "b764cdc0"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailed": {
+    "text": "계정이 정지되었지만 OAuth 권한 부여를 취소하지 못했습니다.",
+    "source_hash": "79c69421"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
+    "text": "이 계정이 다른 앱에 부여한 OAuth 권한을 취소하지 못했으므로, 해당 앱은 여전히 그 권한을 사용할 수 있습니다. 다시 시도하려면 서버와 동일한 AUTHENTICATION_MODE 및 AUTH_DATABASE_URL을 사용하여 서버 환경에서 {command}을(를) 실행하세요(예: docker compose exec app 사용).",
+    "source_hash": "5f87eebb"
   }
 }

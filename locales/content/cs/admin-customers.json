@@ -84,8 +84,8 @@
     "source_hash": "cbfa275b"
   },
   "web.admin.customers.actions.suspend.confirmDescription": {
-    "text": "Zablokuje {email} přihlášení a zruší jeho aktivní relace. Žádná data nebudou smazána — tuto akci lze vrátit zpět.",
-    "source_hash": "e5d046bc"
+    "text": "Zablokuje {email} přihlášení, zruší jeho aktivní relace a zruší OAuth přístupy udělené jiným aplikacím. Žádná data nebudou smazána. Zrušení pozastavení obnoví přihlášení, ale ne tyto OAuth přístupy: dotčené aplikace musejí o souhlas požádat znovu.",
+    "source_hash": "a5fe1148"
   },
   "web.admin.customers.actions.suspend.success": {
     "text": "Účet pozastaven.",
@@ -838,5 +838,13 @@
   "web.admin.customers.list.orphanedAccounts.status.unknown": {
     "text": "Neznámý",
     "source_hash": "b764cdc0"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailed": {
+    "text": "Účet byl pozastaven, ale jeho OAuth oprávnění se nepodařilo zrušit.",
+    "source_hash": "79c69421"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
+    "text": "OAuth oprávnění, která tento účet udělil jiným aplikacím, se nepodařilo zrušit, takže je tyto aplikace stále mohou používat. Zkus to znovu spuštěním {command} v prostředí serveru, se stejnými proměnnými AUTHENTICATION_MODE a AUTH_DATABASE_URL (například přes docker compose exec app).",
+    "source_hash": "5f87eebb"
   }
 }

@@ -84,8 +84,8 @@
     "source_hash": "cbfa275b"
   },
   "web.admin.customers.actions.suspend.confirmDescription": {
-    "text": "Ka ārai i {email} kia kore e takiuru, ka whakakore hoki i ā rātou wātū hohe. Kāore he raraunga ka mukua — ka taea te whakahoki.",
-    "source_hash": "e5d046bc"
+    "text": "Ka ārai i {email} kia kore e takiuru, ka whakakore i ā rātou wātū hohe, ka whakakore hoki i te urunga OAuth i tukuna e rātou ki ētahi atu taupānga. Kāore he raraunga ka mukua. Mā te whakaara i te pūkete ka whakahokia te takiuru, engari kāore taua urunga OAuth e whakahokia: me tono anō ērā taupānga i te whakaaetanga.",
+    "source_hash": "a5fe1148"
   },
   "web.admin.customers.actions.suspend.success": {
     "text": "Kua whakatārewatia te pūkete.",
@@ -838,5 +838,13 @@
   "web.admin.customers.list.orphanedAccounts.status.unknown": {
     "text": "Kāore e mōhiotia",
     "source_hash": "b764cdc0"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailed": {
+    "text": "Kua whakatārewatia te pūkete, engari kīhai i taea te whakakore i ōna whakaaetanga OAuth.",
+    "source_hash": "79c69421"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
+    "text": "Kīhai i taea te whakakore i ngā whakaaetanga OAuth i tukuna e tēnei pūkete ki ētahi atu taupānga, nō reira ka taea tonu e ērā taupānga te whakamahi. Hei whakamātau anō, whakahaerehia {command} i te taiao o te tūmau, me ngā AUTHENTICATION_MODE me AUTH_DATABASE_URL ōrite ki tō te tūmau (hei tauira, mā docker compose exec app).",
+    "source_hash": "5f87eebb"
   }
 }

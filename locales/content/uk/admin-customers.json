@@ -84,8 +84,8 @@
     "source_hash": "cbfa275b"
   },
   "web.admin.customers.actions.suspend.confirmDescription": {
-    "text": "Блокує вхід для {email} та відкликає його активні сесії. Жодні дані не видаляються — цю дію можна скасувати.",
-    "source_hash": "e5d046bc"
+    "text": "Блокує вхід для {email}, відкликає його активні сесії та відкликає доступ OAuth, наданий іншим застосункам. Жодні дані не видаляються. Відновлення облікового запису поверне вхід, але не цей доступ OAuth: ці застосунки мають знову запитати згоду.",
+    "source_hash": "a5fe1148"
   },
   "web.admin.customers.actions.suspend.success": {
     "text": "Обліковий запис призупинено.",
@@ -838,5 +838,13 @@
   "web.admin.customers.list.orphanedAccounts.status.unknown": {
     "text": "Невідомо",
     "source_hash": "b764cdc0"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailed": {
+    "text": "Обліковий запис призупинено, але відкликати його дозволи OAuth не вдалося.",
+    "source_hash": "79c69421"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
+    "text": "Не вдалося відкликати дозволи OAuth, які цей обліковий запис надав іншим застосункам, тому ці застосунки досі можуть ними користуватися. Щоб повторити спробу, виконайте {command} у середовищі сервера, з тими самими AUTHENTICATION_MODE та AUTH_DATABASE_URL (наприклад, через docker compose exec app).",
+    "source_hash": "5f87eebb"
   }
 }
