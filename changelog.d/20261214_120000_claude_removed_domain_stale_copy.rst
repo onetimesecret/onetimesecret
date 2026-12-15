@@ -24,6 +24,10 @@ Fixed
   domain back to its previous organization. It no longer creates a virtual
   host at the certificate provider for a domain removed before that step,
   and deletes the one it created for a domain removed during or right
-  after that step. A verification that runs between the removal's virtual
-  host delete and the end of the removal can still leave a virtual host
-  behind.
+  after that step, unless another organization has registered the name
+  since. A verification that runs between the removal's virtual host
+  delete and the end of the removal can still leave a virtual host behind.
+
+- ``bin/ots domains verify --dry-run`` no longer creates a virtual host at
+  the certificate provider for a domain whose ownership is verified. A
+  dry run now only reads from the provider, as its help describes.
