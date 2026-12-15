@@ -56,7 +56,7 @@ frontend-build:
 typescript-lint:
   extends: .ruby-job
   stage: lint
-  tags: [saas-linux-small-amd64]
+  tags: [$RUNNER_LIGHT]
   needs: []
   # GitHub's job has 10 minutes. This one also installs its toolchain, on a
   # runner with half the cores.
@@ -119,7 +119,7 @@ i18n-validate:
 .register-gate:
   stage: lint
   image: python:3.11.17-trixie@sha256:8f6593e62e991b818dc28750c0c67c340046a70ab5cf79df52116005ec9cbf56
-  tags: [saas-linux-small-amd64]
+  tags: [$RUNNER_LIGHT]
   needs: []
   timeout: 10m
   variables:

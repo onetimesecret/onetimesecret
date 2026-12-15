@@ -53,7 +53,12 @@ module DomainsAPI::Logic
         return nil if @domain_name.empty?
 
         domain = Onetime::CustomDomain.load_by_display_domain(@domain_name)
-        domain if domain&.accessible_by?(@cust)
+        return nil unless domain&.accessible_by?(@cust)
+
+        # accessible_by? reads organization membership only. A member scoped
+        # to one domain reaches only that domain, so a sibling name is
+        # answered like an unknown one.
+        domain if membership_scope_reaches?(domain.primary_organization, domain)
       rescue StandardError => ex
         OT.ld "[GetDnsWidgetToken] domain lookup failed: #{ex.class}: #{ex.message}"
         nil
