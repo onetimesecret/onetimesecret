@@ -372,6 +372,56 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
       other&.destroy!
     end
 
+    def drop_name_lock(name)
+      model.dbclient.del(model.vhost_lock(name).dbkey)
+    end
+
+    # The name lock's key is gone (a failover that dropped it, or it ran
+    # out) after the check that no record holds the name. Without the lock
+    # the delete could reach a new registration's virtual host, so it does
+    # not run.
+    it 'does not delete the virtual host after losing the name lock before the delete', :aggregate_failures do
+      rec   = owned('lock-lost-before-vhost-delete')
+      stale = reload(rec.identifier)
+      armed = false
+      change_during_vhost_request do
+        reload(rec.identifier).destroy!
+        armed = true
+      end
+      allow(model).to receive(:record_for_display_domain).and_wrap_original do |original, *args|
+        original.call(*args).tap { drop_name_lock(rec.display_domain) if armed }
+      end
+
+      result = described_class.new(domain: stale, strategy: strategy, persist: true).call
+
+      expect(strategy).to have_received(:request_certificate).once
+      expect(strategy).not_to have_received(:delete_vhost)
+      expect([*stored_state(stale), result.persisted]).to eq([false, nil, nil, false, false, false])
+    end
+
+    # The lock is lost while the provider creates the virtual host. The
+    # operation stops: nothing is deleted or stored, and the log names the
+    # lost lock rather than a failed creation.
+    it 'stops without deleting or storing anything after losing the name lock during the creation',
+      :aggregate_failures do
+      rec   = owned('lock-lost-during-vhost')
+      stale = reload(rec.identifier)
+      change_during_vhost_request do
+        reload(rec.identifier).destroy!
+        drop_name_lock(rec.display_domain)
+      end
+      operation = described_class.new(domain: stale, strategy: strategy, persist: true)
+      log       = instance_spy(SemanticLogger::Logger)
+      allow(operation).to receive(:logger).and_return(log)
+
+      result = operation.call
+
+      expect(strategy).not_to have_received(:delete_vhost)
+      expect([*stored_state(stale), result.persisted]).to eq([false, nil, nil, false, false, false])
+      expect(log).to have_received(:error).with('Domain vhost verification lock lost', hash_including(:error))
+      expect(log).not_to have_received(:error).with('Error creating vhost', anything)
+    end
+
     it 'keeps the move, and the virtual host, of a domain moved to another organization while it was being created',
       :aggregate_failures do
       other = Onetime::Organization.new(display_name: "Verify other #{suffix}").tap(&:save)
