@@ -132,11 +132,12 @@ smoke-lane:
 # One retry after a script failure (Dec 15 2026). The timing tryout at
 # try/security/email_enumeration_prevention_try.rb:268 requires the calls it
 # times to finish within 100 ms of each other, and a busy runner sometimes
-# takes longer. These lanes now run once per merge request, in the merge
-# train, where one such failure drops the merge request from the train. The
-# retry is per job, so it covers every lane of the matrix; a real failure
-# fails both attempts. Remove it once that tryout no longer depends on the
-# runner's load.
+# takes longer; it passed and failed on the same commit. These lanes now run
+# once per merge request, in the merge train, where one such failure drops
+# the merge request from the train. The retry is per job, so it covers every
+# lane of the matrix; a real failure fails both attempts. The tryout itself
+# is quarantined in CI (issue #4967). Remove the retry when #4967 is fixed
+# and the lanes show no other same-commit flips.
 ruby-lanes:
   extends: .lane
   retry:
@@ -192,10 +193,11 @@ ruby-auth-lanes:
 # browsers; --with-deps also installs their OS packages.
 #
 # One retry after a script failure (Dec 15 2026): the spec at
-# tests/browser/saml_callback_spec.rb:456 fails now and then with "socket
-# hang up", and the lane now runs once per merge request, in the merge
-# train, where one such failure drops the merge request from the train.
-# Remove the retry once that spec is fixed. The container e2e and
+# tests/browser/saml_callback_spec.rb:456 failed and passed on the same
+# commit three times with "socket hang up" before e9203044 (Dec 15 2026)
+# fixed its cause, and the lane now runs once per merge request, in the
+# merge train, where one such failure drops the merge request from the
+# train. Remove the retry after a week of train runs with no flip. The container e2e and
 # Playwright suites in images.yml and e2e.yml get no retry: under
 # e2e/QUARANTINE.md a flaky test there is fixed or quarantined, never
 # passed on a retry.
