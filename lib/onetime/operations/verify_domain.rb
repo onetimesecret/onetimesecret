@@ -510,19 +510,24 @@ module Onetime
       # between the check in discard_orphaned_vhost and the delete loses its
       # virtual host until its next verification creates one.
       #
+      # The virtual host is deleted with the strategy that created it. The
+      # one #strategy answers can change in between: the copy reads its
+      # override again before the save (current_strategy!).
+      #
       # @param domain [Onetime::CustomDomain]
       def ensure_vhost_exists(domain)
+        vhost_strategy = strategy
         unless domain.still_stored_for_org?
           logger.warn 'Domain removed or moved during verification; vhost not created',
             domain: domain.display_domain
           return
         end
 
-        result = strategy.request_certificate(domain)
+        result = vhost_strategy.request_certificate(domain)
 
         if %w[requested success].include?(result[:status])
           logger.info 'Created vhost', domain: domain.display_domain
-          return discard_orphaned_vhost(domain) unless domain.still_stored_for_org?
+          return discard_orphaned_vhost(domain, vhost_strategy) unless domain.still_stored_for_org?
 
           # Store the vhost data if returned and persistence is enabled
           if @persist && result[:data]
@@ -540,7 +545,7 @@ module Onetime
         # CustomDomain::IdentityGuard refused the save: the record was
         # removed after the last read, and the virtual host just created
         # belongs to no record, or it moved, and the virtual host is kept.
-        discard_vhost_of_removed_record(domain)
+        discard_vhost_of_removed_record(domain, vhost_strategy)
       rescue StandardError => ex
         logger.error 'Error creating vhost',
           domain: domain.display_domain,
@@ -652,12 +657,14 @@ module Onetime
       # name between them loses the virtual host until its next
       # verification creates one.
       #
+      # @param vhost_strategy [Onetime::DomainValidation::BaseStrategy] the
+      #   strategy that created the virtual host
       # @return [false]
-      def discard_orphaned_vhost(domain)
+      def discard_orphaned_vhost(domain, vhost_strategy)
         return skip_orphaned_write(domain) if domain.exists?
         return skip_orphaned_write(domain) if Onetime::CustomDomain.record_for_display_domain(domain.display_domain)
 
-        result  = strategy.delete_vhost(domain)
+        result  = vhost_strategy.delete_vhost(domain)
         outcome = result.is_a?(Hash) && result[:deleted] == true ? 'deleted' : 'not deleted'
         logger.warn "Domain removed during verification; the vhost created for it was #{outcome}",
           domain: domain.display_domain,
@@ -670,8 +677,8 @@ module Onetime
       # instead, and the virtual host is kept.
       #
       # @return [false]
-      def discard_vhost_of_removed_record(domain)
-        discard_orphaned_vhost(domain)
+      def discard_vhost_of_removed_record(domain, vhost_strategy)
+        discard_orphaned_vhost(domain, vhost_strategy)
       rescue StandardError => ex
         logger.error 'Error deleting the vhost of a removed domain',
           domain: domain.display_domain,
