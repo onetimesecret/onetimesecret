@@ -20,10 +20,12 @@
 # (bin/ci docker up), so the commands collect container logs themselves: it
 # is gone by after_script.
 
-# A job that needs the Docker daemon and no gems: the image and the runner of
-# .ruby-job, which bin/ci toolchain is written for, without its bundle cache.
+# A job that needs the Docker daemon and no gems: the image of .ruby-job,
+# which bin/ci toolchain is written for, without its bundle cache, on the
+# medium runner class (.gitlab-ci.yml, `variables:`).
 .image-job:
   extends: .ruby-job
+  tags: [$RUNNER_MEDIUM]
   cache: []
   variables:
     # The daemon bin/ci docker up starts; see tools/ci/docker.sh.
@@ -82,7 +84,7 @@ image-build:
 container-validation:
   extends: .image-job
   stage: test
-  tags: [saas-linux-small-amd64]
+  tags: [$RUNNER_LIGHT_DOCKER]
   needs:
     - job: image-build
       artifacts: true

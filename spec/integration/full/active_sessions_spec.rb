@@ -57,12 +57,16 @@ RSpec.describe 'Active Sessions Management', type: :integration do
   # Core::Controllers::Authentication also answers POST /auth/login
   # (apps/web/core/routes.txt, the simple-mode sign-in) and writes
   # `authenticated` with neither account_id nor join key: a Rack session the
-  # gate would exempt from revocation forever. What keeps it off the /auth
-  # surface in full mode is mount order alone: Auth::Application at /auth is
-  # mounted ahead of Core::Application at /, so URLMap never hands /auth/*
-  # to core. Pin that at the mount table and on the wire, so a registry
-  # change cannot quietly hand full-mode logins to the controller that mints
-  # unrevocable sessions.
+  # gate would exempt from revocation forever. Three things keep it off the
+  # /auth surface in full mode: Auth::Application at /auth is mounted ahead of
+  # Core::Application at /, so URLMap hands canonical /auth/* paths to
+  # Rodauth; Onetime::Application::MountBoundaryGuard refuses a path whose
+  # normalized form selects /auth while the raw form selects /; and the core
+  # handler refuses in full mode on its own
+  # (spec/integration/full/core_auth_routes_full_mode_spec.rb). Pin the first
+  # two at the mount table and on the wire, so a registry change cannot
+  # quietly hand full-mode logins to the controller that mints unrevocable
+  # sessions.
   describe 'the /auth surface is Rodauth in full mode' do
     let(:test_email) { "auth-surface-#{SecureRandom.hex(8)}@example.com" }
 
@@ -79,6 +83,15 @@ RSpec.describe 'Active Sessions Management', type: :integration do
       expect(mappings['/']).to eq(Core::Application)
     end
 
+    # The guard is wired into Registry.generate_rack_url_map, the stack
+    # config.ru runs. Without it this request reaches Core::Application.
+    it 'answers 400 to a path that selects / raw and /auth once normalized', :aggregate_failures do
+      post_json '/auth%2flogin', { login: test_email, password: test_password }
+
+      expect(last_response.status).to eq(400)
+      expect(last_response.body).to eq('Bad Request')
+    end
+
     it 'mints a login session carrying account_id and the join key, the shape only login_session writes' do
       account = create_verified_account(db: test_db, email: test_email, password: test_password)
       login!(email: test_email)
@@ -90,6 +103,51 @@ RSpec.describe 'Active Sessions Management', type: :integration do
 
       row_key = test_db[:account_active_session_keys].where(account_id: account[:id]).get(:session_id)
       expect(row_key).to eq(blob['active_session_id_hmac'])
+    end
+
+    # Mount order guards only the canonical spelling. Rack::URLMap matches
+    # the mount prefix against the raw PATH_INFO, and the application it
+    # selects normalizes the path before routing (Rack::Protection::
+    # PathTraversal, then Otto's unescape). Each spelling below misses the
+    # /auth mount, falls to Core::Application at /, and normalizes there to
+    # /auth/login. The customer carries a Redis passphrase, the shape an
+    # account carried over from simple mode has, so the core sign-in would
+    # accept the password if it ran.
+    describe 'with a path that normalizes to /auth/login from outside the /auth mount' do
+      let(:customer) do
+        cust          = Onetime::Customer.new(email: test_email)
+        cust.update_passphrase(test_password)
+        cust.verified = 'true'
+        cust.save
+        cust
+      end
+
+      before do
+        create_verified_account(db: test_db, email: test_email, password: test_password)
+        customer
+        allow(Core::Logic::Authentication::AuthenticateSession).to receive(:new).and_call_original
+        clear_cookies
+      end
+
+      after do
+        customer.destroy!
+      rescue StandardError => ex
+        warn "[active_sessions spec] customer cleanup failed: #{ex.message}"
+      end
+
+      ['/auth%2flogin', '/auth%2Flogin', '/./auth/login', '/x/../auth/login', '/%2e%2e/auth/login'].each do |spelling|
+        it "does not reach the core sign-in for POST #{spelling}", :aggregate_failures do
+          post_json spelling, { login: test_email, password: test_password }
+
+          expect(Core::Logic::Authentication::AuthenticateSession).not_to have_received(:new)
+          expect(last_response.status).not_to eq(200), last_response.body[0, 300]
+          expect(last_response.body).not_to include('You have been logged in')
+
+          sid  = rack_mock_session.cookie_jar['onetime.session']
+          blob = sid ? session_blob(sid) : nil
+          expect(blob.to_h['authenticated']).not_to be(true)
+        end
+      end
     end
   end
 

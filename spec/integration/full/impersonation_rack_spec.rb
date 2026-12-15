@@ -78,6 +78,8 @@ RSpec.describe 'Colonel impersonation through the rack stack', type: :integratio
   let(:seed_session) do
     {
       'external_id' => colonel.extid,
+      # Full mode refuses a signed-in session without the Rodauth account id its login records.
+      'account_id' => 1,
       'role' => 'colonel',
       'authenticated' => true,
       # #4409: hand-seeded sessions need the surface marker the login hooks record.

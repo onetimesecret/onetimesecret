@@ -78,8 +78,10 @@ module Onetime
               return ack!
             end
 
-            # Atomic idempotency claim: only one worker can claim a message
-            unless claim_for_processing(envelope.message_id)
+            # Atomic idempotency claim: only one worker can claim a message.
+            # A redelivery whose earlier delivery was never settled takes over
+            # the processing lease: no other path runs this sweep again.
+            unless claim_processing_lease(envelope.message_id, redelivered: envelope.redelivered?)
               log_info "Skipping duplicate message: #{envelope.message_id}"
               return ack!
             end
@@ -111,14 +113,16 @@ module Onetime
                 untracked_deleted: result.untracked_deleted
             end
 
+            complete_processing_claim(envelope.message_id)
             ack!
           end
         rescue StandardError => ex
           # The operation is stateless and idempotent (already-deleted blobs
           # simply aren't found again), so replaying this message from the DLQ
-          # is safe. Releasing the claim is safe for exactly that reason — and
-          # required: without it the claim's 1h TTL turns an operator's
-          # immediate DLQ replay into a silent ack-no-op duplicate skip.
+          # is safe. Releasing the claim is safe for exactly that reason. The
+          # DLQ replay also releases it before it republishes; without either,
+          # the processing lease (PROCESSING_LEASE_TTL, ten minutes) would
+          # turn a replay inside that window into a silent duplicate skip.
           #
           # The error is logged first, and the release cannot raise, so a
           # datastore outage still ends in this log line and the reject. Only

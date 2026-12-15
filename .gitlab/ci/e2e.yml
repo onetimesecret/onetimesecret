@@ -26,10 +26,12 @@
 #   - visual: Valkey is the compose.test.yml service; the result is the job's
 #     status and its artifacts, with no comment on the merge request.
 
-# What the four jobs share. The image, the runner and the bundle cache are
-# those of the lane jobs (.ruby-job in ruby.yml).
+# What the four jobs share. The image and the bundle cache are those of the
+# lane jobs (.ruby-job in ruby.yml); the runner class is the medium one
+# (.gitlab-ci.yml, `variables:`).
 .browser-suite:
   extends: .ruby-job
+  tags: [$RUNNER_MEDIUM]
   stage: e2e
   needs:
     - job: frontend-build

@@ -7,6 +7,7 @@
 # Usage:
 #   bin/ots customers list                    # List grouped by custid domain
 #   bin/ots customers list --by-email         # List grouped by email domain
+#   bin/ots customers list --suspended        # List suspended accounts
 #
 # Customer enumeration is delegated to the shared Auth::Operations::Customers::List
 # op (single implementation, shared with the colonel API); this command owns only
@@ -24,7 +25,19 @@ module Onetime
         default: false,
         desc: 'Group by email domain instead of custid'
 
-      def call(by_email: false, **)
+      option :suspended,
+        type: :boolean,
+        default: false,
+        desc: 'List the suspended accounts (extid, suspension time, email) instead'
+
+      def call(by_email: false, suspended: false, **)
+        # --suspended lists accounts, not domains, so --by-email has nothing
+        # to group. Refuse the pair rather than ignore one of them.
+        if suspended && by_email
+          puts 'Error: --suspended cannot be combined with --by-email'
+          exit 1
+        end
+
         boot_application!
 
         puts format('%d customers', Onetime::Customer.instances.size)
@@ -33,6 +46,8 @@ module Onetime
         # because this is an off-request operational CLI grouping view (not a
         # request handler). The grouping below is order-independent.
         all_customers = Auth::Operations::Customers::List.new(per_page: :all).call.customers
+
+        return list_suspended(all_customers) if suspended
 
         # Choose the field to group by
         field = by_email ? :email : :custid
@@ -49,6 +64,21 @@ module Onetime
         # Sort the grouped customers by domain
         grouped_customers.sort_by { |_, customers| customers.size }.each do |domain, customers|
           puts "#{domain} #{customers.size}"
+        end
+      end
+
+      private
+
+      # One line per suspended account, oldest suspension first. The extid is
+      # what `bin/ots customers suspend` takes, and suspending an account that
+      # is already suspended reruns its OAuth grant revocation.
+      def list_suspended(customers)
+        suspended = customers.compact.select(&:suspended?).sort_by { |cust| cust.suspended_at.to_i }
+
+        puts format('%d suspended', suspended.size)
+        suspended.each do |cust|
+          at = cust.suspended_at.to_i.positive? ? Time.at(cust.suspended_at.to_i).utc.iso8601 : '-'
+          puts format('%s  %s  %s', cust.extid, at, cust.obscure_email)
         end
       end
     end
