@@ -59,19 +59,23 @@ const addressRecordHeading = computed(() => {
 // customer is not steered to change DNS that may be correct.
 const notice = ref<DomainVerifyNotice | null>(null);
 
-// When the stored check the notice came from. The parent keeps reading the
-// domain in the background, and Caddy or the scheduled checks can verify it
-// after a manual check failed. A newer stored check that shows the domain
-// verified supersedes the notice, so it is cleared rather than left telling
-// the customer to change DNS that now works.
+// When the stored check the notice came from, and whether it left the domain
+// unverified. The parent keeps reading the domain in the background, and
+// Caddy or the scheduled checks can verify it after a manual check failed. A
+// newer stored check that shows the domain verified supersedes such a notice,
+// so it is cleared rather than left telling the customer to change DNS that
+// now works. A check that left the domain verified is not superseded that
+// way: an operator override keeps `verified` true while the TXT record is
+// still missing, so a later verified read says nothing new about the record.
 const checkedAt = (domain: CustomDomain | null | undefined): number =>
   domain?.vhost?.last_monitored_unix?.getTime?.() ?? domain?.updated?.getTime?.() ?? 0;
 let noticeCheckedAt = 0;
+let noticeLeftUnverified = false;
 
 watch(
   () => props.domain,
   (domain) => {
-    if (!notice.value || !domain?.verified) return;
+    if (!notice.value || !noticeLeftUnverified || !domain?.verified) return;
     if (checkedAt(domain) > noticeCheckedAt) notice.value = null;
   }
 );
@@ -93,6 +97,7 @@ const verify = async () => {
     if (result) {
       notice.value = domainVerifyNotice(result.details, result.record);
       noticeCheckedAt = checkedAt(result.record);
+      noticeLeftUnverified = result.record?.verified !== true;
       emit('domainVerify', result);
 
       buttonDisabledDelay.value = true;

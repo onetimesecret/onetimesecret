@@ -112,6 +112,8 @@
 
   // Caddy and the scheduled domain checks update stored status independently
   // of this page. Read it while the page is visible and setup is still pending.
+  // A TLS check that could not tell keeps the last known certificate fields
+  // (ssl_inconclusive), so that status still counts as pending.
   const firstCheckComplete = ref(false);
   const visibility = useDocumentVisibility();
   const { isActive, isStale } = useDomainStatus(domain);
@@ -123,7 +125,8 @@
   const shouldPollStatus = computed(() =>
     firstCheckComplete.value && visibility.value === 'visible' && !!domain.value &&
     checksOwnership.value && !usesApproximatedProxy.value &&
-    (!isActive.value || isStale.value || domain.value.vhost?.has_ssl !== true)
+    (!isActive.value || isStale.value || domain.value.vhost?.has_ssl !== true ||
+      domain.value.vhost?.ssl_inconclusive === true)
   );
   // A background read that sees ownership change (the scheduler verified the
   // domain, or a later check demoted it) changes whether the domain is served.

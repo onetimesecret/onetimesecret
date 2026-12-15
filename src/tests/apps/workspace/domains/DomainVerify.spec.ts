@@ -374,6 +374,27 @@ describe('DomainVerify', () => {
       wrapper.unmount();
     });
 
+    it('keeps reading while the latest TLS check could not tell', async () => {
+      // An inconclusive probe keeps the last known ACTIVE_SSL and has_ssl.
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      mockDomain.value = createMockDomain({
+        verified: true,
+        vhost: {
+          last_monitored_unix: 1704067200,
+          status: 'ACTIVE_SSL',
+          has_ssl: true,
+          ssl_inconclusive: true,
+        },
+      });
+      const wrapper = await mountComponent();
+
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(mockRefresh).toHaveBeenCalledTimes(1);
+      expect(mockVerifyDomain).not.toHaveBeenCalled();
+      wrapper.unmount();
+    });
+
     it('refreshes the link-domain picker when a background read sees ownership verified', async () => {
       vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
       const wrapper = await mountComponent();

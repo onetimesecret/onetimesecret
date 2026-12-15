@@ -398,6 +398,28 @@ describe('VerifyDomainDetails', () => {
 
       expect(wrapper.find(outcomeAlert).text()).toBe('web.domains.verify_outcome.record_not_found');
     });
+
+    it('keeps the alert when a later check leaves an operator override in place', async () => {
+      // The override keeps the domain verified while the TXT record is missing,
+      // so a newer verified read does not mean the record was found.
+      mockVerifyDomain.mockResolvedValueOnce({
+        record: createDomain({ verified: true, vhost: { last_monitored_unix: manualCheck } }),
+        details: { dns_outcome: 'override_held', dns_indeterminate: false },
+      });
+      const wrapper = mountComponent();
+      await wrapper.find('[data-testid="verify-domain-details-button"]').trigger('click');
+      await flushPromises();
+
+      await wrapper.setProps({
+        domain: createDomain({
+          verified: true,
+          resolving: true,
+          vhost: { last_monitored_unix: laterCheck, status: 'PENDING_SSL' },
+        }),
+      } as never);
+
+      expect(wrapper.find(outcomeAlert).text()).toBe('web.domains.verify_outcome.record_not_found');
+    });
   });
 
   describe('accessibility', () => {
