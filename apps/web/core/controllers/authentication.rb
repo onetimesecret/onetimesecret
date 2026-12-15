@@ -17,6 +17,9 @@ module Core
       include Onetime::LoggerMethods
 
       def authenticate # rubocop:disable Metrics/AbcSize
+        # Simple mode only: in full mode Rodauth serves sign-in (Base#refuse_in_full_auth_mode!).
+        refuse_in_full_auth_mode!
+
         unless signin_enabled?
           raise OT::Redirect.new('/')
         end

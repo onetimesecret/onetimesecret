@@ -3,9 +3,8 @@
 # frozen_string_literal: true
 
 # Full mode: the per-source cap on failed sign-ins
-# (Onetime::Security::LoginSourceRateLimiter, register finding
-# OTS-AUTH-login-no-per-source-throttle). Rodauth's lockout feature bounds
-# guesses per account; this pins that one source failing against many
+# (Onetime::Security::LoginSourceRateLimiter). Rodauth's lockout feature
+# bounds guesses per account; this pins that one source failing against many
 # different logins is refused with 429 once it reaches the cap, before the
 # login is looked up, and that a private source is never throttled.
 #

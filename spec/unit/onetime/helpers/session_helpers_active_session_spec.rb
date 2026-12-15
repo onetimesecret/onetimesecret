@@ -48,11 +48,14 @@ RSpec.describe Onetime::Helpers::SessionHelpers do
   # so it survives the surface-bound-session gate that also runs inside
   # authenticated?. Tests focused on other predicates supply a matching
   # canonical request env; see session_helpers_surface_spec.rb for the
-  # surface-mismatch coverage.
+  # surface-mismatch coverage. The Rodauth account_id is there because full
+  # mode refuses a session without one (CustomerSessionEvaluator) and simple
+  # mode ignores it, so the examples hold in either mode.
   let(:session) do
     {
       'authenticated'                     => true,
       'external_id'                       => 'ur_abc',
+      'account_id'                        => 1,
       Onetime::Session::Surface::KEY        => { 'kind' => 'canonical' },
     }
   end
@@ -131,6 +134,7 @@ RSpec.describe Onetime::Helpers::SessionHelpers do
     session.merge!(
       'authenticated' => true,
       'external_id' => 'ur_next',
+      'account_id' => 2,
       Onetime::Session::Surface::KEY => { 'kind' => 'canonical' },
     )
 

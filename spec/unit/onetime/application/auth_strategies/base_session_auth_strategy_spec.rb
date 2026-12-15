@@ -50,11 +50,15 @@ RSpec.describe Onetime::Application::AuthStrategies::BaseSessionAuthStrategy do
   # A session established on the canonical surface, marker matching the env
   # below (#4409). Surface-specific coverage is in the last context of this
   # file; here the marker is set so the surface check passes and the tests
-  # focused on other predicates reach them.
+  # focused on other predicates reach them. The Rodauth account_id is set for
+  # the same reason: full mode refuses a session without one
+  # (CustomerSessionEvaluator), simple mode ignores it, so every example here
+  # holds in either mode.
   let(:session) do
     {
       'authenticated'              => true,
       'external_id'                => 'ur_abc',
+      'account_id'                 => 1,
       Onetime::Session::Surface::KEY => { 'kind' => 'canonical' },
     }
   end
@@ -285,6 +289,7 @@ RSpec.describe Onetime::Application::AuthStrategies::BaseSessionAuthStrategy do
       {
         'authenticated'              => true,
         'external_id'                => 'ur_abc',
+        'account_id'                 => 1,
         Onetime::Session::Surface::KEY => stored_surface,
       }
     end
@@ -347,7 +352,7 @@ RSpec.describe Onetime::Application::AuthStrategies::BaseSessionAuthStrategy do
     end
 
     context 'legacy session with no marker on canonical' do
-      let(:session) { { 'authenticated' => true, 'external_id' => 'ur_abc' } }
+      let(:session) { { 'authenticated' => true, 'external_id' => 'ur_abc', 'account_id' => 1 } }
       let(:env) do
         {
           'rack.session'            => session,

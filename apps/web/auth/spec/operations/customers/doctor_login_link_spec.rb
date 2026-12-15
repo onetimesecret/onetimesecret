@@ -229,8 +229,7 @@ RSpec.describe Auth::Operations::Customers::Doctor do
     end
 
     # An invite signup stamped before v0.27, when 'invite_token' still
-    # counted as mailbox proof (OTS-AUTHZ-invite-token-holder-mints-verified-
-    # account). The row is stale; the Customer is right.
+    # counted as mailbox proof. The row is stale; the Customer is right.
     it 'reports a pre-v0.27 invite signup row with proof as low, with no re-stamp' do
       allow(customer).to receive_messages(
         account_verified?: true, verified_by: 'invite_token', mailbox_verified?: false,
