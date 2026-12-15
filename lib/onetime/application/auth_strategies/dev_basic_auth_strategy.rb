@@ -100,7 +100,7 @@ module Onetime
           # rejected, so anonymous fallthrough must be refused downstream.
           unless valid_dev_credentials?(username, apikey)
             return credentialed_failure(
-              '[DEV_PREFIX_REQUIRED] Development credentials must use dev_ prefix', env, code: :api_key_invalid,
+              '[DEV_PREFIX_REQUIRED] Development credentials must use dev_ prefix', env, code: :api_key_invalid
             )
           end
 
@@ -118,6 +118,14 @@ module Onetime
           # rejected credentials must fail closed, never proceed anonymous.
           unless cust && valid_credentials
             return credentialed_failure('[CREDENTIALS_INVALID] Invalid credentials', env, code: :api_key_invalid)
+          end
+
+          # Suspended accounts are refused here as in BasicAuthStrategy: after
+          # the credentials verify, so only a credential holder sees the
+          # outcome, and as a credentialed failure so noauth-capable chains
+          # fail closed.
+          if cust.suspended?
+            return credentialed_failure('[ACCOUNT_SUSPENDED] Account suspended', env, code: :suspended_credentials)
           end
 
           OT.ld "[dev_basic_auth] Authenticated dev user '#{cust.custid}'"

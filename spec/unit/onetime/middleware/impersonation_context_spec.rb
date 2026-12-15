@@ -194,6 +194,25 @@ RSpec.describe Onetime::Middleware::ImpersonationContext do
       expect(middleware.call(env_for('GET', '', '/%63olonel/customers')).first).to eq(403)
     end
 
+    # This middleware runs before Rack::Protection::PathTraversal and
+    # Rack::UTF8Sanitizer, which resolve dot segments and drop NUL bytes
+    # before the router sees the path.
+    it 'denies dot-segment and NUL spellings of blocked paths', :aggregate_failures do
+      expect(middleware.call(env_for('GET', '/api/v3', '/secret/./abc123')).first).to eq(403)
+      expect(middleware.call(env_for('GET', '', '/billing/x/../portal')).first).to eq(403)
+      expect(middleware.call(env_for('GET', '', '/co%00lonel/customers')).first).to eq(403)
+    end
+
+    # The router drops a trailing slash, so `/plans/` is the plans page, not
+    # its checkout subtree, and the stop endpoint answers with one.
+    it 'treats a trailing slash as the router does', :aggregate_failures do
+      expect(middleware.call(env_for('GET', '', '/plans/')).first).to eq(200)
+      expect(middleware.call(env_for('GET', '', '/billing/plans/')).first).to eq(200)
+      expect(middleware.call(env_for('POST', '/api/account', '/impersonation/stop/')).first).to eq(200)
+      expect(middleware.call(env_for('GET', '', '/plans/pro/')).first).to eq(403)
+      expect(middleware.call(env_for('GET', '/api/v3', '/secret/abc123/')).first).to eq(403)
+    end
+
     it 'does not deny paths that merely start with the same letters' do
       expect(middleware.call(env_for('GET', '', '/colonelize')).first).to eq(200)
       expect(middleware.call(env_for('GET', '/api/v2', '/authors')).first).to eq(200)
@@ -342,7 +361,7 @@ RSpec.describe Onetime::Middleware::ImpersonationContext do
     before { allow(Familia).to receive(:now).and_return(now + Onetime::Session::Impersonation::TTL + 1) }
 
     it 'ends the impersonation, audits it, and lets the request through unguarded' do
-      env    = env_for('POST', '/api/v3', '/secret/conceal')
+      env     = env_for('POST', '/api/v3', '/secret/conceal')
       status, = middleware.call(env)
 
       expect(status).to eq(200)
