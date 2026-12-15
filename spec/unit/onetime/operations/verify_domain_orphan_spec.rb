@@ -372,6 +372,36 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
       other&.destroy!
     end
 
+    it 'does not save a virtual host read while cleanup is about to delete it', :aggregate_failures do
+      other       = Onetime::Organization.new(display_name: "Verify next owner #{suffix}").tap(&:save)
+      rec         = owned('reregistered-reading-old-vhost')
+      stale       = reload(rec.identifier)
+      replacement = nil
+      nested      = nil
+      change_during_vhost_request { reload(rec.identifier).destroy! }
+      allow(strategy).to receive(:check_status) do
+        if replacement
+          { ready: true, has_ssl: true, is_resolving: true, data: { 'status' => 'ACTIVE_SSL' } }
+        else
+          { ready: false, message: 'Error: Could not find Virtual Host: example' }
+        end
+      end
+      allow(strategy).to receive(:delete_vhost) do
+        replacement = model.create!(rec.display_domain, other.objid)
+        nested      = described_class.new(domain: reload(replacement.identifier), strategy: strategy, persist: true).call
+        { deleted: true, message: 'Deleted vhost' }
+      end
+
+      described_class.new(domain: stale, strategy: strategy, persist: true).call
+
+      expect(strategy).to have_received(:delete_vhost).once
+      expect(reload(replacement.identifier).vhost).to be_nil
+      expect(nested.ssl_ready).to be_nil
+    ensure
+      replacement&.destroy!
+      other&.destroy!
+    end
+
     def drop_name_lock(name)
       model.dbclient.del(model.vhost_lock(name).dbkey)
     end

@@ -103,6 +103,10 @@ RSpec.describe Onetime::Chores::RemoveOrphanedApproximatedVhosts do
   let(:old_timestamp) { 1_700_000_000 }
   let(:saved_fields) { [] }
   let(:domain) { build_domain(display_domain, vhost) }
+  let(:name_lock) do
+    double('Familia::Lock', acquire: 'name-token', release: true,
+      dbkey: 'domain-vhost-lock', dbclient: double('Redis', eval: 1))
+  end
 
   # --- logging -----------------------------------------------------------------
   let(:log_lines) { [] }
@@ -171,6 +175,7 @@ RSpec.describe Onetime::Chores::RemoveOrphanedApproximatedVhosts do
         true
       end
       allow(record).to receive(:save).and_return(true)
+      allow(record).to receive(:still_stored_for_org?).and_return(true)
     end
   end
 
@@ -209,6 +214,7 @@ RSpec.describe Onetime::Chores::RemoveOrphanedApproximatedVhosts do
     allow(resolver).to receive(:lookup) { |host| dns_answers.fetch(host) { snapshot([]) } }
     allow(client).to receive(:get_vhost_by_incoming_address) { |*_args| result_or_raise(get_result) }
     allow(client).to receive(:delete_vhost) { |*_args| result_or_raise(delete_result) }
+    allow(Onetime::CustomDomain).to receive(:vhost_lock).and_return(name_lock)
   end
 
   # ------------------------------------------------------------------------
@@ -369,6 +375,24 @@ RSpec.describe Onetime::Chores::RemoveOrphanedApproximatedVhosts do
     end
 
     include_examples 'local vhost state cleared'
+  end
+
+  describe 'name-scoped cleanup' do
+    it 'skips provider deletion while another operation has the name lock' do
+      allow(name_lock).to receive(:acquire).and_return(false)
+
+      expect(chore.call(domain)).to be_nil
+      expect(client).not_to have_received(:delete_vhost)
+      expect(domain).not_to have_received(:save_fields)
+    end
+
+    it 'skips provider deletion if the stored record moved before cleanup' do
+      allow(domain).to receive(:still_stored_for_org?).and_return(false)
+
+      expect(chore.call(domain)).to be_nil
+      expect(client).not_to have_received(:delete_vhost)
+      expect(domain).not_to have_received(:save_fields)
+    end
   end
 
   # ------------------------------------------------------------------------

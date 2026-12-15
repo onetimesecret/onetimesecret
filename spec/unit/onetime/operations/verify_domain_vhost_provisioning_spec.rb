@@ -104,12 +104,15 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and the virtual host', :datas
     allow(strategy).to receive(:validate_ownership)
       .and_return({ validated: true, message: 'TXT check', data: [{ 'match' => true }] })
     allow(strategy).to receive(:check_status).and_return(not_found)
+    before = Onetime::CustomDomain.dbclient.hgetall(rec.dbkey)
 
     result = described_class.new(domain: rec, strategy: strategy, persist: true).call
     stored = reload(rec)
 
     expect(strategy).not_to have_received(:request_certificate)
-    expect(strategy).to have_received(:check_status).once
+    expect(strategy).not_to have_received(:check_status)
+    expect(result.persisted).to be(false)
+    expect(Onetime::CustomDomain.dbclient.hgetall(rec.dbkey)).to eq(before)
     expect([result.ssl_ready, result.is_resolving, stored.vhost, stored.vhost_fetch_failed_at])
       .to eq([nil, nil, nil, nil])
   ensure

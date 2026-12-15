@@ -2,6 +2,8 @@
 #
 # frozen_string_literal: true
 
+require 'onetime/operations/sender_identity_lease'
+
 # Housekeeping chore: Delete Approximated virtual hosts that were orphaned
 # when the validation strategy moved off `approximated`, for the whole system
 # or for one domain (CustomDomain#validation_strategy, ADR-015), and clear
@@ -484,6 +486,20 @@ module Onetime
       end
 
       def cleanup_vhost(domain, name, evidence, apply:)
+        return cleanup_vhost_after_lock(domain, name, evidence, apply: false) unless apply
+
+        lock  = Onetime::CustomDomain.vhost_lock(name)
+        lease = Onetime::Operations::SenderIdentityLease.new(lock, label: 'Domain vhost')
+        return skip(domain, 'another change to this hostname is in progress') unless lease.acquire
+
+        lease.protect do |guard|
+          return skip(domain, 'stored domain moved or was removed') unless domain.still_stored_for_org?
+
+          cleanup_vhost_after_lock(domain, name, evidence, apply: true, lease: guard)
+        end
+      end
+
+      def cleanup_vhost_after_lock(domain, name, evidence, apply:, lease: nil)
         live    = fetch_live_vhost(name)
         verdict = live == :gone ? :gone : classify_live_vhost(live, ignore_resolving: evidence == :taken_over)
         status  = live.is_a?(Hash) ? live['status'] : nil
@@ -511,7 +527,9 @@ module Onetime
           return
         end
 
+        lease&.check!
         delete_remote(name) if verdict == :idle
+        lease&.check!
         clear_local_state(domain)
 
         logger.info 'Removed orphaned Approximated vhost',

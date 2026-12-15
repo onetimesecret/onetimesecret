@@ -30,7 +30,7 @@ module Onetime
     #     each domain, its own override or the install's)
     #
     # Existing verification flow spans ownership, provider, and persistence.
-    # rubocop:disable Metrics/ClassLength
+    # rubocop:disable-next Metrics/ClassLength
     class VerifyDomain
       include Onetime::LoggerMethods
 
@@ -238,17 +238,14 @@ module Onetime
 
         # Check SSL/resolution status. A missing virtual host is created only
         # in a persistent run once ownership is verified (see #check_status).
-        status_result = check_status(domain, provision: @persist && ownership_verified_after?(domain, dns_result, window))
+        provision                = @persist && ownership_verified_after?(domain, dns_result, window)
+        status_result, persisted = if @persist
+                                     status_and_persistence_under_name_lease(domain, dns_result, window, provision: provision)
+                                   else
+                                     [check_status(domain, provision: false), false]
+                                   end
 
-        # Persist changes if enabled
-        # Always persist when @persist is true - the validation results determine
-        # WHAT we persist (verified/unverified), not WHETHER we persist
-        persisted = false
-        if @persist
-          persisted = persist_changes(domain, dns_result, status_result, window)
-        end
-
-        current_state = domain.verification_state
+        current_state            = domain.verification_state
 
         # Auto-fetch the domain's favicon on the transition INTO :verified. Fires
         # only when the domain first reaches :verified — not on every re-verify of
@@ -433,6 +430,28 @@ module Onetime
         end
       end
 
+      # A provider status read can describe a host that another verification
+      # is about to delete. Keep the read and the save under the same name
+      # lease as provisioning and cleanup. A busy lease skips the full save:
+      # that copy could carry a vhost blob the lease owner is clearing.
+      def status_and_persistence_under_name_lease(domain, dns_result, window, provision:)
+        lock  = Onetime::CustomDomain.vhost_lock(domain.display_domain)
+        lease = SenderIdentityLease.new(lock, label: 'Domain vhost')
+        unless lease.acquire
+          status = vhost_absent_result('Virtual host provisioning already in progress')
+          return [status, false]
+        end
+
+        lease.protect do |guard|
+          status = check_status(domain, provision: provision, lease: guard)
+          guard.check!
+          [status, persist_changes(domain, dns_result, status, window)]
+        end
+      rescue SenderIdentityLease::Lost => ex
+        logger.error 'Domain vhost verification lock lost', domain: domain.display_domain, error: ex.message
+        raise
+      end
+
       # Check SSL and resolution status
       #
       # The virtual host at the certificate provider is created here, not
@@ -444,7 +463,7 @@ module Onetime
       # @param domain [Onetime::CustomDomain]
       # @param provision [Boolean] whether a missing virtual host may be created
       # @return [Hash] { ready: Boolean, has_ssl: Boolean/nil, is_resolving: Boolean/nil, ... }
-      def check_status(domain, provision:)
+      def check_status(domain, provision:, lease: nil)
         result = strategy.check_status(domain)
 
         if vhost_not_found?(result)
@@ -458,11 +477,7 @@ module Onetime
 
           logger.info 'Vhost not found, attempting to create',
             domain: domain.display_domain
-          # Another verification of this name is creating it and stores it
-          # itself. Asking the provider again would get the same 404.
-          if ensure_vhost_exists(domain) == :busy
-            return vhost_absent_result('Virtual host provisioning already in progress')
-          end
+          ensure_vhost_exists(domain, lease: lease)
 
           result = strategy.check_status(domain)
         end
@@ -473,6 +488,8 @@ module Onetime
           is_resolving: result[:is_resolving]
 
         result
+      rescue SenderIdentityLease::Lost
+        raise
       rescue StandardError => ex
         logger.error 'Status check error',
           domain: domain.display_domain,
@@ -512,48 +529,21 @@ module Onetime
       # organization, and persist_changes would then find it stored for that
       # organization.
       #
-      # A removal that finishes during the provider call leaves the virtual
-      # host it created with no record, so it is deleted again
-      # (discard_orphaned_vhost). So is one that finishes after the last
-      # read: CustomDomain::IdentityGuard refuses the save. This narrows the
-      # window for a virtual host nothing deletes; it does not close it. A
-      # verification that runs entirely between Teardown's vhost deletion
-      # and its destroy! (the sender cleanup runs in between) sees the record
-      # stored throughout and keeps the virtual host it created. A move
-      # after the last read is refused by the guard the same way; the record
-      # still exists, so its virtual host is kept. A name registered again
-      # after the provider call is checked before cleanup, and verification
-      # of that registration cannot create a virtual host while this one
-      # has the name lock. It can still read the one created here: a
-      # registration made after the check and verified before the delete
-      # reaches the provider stores a virtual host that is then deleted, and
-      # has none until its next verification.
+      # Teardown and Transfer now use this name lease too. Direct destroy!
+      # calls can still remove the record during a provider call, so the
+      # post-call checks and orphan cleanup remain necessary. A replacement
+      # verification cannot read or store this host until cleanup finishes.
       #
-      # Another verification that has the name lock is creating the
-      # virtual host: :busy, and check_status answers without one.
+      # A verification that cannot take the name lock never reads the
+      # provider's status; it answers without a virtual host.
       #
       # The virtual host is deleted with the strategy that created it. The
       # one #strategy answers can change in between: the copy reads its
       # override again before the save (current_strategy!).
       #
       # @param domain [Onetime::CustomDomain]
-      # @return [Symbol, nil, false] :busy when another verification has
-      #   the name lock
-      def ensure_vhost_exists(domain)
-        vhost_strategy = strategy
-        lock           = Onetime::CustomDomain.vhost_lock(domain.display_domain)
-        lease          = SenderIdentityLease.new(lock, label: 'Domain vhost')
-        unless lease.acquire
-          logger.info 'Domain vhost verification already in progress', domain: domain.display_domain
-          return :busy
-        end
-
-        lease.protect do |guard|
-          ensure_vhost_exists_under_lease(domain, vhost_strategy, guard)
-        end
-      rescue SenderIdentityLease::Lost => ex
-        logger.error 'Domain vhost verification lock lost', domain: domain.display_domain, error: ex.message
-        false
+      def ensure_vhost_exists(domain, lease:)
+        ensure_vhost_exists_under_lease(domain, strategy, lease)
       end
 
       # Keep the provider call, ownership check, and any cleanup under one
@@ -778,6 +768,5 @@ module Onetime
         @logger ||= Onetime.get_logger('Operations')
       end
     end
-    # rubocop:enable Metrics/ClassLength
   end
 end
