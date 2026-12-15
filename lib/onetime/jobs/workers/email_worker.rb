@@ -175,7 +175,7 @@ module Onetime
 
             log_debug "Processing email: #{data[:template]} (metadata: #{envelope.summary})"
 
-            result                = Onetime::Mail::Delivery::Mailkube.with_idempotent_delivery do
+            result                = Onetime::Mail::Delivery::Mailkube.with_idempotent_delivery(invocation.message_id) do
               with_retry(
                 max_retries: 3,
                 base_delay: 2.0,
@@ -601,7 +601,11 @@ module Onetime
         # raised, which is not proof the provider did not accept the message:
         # a read timeout after the provider accepted it, or an error raised
         # inside Delivery::Base#deliver after the send, lands here too. The
-        # message goes to the DLQ, and a replay sends the email a second time.
+        # message goes to the DLQ, and a replay can send the email a second
+        # time. With Mailkube, a replay that renders the same payload sends
+        # the same Idempotency-Key and gets the first result back; one that
+        # renders differently gets a new key and is sent again (see
+        # Delivery::Mailkube.with_idempotent_delivery).
         #
         # @return [Boolean] true when this invocation has no claim any more
         #   (released now, or never taken); false when the datastore failed
