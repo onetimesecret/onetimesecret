@@ -27,8 +27,8 @@ module Onetime
     #   refuses an identity change made inside its block.
     # - Partial writes (save_fields, multi_field_update,
     #   multi_field_fast_write, the fast writers such as display_domain!) are
-    #   refused when they name an identity field, and refused for a copy of a
-    #   removed record (see below). Others pass through.
+    #   refused when they name an identity field or org_id, and refused for a
+    #   copy of a removed or moved record (see below). Others pass through.
     #
     # Stored values are read with HMGET and compared with the in-memory
     # values. Dirty tracking cannot be used: new and the loaders set fields
@@ -61,17 +61,31 @@ module Onetime
     # named fields and lists the record in instances again whether or not
     # its key exists, which would leave a hash of those fields alone
     # (FetchDomainFavicon's outcome, SetValidationStrategy, the fast
-    # writers VerifyDomain uses). This check reads the key before the
-    # write (exists?: EXISTS, then HLEN), not under WATCH: a removal
-    # between the read and the write is not caught.
+    # writers VerifyDomain uses). This check reads the record before the
+    # write (HMGET, then exists? when the name is missing), not under
+    # WATCH: a removal between the read and the write is not caught.
     #
-    # Both refusals raise Onetime::RecordNotFound, so a request that loaded
-    # the record before the removal answers 404.
+    # A copy of a record that moved to another organization since it was
+    # read is refused the same way. The copy keeps the org_id it was loaded
+    # with, or last wrote itself; every write compares it with the stored
+    # org_id, in the read the write makes anyway (the HMGET of the identity
+    # fields, or of the partial-write check). A full write would put the
+    # old organization back (Domains::Transfer moved the record meanwhile),
+    # and a partial write would change, on the old organization's behalf, a
+    # record that now belongs to another. Domains::Transfer itself writes
+    # from a copy whose stored org_id is still the one it loaded. org_id is
+    # written only by full writes and atomic_write, which record the value
+    # they wrote; a partial write that names it is refused.
+    #
+    # Every refusal raises Onetime::RecordNotFound, so a request that loaded
+    # the record before the removal or the move answers 404.
     #
     # Raw hash commands (hset, hmset, remove_field) are not guarded: they are
     # the plumbing the writers above use inside their own transactions.
     # Writes to the related keys (brand, logo, icon) are not guarded either:
-    # a copy of a removed record can still create those keys again.
+    # a copy of a removed or moved record can still write those keys. A
+    # caller that writes them saves the record first, so the guard refuses
+    # before them (UpdateDomainBrand, RemoveDomainImage).
     #
     # Prepended so the fast writers Familia generates for each field can be
     # wrapped, and so the guard runs before CustomDomain#save's own checks.
@@ -79,12 +93,15 @@ module Onetime
       # The fields derived from, or equal to, the domain name.
       IDENTITY_FIELDS = [:display_domain, :base_domain, :subdomain, :trd, :tld, :sld].freeze
 
+      # Fields a partial write may not name.
+      FULL_WRITE_ONLY_FIELDS = (IDENTITY_FIELDS + [:org_id]).freeze
+
       # Every loader (find_by_identifier, load_multi, load_multi_by_keys and
       # their aliases) builds its instances here. The instance is marked as
-      # a copy of a stored record.
+      # a copy of a stored record, with the org_id it was loaded with.
       module ClassMethods
         def instantiate_from_hash(...)
-          super.tap { |instance| instance.send(:mark_stored!) }
+          super.tap { |instance| instance.send(:mark_synced!) }
         end
       end
 
@@ -95,15 +112,15 @@ module Onetime
 
       # Wraps the fast writer of every field defined so far (all of
       # CustomDomain's fields are defined before the prepend) except the
-      # identity fields, which have their own wrappers below. A fast writer
-      # given no value is a read (HGET) and passes through.
+      # identity fields and org_id, which have their own wrappers below. A
+      # fast writer given no value is a read (HGET) and passes through.
       def self.guard_fast_writers(base)
         base.field_types.each_value do |field_type|
           name = field_type.fast_method_name
-          next if name.nil? || IDENTITY_FIELDS.include?(field_type.name)
+          next if name.nil? || FULL_WRITE_ONLY_FIELDS.include?(field_type.name)
 
           define_method(name) do |*args|
-            refuse_partial_write_of_removed_record! unless fast_writer_read?(args)
+            refuse_partial_write_of_stale_copy! unless fast_writer_read?(args)
             super(*args)
           end
         end
@@ -118,7 +135,7 @@ module Onetime
       def refresh!(...)
         result      = super
         read_fields = result.is_a?(Array) ? result.any? : exists?
-        mark_stored! if read_fields
+        mark_synced! if read_fields
         result
       end
 
@@ -148,33 +165,37 @@ module Onetime
             'A custom domain is created with create! or save, not atomic_write'
         end
 
-        super do
-          result = yield
+        refuse_moved_copy!(stored[:org_id], 'atomic_write')
+
+        result = super do
+          block_result = yield
           # Inside the MULTI: compares with the values read above, no reads here.
           refuse_identity_change!(stored)
-          result
+          block_result
         end
+        mark_synced! if write_landed?(result)
+        result
       end
 
       def save_fields(*names, **)
         refuse_identity_partial_write!(names)
-        refuse_partial_write_of_removed_record!
+        refuse_partial_write_of_stale_copy!
         super
       end
 
       def multi_field_update(**fields)
         refuse_identity_partial_write!(fields.keys - [:update_expiration])
-        refuse_partial_write_of_removed_record!
+        refuse_partial_write_of_stale_copy!
         super
       end
 
       def multi_field_fast_write(**fields)
         refuse_identity_partial_write!(fields.keys - [:update_expiration])
-        refuse_partial_write_of_removed_record!
+        refuse_partial_write_of_stale_copy!
         super
       end
 
-      IDENTITY_FIELDS.each do |name|
+      FULL_WRITE_ONLY_FIELDS.each do |name|
         # With no value the fast writer is a read (HGET); only a write is refused.
         define_method(:"#{name}!") do |*args|
           refuse_identity_partial_write!([name]) unless fast_writer_read?(args)
@@ -215,6 +236,9 @@ module Onetime
                 return guard_new_record_full_write(&)
               end
 
+              # Compared before mark_stored! and before the write: this copy's
+              # org_id in memory may be the new one (Domains::Transfer).
+              refuse_moved_copy!(stored[:org_id], 'a full write')
               mark_stored!
 
               # Familia retries create-only saves internally, without re-reading
@@ -228,7 +252,10 @@ module Onetime
               # the connection back into the pool.
               conn.unwatch
             end
-            return result if write_landed?(result)
+            if write_landed?(result)
+              mark_synced!
+              return result
+            end
             # The EXEC was discarded: the key changed after the WATCH. Read
             # again; a destroyed record is refused above, a changed one is
             # written again.
@@ -261,7 +288,7 @@ module Onetime
           raise
         end
         if write_landed?(result)
-          mark_stored!
+          mark_synced!
         elsif created
           release_claim_unless_stored(ascii_name)
         end
@@ -283,6 +310,16 @@ module Onetime
         @identity_guard_stored = true
       end
 
+      # Marks this copy as one of a stored record whose stored org_id is the
+      # one in memory now: just loaded (instantiate_from_hash, refresh!) or
+      # just written by this copy (a full write or atomic_write that went
+      # through). A copy never marked this way has no org_id to compare and
+      # skips the moved-record check.
+      def mark_synced!
+        mark_stored!
+        @identity_guard_org_id = org_id
+      end
+
       # Releases a claim this write took, unless the record was stored after
       # all: a save can raise after its EXEC landed (the objid/extid lookup
       # writes run after it), and a failed MultiResult may still have
@@ -296,13 +333,13 @@ module Onetime
         OT.le "[CustomDomain] Kept the ASCII claim for #{extid}: #{ex.class}: #{ex.message}"
       end
 
-      # @return [Hash{Symbol => String, nil}, nil] raw stored identity values,
-      #   or nil when the record is not stored
+      # @return [Hash{Symbol => String, nil}, nil] raw stored identity values
+      #   and org_id, or nil when the record is not stored
       def stored_identity
-        raw = dbclient.hmget(dbkey, *IDENTITY_FIELDS.map(&:to_s))
+        raw = dbclient.hmget(dbkey, *FULL_WRITE_ONLY_FIELDS.map(&:to_s))
         return nil if raw.all?(&:nil?) && !exists?
 
-        IDENTITY_FIELDS.zip(raw).to_h
+        FULL_WRITE_ONLY_FIELDS.zip(raw).to_h
       end
 
       def refuse_identity_change!(stored)
@@ -313,16 +350,54 @@ module Onetime
         raise Onetime::Problem, 'The domain name of a custom domain cannot be changed'
       end
 
+      # One read in the common case (HMGET); EXISTS and HLEN only when the
+      # stored name is missing.
+      #
       # @raise [Onetime::RecordNotFound] for a copy of a stored record whose
-      #   key is gone (see the module comment)
-      def refuse_partial_write_of_removed_record!
+      #   key is gone, or that moved to another organization since this copy
+      #   read it (see the module comment)
+      def refuse_partial_write_of_stale_copy!
         # Inside a transaction or pipeline a read returns a future.
         return if Fiber[:familia_transaction] || Fiber[:familia_pipeline]
         return unless stored_record?
-        return if exists?
 
-        OT.lw "[CustomDomain] Refused a partial write to #{extid}: the record was removed"
+        stored_name, stored_org = dbclient.hmget(dbkey, 'display_domain', 'org_id')
+        if stored_name.nil? && !exists?
+          OT.lw "[CustomDomain] Refused a partial write to #{extid}: the record was removed"
+          raise Onetime::RecordNotFound, 'The custom domain no longer exists'
+        end
+
+        refuse_moved_copy!(stored_org, 'a partial write')
+      end
+
+      # @param raw_org [String, nil] org_id as stored (from HMGET)
+      # @param write [String] the write refused, for the log line
+      # @raise [Onetime::RecordNotFound] when the stored org_id is not the one
+      #   this copy loaded or last wrote. The same answer as a removed record:
+      #   to the organization that loaded it, the domain no longer exists.
+      def refuse_moved_copy!(raw_org, write)
+        return if stored_org_matches_synced?(raw_org)
+
+        OT.lw "[CustomDomain] Refused #{write} to #{extid}: the record moved to another organization"
         raise Onetime::RecordNotFound, 'The custom domain no longer exists'
+      end
+
+      # Whether the stored org_id is the one recorded by mark_synced!. True
+      # when nothing was recorded. An absent field, an empty value, JSON
+      # null and a JSON empty string are all no organization. A stored
+      # value matches as its serialised form or as the plain string a
+      # pre-JSON record stored; it is decoded only when neither matches.
+      #
+      # @param raw [String, nil] org_id as stored
+      # @return [Boolean]
+      def stored_org_matches_synced?(raw)
+        return true unless defined?(@identity_guard_org_id)
+
+        synced = @identity_guard_org_id.to_s
+        return synced.empty? if raw.nil? || raw.empty?
+        return true if raw == serialize_value(synced) || raw == synced
+
+        deserialize_value(raw, field_name: :org_id).to_s == synced
       end
 
       # A Redis::Future is a BasicObject with no nil?, so it is checked first.
@@ -331,7 +406,7 @@ module Onetime
       end
 
       def refuse_identity_partial_write!(names)
-        named = names.map(&:to_sym) & IDENTITY_FIELDS
+        named = names.map(&:to_sym) & FULL_WRITE_ONLY_FIELDS
         return if named.empty?
 
         raise Onetime::Problem,

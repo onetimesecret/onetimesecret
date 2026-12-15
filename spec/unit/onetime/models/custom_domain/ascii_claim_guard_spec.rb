@@ -724,11 +724,14 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
       end
 
       it 'migrates a v1 owner to an organization and adds no entry' do
-        rec           = without_ascii_entry(create)
+        rec          = without_ascii_entry(create)
         Familia.dbclient.hdel(rec.dbkey, 'org_id')
-        rec.v1_custid = "owner-#{suffix}@example.com"
-        rec.save_fields(:v1_custid)
-        legacy        = reload(rec)
+        # A copy read after the org_id was removed: rec still names the
+        # organization, and the guard refuses its writes.
+        v1           = reload(rec)
+        v1.v1_custid = "owner-#{suffix}@example.com"
+        v1.save_fields(:v1_custid)
+        legacy       = reload(rec)
 
         expect(legacy.migrate_to_org!({ "owner-#{suffix}@example.com" => org.objid })).to be(true)
         expect([reload(rec).org_id, index.get(ascii_name)]).to eq([org.objid, nil])

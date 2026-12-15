@@ -505,10 +505,10 @@ module Onetime
       # verification that runs entirely between Teardown's vhost deletion
       # and its destroy! (the sender cleanup runs in between) sees the record
       # stored throughout and keeps the virtual host it created. A move
-      # after the last read is written back by the save, as in
-      # persist_changes. A name registered again between the check in
-      # discard_orphaned_vhost and the delete loses its virtual host until
-      # its next verification creates one.
+      # after the last read is refused by the guard the same way; the record
+      # still exists, so its virtual host is kept. A name registered again
+      # between the check in discard_orphaned_vhost and the delete loses its
+      # virtual host until its next verification creates one.
       #
       # @param domain [Onetime::CustomDomain]
       def ensure_vhost_exists(domain)
@@ -539,7 +539,7 @@ module Onetime
       rescue Onetime::RecordNotFound
         # CustomDomain::IdentityGuard refused the save: the record was
         # removed after the last read, and the virtual host just created
-        # belongs to no record.
+        # belongs to no record, or it moved, and the virtual host is kept.
         discard_vhost_of_removed_record(domain)
       rescue StandardError => ex
         logger.error 'Error creating vhost',
@@ -583,8 +583,10 @@ module Onetime
         # bulk run minutes. A domain removed or moved to another organization
         # in the meantime must not be written back by this copy. Checked here,
         # before ownership_verified! (a fast writer that writes at once), and
-        # again just before the save. That narrows the race to the gap after
-        # the last check; it does not close it.
+        # again just before the save. A removal or move after the last check
+        # is refused by CustomDomain::IdentityGuard (RecordNotFound, rescued
+        # below): the save under WATCH, the fast writer by a read just before
+        # it.
         return skip_orphaned_write(domain) unless domain.still_stored_for_org?
 
         if (dns_result[:data] || dns_result[:mode]) && !dns_result[:validated].nil? &&
