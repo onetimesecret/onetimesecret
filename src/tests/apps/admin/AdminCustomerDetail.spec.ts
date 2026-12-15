@@ -517,7 +517,7 @@ describe('AdminCustomerDetail (ticket #22)', () => {
 
   // ---- Suspend / unsuspend ----------------------------------------------------
 
-  describe('suspend — typed-confirmation gate (reversible pause)', () => {
+  describe('suspend — typed-confirmation gate', () => {
     beforeEach(async () => {
       mockApi.get.mockResolvedValue({ data: detailPayload() });
       wrapper = mountView();
@@ -555,7 +555,7 @@ describe('AdminCustomerDetail (ticket #22)', () => {
         'web.admin.customers.actions.suspend.success',
         'success'
       );
-      // Stays on the page and refreshes (suspension is reversible — not purge).
+      // Stays on the page and refreshes (suspension keeps the record — not purge).
       expect(pushMock).not.toHaveBeenCalled();
     });
 
@@ -572,6 +572,147 @@ describe('AdminCustomerDetail (ticket #22)', () => {
         {},
         { headers: { 'X-OTS-Confirm': encodeURIComponent(PURGE_TOKEN) } }
       );
+    });
+
+    // The account is suspended, but the tokens it granted through the OAuth
+    // provider still work: a plain "Account suspended." would hide that.
+    it('warns instead of reporting success when the OAuth grant revocation failed', async () => {
+      mockApi.post.mockResolvedValue({
+        data: { ...mutationAck(), details: { message: 'ok', oauth_grants_revoked: 'failed' } },
+      });
+      mockApi.get.mockResolvedValue({ data: detailPayload({ suspended: true }) });
+
+      await wrapper.find('[data-testid="suspend-button"]').trigger('click');
+      await dialogInput(wrapper).setValue(PURGE_TOKEN);
+      await wrapper.find('form').trigger('submit');
+      await flushPromises();
+
+      expect(showMock).toHaveBeenCalledWith(
+        'web.admin.customers.actions.suspend.oauthGrantsFailed',
+        'warning'
+      );
+      expect(showMock).not.toHaveBeenCalledWith(
+        'web.admin.customers.actions.suspend.success',
+        'success'
+      );
+      const warning = wrapper.find('[data-testid="oauth-grants-failed-warning"]');
+      expect(warning.exists()).toBe(true);
+      expect(warning.attributes('role')).toBe('alert');
+      expect(warning.text()).toContain(
+        'web.admin.customers.actions.suspend.oauthGrantsFailedDetail'
+      );
+      expect(wrapper.find('[data-testid="unsuspend-button"]').exists()).toBe(true);
+    });
+
+    // The retry must run in the server's environment (the copy says so): a
+    // host shell's AUTHENTICATION_MODE=full alone would reach another auth
+    // database. The command itself is the bare CLI call, set as code.
+    it('names the retry command as code', async () => {
+      // TestI18n types only `t`; the instance is a full vue-i18n composer.
+      const messages = i18n.global as unknown as {
+        mergeLocaleMessage: (locale: string, message: unknown) => void;
+        setLocaleMessage: (locale: string, message: unknown) => void;
+      };
+      messages.mergeLocaleMessage('en', {
+        web: {
+          admin: {
+            customers: { actions: { suspend: { oauthGrantsFailedDetail: 'Run {command}' } } },
+          },
+        },
+      });
+      try {
+        mockApi.post.mockResolvedValue({
+          data: { ...mutationAck(), details: { message: 'ok', oauth_grants_revoked: 'failed' } },
+        });
+        mockApi.get.mockResolvedValue({ data: detailPayload({ suspended: true }) });
+
+        await wrapper.find('[data-testid="suspend-button"]').trigger('click');
+        await dialogInput(wrapper).setValue(PURGE_TOKEN);
+        await wrapper.find('form').trigger('submit');
+        await flushPromises();
+
+        expect(wrapper.find('[data-testid="oauth-grants-failed-warning"]').text()).toBe(
+          `Run bin/ots customers suspend ${PUBLIC_ID}`
+        );
+        const command = wrapper.find('[data-testid="oauth-grants-retry-command"]');
+        expect(command.element.tagName).toBe('CODE');
+        expect(command.text()).toBe(`bin/ots customers suspend ${PUBLIC_ID}`);
+      } finally {
+        messages.setLocaleMessage('en', {});
+      }
+    });
+
+    // The grants stay live until a repeat suspend revokes them, so opening and
+    // cancelling another action's dialog must not hide the warning.
+    it('keeps the grant warning after another action dialog is cancelled', async () => {
+      mockApi.post.mockResolvedValue({
+        data: { ...mutationAck(), details: { message: 'ok', oauth_grants_revoked: 'failed' } },
+      });
+      mockApi.get.mockResolvedValue({ data: detailPayload({ suspended: true }) });
+
+      await wrapper.find('[data-testid="suspend-button"]').trigger('click');
+      await dialogInput(wrapper).setValue(PURGE_TOKEN);
+      await wrapper.find('form').trigger('submit');
+      await flushPromises();
+      expect(wrapper.find('[data-testid="oauth-grants-failed-warning"]').exists()).toBe(true);
+
+      await wrapper.find('[data-testid="unsuspend-button"]').trigger('click');
+      await flushPromises();
+      expect(wrapper.find('[data-testid="admin-confirm-dialog"]').exists()).toBe(true);
+      await wrapper.find('[data-testid="admin-confirm-cancel"]').trigger('click');
+      await flushPromises();
+
+      expect(wrapper.find('[data-testid="admin-confirm-dialog"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="oauth-grants-failed-warning"]').exists()).toBe(true);
+    });
+
+    // The warning describes the suspend that failed. Once that suspension is
+    // lifted it is stale: if the account is suspended again elsewhere (the
+    // CLI), the refreshed page must not bring the old warning back.
+    it('clears the grant warning on a successful unsuspend', async () => {
+      mockApi.post.mockResolvedValue({
+        data: { ...mutationAck(), details: { message: 'ok', oauth_grants_revoked: 'failed' } },
+      });
+      mockApi.get.mockResolvedValue({ data: detailPayload({ suspended: true }) });
+
+      await wrapper.find('[data-testid="suspend-button"]').trigger('click');
+      await dialogInput(wrapper).setValue(PURGE_TOKEN);
+      await wrapper.find('form').trigger('submit');
+      await flushPromises();
+      expect(wrapper.find('[data-testid="oauth-grants-failed-warning"]').exists()).toBe(true);
+
+      // The refresh after the unsuspend still reads a suspended account.
+      mockApi.post.mockResolvedValue({ data: mutationAck() });
+      await wrapper.find('[data-testid="unsuspend-button"]').trigger('click');
+      await flushPromises();
+      await wrapper.find('form').trigger('submit');
+      await flushPromises();
+
+      expect(mockApi.post).toHaveBeenLastCalledWith(
+        '/api/colonel/users/ur_alice/unsuspend',
+        {},
+        undefined
+      );
+      expect(wrapper.find('[data-testid="unsuspend-button"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="oauth-grants-failed-warning"]').exists()).toBe(false);
+    });
+
+    it('shows no grant warning when the revocation succeeded', async () => {
+      mockApi.post.mockResolvedValue({
+        data: { ...mutationAck(), details: { message: 'ok', oauth_grants_revoked: 2 } },
+      });
+      mockApi.get.mockResolvedValue({ data: detailPayload({ suspended: true }) });
+
+      await wrapper.find('[data-testid="suspend-button"]').trigger('click');
+      await dialogInput(wrapper).setValue(PURGE_TOKEN);
+      await wrapper.find('form').trigger('submit');
+      await flushPromises();
+
+      expect(showMock).toHaveBeenCalledWith(
+        'web.admin.customers.actions.suspend.success',
+        'success'
+      );
+      expect(wrapper.find('[data-testid="oauth-grants-failed-warning"]').exists()).toBe(false);
     });
 
     it('does NOT suspend when submitted without a matching token', async () => {

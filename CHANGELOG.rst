@@ -86,6 +86,8 @@ Added
   rows it has not reached. An earlier release refuses to start in full mode
   against a database with 015 applied, so migrate the auth schema down with
   this release's files before rolling back past it. (#4744)
+- ``bin/ots customers list --suspended`` lists suspended accounts with their
+  suspension time, oldest first.
 
 Changed
 -------
@@ -233,6 +235,49 @@ Security
 - **Plan tenant SSO domain proof before upgrading.** New tenant SSO accounts
   require a proven email domain. See
   ``docs/authentication/per-domain-sso.md``. (#4734, #4755)
+- **Expect one more sign-in on installs that switched from simple to full
+  mode.** Full mode now refuses a signed-in session without a Rodauth
+  account. Only the simple-mode sign-in writes such a session, so users still
+  signed in from before the switch sign in again once. Sessions that Rodauth
+  signed in are not affected.
+- **Suspend suspended accounts again if you run the OAuth provider.**
+  Suspending an account now revokes the OAuth grants it gave, but accounts
+  suspended before this release keep theirs until they are suspended once
+  more. ``bin/ots customers list --suspended`` lists them. Run
+  ``bin/ots customers suspend EXTID --yes`` for each in the server's
+  environment, with its ``AUTHENTICATION_MODE`` and ``AUTH_DATABASE_URL``.
+  With the shipped compose files::
+
+      for extid in $(docker compose exec -T app bin/ots customers list --suspended | awk '$1 ~ /^ur[0-9a-z]+$/ { print $1 }'); do
+        docker compose exec -T app bin/ots customers suspend "$extid" --yes
+      done
+
+  The command refuses to run when simple mode is in force only because
+  ``AUTHENTICATION_MODE`` is not set. It exits non-zero when the revocation
+  fails, and when it could not check the grants: the auth database has no
+  ``oauth_grants`` table (``bin/ots`` does not run the auth migrations, so
+  another database is usually empty), or no auth account matches the
+  customer. A customer with no auth account has no grants. The console has
+  no suspend action for a suspended account.
+- **Review custom-domain SSO settings after upgrading.** Changing a domain's
+  SSO settings now needs an organization-wide membership, but settings a
+  domain-scoped member saved before the upgrade stay in effect, and the
+  identity provider they name decides sign-in for the whole organization.
+  Domain-scoped memberships come from tenant SSO sign-ins on a domain with
+  ``grant_org_scope`` off. Have an org-wide owner check every custom domain
+  that has SSO settings: the provider and its issuer (for SAML, the IdP
+  entity ID, SSO URL and certificate) and ``grant_org_scope``, and change or
+  delete what they did not intend. The server log records each change as a
+  ``[DOMAIN_SSO_CHANGE]`` line naming the domain, the organization and the
+  actor. ``bin/ots sso audit-email-domains DOMAIN`` lists the domain's SSO
+  identities outside the organization's proven email domains. See
+  ``docs/authentication/per-domain-sso.md``.
+- **Run** ``bin/ots memberships doctor --all`` **without** ``--repair``
+  **first.** ``--repair`` now removes a membership whose domain scope points
+  to a deleted domain, and records the removal in the audit trail, where it
+  used to clear the scope and so made the member org-wide. An organization's
+  last owner is reported for manual repair instead. If automation runs
+  ``--repair``, run the doctor once without it and read the report.
 - System roles require mailbox proof, and SSO-created, invited and unverified
   accounts don't count until verified. Federated subscriptions wait for
   verification. See ``docs/authentication/per-install-sso.md``. (#4735,
@@ -269,6 +314,49 @@ Security
 - Logs redact reset keys, invitation tokens, SSO link handles and
   email-change tokens. The Colonel DLQ view hides auth mail bodies. Support
   bundles drop log excerpts and are readable only by their creator.
+- The v1 API refuses Basic auth from a suspended account, with the response
+  a wrong token gets; unsuspending restores access with the same token. The
+  development-only ``dev_`` Basic auth strategy refuses one too.
+- In full mode, a suspended account can no longer use a session that Rodauth
+  signed in without the app's own sign-in step: one started by an email
+  verification link, or one waiting for its second factor.
+- Suspending an account revokes the tokens it granted through the OAuth/OIDC
+  provider, and suspending it again reruns the revocation. Unsuspending does
+  not restore them: the relying party asks for consent again. The CLI, the
+  colonel suspend action and the audit event report how many grants were
+  revoked, or that the revocation failed, which makes ``bin/ots customers
+  suspend`` exit non-zero and the console show a warning.
+  ``bin/ots customers suspend`` refuses to run when simple mode is in force
+  only because ``AUTHENTICATION_MODE`` is not set (on a simple-mode install,
+  export ``AUTHENTICATION_MODE=simple``), and exits non-zero when it could
+  not check the grants. The grant revocation and the Rodauth session check
+  above find an account without an ``external_id`` by its email, as sign-in
+  does.
+- In full mode, the simple-mode sign-in, sign-up and password reset handlers
+  under ``/auth`` answer 404 and the simple-mode reset logic refuses. A path
+  that reached them only after decoding skipped full mode's second factor,
+  lockout and session revocation. A signed-in session without a Rodauth
+  account is refused (see the upgrade note above).
+- A request whose decoded path (``%2f``, ``%2e``, backslashes, ``..``
+  segments) belongs to a different mounted application than the path as sent
+  gets 400, as does a path over 4096 bytes or one whose decoded forms keep
+  changing or grow far beyond its own size.
+- CSRF exemptions, the ``/health`` private-address check, the colonel host
+  and network allowlists and the read-only guard on an impersonating session
+  apply to every decoded form of the path.
+- A member scoped to one custom domain sees and can choose only that domain
+  as the domain context, in the bootstrap data and through
+  ``update-domain-context``. The DNS widget token gives such a member the
+  install's answer for a sibling domain, and adding a domain needs an
+  org-wide membership (403). Domains of archived organizations are no longer
+  listed or accepted as the domain context.
+- A domain's SSO settings list only the verified email domains the member
+  can access. Creating, changing or deleting them needs an organization-wide
+  membership (403); reading them, testing the connection and running
+  diagnostics stay available, and diagnostics report activation as
+  ``not_permitted`` for a domain-scoped member. A site operator acting
+  without a membership is not refused. Settings saved before the upgrade
+  stay in effect (see the upgrade note above).
 - Upgraded rodauth to 2.50.0 (GHSA-26qw-xq5q-hv9w, MFA code replay), puma to
   7.2.2 (puma 6 is no longer allowed), sanitize to 7.0.2, webauthn to 3.4.5
   and oauth2 to 2.1.0. An SSO provider whose token endpoint redirects to
@@ -296,7 +384,11 @@ AI Assistance
 - Claude and Codex helped implement, test and review much of this release,
   including the capability checks, sharing controls, feedback removal,
   notification fixes, Mailkube cooldowns and the security fixes, and helped
-  prepare these notes. The contributing commits record the details.
+  prepare these notes. Claude fixed and tested the reported v1 suspended
+  account, full-mode core sign-in and domain-context gaps, found and fixed
+  the related gaps in suspension, path normalization and domain scope, and
+  reviewed the changes with independent review agents. The contributing
+  commits record the details.
 
 `Contribution records <https://gitlab.com/onetimesecret/onetimesecret/-/compare/v0.26.21...v0.27.0>`__.
 
