@@ -92,13 +92,10 @@ Added
 Changed
 -------
 
-- **Check** ``SMTP_AUTH`` **before upgrading.** SMTP delivery now uses the
-  configured mechanism (``plain``, ``login`` or ``cram_md5``), defaulting to
-  ``plain``. v0.26.21 ignored ``SMTP_AUTH`` and always sent ``AUTH PLAIN``,
-  while its sample ``.env.reference`` set ``SMTP_AUTH=login``: a config
-  copied from that sample now sends ``AUTH LOGIN``. Set ``SMTP_AUTH=plain``
-  or remove the line to keep the v0.26.21 behaviour. With SMTP credentials
-  set, any other value is a configuration error. (#4889, #4890)
+- SMTP delivery now honors its configured authentication mechanism. Check
+  ``SMTP_AUTH`` before upgrading: ``login`` selects AUTH LOGIN, while
+  ``plain`` selects AUTH PLAIN. The default is ``plain``; see
+  ``.env.reference`` for supported values. (#4889, #4890)
 - Development moved to GitLab:
   https://gitlab.com/onetimesecret/onetimesecret. Issue and merge request
   numbers carry over up to #4956, and GitHub is a read-only mirror. Images
@@ -361,14 +358,10 @@ Security
   ``not_permitted`` for a domain-scoped member. A site operator acting
   without a membership is not refused. Settings saved before the upgrade
   stay in effect (see the upgrade note above).
-- Upgraded oauth2 to 2.1.0 (GHSA-h4fh-g8xf-8255) and webauthn to 3.4.5
-  (GHSA-97v8-p42x-qfhv, GHSA-g35w-vq7x-8qcv; cbor 0.6.2.2, cose 1.4.0). An SSO
-  provider whose token endpoint redirects to another scheme or port now fails
-  with ``cross_origin_redirect_blocked``.
-- Updated rack to 3.2.9, otto to 2.13.0, addressable to 2.10.0 and added
-  resolv 0.7.2. rodauth (the 2.51.0 fork), puma and sanitize are unchanged
-  from v0.26.21. Browser dependencies with published advisories: DOMPurify
-  3.5.0, Zod 4.6.6, Vue I18n and ``@intlify/core`` 11.4.24, axios 1.21.1.
+- SSO token exchanges now reject cross-origin redirects after the ``oauth2``
+  2.1.0 update (GHSA-h4fh-g8xf-8255). ``webauthn`` 3.4.5 fixes passkey origin
+  validation and unsafe CBOR decoding (GHSA-97v8-p42x-qfhv,
+  GHSA-g35w-vq7x-8qcv).
 
 Documentation
 -------------
