@@ -93,6 +93,10 @@ RSpec.describe DomainsAPI::Logic::SsoConfig::RunDiagnostics do
     allow(logic).to receive(:authorize_domain_sso!) do
       logic.instance_variable_set(:@custom_domain, custom_domain)
     end
+    # authorize_domain_sso! is stubbed, so no organization is loaded; the
+    # caller is org-wide unless an example says otherwise. The membership
+    # lookup itself is covered in spec/api/domains/domain_scope_enforcement_spec.rb.
+    allow(logic).to receive(:domain_scoped_caller?).and_return(false)
     allow(Onetime::CustomDomain::SsoConfig).to receive(:find_by_domain_id).with('domain123').and_return(sso_config)
   end
 
@@ -435,6 +439,22 @@ RSpec.describe DomainsAPI::Logic::SsoConfig::RunDiagnostics do
         it 'reports configuration_changed' do
           expect(run).to include(activation: 'configuration_changed', enabled: false)
         end
+      end
+    end
+
+    # PUT/PATCH refuse a domain-scoped caller; a passing check must not
+    # switch the record on for one either.
+    context 'when the caller is domain-scoped' do
+      before do
+        accept_credentials
+        allow(logic).to receive(:domain_scoped_caller?).and_return(true)
+      end
+
+      it 'refuses to activate a passing run' do
+        result = run
+
+        expect(result).to include(overall: 'passed', activation: 'not_permitted', enabled: false)
+        expect(Onetime::CustomDomain::SsoConfig).not_to have_received(:update_for_domain_if)
       end
     end
 

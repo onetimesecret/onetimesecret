@@ -127,6 +127,8 @@ RSpec.describe 'GET /api/account/permissions', type: :integration do
     env 'rack.session', {
       'external_id' => user.extid,
       'authenticated' => true,
+      # Full mode refuses a signed-in session without the Rodauth account id its login records.
+      'account_id' => 1,
       # #4409: hand-seeded sessions need the surface marker the login hooks record.
       Onetime::Session::Surface::KEY => Onetime::Session::Surface::CANONICAL,
       'session_id' => SecureRandom.hex(16)

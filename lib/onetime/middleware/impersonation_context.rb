@@ -4,8 +4,8 @@
 
 require 'json'
 require 'rack/request'
-require 'otto/utils'
 
+require_relative '../application/path_forms'
 require_relative '../session/impersonation'
 
 module Onetime
@@ -168,12 +168,13 @@ module Onetime
           # downstream reads this memo (see TARGET_ENV_KEY).
           Onetime::Session::Impersonation.preload_target(env, marker)
 
-          # Normalized ONCE per request: it is the input to both the
-          # verdict and the denial's content negotiation, and re-deriving it
-          # would double the work and double the failure log line.
-          path = request_path(env)
+          # Normalized ONCE per request: the forms are the input to the
+          # verdict, and the most normalized one to the denial's content
+          # negotiation; re-deriving them would double the work and double
+          # the failure log line.
+          forms = request_forms(env)
 
-          return denial_response(env, path) unless permitted?(env, path)
+          return denial_response(env, forms&.last) unless permitted?(env, forms)
         end
 
         @app.call(env)
@@ -184,11 +185,16 @@ module Onetime
       private
 
       # The positive list. Anything this does not affirm is denied — including
-      # a request whose path could not be normalized (path is nil).
-      def permitted?(env, path)
-        return false if path.nil?
-        return true if path == STOP_PATH
-        return false if blocked_path?(path)
+      # a request whose path could not be normalized (forms is nil). The stop
+      # endpoint must be the stop endpoint in every form; a path is blocked
+      # when any form is. Trailing slashes are dropped first, as the router
+      # does, so `/plans/` is the page `/plans` and not its subtree.
+      def permitted?(env, forms)
+        return false if forms.nil?
+
+        paths = forms.map { |form| form.sub(%r{(?<=.)/+\z}, '') }
+        return true if paths.all?(STOP_PATH)
+        return false if paths.any? { |path| blocked_path?(path) }
         return false unless SAFE_METHODS.include?(env['REQUEST_METHOD'])
 
         !reveal_intent?(env)
@@ -197,15 +203,18 @@ module Onetime
       # The universal stack runs INSIDE Rack::URLMap, so PATH_INFO is
       # mount-relative (`SCRIPT_NAME='/api/v2'` + `PATH_INFO='/status'`).
       # Rejoining and normalizing is what lets one flat list of external paths
-      # match every app — and normalization is security-load-bearing, since the
-      # router dispatches on the normalized form and would otherwise serve
-      # `/%63olonel` past a raw-string check.
-      # @return [String, nil] the normalized full path, or nil when it could
-      #   not be normalized. nil is a DENY signal, not a default path: an
-      #   earlier version returned '/' here, which is not on any deny list and
-      #   therefore let an unparseable path through as an ordinary page read.
-      def request_path(env)
-        Otto::Utils.normalize_path("#{env['SCRIPT_NAME']}#{env['PATH_INFO']}")
+      # match every app — and normalization is security-load-bearing. This
+      # middleware runs before Rack::UTF8Sanitizer and
+      # Rack::Protection::PathTraversal, and the router dispatches on Otto's
+      # form, so `/%63olonel` and `/api/v3/secret/./<id>` would pass a check
+      # of one spelling. Every form (Application::PathForms) is judged.
+      # @return [Array<String>, nil] the forms of the full path, raw first, or
+      #   nil when they could not be computed. nil is a DENY signal, not a
+      #   default path: an earlier version returned '/' here, which is not on
+      #   any deny list and therefore let an unparseable path through as an
+      #   ordinary page read.
+      def request_forms(env)
+        Onetime::Application::PathForms.forms_in(env, "#{env['SCRIPT_NAME']}#{env['PATH_INFO']}")
       rescue StandardError => ex
         OT.le "[impersonation] path normalization failed, denying: #{ex.class}: #{ex.message}"
         nil
