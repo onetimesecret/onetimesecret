@@ -83,9 +83,11 @@ module Onetime
     # Raw hash commands (hset, hmset, remove_field) are not guarded: they are
     # the plumbing the writers above use inside their own transactions.
     # Writes to the related keys (brand, logo, icon) are not guarded either:
-    # a copy of a removed or moved record can still write those keys. A
-    # caller that writes them saves the record first, so the guard refuses
-    # before them (UpdateDomainBrand, RemoveDomainImage).
+    # a copy of a removed or moved record can still write those keys.
+    # UpdateDomainBrand and RemoveDomainImage save the record first, so the
+    # guard refuses before they touch them. UpdateDomainImage and
+    # FetchDomainFavicon write them with no guarded write just before, so a
+    # removal or move during those calls is not refused here.
     #
     # Prepended so the fast writers Familia generates for each field can be
     # wrapped, and so the guard runs before CustomDomain#save's own checks.
