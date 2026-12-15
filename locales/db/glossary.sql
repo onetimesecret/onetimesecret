@@ -1,6 +1,6 @@
 -- Exported from glossary table
 -- 1453 rows
--- Generated: 2026-12-15T00:55:27.241571+00:00
+-- Generated: 2026-12-15T00:56:29.762263+00:00
 
 DELETE FROM glossary;
 
