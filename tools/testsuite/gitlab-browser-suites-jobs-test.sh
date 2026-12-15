@@ -383,7 +383,7 @@ assert_contains ".gitlab-ci.yml includes e2e.yml" "  - local: .gitlab/ci/e2e.yml
 assert_eq "the shared template is in the e2e stage" "e2e" "$(job_value .browser-suite 2 stage)"
 assert_eq "the shared template takes the image, the runner and the cache of the lane jobs" ".ruby-job" \
   "$(job_value .browser-suite 2 extends)"
-assert_matches "that template names a runner" '^  tags: \[saas-linux-[a-z0-9-]+\]$' \
+assert_matches "that template names a runner class" '^  tags: \[\$RUNNER_HEAVY\]$' \
   "$(gitlab_job "$RUBY_JOBS" .ruby-job | grep '^  tags:')"
 assert_matches "and an image by digest" '^  image: [a-z0-9./-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$' \
   "$(gitlab_job "$RUBY_JOBS" .ruby-job | grep '^  image:')"

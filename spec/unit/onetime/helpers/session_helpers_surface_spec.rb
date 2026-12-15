@@ -49,10 +49,13 @@ RSpec.describe Onetime::Helpers::SessionHelpers do
     allow(Onetime::Session::Impersonation).to receive(:resolve).and_return([customer, nil])
   end
 
+  # The Rodauth account_id keeps full mode's account check (which runs before
+  # the surface check) out of the way; simple mode ignores it.
   def session_on(descriptor)
     {
       'authenticated'               => true,
       'external_id'                 => 'ur_abc',
+      'account_id'                  => 1,
       Onetime::Session::Surface::KEY  => descriptor,
     }
   end
@@ -132,7 +135,7 @@ RSpec.describe Onetime::Helpers::SessionHelpers do
 
   context 'legacy session with no marker' do
     let(:session) do
-      { 'authenticated' => true, 'external_id' => 'ur_abc' }
+      { 'authenticated' => true, 'external_id' => 'ur_abc', 'account_id' => 1 }
     end
     let(:env) { env_on(strategy: :canonical) }
 

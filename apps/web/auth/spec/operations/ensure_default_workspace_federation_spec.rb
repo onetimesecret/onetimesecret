@@ -594,9 +594,9 @@ RSpec.describe 'EnsureDefaultWorkspace: federated subscription claim gate', type
       expect(pending_exists?(email)).to be(false)
     end
 
-    # OTS-AUTHZ-invite-token-holder-mints-verified-account: the inviter can
-    # read the invitation token, so an invite signup is not mailbox proof and
-    # does not take a federated subscription pending for its address.
+    # The inviter can read the invitation token, so an invite signup is not
+    # mailbox proof and does not take a federated subscription pending for
+    # its address.
     it 'does not claim at creation for an invite signup (verified_by invite_token)' do
       email = unique_email('invite-no-claim')
       create_pending_for(email)
