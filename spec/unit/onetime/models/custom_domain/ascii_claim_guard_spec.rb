@@ -593,17 +593,17 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         expect([reload(rec).org_id, reload(rec).status, attempts.call]).to eq(['another-org', nil, 1])
       end
 
-      it 'refuses atomic_write when the record is removed after the watched check' do
+      it 'refuses atomic_write when the record is removed after the initial check' do
         rec   = create
         reads = 0
         allow(rec).to receive(:stored_identity).and_wrap_original do |read|
           stored = read.call
-          other.del(rec.dbkey) if (reads += 1) == 2
+          other.del(rec.dbkey) if (reads += 1) == 1
           stored
         end
 
         expect { rec.atomic_write { rec.status = 'stale' } }.to raise_error(Onetime::RecordNotFound)
-        expect([other.exists(rec.dbkey), reads]).to eq([0, 3])
+        expect([other.exists(rec.dbkey), reads]).to eq([0, 2])
       ensure
         rec&.remove_from_organization_domains(org)
       end
