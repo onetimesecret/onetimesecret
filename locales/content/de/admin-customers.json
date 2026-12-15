@@ -84,7 +84,7 @@
     "source_hash": "cbfa275b"
   },
   "web.admin.customers.actions.suspend.confirmDescription": {
-    "text": "Blockiert die Anmeldung von {email}, widerruft dessen aktive Sitzungen und widerruft den OAuth-Zugriff, den das Konto anderen Apps erteilt hat. Es werden keine Daten gelöscht. Beim Aufheben der Sperre wird die Anmeldung wiederhergestellt, nicht aber dieser OAuth-Zugriff: Die Apps müssen erneut um Zustimmung bitten.",
+    "text": "Blockiert die Anmeldung für {email}, beendet die aktiven Sitzungen des Kontos und widerruft den OAuth-Zugriff, den das Konto anderen Apps gewährt hat. Es werden keine Daten gelöscht. Nach Aufhebung der Sperre ist die Anmeldung wieder möglich. Der OAuth-Zugriff wird nicht wiederhergestellt. Die Apps müssen erneut um Zustimmung bitten.",
     "source_hash": "a5fe1148"
   },
   "web.admin.customers.actions.suspend.success": {

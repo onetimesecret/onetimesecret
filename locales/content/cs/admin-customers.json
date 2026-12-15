@@ -84,7 +84,7 @@
     "source_hash": "cbfa275b"
   },
   "web.admin.customers.actions.suspend.confirmDescription": {
-    "text": "Zablokuje {email} přihlášení, zruší jeho aktivní relace a zruší OAuth přístupy udělené jiným aplikacím. Žádná data nebudou smazána. Zrušení pozastavení obnoví přihlášení, ale ne tyto OAuth přístupy: dotčené aplikace musejí o souhlas požádat znovu.",
+    "text": "Zablokuje přihlášení k účtu {email}, ukončí jeho aktivní relace a zruší přístup přes OAuth, který účet udělil jiným aplikacím. Žádná data nebudou smazána. Zrušení pozastavení obnoví přihlášení, ale ne tento přístup přes OAuth. Dotčené aplikace musejí o souhlas požádat znovu.",
     "source_hash": "a5fe1148"
   },
   "web.admin.customers.actions.suspend.success": {

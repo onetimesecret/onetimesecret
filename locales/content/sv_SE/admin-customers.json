@@ -84,7 +84,7 @@
     "source_hash": "cbfa275b"
   },
   "web.admin.customers.actions.suspend.confirmDescription": {
-    "text": "Hindrar {email} från att logga in, återkallar deras aktiva sessioner och återkallar den OAuth-åtkomst som kontot har gett andra appar. Ingen data raderas. När kontot återaktiveras återställs inloggningen, men inte den OAuth-åtkomsten: apparna måste be om samtycke igen.",
+    "text": "Hindrar {email} från att logga in, avslutar kontots aktiva sessioner och återkallar den OAuth-åtkomst som kontot har gett andra appar. Ingen data raderas. När kontot återaktiveras återställs inloggningen, men inte den OAuth-åtkomsten: apparna måste be om samtycke igen.",
     "source_hash": "a5fe1148"
   },
   "web.admin.customers.actions.suspend.success": {

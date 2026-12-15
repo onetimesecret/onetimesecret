@@ -84,7 +84,7 @@
     "source_hash": "cbfa275b"
   },
   "web.admin.customers.actions.suspend.confirmDescription": {
-    "text": "Empêche {email} de se connecter, révoque ses sessions actives et révoque l'accès OAuth qu'il a accordé à d'autres applications. Aucune donnée n'est supprimée. La réactivation du compte rétablit la connexion, mais pas cet accès OAuth : ces applications devront demander à nouveau le consentement.",
+    "text": "Empêche {email} de se connecter, met fin aux sessions actives du compte et révoque l'accès OAuth que ce compte a accordé à d'autres applications. Aucune donnée n'est supprimée. La réactivation du compte permet de se reconnecter, mais ne rétablit pas cet accès OAuth : ces applications devront demander à nouveau le consentement.",
     "source_hash": "a5fe1148"
   },
   "web.admin.customers.actions.suspend.success": {

@@ -84,7 +84,7 @@
     "source_hash": "cbfa275b"
   },
   "web.admin.customers.actions.suspend.confirmDescription": {
-    "text": "Blokerer {email} fra at logge ind, tilbagekalder deres aktive sessioner og tilbagekalder den OAuth-adgang, som kontoen har givet til andre apps. Ingen data slettes. Hvis suspenderingen ophæves, genoprettes login, men ikke denne OAuth-adgang: Disse apps skal bede om samtykke igen.",
+    "text": "Forhindrer {email} i at logge ind, afslutter kontoens aktive sessioner og tilbagekalder den OAuth-adgang, som kontoen har givet til andre apps. Ingen data slettes. Når suspenderingen ophæves, kan brugeren logge ind igen. OAuth-adgangen gendannes ikke. Disse apps skal bede om samtykke igen.",
     "source_hash": "a5fe1148"
   },
   "web.admin.customers.actions.suspend.success": {

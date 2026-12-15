@@ -84,7 +84,7 @@
     "source_hash": "cbfa275b"
   },
   "web.admin.customers.actions.suspend.confirmDescription": {
-    "text": "Ka ārai i {email} kia kore e takiuru, ka whakakore i ā rātou wātū hohe, ka whakakore hoki i te urunga OAuth i tukuna e rātou ki ētahi atu taupānga. Kāore he raraunga ka mukua. Mā te whakaara i te pūkete ka whakahokia te takiuru, engari kāore taua urunga OAuth e whakahokia: me tono anō ērā taupānga i te whakaaetanga.",
+    "text": "Ka ārai i {email} kia kore e takiuru, ka whakakore i ngā wātū hohe o te pūkete, ka whakakore hoki i te urunga OAuth i tukuna e te pūkete ki ētahi atu taupānga. Kāore he raraunga ka mukua. Mā te whakaara i te pūkete ka whakahokia te takiuru, engari kāore taua urunga OAuth e whakahokia: me tono anō ērā taupānga i te whakaaetanga.",
     "source_hash": "a5fe1148"
   },
   "web.admin.customers.actions.suspend.success": {

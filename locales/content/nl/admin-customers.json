@@ -84,7 +84,7 @@
     "source_hash": "cbfa275b"
   },
   "web.admin.customers.actions.suspend.confirmDescription": {
-    "text": "Blokkeert inloggen voor {email}, trekt hun actieve sessies in en trekt de OAuth-toegang in die dit account aan andere apps heeft verleend. Er worden geen gegevens verwijderd. Als je de opschorting opheft, wordt inloggen hersteld, maar die OAuth-toegang niet: die apps moeten opnieuw om toestemming vragen.",
+    "text": "Blokkeert inloggen voor {email}, beëindigt de actieve sessies van dit account en trekt de OAuth-toegang in die het account aan andere apps heeft verleend. Er worden geen gegevens verwijderd. Als je de opschorting opheft, wordt inloggen hersteld, maar die OAuth-toegang niet: die apps moeten opnieuw om toestemming vragen.",
     "source_hash": "a5fe1148"
   },
   "web.admin.customers.actions.suspend.success": {

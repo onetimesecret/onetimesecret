@@ -84,7 +84,7 @@
     "source_hash": "cbfa275b"
   },
   "web.admin.customers.actions.suspend.confirmDescription": {
-    "text": "Blokas {email} de ensaluto, revokas iliajn aktivajn seancojn kaj revokas la OAuth-aliron, kiun la konto donis al aliaj aplikaĵoj. Neniuj datumoj estas forigitaj. Nuligo de la suspendo restarigas ensaluton, sed ne tiun OAuth-aliron: tiuj aplikaĵoj devas denove peti konsenton.",
+    "text": "Malebligas ensaluton por {email}, finas la aktivajn seancojn de la konto kaj revokas la OAuth-aliron, kiun la konto donis al aliaj aplikaĵoj. Neniuj datumoj estas forigitaj. Nuligo de la suspendo restarigas ensaluton, sed ne tiun OAuth-aliron: tiuj aplikaĵoj devas denove peti konsenton.",
     "source_hash": "a5fe1148"
   },
   "web.admin.customers.actions.suspend.success": {
