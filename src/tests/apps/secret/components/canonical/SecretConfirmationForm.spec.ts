@@ -25,7 +25,7 @@ const mountForm = (record: Record<string, unknown>, error: unknown) =>
     },
     global: {
       plugins: [i18n, createTestingPinia()],
-      stubs: { NeedHelpModal: true, SecretRecipientHelpContent: true },
+      stubs: { SecretRecipientHelpContent: true },
     },
   });
 
@@ -55,4 +55,13 @@ describe('canonical SecretConfirmationForm error display', () => {
 
     expect(wrapper.find('[data-testid="secret-reveal-error"]').exists()).toBe(false);
   });
+});
+
+it('places the Need Help hook and popup hint on the native trigger', () => {
+  const wrapper = mountForm({ has_passphrase: true }, '');
+
+  const trigger = wrapper.get('button[data-testid="secret-help-modal-trigger"]');
+  expect(trigger.attributes('type')).toBe('button');
+  expect(trigger.attributes('aria-haspopup')).toBe('dialog');
+  expect(trigger.get('.sr-only').text()).toBe('web.LABELS.need_help');
 });
