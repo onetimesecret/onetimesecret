@@ -55,6 +55,10 @@
 # This job must exist in every pipeline that has a job that needs it, or
 # GitLab refuses to create the pipeline. Its rules are therefore the rule
 # sets of those jobs, one after the other; a new consumer adds its own.
+# container-e2e is the exception: its own set makes it manual in a merge
+# request, and the build must not wait for a click. image-build lists
+# container-playwright for it, the same merge request pipelines without the
+# `when` (.gitlab/ci/rules.yml).
 image-build:
   extends: .image-job
   stage: build
@@ -110,11 +114,14 @@ container-validation:
 # Container e2e (bin/oci e2e): one job per lane of e2e.yml's matrix, each
 # with its own daemon, Valkey and application container. A lane is the
 # server's settings and the Playwright suite that goes with them; the three
-# are described in tools/oci/e2e.sh. Every lane is blocking and ends with the
-# flaky gate.
+# are described in tools/oci/e2e.sh. Every lane ends with the flaky gate.
 #
-# Selected as e2e.yml selects it, and also in tag and scheduled pipelines
-# (plan §4.1), where rules:changes is always true.
+# An environment check since Dec 15 2026 (.rules.container-e2e-checks): it
+# runs, and fails the pipeline when a lane fails, in the nightly pipeline, in
+# tag pipelines and in manual runs. In a merge request outside the train it
+# is a manual job, offered when the merge request changes the image's
+# inputs, the suite or the pipeline; there a red lane does not fail the
+# pipeline. not-draft keeps even that button out of a draft.
 container-e2e:
   extends: .image-job
   stage: e2e
@@ -126,8 +133,8 @@ container-e2e:
   # image; here it installs its toolchain and pulls.
   timeout: 35m
   rules:
-    - !reference [.rules, full-suite]
-    - !reference [.rules, container-playwright]
+    - !reference [.rules, not-draft]
+    - !reference [.rules, container-e2e-checks]
   parallel:
     matrix:
       - E2E_LANE: [simple, full, i18n]

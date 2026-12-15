@@ -333,7 +333,7 @@ assert_contains "jobs read the input through PIPELINE_SCHEDULE" \
 
 protects "the weekly pipeline runs the weekly set and nothing else"
 sets="$(rule_set_names)"
-for name in not-weekly not-nightly unscheduled ruby-lanes auth-lanes nightly-lanes nightly-only weekly; do
+for name in not-weekly not-nightly not-draft full-suite unscheduled ruby-lanes auth-lanes nightly-lanes nightly-only weekly container-e2e-checks; do
   assert_contains "rules.yml has the rule set ${name}" "$name" "$sets"
 done
 # shellcheck disable=SC2016 # GitLab CI variables, matched as rules.yml writes them
@@ -342,8 +342,12 @@ done
     '$PIPELINE_SCHEDULE == "weekly"' "$(gitlab_block .rules not-weekly)"
   assert_eq "not-weekly keeps the job out of it" "      when: never" \
     "$(awk '$0 == "  not-weekly:" { on = 1; next } on && /^      / { print; exit }' "$RULES")"
-  assert_contains "weekly matches the weekly pipeline" \
-    '$PIPELINE_SCHEDULE == "weekly"' "$(gitlab_block .rules weekly)"
+  # The nightly pipeline runs the weekly set too (Dec 15 2026): the install
+  # and boot lanes and the register scan are environment checks, which no
+  # merge request runs by itself any more.
+  assert_eq "weekly matches the nightly and the weekly pipeline" \
+    "    - if: '\$PIPELINE_SCHEDULE =~ /^(nightly|weekly)\$/'" \
+    "$(grep -A1 '^  weekly:$' "$RULES" | tail -n 1)"
   assert_contains "nightly-only matches the nightly pipeline" \
     '$PIPELINE_SCHEDULE == "nightly"' "$(gitlab_block .rules nightly-only)"
 }
@@ -412,11 +416,13 @@ assert_eq "smoke-lane starts with not-draft, then not-weekly" "\
 !reference [.rules, not-draft]
 !reference [.rules, not-weekly]" "$(printf '%s\n' "$entries" | awk -F'\t' '$1 == "smoke-lane" { print $2 }' | head -n 2)"
 
-protects "the nightly pipeline runs what GitHub's scheduled workflows run, and no job from a workflow that has no schedule"
+protects "the nightly pipeline runs what GitHub's scheduled workflows run and the environment checks, and no other job from a workflow that has no schedule"
 # rules:changes is true in a scheduled pipeline, so without this entry the
-# nightly ran twelve jobs that no GitHub schedule runs: the static-analysis
-# jobs, the quick-start check, the config and register gates and the three
-# container e2e suites.
+# nightly ran jobs that no GitHub schedule runs: the static-analysis jobs,
+# the quick-start check and the config and derive gates. The environment
+# checks run there on purpose since Dec 15 2026: container e2e (its own
+# set, in images.yml), the install and boot lanes and the register scan (the
+# weekly set).
 # shellcheck disable=SC2016 # GitLab CI variables, matched as rules.yml writes them
 assert_contains "not-nightly matches the nightly pipeline" \
   '$PIPELINE_SCHEDULE == "nightly"' "$(gitlab_block .rules not-nightly)"
@@ -428,7 +434,6 @@ not_nightly_sets="$(while read -r name; do
 done <<< "$sets")"
 assert_eq "the rule sets kept out of the nightly" "\
 config-validate
-container-playwright
 resolved-derive-gate
 unscheduled
 validate-register" "$(printf '%s\n' "$not_nightly_sets" | sort)"
@@ -439,8 +444,9 @@ done <<< "$not_nightly_sets"
 assert_eq "compose-quick-start: not-nightly follows not-weekly" "$not_nightly_ref" \
   "$(printf '%s\n' "$entries" | awk -F'\t' '$1 == "compose-quick-start" { print $2 }' | sed -n 2p)"
 # The workflows those sets come from. validate-register.yml has a schedule:
-# the weekly register scan, which is the weekly pipeline's job here.
-for workflow in static-analysis.yml e2e.yml validate-config.yml resolved-derive-gate.yml compose-smoke.yml; do
+# the weekly register scan, which the weekly set runs here, in the nightly
+# and the weekly pipeline.
+for workflow in static-analysis.yml validate-config.yml resolved-derive-gate.yml compose-smoke.yml; do
   assert_eq "${workflow} has no nightly schedule" "" \
     "$(grep -E "^ *- cron: '[0-9]+ [0-9]+ \* \* \*'" "${REPO_ROOT}/.github/workflows/${workflow}" || true)"
 done
@@ -547,12 +553,15 @@ done
 draft_ref='!reference [.rules, not-draft]'
 full_ref='!reference [.rules, full-suite]'
 # The smoke lane runs in a ready merge request's own pipeline: it is the
-# quick check before the train. The smoke stage keeps not-draft as well.
+# quick check before the train. The environment checks, container-e2e and
+# the smoke stage, are manual jobs in a ready merge request's pipeline and
+# not offered in a draft's.
 draft_jobs="\
 baremetal-boot
 bash-32-gate
 clean-room
 compose-smoke
+container-e2e
 devcontainer
 fresh-clone
 full-stack-smoke
@@ -561,7 +570,6 @@ smoke-lane"
 full_jobs="\
 .auth-suite
 acme-pebble
-container-e2e
 container-validation
 ruby-auth-browser
 ruby-auth-lanes
