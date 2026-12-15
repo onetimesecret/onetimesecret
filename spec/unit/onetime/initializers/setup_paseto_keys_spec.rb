@@ -71,8 +71,8 @@ RSpec.describe Onetime::Initializers::SetupPasetoKeys do
   end
 
   it 'derives nothing from a SECRET below the strength floor and lets the boot continue' do
-    # OTS-CRYPTO-paseto-token-offline-secret-oracle: a token signed with a
-    # key derived from a short SECRET is an offline oracle for it.
+    # A token signed with a key derived from a short SECRET is an offline
+    # oracle for it.
     Onetime::Runtime.update_security(paseto_keyring: Onetime::Paseto::Keyring.derive('stale' * 13))
     boot_logger = instance_double(SemanticLogger::Logger, warn: nil, error: nil, debug: nil)
     short = 'x' * (described_class::MIN_SECRET_LENGTH - 1)

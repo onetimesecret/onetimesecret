@@ -19,19 +19,19 @@
 # one: whichever tree loads this file first decides the environment for all of
 # them, and the OT.boot! below then bakes the result into a booted app.
 #
-# The lanes and CI both set these explicitly (tests/lanes/base.env pins
-# REDIS_URL and RACK_ENV; tests/lanes/unit/env pins AUTHENTICATION_MODE=simple),
-# so the `||=` is inert there and this file changes nothing. A bare local
-# `bundle exec rake spec:fast` is the divergence: nothing pins the values, so
-# these defaults win and the process runs in full mode against sqlite::memory:.
+# The lanes and CI set these explicitly (tests/lanes/base.env pins REDIS_URL
+# and RACK_ENV), so the `||=` is inert there and this file changes nothing.
+#
+# The authentication mode is deliberately not defaulted here. Root specs
+# outside the billing lane require this file too
+# (spec/unit/onetime/jobs/scheduled/), so an AUTHENTICATION_MODE default
+# switched a bare `bundle exec rake spec:fast` into full mode for every spec
+# in the process, depending on which file loaded first. The billing lanes
+# run in simple mode (tests/lanes/billing/env, spec:integration:billing), and
+# a process without AUTHENTICATION_MODE resolves simple mode as well.
 ENV['STRIPE_API_KEY'] ||= 'sk_test_mock'
 ENV['REDIS_URL'] ||= 'redis://127.0.0.1:2163/0'
 ENV['RACK_ENV']   ||= 'test'
-
-# Use SQLite for auth database in billing tests
-# Stripe data is stored in Redis, not the auth DB, so we don't need PostgreSQL
-ENV['AUTHENTICATION_MODE'] ||= 'full'
-ENV['AUTH_DATABASE_URL'] ||= 'sqlite::memory:'
 
 require 'spec_helper'
 require 'openssl'

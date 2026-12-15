@@ -1493,8 +1493,65 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
 
           expect(worker.work_with_params(message, delivery_info, metadata)).to eq(:ack)
           expect(requests.size).to eq(3)
-          expect(requests.first.first).to match(/\A[\da-f-]{36}\z/)
+          expect(requests.first.first).to match(/\Aots-mail-v1-\h{64}\z/)
           expect(requests.uniq).to eq([requests.first])
+        end
+
+        # A message rejected after its retries (every attempt timed out, so
+        # Mailkube may have accepted one) is replayed from the DLQ under the
+        # same message id. The replay renders the same body, so it sends the
+        # same key and Mailkube answers with the first result instead of
+        # sending a second email.
+        it 'sends the same key when a replay of the message renders the same body' do
+          keys = []
+          stub_request(:post, endpoint).to_return do |request|
+            keys << request.headers['Idempotency-Key']
+            raise Net::ReadTimeout if keys.size <= 4
+
+            { status: 200, body: '{"id":"em_1"}', headers: { 'Idempotent-Replayed' => 'true' } }
+          end
+
+          expect(worker.work_with_params(message, delivery_info, metadata)).to eq(:reject)
+          expect(test_worker_class.new.work_with_params(message, delivery_info, metadata)).to eq(:ack)
+
+          expect(keys.size).to eq(5)
+          expect(keys.uniq.size).to eq(1)
+        end
+
+        # A template that renders the current time produces a new body on
+        # the replay. Reusing the first key with it would get a 409 conflict
+        # from Mailkube, a permanent refusal, and the email would be lost.
+        it 'sends a new key when a replay of the message renders a different body' do
+          keys = []
+          stub_request(:post, endpoint).to_return do |request|
+            keys << request.headers['Idempotency-Key']
+            raise Net::ReadTimeout if keys.size <= 4
+
+            { status: 200, body: '{"id":"em_2"}' }
+          end
+          rerendered                = JSON.parse(message, symbolize_names: true)
+          rerendered[:email][:body] = 'Body, rendered a minute later'
+
+          expect(worker.work_with_params(message, delivery_info, metadata)).to eq(:reject)
+          expect(test_worker_class.new.work_with_params(rerendered.to_json, delivery_info, metadata)).to eq(:ack)
+
+          expect(keys.first(4).uniq.size).to eq(1)
+          expect(keys.last).not_to eq(keys.first)
+        end
+
+        it 'sends different keys for two messages with the same body' do
+          keys = []
+          stub_request(:post, endpoint).to_return do |request|
+            keys << request.headers['Idempotency-Key']
+            { status: 200, body: '{"id":"em_3"}' }
+          end
+          other_metadata = MetadataStub.new(message_id: 'test-msg-456', headers: { 'x-schema-version' => 1 })
+
+          expect(worker.work_with_params(message, delivery_info, metadata)).to eq(:ack)
+          expect(test_worker_class.new.work_with_params(message, delivery_info, other_metadata)).to eq(:ack)
+
+          expect(keys.size).to eq(2)
+          expect(keys.uniq.size).to eq(2)
         end
 
         shared_examples 'a permanent Mailkube refusal' do |status, name|

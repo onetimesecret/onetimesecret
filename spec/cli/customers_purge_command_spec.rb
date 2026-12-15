@@ -5,6 +5,12 @@ require_relative 'cli_spec_helper'
 RSpec.describe Onetime::CLI::CustomersPurgeCommand do
   let(:command) { described_class.new }
 
+  # A settled auth mode, as the unit lane's AUTHENTICATION_MODE=simple gives:
+  # a process without the variable resolves simple mode by default, and the
+  # command refuses (and exits) before the paths these examples exercise.
+  # The refusal example at the end stubs it true.
+  before { allow(Onetime.auth_config).to receive(:simple_by_default?).and_return(false) }
+
   def purge_result(status:, blockers: [], actions: [], planned_actions: [], stage: nil, completed_stages: [])
     Auth::Operations::Customers::Purge::Result.new(
       status: status,

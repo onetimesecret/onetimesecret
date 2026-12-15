@@ -5,6 +5,7 @@
 require 'otto/utils'
 
 require_relative '../../middleware/detect_host'
+require_relative '../application/path_forms'
 require_relative '../utils/admin_host_allowlist'
 require_relative '../utils/canonical_hosts'
 require_relative '../utils/client_ip'
@@ -240,7 +241,8 @@ module Onetime
     # app at `/` (PATH_INFO stays `/colonel`). We reconstruct the full request
     # path from SCRIPT_NAME + PATH_INFO so both surfaces match regardless of
     # which app is handling the request, and NORMALIZE it exactly the way the
-    # Otto router does before dispatch (Otto::Utils.normalize_path) — see
+    # stack below it and the Otto router do before dispatch (every form in
+    # Application::PathForms) — see
     # #request_path.
     #
     # The HTML denial body, kept OUTSIDE the class it belongs to only because a
@@ -478,7 +480,12 @@ module Onetime
         return false unless script.nil? || script.empty?
 
         path = env['PATH_INFO']
-        !path.nil? && (path.start_with?('/colonel', '/api/colonel'))
+        return false if path.nil?
+
+        # Encoded characters, dot segments and backslashes can normalize into
+        # an admin path (#request_path), so such paths take the exact check.
+        path.start_with?('/colonel', '/api/colonel') ||
+          path.include?('%') || path.include?('/.') || path.include?('\\')
       end
 
       # --- gates ---------------------------------------------------------
@@ -757,26 +764,28 @@ module Onetime
         matcher.respond_to?(:call) ? matcher.call(@allowed_ranges) : allowed?(resolve_client_ip(env))
       end
 
-      # Full request path independent of where the app is mounted, canonicalized
-      # the way the Otto router canonicalizes before dispatch. Rack::URLMap
-      # moves the mount prefix into SCRIPT_NAME, so PATH_INFO alone would be
-      # `/info` inside the colonel API app (mounted at /api/colonel).
+      # Full request path independent of where the app is mounted: the most
+      # normalized form of it (Application::PathForms lists them in the order
+      # found) that is an admin surface, or the raw path when none is. Rack::URLMap moves the mount prefix into
+      # SCRIPT_NAME, so PATH_INFO alone would be `/info` inside the colonel API
+      # app (mounted at /api/colonel).
       #
-      # NORMALIZATION IS SECURITY-LOAD-BEARING, not tidiness. The router
-      # dispatches on Otto::Utils.normalize_path, which percent-decodes: it
-      # serves `GET /%63olonel` and `/colonel%2Fsettings` as the admin routes.
-      # Matching the RAW string here would let both spellings miss
-      # #colonel_shell?, skip BOTH gates, and then be routed to the admin
-      # console anyway. Same idiom, and the same reasoning, as
-      # HealthAccessControl#health_endpoint? and SessionSkip#skip?.
+      # NORMALIZATION IS SECURITY-LOAD-BEARING, not tidiness. This middleware
+      # runs before Rack::Protection::PathTraversal and the router, which
+      # resolve dot segments and percent-decode: they serve `GET /%63olonel`,
+      # `/colonel%2Fsettings` and `/x/../colonel` as the admin routes. Matching
+      # one spelling here would let the others miss #colonel_shell?, skip BOTH
+      # gates, and then be routed to the admin console anyway. Same reasoning
+      # as HealthAccessControl#health_endpoint?.
       #
-      # Otto::Utils.normalize_path documents that it does not raise (it catches
-      # ArgumentError from Rack::Utils.unescape and scrubs invalid bytes) and
-      # always returns a String. The rescue is for a future in which that stops
-      # being true: a path we cannot canonicalize is treated as an admin
-      # surface, so the failure mode is a denial, never a bypass.
+      # The rescue is for a normalizer that starts raising: a path we cannot
+      # canonicalize is treated as an admin surface, so the failure mode is a
+      # denial, never a bypass.
       def request_path(env)
-        Otto::Utils.normalize_path("#{env['SCRIPT_NAME']}#{env['PATH_INFO']}")
+        forms = Onetime::Application::PathForms.forms_in(env, "#{env['SCRIPT_NAME']}#{env['PATH_INFO']}")
+        path  = forms.reverse_each.find { |form| admin_surface?(form) } || forms.first
+        # The forms are binary; this path also goes into log payloads.
+        path.dup.force_encoding(Encoding::UTF_8).scrub
       rescue StandardError => ex
         @logger.warn 'Admin surface path normalization failed; judging it as an admin surface',
           { error: "#{ex.class}: #{ex.message}" }
