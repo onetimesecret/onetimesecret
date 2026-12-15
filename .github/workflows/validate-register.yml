@@ -95,7 +95,7 @@ env:
   # and the derive action resolves the tag to a commit at run time, so this is a
   # readability/ergonomics choice, not a supply-chain pin. The supply-chain pin
   # is the `uses:` digest. Renovate's customManager bumps this tag string.
-  TRANSLATION_RULES_REF: v0.1.1
+  TRANSLATION_RULES_REF: v0.1.2
 
 jobs:
   validate-register:
@@ -147,7 +147,7 @@ jobs:
 
       - name: Derive resolved registers for all governed locales at the resolved ref
         id: derive
-        uses: onetimesecret/translation-rules/.github/actions/derive@658c4109b629ffb7d1926a7c8c00e2c08076228a # v0.1.1
+        uses: onetimesecret/translation-rules/.github/actions/derive@02cb37cb66c098d143481770860ad6cb6e0b45a7 # v0.1.2
         with:
           ref: ${{ env.EFFECTIVE_RULES_REF }}
           locales: all
