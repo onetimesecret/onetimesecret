@@ -1,6 +1,6 @@
 -- Exported from translation_issues table
 -- 2 rows
--- Generated: 2026-12-15T00:03:15.284773+00:00
+-- Generated: 2026-12-15T00:55:27.246922+00:00
 
 DELETE FROM translation_issues;
 
