@@ -6,6 +6,12 @@
   light: [$RUNNER_LIGHT]
   medium: [$RUNNER_MEDIUM]
 
+# The heavy jobs that need the faster heavy runners. By default they are
+# heavy jobs like the rest; .gitlab/ci/heavy-long.yml, included only when
+# RUNNER_HEAVY_LONG is set, sends them to that tag instead.
+.heavy:
+  long: [$RUNNER_HEAVY]
+
 # Path lists for rules:changes, shared with !reference
 # (docs/planning/2026-1110-gitlab-ci-migration-plan.md, §4.4).
 #
