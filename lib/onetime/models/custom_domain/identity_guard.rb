@@ -28,7 +28,9 @@ module Onetime
     # - Partial writes (save_fields, multi_field_update,
     #   multi_field_fast_write, the fast writers such as status!) are
     #   refused when they name an identity field or org_id, and refused for a
-    #   copy of a removed or moved record (see below). Others pass through.
+    #   copy of a removed or moved record (see below). Run them outside
+    #   a Familia transaction or pipeline. Only this instance's own
+    #   atomic_write has already checked the record under WATCH.
     #
     # Stored values are read with HMGET and compared with the in-memory
     # values. Dirty tracking cannot be used: new and the loaders set fields
@@ -63,7 +65,9 @@ module Onetime
     # (FetchDomainFavicon's outcome, SetValidationStrategy, the fast
     # writers VerifyDomain uses). The read and transactional write share
     # a pinned connection and WATCH; fast writers on loaded copies use the
-    # same transactional path instead of a bare HSET.
+    # same transactional path instead of a bare HSET. Like Familia's
+    # fast writers, they return true for both inserts and overwrites,
+    # leave the expiration alone and read raw bytes when given no value.
     #
     # A copy of a record that moved to another organization since it was
     # read is refused the same way. The copy keeps the org_id it was loaded
@@ -77,8 +81,10 @@ module Onetime
     # written only by full writes and atomic_write, which record the value
     # they wrote; a partial write that names it is refused.
     #
-    # Every refusal raises Onetime::RecordNotFound, so a request that loaded
-    # the record before the removal or the move answers 404.
+    # A stale copy raises Onetime::RecordNotFound, so a request that loaded
+    # the record before the removal or the move answers 404. An unrelated
+    # transaction or pipeline raises Familia::OperationModeError before
+    # queuing a partial write. Its reads would only return futures.
     #
     # Raw hash commands (hset, hmset, remove_field) are not guarded: they are
     # the plumbing the writers above use inside their own transactions.
@@ -221,13 +227,11 @@ module Onetime
       end
 
       def multi_field_update(**fields)
-        refuse_identity_partial_write!(fields.keys - [:update_expiration])
-        guard_partial_write { super }
+        guard_multi_field_write(fields) { super }
       end
 
       def multi_field_fast_write(**fields)
-        refuse_identity_partial_write!(fields.keys - [:update_expiration])
-        guard_partial_write { super }
+        guard_multi_field_write(fields) { super }
       end
 
       # Capture the transaction result that save_fields and
@@ -254,6 +258,22 @@ module Onetime
 
       private
 
+      def guard_multi_field_write(fields, &)
+        values = fields.except(:update_expiration)
+        refuse_identity_partial_write!(values.keys)
+        return guard_partial_write(&) unless Fiber[:custom_domain_atomic_write_guard].equal?(self)
+
+        # Inside atomic_write the nested transaction returns a future.
+        # Familia 2.13 queues the write but restores or skips the setters
+        # until it sees a completed MultiResult. Keep the object in sync
+        # so the outer full save cannot overwrite the queued values.
+        # Exclude identifier setters, which would also change lookup keys.
+        guard_rollback_safe_fields!(values.keys)
+        queued = yield
+        values.each { |name, value| public_send(:"#{name}=", value) }
+        queued
+      end
+
       def guard_partial_write
         return yield unless stored_record?
 
@@ -261,7 +281,8 @@ module Onetime
           return yield if Fiber[:custom_domain_atomic_write_guard].equal?(self)
 
           raise Familia::OperationModeError,
-            'A stored custom domain cannot be partially written inside a transaction or pipeline'
+            'A stored custom domain cannot be partially written inside a transaction or pipeline. ' \
+            'Write it separately or use setters inside its own atomic_write block.'
         end
 
         with_guarded_connection do |conn|

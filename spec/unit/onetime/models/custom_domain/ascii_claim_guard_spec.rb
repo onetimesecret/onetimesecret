@@ -870,22 +870,87 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
       expect(reload(rec).then { |r| [r.status, r.vhost, r.favicon_fetch_status] }).to eq(['two', '{}', 'PENDING'])
     end
 
-    # Queued into the caller's MULTI or pipeline, the guard's reads would
-    # return futures, so the write is refused before anything is queued.
-    it 'refuses a partial write of a stored record inside a transaction' do
-      rec = create
+    it 'returns success on both insert and overwrite without extending the deadline', :aggregate_failures do
+      rec = reload(create)
+      rec.dbclient.expire(rec.dbkey, 300)
+      deadline = rec.dbclient.call('PEXPIRETIME', rec.dbkey)
 
-      expect { described_class.transaction { rec.multi_field_update(status: 'queued') } }
-        .to raise_error(Familia::OperationModeError, guard_refusal)
-      expect(reload(rec).status).to be_nil
+      expect(deadline).to be_positive
+      expect(rec.status!('one')).to be(true)
+      expect(rec.status!('two')).to be(true)
+      expect(rec.status!).to eq(rec.serialize_value('two'))
+      expect(reload(rec).status).to eq('two')
+      expect(rec.dbclient.call('PEXPIRETIME', rec.dbkey)).to eq(deadline)
     end
 
-    it 'refuses a fast writer of a stored record inside a pipeline' do
-      rec = create
+    it 'returns success when withdrawing verification and keeps raw reads intact', :aggregate_failures do
+      rec = reload(create)
 
-      expect { described_class.pipelined { rec.status!('queued') } }
-        .to raise_error(Familia::OperationModeError, guard_refusal)
-      expect(reload(rec).status).to be_nil
+      expect(rec.verified!('yes')).to be(true)
+      expect(rec.ownership_verified!).to eq('true')
+      expect(rec.ownership_verified!(false)).to be(true)
+      expect(rec.verified!(nil)).to eq('false')
+      expect(reload(rec).ownership_verified).to be(false)
+    end
+
+    # Catch the refusal inside the batch so it still executes. An exception
+    # escaping the block would discard even a mistakenly queued command.
+    %i[transaction pipelined].each do |mode|
+      {
+        'save_fields' => ->(rec) { rec.save_fields(:status) },
+        'multi_field_update' => ->(rec) { rec.multi_field_update(status: 'queued') },
+        'multi_field_fast_write' => ->(rec) { rec.multi_field_fast_write(status: 'queued') },
+        'status!' => ->(rec) { rec.status!('queued') },
+        'ownership_verified!' => ->(rec) { rec.ownership_verified!(true) },
+      }.each do |writer, write|
+        it "refuses #{writer} before queuing a write in #{mode}" do
+          rec        = reload(create)
+          rec.status = 'queued'
+          before     = rec.dbclient.hgetall(rec.dbkey)
+
+          described_class.public_send(mode) do
+            expect { write.call(rec) }.to raise_error(Familia::OperationModeError, guard_refusal)
+          end
+          expect(rec.dbclient.hgetall(rec.dbkey)).to eq(before)
+        end
+      end
+    end
+
+    it 'allows a fast write only on the instance running atomic_write' do
+      rec   = reload(create)
+      other = reload(rec)
+
+      committed = rec.atomic_write do
+        rec.ownership_verified!(true)
+        expect { other.status!('queued') }.to raise_error(Familia::OperationModeError, guard_refusal)
+      end
+
+      expect(committed).to be(true)
+      expect(reload(rec).then { |r| [r.ownership_verified, r.status] }).to eq([true, nil])
+    end
+
+    %i[multi_field_update multi_field_fast_write].each do |writer|
+      it "preserves updates and deletions through #{writer} in the same instance's atomic_write" do
+        rec = reload(create)
+        rec.status!('old')
+        rec.vhost!('previous')
+
+        committed = rec.atomic_write do
+          rec.public_send(writer, status: 'new', vhost: nil, update_expiration: false)
+        end
+
+        expect(committed).to be(true)
+        expect(reload(rec).then { |r| [r.status, r.vhost] }).to eq(['new', nil])
+      end
+    end
+
+    it 'rejects an identifier change before a nested fast write can alter its lookup' do
+      rec = reload(create)
+      extid = rec.extid
+
+      expect { rec.atomic_write { rec.multi_field_fast_write(extid: 'replacement') } }
+        .to raise_error(ArgumentError, /identifier/)
+      expect(described_class.find_by_extid(extid).identifier).to eq(rec.identifier)
     end
   end
 

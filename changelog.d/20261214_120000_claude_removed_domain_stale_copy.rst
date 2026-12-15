@@ -1,3 +1,12 @@
+Changed
+-------
+
+- Ruby integrations that partially update a stored ``CustomDomain`` inside
+  a surrounding Familia transaction or pipeline now get
+  ``Familia::OperationModeError``. Run the partial write separately, or
+  group changes with setters in that domain's own ``atomic_write`` block.
+  A second copy of the same record cannot join that block.
+
 Fixed
 -----
 
@@ -24,9 +33,13 @@ Fixed
   domain back to its previous organization. It no longer creates a virtual
   host at the certificate provider for a domain removed before that step,
   and deletes the one it created for a domain removed during or right
-  after that step, unless another organization has registered the name
-  since. A verification that runs between the removal's virtual host
-  delete and the end of the removal can still leave a virtual host behind.
+  after that step, provided it still has the name lock and the name has
+  not been registered again. Verification reports work in progress while
+  removal is using the name.
+
+- Inside a custom domain's own ``atomic_write`` block, updates and deletions
+  made through ``multi_field_update`` or ``multi_field_fast_write`` could be
+  undone by the final save even when the block reported success.
 
 - ``bin/ots domains verify --dry-run`` no longer creates a virtual host at
   the certificate provider for a domain whose ownership is verified. A
