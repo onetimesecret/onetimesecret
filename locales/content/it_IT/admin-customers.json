@@ -840,7 +840,7 @@
     "source_hash": "b764cdc0"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailed": {
-    "text": "Account sospeso, ma non è stato possibile revocarne le autorizzazioni OAuth.",
+    "text": "Account sospeso. Autorizzazioni OAuth non revocate.",
     "source_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {

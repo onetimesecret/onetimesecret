@@ -840,7 +840,7 @@
     "source_hash": "b764cdc0"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailed": {
-    "text": "Ο λογαριασμός ανεστάλη, αλλά δεν ήταν δυνατή η ανάκληση των εξουσιοδοτήσεων OAuth του.",
+    "text": "Ο λογαριασμός ανεστάλη. Η ανάκληση πρόσβασης OAuth απέτυχε.",
     "source_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {

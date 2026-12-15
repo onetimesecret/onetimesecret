@@ -840,7 +840,7 @@
     "source_hash": "b764cdc0"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailed": {
-    "text": "Račun je začasno onemogočen, vendar njegovih odobritev OAuth ni bilo mogoče preklicati.",
+    "text": "Račun začasno onemogočen. Odobritve OAuth niso preklicane.",
     "source_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {

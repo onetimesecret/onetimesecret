@@ -840,7 +840,7 @@
     "source_hash": "b764cdc0"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailed": {
-    "text": "Konto suspendita, sed ĝiaj OAuth-permesoj ne povis esti revokitaj.",
+    "text": "Konto suspendita. La OAuth-permesoj ne estis revokitaj.",
     "source_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {

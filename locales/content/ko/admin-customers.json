@@ -840,7 +840,7 @@
     "source_hash": "b764cdc0"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailed": {
-    "text": "계정이 정지되었지만 OAuth 권한 부여를 취소하지 못했습니다.",
+    "text": "계정이 정지되었지만 다른 앱에 부여한 OAuth 권한을 취소하지 못했습니다.",
     "source_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {

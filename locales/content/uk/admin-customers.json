@@ -840,7 +840,7 @@
     "source_hash": "b764cdc0"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailed": {
-    "text": "Обліковий запис призупинено, але відкликати його дозволи OAuth не вдалося.",
+    "text": "Обліковий запис призупинено. Дозволи OAuth не відкликано.",
     "source_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {

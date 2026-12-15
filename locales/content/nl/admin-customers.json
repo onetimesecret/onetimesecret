@@ -840,7 +840,7 @@
     "source_hash": "b764cdc0"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailed": {
-    "text": "Account opgeschort, maar de OAuth-machtigingen konden niet worden ingetrokken.",
+    "text": "Account opgeschort. OAuth-machtigingen niet ingetrokken.",
     "source_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {

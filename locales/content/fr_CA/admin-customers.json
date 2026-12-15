@@ -840,7 +840,7 @@
     "source_hash": "b764cdc0"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailed": {
-    "text": "Compte suspendu, mais ses autorisations OAuth n'ont pas pu être révoquées.",
+    "text": "Compte suspendu. Autorisations OAuth non révoquées.",
     "source_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {

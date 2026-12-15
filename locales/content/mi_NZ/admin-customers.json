@@ -840,7 +840,7 @@
     "source_hash": "b764cdc0"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailed": {
-    "text": "Kua whakatārewatia te pūkete, engari kīhai i taea te whakakore i ōna whakaaetanga OAuth.",
+    "text": "Kua whakatārewatia te pūkete. Ka mana tonu te urunga OAuth.",
     "source_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {

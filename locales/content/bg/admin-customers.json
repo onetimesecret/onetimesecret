@@ -840,7 +840,7 @@
     "source_hash": "b764cdc0"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailed": {
-    "text": "Акаунтът е спрян, но OAuth разрешенията му не можаха да бъдат отменени.",
+    "text": "Акаунтът е спрян, но OAuth разрешенията не са отменени.",
     "source_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {

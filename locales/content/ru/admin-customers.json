@@ -840,7 +840,7 @@
     "source_hash": "b764cdc0"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailed": {
-    "text": "Аккаунт приостановлен, но отозвать его разрешения OAuth не удалось.",
+    "text": "Аккаунт приостановлен. Разрешения OAuth не отозваны.",
     "source_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {

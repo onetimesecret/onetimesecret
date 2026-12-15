@@ -840,7 +840,7 @@
     "source_hash": "b764cdc0"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailed": {
-    "text": "Účet byl pozastaven, ale jeho OAuth oprávnění se nepodařilo zrušit.",
+    "text": "Účet pozastaven. OAuth oprávnění se nepodařilo zrušit.",
     "source_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {

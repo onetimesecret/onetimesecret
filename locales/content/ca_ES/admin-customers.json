@@ -840,7 +840,7 @@
     "source_hash": "b764cdc0"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailed": {
-    "text": "S'ha suspès el compte, però no s'han pogut revocar les seves concessions OAuth.",
+    "text": "Compte suspès, però les concessions OAuth no s'han revocat.",
     "source_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {

@@ -840,7 +840,7 @@
     "source_hash": "b764cdc0"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailed": {
-    "text": "Konto zostało zawieszone, ale nie udało się unieważnić jego uprawnień OAuth.",
+    "text": "Konto zawieszone. Nie unieważniono uprawnień OAuth.",
     "source_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {

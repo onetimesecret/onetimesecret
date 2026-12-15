@@ -840,7 +840,7 @@
     "source_hash": "b764cdc0"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailed": {
-    "text": "Cuenta suspendida, pero no se pudieron revocar sus concesiones OAuth.",
+    "text": "Cuenta suspendida. No se revocaron las concesiones OAuth.",
     "source_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {

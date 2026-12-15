@@ -840,7 +840,7 @@
     "source_hash": "b764cdc0"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailed": {
-    "text": "A fiók felfüggesztve, de az OAuth-engedélyeit nem sikerült visszavonni.",
+    "text": "A fiók felfüggesztve. Az OAuth-engedélyek még érvényesek.",
     "source_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {

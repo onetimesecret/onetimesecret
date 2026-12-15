@@ -840,7 +840,7 @@
     "source_hash": "b764cdc0"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailed": {
-    "text": "Kontot har stängts av, men dess OAuth-behörigheter kunde inte återkallas.",
+    "text": "Kontot är avstängt. OAuth-behörigheterna återkallades inte.",
     "source_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
