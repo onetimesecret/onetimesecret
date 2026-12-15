@@ -4,7 +4,7 @@
 # .gitlab-ci.yml add the architecture tag for each self-managed class.
 .amd64:
   light: [$RUNNER_LIGHT]
-  heavy: [$RUNNER_HEAVY]
+  medium: [$RUNNER_MEDIUM]
 
 # Path lists for rules:changes, shared with !reference
 # (docs/planning/2026-1110-gitlab-ci-migration-plan.md, §4.4).

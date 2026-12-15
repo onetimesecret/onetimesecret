@@ -2,7 +2,7 @@
 spec:
   inputs:
     class:
-      options: [light, heavy]
+      options: [light, medium]
     tags:
       type: array
 ---

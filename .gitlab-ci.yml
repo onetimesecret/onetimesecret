@@ -38,13 +38,19 @@ variables:
   # RUNNER_LIGHT: 2 vCPU is enough and the job starts no Docker daemon.
   # RUNNER_LIGHT_DOCKER: the same size, and the job starts a daemon
   # (bin/ci docker up), which needs a privileged job container.
-  # RUNNER_HEAVY: the Ruby lanes, the browser suites, the image and install
-  # jobs, frontend-build and typescript-pilot, on 4 vCPU. Most of them start
-  # a daemon.
+  # RUNNER_HEAVY: the Ruby lanes, the install and boot jobs and
+  # frontend-build, on 4 vCPU. Most of them start a daemon.
+  # RUNNER_MEDIUM: the image build, the browser suites and typescript-pilot,
+  # also on 4 vCPU; on 2026-12-14 none of them used more than 3.2 GiB. It is
+  # a class of its own so that these jobs can run beside the Ruby lanes on
+  # other runners. Its default is the hosted heavy tag: a tag cannot name
+  # another variable (`$RUNNER_HEAVY` stays literal). The onetimesecret
+  # group sets RUNNER_MEDIUM for its projects, as a group CI/CD variable.
   # RUNNER_AMD64: additional tag for jobs with x86-64 binaries on mixed fleets.
   RUNNER_LIGHT: saas-linux-small-amd64
   RUNNER_LIGHT_DOCKER: saas-linux-small-amd64
   RUNNER_HEAVY: saas-linux-medium-amd64
+  RUNNER_MEDIUM: saas-linux-medium-amd64
   RUNNER_AMD64: linux-amd64
 
 workflow:
@@ -90,10 +96,10 @@ include:
       - if: '$RUNNER_LIGHT && $RUNNER_LIGHT !~ /^saas-linux-.*-amd64$/'
   - local: .gitlab/ci/amd64.yml
     inputs:
-      class: heavy
-      tags: [$RUNNER_HEAVY, $RUNNER_AMD64]
+      class: medium
+      tags: [$RUNNER_MEDIUM, $RUNNER_AMD64]
     rules:
-      - if: '$RUNNER_HEAVY && $RUNNER_HEAVY !~ /^saas-linux-.*-amd64$/'
+      - if: '$RUNNER_MEDIUM && $RUNNER_MEDIUM !~ /^saas-linux-.*-amd64$/'
   - local: .gitlab/ci/lint.yml
   - local: .gitlab/ci/frontend.yml
   - local: .gitlab/ci/ruby.yml
@@ -112,7 +118,7 @@ typescript-pilot:
   stage: test
   image: python:3.14.7-bookworm@sha256:bfb689a7986adc6d5f16722e06c78e755efe4062e56276715fef450cbad09436
   # The pilot bootstrap requires Linux amd64 and pins the x64 Node archive.
-  tags: !reference [.amd64, heavy]
+  tags: !reference [.amd64, medium]
   needs: []
   timeout: 20m
   retry: 0
@@ -122,7 +128,7 @@ typescript-pilot:
         - ci/typescript-pilot/**/*
   variables:
     # Recorded in the pilot's results as the runner it ran on.
-    PILOT_RESOURCE_CLASS: $RUNNER_HEAVY
+    PILOT_RESOURCE_CLASS: $RUNNER_MEDIUM
     PILOT_EXECUTOR: docker
     GIT_STRATEGY: clone
     GIT_DEPTH: '1'
