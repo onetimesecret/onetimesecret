@@ -45,12 +45,13 @@ variables:
   # RUNNER_MEDIUM: the image build, the browser suites and typescript-pilot,
   # also on 4 vCPU; on 2026-12-14 none of them used more than 3.2 GiB. It is
   # a class of its own so that these jobs can run beside the Ruby lanes on
-  # other runners. Its default is the heavy class, so a project without its
-  # own RUNNER_MEDIUM runs them where it runs RUNNER_HEAVY.
+  # other runners. Its default is the hosted heavy tag: a tag cannot name
+  # another variable (`$RUNNER_HEAVY` stays literal). The onetimesecret
+  # group sets RUNNER_MEDIUM for its projects, as a group CI/CD variable.
   RUNNER_LIGHT: saas-linux-small-amd64
   RUNNER_LIGHT_DOCKER: saas-linux-small-amd64
   RUNNER_HEAVY: saas-linux-medium-amd64
-  RUNNER_MEDIUM: $RUNNER_HEAVY
+  RUNNER_MEDIUM: saas-linux-medium-amd64
 
 workflow:
   rules:
