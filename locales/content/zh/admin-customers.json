@@ -84,8 +84,8 @@
     "source_hash": "cbfa275b"
   },
   "web.admin.customers.actions.suspend.confirmDescription": {
-    "text": "阻止 {email} 登录并撤销其活动会话。不会删除任何数据——此操作可撤销。",
-    "source_hash": "e5d046bc"
+    "text": "阻止 {email} 登录，撤销其活动会话，并撤销其授予其他应用的 OAuth 访问权限。不会删除任何数据。取消暂停会恢复登录，但不会恢复这些 OAuth 访问权限：相关应用必须重新请求授权。",
+    "source_hash": "a5fe1148"
   },
   "web.admin.customers.actions.suspend.success": {
     "text": "账户已暂停。",
@@ -838,5 +838,13 @@
   "web.admin.customers.list.orphanedAccounts.status.unknown": {
     "text": "未知",
     "source_hash": "b764cdc0"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailed": {
+    "text": "账户已暂停，但无法撤销其 OAuth 授权。",
+    "source_hash": "79c69421"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
+    "text": "无法撤销此账户授予其他应用的 OAuth 授权，因此这些应用仍可使用这些授权。如需重试，请在服务器环境中运行 {command}，并确保 AUTHENTICATION_MODE 和 AUTH_DATABASE_URL 的值与服务器上的一致（例如通过 docker compose exec app）。",
+    "source_hash": "5f87eebb"
   }
 }

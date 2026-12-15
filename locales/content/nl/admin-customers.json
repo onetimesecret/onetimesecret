@@ -84,8 +84,8 @@
     "source_hash": "cbfa275b"
   },
   "web.admin.customers.actions.suspend.confirmDescription": {
-    "text": "Blokkeert inloggen voor {email} en trekt hun actieve sessies in. Er worden geen gegevens verwijderd — dit is omkeerbaar.",
-    "source_hash": "e5d046bc"
+    "text": "Blokkeert inloggen voor {email}, beëindigt de actieve sessies van dit account en trekt de OAuth-toegang in die het account aan andere apps heeft verleend. Er worden geen gegevens verwijderd. Als je de opschorting opheft, wordt inloggen hersteld, maar die OAuth-toegang niet: die apps moeten opnieuw om toestemming vragen.",
+    "source_hash": "a5fe1148"
   },
   "web.admin.customers.actions.suspend.success": {
     "text": "Account opgeschort.",
@@ -838,5 +838,13 @@
   "web.admin.customers.list.orphanedAccounts.status.unknown": {
     "text": "Onbekend",
     "source_hash": "b764cdc0"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailed": {
+    "text": "Account opgeschort. OAuth-machtigingen niet ingetrokken.",
+    "source_hash": "79c69421"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
+    "text": "De OAuth-machtigingen die dit account aan andere apps heeft verleend, konden niet worden ingetrokken, dus die apps kunnen ze nog gebruiken. Voer om het opnieuw te proberen {command} uit in de omgeving van de server met dezelfde waarden voor AUTHENTICATION_MODE en AUTH_DATABASE_URL (bijvoorbeeld via docker compose exec app).",
+    "source_hash": "5f87eebb"
   }
 }

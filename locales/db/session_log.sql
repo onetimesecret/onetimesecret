@@ -1,6 +1,6 @@
 -- Exported from session_log table
--- 3 rows
--- Generated: 2026-10-04T00:55:53.830590+00:00
+-- 4 rows
+-- Generated: 2026-12-15T00:03:15.282420+00:00
 
 DELETE FROM session_log;
 
@@ -35,3 +35,4 @@ INSERT INTO session_log (id, date, locale, started_at, ended_at, task_count, not
 5-concurrent, one-writer-per-locale. Per-locale audits clean.
 4 restart recoveries (bg, nl, el_GR, cs); ~15% agents stalled/died → verified DB pending + small-batch restart.
 516 glossary rows inserted (Fable review). Locales mirror the 2026-07-02 set. Export/PR pending at time of logging.', '2026-07-13 17:05:42');
+INSERT INTO session_log (id, date, locale, started_at, ended_at, task_count, notes, created_at) VALUES (4, '2026-12-14', 'multi', '2026-12-15T00:03:15.098310+00:00', '2026-12-15T00:03:15.098310+00:00', 29, '29-locale round scoped to admin-customers.json web.admin.customers.actions.suspend (3 keys: confirmDescription changed, oauthGrantsFailed and oauthGrantsFailedDetail new) for v0.27.0-rc1. Other enqueued levels were set to skipped for this round; the 506-key develop backlog is untouched. 5 saas-translator agents by language family, one writer per locale; all audits clean. Independent 3-reviewer back-translation pass: fixes applied for cs (informal imperative Zkus; comma before restrictive participle), fr_CA (NBSP before semicolon) and ja (OAuth付与 repeated, now OAuthアクセス). Declined: zh 授权 for consent (standard OAuth usage), mi_NZ whakamanatanga (collides with whakamana = validate in this product). 24 glossary rows inserted (OAuth grants). No restarts.', '2026-12-15 00:03:15');

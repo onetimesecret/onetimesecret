@@ -84,8 +84,8 @@
     "source_hash": "cbfa275b"
   },
   "web.admin.customers.actions.suspend.confirmDescription": {
-    "text": "Impede {email} de entrar e revoga suas sessões ativas. Nenhum dado é excluído — isso é reversível.",
-    "source_hash": "e5d046bc"
+    "text": "Impede {email} de entrar, revoga suas sessões ativas e revoga o acesso OAuth que concedeu a outros aplicativos. Nenhum dado é excluído. Cancelar a suspensão da conta restaura o início de sessão, mas não esse acesso OAuth: esses aplicativos precisarão solicitar o consentimento novamente.",
+    "source_hash": "a5fe1148"
   },
   "web.admin.customers.actions.suspend.success": {
     "text": "Conta suspensa.",
@@ -838,5 +838,13 @@
   "web.admin.customers.list.orphanedAccounts.status.unknown": {
     "text": "Desconhecida",
     "source_hash": "b764cdc0"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailed": {
+    "text": "Conta suspensa. Falha ao revogar as concessões OAuth.",
+    "source_hash": "79c69421"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
+    "text": "Não foi possível revogar as concessões OAuth que esta conta deu a outros aplicativos, então esses aplicativos ainda podem usá-las. Para tentar novamente, execute {command} no ambiente do servidor com os mesmos valores de AUTHENTICATION_MODE e AUTH_DATABASE_URL (por exemplo, por meio de docker compose exec app).",
+    "source_hash": "5f87eebb"
   }
 }

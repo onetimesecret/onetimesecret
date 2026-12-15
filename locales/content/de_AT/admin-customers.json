@@ -84,8 +84,8 @@
     "source_hash": "cbfa275b"
   },
   "web.admin.customers.actions.suspend.confirmDescription": {
-    "text": "Hindert {email} daran, sich einzutragen, und widerruft die aktiven Sitzungen. Es werden keine Daten gelöscht — dies ist reversibel.",
-    "source_hash": "e5d046bc"
+    "text": "Hindert {email} daran, sich anzumelden, widerruft die aktiven Sitzungen und widerruft den OAuth-Zugriff, den das Konto anderen Apps erteilt hat. Es werden keine Daten gelöscht. Beim Aufheben der Kontosperre wird die Anmeldung wiederhergestellt, nicht aber dieser OAuth-Zugriff: Die Apps müssen erneut um Zustimmung bitten.",
+    "source_hash": "a5fe1148"
   },
   "web.admin.customers.actions.suspend.success": {
     "text": "Konto gesperrt.",
@@ -838,5 +838,13 @@
   "web.admin.customers.list.orphanedAccounts.status.unknown": {
     "text": "Unbekannt",
     "source_hash": "b764cdc0"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailed": {
+    "text": "Konto gesperrt. OAuth-Berechtigungen nicht widerrufen.",
+    "source_hash": "79c69421"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
+    "text": "Die OAuth-Berechtigungen, die dieses Konto anderen Apps erteilt hat, konnten nicht widerrufen werden. Diese Apps können sie daher weiterhin nutzen. Führen Sie für einen erneuten Versuch {command} in der Umgebung des Servers aus, mit denselben Werten für AUTHENTICATION_MODE und AUTH_DATABASE_URL (zum Beispiel über docker compose exec app).",
+    "source_hash": "5f87eebb"
   }
 }

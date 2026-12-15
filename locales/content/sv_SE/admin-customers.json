@@ -84,8 +84,8 @@
     "source_hash": "cbfa275b"
   },
   "web.admin.customers.actions.suspend.confirmDescription": {
-    "text": "Hindrar {email} från att logga in och återkallar deras aktiva sessioner. Ingen data raderas – detta går att ångra.",
-    "source_hash": "e5d046bc"
+    "text": "Hindrar {email} från att logga in, avslutar kontots aktiva sessioner och återkallar den OAuth-åtkomst som kontot har gett andra appar. Ingen data raderas. När kontot återaktiveras återställs inloggningen, men inte den OAuth-åtkomsten: apparna måste be om samtycke igen.",
+    "source_hash": "a5fe1148"
   },
   "web.admin.customers.actions.suspend.success": {
     "text": "Kontot har stängts av.",
@@ -838,5 +838,13 @@
   "web.admin.customers.list.orphanedAccounts.status.unknown": {
     "text": "Okänd",
     "source_hash": "b764cdc0"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailed": {
+    "text": "Kontot är avstängt. OAuth-behörigheterna återkallades inte.",
+    "source_hash": "79c69421"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
+    "text": "De OAuth-behörigheter som det här kontot har gett andra appar kunde inte återkallas, så de apparna kan fortfarande använda dem. Om du vill försöka igen kör du {command} i serverns miljö med samma värden för AUTHENTICATION_MODE och AUTH_DATABASE_URL (till exempel via docker compose exec app).",
+    "source_hash": "5f87eebb"
   }
 }

@@ -84,8 +84,8 @@
     "source_hash": "cbfa275b"
   },
   "web.admin.customers.actions.suspend.confirmDescription": {
-    "text": "يمنع {email} من تسجيل الدخول ويُلغي جلساته النشطة. لا يتم حذف أي بيانات — هذا الإجراء قابل للعكس.",
-    "source_hash": "e5d046bc"
+    "text": "يمنع {email} من تسجيل الدخول، ويُلغي جلساته النشطة، ويُلغي وصول OAuth الذي منحه لتطبيقات أخرى. لا يتم حذف أي بيانات. إلغاء التعليق يستعيد إمكانية تسجيل الدخول، لكنه لا يستعيد وصول OAuth هذا: يجب على تلك التطبيقات طلب الموافقة من جديد.",
+    "source_hash": "a5fe1148"
   },
   "web.admin.customers.actions.suspend.success": {
     "text": "تم تعليق الحساب.",
@@ -838,5 +838,13 @@
   "web.admin.customers.list.orphanedAccounts.status.unknown": {
     "text": "غير معروف",
     "source_hash": "b764cdc0"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailed": {
+    "text": "تم تعليق الحساب، لكن تعذّر إلغاء تصاريح OAuth الخاصة به.",
+    "source_hash": "79c69421"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
+    "text": "تعذّر إلغاء تصاريح OAuth التي منحها هذا الحساب لتطبيقات أخرى، لذا لا يزال بإمكان تلك التطبيقات استخدامها. لإعادة المحاولة، شغّل {command} في بيئة الخادم، باستخدام القيم نفسها التي يستخدمها الخادم للمتغيّرين AUTHENTICATION_MODE و AUTH_DATABASE_URL (على سبيل المثال عبر docker compose exec app).",
+    "source_hash": "5f87eebb"
   }
 }

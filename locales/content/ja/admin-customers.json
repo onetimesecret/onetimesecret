@@ -84,8 +84,8 @@
     "source_hash": "cbfa275b"
   },
   "web.admin.customers.actions.suspend.confirmDescription": {
-    "text": "{email}のログインをブロックし、有効なセッションを無効化します。データは削除されません — この操作は元に戻せます。",
-    "source_hash": "e5d046bc"
+    "text": "{email}のログインをブロックし、有効なセッションを無効化し、このアカウントが他のアプリに付与したOAuthアクセスも取り消します。データは削除されません。停止を解除するとログインは再び有効になりますが、OAuthアクセスは元に戻らず、該当するアプリは改めて同意を求める必要があります。",
+    "source_hash": "a5fe1148"
   },
   "web.admin.customers.actions.suspend.success": {
     "text": "アカウントを停止しました。",
@@ -838,5 +838,13 @@
   "web.admin.customers.list.orphanedAccounts.status.unknown": {
     "text": "不明",
     "source_hash": "b764cdc0"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailed": {
+    "text": "アカウントを停止しましたが、他のアプリに付与したOAuthアクセスを取り消せませんでした。",
+    "source_hash": "79c69421"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
+    "text": "このアカウントが他のアプリに付与したOAuthアクセスを取り消せなかったため、それらのアプリは引き続きそのアクセスを利用できます。再試行するには、サーバーの環境で{command}を実行してください（例：docker compose exec app 経由）。AUTHENTICATION_MODEとAUTH_DATABASE_URLには、サーバーと同じ値を指定してください。",
+    "source_hash": "5f87eebb"
   }
 }

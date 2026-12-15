@@ -84,8 +84,8 @@
     "source_hash": "cbfa275b"
   },
   "web.admin.customers.actions.suspend.confirmDescription": {
-    "text": "Блокира {email} да влиза и отменя активните им сесии. Не се изтриват данни — това е обратимо.",
-    "source_hash": "e5d046bc"
+    "text": "Блокира влизането за {email}, прекратява активните сесии на акаунта и отменя OAuth достъпа, който акаунтът е предоставил на други приложения. Не се изтриват данни. Отмяната на спирането възстановява влизането, но не и този OAuth достъп: тези приложения трябва да поискат съгласие отново.",
+    "source_hash": "a5fe1148"
   },
   "web.admin.customers.actions.suspend.success": {
     "text": "Акаунтът е спрян.",
@@ -838,5 +838,13 @@
   "web.admin.customers.list.orphanedAccounts.status.unknown": {
     "text": "Неизвестен",
     "source_hash": "b764cdc0"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailed": {
+    "text": "Акаунтът е спрян, но OAuth разрешенията не са отменени.",
+    "source_hash": "79c69421"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
+    "text": "OAuth разрешенията, които този акаунт е предоставил на други приложения, не можаха да бъдат отменени, така че тези приложения все още могат да ги използват. За да опитате отново, изпълнете {command} в средата на сървъра със същите стойности за AUTHENTICATION_MODE и AUTH_DATABASE_URL (например чрез docker compose exec app).",
+    "source_hash": "5f87eebb"
   }
 }

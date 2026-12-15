@@ -84,8 +84,8 @@
     "source_hash": "cbfa275b"
   },
   "web.admin.customers.actions.suspend.confirmDescription": {
-    "text": "Impedisce a {email} di accedere e revoca le sue sessioni attive. Nessun dato viene eliminato — l'operazione è reversibile.",
-    "source_hash": "e5d046bc"
+    "text": "Impedisce a {email} di accedere, revoca le sue sessioni attive e revoca l'accesso OAuth che ha concesso ad altre app. Nessun dato viene eliminato. Riattivando l'account si ripristina l'accesso, ma non quell'accesso OAuth: le app dovranno richiedere di nuovo il consenso.",
+    "source_hash": "a5fe1148"
   },
   "web.admin.customers.actions.suspend.success": {
     "text": "Account sospeso.",
@@ -838,5 +838,13 @@
   "web.admin.customers.list.orphanedAccounts.status.unknown": {
     "text": "Sconosciuto",
     "source_hash": "b764cdc0"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailed": {
+    "text": "Account sospeso. Autorizzazioni OAuth non revocate.",
+    "source_hash": "79c69421"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
+    "text": "Non è stato possibile revocare le autorizzazioni OAuth che questo account ha concesso ad altre app, quindi quelle app possono ancora usarle. Per riprovare, esegui {command} nell'ambiente del server con gli stessi valori di AUTHENTICATION_MODE e AUTH_DATABASE_URL (ad esempio tramite docker compose exec app).",
+    "source_hash": "5f87eebb"
   }
 }

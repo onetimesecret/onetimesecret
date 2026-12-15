@@ -84,8 +84,8 @@
     "source_hash": "cbfa275b"
   },
   "web.admin.customers.actions.suspend.confirmDescription": {
-    "text": "Prepreči {email} prijavo in prekliče njihove aktivne seje. Noben podatek ni izbrisan — to je mogoče razveljaviti.",
-    "source_hash": "e5d046bc"
+    "text": "Prepreči prijavo v račun {email}, konča aktivne seje tega računa in prekliče dostop OAuth, ki ga je račun odobril drugim aplikacijam. Noben podatek ni izbrisan. Ponovna omogočitev računa obnovi prijavo, ne pa tega dostopa OAuth: te aplikacije morajo znova zaprositi za soglasje.",
+    "source_hash": "a5fe1148"
   },
   "web.admin.customers.actions.suspend.success": {
     "text": "Račun začasno onemogočen.",
@@ -838,5 +838,13 @@
   "web.admin.customers.list.orphanedAccounts.status.unknown": {
     "text": "Neznano",
     "source_hash": "b764cdc0"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailed": {
+    "text": "Račun začasno onemogočen. Odobritve OAuth niso preklicane.",
+    "source_hash": "79c69421"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
+    "text": "Odobritev OAuth, ki jih je ta račun dal drugim aplikacijam, ni bilo mogoče preklicati, zato jih te aplikacije še vedno lahko uporabljajo. Če želite poskusiti znova, zaženite {command} v okolju strežnika z enakima vrednostma spremenljivk AUTHENTICATION_MODE in AUTH_DATABASE_URL (na primer prek docker compose exec app).",
+    "source_hash": "5f87eebb"
   }
 }
