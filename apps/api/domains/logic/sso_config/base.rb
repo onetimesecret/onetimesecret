@@ -16,6 +16,8 @@ module DomainsAPI
       #   3. Load Organization via domain.org_id
       #   4. Verify the actor has manage_org
       #   5. Verify the actor has manage_sso
+      #   6. For a change (PUT, PATCH, DELETE, diagnostics activation): refuse
+      #      a domain-scoped membership (#refuse_domain_scoped_sso_change!)
       #
       class Base < DomainsAPI::Logic::Base
         include DomainsAPI::Policies::DomainConfigAuthorization
@@ -50,6 +52,36 @@ module DomainsAPI
         # Error message when feature flag is disabled.
         def config_feature_flag_error
           'Organization SSO is not enabled on this instance'
+        end
+
+        # A domain's SSO configuration decides identity for the organization,
+        # not only for the domain: the IdP it names creates accounts for any
+        # email domain the organization has proven, activates pending
+        # invitations (org-wide ones included) for the addresses it asserts,
+        # signs in accounts already bound to it, and with grant_org_scope makes
+        # new members org-wide. A domain-scoped membership may not add
+        # org-wide members (the organization APIs refuse it every member
+        # operation), so it may not change that configuration either, as it
+        # may not add a domain. Reading it, testing the connection and running
+        # diagnostics without activation stay allowed.
+        #
+        # @raise [Onetime::Forbidden] for a domain-scoped caller
+        def refuse_domain_scoped_sso_change!
+          return unless domain_scoped_caller?
+
+          raise Onetime::Forbidden.new(
+            'Domain-scoped members cannot perform this action',
+            error_key: 'api.organizations.errors.domain_scoped_forbidden',
+          )
+        end
+
+        # Whether the caller's membership in the domain's organization is
+        # scoped to one domain. false for a caller with no membership there,
+        # which past authorize_domain_sso! is a colonel acting as operator; a
+        # colonel who holds a domain-scoped membership is refused, as
+        # AddDomain refuses one.
+        def domain_scoped_caller?
+          membership_in(@organization)&.domain_scoped? || false
         end
 
         # Full authorization check for domain SSO config operations.

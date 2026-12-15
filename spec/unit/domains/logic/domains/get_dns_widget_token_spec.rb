@@ -34,12 +34,15 @@ RSpec.describe DomainsAPI::Logic::Domains::GetDnsWidgetToken do
     domain
   end
 
-  def logic(params, found: nil)
+  # The membership scope gate (Logic::Base#membership_scope_reaches?) is
+  # exercised with real memberships in domain_scope_enforcement_spec.rb.
+  def logic(params, found: nil, reaches: true)
     allow(Onetime::CustomDomain).to receive(:load_by_display_domain).and_return(found)
     instance = described_class.allocate
     instance.instance_variable_set(:@params, params)
     instance.instance_variable_set(:@cust, cust)
     allow(instance).to receive(:require_organization!)
+    allow(instance).to receive(:membership_scope_reaches?).and_return(reaches)
     instance.process_params
     instance
   end
@@ -110,6 +113,13 @@ RSpec.describe DomainsAPI::Logic::Domains::GetDnsWidgetToken do
       other = record(strategy: 'approximated', accessible: false)
 
       expect_unavailable(params, install: 'caddy_on_demand', found: other)
+    end
+
+    it 'answers for the install when the membership scope does not reach it' do
+      configure_install('caddy_on_demand')
+      instance = logic(params, found: record(strategy: 'approximated'), reaches: false)
+
+      expect { instance.raise_concerns }.to raise_error(OT::FormError, /DNS widget not available/)
     end
 
     it 'answers for the install when the name is unknown' do
