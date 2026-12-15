@@ -167,6 +167,8 @@ RSpec.describe 'Colonel admin surface host allowlist (#4062)', type: :integratio
   def signed_in_as(user, surface: Onetime::Session::Surface::CANONICAL)
     env 'rack.session', {
       'external_id' => user.extid,
+      # Full mode refuses a signed-in session without the Rodauth account id its login records.
+      'account_id' => 1,
       'authenticated' => true,
       Onetime::Session::Surface::KEY => surface,
       'session_id' => SecureRandom.hex(16),

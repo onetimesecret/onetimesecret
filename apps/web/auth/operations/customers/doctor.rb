@@ -1320,9 +1320,8 @@ module Auth
 
           # An invite signup from before v0.27: its row was stamped while
           # 'invite_token' still counted as mailbox proof. The Customer is
-          # right that it no longer does (the inviter holds the token too;
-          # OTS-AUTHZ-invite-token-holder-mints-verified-account), so the row
-          # is stale, not the Customer.
+          # right that it no longer does (the inviter holds the token too),
+          # so the row is stale, not the Customer.
           if @customer.verified_by.to_s == 'invite_token' && account[:email_verified_by].to_s == 'invite_token'
             return issue.merge(
               severity: :low,

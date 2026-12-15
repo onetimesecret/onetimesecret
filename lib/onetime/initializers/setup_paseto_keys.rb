@@ -27,7 +27,7 @@ module Onetime
     # PasetoAuthStrategy answers with a terminal refusal of every presented
     # token and POST /api/v3/token with a 500, never a token.
     #
-    # Strength floor (OTS-CRYPTO-paseto-token-offline-secret-oracle). Every
+    # Strength floor against offline guessing of SECRET. Every
     # issued token is signed with a key derived from SECRET alone and names
     # its kid, so a token is an offline oracle for guessing SECRET. Boot
     # accepts any non-empty SECRET other than CHANGEME, so a short or

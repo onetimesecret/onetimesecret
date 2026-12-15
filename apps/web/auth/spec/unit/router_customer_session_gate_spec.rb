@@ -42,6 +42,78 @@ RSpec.describe 'Auth::Router customer-session gate' do
   include Rack::Test::Methods
 
   let(:env_key) { Onetime::Session::CustomerSessionEvaluator::ENV_KEY }
+  # The router's suspension lookup (Router#session_account_suspended?), as a
+  # spy. An empty list answers "not suspended".
+  let(:suspension_answers) { [] }
+  let(:suspended_lookup) do
+    answers = suspension_answers
+    -> do
+      answers << :called
+      answer = answers.first
+      raise answer if answer.is_a?(Exception)
+
+      answer == true
+    end
+  end
+
+  # Mini app for invariant 1: evaluates, hands the verdict to the router's
+  # re-check, and returns the reason it settled on so the spec can assert.
+  let(:recheck_app) do
+    lookup = suspended_lookup
+    Class.new(Roda) do
+      plugin :sessions, secret: SecureRandom.hex(64)
+      plugin :json
+      plugin :halt
+
+      route do |r|
+        r.post 'seed' do
+          session['authenticated'] = true if r.params['authenticated']
+          session['account_id']    = Integer(r.params['account_id']) if r.params['account_id']
+          { ok: true }
+        end
+
+        r.get 'gate' do
+          customer_session_verdict = Onetime::Session::CustomerSessionEvaluator.evaluate(session, env: env)
+          auth_session_reason      = Auth::SessionRecheck.reason_for(
+            customer_session_verdict, session, env, suspended: lookup
+          )
+
+          { reason: auth_session_reason.to_s }
+        end
+      end
+    end
+  end
+
+  # Mini app for invariant 2: reproduces the begin/ensure wrap around r.rodauth.
+  # `r.rodauth` is stubbed by a lambda that mutates the session (as real Rodauth
+  # would) and either returns normally or throws :halt (as Rodauth does when it
+  # answers a route). The ensure clause must call
+  # Onetime::Session::CustomerSessionEvaluator.forget(env) on both paths so the memo does not go
+  # stale for a downstream reader.
+  let(:memo_forget_app) do
+    Class.new(Roda) do
+      plugin :sessions, secret: SecureRandom.hex(64)
+      plugin :json
+      plugin :halt
+
+      route do |r|
+        r.get 'run' do
+          env[Onetime::Session::CustomerSessionEvaluator::ENV_KEY] = :stale_memo
+
+          # BYTE-IDENTICAL to router.rb: begin/ensure with forget in ensure.
+          # The stub uses env['test.rodauth'] as the injection point since a
+          # mini-app has no real r.rodauth.
+          begin
+            env['test.rodauth'].call(session)
+          ensure
+            Onetime::Session::CustomerSessionEvaluator.forget(env)
+          end
+
+          { reason: env[Onetime::Session::CustomerSessionEvaluator::ENV_KEY].inspect }
+        end
+      end
+    end
+  end
 
   # A stub verdict object that mirrors the real Verdict's read interface. Real
   # Verdict.new refuses non-authenticated status with a principal/customer, so
@@ -63,31 +135,6 @@ RSpec.describe 'Auth::Router customer-session gate' do
     get '/gate'
     expect(last_response.status).to eq(200)
     JSON.parse(last_response.body)['reason']
-  end
-
-  # Mini app for invariant 1: evaluates, hands the verdict to the router's
-  # re-check, and returns the reason it settled on so the spec can assert.
-  let(:recheck_app) do
-    Class.new(Roda) do
-      plugin :sessions, secret: SecureRandom.hex(64)
-      plugin :json
-      plugin :halt
-
-      route do |r|
-        r.post 'seed' do
-          session['authenticated'] = true if r.params['authenticated']
-          session['account_id']    = Integer(r.params['account_id']) if r.params['account_id']
-          { ok: true }
-        end
-
-        r.get 'gate' do
-          customer_session_verdict = Onetime::Session::CustomerSessionEvaluator.evaluate(session, env: env)
-          auth_session_reason      = Auth::SessionRecheck.reason_for(customer_session_verdict, session, env)
-
-          { reason: auth_session_reason.to_s }
-        end
-      end
-    end
   end
 
   describe '/auth-local surface and active-session re-check' do
@@ -117,6 +164,7 @@ RSpec.describe 'Auth::Router customer-session gate' do
           expect(settled_reason).to eq(reason.to_s)
           expect(Onetime::Session::ActiveSessionGate).not_to have_received(:verdict)
           expect(Onetime::Session::Surface).not_to have_received(:match_status)
+          expect(suspension_answers).not_to include(:called)
         end
       end
 
@@ -207,6 +255,50 @@ RSpec.describe 'Auth::Router customer-session gate' do
               expect(Onetime::Session::ActiveSessionGate).to have_received(:verdict)
             end
           end
+
+          # The evaluator returned before its suspension check, so the re-check
+          # asks the router whether the Rodauth account is suspended.
+          context 'when the account is suspended' do
+            let(:suspension_answers) { [true] }
+
+            it 'becomes :account_suspended, before the gate is consulted' do
+              allow(Onetime::Session::ActiveSessionGate).to receive(:verdict).and_return(:active)
+
+              expect(settled_reason).to eq('account_suspended')
+              expect(suspension_answers).to include(:called)
+              expect(Onetime::Session::ActiveSessionGate).not_to have_received(:verdict)
+            end
+
+            it 'still answers :surface_mismatch first on a surface mismatch' do
+              allow(Onetime::Session::Surface).to receive(:match_status).and_return(:mismatch)
+
+              expect(settled_reason).to eq('surface_mismatch')
+              expect(suspension_answers).not_to include(:called)
+            end
+          end
+
+          context 'when the suspension lookup raises' do
+            let(:suspension_answers) { [Redis::CannotConnectError.new('down')] }
+
+            it 'becomes :customer_unavailable, which keeps the session, when the gate answers :active' do
+              allow(Onetime::Session::ActiveSessionGate).to receive(:verdict).and_return(:active)
+
+              expect(settled_reason).to eq('customer_unavailable')
+            end
+
+            it 'still becomes :active_session_revoked when the gate answers :revoked' do
+              allow(Onetime::Session::ActiveSessionGate).to receive(:verdict).and_return(:revoked)
+
+              expect(settled_reason).to eq('active_session_revoked')
+            end
+          end
+
+          it 'asks for the suspension once the surface matches, and stands when it is not suspended' do
+            allow(Onetime::Session::ActiveSessionGate).to receive(:verdict).and_return(:active)
+
+            expect(settled_reason).to eq(reason.to_s)
+            expect(suspension_answers).to include(:called)
+          end
         end
       end
     end
@@ -223,6 +315,7 @@ RSpec.describe 'Auth::Router customer-session gate' do
         expect(settled_reason).to eq('not_authenticated')
         expect(Onetime::Session::Surface).not_to have_received(:match_status)
         expect(Onetime::Session::ActiveSessionGate).not_to have_received(:verdict)
+        expect(suspension_answers).not_to include(:called)
       end
 
       it 'leaves :session_missing alone and consults neither check' do
@@ -230,37 +323,6 @@ RSpec.describe 'Auth::Router customer-session gate' do
 
         expect(settled_reason).to eq('session_missing')
         expect(Onetime::Session::ActiveSessionGate).not_to have_received(:verdict)
-      end
-    end
-  end
-
-  # Mini app for invariant 2: reproduces the begin/ensure wrap around r.rodauth.
-  # `r.rodauth` is stubbed by a lambda that mutates the session (as real Rodauth
-  # would) and either returns normally or throws :halt (as Rodauth does when it
-  # answers a route). The ensure clause must call
-  # Onetime::Session::CustomerSessionEvaluator.forget(env) on both paths so the memo does not go
-  # stale for a downstream reader.
-  let(:memo_forget_app) do
-    Class.new(Roda) do
-      plugin :sessions, secret: SecureRandom.hex(64)
-      plugin :json
-      plugin :halt
-
-      route do |r|
-        r.get 'run' do
-          env[Onetime::Session::CustomerSessionEvaluator::ENV_KEY] = :stale_memo
-
-          # BYTE-IDENTICAL to router.rb: begin/ensure with forget in ensure.
-          # The stub uses env['test.rodauth'] as the injection point since a
-          # mini-app has no real r.rodauth.
-          begin
-            env['test.rodauth'].call(session)
-          ensure
-            Onetime::Session::CustomerSessionEvaluator.forget(env)
-          end
-
-          { reason: env[Onetime::Session::CustomerSessionEvaluator::ENV_KEY].inspect }
-        end
       end
     end
   end
@@ -280,7 +342,7 @@ RSpec.describe 'Auth::Router customer-session gate' do
     end
 
     it 'forgets env[ENV_KEY] when r.rodauth throws :halt (Rodauth answered the route)' do
-      halting = lambda do |_session|
+      halting = ->(_session) do
         # Mimic Rodauth's control-flow answer: throw :halt with a response.
         throw :halt, [200, { 'content-type' => 'application/json' }, ['{}']]
       end
