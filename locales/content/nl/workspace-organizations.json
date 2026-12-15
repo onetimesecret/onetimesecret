@@ -589,7 +589,7 @@
   },
   "web.organizations.sso.provider_type": {
     "text": "Providertype",
-    "source_hash": "bdfbb1ec"
+    "source_hash": "8c0f6d3e"
   },
   "web.organizations.sso.provider_type_description": {
     "text": "Selecteer de identiteitsprovider van je organisatie",
@@ -644,8 +644,8 @@
     "source_hash": "4d03ba8a"
   },
   "web.organizations.sso.issuer_hint": {
-    "text": "De OIDC discovery URL voor je identiteitsprovider",
-    "source_hash": "6102d81b"
+    "text": "De issuer-URL van je identiteitsprovider, bijvoorbeeld https://idp.example.com. Voer niet de URL van het discovery-document in: /.well-known/openid-configuration wordt aan de issuer toegevoegd.",
+    "source_hash": "af0ba289"
   },
   "web.organizations.sso.issuer_placeholder": {
     "text": "bijv. https://login.example.com",
@@ -656,8 +656,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Alleen gebruikers met e-mailadressen van deze domeinen kunnen inloggen. Laat leeg om alle domeinen toe te staan.",
-    "source_hash": "1775e874"
+    "text": "Alleen gebruikers met e-mailadressen van deze domeinen kunnen inloggen. Laat leeg om alle domeinen toe te staan. Nieuwe accounts worden alleen aangemaakt voor adressen op domeinen waarvan je organisatie heeft aangetoond dat ze die bezit.",
+    "source_hash": "fcf7c6d9"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "bijv. acme.com",
@@ -685,11 +685,11 @@
   },
   "web.organizations.sso.delete_config": {
     "text": "Configuratie verwijderen",
-    "source_hash": "9ac1ac7b"
+    "source_hash": "a9a30c7f"
   },
   "web.organizations.sso.delete_confirm": {
-    "text": "Weet je het zeker? Dit schakelt SSO uit voor je organisatie.",
-    "source_hash": "5b3f5b9d"
+    "text": "Weet je het zeker? Hiermee wordt de SSO-configuratie voor dit domein verwijderd.",
+    "source_hash": "ab6e2dcf"
   },
   "web.organizations.sso.load_error": {
     "text": "SSO-configuratie laden mislukt",
@@ -716,24 +716,24 @@
     "source_hash": "4a960fe4"
   },
   "web.organizations.sso.test_connection": {
-    "text": "Verbinding testen",
-    "source_hash": "c02977b0"
+    "text": "Providerinstellingen controleren (optioneel)",
+    "source_hash": "447b1969"
   },
   "web.organizations.sso.test_connection_hint": {
-    "text": "Verifieer dat de identiteitsprovider bereikbaar is (valideert geen inloggegevens)",
-    "source_hash": "22a23b68"
+    "text": "Gebruikt de waarden die nu in het formulier staan om de discovery van de provider te controleren. Er worden geen wijzigingen opgeslagen, het client secret wordt niet gecontroleerd en er wordt geen gebruiker ingelogd.",
+    "source_hash": "1a6f8c9a"
   },
   "web.organizations.sso.test_button": {
-    "text": "Verbinding testen",
-    "source_hash": "c02977b0"
+    "text": "Providerinstellingen controleren",
+    "source_hash": "f4474adf"
   },
   "web.organizations.sso.testing": {
-    "text": "Testen...",
-    "source_hash": "6c02a284"
+    "text": "Controleren...",
+    "source_hash": "2e5f79bb"
   },
   "web.organizations.sso.test_error": {
-    "text": "Verbinding testen mislukt",
-    "source_hash": "c1d1f310"
+    "text": "Providerinstellingen konden niet worden gecontroleerd",
+    "source_hash": "3d7a4ea6"
   },
   "web.organizations.sso.auth_endpoint": {
     "text": "Autorisatie-endpoint",
@@ -1032,8 +1032,8 @@
     "source_hash": "62fb14c2"
   },
   "web.organizations.audit.capped_notice": {
-    "text": "Alleen de nieuwste {max} gebeurtenissen worden bewaard; oudere activiteit is verwijderd.",
-    "source_hash": "da7901e2"
+    "text": "Alleen de nieuwste {max} ledengebeurtenissen en {guest_max} gastgebeurtenissen worden bewaard; oudere activiteit is verwijderd.",
+    "source_hash": "43ecaff8"
   },
   "web.organizations.audit.collection_paused_notice": {
     "text": "Gebeurtenisverzameling is gepauzeerd; nieuwe berichtactiviteit wordt niet geregistreerd.",
@@ -1276,8 +1276,8 @@
     "source_hash": "ccaf6ca7"
   },
   "web.organizations.sso.test_connection_hint_saml": {
-    "text": "Controleert de SSO-URL, de Entity ID en het certificaat lokaal; er wordt geen contact opgenomen met de identiteitsprovider",
-    "source_hash": "1dad3945"
+    "text": "Controleert de bovenstaande URL, Entity ID en het certificaat lokaal. Er wordt geen contact opgenomen met de identiteitsprovider en er wordt niet ingelogd.",
+    "source_hash": "9d2e8cb0"
   },
   "web.organizations.sso.configured_issuer": {
     "text": "Geconfigureerde issuer",
@@ -1316,12 +1316,12 @@
     "source_hash": "5c68357a"
   },
   "web.organizations.sso.diagnostics_hint": {
-    "text": "Controleert wat er voor dit domein is opgeslagen — bij Microsoft Entra ID inclusief het opgeslagen client secret — en rapporteert elke laag afzonderlijk. Een volledige login wordt niet getest.",
-    "source_hash": "42505faa"
+    "text": "Controleert de opgeslagen instellingen en de discovery van de provider. Een controle van het client secret is niet beschikbaar voor generiek OIDC. Er wordt geen volledige gebruikerslogin uitgevoerd.",
+    "source_hash": "e7a4283d"
   },
   "web.organizations.sso.last_sign_in_none": {
-    "text": "Er is via dit domein nog geen login geregistreerd.",
-    "source_hash": "7f9d0f23"
+    "text": "Er is via dit domein nog geen SSO-login geregistreerd.",
+    "source_hash": "cbf2fd10"
   },
   "web.organizations.sso.last_sign_in_succeeded": {
     "text": "De laatste login via dit domein is voltooid op {when}.",

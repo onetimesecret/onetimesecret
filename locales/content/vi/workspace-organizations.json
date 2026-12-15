@@ -777,7 +777,7 @@
   },
   "web.organizations.sso.provider_type": {
     "text": "Loại nhà cung cấp",
-    "source_hash": "bdfbb1ec"
+    "source_hash": "8c0f6d3e"
   },
   "web.organizations.sso.provider_type_description": {
     "text": "Chọn nhà cung cấp danh tính của tổ chức bạn",
@@ -832,8 +832,8 @@
     "source_hash": "4d03ba8a"
   },
   "web.organizations.sso.issuer_hint": {
-    "text": "URL khám phá OIDC cho nhà cung cấp danh tính của bạn",
-    "source_hash": "6102d81b"
+    "text": "Issuer URL của nhà cung cấp danh tính của bạn, ví dụ https://idp.example.com. Không nhập URL tài liệu khám phá: /.well-known/openid-configuration sẽ được tự động thêm vào Issuer URL.",
+    "source_hash": "af0ba289"
   },
   "web.organizations.sso.issuer_placeholder": {
     "text": "ví dụ: https://login.example.com",
@@ -856,8 +856,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Chỉ những người dùng có địa chỉ email từ các tên miền này mới có thể đăng nhập. Để trống để cho phép tất cả các tên miền.",
-    "source_hash": "1775e874"
+    "text": "Chỉ những người dùng có địa chỉ email từ các tên miền này mới có thể đăng nhập. Để trống để cho phép tất cả các tên miền. Tài khoản mới chỉ được tạo cho các địa chỉ thuộc tên miền mà tổ chức của bạn đã chứng minh là mình sở hữu.",
+    "source_hash": "fcf7c6d9"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "ví dụ: acme.com",
@@ -901,11 +901,11 @@
   },
   "web.organizations.sso.delete_config": {
     "text": "Xóa cấu hình",
-    "source_hash": "9ac1ac7b"
+    "source_hash": "a9a30c7f"
   },
   "web.organizations.sso.delete_confirm": {
-    "text": "Bạn có chắc chắn không? Điều này sẽ vô hiệu hóa SSO cho tổ chức của bạn.",
-    "source_hash": "5b3f5b9d"
+    "text": "Bạn có chắc chắn không? Thao tác này sẽ gỡ cấu hình SSO của tên miền này.",
+    "source_hash": "ab6e2dcf"
   },
   "web.organizations.sso.load_error": {
     "text": "Không thể tải cấu hình SSO",
@@ -932,24 +932,24 @@
     "source_hash": "4a960fe4"
   },
   "web.organizations.sso.test_connection": {
-    "text": "Kiểm tra kết nối",
-    "source_hash": "c02977b0"
+    "text": "Kiểm tra cài đặt nhà cung cấp (tùy chọn)",
+    "source_hash": "447b1969"
   },
   "web.organizations.sso.test_connection_hint": {
-    "text": "Xác minh rằng nhà cung cấp danh tính có thể truy cập được (không xác thực thông tin xác thực)",
-    "source_hash": "22a23b68"
+    "text": "Dùng các giá trị hiện có trong biểu mẫu để xác minh việc khám phá nhà cung cấp. Thao tác này không lưu thay đổi, không kiểm tra Client Secret và không đăng nhập người dùng.",
+    "source_hash": "1a6f8c9a"
   },
   "web.organizations.sso.test_button": {
-    "text": "Kiểm tra kết nối",
-    "source_hash": "c02977b0"
+    "text": "Kiểm tra cài đặt nhà cung cấp",
+    "source_hash": "f4474adf"
   },
   "web.organizations.sso.testing": {
     "text": "Đang kiểm tra...",
-    "source_hash": "6c02a284"
+    "source_hash": "2e5f79bb"
   },
   "web.organizations.sso.test_error": {
-    "text": "Không thể kiểm tra kết nối",
-    "source_hash": "c1d1f310"
+    "text": "Không thể kiểm tra cài đặt nhà cung cấp",
+    "source_hash": "3d7a4ea6"
   },
   "web.organizations.sso.auth_endpoint": {
     "text": "Điểm cuối ủy quyền",
@@ -1032,8 +1032,8 @@
     "source_hash": "62fb14c2"
   },
   "web.organizations.audit.capped_notice": {
-    "text": "Chỉ {max} sự kiện mới nhất được giữ lại; hoạt động cũ hơn đã bị cắt bỏ.",
-    "source_hash": "da7901e2"
+    "text": "Chỉ giữ lại {max} sự kiện thành viên mới nhất và {guest_max} sự kiện khách mới nhất. Hoạt động cũ hơn đã bị cắt bỏ.",
+    "source_hash": "43ecaff8"
   },
   "web.organizations.audit.collection_paused_notice": {
     "text": "Thu thập sự kiện đang tạm dừng; hoạt động bí mật mới không được ghi lại.",
@@ -1276,8 +1276,8 @@
     "source_hash": "ccaf6ca7"
   },
   "web.organizations.sso.test_connection_hint_saml": {
-    "text": "Kiểm tra URL SSO, Entity ID và chứng chỉ tại chỗ; không liên hệ với nhà cung cấp danh tính",
-    "source_hash": "1dad3945"
+    "text": "Kiểm tra URL, Entity ID và chứng chỉ ở trên tại chỗ. Không liên hệ với nhà cung cấp danh tính và không hoàn tất đăng nhập.",
+    "source_hash": "9d2e8cb0"
   },
   "web.organizations.sso.configured_issuer": {
     "text": "Issuer đã cấu hình",
@@ -1316,12 +1316,12 @@
     "source_hash": "5c68357a"
   },
   "web.organizations.sso.diagnostics_hint": {
-    "text": "Kiểm tra những gì đã lưu cho tên miền này — với Microsoft Entra ID bao gồm cả Client Secret đã lưu — và báo cáo riêng từng lớp. Thao tác này không kiểm tra toàn bộ quá trình đăng nhập.",
-    "source_hash": "42505faa"
+    "text": "Xác minh các cài đặt đã lưu và việc khám phá nhà cung cấp. OIDC chung không hỗ trợ kiểm tra Client Secret. Thao tác này không hoàn tất đăng nhập của người dùng.",
+    "source_hash": "e7a4283d"
   },
   "web.organizations.sso.last_sign_in_none": {
-    "text": "Chưa ghi nhận lượt đăng nhập nào qua tên miền này.",
-    "source_hash": "7f9d0f23"
+    "text": "Chưa ghi nhận lượt đăng nhập SSO nào qua tên miền này.",
+    "source_hash": "cbf2fd10"
   },
   "web.organizations.sso.last_sign_in_succeeded": {
     "text": "Lượt đăng nhập gần nhất qua tên miền này đã hoàn tất vào {when}.",

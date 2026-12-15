@@ -960,8 +960,8 @@
     "source_hash": "2f396c3e"
   },
   "web.domains.incoming.remove_all_confirmation": {
-    "text": "Är du säker på att du vill ta bort alla mottagare? Externa användare kommer inte längre att kunna skicka hemligheter till den här domänen.",
-    "source_hash": "06f9e551"
+    "text": "Ta bort inställningarna för inkommande hemligheter och mottagarna för den här domänen? Avsändare förlorar åtkomsten till formuläret.",
+    "source_hash": "7718ff75"
   },
   "web.domains.incoming.max_recipients_reached": {
     "text": "Det maximala antalet mottagare har nåtts",
@@ -976,8 +976,8 @@
     "source_hash": "f497862e"
   },
   "web.domains.incoming.delete_all_recipients": {
-    "text": "Ta bort alla mottagare",
-    "source_hash": "207d0dbe"
+    "text": "Ta bort konfigurationen av inkommande hemligheter",
+    "source_hash": "1b1d67de"
   },
   "web.domains.signin.title": {
     "text": "Inloggningskonfiguration",
@@ -1584,12 +1584,12 @@
     "source_hash": "88833e0f"
   },
   "web.domains.sso.connection_disabled_badge": {
-    "text": "Anslutning inaktiverad",
-    "source_hash": "99d6092c"
+    "text": "Inte påslagen än",
+    "source_hash": "43b96022"
   },
   "web.domains.sso.connection_disabled_hint": {
-    "text": "SSO-uppgifterna är sparade men anslutningen är avstängd. Aktivera den under Redigera autentiseringsuppgifter.",
-    "source_hash": "90180d6c"
+    "text": "SSO-uppgifterna är sparade men anslutningen är inte påslagen än. Öppna ”Slutför konfiguration” och kör kontrollen. SSO slås på när den godkänns.",
+    "source_hash": "a080309e"
   },
   "web.domains.sso.status_active_badge": {
     "text": "Aktiv",
@@ -1694,5 +1694,9 @@
   "web.domains.sso.diagnostics_rate_limited_retry": {
     "text": "Den här konfigurationen har kontrollerats för många gånger nyligen. Försök igen om cirka {minutes} minuter.",
     "source_hash": "fdbdeaf6"
+  },
+  "web.domains.sso.finish_setup_button": {
+    "text": "Slutför konfiguration",
+    "source_hash": "bc01ae77"
   }
 }

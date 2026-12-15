@@ -1,11 +1,11 @@
 {
   "web.admin.audit.title": {
-    "text": "יומן ביקורת",
-    "source_hash": "47751f88"
+    "text": "יומן ניהול",
+    "source_hash": "a7fdb090"
   },
   "web.admin.audit.description": {
-    "text": "כל פעולת ניהול משנה, החדשה ביותר תחילה — מי עשה מה למי, וכיצד זה הסתיים.",
-    "source_hash": "2326a1a0"
+    "text": "סקירת פעולות ניהול ותוצאותיהן.",
+    "source_hash": "79c569b3"
   },
   "web.admin.audit.categories.customer": {
     "text": "לקוחות",

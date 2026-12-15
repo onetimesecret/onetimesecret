@@ -4,8 +4,8 @@
     "source_hash": "6725e7bb"
   },
   "web.admin.system.description": {
-    "text": "Trạng thái cơ sở dữ liệu, hàng đợi và hạ tầng.",
-    "source_hash": "0115f495"
+    "text": "Theo dõi tình trạng dịch vụ và trạng thái hạ tầng.",
+    "source_hash": "db1f84d9"
   },
   "web.admin.system.retry": {
     "text": "Thử lại",

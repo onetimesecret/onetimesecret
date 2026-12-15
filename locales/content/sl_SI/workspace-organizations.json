@@ -777,7 +777,7 @@
   },
   "web.organizations.sso.provider_type": {
     "text": "Vrsta ponudnika",
-    "source_hash": "bdfbb1ec"
+    "source_hash": "8c0f6d3e"
   },
   "web.organizations.sso.provider_type_description": {
     "text": "Izberite ponudnika identitete vaše organizacije",
@@ -832,8 +832,8 @@
     "source_hash": "4d03ba8a"
   },
   "web.organizations.sso.issuer_hint": {
-    "text": "Odkrivni URL OIDC za vašega ponudnika identitete",
-    "source_hash": "6102d81b"
+    "text": "URL izdajatelja (issuer) vašega ponudnika identitete, na primer https://idp.example.com. Ne vnašajte URL-ja odkrivnega dokumenta: /.well-known/openid-configuration se izdajatelju doda samodejno.",
+    "source_hash": "af0ba289"
   },
   "web.organizations.sso.issuer_placeholder": {
     "text": "npr. https://login.example.com",
@@ -856,8 +856,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Prijavijo se lahko samo uporabniki z e-poštnimi naslovi s teh domen. Pustite prazno, da dovolite vse domene.",
-    "source_hash": "1775e874"
+    "text": "Prijavijo se lahko samo uporabniki z e-poštnimi naslovi s teh domen. Pustite prazno, da dovolite vse domene. Novi računi se ustvarijo samo za naslove z domen, katerih lastništvo je vaša organizacija dokazala.",
+    "source_hash": "fcf7c6d9"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "npr. acme.com",
@@ -901,11 +901,11 @@
   },
   "web.organizations.sso.delete_config": {
     "text": "Izbriši konfiguracijo",
-    "source_hash": "9ac1ac7b"
+    "source_hash": "a9a30c7f"
   },
   "web.organizations.sso.delete_confirm": {
-    "text": "Ali ste prepričani? S tem boste onemogočili SSO za svojo organizacijo.",
-    "source_hash": "5b3f5b9d"
+    "text": "Ali ste prepričani? S tem boste odstranili konfiguracijo SSO za to domeno.",
+    "source_hash": "ab6e2dcf"
   },
   "web.organizations.sso.load_error": {
     "text": "Konfiguracije SSO ni bilo mogoče naložiti",
@@ -932,24 +932,24 @@
     "source_hash": "4a960fe4"
   },
   "web.organizations.sso.test_connection": {
-    "text": "Preizkusi povezavo",
-    "source_hash": "c02977b0"
+    "text": "Preveri nastavitve ponudnika (neobvezno)",
+    "source_hash": "447b1969"
   },
   "web.organizations.sso.test_connection_hint": {
-    "text": "Preverite, ali je ponudnik identitete dosegljiv (ne preverja poverilnic)",
-    "source_hash": "22a23b68"
+    "text": "Uporabi vrednosti, ki so trenutno v obrazcu, da preveri odkrivanje ponudnika. Ne shrani sprememb, ne preveri skrivnega ključa odjemalca in ne prijavi uporabnika.",
+    "source_hash": "1a6f8c9a"
   },
   "web.organizations.sso.test_button": {
-    "text": "Preizkusi povezavo",
-    "source_hash": "c02977b0"
+    "text": "Preveri nastavitve ponudnika",
+    "source_hash": "f4474adf"
   },
   "web.organizations.sso.testing": {
-    "text": "Preizkušanje ...",
-    "source_hash": "6c02a284"
+    "text": "Preverjanje ...",
+    "source_hash": "2e5f79bb"
   },
   "web.organizations.sso.test_error": {
-    "text": "Povezave ni bilo mogoče preizkusiti",
-    "source_hash": "c1d1f310"
+    "text": "Nastavitev ponudnika ni bilo mogoče preveriti",
+    "source_hash": "3d7a4ea6"
   },
   "web.organizations.sso.auth_endpoint": {
     "text": "Authorization Endpoint",
@@ -1032,8 +1032,8 @@
     "source_hash": "62fb14c2"
   },
   "web.organizations.audit.capped_notice": {
-    "text": "Ohranjenih je samo najnovejših {max} dogodkov; starejša aktivnost je bila obrezana.",
-    "source_hash": "da7901e2"
+    "text": "Ohranjeni so samo najnovejši dogodki: članov (največ {max}) in gostov (največ {guest_max}); starejša aktivnost je bila obrezana.",
+    "source_hash": "43ecaff8"
   },
   "web.organizations.audit.collection_paused_notice": {
     "text": "Zbiranje dogodkov je zaustavljeno; nova aktivnost skrivnosti se ne beleži.",
@@ -1276,8 +1276,8 @@
     "source_hash": "ccaf6ca7"
   },
   "web.organizations.sso.test_connection_hint_saml": {
-    "text": "Lokalno preveri URL SSO, Entity ID in potrdilo; s ponudnikom identitete se ne vzpostavi stik",
-    "source_hash": "1dad3945"
+    "text": "Lokalno preveri zgornji URL, Entity ID in potrdilo. Ne vzpostavi stika s ponudnikom identitete in ne dokonča prijave.",
+    "source_hash": "9d2e8cb0"
   },
   "web.organizations.sso.configured_issuer": {
     "text": "Konfigurirani izdajatelj",
@@ -1316,12 +1316,12 @@
     "source_hash": "5c68357a"
   },
   "web.organizations.sso.diagnostics_hint": {
-    "text": "Preveri, kaj je shranjeno za to domeno — pri Microsoft Entra ID vključno s shranjenim skrivnim ključem odjemalca — in o vsaki plasti poroča ločeno. Ne preizkuša celotne prijave.",
-    "source_hash": "42505faa"
+    "text": "Preveri shranjene nastavitve in odkrivanje ponudnika. Preverjanje skrivnega ključa odjemalca ni na voljo za splošni OIDC. Ne dokonča prijave uporabnika.",
+    "source_hash": "e7a4283d"
   },
   "web.organizations.sso.last_sign_in_none": {
-    "text": "Prek te domene še ni bila zabeležena nobena prijava.",
-    "source_hash": "7f9d0f23"
+    "text": "Prek te domene še ni bila zabeležena nobena prijava SSO.",
+    "source_hash": "cbf2fd10"
   },
   "web.organizations.sso.last_sign_in_succeeded": {
     "text": "Zadnja prijava prek te domene je bila uspešno zaključena {when}.",

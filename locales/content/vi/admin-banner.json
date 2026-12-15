@@ -4,8 +4,8 @@
     "source_hash": "0bc449a3"
   },
   "web.admin.banner.description": {
-    "text": "Đăng một thông báo trên toàn trang web hiển thị cho mọi khách truy cập, hoặc xóa thông báo hiện tại.",
-    "source_hash": "a0f720d7"
+    "text": "Đăng và quản lý thông báo trên toàn trang web.",
+    "source_hash": "2d7ecd0d"
   },
   "web.admin.banner.loadError": {
     "text": "Không thể tải biểu ngữ hiện tại.",

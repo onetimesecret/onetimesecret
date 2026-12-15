@@ -777,7 +777,7 @@
   },
   "web.organizations.sso.provider_type": {
     "text": "סוג ספק",
-    "source_hash": "bdfbb1ec"
+    "source_hash": "8c0f6d3e"
   },
   "web.organizations.sso.provider_type_description": {
     "text": "בחר את ספק הזהויות של הארגון שלך",
@@ -832,8 +832,8 @@
     "source_hash": "4d03ba8a"
   },
   "web.organizations.sso.issuer_hint": {
-    "text": "כתובת ה-URL לגילוי OIDC של ספק הזהויות שלך",
-    "source_hash": "6102d81b"
+    "text": "כתובת ה-URL של המנפיק (Issuer) של ספק הזהויות שלך, למשל https://idp.example.com. אין להזין את כתובת ה-URL של מסמך הגילוי: /.well-known/openid-configuration מתווסף אוטומטית לכתובת המנפיק.",
+    "source_hash": "af0ba289"
   },
   "web.organizations.sso.issuer_placeholder": {
     "text": "לדוגמה https://login.example.com",
@@ -856,8 +856,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "רק משתמשים עם כתובות דואר אלקטרוני מדומיינים אלה יכולים להיכנס. השאר ריק כדי לאפשר את כל הדומיינים.",
-    "source_hash": "1775e874"
+    "text": "רק משתמשים עם כתובות דואר אלקטרוני מדומיינים אלה יכולים להיכנס. השאר ריק כדי לאפשר כל דומיין. חשבונות חדשים נוצרים רק עבור כתובות בדומיינים שהארגון שלך הוכיח שהם בבעלותו.",
+    "source_hash": "fcf7c6d9"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "לדוגמה acme.com",
@@ -901,11 +901,11 @@
   },
   "web.organizations.sso.delete_config": {
     "text": "מחק תצורה",
-    "source_hash": "9ac1ac7b"
+    "source_hash": "a9a30c7f"
   },
   "web.organizations.sso.delete_confirm": {
-    "text": "האם אתה בטוח? פעולה זו תשבית את ה-SSO עבור הארגון שלך.",
-    "source_hash": "5b3f5b9d"
+    "text": "האם אתה בטוח? פעולה זו מסירה את תצורת ה-SSO של דומיין זה.",
+    "source_hash": "ab6e2dcf"
   },
   "web.organizations.sso.load_error": {
     "text": "טעינת תצורת ה-SSO נכשלה",
@@ -932,24 +932,24 @@
     "source_hash": "4a960fe4"
   },
   "web.organizations.sso.test_connection": {
-    "text": "בדוק חיבור",
-    "source_hash": "c02977b0"
+    "text": "בדוק את הגדרות הספק (אופציונלי)",
+    "source_hash": "447b1969"
   },
   "web.organizations.sso.test_connection_hint": {
-    "text": "ודא שספק הזהויות נגיש (אינו מאמת פרטי כניסה)",
-    "source_hash": "22a23b68"
+    "text": "משתמש בערכים הנמצאים כעת בטופס כדי לאמת את גילוי הספק. אינו שומר שינויים, אינו בודק את ה-Client Secret ואינו מבצע כניסה של משתמש.",
+    "source_hash": "1a6f8c9a"
   },
   "web.organizations.sso.test_button": {
-    "text": "בדוק חיבור",
-    "source_hash": "c02977b0"
+    "text": "בדוק את הגדרות הספק",
+    "source_hash": "f4474adf"
   },
   "web.organizations.sso.testing": {
     "text": "בודק...",
-    "source_hash": "6c02a284"
+    "source_hash": "2e5f79bb"
   },
   "web.organizations.sso.test_error": {
-    "text": "בדיקת החיבור נכשלה",
-    "source_hash": "c1d1f310"
+    "text": "לא ניתן היה לבדוק את הגדרות הספק",
+    "source_hash": "3d7a4ea6"
   },
   "web.organizations.sso.auth_endpoint": {
     "text": "נקודת קצה לאישור",
@@ -1032,8 +1032,8 @@
     "source_hash": "62fb14c2"
   },
   "web.organizations.audit.capped_notice": {
-    "text": "רק {max} האירועים החדשים ביותר נשמרים; פעילות ישנה יותר נחתכה.",
-    "source_hash": "da7901e2"
+    "text": "רק {max} אירועי החברים החדשים ביותר ו-{guest_max} אירועי האורחים החדשים ביותר נשמרים; פעילות ישנה יותר נחתכה.",
+    "source_hash": "43ecaff8"
   },
   "web.organizations.audit.collection_paused_notice": {
     "text": "איסוף אירועים מושהה; פעילות סודות חדשה אינה נרשמת.",
@@ -1276,8 +1276,8 @@
     "source_hash": "ccaf6ca7"
   },
   "web.organizations.sso.test_connection_hint_saml": {
-    "text": "בודק באופן מקומי את כתובת ה-SSO, את ה-Entity ID ואת התעודה; אין פנייה לספק הזהויות",
-    "source_hash": "1dad3945"
+    "text": "בודק באופן מקומי את ה-URL, את ה-Entity ID ואת התעודה שלמעלה. אינו פונה לספק הזהויות ואינו משלים כניסה.",
+    "source_hash": "9d2e8cb0"
   },
   "web.organizations.sso.configured_issuer": {
     "text": "מנפיק מוגדר",
@@ -1316,12 +1316,12 @@
     "source_hash": "5c68357a"
   },
   "web.organizations.sso.diagnostics_hint": {
-    "text": "בודק מה שמור עבור דומיין זה — עבור Microsoft Entra ID כולל ה-Client Secret השמור — ומדווח על כל שכבה בנפרד. הבדיקה אינה מבצעת כניסה מלאה.",
-    "source_hash": "42505faa"
+    "text": "מאמת את ההגדרות השמורות ואת גילוי הספק. בדיקת Client Secret אינה זמינה עבור OIDC כללי. הבדיקה אינה משלימה כניסה של משתמש.",
+    "source_hash": "e7a4283d"
   },
   "web.organizations.sso.last_sign_in_none": {
-    "text": "טרם נרשמה כניסה דרך דומיין זה.",
-    "source_hash": "7f9d0f23"
+    "text": "טרם נרשמה כניסה באמצעות SSO דרך דומיין זה.",
+    "source_hash": "cbf2fd10"
   },
   "web.organizations.sso.last_sign_in_succeeded": {
     "text": "הכניסה האחרונה דרך דומיין זה הושלמה ב-{when}.",

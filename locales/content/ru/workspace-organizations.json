@@ -589,7 +589,7 @@
   },
   "web.organizations.sso.provider_type": {
     "text": "Тип провайдера",
-    "source_hash": "bdfbb1ec"
+    "source_hash": "8c0f6d3e"
   },
   "web.organizations.sso.provider_type_description": {
     "text": "Выберите провайдера идентификации Вашей организации",
@@ -644,8 +644,8 @@
     "source_hash": "4d03ba8a"
   },
   "web.organizations.sso.issuer_hint": {
-    "text": "URL обнаружения OIDC для Вашего провайдера идентификации",
-    "source_hash": "6102d81b"
+    "text": "URL издателя (issuer) Вашего провайдера идентификации, например https://idp.example.com. Не вводите URL документа обнаружения: /.well-known/openid-configuration добавляется к URL издателя автоматически.",
+    "source_hash": "af0ba289"
   },
   "web.organizations.sso.issuer_placeholder": {
     "text": "напр. https://login.example.com",
@@ -656,8 +656,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Только пользователи с email адресами этих доменов смогут входить. Оставьте пустым, чтобы разрешить все домены.",
-    "source_hash": "1775e874"
+    "text": "Только пользователи с адресами электронной почты этих доменов смогут входить. Оставьте пустым, чтобы разрешить все домены. Новые учётные записи создаются только для адресов в доменах, владение которыми Ваша организация подтвердила.",
+    "source_hash": "fcf7c6d9"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "напр. acme.com",
@@ -685,11 +685,11 @@
   },
   "web.organizations.sso.delete_config": {
     "text": "Удалить конфигурацию",
-    "source_hash": "9ac1ac7b"
+    "source_hash": "a9a30c7f"
   },
   "web.organizations.sso.delete_confirm": {
-    "text": "Вы уверены? Это отключит SSO для Вашей организации.",
-    "source_hash": "5b3f5b9d"
+    "text": "Вы уверены? Это удалит конфигурацию SSO для этого домена.",
+    "source_hash": "ab6e2dcf"
   },
   "web.organizations.sso.load_error": {
     "text": "Не удалось загрузить конфигурацию SSO",
@@ -716,24 +716,24 @@
     "source_hash": "4a960fe4"
   },
   "web.organizations.sso.test_connection": {
-    "text": "Проверить подключение",
-    "source_hash": "c02977b0"
+    "text": "Проверить настройки провайдера (необязательно)",
+    "source_hash": "447b1969"
   },
   "web.organizations.sso.test_connection_hint": {
-    "text": "Проверить доступность провайдера идентификации (не проверяет учётные данные)",
-    "source_hash": "22a23b68"
+    "text": "Использует значения, которые сейчас указаны в форме, чтобы проверить обнаружение провайдера. Не сохраняет изменения, не проверяет секрет клиента и не выполняет вход пользователя.",
+    "source_hash": "1a6f8c9a"
   },
   "web.organizations.sso.test_button": {
-    "text": "Проверить подключение",
-    "source_hash": "c02977b0"
+    "text": "Проверить настройки провайдера",
+    "source_hash": "f4474adf"
   },
   "web.organizations.sso.testing": {
-    "text": "Тестирование...",
-    "source_hash": "6c02a284"
+    "text": "Проверка...",
+    "source_hash": "2e5f79bb"
   },
   "web.organizations.sso.test_error": {
-    "text": "Не удалось проверить подключение",
-    "source_hash": "c1d1f310"
+    "text": "Не удалось проверить настройки провайдера",
+    "source_hash": "3d7a4ea6"
   },
   "web.organizations.sso.auth_endpoint": {
     "text": "Endpoint авторизации",
@@ -1032,8 +1032,8 @@
     "source_hash": "62fb14c2"
   },
   "web.organizations.audit.capped_notice": {
-    "text": "Сохраняются только {max} новейших событий; более старая активность была удалена.",
-    "source_hash": "da7901e2"
+    "text": "Сохраняются только новейшие события: участников (не более {max}) и гостей (не более {guest_max}); более старая активность удалена.",
+    "source_hash": "43ecaff8"
   },
   "web.organizations.audit.collection_paused_notice": {
     "text": "Сбор событий приостановлен; новая активность секретов не записывается.",
@@ -1276,8 +1276,8 @@
     "source_hash": "ccaf6ca7"
   },
   "web.organizations.sso.test_connection_hint_saml": {
-    "text": "Локально проверяет URL SSO, ID сущности и сертификат; к провайдеру идентификации обращение не выполняется",
-    "source_hash": "1dad3945"
+    "text": "Локально проверяет указанные выше URL, ID сущности и сертификат. Не обращается к провайдеру идентификации и не завершает вход.",
+    "source_hash": "9d2e8cb0"
   },
   "web.organizations.sso.configured_issuer": {
     "text": "Настроенный издатель",
@@ -1316,12 +1316,12 @@
     "source_hash": "5c68357a"
   },
   "web.organizations.sso.diagnostics_hint": {
-    "text": "Проверяет то, что сохранено для этого домена — для Microsoft Entra ID включая сохранённый секрет клиента — и сообщает результат по каждому уровню отдельно. Полный вход при этом не проверяется.",
-    "source_hash": "42505faa"
+    "text": "Проверяет сохранённые настройки и обнаружение провайдера. Проверка секрета клиента недоступна для универсального OIDC. Вход пользователя не завершается.",
+    "source_hash": "e7a4283d"
   },
   "web.organizations.sso.last_sign_in_none": {
-    "text": "Вход через этот домен ещё не зафиксирован.",
-    "source_hash": "7f9d0f23"
+    "text": "Вход через SSO для этого домена ещё не зафиксирован.",
+    "source_hash": "cbf2fd10"
   },
   "web.organizations.sso.last_sign_in_succeeded": {
     "text": "Последний вход через этот домен успешно завершён {when}.",

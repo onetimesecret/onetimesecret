@@ -777,7 +777,7 @@
   },
   "web.organizations.sso.provider_type": {
     "text": "Momo Kaiwhakarato",
-    "source_hash": "bdfbb1ec"
+    "source_hash": "8c0f6d3e"
   },
   "web.organizations.sso.provider_type_description": {
     "text": "Tīpakohia te kaiwhakarato tuakiri o tō whakahaere",
@@ -832,8 +832,8 @@
     "source_hash": "4d03ba8a"
   },
   "web.organizations.sso.issuer_hint": {
-    "text": "Te URL kitenga OIDC mō tō kaiwhakarato tuakiri",
-    "source_hash": "6102d81b"
+    "text": "Te URL kaiwhakaputa o tō kaiwhakarato tuakiri, pērā i https://idp.example.com. Kaua e whakauruhia te URL o te tuhinga kitenga: ka tāpirihia te /.well-known/openid-configuration ki te kaiwhakaputa.",
+    "source_hash": "af0ba289"
   },
   "web.organizations.sso.issuer_placeholder": {
     "text": "hei tauira https://login.example.com",
@@ -856,8 +856,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Ko ngā kaiwhakamahi anake he wāhitau īmēra nō ēnei rohe ka taea te takiuru. Waiho wātea kia whakaaetia ai ngā rohe katoa.",
-    "source_hash": "1775e874"
+    "text": "Ko ngā kaiwhakamahi anake he wāhitau īmēra nō ēnei rohe ka taea te takiuru. Waiho wātea kia whakaaetia ai ngā rohe katoa. Ka waihangatia ngā pūkete hou mō ngā wāhitau anake nō ngā rohe kua manatokohia e tō whakahaere nōna ēnā rohe.",
+    "source_hash": "fcf7c6d9"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "hei tauira acme.com",
@@ -901,11 +901,11 @@
   },
   "web.organizations.sso.delete_config": {
     "text": "Mukua te Whirihoranga",
-    "source_hash": "9ac1ac7b"
+    "source_hash": "a9a30c7f"
   },
   "web.organizations.sso.delete_confirm": {
-    "text": "E tino hiahia ana koe? Ka monokia tēnei i te SSO mō tō whakahaere.",
-    "source_hash": "5b3f5b9d"
+    "text": "E tino hiahia ana koe? Ka tangohia te whirihoranga SSO mō tēnei rohe.",
+    "source_hash": "ab6e2dcf"
   },
   "web.organizations.sso.load_error": {
     "text": "I rahu te uta i te whirihoranga SSO",
@@ -932,24 +932,24 @@
     "source_hash": "4a960fe4"
   },
   "web.organizations.sso.test_connection": {
-    "text": "Whakamātau Hononga",
-    "source_hash": "c02977b0"
+    "text": "Tirohia ngā tautuhinga kaiwhakarato (kōwhiringa)",
+    "source_hash": "447b1969"
   },
   "web.organizations.sso.test_connection_hint": {
-    "text": "Manatokohia ka taea te kaiwhakarato tuakiri (kāore e whakamana i ngā pūnga whaimana)",
-    "source_hash": "22a23b68"
+    "text": "Ka whakamahi i ngā uara o te puka i tēnei wā hei manatoko i te kitenga kaiwhakarato. Kāore e tiakina ngā huringa, e tirohia te Client Secret, e takiuru rānei he kaiwhakamahi.",
+    "source_hash": "1a6f8c9a"
   },
   "web.organizations.sso.test_button": {
-    "text": "Whakamātau Hononga",
-    "source_hash": "c02977b0"
+    "text": "Tirohia ngā tautuhinga kaiwhakarato",
+    "source_hash": "f4474adf"
   },
   "web.organizations.sso.testing": {
-    "text": "E whakamātau ana...",
-    "source_hash": "6c02a284"
+    "text": "E tirotiro ana...",
+    "source_hash": "2e5f79bb"
   },
   "web.organizations.sso.test_error": {
-    "text": "I rahu te whakamātau hononga",
-    "source_hash": "c1d1f310"
+    "text": "Kāore i taea te tirotiro i ngā tautuhinga kaiwhakarato",
+    "source_hash": "3d7a4ea6"
   },
   "web.organizations.sso.auth_endpoint": {
     "text": "Pito Mutunga Whakaaetanga",
@@ -1032,8 +1032,8 @@
     "source_hash": "62fb14c2"
   },
   "web.organizations.audit.capped_notice": {
-    "text": "Ko ngā takahanga hou rawa {max} anake e pupuri ana; kua tapahia ngā mahi tawhito.",
-    "source_hash": "da7901e2"
+    "text": "Ko ngā takahanga mema hou rawa {max} me ngā takahanga manuhiri hou rawa {guest_max} anake e pupuri ana. Kua tapahia ngā mahi tawhito.",
+    "source_hash": "43ecaff8"
   },
   "web.organizations.audit.collection_paused_notice": {
     "text": "Kua tārewa te kohikohi takahanga; kāore ngā mahi karere huna hou e rekoatatia.",
@@ -1276,8 +1276,8 @@
     "source_hash": "ccaf6ca7"
   },
   "web.organizations.sso.test_connection_hint_saml": {
-    "text": "Ka arowhai ā-kāinga i te URL SSO, te Entity ID me te tiwhikete; kāore e whakapāngia te kaiwhakarato tuakiri",
-    "source_hash": "1dad3945"
+    "text": "Ka tirotiro ā-kāinga i te URL, te Entity ID me te tiwhikete i runga ake nei. Kāore e whakapā ki te kaiwhakarato tuakiri, e whakaoti rānei i te takiuru.",
+    "source_hash": "9d2e8cb0"
   },
   "web.organizations.sso.configured_issuer": {
     "text": "Kaiwhakaputa Kua Whirihorahia",
@@ -1316,12 +1316,12 @@
     "source_hash": "5c68357a"
   },
   "web.organizations.sso.diagnostics_hint": {
-    "text": "Ka tirotiro i ngā mea kua penapenatia mō tēnei rohe — mō Microsoft Entra ID tae atu ki te Client Secret kua tiakina — ā, ka pūrongo i ia paparanga takitahi. Kāore e whakamātau i te takiuru katoa.",
-    "source_hash": "42505faa"
+    "text": "Ka manatoko i ngā tautuhinga kua tiakina me te kitenga kaiwhakarato. Kāore e wātea te tirotiro Client Secret mō te OIDC whānui. Kāore e whakaoti i te takiuru a te kaiwhakamahi.",
+    "source_hash": "e7a4283d"
   },
   "web.organizations.sso.last_sign_in_none": {
-    "text": "Kāore anō he takiuru mā tēnei rohe kia hopukina.",
-    "source_hash": "7f9d0f23"
+    "text": "Kāore anō he takiuru SSO mā tēnei rohe kia hopukina.",
+    "source_hash": "cbf2fd10"
   },
   "web.organizations.sso.last_sign_in_succeeded": {
     "text": "I oti te takiuru whakamutunga mā tēnei rohe i te {when}.",

@@ -4,8 +4,8 @@
     "source_hash": "aabe76f1"
   },
   "web.admin.customers.description": {
-    "text": "Намерете клиент и разрешете проблеми с поддръжката.",
-    "source_hash": "00961ea3"
+    "text": "Намерете клиентски акаунти и управлявайте достъпа.",
+    "source_hash": "8610d198"
   },
   "web.admin.customers.actions.plan.label": {
     "text": "План",

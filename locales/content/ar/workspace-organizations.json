@@ -777,7 +777,7 @@
   },
   "web.organizations.sso.provider_type": {
     "text": "نوع الموفّر",
-    "source_hash": "bdfbb1ec"
+    "source_hash": "8c0f6d3e"
   },
   "web.organizations.sso.provider_type_description": {
     "text": "اختر موفّر الهوية الخاص بمؤسستك",
@@ -832,8 +832,8 @@
     "source_hash": "4d03ba8a"
   },
   "web.organizations.sso.issuer_hint": {
-    "text": "رابط اكتشاف OIDC لموفّر الهوية الخاص بك",
-    "source_hash": "6102d81b"
+    "text": "رابط المُصدِر (Issuer) لموفّر الهوية الخاص بك، مثل https://idp.example.com. لا تُدخل رابط مستند الاكتشاف: تتم إضافة /.well-known/openid-configuration إلى رابط المُصدِر.",
+    "source_hash": "af0ba289"
   },
   "web.organizations.sso.issuer_placeholder": {
     "text": "مثال: https://login.example.com",
@@ -856,8 +856,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "يمكن فقط للمستخدمين الذين لديهم عناوين بريد إلكتروني من هذه النطاقات تسجيل الدخول. اتركه فارغاً للسماح بجميع النطاقات.",
-    "source_hash": "1775e874"
+    "text": "يمكن فقط للمستخدمين الذين لديهم عناوين بريد إلكتروني من هذه النطاقات تسجيل الدخول. اتركه فارغاً للسماح بأي نطاق. لا يتم إنشاء حسابات جديدة إلا للعناوين ضمن النطاقات التي أثبتت مؤسستك ملكيتها لها.",
+    "source_hash": "fcf7c6d9"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "مثال: acme.com",
@@ -901,11 +901,11 @@
   },
   "web.organizations.sso.delete_config": {
     "text": "حذف الإعداد",
-    "source_hash": "9ac1ac7b"
+    "source_hash": "a9a30c7f"
   },
   "web.organizations.sso.delete_confirm": {
-    "text": "هل أنت متأكد؟ سيؤدي هذا إلى تعطيل تسجيل الدخول الموحّد (SSO) لمؤسستك.",
-    "source_hash": "5b3f5b9d"
+    "text": "هل أنت متأكد؟ سيؤدي هذا إلى إزالة إعداد تسجيل الدخول الموحّد (SSO) لهذا النطاق.",
+    "source_hash": "ab6e2dcf"
   },
   "web.organizations.sso.load_error": {
     "text": "فشل تحميل إعداد تسجيل الدخول الموحّد (SSO)",
@@ -932,24 +932,24 @@
     "source_hash": "4a960fe4"
   },
   "web.organizations.sso.test_connection": {
-    "text": "اختبار الاتصال",
-    "source_hash": "c02977b0"
+    "text": "فحص إعدادات الموفّر (اختياري)",
+    "source_hash": "447b1969"
   },
   "web.organizations.sso.test_connection_hint": {
-    "text": "تحقق من إمكانية الوصول إلى موفّر الهوية (لا يتحقق من بيانات الاعتماد)",
-    "source_hash": "22a23b68"
+    "text": "يستخدم القيم الموجودة حالياً في النموذج للتحقق من اكتشاف الموفّر. لا يحفظ التغييرات ولا يتحقق من سر العميل ولا يسجّل دخول أي مستخدم.",
+    "source_hash": "1a6f8c9a"
   },
   "web.organizations.sso.test_button": {
-    "text": "اختبار الاتصال",
-    "source_hash": "c02977b0"
+    "text": "فحص إعدادات الموفّر",
+    "source_hash": "f4474adf"
   },
   "web.organizations.sso.testing": {
-    "text": "جارٍ الاختبار...",
-    "source_hash": "6c02a284"
+    "text": "جارٍ الفحص...",
+    "source_hash": "2e5f79bb"
   },
   "web.organizations.sso.test_error": {
-    "text": "فشل اختبار الاتصال",
-    "source_hash": "c1d1f310"
+    "text": "تعذّر فحص إعدادات الموفّر",
+    "source_hash": "3d7a4ea6"
   },
   "web.organizations.sso.auth_endpoint": {
     "text": "نقطة نهاية التفويض",
@@ -1032,8 +1032,8 @@
     "source_hash": "62fb14c2"
   },
   "web.organizations.audit.capped_notice": {
-    "text": "يتم الاحتفاظ فقط بأحدث {max} حدث؛ تم تقليم النشاط الأقدم.",
-    "source_hash": "da7901e2"
+    "text": "يتم الاحتفاظ فقط بأحدث {max} من أحداث الأعضاء و{guest_max} من أحداث الضيوف؛ تم تقليم النشاط الأقدم.",
+    "source_hash": "43ecaff8"
   },
   "web.organizations.audit.collection_paused_notice": {
     "text": "جمع الأحداث متوقف مؤقتاً؛ لا يتم تسجيل نشاط الأسرار الجديد.",
@@ -1276,8 +1276,8 @@
     "source_hash": "ccaf6ca7"
   },
   "web.organizations.sso.test_connection_hint_saml": {
-    "text": "يتحقق من رابط SSO ومعرّف الكيان (Entity ID) والشهادة محلياً؛ لا يتم الاتصال بموفّر الهوية",
-    "source_hash": "1dad3945"
+    "text": "يتحقق من الرابط ومعرّف الكيان (Entity ID) والشهادة أعلاه محلياً. لا يتصل بموفّر الهوية ولا يُكمل تسجيل الدخول.",
+    "source_hash": "9d2e8cb0"
   },
   "web.organizations.sso.configured_issuer": {
     "text": "المُصدِر المُعدّ",
@@ -1316,12 +1316,12 @@
     "source_hash": "5c68357a"
   },
   "web.organizations.sso.diagnostics_hint": {
-    "text": "يفحص ما هو مخزّن لهذا النطاق — بما في ذلك سر العميل المحفوظ في حالة Microsoft Entra ID — ويُبلغ عن كل طبقة على حدة. ولا يختبر عملية تسجيل دخول كاملة.",
-    "source_hash": "42505faa"
+    "text": "يتحقق من الإعدادات المحفوظة واكتشاف الموفّر. التحقق من سر العميل غير متاح لموفّري OIDC العامين. ولا يُكمل عملية تسجيل دخول المستخدم.",
+    "source_hash": "e7a4283d"
   },
   "web.organizations.sso.last_sign_in_none": {
-    "text": "لم يُسجَّل أي تسجيل دخول عبر هذا النطاق بعد.",
-    "source_hash": "7f9d0f23"
+    "text": "لم يتم تسجيل أي عملية تسجيل دخول موحّد (SSO) عبر هذا النطاق بعد.",
+    "source_hash": "cbf2fd10"
   },
   "web.organizations.sso.last_sign_in_succeeded": {
     "text": "اكتمل آخر تسجيل دخول عبر هذا النطاق في {when}.",

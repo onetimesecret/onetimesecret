@@ -589,7 +589,7 @@
   },
   "web.organizations.sso.provider_type": {
     "text": "提供商类型",
-    "source_hash": "bdfbb1ec"
+    "source_hash": "8c0f6d3e"
   },
   "web.organizations.sso.provider_type_description": {
     "text": "选择您组织的身份提供商",
@@ -644,8 +644,8 @@
     "source_hash": "4d03ba8a"
   },
   "web.organizations.sso.issuer_hint": {
-    "text": "您的身份提供商的 OIDC 发现网址",
-    "source_hash": "6102d81b"
+    "text": "您的身份提供商的颁发者网址，例如 https://idp.example.com。请勿输入发现文档网址，系统会自动在颁发者网址后追加 /.well-known/openid-configuration。",
+    "source_hash": "af0ba289"
   },
   "web.organizations.sso.issuer_placeholder": {
     "text": "例如：https://login.example.com",
@@ -656,8 +656,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "只有使用这些域名邮箱地址的用户才能登录。留空则允许所有域名。",
-    "source_hash": "1775e874"
+    "text": "只有使用这些域名邮箱地址的用户才能登录。留空则允许所有域名。仅当地址所属域名已被您的组织证明拥有时，才会为其创建新账户。",
+    "source_hash": "fcf7c6d9"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "例如：acme.com",
@@ -685,11 +685,11 @@
   },
   "web.organizations.sso.delete_config": {
     "text": "删除配置",
-    "source_hash": "9ac1ac7b"
+    "source_hash": "a9a30c7f"
   },
   "web.organizations.sso.delete_confirm": {
-    "text": "确定吗？这将禁用您组织的 SSO。",
-    "source_hash": "5b3f5b9d"
+    "text": "确定吗？这将移除此域名的 SSO 配置。",
+    "source_hash": "ab6e2dcf"
   },
   "web.organizations.sso.load_error": {
     "text": "加载 SSO 配置失败",
@@ -716,24 +716,24 @@
     "source_hash": "4a960fe4"
   },
   "web.organizations.sso.test_connection": {
-    "text": "测试连接",
-    "source_hash": "c02977b0"
+    "text": "检查提供商设置（可选）",
+    "source_hash": "447b1969"
   },
   "web.organizations.sso.test_connection_hint": {
-    "text": "验证身份提供商是否可达（不验证凭据）",
-    "source_hash": "22a23b68"
+    "text": "使用表单中当前填写的值验证提供商发现。不会保存更改、检查客户端密钥或让用户登录。",
+    "source_hash": "1a6f8c9a"
   },
   "web.organizations.sso.test_button": {
-    "text": "测试连接",
-    "source_hash": "c02977b0"
+    "text": "检查提供商设置",
+    "source_hash": "f4474adf"
   },
   "web.organizations.sso.testing": {
-    "text": "测试中...",
-    "source_hash": "6c02a284"
+    "text": "检查中...",
+    "source_hash": "2e5f79bb"
   },
   "web.organizations.sso.test_error": {
-    "text": "测试连接失败",
-    "source_hash": "c1d1f310"
+    "text": "无法检查提供商设置",
+    "source_hash": "3d7a4ea6"
   },
   "web.organizations.sso.auth_endpoint": {
     "text": "授权端点",
@@ -1032,8 +1032,8 @@
     "source_hash": "62fb14c2"
   },
   "web.organizations.audit.capped_notice": {
-    "text": "仅保留最新的 {max} 条事件，较早的活动已被清除。",
-    "source_hash": "da7901e2"
+    "text": "仅保留最新的 {max} 条成员事件和 {guest_max} 条访客事件，较早的活动已被清除。",
+    "source_hash": "43ecaff8"
   },
   "web.organizations.audit.collection_paused_notice": {
     "text": "事件收集已暂停，新的内容活动不会被记录。",
@@ -1276,8 +1276,8 @@
     "source_hash": "ccaf6ca7"
   },
   "web.organizations.sso.test_connection_hint_saml": {
-    "text": "在本地检查 SSO URL、实体 ID 和证书，不会联系身份提供商",
-    "source_hash": "1dad3945"
+    "text": "在本地检查上方的网址、实体 ID 和证书。不会联系身份提供商，也不会完成登录。",
+    "source_hash": "9d2e8cb0"
   },
   "web.organizations.sso.configured_issuer": {
     "text": "已配置的颁发者",
@@ -1316,12 +1316,12 @@
     "source_hash": "5c68357a"
   },
   "web.organizations.sso.diagnostics_hint": {
-    "text": "检查此域名已存储的内容（对于 Microsoft Entra ID，包括已保存的客户端密钥），并分别报告每一层的结果。此操作不会测试完整的登录流程。",
-    "source_hash": "42505faa"
+    "text": "验证已保存的设置和提供商发现。通用 OIDC 不支持检查客户端密钥。此操作不会完成用户登录。",
+    "source_hash": "e7a4283d"
   },
   "web.organizations.sso.last_sign_in_none": {
-    "text": "尚未记录通过此域名进行的登录。",
-    "source_hash": "7f9d0f23"
+    "text": "尚未记录通过此域名进行的 SSO 登录。",
+    "source_hash": "cbf2fd10"
   },
   "web.organizations.sso.last_sign_in_succeeded": {
     "text": "通过此域名的最近一次登录已于 {when} 完成。",

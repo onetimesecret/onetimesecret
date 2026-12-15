@@ -4,8 +4,8 @@
     "source_hash": "bfde7e68"
   },
   "web.admin.billing.description": {
-    "text": "Vista só de leitura dos planos configurados e dos respetivos direitos, e de qualquer divergência em relação ao catálogo ativo sincronizado com o Stripe.",
-    "source_hash": "05d5b332"
+    "text": "Revê os planos de subscrição, as funcionalidades incluídas e a configuração de faturação.",
+    "source_hash": "48c33c55"
   },
   "web.admin.billing.retry": {
     "text": "Tentar novamente",

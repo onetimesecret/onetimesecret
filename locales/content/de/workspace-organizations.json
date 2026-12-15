@@ -589,7 +589,7 @@
   },
   "web.organizations.sso.provider_type": {
     "text": "Anbietertyp",
-    "source_hash": "bdfbb1ec"
+    "source_hash": "8c0f6d3e"
   },
   "web.organizations.sso.provider_type_description": {
     "text": "Wähle den Identitätsanbieter deiner Organisation",
@@ -644,8 +644,8 @@
     "source_hash": "4d03ba8a"
   },
   "web.organizations.sso.issuer_hint": {
-    "text": "Die OIDC-Discovery-URL für deinen Identitätsanbieter",
-    "source_hash": "6102d81b"
+    "text": "Die Aussteller-URL deines Identitätsanbieters, z. B. https://idp.example.com. Gib nicht die URL des Discovery-Dokuments ein: /.well-known/openid-configuration wird an die Aussteller-URL angehängt.",
+    "source_hash": "af0ba289"
   },
   "web.organizations.sso.issuer_placeholder": {
     "text": "z.B. https://login.beispiel.de",
@@ -656,8 +656,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Nur Benutzer mit E-Mail-Adressen dieser Domains können sich anmelden. Leer lassen, um alle Domains zu erlauben.",
-    "source_hash": "1775e874"
+    "text": "Nur Benutzer mit E-Mail-Adressen aus diesen Domains können sich anmelden. Leer lassen, um alle Domains zuzulassen. Neue Konten werden nur für Adressen aus Domains angelegt, deren Besitz deine Organisation nachgewiesen hat.",
+    "source_hash": "fcf7c6d9"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "z.B. acme.de",
@@ -685,11 +685,11 @@
   },
   "web.organizations.sso.delete_config": {
     "text": "Konfiguration löschen",
-    "source_hash": "9ac1ac7b"
+    "source_hash": "a9a30c7f"
   },
   "web.organizations.sso.delete_confirm": {
-    "text": "Bist du sicher? Dies deaktiviert SSO für deine Organisation.",
-    "source_hash": "5b3f5b9d"
+    "text": "Bist du sicher? Dadurch wird die SSO-Konfiguration für diese Domain entfernt.",
+    "source_hash": "ab6e2dcf"
   },
   "web.organizations.sso.load_error": {
     "text": "SSO-Konfiguration konnte nicht geladen werden",
@@ -716,24 +716,24 @@
     "source_hash": "4a960fe4"
   },
   "web.organizations.sso.test_connection": {
-    "text": "Verbindung testen",
-    "source_hash": "c02977b0"
+    "text": "Anbietereinstellungen prüfen (optional)",
+    "source_hash": "447b1969"
   },
   "web.organizations.sso.test_connection_hint": {
-    "text": "Prüft, ob der Identitätsanbieter erreichbar ist (validiert keine Anmeldedaten)",
-    "source_hash": "22a23b68"
+    "text": "Verwendet die aktuellen Werte im Formular, um die Discovery des Anbieters zu prüfen. Änderungen werden nicht gespeichert, das Client-Geheimnis wird nicht geprüft und es wird kein Benutzer angemeldet.",
+    "source_hash": "1a6f8c9a"
   },
   "web.organizations.sso.test_button": {
-    "text": "Verbindung testen",
-    "source_hash": "c02977b0"
+    "text": "Anbietereinstellungen prüfen",
+    "source_hash": "f4474adf"
   },
   "web.organizations.sso.testing": {
-    "text": "Teste...",
-    "source_hash": "6c02a284"
+    "text": "Wird geprüft...",
+    "source_hash": "2e5f79bb"
   },
   "web.organizations.sso.test_error": {
-    "text": "Verbindungstest fehlgeschlagen",
-    "source_hash": "c1d1f310"
+    "text": "Anbietereinstellungen konnten nicht geprüft werden",
+    "source_hash": "3d7a4ea6"
   },
   "web.organizations.sso.auth_endpoint": {
     "text": "Autorisierungsendpunkt",
@@ -1032,8 +1032,8 @@
     "source_hash": "62fb14c2"
   },
   "web.organizations.audit.capped_notice": {
-    "text": "Nur die neuesten {max} Ereignisse werden aufbewahrt; ältere Aktivitäten wurden entfernt.",
-    "source_hash": "da7901e2"
+    "text": "Nur die neuesten {max} Mitgliederereignisse und {guest_max} Gästeereignisse werden aufbewahrt; ältere Aktivitäten wurden entfernt.",
+    "source_hash": "43ecaff8"
   },
   "web.organizations.audit.collection_paused_notice": {
     "text": "Die Erfassung von Ereignissen ist pausiert; neue Nachrichtenaktivität wird nicht aufgezeichnet.",
@@ -1276,8 +1276,8 @@
     "source_hash": "ccaf6ca7"
   },
   "web.organizations.sso.test_connection_hint_saml": {
-    "text": "Prüft SSO-URL, Entity-ID und Zertifikat lokal; der Identitätsanbieter wird nicht kontaktiert",
-    "source_hash": "1dad3945"
+    "text": "Prüft die oben eingegebene URL, die Entity-ID und das Zertifikat lokal. Der Identitätsanbieter wird nicht kontaktiert und es wird keine Anmeldung durchgeführt.",
+    "source_hash": "9d2e8cb0"
   },
   "web.organizations.sso.configured_issuer": {
     "text": "Konfigurierter Aussteller",
@@ -1316,12 +1316,12 @@
     "source_hash": "5c68357a"
   },
   "web.organizations.sso.diagnostics_hint": {
-    "text": "Prüft, was für diese Domain gespeichert ist — bei Microsoft Entra ID einschließlich des gespeicherten Client-Geheimnisses — und meldet jede Ebene einzeln. Eine vollständige Anmeldung wird dabei nicht getestet.",
-    "source_hash": "42505faa"
+    "text": "Prüft die gespeicherten Einstellungen und die Discovery des Anbieters. Eine Prüfung des Client-Geheimnisses ist für generisches OIDC nicht verfügbar. Eine Benutzeranmeldung wird dabei nicht durchgeführt.",
+    "source_hash": "e7a4283d"
   },
   "web.organizations.sso.last_sign_in_none": {
-    "text": "Über diese Domain wurde noch keine Anmeldung aufgezeichnet.",
-    "source_hash": "7f9d0f23"
+    "text": "Über diese Domain wurde noch keine SSO-Anmeldung aufgezeichnet.",
+    "source_hash": "cbf2fd10"
   },
   "web.organizations.sso.last_sign_in_succeeded": {
     "text": "Die letzte Anmeldung über diese Domain wurde am {when} abgeschlossen.",

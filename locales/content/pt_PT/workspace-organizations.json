@@ -777,7 +777,7 @@
   },
   "web.organizations.sso.provider_type": {
     "text": "Tipo de fornecedor",
-    "source_hash": "bdfbb1ec"
+    "source_hash": "8c0f6d3e"
   },
   "web.organizations.sso.provider_type_description": {
     "text": "Seleciona o fornecedor de identidade da tua organização",
@@ -832,8 +832,8 @@
     "source_hash": "4d03ba8a"
   },
   "web.organizations.sso.issuer_hint": {
-    "text": "O URL de descoberta OIDC do teu fornecedor de identidade",
-    "source_hash": "6102d81b"
+    "text": "O URL do emissor (issuer) do teu fornecedor de identidade, por exemplo https://idp.example.com. Não introduzas o URL do documento de descoberta: /.well-known/openid-configuration é acrescentado ao emissor.",
+    "source_hash": "af0ba289"
   },
   "web.organizations.sso.issuer_placeholder": {
     "text": "p. ex. https://login.example.com",
@@ -856,8 +856,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Apenas os utilizadores com endereços de e-mail destes domínios podem iniciar sessão. Deixa vazio para permitir todos os domínios.",
-    "source_hash": "1775e874"
+    "text": "Apenas os utilizadores com endereços de e-mail destes domínios podem iniciar sessão. Deixa vazio para permitir qualquer domínio. As novas contas só são criadas para endereços de domínios cuja propriedade a tua organização comprovou.",
+    "source_hash": "fcf7c6d9"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "p. ex. acme.com",
@@ -901,11 +901,11 @@
   },
   "web.organizations.sso.delete_config": {
     "text": "Eliminar Configuração",
-    "source_hash": "9ac1ac7b"
+    "source_hash": "a9a30c7f"
   },
   "web.organizations.sso.delete_confirm": {
-    "text": "Tens a certeza? Isto desativará o SSO para a tua organização.",
-    "source_hash": "5b3f5b9d"
+    "text": "Tens a certeza? Isto remove a configuração de SSO deste domínio.",
+    "source_hash": "ab6e2dcf"
   },
   "web.organizations.sso.load_error": {
     "text": "Falha ao carregar a configuração de SSO",
@@ -932,24 +932,24 @@
     "source_hash": "4a960fe4"
   },
   "web.organizations.sso.test_connection": {
-    "text": "Testar Ligação",
-    "source_hash": "c02977b0"
+    "text": "Verificar Definições do Fornecedor (opcional)",
+    "source_hash": "447b1969"
   },
   "web.organizations.sso.test_connection_hint": {
-    "text": "Verifica se o fornecedor de identidade está acessível (não valida as credenciais)",
-    "source_hash": "22a23b68"
+    "text": "Usa os valores atualmente no formulário para verificar a descoberta do fornecedor. Não guarda alterações, não verifica o client secret nem inicia a sessão de nenhum utilizador.",
+    "source_hash": "1a6f8c9a"
   },
   "web.organizations.sso.test_button": {
-    "text": "Testar Ligação",
-    "source_hash": "c02977b0"
+    "text": "Verificar Definições do Fornecedor",
+    "source_hash": "f4474adf"
   },
   "web.organizations.sso.testing": {
-    "text": "A testar...",
-    "source_hash": "6c02a284"
+    "text": "A verificar...",
+    "source_hash": "2e5f79bb"
   },
   "web.organizations.sso.test_error": {
-    "text": "Falha ao testar a ligação",
-    "source_hash": "c1d1f310"
+    "text": "Não foi possível verificar as definições do fornecedor",
+    "source_hash": "3d7a4ea6"
   },
   "web.organizations.sso.auth_endpoint": {
     "text": "Endpoint de autorização",
@@ -1032,8 +1032,8 @@
     "source_hash": "62fb14c2"
   },
   "web.organizations.audit.capped_notice": {
-    "text": "Apenas os {max} eventos mais recentes são retidos; atividade mais antiga foi cortada.",
-    "source_hash": "da7901e2"
+    "text": "Apenas os {max} eventos de membros e os {guest_max} eventos de convidados mais recentes são retidos; a atividade mais antiga foi cortada.",
+    "source_hash": "43ecaff8"
   },
   "web.organizations.audit.collection_paused_notice": {
     "text": "A recolha de eventos está pausada; nova atividade de mensagens confidenciais não está a ser registada.",
@@ -1276,8 +1276,8 @@
     "source_hash": "ccaf6ca7"
   },
   "web.organizations.sso.test_connection_hint_saml": {
-    "text": "Verifica localmente o URL de SSO, o Entity ID e o certificado; o fornecedor de identidade não é contactado",
-    "source_hash": "1dad3945"
+    "text": "Verifica localmente o URL, o Entity ID e o certificado acima. Não contacta o fornecedor de identidade nem conclui um início de sessão.",
+    "source_hash": "9d2e8cb0"
   },
   "web.organizations.sso.configured_issuer": {
     "text": "Emissor configurado",
@@ -1316,12 +1316,12 @@
     "source_hash": "5c68357a"
   },
   "web.organizations.sso.diagnostics_hint": {
-    "text": "Verifica o que está armazenado para este domínio — no caso do Microsoft Entra ID, incluindo o client secret guardado — e reporta cada camada separadamente. Não testa um início de sessão completo.",
-    "source_hash": "42505faa"
+    "text": "Verifica as definições guardadas e a descoberta do fornecedor. A verificação do client secret não está disponível para OIDC genérico. Não conclui o início de sessão de um utilizador.",
+    "source_hash": "e7a4283d"
   },
   "web.organizations.sso.last_sign_in_none": {
-    "text": "Ainda não foi registado nenhum início de sessão através deste domínio.",
-    "source_hash": "7f9d0f23"
+    "text": "Ainda não foi registado nenhum início de sessão SSO através deste domínio.",
+    "source_hash": "cbf2fd10"
   },
   "web.organizations.sso.last_sign_in_succeeded": {
     "text": "O último início de sessão através deste domínio foi concluído em {when}.",

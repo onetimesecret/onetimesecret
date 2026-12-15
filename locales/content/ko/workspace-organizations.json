@@ -589,7 +589,7 @@
   },
   "web.organizations.sso.provider_type": {
     "text": "공급자 유형",
-    "source_hash": "bdfbb1ec"
+    "source_hash": "8c0f6d3e"
   },
   "web.organizations.sso.provider_type_description": {
     "text": "조직의 ID 공급자를 선택하세요",
@@ -644,8 +644,8 @@
     "source_hash": "4d03ba8a"
   },
   "web.organizations.sso.issuer_hint": {
-    "text": "ID 공급자의 OIDC 검색 URL",
-    "source_hash": "6102d81b"
+    "text": "ID 공급자의 발급자 URL입니다(예: https://idp.example.com). 검색 문서 URL은 입력하지 마세요. 발급자 URL 뒤에 /.well-known/openid-configuration이 자동으로 추가됩니다.",
+    "source_hash": "af0ba289"
   },
   "web.organizations.sso.issuer_placeholder": {
     "text": "예: https://login.example.com",
@@ -656,8 +656,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "이 도메인의 이메일 주소를 가진 사용자만 로그인할 수 있습니다. 모든 도메인을 허용하려면 비워 두세요.",
-    "source_hash": "1775e874"
+    "text": "이 도메인의 이메일 주소를 가진 사용자만 로그인할 수 있습니다. 모든 도메인을 허용하려면 비워 두세요. 새 계정은 조직이 소유권을 증명한 도메인의 주소에 대해서만 생성됩니다.",
+    "source_hash": "fcf7c6d9"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "예: acme.com",
@@ -685,11 +685,11 @@
   },
   "web.organizations.sso.delete_config": {
     "text": "설정 삭제",
-    "source_hash": "9ac1ac7b"
+    "source_hash": "a9a30c7f"
   },
   "web.organizations.sso.delete_confirm": {
-    "text": "정말 삭제하시겠습니까? 조직의 SSO가 비활성화됩니다.",
-    "source_hash": "5b3f5b9d"
+    "text": "정말 삭제하시겠습니까? 이 도메인의 SSO 설정이 제거됩니다.",
+    "source_hash": "ab6e2dcf"
   },
   "web.organizations.sso.load_error": {
     "text": "SSO 설정을 불러오는 데 실패했습니다",
@@ -716,24 +716,24 @@
     "source_hash": "4a960fe4"
   },
   "web.organizations.sso.test_connection": {
-    "text": "연결 테스트",
-    "source_hash": "c02977b0"
+    "text": "공급자 설정 확인 (선택 사항)",
+    "source_hash": "447b1969"
   },
   "web.organizations.sso.test_connection_hint": {
-    "text": "ID 공급자에 연결 가능한지 확인합니다 (자격 증명은 검증하지 않음)",
-    "source_hash": "22a23b68"
+    "text": "양식에 현재 입력된 값으로 공급자 검색을 확인합니다. 변경 사항을 저장하거나, 클라이언트 시크릿을 확인하거나, 사용자를 로그인시키지 않습니다.",
+    "source_hash": "1a6f8c9a"
   },
   "web.organizations.sso.test_button": {
-    "text": "연결 테스트",
-    "source_hash": "c02977b0"
+    "text": "공급자 설정 확인",
+    "source_hash": "f4474adf"
   },
   "web.organizations.sso.testing": {
-    "text": "테스트 중...",
-    "source_hash": "6c02a284"
+    "text": "확인 중...",
+    "source_hash": "2e5f79bb"
   },
   "web.organizations.sso.test_error": {
-    "text": "연결 테스트에 실패했습니다",
-    "source_hash": "c1d1f310"
+    "text": "공급자 설정을 확인할 수 없습니다",
+    "source_hash": "3d7a4ea6"
   },
   "web.organizations.sso.auth_endpoint": {
     "text": "인증 엔드포인트",
@@ -1032,8 +1032,8 @@
     "source_hash": "62fb14c2"
   },
   "web.organizations.audit.capped_notice": {
-    "text": "최신 {max}개의 이벤트만 보존됩니다. 오래된 활동은 삭제되었습니다.",
-    "source_hash": "da7901e2"
+    "text": "멤버 이벤트는 최신 {max}개, 게스트 이벤트는 최신 {guest_max}개만 보존됩니다. 이보다 오래된 활동은 삭제되었습니다.",
+    "source_hash": "43ecaff8"
   },
   "web.organizations.audit.collection_paused_notice": {
     "text": "이벤트 수집이 일시 중지되었습니다. 새로운 비밀 메시지 활동이 기록되지 않습니다.",
@@ -1276,8 +1276,8 @@
     "source_hash": "ccaf6ca7"
   },
   "web.organizations.sso.test_connection_hint_saml": {
-    "text": "SSO URL, Entity ID 및 인증서를 로컬에서 확인합니다 (ID 공급자에 연결하지 않음)",
-    "source_hash": "1dad3945"
+    "text": "위의 URL, Entity ID 및 인증서를 로컬에서 확인합니다. ID 공급자에 연결하거나 로그인을 완료하지 않습니다.",
+    "source_hash": "9d2e8cb0"
   },
   "web.organizations.sso.configured_issuer": {
     "text": "구성된 발급자",
@@ -1316,12 +1316,12 @@
     "source_hash": "5c68357a"
   },
   "web.organizations.sso.diagnostics_hint": {
-    "text": "이 도메인에 저장된 내용을 확인하고 (Microsoft Entra ID의 경우 저장된 클라이언트 시크릿 포함) 각 계층의 결과를 개별적으로 보고합니다. 전체 로그인 과정을 테스트하지는 않습니다.",
-    "source_hash": "42505faa"
+    "text": "저장된 설정과 공급자 검색을 확인합니다. 일반 OIDC에서는 클라이언트 시크릿 확인을 사용할 수 없습니다. 사용자 로그인을 완료하지는 않습니다.",
+    "source_hash": "e7a4283d"
   },
   "web.organizations.sso.last_sign_in_none": {
-    "text": "이 도메인을 통한 로그인이 아직 기록되지 않았습니다.",
-    "source_hash": "7f9d0f23"
+    "text": "이 도메인을 통한 SSO 로그인이 아직 기록되지 않았습니다.",
+    "source_hash": "cbf2fd10"
   },
   "web.organizations.sso.last_sign_in_succeeded": {
     "text": "이 도메인을 통한 마지막 로그인은 {when}에 완료되었습니다.",

@@ -1,11 +1,11 @@
 {
   "web.admin.audit.title": {
-    "text": "Auditnapló",
-    "source_hash": "47751f88"
+    "text": "Adminisztrációs napló",
+    "source_hash": "a7fdb090"
   },
   "web.admin.audit.description": {
-    "text": "Minden módosító adminisztrátori művelet, a legújabb elöl — ki mit tett, kivel, és hogyan zárult.",
-    "source_hash": "2326a1a0"
+    "text": "Tekintse át az adminisztrátori műveleteket és azok eredményét.",
+    "source_hash": "79c569b3"
   },
   "web.admin.audit.categories.customer": {
     "text": "Ügyfelek",

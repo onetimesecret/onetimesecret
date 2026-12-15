@@ -4,8 +4,8 @@
     "source_hash": "f9643d5a"
   },
   "web.admin.emailtools.description": {
-    "text": "Visualize modelos de e-mail, envie um teste de entrega e monitore a capacidade de entrega — os diagnósticos que antes exigiam SSH.",
-    "source_hash": "be85c9e9"
+    "text": "Visualize modelos de e-mail, teste a entrega e investigue problemas de entrega.",
+    "source_hash": "8c88d5ba"
   },
   "web.admin.emailtools.config.title": {
     "text": "Configuração do mailer",

@@ -777,7 +777,7 @@
   },
   "web.organizations.sso.provider_type": {
     "text": "Tipo di provider",
-    "source_hash": "bdfbb1ec"
+    "source_hash": "8c0f6d3e"
   },
   "web.organizations.sso.provider_type_description": {
     "text": "Seleziona il provider di identità della tua organizzazione",
@@ -832,8 +832,8 @@
     "source_hash": "4d03ba8a"
   },
   "web.organizations.sso.issuer_hint": {
-    "text": "L'URL di discovery OIDC del tuo provider di identità",
-    "source_hash": "6102d81b"
+    "text": "L'URL dell'issuer del tuo provider di identità, ad esempio https://idp.example.com. Non inserire l'URL del documento di discovery: /.well-known/openid-configuration viene aggiunto all'issuer.",
+    "source_hash": "af0ba289"
   },
   "web.organizations.sso.issuer_placeholder": {
     "text": "es. https://login.example.com",
@@ -856,8 +856,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Solo gli utenti con indirizzi email di questi domini possono accedere. Lascia vuoto per consentire tutti i domini.",
-    "source_hash": "1775e874"
+    "text": "Solo gli utenti con indirizzi email di questi domini possono accedere. Lascia vuoto per consentire qualsiasi dominio. I nuovi account vengono creati solo per indirizzi di domini che la tua organizzazione ha dimostrato di possedere.",
+    "source_hash": "fcf7c6d9"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "es. acme.com",
@@ -901,11 +901,11 @@
   },
   "web.organizations.sso.delete_config": {
     "text": "Elimina configurazione",
-    "source_hash": "9ac1ac7b"
+    "source_hash": "a9a30c7f"
   },
   "web.organizations.sso.delete_confirm": {
-    "text": "Sei sicuro? Questo disabiliterà l'SSO per la tua organizzazione.",
-    "source_hash": "5b3f5b9d"
+    "text": "Sei sicuro? Questo rimuove la configurazione SSO di questo dominio.",
+    "source_hash": "ab6e2dcf"
   },
   "web.organizations.sso.load_error": {
     "text": "Caricamento della configurazione SSO non riuscito",
@@ -932,24 +932,24 @@
     "source_hash": "4a960fe4"
   },
   "web.organizations.sso.test_connection": {
-    "text": "Prova connessione",
-    "source_hash": "c02977b0"
+    "text": "Verifica le impostazioni del provider (facoltativo)",
+    "source_hash": "447b1969"
   },
   "web.organizations.sso.test_connection_hint": {
-    "text": "Verifica che il provider di identità sia raggiungibile (non convalida le credenziali)",
-    "source_hash": "22a23b68"
+    "text": "Usa i valori attualmente presenti nel modulo per verificare il discovery del provider. Non salva le modifiche, non controlla il client secret e non esegue l'accesso di alcun utente.",
+    "source_hash": "1a6f8c9a"
   },
   "web.organizations.sso.test_button": {
-    "text": "Prova connessione",
-    "source_hash": "c02977b0"
+    "text": "Verifica le impostazioni del provider",
+    "source_hash": "f4474adf"
   },
   "web.organizations.sso.testing": {
-    "text": "Prova in corso...",
-    "source_hash": "6c02a284"
+    "text": "Verifica in corso...",
+    "source_hash": "2e5f79bb"
   },
   "web.organizations.sso.test_error": {
-    "text": "Prova della connessione non riuscita",
-    "source_hash": "c1d1f310"
+    "text": "Impossibile verificare le impostazioni del provider",
+    "source_hash": "3d7a4ea6"
   },
   "web.organizations.sso.auth_endpoint": {
     "text": "Authorization Endpoint",
@@ -1032,8 +1032,8 @@
     "source_hash": "62fb14c2"
   },
   "web.organizations.audit.capped_notice": {
-    "text": "Vengono conservati solo gli ultimi {max} eventi; le attività più vecchie sono state eliminate.",
-    "source_hash": "da7901e2"
+    "text": "Vengono conservati solo i {max} eventi dei membri e i {guest_max} eventi degli ospiti più recenti; le attività più vecchie sono state eliminate.",
+    "source_hash": "43ecaff8"
   },
   "web.organizations.audit.collection_paused_notice": {
     "text": "La raccolta degli eventi è in pausa; le nuove attività sui segreti non vengono registrate.",
@@ -1276,8 +1276,8 @@
     "source_hash": "ccaf6ca7"
   },
   "web.organizations.sso.test_connection_hint_saml": {
-    "text": "Controlla localmente l'URL SSO, l'Entity ID e il certificato; il provider di identità non viene contattato",
-    "source_hash": "1dad3945"
+    "text": "Controlla localmente l'URL, l'Entity ID e il certificato qui sopra. Non contatta il provider di identità e non completa alcun accesso.",
+    "source_hash": "9d2e8cb0"
   },
   "web.organizations.sso.configured_issuer": {
     "text": "Issuer configurato",
@@ -1316,12 +1316,12 @@
     "source_hash": "5c68357a"
   },
   "web.organizations.sso.diagnostics_hint": {
-    "text": "Controlla ciò che è memorizzato per questo dominio — per Microsoft Entra ID incluso il Client Secret salvato — e riporta ogni livello separatamente. Non esegue un accesso completo.",
-    "source_hash": "42505faa"
+    "text": "Verifica le impostazioni salvate e il discovery del provider. Il controllo del client secret non è disponibile per OIDC generico. Non completa l'accesso di un utente.",
+    "source_hash": "e7a4283d"
   },
   "web.organizations.sso.last_sign_in_none": {
-    "text": "Nessun accesso tramite questo dominio è stato ancora registrato.",
-    "source_hash": "7f9d0f23"
+    "text": "Nessun accesso SSO tramite questo dominio è stato ancora registrato.",
+    "source_hash": "cbf2fd10"
   },
   "web.organizations.sso.last_sign_in_succeeded": {
     "text": "L'ultimo accesso tramite questo dominio è stato completato il {when}.",

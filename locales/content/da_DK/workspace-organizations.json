@@ -777,7 +777,7 @@
   },
   "web.organizations.sso.provider_type": {
     "text": "Udbydertype",
-    "source_hash": "bdfbb1ec"
+    "source_hash": "8c0f6d3e"
   },
   "web.organizations.sso.provider_type_description": {
     "text": "Vælg din organisations identitetsudbyder",
@@ -832,8 +832,8 @@
     "source_hash": "4d03ba8a"
   },
   "web.organizations.sso.issuer_hint": {
-    "text": "OIDC-discovery-URL'en for din identitetsudbyder",
-    "source_hash": "6102d81b"
+    "text": "Issuer-URL'en for din identitetsudbyder, f.eks. https://idp.example.com. Angiv ikke URL'en til discovery-dokumentet: /.well-known/openid-configuration føjes til issuer-URL'en.",
+    "source_hash": "af0ba289"
   },
   "web.organizations.sso.issuer_placeholder": {
     "text": "f.eks. https://login.example.com",
@@ -856,8 +856,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Kun brugere med e-mailadresser fra disse domæner kan logge ind. Lad feltet stå tomt for at tillade alle domæner.",
-    "source_hash": "1775e874"
+    "text": "Kun brugere med e-mailadresser fra disse domæner kan logge ind. Lad feltet stå tomt for at tillade alle domæner. Nye konti oprettes kun for adresser på domæner, som din organisation har bevist, at den ejer.",
+    "source_hash": "fcf7c6d9"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "f.eks. acme.com",
@@ -901,11 +901,11 @@
   },
   "web.organizations.sso.delete_config": {
     "text": "Slet konfiguration",
-    "source_hash": "9ac1ac7b"
+    "source_hash": "a9a30c7f"
   },
   "web.organizations.sso.delete_confirm": {
-    "text": "Er du sikker? Dette deaktiverer SSO for din organisation.",
-    "source_hash": "5b3f5b9d"
+    "text": "Er du sikker? Dette fjerner SSO-konfigurationen for dette domæne.",
+    "source_hash": "ab6e2dcf"
   },
   "web.organizations.sso.load_error": {
     "text": "Kunne ikke indlæse SSO-konfiguration",
@@ -932,24 +932,24 @@
     "source_hash": "4a960fe4"
   },
   "web.organizations.sso.test_connection": {
-    "text": "Test forbindelse",
-    "source_hash": "c02977b0"
+    "text": "Kontrollér udbyderindstillinger (valgfrit)",
+    "source_hash": "447b1969"
   },
   "web.organizations.sso.test_connection_hint": {
-    "text": "Bekræft, at identitetsudbyderen kan nås (validerer ikke legitimationsoplysninger)",
-    "source_hash": "22a23b68"
+    "text": "Bruger de værdier, der aktuelt står i formularen, til at kontrollere udbyderens discovery. Det gemmer ikke ændringer, kontrollerer ikke client secret og logger ikke en bruger ind.",
+    "source_hash": "1a6f8c9a"
   },
   "web.organizations.sso.test_button": {
-    "text": "Test forbindelse",
-    "source_hash": "c02977b0"
+    "text": "Kontrollér udbyderindstillinger",
+    "source_hash": "f4474adf"
   },
   "web.organizations.sso.testing": {
-    "text": "Tester...",
-    "source_hash": "6c02a284"
+    "text": "Kontrollerer...",
+    "source_hash": "2e5f79bb"
   },
   "web.organizations.sso.test_error": {
-    "text": "Kunne ikke teste forbindelsen",
-    "source_hash": "c1d1f310"
+    "text": "Udbyderindstillingerne kunne ikke kontrolleres",
+    "source_hash": "3d7a4ea6"
   },
   "web.organizations.sso.auth_endpoint": {
     "text": "Autorisationsendepunkt",
@@ -1032,8 +1032,8 @@
     "source_hash": "62fb14c2"
   },
   "web.organizations.audit.capped_notice": {
-    "text": "Kun de nyeste {max} hændelser bevares; ældre aktivitet er blevet trimmet.",
-    "source_hash": "da7901e2"
+    "text": "Kun de nyeste {max} medlemshændelser og {guest_max} gæstehændelser bevares; ældre aktivitet er blevet fjernet.",
+    "source_hash": "43ecaff8"
   },
   "web.organizations.audit.collection_paused_notice": {
     "text": "Hændelsesindsamling er sat på pause; ny beskedaktivitet registreres ikke.",
@@ -1276,8 +1276,8 @@
     "source_hash": "ccaf6ca7"
   },
   "web.organizations.sso.test_connection_hint_saml": {
-    "text": "Kontrollerer SSO-URL'en, Entity ID og certifikatet lokalt; identitetsudbyderen kontaktes ikke",
-    "source_hash": "1dad3945"
+    "text": "Kontrollerer URL'en, Entity ID og certifikatet ovenfor lokalt. Kontakter ikke identitetsudbyderen og gennemfører ikke et login.",
+    "source_hash": "9d2e8cb0"
   },
   "web.organizations.sso.configured_issuer": {
     "text": "Konfigureret issuer",
@@ -1316,12 +1316,12 @@
     "source_hash": "5c68357a"
   },
   "web.organizations.sso.diagnostics_hint": {
-    "text": "Kontrollerer, hvad der er gemt for dette domæne — for Microsoft Entra ID inklusive den gemte client secret — og rapporterer hvert lag separat. Et fuldt login testes ikke.",
-    "source_hash": "42505faa"
+    "text": "Kontrollerer de gemte indstillinger og udbyderens discovery. En kontrol af client secret er ikke tilgængelig for generisk OIDC. Det gennemfører ikke et brugerlogin.",
+    "source_hash": "e7a4283d"
   },
   "web.organizations.sso.last_sign_in_none": {
-    "text": "Der er endnu ikke registreret noget login via dette domæne.",
-    "source_hash": "7f9d0f23"
+    "text": "Der er endnu ikke registreret noget SSO-login via dette domæne.",
+    "source_hash": "cbf2fd10"
   },
   "web.organizations.sso.last_sign_in_succeeded": {
     "text": "Det seneste login via dette domæne blev gennemført den {when}.",

@@ -764,8 +764,8 @@
     "source_hash": "3a5ecca1"
   },
   "web.admin.domains.fields.verified": {
-    "text": "Kua whakaūngia",
-    "source_hash": "4f783840"
+    "text": "Kua manatokona te rangatiratanga",
+    "source_hash": "7ba47ed1"
   },
   "web.admin.domains.fields.resolving": {
     "text": "Kei te whakatau",
@@ -876,12 +876,12 @@
     "source_hash": "66dbebb2"
   },
   "web.admin.domains.override.description": {
-    "text": "Tautuhia ā-ringa ngā haki kua-manatokona me te kei-te-whakatau mō tēnei rohe. Kia tūpato i te whakamahi.",
-    "source_hash": "bc3eb719"
+    "text": "Tautuhia ā-ringa ngā haki manatoko rangatiratanga me te kei-te-whakatau, takitahi ia. Kia tūpato i te whakamahi.",
+    "source_hash": "b34401c8"
   },
   "web.admin.domains.override.verified": {
-    "text": "Kua manatokona",
-    "source_hash": "4f783840"
+    "text": "Kua manatokona te rangatiratanga",
+    "source_hash": "7ba47ed1"
   },
   "web.admin.domains.override.resolving": {
     "text": "Kei te whakatau",

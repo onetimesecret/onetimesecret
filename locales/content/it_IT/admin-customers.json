@@ -4,8 +4,8 @@
     "source_hash": "aabe76f1"
   },
   "web.admin.customers.description": {
-    "text": "Trova un cliente e risolvi i problemi di assistenza.",
-    "source_hash": "00961ea3"
+    "text": "Trova gli account dei clienti e gestisci l'accesso.",
+    "source_hash": "8610d198"
   },
   "web.admin.customers.actions.plan.label": {
     "text": "Piano",

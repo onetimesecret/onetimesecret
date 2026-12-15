@@ -764,8 +764,8 @@
     "source_hash": "3a5ecca1"
   },
   "web.admin.domains.fields.verified": {
-    "text": "Ověřeno",
-    "source_hash": "4f783840"
+    "text": "Vlastnictví ověřeno",
+    "source_hash": "7ba47ed1"
   },
   "web.admin.domains.fields.resolving": {
     "text": "Řeší se",
@@ -876,12 +876,12 @@
     "source_hash": "66dbebb2"
   },
   "web.admin.domains.override.description": {
-    "text": "Ručně nastav příznaky „Ověřeno“ a „Řeší se“ pro tuto doménu. Používej opatrně.",
-    "source_hash": "bc3eb719"
+    "text": "Ručně nastav ověření vlastnictví a příznaky řešení nezávisle na sobě. Používej opatrně.",
+    "source_hash": "b34401c8"
   },
   "web.admin.domains.override.verified": {
-    "text": "Ověřeno",
-    "source_hash": "4f783840"
+    "text": "Vlastnictví ověřeno",
+    "source_hash": "7ba47ed1"
   },
   "web.admin.domains.override.resolving": {
     "text": "Řeší se",

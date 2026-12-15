@@ -4,8 +4,8 @@
     "source_hash": "aabe76f1"
   },
   "web.admin.customers.description": {
-    "text": "Найдите клиента и решите вопросы поддержки.",
-    "source_hash": "00961ea3"
+    "text": "Находите учётные записи клиентов и управляйте доступом.",
+    "source_hash": "8610d198"
   },
   "web.admin.customers.actions.plan.label": {
     "text": "План",

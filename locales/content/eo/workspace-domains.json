@@ -784,8 +784,8 @@
     "source_hash": "2f396c3e"
   },
   "web.domains.incoming.remove_all_confirmation": {
-    "text": "Ĉu vi certas, ke vi volas forigi ĉiujn ricevantojn? Eksteraj uzantoj ne plu povos sendi sekretojn al ĉi tiu domajno.",
-    "source_hash": "06f9e551"
+    "text": "Ĉu forigi la agordojn de envenantaj sekretoj kaj la ricevantojn de ĉi tiu domajno? Sendintoj perdos aliron al la formularo.",
+    "source_hash": "7718ff75"
   },
   "web.domains.incoming.max_recipients_reached": {
     "text": "Maksimuma nombro da ricevantoj atingita",
@@ -800,8 +800,8 @@
     "source_hash": "f497862e"
   },
   "web.domains.incoming.delete_all_recipients": {
-    "text": "Forigi Ĉiujn Ricevantojn",
-    "source_hash": "207d0dbe"
+    "text": "Forigi Agordon de Envenantaj Sekretoj",
+    "source_hash": "1b1d67de"
   },
   "web.domains.sso.title": {
     "text": "Unuopa Ensaluto",
@@ -1584,12 +1584,12 @@
     "source_hash": "88833e0f"
   },
   "web.domains.sso.connection_disabled_badge": {
-    "text": "Konekto malŝaltita",
-    "source_hash": "99d6092c"
+    "text": "Ankoraŭ ne ŝaltita",
+    "source_hash": "43b96022"
   },
   "web.domains.sso.connection_disabled_hint": {
-    "text": "SSO-akreditaĵoj estas konservitaj sed la konekto estas malŝaltita. Ŝaltu ĝin sub Redakti akreditaĵojn.",
-    "source_hash": "90180d6c"
+    "text": "SSO-akreditaĵoj estas konservitaj, sed la konekto ankoraŭ ne estas ŝaltita. Malfermu \"Fini agordon\" kaj rulu la kontrolon; SSO ŝaltiĝas kiam ĝi sukcesas.",
+    "source_hash": "a080309e"
   },
   "web.domains.sso.status_active_badge": {
     "text": "Aktiva",
@@ -1694,5 +1694,9 @@
   "web.domains.sso.diagnostics_rate_limited_retry": {
     "text": "Ĉi tiu agordo estis kontrolita tro multfoje lastatempe. Reprovu post ĉirkaŭ {minutes} minutoj.",
     "source_hash": "fdbdeaf6"
+  },
+  "web.domains.sso.finish_setup_button": {
+    "text": "Fini agordon",
+    "source_hash": "bc01ae77"
   }
 }

@@ -777,7 +777,7 @@
   },
   "web.organizations.sso.provider_type": {
     "text": "Typ dostawcy",
-    "source_hash": "bdfbb1ec"
+    "source_hash": "8c0f6d3e"
   },
   "web.organizations.sso.provider_type_description": {
     "text": "Wybierz dostawcę tożsamości swojej organizacji",
@@ -832,8 +832,8 @@
     "source_hash": "4d03ba8a"
   },
   "web.organizations.sso.issuer_hint": {
-    "text": "Adres URL wykrywania OIDC dla Twojego dostawcy tożsamości",
-    "source_hash": "6102d81b"
+    "text": "Adres URL wystawcy (issuer) Twojego dostawcy tożsamości, na przykład https://idp.example.com. Nie wprowadzaj adresu URL dokumentu wykrywania: /.well-known/openid-configuration jest dodawany do adresu wystawcy.",
+    "source_hash": "af0ba289"
   },
   "web.organizations.sso.issuer_placeholder": {
     "text": "np. https://login.example.com",
@@ -856,8 +856,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Tylko użytkownicy z adresami e-mail z tych domen mogą się logować. Pozostaw puste, aby zezwolić na wszystkie domeny.",
-    "source_hash": "1775e874"
+    "text": "Tylko użytkownicy z adresami e-mail z tych domen mogą się logować. Pozostaw puste, aby zezwolić na wszystkie domeny. Nowe konta są tworzone wyłącznie dla adresów z domen, których własność Twoja organizacja udowodniła.",
+    "source_hash": "fcf7c6d9"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "np. acme.com",
@@ -901,11 +901,11 @@
   },
   "web.organizations.sso.delete_config": {
     "text": "Usuń konfigurację",
-    "source_hash": "9ac1ac7b"
+    "source_hash": "a9a30c7f"
   },
   "web.organizations.sso.delete_confirm": {
-    "text": "Czy na pewno? Spowoduje to wyłączenie SSO dla Twojej organizacji.",
-    "source_hash": "5b3f5b9d"
+    "text": "Czy na pewno? Spowoduje to usunięcie konfiguracji SSO dla tej domeny.",
+    "source_hash": "ab6e2dcf"
   },
   "web.organizations.sso.load_error": {
     "text": "Nie udało się załadować konfiguracji SSO",
@@ -932,24 +932,24 @@
     "source_hash": "4a960fe4"
   },
   "web.organizations.sso.test_connection": {
-    "text": "Testuj połączenie",
-    "source_hash": "c02977b0"
+    "text": "Sprawdź ustawienia dostawcy (opcjonalnie)",
+    "source_hash": "447b1969"
   },
   "web.organizations.sso.test_connection_hint": {
-    "text": "Sprawdź, czy dostawca tożsamości jest osiągalny (nie weryfikuje poświadczeń)",
-    "source_hash": "22a23b68"
+    "text": "Używa wartości aktualnie wpisanych w formularzu, aby zweryfikować wykrywanie dostawcy. Nie zapisuje zmian, nie sprawdza sekretu klienta i nie loguje użytkownika.",
+    "source_hash": "1a6f8c9a"
   },
   "web.organizations.sso.test_button": {
-    "text": "Testuj połączenie",
-    "source_hash": "c02977b0"
+    "text": "Sprawdź ustawienia dostawcy",
+    "source_hash": "f4474adf"
   },
   "web.organizations.sso.testing": {
-    "text": "Testowanie...",
-    "source_hash": "6c02a284"
+    "text": "Sprawdzanie...",
+    "source_hash": "2e5f79bb"
   },
   "web.organizations.sso.test_error": {
-    "text": "Nie udało się przetestować połączenia",
-    "source_hash": "c1d1f310"
+    "text": "Nie udało się sprawdzić ustawień dostawcy",
+    "source_hash": "3d7a4ea6"
   },
   "web.organizations.sso.auth_endpoint": {
     "text": "Punkt końcowy autoryzacji",
@@ -1032,8 +1032,8 @@
     "source_hash": "62fb14c2"
   },
   "web.organizations.audit.capped_notice": {
-    "text": "Przechowywane są tylko najnowsze zdarzenia (maksymalnie {max}); starsza aktywność została usunięta.",
-    "source_hash": "da7901e2"
+    "text": "Przechowywane są tylko najnowsze zdarzenia: członków (maksymalnie {max}) i gości (maksymalnie {guest_max}); starsza aktywność została usunięta.",
+    "source_hash": "43ecaff8"
   },
   "web.organizations.audit.collection_paused_notice": {
     "text": "Zbieranie zdarzeń jest wstrzymane; nowa aktywność sekretów nie jest rejestrowana.",
@@ -1276,8 +1276,8 @@
     "source_hash": "ccaf6ca7"
   },
   "web.organizations.sso.test_connection_hint_saml": {
-    "text": "Sprawdza lokalnie adres URL SSO, Entity ID i certyfikat; nie łączy się z dostawcą tożsamości",
-    "source_hash": "1dad3945"
+    "text": "Sprawdza lokalnie powyższy adres URL, Entity ID i certyfikat. Nie łączy się z dostawcą tożsamości i nie kończy logowania.",
+    "source_hash": "9d2e8cb0"
   },
   "web.organizations.sso.configured_issuer": {
     "text": "Skonfigurowany wystawca",
@@ -1316,12 +1316,12 @@
     "source_hash": "5c68357a"
   },
   "web.organizations.sso.diagnostics_hint": {
-    "text": "Sprawdza, co jest zapisane dla tej domeny — w przypadku Microsoft Entra ID także zapisany sekret klienta — i raportuje każdą warstwę osobno. Nie testuje pełnego logowania.",
-    "source_hash": "42505faa"
+    "text": "Weryfikuje zapisane ustawienia i wykrywanie dostawcy. Sprawdzenie sekretu klienta nie jest dostępne dla ogólnego OIDC. Nie kończy logowania użytkownika.",
+    "source_hash": "e7a4283d"
   },
   "web.organizations.sso.last_sign_in_none": {
-    "text": "Nie zarejestrowano jeszcze żadnego logowania przez tę domenę.",
-    "source_hash": "7f9d0f23"
+    "text": "Przez tę domenę nie zarejestrowano jeszcze żadnego logowania SSO.",
+    "source_hash": "cbf2fd10"
   },
   "web.organizations.sso.last_sign_in_succeeded": {
     "text": "Ostatnie logowanie przez tę domenę zakończyło się pomyślnie {when}.",

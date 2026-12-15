@@ -777,7 +777,7 @@
   },
   "web.organizations.sso.provider_type": {
     "text": "Тип провайдера",
-    "source_hash": "bdfbb1ec"
+    "source_hash": "8c0f6d3e"
   },
   "web.organizations.sso.provider_type_description": {
     "text": "Виберіть провайдера ідентифікації Вашої організації",
@@ -832,8 +832,8 @@
     "source_hash": "4d03ba8a"
   },
   "web.organizations.sso.issuer_hint": {
-    "text": "URL-адреса виявлення OIDC для Вашого провайдера ідентифікації",
-    "source_hash": "6102d81b"
+    "text": "URL-адреса видавця (issuer) Вашого провайдера ідентифікації, наприклад https://idp.example.com. Не вводьте URL-адресу документа виявлення: /.well-known/openid-configuration додається до адреси видавця автоматично.",
+    "source_hash": "af0ba289"
   },
   "web.organizations.sso.issuer_placeholder": {
     "text": "напр. https://login.example.com",
@@ -856,8 +856,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Входити можуть лише користувачі з адресами електронної пошти з цих доменів. Залиште порожнім, щоб дозволити всі домени.",
-    "source_hash": "1775e874"
+    "text": "Входити можуть лише користувачі з адресами електронної пошти з цих доменів. Залиште порожнім, щоб дозволити всі домени. Нові облікові записи створюються лише для адрес із доменів, право володіння якими Ваша організація підтвердила.",
+    "source_hash": "fcf7c6d9"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "напр. acme.com",
@@ -901,11 +901,11 @@
   },
   "web.organizations.sso.delete_config": {
     "text": "Видалити налаштування",
-    "source_hash": "9ac1ac7b"
+    "source_hash": "a9a30c7f"
   },
   "web.organizations.sso.delete_confirm": {
-    "text": "Ви впевнені? Це вимкне SSO для Вашої організації.",
-    "source_hash": "5b3f5b9d"
+    "text": "Ви впевнені? Це видалить налаштування SSO для цього домену.",
+    "source_hash": "ab6e2dcf"
   },
   "web.organizations.sso.load_error": {
     "text": "Не вдалося завантажити налаштування SSO",
@@ -932,24 +932,24 @@
     "source_hash": "4a960fe4"
   },
   "web.organizations.sso.test_connection": {
-    "text": "Перевірити з'єднання",
-    "source_hash": "c02977b0"
+    "text": "Перевірити налаштування провайдера (необов'язково)",
+    "source_hash": "447b1969"
   },
   "web.organizations.sso.test_connection_hint": {
-    "text": "Перевірте, чи доступний провайдер ідентифікації (не перевіряє облікові дані)",
-    "source_hash": "22a23b68"
+    "text": "Використовує значення, які зараз указані у формі, щоб перевірити виявлення провайдера. Не зберігає зміни, не перевіряє Client Secret і не виконує вхід користувача.",
+    "source_hash": "1a6f8c9a"
   },
   "web.organizations.sso.test_button": {
-    "text": "Перевірити з'єднання",
-    "source_hash": "c02977b0"
+    "text": "Перевірити налаштування провайдера",
+    "source_hash": "f4474adf"
   },
   "web.organizations.sso.testing": {
     "text": "Перевірка...",
-    "source_hash": "6c02a284"
+    "source_hash": "2e5f79bb"
   },
   "web.organizations.sso.test_error": {
-    "text": "Не вдалося перевірити з'єднання",
-    "source_hash": "c1d1f310"
+    "text": "Не вдалося перевірити налаштування провайдера",
+    "source_hash": "3d7a4ea6"
   },
   "web.organizations.sso.auth_endpoint": {
     "text": "Кінцева точка авторизації",
@@ -1032,8 +1032,8 @@
     "source_hash": "62fb14c2"
   },
   "web.organizations.audit.capped_notice": {
-    "text": "Зберігаються лише {max} найновіших подій; старіша активність видалена.",
-    "source_hash": "da7901e2"
+    "text": "Зберігаються лише найновіші події: учасників (не більше {max}) та гостей (не більше {guest_max}); старіша активність видалена.",
+    "source_hash": "43ecaff8"
   },
   "web.organizations.audit.collection_paused_notice": {
     "text": "Збір подій призупинено; нова активність таємниць не записується.",
@@ -1276,8 +1276,8 @@
     "source_hash": "ccaf6ca7"
   },
   "web.organizations.sso.test_connection_hint_saml": {
-    "text": "Перевіряє URL-адресу SSO, Entity ID і сертифікат локально; з провайдером ідентифікації зв'язок не встановлюється",
-    "source_hash": "1dad3945"
+    "text": "Локально перевіряє наведені вище URL-адресу, Entity ID і сертифікат. Не звертається до провайдера ідентифікації та не завершує вхід.",
+    "source_hash": "9d2e8cb0"
   },
   "web.organizations.sso.configured_issuer": {
     "text": "Налаштований видавець (Issuer)",
@@ -1316,12 +1316,12 @@
     "source_hash": "5c68357a"
   },
   "web.organizations.sso.diagnostics_hint": {
-    "text": "Перевіряє те, що збережено для цього домену — для Microsoft Entra ID включно зі збереженим Client Secret — і повідомляє результат окремо для кожного рівня. Повний вхід при цьому не перевіряється.",
-    "source_hash": "42505faa"
+    "text": "Перевіряє збережені налаштування та виявлення провайдера. Перевірка Client Secret недоступна для універсального OIDC. Вхід користувача не завершується.",
+    "source_hash": "e7a4283d"
   },
   "web.organizations.sso.last_sign_in_none": {
-    "text": "Вхід через цей домен ще не зафіксовано.",
-    "source_hash": "7f9d0f23"
+    "text": "Вхід через SSO для цього домену ще не зафіксовано.",
+    "source_hash": "cbf2fd10"
   },
   "web.organizations.sso.last_sign_in_succeeded": {
     "text": "Останній вхід через цей домен успішно завершено {when}.",

@@ -4,8 +4,8 @@
     "source_hash": "6fa3cbf4"
   },
   "web.admin.sessions.description": {
-    "text": "检查、搜索和撤销活动会话，用于事件响应。",
-    "source_hash": "784a3a44"
+    "text": "查看活动会话，并在需要时撤销访问权限。",
+    "source_hash": "08ce4b58"
   },
   "web.admin.sessions.anonymous": {
     "text": "匿名",

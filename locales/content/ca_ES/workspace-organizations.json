@@ -777,7 +777,7 @@
   },
   "web.organizations.sso.provider_type": {
     "text": "Tipus de proveïdor",
-    "source_hash": "bdfbb1ec"
+    "source_hash": "8c0f6d3e"
   },
   "web.organizations.sso.provider_type_description": {
     "text": "Selecciona el proveïdor d'identitat de la teva organització",
@@ -832,8 +832,8 @@
     "source_hash": "4d03ba8a"
   },
   "web.organizations.sso.issuer_hint": {
-    "text": "L'URL de descobriment OIDC del teu proveïdor d'identitat",
-    "source_hash": "6102d81b"
+    "text": "L'URL de l'emissor (issuer) del teu proveïdor d'identitat, per exemple https://idp.example.com. No introdueixis l'URL del document de descobriment: /.well-known/openid-configuration s'afegeix a l'emissor.",
+    "source_hash": "af0ba289"
   },
   "web.organizations.sso.issuer_placeholder": {
     "text": "p. ex. https://login.example.com",
@@ -856,8 +856,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Només els usuaris amb adreces de correu d'aquests dominis poden iniciar la sessió. Deixa-ho buit per permetre tots els dominis.",
-    "source_hash": "1775e874"
+    "text": "Només els usuaris amb adreces de correu electrònic d'aquests dominis poden iniciar la sessió. Deixa-ho buit per permetre qualsevol domini. Només es creen comptes nous per a adreces de dominis que la teva organització ha demostrat que són seus.",
+    "source_hash": "fcf7c6d9"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "p. ex. acme.com",
@@ -901,11 +901,11 @@
   },
   "web.organizations.sso.delete_config": {
     "text": "Elimina la configuració",
-    "source_hash": "9ac1ac7b"
+    "source_hash": "a9a30c7f"
   },
   "web.organizations.sso.delete_confirm": {
-    "text": "Segur que vols continuar? Això desactivarà l'SSO de la teva organització.",
-    "source_hash": "5b3f5b9d"
+    "text": "Segur que vols continuar? Això elimina la configuració de l'SSO d'aquest domini.",
+    "source_hash": "ab6e2dcf"
   },
   "web.organizations.sso.load_error": {
     "text": "No s'ha pogut carregar la configuració de l'SSO",
@@ -932,24 +932,24 @@
     "source_hash": "4a960fe4"
   },
   "web.organizations.sso.test_connection": {
-    "text": "Prova la connexió",
-    "source_hash": "c02977b0"
+    "text": "Comprova la configuració del proveïdor (opcional)",
+    "source_hash": "447b1969"
   },
   "web.organizations.sso.test_connection_hint": {
-    "text": "Verifica que el proveïdor d'identitat és accessible (no valida les credencials)",
-    "source_hash": "22a23b68"
+    "text": "Fa servir els valors actuals del formulari per verificar el descobriment del proveïdor. No desa els canvis, no comprova el client secret ni inicia la sessió de cap usuari.",
+    "source_hash": "1a6f8c9a"
   },
   "web.organizations.sso.test_button": {
-    "text": "Prova la connexió",
-    "source_hash": "c02977b0"
+    "text": "Comprova la configuració del proveïdor",
+    "source_hash": "f4474adf"
   },
   "web.organizations.sso.testing": {
-    "text": "S'està provant...",
-    "source_hash": "6c02a284"
+    "text": "S'està comprovant...",
+    "source_hash": "2e5f79bb"
   },
   "web.organizations.sso.test_error": {
-    "text": "No s'ha pogut provar la connexió",
-    "source_hash": "c1d1f310"
+    "text": "No s'ha pogut comprovar la configuració del proveïdor",
+    "source_hash": "3d7a4ea6"
   },
   "web.organizations.sso.auth_endpoint": {
     "text": "Punt de connexió d'autorització",
@@ -1032,8 +1032,8 @@
     "source_hash": "62fb14c2"
   },
   "web.organizations.audit.capped_notice": {
-    "text": "Només es retenen els {max} esdeveniments més recents; l'activitat més antiga s'ha retallat.",
-    "source_hash": "da7901e2"
+    "text": "Només es conserven els {max} esdeveniments de membres i els {guest_max} esdeveniments de convidats més recents; l'activitat més antiga s'ha retallat.",
+    "source_hash": "43ecaff8"
   },
   "web.organizations.audit.collection_paused_notice": {
     "text": "La recollida d'esdeveniments està pausada; no s'està enregistrant l'activitat nova de secrets.",
@@ -1276,8 +1276,8 @@
     "source_hash": "ccaf6ca7"
   },
   "web.organizations.sso.test_connection_hint_saml": {
-    "text": "Comprova localment l'URL SSO, l'Entity ID i el certificat; no es contacta amb el proveïdor d'identitat",
-    "source_hash": "1dad3945"
+    "text": "Comprova localment l'URL, l'Entity ID i el certificat de dalt. No es posa en contacte amb el proveïdor d'identitat ni completa cap inici de sessió.",
+    "source_hash": "9d2e8cb0"
   },
   "web.organizations.sso.configured_issuer": {
     "text": "Emissor configurat",
@@ -1316,12 +1316,12 @@
     "source_hash": "5c68357a"
   },
   "web.organizations.sso.diagnostics_hint": {
-    "text": "Comprova què hi ha emmagatzemat per a aquest domini — en el cas de Microsoft Entra ID, inclòs el Client Secret desat — i informa de cada capa per separat. No prova un inici de sessió complet.",
-    "source_hash": "42505faa"
+    "text": "Verifica la configuració desada i el descobriment del proveïdor. La comprovació del client secret no està disponible per a OIDC genèric. No completa l'inici de sessió d'un usuari.",
+    "source_hash": "e7a4283d"
   },
   "web.organizations.sso.last_sign_in_none": {
-    "text": "Encara no s'ha registrat cap inici de sessió a través d'aquest domini.",
-    "source_hash": "7f9d0f23"
+    "text": "Encara no s'ha registrat cap inici de sessió amb SSO a través d'aquest domini.",
+    "source_hash": "cbf2fd10"
   },
   "web.organizations.sso.last_sign_in_succeeded": {
     "text": "L'últim inici de sessió a través d'aquest domini es va completar el {when}.",

@@ -4,8 +4,8 @@
     "source_hash": "0bc449a3"
   },
   "web.admin.banner.description": {
-    "text": "Opublikuj ogłoszenie widoczne w całej witrynie dla każdego odwiedzającego lub usuń bieżące.",
-    "source_hash": "a0f720d7"
+    "text": "Publikuj ogłoszenia widoczne w całej witrynie i zarządzaj nimi.",
+    "source_hash": "2d7ecd0d"
   },
   "web.admin.banner.loadError": {
     "text": "Nie można załadować bieżącego banera.",

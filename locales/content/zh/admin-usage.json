@@ -4,8 +4,8 @@
     "source_hash": "8d59829c"
   },
   "web.admin.usage.description": {
-    "text": "导出某个日期范围的使用指标。",
-    "source_hash": "97bd3325"
+    "text": "导出所选日期范围的使用情况报告。",
+    "source_hash": "2fd4c67a"
   },
   "web.admin.usage.startDate": {
     "text": "开始日期",
