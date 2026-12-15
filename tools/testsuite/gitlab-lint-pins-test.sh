@@ -71,4 +71,9 @@ for tool in SHELLCHECK ACTIONLINT; do
     "$expected" "$(shell_lint_pin "${tool}_VERSION")"
 done
 
+protects "bin/lint install-shell-tools has a digest for each architecture it installs"
+for pin in SHELLCHECK_SHA256 SHELLCHECK_SHA256_ARM64 ACTIONLINT_SHA256 ACTIONLINT_SHA256_ARM64; do
+  assert_matches "static-analysis.yml pins one $pin" '^[0-9a-f]{64}$' "$(workflow_env "$pin")"
+done
+
 finish

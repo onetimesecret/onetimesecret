@@ -5,6 +5,7 @@
 require 'spec_helper'
 require 'securerandom'
 require 'json'
+require 'rack/test'
 
 # Load the ColonelAPI application and its dependencies
 # (apps/api is in the load path from spec_helper).
@@ -699,6 +700,16 @@ RSpec.describe 'Colonel customer support features', type: :integration do
     # reached for the suspend button on a named account and that attempt is
     # recorded — under the same verb, marked `outcome: 'no_change'`, so a
     # reviewer sees every attempt rather than only the ones that moved.
+    # The count, or 'failed', is the operator's cue to suspend again; an
+    # install without OAuth grants (simple mode, or no provider tables) has
+    # nothing to report.
+    it 'reports oauth_grants_revoked where the install has OAuth grants to revoke' do
+      data = run_logic(ColonelAPI::Logic::Colonel::SuspendUser, { 'user_id' => target.extid })
+
+      grants = Onetime.auth_config.full_enabled? && Auth::Database.connection.table_exists?(:oauth_grants)
+      expect(data[:details].key?(:oauth_grants_revoked)).to be(grants)
+    end
+
     it 'is idempotent in effect but still audits the attempt, reporting changed=false' do
       run_logic(ColonelAPI::Logic::Colonel::SuspendUser, { 'user_id' => target.extid })
       audit_before = Onetime::ColonelAuditEvent.count
@@ -760,6 +771,90 @@ RSpec.describe 'Colonel customer support features', type: :integration do
       end
     end
 
+    # V1 parses Basic auth itself (V1::ControllerBase#authorized) instead
+    # of going through BasicAuthStrategy, and suspension does not rotate the
+    # API token, so the V1 gate has to refuse a suspended account on its own.
+    describe 'V1 API basic auth (V1::ControllerBase#authorized)' do
+      include Rack::Test::Methods
+
+      before(:all) do
+        Onetime.boot! :test
+        Onetime::Application::Registry.prepare_application_registry
+      end
+
+      # The memoized mount (Registry.rack_url_map), not a fresh
+      # generate_rack_url_map per example, which would reset class-level
+      # middleware state (registry.rb).
+      def app
+        Onetime::Application::Registry.rack_url_map
+      end
+
+      def v1_authcheck(cust, token, username: cust.email)
+        basic_authorize(username, token)
+        header 'Accept', 'application/json'
+        get '/api/v1/authcheck'
+        last_response
+      end
+
+      def v1_share(cust, token)
+        basic_authorize(cust.email, token)
+        header 'Accept', 'application/json'
+        post '/api/v1/share', { 'secret' => 'suspended-share-probe' }
+        last_response
+      end
+
+      # The refusal is the wrong-token answer, byte for byte: same status,
+      # body and intended status, so a caller learns nothing more from it.
+      def expect_wrong_token_answer(refused, wrong)
+        expect(refused.status).to eq(wrong.status)
+        expect(refused.body).to eq(wrong.body)
+        expect(refused.headers['X-OTS-Intended-Status']).to eq('401')
+        expect(wrong.headers['X-OTS-Intended-Status']).to eq('401')
+      end
+
+      it 'refuses a suspended account whose API token is still valid' do
+        token = target.regenerate_apitoken
+        expect(v1_authcheck(target, token).status).to eq(200)
+        wrong = v1_authcheck(target, "#{token}-wrong")
+
+        suspend!(Onetime::Customer.load(target.objid))
+
+        expect_wrong_token_answer(v1_authcheck(target, token), wrong)
+      end
+
+      it 'refuses a suspended account that names itself by extid' do
+        token = target.regenerate_apitoken
+        expect(v1_authcheck(target, token, username: target.extid).status).to eq(200)
+        wrong = v1_authcheck(target, "#{token}-wrong", username: target.extid)
+
+        suspend!(Onetime::Customer.load(target.objid))
+
+        expect_wrong_token_answer(v1_authcheck(target, token, username: target.extid), wrong)
+      end
+
+      it 'refuses a suspended account on a route that also allows anonymous callers' do
+        token = target.regenerate_apitoken
+        wrong = v1_share(target, "#{token}-wrong")
+
+        suspend!(Onetime::Customer.load(target.objid))
+
+        # Credentials are presented, so the route does not fall back to an
+        # anonymous share: no secret is created for anyone.
+        expect_wrong_token_answer(v1_share(target, token), wrong)
+        expect(last_response.body).not_to include('secret_key')
+      end
+
+      it 'accepts the same API token again once unsuspended (reversible)' do
+        token = target.regenerate_apitoken
+        suspend!(Onetime::Customer.load(target.objid))
+        Auth::Operations::Customers::SetSuspension.new(
+          customer: Onetime::Customer.load(target.objid), suspended: false, actor: colonel.extid,
+        ).call
+
+        expect(v1_authcheck(target, token).status).to eq(200)
+      end
+    end
+
     describe 'session authentication (BaseSessionAuthStrategy)' do
       let(:strategy) { Onetime::Application::AuthStrategies::SessionAuthStrategy.new }
 
@@ -770,6 +865,8 @@ RSpec.describe 'Colonel customer support features', type: :integration do
             # #4409: hand-seeded sessions need the surface marker the login hooks record.
             Onetime::Session::Surface::KEY => Onetime::Session::Surface::CANONICAL,
             'external_id' => cust.extid,
+            # Full mode refuses a signed-in session without the Rodauth account id its login records.
+            'account_id' => 1,
             'email' => cust.email,
           },
           'onetime.domain_strategy' => :canonical,
