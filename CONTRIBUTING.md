@@ -103,6 +103,23 @@ runs both). The sources are `locales/` and the Zod definitions in
   a CI drift guard (`bin/testsuite-installer check-docs-commands`) fails
   when docs reference commands that don't exist.
 
+### Review rounds and the GitLab merge train
+
+Open a draft while iterating. Group related fixes into one push after
+running the affected suites. Include the tested commit and results in
+the MR. For a deployment check, record the image digest and scenario.
+
+[Draft pipelines](.gitlab/ci/rules.yml) run lint and build checks. Marking
+an MR ready does not start a new pipeline. Check the MR's Pipelines tab
+for a run on the current revision after it became ready. If missing, use
+**Run pipeline** there once. A later push also starts a new run.
+
+Check the target branch before retrying failures. If several MRs fail
+on the same example, compare their logs with the target's and prioritize
+a shared fix. Use auto-merge to join the train. An immediate merge can
+restart other MRs' pipelines. After a new push, verify the revision and
+auto-merge status again. Follow the train until GitLab confirms the merge.
+
 ### Committing with unstaged work
 
 Partial staging is supported; concurrent writes during hooks are not safe.
