@@ -29,7 +29,12 @@ workflow:
 
 renovate:
   image: ghcr.io/renovatebot/renovate:44.198.3@sha256:bf344aa39d5b592ec728e1db5c3e1d940a5093a89a4598073efcb18d592d121c
-  tags: [saas-linux-small-amd64]
+  # The onetimesecret group's own runners (one VM per job, discarded after
+  # it), not GitLab's hosted ones: the job holds RENOVATE_TOKEN, which can
+  # write to this repository. A literal tag, not a runner class: this
+  # project's pipeline does not read .gitlab-ci.yml, and the job should not
+  # move to another fleet by a variable.
+  tags: [selfhosted]
   timeout: 1h
   # One run at a time: a run that overlaps the next schedule waits.
   resource_group: renovate
