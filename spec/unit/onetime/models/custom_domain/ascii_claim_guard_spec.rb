@@ -545,6 +545,15 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         -> { reads }
       end
 
+      def between_partial_check_and_write(rec, &between)
+        attempts = 0
+        allow(rec).to receive(:transaction).and_wrap_original do |write, *args, &block|
+          between.call if (attempts += 1) == 1
+          write.call(*args, &block)
+        end
+        -> { attempts }
+      end
+
       it 'refuses the save when the record is destroyed in between, and does not store it again' do
         rec   = create
         reads = between_read_and_write(rec) { other.del(rec.dbkey) }
@@ -554,6 +563,48 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
       ensure
         # The raw DEL left the organization's listing behind; destroy! would
         # have removed it.
+        rec&.remove_from_organization_domains(org)
+      end
+
+      {
+        'save_fields' => ->(rec) { rec.tap { |copy| copy.status = 'stale' }.save_fields(:status) },
+        'multi_field_update' => ->(rec) { rec.multi_field_update(status: 'stale') },
+        'multi_field_fast_write' => ->(rec) { rec.multi_field_fast_write(status: 'stale') },
+        'a fast writer' => ->(rec) { rec.status!('stale') },
+      }.each do |writer, write|
+        it "refuses #{writer} when the record is removed between the check and write" do
+          rec   = create
+          attempts = between_partial_check_and_write(rec) { other.del(rec.dbkey) }
+
+          expect { write.call(rec) }.to raise_error(Onetime::RecordNotFound)
+          expect([other.exists(rec.dbkey), attempts.call]).to eq([0, 1])
+        ensure
+          rec&.remove_from_organization_domains(org)
+        end
+      end
+
+      it 'refuses a partial write when the record moves between the check and write' do
+        rec   = create
+        attempts = between_partial_check_and_write(rec) do
+          other.hset(rec.dbkey, 'org_id', rec.serialize_value('another-org'))
+        end
+
+        expect { rec.multi_field_update(status: 'stale') }.to raise_error(Onetime::RecordNotFound)
+        expect([reload(rec).org_id, reload(rec).status, attempts.call]).to eq(['another-org', nil, 1])
+      end
+
+      it 'refuses atomic_write when the record is removed after the watched check' do
+        rec   = create
+        reads = 0
+        allow(rec).to receive(:stored_identity).and_wrap_original do |read|
+          stored = read.call
+          other.del(rec.dbkey) if (reads += 1) == 2
+          stored
+        end
+
+        expect { rec.atomic_write { rec.status = 'stale' } }.to raise_error(Onetime::RecordNotFound)
+        expect([other.exists(rec.dbkey), reads]).to eq([0, 3])
+      ensure
         rec&.remove_from_organization_domains(org)
       end
 

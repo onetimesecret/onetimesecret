@@ -341,6 +341,37 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
       other&.destroy!
     end
 
+    it 'serializes cleanup with provisioning for a new registration of the same name', :aggregate_failures do
+      other       = Onetime::Organization.new(display_name: "Verify next owner #{suffix}").tap(&:save)
+      rec         = owned('reregistered-before-vhost-delete')
+      stale       = reload(rec.identifier)
+      replacement = nil
+      first       = true
+      change_during_vhost_request do
+        if first
+          first = false
+          reload(rec.identifier).destroy!
+        end
+      end
+      allow(strategy).to receive(:delete_vhost) do
+        replacement = model.create!(rec.display_domain, other.objid)
+        described_class.new(domain: reload(replacement.identifier), strategy: strategy, persist: true).call
+        { deleted: true, message: 'Deleted vhost' }
+      end
+
+      described_class.new(domain: stale, strategy: strategy, persist: true).call
+
+      expect(strategy).to have_received(:request_certificate).once
+      expect(strategy).to have_received(:delete_vhost).once
+      expect(reload(replacement.identifier).org_id).to eq(other.objid)
+
+      described_class.new(domain: reload(replacement.identifier), strategy: strategy, persist: true).call
+      expect(strategy).to have_received(:request_certificate).twice
+    ensure
+      replacement&.destroy!
+      other&.destroy!
+    end
+
     it 'keeps the move, and the virtual host, of a domain moved to another organization while it was being created',
       :aggregate_failures do
       other = Onetime::Organization.new(display_name: "Verify other #{suffix}").tap(&:save)

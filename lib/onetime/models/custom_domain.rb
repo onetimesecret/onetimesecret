@@ -856,6 +856,8 @@ module Onetime
       nil
     end
 
+    # Existing registration and lookup API spans the class method module.
+    # rubocop:disable Metrics/ModuleLength
     module ClassMethods
       attr_reader :db, :values, :owners, :txt_validation_prefix
 
@@ -986,6 +988,13 @@ module Onetime
       # @raise [Onetime::DomainValidation::AsciiHostname::ConversionError]
       def ascii_display_domain(domain_name)
         Onetime::DomainValidation::AsciiHostname.call(domain_name)
+      end
+
+      # The provider keys virtual hosts by DNS name. Verification of a name
+      # that was removed and verification of its next registration must use
+      # the same lock, including across Unicode and A-label spellings.
+      def vhost_lock(domain_name)
+        Familia::Lock.new("domain:vhost:#{ascii_display_domain(domain_name)}")
       end
 
       # Atomically claim the ASCII form for an object identifier. This is
@@ -1345,20 +1354,29 @@ module Onetime
               raise Onetime::RecordNotFound, 'Organization not found'
             end
 
-            existing.atomic_write do
-              existing.org_id  = org_id
-              existing.updated = OT.now.to_i
-              existing.reset_verification_for_adoption
-              # Certificate events recorded while the record was an orphan
-              # are not the new owner's. Queued in this MULTI, so an event
-              # recorded after the claim is kept and a failed clear fails
-              # the claim. Only here: a repeat claim by the owning
-              # organization returns above and keeps its events.
-              existing.clear_certificate_issuance!
-              existing.add_to_organization_domains(org) if org
+            # The outer WATCH owns this key. Tell IdentityGuard not to open
+            # another WATCH inside atomic_write, which would clear an earlier
+            # conflict on the same connection.
+            previous_watch                       = Fiber[:custom_domain_external_watch]
+            Fiber[:custom_domain_external_watch] = existing
+            begin
+              existing.atomic_write do
+                existing.org_id  = org_id
+                existing.updated = OT.now.to_i
+                existing.reset_verification_for_adoption
+                # Certificate events recorded while the record was an orphan
+                # are not the new owner's. Queued in this MULTI, so an event
+                # recorded after the claim is kept and a failed clear fails
+                # the claim. Only here: a repeat claim by the owning
+                # organization returns above and keeps its events.
+                existing.clear_certificate_issuance!
+                existing.add_to_organization_domains(org) if org
 
-              # Update owners hash (Location E) to reflect new org ownership
-              record_owner(existing, org_id)
+                # Update owners hash (Location E) to reflect new org ownership
+                record_owner(existing, org_id)
+              end
+            ensure
+              Fiber[:custom_domain_external_watch] = previous_watch
             end
           end
         end
@@ -1825,6 +1843,7 @@ module Onetime
       end
     end
 
+    # rubocop:enable Metrics/ModuleLength
     extend ClassMethods
   end
 end

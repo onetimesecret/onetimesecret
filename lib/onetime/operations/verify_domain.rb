@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require_relative 'verify_domain/confirmation_window'
+require_relative 'sender_identity_lease'
 
 module Onetime
   module Operations
@@ -21,12 +22,15 @@ module Onetime
     #   result.results        # => [Result, Result, ...]
     #
     # Options:
-    #   - persist: Whether to save changes to Redis (default: true)
+    #   - persist: Whether to save changes to Redis and provision virtual hosts
+    #     (default: true); false performs a read-only health check
     #   - rate_limit: Delay in seconds between domains in bulk mode
     #     (default: nil, the strategy's own bulk_rate_limit)
     #   - strategy: Custom validation strategy (default: the one in effect for
     #     each domain, its own override or the install's)
     #
+    # Existing verification flow spans ownership, provider, and persistence.
+    # rubocop:disable Metrics/ClassLength
     class VerifyDomain
       include Onetime::LoggerMethods
 
@@ -233,8 +237,8 @@ module Onetime
         window     = ConfirmationWindow.new(domain, dns_result)
 
         # Check SSL/resolution status. A missing virtual host is created only
-        # once ownership is verified (see #check_status).
-        status_result = check_status(domain, provision: ownership_verified_after?(domain, dns_result, window))
+        # in a persistent run once ownership is verified (see #check_status).
+        status_result = check_status(domain, provision: @persist && ownership_verified_after?(domain, dns_result, window))
 
         # Persist changes if enabled
         # Always persist when @persist is true - the validation results determine
@@ -445,14 +449,16 @@ module Onetime
 
         if vhost_not_found?(result)
           unless provision
-            logger.info 'Vhost not found; not created until ownership is verified',
+            reason = 'Virtual host not created in dry-run mode'
+            reason = 'Virtual host not created until ownership is verified' if @persist
+            logger.info reason,
               domain: domain.display_domain
             return {
               ready: false,
               has_ssl: nil,
               is_resolving: nil,
               vhost_absent: true,
-              message: 'Virtual host not created until ownership is verified',
+              message: reason,
             }
           end
 
@@ -507,8 +513,9 @@ module Onetime
       # stored throughout and keeps the virtual host it created. A move
       # after the last read is refused by the guard the same way; the record
       # still exists, so its virtual host is kept. A name registered again
-      # between the check in discard_orphaned_vhost and the delete loses its
-      # virtual host until its next verification creates one.
+      # after the provider call is checked before cleanup. Verification of
+      # that registration uses the same name lock, so it cannot provision
+      # between the check and delete.
       #
       # The virtual host is deleted with the strategy that created it. The
       # one #strategy answers can change in between: the copy reads its
@@ -517,6 +524,25 @@ module Onetime
       # @param domain [Onetime::CustomDomain]
       def ensure_vhost_exists(domain)
         vhost_strategy = strategy
+        lock           = Onetime::CustomDomain.vhost_lock(domain.display_domain)
+        lease          = SenderIdentityLease.new(lock, label: 'Domain vhost')
+        unless lease.acquire
+          logger.warn 'Domain vhost verification already in progress', domain: domain.display_domain
+          return false
+        end
+
+        lease.protect do |guard|
+          ensure_vhost_exists_under_lease(domain, vhost_strategy, guard)
+        end
+      rescue SenderIdentityLease::Lost => ex
+        logger.error 'Domain vhost verification lock lost', domain: domain.display_domain, error: ex.message
+        false
+      end
+
+      # Keep the provider call, ownership check, and any cleanup under one
+      # name-scoped lease. Another verification cannot provision a new
+      # registration's virtual host between our ownership check and delete.
+      def ensure_vhost_exists_under_lease(domain, vhost_strategy, lease)
         unless domain.still_stored_for_org?
           logger.warn 'Domain removed or moved during verification; vhost not created',
             domain: domain.display_domain
@@ -524,6 +550,7 @@ module Onetime
         end
 
         result = vhost_strategy.request_certificate(domain)
+        lease.check!
 
         if %w[requested success].include?(result[:status])
           logger.info 'Created vhost', domain: domain.display_domain
@@ -653,9 +680,8 @@ module Onetime
       # by name) now serves. A failed read raises, and the virtual host is
       # kept (see the rescue in ensure_vhost_exists).
       #
-      # The check and the delete are two calls: a record that registers the
-      # name between them loses the virtual host until its next
-      # verification creates one.
+      # A new registration may appear between the check and delete, but its
+      # verification cannot provision while this name lease is active.
       #
       # @param vhost_strategy [Onetime::DomainValidation::BaseStrategy] the
       #   strategy that created the virtual host
@@ -722,5 +748,6 @@ module Onetime
         @logger ||= Onetime.get_logger('Operations')
       end
     end
+    # rubocop:enable Metrics/ClassLength
   end
 end

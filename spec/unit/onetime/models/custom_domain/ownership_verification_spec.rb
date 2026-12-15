@@ -123,8 +123,9 @@ RSpec.describe Onetime::CustomDomain do
 
     before do
       domain.verified = false
-      # A hydrated copy whose key is gone is refused a partial write
-      # (IdentityGuard); this one is never stored, so report it stored.
+      # This example checks legacy field mapping; the datastore-backed guard
+      # examples cover the WATCH and transaction result separately.
+      allow(domain).to receive(:guard_partial_write).and_yield
       allow(domain).to receive_messages(
         exists?: true,
         prepare_for_partial_write: [],

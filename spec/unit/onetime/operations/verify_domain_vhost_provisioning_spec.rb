@@ -28,6 +28,7 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and the virtual host', :datas
     instance_double(
       Onetime::DomainValidation::BaseStrategy,
       request_certificate: { status: 'requested', message: 'Virtual host created', data: { 'status' => 'PENDING' } },
+      delete_vhost: { deleted: true },
       proves_ownership?: true,
       bulk_rate_limit: 0,
     )
@@ -74,6 +75,21 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and the virtual host', :datas
     expect(strategy).to have_received(:request_certificate).with(rec).once
     expect([result.current_state, result.ssl_ready, reload(rec).parse_vhost['status']])
       .to eq([:verified, true, 'ACTIVE_SSL'])
+  end
+
+  it 'checks an absent virtual host without mutating the provider in dry-run mode' do
+    rec    = create
+    before = Onetime::CustomDomain.dbclient.hgetall(rec.dbkey)
+    allow(strategy).to receive(:validate_ownership)
+      .and_return({ validated: true, message: 'TXT check', data: [{ 'match' => true }] })
+    allow(strategy).to receive(:check_status).and_return(not_found)
+
+    result = described_class.new(domain: rec, strategy: strategy, persist: false).call
+
+    expect(strategy).not_to have_received(:request_certificate)
+    expect(strategy).not_to have_received(:delete_vhost)
+    expect(Onetime::CustomDomain.dbclient.hgetall(rec.dbkey)).to eq(before)
+    expect(result.persisted).to be(false)
   end
 
   it 'creates it for a domain an operator override keeps verified' do
