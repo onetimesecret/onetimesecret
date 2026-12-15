@@ -695,4 +695,35 @@ for job in rubocop smoke-lane; do
   assert_contains "${job} writes the bundle cache" "    policy: pull-push" "$(gitlab_job "$RUBY_JOBS" "$job")"
 done
 
+protects "two Ruby jobs with a known intermittent failure retry once after a script failure, and no other test or e2e job retries"
+# Since Dec 15 2026 these jobs run once per merge request, in the merge train,
+# where one intermittent failure drops the merge request from the train:
+# ruby-lanes for the timing tryout in
+# try/security/email_enumeration_prevention_try.rb, ruby-auth-browser for
+# "socket hang up" in tests/browser/saml_callback_spec.rb. One retry, and
+# only after the script failed: a real failure still fails both attempts.
+# The container e2e and Playwright suites fix or quarantine a flaky test
+# (e2e/QUARANTINE.md), so they never retry.
+retry_jobs="$(while read -r file; do
+  awk '
+    /^[A-Za-z0-9_.][^:]*:$/ { job = $0; sub(/:$/, "", job) }
+    /^  retry:/ { print job }' "$file"
+done < <(ci_files) | LC_ALL=C sort)"
+assert_eq "the jobs that set retry: api-docs-diff for Bump.sh, typescript-pilot to 0, and the two Ruby jobs" "\
+api-docs-diff
+ruby-auth-browser
+ruby-lanes
+typescript-pilot" "$retry_jobs"
+for job in ruby-lanes ruby-auth-browser; do
+  assert_eq "${job} retries once, after a script failure only" "\
+  retry:
+    max: 1
+    when: [script_failure]" "$(gitlab_job "$RUBY_JOBS" "$job" | awk '/^  retry:$/ { on = 1; print; next } on && /^    / { print; next } on { exit }')"
+done
+assert_eq "typescript-pilot states that it does not retry" "  retry: 0" \
+  "$(gitlab_job "$ROOT_CONFIG" typescript-pilot | grep '^  retry:')"
+for file in images.yml e2e.yml; do
+  assert_eq "no job in ${file} retries" "" "$(grep -n 'retry' "${REPO_ROOT}/.gitlab/ci/${file}" | grep -v '^[0-9]*: *#' || true)"
+done
+
 finish
