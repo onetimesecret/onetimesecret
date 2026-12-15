@@ -33,8 +33,10 @@ pipeline is not success.
   `origin` (GitHub) or other remotes.
 - Merge method: merge commit (project `merge_method: merge`). Never pass
   `--squash` or `--rebase`.
-- Protected/never-commit branches: `main` (GitLab protected), and `develop`,
-  `rel/*` (`no-commit-to-branch` in `.pre-commit-config.yaml`).
+- Protected/never-commit branches: `main` and `develop` (GitLab protected;
+  nobody can push to `develop`, and every merge into it goes through the
+  merge train), and `rel/*` (`no-commit-to-branch` in
+  `.pre-commit-config.yaml`).
 - Conflict preference: **pause**. Never resolve merge conflicts yourself.
 - Git rules (`AGENTS.md`, "Using git"): never amend, restore, rebase, or
   force-push. Prefix editor-capable git commands with `GIT_EDITOR=true`.
@@ -150,10 +152,14 @@ treat partial output as a complete result or an error as an empty list.
    approval rules on the MR. Stop if trains are disabled, a request fails
    or any required setting cannot be verified.
    Satisfy anything they require (e.g. approvals). If `merge_method` is no
-   longer `merge`, stop and report it rather than guessing.
+   longer `merge`, stop and report it rather than guessing. Since
+   2026-12-15 `merge_train_enforcement` is `enforce_for_all_users` and
+   `max_pipelines_per_merge_train` is 2. If either reads otherwise, report
+   it, and still queue only through auto-merge.
 4. **Ready for full CI.** Check the latest pipeline on the target branch.
-   If it failed, inspect the failures before starting another full run.
-   Give repairs to the target priority. Coordinate with other MR owners
+   If it failed because of a merge, the repair is a revert MR for that
+   merge (`CONTRIBUTING.md`, "When `develop` fails"); do not queue this MR
+   until the revert merges. Coordinate with other MR owners
    as described in `AGENTS.md`. When authorized to merge and the review
    checks pass, mark the draft ready with
    `glab mr update <iid> -R onetimesecret/onetimesecret --ready`.
