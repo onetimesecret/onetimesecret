@@ -524,12 +524,12 @@ module Onetime
       # still exists, so its virtual host is kept. A name registered again
       # after the provider call is checked before cleanup, and verification
       # of that registration cannot create a virtual host while this one
-      # holds the name lock. It can still read the one created here: a
+      # has the name lock. It can still read the one created here: a
       # registration made after the check and verified before the delete
       # reaches the provider stores a virtual host that is then deleted, and
       # has none until its next verification.
       #
-      # Another verification that holds the name lock is creating the
+      # Another verification that has the name lock is creating the
       # virtual host: :busy, and check_status answers without one.
       #
       # The virtual host is deleted with the strategy that created it. The
@@ -537,7 +537,7 @@ module Onetime
       # override again before the save (current_strategy!).
       #
       # @param domain [Onetime::CustomDomain]
-      # @return [Symbol, nil, false] :busy when another verification holds
+      # @return [Symbol, nil, false] :busy when another verification has
       #   the name lock
       def ensure_vhost_exists(domain)
         vhost_strategy = strategy
@@ -710,7 +710,7 @@ module Onetime
       #
       # @param vhost_strategy [Onetime::DomainValidation::BaseStrategy] the
       #   strategy that created the virtual host
-      # @param lease [SenderIdentityLease] the name lease held for this call
+      # @param lease [SenderIdentityLease] the name lease taken for this call
       # @return [false]
       # @raise [SenderIdentityLease::Lost]
       def discard_orphaned_vhost(domain, vhost_strategy, lease)

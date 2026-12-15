@@ -377,7 +377,7 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
     end
 
     # The name lock's key is gone (a failover that dropped it, or it ran
-    # out) after the check that no record holds the name. Without the lock
+    # out) after the check that no record has the name. Without the lock
     # the delete could reach a new registration's virtual host, so it does
     # not run.
     it 'does not delete the virtual host after losing the name lock before the delete', :aggregate_failures do

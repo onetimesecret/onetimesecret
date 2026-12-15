@@ -1356,9 +1356,9 @@ module Onetime
 
             # The outer WATCH owns this key: a discarded EXEC makes
             # atomic_write return false, and claim_orphaned_domain refuses the
-            # claim. Tell IdentityGuard not to watch the key itself. Familia
+            # adoption. Tell IdentityGuard not to watch the key itself. Familia
             # would then retry the discarded EXEC with fresh reads, and a
-            # concurrent write would no longer refuse the claim.
+            # concurrent write would no longer stop the adoption.
             previous_watch                       = Fiber[:custom_domain_external_watch]
             Fiber[:custom_domain_external_watch] = existing
             begin
