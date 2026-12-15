@@ -2,8 +2,6 @@
 #
 # frozen_string_literal: true
 
-require 'onetime/operations/sender_identity_lease'
-
 # Housekeeping chore: Delete Approximated virtual hosts that were orphaned
 # when the validation strategy moved off `approximated`, for the whole system
 # or for one domain (CustomDomain#validation_strategy, ADR-015), and clear
@@ -125,6 +123,7 @@ require_relative '../../../domain_validation/address_resolver'
 require_relative '../../../domain_validation/features'
 require_relative '../../../domain_validation/approximated_client'
 require_relative '../../../domain_validation/ascii_hostname'
+require_relative '../../../operations/sender_identity_lease'
 
 module Onetime
   module Chores
