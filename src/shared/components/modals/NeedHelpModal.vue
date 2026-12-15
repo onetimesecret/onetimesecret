@@ -49,11 +49,13 @@
   interface Props {
     linkTextLabel?: string;
     linkIconName?: string;
+    triggerTestId?: string;
   };
 
   withDefaults(defineProps<Props>(), {
     linkTextLabel: 'web.LABELS.need_help',
     linkIconName: 'information-circle-20-solid',
+    triggerTestId: undefined,
   });
 
 </script>
@@ -63,6 +65,8 @@
     <button
       ref="triggerRef"
       type="button"
+      aria-haspopup="dialog"
+      :data-testid="triggerTestId"
       @click="showHelp = !showHelp"
       class="flex items-center gap-2 rounded-md p-1
         text-sm text-gray-500 hover:text-gray-700

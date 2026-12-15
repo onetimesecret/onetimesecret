@@ -61,17 +61,7 @@
           <NeedHelpModal
             v-if="helpEnabled"
             link-icon-name="question-mark-circle-16-solid"
-            link-text-label=""
-            aria-haspopup="dialog">
-            <button
-              type="button"
-              class="ml-4 text-sm font-medium
-                text-brand-600 hover:text-brand-500
-                focus:underline focus:ring-2 focus:ring-brand-500 focus:outline-none
-                dark:text-brand-400 dark:hover:text-brand-300"
-              :aria-label="t('web.COMMON.open_help_dialog')">
-              {{ t('web.COMMON.need_help') }}
-            </button>
+            link-text-label="">
             <template #content>
               <UnknownSecretHelpContent />
             </template>
