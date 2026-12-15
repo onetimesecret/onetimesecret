@@ -84,6 +84,25 @@ describe('SplitButton Keyboard Shortcuts', () => {
     });
   };
 
+  it('describes the current scope without changing either action name', async () => {
+    const hostname = 'verylongworkspacehostnameforregionaloperations.supportforcustomers.example';
+    wrapper = mountComponent({ subtitle: hostname, withGenerate: true });
+    const submit = wrapper.get('[data-testid="split-button-submit"]');
+    const descriptionId = submit.attributes('aria-describedby');
+
+    expect(descriptionId).toBeTruthy();
+    expect(wrapper.get(`[id="${descriptionId}"]`).text()).toBe(hostname);
+    expect(submit.attributes('aria-label')).toBe('Create Link');
+
+    await wrapper.get('[data-testid="split-button-dropdown-toggle"]').trigger('click');
+    await wrapper.get('[data-testid="split-button-option-generate-password"]').trigger('click');
+    expect(submit.attributes('aria-label')).toBe('Generate');
+    expect(submit.attributes('aria-describedby')).toBe(descriptionId);
+
+    await wrapper.setProps({ subtitle: '' });
+    expect(submit.attributes('aria-describedby')).toBeUndefined();
+  });
+
   describe('Brand shadow color fallback', () => {
     it('uses the primaryColor for --button-shadow-color when provided', () => {
       wrapper = mountComponent({ primaryColor: '#abcdef' });
