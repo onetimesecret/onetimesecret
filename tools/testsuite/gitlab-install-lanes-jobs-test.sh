@@ -114,6 +114,7 @@ protects "each lane runs weekly, and in a merge request that changes its workflo
 # manual pipelines, where rules:changes is always true.
 while read -r job list; do
   assert_eq "${job} rules" "\
+    - !reference [.rules, not-draft]
     - !reference [.rules, weekly]
     - if: '\$CI_PIPELINE_SOURCE == \"merge_request_event\"'
       changes: !reference [.changes, install-lanes]

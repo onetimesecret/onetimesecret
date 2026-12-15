@@ -88,6 +88,7 @@ compose-smoke:
   tags: [$RUNNER_LIGHT_DOCKER]
   timeout: 20m
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, weekly]
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: !reference [.changes, install-lanes]
@@ -116,6 +117,7 @@ full-stack-smoke:
   extends: .smoke-docker
   timeout: 45m
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, weekly]
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: !reference [.changes, install-lanes]
@@ -156,6 +158,7 @@ docker-run-readme:
 baremetal-boot:
   extends: .smoke-host
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, weekly]
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: !reference [.changes, install-lanes]
@@ -171,6 +174,7 @@ baremetal-boot:
 secret-rotation:
   extends: .smoke-host
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, weekly]
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: !reference [.changes, install-lanes]
@@ -193,6 +197,7 @@ fresh-clone:
   extends: .smoke-docker
   timeout: 30m
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, weekly]
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: !reference [.changes, install-lanes]
@@ -215,6 +220,7 @@ clean-room:
   extends: .smoke-docker
   timeout: 30m
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, weekly]
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: !reference [.changes, install-lanes]
@@ -233,6 +239,7 @@ bash-32-gate:
   tags: [$RUNNER_LIGHT_DOCKER]
   timeout: 10m
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, weekly]
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: !reference [.changes, install-lanes]
@@ -251,6 +258,7 @@ devcontainer:
   extends: .smoke-docker
   timeout: 45m
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, weekly]
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: !reference [.changes, install-lanes]

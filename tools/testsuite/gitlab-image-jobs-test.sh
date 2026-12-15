@@ -212,10 +212,12 @@ assert_eq "container-playwright is not-weekly and not-nightly, then the pipeline
 assert_eq "e2e.yml has no push trigger" "" "$(grep -E '^  push:' "$E2E_WORKFLOW" || true)"
 
 protects "each job uses the rule set of its GitHub job, and the build job exists wherever a job needs it"
-assert_eq "container-validation uses container-image and nothing else" \
-  "    - !reference [.rules, container-image]" "$(job_block container-validation rules)"
-assert_eq "container-e2e uses container-playwright and nothing else" \
-  "    - !reference [.rules, container-playwright]" "$(job_block container-e2e rules)"
+assert_eq "container-validation uses not-draft, then container-image" "\
+    - !reference [.rules, not-draft]
+    - !reference [.rules, container-image]" "$(job_block container-validation rules)"
+assert_eq "container-e2e uses not-draft, then container-playwright" "\
+    - !reference [.rules, not-draft]
+    - !reference [.rules, container-playwright]" "$(job_block container-e2e rules)"
 build_rules="$(job_block image-build rules)"
 assert_eq "image-build has no need of its own" "[]" "$(job_value image-build needs)"
 # Every job, in any CI file, that needs image-build: each line of its rules
@@ -227,6 +229,9 @@ while read -r file; do
     gitlab_job "$file" "$job" | grep -q '^    - job: image-build$' || continue
     consumers=$((consumers + 1))
     while IFS= read -r line; do
+      # not-draft only removes a consumer from a pipeline: image-build may
+      # run where its consumers do not (a draft's build stage).
+      [ "$line" = "    - !reference [.rules, not-draft]" ] && continue
       assert_contains "image-build has the rule of ${job}: ${line#    }" "$line" "$build_rules"
     done < <(gitlab_job "$file" "$job" | awk '
       $0 == "  rules:" { on = 1; next }
