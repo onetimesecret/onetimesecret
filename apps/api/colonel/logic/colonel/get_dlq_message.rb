@@ -30,9 +30,9 @@ module ColonelAPI
       # Publisher.enqueue_email_raw) is only ever Rodauth's auth mail:
       # password-reset, verification and email-login links whose key signs
       # the recipient in or takes over their account. Its body is replaced
-      # with a length marker in this response
-      # (OTS-AUTHZ-colonel-dlq-detail-returns-auth-mail-tokens). Recipient,
-      # sender and subject stay, which is what triage needs; replay re-reads
+      # with a length marker in this response, so the detail view never
+      # hands out a live sign-in link. Recipient, sender and subject stay,
+      # which is what triage needs; replay re-reads
       # the message from the broker and is unaffected. The route stays
       # without a network= token: that annotation is reserved for tier-1
       # verbs (spec/unit/onetime/application/colonel_route_annotations_spec.rb).

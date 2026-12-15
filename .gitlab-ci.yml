@@ -29,6 +29,23 @@ variables:
   # (.gitlab/ci/rules.yml). A project or group CI/CD variable of the same
   # name would take precedence over it; none exists.
   PIPELINE_SCHEDULE: $[[ inputs.schedule ]]
+  # The runner tag of each class of job. A job names its class
+  # (`tags: [$RUNNER_LIGHT]`), and the value here says which runners take
+  # that class: GitLab's hosted runners by default. A project CI/CD variable
+  # of the same name takes precedence, so a class moves to the self-managed
+  # Hetzner runners (`hetzner-arm64`, `hetzner-amd64`, `hetzner-dind`) and
+  # back without a commit. A job must match every tag it lists, so a class
+  # runs on one fleet at a time.
+  #
+  # RUNNER_LIGHT: 2 vCPU is enough and the job starts no Docker daemon.
+  # RUNNER_LIGHT_DOCKER: the same size, and the job starts a daemon
+  # (bin/ci docker up), which needs a privileged job container.
+  # RUNNER_HEAVY: the Ruby lanes, the browser suites, the image and install
+  # jobs, frontend-build and typescript-pilot, on 4 vCPU. Most of them start
+  # a daemon.
+  RUNNER_LIGHT: saas-linux-small-amd64
+  RUNNER_LIGHT_DOCKER: saas-linux-small-amd64
+  RUNNER_HEAVY: saas-linux-medium-amd64
 
 workflow:
   rules:
@@ -79,7 +96,7 @@ include:
 typescript-pilot:
   stage: test
   image: python:3.14.7-bookworm@sha256:bfb689a7986adc6d5f16722e06c78e755efe4062e56276715fef450cbad09436
-  tags: [saas-linux-medium-amd64]
+  tags: [$RUNNER_HEAVY]
   needs: []
   timeout: 20m
   retry: 0
@@ -88,7 +105,8 @@ typescript-pilot:
     - changes:
         - ci/typescript-pilot/**/*
   variables:
-    PILOT_RESOURCE_CLASS: saas-linux-medium-amd64
+    # Recorded in the pilot's results as the runner it ran on.
+    PILOT_RESOURCE_CLASS: $RUNNER_HEAVY
     PILOT_EXECUTOR: docker
     GIT_STRATEGY: clone
     GIT_DEPTH: '1'

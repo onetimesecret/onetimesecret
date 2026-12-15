@@ -301,6 +301,8 @@ RSpec.describe Onetime::Application::AuthStrategies::BasicAuthStrategy, type: :i
               'authenticated' => true,
               'authenticated_at' => Familia.now.to_i,
               'external_id' => test_customer.extid,
+              # Full mode refuses a signed-in session without the Rodauth account id its login records.
+              'account_id' => 1,
               'email' => test_customer.email,
               Onetime::Session::Surface::KEY => { 'kind' => 'canonical' },
             },
@@ -398,6 +400,8 @@ RSpec.describe Onetime::Application::AuthStrategies::BasicAuthStrategy, type: :i
             'authenticated' => true,
             'authenticated_at' => Familia.now.to_i,
             'external_id' => test_customer.extid,
+            # Full mode refuses a signed-in session without the Rodauth account id its login records.
+            'account_id' => 1,
             'email' => test_customer.email,
             Onetime::Session::Surface::KEY => { 'kind' => 'canonical' },
           },
