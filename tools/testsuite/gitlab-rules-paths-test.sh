@@ -468,6 +468,32 @@ assert_eq "that list is the job's own runner directory" "        - ci/typescript
 assert_eq "the runner directory holds the command the job runs" "ci/typescript-pilot/run.py" \
   "$(git -C "$REPO_ROOT" ls-files -- ci/typescript-pilot/run.py)"
 
+protects "which pipelines exist, and that a later push cancels neither a release tag's pipeline nor a scheduled one"
+# The nightly is the only run of the billing configurations on a branch, and
+# GitHub's image publish waits for a tag's pipeline: neither may be cancelled
+# by the next merge.
+assert_eq "workflow rules" "\
+  rules:
+    - if: '\$CI_PIPELINE_SOURCE == \"merge_request_event\" && \$CI_MERGE_REQUEST_EVENT_TYPE == \"merge_train\"'
+      auto_cancel:
+        on_new_commit: none
+    - if: '\$CI_PIPELINE_SOURCE == \"merge_request_event\"'
+    - if: '\$CI_PIPELINE_SOURCE == \"push\" && \$CI_COMMIT_BRANCH == \"develop\" && \$CI_OPEN_MERGE_REQUESTS'
+      when: never
+    - if: '\$CI_PIPELINE_SOURCE == \"push\" && (\$CI_COMMIT_BRANCH == \"main\" || \$CI_COMMIT_BRANCH == \"develop\")'
+      auto_cancel:
+        on_new_commit: none
+    - if: '\$CI_PIPELINE_SOURCE == \"push\" && \$CI_COMMIT_TAG =~ /^v/'
+      auto_cancel:
+        on_new_commit: none
+    - if: '\$CI_PIPELINE_SOURCE == \"schedule\"'
+      auto_cancel:
+        on_new_commit: none
+    - if: '\$CI_PIPELINE_SOURCE =~ /^(web|api)\$/'
+    - when: never
+  auto_cancel:
+    on_new_commit: interruptible" "$(workflow_block)"
+
 protects "a draft merge request's pipeline runs the lint and build stages and nothing else"
 # The test, e2e and smoke jobs that a merge request pipeline can select list
 # not-draft first; no lint or build job lists it. A job added to those stages
@@ -508,32 +534,6 @@ while read -r job; do
   assert_eq "${job}: not-draft is its first rule" "$draft_ref" "$(first_entry_of "$job")"
 done <<< "$draft_jobs"
 assert_not_contains "no rule set includes not-draft" "$draft_ref" "$(sed -n '/^\.rules:/,$p' "$RULES" | grep -v '^  not-draft:')"
-
-protects "which pipelines exist, and that a later push cancels no merge train, main, develop, release tag or scheduled pipeline"
-# The nightly is the only run of the billing configurations on a branch, and
-# GitHub's image publish waits for a tag's pipeline: neither may be cancelled
-# by the next merge.
-assert_eq "workflow rules" "\
-  rules:
-    - if: '\$CI_PIPELINE_SOURCE == \"merge_request_event\" && \$CI_MERGE_REQUEST_EVENT_TYPE == \"merge_train\"'
-      auto_cancel:
-        on_new_commit: none
-    - if: '\$CI_PIPELINE_SOURCE == \"merge_request_event\"'
-    - if: '\$CI_PIPELINE_SOURCE == \"push\" && \$CI_COMMIT_BRANCH == \"develop\" && \$CI_OPEN_MERGE_REQUESTS'
-      when: never
-    - if: '\$CI_PIPELINE_SOURCE == \"push\" && (\$CI_COMMIT_BRANCH == \"main\" || \$CI_COMMIT_BRANCH == \"develop\")'
-      auto_cancel:
-        on_new_commit: none
-    - if: '\$CI_PIPELINE_SOURCE == \"push\" && \$CI_COMMIT_TAG =~ /^v/'
-      auto_cancel:
-        on_new_commit: none
-    - if: '\$CI_PIPELINE_SOURCE == \"schedule\"'
-      auto_cancel:
-        on_new_commit: none
-    - if: '\$CI_PIPELINE_SOURCE =~ /^(web|api)\$/'
-    - when: never
-  auto_cancel:
-    on_new_commit: interruptible" "$(workflow_block)"
 
 protects "each Ruby job uses the rule set of its GitHub job"
 for pair in rubocop:ruby-lanes ruby-lanes:ruby-lanes ruby-lane-simple:ruby-lanes \
