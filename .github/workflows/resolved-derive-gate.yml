@@ -56,7 +56,7 @@ env:
   # A human-readable vX.Y.Z tag (not a digest): the derive action resolves it to
   # a commit at run time. The supply-chain pin is the `uses:` digest; this is the
   # readable, first-party data version. Renovate's customManager bumps the tag.
-  TRANSLATION_RULES_REF: v0.1.1
+  TRANSLATION_RULES_REF: v0.1.2
 
 jobs:
   resolved-derive-gate:
@@ -104,7 +104,7 @@ jobs:
 
       - name: Derive + lint all governed locales at the resolved ref
         id: derive
-        uses: onetimesecret/translation-rules/.github/actions/derive@658c4109b629ffb7d1926a7c8c00e2c08076228a # v0.1.1
+        uses: onetimesecret/translation-rules/.github/actions/derive@02cb37cb66c098d143481770860ad6cb6e0b45a7 # v0.1.2
         with:
           ref: ${{ env.EFFECTIVE_RULES_REF }}
           locales: all

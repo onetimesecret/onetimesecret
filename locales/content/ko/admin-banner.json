@@ -4,8 +4,8 @@
     "source_hash": "0bc449a3"
   },
   "web.admin.banner.description": {
-    "text": "모든 방문자에게 표시되는 사이트 전체 공지를 게시하거나 현재 공지를 삭제합니다.",
-    "source_hash": "a0f720d7"
+    "text": "사이트 전체 공지를 게시하고 관리합니다.",
+    "source_hash": "2d7ecd0d"
   },
   "web.admin.banner.loadError": {
     "text": "현재 배너를 불러올 수 없습니다.",

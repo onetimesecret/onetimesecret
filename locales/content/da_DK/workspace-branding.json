@@ -228,8 +228,8 @@
     "source_hash": "5260dda5"
   },
   "web.branding.logo_modal_hint": {
-    "text": "PNG, JPG eller SVG. Anbefalet 128x128px, op til 1 MB.",
-    "source_hash": "75d00802"
+    "text": "PNG eller JPG. Anbefalet 128x128px, op til 1 MB.",
+    "source_hash": "0a8f287c"
   },
   "web.branding.logo_modal_save": {
     "text": "Gem logo",
@@ -440,8 +440,8 @@
     "source_hash": "03693698"
   },
   "web.branding.favicon_field_hint": {
-    "text": "ICO, PNG eller SVG. Upload erstatter det hentede ikon.",
-    "source_hash": "dfa0bfcb"
+    "text": "ICO eller PNG. Upload erstatter det hentede ikon.",
+    "source_hash": "08086ced"
   },
   "web.branding.favicon_preview_alt": {
     "text": "Domæne-favicon",
@@ -452,8 +452,8 @@
     "source_hash": "db7dca40"
   },
   "web.branding.favicon_modal_hint": {
-    "text": "ICO, PNG eller SVG. Op til 256KB. Erstatter det automatisk hentede ikon.",
-    "source_hash": "c9eafc83"
+    "text": "ICO eller PNG. Op til 256KB. Erstatter det automatisk hentede ikon.",
+    "source_hash": "1cfc01a3"
   },
   "web.branding.favicon_modal_save": {
     "text": "Gem favicon",

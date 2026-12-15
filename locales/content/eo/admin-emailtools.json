@@ -4,8 +4,8 @@
     "source_hash": "f9643d5a"
   },
   "web.admin.emailtools.description": {
-    "text": "Antaŭrigardu retpoŝtajn ŝablonojn, sendu liver-teston, kaj kontrolu livereblon — la diagnozojn kiuj antaŭe postulis SSH.",
-    "source_hash": "be85c9e9"
+    "text": "Antaŭrigardi retpoŝtajn ŝablonojn, testi liveradon kaj esplori liverproblemojn.",
+    "source_hash": "8c88d5ba"
   },
   "web.admin.emailtools.config.title": {
     "text": "Agordo de poŝtilo",

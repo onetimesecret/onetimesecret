@@ -228,8 +228,8 @@
     "source_hash": "5260dda5"
   },
   "web.branding.logo_modal_hint": {
-    "text": "PNG, JPG ou SVG. Recomendado 128x128px, até 1 MB.",
-    "source_hash": "75d00802"
+    "text": "PNG ou JPG. Recomendado 128x128px, até 1 MB.",
+    "source_hash": "0a8f287c"
   },
   "web.branding.logo_modal_save": {
     "text": "Guardar logótipo",
@@ -440,8 +440,8 @@
     "source_hash": "03693698"
   },
   "web.branding.favicon_field_hint": {
-    "text": "ICO, PNG ou SVG. Carregar substitui o ícone obtido.",
-    "source_hash": "dfa0bfcb"
+    "text": "ICO ou PNG. Carregar substitui o ícone obtido.",
+    "source_hash": "08086ced"
   },
   "web.branding.favicon_preview_alt": {
     "text": "Favicon do domínio",
@@ -452,8 +452,8 @@
     "source_hash": "db7dca40"
   },
   "web.branding.favicon_modal_hint": {
-    "text": "ICO, PNG ou SVG. Até 256KB. Substitui o ícone obtido automaticamente.",
-    "source_hash": "c9eafc83"
+    "text": "ICO ou PNG. Até 256 KB. Substitui o ícone obtido automaticamente.",
+    "source_hash": "1cfc01a3"
   },
   "web.branding.favicon_modal_save": {
     "text": "Guardar favicon",

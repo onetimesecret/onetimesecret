@@ -4,8 +4,8 @@
     "source_hash": "6fa3cbf4"
   },
   "web.admin.sessions.description": {
-    "text": "افحص الجلسات النشطة وابحث فيها وأبطلها للاستجابة للحوادث.",
-    "source_hash": "784a3a44"
+    "text": "راجع الجلسات النشطة وأبطل الوصول عند الحاجة.",
+    "source_hash": "08ce4b58"
   },
   "web.admin.sessions.anonymous": {
     "text": "مجهول",

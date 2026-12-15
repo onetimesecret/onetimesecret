@@ -4,8 +4,8 @@
     "source_hash": "5a9333db"
   },
   "web.admin.domaintoolbox.description": {
-    "text": "Chẩn đoán và sửa chữa các mối quan hệ tên miền tùy chỉnh: quét tên miền mồ côi, dò DNS/SSL, sửa quyền sở hữu và chuyển giao giữa các tổ chức.",
-    "source_hash": "778537aa"
+    "text": "Khắc phục sự cố thiết lập tên miền và giải quyết các vấn đề về quyền sở hữu.",
+    "source_hash": "70d61afb"
   },
   "web.admin.domaintoolbox.retry": {
     "text": "Thử lại",

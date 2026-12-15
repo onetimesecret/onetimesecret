@@ -4,8 +4,8 @@
     "source_hash": "8d59829c"
   },
   "web.admin.usage.description": {
-    "text": "Экспортируйте метрики использования за диапазон дат.",
-    "source_hash": "97bd3325"
+    "text": "Экспортируйте отчёты об использовании за выбранный диапазон дат.",
+    "source_hash": "2fd4c67a"
   },
   "web.admin.usage.startDate": {
     "text": "Дата начала",

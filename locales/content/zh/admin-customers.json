@@ -4,8 +4,8 @@
     "source_hash": "aabe76f1"
   },
   "web.admin.customers.description": {
-    "text": "查找客户并处理支持问题。",
-    "source_hash": "00961ea3"
+    "text": "查找客户账户并管理访问权限。",
+    "source_hash": "8610d198"
   },
   "web.admin.customers.actions.plan.label": {
     "text": "方案",

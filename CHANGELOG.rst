@@ -142,6 +142,10 @@ Changed
   passphrase requirements.
 - Secret lifetimes are shown exactly ("1 hour, 2 seconds"), and the secret
   form names the first passphrase rule broken.
+- Ruby integrations that partially update a stored ``CustomDomain`` inside a
+  surrounding Familia transaction or pipeline now get
+  ``Familia::OperationModeError``. Run the partial write separately, or group
+  changes in that domain's own ``atomic_write`` block.
 
 Deprecated
 ----------
@@ -192,10 +196,28 @@ Fixed
 - Organization members with invitation access can reach the invitation
   screen, and tenant SSO settings show controls for every domain a member can
   manage. (#3491)
-- Mailkube rate-limit cooldowns no longer hold up other mail, and an email
-  worker killed mid-send no longer blocks redelivery for an hour.
-- A domain removed or moved during verification is no longer written back,
-  and entitlement changes apply to memberships never materialized.
+- Mailkube rate-limit cooldowns no longer hold up other mail.
+- An email, billing event, notification or other background job whose
+  worker is killed mid-job (SIGKILL, out of memory) is processed when
+  RabbitMQ redelivers it. Before, the redelivery was acknowledged as a
+  duplicate, so a password reset email or a billing event, for example, was
+  lost. A message whose worker loses its connection mid-job can now be
+  processed more than once; with Mailkube, an email that renders the same is
+  still sent once. A message whose worker dies on four deliveries in a row
+  goes to the dead letter queue unprocessed: replay it rather than discard
+  it.
+- A custom domain removed or moved to another organization while a brand
+  update, image removal, favicon fetch or verification for it was running is
+  no longer written back. It stays removed or with its new organization, and
+  a brand update or image removal still running for it answers 404.
+  Verification no longer creates a virtual host at the certificate provider
+  for a domain already removed, and deletes one it created for a domain
+  removed meanwhile. ``bin/ots domains verify --dry-run`` only reads from the
+  provider.
+- Changes made through ``multi_field_update`` or ``multi_field_fast_write``
+  inside a custom domain's ``atomic_write`` block are no longer undone by the
+  final save.
+- Entitlement changes apply to memberships never materialized.
 - The public secret-status batch accepts at most 50 identifiers.
 - ``HEAD`` requests to Otto-routed apps return the ``GET`` route's status and
   headers. (delano/otto#294)
@@ -379,8 +401,9 @@ AI Assistance
 
 - Claude and Codex helped implement, test and review much of this release,
   including the capability checks, sharing controls, feedback removal,
-  notification fixes, Mailkube cooldowns and the security fixes, and helped
-  prepare these notes. Claude fixed and tested the reported v1 suspended
+  notification fixes, Mailkube cooldowns, redelivered background jobs,
+  custom domains removed or moved mid-request and the security fixes, and
+  helped prepare these notes. Claude fixed and tested the reported v1 suspended
   account, full-mode core sign-in and domain-context gaps, found and fixed
   the related gaps in suspension, path normalization and domain scope, and
   reviewed the changes with independent review agents. The contributing

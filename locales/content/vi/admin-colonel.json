@@ -288,8 +288,8 @@
     "source_hash": "2730183d"
   },
   "web.colonel.organizations.description": {
-    "text": "Giám sát sức khỏe đồng bộ thanh toán tổ chức",
-    "source_hash": "d8f4398b"
+    "text": "Quản lý tổ chức, tư cách thành viên và gói đăng ký.",
+    "source_hash": "96047d0a"
   },
   "web.colonel.organizations.pageTitle": {
     "text": "Giám sát sức khỏe thanh toán",
@@ -536,8 +536,8 @@
     "source_hash": "6170ab94"
   },
   "web.colonel.customDomains.description": {
-    "text": "Quản lý tên miền tùy chỉnh và thương hiệu",
-    "source_hash": "808ee2cb"
+    "text": "Quản lý tên miền tùy chỉnh và xem lại cấu hình của chúng.",
+    "source_hash": "2191ae61"
   },
   "web.colonel.titles.index": {
     "text": "Quản trị",

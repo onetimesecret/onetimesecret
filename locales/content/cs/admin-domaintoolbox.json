@@ -4,8 +4,8 @@
     "source_hash": "5a9333db"
   },
   "web.admin.domaintoolbox.description": {
-    "text": "Diagnostikuj a oprav vztahy vlastních domén: prohledej osiřelé domény, otestuj DNS/SSL, oprav vlastnictví a přenášej mezi organizacemi.",
-    "source_hash": "778537aa"
+    "text": "Řeš potíže s nastavením domén a problémy s vlastnictvím.",
+    "source_hash": "70d61afb"
   },
   "web.admin.domaintoolbox.retry": {
     "text": "Zkusit znovu",

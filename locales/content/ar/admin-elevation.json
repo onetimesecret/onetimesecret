@@ -28,8 +28,8 @@
     "source_hash": "6176eec2"
   },
   "web.admin.elevation.prompt.description": {
-    "text": "هذا الإجراء تدميري. أعد إدخال كلمة المرور لإلغاء قفل الإجراءات التدميرية للدقائق الـ{minutes} القادمة.",
-    "source_hash": "2e85bbdd"
+    "text": "أعد إدخال كلمة المرور لإلغاء قفل الإجراءات التدميرية للدقائق الـ{minutes} القادمة.",
+    "source_hash": "f20a45eb"
   },
   "web.admin.elevation.prompt.confirm": {
     "text": "إلغاء القفل",

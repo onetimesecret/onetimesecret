@@ -1,11 +1,11 @@
 {
   "web.admin.audit.title": {
-    "text": "Rangitaki Arotake",
-    "source_hash": "47751f88"
+    "text": "Rangitaki Kaiwhakahaere",
+    "source_hash": "a7fdb090"
   },
   "web.admin.audit.description": {
-    "text": "Ia mahi kaiwhakahaere panoni, te mea hou tuatahi — ko wai i aha ki a wai, me tōna otinga.",
-    "source_hash": "2326a1a0"
+    "text": "Arotakea ngā mahi kaiwhakahaere me ō rātou putanga.",
+    "source_hash": "79c569b3"
   },
   "web.admin.audit.categories.customer": {
     "text": "Ngā Kiritaki",

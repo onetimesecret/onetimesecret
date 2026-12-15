@@ -4,8 +4,8 @@
     "source_hash": "bfde7e68"
   },
   "web.admin.billing.description": {
-    "text": "Vista in sola lettura dei piani configurati e dei relativi diritti, e di eventuali scostamenti dal catalogo attivo sincronizzato con Stripe.",
-    "source_hash": "05d5b332"
+    "text": "Controlla i piani di abbonamento, le funzionalità incluse e la configurazione della fatturazione.",
+    "source_hash": "48c33c55"
   },
   "web.admin.billing.retry": {
     "text": "Riprova",

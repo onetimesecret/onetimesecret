@@ -764,8 +764,8 @@
     "source_hash": "3a5ecca1"
   },
   "web.admin.domains.fields.verified": {
-    "text": "検証済み",
-    "source_hash": "4f783840"
+    "text": "所有権検証済み",
+    "source_hash": "7ba47ed1"
   },
   "web.admin.domains.fields.resolving": {
     "text": "名前解決中",
@@ -876,12 +876,12 @@
     "source_hash": "66dbebb2"
   },
   "web.admin.domains.override.description": {
-    "text": "このドメインの検証済みフラグと名前解決中フラグを手動で設定します。慎重に使用してください。",
-    "source_hash": "bc3eb719"
+    "text": "所有権の検証フラグと名前解決中フラグを、それぞれ個別に手動で設定します。慎重に使用してください。",
+    "source_hash": "b34401c8"
   },
   "web.admin.domains.override.verified": {
-    "text": "検証済み",
-    "source_hash": "4f783840"
+    "text": "所有権検証済み",
+    "source_hash": "7ba47ed1"
   },
   "web.admin.domains.override.resolving": {
     "text": "名前解決中",

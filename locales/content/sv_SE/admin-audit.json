@@ -1,11 +1,11 @@
 {
   "web.admin.audit.title": {
-    "text": "Granskningslogg",
-    "source_hash": "47751f88"
+    "text": "Administrationslogg",
+    "source_hash": "a7fdb090"
   },
   "web.admin.audit.description": {
-    "text": "Varje muterande adminåtgärd, senaste först – vem gjorde vad med vem, och hur det gick.",
-    "source_hash": "2326a1a0"
+    "text": "Granska administrativa åtgärder och deras resultat.",
+    "source_hash": "79c569b3"
   },
   "web.admin.audit.categories.customer": {
     "text": "Kunder",
