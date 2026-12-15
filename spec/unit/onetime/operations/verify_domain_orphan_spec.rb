@@ -356,5 +356,62 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
     ensure
       other&.destroy!
     end
+
+    # No strategy is passed in: VerifyDomain picks one per domain, its
+    # override or the install's. The domain is overridden to Approximated on
+    # an install whose own strategy is another one (+caddy+ here). An
+    # operator clears the override while Approximated creates the virtual
+    # host; the copy reads the cleared override again before its save, and
+    # the record is removed right after that read, so the save finds it
+    # gone. The virtual host is Approximated's, so Approximated deletes it.
+    context 'when the override is cleared while the virtual host is created' do
+      let(:caddy) do
+        instance_double(
+          Onetime::DomainValidation::BaseStrategy,
+          validate_ownership: passing_check,
+          check_status: { ready: false, message: 'Error: Could not find Virtual Host: example' },
+          request_certificate: { status: 'requested', message: 'Virtual host created', data: { 'status' => 'PENDING' } },
+          delete_vhost: { deleted: false, message: 'No virtual host to delete' },
+          proves_ownership?: true,
+          bulk_rate_limit: 0,
+        )
+      end
+
+      before do
+        approximated = strategy
+        allow(Onetime::DomainValidation::Features).to receive(:install_allows_override?).and_return(true)
+        allow(Onetime::DomainValidation::Strategy).to receive(:for_config) do |domain|
+          Onetime::DomainValidation::Features.override_strategy_name(domain) == 'approximated' ? approximated : caddy
+        end
+      end
+
+      def overridden(prefix)
+        owned(prefix).tap do |rec|
+          model.dbclient.hset(rec.dbkey, 'validation_strategy', Familia::JsonSerializer.dump('approximated'))
+        end
+      end
+
+      # The second reload_validation_strategy! is the one before the save in
+      # ensure_vhost_exists (the first starts verify_single).
+      def removed_after_strategy_reread(stale, rec)
+        reads = 0
+        allow(stale).to receive(:reload_validation_strategy!).and_wrap_original do |original|
+          original.call.tap { reload(rec.identifier).destroy! if (reads += 1) == 2 }
+        end
+      end
+
+      it 'deletes the virtual host with the strategy that created it', :aggregate_failures do
+        rec   = overridden('override-cleared-during-vhost')
+        stale = reload(rec.identifier)
+        change_during_vhost_request { model.dbclient.hdel(rec.dbkey, 'validation_strategy') }
+        removed_after_strategy_reread(stale, rec)
+
+        described_class.new(domain: stale, persist: true).call
+
+        expect(strategy).to have_received(:request_certificate).once
+        expect(strategy).to have_received(:delete_vhost).with(vhost_for(rec.display_domain)).once
+        expect(caddy).not_to have_received(:delete_vhost)
+      end
+    end
   end
 end
