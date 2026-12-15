@@ -154,8 +154,17 @@ ruby-lane-simple:
 
 # Auth coverage: the database-agnostic full-mode suite a second time, on
 # PostgreSQL, and the three feature-specific boots.
+#
+# full-pg-agnostic is the longest lane: about 15 minutes on the faster heavy
+# runners, 17 to 21 on the slower ones, where three of four runs hit the
+# lane limit of 20 minutes on 2026-12-15 (one merge train and two merge
+# request pipelines failed on it). Hence 25 minutes here, and a runner class
+# of its own (.heavy long, see RUNNER_HEAVY_LONG in .gitlab-ci.yml) that can
+# keep it off the slower runners.
 ruby-auth-lanes:
   extends: .lane
+  tags: !reference [.heavy, long]
+  timeout: 25m
   rules:
     - !reference [.rules, not-draft]
     - !reference [.rules, auth-lanes]

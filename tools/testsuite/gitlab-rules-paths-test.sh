@@ -484,6 +484,17 @@ pilot="$(gitlab_job "$ROOT_CONFIG" typescript-pilot)"
 assert_contains "typescript-pilot selects amd64 in the medium class" "  tags: !reference [.amd64, medium]" "$pilot"
 assert_contains "the pilot reports the medium class override" "    PILOT_RESOURCE_CLASS: \$RUNNER_MEDIUM" "$pilot"
 
+protects "the long auth lanes are heavy jobs unless RUNNER_HEAVY_LONG names other runners"
+assert_contains "by default the long class is the heavy class" "  long: [\$RUNNER_HEAVY]" "$(gitlab_job "$RULES" .heavy)"
+assert_contains "the override names RUNNER_HEAVY_LONG" "  long: [\$RUNNER_HEAVY_LONG]" \
+  "$(gitlab_job "${REPO_ROOT}/.gitlab/ci/heavy-long.yml" .heavy)"
+assert_contains "the override is read only when RUNNER_HEAVY_LONG is set" "\
+  - local: .gitlab/ci/heavy-long.yml
+    rules:
+      - if: '\$RUNNER_HEAVY_LONG'" "$overrides"
+assert_contains "ruby-auth-lanes takes the long class" "  tags: !reference [.heavy, long]" \
+  "$(gitlab_job "${REPO_ROOT}/.gitlab/ci/ruby.yml" ruby-auth-lanes)"
+
 protects "which pipelines exist, and that a later push cancels neither a release tag's pipeline nor a scheduled one"
 # The nightly is the only run of the billing configurations on a branch, and
 # GitHub's image publish waits for a tag's pipeline: neither may be cancelled
