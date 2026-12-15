@@ -401,6 +401,112 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
       end
     end
 
+    # A copy loaded before an operator moved the record to another
+    # organization (Domains::Transfer, run by the colonel endpoint and the
+    # CLI) writes nothing: a full write would put the old organization back,
+    # and a partial write would change the record on behalf of an
+    # organization that no longer owns it. Domains::Transfer itself still
+    # moves the record, from the copy it loaded.
+    context 'when the record moved to another organization after this copy was loaded' do
+      let(:other_org) { Onetime::Organization.new(display_name: "Guard moved #{suffix}").tap(&:save) }
+      let(:moved) { [other_org.objid, other_org.objid, true, false, nil] }
+
+      # The transfer listed the record under other_org, which refuses
+      # removal while it lists a domain, so the records go first.
+      after do
+        records.each { |rec| reload(rec)&.destroy! }
+        other_org.destroy! if other_org.exists?
+      rescue StandardError => ex
+        warn "[ascii_claim_guard_spec cleanup] #{ex.class}: #{ex.message}"
+      end
+
+      def transfer(copy)
+        Onetime::Operations::Domains::Transfer.new(domain: copy, to_org: other_org, actor: 'spec', dry_run: false).call
+      end
+
+      def moved_copy
+        rec  = create
+        copy = reload(rec)
+        transfer(reload(rec))
+        copy
+      end
+
+      # Stored org_id, owners entry, both listings, and the field the
+      # examples write.
+      def stored_owner(copy)
+        id     = copy.identifier
+        stored = reload(copy)
+        [stored.org_id, described_class.owners.get(id), other_org.domains.members.include?(id),
+         org.domains.members.include?(id), stored.status]
+      end
+
+      {
+        'save' => ->(rec) { rec.save },
+        'commit_fields' => ->(rec) { rec.commit_fields },
+      }.each do |writer, write|
+        it "refuses #{writer} of the copy, and leaves the record with the organization it moved to", :aggregate_failures do
+          copy        = moved_copy
+          copy.status = 'stale'
+
+          expect { write.call(copy) }.to raise_error(Onetime::RecordNotFound, 'The custom domain no longer exists')
+          expect(stored_owner(copy)).to eq(moved)
+        end
+      end
+
+      {
+        'save_fields' => ->(rec) { rec.tap { |copy| copy.status = 'stale' }.save_fields(:status) },
+        'multi_field_update' => ->(rec) { rec.multi_field_update(status: 'stale') },
+        'multi_field_fast_write' => ->(rec) { rec.multi_field_fast_write(status: 'stale') },
+        'a fast writer' => ->(rec) { rec.status!('stale') },
+      }.each do |writer, write|
+        it "refuses #{writer} on the copy, and writes nothing", :aggregate_failures do
+          copy = moved_copy
+
+          expect { write.call(copy) }.to raise_error(Onetime::RecordNotFound, 'The custom domain no longer exists')
+          expect(stored_owner(copy)).to eq(moved)
+        end
+      end
+
+      it 'refuses atomic_write on the copy, and writes nothing', :aggregate_failures do
+        copy = moved_copy
+
+        expect { copy.atomic_write { copy.status = 'stale' } }
+          .to raise_error(Onetime::RecordNotFound, 'The custom domain no longer exists')
+        expect(stored_owner(copy)).to eq(moved)
+      end
+
+      it 'lets Domains::Transfer move the copy it loaded, and that copy save again afterwards', :aggregate_failures do
+        rec  = create
+        copy = reload(rec)
+
+        expect(transfer(copy).status).to eq(:transferred)
+        copy.status = 'after the move'
+        expect(copy.save).to be(true)
+        expect(stored_owner(copy)).to eq([other_org.objid, other_org.objid, true, false, 'after the move'])
+      end
+
+      # When the new organization's listing cannot be written, Transfer saves
+      # the same copy again with the old org_id. The copy wrote the new
+      # org_id itself, so that save goes through.
+      it 'lets Domains::Transfer roll back with the copy it moved' do
+        rec  = create
+        copy = reload(rec)
+        allow(other_org).to receive(:add_domain).and_raise(Redis::CannotConnectError, 'listing write failed')
+
+        expect { transfer(copy) }.to raise_error(RuntimeError, /Failed to add domain to organization collection/)
+        expect([reload(rec).org_id, described_class.owners.get(rec.identifier)]).to eq([org.objid, org.objid])
+      end
+
+      it 'saves a copy refreshed after the move, and keeps the move' do
+        copy        = moved_copy
+        copy.refresh!
+        copy.status = 'refreshed'
+
+        expect([copy.save, stored_owner(copy)])
+          .to eq([true, [other_org.objid, other_org.objid, true, false, 'refreshed']])
+      end
+    end
+
     # Records written before field values were JSON-encoded hold plain
     # strings. A plain string that reads as a JSON number loads as a number
     # ("1e100" as 1.0e+100, "1.50" as 1.5), and the record must still save.
@@ -655,13 +761,24 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
       expect(reload(rec).sld).to eq(rec.sld)
     end
 
-    %i[display_domain base_domain subdomain trd tld sld].each do |name|
+    %i[display_domain base_domain subdomain trd tld sld org_id].each do |name|
       it "refuses the #{name}! fast writer given a value" do
         rec = create
 
         expect { rec.public_send(:"#{name}!", 'other') }.to raise_error(Onetime::Problem, message)
         expect(reload(rec).public_send(name)).to eq(rec.public_send(name))
       end
+    end
+
+    # org_id moves with a full write (Domains::Transfer), which also updates
+    # the listings and the owners index.
+    it 'refuses save_fields that names org_id' do
+      rec         = create
+      copy        = reload(rec)
+      copy.org_id = "other-#{suffix}"
+
+      expect { copy.save_fields(:org_id) }.to raise_error(Onetime::Problem, message)
+      expect(reload(rec).org_id).to eq(org.objid)
     end
 
     it 'still reads through a fast writer given no value' do
