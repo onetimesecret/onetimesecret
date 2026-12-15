@@ -2,18 +2,24 @@
 #
 # frozen_string_literal: true
 
-# PUT /api/domains/:extid/brand for a domain removed during the request.
+# PUT /api/domains/:extid/brand and DELETE /api/domains/:extid/logo for a
+# domain removed, or moved to another organization, during the request.
 #
-# The request loads the domain, then saves it with the new brand settings. A
-# domain removed between the two (another request ran Domains::Teardown) is
-# not stored again by that save. The reply is a 404: the domain no longer
+# The request loads the domain, then saves it along with the brand settings
+# or the image removal. A domain removed between the two (another request
+# ran Domains::Teardown) is not stored again by that save. A domain moved
+# between the two (an operator ran Domains::Transfer) stays with the
+# organization it moved to: the save does not put the old organization
+# back, and its brand settings and logo are left as they are. The reply is
+# a 404: to the organization that sent the request, the domain no longer
 # exists. Not a 500, and not a 200 that wrote the record back.
 #
 # Runs through the full Rack::URLMap with a real session (simple auth mode).
 
 require_relative File.join(Onetime::HOME, 'spec', 'integration', 'integration_spec_helper')
+require 'onetime/operations/domains/transfer'
 
-RSpec.describe 'PUT /api/domains/:extid/brand for a removed domain', type: :integration do
+RSpec.describe 'Brand update and image removal for a domain removed or moved during the request', type: :integration do
   include Rack::Test::Methods
   include CsrfTestHelpers
 
@@ -31,6 +37,7 @@ RSpec.describe 'PUT /api/domains/:extid/brand for a removed domain', type: :inte
 
   let(:test_run_id) { SecureRandom.hex(8) }
   let(:test_password) { 'Test123!@#' }
+  let(:moved_to) { [] }
 
   let!(:owner) do
     customer = Onetime::Customer.new(email: "brand-removed-#{test_run_id}@test.local")
@@ -50,8 +57,11 @@ RSpec.describe 'PUT /api/domains/:extid/brand for a removed domain', type: :inte
 
   let!(:domain) { Onetime::CustomDomain.create!("brand-#{test_run_id}.example.com", organization.objid) }
 
+  # The domain goes first: an organization that lists a domain refuses
+  # removal.
   after do
     Onetime::CustomDomain.find_by_identifier(domain.identifier)&.destroy!
+    moved_to.each { |org| org.destroy! if org.exists? }
     organization.destroy!
     owner.destroy!
   end
@@ -65,6 +75,52 @@ RSpec.describe 'PUT /api/domains/:extid/brand for a removed domain', type: :inte
   def update_brand
     csrf_put "/api/domains/#{domain.extid}/brand", { brand: { product_name: 'Acme' } }
     last_response.status
+  end
+
+  def remove_logo
+    csrf_delete "/api/domains/#{domain.extid}/logo"
+    last_response.status
+  end
+
+  def store_logo
+    domain.logo.update(
+      'encoded' => Base64.strict_encode64('logo'), 'filename' => 'logo.png', 'content_type' => 'image/png',
+    )
+  end
+
+  # Moves the domain to another organization with Domains::Transfer (as the
+  # colonel endpoint and the CLI do) right after the request loads it, so
+  # the request goes on with a copy that names the old organization.
+  #
+  # @return [Onetime::Organization] the organization the domain moved to
+  def move_after_the_request_loads_the_domain
+    other = Onetime::Organization.new(display_name: "Brand Moved Org #{test_run_id}").tap(&:save)
+    moved_to << other
+    moved = false
+    allow(Onetime::CustomDomain).to receive(:find_by_extid).and_wrap_original do |original, *args, **kwargs|
+      original.call(*args, **kwargs).tap do
+        next if moved
+
+        moved = true
+        Onetime::Operations::Domains::Transfer.new(
+          domain: Onetime::CustomDomain.find_by_identifier(domain.identifier),
+          to_org: other, actor: 'spec', dry_run: false,
+        ).call
+      end
+    end
+    other
+  end
+
+  # Stored org_id, owners entry, and whether each organization lists the
+  # domain.
+  def stored_owner(other)
+    id = domain.identifier
+    [Onetime::CustomDomain.find_by_identifier(id).org_id, Onetime::CustomDomain.owners.get(id),
+     other.domains.members.include?(id), organization.domains.members.include?(id)]
+  end
+
+  def error_message
+    JSON.parse(last_response.body)['error']
   end
 
   before { login_as(owner) }
@@ -81,7 +137,36 @@ RSpec.describe 'PUT /api/domains/:extid/brand for a removed domain', type: :inte
     end
 
     expect(update_brand).to eq(404)
-    expect(JSON.parse(last_response.body)['error']).to eq('The custom domain no longer exists')
+    expect(error_message).to eq('The custom domain no longer exists')
     expect(domain.exists?).to be(false)
+  end
+
+  it 'answers 404 and leaves the domain and its brand with the organization it moved to during the request',
+    :aggregate_failures do
+    domain.brand['product_name'] = 'Before'
+    other                        = move_after_the_request_loads_the_domain
+
+    expect(update_brand).to eq(404)
+    expect(error_message).to eq('The custom domain no longer exists')
+    expect(stored_owner(other)).to eq([other.objid, other.objid, true, false])
+    expect(Onetime::CustomDomain.find_by_identifier(domain.identifier).brand['product_name']).to eq('Before')
+  end
+
+  it 'removes the logo of a stored domain (control)', :aggregate_failures do
+    store_logo
+
+    expect(remove_logo).to eq(200)
+    expect(domain.logo.key?('encoded')).to be(false)
+  end
+
+  it 'answers 404 and keeps the logo of a domain moved to another organization during the request',
+    :aggregate_failures do
+    store_logo
+    other = move_after_the_request_loads_the_domain
+
+    expect(remove_logo).to eq(404)
+    expect(error_message).to eq('The custom domain no longer exists')
+    expect(stored_owner(other)).to eq([other.objid, other.objid, true, false])
+    expect(domain.logo.key?('encoded')).to be(true)
   end
 end
