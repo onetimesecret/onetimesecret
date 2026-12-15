@@ -264,7 +264,11 @@ end
 
 # Timing variance should be less than 100ms to prevent timing attacks
 # This is a reasonable threshold for non-network operations
-@variance < 0.1
+#
+# Quarantined in CI on 2026-12-15: one wall-clock sample per path flips on a
+# busy runner (passed and failed on the same commit). It still runs locally.
+# https://gitlab.com/onetimesecret/onetimesecret/-/work_items/4967
+ENV['CI'] ? true : @variance < 0.1
 #=> true
 
 ## Clean up test data
