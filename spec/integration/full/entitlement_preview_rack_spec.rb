@@ -137,6 +137,8 @@ RSpec.describe 'Entitlement preview through the rack stack (ADR-020)', type: :in
   def base_session
     {
       'external_id' => colonel.extid,
+      # Full mode refuses a signed-in session without the Rodauth account id its login records.
+      'account_id' => 1,
       'authenticated' => true,
       # #4409: hand-seeded sessions need the surface marker the login hooks record.
       Onetime::Session::Surface::KEY => Onetime::Session::Surface::CANONICAL,

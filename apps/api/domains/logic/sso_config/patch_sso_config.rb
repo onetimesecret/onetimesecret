@@ -96,6 +96,7 @@ module DomainsAPI
 
           # Load domain and organization, verify ownership and entitlement
           authorize_domain_sso!(@domain_id)
+          refuse_domain_scoped_sso_change!
 
           # Check if config already exists
           @existing_config = Onetime::CustomDomain::SsoConfig.find_by_domain_id(@custom_domain.identifier)
@@ -143,7 +144,7 @@ module DomainsAPI
         def success_data
           {
             user_id: cust.extid,
-            record: serialize_sso_config(@sso_config),
+            record: serialize_sso_config(@sso_config, viewer: membership_in(@organization)),
           }
         end
 

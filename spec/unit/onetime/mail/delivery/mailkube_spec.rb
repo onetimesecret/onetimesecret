@@ -70,6 +70,81 @@ RSpec.describe Onetime::Mail::Delivery::Mailkube do
     expect(requests.last).to eq([nil, 'Another message'])
   end
 
+  describe 'idempotency keys' do
+    let(:keys) { [] }
+
+    before do
+      stub_request(:post, endpoint).to_return do |request|
+        keys << request.headers['Idempotency-Key']
+        { status: 200, body: accepted_body }
+      end
+    end
+
+    def deliver_scoped(message_id, mail = email)
+      described_class.with_idempotent_delivery(message_id) { backend.deliver(mail) }
+    end
+
+    it 'is a prefixed SHA-256 digest that carries neither the message id nor the body' do
+      deliver_scoped('msg-secret-id')
+
+      expect(keys.first).to match(/\Aots-mail-v1-\h{64}\z/)
+      expect(keys.first).not_to include('msg-secret-id')
+      expect(keys.first).not_to include('Hello')
+    end
+
+    it 'repeats for the same message id and the same body' do
+      deliver_scoped('msg-1')
+      deliver_scoped('msg-1', email.dup)
+
+      expect(keys.size).to eq(2)
+      expect(keys.uniq.size).to eq(1)
+    end
+
+    it 'changes when the same message id renders a different body' do
+      deliver_scoped('msg-1')
+      deliver_scoped('msg-1', email.merge(text_body: 'Hello, rendered at 12:01'))
+
+      expect(keys.uniq.size).to eq(2)
+    end
+
+    it 'changes for a different message id with the same body' do
+      deliver_scoped('msg-1')
+      deliver_scoped('msg-2')
+
+      expect(keys.uniq.size).to eq(2)
+    end
+
+    it 'covers every field sent, not only the body' do
+      deliver_scoped('msg-1')
+      deliver_scoped('msg-1', email.merge(subject: 'Other subject'))
+      deliver_scoped('msg-1', email.merge(to: 'other@example.com'))
+      deliver_scoped('msg-1', email.merge(reply_to: 'reply@example.com'))
+
+      expect(keys.uniq.size).to eq(4)
+    end
+
+    it 'is random per block when there is no message id' do
+      deliver_scoped(nil)
+      deliver_scoped('')
+
+      expect(keys.uniq.size).to eq(2)
+      expect(keys).to all(match(/\Aots-mail-v1-\h{64}\z/))
+    end
+
+    it 'treats a replayed answer as delivered' do
+      stub_request(:post, endpoint).to_return(
+        status: 200,
+        body: accepted_body,
+        headers: { 'Content-Type' => 'application/json', 'Idempotent-Replayed' => 'true' },
+      )
+
+      result = deliver_scoped('msg-1')
+
+      expect(result.id).to eq('em_123')
+      expect(result.idempotent_replayed).to be true
+    end
+  end
+
   describe '#deliver success' do
     before do
       stub_accepted

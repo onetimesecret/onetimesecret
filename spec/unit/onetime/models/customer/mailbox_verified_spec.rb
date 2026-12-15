@@ -57,6 +57,11 @@ RSpec.describe Onetime::Customer do
   # under RACK_ENV=test (etc/auth.yaml), so the verify-enabled examples stub
   # the config predicate the rule reads.
   describe '#federation_claim_deferred?' do
+    # A settled auth mode, as the unit lane's AUTHENTICATION_MODE=simple
+    # gives. Without the variable the rule defers every unverified record
+    # (the context near the end, which stubs this true).
+    before { allow(Onetime.auth_config).to receive(:simple_by_default?).and_return(false) }
+
     def record(verified_by:, provisioning_origin: nil, verified: true)
       cust                     = customer(verified: verified, verified_by: verified_by)
       cust.provisioning_origin = provisioning_origin
