@@ -28,6 +28,10 @@ RSpec.describe 'customers doctor', type: :cli do
   end
 
   before do
+    # A settled auth mode, as the unit lane's AUTHENTICATION_MODE=simple
+    # gives; without the variable, --repair refuses (see the context below,
+    # which stubs this true).
+    allow(Onetime.auth_config).to receive(:simple_by_default?).and_return(false)
     # The command resolves through Customers::Shared#resolve_customer.
     allow(Onetime::Customer).to receive(:load_by_extid_or_email).and_return(customer)
     allow(Auth::Operations::Customers::Doctor).to receive(:new).and_return(op)
@@ -106,9 +110,8 @@ RSpec.describe 'customers doctor', type: :cli do
   # (it used to read no verification step and claim on a full-mode install
   # for an account nobody had verified, #4754 review, F1), so a repair would
   # quietly leave every pending record unclaimed; the command refuses
-  # instead. The audit is not gated. The unit lane exports
-  # AUTHENTICATION_MODE=simple, so the examples above run with the mode
-  # settled.
+  # instead. The audit is not gated. The examples above stub the mode as
+  # settled, as the unit lane's AUTHENTICATION_MODE=simple would leave it.
   describe 'when simple auth mode was resolved by default' do
     before { allow(Onetime.auth_config).to receive(:simple_by_default?).and_return(true) }
 

@@ -135,10 +135,9 @@ module Onetime
     #                    but the inviter holds the same token (the
     #                    invitations API returns it to manage the invite),
     #                    so anyone with manage_members could sign up as the
-    #                    invited address without its mailbox
-    #                    (OTS-AUTHZ-invite-token-holder-mints-verified-
-    #                    account). The account opens verified; authority
-    #                    that needs mailbox proof waits for an emailed link
+    #                    invited address without its mailbox. The account
+    #                    opens verified; authority that needs mailbox proof
+    #                    waits for an emailed link
     #                    (password reset, a verification secret) or an
     #                    operator. Same rule as an IdP-asserted address
     #                    (ADR-051 decision 6); OIDC email_verified already
