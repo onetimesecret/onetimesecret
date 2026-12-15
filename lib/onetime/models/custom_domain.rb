@@ -1354,9 +1354,11 @@ module Onetime
               raise Onetime::RecordNotFound, 'Organization not found'
             end
 
-            # The outer WATCH owns this key. Tell IdentityGuard not to open
-            # another WATCH inside atomic_write, which would clear an earlier
-            # conflict on the same connection.
+            # The outer WATCH owns this key: a discarded EXEC makes
+            # atomic_write return false, and claim_orphaned_domain refuses the
+            # claim. Tell IdentityGuard not to watch the key itself. Familia
+            # would then retry the discarded EXEC with fresh reads, and a
+            # concurrent write would no longer refuse the claim.
             previous_watch                       = Fiber[:custom_domain_external_watch]
             Fiber[:custom_domain_external_watch] = existing
             begin

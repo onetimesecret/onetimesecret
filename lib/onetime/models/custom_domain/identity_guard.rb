@@ -194,7 +194,9 @@ module Onetime
             pre_check&.call
           end
           # Orphan adoption has already WATCHed this key on the pinned
-          # connection. A second WATCH would clear its conflict signal.
+          # connection and refuses the claim when EXEC is discarded. Watching
+          # it here too would hand the write to Familia's retry, which reads
+          # again and goes ahead.
           external_watch = Fiber[:custom_domain_external_watch].equal?(self)
           keys           = external_watch ? watch_keys : [dbkey, *Array(watch_keys)].uniq
           check          = external_watch ? pre_check : watched_check
