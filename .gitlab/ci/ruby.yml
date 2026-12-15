@@ -160,7 +160,7 @@ ruby-lane-simple:
   extends: .lane
   rules:
     - !reference [.rules, full-suite]
-    - !reference [.rules, ruby-lanes]
+    - !reference [.rules, ruby-simple]
   variables:
     LANE: simple
   script:

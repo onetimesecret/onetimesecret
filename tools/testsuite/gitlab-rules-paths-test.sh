@@ -9,7 +9,9 @@
 # WHAT THIS PROTECTS
 #
 # The `ruby` and `typescript` lists in rules.yml are copies of the filters of
-# the same names in ci.yml's `changes` job, and `auth` is a copy of
+# the same names in ci.yml's `changes` job (`ruby` split in two: its Node
+# entries are the `ruby-node` list, which only the simple lane and the
+# frontend build add), and `auth` is a copy of
 # .github/auth-paths.yml, all rewritten for GitLab: a pattern that ends in
 # `/**` ends in `/**/*`, because GitLab's File.fnmatch matches a trailing
 # `/**` one directory level deep (migration plan §7, S3 results). A path
@@ -251,9 +253,24 @@ for name in ruby typescript; do
   gitlab="$(gitlab_list "$name")"
   assert_at_least "ci.yml ${name} filter extracted" 10 "$(count "$github")" "patterns"
   assert_at_least "rules.yml ${name} list extracted" 10 "$(count "$gitlab")" "patterns"
-  assert_eq "rules.yml ${name} is ci.yml's filter with /** rewritten to /**/*" \
-    "$(printf '%s\n' "$github" | for_gitlab)" "$gitlab"
+  if [ "$name" = ruby ]; then
+    # GitHub's ruby filter is rules.yml's ruby and ruby-node together.
+    assert_eq "rules.yml ruby and ruby-node are ci.yml's ruby filter with /** rewritten to /**/*" \
+      "$(printf '%s\n' "$github" | for_gitlab | LC_ALL=C sort)" \
+      "$(printf '%s\n%s\n' "$gitlab" "$(gitlab_list ruby-node)" | LC_ALL=C sort)"
+  else
+    assert_eq "rules.yml ${name} is ci.yml's filter with /** rewritten to /**/*" \
+      "$(printf '%s\n' "$github" | for_gitlab)" "$gitlab"
+  fi
 done
+
+protects "a JavaScript dependency bump runs the simple lane and the frontend build, and no other Ruby job"
+assert_eq "rules.yml ruby-node is the two Node package files" "package.json
+pnpm-lock.yaml" "$(gitlab_list ruby-node)"
+assert_not_contains "rules.yml ruby has no Node package file" "package.json" "$(gitlab_list ruby)"
+assert_eq "ruby-simple is ruby-lanes plus the ruby-node list" \
+  "$(printf '%s\n%s\n' "$(gitlab_block .rules ruby-lanes)" 'changes: !reference [.changes, ruby-node]')" \
+  "$(gitlab_block .rules ruby-simple)"
 
 protects "rules.yml auth selects what .github/auth-paths.yml selects"
 # The .github/ entries of auth-paths.yml select GitHub's own selection
@@ -407,8 +424,21 @@ done <<< "$(printf '%s\n' "$entries" | awk -F'\t' -v ref="$always_ref" '$2 == re
 
 protects "the jobs with no selection of their own run in every pipeline but the two scheduled ones, and the path-selected ones are kept out of the weekly one"
 first_entry_of() { printf '%s\n' "$first_entries" | awk -F'\t' -v job="$1" '$1 == job { print $2 }'; }
-for job in .lint-python bundler-audit; do
-  assert_eq "${job} uses unscheduled" '!reference [.rules, unscheduled]' "$(first_entry_of "$job")"
+assert_eq ".lint-python uses unscheduled" '!reference [.rules, unscheduled]' "$(first_entry_of .lint-python)"
+# Three static-analysis jobs read one part of the tree. In a merge request
+# they run on their own list or the ci list; in every other unscheduled
+# pipeline they run whatever changed.
+for pair in shell-lint:lint-shell:shell-lint logship:lint-logship:logship bundler-audit:lint-gems:gems; do
+  IFS=: read -r job set list <<< "$pair"
+  assert_eq "${job} uses ${set} and nothing else" "!reference [.rules, ${set}]" \
+    "$(printf '%s\n' "$entries" | awk -F'\t' -v job="$job" '$1 == job { print $2 }')"
+  # gitlab_block strips one quote at each end of an entry, hence the if: line.
+  assert_eq "rule set ${set}: outside merge requests always, in one on its paths" "\
+!reference [.rules, not-weekly]
+!reference [.rules, not-nightly]
+if: '\$CI_PIPELINE_SOURCE != \"merge_request_event\"
+changes: !reference [.changes, ci]
+changes: !reference [.changes, ${list}]" "$(gitlab_block .rules "$set")"
 done
 assert_eq "compose-quick-start starts with not-weekly" '!reference [.rules, not-weekly]' "$(first_entry_of compose-quick-start)"
 # smoke-lane is in the test stage, so not-draft comes first (see below).
@@ -434,6 +464,9 @@ not_nightly_sets="$(while read -r name; do
 done <<< "$sets")"
 assert_eq "the rule sets kept out of the nightly" "\
 config-validate
+lint-gems
+lint-logship
+lint-shell
 resolved-derive-gate
 unscheduled
 validate-register" "$(printf '%s\n' "$not_nightly_sets" | sort)"
@@ -594,7 +627,7 @@ assert_not_contains "no rule set includes not-draft" "$draft_ref" "$rule_sets_te
 assert_not_contains "no rule set includes full-suite" "$full_ref" "$rule_sets_text"
 
 protects "each Ruby job uses the rule set of its GitHub job"
-for pair in rubocop:ruby-lanes ruby-lanes:ruby-lanes ruby-lane-simple:ruby-lanes \
+for pair in rubocop:ruby-lanes ruby-lanes:ruby-lanes ruby-lane-simple:ruby-simple \
   ruby-auth-lanes:auth-lanes ruby-auth-browser:auth-lanes ruby-billing-lanes:nightly-lanes; do
   assert_contains "${pair%%:*} uses ${pair##*:}" \
     "- !reference [.rules, ${pair##*:}]" "$(gitlab_job "$RUBY_JOBS" "${pair%%:*}")"
@@ -604,7 +637,7 @@ protects "the frontend build runs in every pipeline that has a lane job that nee
 # A lane job `needs` frontend-build. When a lane job's rules select it and
 # frontend-build's do not, GitLab refuses to create the pipeline.
 build_job="$(gitlab_job "$FRONTEND_JOBS" frontend-build)"
-for name in ruby-lanes auth-lanes nightly-lanes; do
+for name in ruby-lanes ruby-simple auth-lanes nightly-lanes; do
   assert_contains "frontend-build uses ${name}" "- !reference [.rules, ${name}]" "$build_job"
 done
 lane_template="$(gitlab_job "$RUBY_JOBS" .lane)"

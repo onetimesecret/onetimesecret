@@ -30,6 +30,7 @@ frontend-build:
   cache: []
   rules:
     - !reference [.rules, ruby-lanes]
+    - !reference [.rules, ruby-simple]
     - !reference [.rules, auth-lanes]
     - !reference [.rules, nightly-lanes]
     - !reference [.rules, auth-suites]
