@@ -53,11 +53,14 @@ vi.mock('@/shared/stores/localReceiptStore', () => ({
 }));
 
 const mockApiRecords = ref<ReceiptList[]>([]);
+const mockFetchList = vi.fn().mockResolvedValue(undefined);
+const mockRefreshOnWorkspaceEntry = vi.fn().mockResolvedValue(undefined);
 
 vi.mock('@/shared/stores/receiptListStore', () => ({
   useReceiptListStore: vi.fn(() => ({
     records: mockApiRecords,
-    fetchList: vi.fn(),
+    fetchList: mockFetchList,
+    refreshOnWorkspaceEntry: mockRefreshOnWorkspaceEntry,
     $reset: vi.fn(() => {
       mockApiRecords.value = [];
     }),
@@ -143,6 +146,45 @@ describe('useRecentSecrets', () => {
 
   afterEach(() => {
     vi.clearAllMocks();
+  });
+
+  describe('workspace entry', () => {
+    it('waits for the forced entry read and keeps ordinary fetch independent', async () => {
+      vi.mocked(useAuthStore).mockReturnValue({
+        isFullyAuthenticated: true,
+      } as ReturnType<typeof useAuthStore>);
+      let release!: () => void;
+      mockRefreshOnWorkspaceEntry.mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          release = resolve;
+        })
+      );
+      const { fetch, fetchOnWorkspaceEntry } = useRecentSecrets();
+
+      let entrySettled = false;
+      const entry = fetchOnWorkspaceEntry().then(() => {
+        entrySettled = true;
+      });
+
+      expect(mockRefreshOnWorkspaceEntry).toHaveBeenCalledExactlyOnceWith(true);
+      expect(mockFetchList).not.toHaveBeenCalled();
+
+      await fetch();
+      expect(mockFetchList).toHaveBeenCalledExactlyOnceWith({});
+      expect(entrySettled).toBe(false);
+      release();
+      await entry;
+    });
+
+    it('initializes the local source for guests without a receipt-list request', async () => {
+      const { fetchOnWorkspaceEntry } = useRecentSecrets();
+
+      await fetchOnWorkspaceEntry();
+
+      expect(mockIsInitialized.value).toBe(true);
+      expect(mockRefreshOnWorkspaceEntry).not.toHaveBeenCalled();
+      expect(mockFetchList).not.toHaveBeenCalled();
+    });
   });
 
   describe('transformLocalRecord', () => {
