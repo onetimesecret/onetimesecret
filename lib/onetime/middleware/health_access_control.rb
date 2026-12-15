@@ -77,7 +77,7 @@ module Onetime
       private
 
       # Whether the request was forwarded on behalf of a client this app
-      # cannot identify (OTS-AUTHZ-health-gate-proxy-allow-all).
+      # cannot identify.
       #
       # With trusted_proxy disabled (the shipped default) the client IP is
       # REMOTE_ADDR. Behind a reverse proxy on a private or loopback address

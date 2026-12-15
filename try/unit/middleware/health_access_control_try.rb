@@ -421,10 +421,10 @@ Otto::Privacy::IPPrivacy.private_or_localhost?('not_an_ip')
 #=> 200
 
 ## call - Blocks any forwarded request behind a private proxy when proxy trust is off
-# OTS-AUTHZ-health-gate-proxy-allow-all: with trusted_proxy disabled the
-# resolved client is REMOTE_ADDR, the proxy's own private address, for every
-# request it forwards. The forwarding header shows the real client is someone
-# else, so the request is refused whatever that header claims.
+# With trusted_proxy disabled the resolved client is REMOTE_ADDR, the proxy's
+# own private address, for every request it forwards. The forwarding header
+# shows the real client is someone else, so the request is refused whatever
+# that header claims.
 @env = create_env('/health', '10.0.0.1')
 @env['HTTP_X_FORWARDED_FOR'] = '10.0.0.5'
 @env['otto.client_ip'] = '10.0.0.1'
