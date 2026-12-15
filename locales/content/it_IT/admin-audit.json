@@ -1,11 +1,11 @@
 {
   "web.admin.audit.title": {
-    "text": "Registro di controllo",
-    "source_hash": "47751f88"
+    "text": "Registro di amministrazione",
+    "source_hash": "a7fdb090"
   },
   "web.admin.audit.description": {
-    "text": "Ogni azione di amministrazione che comporta modifiche, dalla più recente — chi ha fatto cosa e a chi, e come è andata.",
-    "source_hash": "2326a1a0"
+    "text": "Controlla le azioni amministrative e i loro risultati.",
+    "source_hash": "79c569b3"
   },
   "web.admin.audit.categories.customer": {
     "text": "Clienti",

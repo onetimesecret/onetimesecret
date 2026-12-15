@@ -46,13 +46,16 @@ module DomainsAPI
         # certificate (non-saml, unset, unreadable).
         #
         # @param config [Onetime::CustomDomain::SsoConfig] SSO config to serialize
+        # @param viewer [Onetime::OrganizationMembership, nil] the caller's
+        #   membership; a domain-scoped one limits the email domain proof to
+        #   its own domains (see #email_domain_proof). nil for a colonel.
         # @return [Hash] Serialized config matching TypeScript schema
-        def serialize_sso_config(config)
+        def serialize_sso_config(config, viewer: nil)
           unreadable = []
           reveal     = ->(name) { reveal_field(config, name, unreadable) }
           sp         = saml_sp_identifiers(config)
           not_after  = config.idp_cert_not_after
-          proof      = email_domain_proof(config)
+          proof      = email_domain_proof(config, viewer: viewer)
 
           {
             domain_id: config.domain_id,
@@ -106,16 +109,25 @@ module DomainsAPI
         # organization cannot be loaded, except that without an organization
         # every allowlist entry is unverified. Never raises.
         #
+        # The proven set names the organization's other custom domains. A
+        # caller whose membership is scoped to one domain is shown only the
+        # domains that membership can access, and the allowlist is judged
+        # against that same subset, so an entry naming a sibling domain reads
+        # as unverified to them and the list cannot be used to test whether a
+        # name is one of the organization's domains.
+        #
         # @param config [Onetime::CustomDomain::SsoConfig]
+        # @param viewer [Onetime::OrganizationMembership, nil]
         # @return [Hash{Symbol => Array<String>}] :verified_email_domains sorted,
         #   :unverified_allowed_domains in allowlist order
-        def email_domain_proof(config)
+        def email_domain_proof(config, viewer: nil)
           allowed      = Array(config.allowed_domains)
           domain       = config.custom_domain
           organization = domain&.primary_organization
           return { verified_email_domains: [], unverified_allowed_domains: allowed } if organization.nil?
 
           proven = organization.proven_email_domains_through(domain)
+          proven = proven.select { |d| viewer.can_access_domain?(d) } if viewer&.domain_scoped?
 
           {
             verified_email_domains: proven.map { |d| d.display_domain.to_s }.reject(&:empty?).sort,

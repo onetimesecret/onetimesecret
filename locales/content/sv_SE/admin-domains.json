@@ -764,8 +764,8 @@
     "source_hash": "3a5ecca1"
   },
   "web.admin.domains.fields.verified": {
-    "text": "Verifierad",
-    "source_hash": "4f783840"
+    "text": "Ägarskap verifierat",
+    "source_hash": "7ba47ed1"
   },
   "web.admin.domains.fields.resolving": {
     "text": "Löser upp",
@@ -876,12 +876,12 @@
     "source_hash": "66dbebb2"
   },
   "web.admin.domains.override.description": {
-    "text": "Ställ in flaggorna Verifierad och Löser upp manuellt för den här domänen. Använd med försiktighet.",
-    "source_hash": "bc3eb719"
+    "text": "Ställ in flaggorna för ägarskapsverifiering och upplösning manuellt och oberoende av varandra. Använd med försiktighet.",
+    "source_hash": "b34401c8"
   },
   "web.admin.domains.override.verified": {
-    "text": "Verifierad",
-    "source_hash": "4f783840"
+    "text": "Ägarskap verifierat",
+    "source_hash": "7ba47ed1"
   },
   "web.admin.domains.override.resolving": {
     "text": "Löser upp",

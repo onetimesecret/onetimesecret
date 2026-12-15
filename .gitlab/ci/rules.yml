@@ -1,5 +1,17 @@
 # .gitlab/ci/rules.yml
 #
+# Hosted runner tags already select amd64. The conditional includes in
+# .gitlab-ci.yml add the architecture tag for each self-managed class.
+.amd64:
+  light: [$RUNNER_LIGHT]
+  medium: [$RUNNER_MEDIUM]
+
+# The heavy jobs that need the faster heavy runners. By default they are
+# heavy jobs like the rest; .gitlab/ci/heavy-long.yml, included only when
+# RUNNER_HEAVY_LONG is set, sends them to that tag instead.
+.heavy:
+  long: [$RUNNER_HEAVY]
+
 # Path lists for rules:changes, shared with !reference
 # (docs/planning/2026-1110-gitlab-ci-migration-plan.md, §4.4).
 #
@@ -383,6 +395,23 @@
   # the nightly pipeline, whatever follows.
   not-nightly:
     - if: '$PIPELINE_SCHEDULE == "nightly"'
+      when: never
+  # A draft merge request's pipeline runs the lint and build stages only. Every
+  # job in the test, e2e and smoke stages whose rules can match a merge
+  # request pipeline lists this entry first. The two self-hosted runners take
+  # about eight jobs at once, and a draft's full pipeline (about 29 jobs) held
+  # ready merge requests behind it for over an hour (Dec 15 2026).
+  #
+  # CI_MERGE_REQUEST_DRAFT is "true" while the merge request is a draft. A
+  # draft cannot join a merge train, so the event type test only guards the
+  # train pipeline, which always runs the full set. Push, tag, schedule, web
+  # and API pipelines have no merge request and are not affected.
+  #
+  # Marking a merge request ready does not start a pipeline. Its latest
+  # pipeline is still the draft's partial one until the next push, or until
+  # someone selects Run pipeline on the merge request's Pipelines tab.
+  not-draft:
+    - if: '$CI_MERGE_REQUEST_DRAFT == "true" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train"'
       when: never
   # A job with no selection of its own: every pipeline but the two scheduled
   # ones. These are the jobs of static-analysis.yml, which has no schedule.

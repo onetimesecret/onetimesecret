@@ -74,5 +74,12 @@ RSpec.describe ColonelAPI::Logic::Colonel::TransferDomain do
   let(:op_class) { Onetime::Operations::Domains::Transfer }
   let(:params) { { 'extid' => 'cd_target', 'to_org' => 'on_target' } }
 
-  it_behaves_like 'a colonel adapter that answers a bare Onetime::Problem with a form error'
+  it_behaves_like 'a colonel adapter that answers a bare Onetime::Problem with a form error' do
+    it 'answers a busy name lock as a conflict' do
+      expect { run_with(Onetime::Operations::Domains::Transfer::Busy.new('Domain change in progress')) }
+        .to raise_error(Onetime::FormError) { |ex|
+          expect([ex.message, ex.field, ex.error_type]).to eq(['Domain change in progress', :extid, :conflict])
+        }
+    end
+  end
 end

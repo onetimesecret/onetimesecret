@@ -4,8 +4,8 @@
     "source_hash": "f9643d5a"
   },
   "web.admin.emailtools.description": {
-    "text": "Xem trước các mẫu email, gửi thử một email và theo dõi khả năng gửi — các công cụ chẩn đoán trước đây cần đến SSH.",
-    "source_hash": "be85c9e9"
+    "text": "Xem trước các mẫu email, kiểm tra việc gửi và điều tra các sự cố gửi email.",
+    "source_hash": "8c88d5ba"
   },
   "web.admin.emailtools.config.title": {
     "text": "Cấu hình trình gửi thư",

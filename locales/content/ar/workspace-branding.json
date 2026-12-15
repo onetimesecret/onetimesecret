@@ -228,8 +228,8 @@
     "source_hash": "5260dda5"
   },
   "web.branding.logo_modal_hint": {
-    "text": "PNG أو JPG أو SVG. الموصى به 128×128 بكسل، حتى 1 ميغابايت.",
-    "source_hash": "75d00802"
+    "text": "PNG أو JPG. الموصى به 128×128 بكسل، حتى 1 ميغابايت.",
+    "source_hash": "0a8f287c"
   },
   "web.branding.logo_modal_save": {
     "text": "حفظ الشعار",
@@ -440,8 +440,8 @@
     "source_hash": "03693698"
   },
   "web.branding.favicon_field_hint": {
-    "text": "ICO أو PNG أو SVG. الرفع يستبدل الأيقونة المجلوبة.",
-    "source_hash": "dfa0bfcb"
+    "text": "ICO أو PNG. الرفع يستبدل الأيقونة المجلوبة.",
+    "source_hash": "08086ced"
   },
   "web.branding.favicon_preview_alt": {
     "text": "أيقونة موقع النطاق",
@@ -452,8 +452,8 @@
     "source_hash": "db7dca40"
   },
   "web.branding.favicon_modal_hint": {
-    "text": "ICO أو PNG أو SVG. حتى 256 كيلوبايت. يستبدل الأيقونة المجلوبة تلقائياً.",
-    "source_hash": "c9eafc83"
+    "text": "ICO أو PNG. حتى 256 كيلوبايت. يستبدل الأيقونة المجلوبة تلقائياً.",
+    "source_hash": "1cfc01a3"
   },
   "web.branding.favicon_modal_save": {
     "text": "حفظ أيقونة الموقع",

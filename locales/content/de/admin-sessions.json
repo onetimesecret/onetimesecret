@@ -4,8 +4,8 @@
     "source_hash": "6fa3cbf4"
   },
   "web.admin.sessions.description": {
-    "text": "Prüfe, durchsuche und widerrufe aktive Sitzungen zur Reaktion auf Vorfälle.",
-    "source_hash": "784a3a44"
+    "text": "Prüfe aktive Sitzungen und widerrufe bei Bedarf den Zugriff.",
+    "source_hash": "08ce4b58"
   },
   "web.admin.sessions.anonymous": {
     "text": "Anonym",

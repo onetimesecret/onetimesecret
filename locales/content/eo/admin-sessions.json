@@ -4,8 +4,8 @@
     "source_hash": "6fa3cbf4"
   },
   "web.admin.sessions.description": {
-    "text": "Inspektu, serĉu kaj revoku aktivajn seancojn por respondo al incidentoj.",
-    "source_hash": "784a3a44"
+    "text": "Kontroli aktivajn seancojn kaj revoki aliron, kiam necesas.",
+    "source_hash": "08ce4b58"
   },
   "web.admin.sessions.anonymous": {
     "text": "Anonima",

@@ -229,7 +229,7 @@ class RegisterCoverage(unittest.TestCase):
         self.assertEqual(_run(broken, "--fail-on-empty").returncode, 1)
 
     def test_register_spec_prohibitions_counted_as_unenforced(self) -> None:
-        """Forward-compatible with the upstream fix. translation-rules v0.1.1
+        """Forward-compatible with the upstream fix. translation-rules v0.1.2
         drops `register_spec` from the emitted model (lib/resolver/model.py
         `_build_register` allowlists fields), so vi's kinship pronouns
         anh/co/chu/bac and ar's dialect markers are invisible to every consumer.

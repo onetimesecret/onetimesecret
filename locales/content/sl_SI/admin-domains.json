@@ -764,8 +764,8 @@
     "source_hash": "3a5ecca1"
   },
   "web.admin.domains.fields.verified": {
-    "text": "Preverjeno",
-    "source_hash": "4f783840"
+    "text": "Lastništvo preverjeno",
+    "source_hash": "7ba47ed1"
   },
   "web.admin.domains.fields.resolving": {
     "text": "Razreševanje",
@@ -876,12 +876,12 @@
     "source_hash": "66dbebb2"
   },
   "web.admin.domains.override.description": {
-    "text": "Ročno nastavite zastavici preverjeno in razreševanje za to domeno. Uporabljajte previdno.",
-    "source_hash": "bc3eb719"
+    "text": "Ročno nastavite zastavici preverjanja lastništva in razreševanja neodvisno eno od druge. Uporabljajte previdno.",
+    "source_hash": "b34401c8"
   },
   "web.admin.domains.override.verified": {
-    "text": "Preverjeno",
-    "source_hash": "4f783840"
+    "text": "Lastništvo preverjeno",
+    "source_hash": "7ba47ed1"
   },
   "web.admin.domains.override.resolving": {
     "text": "Razreševanje",

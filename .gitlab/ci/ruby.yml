@@ -25,7 +25,7 @@
 # shared cache are built against one set of libraries.
 .ruby-job:
   image: ruby:3.4.13-bookworm@sha256:a3d6cdfcefbf681f482be2ad848207f42193745d35695abe3a56327f45bdb515
-  tags: [saas-linux-medium-amd64]
+  tags: [$RUNNER_HEAVY]
   cache:
     # The image name is in the prefix so that gems built against another
     # image's libraries are never restored here. Lane jobs only read the
@@ -81,7 +81,7 @@
 rubocop:
   extends: .ruby-job
   stage: lint
-  tags: [saas-linux-small-amd64]
+  tags: [$RUNNER_LIGHT]
   needs: []
   timeout: 10m
   rules:
@@ -113,6 +113,7 @@ smoke-lane:
   # A cold run (no Bundler cache) is the longest. Tighten once measured.
   timeout: 15m
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, not-weekly]
     - changes: !reference [.changes, ci]
     - changes: !reference [.changes, ruby]
@@ -128,6 +129,7 @@ smoke-lane:
 ruby-lanes:
   extends: .lane
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, ruby-lanes]
   parallel:
     matrix:
@@ -142,6 +144,7 @@ ruby-lanes:
 ruby-lane-simple:
   extends: .lane
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, ruby-lanes]
   variables:
     LANE: simple
@@ -151,9 +154,19 @@ ruby-lane-simple:
 
 # Auth coverage: the database-agnostic full-mode suite a second time, on
 # PostgreSQL, and the three feature-specific boots.
+#
+# full-pg-agnostic is the longest lane: about 15 minutes on the faster heavy
+# runners and 17 to 19 on the slower ones, where one run on 2026-12-15 hit
+# the lane limit of 20 minutes with 98% of its examples done. Hence 25
+# minutes here, and a runner class of its own (.heavy long, see
+# RUNNER_HEAVY_LONG in .gitlab-ci.yml) that can keep it off the slower
+# runners.
 ruby-auth-lanes:
   extends: .lane
+  tags: !reference [.heavy, long]
+  timeout: 25m
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, auth-lanes]
   parallel:
     matrix:
@@ -166,6 +179,7 @@ ruby-auth-lanes:
 ruby-auth-browser:
   extends: .lane
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, auth-lanes]
   variables:
     LANE: browser
@@ -202,7 +216,7 @@ ruby-billing-lanes:
 host-proxy-wire:
   extends: .ruby-job
   stage: lint
-  tags: [saas-linux-small-amd64]
+  tags: [$RUNNER_LIGHT_DOCKER]
   needs: []
   # GitHub's limit is 5 minutes; this job also installs its toolchain and
   # starts a daemon.
@@ -241,6 +255,7 @@ ruby-migration-lanes:
   # also installs its toolchain and starts a daemon.
   timeout: 15m
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, migrations]
   variables:
     LANE_PREPARE_STEPS: checkout etc bundle
@@ -271,6 +286,7 @@ ruby-migration-concurrent-boot:
   # GitHub's limit is 5 minutes.
   timeout: 10m
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, migrations]
   variables:
     DOCKER_HOST: unix:///var/run/docker.sock

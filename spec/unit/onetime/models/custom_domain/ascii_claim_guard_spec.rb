@@ -23,6 +23,7 @@
 require 'spec_helper'
 require 'delegate'
 require 'securerandom'
+require 'onetime/operations/domains/teardown'
 require 'onetime/operations/domains/transfer'
 require 'onetime/operations/verify_domain'
 
@@ -221,6 +222,291 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
       expect(reload(rec).display_domain).to eq(unicode_name)
     end
 
+    # A copy loaded before the record was removed (the refresh job loads a
+    # page, then checks one domain at a time; the verify endpoint loads the
+    # record before its DNS calls) is not stored again once the removal has
+    # finished: not as a new record, and without the index entries the
+    # removal released. The WATCH alone does not cover this: the guard's
+    # first read already finds no key.
+    context 'when the record was removed after this copy was loaded' do
+      def stored_state(copy)
+        [copy.exists?, index.get(ascii_name), described_class.display_domain_index.get(unicode_name),
+         described_class.instances.member?(copy.identifier), org.domains.members.include?(copy.identifier)]
+      end
+
+      it 'refuses save of a copy loaded before Domains::Teardown removed the record, and stores nothing', :aggregate_failures do
+        rec         = create
+        copy        = reload(rec)
+        copy.status = 'stale'
+        # The removal the domains API and the CLI run (RemoveDomain,
+        # Domains::Remove): provider vhost, sender identity, then destroy!.
+        Onetime::Operations::Domains::Teardown.new(domain: reload(rec)).call
+
+        expect { copy.save }.to raise_error(Onetime::RecordNotFound, 'The custom domain no longer exists')
+        expect(stored_state(copy)).to eq([false, nil, nil, false, false])
+      end
+
+      def removed_copy
+        rec  = create
+        copy = reload(rec)
+        rec.destroy!
+        copy
+      end
+
+      {
+        'save' => ->(rec) { rec.save },
+        'commit_fields' => ->(rec) { rec.commit_fields },
+        'save_if_not_exists!' => ->(rec) { rec.save_if_not_exists! },
+      }.each do |writer, write|
+        it "refuses #{writer} of a copy from a finder, and stores nothing and takes no entry", :aggregate_failures do
+          copy        = removed_copy
+          copy.status = 'stale'
+
+          expect { write.call(copy) }.to raise_error(Onetime::RecordNotFound, 'The custom domain no longer exists')
+          expect(stored_state(copy)).to eq([false, nil, nil, false, false])
+        end
+      end
+
+      it 'refuses save of a copy from load_multi (the refresh job loader)', :aggregate_failures do
+        rec  = create
+        copy = described_class.load_multi([rec.identifier]).first
+        rec.destroy!
+
+        expect { copy.save }.to raise_error(Onetime::RecordNotFound, 'The custom domain no longer exists')
+        expect(stored_state(copy)).to eq([false, nil, nil, false, false])
+      end
+
+      it 'refuses save of the object create! returned', :aggregate_failures do
+        rec = create
+        reload(rec).destroy!
+
+        expect { rec.save }.to raise_error(Onetime::RecordNotFound, 'The custom domain no longer exists')
+        expect(stored_state(rec)).to eq([false, nil, nil, false, false])
+      end
+
+      it 'refuses save of a record this object stored itself without create!', :aggregate_failures do
+        rec = build
+        rec.save
+        reload(rec).destroy!
+
+        expect { rec.save }.to raise_error(Onetime::RecordNotFound, 'The custom domain no longer exists')
+        expect([rec.exists?, index.get(ascii_name)]).to eq([false, nil])
+      end
+
+      it 'refuses save of a refreshed copy', :aggregate_failures do
+        rec  = create
+        copy = described_class.new(objid: rec.identifier).refresh
+        rec.destroy!
+
+        expect { copy.save }.to raise_error(Onetime::RecordNotFound, 'The custom domain no longer exists')
+        expect(stored_state(copy)).to eq([false, nil, nil, false, false])
+      end
+
+      it 'still saves a copy whose record is stored' do
+        rec         = create
+        copy        = reload(rec)
+        copy.status = 'reviewed'
+
+        expect([copy.save, reload(rec).status]).to eq([true, 'reviewed'])
+      end
+
+      # A partial write stores a hash of just the written fields and lists
+      # the record in instances again (FetchDomainFavicon, SetValidationStrategy
+      # and VerifyDomain write this way).
+      {
+        'save_fields' => ->(rec) { rec.tap { |copy| copy.status = 'stale' }.save_fields(:status) },
+        'multi_field_update' => ->(rec) { rec.multi_field_update(status: 'stale') },
+        'multi_field_fast_write' => ->(rec) { rec.multi_field_fast_write(status: 'stale') },
+        'a fast writer' => ->(rec) { rec.status!('stale') },
+      }.each do |writer, write|
+        it "refuses #{writer} on a copy of a removed record, and stores nothing", :aggregate_failures do
+          copy = removed_copy
+
+          expect { write.call(copy) }.to raise_error(Onetime::RecordNotFound, 'The custom domain no longer exists')
+          expect(stored_state(copy)).to eq([false, nil, nil, false, false])
+        end
+      end
+
+      # The colonel verification override writes with atomic_write and
+      # answers 404 through this RecordNotFound.
+      it 'refuses atomic_write on a copy of a removed record, and stores nothing', :aggregate_failures do
+        copy = removed_copy
+
+        expect { copy.atomic_write { copy.status = 'stale' } }
+          .to raise_error(Onetime::RecordNotFound, 'The custom domain no longer exists')
+        expect(stored_state(copy)).to eq([false, nil, nil, false, false])
+      end
+
+      # A Redis::Future is a BasicObject: it has no nil?, so the check for
+      # it comes first.
+      it 'treats a fast writer given a Redis::Future as a read' do
+        future = Redis::Future.new([:hget, 'key', 'status'], nil, false)
+
+        expect(removed_copy.send(:fast_writer_read?, [future])).to be(true)
+      end
+
+      # load_multi_by_keys reaches instantiate_from_hash, a Familia method
+      # marked @api private. If a Familia release stops building instances
+      # there, this example fails instead of the guard failing open.
+      it 'refuses save of a copy from load_multi_by_keys', :aggregate_failures do
+        rec  = create
+        copy = described_class.load_multi_by_keys([rec.dbkey]).first
+        rec.destroy!
+
+        expect { copy.save }.to raise_error(Onetime::RecordNotFound, 'The custom domain no longer exists')
+        expect(stored_state(copy)).to eq([false, nil, nil, false, false])
+      end
+
+      # Familia's refresh! does not raise for a missing key (its EXISTS check
+      # reads an Integer, which is always truthy) and reads no fields. A new
+      # object refreshed that way is still a new record.
+      it 'leaves a new object unmarked when refresh! finds no key' do
+        fresh = build
+        fresh.refresh!
+
+        expect([fresh.save, fresh.exists?]).to eq([true, true])
+      end
+
+      def transfer(copy, to_org)
+        Onetime::Operations::Domains::Transfer.new(domain: copy, to_org: to_org, actor: 'spec', dry_run: false).call
+      end
+
+      # Organization#remove_domain refuses first (the record no longer
+      # loads), before the transfer's save.
+      it 'refuses Domains::Transfer of a copy of a removed record, and moves nothing', :aggregate_failures do
+        other = Onetime::Organization.new(display_name: "Guard transfer #{suffix}").tap(&:save)
+        copy  = removed_copy
+
+        expect { transfer(copy, other) }.to raise_error(Onetime::Problem, /Custom domain not found/)
+        expect([*stored_state(copy), other.domains.members]).to eq([false, nil, nil, false, false, []])
+      ensure
+        other&.destroy!
+      end
+
+      # The fields of CustomDomain are all defined before IdentityGuard is
+      # prepended. A field added after it would get an unguarded fast writer.
+      it 'wraps the fast writer of every field' do
+        names = described_class.field_types.values.filter_map(&:fast_method_name)
+
+        expect(names.map { |name| described_class.instance_method(name).owner }.uniq)
+          .to eq([described_class::IdentityGuard])
+      end
+
+      it 'still writes fields of a copy whose record is stored' do
+        rec  = create
+        copy = reload(rec)
+        copy.multi_field_update(status: 'reviewed')
+
+        expect(reload(rec).status).to eq('reviewed')
+      end
+    end
+
+    # A copy loaded before an operator moved the record to another
+    # organization (Domains::Transfer, run by the colonel endpoint and the
+    # CLI) writes nothing: a full write would put the old organization back,
+    # and a partial write would change the record on behalf of an
+    # organization that no longer owns it. Domains::Transfer itself still
+    # moves the record, from the copy it loaded.
+    context 'when the record moved to another organization after this copy was loaded' do
+      let(:other_org) { Onetime::Organization.new(display_name: "Guard moved #{suffix}").tap(&:save) }
+      let(:moved) { [other_org.objid, other_org.objid, true, false, nil] }
+
+      # The transfer listed the record under other_org, which refuses
+      # removal while it lists a domain, so the records go first.
+      after do
+        records.each { |rec| reload(rec)&.destroy! }
+        other_org.destroy! if other_org.exists?
+      rescue StandardError => ex
+        warn "[ascii_claim_guard_spec cleanup] #{ex.class}: #{ex.message}"
+      end
+
+      def transfer(copy)
+        Onetime::Operations::Domains::Transfer.new(domain: copy, to_org: other_org, actor: 'spec', dry_run: false).call
+      end
+
+      def moved_copy
+        rec  = create
+        copy = reload(rec)
+        transfer(reload(rec))
+        copy
+      end
+
+      # Stored org_id, owners entry, both listings, and the field the
+      # examples write.
+      def stored_owner(copy)
+        id     = copy.identifier
+        stored = reload(copy)
+        [stored.org_id, described_class.owners.get(id), other_org.domains.members.include?(id),
+         org.domains.members.include?(id), stored.status]
+      end
+
+      {
+        'save' => ->(rec) { rec.save },
+        'commit_fields' => ->(rec) { rec.commit_fields },
+      }.each do |writer, write|
+        it "refuses #{writer} of the copy, and leaves the record with the organization it moved to", :aggregate_failures do
+          copy        = moved_copy
+          copy.status = 'stale'
+
+          expect { write.call(copy) }.to raise_error(Onetime::RecordNotFound, 'The custom domain no longer exists')
+          expect(stored_owner(copy)).to eq(moved)
+        end
+      end
+
+      {
+        'save_fields' => ->(rec) { rec.tap { |copy| copy.status = 'stale' }.save_fields(:status) },
+        'multi_field_update' => ->(rec) { rec.multi_field_update(status: 'stale') },
+        'multi_field_fast_write' => ->(rec) { rec.multi_field_fast_write(status: 'stale') },
+        'a fast writer' => ->(rec) { rec.status!('stale') },
+      }.each do |writer, write|
+        it "refuses #{writer} on the copy, and writes nothing", :aggregate_failures do
+          copy = moved_copy
+
+          expect { write.call(copy) }.to raise_error(Onetime::RecordNotFound, 'The custom domain no longer exists')
+          expect(stored_owner(copy)).to eq(moved)
+        end
+      end
+
+      it 'refuses atomic_write on the copy, and writes nothing', :aggregate_failures do
+        copy = moved_copy
+
+        expect { copy.atomic_write { copy.status = 'stale' } }
+          .to raise_error(Onetime::RecordNotFound, 'The custom domain no longer exists')
+        expect(stored_owner(copy)).to eq(moved)
+      end
+
+      it 'lets Domains::Transfer move the copy it loaded, and that copy save again afterwards', :aggregate_failures do
+        rec  = create
+        copy = reload(rec)
+
+        expect(transfer(copy).status).to eq(:transferred)
+        copy.status = 'after the move'
+        expect(copy.save).to be(true)
+        expect(stored_owner(copy)).to eq([other_org.objid, other_org.objid, true, false, 'after the move'])
+      end
+
+      # When the new organization's listing cannot be written, Transfer saves
+      # the same copy again with the old org_id. The copy wrote the new
+      # org_id itself, so that save goes through.
+      it 'lets Domains::Transfer roll back with the copy it moved' do
+        rec  = create
+        copy = reload(rec)
+        allow(other_org).to receive(:add_domain).and_raise(Redis::CannotConnectError, 'listing write failed')
+
+        expect { transfer(copy) }.to raise_error(RuntimeError, /Failed to add domain to organization collection/)
+        expect([reload(rec).org_id, described_class.owners.get(rec.identifier)]).to eq([org.objid, org.objid])
+      end
+
+      it 'saves a copy refreshed after the move, and keeps the move' do
+        copy        = moved_copy
+        copy.refresh!
+        copy.status = 'refreshed'
+
+        expect([copy.save, stored_owner(copy)])
+          .to eq([true, [other_org.objid, other_org.objid, true, false, 'refreshed']])
+      end
+    end
+
     # Records written before field values were JSON-encoded hold plain
     # strings. A plain string that reads as a JSON number loads as a number
     # ("1e100" as 1.0e+100, "1.50" as 1.5), and the record must still save.
@@ -259,15 +545,83 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         -> { reads }
       end
 
+      def between_partial_check_and_write(rec, &between)
+        attempts = 0
+        allow(rec).to receive(:transaction).and_wrap_original do |write, *args, &block|
+          between.call if (attempts += 1) == 1
+          write.call(*args, &block)
+        end
+        -> { attempts }
+      end
+
       it 'refuses the save when the record is destroyed in between, and does not store it again' do
         rec   = create
         reads = between_read_and_write(rec) { other.del(rec.dbkey) }
 
-        expect { rec.save }.to raise_error(Onetime::Problem, 'The custom domain no longer exists')
+        expect { rec.save }.to raise_error(Onetime::RecordNotFound, 'The custom domain no longer exists')
         expect([rec.exists?, reads.call]).to eq([false, 2])
       ensure
         # The raw DEL left the organization's listing behind; destroy! would
         # have removed it.
+        rec&.remove_from_organization_domains(org)
+      end
+
+      {
+        'save_fields' => ->(rec) { rec.tap { |copy| copy.status = 'stale' }.save_fields(:status) },
+        'multi_field_update' => ->(rec) { rec.multi_field_update(status: 'stale') },
+        'multi_field_fast_write' => ->(rec) { rec.multi_field_fast_write(status: 'stale') },
+        'a fast writer' => ->(rec) { rec.status!('stale') },
+      }.each do |writer, write|
+        it "refuses #{writer} when the record is removed between the check and write" do
+          rec   = create
+          attempts = between_partial_check_and_write(rec) { other.del(rec.dbkey) }
+
+          expect { write.call(rec) }.to raise_error(Onetime::RecordNotFound)
+          expect([other.exists(rec.dbkey), attempts.call]).to eq([0, 1])
+        ensure
+          rec&.remove_from_organization_domains(org)
+        end
+      end
+
+      it 'refuses a partial write when the record moves between the check and write' do
+        rec   = create
+        attempts = between_partial_check_and_write(rec) do
+          other.hset(rec.dbkey, 'org_id', rec.serialize_value('another-org'))
+        end
+
+        expect { rec.multi_field_update(status: 'stale') }.to raise_error(Onetime::RecordNotFound)
+        expect([reload(rec).org_id, reload(rec).status, attempts.call]).to eq(['another-org', nil, 1])
+      end
+
+      it 'refuses atomic_write when the record is removed after the initial check' do
+        rec   = create
+        reads = 0
+        allow(rec).to receive(:stored_identity).and_wrap_original do |read|
+          stored = read.call
+          other.del(rec.dbkey) if (reads += 1) == 1
+          stored
+        end
+
+        expect { rec.atomic_write { rec.status = 'stale' } }.to raise_error(Onetime::RecordNotFound)
+        expect([other.exists(rec.dbkey), reads]).to eq([0, 2])
+      ensure
+        rec&.remove_from_organization_domains(org)
+      end
+
+      # The removal comes after the check under WATCH and before EXEC: EXEC
+      # is discarded, and the retry reads the record again and refuses it.
+      it 'refuses atomic_write when the record is removed after the watched check' do
+        rec   = create
+        reads = 0
+        allow(rec).to receive(:stored_identity).and_wrap_original do |read|
+          stored = read.call
+          other.del(rec.dbkey) if (reads += 1) == 2
+          stored
+        end
+
+        expect { rec.atomic_write { rec.status = 'stale' } }.to raise_error(Onetime::RecordNotFound)
+        expect([other.exists(rec.dbkey), reads]).to eq([0, 3])
+      ensure
         rec&.remove_from_organization_domains(org)
       end
 
@@ -438,11 +792,14 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
       end
 
       it 'migrates a v1 owner to an organization and adds no entry' do
-        rec           = without_ascii_entry(create)
+        rec          = without_ascii_entry(create)
         Familia.dbclient.hdel(rec.dbkey, 'org_id')
-        rec.v1_custid = "owner-#{suffix}@example.com"
-        rec.save_fields(:v1_custid)
-        legacy        = reload(rec)
+        # A copy read after the org_id was removed: rec still names the
+        # organization, and the guard refuses its writes.
+        v1           = reload(rec)
+        v1.v1_custid = "owner-#{suffix}@example.com"
+        v1.save_fields(:v1_custid)
+        legacy       = reload(rec)
 
         expect(legacy.migrate_to_org!({ "owner-#{suffix}@example.com" => org.objid })).to be(true)
         expect([reload(rec).org_id, index.get(ascii_name)]).to eq([org.objid, nil])
@@ -452,6 +809,7 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
 
   describe 'partial writes' do
     let(:message) { /can only be written by create! or a full save/ }
+    let(:guard_refusal) { /cannot be partially written inside a transaction or pipeline/ }
 
     it 'refuses save_fields that names an identity field' do
       rec                = create
@@ -475,13 +833,24 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
       expect(reload(rec).sld).to eq(rec.sld)
     end
 
-    %i[display_domain base_domain subdomain trd tld sld].each do |name|
+    %i[display_domain base_domain subdomain trd tld sld org_id].each do |name|
       it "refuses the #{name}! fast writer given a value" do
         rec = create
 
         expect { rec.public_send(:"#{name}!", 'other') }.to raise_error(Onetime::Problem, message)
         expect(reload(rec).public_send(name)).to eq(rec.public_send(name))
       end
+    end
+
+    # org_id moves with a full write (Domains::Transfer), which also updates
+    # the listings and the owners index.
+    it 'refuses save_fields that names org_id' do
+      rec         = create
+      copy        = reload(rec)
+      copy.org_id = "other-#{suffix}"
+
+      expect { copy.save_fields(:org_id) }.to raise_error(Onetime::Problem, message)
+      expect(reload(rec).org_id).to eq(org.objid)
     end
 
     it 'still reads through a fast writer given no value' do
@@ -499,6 +868,89 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
       rec.status!('two')
 
       expect(reload(rec).then { |r| [r.status, r.vhost, r.favicon_fetch_status] }).to eq(['two', '{}', 'PENDING'])
+    end
+
+    it 'returns success on both insert and overwrite without extending the deadline', :aggregate_failures do
+      rec = reload(create)
+      rec.dbclient.expire(rec.dbkey, 300)
+      deadline = rec.dbclient.call('PEXPIRETIME', rec.dbkey)
+
+      expect(deadline).to be_positive
+      expect(rec.status!('one')).to be(true)
+      expect(rec.status!('two')).to be(true)
+      expect(rec.status!).to eq(rec.serialize_value('two'))
+      expect(reload(rec).status).to eq('two')
+      expect(rec.dbclient.call('PEXPIRETIME', rec.dbkey)).to eq(deadline)
+    end
+
+    it 'returns success when withdrawing verification and keeps raw reads intact', :aggregate_failures do
+      rec = reload(create)
+
+      expect(rec.verified!('yes')).to be(true)
+      expect(rec.ownership_verified!).to eq('true')
+      expect(rec.ownership_verified!(false)).to be(true)
+      expect(rec.verified!(nil)).to eq('false')
+      expect(reload(rec).ownership_verified).to be(false)
+    end
+
+    # Catch the refusal inside the batch so it still executes. An exception
+    # escaping the block would discard even a mistakenly queued command.
+    %i[transaction pipelined].each do |mode|
+      {
+        'save_fields' => ->(rec) { rec.save_fields(:status) },
+        'multi_field_update' => ->(rec) { rec.multi_field_update(status: 'queued') },
+        'multi_field_fast_write' => ->(rec) { rec.multi_field_fast_write(status: 'queued') },
+        'status!' => ->(rec) { rec.status!('queued') },
+        'ownership_verified!' => ->(rec) { rec.ownership_verified!(true) },
+      }.each do |writer, write|
+        it "refuses #{writer} before queuing a write in #{mode}" do
+          rec        = reload(create)
+          rec.status = 'queued'
+          before     = rec.dbclient.hgetall(rec.dbkey)
+
+          described_class.public_send(mode) do
+            expect { write.call(rec) }.to raise_error(Familia::OperationModeError, guard_refusal)
+          end
+          expect(rec.dbclient.hgetall(rec.dbkey)).to eq(before)
+        end
+      end
+    end
+
+    it 'allows a fast write only on the instance running atomic_write' do
+      rec   = reload(create)
+      other = reload(rec)
+
+      committed = rec.atomic_write do
+        rec.ownership_verified!(true)
+        expect { other.status!('queued') }.to raise_error(Familia::OperationModeError, guard_refusal)
+      end
+
+      expect(committed).to be(true)
+      expect(reload(rec).then { |r| [r.ownership_verified, r.status] }).to eq([true, nil])
+    end
+
+    %i[multi_field_update multi_field_fast_write].each do |writer|
+      it "preserves updates and deletions through #{writer} in the same instance's atomic_write" do
+        rec = reload(create)
+        rec.status!('old')
+        rec.vhost!('previous')
+
+        committed = rec.atomic_write do
+          rec.public_send(writer, status: 'new', vhost: nil, update_expiration: false)
+        end
+
+        expect(committed).to be(true)
+        expect(reload(rec).then { |r| [r.status, r.vhost] }).to eq(['new', nil])
+      end
+    end
+
+    it 'rejects an identifier change before a nested fast write can alter its lookup' do
+      rec = reload(create)
+      extid = rec.extid
+
+      expect { rec.atomic_write { rec.multi_field_fast_write(extid: 'replacement') } }
+        .to raise_error(ArgumentError, /identifier/)
+      expect(described_class.find_by_extid(extid).identifier).to eq(rec.identifier)
     end
   end
 
@@ -527,6 +979,17 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
 
       expect { rec.atomic_write { rec.status = 'atomic' } }.to raise_error(Onetime::Problem, /not atomic_write/)
       expect([rec.exists?, index.get(ascii_name)]).to eq([false, nil])
+    end
+  end
+
+  # VerifyDomain creates and deletes a name's virtual host under this lock,
+  # so every spelling of one DNS name must share it.
+  describe '.vhost_lock' do
+    it 'uses one key for the Unicode, decomposed, upper-case and A-label spellings' do
+      spellings = [unicode_name, unicode_name.unicode_normalize(:nfd), unicode_name.upcase, ascii_name]
+
+      expect(spellings.map { |name| described_class.vhost_lock(name).dbkey }.uniq)
+        .to eq([described_class.vhost_lock(ascii_name).dbkey])
     end
   end
 end

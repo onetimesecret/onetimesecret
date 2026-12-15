@@ -1,11 +1,11 @@
 {
   "web.admin.audit.title": {
-    "text": "監査ログ",
-    "source_hash": "47751f88"
+    "text": "管理ログ",
+    "source_hash": "a7fdb090"
   },
   "web.admin.audit.description": {
-    "text": "変更を伴うすべての管理操作を新しい順に表示します — 誰が誰に対して何を行い、結果はどうだったか。",
-    "source_hash": "2326a1a0"
+    "text": "管理操作とその結果を確認します。",
+    "source_hash": "79c569b3"
   },
   "web.admin.audit.categories.customer": {
     "text": "顧客",

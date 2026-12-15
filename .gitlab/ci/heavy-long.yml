@@ -1,0 +1,5 @@
+# Included from .gitlab-ci.yml only when RUNNER_HEAVY_LONG is set: the jobs
+# that take `tags: !reference [.heavy, long]` then need that tag instead of
+# the heavy class tag. See the RUNNER_HEAVY_LONG note in .gitlab-ci.yml.
+.heavy:
+  long: [$RUNNER_HEAVY_LONG]

@@ -28,8 +28,8 @@
     "source_hash": "6176eec2"
   },
   "web.admin.elevation.prompt.description": {
-    "text": "He mahi whakangaro tēnei. Whakaurua anō tō kupuhipa hei wete i ngā mahi whakangaro mō te {minutes} meneti e whai ake nei.",
-    "source_hash": "2e85bbdd"
+    "text": "Whakaurua anō tō kupuhipa hei wete i ngā mahi whakangaro mō te {minutes} meneti e whai ake nei.",
+    "source_hash": "f20a45eb"
   },
   "web.admin.elevation.prompt.confirm": {
     "text": "Wetekia",

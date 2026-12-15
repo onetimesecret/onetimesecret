@@ -4,8 +4,8 @@
     "source_hash": "f9643d5a"
   },
   "web.admin.emailtools.description": {
-    "text": "Visualizza l'anteprima dei modelli email, invia un test di consegna e monitora la recapitabilità — le diagnostiche che in precedenza richiedevano SSH.",
-    "source_hash": "be85c9e9"
+    "text": "Visualizza l'anteprima dei modelli email, testa la consegna e indaga sui problemi di consegna.",
+    "source_hash": "8c88d5ba"
   },
   "web.admin.emailtools.config.title": {
     "text": "Configurazione del mailer",

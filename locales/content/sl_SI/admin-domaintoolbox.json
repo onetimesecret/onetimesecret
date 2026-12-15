@@ -4,8 +4,8 @@
     "source_hash": "5a9333db"
   },
   "web.admin.domaintoolbox.description": {
-    "text": "Diagnosticirajte in popravite razmerja lastnih domen: preglejte osirotele, preizkusite DNS/SSL, popravite lastništvo in prenesite med organizacijami.",
-    "source_hash": "778537aa"
+    "text": "Odpravljajte težave pri nastavitvi domen in rešujte težave z lastništvom.",
+    "source_hash": "70d61afb"
   },
   "web.admin.domaintoolbox.retry": {
     "text": "Poskusi znova",

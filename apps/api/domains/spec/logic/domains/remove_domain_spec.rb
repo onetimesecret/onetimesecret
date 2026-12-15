@@ -134,7 +134,7 @@ RSpec.describe DomainsAPI::Logic::Domains::RemoveDomain do
 
       expect { logic.send(:process) }.to raise_error(OT::FormError) { |ex|
         expect(ex.error_type).to eq(:conflict)
-        expect(ex.message).to eq("Another change to this domain's sender configuration is in progress. Please try again.")
+        expect(ex.message).to eq('Another change to this domain is in progress. Please try again.')
       }
       expect(session['domain_context']).to eq('example.com')
       expect(custom_domain).not_to have_received(:destroy!)

@@ -288,8 +288,8 @@
     "source_hash": "2730183d"
   },
   "web.colonel.organizations.description": {
-    "text": "مراقبة صحة مزامنة فوترة المؤسسات",
-    "source_hash": "d8f4398b"
+    "text": "إدارة المؤسسات وعضوياتها واشتراكاتها.",
+    "source_hash": "96047d0a"
   },
   "web.colonel.organizations.pageTitle": {
     "text": "مراقب صحة الفوترة",
@@ -536,8 +536,8 @@
     "source_hash": "6170ab94"
   },
   "web.colonel.customDomains.description": {
-    "text": "إدارة النطاقات المخصصة والعلامة التجارية",
-    "source_hash": "808ee2cb"
+    "text": "إدارة النطاقات المخصصة ومراجعة إعداداتها",
+    "source_hash": "2191ae61"
   },
   "web.colonel.titles.index": {
     "text": "الإدارة",

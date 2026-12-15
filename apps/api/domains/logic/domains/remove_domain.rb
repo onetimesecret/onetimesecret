@@ -94,7 +94,7 @@ module DomainsAPI::Logic
         app_logger.public_send(level, '[RemoveDomain] Domain removed', **removal_log)
         success_data
       rescue Onetime::Operations::Domains::Teardown::Busy
-        raise_form_error("Another change to this domain's sender configuration is in progress. Please try again.", field: :extid, error_type: :conflict)
+        raise_form_error('Another change to this domain is in progress. Please try again.', field: :extid, error_type: :conflict)
       rescue Onetime::Operations::SenderIdentityLease::Lost => ex
         raise_form_error(ex.message, field: :extid, error_type: :conflict)
       end

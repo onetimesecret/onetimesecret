@@ -764,8 +764,8 @@
     "source_hash": "3a5ecca1"
   },
   "web.admin.domains.fields.verified": {
-    "text": "Επαληθευμένο",
-    "source_hash": "4f783840"
+    "text": "Η ιδιοκτησία επαληθεύτηκε",
+    "source_hash": "7ba47ed1"
   },
   "web.admin.domains.fields.resolving": {
     "text": "Επίλυση",
@@ -876,12 +876,12 @@
     "source_hash": "66dbebb2"
   },
   "web.admin.domains.override.description": {
-    "text": "Ορίστε χειροκίνητα τις σημαίες επαλήθευσης και επίλυσης για αυτόν τον τομέα. Χρησιμοποιήστε με προσοχή.",
-    "source_hash": "bc3eb719"
+    "text": "Ορίστε χειροκίνητα και ανεξάρτητα τις σημαίες επαλήθευσης ιδιοκτησίας και επίλυσης. Χρησιμοποιήστε με προσοχή.",
+    "source_hash": "b34401c8"
   },
   "web.admin.domains.override.verified": {
-    "text": "Επαληθευμένο",
-    "source_hash": "4f783840"
+    "text": "Η ιδιοκτησία επαληθεύτηκε",
+    "source_hash": "7ba47ed1"
   },
   "web.admin.domains.override.resolving": {
     "text": "Επίλυση",
