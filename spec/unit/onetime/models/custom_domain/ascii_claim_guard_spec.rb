@@ -608,6 +608,23 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         rec&.remove_from_organization_domains(org)
       end
 
+      # The removal comes after the check under WATCH and before EXEC: EXEC
+      # is discarded, and the retry reads the record again and refuses it.
+      it 'refuses atomic_write when the record is removed after the watched check' do
+        rec   = create
+        reads = 0
+        allow(rec).to receive(:stored_identity).and_wrap_original do |read|
+          stored = read.call
+          other.del(rec.dbkey) if (reads += 1) == 2
+          stored
+        end
+
+        expect { rec.atomic_write { rec.status = 'stale' } }.to raise_error(Onetime::RecordNotFound)
+        expect([other.exists(rec.dbkey), reads]).to eq([0, 3])
+      ensure
+        rec&.remove_from_organization_domains(org)
+      end
+
       it 'claims a new record on save_if_not_exists! with the pool installed', :aggregate_failures do
         rec = build
 
@@ -792,6 +809,7 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
 
   describe 'partial writes' do
     let(:message) { /can only be written by create! or a full save/ }
+    let(:guard_refusal) { /cannot be partially written inside a transaction or pipeline/ }
 
     it 'refuses save_fields that names an identity field' do
       rec                = create
@@ -851,6 +869,24 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
 
       expect(reload(rec).then { |r| [r.status, r.vhost, r.favicon_fetch_status] }).to eq(['two', '{}', 'PENDING'])
     end
+
+    # Queued into the caller's MULTI or pipeline, the guard's reads would
+    # return futures, so the write is refused before anything is queued.
+    it 'refuses a partial write of a stored record inside a transaction' do
+      rec = create
+
+      expect { described_class.transaction { rec.multi_field_update(status: 'queued') } }
+        .to raise_error(Familia::OperationModeError, guard_refusal)
+      expect(reload(rec).status).to be_nil
+    end
+
+    it 'refuses a fast writer of a stored record inside a pipeline' do
+      rec = create
+
+      expect { described_class.pipelined { rec.status!('queued') } }
+        .to raise_error(Familia::OperationModeError, guard_refusal)
+      expect(reload(rec).status).to be_nil
+    end
   end
 
   describe 'atomic_write' do
@@ -878,6 +914,17 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
 
       expect { rec.atomic_write { rec.status = 'atomic' } }.to raise_error(Onetime::Problem, /not atomic_write/)
       expect([rec.exists?, index.get(ascii_name)]).to eq([false, nil])
+    end
+  end
+
+  # VerifyDomain creates and deletes a name's virtual host under this lock,
+  # so every spelling of one DNS name must share it.
+  describe '.vhost_lock' do
+    it 'uses one key for the Unicode, decomposed, upper-case and A-label spellings' do
+      spellings = [unicode_name, unicode_name.unicode_normalize(:nfd), unicode_name.upcase, ascii_name]
+
+      expect(spellings.map { |name| described_class.vhost_lock(name).dbkey }.uniq)
+        .to eq([described_class.vhost_lock(ascii_name).dbkey])
     end
   end
 end
