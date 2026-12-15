@@ -132,6 +132,7 @@ module Onetime
           data          = nil
           mailer_config = nil
           domain_id     = nil
+          claim_held    = false
           with_trace_context(envelope) do
             data = decode_message(msg, envelope)
             return reject! unless data # not a JSON object or unknown schema (logged): send to DLQ
@@ -142,11 +143,12 @@ module Onetime
               return ack!
             end
 
-            # Atomic idempotency claim: only one worker can claim a message
-            unless claim_for_processing(envelope.message_id)
+            # A redelivery takes over the lease left by an unsettled delivery.
+            unless claim_processing_lease(envelope.message_id, redelivered: envelope.redelivered?)
               log_info "Skipping duplicate message: #{envelope.message_id}"
               return ack!
             end
+            claim_held = true
 
             domain_id    = data[:domain_id]
             bypass_cache = data[:bypass_cache] || false  # Backward compat for in-flight messages
@@ -156,6 +158,7 @@ module Onetime
             mailer_config = Onetime::CustomDomain::MailerConfig.find_by_domain_id(domain_id)
             unless mailer_config
               log_error "MailerConfig not found for domain_id: #{domain_id}", message_id: envelope.message_id, metadata: envelope.summary
+              complete_processing_claim(envelope.message_id)
               return ack! # Don't retry -- config won't appear on its own
             end
 
@@ -170,6 +173,7 @@ module Onetime
             end
             unless marked
               log_info "Sender domain validation skipped: #{domain_id} was deleted or its sender address changed"
+              complete_processing_claim(envelope.message_id)
               return ack!
             end
 
@@ -230,6 +234,7 @@ module Onetime
                 dns_check_status: stored.dns_check_status
             end
 
+            complete_processing_claim(envelope.message_id)
             ack!
           end
         rescue Onetime::LimitExceeded => ex
@@ -250,6 +255,7 @@ module Onetime
             retry_after: ex.retry_after,
             attempts: ex.attempts,
             max_attempts: ex.max_attempts
+          complete_processing_claim(envelope.message_id) if claim_held
           ack!
         rescue StandardError => ex
           # Mark job as failed before sending to DLQ

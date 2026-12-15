@@ -80,6 +80,8 @@ RSpec.describe Onetime::Application::AuthStrategies::NoAuthStrategy, type: :inte
           'rack.session' => {
             'authenticated' => true,
             'external_id' => "gone_#{SecureRandom.uuid}@example.com",
+            # Full mode refuses a signed-in session without the Rodauth account id its login records.
+            'account_id' => 1,
             'email' => 'gone@example.com',
           },
           'REMOTE_ADDR' => '127.0.0.1',
@@ -117,6 +119,8 @@ RSpec.describe Onetime::Application::AuthStrategies::NoAuthStrategy, type: :inte
           'rack.session' => {
             'authenticated' => true,
             'external_id' => test_customer.extid,
+            # Full mode refuses a signed-in session without the Rodauth account id its login records.
+            'account_id' => 1,
             'email' => test_customer.email,
             'authenticated_at' => value,
             Onetime::Session::Surface::KEY => { 'kind' => 'canonical' },

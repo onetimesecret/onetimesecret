@@ -359,6 +359,18 @@ end
 @mw.request_path('SCRIPT_NAME' => '', 'PATH_INFO' => '/colonel')
 #=> '/colonel'
 
+## request_path - resolves a dot segment that reaches the colonel shell
+@mw.request_path('SCRIPT_NAME' => '', 'PATH_INFO' => '/x/../colonel')
+#=> '/colonel'
+
+## request_path - drops a NUL that hides the colonel shell
+@mw.request_path('SCRIPT_NAME' => '', 'PATH_INFO' => '/co%00lonel/customers')
+#=> '/colonel/customers'
+
+## maybe_admin_surface? - sends a dot-segment path to the exact check
+@mw.maybe_admin_surface?('SCRIPT_NAME' => '', 'PATH_INFO' => '/x/../colonel')
+#=> true
+
 # =================================================================
 # allowed? - membership check against parsed ranges
 # =================================================================
@@ -634,6 +646,12 @@ status_for(@hosts, 'admin.example.com', script_name: '/api/colonel', path_info: 
 ## explicit allowlist - a non-admin path is untouched on a denied host
 status_for(@hosts, 'tenant.example.com', path_info: '/dashboard')
 #=> 200
+
+## explicit allowlist - dot-segment and NUL spellings of /colonel are gated
+[status_for(@hosts, 'tenant.example.com', path_info: '/x/../colonel'),
+ status_for(@hosts, 'tenant.example.com', path_info: '/x/%2e%2e/colonel/customers'),
+ status_for(@hosts, 'tenant.example.com', path_info: '/co%00lonel')]
+#=> [404, 404, 404]
 
 ## explicit allowlist - a /colonel SUBPATH is gated too, on both surfaces
 [status_for(@hosts, 'tenant.example.com', path_info: '/colonel/customers'),

@@ -10,7 +10,8 @@
 #   3. org.members sorted set entries have backing customer objects (MEDIUM)
 #   4. token_lookup entries are actually pending memberships (MEDIUM)
 #   6. pending_invitations count matches actual pending records (WARNING)
-#   7. domain_scope_id points to an existing domain (WARNING)
+#   7. domain_scope_id points to an existing domain (WARNING); --repair
+#      removes such a membership, except an organization's last owner
 #
 # Usage:
 #   bin/ots memberships doctor --all                    # Scan all memberships
@@ -20,10 +21,12 @@
 #   bin/ots memberships doctor --all --json             # JSON output
 
 require 'json'
+require 'onetime/operations/memberships/remove'
 # Org::Shared must exist before `include Org::Shared` below. Required here (not
 # only from the lib/onetime/cli.rb manifest) so this file cannot be loaded in a
 # broken order.
 require_relative '../org/shared'
+require_relative '../customers/shared'
 
 module Onetime
   module CLI
@@ -107,6 +110,9 @@ module Onetime
             4. token_lookup entries are pending memberships (MEDIUM)
             5. pending_invitations count matches actual (WARNING)
             6. domain_scope_id points to existing domain (WARNING)
+               --repair removes such a membership (clearing the scope would
+               widen it to every domain of the organization), except an
+               organization's last owner, which is left for manual repair.
         USAGE
       end
 
@@ -403,6 +409,9 @@ module Onetime
         domain = Onetime::CustomDomain.load(membership.domain_scope_id)
         return if domain
 
+        # An orphan check above may have destroyed it already under --repair.
+        return unless membership.exists?
+
         issues << {
           check: :domain_scope_deleted,
           severity: :warning,
@@ -410,17 +419,50 @@ module Onetime
           membership_objid: membership.objid,
           domain_scope_id: membership.domain_scope_id,
           repairable: true,
-          repair_action: 'Clear domain_scope_id field',
+          repair_action: 'Destroy membership scoped to a deleted domain',
         }
 
         return unless repair
 
-        membership.domain_scope_id = nil
-        membership.save
-        OT.info "[memberships doctor] Cleared domain_scope_id on membership #{membership.objid}"
+        repair_domain_scope(membership, issues.last, report)
+      end
+
+      # Clearing domain_scope_id would turn the membership org-wide and widen
+      # the member's access to every domain of the organization. Remove the
+      # membership instead, as CustomDomain.destroy! does for the memberships
+      # scoped to the domain it deletes. Until then the dangling scope reaches
+      # no domain, so the membership fails closed.
+      #
+      # Memberships::Remove does the removal: it refuses the organization's
+      # last owner and records the audit event. An org or customer that no
+      # longer loads is an orphan the earlier checks handle, so it is left.
+      def repair_domain_scope(membership, issue, report)
+        org      = Onetime::Organization.load(membership.organization_objid)
+        customer = Onetime::Customer.load(membership.customer_objid) unless membership.customer_objid.to_s.empty?
+        unless org && customer
+          issue[:repairable] = false
+          return
+        end
+
+        result = Onetime::Operations::Memberships::Remove.new(
+          org: org,
+          customer: customer,
+          actor: Customers::Shared::CLI_ACTOR,
+          reason: "memberships doctor: domain scope #{membership.domain_scope_id} points to a deleted domain",
+        ).call
+
+        if result.status == :last_owner
+          issue[:repairable]    = false
+          issue[:repair_action] = 'Manual: sole owner of the organization; add another owner, then rerun --repair'
+          return
+        end
+        return unless result.status == :success
+
+        OT.info "[memberships doctor] Removed membership #{membership.objid} scoped to deleted domain #{membership.domain_scope_id}"
         report[:repaired] << {
-          action: :domain_scope_cleared,
+          action: :domain_scoped_membership_destroyed,
           membership_objid: membership.objid,
+          reason: :domain_deleted,
         }
       end
 
@@ -467,8 +509,8 @@ module Onetime
               puts "  #{r[:org]}: cleaned #{r[:count]} stale pending invitation(s)"
             when :orphan_membership_destroyed
               puts "  Destroyed orphan membership #{r[:membership_objid]} (#{r[:reason]})"
-            when :domain_scope_cleared
-              puts "  Cleared domain_scope_id on #{r[:membership_objid]}"
+            when :domain_scoped_membership_destroyed
+              puts "  Destroyed membership #{r[:membership_objid]} (scoped to a deleted domain)"
             when :token_lookup_cleaned
               puts "  Cleaned #{r[:count]} phantom token_lookup entries"
             else

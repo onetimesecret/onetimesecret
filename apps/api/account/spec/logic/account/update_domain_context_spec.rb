@@ -29,6 +29,16 @@ RSpec.describe AccountAPI::Logic::Account::UpdateDomainContext do
     )
   end
 
+  # A second served domain, for the previous-context examples: the previous
+  # value is echoed only while the customer may still use it.
+  let(:old_domain_obj) do
+    instance_double(
+      Onetime::CustomDomain,
+      display_domain: 'old.example.com',
+      served_as_tenant?: true,
+    )
+  end
+
   let(:customer) do
     instance_double(
       Onetime::Customer,
@@ -213,6 +223,7 @@ RSpec.describe AccountAPI::Logic::Account::UpdateDomainContext do
       end
 
       it 'returns previous domain context in response' do
+        allow(customer).to receive(:custom_domains_list).and_return([custom_domain_obj, old_domain_obj])
         session['domain_context'] = 'old.example.com'
         new_logic                 = described_class.new(strategy_result, params)
         result                    = new_logic.process
@@ -267,10 +278,17 @@ RSpec.describe AccountAPI::Logic::Account::UpdateDomainContext do
     end
 
     it 'returns previous_domain_context' do
+      allow(customer).to receive(:custom_domains_list).and_return([custom_domain_obj, old_domain_obj])
       session['domain_context'] = 'old.example.com'
       new_logic                 = described_class.new(strategy_result, params)
       data                      = new_logic.success_data
       expect(data[:previous_domain_context]).to eq('old.example.com')
+    end
+
+    it 'omits a previous_domain_context the customer can no longer use' do
+      session['domain_context'] = 'old.example.com'
+      new_logic                 = described_class.new(strategy_result, params)
+      expect(new_logic.success_data[:previous_domain_context]).to be_nil
     end
   end
 

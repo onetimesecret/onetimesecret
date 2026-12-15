@@ -57,9 +57,10 @@
    * - Guarded actions (CONTRACT 3 / D4): set-role, verify, unverify and
    *   unsuspend go through a simple confirm; PURGE, SUSPEND and IMPERSONATE
    *   require typed confirmation (retype the public id — purge asks for the
-   *   email) via {@link AdminConfirmDialog} in danger mode. Suspension is the reversible trust & safety pause (no data
-   *   destroyed — unlike purge); colonel accounts cannot be suspended. Audit
-   *   is emitted server-side; nothing here logs it.
+   *   email) via {@link AdminConfirmDialog} in danger mode. Suspension is the
+   *   trust & safety pause: no data is destroyed (unlike purge), but the OAuth
+   *   grants it revokes do not come back on unsuspend. Colonel accounts cannot
+   *   be suspended. Audit is emitted server-side; nothing here logs it.
    */
   const props = defineProps<{
     /** The customer's public id (route param), forwarded from the router. */
@@ -152,6 +153,19 @@
   const pendingRole = ref('');
   /** Optional operator-supplied suspension reason (sent with the suspend POST). */
   const suspendReason = ref('');
+  /**
+   * The last suspend reported `oauth_grants_revoked: 'failed'`: the account is
+   * suspended, but the tokens it granted through the OAuth provider still
+   * work. Only suspending again retries the revocation, which the console
+   * does not offer for a suspended account, so the warning names the CLI.
+   * The retry must run in the server's environment: a shell without its
+   * AUTHENTICATION_MODE resolves simple mode, where the command refuses, and
+   * one without its AUTH_DATABASE_URL reaches another auth database, where
+   * the command says the grants were not checked and exits non-zero. Each
+   * suspend sets the flag from its response; a successful unsuspend clears
+   * it. A new customer id remounts the view (App.vue keys it by path).
+   */
+  const grantRevocationFailed = ref(false);
   /** REQUIRED operator reason for impersonation (the API 422s without one). */
   const impersonateReason = ref('');
   /**
@@ -198,6 +212,12 @@
         : await $api.post(path, opts.body ?? {}, headerConfig);
     gracefulParse(colonelUserMutationResponseSchema, response.data, 'ColonelUserMutationResponse');
     return response.data;
+  }
+
+  /** Suspend only: the ack says the OAuth grant revocation failed. */
+  function oauthGrantRevocationFailed(data: unknown): boolean {
+    const details = (data as { details?: { oauth_grants_revoked?: unknown } } | null)?.details;
+    return details?.oauth_grants_revoked === 'failed';
   }
 
   function humanizeLifecycleKey(value: string): string {
@@ -418,19 +438,29 @@
         return callMutation('post', `${userUrl()}/verify`);
       case 'unverify':
         return callMutation('post', `${userUrl()}/unverify`, { headers });
-      case 'suspend':
+      case 'suspend': {
         // Suspend keeps its own on-page reason field (it predates #4338 and is
         // also stored on the customer row, not only in the trail), so the
         // dialog does not ask a second time — see REASON_ACTIONS.
-        return callMutation('post', `${userUrl()}/suspend`, {
+        const data = await callMutation('post', `${userUrl()}/suspend`, {
           body: reasonBody(suspendReason.value),
           headers,
         });
-      case 'unsuspend':
+        grantRevocationFailed.value = oauthGrantRevocationFailed(data);
+        return data;
+      }
+      case 'unsuspend': {
         // A RELEASE has no on-page field, and unsuspending CLEARS the row's
         // who/when/why stamps — so the audit event is the only place its why
         // can live. Hence the dialog asks here.
-        return callMutation('post', `${userUrl()}/unsuspend`, { body: reasonBody(reason) });
+        const data = await callMutation('post', `${userUrl()}/unsuspend`, {
+          body: reasonBody(reason),
+        });
+        // The warning described the suspension just lifted. A later suspend
+        // sets the flag from its own response.
+        grantRevocationFailed.value = false;
+        return data;
+      }
       case 'impersonate':
         return startImpersonation(headers);
       case 'purge':
@@ -705,6 +735,15 @@
     await requestAction('setRole');
   }
 
+  /** The success toast, or a warning when a suspend left OAuth grants usable. */
+  function notifyDone(key: ActionKey): void {
+    if (key === 'suspend' && grantRevocationFailed.value) {
+      notifications.show(t('web.admin.customers.actions.suspend.oauthGrantsFailed'), 'warning');
+      return;
+    }
+    notifications.show(t(successMessageKey[key]), 'success');
+  }
+
   async function onConfirm(reason?: string): Promise<void> {
     const key = activeAction.value;
     if (!key) return;
@@ -713,7 +752,7 @@
     if (!ok) return; // Failure message stays in the dialog for retry/cancel.
 
     dialogOpen.value = false;
-    notifications.show(t(successMessageKey[key]), 'success');
+    notifyDone(key);
 
     if (key === 'impersonate') {
       // HARD navigation, not router.push: the session now presents as the
@@ -1181,7 +1220,8 @@
               </p>
             </div>
 
-            <!-- Suspend / unsuspend (reversible trust & safety pause).
+            <!-- Suspend / unsuspend (trust & safety pause; unsuspending does not
+                 restore the OAuth grants a suspend revoked).
                  Colonel accounts cannot be suspended (privilege guard); the
                  backend refuses too — hiding the block avoids a dead button. -->
             <div
@@ -1218,8 +1258,26 @@
                   </button>
                 </template>
               </template>
+              <p
+                v-if="record.suspended && grantRevocationFailed"
+                class="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-200"
+                role="alert"
+                data-testid="oauth-grants-failed-warning">
+                <i18n-t
+                  keypath="web.admin.customers.actions.suspend.oauthGrantsFailedDetail"
+                  tag="span"
+                  scope="global">
+                  <template #command>
+                    <code
+                      class="font-mono"
+                      data-testid="oauth-grants-retry-command"
+                      >bin/ots customers suspend {{ record.extid }}</code
+                    >
+                  </template>
+                </i18n-t>
+              </p>
               <button
-                v-else
+                v-if="record.suspended"
                 type="button"
                 data-testid="unsuspend-button"
                 :disabled="actionOpening || dialogOpen || mutationLoading"
@@ -1236,7 +1294,7 @@
             <!-- Impersonate (time-boxed, READ-ONLY support session). Amber,
                  not red: nothing is destroyed, but the operator leaves the
                  console and continues as this customer, so it is set apart
-                 from the reversible actions above. Reason is REQUIRED — it is
+                 from the actions above. Reason is REQUIRED — it is
                  what the audit entry carries — and the button stays disabled
                  (with a stated reason) for colonel, anonymous and suspended
                  targets, which the API refuses anyway. -->
