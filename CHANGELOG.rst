@@ -202,10 +202,12 @@ Fixed
   RabbitMQ redelivers it. Before, the redelivery was acknowledged as a
   duplicate, so a password reset email or a billing event, for example, was
   lost. A message whose worker loses its connection mid-job can now be
-  processed more than once; with Mailkube, an email that renders the same is
-  still sent once. A message whose worker dies on four deliveries in a row
-  goes to the dead letter queue unprocessed: replay it rather than discard
-  it.
+  processed more than once. With Mailkube, an email delivered again within
+  24 hours of its first send, and rendered the same, is sent only once;
+  after 24 hours, or if it renders differently, it is sent again. A message
+  whose worker dies on four deliveries in a row goes to the dead letter
+  queue: replay it rather than discard it. Its email may already have been
+  sent, and a replay more than 24 hours after that send delivers it again.
 - A custom domain removed or moved to another organization while a brand
   update, image removal, favicon fetch or verification for it was running is
   no longer written back. It stays removed or with its new organization, and
