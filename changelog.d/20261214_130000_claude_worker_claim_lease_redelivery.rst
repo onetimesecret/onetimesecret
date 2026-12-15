@@ -1,7 +1,8 @@
 Fixed
 -----
 
-- An email, billing event, notification or session revocation sweep whose
+- An email, billing event, notification, session revocation sweep, DNS record
+  check, sender domain validation or favicon fetch whose
   worker is killed mid-job (SIGKILL, out of memory) is now processed when
   RabbitMQ redelivers the message. Before, the redelivery found the
   worker's idempotency key and was acked as a duplicate, so the email (a

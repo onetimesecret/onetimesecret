@@ -35,11 +35,9 @@ module Onetime
       # A worker takes a claim on the message id before the work, under
       # QueueConfig.processing_claim_key. There are two kinds:
       #
-      # - claim_for_processing: a flat claim ('1', IDEMPOTENCY_TTL). A copy
-      #   of the message within the hour is acked as a duplicate, including
-      #   the broker's redelivery after the worker was killed mid-job, so
-      #   that message is dropped. Used by workers whose job is re-run
-      #   another way (by the user, or by a scheduled job).
+      # - claim_for_processing: a compatibility flat claim ('1',
+      #   IDEMPOTENCY_TTL). A broker redelivery that finds it is acked as a
+      #   duplicate, so a worker killed mid-job cannot recover that job.
       # - claim_processing_lease: a lease (CLAIM_PROCESSING,
       #   PROCESSING_LEASE_TTL), replaced by CLAIM_DONE with IDEMPOTENCY_TTL
       #   once the work returns (complete_processing_claim). A redelivery
@@ -63,11 +61,12 @@ module Onetime
       #         data = decode_message(msg, envelope)
       #         return reject! unless data
       #
-      #         unless claim_for_processing(envelope.message_id)
+      #         unless claim_processing_lease(envelope.message_id, redelivered: envelope.redelivered?)
       #           log_info "Skipping duplicate message: #{envelope.message_id}"
       #           return ack!
       #         end
       #         # ... do work ...
+      #         complete_processing_claim(envelope.message_id)
       #         ack!
       #       end
       #     end
@@ -325,7 +324,7 @@ module Onetime
           end
 
           # A simple predicate to be used as a read-only check only. Hot path
-          # code should use claim_for_processing. This is an idempotency check.
+          # code should use claim_processing_lease. This is an idempotency check.
           #
           # @param msg_id [String] Message ID to check
           # @return [Boolean] true if already processed
@@ -335,9 +334,9 @@ module Onetime
             Familia.dbclient.exists?(Onetime::Jobs::QueueConfig.processing_claim_key(msg_id))
           end
 
-          # Idempotency check: a flat claim for IDEMPOTENCY_TTL (see the
-          # module comment). A worker whose dropped message nothing re-runs
-          # uses claim_processing_lease instead.
+          # Idempotency check: a compatibility flat claim for IDEMPOTENCY_TTL
+          # (see the module comment). Workers use claim_processing_lease so
+          # a broker redelivery can recover a job interrupted by a hard kill.
           # Returns true if this call successfully claimed the message
           # Returns false if already claimed by another worker
           def claim_for_processing(msg_id)
@@ -473,7 +472,7 @@ module Onetime
           # acked as a duplicate, so on false it rejects to the DLQ instead.
           #
           # Call it only when this invocation took the claim (track the result
-          # of claim_for_processing in a local). A claim this invocation did
+          # of claim_processing_lease in a local). A claim this invocation did
           # not take belongs to another delivery of the same message id.
           #
           # @param msg_id [String, nil] Message ID whose claim to release

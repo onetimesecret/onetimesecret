@@ -75,7 +75,8 @@ RSpec.describe Onetime::Jobs::Workers::DomainValidationWorker do
   before do
     allow(worker).to receive(:logger).and_return(double('logger').as_null_object)
     allow(worker).to receive(:with_trace_context).and_yield
-    allow(worker).to receive(:claim_for_processing).and_return(true)
+    allow(worker).to receive(:claim_processing_lease).and_return(true)
+    allow(worker).to receive(:complete_processing_claim).and_return(true)
     allow(Onetime::CustomDomain::MailerConfig).to receive(:find_by_domain_id)
       .with('domain-abc').and_return(mailer_config)
     allow(Onetime::Operations::ValidateSenderDomain).to receive(:new)
@@ -207,6 +208,43 @@ RSpec.describe Onetime::Jobs::Workers::DomainValidationWorker do
       expect(work).to eq(:ack)
       expect(Onetime::Operations::ValidateSenderDomain).not_to have_received(:new)
       expect(provider_dns_data_key).not_to have_received(:value=)
+      expect(worker).to have_received(:complete_processing_claim).with('msg-provider-tristate')
+    end
+  end
+
+  describe 'an unsettled delivery' do
+    let(:credentials) { {} }
+    let(:delivery_info) do
+      double('DeliveryInfo', delivery_tag: 2, routing_key: described_class::QUEUE_NAME, redelivered?: true)
+    end
+
+    it 'passes the broker redelivery flag to the lease and completes after validation' do
+      expect(work).to eq(:ack)
+      expect(worker).to have_received(:claim_processing_lease).with('msg-provider-tristate', redelivered: true)
+      expect(Onetime::Operations::ValidateSenderDomain).to have_received(:new)
+      expect(worker).to have_received(:complete_processing_claim).with('msg-provider-tristate')
+    end
+  end
+
+  describe 'a deleted mailer config' do
+    it 'completes the lease before acknowledging the missing config' do
+      allow(Onetime::CustomDomain::MailerConfig).to receive(:find_by_domain_id).and_return(nil)
+
+      expect(work).to eq(:ack)
+      expect(Onetime::Operations::ValidateSenderDomain).not_to have_received(:new)
+      expect(worker).to have_received(:complete_processing_claim).with('msg-provider-tristate')
+    end
+  end
+
+  describe 'a rate-limited validation' do
+    it 'completes the lease before acknowledging the rate limit' do
+      rate_limit = Onetime::LimitExceeded.new('DNS rate limit', retry_after: 3600, attempts: 10, max_attempts: 10)
+      allow(dns_result).to receive(:error).and_return(rate_limit)
+
+      expect(work).to eq(:ack)
+      expect(stored).to have_received(:provider_check_status=)
+        .with(Onetime::Jobs::Workers::JobLifecycle::COMPLETED)
+      expect(worker).to have_received(:complete_processing_claim).with('msg-provider-tristate')
     end
   end
 
