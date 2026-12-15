@@ -465,6 +465,22 @@ assert_eq "that list is the job's own runner directory" "        - ci/typescript
 assert_eq "the runner directory holds the command the job runs" "ci/typescript-pilot/run.py" \
   "$(git -C "$REPO_ROOT" ls-files -- ci/typescript-pilot/run.py)"
 
+protects "amd64-only jobs follow their runner class and exclude ARM64 on mixed fleets"
+hosted="$(gitlab_job "$RULES" .amd64)"
+overrides="$(gitlab_job "$ROOT_CONFIG" include)"
+for class in light heavy; do
+  runner="\$RUNNER_${class^^}"
+  assert_contains "hosted ${class} runners need only their class tag" "  ${class}: [$runner]" "$hosted"
+  assert_contains "self-managed ${class} runners must also match the architecture" \
+    "      class: ${class}
+      tags: [$runner, \$RUNNER_AMD64]" "$overrides"
+done
+assert_contains "acme-pebble selects amd64 in the light class" "  tags: !reference [.amd64, light]" \
+  "$(gitlab_job "${REPO_ROOT}/.gitlab/ci/acme.yml" acme-pebble)"
+pilot="$(gitlab_job "$ROOT_CONFIG" typescript-pilot)"
+assert_contains "typescript-pilot selects amd64 in the heavy class" "  tags: !reference [.amd64, heavy]" "$pilot"
+assert_contains "the pilot reports the heavy class override" "    PILOT_RESOURCE_CLASS: \$RUNNER_HEAVY" "$pilot"
+
 protects "which pipelines exist, and that a later push cancels neither a release tag's pipeline nor a scheduled one"
 # The nightly is the only run of the billing configurations on a branch, and
 # GitHub's image publish waits for a tag's pipeline: neither may be cancelled

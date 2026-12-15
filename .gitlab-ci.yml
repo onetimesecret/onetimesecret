@@ -33,19 +33,19 @@ variables:
   # (`tags: [$RUNNER_LIGHT]`), and the value here says which runners take
   # that class: GitLab's hosted runners by default. A project CI/CD variable
   # of the same name takes precedence, so a class moves to the self-managed
-  # Hetzner runners (`hetzner-arm64`, `hetzner-amd64`, `hetzner-dind`) and
-  # back without a commit. A job must match every tag it lists, so a class
-  # runs on one fleet at a time.
+  # runners and back without a commit. A runner must match every job tag.
   #
   # RUNNER_LIGHT: 2 vCPU is enough and the job starts no Docker daemon.
   # RUNNER_LIGHT_DOCKER: the same size, and the job starts a daemon
   # (bin/ci docker up), which needs a privileged job container.
   # RUNNER_HEAVY: the Ruby lanes, the browser suites, the image and install
-  # jobs, and frontend-build, on 4 vCPU. Most of them start a daemon.
-  # Jobs with amd64-only dependencies pin an amd64 tag directly.
+  # jobs, frontend-build and typescript-pilot, on 4 vCPU. Most of them start
+  # a daemon.
+  # RUNNER_AMD64: additional tag for jobs with x86-64 binaries on mixed fleets.
   RUNNER_LIGHT: saas-linux-small-amd64
   RUNNER_LIGHT_DOCKER: saas-linux-small-amd64
   RUNNER_HEAVY: saas-linux-medium-amd64
+  RUNNER_AMD64: linux-amd64
 
 workflow:
   rules:
@@ -79,6 +79,21 @@ default:
 
 include:
   - local: .gitlab/ci/rules.yml
+  # Includes see project and group overrides before the YAML defaults.
+  # Hosted amd64 tags already specify the architecture. On a mixed fleet,
+  # require the class and architecture tags together, independently per class.
+  - local: .gitlab/ci/amd64.yml
+    inputs:
+      class: light
+      tags: [$RUNNER_LIGHT, $RUNNER_AMD64]
+    rules:
+      - if: '$RUNNER_LIGHT && $RUNNER_LIGHT !~ /^saas-linux-.*-amd64$/'
+  - local: .gitlab/ci/amd64.yml
+    inputs:
+      class: heavy
+      tags: [$RUNNER_HEAVY, $RUNNER_AMD64]
+    rules:
+      - if: '$RUNNER_HEAVY && $RUNNER_HEAVY !~ /^saas-linux-.*-amd64$/'
   - local: .gitlab/ci/lint.yml
   - local: .gitlab/ci/frontend.yml
   - local: .gitlab/ci/ruby.yml
@@ -97,7 +112,7 @@ typescript-pilot:
   stage: test
   image: python:3.14.7-bookworm@sha256:bfb689a7986adc6d5f16722e06c78e755efe4062e56276715fef450cbad09436
   # The pilot bootstrap requires Linux amd64 and pins the x64 Node archive.
-  tags: [saas-linux-medium-amd64]
+  tags: !reference [.amd64, heavy]
   needs: []
   timeout: 20m
   retry: 0
@@ -106,8 +121,8 @@ typescript-pilot:
     - changes:
         - ci/typescript-pilot/**/*
   variables:
-    # Keep the runner tag recorded in the results in sync with tags above.
-    PILOT_RESOURCE_CLASS: saas-linux-medium-amd64
+    # Recorded in the pilot's results as the runner it ran on.
+    PILOT_RESOURCE_CLASS: $RUNNER_HEAVY
     PILOT_EXECUTOR: docker
     GIT_STRATEGY: clone
     GIT_DEPTH: '1'
