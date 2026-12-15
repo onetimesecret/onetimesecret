@@ -4,7 +4,7 @@
 
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
-  import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
+  import { ref, computed, onMounted, onBeforeUnmount, useId } from 'vue';
   import { useMagicKeys, whenever } from '@vueuse/core';
   import { useMenuPlacement } from '@/shared/composables/useMenuPlacement';
 
@@ -38,6 +38,7 @@
   // Opens upward near the bottom so the mobile nav and footer don't cover it.
   const toggleRef = ref<HTMLElement | null>(null);
   const dropdownRef = ref<HTMLElement | null>(null);
+  const subtitleId = useId();
   const { placement } = useMenuPlacement(toggleRef, dropdownRef);
   const isContentEmpty = computed(() => !props.content.trim());
   const isMainButtonDisabled = computed(() => {
@@ -171,7 +172,8 @@
         '--button-shadow-color': primaryColor || 'var(--color-brand-500)',
       }"
       :disabled="isMainButtonDisabled"
-      :aria-label="buttonLabel">
+      :aria-label="buttonLabel"
+      :aria-describedby="subtitle ? subtitleId : undefined">
       <!-- Gradient overlay for depth -->
       <span class="absolute inset-0 bg-gradient-to-br from-white/20 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" aria-hidden="true"></span>
 
@@ -213,7 +215,8 @@ ry="2" />
         <span>{{ buttonLabel }}</span>
         <span
           v-if="subtitle"
-          class="text-xs font-normal opacity-75 sm:hidden">
+          :id="subtitleId"
+          class="text-xs font-normal wrap-anywhere opacity-75 sm:hidden">
           {{ subtitle }}
         </span>
       </span>
