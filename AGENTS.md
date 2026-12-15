@@ -174,11 +174,12 @@ shell in the checkout runs with the test environment.
 - Give each MR one session responsible for pushes and monitoring. Keep
   small commits and push related fixes together after investigating
   local failures. Report the tested SHA, commands, results and gaps.
-- Open drafts while iterating. Before requesting full CI, check the
-  target branch and other active runs. During the ten-MR pilot, start
-  one full MR pipeline at a time per coordinated batch. Leave the other
-  MRs in draft while that run is queued or running. Keep local work
-  moving in parallel.
+- Open drafts while iterating. The full suite runs once per MR, in the
+  merge train, which runs at most two pipelines at once. Before queueing,
+  check the target branch. Use the `ci:full` label for a full run on the
+  MR itself only when the change needs it before queueing, and start one
+  such run at a time per coordinated batch. Keep local work moving in
+  parallel.
 - When `develop` fails because of a merge, revert first: open a revert
   MR for that merge and queue it before anything else
   (`CONTRIBUTING.md`, "When `develop` fails"). Fix the change in a new MR
@@ -190,8 +191,9 @@ shell in the checkout runs with the test environment.
 - For the pilot, record each job's `queued_duration`, the peak number of
   concurrent full agent MR pipelines, and canceled runner time by cause.
   Count only known agent work. Mark missing data unknown. After ten
-  comparable Ruby MRs, compare review-to-merge time, queueing, canceled
-  work and regressions with the previous ten. Revisit the limit then.
+  comparable Ruby MRs with the full suite in the train, compare
+  review-to-merge time, queueing, canceled work, train ejections and
+  regressions with the previous ten. Revisit the limit then.
 - For an authorized merge, follow the [merge skill](.agents/skills/merge/SKILL.md).
   Use auto-merge pinned to the reviewed SHA and follow the train. GitLab
   enforces the train for every user, so an immediate merge is refused;
