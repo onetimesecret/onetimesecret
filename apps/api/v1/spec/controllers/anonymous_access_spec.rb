@@ -108,6 +108,7 @@ RSpec.describe V1::Controllers::Index, 'anonymous access paths' do
           email: custid,
           anonymous?: false,
           active?: true,
+          suspended?: false,
           account_verified?: true, mailbox_verified?: true,
           role: 'customer',
           locale: 'en',
@@ -146,6 +147,46 @@ RSpec.describe V1::Controllers::Index, 'anonymous access paths' do
 
           expect(yielded).to be true
           expect(app.cust).to eq(authenticated_customer)
+        end
+      end
+
+      # A suspended account's API token must not authenticate on V1, the
+      # same as the shared BasicAuthStrategy used by the V2/V3 APIs. The
+      # check runs after the token is verified, so only a holder of valid
+      # credentials can observe it.
+      context 'when apitoken matches but the account is suspended' do
+        before do
+          allow(Onetime::Customer).to receive(:load_by_extid_or_email)
+            .with(custid).and_return(authenticated_customer)
+          allow(authenticated_customer).to receive(:apitoken?)
+            .with(apitoken).and_return(true)
+          allow(authenticated_customer).to receive(:suspended?).and_return(true)
+        end
+
+        it 'does not yield (unauthorized)' do
+          yielded = false
+
+          app.authorized(false) do
+            yielded = true
+          end
+
+          expect(yielded).to be false
+        end
+
+        it 'does not fall back to anonymous on an allow_anonymous route' do
+          yielded = false
+
+          app.authorized(true) do
+            yielded = true
+          end
+
+          expect(yielded).to be false
+        end
+
+        it 'answers with the same response as invalid credentials' do
+          expect(response).to receive(:status=).with(404)
+
+          app.authorized(false) { }
         end
       end
 

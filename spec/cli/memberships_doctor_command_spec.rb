@@ -88,6 +88,70 @@ RSpec.describe 'Memberships Doctor Command stale member repair', :datastore do
     expect(repaired.first[:count]).to eq(1)
   end
 
+  describe 'a membership scoped to a deleted domain' do
+    def add_scoped_member(org)
+      member = Onetime::Customer.create!(email: "memberships_doctor_scoped_#{suffix}@onetimesecret.com")
+      @customers << member
+      org.add_members_instance(
+        member,
+        through_attrs: { role: 'member', status: 'active', domain_scope_id: "deleted-domain-#{suffix}" },
+      )
+    end
+
+    def run_domain_scope_check(membership, repair:)
+      issues = []
+      command.send(:check_domain_scope, membership, issues, report, repair: repair)
+      issues
+    end
+
+    it 'reports it and leaves it scoped without --repair', :aggregate_failures do
+      org        = create_org('scope-report')
+      membership = add_scoped_member(org)
+
+      issues = run_domain_scope_check(membership, repair: false)
+
+      expect(issues.map { |i| i[:check] }).to eq([:domain_scope_deleted])
+      expect(Onetime::OrganizationMembership.load(membership.objid)).not_to be_org_scoped
+    end
+
+    # Clearing domain_scope_id would make the member org-wide.
+    it 'removes it with --repair instead of widening it to the organization', :aggregate_failures do
+      org        = create_org('scope-repair')
+      membership = add_scoped_member(org)
+      member     = @customers.last
+
+      run_domain_scope_check(membership, repair: true)
+
+      expect(Onetime::OrganizationMembership.find_by_org_customer(org.objid, member.objid)).to be_nil
+      expect(org.members.to_a).not_to include(member.objid)
+      expect(report[:repaired].map { |r| r[:action] }).to eq([:domain_scoped_membership_destroyed])
+      expect(Onetime::ColonelAuditEvent.recent(1).first).to include('verb' => 'membership.remove', 'target' => member.extid)
+    end
+
+    # Memberships::Remove refuses the last owner, so the org keeps one.
+    it 'leaves an organization last owner for manual repair', :aggregate_failures do
+      org                        = create_org('scope-owner')
+      owner                      = @customers.last
+      membership                 = Onetime::OrganizationMembership.find_by_org_customer(org.objid, owner.objid)
+      membership.domain_scope_id = "deleted-domain-#{suffix}"
+      membership.save
+
+      issues = run_domain_scope_check(membership, repair: true)
+
+      expect(Onetime::OrganizationMembership.find_by_org_customer(org.objid, owner.objid)).not_to be_nil
+      expect(issues.first).to include(repairable: false)
+      expect(report[:repaired]).to be_empty
+    end
+
+    it 'skips a membership an earlier check already destroyed' do
+      org        = create_org('scope-gone')
+      membership = add_scoped_member(org)
+      membership.destroy_with_index_cleanup!
+
+      expect(run_domain_scope_check(membership, repair: true)).to be_empty
+    end
+  end
+
   it 'counts only the entries it removed' do
     org   = create_org('raced')
     ghost = add_ghost_member(org)

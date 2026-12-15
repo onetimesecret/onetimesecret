@@ -37,6 +37,7 @@ module DomainsAPI
 
           # Load domain and organization, verify ownership and entitlement
           authorize_domain_sso!(@domain_id)
+          refuse_domain_scoped_sso_change!
 
           # Verify config exists
           return if Onetime::CustomDomain::SsoConfig.exists_for_domain?(@custom_domain.identifier)

@@ -53,11 +53,20 @@ module AccountAPI::Logic
         field_specific_concerns
       end
 
+      # The previous value is echoed only when it is still one the member may
+      # use: a value stored before the membership-scope check, or before the
+      # member's scope narrowed, is answered as nil.
       def success_data
         {
           domain_context: new_domain_context,
-          previous_domain_context: old_domain_context,
+          previous_domain_context: previous_domain_context,
         }
+      end
+
+      def previous_domain_context
+        return nil if old_domain_context.to_s.empty?
+
+        old_domain_context if valid_domain?(old_domain_context)
       end
 
       private
