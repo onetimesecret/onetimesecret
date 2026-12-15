@@ -109,6 +109,13 @@ Open a draft while iterating. Group related fixes into one push after
 running the affected suites. Include the tested commit and results in
 the MR. For a deployment check, record the image digest and scenario.
 
+Every merge into `develop` goes through the merge train. Since
+2026-12-15 GitLab enforces this for every user, maintainers and owners
+included: **Merge immediately** is hidden, the API refuses a direct
+merge, and nobody can push to `develop`. At most two train pipelines run
+at once; a third MR waits in the queue. Merges use merge commits. Never
+squash.
+
 [Draft pipelines](.gitlab/ci/rules.yml) run lint and build checks. Marking
 an MR ready does not start a new pipeline. Check the MR's Pipelines tab
 for a run on the current revision after it became ready. If missing, use
@@ -116,9 +123,37 @@ for a run on the current revision after it became ready. If missing, use
 
 Check the target branch before retrying failures. If several MRs fail
 on the same example, compare their logs with the target's and prioritize
-a shared fix. Use auto-merge to join the train. An immediate merge can
-restart other MRs' pipelines. After a new push, verify the revision and
-auto-merge status again. Follow the train until GitLab confirms the merge.
+a shared fix. Use auto-merge to join the train. After a new push, verify
+the revision and auto-merge status again. Follow the train until GitLab
+confirms the merge.
+
+### When `develop` fails
+
+Revert first. When a `develop` pipeline fails because of a merge, revert
+that merge before anything else merges, then fix the change in a new MR
+that applies it again. Other MRs wait to join the train until the revert
+merges: their train pipelines would run on top of the broken commit.
+
+```sh
+git fetch gitlab
+git switch -c revert/<iid> gitlab/develop
+GIT_EDITOR=true git revert -m 1 <merge commit sha>
+git push -u gitlab revert/<iid>
+```
+
+Open the revert MR with a link to the failing pipeline and queue it with
+auto-merge like any other MR; the **Revert** button on the merged MR does
+the same. If the revert conflicts, stop and ask the MR's author.
+
+First rule out the environment. A job that failed on a runner or an
+outside service (a registry timeout, `git fetch` errors, a full disk)
+gets a retry, not a revert. Compare the failing example with the last
+green `develop` pipeline before deciding.
+
+If the train itself cannot run, for example during a GitLab or runner
+outage, and a change must merge, a project owner sets
+`merge_train_enforcement` to `allow_bypass`, merges, sets it back to
+`enforce_for_all_users`, and records why on the MR.
 
 ### Committing with unstaged work
 

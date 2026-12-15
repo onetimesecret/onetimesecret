@@ -177,8 +177,13 @@ shell in the checkout runs with the test environment.
 - Open drafts while iterating. Before requesting full CI, check the
   target branch and other active runs. During the ten-MR pilot, start
   one full MR pipeline at a time per coordinated batch. Leave the other
-  MRs in draft while that run is queued or running. Prioritize a fix for
-  a failing target branch. Keep local work moving in parallel.
+  MRs in draft while that run is queued or running. Keep local work
+  moving in parallel.
+- When `develop` fails because of a merge, revert first: open a revert
+  MR for that merge and queue it before anything else
+  (`CONTRIBUTING.md`, "When `develop` fails"). Fix the change in a new MR
+  after the revert merges. A runner or outside-service failure gets a job
+  retry, not a revert.
 - Compare the failing example and log with the target at the revision
   tested. Distinguish inherited failures, new failures, runner problems
   and unknowns. A matching job name alone is insufficient.
@@ -188,8 +193,9 @@ shell in the checkout runs with the test environment.
   comparable Ruby MRs, compare review-to-merge time, queueing, canceled
   work and regressions with the previous ten. Revisit the limit then.
 - For an authorized merge, follow the [merge skill](.agents/skills/merge/SKILL.md).
-  Use auto-merge pinned to the reviewed SHA and follow the train. Never
-  bypass it. Keep unrelated changes off queued branches.
+  Use auto-merge pinned to the reviewed SHA and follow the train. GitLab
+  enforces the train for every user, so an immediate merge is refused;
+  never ask for an override. Keep unrelated changes off queued branches.
 
 ## Terms and phrases to avoid
 
