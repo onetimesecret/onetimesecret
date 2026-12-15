@@ -844,7 +844,7 @@
     "source_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
-    "text": "De OAuth-behörigheter som det här kontot har gett andra appar kunde inte återkallas, så de apparna kan fortfarande använda dem. Om du vill försöka igen kör du {command} i serverns miljö, med samma AUTHENTICATION_MODE och AUTH_DATABASE_URL (till exempel via docker compose exec app).",
+    "text": "De OAuth-behörigheter som det här kontot har gett andra appar kunde inte återkallas, så de apparna kan fortfarande använda dem. Om du vill försöka igen kör du {command} i serverns miljö med samma värden för AUTHENTICATION_MODE och AUTH_DATABASE_URL (till exempel via docker compose exec app).",
     "source_hash": "5f87eebb"
   }
 }

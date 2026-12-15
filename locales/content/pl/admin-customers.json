@@ -844,7 +844,7 @@
     "source_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
-    "text": "Nie udało się unieważnić uprawnień OAuth, które to konto przyznało innym aplikacjom, więc aplikacje te nadal mogą z nich korzystać. Aby spróbować ponownie, uruchom {command} w środowisku serwera, z tymi samymi zmiennymi AUTHENTICATION_MODE i AUTH_DATABASE_URL (na przykład przez docker compose exec app).",
+    "text": "Nie udało się unieważnić uprawnień OAuth, które to konto przyznało innym aplikacjom, więc aplikacje te nadal mogą z nich korzystać. Aby spróbować ponownie, uruchom {command} w środowisku serwera z tymi samymi wartościami zmiennych AUTHENTICATION_MODE i AUTH_DATABASE_URL (na przykład przez docker compose exec app).",
     "source_hash": "5f87eebb"
   }
 }

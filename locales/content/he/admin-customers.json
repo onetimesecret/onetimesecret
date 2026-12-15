@@ -844,7 +844,7 @@
     "source_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
-    "text": "לא ניתן היה לבטל את הרשאות ה-OAuth שחשבון זה העניק ליישומים אחרים, ולכן יישומים אלה עדיין יכולים להשתמש בהן. כדי לנסות שוב, הרץ {command} בסביבת השרת, עם אותם AUTHENTICATION_MODE ו-AUTH_DATABASE_URL כמו בשרת (לדוגמה דרך docker compose exec app).",
+    "text": "לא ניתן היה לבטל את הרשאות ה-OAuth שחשבון זה העניק ליישומים אחרים, ולכן יישומים אלה עדיין יכולים להשתמש בהן. כדי לנסות שוב, הרץ {command} בסביבת השרת עם אותם ערכים של AUTHENTICATION_MODE ו-AUTH_DATABASE_URL כמו בשרת (לדוגמה דרך docker compose exec app).",
     "source_hash": "5f87eebb"
   }
 }

@@ -844,7 +844,7 @@
     "source_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
-    "text": "De OAuth-tilladelser, som denne konto har givet til andre apps, kunne ikke tilbagekaldes, så de pågældende apps kan stadig bruge dem. Prøv igen ved at køre {command} i serverens miljø med samme AUTHENTICATION_MODE og AUTH_DATABASE_URL (for eksempel via docker compose exec app).",
+    "text": "De OAuth-tilladelser, som denne konto har givet til andre apps, kunne ikke tilbagekaldes, så de pågældende apps kan stadig bruge dem. Prøv igen ved at køre {command} i serverens miljø med de samme værdier for AUTHENTICATION_MODE og AUTH_DATABASE_URL (for eksempel via docker compose exec app).",
     "source_hash": "5f87eebb"
   }
 }

@@ -844,7 +844,7 @@
     "source_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
-    "text": "Không thể thu hồi các quyền OAuth mà tài khoản này đã cấp cho các ứng dụng khác, nên các ứng dụng đó vẫn có thể sử dụng chúng. Để thử lại, hãy chạy {command} trong môi trường của máy chủ, với cùng AUTHENTICATION_MODE và AUTH_DATABASE_URL như máy chủ (ví dụ qua docker compose exec app).",
+    "text": "Không thể thu hồi các quyền OAuth mà tài khoản này đã cấp cho các ứng dụng khác, nên các ứng dụng đó vẫn có thể sử dụng chúng. Để thử lại, hãy chạy {command} trong môi trường của máy chủ (ví dụ qua docker compose exec app). Đảm bảo giá trị của AUTHENTICATION_MODE và AUTH_DATABASE_URL khớp với các giá trị tương ứng trên máy chủ.",
     "source_hash": "5f87eebb"
   }
 }

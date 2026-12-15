@@ -844,7 +844,7 @@
     "source_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
-    "text": "このアカウントが他のアプリに付与したOAuthアクセスを取り消せなかったため、それらのアプリは引き続きそのアクセスを利用できます。再試行するには、サーバーの環境で、サーバーと同じAUTHENTICATION_MODEとAUTH_DATABASE_URLを指定して{command}を実行してください(例: docker compose exec app 経由)。",
+    "text": "このアカウントが他のアプリに付与したOAuthアクセスを取り消せなかったため、それらのアプリは引き続きそのアクセスを利用できます。再試行するには、サーバーの環境で{command}を実行してください（例：docker compose exec app 経由）。AUTHENTICATION_MODEとAUTH_DATABASE_URLには、サーバーと同じ値を指定してください。",
     "source_hash": "5f87eebb"
   }
 }

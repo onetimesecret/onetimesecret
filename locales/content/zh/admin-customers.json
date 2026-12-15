@@ -844,7 +844,7 @@
     "source_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
-    "text": "无法撤销此账户授予其他应用的 OAuth 授权，因此这些应用仍可使用这些授权。如需重试，请在服务器环境中运行 {command}，并使用与服务器相同的 AUTHENTICATION_MODE 和 AUTH_DATABASE_URL（例如通过 docker compose exec app）。",
+    "text": "无法撤销此账户授予其他应用的 OAuth 授权，因此这些应用仍可使用这些授权。如需重试，请在服务器环境中运行 {command}，并确保 AUTHENTICATION_MODE 和 AUTH_DATABASE_URL 的值与服务器上的一致（例如通过 docker compose exec app）。",
     "source_hash": "5f87eebb"
   }
 }

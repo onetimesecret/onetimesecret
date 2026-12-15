@@ -844,7 +844,7 @@
     "source_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
-    "text": "Не удалось отозвать разрешения OAuth, которые этот аккаунт предоставил другим приложениям, поэтому эти приложения всё ещё могут ими пользоваться. Чтобы повторить попытку, выполните {command} в окружении сервера, с теми же AUTHENTICATION_MODE и AUTH_DATABASE_URL (например, через docker compose exec app).",
+    "text": "Не удалось отозвать разрешения OAuth, которые этот аккаунт предоставил другим приложениям, поэтому эти приложения всё ещё могут ими пользоваться. Чтобы повторить попытку, выполните {command} в окружении сервера с теми же значениями переменных AUTHENTICATION_MODE и AUTH_DATABASE_URL (например, через docker compose exec app).",
     "source_hash": "5f87eebb"
   }
 }

@@ -844,7 +844,7 @@
     "source_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
-    "text": "OAuth разрешенията, които този акаунт е предоставил на други приложения, не можаха да бъдат отменени, така че тези приложения все още могат да ги използват. За да опитате отново, изпълнете {command} в средата на сървъра, със същите AUTHENTICATION_MODE и AUTH_DATABASE_URL (например чрез docker compose exec app).",
+    "text": "OAuth разрешенията, които този акаунт е предоставил на други приложения, не можаха да бъдат отменени, така че тези приложения все още могат да ги използват. За да опитате отново, изпълнете {command} в средата на сървъра със същите стойности за AUTHENTICATION_MODE и AUTH_DATABASE_URL (например чрез docker compose exec app).",
     "source_hash": "5f87eebb"
   }
 }

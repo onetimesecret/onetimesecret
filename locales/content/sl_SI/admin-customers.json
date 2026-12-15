@@ -844,7 +844,7 @@
     "source_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
-    "text": "Odobritev OAuth, ki jih je ta račun dal drugim aplikacijam, ni bilo mogoče preklicati, zato jih te aplikacije še vedno lahko uporabljajo. Če želite poskusiti znova, zaženite {command} v okolju strežnika z istima spremenljivkama AUTHENTICATION_MODE in AUTH_DATABASE_URL (na primer prek docker compose exec app).",
+    "text": "Odobritev OAuth, ki jih je ta račun dal drugim aplikacijam, ni bilo mogoče preklicati, zato jih te aplikacije še vedno lahko uporabljajo. Če želite poskusiti znova, zaženite {command} v okolju strežnika z enakima vrednostma spremenljivk AUTHENTICATION_MODE in AUTH_DATABASE_URL (na primer prek docker compose exec app).",
     "source_hash": "5f87eebb"
   }
 }

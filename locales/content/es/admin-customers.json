@@ -844,7 +844,7 @@
     "source_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
-    "text": "No se pudieron revocar las concesiones OAuth que esta cuenta otorgó a otras aplicaciones, por lo que esas aplicaciones todavía pueden usarlas. Para volver a intentarlo, ejecuta {command} en el entorno del servidor, con los mismos AUTHENTICATION_MODE y AUTH_DATABASE_URL (por ejemplo, mediante docker compose exec app).",
+    "text": "No se pudieron revocar las concesiones OAuth que esta cuenta otorgó a otras aplicaciones, por lo que esas aplicaciones todavía pueden usarlas. Para volver a intentarlo, ejecuta {command} en el entorno del servidor con los mismos valores para AUTHENTICATION_MODE y AUTH_DATABASE_URL (por ejemplo, mediante docker compose exec app).",
     "source_hash": "5f87eebb"
   }
 }

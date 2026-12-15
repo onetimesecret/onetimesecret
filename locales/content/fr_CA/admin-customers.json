@@ -844,7 +844,7 @@
     "source_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
-    "text": "Les autorisations OAuth que ce compte a accordées à d'autres applications n'ont pas pu être révoquées ; ces applications peuvent donc encore les utiliser. Pour réessayer, exécutez {command} dans l'environnement du serveur, avec les mêmes variables AUTHENTICATION_MODE et AUTH_DATABASE_URL (par exemple, au moyen de docker compose exec app).",
+    "text": "Les autorisations OAuth que ce compte a accordées à d'autres applications n'ont pas pu être révoquées ; ces applications peuvent donc encore les utiliser. Pour réessayer, exécutez {command} dans l'environnement du serveur avec les mêmes valeurs pour les variables AUTHENTICATION_MODE et AUTH_DATABASE_URL (par exemple, au moyen de docker compose exec app).",
     "source_hash": "5f87eebb"
   }
 }

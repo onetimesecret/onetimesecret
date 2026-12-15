@@ -844,7 +844,7 @@
     "source_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
-    "text": "OAuth oprávnění, která tento účet udělil jiným aplikacím, se nepodařilo zrušit, takže je tyto aplikace stále mohou používat. Zkus to znovu spuštěním {command} v prostředí serveru, se stejnými proměnnými AUTHENTICATION_MODE a AUTH_DATABASE_URL (například přes docker compose exec app).",
+    "text": "OAuth oprávnění, která tento účet udělil jiným aplikacím, se nepodařilo zrušit, takže je tyto aplikace stále mohou používat. Zkus to znovu spuštěním příkazu {command} v prostředí serveru se stejnými hodnotami proměnných AUTHENTICATION_MODE a AUTH_DATABASE_URL (například přes docker compose exec app).",
     "source_hash": "5f87eebb"
   }
 }

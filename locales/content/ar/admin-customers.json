@@ -844,7 +844,7 @@
     "source_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
-    "text": "تعذّر إلغاء تصاريح OAuth التي منحها هذا الحساب لتطبيقات أخرى، لذا لا يزال بإمكان تلك التطبيقات استخدامها. لإعادة المحاولة، شغّل {command} في بيئة الخادم، مع قيمتَي المتغيّرين AUTHENTICATION_MODE و AUTH_DATABASE_URL نفسيهما المستخدمتين في الخادم (على سبيل المثال عبر docker compose exec app).",
+    "text": "تعذّر إلغاء تصاريح OAuth التي منحها هذا الحساب لتطبيقات أخرى، لذا لا يزال بإمكان تلك التطبيقات استخدامها. لإعادة المحاولة، شغّل {command} في بيئة الخادم، باستخدام القيم نفسها التي يستخدمها الخادم للمتغيّرين AUTHENTICATION_MODE و AUTH_DATABASE_URL (على سبيل المثال عبر docker compose exec app).",
     "source_hash": "5f87eebb"
   }
 }

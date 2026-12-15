@@ -844,7 +844,7 @@
     "source_hash": "79c69421"
   },
   "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
-    "text": "Не вдалося відкликати дозволи OAuth, які цей обліковий запис надав іншим застосункам, тому ці застосунки досі можуть ними користуватися. Щоб повторити спробу, виконайте {command} у середовищі сервера, з тими самими AUTHENTICATION_MODE та AUTH_DATABASE_URL (наприклад, через docker compose exec app).",
+    "text": "Не вдалося відкликати дозволи OAuth, які цей обліковий запис надав іншим застосункам, тому ці застосунки досі можуть ними користуватися. Щоб повторити спробу, виконайте {command} у середовищі сервера з тими самими значеннями змінних AUTHENTICATION_MODE та AUTH_DATABASE_URL (наприклад, через docker compose exec app).",
     "source_hash": "5f87eebb"
   }
 }
