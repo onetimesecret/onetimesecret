@@ -203,10 +203,14 @@
     - config.ru
     - tools/oci/**/*
     - bin/oci
-  # The `e2e` filter of the `changes` job in .github/workflows/e2e.yml: what
-  # the image is built from, and the Playwright suite. Its entry for GitHub's
-  # workflows is the `ci` list here. tools/oci follows it (plan §4.4); the
-  # list already has bin/**/*.
+  # The `e2e` filter of the `changes` job in .github/workflows/e2e.yml, then
+  # tools/oci (plan §4.4). Its entry for GitHub's workflows is the `ci` list
+  # here. Since Dec 15 2026 container e2e is an environment check, which the
+  # nightly pipeline runs against every change. This list only decides when
+  # a merge request offers it as a manual job: a change to how the image is
+  # built, configured, migrated and installed, to its dependency manifests,
+  # or to the suite. Changes to the application code (apps, lib, src and the
+  # other image inputs) no longer offer it.
   container-e2e:
     - Dockerfile
     - .dockerignore
@@ -215,23 +219,12 @@
     - Gemfile
     - Gemfile.lock
     - config.ru
-    - apps/**/*
-    - lib/**/*
     - etc/**/*
-    - bin/**/*
     - migrations/**/*
     - tools/setup/**/*
-    - tools/locale/src/**/*
-    - locales/**/*
-    - src/**/*
-    - public/**/*
-    - templates/**/*
     - package.json
     - pnpm-lock.yaml
     - pnpm-workspace.yaml
-    - tsconfig.json
-    - vite.config.ts
-    - eslint.config.ts
     - e2e/**/*
     - tools/oci/**/*
   # The visual regression suite, and what changes the pages it renders: the

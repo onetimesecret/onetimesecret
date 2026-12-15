@@ -191,13 +191,33 @@ assert_eq "container-image is not-weekly, then the pipeline, oci and frontend li
 
 protects "rules.yml container-e2e selects what e2e.yml's changes job selects"
 github_e2e="$(github_filter "$E2E_WORKFLOW" e2e)"
-assert_at_least "e2e.yml e2e filter extracted" 20 "$(count "$github_e2e")" "patterns"
+assert_at_least "e2e.yml e2e filter extracted" 10 "$(count "$github_e2e")" "patterns"
 # The filter's entry for GitHub's own workflows is the `ci` list here, which
 # the rule set names.
 assert_eq "the only .github/ entry of e2e.yml's filter is its workflows" ".github/workflows/**" \
   "$(printf '%s\n' "$github_e2e" | grep '^\.github/')"
 assert_eq "rules.yml container-e2e is e2e.yml's filter without .github/, rewritten, then tools/oci" \
   "$(printf '%s\n' "$github_e2e" | grep -v '^\.github/' | for_gitlab)
+tools/oci/**/*" "$(gitlab_list container-e2e)"
+# Since Dec 15 2026 the list only decides when a merge request offers the
+# manual job, and the nightly pipeline runs the lanes against every change:
+# it is how the image is built, configured, migrated and installed, its
+# dependency manifests and the suite, not the application code.
+assert_eq "rules.yml container-e2e is the image's environment, its manifests, the suite and tools/oci" "\
+Dockerfile
+.dockerignore
+docker/**/*
+.ruby-version
+Gemfile
+Gemfile.lock
+config.ru
+etc/**/*
+migrations/**/*
+tools/setup/**/*
+package.json
+pnpm-lock.yaml
+pnpm-workspace.yaml
+e2e/**/*
 tools/oci/**/*" "$(gitlab_list container-e2e)"
 assert_eq "e2e.yml has no push trigger" "" "$(grep -E '^  push:' "$E2E_WORKFLOW" || true)"
 

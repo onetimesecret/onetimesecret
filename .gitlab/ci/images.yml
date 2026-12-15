@@ -119,9 +119,11 @@ container-validation:
 # An environment check since Dec 15 2026 (.rules.container-e2e-checks): it
 # runs, and fails the pipeline when a lane fails, in the nightly pipeline, in
 # tag pipelines and in manual runs. In a merge request outside the train it
-# is a manual job, offered when the merge request changes the image's
-# inputs, the suite or the pipeline; there a red lane does not fail the
-# pipeline. not-draft keeps even that button out of a draft.
+# is a manual job, offered when the merge request changes the pipeline or a
+# path in rules.yml's container-e2e list (how the image is built,
+# configured, migrated and installed, its dependency manifests, or the
+# suite); there a red lane does not fail the pipeline. not-draft keeps even
+# that button out of a draft.
 container-e2e:
   extends: .image-job
   stage: e2e
