@@ -777,7 +777,7 @@
   },
   "web.organizations.sso.provider_type": {
     "text": "Leverantörstyp",
-    "source_hash": "bdfbb1ec"
+    "source_hash": "8c0f6d3e"
   },
   "web.organizations.sso.provider_type_description": {
     "text": "Välj din organisations identitetsleverantör",
@@ -832,8 +832,8 @@
     "source_hash": "4d03ba8a"
   },
   "web.organizations.sso.issuer_hint": {
-    "text": "OIDC-discovery-URL för din identitetsleverantör",
-    "source_hash": "6102d81b"
+    "text": "Issuer-URL:en för din identitetsleverantör, till exempel https://idp.example.com. Ange inte URL:en till discovery-dokumentet: /.well-known/openid-configuration läggs till i issuer-URL:en.",
+    "source_hash": "af0ba289"
   },
   "web.organizations.sso.issuer_placeholder": {
     "text": "t.ex. https://login.example.com",
@@ -856,8 +856,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Endast användare med e-postadresser från dessa domäner kan logga in. Lämna tomt för att tillåta alla domäner.",
-    "source_hash": "1775e874"
+    "text": "Endast användare med e-postadresser från dessa domäner kan logga in. Lämna tomt för att tillåta alla domäner. Nya konton skapas bara för adresser på domäner som din organisation har bevisat att den äger.",
+    "source_hash": "fcf7c6d9"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "t.ex. acme.com",
@@ -901,11 +901,11 @@
   },
   "web.organizations.sso.delete_config": {
     "text": "Ta bort konfiguration",
-    "source_hash": "9ac1ac7b"
+    "source_hash": "a9a30c7f"
   },
   "web.organizations.sso.delete_confirm": {
-    "text": "Är du säker? Detta inaktiverar SSO för din organisation.",
-    "source_hash": "5b3f5b9d"
+    "text": "Är du säker? Detta tar bort SSO-konfigurationen för den här domänen.",
+    "source_hash": "ab6e2dcf"
   },
   "web.organizations.sso.load_error": {
     "text": "Det gick inte att läsa in SSO-konfigurationen",
@@ -932,24 +932,28 @@
     "source_hash": "4a960fe4"
   },
   "web.organizations.sso.test_connection": {
-    "text": "Testa anslutning",
-    "source_hash": "c02977b0"
+    "text": "Kontrollera leverantörsinställningar (valfritt)",
+    "source_hash": "447b1969"
   },
   "web.organizations.sso.test_connection_hint": {
-    "text": "Verifiera att identitetsleverantören är nåbar (validerar inte autentiseringsuppgifter)",
-    "source_hash": "22a23b68"
+    "text": "Använder de värden som just nu finns i formuläret för att kontrollera leverantörens discovery. Inga ändringar sparas, client secret kontrolleras inte och ingen användare loggas in.",
+    "source_hash": "1a6f8c9a"
   },
   "web.organizations.sso.test_button": {
-    "text": "Testa anslutning",
-    "source_hash": "c02977b0"
+    "text": "Kontrollera leverantörsinställningar",
+    "source_hash": "f4474adf"
   },
   "web.organizations.sso.testing": {
-    "text": "Testar ...",
-    "source_hash": "6c02a284"
+    "text": "Kontrollerar ...",
+    "source_hash": "2e5f79bb"
   },
   "web.organizations.sso.test_error": {
-    "text": "Det gick inte att testa anslutningen",
-    "source_hash": "c1d1f310"
+    "text": "Det gick inte att kontrollera leverantörsinställningarna",
+    "source_hash": "3d7a4ea6"
+  },
+  "web.organizations.sso.provider_check_next": {
+    "text": "Det här är inget inloggningstest. Välj sedan ”{action}” för att kontrollera den sparade konfigurationen.",
+    "source_hash": "e1c02467"
   },
   "web.organizations.sso.auth_endpoint": {
     "text": "Auktoriseringsslutpunkt",
@@ -1032,8 +1036,8 @@
     "source_hash": "62fb14c2"
   },
   "web.organizations.audit.capped_notice": {
-    "text": "Endast de {max} nyaste händelserna behålls; äldre aktivitet har trimmats.",
-    "source_hash": "da7901e2"
+    "text": "Endast de {max} nyaste medlemshändelserna och de {guest_max} nyaste gästhändelserna behålls; äldre aktivitet har rensats bort.",
+    "source_hash": "43ecaff8"
   },
   "web.organizations.audit.collection_paused_notice": {
     "text": "Händelseinsamling är pausad; ny hemlighetsaktivitet registreras inte.",
@@ -1276,8 +1280,8 @@
     "source_hash": "ccaf6ca7"
   },
   "web.organizations.sso.test_connection_hint_saml": {
-    "text": "Kontrollerar SSO-URL:en, Entity ID och certifikatet lokalt; identitetsleverantören kontaktas inte",
-    "source_hash": "1dad3945"
+    "text": "Kontrollerar URL:en, Entity ID och certifikatet ovan lokalt. Identitetsleverantören kontaktas inte och ingen inloggning genomförs.",
+    "source_hash": "9d2e8cb0"
   },
   "web.organizations.sso.configured_issuer": {
     "text": "Konfigurerad Issuer",
@@ -1316,12 +1320,12 @@
     "source_hash": "5c68357a"
   },
   "web.organizations.sso.diagnostics_hint": {
-    "text": "Kontrollerar vad som är sparat för den här domänen – för Microsoft Entra ID inklusive den sparade hemligheten (Client Secret) – och rapporterar varje lager separat. En fullständig inloggning testas inte.",
-    "source_hash": "42505faa"
+    "text": "Kontrollerar de sparade inställningarna och leverantörens discovery. Kontroll av client secret är inte tillgänglig för generisk OIDC. Ingen fullständig användarinloggning genomförs.",
+    "source_hash": "e7a4283d"
   },
   "web.organizations.sso.last_sign_in_none": {
-    "text": "Ingen inloggning via den här domänen har registrerats ännu.",
-    "source_hash": "7f9d0f23"
+    "text": "Ingen SSO-inloggning via den här domänen har registrerats ännu.",
+    "source_hash": "cbf2fd10"
   },
   "web.organizations.sso.last_sign_in_succeeded": {
     "text": "Den senaste inloggningen via den här domänen slutfördes {when}.",
@@ -1354,6 +1358,18 @@
   "web.organizations.sso.diagnostics_button": {
     "text": "Kontrollera sparad konfiguration",
     "source_hash": "5c68357a"
+  },
+  "web.organizations.sso.diagnostics_save_and_check": {
+    "text": "Spara och kontrollera",
+    "source_hash": "0a9315c0"
+  },
+  "web.organizations.sso.diagnostics_check_and_activate": {
+    "text": "Kontrollera och slå på",
+    "source_hash": "96ce6e12"
+  },
+  "web.organizations.sso.diagnostics_activation_hint": {
+    "text": "När kontrollen godkänns slås SSO på. Om kontrollen misslyckas eller inte slutförs förblir SSO avstängt.",
+    "source_hash": "533dc500"
   },
   "web.organizations.sso.diagnostics_running": {
     "text": "Kontrollerar...",

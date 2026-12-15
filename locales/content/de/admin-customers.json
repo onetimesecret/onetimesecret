@@ -4,8 +4,8 @@
     "source_hash": "aabe76f1"
   },
   "web.admin.customers.description": {
-    "text": "Finde einen Kunden und löse Support-Probleme.",
-    "source_hash": "00961ea3"
+    "text": "Finde Kundenkonten und verwalte den Zugriff.",
+    "source_hash": "8610d198"
   },
   "web.admin.customers.actions.plan.label": {
     "text": "Tarif",

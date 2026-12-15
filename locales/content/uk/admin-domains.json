@@ -764,8 +764,8 @@
     "source_hash": "3a5ecca1"
   },
   "web.admin.domains.fields.verified": {
-    "text": "Верифіковано",
-    "source_hash": "4f783840"
+    "text": "Право володіння підтверджено",
+    "source_hash": "7ba47ed1"
   },
   "web.admin.domains.fields.resolving": {
     "text": "Визначається",
@@ -876,12 +876,12 @@
     "source_hash": "66dbebb2"
   },
   "web.admin.domains.override.description": {
-    "text": "Вручну встановіть прапорці верифікації та визначення для цього домену. Використовуйте з обережністю.",
-    "source_hash": "bc3eb719"
+    "text": "Вручну встановіть підтвердження права володіння та прапорці визначення незалежно один від одного. Використовуйте з обережністю.",
+    "source_hash": "b34401c8"
   },
   "web.admin.domains.override.verified": {
-    "text": "Верифіковано",
-    "source_hash": "4f783840"
+    "text": "Право володіння підтверджено",
+    "source_hash": "7ba47ed1"
   },
   "web.admin.domains.override.resolving": {
     "text": "Визначається",

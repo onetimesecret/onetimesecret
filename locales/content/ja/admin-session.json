@@ -1,7 +1,7 @@
 {
   "web.admin.session.expired": {
-    "text": "管理者セッションの有効期限が切れました。続行するには再度ログインしてください。",
-    "source_hash": "e970de7c"
+    "text": "管理者セッションの有効期限が切れました。続行するには、パスワードを再入力するか、再度ログインしてください。",
+    "source_hash": "0ecd7cc2"
   },
   "web.admin.session.signIn": {
     "text": "ログイン",

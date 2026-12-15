@@ -288,8 +288,8 @@
     "source_hash": "2730183d"
   },
   "web.colonel.organizations.description": {
-    "text": "Наблюдение на здравето на синхронизацията на фактурирането на организациите",
-    "source_hash": "d8f4398b"
+    "text": "Управлявайте организации, членства и абонаменти.",
+    "source_hash": "96047d0a"
   },
   "web.colonel.organizations.pageTitle": {
     "text": "Монитор за здраве на фактурирането",
@@ -536,8 +536,8 @@
     "source_hash": "6170ab94"
   },
   "web.colonel.customDomains.description": {
-    "text": "Управление на персонализирани домейни и брандиране",
-    "source_hash": "808ee2cb"
+    "text": "Управлявайте персонализираните домейни и прегледайте тяхната конфигурация.",
+    "source_hash": "2191ae61"
   },
   "web.colonel.titles.index": {
     "text": "Администрация",

@@ -4,8 +4,8 @@
     "source_hash": "f9643d5a"
   },
   "web.admin.emailtools.description": {
-    "text": "E-mail-sablonok előnézete, kézbesítési teszt küldése és a kézbesíthetőség figyelése — a diagnosztika, amely korábban SSH-t igényelt.",
-    "source_hash": "be85c9e9"
+    "text": "Tekintse meg az e-mail-sablonok előnézetét, tesztelje a kézbesítést, és vizsgálja ki a kézbesítési problémákat.",
+    "source_hash": "8c88d5ba"
   },
   "web.admin.emailtools.config.title": {
     "text": "Levelező konfigurációja",

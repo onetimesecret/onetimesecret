@@ -28,8 +28,8 @@
     "source_hash": "6176eec2"
   },
   "web.admin.elevation.prompt.description": {
-    "text": "Aquesta acció és destructiva. Torna a introduir la teva contrasenya per desbloquejar les accions destructives durant els propers {minutes} minuts.",
-    "source_hash": "2e85bbdd"
+    "text": "Torna a introduir la teva contrasenya per desbloquejar les accions destructives durant els propers {minutes} minuts.",
+    "source_hash": "f20a45eb"
   },
   "web.admin.elevation.prompt.confirm": {
     "text": "Desbloqueja",

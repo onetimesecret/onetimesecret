@@ -4,8 +4,8 @@
     "source_hash": "0bc449a3"
   },
   "web.admin.banner.description": {
-    "text": "Publica un anunci per a tot el lloc que es mostra a cada visitant, o esborra l'actual.",
-    "source_hash": "a0f720d7"
+    "text": "Publica i gestiona anuncis per a tot el lloc.",
+    "source_hash": "2d7ecd0d"
   },
   "web.admin.banner.loadError": {
     "text": "No s'ha pogut carregar el bàner actual.",

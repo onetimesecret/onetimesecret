@@ -288,8 +288,8 @@
     "source_hash": "2730183d"
   },
   "web.colonel.organizations.description": {
-    "text": "Bewaak de synchronisatiestatus van organisatiefacturatie",
-    "source_hash": "d8f4398b"
+    "text": "Beheer organisaties, lidmaatschappen en abonnementen.",
+    "source_hash": "96047d0a"
   },
   "web.colonel.organizations.pageTitle": {
     "text": "Facturatiestatusmonitor",
@@ -536,8 +536,8 @@
     "source_hash": "6170ab94"
   },
   "web.colonel.customDomains.description": {
-    "text": "Beheer aangepaste domeinen en branding",
-    "source_hash": "808ee2cb"
+    "text": "Beheer aangepaste domeinen en bekijk hun configuratie.",
+    "source_hash": "2191ae61"
   },
   "web.colonel.titles.index": {
     "text": "Beheer",

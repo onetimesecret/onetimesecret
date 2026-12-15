@@ -1,11 +1,11 @@
 {
   "web.admin.audit.title": {
-    "text": "Одитен дневник",
-    "source_hash": "47751f88"
+    "text": "Административен дневник",
+    "source_hash": "a7fdb090"
   },
   "web.admin.audit.description": {
-    "text": "Всяко променящо администраторско действие, най-новите първи — кой какво е направил на кого и как е протекло.",
-    "source_hash": "2326a1a0"
+    "text": "Прегледайте административните действия и техния резултат.",
+    "source_hash": "79c569b3"
   },
   "web.admin.audit.categories.customer": {
     "text": "Клиенти",

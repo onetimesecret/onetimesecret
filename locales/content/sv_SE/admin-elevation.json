@@ -28,8 +28,8 @@
     "source_hash": "6176eec2"
   },
   "web.admin.elevation.prompt.description": {
-    "text": "Den här åtgärden är destruktiv. Ange ditt lösenord igen för att låsa upp destruktiva åtgärder under de kommande {minutes} minuterna.",
-    "source_hash": "2e85bbdd"
+    "text": "Ange ditt lösenord igen för att låsa upp destruktiva åtgärder under de kommande {minutes} minuterna.",
+    "source_hash": "f20a45eb"
   },
   "web.admin.elevation.prompt.confirm": {
     "text": "Lås upp",

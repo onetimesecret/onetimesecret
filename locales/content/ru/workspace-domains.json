@@ -784,8 +784,8 @@
     "source_hash": "2f396c3e"
   },
   "web.domains.incoming.remove_all_confirmation": {
-    "text": "Вы уверены, что хотите удалить всех получателей? Внешние пользователи больше не смогут отправлять секреты на этот домен.",
-    "source_hash": "06f9e551"
+    "text": "Удалить настройки входящих секретов и получателей этого домена? Отправители потеряют доступ к форме.",
+    "source_hash": "7718ff75"
   },
   "web.domains.incoming.max_recipients_reached": {
     "text": "Достигнуто максимальное количество получателей",
@@ -800,8 +800,8 @@
     "source_hash": "f497862e"
   },
   "web.domains.incoming.delete_all_recipients": {
-    "text": "Удалить всех получателей",
-    "source_hash": "207d0dbe"
+    "text": "Удалить конфигурацию входящих секретов",
+    "source_hash": "1b1d67de"
   },
   "web.domains.sso.title": {
     "text": "Единый вход",
@@ -1584,12 +1584,12 @@
     "source_hash": "88833e0f"
   },
   "web.domains.sso.connection_disabled_badge": {
-    "text": "Подключение отключено",
-    "source_hash": "99d6092c"
+    "text": "Ещё не включено",
+    "source_hash": "43b96022"
   },
   "web.domains.sso.connection_disabled_hint": {
-    "text": "Учётные данные SSO сохранены, но подключение отключено. Включите его в разделе «Редактировать учётные данные».",
-    "source_hash": "90180d6c"
+    "text": "Учётные данные SSO сохранены, но подключение ещё не включено. Откройте «Завершить настройку» и запустите проверку; SSO включится, когда она пройдёт успешно.",
+    "source_hash": "a080309e"
   },
   "web.domains.sso.status_active_badge": {
     "text": "Активно",
@@ -1694,5 +1694,9 @@
   "web.domains.sso.diagnostics_rate_limited_retry": {
     "text": "Эта конфигурация проверялась слишком много раз за последнее время. Повторите попытку примерно через {minutes} мин.",
     "source_hash": "fdbdeaf6"
+  },
+  "web.domains.sso.finish_setup_button": {
+    "text": "Завершить настройку",
+    "source_hash": "bc01ae77"
   }
 }

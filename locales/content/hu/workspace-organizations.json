@@ -777,7 +777,7 @@
   },
   "web.organizations.sso.provider_type": {
     "text": "Szolgáltató típusa",
-    "source_hash": "bdfbb1ec"
+    "source_hash": "8c0f6d3e"
   },
   "web.organizations.sso.provider_type_description": {
     "text": "Válassza ki a szervezete identitásszolgáltatóját",
@@ -832,8 +832,8 @@
     "source_hash": "4d03ba8a"
   },
   "web.organizations.sso.issuer_hint": {
-    "text": "Az identitásszolgáltatójának OIDC-felderítési URL-je",
-    "source_hash": "6102d81b"
+    "text": "Az identitásszolgáltatója kibocsátójának (issuer) URL-je, például https://idp.example.com. Ne a felderítési dokumentum URL-jét adja meg: a /.well-known/openid-configuration automatikusan hozzáadódik a kibocsátóhoz.",
+    "source_hash": "af0ba289"
   },
   "web.organizations.sso.issuer_placeholder": {
     "text": "pl. https://login.example.com",
@@ -856,8 +856,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Csak az ezekről a doménekről származó e-mail-címmel rendelkező felhasználók jelentkezhetnek be. Hagyja üresen az összes domén engedélyezéséhez.",
-    "source_hash": "1775e874"
+    "text": "Csak az ezekről a doménekről származó e-mail-címmel rendelkező felhasználók jelentkezhetnek be. Hagyja üresen bármely domén engedélyezéséhez. Új fiók csak olyan címekhez jön létre, amelyek olyan doménekhez tartoznak, amelyek tulajdonjogát a szervezete igazolta.",
+    "source_hash": "fcf7c6d9"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "pl. acme.com",
@@ -901,11 +901,11 @@
   },
   "web.organizations.sso.delete_config": {
     "text": "Konfiguráció törlése",
-    "source_hash": "9ac1ac7b"
+    "source_hash": "a9a30c7f"
   },
   "web.organizations.sso.delete_confirm": {
-    "text": "Biztos benne? Ez letiltja az SSO-t a szervezete számára.",
-    "source_hash": "5b3f5b9d"
+    "text": "Biztos benne? Ez eltávolítja a domén SSO-konfigurációját.",
+    "source_hash": "ab6e2dcf"
   },
   "web.organizations.sso.load_error": {
     "text": "Nem sikerült betölteni az SSO-konfigurációt",
@@ -932,24 +932,28 @@
     "source_hash": "4a960fe4"
   },
   "web.organizations.sso.test_connection": {
-    "text": "Kapcsolat tesztelése",
-    "source_hash": "c02977b0"
+    "text": "Szolgáltatóbeállítások ellenőrzése (nem kötelező)",
+    "source_hash": "447b1969"
   },
   "web.organizations.sso.test_connection_hint": {
-    "text": "Ellenőrizze, hogy az identitásszolgáltató elérhető-e (nem ellenőrzi a hitelesítő adatokat)",
-    "source_hash": "22a23b68"
+    "text": "Az űrlapon jelenleg szereplő értékekkel ellenőrzi a szolgáltató felderítését. Nem menti a módosításokat, nem ellenőrzi az ügyféltitkot, és nem léptet be felhasználót.",
+    "source_hash": "1a6f8c9a"
   },
   "web.organizations.sso.test_button": {
-    "text": "Kapcsolat tesztelése",
-    "source_hash": "c02977b0"
+    "text": "Szolgáltatóbeállítások ellenőrzése",
+    "source_hash": "f4474adf"
   },
   "web.organizations.sso.testing": {
-    "text": "Tesztelés...",
-    "source_hash": "6c02a284"
+    "text": "Ellenőrzés...",
+    "source_hash": "2e5f79bb"
   },
   "web.organizations.sso.test_error": {
-    "text": "Nem sikerült tesztelni a kapcsolatot",
-    "source_hash": "c1d1f310"
+    "text": "Nem sikerült ellenőrizni a szolgáltatóbeállításokat",
+    "source_hash": "3d7a4ea6"
+  },
+  "web.organizations.sso.provider_check_next": {
+    "text": "Ez a lépés nem teszteli a bejelentkezést. A mentett konfiguráció ellenőrzéséhez kattintson az űrlap „{action}” gombjára.",
+    "source_hash": "e1c02467"
   },
   "web.organizations.sso.auth_endpoint": {
     "text": "Engedélyezési végpont",
@@ -1032,8 +1036,8 @@
     "source_hash": "62fb14c2"
   },
   "web.organizations.audit.capped_notice": {
-    "text": "Csak a legújabb {max} esemény van megőrizve; a régebbi tevékenység törölve lett.",
-    "source_hash": "da7901e2"
+    "text": "Csak a tagok legutóbbi {max} eseményét és a vendégek legutóbbi {guest_max} eseményét őrizzük meg. A korábbi eseményeket töröltük.",
+    "source_hash": "43ecaff8"
   },
   "web.organizations.audit.collection_paused_notice": {
     "text": "Az eseménygyűjtés szünetel; az új titok tevékenység nem kerül rögzítésre.",
@@ -1276,8 +1280,8 @@
     "source_hash": "ccaf6ca7"
   },
   "web.organizations.sso.test_connection_hint_saml": {
-    "text": "Helyben ellenőrzi az SSO URL-t, az entitásazonosítót és a tanúsítványt; az identitásszolgáltatóhoz nem kapcsolódik",
-    "source_hash": "1dad3945"
+    "text": "Helyben ellenőrzi a fenti URL-t, az entitásazonosítót és a tanúsítványt. Nem veszi fel a kapcsolatot az identitásszolgáltatóval, és nem fejezi be a bejelentkezést.",
+    "source_hash": "9d2e8cb0"
   },
   "web.organizations.sso.configured_issuer": {
     "text": "Beállított kibocsátó",
@@ -1316,12 +1320,12 @@
     "source_hash": "5c68357a"
   },
   "web.organizations.sso.diagnostics_hint": {
-    "text": "Ellenőrzi, mi van tárolva ehhez a doménhez — Microsoft Entra ID esetén a mentett ügyféltitkot is —, és minden réteget külön jelent. Nem tesztel teljes bejelentkezést.",
-    "source_hash": "42505faa"
+    "text": "Ellenőrzi a mentett beállításokat és a szolgáltató felderítését. Az ügyféltitok ellenőrzése általános OIDC esetén nem érhető el. Nem fejezi be a felhasználó bejelentkezését.",
+    "source_hash": "e7a4283d"
   },
   "web.organizations.sso.last_sign_in_none": {
-    "text": "Ezen a doménen keresztül még nem rögzítettünk bejelentkezést.",
-    "source_hash": "7f9d0f23"
+    "text": "Ezen a doménen keresztül még nem rögzítettek SSO-bejelentkezést.",
+    "source_hash": "cbf2fd10"
   },
   "web.organizations.sso.last_sign_in_succeeded": {
     "text": "Az ezen a doménen keresztüli utolsó bejelentkezés {when} időpontban sikeresen befejeződött.",
@@ -1354,6 +1358,18 @@
   "web.organizations.sso.diagnostics_button": {
     "text": "Mentett konfiguráció ellenőrzése",
     "source_hash": "5c68357a"
+  },
+  "web.organizations.sso.diagnostics_save_and_check": {
+    "text": "Mentés és ellenőrzés",
+    "source_hash": "0a9315c0"
+  },
+  "web.organizations.sso.diagnostics_check_and_activate": {
+    "text": "Ellenőrzés és bekapcsolás",
+    "source_hash": "96ce6e12"
+  },
+  "web.organizations.sso.diagnostics_activation_hint": {
+    "text": "Ha az ellenőrzés sikeres, az SSO bekapcsol. Ha az ellenőrzés sikertelen vagy nem fejeződik be, az SSO kikapcsolva marad.",
+    "source_hash": "533dc500"
   },
   "web.organizations.sso.diagnostics_running": {
     "text": "Ellenőrzés...",

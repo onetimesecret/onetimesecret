@@ -4,8 +4,8 @@
     "source_hash": "aabe76f1"
   },
   "web.admin.customers.description": {
-    "text": "Tìm khách hàng và giải quyết các vấn đề hỗ trợ.",
-    "source_hash": "00961ea3"
+    "text": "Tìm tài khoản khách hàng và quản lý quyền truy cập.",
+    "source_hash": "8610d198"
   },
   "web.admin.customers.actions.plan.label": {
     "text": "Gói",

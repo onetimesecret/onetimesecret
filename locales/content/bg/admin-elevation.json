@@ -28,8 +28,8 @@
     "source_hash": "6176eec2"
   },
   "web.admin.elevation.prompt.description": {
-    "text": "Това действие е необратимо. Въведете отново паролата си, за да отключите необратимите действия за следващите {minutes} минути.",
-    "source_hash": "2e85bbdd"
+    "text": "Въведете отново паролата си, за да отключите необратимите действия за следващите {minutes} минути.",
+    "source_hash": "f20a45eb"
   },
   "web.admin.elevation.prompt.confirm": {
     "text": "Отключване",

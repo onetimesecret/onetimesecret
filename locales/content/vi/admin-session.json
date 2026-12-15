@@ -1,7 +1,7 @@
 {
   "web.admin.session.expired": {
-    "text": "Phiên quản trị của bạn đã hết hạn. Hãy đăng nhập lại để tiếp tục.",
-    "source_hash": "e970de7c"
+    "text": "Phiên quản trị của bạn đã hết hạn. Hãy nhập lại mật khẩu hoặc đăng nhập lại để tiếp tục.",
+    "source_hash": "0ecd7cc2"
   },
   "web.admin.session.signIn": {
     "text": "Đăng nhập",

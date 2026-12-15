@@ -429,8 +429,8 @@
     "source_hash": "10c12029"
   },
   "web.login.errors.domain_not_allowed": {
-    "text": "Tu dominio de correo electrónico no está autorizado para registrarse mediante SSO. Contacta con tu administrador.",
-    "source_hash": "87603782"
+    "text": "El dominio de tu correo electrónico no está autorizado para este inicio de sesión con SSO. Contacta con tu administrador.",
+    "source_hash": "952bcbc1"
   },
   "web.auth.check_email.title": {
     "text": "Revisa tu correo electrónico",

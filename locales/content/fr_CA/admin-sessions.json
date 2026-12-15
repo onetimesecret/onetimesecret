@@ -4,8 +4,8 @@
     "source_hash": "6fa3cbf4"
   },
   "web.admin.sessions.description": {
-    "text": "Inspectez, recherchez et révoquez les sessions actives pour la réponse aux incidents.",
-    "source_hash": "784a3a44"
+    "text": "Passez en revue les sessions actives et révoquez l'accès au besoin.",
+    "source_hash": "08ce4b58"
   },
   "web.admin.sessions.anonymous": {
     "text": "Anonyme",

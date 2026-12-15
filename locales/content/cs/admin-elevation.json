@@ -28,8 +28,8 @@
     "source_hash": "6176eec2"
   },
   "web.admin.elevation.prompt.description": {
-    "text": "Tato akce je destruktivní. Znovu zadej své heslo a odemkni destruktivní akce na dalších {minutes} min.",
-    "source_hash": "2e85bbdd"
+    "text": "Znovu zadej své heslo a odemkni destruktivní akce na dalších {minutes} min.",
+    "source_hash": "f20a45eb"
   },
   "web.admin.elevation.prompt.confirm": {
     "text": "Odemknout",

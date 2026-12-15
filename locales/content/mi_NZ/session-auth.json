@@ -429,8 +429,8 @@
     "source_hash": "10c12029"
   },
   "web.login.errors.domain_not_allowed": {
-    "text": "Kāore tō rohe īmēra i whakaaetia mō te rēhitatanga SSO. Tēnā whakapā atu ki tō kaiwhakahaere.",
-    "source_hash": "87603782"
+    "text": "Kāore tō rohe īmēra i whakaaetia mō tēnei takiuru SSO. Tēnā whakapā atu ki tō kaiwhakahaere.",
+    "source_hash": "952bcbc1"
   },
   "web.auth.check_email.title": {
     "text": "Tirohia tō īmēra",
