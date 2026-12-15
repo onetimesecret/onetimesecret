@@ -348,7 +348,7 @@ done
     '$PIPELINE_SCHEDULE == "nightly"' "$(gitlab_block .rules nightly-only)"
 }
 while read -r name; do
-  case "$name" in not-weekly | not-nightly | not-draft | nightly-only | weekly) continue ;; esac
+  case "$name" in not-weekly | not-nightly | not-draft | full-suite | nightly-only | weekly) continue ;; esac
   assert_eq "rule set ${name} starts with not-weekly" \
     "!reference [.rules, not-weekly]" "$(gitlab_block .rules "$name" | head -n 1)"
 done <<< "$sets"
@@ -459,8 +459,8 @@ protects "the Vitest job is selected as GitHub's typescript-unit job is, and by 
 # on a medium runner. The runner under ci/typescript-pilot/ is in neither the
 # typescript list nor the ci list: without an entry of its own, a change to
 # run.py or to its tests would merge without the job that runs them.
-assert_eq "typescript-pilot's rules are not-draft, the typescript-checks set, then one path list" "\
-!reference [.rules, not-draft]
+assert_eq "typescript-pilot's rules are full-suite, the typescript-checks set, then one path list" "\
+!reference [.rules, full-suite]
 !reference [.rules, typescript-checks]
 changes:" "$(printf '%s\n' "$entries" | awk -F'\t' '$1 == "typescript-pilot" { print $2 }')"
 assert_eq "that list is the job's own runner directory" "        - ci/typescript-pilot/**/*" \
@@ -521,46 +521,69 @@ assert_eq "workflow rules" "\
   auto_cancel:
     on_new_commit: interruptible" "$(workflow_block)"
 
-protects "a draft merge request's pipeline runs the lint and build stages and nothing else"
+protects "a draft runs the lint and build stages, a ready merge request adds the smoke lane, and the rest of the test and e2e stages run in the merge train"
 # The test, e2e and smoke jobs that a merge request pipeline can select list
-# not-draft first; no lint or build job lists it. A job added to those stages
-# without it would run in every draft's pipeline and queue on the runners.
+# not-draft or full-suite first; no lint or build job lists either. A job
+# added to those stages without one would run in every merge request's
+# pipeline and queue on the runners.
 # shellcheck disable=SC2016 # GitLab CI variables, matched as rules.yml writes them
-assert_contains "not-draft matches a draft merge request outside a merge train" \
-  '$CI_MERGE_REQUEST_DRAFT == "true" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train"' \
-  "$(gitlab_block .rules not-draft)"
-assert_eq "not-draft keeps the job out of it" "      when: never" \
-  "$(awk '$0 == "  not-draft:" { on = 1; next } on && /^      / { print; exit }' "$RULES")"
-assert_eq "rule set not-draft has one entry" 1 "$(count "$(gitlab_block .rules not-draft)")"
+{
+  assert_contains "not-draft matches a draft merge request outside a merge train" \
+    '$CI_MERGE_REQUEST_DRAFT == "true" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train"' \
+    "$(gitlab_block .rules not-draft)"
+  # The whole condition: a merge request pipeline, not the train's, and no
+  # ci:full label. Without the event type test the train would run nothing
+  # but lint, build and the smoke lane; without the label test there would
+  # be no way to run the full set before the train.
+  assert_eq "full-suite matches a merge request pipeline outside a merge train without the ci:full label" \
+    '    - if: '\''$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train" && ($CI_MERGE_REQUEST_LABELS == null || $CI_MERGE_REQUEST_LABELS !~ /(^|,)ci:full(,|$)/)'\''' \
+    "$(grep -A1 '^  full-suite:$' "$RULES" | tail -n 1)"
+}
+for name in not-draft full-suite; do
+  assert_eq "${name} keeps the job out of it" "      when: never" \
+    "$(awk -v key="  ${name}:" '$0 == key { on = 1; next } on && /^      / { print; exit }' "$RULES")"
+  assert_eq "rule set ${name} has one entry" 1 "$(count "$(gitlab_block .rules "$name")")"
+done
 draft_ref='!reference [.rules, not-draft]'
+full_ref='!reference [.rules, full-suite]'
+# The smoke lane runs in a ready merge request's own pipeline: it is the
+# quick check before the train. The smoke stage keeps not-draft as well.
 draft_jobs="\
-.auth-suite
-acme-pebble
 baremetal-boot
 bash-32-gate
 clean-room
 compose-smoke
-container-e2e
-container-validation
 devcontainer
 fresh-clone
 full-stack-smoke
+secret-rotation
+smoke-lane"
+full_jobs="\
+.auth-suite
+acme-pebble
+container-e2e
+container-validation
 ruby-auth-browser
 ruby-auth-lanes
 ruby-lane-simple
 ruby-lanes
 ruby-migration-concurrent-boot
 ruby-migration-lanes
-secret-rotation
-smoke-lane
 typescript-pilot
 visual"
 assert_eq "the jobs that list not-draft" "$draft_jobs" \
   "$(printf '%s\n' "$entries" | awk -F'\t' -v ref="$draft_ref" '$2 == ref { print $1 }' | LC_ALL=C sort -u)"
+assert_eq "the jobs that list full-suite" "$full_jobs" \
+  "$(printf '%s\n' "$entries" | awk -F'\t' -v ref="$full_ref" '$2 == ref { print $1 }' | LC_ALL=C sort -u)"
 while read -r job; do
   assert_eq "${job}: not-draft is its first rule" "$draft_ref" "$(first_entry_of "$job")"
 done <<< "$draft_jobs"
-assert_not_contains "no rule set includes not-draft" "$draft_ref" "$(sed -n '/^\.rules:/,$p' "$RULES" | grep -v '^  not-draft:')"
+while read -r job; do
+  assert_eq "${job}: full-suite is its first rule" "$full_ref" "$(first_entry_of "$job")"
+done <<< "$full_jobs"
+rule_sets_text="$(sed -n '/^\.rules:/,$p' "$RULES" | grep -vE '^  (not-draft|full-suite):')"
+assert_not_contains "no rule set includes not-draft" "$draft_ref" "$rule_sets_text"
+assert_not_contains "no rule set includes full-suite" "$full_ref" "$rule_sets_text"
 
 protects "each Ruby job uses the rule set of its GitHub job"
 for pair in rubocop:ruby-lanes ruby-lanes:ruby-lanes ruby-lane-simple:ruby-lanes \

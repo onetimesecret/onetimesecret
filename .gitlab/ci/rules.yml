@@ -396,22 +396,55 @@
   not-nightly:
     - if: '$PIPELINE_SCHEDULE == "nightly"'
       when: never
-  # A draft merge request's pipeline runs the lint and build stages only. Every
-  # job in the test, e2e and smoke stages whose rules can match a merge
-  # request pipeline lists this entry first. The two self-hosted runners take
-  # about eight jobs at once, and a draft's full pipeline (about 29 jobs) held
-  # ready merge requests behind it for over an hour (Dec 15 2026).
+  # What a merge request's pipelines run, in tiers (Dec 15 2026):
   #
+  #   - A draft runs the lint and build stages.
+  #   - A ready merge request runs lint, build and smoke-lane, and the
+  #     install and boot lanes (smoke stage) whose paths it changes.
+  #   - A ready merge request with the ci:full label also runs the test and
+  #     e2e jobs its paths select.
+  #   - Its merge train pipeline runs every job its paths select.
+  #
+  # Two entries make the tiers: not-draft and full-suite below. Each job in
+  # the test, e2e and smoke stages whose rules can match a merge request
+  # pipeline lists one of them first: smoke-lane and the smoke stage list
+  # not-draft, every other job full-suite. No lint or build job lists
+  # either. Push, tag, schedule, web and API pipelines have no merge request,
+  # and neither entry matches there.
+  #
+  # not-draft keeps a job out of a draft's pipeline. The two self-hosted
+  # runners take about eight jobs at once, and a draft's full pipeline (about
+  # 29 jobs) held ready merge requests behind it for over an hour.
   # CI_MERGE_REQUEST_DRAFT is "true" while the merge request is a draft. A
   # draft cannot join a merge train, so the event type test only guards the
-  # train pipeline, which always runs the full set. Push, tag, schedule, web
-  # and API pipelines have no merge request and are not affected.
+  # train pipeline, which always runs the full set.
   #
   # Marking a merge request ready does not start a pipeline. Its latest
   # pipeline is still the draft's partial one until the next push, or until
   # someone selects Run pipeline on the merge request's Pipelines tab.
   not-draft:
     - if: '$CI_MERGE_REQUEST_DRAFT == "true" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train"'
+      when: never
+  # full-suite keeps a job out of every merge request pipeline outside the
+  # merge train, draft or ready, unless the merge request has the ci:full
+  # label. A merge request then gets one full run, and that run is in the
+  # train. In the 24 hours to 14:38 UTC on Dec 15 2026, merge request
+  # pipelines used 8,019 runner-minutes against the train's 1,805 and
+  # develop's 780, 16 of them were superseded by a later push, and the
+  # 90th percentile merge request job waited 55 minutes for a runner. The
+  # project runs at most two train pipelines at once (a project setting), so
+  # the train cannot take every runner as merge request pipelines did. A
+  # defect the train lets through still meets develop's pipeline after the
+  # merge, which runs the same jobs.
+  #
+  # The ci:full label is the way to get the full set before the train, for
+  # a change that needs the whole suite while it is still being worked on.
+  # GitLab reads the labels when it creates a pipeline, so a label added
+  # later takes effect from the next pipeline: a push, or Run pipeline on
+  # the merge request's Pipelines tab. The null test covers a merge request
+  # with no labels, where the variable may be unset.
+  full-suite:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train" && ($CI_MERGE_REQUEST_LABELS == null || $CI_MERGE_REQUEST_LABELS !~ /(^|,)ci:full(,|$)/)'
       when: never
   # A job with no selection of its own: every pipeline but the two scheduled
   # ones. These are the jobs of static-analysis.yml, which has no schedule.

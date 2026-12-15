@@ -9,6 +9,12 @@
 # an open merge request (a promotion) creates no branch pipeline, so the merge
 # check reads the promotion's own merge request pipeline (§4.1).
 #
+# A merge request's own pipeline runs the lint and build stages and, once
+# the merge request is ready, the smoke lane. The other test and e2e jobs run
+# once, in its merge train pipeline, or in its own pipeline as well when it
+# has the ci:full label. The not-draft and full-suite entries of
+# .gitlab/ci/rules.yml make these tiers and say why.
+#
 # A pipeline schedule says which set it runs through the `schedule` input
 # (§4.1): schedule variables are pipeline variables, which this project does
 # not accept. A manual run can set the input too. Merge request, push and tag
@@ -148,7 +154,7 @@ typescript-pilot:
   timeout: 20m
   retry: 0
   rules:
-    - !reference [.rules, not-draft]
+    - !reference [.rules, full-suite]
     - !reference [.rules, typescript-checks]
     - changes:
         - ci/typescript-pilot/**/*

@@ -1,9 +1,11 @@
 # .gitlab/ci/ruby.yml
 #
 # RuboCop and the Ruby test lanes
-# (docs/planning/2026-1110-gitlab-ci-migration-plan.md, §4.2). These jobs run
-# in merge request pipelines, before the merge, and on main and develop after
-# it; .gitlab/ci/rules.yml has the rule sets that select them.
+# (docs/planning/2026-1110-gitlab-ci-migration-plan.md, §4.2). RuboCop runs in
+# every merge request pipeline, the smoke lane in a ready merge request's own
+# pipeline. The other lanes run in its merge train pipeline (or earlier, with
+# the ci:full label), and on main and develop after the merge.
+# .gitlab/ci/rules.yml has the rule sets that select them.
 #
 # After the lanes: the host proxy wire check, the migration jobs (GitHub's
 # migration-tests.yml) and the nightly Ruby preview (ruby-4-preview.yml).
@@ -129,7 +131,7 @@ smoke-lane:
 ruby-lanes:
   extends: .lane
   rules:
-    - !reference [.rules, not-draft]
+    - !reference [.rules, full-suite]
     - !reference [.rules, ruby-lanes]
   parallel:
     matrix:
@@ -144,7 +146,7 @@ ruby-lanes:
 ruby-lane-simple:
   extends: .lane
   rules:
-    - !reference [.rules, not-draft]
+    - !reference [.rules, full-suite]
     - !reference [.rules, ruby-lanes]
   variables:
     LANE: simple
@@ -166,7 +168,7 @@ ruby-auth-lanes:
   tags: !reference [.heavy, long]
   timeout: 25m
   rules:
-    - !reference [.rules, not-draft]
+    - !reference [.rules, full-suite]
     - !reference [.rules, auth-lanes]
   parallel:
     matrix:
@@ -179,7 +181,7 @@ ruby-auth-lanes:
 ruby-auth-browser:
   extends: .lane
   rules:
-    - !reference [.rules, not-draft]
+    - !reference [.rules, full-suite]
     - !reference [.rules, auth-lanes]
   variables:
     LANE: browser
@@ -255,7 +257,7 @@ ruby-migration-lanes:
   # also installs its toolchain and starts a daemon.
   timeout: 15m
   rules:
-    - !reference [.rules, not-draft]
+    - !reference [.rules, full-suite]
     - !reference [.rules, migrations]
   variables:
     LANE_PREPARE_STEPS: checkout etc bundle
@@ -286,7 +288,7 @@ ruby-migration-concurrent-boot:
   # GitHub's limit is 5 minutes.
   timeout: 10m
   rules:
-    - !reference [.rules, not-draft]
+    - !reference [.rules, full-suite]
     - !reference [.rules, migrations]
   variables:
     DOCKER_HOST: unix:///var/run/docker.sock
