@@ -92,9 +92,10 @@ Added
 Changed
 -------
 
-- **Check** ``SMTP_AUTH`` **before upgrading.** SMTP delivery now uses the
-  configured mechanism (``plain``, ``login`` or ``cram_md5``), defaulting to
-  ``plain``. (#4889, #4890)
+- SMTP delivery now honors its configured authentication mechanism. Check
+  ``SMTP_AUTH`` before upgrading: ``login`` selects AUTH LOGIN, while
+  ``plain`` selects AUTH PLAIN. The default is ``plain``; see
+  ``.env.reference`` for supported values. (#4889, #4890)
 - Development moved to GitLab:
   https://gitlab.com/onetimesecret/onetimesecret. Issue and merge request
   numbers carry over up to #4956, and GitHub is a read-only mirror. Images
@@ -357,15 +358,10 @@ Security
   ``not_permitted`` for a domain-scoped member. A site operator acting
   without a membership is not refused. Settings saved before the upgrade
   stay in effect (see the upgrade note above).
-- Upgraded rodauth to 2.50.0 (GHSA-26qw-xq5q-hv9w, MFA code replay), puma to
-  7.2.2 (puma 6 is no longer allowed), sanitize to 7.0.2, webauthn to 3.4.5
-  and oauth2 to 2.1.0. An SSO provider whose token endpoint redirects to
-  another scheme or port now fails with ``cross_origin_redirect_blocked``.
-  Passkey prompts opened before the upgrade need a fresh sign-in
-  (GHSA-jv3v-q542-9c26).
-- Updated Ruby and browser dependencies with published advisories, including
-  Rack, Active Support, Nokogiri, Loofah, OmniAuth, DOMPurify, Zod and
-  Vue I18n. (#4853, #4854, #4874, #4883–#4887, #4895, #4910, #4915, #4941)
+- SSO token exchanges now reject cross-origin redirects after the ``oauth2``
+  2.1.0 update (GHSA-h4fh-g8xf-8255). ``webauthn`` 3.4.5 fixes passkey origin
+  validation and unsafe CBOR decoding (GHSA-97v8-p42x-qfhv,
+  GHSA-g35w-vq7x-8qcv).
 
 Documentation
 -------------
