@@ -509,16 +509,21 @@ while read -r job; do
 done <<< "$draft_jobs"
 assert_not_contains "no rule set includes not-draft" "$draft_ref" "$(sed -n '/^\.rules:/,$p' "$RULES" | grep -v '^  not-draft:')"
 
-protects "which pipelines exist, and that a later push cancels neither a release tag's pipeline nor a scheduled one"
+protects "which pipelines exist, and that a later push cancels no merge train, main, develop, release tag or scheduled pipeline"
 # The nightly is the only run of the billing configurations on a branch, and
 # GitHub's image publish waits for a tag's pipeline: neither may be cancelled
 # by the next merge.
 assert_eq "workflow rules" "\
   rules:
+    - if: '\$CI_PIPELINE_SOURCE == \"merge_request_event\" && \$CI_MERGE_REQUEST_EVENT_TYPE == \"merge_train\"'
+      auto_cancel:
+        on_new_commit: none
     - if: '\$CI_PIPELINE_SOURCE == \"merge_request_event\"'
     - if: '\$CI_PIPELINE_SOURCE == \"push\" && \$CI_COMMIT_BRANCH == \"develop\" && \$CI_OPEN_MERGE_REQUESTS'
       when: never
     - if: '\$CI_PIPELINE_SOURCE == \"push\" && (\$CI_COMMIT_BRANCH == \"main\" || \$CI_COMMIT_BRANCH == \"develop\")'
+      auto_cancel:
+        on_new_commit: none
     - if: '\$CI_PIPELINE_SOURCE == \"push\" && \$CI_COMMIT_TAG =~ /^v/'
       auto_cancel:
         on_new_commit: none

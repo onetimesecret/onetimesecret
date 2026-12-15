@@ -47,12 +47,28 @@ variables:
   RUNNER_LIGHT_DOCKER: saas-linux-small-amd64
   RUNNER_HEAVY: saas-linux-medium-amd64
 
+# Auto-cancel: every job is interruptible (`default:` below), so a new push
+# to a merge request's branch cancels the running jobs of its older pipeline
+# instead of queueing both on the runners. Nothing in this pipeline publishes
+# or deploys; image-build pushes only this pipeline's own staging tag
+# (images.yml), which the registry cleanup policy removes. Merge train, main,
+# develop, release tag and scheduled pipelines set `on_new_commit: none`, so
+# a later commit never cancels them. The project setting "Auto-cancel
+# redundant pipelines" must be on for any of this to take effect.
 workflow:
   rules:
+    # A train pipeline tests the merge itself; the train, not a new commit,
+    # decides when it stops.
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE == "merge_train"'
+      auto_cancel:
+        on_new_commit: none
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "develop" && $CI_OPEN_MERGE_REQUESTS'
       when: never
+    # Each merge to main or develop gets a complete pipeline.
     - if: '$CI_PIPELINE_SOURCE == "push" && ($CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "develop")'
+      auto_cancel:
+        on_new_commit: none
     # A later push to the same ref does not cancel a release tag's pipeline
     # or a scheduled one: the nightly is the only run of the billing
     # configurations on a branch.
