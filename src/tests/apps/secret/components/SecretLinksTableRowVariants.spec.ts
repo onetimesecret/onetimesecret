@@ -192,7 +192,9 @@ describe('SecretLinksTableRow memo blur forwarding', () => {
 
   it('does not forward blur when the focused row is being removed', async () => {
     const { wrapper, input, onUpdateMemo, showRow } = await openMemo();
-    const parent = wrapper.element;
+    // wrapper.element is typed any; without a DOM type the spy below loses
+    // removeChild's signature and its argument is unknown.
+    const parent: HTMLElement = wrapper.element;
     const removeChild = parent.removeChild.bind(parent);
     const removalBlur = vi.fn();
     const removal = vi.spyOn(parent, 'removeChild').mockImplementation((node) => {
