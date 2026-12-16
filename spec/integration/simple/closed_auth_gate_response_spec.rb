@@ -21,11 +21,13 @@
 #      on the canonical host.
 #   2. QA Garden gate 4, case-domains-on-localhost (v0.27.0-rc1): simple mode,
 #      DOMAINS_ENABLED=true, HOST=localhost, sign-up open. PublicSuffix cannot
-#      parse `localhost`, so the canonical host set is empty, DomainStrategy
-#      classifies every host :invalid, and :invalid is not an operator host
+#      parse `localhost`, so the canonical host set was empty, DomainStrategy
+#      classified every host :invalid, and :invalid is not an operator host
 #      (ADR-024#operator-defaults-require-positive-classification). Both gates
-#      take the custom-domain default-OFF branch, so they are closed even with
-#      the global switches on, and the closed answer was the same 500.
+#      took the custom-domain default-OFF branch, so they were closed even with
+#      the global switches on, and the closed answer was the same 500. Since
+#      ADR-054 a configured host is matched by name, so localhost classifies
+#      :canonical; a host nobody configured still classifies :invalid.
 #
 # The examples assert the classification as well as the status, so a change
 # in DomainStrategy cannot make them pass for the wrong reason.
@@ -159,43 +161,55 @@ RSpec.describe 'closed sign-in / sign-up gate response — simple mode', type: :
   end
 
   # ---------------------------------------------------------------------------
-  # 2. Domains on, unparseable canonical host (QA Garden case-domains-on-localhost).
+  # 2. Domains on, configured host `localhost` (QA Garden case-domains-on-localhost).
   # ---------------------------------------------------------------------------
-  context 'with the domains feature on and an unparseable canonical host (localhost)' do
-    let(:host) { 'localhost:3000' }
-
+  #
+  # HOST=localhost with no DEFAULT_DOMAIN. PublicSuffix cannot parse
+  # `localhost`, and Rack::DetectHost never detects it, so before ADR-054
+  # every request classified :invalid and both gates were closed. A configured
+  # host is now matched by name: localhost classifies :canonical and the
+  # global switches decide, while a host nobody configured stays :invalid.
+  context 'with the domains feature on and localhost as the configured host' do
     before(:all) do
-      # Flip the runtime flag, not the env var (the lane env is shared), and
-      # point the classifier at `localhost` as the only canonical host, which
-      # is what HOST=localhost with no DEFAULT_DOMAIN gives in a deployment:
-      # the primary does not parse, so the parsed canonical set is empty.
+      # Flip the runtime flag, not the env var (the lane env is shared).
       @original_features        = Onetime::Runtime.features
       Onetime::Runtime.features = @original_features.with(domains_enabled: true)
-      @original_canonical_set   = Onetime::Middleware::DomainStrategy.instance_variable_get(:@canonical_domains_parsed)
-      @original_anchor_set      = Onetime::Middleware::DomainStrategy.instance_variable_get(:@anchor_domains_parsed)
-      Onetime::Middleware::DomainStrategy.instance_variable_set(:@canonical_domains_parsed, [])
-      Onetime::Middleware::DomainStrategy.instance_variable_set(:@anchor_domains_parsed, [])
+      Onetime::Middleware::DomainStrategy.configure(enabled: true, site_host: 'localhost:3000')
     end
 
     after(:all) do
       Onetime::Runtime.features = @original_features if @original_features
-      Onetime::Middleware::DomainStrategy.instance_variable_set(:@canonical_domains_parsed, @original_canonical_set)
-      Onetime::Middleware::DomainStrategy.instance_variable_set(:@anchor_domains_parsed, @original_anchor_set)
+      Onetime::Middleware::DomainStrategy.initialize_from_config
     end
 
     before do
-      # Sign-up open, as in the Garden case: the gates are closed by the
-      # :invalid classification alone.
+      # Sign-up open, as in the Garden case.
       allow(Onetime::CustomDomain::SigninConfig).to receive(:global_signin_enabled).and_return(true)
       allow(Onetime::CustomDomain::SignupConfig).to receive(:global_signup_enabled).and_return(true)
     end
 
-    it 'returns a JSON error for POST /auth/login' do
-      expect_closed_gate_error(post_login(host), strategy: 'invalid', message: 'Sign-in is unavailable on this site.')
+    it 'classifies localhost :canonical and lets POST /auth/login through to credential checking' do
+      response = post_login('localhost:3000')
+      expect(response.headers['O-Domain-Strategy']).to eq('canonical')
+      expect(response.status).to eq(401)
+      expect(JSON.parse(response.body)).to include('code' => 'invalid_credentials')
     end
 
-    it 'returns a JSON error for POST /auth/create-account' do
-      expect_closed_gate_error(post_create_account(host), strategy: 'invalid', message: 'Sign-up is unavailable on this site.')
+    it 'classifies localhost :canonical and lets POST /auth/create-account through' do
+      response = post_create_account('localhost:3000')
+      aggregate_failures do
+        expect(response.headers['O-Domain-Strategy']).to eq('canonical')
+        expect(response.status).not_to eq(403), response.body[0, 300]
+        expect(response.status).to be < 500, response.body[0, 300]
+      end
+    end
+
+    it 'returns a JSON error for POST /auth/login on a host nobody configured' do
+      expect_closed_gate_error(post_login('other.test:3000'), strategy: 'invalid', message: 'Sign-in is unavailable on this site.')
+    end
+
+    it 'returns a JSON error for POST /auth/create-account on a host nobody configured' do
+      expect_closed_gate_error(post_create_account('other.test:3000'), strategy: 'invalid', message: 'Sign-up is unavailable on this site.')
     end
   end
 end
