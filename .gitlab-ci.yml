@@ -40,12 +40,11 @@ variables:
   # (bin/ci docker up), which needs a privileged job container.
   # RUNNER_HEAVY: the Ruby lanes, the install and boot jobs and
   # frontend-build, on 4 vCPU. Most of them start a daemon.
-  # RUNNER_MEDIUM: the image build, the browser suites and typescript-pilot,
-  # also on 4 vCPU; on 2026-12-14 none of them used more than 3.2 GiB. It is
-  # a class of its own so that these jobs can run beside the Ruby lanes on
-  # other runners. Its default is the hosted heavy tag: a tag cannot name
-  # another variable (`$RUNNER_HEAVY` stays literal). The onetimesecret
-  # group sets RUNNER_MEDIUM for its projects, as a group CI/CD variable.
+  # RUNNER_MEDIUM: the image build, browser suites, typescript-pilot and
+  # typescript-lint use 4 vCPU. A separate class lets these jobs run on
+  # other runners alongside the Ruby lanes. Repeat the hosted heavy tag
+  # here because GitLab would treat `$RUNNER_HEAVY` as a literal tag.
+  # The onetimesecret group overrides RUNNER_MEDIUM for its projects.
   # RUNNER_AMD64: additional tag for jobs with x86-64 binaries on mixed fleets.
   # RUNNER_HEAVY_LONG: has no default here, on purpose. Unset, the jobs that
   # take `!reference [.heavy, long]` (ruby-auth-lanes) are heavy jobs like
