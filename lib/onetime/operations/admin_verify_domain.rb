@@ -48,10 +48,13 @@ module Onetime
       #   (colonel extid/email). Never an internal objid.
       # @param persist [Boolean] whether to save verification changes (default true;
       #   pass false for a read-only health check — still audited as an attempt).
-      def initialize(domain:, actor:, persist: true)
-        @domain  = domain
-        @actor   = actor
-        @persist = persist
+      # @param skip_tls_probe_on_failure [Boolean] passed to VerifyDomain
+      #   (default false)
+      def initialize(domain:, actor:, persist: true, skip_tls_probe_on_failure: false)
+        @domain                    = domain
+        @actor                     = actor
+        @persist                   = persist
+        @skip_tls_probe_on_failure = skip_tls_probe_on_failure
       end
 
       # @return [Onetime::Operations::VerifyDomain::Result] the verification result
@@ -60,6 +63,7 @@ module Onetime
         result = Onetime::Operations::VerifyDomain.new(
           domain: @domain,
           persist: @persist,
+          skip_tls_probe_on_failure: @skip_tls_probe_on_failure,
         ).call
 
         Onetime::ColonelAuditEvent.record(

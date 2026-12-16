@@ -1,0 +1,5 @@
+AI Assistance
+-------------
+
+- Used AI assistance to implement and test the certificate issuance
+  visibility changes. (#4969)
