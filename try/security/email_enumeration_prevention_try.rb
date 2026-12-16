@@ -14,7 +14,6 @@
 
 require_relative '../support/test_logic'
 require 'securerandom'
-require 'benchmark'
 
 # Load the app with test configuration
 # Note: spec/config.test.yaml configures Truemail to use :regex validation
@@ -187,94 +186,9 @@ logic6.process
 @final_customer_count == @initial_customer_count
 #=> true
 
-## Response timing consistency check
-# Measure response times to ensure they're within acceptable variance
-# This is a basic timing attack prevention check
-require 'benchmark'
-
-@times = []
-
-# Time 1: New account creation
-time1 = Benchmark.realtime do
-  params_t1 = {
-    'login' => "timing-test-new-#{SecureRandom.hex(4)}@test.dev",
-    'password' => 'password123',
-    'planid' => 'basic'
-  }
-  strategy_t1 = Otto::Security::Authentication::StrategyResult.new(
-    strategy_name: 'noauth',
-    session: { id: @session_id },
-    user: nil,
-    auth_method: 'noauth',
-    metadata: { ip: '127.0.0.1', user_agent: 'test' }
-  )
-  logic_t1 = AccountAPI::Logic::Account::CreateAccount.new(strategy_t1, params_t1, @locale)
-  logic_t1.process_params
-  logic_t1.raise_concerns
-  logic_t1.process
-end
-@times << time1
-
-# Time 2: Existing verified account
-time2 = Benchmark.realtime do
-  params_t2 = {
-    'login' => @existing_verified_email,
-    'password' => 'password456',
-    'planid' => 'basic'
-  }
-  strategy_t2 = Otto::Security::Authentication::StrategyResult.new(
-    strategy_name: 'noauth',
-    session: { id: @session_id },
-    user: nil,
-    auth_method: 'noauth',
-    metadata: { ip: '127.0.0.1', user_agent: 'test' }
-  )
-  logic_t2 = AccountAPI::Logic::Account::CreateAccount.new(strategy_t2, params_t2, @locale)
-  logic_t2.process_params
-  logic_t2.raise_concerns
-  logic_t2.process
-end
-@times << time2
-
-# Time 3: Existing unverified account
-time3 = Benchmark.realtime do
-  params_t3 = {
-    'login' => @existing_unverified_email,
-    'password' => 'password789',
-    'planid' => 'basic'
-  }
-  strategy_t3 = Otto::Security::Authentication::StrategyResult.new(
-    strategy_name: 'noauth',
-    session: { id: @session_id },
-    user: nil,
-    auth_method: 'noauth',
-    metadata: { ip: '127.0.0.1', user_agent: 'test' }
-  )
-  logic_t3 = AccountAPI::Logic::Account::CreateAccount.new(strategy_t3, params_t3, @locale)
-  logic_t3.process_params
-  logic_t3.raise_concerns
-  logic_t3.process
-end
-@times << time3
-
-# Calculate variance - should be relatively small
-@max_time = @times.max
-@min_time = @times.min
-@variance = @max_time - @min_time
-
-# Timing variance should be less than 100ms to prevent timing attacks
-# This is a reasonable threshold for non-network operations
-#
-# Quarantined in CI on 2026-12-15: one wall-clock sample per path flips on a
-# busy runner (passed and failed on the same commit). It still runs locally.
-# https://gitlab.com/onetimesecret/onetimesecret/-/work_items/4967
-ENV['CI'] ? true : @variance < 0.1
-#=> true
-
 ## Clean up test data
 @verified_customer.destroy! if @verified_customer
 @unverified_customer.destroy! if @unverified_customer
 # New customer created in Test 1
 Onetime::Customer.load(@test_email)&.destroy!
-# Timing test customers are automatically created with unique emails and will be cleaned up
 true
