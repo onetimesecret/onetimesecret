@@ -196,16 +196,19 @@ Fixed
 - Organization members with invitation access can reach the invitation
   screen, and tenant SSO settings show controls for every domain a member can
   manage. (#3491)
-- Mailkube rate-limit cooldowns no longer hold up other mail.
+- Mailkube rate-limit cooldowns no longer delay other mail.
 - An email, billing event, notification or other background job whose
   worker is killed mid-job (SIGKILL, out of memory) is processed when
   RabbitMQ redelivers it. Before, the redelivery was acknowledged as a
   duplicate, so a password reset email or a billing event, for example, was
   lost. A message whose worker loses its connection mid-job can now be
-  processed more than once; with Mailkube, an email that renders the same is
-  still sent once. A message whose worker dies on four deliveries in a row
-  goes to the dead letter queue unprocessed: replay it rather than discard
-  it.
+  processed more than once, so an email can be sent again. Mailkube skips
+  the repeat only within 24 hours of the first send, and only if the email
+  renders the same. A message whose worker dies on four deliveries in a row
+  goes to the dead letter queue: replay it rather than discard it. If it is
+  an email, it may already have been sent; a replay sends it again unless
+  the backend is Mailkube and the replay renders the same within 24 hours
+  of that send.
 - A custom domain removed or moved to another organization while a brand
   update, image removal, favicon fetch or verification for it was running is
   no longer written back. It stays removed or with its new organization, and
