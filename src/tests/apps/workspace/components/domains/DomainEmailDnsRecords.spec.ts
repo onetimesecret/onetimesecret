@@ -161,6 +161,8 @@ describe('DomainEmailDnsRecords', () => {
         { name: 'third.example.com', error: 'internal resolver detail' },
         { name: 'fourth.example.com', error: null },
         { name: 'fifth.example.com' },
+        { name: 'verified.example.com', status: 'verified', error: 'timeout' },
+        { name: 'pending.example.com', status: 'pending', error: 'ambiguous_record_set' },
       ].map((row) => emailDnsRecordSchema.parse({ ...base, ...row }));
 
       wrapper = mountComponent({ dnsRecords, validationStatus: 'failed' });
@@ -170,6 +172,8 @@ describe('DomainEmailDnsRecords', () => {
       expect(messages.map((message) => message.exists() ? message.text() : null)).toEqual([
         'web.domains.email.dns_error_timeout',
         'web.domains.email.dns_error_ambiguous',
+        null,
+        null,
         null,
         null,
         null,

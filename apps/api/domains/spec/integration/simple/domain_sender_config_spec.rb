@@ -621,12 +621,12 @@ RSpec.describe 'Domain Sender Config API', type: :integration do
         mx     = { 'type' => 'MX', 'name' => host, 'value' => 'feedback.example.com' }
         spf    = { 'type' => 'TXT', 'name' => host, 'value' => 'v=spf1 ~all' }
         checks = [
-          mx.merge('dns_exists' => true, 'value_matches' => true),
-          spf.merge('dns_exists' => false, 'value_matches' => false),
+          mx.merge('dns_exists' => true, 'value_matches' => true, 'error' => 'timeout'),
+          spf.merge('dns_exists' => true, 'value_matches' => false, 'error' => 'ambiguous_record_set'),
         ]
         rows   = read_dns_results([mx, spf], checks)
-        expect(rows.map { |r| r.values_at('type', 'status', 'dns_exists', 'value_matches') })
-          .to eq([['MX', 'verified', true, true], ['TXT', 'failed', false, false]])
+        expect(rows.map { |r| r.values_at('type', 'status', 'dns_exists', 'value_matches', 'error') })
+          .to eq([['MX', 'verified', true, true, nil], ['TXT', 'failed', true, false, 'ambiguous_record_set']])
       end
 
       it 'exposes only known DNS failure codes on the affected records' do
