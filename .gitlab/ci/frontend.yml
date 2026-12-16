@@ -50,17 +50,15 @@ frontend-build:
       - public/web/dist/
 
 # `pnpm type-check`, `pnpm lint` and `bin/openapi test`, the three steps of
-# GitHub's typescript-lint job. It needs Node and the node modules: no gems, no
-# services. The Ruby
-# image is here because bin/ci toolchain installs Node into it, as in
-# frontend-build.
+# GitHub's typescript-lint job. As in frontend-build, bin/ci toolchain
+# installs Node in the Ruby image. The application type check exhausted
+# the default Node heap on light runners with a 3 GiB job limit.
 typescript-lint:
   extends: .ruby-job
   stage: lint
-  tags: [$RUNNER_LIGHT]
+  tags: [$RUNNER_MEDIUM]
   needs: []
-  # GitHub's job has 10 minutes. This one also installs its toolchain, on a
-  # runner with half the cores.
+  # Allow time for the toolchain installation as well as the checks.
   timeout: 15m
   # No gems are installed here, so the bundle cache is not restored.
   cache: []
