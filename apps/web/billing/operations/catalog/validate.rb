@@ -22,6 +22,14 @@ module Billing
       #   end
       #
       class Validate
+        # Entitlements every plan must grant, legacy plans included.
+        #
+        # custom_domains is part of the product baseline: the Domains API
+        # gates on it (require_entitlement_in!), so a plan that omits it
+        # leaves its orgs with "Access Denied" on the Domains page. Staging
+        # hit this in Dec 2026 on an outdated deployment billing.yaml.
+        REQUIRED_PLAN_ENTITLEMENTS = %w[custom_domains].freeze
+
         Result = Data.define(
           :success,
           :valid,
@@ -72,6 +80,7 @@ module Billing
 
           validate_with_schema(catalog, schema, errors)
           validate_entitlements_references(catalog, errors, warnings)
+          validate_required_entitlements(catalog, warnings)
           validate_price_consistency(catalog, warnings)
 
           plans        = catalog['plans'] || {}
@@ -142,6 +151,21 @@ module Billing
 
           if catalog['legacy_plans']&.any?
             warnings << 'DEPRECATED: legacy_plans section found. Move plans to plans with legacy: true flag.'
+          end
+        end
+
+        def validate_required_entitlements(catalog, warnings)
+          plans = catalog['plans'] || {}
+
+          plans.each do |plan_id, plan_data|
+            next unless plan_data.is_a?(Hash)
+
+            plan_entitlements = Array(plan_data['entitlements']).map(&:to_s)
+            label             = plan_data['legacy'] == true ? "Legacy plan #{plan_id}" : "Plan #{plan_id}"
+
+            (REQUIRED_PLAN_ENTITLEMENTS - plan_entitlements).each do |ent_id|
+              warnings << "#{label}: missing required entitlement '#{ent_id}' (every plan must grant it)"
+            end
           end
         end
 

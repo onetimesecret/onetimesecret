@@ -145,6 +145,75 @@ RSpec.describe Billing::Operations::Catalog::Validate, :billing do
       end
     end
 
+    context 'required plan entitlements' do
+      let(:schema) { { 'type' => 'object' } }
+
+      before do
+        allow(Billing::Config).to receive(:config_path).and_return(config_path)
+        allow(File).to receive(:exist?).and_call_original
+        allow(File).to receive(:exist?).with(config_path).and_return(true)
+        allow(File).to receive(:exist?).with(schema_path).and_return(true)
+        allow(File).to receive(:read).and_call_original
+        allow(File).to receive(:read).with(config_path).and_return(catalog.to_yaml)
+        allow(File).to receive(:read).with(schema_path).and_return(schema.to_json)
+        allow(Billing::Config).to receive(:load_entitlements).and_return({})
+      end
+
+      context 'when a plan omits custom_domains' do
+        let(:catalog) do
+          {
+            'plans' => {
+              'free_v1' => {
+                'name' => 'Free',
+                'tier' => 'free',
+                'entitlements' => %w[create_secrets view_receipt api_access],
+                'prices' => []
+              },
+              'old_plan' => {
+                'name' => 'Old',
+                'tier' => 'single_account',
+                'legacy' => true,
+                'entitlements' => %w[create_secrets],
+                'prices' => []
+              }
+            }
+          }
+        end
+
+        it 'warns for every plan that omits it, legacy plans included' do
+          result = described_class.call
+          expect(result.warnings).to include(
+            "Plan free_v1: missing required entitlement 'custom_domains' (every plan must grant it)",
+            "Legacy plan old_plan: missing required entitlement 'custom_domains' (every plan must grant it)",
+          )
+        end
+
+        it 'fails in strict mode' do
+          expect(described_class.call(strict: true).valid).to be false
+        end
+      end
+
+      context 'when every plan grants custom_domains' do
+        let(:catalog) do
+          {
+            'plans' => {
+              'free_v1' => {
+                'name' => 'Free',
+                'tier' => 'free',
+                'entitlements' => %w[create_secrets custom_domains],
+                'prices' => []
+              }
+            }
+          }
+        end
+
+        it 'adds no required-entitlement warning' do
+          result = described_class.call
+          expect(result.warnings.grep(/missing required entitlement/)).to be_empty
+        end
+      end
+    end
+
     context 'strict mode' do
       let(:catalog_with_warnings) do
         {

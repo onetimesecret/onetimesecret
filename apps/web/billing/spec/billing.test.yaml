@@ -176,6 +176,7 @@ plans:
       - create_secrets
       - view_receipt
       - api_access
+      - custom_domains
       - manage_teams
 
     limits:
