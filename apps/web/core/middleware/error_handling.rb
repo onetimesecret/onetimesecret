@@ -14,7 +14,7 @@
 #   this one. Route handlers cannot use it: Otto's router rescues handler
 #   exceptions first and answers an unregistered one (OT::Redirect included)
 #   with a 500, so controllers write the redirect onto the response instead
-#   (Core::Controllers::Base#redirect_closed_gate).
+#   (Core::Controllers::Base#closed_auth_gate_response).
 # - Log errors appropriately
 # - Track errors in Sentry when diagnostics are enabled
 

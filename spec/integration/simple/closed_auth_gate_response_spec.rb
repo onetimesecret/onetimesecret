@@ -3,14 +3,14 @@
 # frozen_string_literal: true
 
 # =============================================================================
-# TEST TYPE: Integration — closed sign-in / sign-up gate answers 302, not 500
+# TEST TYPE: Integration — closed sign-in / sign-up gate responses
 # =============================================================================
 #
 # In simple mode POST /auth/login and POST /auth/create-account are served by
 # Core::Controllers::Authentication#authenticate and
 # Core::Controllers::Registration#create_account. When Base#signin_enabled? or
-# Base#signup_enabled? is false they answer a 302 to the app root
-# (Base#redirect_closed_gate).
+# Base#signup_enabled? is false, they return a JSON error to the SPA or
+# redirect HTML requests to the app root.
 #
 # They used to `raise OT::Redirect.new('/')`. Otto's router rescues every
 # exception a handler raises before Core::Middleware::ErrorHandling (outside
@@ -30,14 +30,9 @@
 # The examples assert the classification as well as the status, so a change
 # in DomainStrategy cannot make them pass for the wrong reason.
 #
-# REQUIREMENTS:
-# - Valkey running on port 2163: pnpm run test:database:start
-# - AUTHENTICATION_MODE=simple
-#
 # RUN:
 #   tests/lanes/run simple
-#   # or directly:
-#   RACK_ENV=test AUTHENTICATION_MODE=simple bundle exec rspec \
+#   tests/lanes/run simple --only \
 #     spec/integration/simple/closed_auth_gate_response_spec.rb
 #
 # =============================================================================
@@ -65,44 +60,38 @@ RSpec.describe 'closed sign-in / sign-up gate response — simple mode', type: :
     skip 'requires simple auth mode' if Onetime.auth_config.full_enabled?
   end
 
-  # Fresh session and CSRF token, then the POST in the shape the SPA sends
-  # (useAuth.ts: JSON body, JSON Accept). A missing token draws a 403 from
-  # the CSRF middleware, which would read as a gate result, so setup failure
-  # is loud.
-  def post_json(host, path, payload)
+  # Start with a fresh session and CSRF token for either request format.
+  def post_auth(host, path, payload, json:)
     clear_cookies
     header 'Host', host
     header 'Content-Type', nil
-    header 'Accept', 'application/json'
+    header 'Accept', json ? 'application/json' : 'text/html'
     get '/'
     token = last_response.headers['X-CSRF-Token']
     raise "CSRF setup failed: GET / returned #{last_response.status} with no X-CSRF-Token" if token.to_s.empty?
 
-    header 'Content-Type', 'application/json'
     header 'X-CSRF-Token', token
-    post path, JSON.generate(payload.merge(shrimp: token))
-
-    if last_response.status == 403
-      raise "CSRF rejected by the stack (403): #{last_response.body[0, 300]}. " \
-            'This is a session/middleware problem, not a gate result.'
-    end
+    params = payload.merge(shrimp: token)
+    header 'Content-Type', 'application/json' if json
+    post path, json ? JSON.generate(params) : params
 
     last_response
   end
 
-  def post_login(host)
-    post_json(host, '/auth/login', { login: 'nobody@example.com', password: 'integration-test-pw' })
+  def post_login(host, json: true)
+    post_auth(host, '/auth/login', { login: 'nobody@example.com', password: 'integration-test-pw' }, json:)
   end
 
-  def post_create_account(host)
-    post_json(
+  def post_create_account(host, json: true)
+    post_auth(
       host,
       '/auth/create-account',
       {
         login: "newbie-#{SecureRandom.hex(4)}@test.local",
         password: 'integration-test-pw',
         agree: true,
-      }
+      },
+      json:,
     )
   end
 
@@ -117,12 +106,12 @@ RSpec.describe 'closed sign-in / sign-up gate response — simple mode', type: :
     end
   end
 
-  def expect_open_gate(response, strategy:)
-    aggregate_failures do
-      expect(response.headers['O-Domain-Strategy']).to eq(strategy)
-      expect(response.status).not_to eq(302), 'the open gate must not redirect away'
-      expect(response.status).to be < 500, "got #{response.status}: #{response.body[0, 300]}"
-    end
+  def expect_closed_gate_error(response, strategy:, message:)
+    expect(response.headers['O-Domain-Strategy']).to eq(strategy)
+    expect(response.status).to eq(403)
+    expect(response.headers['location']).to be_nil
+    expect(response.media_type).to eq('application/json')
+    expect(JSON.parse(response.body)).to eq('error' => message)
   end
 
   # ---------------------------------------------------------------------------
@@ -136,12 +125,20 @@ RSpec.describe 'closed sign-in / sign-up gate response — simple mode', type: :
       allow(Onetime::CustomDomain::SignupConfig).to receive(:global_signup_enabled).and_return(false)
     end
 
-    it 'answers POST /auth/login with a 302 to /, not a 500' do
-      expect_closed_gate_redirect(post_login(host), strategy: 'canonical')
+    it 'returns a JSON error for POST /auth/login' do
+      expect_closed_gate_error(post_login(host), strategy: 'canonical', message: 'Sign-in is unavailable on this site.')
     end
 
-    it 'answers POST /auth/create-account with a 302 to /, not a 500' do
-      expect_closed_gate_redirect(post_create_account(host), strategy: 'canonical')
+    it 'returns a JSON error for POST /auth/create-account' do
+      expect_closed_gate_error(post_create_account(host), strategy: 'canonical', message: 'Sign-up is unavailable on this site.')
+    end
+
+    it 'redirects HTML POST /auth/login to the app root' do
+      expect_closed_gate_redirect(post_login(host, json: false), strategy: 'canonical')
+    end
+
+    it 'redirects HTML POST /auth/create-account to the app root' do
+      expect_closed_gate_redirect(post_create_account(host, json: false), strategy: 'canonical')
     end
   end
 
@@ -153,10 +150,11 @@ RSpec.describe 'closed sign-in / sign-up gate response — simple mode', type: :
       allow(Onetime::CustomDomain::SignupConfig).to receive(:global_signup_enabled).and_return(true)
     end
 
-    # Control: the same requests reach the handlers' own logic when the
-    # gates are open, so the 302s above come from the gates.
     it 'lets POST /auth/login through to credential checking' do
-      expect_open_gate(post_login(host), strategy: 'canonical')
+      response = post_login(host)
+      expect(response.headers['O-Domain-Strategy']).to eq('canonical')
+      expect(response.status).to eq(401)
+      expect(JSON.parse(response.body)).to include('code' => 'invalid_credentials')
     end
   end
 
@@ -192,12 +190,12 @@ RSpec.describe 'closed sign-in / sign-up gate response — simple mode', type: :
       allow(Onetime::CustomDomain::SignupConfig).to receive(:global_signup_enabled).and_return(true)
     end
 
-    it 'answers POST /auth/login with a 302 to /, not a 500' do
-      expect_closed_gate_redirect(post_login(host), strategy: 'invalid')
+    it 'returns a JSON error for POST /auth/login' do
+      expect_closed_gate_error(post_login(host), strategy: 'invalid', message: 'Sign-in is unavailable on this site.')
     end
 
-    it 'answers POST /auth/create-account with a 302 to /, not a 500' do
-      expect_closed_gate_redirect(post_create_account(host), strategy: 'invalid')
+    it 'returns a JSON error for POST /auth/create-account' do
+      expect_closed_gate_error(post_create_account(host), strategy: 'invalid', message: 'Sign-up is unavailable on this site.')
     end
   end
 end

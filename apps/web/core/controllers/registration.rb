@@ -27,11 +27,10 @@ module Core
       include Controllers::Base
 
       def create_account
-        # Simple mode only (Base#refuse_in_full_auth_mode!), ahead of the 302.
+        # Simple mode only (Base#refuse_in_full_auth_mode!).
         refuse_in_full_auth_mode!
 
-        # Base#redirect_closed_gate: a raised Onetime::Redirect answered 500.
-        return redirect_closed_gate unless signup_enabled?
+        return closed_auth_gate_response('Sign-up is unavailable on this site.') unless signup_enabled?
 
         enforce_password_restrict_to!
 

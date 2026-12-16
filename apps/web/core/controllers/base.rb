@@ -169,7 +169,7 @@ module Core
       #
       # Same reject shape as the restrict_to gate
       # (ADR-034#reject-as-not-found-not-forbidden): Onetime::RecordNotFound,
-      # rendered as a 404 by otto_hooks. Runs before the signin/signup 302s so
+      # rendered as a 404 by otto_hooks. Runs before the signin/signup gates so
       # the answer in full mode does not depend on those settings.
       #
       # @raise [Onetime::RecordNotFound] in full auth mode
@@ -179,22 +179,11 @@ module Core
         raise Onetime::RecordNotFound, 'Not Found'
       end
 
-      # The answer a closed sign-in or sign-up gate gives: a 302 to the app
-      # root, for HTML and JSON requests alike.
-      #
-      # Written onto the response, NOT raised as Onetime::Redirect. Otto's
-      # router rescues every exception a handler raises (Otto#call) and passes
-      # it to its own error handler before Core::Middleware::ErrorHandling,
-      # which sits outside the router, can see it. Onetime::Redirect has no
-      # Otto error handler (Otto's handlers cannot set a Location header), so
-      # a raised redirect reached the client as an unhandled 500. That was the
-      # simple-mode sign-in and sign-up 500 whenever the gate was closed: the
-      # global AUTH_SIGNIN / AUTH_SIGNUP switch off, a custom domain that has
-      # not opted in, or a host that classifies :invalid (for example
-      # localhost with the domains feature on).
-      #
-      # @return [nil] for the response=json route handler; the body is empty
-      def redirect_closed_gate
+      # JSON clients display the error inline. For HTML, write the redirect
+      # directly because Otto treats a raised Onetime::Redirect as a 500.
+      def closed_auth_gate_response(message)
+        return json_error(message, status: 403) if json_requested?
+
         res.redirect req.app_path('/')
         nil
       end
