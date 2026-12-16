@@ -22,12 +22,8 @@ module Billing
       #   end
       #
       class Validate
-        # Entitlements every plan must grant, legacy plans included.
-        #
-        # custom_domains is part of the product baseline: the Domains API
-        # gates on it (require_entitlement_in!), so a plan that omits it
-        # leaves its orgs with "Access Denied" on the Domains page. Staging
-        # hit this in Dec 2026 on an outdated deployment billing.yaml.
+        # Catalog validation warns when a plan omits custom_domains, including
+        # legacy plans. This check reads the local catalog and grants no entitlements.
         REQUIRED_PLAN_ENTITLEMENTS = %w[custom_domains].freeze
 
         Result = Data.define(
@@ -164,7 +160,7 @@ module Billing
             label             = plan_data['legacy'] == true ? "Legacy plan #{plan_id}" : "Plan #{plan_id}"
 
             (REQUIRED_PLAN_ENTITLEMENTS - plan_entitlements).each do |ent_id|
-              warnings << "#{label}: missing required entitlement '#{ent_id}' (every plan must grant it)"
+              warnings << "#{label}: missing expected entitlement '#{ent_id}'"
             end
           end
         end

@@ -174,22 +174,27 @@ RSpec.describe Billing::Operations::Catalog::Validate, :billing do
                 'tier' => 'single_account',
                 'legacy' => true,
                 'entitlements' => %w[create_secrets],
-                'prices' => []
+                'prices' => [
+                  { 'amount' => 1000, 'interval' => 'month' },
+                  { 'amount' => 10000, 'interval' => 'year' }
+                ]
               }
             }
           }
         end
 
-        it 'warns for every plan that omits it, legacy plans included' do
+        it 'passes with only the missing-entitlement warnings in non-strict mode' do
           result = described_class.call
-          expect(result.warnings).to include(
-            "Plan free_v1: missing required entitlement 'custom_domains' (every plan must grant it)",
-            "Legacy plan old_plan: missing required entitlement 'custom_domains' (every plan must grant it)",
+          expect(result).to have_attributes(success: true, valid: true, errors: [])
+          expect(result.warnings).to contain_exactly(
+            "Plan free_v1: missing expected entitlement 'custom_domains'",
+            "Legacy plan old_plan: missing expected entitlement 'custom_domains'",
           )
         end
 
-        it 'fails in strict mode' do
-          expect(described_class.call(strict: true).valid).to be false
+        it 'fails on those warnings in strict mode' do
+          result = described_class.call(strict: true)
+          expect(result).to have_attributes(success: true, valid: false, errors: [])
         end
       end
 
@@ -207,9 +212,9 @@ RSpec.describe Billing::Operations::Catalog::Validate, :billing do
           }
         end
 
-        it 'adds no required-entitlement warning' do
-          result = described_class.call
-          expect(result.warnings.grep(/missing required entitlement/)).to be_empty
+        it 'passes strict validation without warnings' do
+          result = described_class.call(strict: true)
+          expect(result).to have_attributes(success: true, valid: true, errors: [], warnings: [])
         end
       end
     end
