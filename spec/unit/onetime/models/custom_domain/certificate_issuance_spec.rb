@@ -353,6 +353,12 @@ RSpec.describe Onetime::CustomDomain, 'certificate issuance', :datastore do
       expect(described_class.certificate_test_ca_retry?('context deadline exceeded', issuers)).to be(false)
     end
 
+    it 'is false for a configured CA whose directory URL names a port' do
+      expect(described_class.certificate_test_ca_retry?(
+               error_for('https://127.0.0.1:14000/dir'), '[127.0.0.1:14000-dir]',
+             )).to be(false)
+    end
+
     it 'is false when the event names no issuers' do
       expect(described_class.certificate_test_ca_retry?(error_for(staging), nil)).to be(false)
       expect(described_class.certificate_test_ca_retry?(error_for(staging), '')).to be(false)
@@ -365,6 +371,7 @@ RSpec.describe Onetime::CustomDomain, 'certificate issuance', :datastore do
       'https://acme-staging-v02.api.letsencrypt.org/directory' => 'acme-staging-v02.api.letsencrypt.org-directory',
       'https://acme.zerossl.com/v2/DV90' => 'acme.zerossl.com-v2-DV90',
       'https://ca.example.com' => 'ca.example.com',
+      'https://127.0.0.1:14000/dir' => '127.0.0.1:14000-dir',
     }.each do |directory, key|
       it "reads #{directory} as #{key}" do
         expect(described_class.acme_issuer_key(directory)).to eq(key)

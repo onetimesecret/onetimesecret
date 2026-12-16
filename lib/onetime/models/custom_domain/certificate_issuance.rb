@@ -95,6 +95,8 @@ module Onetime
       # CertMagic ends an ACME issuance error with the directory of the CA it
       # used: "... (ca=https://acme-v02.api.letsencrypt.org/directory)".
       CA_DIRECTORY    = %r{\(ca=(https?://[^\s)]+)\)}
+      # The host and port of a URL, without user info (Go's url.URL#Host).
+      URL_AUTHORITY   = %r{\A[a-z][a-z0-9+.-]*://(?:[^@/?#]*@)?([^/?#]*)}i
       KEYWORD_REASONS = [
         ['rate_limited', /rate ?limit|too many (certificates|failed|requests|new orders)/i],
         ['rejected', /policy forbids/i],
@@ -347,14 +349,18 @@ module Onetime
         end
 
         # CertMagic's issuer key for an ACME directory URL (ACMEIssuer
-        # #IssuerKey): the host, then the path with slashes made hyphens.
+        # #IssuerKey): the host as Go's url.URL#Host has it, port included
+        # when the URL names one (Pebble's https://127.0.0.1:14000/dir is
+        # 127.0.0.1:14000-dir), then the path with slashes made hyphens.
+        # Ruby's URI#host drops the port, so the host comes from the URL text.
         #
         # @param directory [String]
         # @return [String]
         def acme_issuer_key(directory)
           uri  = URI.parse(directory)
+          host = directory.to_s[URL_AUTHORITY, 1].to_s
           path = uri.path.to_s.tr('/\\', '--').gsub(/\A-+|-+\z/, '')
-          path.empty? ? uri.host.to_s : "#{uri.host}-#{path}"
+          path.empty? ? host : "#{host}-#{path}"
         rescue URI::InvalidURIError
           directory.to_s
         end
