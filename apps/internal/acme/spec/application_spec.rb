@@ -20,6 +20,9 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
 
   let(:app) { described_class.new }
 
+  # The refusal log keeps a per-process window; start each example clean.
+  before { Internal::ACME::RefusalLog.reset! }
+
   describe '.should_skip_loading?' do
     def conf_with_domains(section)
       allow(OT).to receive(:conf).and_return(Onetime::Config.wrap('features' => { 'domains' => section }))
@@ -60,7 +63,7 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
     let(:unverified_domain) do
       double('CustomDomain',
              display_domain: 'unverified.example.com',
-             ready?: false, serving_authorized?: true)
+             ready?: false, serving_authorized?: true, verification_state: :pending)
     end
 
     # Rack::Test defaults REMOTE_ADDR to 127.0.0.1, so LocalhostOnly
@@ -318,6 +321,84 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
       it 'answers 403 for the decomposed spelling' do
         get '/ask', domain: 'xn--bucher-xyd.example'
         expect(last_response.status).to eq(403)
+      end
+    end
+
+    # Issue #4969: a 403 in the request log could not be traced to a name.
+    context 'refusal log' do
+      before do
+        allow(Onetime::CustomDomain).to receive(:load_by_display_domain).and_return(nil)
+        allow(Onetime::CustomDomain).to receive(:load_by_display_domain)
+          .with('unverified.example.com').and_return(unverified_domain)
+        allow(OT).to receive(:lw)
+        allow(OT).to receive(:ld)
+      end
+
+      it 'logs the name and the reason at warn' do
+        get '/ask', domain: 'nonexistent.example.com'
+        get '/ask', domain: 'unverified.example.com'
+
+        expect(OT).to have_received(:lw).with(/Refused certificate permission for nonexistent\.example\.com: unknown/)
+        expect(OT).to have_received(:lw).with(/Refused certificate permission for unverified\.example\.com: not_resolving/)
+      end
+
+      it 'logs nothing at warn for an allowed name' do
+        allow(Onetime::CustomDomain).to receive(:load_by_display_domain)
+          .with('verified.example.com').and_return(verified_domain)
+
+        get '/ask', domain: 'verified.example.com'
+
+        expect(OT).not_to have_received(:lw)
+      end
+
+      it 'writes at most LIMIT lines a window, then reports the rest in one line' do
+        limit = Internal::ACME::RefusalLog::LIMIT
+        allow(Familia).to receive(:now).and_return(Time.at(1_800_000_000))
+        (limit + 3).times { |i| get '/ask', domain: "scan-#{i}.example.com" }
+
+        expect(OT).to have_received(:lw).exactly(limit).times
+        expect(OT).to have_received(:ld).with(/Refused certificate permission/).exactly(3).times
+
+        allow(Familia).to receive(:now).and_return(Time.at(1_800_000_000 + Internal::ACME::RefusalLog::WINDOW))
+        get '/ask', domain: 'later.example.com'
+
+        expect(OT).to have_received(:lw).with(/3 further certificate permission refusal\(s\) not logged/)
+        expect(OT).to have_received(:lw).with(/for later\.example\.com: unknown/)
+      end
+
+      it 'logs the name on one bounded, printable line' do
+        get '/ask', domain: "evil.example.com\nforged line #{'a' * 300}"
+
+        expect(OT).to have_received(:lw) do |line|
+          expect(line).not_to include("\n")
+          expect(line).to include('evil.example.com?forged?line')
+          expect(line).to include('…')
+        end
+      end
+    end
+
+    describe '.refusal_reason' do
+      def record(**attrs)
+        double('CustomDomain', { org_id: 'org1', serving_authorized?: true, ready?: false }.merge(attrs))
+      end
+
+      {
+        'no organization' => [{ org_id: '', serving_authorized?: false }, 'no_organization'],
+        'ownership not proven' => [{ serving_authorized?: false }, 'unverified'],
+        'no TXT challenge' => [{ verification_state: :unverified }, 'no_challenge'],
+        'not resolving' => [{ verification_state: :pending }, 'not_resolving'],
+        'resolving but not verified' => [{ verification_state: :resolving }, 'unverified'],
+        'ready' => [{ ready?: true }, nil],
+      }.each do |label, (attrs, reason)|
+        it "is #{reason.inspect} for #{label}" do
+          allow(Onetime::CustomDomain).to receive(:load_by_display_domain).and_return(record(**attrs))
+          expect(described_class.refusal_reason('x.example.com')).to eq(reason)
+        end
+      end
+
+      it 'is unknown for a name with no custom domain' do
+        allow(Onetime::CustomDomain).to receive(:load_by_display_domain).and_return(nil)
+        expect(described_class.refusal_reason('x.example.com')).to eq('unknown')
       end
     end
 
@@ -653,6 +734,31 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
         expect(custom_domain).to receive(:record_certificate_failure!).with(hash_including(error: 'one two'))
 
         post '/events', event: 'cert_failed', domain: 'shop.example.com', error: "one\r\ntwo"
+
+        expect(last_response.status).to eq(204)
+      end
+
+      # Issue #4969: CertMagic retries a failed Let's Encrypt production
+      # order on Let's Encrypt staging and reports it under the production
+      # issuer. Counting it doubled the failures.
+      it 'does not record a retry on the test CA, and returns 204' do
+        expect(custom_domain).not_to receive(:record_certificate_failure!)
+
+        post '/events', event: 'cert_failed', domain: 'shop.example.com',
+                        error: 'urn:ietf:params:acme:error:caa: CAA forbids ' \
+                               '(ca=https://acme-staging-v02.api.letsencrypt.org/directory)',
+                        issuers: '[acme-v02.api.letsencrypt.org-directory]'
+
+        expect(last_response.status).to eq(204)
+      end
+
+      it 'records a failure on the configured CA' do
+        expect(custom_domain).to receive(:record_certificate_failure!)
+
+        post '/events', event: 'cert_failed', domain: 'shop.example.com',
+                        error: 'urn:ietf:params:acme:error:caa: CAA forbids ' \
+                               '(ca=https://acme-v02.api.letsencrypt.org/directory)',
+                        issuers: '[acme-v02.api.letsencrypt.org-directory]'
 
         expect(last_response.status).to eq(204)
       end
