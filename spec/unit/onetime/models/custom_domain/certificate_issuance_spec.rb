@@ -321,5 +321,55 @@ RSpec.describe Onetime::CustomDomain, 'certificate issuance', :datastore do
       end
     end
   end
+
+  # Issue #4969: CertMagic retries a failed Let's Encrypt production order
+  # against Let's Encrypt staging, and Caddy reports each retry under the
+  # production issuer.
+  describe '.certificate_test_ca_retry?' do
+    let(:prod) { 'https://acme-v02.api.letsencrypt.org/directory' }
+    let(:staging) { 'https://acme-staging-v02.api.letsencrypt.org/directory' }
+    let(:issuers) { '[acme-v02.api.letsencrypt.org-directory acme.zerossl.com-v2-DV90]' }
+
+    def error_for(directory)
+      "[shop.example.com] Obtain: [shop.example.com] solving challenge: shop.example.com: " \
+        "[shop.example.com] authorization failed: HTTP 403 urn:ietf:params:acme:error:caa (ca=#{directory})"
+    end
+
+    it 'is true for an attempt sent to a CA that is not among the issuers' do
+      expect(described_class.certificate_test_ca_retry?(error_for(staging), issuers)).to be(true)
+    end
+
+    it 'is false for an attempt sent to a configured issuer' do
+      expect(described_class.certificate_test_ca_retry?(error_for(prod), issuers)).to be(false)
+    end
+
+    it 'is false for an install whose configured CA is the staging CA' do
+      expect(described_class.certificate_test_ca_retry?(
+               error_for(staging), '[acme-staging-v02.api.letsencrypt.org-directory]',
+             )).to be(false)
+    end
+
+    it 'is false when the error names no CA' do
+      expect(described_class.certificate_test_ca_retry?('context deadline exceeded', issuers)).to be(false)
+    end
+
+    it 'is false when the event names no issuers' do
+      expect(described_class.certificate_test_ca_retry?(error_for(staging), nil)).to be(false)
+      expect(described_class.certificate_test_ca_retry?(error_for(staging), '')).to be(false)
+    end
+  end
+
+  describe '.acme_issuer_key' do
+    {
+      'https://acme-v02.api.letsencrypt.org/directory' => 'acme-v02.api.letsencrypt.org-directory',
+      'https://acme-staging-v02.api.letsencrypt.org/directory' => 'acme-staging-v02.api.letsencrypt.org-directory',
+      'https://acme.zerossl.com/v2/DV90' => 'acme.zerossl.com-v2-DV90',
+      'https://ca.example.com' => 'ca.example.com',
+    }.each do |directory, key|
+      it "reads #{directory} as #{key}" do
+        expect(described_class.acme_issuer_key(directory)).to eq(key)
+      end
+    end
+  end
 end
 # rubocop:enable RSpec/SpecFilePathFormat

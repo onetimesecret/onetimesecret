@@ -28,6 +28,9 @@ module Onetime
     #     (default: nil, the strategy's own bulk_rate_limit)
     #   - strategy: Custom validation strategy (default: the one in effect for
     #     each domain, its own override or the install's)
+    #   - skip_tls_probe_on_failure: With Caddy on-demand TLS, leave out the
+    #     TLS probe for a domain whose certificate issuance has a current
+    #     failure (default: false). See #tls_probe_skipped_result.
     #
     # Existing verification flow spans ownership, provider, and persistence.
     # rubocop:disable-next Metrics/ClassLength
@@ -53,9 +56,13 @@ module Onetime
         # Boolean: not checked, because the record has no organization
         # (see VerifyDomain#verify_single); nothing was written
         :skipped,
+        # Boolean: the TLS probe was left out because certificate issuance
+        # has a current failure (skip_tls_probe_on_failure); ssl_ready is
+        # false and nothing about the certificate was stored
+        :tls_probe_skipped,
       ) do
         def initialize(dns_indeterminate: false, dns_message: nil, override_held: false,
-                       confirmation_expired: false, skipped: false, **)
+                       confirmation_expired: false, skipped: false, tls_probe_skipped: false, **)
           super
         end
 
@@ -103,6 +110,7 @@ module Onetime
             persisted: persisted,
             error: error,
             skipped: skipped,
+            tls_probe_skipped: tls_probe_skipped,
           }
         end
       end
@@ -149,12 +157,15 @@ module Onetime
       # @param rate_limit [Numeric, nil] Delay in seconds between domains (bulk
       #   mode). nil defers to the strategy's bulk_rate_limit; any number,
       #   including 0, overrides it.
-      def initialize(domain: nil, domains: nil, strategy: nil, persist: true, rate_limit: nil)
-        @domain     = domain
-        @domains    = domains
-        @strategy   = strategy
-        @persist    = persist
-        @rate_limit = rate_limit
+      # @param skip_tls_probe_on_failure [Boolean] see the Options above
+      def initialize(domain: nil, domains: nil, strategy: nil, persist: true, rate_limit: nil,
+                     skip_tls_probe_on_failure: false)
+        @domain                    = domain
+        @domains                   = domains
+        @strategy                  = strategy
+        @persist                   = persist
+        @rate_limit                = rate_limit
+        @skip_tls_probe_on_failure = skip_tls_probe_on_failure
 
         validate_arguments!
       end
@@ -269,6 +280,7 @@ module Onetime
           is_resolving: status_result[:is_resolving],
           persisted: persisted,
           error: nil,
+          tls_probe_skipped: status_result[:tls_probe_skipped] == true,
         )
 
         log_notable_outcome(result, dns_result, window)
@@ -464,6 +476,9 @@ module Onetime
       # @param provision [Boolean] whether a missing virtual host may be created
       # @return [Hash] { ready: Boolean, has_ssl: Boolean/nil, is_resolving: Boolean/nil, ... }
       def check_status(domain, provision:, lease: nil)
+        skipped = tls_probe_skipped_result(domain)
+        return skipped if skipped
+
         result = strategy.check_status(domain)
 
         if vhost_not_found?(result)
@@ -495,6 +510,43 @@ module Onetime
           domain: domain.display_domain,
           error: ex.message
         { ready: false, has_ssl: nil, is_resolving: nil, message: ex.message }
+      end
+
+      # With skip_tls_probe_on_failure, the status for a Caddy on-demand
+      # domain whose certificate issuance has a current failure, in place of
+      # the probe; else nil.
+      #
+      # The probe opens a TLS handshake to the domain. While no certificate
+      # exists, that handshake makes Caddy start a new ACME order, which
+      # fails again for the same reason (a CAA record, DNS) and counts
+      # toward the CA's failed-validation limit (Let's Encrypt: 5 per
+      # hostname per hour). The failure record already says the certificate
+      # is missing and why. Like :vhost_absent, a known answer: nothing is
+      # stored and no failed read is recorded.
+      #
+      # A failed renewal is left to the probe: the domain still has a
+      # certificate, which the handshake gets without a new order.
+      #
+      # @param domain [Onetime::CustomDomain]
+      # @return [Hash, nil]
+      def tls_probe_skipped_result(domain)
+        return nil unless @skip_tls_probe_on_failure
+        return nil unless defined?(Onetime::DomainValidation::CaddyOnDemandStrategy) &&
+                          strategy.is_a?(Onetime::DomainValidation::CaddyOnDemandStrategy)
+
+        failure = domain.certificate_issuance_failure
+        return nil if failure.nil? || failure[:renewal]
+
+        logger.info 'TLS probe skipped: certificate issuance failure is current',
+          domain: domain.display_domain,
+          reason: failure[:reason]
+        {
+          ready: false,
+          has_ssl: false,
+          is_resolving: nil,
+          tls_probe_skipped: true,
+          message: "Certificate issuance failed (#{failure[:reason]}); TLS probe skipped",
+        }
       end
 
       # No virtual host at the provider, and none created by this check: a
@@ -651,9 +703,10 @@ module Onetime
           window.record_unsettled
         end
 
-        # :vhost_absent is a known answer too (see #check_status): nothing to
-        # store, and not a failed read.
-        if status_result[:data] || status_result[:mode] || status_result[:vhost_absent]
+        # :vhost_absent and :tls_probe_skipped are known answers too (see
+        # #check_status): nothing to store, and not a failed read.
+        if status_result[:data] || status_result[:mode] || status_result[:vhost_absent] ||
+           status_result[:tls_probe_skipped]
           domain.vhost                 = status_result[:data].to_json if status_result[:data]
           unless status_result[:is_resolving].nil?
             domain.resolving = status_result[:is_resolving]

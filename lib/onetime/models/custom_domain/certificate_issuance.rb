@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'digest'
+require 'uri'
 
 module Onetime
   class CustomDomain < Familia::Horreum
@@ -90,6 +91,10 @@ module Onetime
         'incorrectResponse' => 'validation',
       }.freeze
       PROBLEM_TYPE = /urn:ietf:params:acme:error:([A-Za-z]+)/
+
+      # CertMagic ends an ACME issuance error with the directory of the CA it
+      # used: "... (ca=https://acme-v02.api.letsencrypt.org/directory)".
+      CA_DIRECTORY = %r{\(ca=(https?://[^\s)]+)\)}
       KEYWORD_REASONS = [
         ['rate_limited', /rate ?limit|too many (certificates|failed|requests|new orders)/i],
         ['rejected', /policy forbids/i],
@@ -296,6 +301,46 @@ module Onetime
           text = error.to_s.encode('UTF-8', invalid: :replace, undef: :replace, replace: '?')
           text = text.gsub(/[[:cntrl:]\p{Cf}]+/, ' ').squeeze(' ').strip
           text.length > MAX_ERROR_LENGTH ? "#{text[0, MAX_ERROR_LENGTH - 1]}…" : text
+        end
+
+        # Whether a failed attempt went to the test CA CertMagic falls back to
+        # on retry, not to an issuer the site is configured with.
+        #
+        # An ACME issuer whose CA is Let's Encrypt production retries a
+        # failed order against Let's Encrypt staging (CertMagic's TestCA),
+        # and goes back to production only once staging succeeds; the point
+        # is to spend staging's looser rate limits on a name that keeps
+        # failing. Caddy reports that retry as a cert_failed event like any
+        # other, with the configured issuer in `issuers`, so counted as is it
+        # doubles the failures for every production validation. The error
+        # names the CA it was sent to (CA_DIRECTORY); when that CA is not
+        # among the issuers, the attempt is the test CA retry.
+        #
+        # An install whose configured CA is the staging CA itself lists it in
+        # `issuers`, so its failures still count. An error that names no CA,
+        # or an event with no issuers, counts.
+        #
+        # @param error [String, nil] the error Caddy reported
+        # @param issuers [String, nil] the issuers Caddy tried, as printed
+        # @return [Boolean]
+        def certificate_test_ca_retry?(error, issuers)
+          directory = error.to_s[CA_DIRECTORY, 1]
+          return false if directory.nil? || issuers.to_s.strip.empty?
+
+          !issuers.to_s.include?(acme_issuer_key(directory))
+        end
+
+        # CertMagic's issuer key for an ACME directory URL (ACMEIssuer
+        # #IssuerKey): the host, then the path with slashes made hyphens.
+        #
+        # @param directory [String]
+        # @return [String]
+        def acme_issuer_key(directory)
+          uri  = URI.parse(directory)
+          path = uri.path.to_s.tr('/\\', '--').gsub(/\A-+|-+\z/, '')
+          path.empty? ? uri.host.to_s : "#{uri.host}-#{path}"
+        rescue URI::InvalidURIError
+          directory.to_s
         end
 
         # The reason category for an error text: caa, rate_limited,
