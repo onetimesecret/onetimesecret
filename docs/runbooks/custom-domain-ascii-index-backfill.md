@@ -5,10 +5,10 @@ Use this runbook once after upgrading to the release that adds
 domains registered before v0.26.14. Use it again whenever
 `bin/ots domains doctor --all` reports an `ascii_index_*` finding.
 
-On an install that ran any release from v0.26.14 to v0.26.17, the index is
-still stored under its former key, `custom_domain:canonical_display_domain_index`.
-Rename it before
-starting the new release, with the application stopped:
+An install that ran a release from v0.26.14 to v0.26.17 may still have the
+index under its former key, `custom_domain:canonical_display_domain_index`,
+or a `:before-backfill` backup under that name. If either exists, stop the
+application and run the rename migration before starting the new release:
 
 ```console
 bin/ots migrate migrations/2026-10-15/20261015_01_rename_ascii_display_domain_index.rb --run
@@ -16,7 +16,11 @@ bin/ots migrate migrations/2026-10-15/20261015_01_rename_ascii_display_domain_in
 
 The migration also renames a `:before-backfill` copy left by an earlier run
 of this runbook, and refuses to overwrite a key that already exists under
-the new name.
+the new name. If a destination exists, the migration may rename one key
+and refuse the other; inspect its output before proceeding. If the migration
+is already recorded as applied, the runner refuses to apply it again. In either
+case, investigate the remaining keys before running the backfill; do not assume
+the rename completed.
 
 ## Background
 
