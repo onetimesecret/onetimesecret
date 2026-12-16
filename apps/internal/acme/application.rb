@@ -92,7 +92,7 @@ module Internal
         # @param reason [String] see Application.refusal_reason
         # @return [void]
         def record(domain, reason)
-          line = "[Internal::ACME] Refused certificate permission for #{loggable(domain)}: #{reason}"
+          line           = "[Internal::ACME] Refused certificate permission for #{loggable(domain)}: #{reason}"
           summary, write = admit
           OT.lw summary if summary
           write ? OT.lw(line) : OT.ld(line)
@@ -209,7 +209,7 @@ module Internal
           if Onetime::CustomDomain.certificate_test_ca_retry?(params['error'], params['issuers'])
             # The configured CA's own failure was recorded already; see
             # CertificateIssuance.certificate_test_ca_retry?.
-            OT.info "[Internal::ACME] Certificate retry on the test CA failed for " \
+            OT.info '[Internal::ACME] Certificate retry on the test CA failed for ' \
                     "#{custom_domain.display_domain} (not counted): #{error}"
             return
           end
@@ -413,7 +413,7 @@ module Internal
         #   (no TXT challenge generated), not_resolving, or error (the
         #   datastore failed)
         def refusal_reason(domain)
-          custom_domain = Onetime::CustomDomain.load_by_display_domain(domain)
+          custom_domain = Onetime::CustomDomain.record_for_display_domain(domain)
           return 'unknown' if custom_domain.nil?
 
           unless custom_domain.serving_authorized?

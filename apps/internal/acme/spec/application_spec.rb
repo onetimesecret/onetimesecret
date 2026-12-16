@@ -71,7 +71,7 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
 
     context 'with verified domain' do
       before do
-        allow(Onetime::CustomDomain).to receive(:load_by_display_domain)
+        allow(Onetime::CustomDomain).to receive(:record_for_display_domain)
           .with('verified.example.com')
           .and_return(verified_domain)
       end
@@ -106,7 +106,7 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
 
     context 'with unverified domain' do
       before do
-        allow(Onetime::CustomDomain).to receive(:load_by_display_domain)
+        allow(Onetime::CustomDomain).to receive(:record_for_display_domain)
           .with('unverified.example.com')
           .and_return(unverified_domain)
       end
@@ -154,7 +154,7 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
       end
 
       before do
-        allow(Onetime::CustomDomain).to receive(:load_by_display_domain)
+        allow(Onetime::CustomDomain).to receive(:record_for_display_domain)
           .with('orphan.example.com')
           .and_return(orphan)
       end
@@ -169,7 +169,7 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
 
     context 'with non-existent domain' do
       before do
-        allow(Onetime::CustomDomain).to receive(:load_by_display_domain)
+        allow(Onetime::CustomDomain).to receive(:record_for_display_domain)
           .with('nonexistent.example.com')
           .and_return(nil)
       end
@@ -327,8 +327,8 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
     # Issue #4969: a 403 in the request log could not be traced to a name.
     context 'refusal log' do
       before do
-        allow(Onetime::CustomDomain).to receive(:load_by_display_domain).and_return(nil)
-        allow(Onetime::CustomDomain).to receive(:load_by_display_domain)
+        allow(Onetime::CustomDomain).to receive(:record_for_display_domain).and_return(nil)
+        allow(Onetime::CustomDomain).to receive(:record_for_display_domain)
           .with('unverified.example.com').and_return(unverified_domain)
         allow(OT).to receive(:lw)
         allow(OT).to receive(:ld)
@@ -343,7 +343,7 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
       end
 
       it 'logs nothing at warn for an allowed name' do
-        allow(Onetime::CustomDomain).to receive(:load_by_display_domain)
+        allow(Onetime::CustomDomain).to receive(:record_for_display_domain)
           .with('verified.example.com').and_return(verified_domain)
 
         get '/ask', domain: 'verified.example.com'
@@ -391,20 +391,26 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
         'ready' => [{ ready?: true }, nil],
       }.each do |label, (attrs, reason)|
         it "is #{reason.inspect} for #{label}" do
-          allow(Onetime::CustomDomain).to receive(:load_by_display_domain).and_return(record(**attrs))
+          allow(Onetime::CustomDomain).to receive(:record_for_display_domain).and_return(record(**attrs))
           expect(described_class.refusal_reason('x.example.com')).to eq(reason)
         end
       end
 
+      it 'distinguishes a failed datastore lookup from an unknown name' do
+        allow(Onetime::CustomDomain).to receive(:record_for_display_domain).and_raise(Redis::CannotConnectError)
+
+        expect(described_class.refusal_reason('x.example.com')).to eq('error')
+      end
+
       it 'is unknown for a name with no custom domain' do
-        allow(Onetime::CustomDomain).to receive(:load_by_display_domain).and_return(nil)
+        allow(Onetime::CustomDomain).to receive(:record_for_display_domain).and_return(nil)
         expect(described_class.refusal_reason('x.example.com')).to eq('unknown')
       end
     end
 
     context 'when database error occurs' do
       before do
-        allow(Onetime::CustomDomain).to receive(:load_by_display_domain)
+        allow(Onetime::CustomDomain).to receive(:record_for_display_domain)
           .and_raise(StandardError, 'Database connection failed')
       end
 
@@ -427,7 +433,7 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
     end
 
     before do
-      allow(Onetime::CustomDomain).to receive(:load_by_display_domain)
+      allow(Onetime::CustomDomain).to receive(:record_for_display_domain)
         .and_return(verified_domain)
     end
 
@@ -536,8 +542,8 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
       end
 
       it 'does not call the domain lookup' do
-        expect(Onetime::CustomDomain).not_to receive(:load_by_display_domain)
         get '/ask', { domain: 'example.com' }, 'REMOTE_ADDR' => '127.0.0.1', 'HTTP_X_FORWARDED_FOR' => '203.0.113.9'
+        expect(Onetime::CustomDomain).not_to have_received(:record_for_display_domain)
       end
 
       # Fallback path only (no privacy middleware in front). In the real
@@ -847,7 +853,7 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
 
     context 'with nil domain' do
       before do
-        allow(Onetime::CustomDomain).to receive(:load_by_display_domain)
+        allow(Onetime::CustomDomain).to receive(:record_for_display_domain)
           .with('test.com')
           .and_return(nil)
       end
@@ -864,10 +870,12 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
     end
 
     context 'with domain that is not ready' do
-      let(:domain) { double('CustomDomain', ready?: false, serving_authorized?: true) }
+      let(:domain) do
+        instance_double(Onetime::CustomDomain, ready?: false, serving_authorized?: true, verification_state: :pending)
+      end
 
       before do
-        allow(Onetime::CustomDomain).to receive(:load_by_display_domain)
+        allow(Onetime::CustomDomain).to receive(:record_for_display_domain)
           .and_return(domain)
       end
 
@@ -891,7 +899,7 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
       let(:domain) { double('CustomDomain', ready?: true, serving_authorized?: true) }
 
       before do
-        allow(Onetime::CustomDomain).to receive(:load_by_display_domain)
+        allow(Onetime::CustomDomain).to receive(:record_for_display_domain)
           .and_return(domain)
       end
 
@@ -908,7 +916,7 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
 
     context 'when exception occurs' do
       it 'logs error and returns false' do
-        allow(Onetime::CustomDomain).to receive(:load_by_display_domain)
+        allow(Onetime::CustomDomain).to receive(:record_for_display_domain)
           .and_raise(StandardError, 'Test error')
 
         expect(OT).to receive(:le).with(/Error checking domain/)
@@ -921,7 +929,7 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
   describe 'routing' do
     context 'valid endpoint' do
       before do
-        allow(Onetime::CustomDomain).to receive(:load_by_display_domain)
+        allow(Onetime::CustomDomain).to receive(:record_for_display_domain)
           .and_return(double(ready?: true, serving_authorized?: true))
       end
 
