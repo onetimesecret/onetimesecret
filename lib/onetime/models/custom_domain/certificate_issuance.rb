@@ -90,11 +90,11 @@ module Onetime
         'tls' => 'validation',
         'incorrectResponse' => 'validation',
       }.freeze
-      PROBLEM_TYPE = /urn:ietf:params:acme:error:([A-Za-z]+)/
+      PROBLEM_TYPE         = /urn:ietf:params:acme:error:([A-Za-z]+)/
 
       # CertMagic ends an ACME issuance error with the directory of the CA it
       # used: "... (ca=https://acme-v02.api.letsencrypt.org/directory)".
-      CA_DIRECTORY = %r{\(ca=(https?://[^\s)]+)\)}
+      CA_DIRECTORY    = %r{\(ca=(https?://[^\s)]+)\)}
       KEYWORD_REASONS = [
         ['rate_limited', /rate ?limit|too many (certificates|failed|requests|new orders)/i],
         ['rejected', /policy forbids/i],
@@ -216,6 +216,15 @@ module Onetime
         false
       end
 
+      # Decide whether to skip the TLS handshake without reading attempt
+      # counts. A read error must reach the caller so it can avoid probing.
+      def initial_certificate_failure_reason
+        data = current_certificate_failure_data
+        return nil if data.nil? || data['renewal'] == 'true'
+
+        self.class.certificate_failure_reason(data['error'])
+      end
+
       # The current issuance failure, or nil when there is none.
       #
       # @param detail [Boolean] include the raw error and issuers (colonel
@@ -223,14 +232,11 @@ module Onetime
       # @return [Hash, nil] { failed_at: (epoch seconds), reason:, renewal:,
       #   failures: }, plus error: and issuers: with detail
       def certificate_issuance_failure(detail: false)
-        data      = certificate_issuance_data
-        failed_at = data['failed_at'].to_i
-        return nil unless failed_at.positive?
-        return nil if data['obtained_at'].to_i >= failed_at
-        return nil if certificate_supersedes?(probed_not_before, data)
+        data = current_certificate_failure_data
+        return nil unless data
 
         failure = {
-          failed_at: failed_at / 1000,
+          failed_at: data['failed_at'].to_i / 1000,
           reason: self.class.certificate_failure_reason(data['error']),
           renewal: data['renewal'] == 'true',
           failures: [failure_attempts_since(data['obtained_at'].to_i), 1].max,
@@ -254,6 +260,16 @@ module Onetime
       def certificate_issuance_data
         key = certificate_issuance
         key.dbclient.hgetall(key.dbkey) || {}
+      end
+
+      def current_certificate_failure_data
+        data      = certificate_issuance_data
+        failed_at = data['failed_at'].to_i
+        return nil unless failed_at.positive?
+        return nil if data['obtained_at'].to_i >= failed_at
+        return nil if certificate_supersedes?(probed_not_before, data)
+
+        data
       end
 
       def failure_attempts_since(obtained_ms)
@@ -349,7 +365,7 @@ module Onetime
         # @param error [String, nil]
         # @return [String]
         def certificate_failure_reason(error)
-          text = error.to_s
+          text     = error.to_s
           if (type = text[PROBLEM_TYPE, 1])
             return PROBLEM_TYPE_REASONS.fetch(type, 'other')
           end

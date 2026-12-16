@@ -644,6 +644,34 @@ RSpec.describe 'Domains Command', type: :cli do
         expect(last_exit_code).to eq(0)
       end
 
+      it 'reports a skipped probe even if reading the failure details fails' do
+        result = verify_result(ssl_ready: false)
+        allow(result).to receive(:tls_probe_skipped).and_return(true)
+        allow(domain).to receive(:certificate_issuance_failure).with(detail: true).and_return(nil)
+        allow(Onetime::Operations::AdminVerifyDomain).to receive(:new)
+          .and_return(instance_double(Onetime::Operations::AdminVerifyDomain, call: result))
+
+        output = run_cli_command_quietly('domains', 'verify', 'example.com')
+
+        expect(output[:stdout]).to include('TLS Probe:        skipped')
+      end
+
+      { nil => %w[unknown UNKNOWN], false => %w[no PENDING], true => %w[yes PASS] }.each do |ready, (label, status)|
+        it "keeps the TLS probe result #{label} after a failed renewal" do
+          allow(domain).to receive(:certificate_issuance_failure).with(detail: true).and_return(failure.merge(renewal: true))
+          allow(Onetime::Operations::AdminVerifyDomain).to receive(:new)
+            .and_return(instance_double(Onetime::Operations::AdminVerifyDomain, call: verify_result(ssl_ready: ready)))
+
+          output = run_cli_command_quietly('domains', 'verify', 'example.com')
+
+          expect(output[:stdout]).to include(
+            "SSL Ready:        #{label}\n",
+            'SSL Detail:       renewal failed: caa',
+            "3. SSL Certificate:\n   Status: #{status}",
+          )
+        end
+      end
+
       it 'runs the probe with --probe-tls' do
         expect(Onetime::Operations::AdminVerifyDomain).to receive(:new)
           .with(hash_including(skip_tls_probe_on_failure: false))

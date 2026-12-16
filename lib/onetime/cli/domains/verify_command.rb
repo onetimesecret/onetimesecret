@@ -293,9 +293,9 @@ module Onetime
         if failure
           puts "  SSL Detail:       #{failure_summary(failure)}"
           puts "  CA Error:         #{failure[:error]}" unless failure[:error].to_s.empty?
-          if result.tls_probe_skipped
-            puts '  TLS Probe:        skipped (would start a new ACME order); --probe-tls runs it'
-          end
+        end
+        if result.tls_probe_skipped
+          puts '  TLS Probe:        skipped (would start a new ACME order); --probe-tls runs it'
         end
         puts "  Is Resolving:     #{format_bool(result.is_resolving)}"
         puts
@@ -373,14 +373,11 @@ module Onetime
         puts
 
         failure = certificate_failure(domain)
+        status  = format_diagnostic_status(result.ssl_ready, false_label: 'PENDING')
+        status  = 'FAILED' if initial_issuance_failed?(result, failure)
+        status  = "#{status} (#{failure_summary(failure)})" if failure
         puts '3. SSL Certificate:'
-        if failure && result.ssl_ready != true
-          puts "   Status: FAILED (#{failure_summary(failure)})"
-        elsif failure
-          puts "   Status: PASS (#{failure_summary(failure)})"
-        else
-          puts "   Status: #{format_diagnostic_status(result.ssl_ready, false_label: 'PENDING')}"
-        end
+        puts "   Status: #{status}"
         puts
         puts '   # Check SSL certificate:'
         puts "   echo | openssl s_client -connect #{domain.display_domain}:443 -servername #{domain.display_domain} 2>/dev/null | openssl x509 -noout -dates"
@@ -537,11 +534,14 @@ module Onetime
         domain.certificate_issuance_failure(detail: true)
       end
 
-      # SSL is failed, not unknown, while issuance has a current failure: the
-      # probe cannot see a certificate that was never issued, and reads as
-      # unknown when the handshake is refused.
+      # A failed renewal can leave a working certificate in place. Only an
+      # initial issuance failure explains a missing or inconclusive probe.
+      def initial_issuance_failed?(result, failure)
+        failure && !failure[:renewal] && result.ssl_ready != true
+      end
+
       def format_ssl(result, failure)
-        return format_bool(result.ssl_ready) unless failure && result.ssl_ready != true
+        return format_bool(result.ssl_ready) unless initial_issuance_failed?(result, failure)
 
         'no (issuance failed)'
       end

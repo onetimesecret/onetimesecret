@@ -534,18 +534,18 @@ module Onetime
         return nil unless defined?(Onetime::DomainValidation::CaddyOnDemandStrategy) &&
                           strategy.is_a?(Onetime::DomainValidation::CaddyOnDemandStrategy)
 
-        failure = domain.certificate_issuance_failure
-        return nil if failure.nil? || failure[:renewal]
+        reason = domain.initial_certificate_failure_reason
+        return nil unless reason
 
         logger.info 'TLS probe skipped: certificate issuance failure is current',
           domain: domain.display_domain,
-          reason: failure[:reason]
+          reason: reason
         {
           ready: false,
           has_ssl: false,
           is_resolving: nil,
           tls_probe_skipped: true,
-          message: "Certificate issuance failed (#{failure[:reason]}); TLS probe skipped",
+          message: "Certificate issuance failed (#{reason}); TLS probe skipped",
         }
       end
 
@@ -703,16 +703,15 @@ module Onetime
           window.record_unsettled
         end
 
-        # :vhost_absent and :tls_probe_skipped are known answers too (see
-        # #check_status): nothing to store, and not a failed read.
-        if status_result[:data] || status_result[:mode] || status_result[:vhost_absent] ||
-           status_result[:tls_probe_skipped]
+        # A skipped probe leaves both the cached status and its last read
+        # failure untouched. An absent vhost is a successful lookup.
+        if status_result[:data] || status_result[:mode] || status_result[:vhost_absent]
           domain.vhost                 = status_result[:data].to_json if status_result[:data]
           unless status_result[:is_resolving].nil?
             domain.resolving = status_result[:is_resolving]
           end
           domain.vhost_fetch_failed_at = nil
-        else
+        elsif !status_result[:tls_probe_skipped]
           domain.vhost_fetch_failed_at = OT.now.to_i
         end
 

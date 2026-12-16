@@ -7,8 +7,7 @@
 # no certificate exists that handshake makes Caddy start a new ACME order.
 # The CLI asks to leave the probe out while an issuance failure is current.
 #
-# Unsaved records, a probe double and persist: false: no datastore, DNS or
-# network I/O.
+# Unsaved records with DNS, TLS and issuance reads stubbed.
 
 require 'spec_helper'
 require 'onetime/operations/verify_domain'
@@ -23,10 +22,10 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'TLS probe on a current issuan
   end
   let(:tls_probe) { instance_double(Onetime::DomainValidation::TlsProbe, probe: probe_result) }
   let(:caddy) { Onetime::DomainValidation::CaddyOnDemandStrategy.new(tls_probe: tls_probe) }
-  let(:failure) { { failed_at: 1_800_000_000, reason: 'caa', renewal: false, failures: 2 } }
+  let(:failure) { { 'failed_at' => '1800000000000', 'error' => 'urn:ietf:params:acme:error:caa', 'renewal' => 'false' } }
   let(:domain) do
     Onetime::CustomDomain.new(display_domain: 'caa.example.com', org_id: 'org-tls-probe-skip').tap do |record|
-      allow(record).to receive(:certificate_issuance_failure).and_return(failure)
+      allow(record).to receive(:certificate_issuance_data).and_return(failure)
     end
   end
 
@@ -47,6 +46,26 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'TLS probe on a current issuan
     expect(result.ssl_ready).to be(false)
   end
 
+  it 'skips the probe even when the attempt count is unavailable', :aggregate_failures do
+    allow(domain).to receive(:failure_attempts_since).and_raise(Redis::CannotConnectError)
+
+    result = verify(skip_tls_probe_on_failure: true)
+
+    expect(tls_probe).not_to have_received(:probe)
+    expect(domain).not_to have_received(:failure_attempts_since)
+    expect(result.tls_probe_skipped).to be(true)
+    expect(result.ssl_ready).to be(false)
+  end
+
+  it 'leaves SSL unknown without probing when the issuance record cannot be read', :aggregate_failures do
+    allow(domain).to receive(:certificate_issuance_data).and_raise(Redis::CannotConnectError)
+
+    result = verify(skip_tls_probe_on_failure: true)
+
+    expect(tls_probe).not_to have_received(:probe)
+    expect(result.ssl_ready).to be_nil
+  end
+
   it 'probes by default' do
     result = verify
 
@@ -55,7 +74,7 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'TLS probe on a current issuan
   end
 
   it 'probes when no failure is current' do
-    allow(domain).to receive(:certificate_issuance_failure).and_return(nil)
+    allow(domain).to receive(:certificate_issuance_data).and_return({})
 
     verify(skip_tls_probe_on_failure: true)
 
@@ -65,7 +84,7 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'TLS probe on a current issuan
   # The domain still has a certificate, which the handshake gets without a
   # new order.
   it 'probes when the failure is a renewal' do
-    allow(domain).to receive(:certificate_issuance_failure).and_return(failure.merge(renewal: true))
+    allow(domain).to receive(:certificate_issuance_data).and_return(failure.merge('renewal' => 'true'))
 
     verify(skip_tls_probe_on_failure: true)
 

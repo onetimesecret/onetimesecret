@@ -3,7 +3,7 @@
 # frozen_string_literal: true
 
 # Onetime::Operations::VerifyDomain and the virtual host at the certificate
-# provider (the approximated strategy).
+# provider.
 #
 # The virtual host is created by verification, once ownership is verified,
 # and never when the domain is added. Until then a provider that has no
@@ -51,11 +51,35 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and the virtual host', :datas
     Onetime::CustomDomain.find_by_identifier(rec.identifier)
   end
 
+  def create_with_stale_status(cached_status)
+    rec                       = create
+    rec.vhost                 = cached_status
+    rec.vhost_fetch_failed_at = 1_700_000_000
+    rec.save
+    rec.record_certificate_failure!(error: 'CAA forbids issuance', at_ms: 1_700_000_001_000)
+    rec
+  end
+
   def verify(rec, txt_validated:)
     allow(strategy).to receive(:validate_ownership)
       .and_return({ validated: txt_validated, message: 'TXT check', data: [{ 'match' => txt_validated }] })
     allow(strategy).to receive(:check_status).and_return(not_found, found)
     described_class.new(domain: rec, strategy: strategy, persist: true).call
+  end
+
+  it 'preserves cached status and its failed-read timestamp on a skipped probe', :aggregate_failures do
+    cached_status = { 'status' => 'ACTIVE_SSL' }.to_json
+    rec           = create_with_stale_status(cached_status)
+    caddy         = Onetime::DomainValidation::CaddyOnDemandStrategy.new
+    allow(caddy).to receive_messages(validate_ownership: { validated: true, data: [] }, check_status: {})
+
+    result = described_class.new(domain: rec, strategy: caddy, persist: true, skip_tls_probe_on_failure: true).call
+    stored = reload(rec)
+
+    expect(caddy).not_to have_received(:check_status)
+    expect(result).to have_attributes(persisted: true, tls_probe_skipped: true)
+    expect(stored.vhost).to eq(cached_status)
+    expect(stored.vhost_fetch_failed_at.to_i).to eq(1_700_000_000)
   end
 
   it 'does not create it while ownership is not verified, and records no failed check' do
