@@ -59,9 +59,15 @@ deployment does not own.
    a host for links sent to other people, so it must be a PSL name, and
    `Onetime::Config.validate_link_domains!` keeps judging it that way. A
    special-use pool member is skipped and logged, as before.
-5. **Bad configuration still fails.** A malformed name or an unknown TLD,
-   such as `go.acme.cmo`, is neither a PSL name nor special-use. As a primary
-   it disables the domains feature as before.
+5. **Bad configuration stops the boot.** A malformed name or an unknown TLD,
+   such as `go.acme.cmo`, is neither a PSL name nor special-use. With the
+   domains feature on, `Onetime::Config.validate_domain_anchors!` rejects it
+   as either anchor and names the setting, judged by the same
+   `Parser.parse_configured`. Before this check a bad primary left the
+   feature on at runtime with no canonical set, so every request classified
+   `:invalid` and the sign-in and sign-up gates closed; a bad secondary
+   anchor was dropped, with the same result on that host. With the feature
+   off the anchors are not parsed and not checked.
 6. **Detection is unchanged.** `Rack::DetectHost` keeps rejecting
    `localhost` and IP literals for every consumer that reads the detected
    host. When it detects no host, `DomainStrategy` reads the `Host` header
@@ -75,7 +81,8 @@ deployment does not own.
 ## What this supersedes
 
 - The behaviour that a PSL-unparseable primary host disables the domains
-  feature. It now disables the feature only for a malformed or unknown name.
+  feature. A special-use name or IP literal is now matched by name, and a
+  malformed or unknown name stops the boot.
 - The behaviour that an IP-literal `site.host` is skipped from the parsed
   canonical set. It is now a `ConfiguredHost`.
 - In [ADR-050](adr-050-request-host-authority.md#organization-scope-on-a-host-that-detection-rejects),
@@ -99,8 +106,8 @@ classification that rule asks for.
   Configured hosts now come in two kinds, PSL domains and name-matched
   hosts, and the classifier must keep both in mind.
 - **Risk**: the special-use list is fixed in code. A private suffix outside
-  it, such as `.corp` or `.lan`, still fails as an unknown TLD. Adding one is
-  a code change.
+  it, such as `.corp` or `.lan`, is an unknown TLD and stops the boot when
+  the domains feature is on. Adding one is a code change.
 - **Risk**: a production install configured with `localhost` or an IP now
   serves domains-enabled behaviour on that host instead of failing closed.
   That host is the operator's own configuration, so this is the intended

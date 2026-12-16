@@ -874,7 +874,8 @@ module Onetime
           # PublicSuffix::Domain, exactly as #parse returns it. A special-use
           # name or an IP literal comes back as a ConfiguredHost, matched by
           # name only. Anything else still raises, so a typo such as
-          # `go.acme.cmo` fails as before (ADR-054).
+          # `go.acme.cmo` fails; Onetime::Config.validate_domain_anchors!
+          # uses this method to stop the boot on one (ADR-054).
           #
           # @param host [String]
           # @return [PublicSuffix::Domain, ConfiguredHost]
@@ -1018,8 +1019,11 @@ module Onetime
           return unless domains_enabled?
 
           # The primary host must parse, by the PSL or as a special-use name
-          # or IP literal (Parser.parse_configured, ADR-054): failure lands in
-          # the DomainInvalid rescue below, which disables the domains feature.
+          # or IP literal (Parser.parse_configured, ADR-054). A booted config
+          # cannot reach the rescue below: Onetime::Config
+          # .validate_domain_anchors! stops the boot first. The rescue stays
+          # for callers that pass configure their own values, such as specs;
+          # it leaves no canonical set, so every request classifies :invalid.
           Parser.parse_configured(canonical_domain)
           @canonical_domains_parsed = parse_canonical_set(
             canonical_domains,
@@ -1066,15 +1070,17 @@ module Onetime
           hosts.any? { |candidate| Onetime::Utils::DomainParser.extract_hostname(candidate) == normalized }
         end
 
-        # Parses each canonical host, skipping unparseable entries (e.g. an IP
-        # literal site.host in dev). The primary host is parsed separately and
-        # still disables domains on failure.
+        # Parses each canonical host, skipping unparseable entries. Anchors
+        # parse as configured hosts (ADR-054), and a booted config has
+        # already rejected an unparseable anchor
+        # (Onetime::Config.validate_domain_anchors!), so a skip here is a
+        # link-pool member or a value passed to configure directly.
         #
         # A skip is a per-host config defect, never a feature-level one: the
         # remaining hosts keep serving and domains_enabled? stays true. Logged
         # at error level (naming the host) because reaching here means the
         # PRIMARY parsed while a sibling did not, which is always operator
-        # error rather than the tolerated dev IP-literal case.
+        # error.
         #
         # An ANCHOR (site.host, features.domains.default) may be a special-use
         # name or an IP literal (Parser.parse_configured, ADR-054). A
