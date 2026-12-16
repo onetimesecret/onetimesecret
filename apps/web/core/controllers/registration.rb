@@ -30,9 +30,8 @@ module Core
         # Simple mode only (Base#refuse_in_full_auth_mode!), ahead of the 302.
         refuse_in_full_auth_mode!
 
-        unless signup_enabled?
-          raise OT::Redirect.new('/')
-        end
+        # Base#redirect_closed_gate: a raised Onetime::Redirect answered 500.
+        return redirect_closed_gate unless signup_enabled?
 
         enforce_password_restrict_to!
 

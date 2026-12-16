@@ -20,9 +20,8 @@ module Core
         # Simple mode only: in full mode Rodauth serves sign-in (Base#refuse_in_full_auth_mode!).
         refuse_in_full_auth_mode!
 
-        unless signin_enabled?
-          raise OT::Redirect.new('/')
-        end
+        # Base#redirect_closed_gate: a raised Onetime::Redirect answered 500.
+        return redirect_closed_gate unless signin_enabled?
 
         # RESTRICT_TO ENFORCEMENT
         # (ADR-034#restrict-to-is-an-access-control-not-a-display-preference
