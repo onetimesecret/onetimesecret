@@ -9,7 +9,7 @@
 # validate_link_domains!, plus checks that raise_concerns calls it.
 #
 # Run with:
-#   bundle exec rspec spec/unit/onetime/config/domain_anchors_spec.rb
+#   tests/lanes/run unit --only spec/unit/onetime/config/domain_anchors_spec.rb
 
 require 'spec_helper'
 
