@@ -30,6 +30,18 @@
 # The bulk filters and --limit/--rate-limit are rejected without --all rather
 # than ignored (see reject_bulk_only_options!).
 #
+# With Caddy on-demand TLS, the SSL check is a TLS handshake to the domain,
+# and while the domain has no certificate that handshake makes Caddy start a
+# new ACME order. For a domain whose last issuance failed (the record Caddy's
+# cert_failed events leave, CustomDomain::CertificateIssuance), the order
+# fails again for the same reason and counts toward the CA's limit on failed
+# validations (Let's Encrypt: 5 per hostname per hour). So for such a domain
+# the handshake is left out and SSL reads as failed, with the reason.
+# --probe-tls runs it anyway, for example once the cause (a CAA record) has
+# been fixed.
+#
+#   bin/ots domains verify example.com --probe-tls
+#
 # DOMAIN accepts the display domain (preferred), the domain extid, or its objid.
 #
 # Lives under lib/onetime/cli (not apps/api/domains/cli) so the require of the
@@ -87,6 +99,11 @@ module Onetime
         type: :boolean,
         default: false,
         desc: 'Output results as JSON'
+      option :probe_tls,
+        type: :boolean,
+        default: false,
+        desc: 'Run the TLS check even when certificate issuance last failed ' \
+              '(the handshake starts a new ACME order; failed validations count toward the CA rate limit)'
       option :rate_limit,
         type: :float,
         default: nil,
@@ -112,7 +129,7 @@ module Onetime
         default: nil,
         desc: 'Bulk mode: maximum number of domains to process'
 
-      def call(domain: nil, all: false, dry_run: false, json: false,
+      def call(domain: nil, all: false, dry_run: false, json: false, probe_tls: false,
                rate_limit: nil, orphaned: false, verified: false,
                unverified: false, org_id: nil, limit: nil, **)
         boot_application!
@@ -131,11 +148,11 @@ module Onetime
         if all
           error_exit('--limit must be a positive integer', json: json) if limit && limit.to_i < 1
 
-          verify_bulk(dry_run: dry_run, json: json, **bulk_options)
+          verify_bulk(dry_run: dry_run, json: json, probe_tls: probe_tls, **bulk_options)
         elsif domain
           reject_bulk_only_options!(json: json, **bulk_options)
 
-          verify_single(domain, dry_run: dry_run, json: json)
+          verify_single(domain, dry_run: dry_run, json: json, probe_tls: probe_tls)
         else
           error_exit(
             'Provide a domain name or use --all for bulk mode',
@@ -162,7 +179,7 @@ module Onetime
         error_exit("Bulk-mode options require --all: #{flags}", json: json)
       end
 
-      def verify_single(identifier, dry_run:, json:)
+      def verify_single(identifier, dry_run:, json:, probe_tls: false)
         target = resolve_domain(identifier, json: json)
 
         # Single, operator-initiated verify -> the ADMIN op, which records one
@@ -172,6 +189,7 @@ module Onetime
           domain: target,
           actor: Customers::Shared::CLI_ACTOR,
           persist: !dry_run,
+          skip_tls_probe_on_failure: !probe_tls,
         ).call
 
         OT.info "[cli-domains-verify] domain=#{target.display_domain} " \
@@ -185,7 +203,7 @@ module Onetime
       end
 
       def verify_bulk(dry_run:, json:, rate_limit:, orphaned:, verified:,
-                      unverified:, org_id:, limit:)
+                      unverified:, org_id:, limit:, probe_tls: false)
         domains = load_filtered_domains(
           orphaned: orphaned,
           verified: verified,
@@ -206,6 +224,7 @@ module Onetime
           domains: domains,
           persist: !dry_run,
           rate_limit: rate_limit,
+          skip_tls_probe_on_failure: !probe_tls,
         ).call
 
         if json
@@ -265,10 +284,19 @@ module Onetime
       end
 
       def output_verification_results(result)
+        failure = certificate_failure(result.domain)
+
         puts 'Verification Results:'
         puts "  DNS Validated:    #{format_dns(result)}"
         puts "  DNS Detail:       #{result.dns_message}" if result.dns_message
-        puts "  SSL Ready:        #{format_bool(result.ssl_ready)}"
+        puts "  SSL Ready:        #{format_ssl(result, failure)}"
+        if failure
+          puts "  SSL Detail:       #{failure_summary(failure)}"
+          puts "  CA Error:         #{failure[:error]}" unless failure[:error].to_s.empty?
+          if result.tls_probe_skipped
+            puts '  TLS Probe:        skipped (would start a new ACME order); --probe-tls runs it'
+          end
+        end
         puts "  Is Resolving:     #{format_bool(result.is_resolving)}"
         puts
       end
@@ -344,8 +372,15 @@ module Onetime
         puts "   dig A #{domain.display_domain} +short"
         puts
 
+        failure = certificate_failure(domain)
         puts '3. SSL Certificate:'
-        puts "   Status: #{format_diagnostic_status(result.ssl_ready, false_label: 'PENDING')}"
+        if failure && result.ssl_ready != true
+          puts "   Status: FAILED (#{failure_summary(failure)})"
+        elsif failure
+          puts "   Status: PASS (#{failure_summary(failure)})"
+        else
+          puts "   Status: #{format_diagnostic_status(result.ssl_ready, false_label: 'PENDING')}"
+        end
         puts
         puts '   # Check SSL certificate:'
         puts "   echo | openssl s_client -connect #{domain.display_domain}:443 -servername #{domain.display_domain} 2>/dev/null | openssl x509 -noout -dates"
@@ -397,6 +432,7 @@ module Onetime
               status,
             )
             puts "  Error: #{r.error}" unless r.success?
+            puts '  TLS probe skipped: certificate issuance failure is current' if r.tls_probe_skipped
           end
         end
         puts
@@ -438,6 +474,7 @@ module Onetime
         output = result.to_h.merge(
           dry_run: dry_run,
           timestamp: Time.now.utc.iso8601,
+          certificate_issuance_failure: certificate_failure(domain),
         )
 
         if dry_run
@@ -492,6 +529,28 @@ module Onetime
             { status: 'ORG_NOT_FOUND', org_id: domain.org_id, display_name: nil }
           end
         end
+      end
+
+      # The current certificate issuance failure with the CA's error text
+      # (operator view, as in the colonel console), or nil.
+      def certificate_failure(domain)
+        domain.certificate_issuance_failure(detail: true)
+      end
+
+      # SSL is failed, not unknown, while issuance has a current failure: the
+      # probe cannot see a certificate that was never issued, and reads as
+      # unknown when the handshake is refused.
+      def format_ssl(result, failure)
+        return format_bool(result.ssl_ready) unless failure && result.ssl_ready != true
+
+        'no (issuance failed)'
+      end
+
+      def failure_summary(failure)
+        kind     = failure[:renewal] ? 'renewal' : 'issuance'
+        attempts = failure[:failures] == 1 ? '1 attempt' : "#{failure[:failures]} attempts"
+        at       = Time.at(failure[:failed_at].to_i).utc.strftime('%Y-%m-%d %H:%M:%S UTC')
+        "#{kind} failed: #{failure[:reason]}, #{attempts}, last at #{at}"
       end
 
       def format_bool(value)

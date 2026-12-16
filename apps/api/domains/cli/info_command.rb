@@ -96,6 +96,8 @@ module Onetime
         end
         puts
 
+        output_certificate_issuance(domain)
+
         # Timestamps
         puts 'Timestamps:'
         puts "  Created:              #{format_timestamp(domain.created)}"
@@ -112,6 +114,25 @@ module Onetime
       end
 
       private
+
+      # What Caddy last reported about certificate issuance for the domain
+      # (CustomDomain::CertificateIssuance). The full view, as the colonel
+      # console shows it: the raw CA error and the issuers tried.
+      def output_certificate_issuance(domain)
+        puts 'Certificate Issuance:'
+        failure = domain.certificate_issuance_failure(detail: true)
+        if failure.nil?
+          puts '  Last Failure:         none current'
+        else
+          kind = failure[:renewal] ? 'renewal' : 'issuance'
+          puts "  Last Failure:         #{format_timestamp(failure[:failed_at])} (#{kind})"
+          puts "  Reason:               #{failure[:reason]}"
+          puts "  Failures:             #{failure[:failures]}"
+          puts "  Issuers:              #{failure[:issuers].to_s.empty? ? 'N/A' : failure[:issuers]}"
+          puts "  CA Error:             #{failure[:error].to_s.empty? ? 'N/A' : failure[:error]}"
+        end
+        puts
+      end
 
       # The full TXT record name in A-label form, the name to create in DNS.
       def validation_record_line(domain)
