@@ -22,6 +22,10 @@ module Billing
       #   end
       #
       class Validate
+        # Catalog validation warns when a plan omits custom_domains, including
+        # legacy plans. This check reads the local catalog and grants no entitlements.
+        REQUIRED_PLAN_ENTITLEMENTS = %w[custom_domains].freeze
+
         Result = Data.define(
           :success,
           :valid,
@@ -72,6 +76,7 @@ module Billing
 
           validate_with_schema(catalog, schema, errors)
           validate_entitlements_references(catalog, errors, warnings)
+          validate_required_entitlements(catalog, warnings)
           validate_price_consistency(catalog, warnings)
 
           plans        = catalog['plans'] || {}
@@ -142,6 +147,21 @@ module Billing
 
           if catalog['legacy_plans']&.any?
             warnings << 'DEPRECATED: legacy_plans section found. Move plans to plans with legacy: true flag.'
+          end
+        end
+
+        def validate_required_entitlements(catalog, warnings)
+          plans = catalog['plans'] || {}
+
+          plans.each do |plan_id, plan_data|
+            next unless plan_data.is_a?(Hash)
+
+            plan_entitlements = Array(plan_data['entitlements']).map(&:to_s)
+            label             = plan_data['legacy'] == true ? "Legacy plan #{plan_id}" : "Plan #{plan_id}"
+
+            (REQUIRED_PLAN_ENTITLEMENTS - plan_entitlements).each do |ent_id|
+              warnings << "#{label}: missing expected entitlement '#{ent_id}'"
+            end
           end
         end
 

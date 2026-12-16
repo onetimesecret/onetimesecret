@@ -105,9 +105,19 @@ runs both). The sources are `locales/` and the Zod definitions in
 
 ### Review rounds and the GitLab merge train
 
-Open a draft while iterating. Group related fixes into one push after
-running the affected suites. Include the tested commit and results in
-the MR. For a deployment check, record the image digest and scenario.
+Give each MR one owner for pushes, CI requests and monitoring. Keep it
+in draft while iterating. Run focused checks locally, then the affected
+lanes before pushing related fixes together. Include the tested SHA,
+commands, results and gaps in the MR. Publish the first substantive review
+as soon as it is ready to share and keep its GitLab note link. Respect
+private reviews.
+
+For boot, upgrades or deployment configuration, use QA Garden before
+requesting extra full CI. Build once and run the same case on pinned
+candidate and baseline images. Record both revisions and image digests,
+configuration, UTC time, results and the first failure. The matrix
+`--ref` selects configuration inputs. Check which image actually ran.
+Keep controlled failures and races in the local test lanes.
 
 Every merge into `develop` goes through the merge train. Since
 2026-12-15 GitLab enforces this for every user, maintainers and owners
@@ -116,16 +126,33 @@ merge, and nobody can push to `develop`. At most two train pipelines run
 at once; a third MR waits in the queue. Merges use merge commits. Never
 squash.
 
-[Draft pipelines](.gitlab/ci/rules.yml) run lint and build checks. Marking
-an MR ready does not start a new pipeline. Check the MR's Pipelines tab
-for a run on the current revision after it became ready. If missing, use
-**Run pipeline** there once. A later push also starts a new run.
+Use the train for the full set of jobs selected by the MR's paths
+([CI rules](.gitlab/ci/rules.yml)). Drafts run lint and build. Ready
+MRs add applicable smoke checks. Marking an MR ready does not trigger
+another pipeline. Check for a ready run on that revision. If missing,
+use **Run pipeline** on the MR's Pipelines tab once. Container E2E,
+install and boot checks are scheduled nightly on `develop`. Some appear
+as manual jobs on matching MRs. Verify coverage from the jobs that ran.
 
-Check the target branch before retrying failures. If several MRs fail
-on the same example, compare their logs with the target's and prioritize
-a shared fix. Use auto-merge to join the train. After a new push, verify
-the revision and auto-merge status again. Follow the train until GitLab
-confirms the merge.
+Check the latest target pipeline before requesting full CI and again
+before queueing. When a CI, auth or migration change needs earlier full
+coverage, coordinate one queued or running full MR pipeline at a time
+per batch. Keep other work moving locally. Apply `ci:full` before starting
+the run. GitLab reads labels at pipeline creation. On an MR pipeline
+`ci:auth` also needs `ci:full`. Save the reason, source SHA and pipeline
+link with the owner's record of the request.
+
+Compare a failed example and its log with the target revision the run
+tested. Record a runner incident separately from its job retry. Follow
+the procedure below for a broken target. Once review and checks pass,
+use auto-merge pinned to the reviewed SHA. When the target advances,
+follow the replacement train. Avoid pushing a target sync to a queued
+source. If a fix changes the source, repeat review and checks and verify
+auto-merge again. Confirm the successful train and merge on the target.
+
+We use the [ten-MR comparison](docs/development/ruby-mr-comparison.md)
+to review waiting time, canceled work and regressions before reconsidering
+the train limit.
 
 ### When `develop` fails
 

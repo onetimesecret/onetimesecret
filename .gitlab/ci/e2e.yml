@@ -59,7 +59,7 @@
   # timeout: a job that is cut off first uploads no traces.
   timeout: 50m
   rules:
-    - !reference [.rules, not-draft]
+    - !reference [.rules, full-suite]
     - !reference [.rules, auth-suites]
   variables:
     # A JUnit report next to the reporters of e2e/playwright.config.ts, which
@@ -124,7 +124,7 @@ visual:
   # daemon and pulls the Playwright image.
   timeout: 35m
   rules:
-    - !reference [.rules, not-draft]
+    - !reference [.rules, full-suite]
     - !reference [.rules, visual-regression]
   variables:
     E2E_SERVICES: valkey

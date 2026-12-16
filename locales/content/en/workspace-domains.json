@@ -1039,6 +1039,14 @@
     "text": "Provider",
     "content_hash": "472590ae"
   },
+  "web.domains.email.dns_error_timeout": {
+    "text": "The DNS lookup timed out. Try checking again in a few minutes.",
+    "content_hash": "a29b3f9b"
+  },
+  "web.domains.email.dns_error_ambiguous": {
+    "text": "Multiple records match this policy. Check this hostname for duplicate SPF or DMARC records.",
+    "content_hash": "4720c1a2"
+  },
   "web.domains.email.dns_optional_label": {
     "text": "Recommended",
     "content_hash": "d70604e8"

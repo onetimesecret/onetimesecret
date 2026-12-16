@@ -9,6 +9,15 @@
 # an open merge request (a promotion) creates no branch pipeline, so the merge
 # check reads the promotion's own merge request pipeline (§4.1).
 #
+# A merge request's own pipeline runs the lint and build stages and, once
+# the merge request is ready, the smoke lane. The other test and e2e jobs run
+# once, in its merge train pipeline, or in its own pipeline as well when it
+# has the ci:full label. The not-draft and full-suite entries of
+# .gitlab/ci/rules.yml make these tiers and say why. The environment checks,
+# container e2e and the install and boot lanes, run in the nightly pipeline
+# and never in the train; a merge request that changes their paths offers
+# them as manual jobs.
+#
 # A pipeline schedule says which set it runs through the `schedule` input
 # (§4.1): schedule variables are pipeline variables, which this project does
 # not accept. A manual run can set the input too. Merge request, push and tag
@@ -19,8 +28,11 @@ spec:
       description: >-
         The scheduled set to run: `nightly` (what GitHub's scheduled
         workflows run: the main CI jobs with the billing configurations, the
-        migration lanes, the auth e2e suites and the Ruby preview) or `weekly`
-        (the install and boot lanes only). `none` is every other pipeline.
+        migration lanes, the auth e2e suites and the Ruby preview; and the
+        environment checks: container e2e, the install and boot lanes and the
+        register scan) or `weekly` (the install and boot lanes and the
+        register scan only, a way to run that set by itself). `none` is
+        every other pipeline.
       options: ['none', 'nightly', 'weekly']
       default: 'none'
 ---
@@ -147,7 +159,7 @@ typescript-pilot:
   timeout: 20m
   retry: 0
   rules:
-    - !reference [.rules, not-draft]
+    - !reference [.rules, full-suite]
     - !reference [.rules, typescript-checks]
     - changes:
         - ci/typescript-pilot/**/*

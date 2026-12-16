@@ -5,7 +5,9 @@
 # services and run on small hosted runners.
 #
 #   shell-tests, shell-lint, logship, bundler-audit
-#                    the four jobs of .github/workflows/static-analysis.yml
+#                    the four jobs of .github/workflows/static-analysis.yml.
+#                    In a merge request the last three run only when what
+#                    they read changes (rules.yml, lint-* rule sets).
 #   datacheck        the tools/datacheck suite (GitLab only)
 #   compose-quick-start
 #                    the documented Docker quick starts
@@ -81,6 +83,8 @@ compose-quick-start:
 # (bin/lint shell, tools/lint/README.md).
 shell-lint:
   extends: .lint-python
+  rules:
+    - !reference [.rules, lint-shell]
   script:
     - bin/lint install-shell-tools /usr/local/bin
     - bin/lint shell
@@ -92,6 +96,8 @@ logship:
   parallel:
     matrix:
       - UV_PYTHON: ['3.11', '3.14']
+  rules:
+    - !reference [.rules, lint-logship]
   variables:
     # Same as the uv install in static-analysis.yml (gitlab-lint-pins-test.sh).
     UV_VERSION: '0.9.7'
@@ -113,7 +119,7 @@ logship:
 bundler-audit:
   extends: .lint-ruby
   rules:
-    - !reference [.rules, unscheduled]
+    - !reference [.rules, lint-gems]
   variables:
     # Same as static-analysis.yml; tools/testsuite/gitlab-lint-pins-test.sh
     # fails when the two differ.

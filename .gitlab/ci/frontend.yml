@@ -30,6 +30,7 @@ frontend-build:
   cache: []
   rules:
     - !reference [.rules, ruby-lanes]
+    - !reference [.rules, ruby-simple]
     - !reference [.rules, auth-lanes]
     - !reference [.rules, nightly-lanes]
     - !reference [.rules, auth-suites]
@@ -132,10 +133,10 @@ i18n-validate:
 # register token fails the job. The authority's own lint is off here, as in
 # the workflow, so only content can fail it.
 #
-# The scan covers every governed locale in the weekly pipeline, on a push to
-# main or develop, and in tag and manual pipelines, where rules:changes is
-# always true (the workflow has no tag run). The nightly pipeline does not
-# run it, as no nightly workflow does. In
+# The scan covers every governed locale in the nightly and weekly pipelines,
+# on a push to main or develop, and in tag and manual pipelines, where
+# rules:changes is always true (the workflow has no tag run). The nightly
+# runs it since Dec 15 2026, when the weekly set joined the nightly. In
 # a merge request it covers the locales whose content the merge request
 # changes, and every locale when the merge request changes this file or the
 # command, where the pins and the scan are defined (the workflow does the

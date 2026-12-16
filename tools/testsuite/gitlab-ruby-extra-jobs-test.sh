@@ -247,8 +247,8 @@ for pair in host-proxy-wire:ruby-lanes .ruby-preview:nightly-only; do
 done
 # The migration jobs are in the test stage, so a draft's pipeline skips them.
 for job in ruby-migration-lanes ruby-migration-concurrent-boot; do
-  assert_eq "${job} rules are not-draft, then migrations" "\
-    - !reference [.rules, not-draft]
+  assert_eq "${job} rules are full-suite, then migrations" "\
+    - !reference [.rules, full-suite]
     - !reference [.rules, migrations]" "$(job_block "$job" rules)"
 done
 # `extends` merges in order and the last entry wins: with .ruby-preview

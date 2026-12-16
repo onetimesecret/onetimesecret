@@ -237,7 +237,7 @@ for row in \
   "api-docs-diff|!reference [.rules, api-docs-diff]"; do
   assert_eq "${row%%|*} rules" "${row#*|}" "$(job_list "$(job_file "${row%%|*}")" "${row%%|*}" rules)"
 done
-assert_eq "validate-register rules: the weekly pipeline, then its paths" "\
+assert_eq "validate-register rules: the weekly set (nightly and weekly pipelines), then its paths" "\
 !reference [.rules, weekly]
 !reference [.rules, validate-register]" "$(job_list "$FRONTEND_JOBS" validate-register rules)"
 # The GitHub triggers these rule sets stand for. A trigger added there has to

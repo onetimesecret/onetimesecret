@@ -30,8 +30,6 @@ on:
       - 'tools/setup/**'
       - 'Gemfile'
       - 'Gemfile.lock'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
       - '.ruby-version'
       - '.node-version'
       - 'etc/defaults/**'
