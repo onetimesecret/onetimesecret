@@ -1,1 +1,203 @@
-IyBzcGVjL2ludGVncmF0aW9uL3NpbXBsZS9jbG9zZWRfYXV0aF9nYXRlX3Jlc3BvbnNlX3NwZWMucmIKIwojIGZyb3plbl9zdHJpbmdfbGl0ZXJhbDogdHJ1ZQoKIyA9PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PQojIFRFU1QgVFlQRTogSW50ZWdyYXRpb24g4oCUIGNsb3NlZCBzaWduLWluIC8gc2lnbi11cCBnYXRlIGFuc3dlcnMgMzAyLCBub3QgNTAwCiMgPT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0KIwojIEluIHNpbXBsZSBtb2RlIFBPU1QgL2F1dGgvbG9naW4gYW5kIFBPU1QgL2F1dGgvY3JlYXRlLWFjY291bnQgYXJlIHNlcnZlZCBieQojIENvcmU6OkNvbnRyb2xsZXJzOjpBdXRoZW50aWNhdGlvbiNhdXRoZW50aWNhdGUgYW5kCiMgQ29yZTo6Q29udHJvbGxlcnM6OlJlZ2lzdHJhdGlvbiNjcmVhdGVfYWNjb3VudC4gV2hlbiBCYXNlI3NpZ25pbl9lbmFibGVkPyBvcgojIEJhc2Ujc2lnbnVwX2VuYWJsZWQ/IGlzIGZhbHNlIHRoZXkgYW5zd2VyIGEgMzAyIHRvIHRoZSBhcHAgcm9vdAojIChCYXNlI3JlZGlyZWN0X2Nsb3NlZF9nYXRlKS4KIwojIFRoZXkgdXNlZCB0byBgcmFpc2UgT1Q6OlJlZGlyZWN0Lm5ldygnLycpYC4gT3R0bydzIHJvdXRlciByZXNjdWVzIGV2ZXJ5CiMgZXhjZXB0aW9uIGEgaGFuZGxlciByYWlzZXMgYmVmb3JlIENvcmU6Ok1pZGRsZXdhcmU6OkVycm9ySGFuZGxpbmcgKG91dHNpZGUKIyB0aGUgcm91dGVyKSBjYW4gc2VlIGl0LCBhbmQgT25ldGltZTo6UmVkaXJlY3QgaGFzIG5vIE90dG8gZXJyb3IgaGFuZGxlciwgc28KIyBldmVyeSBjbG9zZWQgZ2F0ZSBhbnN3ZXJlZCBhbiB1bmhhbmRsZWQgNTAwLiBUd28gcmVwb3J0cywgb25lIGNhdXNlOgojCiMgICAxLiBTaWduLWluIG9yIHNpZ24tdXAgc3dpdGNoZWQgb2ZmIGdsb2JhbGx5IChBVVRIX1NJR05JTiAvIEFVVEhfU0lHTlVQKQojICAgICAgb24gdGhlIGNhbm9uaWNhbCBob3N0LgojICAgMi4gUUEgR2FyZGVuIGdhdGUgNCwgY2FzZS1kb21haW5zLW9uLWxvY2FsaG9zdCAodjAuMjcuMC1yYzEpOiBzaW1wbGUgbW9kZSwKIyAgICAgIERPTUFJTlNfRU5BQkxFRD10cnVlLCBIT1NUPWxvY2FsaG9zdCwgc2lnbi11cCBvcGVuLiBQdWJsaWNTdWZmaXggY2Fubm90CiMgICAgICBwYXJzZSBgbG9jYWxob3N0YCwgc28gdGhlIGNhbm9uaWNhbCBob3N0IHNldCBpcyBlbXB0eSwgRG9tYWluU3RyYXRlZ3kKIyAgICAgIGNsYXNzaWZpZXMgZXZlcnkgaG9zdCA6aW52YWxpZCwgYW5kIDppbnZhbGlkIGlzIG5vdCBhbiBvcGVyYXRvciBob3N0CiMgICAgICAoQURSLTAyNCNvcGVyYXRvci1kZWZhdWx0cy1yZXF1aXJlLXBvc2l0aXZlLWNsYXNzaWZpY2F0aW9uKS4gQm90aCBnYXRlcwojICAgICAgdGFrZSB0aGUgY3VzdG9tLWRvbWFpbiBkZWZhdWx0LU9GRiBicmFuY2gsIHNvIHRoZXkgYXJlIGNsb3NlZCBldmVuIHdpdGgKIyAgICAgIHRoZSBnbG9iYWwgc3dpdGNoZXMgb24sIGFuZCB0aGUgY2xvc2VkIGFuc3dlciB3YXMgdGhlIHNhbWUgNTAwLgojCiMgVGhlIGV4YW1wbGVzIGFzc2VydCB0aGUgY2xhc3NpZmljYXRpb24gYXMgd2VsbCBhcyB0aGUgc3RhdHVzLCBzbyBhIGNoYW5nZQojIGluIERvbWFpblN0cmF0ZWd5IGNhbm5vdCBtYWtlIHRoZW0gcGFzcyBmb3IgdGhlIHdyb25nIHJlYXNvbi4KIwojIFJFUVVJUkVNRU5UUzoKIyAtIFZhbGtleSBydW5uaW5nIG9uIHBvcnQgMjE2MzogcG5wbSBydW4gdGVzdDpkYXRhYmFzZTpzdGFydAojIC0gQVVUSEVOVElDQVRJT05fTU9ERT1zaW1wbGUKIwojIFJVTjoKIyAgIHRlc3RzL2xhbmVzL3J1biBzaW1wbGUKIyAgICMgb3IgZGlyZWN0bHk6CiMgICBSQUNLX0VOVj10ZXN0IEFVVEhFTlRJQ0FUSU9OX01PREU9c2ltcGxlIGJ1bmRsZSBleGVjIHJzcGVjIFwKIyAgICAgc3BlYy9pbnRlZ3JhdGlvbi9zaW1wbGUvY2xvc2VkX2F1dGhfZ2F0ZV9yZXNwb25zZV9zcGVjLnJiCiMKIyA9PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PQoKcmVxdWlyZV9yZWxhdGl2ZSAnLi4vaW50ZWdyYXRpb25fc3BlY19oZWxwZXInCgpSU3BlYy5kZXNjcmliZSAnY2xvc2VkIHNpZ24taW4gLyBzaWduLXVwIGdhdGUgcmVzcG9uc2Ug4oCUIHNpbXBsZSBtb2RlJywgdHlwZTogOmludGVncmF0aW9uIGRvCiAgaW5jbHVkZSBSYWNrOjpUZXN0OjpNZXRob2RzCgogICMgTWVtb2l6ZWQ6IHJlcGVhdGVkIGdlbmVyYXRlX3JhY2tfdXJsX21hcCBjYWxscyBjb3JydXB0IG1pZGRsZXdhcmUgc3RhdGUuCiAgZGVmIGFwcAogICAgQHJhY2tfYXBwIHx8PSBiZWdpbgogICAgICBPbmV0aW1lOjpBcHBsaWNhdGlvbjo6UmVnaXN0cnkucmVzZXQhCiAgICAgIE9uZXRpbWU6OkFwcGxpY2F0aW9uOjpSZWdpc3RyeS5wcmVwYXJlX2FwcGxpY2F0aW9uX3JlZ2lzdHJ5CiAgICAgIE9uZXRpbWU6OkFwcGxpY2F0aW9uOjpSZWdpc3RyeS5nZW5lcmF0ZV9yYWNrX3VybF9tYXAKICAgIGVuZAogIGVuZAoKICBiZWZvcmUoOmFsbCkgZG8KICAgIE9uZXRpbWUuYm9vdCEgOnRlc3QKICAgIGFwcAogIGVuZAoKICBiZWZvcmUgZG8KICAgIHNraXAgJ3JlcXVpcmVzIHNpbXBsZSBhdXRoIG1vZGUnIGlmIE9uZXRpbWUuYXV0aF9jb25maWcuZnVsbF9lbmFibGVkPwogIGVuZAoKICAjIEZyZXNoIHNlc3Npb24gYW5kIENTUkYgdG9rZW4sIHRoZW4gdGhlIFBPU1QgaW4gdGhlIHNoYXBlIHRoZSBTUEEgc2VuZHMKICAjICh1c2VBdXRoLnRzOiBKU09OIGJvZHksIEpTT04gQWNjZXB0KS4gQSBtaXNzaW5nIHRva2VuIGRyYXdzIGEgNDAzIGZyb20KICAjIHRoZSBDU1JGIG1pZGRsZXdhcmUsIHdoaWNoIHdvdWxkIHJlYWQgYXMgYSBnYXRlIHJlc3VsdCwgc28gc2V0dXAgZmFpbHVyZQogICMgaXMgbG91ZC4KICBkZWYgcG9zdF9qc29uKGhvc3QsIHBhdGgsIHBheWxvYWQpCiAgICBjbGVhcl9jb29raWVzCiAgICBoZWFkZXIgJ0hvc3QnLCBob3N0CiAgICBoZWFkZXIgJ0NvbnRlbnQtVHlwZScsIG5pbAogICAgaGVhZGVyICdBY2NlcHQnLCAnYXBwbGljYXRpb24vanNvbicKICAgIGdldCAnLycKICAgIHRva2VuID0gbGFzdF9yZXNwb25zZS5oZWFkZXJzWydYLUNTUkYtVG9rZW4nXQogICAgcmFpc2UgIkNTUkYgc2V0dXAgZmFpbGVkOiBHRVQgLyByZXR1cm5lZCAje2xhc3RfcmVzcG9uc2Uuc3RhdHVzfSB3aXRoIG5vIFgtQ1NSRi1Ub2tlbiIgaWYgdG9rZW4udG9fcy5lbXB0eT8KCiAgICBoZWFkZXIgJ0NvbnRlbnQtVHlwZScsICdhcHBsaWNhdGlvbi9qc29uJwogICAgaGVhZGVyICdYLUNTUkYtVG9rZW4nLCB0b2tlbgogICAgcG9zdCBwYXRoLCBKU09OLmdlbmVyYXRlKHBheWxvYWQubWVyZ2Uoc2hyaW1wOiB0b2tlbikpCgogICAgaWYgbGFzdF9yZXNwb25zZS5zdGF0dXMgPT0gNDAzCiAgICAgIHJhaXNlICJDU1JGIHJlamVjdGVkIGJ5IHRoZSBzdGFjayAoNDAzKTogI3tsYXN0X3Jlc3BvbnNlLmJvZHlbMCwgMzAwXX0uICIgXAogICAgICAgICAgICAnVGhpcyBpcyBhIHNlc3Npb24vbWlkZGxld2FyZSBwcm9ibGVtLCBub3QgYSBnYXRlIHJlc3VsdC4nCiAgICBlbmQKCiAgICBsYXN0X3Jlc3BvbnNlCiAgZW5kCgogIGRlZiBwb3N0X2xvZ2luKGhvc3QpCiAgICBwb3N0X2pzb24oaG9zdCwgJy9hdXRoL2xvZ2luJywgeyBsb2dpbjogJ25vYm9keUBleGFtcGxlLmNvbScsIHBhc3N3b3JkOiAnaW50ZWdyYXRpb24tdGVzdC1wdycgfSkKICBlbmQKCiAgZGVmIHBvc3RfY3JlYXRlX2FjY291bnQoaG9zdCkKICAgIHBvc3RfanNvbigKICAgICAgaG9zdCwKICAgICAgJy9hdXRoL2NyZWF0ZS1hY2NvdW50JywKICAgICAgewogICAgICAgIGxvZ2luOiAibmV3YmllLSN7U2VjdXJlUmFuZG9tLmhleCg0KX1AdGVzdC5sb2NhbCIsCiAgICAgICAgcGFzc3dvcmQ6ICdpbnRlZ3JhdGlvbi10ZXN0LXB3JywKICAgICAgICBhZ3JlZTogdHJ1ZSwKICAgICAgfQogICAgKQogIGVuZAoKICBkZWYgZXhwZWN0X2Nsb3NlZF9nYXRlX3JlZGlyZWN0KHJlc3BvbnNlLCBzdHJhdGVneTopCiAgICBhZ2dyZWdhdGVfZmFpbHVyZXMgZG8KICAgICAgZXhwZWN0KHJlc3BvbnNlLmhlYWRlcnNbJ08tRG9tYWluLVN0cmF0ZWd5J10pLnRvIGVxKHN0cmF0ZWd5KSwKICAgICAgICAic2V0dXAgY2hlY2s6IGV4cGVjdGVkIHRoZSBob3N0IHRvIGNsYXNzaWZ5IDoje3N0cmF0ZWd5fSwgZ290ICIgXAogICAgICAgICIje3Jlc3BvbnNlLmhlYWRlcnNbJ08tRG9tYWluLVN0cmF0ZWd5J10uaW5zcGVjdH0iCiAgICAgIGV4cGVjdChyZXNwb25zZS5zdGF0dXMpLnRvIGVxKDMwMiksCiAgICAgICAgImV4cGVjdGVkIHRoZSBjbG9zZWQgZ2F0ZSB0byBhbnN3ZXIgMzAyLCBnb3QgI3tyZXNwb25zZS5zdGF0dXN9OiAje3Jlc3BvbnNlLmJvZHlbMCwgMzAwXX0iCiAgICAgIGV4cGVjdChVUkkocmVzcG9uc2UuaGVhZGVyc1snbG9jYXRpb24nXS50b19zKS5wYXRoKS50byBlcSgnLycpCiAgICBlbmQKICBlbmQKCiAgZGVmIGV4cGVjdF9vcGVuX2dhdGUocmVzcG9uc2UsIHN0cmF0ZWd5OikKICAgIGFnZ3JlZ2F0ZV9mYWlsdXJlcyBkbwogICAgICBleHBlY3QocmVzcG9uc2UuaGVhZGVyc1snTy1Eb21haW4tU3RyYXRlZ3knXSkudG8gZXEoc3RyYXRlZ3kpCiAgICAgIGV4cGVjdChyZXNwb25zZS5zdGF0dXMpLm5vdF90byBlcSgzMDIpLCAndGhlIG9wZW4gZ2F0ZSBtdXN0IG5vdCByZWRpcmVjdCBhd2F5JwogICAgICBleHBlY3QocmVzcG9uc2Uuc3RhdHVzKS50byBiZSA8IDUwMCwgImdvdCAje3Jlc3BvbnNlLnN0YXR1c306ICN7cmVzcG9uc2UuYm9keVswLCAzMDBdfSIKICAgIGVuZAogIGVuZAoKICAjIC0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLQogICMgMS4gR2xvYmFsIHN3aXRjaGVzIG9mZiwgY2Fub25pY2FsIGhvc3QuCiAgIyAtLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0KICBjb250ZXh0ICd3aXRoIHNpZ24taW4gYW5kIHNpZ24tdXAgc3dpdGNoZWQgb2ZmIGdsb2JhbGx5IChjYW5vbmljYWwgaG9zdCknIGRvCiAgICBsZXQoOmhvc3QpIHsgJzEyNy4wLjAuMTozMDAwJyB9ICMgc2l0ZS5ob3N0IGluIHNwZWMvY29uZmlnLnRlc3QueWFtbAoKICAgIGJlZm9yZSBkbwogICAgICBhbGxvdyhPbmV0aW1lOjpDdXN0b21Eb21haW46OlNpZ25pbkNvbmZpZykudG8gcmVjZWl2ZSg6Z2xvYmFsX3NpZ25pbl9lbmFibGVkKS5hbmRfcmV0dXJuKGZhbHNlKQogICAgICBhbGxvdyhPbmV0aW1lOjpDdXN0b21Eb21haW46OlNpZ251cENvbmZpZykudG8gcmVjZWl2ZSg6Z2xvYmFsX3NpZ251cF9lbmFibGVkKS5hbmRfcmV0dXJuKGZhbHNlKQogICAgZW5kCgogICAgaXQgJ2Fuc3dlcnMgUE9TVCAvYXV0aC9sb2dpbiB3aXRoIGEgMzAyIHRvIC8sIG5vdCBhIDUwMCcgZG8KICAgICAgZXhwZWN0X2Nsb3NlZF9nYXRlX3JlZGlyZWN0KHBvc3RfbG9naW4oaG9zdCksIHN0cmF0ZWd5OiAnY2Fub25pY2FsJykKICAgIGVuZAoKICAgIGl0ICdhbnN3ZXJzIFBPU1QgL2F1dGgvY3JlYXRlLWFjY291bnQgd2l0aCBhIDMwMiB0byAvLCBub3QgYSA1MDAnIGRvCiAgICAgIGV4cGVjdF9jbG9zZWRfZ2F0ZV9yZWRpcmVjdChwb3N0X2NyZWF0ZV9hY2NvdW50KGhvc3QpLCBzdHJhdGVneTogJ2Nhbm9uaWNhbCcpCiAgICBlbmQKICBlbmQKCiAgY29udGV4dCAnd2l0aCBzaWduLWluIGFuZCBzaWduLXVwIHN3aXRjaGVkIG9uIGdsb2JhbGx5IChjYW5vbmljYWwgaG9zdCknIGRvCiAgICBsZXQoOmhvc3QpIHsgJzEyNy4wLjAuMTozMDAwJyB9CgogICAgYmVmb3JlIGRvCiAgICAgIGFsbG93KE9uZXRpbWU6OkN1c3RvbURvbWFpbjo6U2lnbmluQ29uZmlnKS50byByZWNlaXZlKDpnbG9iYWxfc2lnbmluX2VuYWJsZWQpLmFuZF9yZXR1cm4odHJ1ZSkKICAgICAgYWxsb3coT25ldGltZTo6Q3VzdG9tRG9tYWluOjpTaWdudXBDb25maWcpLnRvIHJlY2VpdmUoOmdsb2JhbF9zaWdudXBfZW5hYmxlZCkuYW5kX3JldHVybih0cnVlKQogICAgZW5kCgogICAgIyBDb250cm9sOiB0aGUgc2FtZSByZXF1ZXN0cyByZWFjaCB0aGUgaGFuZGxlcnMnIG93biBsb2dpYyB3aGVuIHRoZQogICAgIyBnYXRlcyBhcmUgb3Blbiwgc28gdGhlIDMwMnMgYWJvdmUgY29tZSBmcm9tIHRoZSBnYXRlcy4KICAgIGl0ICdsZXRzIFBPU1QgL2F1dGgvbG9naW4gdGhyb3VnaCB0byBjcmVkZW50aWFsIGNoZWNraW5nJyBkbwogICAgICBleHBlY3Rfb3Blbl9nYXRlKHBvc3RfbG9naW4oaG9zdCksIHN0cmF0ZWd5OiAnY2Fub25pY2FsJykKICAgIGVuZAogIGVuZAoKICAjIC0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLQogICMgMi4gRG9tYWlucyBvbiwgdW5wYXJzZWFibGUgY2Fub25pY2FsIGhvc3QgKFFBIEdhcmRlbiBjYXNlLWRvbWFpbnMtb24tbG9jYWxob3N0KS4KICAjIC0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLQogIGNvbnRleHQgJ3dpdGggdGhlIGRvbWFpbnMgZmVhdHVyZSBvbiBhbmQgYW4gdW5wYXJzZWFibGUgY2Fub25pY2FsIGhvc3QgKGxvY2FsaG9zdCknIGRvCiAgICBsZXQoOmhvc3QpIHsgJ2xvY2FsaG9zdDozMDAwJyB9CgogICAgYmVmb3JlKDphbGwpIGRvCiAgICAgICMgRmxpcCB0aGUgcnVudGltZSBmbGFnLCBub3QgdGhlIGVudiB2YXIgKHRoZSBsYW5lIGVudiBpcyBzaGFyZWQpLCBhbmQKICAgICAgIyBwb2ludCB0aGUgY2xhc3NpZmllciBhdCBgbG9jYWxob3N0YCBhcyB0aGUgb25seSBjYW5vbmljYWwgaG9zdCwgd2hpY2gKICAgICAgIyBpcyB3aGF0IEhPU1Q9bG9jYWxob3N0IHdpdGggbm8gREVGQVVMVF9ET01BSU4gZ2l2ZXMgaW4gYSBkZXBsb3ltZW50OgogICAgICAjIHRoZSBwcmltYXJ5IGRvZXMgbm90IHBhcnNlLCBzbyB0aGUgcGFyc2VkIGNhbm9uaWNhbCBzZXQgaXMgZW1wdHkuCiAgICAgIEBvcmlnaW5hbF9mZWF0dXJlcyAgICAgICAgPSBPbmV0aW1lOjpSdW50aW1lLmZlYXR1cmVzCiAgICAgIE9uZXRpbWU6OlJ1bnRpbWUuZmVhdHVyZXMgPSBAb3JpZ2luYWxfZmVhdHVyZXMud2l0aChkb21haW5zX2VuYWJsZWQ6IHRydWUpCiAgICAgIEBvcmlnaW5hbF9jYW5vbmljYWxfc2V0ICAgPSBPbmV0aW1lOjpNaWRkbGV3YXJlOjpEb21haW5TdHJhdGVneS5pbnN0YW5jZV92YXJpYWJsZV9nZXQoOkBjYW5vbmljYWxfZG9tYWluc19wYXJzZWQpCiAgICAgIEBvcmlnaW5hbF9hbmNob3Jfc2V0ICAgICAgPSBPbmV0aW1lOjpNaWRkbGV3YXJlOjpEb21haW5TdHJhdGVneS5pbnN0YW5jZV92YXJpYWJsZV9nZXQoOkBhbmNob3JfZG9tYWluc19wYXJzZWQpCiAgICAgIE9uZXRpbWU6Ok1pZGRsZXdhcmU6OkRvbWFpblN0cmF0ZWd5Lmluc3RhbmNlX3ZhcmlhYmxlX3NldCg6QGNhbm9uaWNhbF9kb21haW5zX3BhcnNlZCwgW10pCiAgICAgIE9uZXRpbWU6Ok1pZGRsZXdhcmU6OkRvbWFpblN0cmF0ZWd5Lmluc3RhbmNlX3ZhcmlhYmxlX3NldCg6QGFuY2hvcl9kb21haW5zX3BhcnNlZCwgW10pCiAgICBlbmQKCiAgICBhZnRlcig6YWxsKSBkbwogICAgICBPbmV0aW1lOjpSdW50aW1lLmZlYXR1cmVzID0gQG9yaWdpbmFsX2ZlYXR1cmVzIGlmIEBvcmlnaW5hbF9mZWF0dXJlcwogICAgICBPbmV0aW1lOjpNaWRkbGV3YXJlOjpEb21haW5TdHJhdGVneS5pbnN0YW5jZV92YXJpYWJsZV9zZXQoOkBjYW5vbmljYWxfZG9tYWluc19wYXJzZWQsIEBvcmlnaW5hbF9jYW5vbmljYWxfc2V0KQogICAgICBPbmV0aW1lOjpNaWRkbGV3YXJlOjpEb21haW5TdHJhdGVneS5pbnN0YW5jZV92YXJpYWJsZV9zZXQoOkBhbmNob3JfZG9tYWluc19wYXJzZWQsIEBvcmlnaW5hbF9hbmNob3Jfc2V0KQogICAgZW5kCgogICAgYmVmb3JlIGRvCiAgICAgICMgU2lnbi11cCBvcGVuLCBhcyBpbiB0aGUgR2FyZGVuIGNhc2U6IHRoZSBnYXRlcyBhcmUgY2xvc2VkIGJ5IHRoZQogICAgICAjIDppbnZhbGlkIGNsYXNzaWZpY2F0aW9uIGFsb25lLgogICAgICBhbGxvdyhPbmV0aW1lOjpDdXN0b21Eb21haW46OlNpZ25pbkNvbmZpZykudG8gcmVjZWl2ZSg6Z2xvYmFsX3NpZ25pbl9lbmFibGVkKS5hbmRfcmV0dXJuKHRydWUpCiAgICAgIGFsbG93KE9uZXRpbWU6OkN1c3RvbURvbWFpbjo6U2lnbnVwQ29uZmlnKS50byByZWNlaXZlKDpnbG9iYWxfc2lnbnVwX2VuYWJsZWQpLmFuZF9yZXR1cm4odHJ1ZSkKICAgIGVuZAoKICAgIGl0ICdhbnN3ZXJzIFBPU1QgL2F1dGgvbG9naW4gd2l0aCBhIDMwMiB0byAvLCBub3QgYSA1MDAnIGRvCiAgICAgIGV4cGVjdF9jbG9zZWRfZ2F0ZV9yZWRpcmVjdChwb3N0X2xvZ2luKGhvc3QpLCBzdHJhdGVneTogJ2ludmFsaWQnKQogICAgZW5kCgogICAgaXQgJ2Fuc3dlcnMgUE9TVCAvYXV0aC9jcmVhdGUtYWNjb3VudCB3aXRoIGEgMzAyIHRvIC8sIG5vdCBhIDUwMCcgZG8KICAgICAgZXhwZWN0X2Nsb3NlZF9nYXRlX3JlZGlyZWN0KHBvc3RfY3JlYXRlX2FjY291bnQoaG9zdCksIHN0cmF0ZWd5OiAnaW52YWxpZCcpCiAgICBlbmQKICBlbmQKZW5kCg==
+# spec/integration/simple/closed_auth_gate_response_spec.rb
+#
+# frozen_string_literal: true
+
+# =============================================================================
+# TEST TYPE: Integration — closed sign-in / sign-up gate answers 302, not 500
+# =============================================================================
+#
+# In simple mode POST /auth/login and POST /auth/create-account are served by
+# Core::Controllers::Authentication#authenticate and
+# Core::Controllers::Registration#create_account. When Base#signin_enabled? or
+# Base#signup_enabled? is false they answer a 302 to the app root
+# (Base#redirect_closed_gate).
+#
+# They used to `raise OT::Redirect.new('/')`. Otto's router rescues every
+# exception a handler raises before Core::Middleware::ErrorHandling (outside
+# the router) can see it, and Onetime::Redirect has no Otto error handler, so
+# every closed gate answered an unhandled 500. Two reports, one cause:
+#
+#   1. Sign-in or sign-up switched off globally (AUTH_SIGNIN / AUTH_SIGNUP)
+#      on the canonical host.
+#   2. QA Garden gate 4, case-domains-on-localhost (v0.27.0-rc1): simple mode,
+#      DOMAINS_ENABLED=true, HOST=localhost, sign-up open. PublicSuffix cannot
+#      parse `localhost`, so the canonical host set is empty, DomainStrategy
+#      classifies every host :invalid, and :invalid is not an operator host
+#      (ADR-024#operator-defaults-require-positive-classification). Both gates
+#      take the custom-domain default-OFF branch, so they are closed even with
+#      the global switches on, and the closed answer was the same 500.
+#
+# The examples assert the classification as well as the status, so a change
+# in DomainStrategy cannot make them pass for the wrong reason.
+#
+# REQUIREMENTS:
+# - Valkey running on port 2163: pnpm run test:database:start
+# - AUTHENTICATION_MODE=simple
+#
+# RUN:
+#   tests/lanes/run simple
+#   # or directly:
+#   RACK_ENV=test AUTHENTICATION_MODE=simple bundle exec rspec \
+#     spec/integration/simple/closed_auth_gate_response_spec.rb
+#
+# =============================================================================
+
+require_relative '../integration_spec_helper'
+
+RSpec.describe 'closed sign-in / sign-up gate response — simple mode', type: :integration do
+  include Rack::Test::Methods
+
+  # Memoized: repeated generate_rack_url_map calls corrupt middleware state.
+  def app
+    @rack_app ||= begin
+      Onetime::Application::Registry.reset!
+      Onetime::Application::Registry.prepare_application_registry
+      Onetime::Application::Registry.generate_rack_url_map
+    end
+  end
+
+  before(:all) do
+    Onetime.boot! :test
+    app
+  end
+
+  before do
+    skip 'requires simple auth mode' if Onetime.auth_config.full_enabled?
+  end
+
+  # Fresh session and CSRF token, then the POST in the shape the SPA sends
+  # (useAuth.ts: JSON body, JSON Accept). A missing token draws a 403 from
+  # the CSRF middleware, which would read as a gate result, so setup failure
+  # is loud.
+  def post_json(host, path, payload)
+    clear_cookies
+    header 'Host', host
+    header 'Content-Type', nil
+    header 'Accept', 'application/json'
+    get '/'
+    token = last_response.headers['X-CSRF-Token']
+    raise "CSRF setup failed: GET / returned #{last_response.status} with no X-CSRF-Token" if token.to_s.empty?
+
+    header 'Content-Type', 'application/json'
+    header 'X-CSRF-Token', token
+    post path, JSON.generate(payload.merge(shrimp: token))
+
+    if last_response.status == 403
+      raise "CSRF rejected by the stack (403): #{last_response.body[0, 300]}. " \
+            'This is a session/middleware problem, not a gate result.'
+    end
+
+    last_response
+  end
+
+  def post_login(host)
+    post_json(host, '/auth/login', { login: 'nobody@example.com', password: 'integration-test-pw' })
+  end
+
+  def post_create_account(host)
+    post_json(
+      host,
+      '/auth/create-account',
+      {
+        login: "newbie-#{SecureRandom.hex(4)}@test.local",
+        password: 'integration-test-pw',
+        agree: true,
+      }
+    )
+  end
+
+  def expect_closed_gate_redirect(response, strategy:)
+    aggregate_failures do
+      expect(response.headers['O-Domain-Strategy']).to eq(strategy),
+        "setup check: expected the host to classify :#{strategy}, got " \
+        "#{response.headers['O-Domain-Strategy'].inspect}"
+      expect(response.status).to eq(302),
+        "expected the closed gate to answer 302, got #{response.status}: #{response.body[0, 300]}"
+      expect(URI(response.headers['location'].to_s).path).to eq('/')
+    end
+  end
+
+  def expect_open_gate(response, strategy:)
+    aggregate_failures do
+      expect(response.headers['O-Domain-Strategy']).to eq(strategy)
+      expect(response.status).not_to eq(302), 'the open gate must not redirect away'
+      expect(response.status).to be < 500, "got #{response.status}: #{response.body[0, 300]}"
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # 1. Global switches off, canonical host.
+  # ---------------------------------------------------------------------------
+  context 'with sign-in and sign-up switched off globally (canonical host)' do
+    let(:host) { '127.0.0.1:3000' } # site.host in spec/config.test.yaml
+
+    before do
+      allow(Onetime::CustomDomain::SigninConfig).to receive(:global_signin_enabled).and_return(false)
+      allow(Onetime::CustomDomain::SignupConfig).to receive(:global_signup_enabled).and_return(false)
+    end
+
+    it 'answers POST /auth/login with a 302 to /, not a 500' do
+      expect_closed_gate_redirect(post_login(host), strategy: 'canonical')
+    end
+
+    it 'answers POST /auth/create-account with a 302 to /, not a 500' do
+      expect_closed_gate_redirect(post_create_account(host), strategy: 'canonical')
+    end
+  end
+
+  context 'with sign-in and sign-up switched on globally (canonical host)' do
+    let(:host) { '127.0.0.1:3000' }
+
+    before do
+      allow(Onetime::CustomDomain::SigninConfig).to receive(:global_signin_enabled).and_return(true)
+      allow(Onetime::CustomDomain::SignupConfig).to receive(:global_signup_enabled).and_return(true)
+    end
+
+    # Control: the same requests reach the handlers' own logic when the
+    # gates are open, so the 302s above come from the gates.
+    it 'lets POST /auth/login through to credential checking' do
+      expect_open_gate(post_login(host), strategy: 'canonical')
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # 2. Domains on, unparseable canonical host (QA Garden case-domains-on-localhost).
+  # ---------------------------------------------------------------------------
+  context 'with the domains feature on and an unparseable canonical host (localhost)' do
+    let(:host) { 'localhost:3000' }
+
+    before(:all) do
+      # Flip the runtime flag, not the env var (the lane env is shared), and
+      # point the classifier at `localhost` as the only canonical host, which
+      # is what HOST=localhost with no DEFAULT_DOMAIN gives in a deployment:
+      # the primary does not parse, so the parsed canonical set is empty.
+      @original_features        = Onetime::Runtime.features
+      Onetime::Runtime.features = @original_features.with(domains_enabled: true)
+      @original_canonical_set   = Onetime::Middleware::DomainStrategy.instance_variable_get(:@canonical_domains_parsed)
+      @original_anchor_set      = Onetime::Middleware::DomainStrategy.instance_variable_get(:@anchor_domains_parsed)
+      Onetime::Middleware::DomainStrategy.instance_variable_set(:@canonical_domains_parsed, [])
+      Onetime::Middleware::DomainStrategy.instance_variable_set(:@anchor_domains_parsed, [])
+    end
+
+    after(:all) do
+      Onetime::Runtime.features = @original_features if @original_features
+      Onetime::Middleware::DomainStrategy.instance_variable_set(:@canonical_domains_parsed, @original_canonical_set)
+      Onetime::Middleware::DomainStrategy.instance_variable_set(:@anchor_domains_parsed, @original_anchor_set)
+    end
+
+    before do
+      # Sign-up open, as in the Garden case: the gates are closed by the
+      # :invalid classification alone.
+      allow(Onetime::CustomDomain::SigninConfig).to receive(:global_signin_enabled).and_return(true)
+      allow(Onetime::CustomDomain::SignupConfig).to receive(:global_signup_enabled).and_return(true)
+    end
+
+    it 'answers POST /auth/login with a 302 to /, not a 500' do
+      expect_closed_gate_redirect(post_login(host), strategy: 'invalid')
+    end
+
+    it 'answers POST /auth/create-account with a 302 to /, not a 500' do
+      expect_closed_gate_redirect(post_create_account(host), strategy: 'invalid')
+    end
+  end
+end
