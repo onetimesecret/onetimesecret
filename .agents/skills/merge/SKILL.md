@@ -45,6 +45,10 @@ pipeline is not success.
 
 ## 1. Preflight
 
+Confirm which session owns pushes, CI requests and monitoring. Pick up its
+[review record](../mr-review-round/SKILL.md) and reuse checks for the same
+revision. If another session owns the MR, coordinate a handoff first.
+
 1. `git --no-optional-locks status --short --branch` and
    `git --no-pager log --oneline -10`.
 2. `git fetch gitlab`.
@@ -96,8 +100,11 @@ Local runs are a safety net, not a substitute for the required pipeline.
   against the development environment.
 - Frontend (no services needed; scripts in `package.json`):
   `pnpm test`, `pnpm run lint`, `pnpm run type-check`.
-- CI shell scripts under `.github/scripts/`: `bin/testsuite run` and
-  `bin/lint shell` (`AGENTS.md`, "Running tests").
+- For CI shell scripts under `tools/ci/`, `tools/oci/` or `.github/scripts/`,
+  run `bin/testsuite run` and `bin/lint shell` (`AGENTS.md`, "Running tests").
+- For boot, upgrades or deployment configuration, use the review round's
+  paired QA Garden check before requesting early full CI. Report missing
+  evidence if deployment access or authorization is unavailable.
 
 If a check fails, fix the change or stop and report it. Do not bypass hooks
 (`--no-verify`) on the branch being merged.
@@ -138,8 +145,10 @@ treat partial output as a complete result or an error as an empty list.
    Every resolvable discussion must be resolved, and every P1 needs a
    disposition: fixed (cite the commit), refuted (one short reply citing the
    relevant invariant), or ticketed (`AGENTS.md`, "Replying to review
-   comments"). Check both even when project settings change. Changes that
-   widen access require explicit operator approval (`AGENTS.md`,
+   comments"). Check both even when project settings change. Preserve
+   the first substantive published review link. Respect private review
+   instructions. A missing public timestamp is a measurement gap.
+   Changes that widen access require explicit operator approval (`AGENTS.md`,
    "Security-posture decisions"); stop if that approval is absent. Do not
    resolve someone else's discussion without addressing it.
 3. **Live settings.** Re-read target protection and merge settings:
@@ -156,21 +165,28 @@ treat partial output as a complete result or an error as an empty list.
    2026-12-15 `merge_train_enforcement` is `enforce_for_all_users` and
    `max_pipelines_per_merge_train` is 2. If either reads otherwise, report
    it, and still queue only through auto-merge.
-4. **Ready for full CI.** Check the latest pipeline on the target branch.
+4. **Ready pipeline.** Check the latest pipeline on the target branch.
    If it failed because of a merge, the repair is a revert MR for that
    merge (`CONTRIBUTING.md`, "When `develop` fails"); do not queue this MR
    until the revert merges. Coordinate with other MR owners
    as described in `AGENTS.md`. When authorized to merge and the review
    checks pass, mark the draft ready with
    `glab mr update <iid> -R onetimesecret/onetimesecret --ready`.
-   A draft pipeline covers lint and build; a ready MR's pipeline adds the
-   smoke lane. The full suite runs in the merge train. Inspect the MR's
-   pipelines for an existing run after it became ready. If none exists
-   for the current head, request one from the MR's Pipelines tab or
+   A draft pipeline covers lint and build. Ready adds applicable smoke
+   checks. The train runs the full set selected by the paths. Inspect
+   the MR's pipelines for a matching run after it became ready. Reuse
+   it, including when queued or running.
+
+   Only request `ci:full` when earlier coverage is needed. Before starting
+   one, including by pushing to a ready MR with that label, wait for any
+   other full MR run in the batch to finish. Apply the label before
+   creation. The two train slots are separate.
+
+   If the required run is missing on the current head, request one from
+   the MR's Pipelines tab or
    `glab api --method POST projects/onetimesecret%2Fonetimesecret/merge_requests/<iid>/pipelines`.
-   Never create a duplicate while a matching run is queued or running.
-   Add the `ci:full` label before requesting it only when the change
-   needs the full suite before queueing (CI, auth or migration work).
+   For early full runs, capture the trigger, source SHA and pipeline ID
+   in the owner session and verify the actual jobs.
 5. **Verify the run.** Use the MR's latest applicable pipeline ID. For a
    detached MR pipeline, match its SHA to the reviewed source SHA. For
    merged results and trains, verify this MR's ref and check the pipeline
@@ -180,15 +196,15 @@ treat partial output as a complete result or an error as an empty list.
    this step. If the head changes, review the new changes and repeat the
    checks before queueing.
 6. **Wait for success.** Require a successful MR pipeline for the
-   verified revision before requesting auto-merge: lint, build and the
-   smoke lane, or the full suite with `ci:full`. The train pipeline is
-   the full run; when it fails, the MR leaves the train: diagnose it as
-   in step 5 before queueing again. Monitor existing queue
+   verified revision before requesting auto-merge. Check lint, build and
+   applicable smoke checks, or the full suite with `ci:full`. Diagnose a
+   failed train before queueing again. Monitor existing queue
    entries and follow replacements when the target changes. Stop on
    missing, skipped or unverifiable results or a cancellation without a
    replacement. Inspect failed jobs before retrying. Compare examples
    and logs with the tested target revision. For a confirmed transient
-   failure, retry only the affected job when GitLab permits it. For a
+   failure, retry only the affected job when GitLab permits it. Record
+   the original job, incident evidence and retry result separately. For a
    failing Ruby example, first run `tests/lanes/run --only <path>:<LINE>`.
    Fix in-scope causes, run the affected lane, push related fixes
    together and repeat the checks.
@@ -197,7 +213,9 @@ treat partial output as a complete result or an error as an empty list.
 
 1. Re-read the MR. Confirm the source SHA and target still match step 5.
    If already merged, verify the outcome in step 7. If already queued,
-   skip submission and monitor that entry.
+   skip submission and monitor that entry. Before a new submission,
+   recheck the latest target pipeline and apply the broken-target rule
+   in step 5. A newer target alone is no reason to push a source update.
 2. Set `iid` to the MR number and `sha` to its verified source SHA. Request
    auto-merge through the [GitLab API](https://docs.gitlab.com/api/merge_requests/#merge-a-merge-request).
 
@@ -221,6 +239,11 @@ treat partial output as a complete result or an error as an empty list.
    `merged`; note `merge_commit_sha`.
 2. `git fetch gitlab` and
    `git merge-base --is-ancestor <merge_commit_sha> gitlab/<target>`.
+   Verify that the successful train and merge commits have the reviewed
+   source as second parent and the same Git tree. A preceding train entry
+   can make their first parents differ. If either commit is unavailable
+   locally, compare GitLab parent IDs and all paginated root tree entries.
+   Report any missing evidence or mismatch.
 3. If the local target branch exists, has no unique commits, and the working
    tree allows it, switch to it and `git merge --ff-only gitlab/<target>`.
    Otherwise leave local branches alone and say why.
