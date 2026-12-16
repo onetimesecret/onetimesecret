@@ -65,7 +65,8 @@ deployment does not own.
 6. **Detection is unchanged.** `Rack::DetectHost` keeps rejecting
    `localhost` and IP literals for every consumer that reads the detected
    host. When it detects no host, `DomainStrategy` reads the `Host` header
-   and uses it only when it names a configured host exactly. That request
+   and uses it only when it is a single value that names a configured host
+   exactly; a doubled `Host` (#4517) is not read. That request
    classifies `:canonical`, and the detected host stays empty for the admin
    host gate, origin checks and the other consumers.
 7. **No custom-domain read** for a `ConfiguredHost` match. `CustomDomain.valid?`

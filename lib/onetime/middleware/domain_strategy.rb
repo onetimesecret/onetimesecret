@@ -373,7 +373,9 @@ module Onetime
       # one of those reached classification with no host and answered
       # :invalid. Only an exact match against a configured ConfiguredHost is
       # read here, so the answer is :canonical for the operator's own host and
-      # nil for every other host DetectHost rejected (ADR-054).
+      # nil for every other host DetectHost rejected (ADR-054). A doubled Host
+      # (#4517) is not read: Rack cannot parse that authority, and this
+      # fallback takes no host from it.
       #
       # @param env [Hash]
       # @return [String, nil] the normalized host, or nil
@@ -381,7 +383,10 @@ module Onetime
         named = Chooserator.configured_hosts(canonical_domains_parsed)
         return nil if named.empty?
 
-        host = Onetime::Utils::DomainParser.extract_hostname(env['HTTP_HOST'])
+        raw = env['HTTP_HOST'].to_s
+        return nil if raw.include?(',')
+
+        host = Onetime::Utils::DomainParser.extract_hostname(raw)
         host if named.any? { |configured| configured.name == host }
       end
 

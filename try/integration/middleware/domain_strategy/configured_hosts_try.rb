@@ -202,6 +202,11 @@ call_middleware({ 'HTTP_HOST' => '127.0.0.1:3000', Rack::DetectHost.result_field
 call_middleware({ 'HTTP_HOST' => '127.0.0.1:3000', Rack::DetectHost.result_field_name => nil })
 #=> ['canonical', '127.0.0.1']
 
+## A doubled Host naming the configured host is not read (#4517)
+@current = { site_host: 'localhost:3000' }
+call_middleware({ 'HTTP_HOST' => 'localhost:3000, localhost:3000', Rack::DetectHost.result_field_name => nil })
+#=> ['invalid', 'localhost:3000']
+
 ## A detected host always wins over the Host header
 @current = { site_host: 'localhost:3000' }
 call_middleware({ 'HTTP_HOST' => 'localhost:3000', Rack::DetectHost.result_field_name => 'other.example.com' })

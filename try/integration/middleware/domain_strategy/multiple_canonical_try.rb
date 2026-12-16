@@ -195,11 +195,11 @@ OT.conf.get('site')['host'] = '127.0.0.1:3000'
 @chooser.choose_strategy('sub.127.0.0.1', @strategy_class.canonical_domains_parsed)
 #=> nil
 
-## Unparseable host in the canonical set does not poison exact matches
+## A name-matched IP literal in the canonical set does not poison PSL exact matches
 @chooser.choose_strategy('example-links.net', ['127.0.0.1:3000', 'example-links.net'])
 #=> :canonical
 
-## Canonical set with only unparseable hosts classifies nil (:invalid)
+## A canonical set holding only an IP literal classifies other hosts nil (:invalid)
 @chooser.choose_strategy('example-links.net', ['127.0.0.1:3000'])
 #=> nil
 
