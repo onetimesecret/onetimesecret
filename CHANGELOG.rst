@@ -146,6 +146,16 @@ Changed
   surrounding Familia transaction or pipeline now get
   ``Familia::OperationModeError``. Run the partial write separately, or group
   changes in that domain's own ``atomic_write`` block.
+- With the custom domains feature on, the app refuses to start when
+  ``DEFAULT_DOMAIN`` or ``HOST`` is not a usable host, such as the typo
+  ``go.acme.cmo``, and the error names the setting. Before, it started and
+  then refused sign-in and sign-up on every host. A usable host is a public
+  domain, ``localhost``, an IP address, or a name under ``.localhost``,
+  ``.test``, ``.example``, ``.local``, ``.home.arpa`` or ``.internal``. See
+  ADR-054.
+- ``bin/ots billing catalog validate`` warns when a local plan omits the
+  ``custom_domains`` entitlement, including legacy plans. With ``--strict``
+  the warning fails validation. The check grants no entitlements.
 
 Deprecated
 ----------
@@ -235,6 +245,24 @@ Fixed
   way, and the Burn link and "Remember me" hidden when turned off.
 - The receipt offers manual copying when the browser cannot copy a link.
   (#4976)
+- In simple authentication mode, a closed sign-in or sign-up no longer
+  answers 500. The forms explain that the action is unavailable, and HTML
+  submissions redirect to the home page. This covers custom domains that
+  have not opted in.
+- With the custom domains feature on, an install whose own host is
+  ``localhost``, an IP address or a special-use name such as
+  ``onetime.test`` treats that host as its own, so sign-in and sign-up
+  follow the install's settings there instead of being closed. Hosts nobody
+  configured are still refused. See ADR-054.
+- Organization creation, transfers and membership changes reject new grants
+  of ownership to anonymous customers. The organization doctor skips
+  anonymous candidates and flags existing anonymous owners for manual
+  review. (#3927)
+- Sender DNS checks explain timeouts and duplicate SPF or DMARC records on
+  the affected row. Amazon SES shows DKIM and MAIL FROM results separately,
+  including MX and SPF at the same hostname. (#4052)
+- Domain doctor reports a legacy ASCII index or its backup and points to the
+  rename migration. (#4894)
 
 Security
 --------
@@ -387,6 +415,8 @@ Security
   2.1.0 update (GHSA-h4fh-g8xf-8255). ``webauthn`` 3.4.5 fixes passkey origin
   validation and unsafe CBOR decoding (GHSA-97v8-p42x-qfhv,
   GHSA-g35w-vq7x-8qcv).
+- Simple authentication performs the same password-hashing work for new and
+  duplicate signups. (#4967)
 
 Documentation
 -------------
@@ -409,8 +439,12 @@ AI Assistance
   helped prepare these notes. Claude fixed and tested the reported v1 suspended
   account, full-mode core sign-in and domain-context gaps, found and fixed
   the related gaps in suspension, path normalization and domain scope, and
-  reviewed the changes with independent review agents. The contributing
-  commits record the details.
+  reviewed the changes with independent review agents. Claude also traced the
+  simple-mode sign-in and sign-up 500, matched configured hosts by name
+  (ADR-054) and drafted the billing catalog warning; Codex reviewed those
+  and helped with the organization ownership checks, sender DNS hints,
+  domain doctor check, signup hashing change and Stripe test fixtures. The
+  contributing commits record the details.
 
 `Contribution records <https://gitlab.com/onetimesecret/onetimesecret/-/compare/v0.26.21...v0.27.0>`__.
 

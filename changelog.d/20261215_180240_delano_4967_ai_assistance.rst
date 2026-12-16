@@ -1,5 +1,0 @@
-AI Assistance
--------------
-
-- AI assistance contributed to the signup hashing change and its regression
-  tests. (#4967)
