@@ -110,12 +110,7 @@ export function useDomainStatus(domain: MaybeRefOrGetter<CustomDomain | null>) {
    * staleness window. The frontend uses this to surface a "verification
    * check failed" affordance and route the user to the verify page.
    */
-  const isStale = computed(() => {
-    const failedAt = toValue(domain)?.vhost_fetch_failed_at;
-    if (failedAt == null) return false;
-    const ageSeconds = Date.now() / 1000 - Number(failedAt);
-    return ageSeconds >= 0 && ageSeconds < STALE_FRESHNESS_WINDOW_SECONDS;
-  });
+  const isStale = computed(() => isStatusStale(toValue(domain)));
 
   /**
    * The customer has something to do, or the last check failed. Consumers turn
