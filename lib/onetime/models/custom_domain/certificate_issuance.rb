@@ -227,13 +227,28 @@ module Onetime
         self.class.certificate_failure_reason(data['error'])
       end
 
-      # The current issuance failure, or nil when there is none.
+      # The current issuance failure, or nil when there is none. A read
+      # error is logged and reads as nil, so callers that show the failure
+      # to the domain owner never fail on it; operator tools that must tell
+      # "none" from "could not read" use #certificate_issuance_failure!.
       #
       # @param detail [Boolean] include the raw error and issuers (colonel
       #   console only; never for the domain owner)
       # @return [Hash, nil] { failed_at: (epoch seconds), reason:, renewal:,
       #   failures: }, plus error: and issuers: with detail
       def certificate_issuance_failure(detail: false)
+        certificate_issuance_failure!(detail: detail)
+      rescue StandardError => ex
+        OT.le "[CustomDomain#certificate_issuance_failure] #{display_domain}: #{ex.message}"
+        nil
+      end
+
+      # As #certificate_issuance_failure, but a read error raises.
+      #
+      # @param detail [Boolean]
+      # @return [Hash, nil]
+      # @raise [StandardError] when the datastore read fails
+      def certificate_issuance_failure!(detail: false)
         data = current_certificate_failure_data
         return nil unless data
 
@@ -246,9 +261,6 @@ module Onetime
         return failure unless detail
 
         failure.merge(error: data['error'].to_s, issuers: data['issuers'].to_s)
-      rescue StandardError => ex
-        OT.le "[CustomDomain#certificate_issuance_failure] #{display_domain}: #{ex.message}"
-        nil
       end
 
       def self.included(base)
@@ -335,8 +347,15 @@ module Onetime
         # among the issuers, the attempt is the test CA retry.
         #
         # An install whose configured CA is the staging CA itself lists it in
-        # `issuers`, so its failures still count. An error that names no CA,
-        # or an event with no issuers, counts.
+        # `issuers`, so its failures still count. When in doubt the failure
+        # counts: an error that names no CA, an event with no issuers, or a
+        # CA URL no issuer key can be derived from.
+        #
+        # With several issuers Caddy reports only the last one's error. When
+        # the issuer that falls back to the test CA is last (ZeroSSL, then
+        # Let's Encrypt), a retry in which the earlier issuer failed too is
+        # skipped with it: the attempt count runs low, but the failure from
+        # the first attempt, which named the production CA, stays recorded.
         #
         # @param error [String, nil] the error Caddy reported
         # @param issuers [String, nil] the issuers Caddy tried, as printed
@@ -345,7 +364,10 @@ module Onetime
           directory = error.to_s[CA_DIRECTORY, 1]
           return false if directory.nil? || issuers.to_s.strip.empty?
 
-          !issuers.to_s.include?(acme_issuer_key(directory))
+          key = acme_issuer_key(directory)
+          return false if key.nil?
+
+          !issuers.to_s.include?(key)
         end
 
         # CertMagic's issuer key for an ACME directory URL (ACMEIssuer
@@ -355,14 +377,17 @@ module Onetime
         # Ruby's URI#host drops the port, so the host comes from the URL text.
         #
         # @param directory [String]
-        # @return [String]
+        # @return [String, nil] nil when the URL has no host or cannot be
+        #   parsed
         def acme_issuer_key(directory)
-          uri  = URI.parse(directory)
+          uri  = URI.parse(directory.to_s)
           host = directory.to_s[URL_AUTHORITY, 1].to_s
+          return nil if host.empty?
+
           path = uri.path.to_s.tr('/\\', '--').gsub(/\A-+|-+\z/, '')
           path.empty? ? host : "#{host}-#{path}"
         rescue URI::InvalidURIError
-          directory.to_s
+          nil
         end
 
         # The reason category for an error text: caa, rate_limited,

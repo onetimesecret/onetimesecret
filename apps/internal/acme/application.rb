@@ -54,7 +54,7 @@ module Internal
         reason = Application.refusal_reason(domain)
         status = reason ? 403 : 200
 
-        OT.info "[Internal::ACME] Domain check: #{domain} -> #{status}"
+        OT.info "[Internal::ACME] Domain check: #{RefusalLog.loggable(domain)} -> #{status}"
         RefusalLog.record(domain, reason) if reason
 
         res.status          = status
@@ -72,8 +72,9 @@ module Internal
     # Caddy asks on every TLS handshake for a name it has no certificate
     # for, so a scan of random names (or one busy unverified domain) is a
     # burst of refusals. At most LIMIT lines are written per WINDOW seconds
-    # in each process; the rest are counted and reported in one line when
-    # the next window opens. Refusals over the limit are still logged at
+    # in each process; the rest are counted, and the count is written in one
+    # line with the first refusal after the window closes (none is written
+    # if no refusal follows). Refusals over the limit are still logged at
     # debug.
     module RefusalLog
       LIMIT  = 20
@@ -96,6 +97,14 @@ module Internal
           summary, write = admit
           OT.lw summary if summary
           write ? OT.lw(line) : OT.ld(line)
+        end
+
+        # The name as given in the TLS handshake (SNI), so untrusted: one
+        # line, printable, bounded.
+        def loggable(domain)
+          text = domain.to_s.encode('UTF-8', invalid: :replace, undef: :replace, replace: '?')
+          text = text.gsub(/[[:cntrl:]\p{Cf}\s]+/, '?')
+          text.length > MAX_NAME_LENGTH ? "#{text[0, MAX_NAME_LENGTH]}…" : text
         end
 
         # Forgets the current window (specs).
@@ -134,14 +143,6 @@ module Internal
               [summary, false]
             end
           end
-        end
-
-        # The name as given in the TLS handshake (SNI), so untrusted: one
-        # line, printable, bounded.
-        def loggable(domain)
-          text = domain.to_s.encode('UTF-8', invalid: :replace, undef: :replace, replace: '?')
-          text = text.gsub(/[[:cntrl:]\p{Cf}\s]+/, '?')
-          text.length > MAX_NAME_LENGTH ? "#{text[0, MAX_NAME_LENGTH]}…" : text
         end
       end
     end
@@ -209,8 +210,8 @@ module Internal
           if Onetime::CustomDomain.certificate_test_ca_retry?(params['error'], params['issuers'])
             # The configured CA's own failure was recorded already; see
             # CertificateIssuance.certificate_test_ca_retry?.
-            OT.info '[Internal::ACME] Certificate retry on the test CA failed for ' \
-                    "#{custom_domain.display_domain} (not counted): #{error}"
+            OT.lw '[Internal::ACME] Certificate retry on the test CA failed for ' \
+                  "#{custom_domain.display_domain} (not counted): #{error}"
             return
           end
 
@@ -410,8 +411,11 @@ module Internal
         # @param domain [String]
         # @return [String, nil] unknown (no custom domain by that name),
         #   no_organization, unverified (ownership not proven), no_challenge
-        #   (no TXT challenge generated), not_resolving, or error (the
-        #   datastore failed)
+        #   (no TXT challenge generated), not_resolving, or "error (<class>)"
+        #   when the lookup raised (the datastore failed). The error is
+        #   logged here at debug only: Caddy asks on every handshake, so an
+        #   outage would log one error per request. RefusalLog writes the
+        #   reason, with the class, under its rate limit.
         def refusal_reason(domain)
           custom_domain = Onetime::CustomDomain.record_for_display_domain(domain)
           return 'unknown' if custom_domain.nil?
@@ -427,8 +431,9 @@ module Internal
           else 'unverified'
           end
         rescue StandardError => ex
-          OT.le "[Internal::ACME] Error checking domain #{domain}: #{ex.message}"
-          'error'
+          OT.ld "[Internal::ACME] Error checking domain #{RefusalLog.loggable(domain)}: " \
+                "#{ex.class}: #{ex.message}"
+          "error (#{ex.class})"
         end
       end
     end

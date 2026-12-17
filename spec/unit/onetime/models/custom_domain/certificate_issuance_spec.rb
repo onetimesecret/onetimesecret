@@ -169,6 +169,14 @@ RSpec.describe Onetime::CustomDomain, 'certificate issuance', :datastore do
       expect(domain.certificate_issuance_failure).to be_nil
     end
 
+    it 'reads a datastore error as nil, and the bang form raises it' do
+      allow(domain).to receive(:certificate_issuance).and_raise(Redis::CannotConnectError)
+      allow(OT).to receive(:le)
+
+      expect(domain.certificate_issuance_failure).to be_nil
+      expect { domain.certificate_issuance_failure!(detail: true) }.to raise_error(Redis::CannotConnectError)
+    end
+
     def probed(not_before)
       { 'has_ssl' => true, 'ssl_active_from' => Time.at(not_before).utc.iso8601,
         'ssl_checked_unix' => 1_700_009_000 }.to_json
@@ -363,6 +371,12 @@ RSpec.describe Onetime::CustomDomain, 'certificate issuance', :datastore do
       expect(described_class.certificate_test_ca_retry?(error_for(staging), nil)).to be(false)
       expect(described_class.certificate_test_ca_retry?(error_for(staging), '')).to be(false)
     end
+
+    # When unsure, count: dropping a real failure hides it from the owner.
+    it 'is false when no issuer key can be derived from the CA URL' do
+      expect(described_class.certificate_test_ca_retry?(error_for('https://ca.example.com/a|b'), issuers)).to be(false)
+      expect(described_class.certificate_test_ca_retry?(error_for('https:///dir'), issuers)).to be(false)
+    end
   end
 
   describe '.acme_issuer_key' do
@@ -376,6 +390,11 @@ RSpec.describe Onetime::CustomDomain, 'certificate issuance', :datastore do
       it "reads #{directory} as #{key}" do
         expect(described_class.acme_issuer_key(directory)).to eq(key)
       end
+    end
+
+    it 'is nil for a URL it cannot parse or that names no host' do
+      expect(described_class.acme_issuer_key('https://ca.example.com/a|b')).to be_nil
+      expect(described_class.acme_issuer_key('https:///dir')).to be_nil
     end
   end
 end

@@ -396,10 +396,13 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
         end
       end
 
+      # The real record_for_display_domain runs, so this also checks that
+      # the lookup lets a datastore error through instead of reading it as
+      # no record (which would report 'unknown').
       it 'distinguishes a failed datastore lookup from an unknown name' do
-        allow(Onetime::CustomDomain).to receive(:record_for_display_domain).and_raise(Redis::CannotConnectError)
+        allow(Onetime::CustomDomain).to receive(:display_domain_id_for).and_raise(Redis::CannotConnectError)
 
-        expect(described_class.refusal_reason('x.example.com')).to eq('error')
+        expect(described_class.refusal_reason('x.example.com')).to eq('error (Redis::CannotConnectError)')
       end
 
       it 'is unknown for a name with no custom domain' do
@@ -414,13 +417,20 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
           .and_raise(StandardError, 'Database connection failed')
       end
 
-      it 'logs the error' do
-        expect(OT).to receive(:le).with(/Error checking domain/)
+      it 'logs the error at debug, not once per request at error level' do
+        allow(OT).to receive(:ld)
+        expect(OT).to receive(:ld).with(/Error checking domain error\.example\.com: StandardError: Database connection failed/)
+        expect(OT).not_to receive(:le)
+        get '/ask', domain: 'error.example.com'
+      end
+
+      it 'writes the error class in the rate-limited refusal line' do
+        allow(OT).to receive(:lw)
+        expect(OT).to receive(:lw).with(/Refused certificate permission for error\.example\.com: error \(StandardError\)/)
         get '/ask', domain: 'error.example.com'
       end
 
       it 'returns 403 Forbidden (fail closed)' do
-        allow(OT).to receive(:le)
         get '/ask', domain: 'error.example.com'
         expect(last_response.status).to eq(403)
       end
@@ -749,6 +759,8 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
       # issuer. Counting it doubled the failures.
       it 'does not record a retry on the test CA, and returns 204' do
         expect(custom_domain).not_to receive(:record_certificate_failure!)
+        allow(OT).to receive(:lw)
+        expect(OT).to receive(:lw).with(/retry on the test CA failed .*not counted/)
 
         post '/events', event: 'cert_failed', domain: 'shop.example.com',
                         error: 'urn:ietf:params:acme:error:caa: CAA forbids ' \
@@ -915,11 +927,12 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
     end
 
     context 'when exception occurs' do
-      it 'logs error and returns false' do
+      it 'logs at debug and returns false' do
         allow(Onetime::CustomDomain).to receive(:record_for_display_domain)
           .and_raise(StandardError, 'Test error')
 
-        expect(OT).to receive(:le).with(/Error checking domain/)
+        allow(OT).to receive(:ld)
+        expect(OT).to receive(:ld).with(/Error checking domain test\.com: StandardError: Test error/)
         result = described_class.domain_allowed?('test.com')
         expect(result).to be false
       end
