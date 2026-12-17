@@ -4,8 +4,8 @@
     "source_hash": "6fa3cbf4"
   },
   "web.admin.sessions.description": {
-    "text": "Перевіряйте, шукайте та відкликайте активні сесії для реагування на інциденти.",
-    "source_hash": "784a3a44"
+    "text": "Переглядайте активні сесії та за потреби відкликайте доступ.",
+    "source_hash": "08ce4b58"
   },
   "web.admin.sessions.anonymous": {
     "text": "Анонімно",

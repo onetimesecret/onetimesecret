@@ -1,7 +1,7 @@
 {
   "web.admin.session.expired": {
-    "text": "Vaša skrbniška seja je potekla. Za nadaljevanje se znova prijavite.",
-    "source_hash": "e970de7c"
+    "text": "Vaša skrbniška seja je potekla. Za nadaljevanje znova vnesite geslo ali se znova prijavite.",
+    "source_hash": "0ecd7cc2"
   },
   "web.admin.session.signIn": {
     "text": "Prijava",

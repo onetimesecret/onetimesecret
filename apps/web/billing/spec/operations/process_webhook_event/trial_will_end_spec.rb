@@ -26,24 +26,17 @@ RSpec.describe 'ProcessWebhookEvent: customer.subscription.trial_will_end', :int
 
   # Build subscription with trial_end field
   def build_subscription_with_trial(id:, customer:, status:, trial_end:, metadata: {})
-    Stripe::Subscription.construct_from({
-      id: id,
-      object: 'subscription',
-      customer: customer,
-      status: status,
-      trial_end: trial_end,
-      metadata: metadata,
-      current_period_end: (Time.now + 30 * 24 * 60 * 60).to_i,
-      items: {
-        data: [{
-          price: {
-            id: 'price_test',
-            product: 'prod_test',
-            metadata: {},
-          },
-        }],
-      },
-    })
+    StripeMockFactory.build_subscription(
+      'id' => id,
+      'customer' => customer,
+      'status' => status,
+      'trial_end' => trial_end,
+      'metadata' => metadata,
+      'items_data' => [StripeMockFactory.build_subscription_item_hash(
+        'price_id' => 'price_test',
+        'price' => { 'product' => 'prod_test', 'metadata' => {} },
+      )],
+    )
   end
 
   context 'with existing organization' do

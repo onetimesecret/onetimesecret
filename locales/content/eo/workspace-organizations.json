@@ -589,7 +589,7 @@
   },
   "web.organizations.sso.provider_type": {
     "text": "Provizanttipo",
-    "source_hash": "bdfbb1ec"
+    "source_hash": "8c0f6d3e"
   },
   "web.organizations.sso.provider_type_description": {
     "text": "Elektu la identecan provizanton de via organizo",
@@ -644,8 +644,8 @@
     "source_hash": "4d03ba8a"
   },
   "web.organizations.sso.issuer_hint": {
-    "text": "La OIDC-malkovra URL por via identeca provizanto",
-    "source_hash": "6102d81b"
+    "text": "La URL de la eldonanto (issuer) de via identeca provizanto, ekzemple https://idp.example.com. Ne enigu la URL de la malkovra dokumento: /.well-known/openid-configuration estas aldonita al la eldonanto.",
+    "source_hash": "af0ba289"
   },
   "web.organizations.sso.issuer_placeholder": {
     "text": "ekz. https://login.example.com",
@@ -656,8 +656,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Nur uzantoj kun retpoŝtadresoj de ĉi tiuj domajnoj povas ensaluti. Lasu malplena por permesi ĉiujn domajnojn.",
-    "source_hash": "1775e874"
+    "text": "Nur uzantoj kun retpoŝtadresoj de ĉi tiuj domajnoj povas ensaluti. Lasu malplena por permesi ĉiujn domajnojn. Novaj kontoj estas kreataj nur por adresoj en domajnoj, kiujn via organizo pruvis posedi.",
+    "source_hash": "fcf7c6d9"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "ekz. acme.com",
@@ -685,11 +685,11 @@
   },
   "web.organizations.sso.delete_config": {
     "text": "Forigi Agordon",
-    "source_hash": "9ac1ac7b"
+    "source_hash": "a9a30c7f"
   },
   "web.organizations.sso.delete_confirm": {
-    "text": "Ĉu vi certas? Ĉi tio malŝaltos SSO por via organizo.",
-    "source_hash": "5b3f5b9d"
+    "text": "Ĉu vi certas? Ĉi tio forigas la SSO-agordon por ĉi tiu domajno.",
+    "source_hash": "ab6e2dcf"
   },
   "web.organizations.sso.load_error": {
     "text": "Malsukcesis ŝargi SSO-agordon",
@@ -716,24 +716,28 @@
     "source_hash": "4a960fe4"
   },
   "web.organizations.sso.test_connection": {
-    "text": "Testi Konekton",
-    "source_hash": "c02977b0"
+    "text": "Kontroli Agordojn de Provizanto (nedevige)",
+    "source_hash": "447b1969"
   },
   "web.organizations.sso.test_connection_hint": {
-    "text": "Kontrolu, ke la identeca provizanto estas atingebla (ne kontrolas akreditaĵojn)",
-    "source_hash": "22a23b68"
+    "text": "Uzas la valorojn nun en la formularo por kontroli la malkovron de la provizanto. Ĝi ne konservas ŝanĝojn, ne kontrolas la klientan sekreton kaj ne ensalutigas uzanton.",
+    "source_hash": "1a6f8c9a"
   },
   "web.organizations.sso.test_button": {
-    "text": "Testi Konekton",
-    "source_hash": "c02977b0"
+    "text": "Kontroli Agordojn de Provizanto",
+    "source_hash": "f4474adf"
   },
   "web.organizations.sso.testing": {
-    "text": "Testante...",
-    "source_hash": "6c02a284"
+    "text": "Kontrolante...",
+    "source_hash": "2e5f79bb"
   },
   "web.organizations.sso.test_error": {
-    "text": "Malsukcesis testi konekton",
-    "source_hash": "c1d1f310"
+    "text": "Ne eblis kontroli la agordojn de la provizanto",
+    "source_hash": "3d7a4ea6"
+  },
+  "web.organizations.sso.provider_check_next": {
+    "text": "Ĉi tiu kontrolo ne testas ensaluton. Poste uzu \"{action}\" por kontroli la konservitan agordon.",
+    "source_hash": "e1c02467"
   },
   "web.organizations.sso.auth_endpoint": {
     "text": "Rajtigiga Finpunkto",
@@ -1032,8 +1036,8 @@
     "source_hash": "62fb14c2"
   },
   "web.organizations.audit.capped_notice": {
-    "text": "Nur la plej novaj {max} eventoj estas retenaj; pli malnova aktiveco estis fortondita.",
-    "source_hash": "da7901e2"
+    "text": "Nur la plej novaj {max} membro-eventoj kaj {guest_max} gast-eventoj estas retenataj; pli malnova aktiveco estis fortondita.",
+    "source_hash": "43ecaff8"
   },
   "web.organizations.audit.collection_paused_notice": {
     "text": "Event-kolektado estas paŭzigita; nova sekret-aktiveco ne estas registrata.",
@@ -1276,8 +1280,8 @@
     "source_hash": "ccaf6ca7"
   },
   "web.organizations.sso.test_connection_hint_saml": {
-    "text": "Kontrolas la SSO-URL, Entity ID kaj atestilon loke; la identeca provizanto ne estas kontaktata",
-    "source_hash": "1dad3945"
+    "text": "Kontrolas la supran URL, Entity ID kaj atestilon loke. Ĝi ne kontaktas la identecan provizanton kaj ne plenumas ensaluton.",
+    "source_hash": "9d2e8cb0"
   },
   "web.organizations.sso.configured_issuer": {
     "text": "Agordita eldonanto",
@@ -1316,12 +1320,12 @@
     "source_hash": "5c68357a"
   },
   "web.organizations.sso.diagnostics_hint": {
-    "text": "Kontrolas, kio estas konservita por ĉi tiu domajno — ĉe Microsoft Entra ID inkluzive de la konservita klienta sekreto — kaj raportas pri ĉiu tavolo aparte. Ĝi ne testas plenan ensaluton.",
-    "source_hash": "42505faa"
+    "text": "Kontrolas la konservitajn agordojn kaj la malkovron de la provizanto. Kontrolo de klienta sekreto ne disponeblas por ĝenerala OIDC. Ĝi ne plenumas plenan ensaluton de uzanto.",
+    "source_hash": "e7a4283d"
   },
   "web.organizations.sso.last_sign_in_none": {
-    "text": "Ankoraŭ neniu ensaluto per ĉi tiu domajno estis registrita.",
-    "source_hash": "7f9d0f23"
+    "text": "Ankoraŭ neniu SSO-ensaluto per ĉi tiu domajno estis registrita.",
+    "source_hash": "cbf2fd10"
   },
   "web.organizations.sso.last_sign_in_succeeded": {
     "text": "La lasta ensaluto per ĉi tiu domajno kompletiĝis je {when}.",
@@ -1354,6 +1358,18 @@
   "web.organizations.sso.diagnostics_button": {
     "text": "Kontroli Konservitan Agordon",
     "source_hash": "5c68357a"
+  },
+  "web.organizations.sso.diagnostics_save_and_check": {
+    "text": "Konservi kaj kontroli",
+    "source_hash": "0a9315c0"
+  },
+  "web.organizations.sso.diagnostics_check_and_activate": {
+    "text": "Kontroli kaj ŝalti",
+    "source_hash": "96ce6e12"
+  },
+  "web.organizations.sso.diagnostics_activation_hint": {
+    "text": "Se ĉi tiu kontrolo sukcesas, SSO ŝaltiĝas. Se ĝi malsukcesas aŭ restas nekompleta, SSO restas malŝaltita.",
+    "source_hash": "533dc500"
   },
   "web.organizations.sso.diagnostics_running": {
     "text": "Kontrolante...",

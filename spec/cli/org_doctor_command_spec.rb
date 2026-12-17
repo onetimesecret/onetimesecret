@@ -91,6 +91,52 @@ RSpec.describe 'Org Doctor Command owner repair' do
       issues
     end
 
+    context 'with an anonymous owner record' do
+      let(:owner) { create_legacy_customer("doctor_anon_#{suffix}@onetimesecret.com") }
+      let!(:org) do
+        organization = Onetime::Organization.create!("Doctor Anonymous #{suffix}", owner)
+        @orgs << organization
+        organization
+      end
+
+      before do
+        allow(Onetime::Customer).to receive(:load).and_call_original
+        allow(Onetime::Customer).to receive(:load).with(owner.objid).and_return(owner)
+        allow(owner).to receive(:anonymous?).and_return(true)
+      end
+
+      it 'skips the anonymous candidate in both the report and the repair' do
+        eligible = track_customer(Onetime::Customer.create!(email: "eligible_#{suffix}@onetimesecret.com"))
+        Onetime::OrganizationMembership.ensure_membership(org, eligible, role: 'owner')
+        break_org_to_legacy_shape(org, owner)
+        allow(org).to receive(:members).and_return([owner.objid, eligible.objid])
+
+        issues = run_owner_repair(org)
+
+        expect(issues.first[:candidate][:extid]).to eq(eligible.extid)
+        expect(Onetime::Organization.load(org.objid).owner_id).to eq(eligible.objid)
+      end
+
+      it 'leaves a missing owner unrepaired when the only candidate is anonymous' do
+        break_org_to_legacy_shape(org, owner)
+
+        expect(run_owner_repair(org).first[:repairable]).to be(false)
+        expect(report[:repaired]).to be_empty
+        expect(Onetime::Organization.load(org.objid).owner_id).to eq(owner.custid)
+      end
+
+      it 'reports an existing anonymous owner without backfilling membership' do
+        allow(org).to receive(:member?).with(owner).and_return(false)
+        expect(org).not_to receive(:add_members_instance)
+
+        issues = run_owner_repair(org)
+        command.send(:check_owner_in_members, org, issues, report, repair: true)
+
+        expect(issues).to contain_exactly(hash_including(repairable: false, message: /anonymous/))
+        expect(report[:repaired]).to be_empty
+      end
+    end
+
     it 'migrates BOTH owner_id and created_by to objid when the promoted owner IS the creator' do
       legacy = create_legacy_customer("doctor_same_#{suffix}@onetimesecret.com")
       org    = Onetime::Organization.create!("Doctor Same #{suffix}", legacy)

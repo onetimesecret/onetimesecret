@@ -4,8 +4,8 @@
     "source_hash": "bfde7e68"
   },
   "web.admin.billing.description": {
-    "text": "Vue en lecture seule des forfaits configurés et de leurs droits, ainsi que tout écart par rapport au catalogue en direct synchronisé avec Stripe.",
-    "source_hash": "05d5b332"
+    "text": "Passez en revue les forfaits d'abonnement, les fonctionnalités incluses et la configuration de facturation.",
+    "source_hash": "48c33c55"
   },
   "web.admin.billing.retry": {
     "text": "Réessayer",

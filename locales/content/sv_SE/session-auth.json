@@ -429,8 +429,8 @@
     "source_hash": "10c12029"
   },
   "web.login.errors.domain_not_allowed": {
-    "text": "Din e-postdomän är inte behörig för SSO-registrering. Kontakta din administratör.",
-    "source_hash": "87603782"
+    "text": "Din e-postdomän är inte behörig för den här SSO-inloggningen. Kontakta din administratör.",
+    "source_hash": "952bcbc1"
   },
   "web.auth.check_email.title": {
     "text": "Kontrollera din e-post",

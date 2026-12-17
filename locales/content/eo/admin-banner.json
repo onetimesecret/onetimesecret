@@ -4,8 +4,8 @@
     "source_hash": "0bc449a3"
   },
   "web.admin.banner.description": {
-    "text": "Publikigi tutretejan anoncon montratan al ĉiu vizitanto, aŭ forigi la nunan.",
-    "source_hash": "a0f720d7"
+    "text": "Publikigi kaj administri tutretejajn anoncojn.",
+    "source_hash": "2d7ecd0d"
   },
   "web.admin.banner.loadError": {
     "text": "Ne eblis ŝargi la nunan standardon.",

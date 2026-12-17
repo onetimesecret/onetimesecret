@@ -228,8 +228,8 @@
     "source_hash": "5260dda5"
   },
   "web.branding.logo_modal_hint": {
-    "text": "PNG、JPG、SVG。推奨128x128px、最大1MB。",
-    "source_hash": "75d00802"
+    "text": "PNGまたはJPG。推奨サイズは128x128px、最大1MBです。",
+    "source_hash": "0a8f287c"
   },
   "web.branding.logo_modal_save": {
     "text": "ロゴを保存",
@@ -440,8 +440,8 @@
     "source_hash": "03693698"
   },
   "web.branding.favicon_field_hint": {
-    "text": "ICO、PNG、SVG。アップロードすると取得したアイコンが置き換えられます。",
-    "source_hash": "dfa0bfcb"
+    "text": "ICOまたはPNG。アップロードすると、取得したアイコンが置き換えられます。",
+    "source_hash": "08086ced"
   },
   "web.branding.favicon_preview_alt": {
     "text": "ドメインファビコン",
@@ -452,8 +452,8 @@
     "source_hash": "db7dca40"
   },
   "web.branding.favicon_modal_hint": {
-    "text": "ICO、PNG、SVG。最大256KB。自動取得したアイコンを置き換えます。",
-    "source_hash": "c9eafc83"
+    "text": "ICOまたはPNG。最大256KB。自動取得したアイコンを置き換えます。",
+    "source_hash": "1cfc01a3"
   },
   "web.branding.favicon_modal_save": {
     "text": "ファビコンを保存",

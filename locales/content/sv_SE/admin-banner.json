@@ -4,8 +4,8 @@
     "source_hash": "0bc449a3"
   },
   "web.admin.banner.description": {
-    "text": "Publicera ett meddelande för hela webbplatsen som visas för alla besökare, eller rensa det aktuella.",
-    "source_hash": "a0f720d7"
+    "text": "Publicera och hantera meddelanden för hela webbplatsen.",
+    "source_hash": "2d7ecd0d"
   },
   "web.admin.banner.loadError": {
     "text": "Det gick inte att läsa in den aktuella bannern.",
