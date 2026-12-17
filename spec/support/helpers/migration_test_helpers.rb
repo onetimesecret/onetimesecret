@@ -7,6 +7,7 @@ require 'fileutils'
 require 'timeout'
 require 'concurrent'
 require 'securerandom'
+require 'uri'
 
 # Shared helpers for migration integration tests
 #
@@ -154,30 +155,12 @@ module MigrationTestHelpers
 
   # Drop all Rodauth tables from the database (clean slate)
   #
-  # For PostgreSQL with dual-user setup (CI environment), this method uses
-  # the elevated migration connection to drop/recreate the schema, ensuring
-  # proper ownership and default privileges are maintained.
+  # PostgreSQL resets require a connection that can drop the migration objects.
   #
   # @param db [Sequel::Database] Database connection
   def drop_all_tables(db:)
     if db.database_type == :postgres
-      # For PostgreSQL: drop tables owned by the migrator role.
-      # Prefer superuser (can drop anything), fall back to migrator, then caller.
-      superuser_url = ENV['AUTH_DATABASE_URL_TEST_SUPERUSER']
-      migration_url = ENV['AUTH_DATABASE_URL_MIGRATIONS']
-
-      elevated_url = [superuser_url, migration_url].find { |u| u && !u.to_s.empty? && u != ENV['AUTH_DATABASE_URL'] }
-
-      if elevated_url
-        elevated_db = Sequel.connect(elevated_url)
-        begin
-          drop_and_recreate_postgres_schema(elevated_db)
-        ensure
-          elevated_db.disconnect
-        end
-      else
-        drop_and_recreate_postgres_schema(db)
-      end
+      reset_postgres_database(db)
     else
       # For SQLite: drop tables individually (no schema support)
       tables = %i[
@@ -215,12 +198,40 @@ module MigrationTestHelpers
         nil
       end
     end
-  rescue Sequel::DatabaseError => e
-    warn "[MigrationTestHelpers] Failed to drop tables: #{e.message}"
-    # Continue - tests may fail but at least we tried
   end
 
   private
+
+  def reset_postgres_database(db)
+    attempts = []
+    cleanup_role = 'caller'
+    urls = ENV.values_at('AUTH_DATABASE_URL_TEST_SUPERUSER', 'AUTH_DATABASE_URL_MIGRATIONS')
+    urls.uniq.each do |url|
+      next if url.to_s.strip.empty? || url == ENV['AUTH_DATABASE_URL']
+
+      role = url == urls.first ? 'superuser' : 'migrator'
+      begin
+        elevated_db = Sequel.connect(url)
+      rescue Sequel::Error, URI::Error, ArgumentError => e
+        attempts << "#{role} connection (#{e.class})"
+        next
+      end
+
+      # Once a drop starts, a retry could mask a partially completed reset.
+      cleanup_role = role
+      begin
+        return drop_and_recreate_postgres_schema(elevated_db)
+      ensure
+        elevated_db.disconnect
+      end
+    end
+
+    drop_and_recreate_postgres_schema(db)
+  rescue StandardError => e
+    # Driver messages and chained exceptions can include the connection URL.
+    attempts << "#{cleanup_role} cleanup (#{e.class})"
+    raise "PostgreSQL test reset failed: #{attempts.join(', ')}", cause: nil
+  end
 
   # Drop all tables in PostgreSQL public schema
   #

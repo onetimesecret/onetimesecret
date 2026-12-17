@@ -429,8 +429,8 @@
     "source_hash": "10c12029"
   },
   "web.login.errors.domain_not_allowed": {
-    "text": "您的邮箱域名未获授权使用 SSO 注册。请联系您的管理员。",
-    "source_hash": "87603782"
+    "text": "您的邮箱域名未获授权使用此 SSO 登录。请联系您的管理员。",
+    "source_hash": "952bcbc1"
   },
   "web.auth.check_email.title": {
     "text": "查收您的邮箱",

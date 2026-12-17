@@ -4,8 +4,8 @@
     "source_hash": "bfde7e68"
   },
   "web.admin.billing.description": {
-    "text": "Schreibgeschützte Ansicht der konfigurierten Tarife und ihrer Berechtigungen sowie etwaiger Abweichungen vom aktiven, mit Stripe synchronisierten Katalog.",
-    "source_hash": "05d5b332"
+    "text": "Prüfen Sie Abonnement-Tarife, enthaltene Funktionen und die Abrechnungskonfiguration.",
+    "source_hash": "48c33c55"
   },
   "web.admin.billing.retry": {
     "text": "Erneut versuchen",

@@ -228,8 +228,8 @@
     "source_hash": "5260dda5"
   },
   "web.branding.logo_modal_hint": {
-    "text": "PNG, JPG aŭ SVG. Rekomendita 128x128px, ĝis 1MB.",
-    "source_hash": "75d00802"
+    "text": "PNG aŭ JPG. Rekomendita 128x128px, ĝis 1MB.",
+    "source_hash": "0a8f287c"
   },
   "web.branding.logo_modal_save": {
     "text": "Konservi emblemon",
@@ -440,8 +440,8 @@
     "source_hash": "03693698"
   },
   "web.branding.favicon_field_hint": {
-    "text": "ICO, PNG aŭ SVG. Alŝutado anstataŭigas la akiritan ikonon.",
-    "source_hash": "dfa0bfcb"
+    "text": "ICO aŭ PNG. Alŝutado anstataŭigas la akiritan ikonon.",
+    "source_hash": "08086ced"
   },
   "web.branding.favicon_preview_alt": {
     "text": "Domajn-favicon",
@@ -452,8 +452,8 @@
     "source_hash": "db7dca40"
   },
   "web.branding.favicon_modal_hint": {
-    "text": "ICO, PNG aŭ SVG. Ĝis 256KB. Anstataŭigas la aŭtomate akiritan ikonon.",
-    "source_hash": "c9eafc83"
+    "text": "ICO aŭ PNG. Ĝis 256KB. Anstataŭigas la aŭtomate akiritan ikonon.",
+    "source_hash": "1cfc01a3"
   },
   "web.branding.favicon_modal_save": {
     "text": "Konservi favicon",

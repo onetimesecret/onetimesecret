@@ -28,8 +28,8 @@
     "source_hash": "6176eec2"
   },
   "web.admin.elevation.prompt.description": {
-    "text": "Ця дія незворотна. Повторно введіть Ваш пароль, щоб розблокувати незворотні дії на наступні {minutes} хв.",
-    "source_hash": "2e85bbdd"
+    "text": "Повторно введіть Ваш пароль, щоб розблокувати незворотні дії на наступні {minutes} хв.",
+    "source_hash": "f20a45eb"
   },
   "web.admin.elevation.prompt.confirm": {
     "text": "Розблокувати",

@@ -45,7 +45,7 @@ module Onetime
       #
       # ## Refusals audit too
       #
-      # `:invalid_role` records one `result: :failure` event, and so does any
+      # Each refusal records one `result: :failure` event, and so does any
       # raise out of `ensure_membership` / `change_role!` (via
       # {Onetime::AuditedFailure}) — the success-path record sits after both, so
       # a failed add would otherwise leave no trace at all. `:no_change` is NOT a
@@ -55,7 +55,7 @@ module Onetime
       # ## Dry run
       #
       # `dry_run: true` runs the same checks and writes nothing: `:dry_run` for
-      # an add that would happen, `:no_change` / `:invalid_role` as above. The
+      # an add that would happen, `:no_change` or a refusal as above. The
       # preview goes to the observation trail (#4337), never the operator trail;
       # a refusal is still recorded, marked `dry_run: true`. A pending
       # invitation is activated only by the applied run.
@@ -67,7 +67,7 @@ module Onetime
 
         # See {SetRole::REFUSAL_STATUSES}. `ensure_membership` failure is a raise
         # (Onetime::Problem), not a status, so it is covered by the macro below.
-        REFUSAL_STATUSES = [:invalid_role].freeze
+        REFUSAL_STATUSES = [:invalid_role, :anonymous_owner].freeze
 
         # ensure_membership / change_role! raise on datastore or materialization
         # failure, BEFORE the success-path record. Records one `result: :failure`
@@ -80,7 +80,7 @@ module Onetime
         VALID_ROLES = Onetime::OrganizationMembership::ROLE_ENTITLEMENTS.keys.freeze
 
         # @!attribute status [r] Symbol —
-        #   :success | :no_change | :dry_run | :invalid_role
+        #   :success | :no_change | :dry_run | :invalid_role | :anonymous_owner
         Result = Data.define(:status, :org_id, :customer_id, :role)
 
         # @param org [Onetime::Organization] target org (caller resolves; required).
@@ -115,6 +115,8 @@ module Onetime
             record_no_change_event(role)
             return build(:no_change, role)
           end
+
+          return build(:anonymous_owner, @role) if @role == 'owner' && @customer.anonymous?
 
           if @dry_run
             record_preview_observation({ role: @role, org_id: @org.extid })

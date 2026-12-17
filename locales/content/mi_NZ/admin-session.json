@@ -1,7 +1,7 @@
 {
   "web.admin.session.expired": {
-    "text": "Kua pau tō wātū kaiwhakahaere. Takiuru anō kia haere tonu ai.",
-    "source_hash": "e970de7c"
+    "text": "Kua pau tō wātū kaiwhakahaere. Whakaurua anō tō kupuhipa, takiuru anō rānei kia haere tonu ai.",
+    "source_hash": "0ecd7cc2"
   },
   "web.admin.session.signIn": {
     "text": "Takiuru",

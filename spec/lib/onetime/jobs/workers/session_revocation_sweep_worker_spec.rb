@@ -203,6 +203,34 @@ RSpec.describe Onetime::Jobs::Workers::SessionRevocationSweepWorker, type: :inte
         expect(Onetime::Operations::Sessions::RevokeAllForCustomerExceptCurrent)
           .not_to have_received(:new)
       end
+
+      # A worker killed mid-sweep leaves its processing lease behind and
+      # never settles the message; nothing else runs the sweep again.
+      it 'runs the sweep for a redelivery whose earlier delivery left its lease', :aggregate_failures do
+        claim_key   = "job:processed:#{message_id}"
+        redelivered = DeliveryInfoStub.new(delivery_tag: 2, routing_key: 'session.revoke.sweep', redelivered?: true)
+        Familia.dbclient.set(claim_key, Onetime::Jobs::Workers::BaseWorker::CLAIM_PROCESSING, ex: 600)
+
+        worker.work_with_params(message, redelivered, metadata)
+
+        expect(operation).to have_received(:call)
+        expect(worker.acked?).to be true
+        expect(Familia.dbclient.get(claim_key)).to eq(Onetime::Jobs::Workers::BaseWorker::CLAIM_DONE)
+      end
+
+      # The lease was taken over MAX_LEASE_TAKEOVERS times already: this
+      # redelivery goes to the DLQ without sweeping. The claim was not taken
+      # here, so the rescue leaves the count in place.
+      it 'rejects a redelivery past the takeover limit without sweeping', :aggregate_failures do
+        claim_key   = "job:processed:#{message_id}"
+        at_limit    = "#{Onetime::Jobs::Workers::BaseWorker::CLAIM_PROCESSING}:3"
+        redelivered = DeliveryInfoStub.new(delivery_tag: 2, routing_key: 'session.revoke.sweep', redelivered?: true)
+        Familia.dbclient.set(claim_key, at_limit, ex: 600)
+
+        expect(worker.work_with_params(message, redelivered, metadata)).to eq(:reject)
+        expect(operation).not_to have_received(:call)
+        expect(Familia.dbclient.get(claim_key)).to eq(at_limit)
+      end
     end
 
     context 'parse failure' do
@@ -257,7 +285,7 @@ RSpec.describe Onetime::Jobs::Workers::SessionRevocationSweepWorker, type: :inte
         # Another delivery of the same message id holds the claim; the
         # error here is raised before this invocation claims anything.
         Familia.dbclient.set("job:processed:#{message_id}", '1')
-        allow(worker).to receive(:claim_for_processing).and_raise(StandardError, 'boom')
+        allow(worker).to receive(:claim_processing_lease).and_raise(StandardError, 'boom')
 
         worker.work_with_params(message, delivery_info, metadata)
 

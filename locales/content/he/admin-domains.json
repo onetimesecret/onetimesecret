@@ -764,8 +764,8 @@
     "source_hash": "3a5ecca1"
   },
   "web.admin.domains.fields.verified": {
-    "text": "מאומת",
-    "source_hash": "4f783840"
+    "text": "הבעלות אומתה",
+    "source_hash": "7ba47ed1"
   },
   "web.admin.domains.fields.resolving": {
     "text": "בתהליך פתרון",
@@ -876,12 +876,12 @@
     "source_hash": "66dbebb2"
   },
   "web.admin.domains.override.description": {
-    "text": "הגדר ידנית את דגלי האימות והפתרון של דומיין זה. השתמש בזהירות.",
-    "source_hash": "bc3eb719"
+    "text": "הגדר ידנית ובאופן בלתי תלוי את דגלי אימות הבעלות והפתרון. השתמש בזהירות.",
+    "source_hash": "b34401c8"
   },
   "web.admin.domains.override.verified": {
-    "text": "מאומת",
-    "source_hash": "4f783840"
+    "text": "הבעלות אומתה",
+    "source_hash": "7ba47ed1"
   },
   "web.admin.domains.override.resolving": {
     "text": "בתהליך פתרון",

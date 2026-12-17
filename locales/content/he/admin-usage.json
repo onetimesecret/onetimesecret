@@ -4,8 +4,8 @@
     "source_hash": "8d59829c"
   },
   "web.admin.usage.description": {
-    "text": "ייצא מדדי שימוש עבור טווח תאריכים.",
-    "source_hash": "97bd3325"
+    "text": "ייצא דוחות שימוש עבור טווח תאריכים נבחר.",
+    "source_hash": "2fd4c67a"
   },
   "web.admin.usage.startDate": {
     "text": "תאריך התחלה",

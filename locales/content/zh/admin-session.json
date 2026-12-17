@@ -1,7 +1,7 @@
 {
   "web.admin.session.expired": {
-    "text": "您的管理员会话已过期。请重新登录以继续。",
-    "source_hash": "e970de7c"
+    "text": "您的管理员会话已过期。请重新输入密码或重新登录以继续。",
+    "source_hash": "0ecd7cc2"
   },
   "web.admin.session.signIn": {
     "text": "登录",

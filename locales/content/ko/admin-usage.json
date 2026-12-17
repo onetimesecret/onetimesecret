@@ -4,8 +4,8 @@
     "source_hash": "8d59829c"
   },
   "web.admin.usage.description": {
-    "text": "날짜 범위에 대한 사용량 지표를 내보냅니다.",
-    "source_hash": "97bd3325"
+    "text": "선택한 날짜 범위의 사용량 보고서를 내보냅니다.",
+    "source_hash": "2fd4c67a"
   },
   "web.admin.usage.startDate": {
     "text": "시작 날짜",

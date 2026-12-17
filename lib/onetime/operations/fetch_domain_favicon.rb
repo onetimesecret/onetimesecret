@@ -157,6 +157,15 @@ module Onetime
           domain: custom_domain&.display_domain,
           error: ex.message
         raise
+      rescue Onetime::RecordNotFound
+        # Removed, or moved to another organization, after it loaded:
+        # CustomDomain::IdentityGuard refused the status write rather than
+        # store the record again or write to a record another organization
+        # now owns. The same outcome as a domain that did not load, so the
+        # worker acks.
+        logger.warn 'Favicon fetch stopped: CustomDomain removed or moved during the fetch', domain_id: @domain_id
+        discard_icon_of_removed_domain(custom_domain)
+        not_found_result
       rescue StandardError => ex
         # Unexpected/terminal — record FAILED and re-raise so the worker DLQs.
         record_failure(custom_domain, ex) if custom_domain
@@ -169,6 +178,22 @@ module Onetime
       end
 
       private
+
+      # write_icon stores the icon hash before the status write that
+      # IdentityGuard refuses, so a domain removed during a fetch that found
+      # an icon would keep an icon hash with no record. The key is the
+      # removed record's own (by its identifier), so no other record uses
+      # it. A failed delete is logged; the fetch still ends as not found.
+      #
+      # A record that moved to another organization still exists, and the
+      # icon is its own: kept. So is the icon when the read fails.
+      def discard_icon_of_removed_domain(custom_domain)
+        return if custom_domain.nil? || custom_domain.exists?
+
+        custom_domain.icon.delete!
+      rescue StandardError => ex
+        logger.error 'Favicon icon of a removed domain not deleted', domain_id: @domain_id, error: ex.message
+      end
 
       # Injected model wins; otherwise load by identifier (nil when absent).
       def resolve_domain

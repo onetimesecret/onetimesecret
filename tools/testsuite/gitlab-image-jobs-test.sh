@@ -191,7 +191,7 @@ assert_eq "container-image is not-weekly, then the pipeline, oci and frontend li
 
 protects "rules.yml container-e2e selects what e2e.yml's changes job selects"
 github_e2e="$(github_filter "$E2E_WORKFLOW" e2e)"
-assert_at_least "e2e.yml e2e filter extracted" 20 "$(count "$github_e2e")" "patterns"
+assert_at_least "e2e.yml e2e filter extracted" 10 "$(count "$github_e2e")" "patterns"
 # The filter's entry for GitHub's own workflows is the `ci` list here, which
 # the rule set names.
 assert_eq "the only .github/ entry of e2e.yml's filter is its workflows" ".github/workflows/**" \
@@ -199,23 +199,68 @@ assert_eq "the only .github/ entry of e2e.yml's filter is its workflows" ".githu
 assert_eq "rules.yml container-e2e is e2e.yml's filter without .github/, rewritten, then tools/oci" \
   "$(printf '%s\n' "$github_e2e" | grep -v '^\.github/' | for_gitlab)
 tools/oci/**/*" "$(gitlab_list container-e2e)"
-# e2e.yml runs on pull requests and manual dispatch, not on pushes. The
-# condition on each rule keeps the three lanes out of a push to main or
-# develop, where rules:changes would otherwise select them after every merge.
-assert_eq "container-playwright is not-weekly and not-nightly, then the pipeline and container-e2e lists, outside branch pushes" "\
-    - !reference [.rules, not-weekly]
-    - !reference [.rules, not-nightly]
-    - if: '\$CI_PIPELINE_SOURCE != \"push\" || \$CI_COMMIT_TAG'
-      changes: !reference [.changes, ci]
-    - if: '\$CI_PIPELINE_SOURCE != \"push\" || \$CI_COMMIT_TAG'
-      changes: !reference [.changes, container-e2e]" "$(rule_set container-playwright)"
+# Since Dec 15 2026 the list only decides when a merge request offers the
+# manual job, and the nightly pipeline runs the lanes against every change:
+# it is how the image is built, configured, migrated and installed, its
+# dependency manifests and the suite, not the application code.
+assert_eq "rules.yml container-e2e is the image's environment, its manifests, the suite and tools/oci" "\
+Dockerfile
+.dockerignore
+docker/**/*
+.ruby-version
+Gemfile
+Gemfile.lock
+config.ru
+etc/**/*
+migrations/**/*
+tools/setup/**/*
+package.json
+pnpm-lock.yaml
+pnpm-workspace.yaml
+e2e/**/*
+tools/oci/**/*" "$(gitlab_list container-e2e)"
 assert_eq "e2e.yml has no push trigger" "" "$(grep -E '^  push:' "$E2E_WORKFLOW" || true)"
 
+protects "container e2e is an environment check: automatic in the nightly, tag and manual pipelines, manual in a merge request outside the train, never in the train or on a branch push"
+# Since Dec 15 2026. In a merge request the job waits for a click and may
+# fail without failing the pipeline; a manual job in the train would hold
+# the train up, so the merge request rules leave the train out. A push to a
+# branch matches no rule: the lanes run in the nightly after a merge.
+mr_outside_train="    - if: '\$CI_PIPELINE_SOURCE == \"merge_request_event\" && \$CI_MERGE_REQUEST_EVENT_TYPE != \"merge_train\"'"
+assert_eq "container-e2e-checks: not-weekly, the nightly, tags, web and API runs, then manual merge request rules for the pipeline and container-e2e lists" "\
+    - !reference [.rules, not-weekly]
+    - if: '\$PIPELINE_SCHEDULE == \"nightly\"'
+    - if: '\$CI_COMMIT_TAG'
+    - if: '\$CI_PIPELINE_SOURCE =~ /^(web|api)\$/'
+${mr_outside_train}
+      changes: !reference [.changes, ci]
+      when: manual
+      allow_failure: true
+${mr_outside_train}
+      changes: !reference [.changes, container-e2e]
+      when: manual
+      allow_failure: true" "$(rule_set container-e2e-checks)"
+# image-build cannot list container-e2e-checks: its `when: manual` would make
+# the build wait for a click too. container-playwright is the same merge
+# request rules without `when` and allow_failure.
+assert_eq "container-playwright is container-e2e-checks' merge request rules, automatic" \
+  "$(rule_set container-e2e-checks | sed -n '/merge_request_event/,$p' | grep -vE '^      (when|allow_failure):')" \
+  "$(rule_set container-playwright | sed -n '/merge_request_event/,$p')"
+assert_eq "container-playwright starts with not-weekly, then its merge request rules" \
+  "    - !reference [.rules, not-weekly]" "$(rule_set container-playwright | head -n 1)"
+assert_eq "container-playwright has no other rule" 5 "$(rule_set container-playwright | wc -l | tr -d ' ')"
+# In the nightly, tag, web and API pipelines rules:changes is always true, so
+# a container-image rule with `changes` and no `if` creates image-build there.
+assert_contains "container-image selects on changes alone, which the nightly, tag, web and API pipelines always match" \
+  "    - changes: !reference [.changes, ci]" "$(rule_set container-image)"
+
 protects "each job uses the rule set of its GitHub job, and the build job exists wherever a job needs it"
-assert_eq "container-validation uses container-image and nothing else" \
-  "    - !reference [.rules, container-image]" "$(job_block container-validation rules)"
-assert_eq "container-e2e uses container-playwright and nothing else" \
-  "    - !reference [.rules, container-playwright]" "$(job_block container-e2e rules)"
+assert_eq "container-validation uses full-suite, then container-image" "\
+    - !reference [.rules, full-suite]
+    - !reference [.rules, container-image]" "$(job_block container-validation rules)"
+assert_eq "container-e2e uses not-draft, then container-e2e-checks" "\
+    - !reference [.rules, not-draft]
+    - !reference [.rules, container-e2e-checks]" "$(job_block container-e2e rules)"
 build_rules="$(job_block image-build rules)"
 assert_eq "image-build has no need of its own" "[]" "$(job_value image-build needs)"
 # Every job, in any CI file, that needs image-build: each line of its rules
@@ -227,6 +272,16 @@ while read -r file; do
     gitlab_job "$file" "$job" | grep -q '^    - job: image-build$' || continue
     consumers=$((consumers + 1))
     while IFS= read -r line; do
+      # not-draft and full-suite only remove a consumer from a pipeline:
+      # image-build may run where its consumers do not (the build stage of a
+      # merge request pipeline outside the train).
+      case "$line" in
+        "    - !reference [.rules, not-draft]" | "    - !reference [.rules, full-suite]") continue ;;
+        # container-e2e's own set makes it manual in a merge request; the
+        # build takes container-playwright for it, which the section above
+        # holds to the same merge request rules.
+        "    - !reference [.rules, container-e2e-checks]") line="    - !reference [.rules, container-playwright]" ;;
+      esac
       assert_contains "image-build has the rule of ${job}: ${line#    }" "$line" "$build_rules"
     done < <(gitlab_job "$file" "$job" | awk '
       $0 == "  rules:" { on = 1; next }
@@ -263,7 +318,9 @@ for job in image-build container-validation container-e2e; do
   done
   assert_eq "${job} extends the image job template" ".image-job" "$(job_value "$job" extends)"
 done
-assert_eq "no image job is allowed to fail" "" "$(grep -n 'allow_failure' "$IMAGES" || true)"
+# container-e2e is allowed to fail as a manual job in a merge request
+# (.rules.container-e2e-checks); no job here allows it in every pipeline.
+assert_eq "no image job is allowed to fail in its own definition" "" "$(grep -n 'allow_failure' "$IMAGES" || true)"
 assert_contains "the template's jobs talk to the daemon bin/ci docker up starts" \
   "    DOCKER_HOST: unix:///var/run/docker.sock" "$(gitlab_job "$IMAGES" .image-job)"
 

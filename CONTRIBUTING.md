@@ -103,6 +103,85 @@ runs both). The sources are `locales/` and the Zod definitions in
   a CI drift guard (`bin/testsuite-installer check-docs-commands`) fails
   when docs reference commands that don't exist.
 
+### Review rounds and the GitLab merge train
+
+Give each MR one owner for pushes, CI requests and monitoring. Keep it
+in draft while iterating. Run focused checks locally, then the affected
+lanes before pushing related fixes together. Include the tested SHA,
+commands, results and gaps in the MR. Publish the first substantive review
+as soon as it is ready to share and keep its GitLab note link. Respect
+private reviews.
+
+For boot, upgrades or deployment configuration, use QA Garden before
+requesting extra full CI. Build once and run the same case on pinned
+candidate and baseline images. Record both revisions and image digests,
+configuration, UTC time, results and the first failure. The matrix
+`--ref` selects configuration inputs. Check which image actually ran.
+Keep controlled failures and races in the local test lanes.
+
+Every merge into `develop` goes through the merge train. Since
+2026-12-15 GitLab enforces this for every user, maintainers and owners
+included: **Merge immediately** is hidden, the API refuses a direct
+merge, and nobody can push to `develop`. At most two train pipelines run
+at once; a third MR waits in the queue. Merges use merge commits. Never
+squash.
+
+Use the train for the full set of jobs selected by the MR's paths
+([CI rules](.gitlab/ci/rules.yml)). Drafts run lint and build. Ready
+MRs add applicable smoke checks. Marking an MR ready does not trigger
+another pipeline. Check for a ready run on that revision. If missing,
+use **Run pipeline** on the MR's Pipelines tab once. Container E2E,
+install and boot checks are scheduled nightly on `develop`. Some appear
+as manual jobs on matching MRs. Verify coverage from the jobs that ran.
+
+Check the latest target pipeline before requesting full CI and again
+before queueing. When a CI, auth or migration change needs earlier full
+coverage, coordinate one queued or running full MR pipeline at a time
+per batch. Keep other work moving locally. Apply `ci:full` before starting
+the run. GitLab reads labels at pipeline creation. On an MR pipeline
+`ci:auth` also needs `ci:full`. Save the reason, source SHA and pipeline
+link with the owner's record of the request.
+
+Compare a failed example and its log with the target revision the run
+tested. Record a runner incident separately from its job retry. Follow
+the procedure below for a broken target. Once review and checks pass,
+use auto-merge pinned to the reviewed SHA. When the target advances,
+follow the replacement train. Avoid pushing a target sync to a queued
+source. If a fix changes the source, repeat review and checks and verify
+auto-merge again. Confirm the successful train and merge on the target.
+
+We use the [ten-MR comparison](docs/development/ruby-mr-comparison.md)
+to review waiting time, canceled work and regressions before reconsidering
+the train limit.
+
+### When `develop` fails
+
+Revert first. When a `develop` pipeline fails because of a merge, revert
+that merge before anything else merges, then fix the change in a new MR
+that applies it again. Other MRs wait to join the train until the revert
+merges: their train pipelines would run on top of the broken commit.
+
+```sh
+git fetch gitlab
+git switch -c revert/<iid> gitlab/develop
+GIT_EDITOR=true git revert -m 1 <merge commit sha>
+git push -u gitlab revert/<iid>
+```
+
+Open the revert MR with a link to the failing pipeline and queue it with
+auto-merge like any other MR; the **Revert** button on the merged MR does
+the same. If the revert conflicts, stop and ask the MR's author.
+
+First rule out the environment. A job that failed on a runner or an
+outside service (a registry timeout, `git fetch` errors, a full disk)
+gets a retry, not a revert. Compare the failing example with the last
+green `develop` pipeline before deciding.
+
+If the train itself cannot run, for example during a GitLab or runner
+outage, and a change must merge, a project owner sets
+`merge_train_enforcement` to `allow_bypass`, merges, sets it back to
+`enforce_for_all_users`, and records why on the MR.
+
 ### Committing with unstaged work
 
 Partial staging is supported; concurrent writes during hooks are not safe.

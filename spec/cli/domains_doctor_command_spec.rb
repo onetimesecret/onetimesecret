@@ -90,6 +90,9 @@ RSpec.describe 'Domains Doctor Command', type: :cli do
     index
   end
 
+  let(:legacy_client) { double('LegacyIndexClient', exists?: false) }
+  let(:ascii_index) { double('AsciiIndex', dbkey: 'custom_domain:ascii_display_domain_index', dbclient: legacy_client) }
+
   let(:ascii_audit_result) do
     Onetime::Operations::Domains::AsciiIndexAudit::Result.new(rows: [], entries: [], errors: [])
   end
@@ -115,6 +118,7 @@ RSpec.describe 'Domains Doctor Command', type: :cli do
     # record_owner is the model's single writer for the index.
     allow(Onetime::CustomDomain).to receive(:owners).and_return(default_owners_index)
     allow(Onetime::CustomDomain).to receive(:record_owner)
+    allow(Onetime::CustomDomain).to receive(:ascii_display_domain_index).and_return(ascii_index)
     # Check #11 reads the whole keyspace; a clean audit keeps it silent unless
     # an example says otherwise.
     allow(Onetime::Operations::Domains::AsciiIndexAudit).to receive(:new)
@@ -424,6 +428,56 @@ RSpec.describe 'Domains Doctor Command', type: :cli do
       expect(last_exit_code).to eq(1)
     end
 
+    context 'with legacy index keys' do
+      let(:old_key) { 'custom_domain:canonical_display_domain_index' }
+      let(:backup_key) { "#{old_key}:before-backfill" }
+
+      [[:index], [:backup], [:index, :backup]].each do |present|
+        it "reports #{present.join(' and ')} before the audit findings" do
+          keys = present.map { |name| name == :index ? old_key : backup_key }
+          allow(legacy_client).to receive(:exists?) { |key| keys.include?(key) }
+
+          issues = ascii_issues(json_report('domains', 'doctor', '--all', '--json'))
+          finding = issues.first
+          expect(finding).to include(
+            'check' => 'ascii_index_legacy_key_present', 'severity' => 'high', 'repairable' => false,
+            'message' => include(*keys),
+            'repair_action' => include('Stop the application', '20261015_01_rename_ascii_display_domain_index.rb --run',
+              'custom-domain-ascii-index-backfill.md'),
+          )
+          expect(issues.map { |issue| issue['check'] }).to include('ascii_index_missing', 'ascii_index_collision', 'ascii_index_conflict', 'ascii_index_stale')
+          expect(last_exit_code).to eq(1)
+        end
+      end
+
+      it 'checks both keys and stays silent when neither exists' do
+        expect(legacy_client).to receive(:exists?).with(old_key).and_return(false)
+        expect(legacy_client).to receive(:exists?).with(backup_key).and_return(false)
+        issues = ascii_issues(json_report('domains', 'doctor', '--all', '--json'))
+        expect(issues.map { |issue| issue['check'] }).not_to include('ascii_index_legacy_key_present')
+      end
+
+      it 'runs the global legacy check in organization scope' do
+        allow(Onetime::Organization).to receive(:find_by_extid).with('onext123').and_return(organization)
+        allow(legacy_client).to receive(:exists?).with(backup_key).and_return(true)
+        issues = ascii_issues(json_report('domains', 'doctor', '--org', 'onext123', '--json'))
+        expect(issues.first).to include('check' => 'ascii_index_legacy_key_present', 'message' => include(backup_key))
+      end
+
+      it 'shows the action in text and makes no index writes with --repair' do
+        allow(legacy_client).to receive(:exists?).with(old_key).and_return(true)
+        output = run_cli_command_quietly('domains', 'doctor', '--all', '--repair')
+        expect(output[:stdout]).to include('[HIGH]', old_key, 'rename_ascii_display_domain_index.rb --run', '[manual fix required]')
+        expect(last_exit_code).to eq(2)
+      end
+
+      it 'reports a failed legacy check without skipping the existing audit' do
+        allow(legacy_client).to receive(:exists?).and_raise(Redis::CannotConnectError, 'down')
+        issues = ascii_issues(json_report('domains', 'doctor', '--all', '--json'))
+        expect(issues.map { |issue| issue['check'] }).to include('ascii_index_legacy_check_unavailable', 'ascii_index_missing')
+      end
+    end
+
     it 'points at the backfill command and the runbook' do
       issues  = ascii_issues(json_report('domains', 'doctor', '--all', '--json'))
       missing = issues.find { |i| i['check'] == 'ascii_index_missing' }
@@ -439,9 +493,6 @@ RSpec.describe 'Domains Doctor Command', type: :cli do
     end
 
     it 'writes nothing to the ASCII index with --repair' do
-      index = double('AsciiIndex')
-      allow(Onetime::CustomDomain).to receive(:ascii_display_domain_index).and_return(index)
-
       output = run_cli_command_quietly('domains', 'doctor', '--all', '--repair')
 
       expect(output[:stdout]).to include('no issues are auto-repairable')
@@ -508,7 +559,6 @@ RSpec.describe 'Domains Doctor Command', type: :cli do
       end
 
       it 'exits with manual intervention status and writes nothing with --repair' do
-        ascii_index = double('AsciiIndex')
         display_index = double('DisplayDomainIndex', hgetall: {})
         owners_index = double('OwnersIndex', hgetall: {})
         allow(Onetime::CustomDomain).to receive(:ascii_display_domain_index).and_return(ascii_index)
