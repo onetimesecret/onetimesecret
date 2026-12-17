@@ -1,9 +1,11 @@
 # .gitlab/ci/ruby.yml
 #
 # RuboCop and the Ruby test lanes
-# (docs/planning/2026-1110-gitlab-ci-migration-plan.md, §4.2). These jobs run
-# in merge request pipelines, before the merge, and on main and develop after
-# it; .gitlab/ci/rules.yml has the rule sets that select them.
+# (docs/planning/2026-1110-gitlab-ci-migration-plan.md, §4.2). RuboCop runs in
+# every merge request pipeline, the smoke lane in a ready merge request's own
+# pipeline. The other lanes run in its merge train pipeline (or earlier, with
+# the ci:full label), and on main and develop after the merge.
+# .gitlab/ci/rules.yml has the rule sets that select them.
 #
 # After the lanes: the host proxy wire check, the migration jobs (GitHub's
 # migration-tests.yml) and the nightly Ruby preview (ruby-4-preview.yml).
@@ -25,7 +27,7 @@
 # shared cache are built against one set of libraries.
 .ruby-job:
   image: ruby:3.4.13-bookworm@sha256:a3d6cdfcefbf681f482be2ad848207f42193745d35695abe3a56327f45bdb515
-  tags: [saas-linux-medium-amd64]
+  tags: [$RUNNER_HEAVY]
   cache:
     # The image name is in the prefix so that gems built against another
     # image's libraries are never restored here. Lane jobs only read the
@@ -81,7 +83,7 @@
 rubocop:
   extends: .ruby-job
   stage: lint
-  tags: [saas-linux-small-amd64]
+  tags: [$RUNNER_LIGHT]
   needs: []
   timeout: 10m
   rules:
@@ -113,6 +115,7 @@ smoke-lane:
   # A cold run (no Bundler cache) is the longest. Tighten once measured.
   timeout: 15m
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, not-weekly]
     - changes: !reference [.changes, ci]
     - changes: !reference [.changes, ruby]
@@ -125,9 +128,23 @@ smoke-lane:
 # The lanes every Ruby change runs. `harness` is the lane runner's own specs,
 # which GitHub runs as a second step of its unit job. `simple` is below: it
 # has a step of its own.
+#
+# One retry after a script failure (Dec 15 2026). The timing tryout at
+# try/security/email_enumeration_prevention_try.rb:268 requires the calls it
+# times to finish within 100 ms of each other, and a busy runner sometimes
+# takes longer; it passed and failed on the same commit. These lanes now run
+# once per merge request, in the merge train, where one such failure drops
+# the merge request from the train. The retry is per job, so it covers every
+# lane of the matrix; a real failure fails both attempts. The tryout itself
+# is quarantined in CI (issue #4967). Remove the retry when #4967 is fixed
+# and the lanes show no other same-commit flips.
 ruby-lanes:
   extends: .lane
+  retry:
+    max: 1
+    when: [script_failure]
   rules:
+    - !reference [.rules, full-suite]
     - !reference [.rules, ruby-lanes]
   parallel:
     matrix:
@@ -142,7 +159,8 @@ ruby-lanes:
 ruby-lane-simple:
   extends: .lane
   rules:
-    - !reference [.rules, ruby-lanes]
+    - !reference [.rules, full-suite]
+    - !reference [.rules, ruby-simple]
   variables:
     LANE: simple
   script:
@@ -151,9 +169,19 @@ ruby-lane-simple:
 
 # Auth coverage: the database-agnostic full-mode suite a second time, on
 # PostgreSQL, and the three feature-specific boots.
+#
+# full-pg-agnostic is the longest lane: about 15 minutes on the faster heavy
+# runners and 17 to 19 on the slower ones, where one run on 2026-12-15 hit
+# the lane limit of 20 minutes with 98% of its examples done. Hence 25
+# minutes here, and a runner class of its own (.heavy long, see
+# RUNNER_HEAVY_LONG in .gitlab-ci.yml) that can keep it off the slower
+# runners.
 ruby-auth-lanes:
   extends: .lane
+  tags: !reference [.heavy, long]
+  timeout: 25m
   rules:
+    - !reference [.rules, full-suite]
     - !reference [.rules, auth-lanes]
   parallel:
     matrix:
@@ -163,9 +191,23 @@ ruby-auth-lanes:
 
 # The SAML browser lane. Its tasks refuse to start without the Playwright
 # browsers; --with-deps also installs their OS packages.
+#
+# One retry after a script failure (Dec 15 2026): the spec at
+# tests/browser/saml_callback_spec.rb:456 failed and passed on the same
+# commit three times with "socket hang up" before e9203044 (Dec 15 2026)
+# fixed its cause, and the lane now runs once per merge request, in the
+# merge train, where one such failure drops the merge request from the
+# train. Remove the retry after a week of train runs with no flip. The container e2e and
+# Playwright suites in images.yml and e2e.yml get no retry: under
+# e2e/QUARANTINE.md a flaky test there is fixed or quarantined, never
+# passed on a retry.
 ruby-auth-browser:
   extends: .lane
+  retry:
+    max: 1
+    when: [script_failure]
   rules:
+    - !reference [.rules, full-suite]
     - !reference [.rules, auth-lanes]
   variables:
     LANE: browser
@@ -202,7 +244,7 @@ ruby-billing-lanes:
 host-proxy-wire:
   extends: .ruby-job
   stage: lint
-  tags: [saas-linux-small-amd64]
+  tags: [$RUNNER_LIGHT_DOCKER]
   needs: []
   # GitHub's limit is 5 minutes; this job also installs its toolchain and
   # starts a daemon.
@@ -241,6 +283,7 @@ ruby-migration-lanes:
   # also installs its toolchain and starts a daemon.
   timeout: 15m
   rules:
+    - !reference [.rules, full-suite]
     - !reference [.rules, migrations]
   variables:
     LANE_PREPARE_STEPS: checkout etc bundle
@@ -271,6 +314,7 @@ ruby-migration-concurrent-boot:
   # GitHub's limit is 5 minutes.
   timeout: 10m
   rules:
+    - !reference [.rules, full-suite]
     - !reference [.rules, migrations]
   variables:
     DOCKER_HOST: unix:///var/run/docker.sock

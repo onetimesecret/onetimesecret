@@ -1,11 +1,11 @@
 {
   "web.admin.audit.title": {
-    "text": "Revisionslog",
-    "source_hash": "47751f88"
+    "text": "Administrationslog",
+    "source_hash": "a7fdb090"
   },
   "web.admin.audit.description": {
-    "text": "Alle ændrende administratorhandlinger, nyeste først — hvem gjorde hvad ved hvem, og hvordan det gik.",
-    "source_hash": "2326a1a0"
+    "text": "Gennemgå administrative handlinger og deres resultater.",
+    "source_hash": "79c569b3"
   },
   "web.admin.audit.categories.customer": {
     "text": "Kunder",

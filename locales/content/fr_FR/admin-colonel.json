@@ -288,8 +288,8 @@
     "source_hash": "2730183d"
   },
   "web.colonel.organizations.description": {
-    "text": "Surveiller la synchronisation de la facturation des organisations",
-    "source_hash": "d8f4398b"
+    "text": "Gérer les organisations, les adhésions et les abonnements.",
+    "source_hash": "96047d0a"
   },
   "web.colonel.organizations.pageTitle": {
     "text": "Moniteur de santé de la facturation",
@@ -536,8 +536,8 @@
     "source_hash": "6170ab94"
   },
   "web.colonel.customDomains.description": {
-    "text": "Gérer les domaines personnalisés et la personnalisation graphique",
-    "source_hash": "808ee2cb"
+    "text": "Gérer les domaines personnalisés et examiner leur configuration.",
+    "source_hash": "2191ae61"
   },
   "web.colonel.titles.index": {
     "text": "Administration",

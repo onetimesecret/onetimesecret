@@ -270,11 +270,26 @@ RSpec.describe OrganizationAPI::Logic::Organizations::UpdateOrganization do
       end
     end
 
+    context 'when display_name and description are at their limits' do
+      let(:params) do
+        {
+          'extid' => 'ext-org-123',
+          'display_name' => 'x' * Onetime::Operations::Org::Create::MAX_DISPLAY_NAME,
+          'description' => 'x' * Onetime::Operations::Org::Create::MAX_DESCRIPTION,
+          'billing_email' => '',
+        }
+      end
+
+      it 'accepts both fields at their maximum lengths' do
+        expect { logic.raise_concerns }.not_to raise_error
+      end
+    end
+
     context 'when display_name is too long' do
       let(:params) do
         {
           'extid' => 'ext-org-123',
-          'display_name' => 'x' * 101,
+          'display_name' => 'x' * (Onetime::Operations::Org::Create::MAX_DISPLAY_NAME + 1),
           'description' => '',
           'billing_email' => ''
         }
@@ -292,7 +307,7 @@ RSpec.describe OrganizationAPI::Logic::Organizations::UpdateOrganization do
         {
           'extid' => 'ext-org-123',
           'display_name' => 'Valid Name',
-          'description' => 'x' * 501,
+          'description' => 'x' * (Onetime::Operations::Org::Create::MAX_DESCRIPTION + 1),
           'billing_email' => ''
         }
       end

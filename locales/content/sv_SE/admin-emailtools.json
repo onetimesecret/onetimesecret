@@ -4,8 +4,8 @@
     "source_hash": "f9643d5a"
   },
   "web.admin.emailtools.description": {
-    "text": "Förhandsgranska e-postmallar, skicka ett leveranstest och övervaka leveransbarhet – de diagnostikverktyg som tidigare krävde SSH.",
-    "source_hash": "be85c9e9"
+    "text": "Förhandsgranska e-postmallar, testa leverans och undersök leveransproblem.",
+    "source_hash": "8c88d5ba"
   },
   "web.admin.emailtools.config.title": {
     "text": "Konfiguration av e-postserver",

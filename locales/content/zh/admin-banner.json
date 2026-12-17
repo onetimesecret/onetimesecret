@@ -4,8 +4,8 @@
     "source_hash": "0bc449a3"
   },
   "web.admin.banner.description": {
-    "text": "发布向所有访客显示的全站公告，或清除当前公告。",
-    "source_hash": "a0f720d7"
+    "text": "发布和管理全站公告。",
+    "source_hash": "2d7ecd0d"
   },
   "web.admin.banner.loadError": {
     "text": "无法加载当前横幅。",

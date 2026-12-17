@@ -199,6 +199,18 @@ module Onetime
         nil
       end
 
+      # An issuance success newer than the cached status check. A later
+      # failure or probe takes precedence over this interim signal.
+      def certificate_obtained_since_probe?
+        data     = certificate_issuance_data
+        obtained = data['obtained_at'].to_i
+        checked  = parse_vhost['last_monitored_unix'].to_i * 1000
+        obtained.positive? && obtained > checked && obtained >= data['failed_at'].to_i
+      rescue StandardError => ex
+        OT.le "[CustomDomain#certificate_obtained_since_probe?] #{display_domain}: #{ex.message}"
+        false
+      end
+
       # The current issuance failure, or nil when there is none.
       #
       # @param detail [Boolean] include the raw error and issuers (colonel

@@ -145,6 +145,80 @@ RSpec.describe Billing::Operations::Catalog::Validate, :billing do
       end
     end
 
+    context 'required plan entitlements' do
+      let(:schema) { { 'type' => 'object' } }
+
+      before do
+        allow(Billing::Config).to receive(:config_path).and_return(config_path)
+        allow(File).to receive(:exist?).and_call_original
+        allow(File).to receive(:exist?).with(config_path).and_return(true)
+        allow(File).to receive(:exist?).with(schema_path).and_return(true)
+        allow(File).to receive(:read).and_call_original
+        allow(File).to receive(:read).with(config_path).and_return(catalog.to_yaml)
+        allow(File).to receive(:read).with(schema_path).and_return(schema.to_json)
+        allow(Billing::Config).to receive(:load_entitlements).and_return({})
+      end
+
+      context 'when a plan omits custom_domains' do
+        let(:catalog) do
+          {
+            'plans' => {
+              'free_v1' => {
+                'name' => 'Free',
+                'tier' => 'free',
+                'entitlements' => %w[create_secrets view_receipt api_access],
+                'prices' => []
+              },
+              'old_plan' => {
+                'name' => 'Old',
+                'tier' => 'single_account',
+                'legacy' => true,
+                'entitlements' => %w[create_secrets],
+                'prices' => [
+                  { 'amount' => 1000, 'interval' => 'month' },
+                  { 'amount' => 10000, 'interval' => 'year' }
+                ]
+              }
+            }
+          }
+        end
+
+        it 'passes with only the missing-entitlement warnings in non-strict mode' do
+          result = described_class.call
+          expect(result).to have_attributes(success: true, valid: true, errors: [])
+          expect(result.warnings).to contain_exactly(
+            "Plan free_v1: missing expected entitlement 'custom_domains'",
+            "Legacy plan old_plan: missing expected entitlement 'custom_domains'",
+          )
+        end
+
+        it 'fails on those warnings in strict mode' do
+          result = described_class.call(strict: true)
+          expect(result).to have_attributes(success: true, valid: false, errors: [])
+        end
+      end
+
+      context 'when every plan grants custom_domains' do
+        let(:catalog) do
+          {
+            'plans' => {
+              'free_v1' => {
+                'name' => 'Free',
+                'tier' => 'free',
+                'entitlements' => %w[create_secrets custom_domains],
+                'prices' => []
+              }
+            }
+          }
+        end
+
+        it 'passes strict validation without warnings' do
+          result = described_class.call(strict: true)
+          expect(result).to have_attributes(success: true, valid: true, errors: [], warnings: [])
+        end
+      end
+    end
+
     context 'strict mode' do
       let(:catalog_with_warnings) do
         {

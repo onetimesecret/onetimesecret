@@ -4,8 +4,8 @@
     "source_hash": "0bc449a3"
   },
   "web.admin.banner.description": {
-    "text": "Objavite obvestilo za celotno spletno mesto, prikazano vsakemu obiskovalcu, ali počistite trenutno.",
-    "source_hash": "a0f720d7"
+    "text": "Objavljajte obvestila za celotno spletno mesto in upravljajte z njimi.",
+    "source_hash": "2d7ecd0d"
   },
   "web.admin.banner.loadError": {
     "text": "Trenutne pasice ni bilo mogoče naložiti.",

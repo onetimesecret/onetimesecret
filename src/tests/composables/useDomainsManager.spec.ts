@@ -412,7 +412,7 @@ describe('useDomainsManager', () => {
       const { result, show } = await toastFor(details);
 
       expect(show).toHaveBeenCalledWith(
-        'web.domains.domain_verification_initiated_successfully',
+        'web.domains.verify_outcome.ownership_verified',
         'success',
         'top'
       );
@@ -476,7 +476,7 @@ describe('useDomainsManager', () => {
       const { show } = await toastFor(undefined);
 
       expect(show).toHaveBeenCalledWith(
-        'web.domains.domain_verification_initiated_successfully',
+        'web.domains.verify_outcome.check_complete',
         'success',
         'top'
       );

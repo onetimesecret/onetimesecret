@@ -4,8 +4,8 @@
     "source_hash": "aabe76f1"
   },
   "web.admin.customers.description": {
-    "text": "מצא לקוח ופתור בעיות תמיכה.",
-    "source_hash": "00961ea3"
+    "text": "חיפוש חשבונות לקוחות וניהול הגישה.",
+    "source_hash": "8610d198"
   },
   "web.admin.customers.actions.plan.label": {
     "text": "תוכנית",
@@ -84,8 +84,8 @@
     "source_hash": "cbfa275b"
   },
   "web.admin.customers.actions.suspend.confirmDescription": {
-    "text": "חוסם את {email} מהתחברות ומבטל את ההפעלות הפעילות שלו. שום נתונים אינם נמחקים — פעולה זו הפיכה.",
-    "source_hash": "e5d046bc"
+    "text": "חוסם את {email} מהתחברות, מבטל את ההפעלות הפעילות שלו ומבטל את גישת OAuth שהעניק ליישומים אחרים. שום נתונים אינם נמחקים. ביטול ההשעיה משחזר את ההתחברות, אך לא את גישת OAuth הזו: היישומים האלה יצטרכו לבקש הסכמה מחדש.",
+    "source_hash": "a5fe1148"
   },
   "web.admin.customers.actions.suspend.success": {
     "text": "החשבון הושעה.",
@@ -838,5 +838,13 @@
   "web.admin.customers.list.orphanedAccounts.status.unknown": {
     "text": "לא ידוע",
     "source_hash": "b764cdc0"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailed": {
+    "text": "החשבון הושעה, אך לא ניתן היה לבטל את הרשאות ה-OAuth שלו.",
+    "source_hash": "79c69421"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
+    "text": "לא ניתן היה לבטל את הרשאות ה-OAuth שחשבון זה העניק ליישומים אחרים, ולכן יישומים אלה עדיין יכולים להשתמש בהן. כדי לנסות שוב, הרץ {command} בסביבת השרת עם אותם ערכים של AUTHENTICATION_MODE ו-AUTH_DATABASE_URL כמו בשרת (לדוגמה דרך docker compose exec app).",
+    "source_hash": "5f87eebb"
   }
 }

@@ -1400,8 +1400,9 @@
     "content_hash": "9721d7b9"
   },
   "web.organizations.sso.provider_check_next": {
-    "text": "This is not a sign-in test. Next, use Save and check to check the saved configuration.",
-    "content_hash": "347d4278"
+    "text": "This is not a sign-in test. To check the saved configuration, select “{action}”.",
+    "context": "{action} is the primary button label: Save and check, Check and turn on, or Check saved configuration.",
+    "content_hash": "e1c02467"
   },
   "web.organizations.sso.technical_details": {
     "text": "Technical details",

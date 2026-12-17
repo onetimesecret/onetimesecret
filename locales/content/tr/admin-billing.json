@@ -4,8 +4,8 @@
     "source_hash": "bfde7e68"
   },
   "web.admin.billing.description": {
-    "text": "Yapılandırılmış planların ve yetkilerinin, ayrıca canlı Stripe ile senkronize edilen katalogdan herhangi bir sapmanın salt okunur görünümü.",
-    "source_hash": "05d5b332"
+    "text": "Abonelik planlarını, dahil olan özellikleri ve faturalandırma yapılandırmasını inceleyin.",
+    "source_hash": "48c33c55"
   },
   "web.admin.billing.retry": {
     "text": "Yeniden Dene",

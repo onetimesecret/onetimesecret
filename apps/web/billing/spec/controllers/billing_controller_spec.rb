@@ -766,17 +766,13 @@ RSpec.describe 'Billing::Controllers::BillingController', :integration, :stripe_
       organization.subscription_status = 'active'
       organization.save
 
-      # Use StripeMockFactory to create a proper Stripe::Subscription object
-      # Note: The controller accesses current_item.current_period_end on the subscription item
       period_end = (Time.now + 30 * 24 * 60 * 60).to_i
       mock_subscription = build_subscription(
-        'status' => 'active',
-        'current_period_end' => period_end,
-        'items_data' => [{
+        'items_data' => [build_subscription_item_hash(
           'id' => 'si_mock',
           'current_period_end' => period_end,
-          'price' => { 'id' => 'price_mock', 'unit_amount' => 1900, 'currency' => 'cad' }
-        }]
+          'price_id' => 'price_mock',
+        )],
       )
       allow(Stripe::Subscription).to receive(:retrieve).and_return(mock_subscription)
 
@@ -790,7 +786,7 @@ RSpec.describe 'Billing::Controllers::BillingController', :integration, :stripe_
       expect(data['current_price_id']).not_to be_nil
       expect(data['subscription_item_id']).not_to be_nil
       expect(data['subscription_status']).to eq('active')
-      expect(data['current_period_end']).not_to be_nil
+      expect(data['current_period_end']).to eq(period_end)
     end
 
     it 'returns 403 when customer is not organization member' do
@@ -1274,12 +1270,18 @@ RSpec.describe 'Billing::Controllers::BillingController', :integration, :stripe_
           .and_return(Billing::Plan.load('identity_plus_v1'))
       end
 
+      let(:updated_period_end) { (Time.now + 31 * 24 * 60 * 60).to_i }
+
       let(:updated_subscription) do
         build_subscription(
           'id' => 'sub_stub_plan_change',
           'customer' => 'cus_stub_plan_change',
           'currency' => 'cad',
-          'items_data' => [build_subscription_item_hash('id' => 'si_stub_plan_change', 'price_id' => new_price_id)],
+          'items_data' => [build_subscription_item_hash(
+            'id' => 'si_stub_plan_change',
+            'price_id' => new_price_id,
+            'current_period_end' => updated_period_end,
+          )],
         )
       end
 
@@ -1296,7 +1298,7 @@ RSpec.describe 'Billing::Controllers::BillingController', :integration, :stripe_
         expect(data['success']).to eq(true)
         expect(data).to have_key('new_plan')
         expect(data).to have_key('status')
-        expect(data).to have_key('current_period_end')
+        expect(data['current_period_end']).to eq(updated_period_end)
       end
 
       it 'updates organization planid after change' do

@@ -1,7 +1,7 @@
 {
   "web.admin.session.expired": {
-    "text": "Via administra seanco eksvalidiĝis. Ensalutu denove por daŭrigi.",
-    "source_hash": "e970de7c"
+    "text": "Via administra seanco eksvalidiĝis. Reenigu vian pasvorton aŭ ensalutu denove por daŭrigi.",
+    "source_hash": "0ecd7cc2"
   },
   "web.admin.session.signIn": {
     "text": "Ensaluti",

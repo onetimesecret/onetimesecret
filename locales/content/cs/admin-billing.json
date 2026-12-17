@@ -4,8 +4,8 @@
     "source_hash": "bfde7e68"
   },
   "web.admin.billing.description": {
-    "text": "Zobrazení nakonfigurovaných plánů a jejich oprávnění pouze pro čtení a případné odchylky od živého katalogu synchronizovaného se Stripe.",
-    "source_hash": "05d5b332"
+    "text": "Prohlédni si plány předplatného, zahrnuté funkce a konfiguraci fakturace.",
+    "source_hash": "48c33c55"
   },
   "web.admin.billing.retry": {
     "text": "Zkusit znovu",

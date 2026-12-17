@@ -104,8 +104,6 @@ RSpec.shared_context 'with_stubbed_checkout' do
           end,
         },
         'metadata' => metadata,
-        'current_period_start' => period_start,
-        'current_period_end' => period_end,
         'created' => Time.now.to_i,
       })
 
