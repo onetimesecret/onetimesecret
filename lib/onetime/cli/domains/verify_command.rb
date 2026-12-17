@@ -432,7 +432,9 @@ module Onetime
               status,
             )
             puts "  Error: #{r.error}" unless r.success?
-            puts "  SSL: #{failure_detail(failure) || 'issuance failed'}" if bulk_issuance_failed?(r, failure)
+            if reported_issuance_failed?(r, failure) || failure == FAILURE_UNREADABLE
+              puts "  SSL: #{failure_detail(failure) || 'issuance failed'}"
+            end
             puts '  TLS probe skipped (would start a new ACME order); --probe-tls runs it' if r.tls_probe_skipped
           end
         end
@@ -507,7 +509,7 @@ module Onetime
           issues[:dns_failed] << domain.display_domain if r.dns_outcome == :failed
           issues[:dns_indeterminate] << domain.display_domain if r.dns_indeterminate
           issues[:dns_expired] << domain.display_domain if r.confirmation_expired
-          if r.ssl_ready == false || bulk_issuance_failed?(r, failure)
+          if r.ssl_ready == false || reported_issuance_failed?(r, failure)
             issues[:ssl_failed] << domain.display_domain
           end
           r.to_h.merge(**issuance_failure_json(r, failure))
@@ -544,7 +546,7 @@ module Onetime
       def certificate_failure(domain)
         domain.certificate_issuance_failure!(detail: true)
       rescue StandardError => ex
-        OT.le "[cli-domains-verify] Could not read the certificate issuance failure for " \
+        OT.le '[cli-domains-verify] Could not read the certificate issuance failure for ' \
               "#{domain.display_domain}: #{ex.class}: #{ex.message}"
         FAILURE_UNREADABLE
       end
@@ -568,16 +570,19 @@ module Onetime
         failure.is_a?(Hash) && !failure[:renewal] && result.ssl_ready != true
       end
 
-      def bulk_issuance_failed?(result, failure)
+      # The verdict the outputs report: a verify that errored reports no SSL
+      # verdict (the human output shows only the error).
+      def reported_issuance_failed?(result, failure)
         result.success? && initial_issuance_failed?(result, failure)
       end
 
       # JSON fields for the failure. ssl_ready stays the probe's own answer
-      # (null when it was skipped or inconclusive); ssl_issuance_failed is
-      # the verdict the human output shows as "no (issuance failed)".
+      # (false when the probe was skipped, null when it was inconclusive);
+      # ssl_issuance_failed is the verdict the human output shows as
+      # "no (issuance failed)".
       def issuance_failure_json(result, failure)
         {
-          ssl_issuance_failed: initial_issuance_failed?(result, failure),
+          ssl_issuance_failed: reported_issuance_failed?(result, failure),
           certificate_issuance_failure: failure.is_a?(Hash) ? failure : nil,
           certificate_issuance_failure_unreadable: failure == FAILURE_UNREADABLE,
         }

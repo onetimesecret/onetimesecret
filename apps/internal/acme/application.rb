@@ -394,7 +394,7 @@ module Internal
           # Only used from specs and the console: existence alone.
           !Onetime::CustomDomain.load_by_display_domain(domain).nil?
         rescue StandardError => ex
-          OT.le "[Internal::ACME] Error checking domain #{domain}: #{ex.message}"
+          OT.le "[Internal::ACME] Error checking domain #{RefusalLog.loggable(domain)}: #{ex.message}"
           false
         end
 

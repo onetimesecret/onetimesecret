@@ -776,6 +776,17 @@ RSpec.describe 'Domains Command', type: :cli do
           expect(payload['results'].first).to include('ssl_issuance_failed' => true)
         end
 
+        it 'says when the failure record could not be read, even with the probe run' do
+          allow(domain).to receive(:certificate_issuance_failure!).and_raise(Redis::CannotConnectError)
+          allow(OT).to receive(:le)
+          allow(Onetime::Operations::VerifyDomain).to receive(:new)
+            .and_return(double('Verify', call: bulk_of(verify_result(ssl_ready: nil))))
+
+          output = run_cli_command_quietly('domains', 'verify', '--all', '--probe-tls')
+
+          expect(output[:stdout]).to include('  SSL: unavailable (could not read the issuance record)')
+        end
+
         it 'does not read failures for a domain whose certificate verified' do
           expect(domain).not_to receive(:certificate_issuance_failure!)
           allow(Onetime::Operations::VerifyDomain).to receive(:new)
@@ -786,6 +797,17 @@ RSpec.describe 'Domains Command', type: :cli do
           expect(payload['issue_details']['ssl_failed']).to eq([])
           expect(payload['results'].first).to include('ssl_issuance_failed' => false)
         end
+      end
+
+      it 'reports no SSL verdict in JSON when verify errored' do
+        result = verify_result(ssl_ready: nil)
+        allow(result).to receive_messages(success?: false, error: 'lookup failed')
+        allow(Onetime::Operations::AdminVerifyDomain).to receive(:new)
+          .and_return(double('AdminVerify', call: result))
+
+        payload = JSON.parse(run_cli_command_quietly('domains', 'verify', 'example.com', '--json')[:stdout])
+
+        expect(payload).to include('ssl_issuance_failed' => false)
       end
 
       it 'includes the failure in JSON' do
