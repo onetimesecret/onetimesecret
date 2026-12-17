@@ -4,8 +4,8 @@
     "source_hash": "5a9333db"
   },
   "web.admin.domaintoolbox.description": {
-    "text": "Egyéni domének kapcsolatainak diagnosztizálása és javítása: árvák keresése, DNS/SSL szondázása, tulajdonjog javítása és átvitel szervezetek között.",
-    "source_hash": "778537aa"
+    "text": "Hárítsa el a domén beállításával kapcsolatos hibákat, és oldja meg a tulajdonjoggal kapcsolatos problémákat.",
+    "source_hash": "70d61afb"
   },
   "web.admin.domaintoolbox.retry": {
     "text": "Újrapróbálkozás",

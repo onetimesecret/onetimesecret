@@ -4,8 +4,8 @@
     "source_hash": "8d59829c"
   },
   "web.admin.usage.description": {
-    "text": "Exportuj metriky využití za rozsah dat.",
-    "source_hash": "97bd3325"
+    "text": "Exportuj reporty o využití za vybrané období.",
+    "source_hash": "2fd4c67a"
   },
   "web.admin.usage.startDate": {
     "text": "Počáteční datum",

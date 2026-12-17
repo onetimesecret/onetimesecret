@@ -4,8 +4,8 @@
     "source_hash": "8d59829c"
   },
   "web.admin.usage.description": {
-    "text": "Eksportér forbrugsmålinger for et datointerval.",
-    "source_hash": "97bd3325"
+    "text": "Eksportér forbrugsrapporter for et valgt datointerval.",
+    "source_hash": "2fd4c67a"
   },
   "web.admin.usage.startDate": {
     "text": "Startdato",

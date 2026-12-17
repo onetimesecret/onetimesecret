@@ -339,7 +339,18 @@ module Onetime
       # whose membership says role:'owner').
       def check_owner_exists(org, issues, report, repair:)
         owner_id = org.owner_id.to_s
-        return if !owner_id.empty? && Onetime::Customer.load(owner_id)
+        owner    = Onetime::Customer.load(owner_id) unless owner_id.empty?
+        if owner
+          if owner.anonymous?
+            issues << {
+              check: :owner_exists,
+              severity: :critical,
+              message: 'owner_id points to an anonymous customer',
+              repairable: false,
+            }
+          end
+          return
+        end
 
         # Find potential repair candidate (member with role:'owner')
         candidate = find_owner_candidate(org)
@@ -355,7 +366,7 @@ module Onetime
           issue[:repair_action] = "Will promote #{candidate[:extid]} (#{candidate[:email]}) as new owner"
           issue[:candidate]     = candidate
         else
-          issue[:repair_action] = 'No eligible candidate found (no member with role:owner)'
+          issue[:repair_action] = 'No eligible owner candidate found'
         end
 
         issues << issue
@@ -387,7 +398,7 @@ module Onetime
         return if org.owner_id.to_s.empty?
 
         owner_customer = Onetime::Customer.load(org.owner_id)
-        return unless owner_customer # Already flagged by check_owner_exists
+        return if owner_customer.nil? || owner_customer.anonymous? # Reported by check_owner_exists
         return if org.member?(owner_customer)
 
         issues << {
@@ -1050,15 +1061,18 @@ module Onetime
 
       # Repair helpers
 
+      def owner_candidate(org, member_id)
+        return unless find_membership(org.objid, member_id)&.role == 'owner'
+
+        customer = Onetime::Customer.load(member_id)
+        customer unless customer&.anonymous?
+      end
+
       def find_owner_candidate(org)
         # Find a member with role:'owner' who could be promoted (read-only check)
         org.members.to_a.each do |member_id|
-          membership = find_membership(org.objid, member_id)
-          next unless membership
-          next unless membership.role == 'owner'
-
-          customer = Onetime::Customer.load(member_id)
-          next unless customer # skip if this owner candidate is also deleted
+          customer = owner_candidate(org, member_id)
+          next unless customer
 
           return {
             custid: customer.custid,
@@ -1090,12 +1104,8 @@ module Onetime
       def promote_owner_from_membership(org)
         # Find a member with role:'owner' in their membership record
         org.members.to_a.each do |member_id|
-          membership = find_membership(org.objid, member_id)
-          next unless membership
-          next unless membership.role == 'owner'
-
-          customer = Onetime::Customer.load(member_id)
-          next unless customer # skip if this owner candidate is also deleted
+          customer = owner_candidate(org, member_id)
+          next unless customer
 
           # Same-person space migration (#3907): when the stored created_by is
           # this candidate's LEGACY identity (email-shaped custid or email),

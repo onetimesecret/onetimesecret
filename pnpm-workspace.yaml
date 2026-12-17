@@ -67,7 +67,10 @@ overrides:
   source-map-js: '^1.2.2'
   # CVE-2026-19534 / GHSA-rfgv-xxqx-mfg5, CVE-2026-18540 / GHSA-r53p-7pc4-xj5r,
   # CVE-2026-85024 / GHSA-3wwx-pv8p-q78v fixed in 6.28.1.
-  undici: '>=6.29.1 <7'
+  # CVE-2026-141996 / GHSA-fgj4-8x8v-fqhm, CVE-2026-141997 / GHSA-h5rf-4xrf-76mc,
+  # CVE-2026-139849 / GHSA-5p8q-mfqp-v63m, CVE-2026-144348 / GHSA-qfv9-2fjm-5p4m
+  # fixed in 6.29.2.
+  undici: '>=6.29.2 <7'
   # CVE-2026-140009 / GHSA-37g9-w4hg-h9qr fixed in 8.23.0 on the 8.x line.
   ws: '>=8.23.1 <9'
   yaml: '^2.8.3'

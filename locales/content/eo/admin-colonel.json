@@ -288,8 +288,8 @@
     "source_hash": "2730183d"
   },
   "web.colonel.organizations.description": {
-    "text": "Monitori organizan fakturadan sinkan sanstaton",
-    "source_hash": "d8f4398b"
+    "text": "Administri organizojn, membrecojn kaj abonojn.",
+    "source_hash": "96047d0a"
   },
   "web.colonel.organizations.pageTitle": {
     "text": "Fakturada sanstata monitoro",
@@ -536,8 +536,8 @@
     "source_hash": "6170ab94"
   },
   "web.colonel.customDomains.description": {
-    "text": "Administri proprajn domajnojn kaj markadon",
-    "source_hash": "808ee2cb"
+    "text": "Administri proprajn domajnojn kaj kontroli ilian agordon.",
+    "source_hash": "2191ae61"
   },
   "web.colonel.titles.index": {
     "text": "Administrado",

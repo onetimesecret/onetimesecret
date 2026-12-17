@@ -4,8 +4,8 @@
     "source_hash": "6fa3cbf4"
   },
   "web.admin.sessions.description": {
-    "text": "Prohlížej, prohledávej a ruš aktivní relace pro reakci na incidenty.",
-    "source_hash": "784a3a44"
+    "text": "Prohlédni si aktivní relace a v případě potřeby zruš přístup.",
+    "source_hash": "08ce4b58"
   },
   "web.admin.sessions.anonymous": {
     "text": "Anonymní",

@@ -69,6 +69,15 @@ invitations API; no mail is involved.
 | `full/invite-flow-states.spec.ts` › INV-005 existing user with MFA | delano | [#3421](https://github.com/onetimesecret/onetimesecret/issues/3421) | 2026-06-10 | Needs an MFA-enrolled invitee account (`TEST_MFA_*`). |
 | `full/organization-settings.spec.ts` › ORG-DETAIL-006 SSO tab opens the SSO panel | delano | [#3420](https://github.com/onetimesecret/onetimesecret/issues/3420) | 2026-09-26 | Needs org SSO turned on (`ORGS_SSO_ENABLED`) and the `manage_sso` entitlement; no lane configures either. `test.fixme` unless `E2E_SSO_UI` is set. The lane still checks that the SSO tab is absent and that `/sso` redirects to Domains (ORG-DETAIL-001, ORG-DETAIL-011). |
 
+## Quarantined flaky tests (`test.fixme` — passes and fails on the same commit)
+
+A test goes here only with a failure and a pass on the same commit. The
+issue links both jobs.
+
+| Test (file › title) | Owner | Issue | Quarantined | Reason |
+|---------------------|-------|-------|-------------|--------|
+| `full/invite-flow-states.spec.ts` › INV-010 revoked invitation link becomes invalid | delano | [#4968](https://gitlab.com/onetimesecret/onetimesecret/-/work_items/4968) | 2026-12-15 | `page.goto` on the revoked link aborts with `net::ERR_ABORTED`: failed and passed on commit a4e3bec0, failed again on 5ec5e19f. |
+
 ## Dormant-in-CI suites (`env`-gated — optional config, **NOT coverage yet**)
 
 These suites assert behaviour that only exists when the target has **optional

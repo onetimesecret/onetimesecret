@@ -6,8 +6,7 @@
 # TEST TYPE: Integration (full mode, full-mfa lane)
 # =============================================================================
 #
-# Passwordless passkey login requires user verification
-# (OTS-AUTH-webauthn-mfa-credential-grants-passwordless-full-login).
+# Passwordless passkey login requires user verification.
 #
 # A security key registered as the second factor behind a password, with no
 # PIN set, signs with UV=0. Before the fix, POST /auth/webauthn-login accepted

@@ -1702,6 +1702,45 @@ describe('DomainSsoConfigForm', () => {
       expect(wrapper.emitted('test')).toBeUndefined();
     });
 
+    it('names the current check action in the provider result, even while busy', async () => {
+      const realI18n = createRealI18n({
+        en: JSON.parse(readFileSync(resolve(process.cwd(), 'generated/locales/en.json'), 'utf-8')),
+      });
+      wrapper = mount(DomainSsoConfigForm, {
+        props: {
+          ...defaultMountOptions,
+          formState: mockExistingFormState,
+          ssoConfig: offConfig,
+          isConfigured: true,
+          hasUnsavedChanges: true,
+          testResult: {
+            user_id: 'cust_456',
+            success: true,
+            message: 'Connection successful',
+            provider_type: 'entra_id',
+            details: {},
+          },
+        },
+        global: { plugins: [realI18n, pinia], stubs: { Teleport: true } },
+      });
+
+      const hint = () => wrapper.get('[data-testid="sso-provider-check-next"]').text();
+      const button = () => wrapper.get(RUN).text();
+      expect(hint()).toContain(button());
+      const saveHint = hint();
+      await wrapper.setProps({ isSaving: true });
+      expect(hint()).toBe(saveHint);
+
+      await wrapper.setProps({ isSaving: false, hasUnsavedChanges: false });
+      expect(hint()).toContain(button());
+      const activateHint = hint();
+      await wrapper.setProps({ isDiagnosing: true });
+      expect(hint()).toBe(activateHint);
+
+      await wrapper.setProps({ isDiagnosing: false, ssoConfig: mockExistingConfig });
+      expect(hint()).toContain(button());
+    });
+
     it('shows the section with its hint once a configuration is saved', async () => {
       wrapper = await savedMount();
 

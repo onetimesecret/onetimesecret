@@ -4,8 +4,8 @@
     "source_hash": "f9643d5a"
   },
   "web.admin.emailtools.description": {
-    "text": "معاينة قوالب البريد الإلكتروني، وإرسال اختبار تسليم، ومراقبة قابلية التسليم — التشخيصات التي كانت تتطلب SSH سابقاً.",
-    "source_hash": "be85c9e9"
+    "text": "معاينة قوالب البريد الإلكتروني، واختبار التسليم، والتحقيق في مشكلات التسليم.",
+    "source_hash": "8c88d5ba"
   },
   "web.admin.emailtools.config.title": {
     "text": "إعداد المُرسِل",

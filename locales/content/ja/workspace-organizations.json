@@ -588,8 +588,8 @@
     "source_hash": "464f0a8b"
   },
   "web.organizations.sso.provider_type": {
-    "text": "プロバイダータイプ",
-    "source_hash": "bdfbb1ec"
+    "text": "プロバイダーの種類",
+    "source_hash": "8c0f6d3e"
   },
   "web.organizations.sso.provider_type_description": {
     "text": "組織のIDプロバイダーを選択してください",
@@ -644,8 +644,8 @@
     "source_hash": "4d03ba8a"
   },
   "web.organizations.sso.issuer_hint": {
-    "text": "IDプロバイダーのOIDCディスカバリーURL",
-    "source_hash": "6102d81b"
+    "text": "IDプロバイダーの発行者URL(例:https://idp.example.com)。ディスカバリードキュメントのURLは入力しないでください。発行者URLに /.well-known/openid-configuration が自動的に追加されます。",
+    "source_hash": "af0ba289"
   },
   "web.organizations.sso.issuer_placeholder": {
     "text": "例:https://login.example.com",
@@ -656,8 +656,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "これらのドメインのメールアドレスを持つユーザーのみがサインインできます。すべてのドメインを許可するには空白のままにしてください。",
-    "source_hash": "1775e874"
+    "text": "これらのドメインのメールアドレスを持つユーザーのみがサインインできます。すべてのドメインを許可するには空白のままにしてください。新しいアカウントは、組織が所有していることを証明済みのドメインのアドレスに対してのみ作成されます。",
+    "source_hash": "fcf7c6d9"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "例:acme.com",
@@ -685,11 +685,11 @@
   },
   "web.organizations.sso.delete_config": {
     "text": "設定を削除",
-    "source_hash": "9ac1ac7b"
+    "source_hash": "a9a30c7f"
   },
   "web.organizations.sso.delete_confirm": {
-    "text": "よろしいですか?これにより組織のSSOが無効になります。",
-    "source_hash": "5b3f5b9d"
+    "text": "よろしいですか?このドメインのSSO設定が削除されます。",
+    "source_hash": "ab6e2dcf"
   },
   "web.organizations.sso.load_error": {
     "text": "SSO設定の読み込みに失敗しました",
@@ -716,24 +716,28 @@
     "source_hash": "4a960fe4"
   },
   "web.organizations.sso.test_connection": {
-    "text": "接続テスト",
-    "source_hash": "c02977b0"
+    "text": "プロバイダー設定を確認(任意)",
+    "source_hash": "447b1969"
   },
   "web.organizations.sso.test_connection_hint": {
-    "text": "IDプロバイダーに到達可能か確認します(資格情報の検証は行いません)",
-    "source_hash": "22a23b68"
+    "text": "フォームに現在入力されている値を使用して、プロバイダーのディスカバリーを確認します。変更の保存、クライアントシークレットの確認、ユーザーのサインインは行いません。",
+    "source_hash": "1a6f8c9a"
   },
   "web.organizations.sso.test_button": {
-    "text": "接続テスト",
-    "source_hash": "c02977b0"
+    "text": "プロバイダー設定を確認",
+    "source_hash": "f4474adf"
   },
   "web.organizations.sso.testing": {
-    "text": "テスト中...",
-    "source_hash": "6c02a284"
+    "text": "確認中...",
+    "source_hash": "2e5f79bb"
   },
   "web.organizations.sso.test_error": {
-    "text": "接続テストに失敗しました",
-    "source_hash": "c1d1f310"
+    "text": "プロバイダー設定を確認できませんでした",
+    "source_hash": "3d7a4ea6"
+  },
+  "web.organizations.sso.provider_check_next": {
+    "text": "これはサインインのテストではありません。次に「{action}」を選択して、保存済みの設定を確認してください。",
+    "source_hash": "e1c02467"
   },
   "web.organizations.sso.auth_endpoint": {
     "text": "認可エンドポイント",
@@ -1032,8 +1036,8 @@
     "source_hash": "62fb14c2"
   },
   "web.organizations.audit.capped_notice": {
-    "text": "最新の{max}件のイベントのみが保持されています。古いアクティビティは削除されました。",
-    "source_hash": "da7901e2"
+    "text": "メンバーのイベントは最新の{max}件、ゲストのイベントは最新の{guest_max}件のみが保持されます。それより古いアクティビティは削除されました。",
+    "source_hash": "43ecaff8"
   },
   "web.organizations.audit.collection_paused_notice": {
     "text": "イベント収集は一時停止中です。新しいシークレットアクティビティは記録されていません。",
@@ -1276,8 +1280,8 @@
     "source_hash": "ccaf6ca7"
   },
   "web.organizations.sso.test_connection_hint_saml": {
-    "text": "SSO URL、エンティティID、証明書をローカルで確認します (IDプロバイダーへの接続は行いません)",
-    "source_hash": "1dad3945"
+    "text": "上記のURL、エンティティID、証明書をローカルで確認します。IDプロバイダーへの接続やサインインの完了は行いません。",
+    "source_hash": "9d2e8cb0"
   },
   "web.organizations.sso.configured_issuer": {
     "text": "設定済みの発行者",
@@ -1316,12 +1320,12 @@
     "source_hash": "5c68357a"
   },
   "web.organizations.sso.diagnostics_hint": {
-    "text": "このドメインに保存されている内容(Microsoft Entra IDの場合は保存済みのクライアントシークレットも含む)を確認し、各レイヤーの結果を個別に報告します。サインイン全体のテストは行いません。",
-    "source_hash": "42505faa"
+    "text": "保存されている設定とプロバイダーのディスカバリーを確認します。汎用OIDCではクライアントシークレットの確認は利用できません。ユーザーのサインインは完了しません。",
+    "source_hash": "e7a4283d"
   },
   "web.organizations.sso.last_sign_in_none": {
-    "text": "このドメインを経由したサインインはまだ記録されていません。",
-    "source_hash": "7f9d0f23"
+    "text": "このドメインを経由したSSOサインインは、まだ記録されていません。",
+    "source_hash": "cbf2fd10"
   },
   "web.organizations.sso.last_sign_in_succeeded": {
     "text": "このドメインを経由した最後のサインインは{when}に完了しました。",
@@ -1354,6 +1358,18 @@
   "web.organizations.sso.diagnostics_button": {
     "text": "保存済み設定を確認",
     "source_hash": "5c68357a"
+  },
+  "web.organizations.sso.diagnostics_save_and_check": {
+    "text": "保存して確認",
+    "source_hash": "0a9315c0"
+  },
+  "web.organizations.sso.diagnostics_check_and_activate": {
+    "text": "確認して有効化",
+    "source_hash": "96ce6e12"
+  },
+  "web.organizations.sso.diagnostics_activation_hint": {
+    "text": "この確認に成功すると、SSOが有効になります。確認に失敗した場合や完了しなかった場合は、SSOは無効のままです。",
+    "source_hash": "533dc500"
   },
   "web.organizations.sso.diagnostics_running": {
     "text": "確認中...",

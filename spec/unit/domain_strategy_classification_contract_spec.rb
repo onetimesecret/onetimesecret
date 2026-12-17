@@ -525,7 +525,7 @@ RSpec.describe 'DomainStrategy classification contract' do
       end
 
       it 'turns into the evaluator outage verdict, which keeps the session' do
-        session = tenant.merge('authenticated' => true, 'external_id' => 'ur_1')
+        session = tenant.merge('authenticated' => true, 'external_id' => 'ur_1', 'account_id' => 1)
         verdict = Onetime::Session::CustomerSessionEvaluator.evaluate(session, env: env_for(:invalid))
 
         expect(verdict.reason).to eq(:customer_unavailable)

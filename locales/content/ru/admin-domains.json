@@ -764,8 +764,8 @@
     "source_hash": "3a5ecca1"
   },
   "web.admin.domains.fields.verified": {
-    "text": "Подтверждён",
-    "source_hash": "4f783840"
+    "text": "Владение подтверждено",
+    "source_hash": "7ba47ed1"
   },
   "web.admin.domains.fields.resolving": {
     "text": "Разрешение DNS",
@@ -876,12 +876,12 @@
     "source_hash": "66dbebb2"
   },
   "web.admin.domains.override.description": {
-    "text": "Вручную задайте флаги подтверждения и разрешения DNS для этого домена. Используйте с осторожностью.",
-    "source_hash": "bc3eb719"
+    "text": "Вручную укажите, подтверждено ли владение доменом и разрешается ли его имя в DNS. Эти параметры можно менять независимо друг от друга. Используйте с осторожностью.",
+    "source_hash": "b34401c8"
   },
   "web.admin.domains.override.verified": {
-    "text": "Подтверждён",
-    "source_hash": "4f783840"
+    "text": "Владение подтверждено",
+    "source_hash": "7ba47ed1"
   },
   "web.admin.domains.override.resolving": {
     "text": "Разрешение DNS",

@@ -68,7 +68,7 @@ module DomainsAPI
         def success_data
           {
             user_id: cust.extid,
-            record: serialize_sso_config(@sso_config),
+            record: serialize_sso_config(@sso_config, viewer: membership_in(@organization)),
           }
         end
       end

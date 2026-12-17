@@ -4,8 +4,8 @@
     "source_hash": "5a9333db"
   },
   "web.admin.domaintoolbox.description": {
-    "text": "Beziehungen benutzerdefinierter Bereiche diagnostizieren und reparieren: verwaiste Einträge durchsuchen, DNS/SSL prüfen, Inhaberschaft reparieren und zwischen Organisationen übertragen.",
-    "source_hash": "778537aa"
+    "text": "Beheben Sie Probleme bei der Einrichtung von Bereichen und klären Sie Probleme mit der Inhaberschaft.",
+    "source_hash": "70d61afb"
   },
   "web.admin.domaintoolbox.retry": {
     "text": "Erneut versuchen",

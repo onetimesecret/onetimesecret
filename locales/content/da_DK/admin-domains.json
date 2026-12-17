@@ -764,8 +764,8 @@
     "source_hash": "3a5ecca1"
   },
   "web.admin.domains.fields.verified": {
-    "text": "Verificeret",
-    "source_hash": "4f783840"
+    "text": "Ejerskab verificeret",
+    "source_hash": "7ba47ed1"
   },
   "web.admin.domains.fields.resolving": {
     "text": "Løser",
@@ -876,12 +876,12 @@
     "source_hash": "66dbebb2"
   },
   "web.admin.domains.override.description": {
-    "text": "Angiv manuelt flagene for bekræftet og opslag for dette domæne. Brug med forsigtighed.",
-    "source_hash": "bc3eb719"
+    "text": "Angiv manuelt flagene for ejerskabsbekræftelse og opslag uafhængigt af hinanden. Brug med forsigtighed.",
+    "source_hash": "b34401c8"
   },
   "web.admin.domains.override.verified": {
-    "text": "Bekræftet",
-    "source_hash": "4f783840"
+    "text": "Ejerskab verificeret",
+    "source_hash": "7ba47ed1"
   },
   "web.admin.domains.override.resolving": {
     "text": "Slår op",

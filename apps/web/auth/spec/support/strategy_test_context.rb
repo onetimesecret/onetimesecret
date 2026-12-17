@@ -61,6 +61,8 @@ RSpec.shared_context 'strategy test' do
         # #4409: hand-seeded sessions need the surface marker the login hooks record.
         Onetime::Session::Surface::KEY => Onetime::Session::Surface::CANONICAL,
         'external_id' => test_customer.extid,
+        # Full mode refuses a signed-in session without the Rodauth account id its login records.
+        'account_id' => 1,
         'email' => test_customer.email,
       },
       'REMOTE_ADDR' => '127.0.0.1',

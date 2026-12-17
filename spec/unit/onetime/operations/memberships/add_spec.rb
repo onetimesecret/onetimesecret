@@ -42,6 +42,32 @@ RSpec.describe Onetime::Operations::Memberships::Add do
         .to receive(:ensure_membership).with(org, customer, role: 'member').and_return(membership)
     end
 
+    [true, false].each do |dry_run|
+      it "refuses an anonymous owner before creating membership (dry_run=#{dry_run})" do
+        allow(customer).to receive(:anonymous?).and_return(true)
+        expect(Onetime::OrganizationMembership).not_to receive(:ensure_membership)
+
+        result = described_class.new(org: org, customer: customer, role: 'owner', actor: actor, dry_run: dry_run).call
+
+        expect(result.status).to eq(:anonymous_owner)
+        expect(Onetime::ColonelAuditEvent).to have_received(:record).once.with(
+          hash_including(verb: 'membership.add', result: :failure, detail: hash_including(reason: 'anonymous_owner')),
+        )
+      end
+    end
+
+    it 'adds an eligible customer as owner' do
+      allow(customer).to receive(:anonymous?).and_return(false)
+      allow(membership).to receive(:role).and_return('owner')
+      expect(Onetime::OrganizationMembership)
+        .to receive(:ensure_membership).with(org, customer, role: 'owner').and_return(membership)
+
+      result = described_class.new(org: org, customer: customer, role: 'owner', actor: actor).call
+
+      expect(result.status).to eq(:success)
+      expect(result.role).to eq('owner')
+    end
+
     it 'adds via ensure_membership and returns :success with the landed role' do
       result = described_class.new(org: org, customer: customer, role: 'member', actor: actor).call
 
@@ -98,6 +124,15 @@ RSpec.describe Onetime::Operations::Memberships::Add do
       allow(org).to receive(:member?).with(customer).and_return(true)
       allow(Onetime::OrganizationMembership)
         .to receive(:find_by_org_customer).with('org-obj-1', 'cust-obj-1').and_return(existing)
+    end
+
+    it 'keeps an existing membership unchanged even when asked to add an anonymous owner' do
+      allow(customer).to receive(:anonymous?).and_return(true)
+
+      result = described_class.new(org: org, customer: customer, role: 'owner', actor: actor).call
+
+      expect(result.status).to eq(:no_change)
+      expect(result.role).to eq('admin')
     end
 
     it 'is a :no_change reporting the current role, without touching it' do

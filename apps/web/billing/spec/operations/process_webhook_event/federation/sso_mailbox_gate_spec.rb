@@ -297,7 +297,9 @@ RSpec.describe 'ProcessWebhookEvent: federated sync honours the mailbox gate', :
   end
 
   it 'requires mailbox proof even when the deployment has no verification step' do
-    allow(Onetime.auth_config).to receive(:verify_account_loaded?).and_return(false)
+    # A mode the environment chose: unset, the record rule defers instead
+    # (the next example), and this one would follow the caller's environment.
+    allow(Onetime.auth_config).to receive_messages(simple_by_default?: false, verify_account_loaded?: false)
     @customer = Onetime::Customer.create!(email: email, role: 'customer', provisioning_origin: 'canonical_signup')
     expect(@customer.federation_claim_deferred?).to be(false)
     @organization = Auth::Operations::EnsureDefaultWorkspace.new(customer: @customer, require_verification: true).call[:organization]

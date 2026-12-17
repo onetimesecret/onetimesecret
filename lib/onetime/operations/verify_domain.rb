@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require_relative 'verify_domain/confirmation_window'
+require_relative 'sender_identity_lease'
 
 module Onetime
   module Operations
@@ -21,12 +22,15 @@ module Onetime
     #   result.results        # => [Result, Result, ...]
     #
     # Options:
-    #   - persist: Whether to save changes to Redis (default: true)
+    #   - persist: Whether to save changes to Redis and provision virtual hosts
+    #     (default: true); false performs a read-only health check
     #   - rate_limit: Delay in seconds between domains in bulk mode
     #     (default: nil, the strategy's own bulk_rate_limit)
     #   - strategy: Custom validation strategy (default: the one in effect for
     #     each domain, its own override or the install's)
     #
+    # Existing verification flow spans ownership, provider, and persistence.
+    # rubocop:disable-next Metrics/ClassLength
     class VerifyDomain
       include Onetime::LoggerMethods
 
@@ -233,18 +237,15 @@ module Onetime
         window     = ConfirmationWindow.new(domain, dns_result)
 
         # Check SSL/resolution status. A missing virtual host is created only
-        # once ownership is verified (see #check_status).
-        status_result = check_status(domain, provision: ownership_verified_after?(domain, dns_result, window))
+        # in a persistent run once ownership is verified (see #check_status).
+        provision                = @persist && ownership_verified_after?(domain, dns_result, window)
+        status_result, persisted = if @persist
+                                     status_and_persistence_under_name_lease(domain, dns_result, window, provision: provision)
+                                   else
+                                     [check_status(domain, provision: false), false]
+                                   end
 
-        # Persist changes if enabled
-        # Always persist when @persist is true - the validation results determine
-        # WHAT we persist (verified/unverified), not WHETHER we persist
-        persisted = false
-        if @persist
-          persisted = persist_changes(domain, dns_result, status_result, window)
-        end
-
-        current_state = domain.verification_state
+        current_state            = domain.verification_state
 
         # Auto-fetch the domain's favicon on the transition INTO :verified. Fires
         # only when the domain first reaches :verified — not on every re-verify of
@@ -429,6 +430,28 @@ module Onetime
         end
       end
 
+      # A provider status read can describe a host that another verification
+      # is about to delete. Keep the read and the save under the same name
+      # lease as provisioning and cleanup. A busy lease skips the full save:
+      # that copy could carry a vhost blob the lease owner is clearing.
+      def status_and_persistence_under_name_lease(domain, dns_result, window, provision:)
+        lock  = Onetime::CustomDomain.vhost_lock(domain.display_domain)
+        lease = SenderIdentityLease.new(lock, label: 'Domain vhost')
+        unless lease.acquire
+          status = vhost_absent_result('Virtual host provisioning already in progress')
+          return [status, false]
+        end
+
+        lease.protect do |guard|
+          status = check_status(domain, provision: provision, lease: guard)
+          guard.check!
+          [status, persist_changes(domain, dns_result, status, window)]
+        end
+      rescue SenderIdentityLease::Lost => ex
+        logger.error 'Domain vhost verification lock lost', domain: domain.display_domain, error: ex.message
+        raise
+      end
+
       # Check SSL and resolution status
       #
       # The virtual host at the certificate provider is created here, not
@@ -440,25 +463,22 @@ module Onetime
       # @param domain [Onetime::CustomDomain]
       # @param provision [Boolean] whether a missing virtual host may be created
       # @return [Hash] { ready: Boolean, has_ssl: Boolean/nil, is_resolving: Boolean/nil, ... }
-      def check_status(domain, provision:)
+      def check_status(domain, provision:, lease: nil)
         result = strategy.check_status(domain)
 
         if vhost_not_found?(result)
           unless provision
-            logger.info 'Vhost not found; not created until ownership is verified',
+            reason = 'Virtual host not created in dry-run mode'
+            reason = 'Virtual host not created until ownership is verified' if @persist
+            logger.info reason,
               domain: domain.display_domain
-            return {
-              ready: false,
-              has_ssl: nil,
-              is_resolving: nil,
-              vhost_absent: true,
-              message: 'Virtual host not created until ownership is verified',
-            }
+            return vhost_absent_result(reason)
           end
 
           logger.info 'Vhost not found, attempting to create',
             domain: domain.display_domain
-          ensure_vhost_exists(domain)
+          ensure_vhost_exists(domain, lease: lease)
+
           result = strategy.check_status(domain)
         end
 
@@ -468,11 +488,23 @@ module Onetime
           is_resolving: result[:is_resolving]
 
         result
+      rescue SenderIdentityLease::Lost
+        raise
       rescue StandardError => ex
         logger.error 'Status check error',
           domain: domain.display_domain,
           error: ex.message
         { ready: false, has_ssl: nil, is_resolving: nil, message: ex.message }
+      end
+
+      # No virtual host at the provider, and none created by this check: a
+      # known state, so persist_changes stores nothing for it and records no
+      # failed read.
+      #
+      # @param reason [String]
+      # @return [Hash]
+      def vhost_absent_result(reason)
+        { ready: false, has_ssl: nil, is_resolving: nil, vhost_absent: true, message: reason }
       end
 
       # Check if the result indicates vhost was not found (404 from Approximated)
@@ -488,12 +520,48 @@ module Onetime
 
       # Ensure the vhost exists in the SSL provider
       #
+      # The copy was loaded before the TXT check. A domain removed in the
+      # meantime (Domains::Teardown deleted the record and its virtual host)
+      # or moved to another organization gets no new virtual host from it.
+      # The record is read again before the provider call and again after
+      # it, before the save, as persist_changes does: a save of this copy
+      # would otherwise move a transferred record back to its old
+      # organization, and persist_changes would then find it stored for that
+      # organization.
+      #
+      # Teardown and Transfer now use this name lease too. Direct destroy!
+      # calls can still remove the record during a provider call, so the
+      # post-call checks and orphan cleanup remain necessary. A replacement
+      # verification cannot read or store this host until cleanup finishes.
+      #
+      # A verification that cannot take the name lock never reads the
+      # provider's status; it answers without a virtual host.
+      #
+      # The virtual host is deleted with the strategy that created it. The
+      # one #strategy answers can change in between: the copy reads its
+      # override again before the save (current_strategy!).
+      #
       # @param domain [Onetime::CustomDomain]
-      def ensure_vhost_exists(domain)
-        result = strategy.request_certificate(domain)
+      def ensure_vhost_exists(domain, lease:)
+        ensure_vhost_exists_under_lease(domain, strategy, lease)
+      end
+
+      # Keep the provider call, ownership check, and any cleanup under one
+      # name-scoped lease. Another verification cannot provision a new
+      # registration's virtual host between our ownership check and delete.
+      def ensure_vhost_exists_under_lease(domain, vhost_strategy, lease)
+        unless domain.still_stored_for_org?
+          logger.warn 'Domain removed or moved during verification; vhost not created',
+            domain: domain.display_domain
+          return
+        end
+
+        result = vhost_strategy.request_certificate(domain)
+        lease.check!
 
         if %w[requested success].include?(result[:status])
           logger.info 'Created vhost', domain: domain.display_domain
+          return discard_orphaned_vhost(domain, vhost_strategy, lease) unless domain.still_stored_for_org?
 
           # Store the vhost data if returned and persistence is enabled
           if @persist && result[:data]
@@ -507,6 +575,16 @@ module Onetime
             domain: domain.display_domain,
             message: result[:message]
         end
+      rescue Onetime::RecordNotFound
+        # CustomDomain::IdentityGuard refused the save: the record was
+        # removed after the last read, and the virtual host just created
+        # belongs to no record, or it moved, and the virtual host is kept.
+        discard_vhost_of_removed_record(domain, vhost_strategy, lease)
+      rescue SenderIdentityLease::Lost
+        # Not a failed creation: ensure_vhost_exists logs the lost lock. A
+        # virtual host created before the loss is neither stored nor
+        # deleted.
+        raise
       rescue StandardError => ex
         logger.error 'Error creating vhost',
           domain: domain.display_domain,
@@ -549,8 +627,10 @@ module Onetime
         # bulk run minutes. A domain removed or moved to another organization
         # in the meantime must not be written back by this copy. Checked here,
         # before ownership_verified! (a fast writer that writes at once), and
-        # again just before the save. That narrows the race to the gap after
-        # the last check; it does not close it.
+        # again just before the save. A removal or move after the last check
+        # is refused by CustomDomain::IdentityGuard (RecordNotFound, rescued
+        # below): the save and the fast writer both check the stored record
+        # under WATCH.
         return skip_orphaned_write(domain) unless domain.still_stored_for_org?
 
         if (dns_result[:data] || dns_result[:mode]) && !dns_result[:validated].nil? &&
@@ -601,6 +681,54 @@ module Onetime
       def skip_orphaned_write(domain)
         logger.warn 'Domain removed or moved during verification; result not saved',
           domain: domain.display_domain
+        false
+      end
+
+      # The record changed while the provider created its virtual host. A
+      # record moved to another organization still exists and the virtual
+      # host serves it. A removed one has no virtual host left after
+      # Teardown, except the one just created: it is deleted, unless another
+      # record has registered the name since, which the virtual host (keyed
+      # by name) now serves. A failed read raises, and the virtual host is
+      # kept (see the rescue in ensure_vhost_exists).
+      #
+      # A new registration may appear between the check and delete. Its
+      # verification cannot create a virtual host while this lease is
+      # active, but it can read and store the one deleted here (see
+      # ensure_vhost_exists). The lease is checked again just before the
+      # delete: without it the delete is not exclusive, and Lost stops it.
+      #
+      # @param vhost_strategy [Onetime::DomainValidation::BaseStrategy] the
+      #   strategy that created the virtual host
+      # @param lease [SenderIdentityLease] the name lease taken for this call
+      # @return [false]
+      # @raise [SenderIdentityLease::Lost]
+      def discard_orphaned_vhost(domain, vhost_strategy, lease)
+        return skip_orphaned_write(domain) if domain.exists?
+        return skip_orphaned_write(domain) if Onetime::CustomDomain.record_for_display_domain(domain.display_domain)
+
+        lease.check!
+        result  = vhost_strategy.delete_vhost(domain)
+        outcome = result.is_a?(Hash) && result[:deleted] == true ? 'deleted' : 'not deleted'
+        logger.warn "Domain removed during verification; the vhost created for it was #{outcome}",
+          domain: domain.display_domain,
+          message: result.is_a?(Hash) ? result[:message] : nil
+        false
+      end
+
+      # discard_orphaned_vhost from a rescue clause, where an error it raises
+      # (a failed read, a provider error) would leave the method: logged
+      # instead, and the virtual host is kept.
+      #
+      # @return [false]
+      def discard_vhost_of_removed_record(domain, vhost_strategy, lease)
+        discard_orphaned_vhost(domain, vhost_strategy, lease)
+      rescue SenderIdentityLease::Lost
+        raise
+      rescue StandardError => ex
+        logger.error 'Error deleting the vhost of a removed domain',
+          domain: domain.display_domain,
+          error: ex.message
         false
       end
 

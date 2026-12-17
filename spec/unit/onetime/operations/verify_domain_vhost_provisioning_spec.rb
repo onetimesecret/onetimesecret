@@ -28,6 +28,7 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and the virtual host', :datas
     instance_double(
       Onetime::DomainValidation::BaseStrategy,
       request_certificate: { status: 'requested', message: 'Virtual host created', data: { 'status' => 'PENDING' } },
+      delete_vhost: { deleted: true },
       proves_ownership?: true,
       bulk_rate_limit: 0,
     )
@@ -74,6 +75,48 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and the virtual host', :datas
     expect(strategy).to have_received(:request_certificate).with(rec).once
     expect([result.current_state, result.ssl_ready, reload(rec).parse_vhost['status']])
       .to eq([:verified, true, 'ACTIVE_SSL'])
+  end
+
+  it 'checks an absent virtual host without mutating the provider in dry-run mode' do
+    rec    = create
+    before = Onetime::CustomDomain.dbclient.hgetall(rec.dbkey)
+    allow(strategy).to receive(:validate_ownership)
+      .and_return({ validated: true, message: 'TXT check', data: [{ 'match' => true }] })
+    allow(strategy).to receive(:check_status).and_return(not_found)
+
+    result = described_class.new(domain: rec, strategy: strategy, persist: false).call
+
+    expect(strategy).not_to have_received(:request_certificate)
+    expect(strategy).not_to have_received(:delete_vhost)
+    expect(Onetime::CustomDomain.dbclient.hgetall(rec.dbkey)).to eq(before)
+    expect(result.persisted).to be(false)
+  end
+
+  # Another verification of the same name is creating the virtual host (the
+  # refresh job and a click on Verify, or two clicks). This one neither
+  # creates it nor asks the provider again, and its answer is a known state:
+  # the other verification stores the virtual host.
+  it 'reports provisioning in progress, not a failed check, while another verification creates it',
+    :aggregate_failures do
+    rec   = create
+    lock  = Onetime::CustomDomain.vhost_lock(rec.display_domain)
+    token = lock.acquire(ttl: 60)
+    allow(strategy).to receive(:validate_ownership)
+      .and_return({ validated: true, message: 'TXT check', data: [{ 'match' => true }] })
+    allow(strategy).to receive(:check_status).and_return(not_found)
+    before = Onetime::CustomDomain.dbclient.hgetall(rec.dbkey)
+
+    result = described_class.new(domain: rec, strategy: strategy, persist: true).call
+    stored = reload(rec)
+
+    expect(strategy).not_to have_received(:request_certificate)
+    expect(strategy).not_to have_received(:check_status)
+    expect(result.persisted).to be(false)
+    expect(Onetime::CustomDomain.dbclient.hgetall(rec.dbkey)).to eq(before)
+    expect([result.ssl_ready, result.is_resolving, stored.vhost, stored.vhost_fetch_failed_at])
+      .to eq([nil, nil, nil, nil])
+  ensure
+    lock&.release(token) if token
   end
 
   it 'creates it for a domain an operator override keeps verified' do
