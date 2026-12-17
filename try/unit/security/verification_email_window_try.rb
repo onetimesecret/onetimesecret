@@ -31,6 +31,19 @@ OT.boot! :test, true
 @addr   = "window-#{@run}@example.com"
 @other  = "window-other-#{@run}@example.com"
 @short  = "window-short-#{@run}@example.com"
+@confd  = "window-config-#{@run}@example.com"
+
+# Tryout files share one process and OT.conf is global; snapshot the booted
+# config so the teardown can restore it for later files.
+@saved_conf = YAML.load(YAML.dump(OT.conf))
+
+def set_verification_email_window(value)
+  new_conf = YAML.load(YAML.dump(@saved_conf))
+  new_conf['site'] ||= {}
+  new_conf['site']['authentication'] ||= {}
+  new_conf['site']['authentication']['unverified_signups'] = { 'verification_email_window' => value }
+  OT.send(:conf=, new_conf)
+end
 
 ## first verification email to an address claims the window
 @window.claim?(@addr)

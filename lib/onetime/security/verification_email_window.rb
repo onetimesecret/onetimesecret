@@ -68,9 +68,9 @@ module Onetime
       # window (or the address is blank) and the caller must not send.
       #
       # @param address [String, nil] recipient address as entered or stored
-      # @param window [Integer] seconds; defaults to WINDOW
+      # @param window [Integer] seconds; defaults to the configured window
       # @return [Boolean]
-      def claim?(address, window: WINDOW)
+      def claim?(address, window: configured_window)
         key = key_for(address)
         return false if key.nil?
 

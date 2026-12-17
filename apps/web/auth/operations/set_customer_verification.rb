@@ -348,11 +348,24 @@ module Auth
                           "auth_mode=#{Onetime.auth_config.mode} " \
                           "rodauth_already_synced=#{@rodauth_already_synced}"
 
+        keep_verified_record!
         claim_pending_federation! if mailbox_proven?
         :success
       end
 
       private
+
+      # Remove the TTL an unverified signup gets at creation
+      # (Customer::Features::UnverifiedExpiration), so a verified record
+      # never expires. Every verification path ends here. Also runs on
+      # :no_change, so repeating a verification repairs a record that kept
+      # one. Not rescued: a verified record that still expires is data loss,
+      # and the caller's retry (a repeat verification) is the repair.
+      def keep_verified_record!
+        return unless @verified
+
+        @customer.clear_unverified_expiration!
+      end
 
       # Does this call leave the account verified with a mailbox-proof
       # provenance? Read after #update_customer! on the write path, so it

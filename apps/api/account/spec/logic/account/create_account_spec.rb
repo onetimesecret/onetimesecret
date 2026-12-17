@@ -238,6 +238,7 @@ RSpec.describe AccountAPI::Logic::Account::CreateAccount do
 
       before do
         allow(logic).to receive(:send_verification_email).and_return(true)
+        allow(customer).to receive(:expire_unless_verified!)
         expect(Argon2::Password).to receive(:create).with(password, customer.argon2_hash_cost)
           .once.and_return(new_hash)
       end

@@ -354,6 +354,9 @@ module Auth::Config::Hooks
               customer.verified    = true
               customer.verified_by = 'invite_token'
               customer.save
+              # Defensive: nothing sets the unverified TTL before this branch,
+              # but a verified record must never keep one.
+              customer.clear_unverified_expiration!
 
               # The migration 015 columns move with the status. They record
               # mailbox proof only, so for an invite signup they stay
