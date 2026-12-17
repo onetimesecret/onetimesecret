@@ -2,6 +2,8 @@
 #
 # frozen_string_literal: true
 
+require 'onetime/security/verification_email_window'
+
 module Auth::Config::Features
   module AccountManagement
     def self.configure(auth)

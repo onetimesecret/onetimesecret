@@ -9,6 +9,7 @@ require 'onetime/mail'
 require 'onetime/refinements/stripe_refinements'
 require 'onetime/logic/organization_context'
 require 'onetime/security/input_sanitizers'
+require 'onetime/security/verification_email_window'
 require 'onetime/application/authorization_policies'
 require_relative '../authorization/registry'
 

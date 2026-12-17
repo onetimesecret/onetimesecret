@@ -39,6 +39,7 @@
 # =============================================================================
 
 require_relative '../integration_spec_helper'
+require 'onetime/security/verification_email_window'
 
 RSpec.describe 'Duplicate-signup verification resend in simple mode (audit dead-branch finding)', type: :integration do
   include Rack::Test::Methods
