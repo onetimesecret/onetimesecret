@@ -211,7 +211,8 @@ RSpec.describe AccountAPI::Logic::Account::CreateAccount do
         'signup_domain_id=': nil,
         'provisioning_origin=': nil,
         save: true,
-        update_passphrase: true
+        update_passphrase: true,
+        expire_unless_verified!: true
       )
     end
 

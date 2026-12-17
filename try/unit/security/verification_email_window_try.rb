@@ -14,6 +14,8 @@
 # 5. Blank addresses never claim
 # 6. reset! ends the window, after which the address can claim again
 # 7. A custom window length sets the TTL
+# 8. The window comes from site.authentication.unverified_signups
+#    .verification_email_window; a missing or non-positive value is one hour
 #
 # RUN (always via the lane runner — see AGENTS.md):
 #   tests/lanes/run unit --only try/unit/security/verification_email_window_try.rb

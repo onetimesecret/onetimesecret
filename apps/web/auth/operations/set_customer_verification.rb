@@ -313,6 +313,7 @@ module Auth
                               "verified_by=#{@customer.verified_by.inspect}; " \
                               "#{@verified_by.inspect} records no new fact"
           end
+          keep_verified_record!
           claim_pending_federation! if mailbox_proven?
           return :no_change
         end

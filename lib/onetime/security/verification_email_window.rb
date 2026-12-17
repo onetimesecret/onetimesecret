@@ -46,9 +46,17 @@ module Onetime
     # The window is taken before the provider is called, so a send that the
     # provider then fails still uses up the window. The affected person can
     # ask again once it ends.
+    #
+    # The length comes from site.authentication.unverified_signups
+    # .verification_email_window (AUTH_VERIFICATION_EMAIL_WINDOW), one hour
+    # by default. Raise it during active abuse; a value that is not a
+    # positive integer falls back to the default, so a typo never turns the
+    # gate off.
     module VerificationEmailWindow
-      # One verification email per address per hour.
+      # Default: one verification email per address per hour.
       WINDOW = 3600
+
+      CONFIG_PATH = %w[site authentication unverified_signups verification_email_window].freeze
 
       KEY_PREFIX    = 'verification_email:window'
       DIGEST_DOMAIN = 'verification_email.address.v1'

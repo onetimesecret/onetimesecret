@@ -176,4 +176,17 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
     expect(last_response.status).to eq(200)
     expect(mailed).to be_empty, "expected no second email in the window, got: #{mailed.inspect}"
   end
+
+  # Lettermint complaint case (Dec 2026): a customer record nobody verifies
+  # expires (Customer::Features::UnverifiedExpiration). Verification removes
+  # the TTL through SetCustomerVerification, covered in
+  # try/unit/models/customer/unverified_expiration_try.rb.
+  it 'gives the new, unverified customer record the unverified TTL' do
+    email   = signup_email('ttl')
+    account = unverified_account(email)
+
+    customer = Onetime::Customer.find_by_extid(account[:external_id])
+    expect(customer).not_to be_nil
+    expect(customer.ttl).to be_between(1, Onetime::Customer.unverified_account_ttl)
+  end
 end
