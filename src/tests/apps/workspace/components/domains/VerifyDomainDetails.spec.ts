@@ -357,7 +357,7 @@ describe('VerifyDomainDetails', () => {
         // The button re-enables 3 seconds after a check.
         await vi.advanceTimersByTimeAsync(3000);
         mockVerifyDomain.mockResolvedValueOnce({
-          record: { extid: 'dm-test-extid' },
+          record: { extid: 'dm-test-extid', ...live },
           details: { dns_outcome: 'validated', dns_indeterminate: false },
         });
         await wrapper.find('[data-testid="verify-domain-details-button"]').trigger('click');
@@ -365,7 +365,7 @@ describe('VerifyDomainDetails', () => {
 
         expect(mockVerifyDomain).toHaveBeenCalledTimes(2);
         expect(wrapper.find(outcomeAlert).exists()).toBe(false);
-        expect(wrapper.text()).toContain('web.domains.verify_outcome.ownership_verified');
+        expect(wrapper.text()).toContain('web.domains.verify_outcome.active');
       } finally {
         vi.useRealTimers();
       }
