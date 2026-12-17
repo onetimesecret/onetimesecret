@@ -115,6 +115,7 @@
   // A TLS check that could not tell keeps the last known certificate fields
   // (ssl_inconclusive), so that status still counts as pending.
   const firstCheckComplete = ref(false);
+  const pickerRefreshPending = ref(false);
   const visibility = useDocumentVisibility();
   const { isActive, isStale } = useDomainStatus(domain);
   const showCertificateIssued = computed(() =>
@@ -125,18 +126,29 @@
   const shouldPollStatus = computed(() =>
     firstCheckComplete.value && visibility.value === 'visible' && !!domain.value &&
     checksOwnership.value && !usesApproximatedProxy.value &&
-    (!isActive.value || isStale.value || domain.value.vhost?.has_ssl !== true ||
+    (pickerRefreshPending.value || !isActive.value || isStale.value || domain.value.vhost?.has_ssl !== true ||
       domain.value.vhost?.ssl_inconclusive === true)
   );
   // A background read that sees ownership change (the scheduler verified the
   // domain, or a later check demoted it) changes whether the domain is served.
   // Re-read the picker snapshot as the manual verify path does, so the
   // link-domain picker offers the domain without another refresh.
+  let pollInProgress = false;
   const { pause, resume } = useTimeoutPoll(async () => {
-    const wasVerified = domain.value?.verified === true;
-    const landed = await refreshDomain();
-    if (landed && (domain.value?.verified === true) !== wasVerified) {
-      await refreshDomains();
+    // A visibility or status change can resume the timer during a slow read.
+    if (pollInProgress) return;
+
+    pollInProgress = true;
+    try {
+      const wasVerified = domain.value?.verified === true;
+      const landed = await refreshDomain();
+      if (!landed) return;
+      if ((domain.value?.verified === true) !== wasVerified) pickerRefreshPending.value = true;
+      if (pickerRefreshPending.value) {
+        pickerRefreshPending.value = !(await refreshDomains());
+      }
+    } finally {
+      pollInProgress = false;
     }
   }, 10_000, { immediate: false });
   watch(shouldPollStatus, (shouldPoll) => {
@@ -348,6 +360,7 @@
       v-if="domain && !showDnsWidget"
       :domain="domain"
       :cluster="cluster"
+      :txt-ownership-confirmed-at="details?.txt_ownership_confirmed_at"
       :with-verify-c-t-a="allowVerifyCTA"
       @domain-verify="handleDomainVerify" />
     <p

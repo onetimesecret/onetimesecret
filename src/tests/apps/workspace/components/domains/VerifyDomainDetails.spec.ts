@@ -383,9 +383,27 @@ describe('VerifyDomainDetails', () => {
           vhost: { last_monitored_unix: manualCheck },
           vhost_fetch_failed_at: laterCheck.getTime() / 1000,
         }),
+        txtOwnershipConfirmedAt: laterCheck.getTime() / 1000,
       } as never);
 
       expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+    });
+
+    it('keeps a failed TXT warning after an operator override and a subsequent probe failure', async () => {
+      const wrapper = await failedCheck();
+      const overridden = createDomain({
+        verified: true,
+        updated: laterCheck,
+        vhost: { last_monitored_unix: manualCheck },
+      });
+
+      await wrapper.setProps({ domain: overridden, txtOwnershipConfirmedAt: null } as never);
+      expect(wrapper.get(outcomeAlert).text()).toBe('web.domains.verify_outcome.record_not_found');
+
+      await wrapper.setProps({
+        domain: { ...overridden, vhost_fetch_failed_at: laterCheck.getTime() / 1000 + 10 },
+      } as never);
+      expect(wrapper.get(outcomeAlert).text()).toBe('web.domains.verify_outcome.record_not_found');
     });
 
     it('keeps the alert while later checks still find the domain unverified', async () => {

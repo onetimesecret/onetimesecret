@@ -19,6 +19,7 @@ interface Props {
   domain: CustomDomain;
   cluster?: CustomDomainProxy | null;
   withVerifyCTA?: boolean;
+  txtOwnershipConfirmedAt?: number | null;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -58,37 +59,35 @@ const addressRecordHeading = computed(() => {
 // success; "could not tell" and "record not found" get their own alert so the
 // customer is not steered to change DNS that may be correct.
 const notice = ref<DomainVerifyNotice | null>(null);
+const outcomeAlert = computed(() =>
+  notice.value && notice.value.severity !== 'success' ? notice.value : null
+);
 
-// When the stored check the notice came from, and whether it left the domain
-// unverified. The parent keeps reading the domain in the background, and
-// Caddy or the scheduled checks can verify it after a manual check failed. A
-// newer stored check that shows the domain verified supersedes such a notice,
-// so it is cleared rather than left telling the customer to change DNS that
-// now works. A check that left the domain verified is not superseded that
-// way: an operator override keeps `verified` true while the TXT record is
-// still missing, so a later verified read says nothing new about the record.
-// Ownership can be confirmed and saved even when the TLS probe leaves its
-// previously stored timestamp in place.
+// The timestamp on a manual response sets the threshold for a later TXT
+// confirmation. Older servers only provide the domain and TLS timestamps.
 const checkedAt = (domain: CustomDomain | null | undefined): number =>
-  Math.max(
-    domain?.vhost?.last_monitored_unix?.getTime?.() ?? 0,
-    domain?.updated?.getTime?.() ?? 0
-  );
-let noticeCheckedAt = 0;
-let noticeLeftUnverified = false;
+  domain?.vhost?.last_monitored_unix?.getTime?.() ?? domain?.updated?.getTime?.() ?? 0;
+let noticeDomain: CustomDomain | null | undefined;
 
 watch(
-  () => props.domain,
-  (domain) => {
-    if (!notice.value || !noticeLeftUnverified || !domain?.verified) return;
-    if (checkedAt(domain) > noticeCheckedAt) notice.value = null;
+  [() => props.domain, () => props.txtOwnershipConfirmedAt],
+  ([domain, confirmedAt]) => {
+    if (!outcomeAlert.value || !domain?.verified) return;
+
+    if (confirmedAt === undefined) {
+      if (noticeDomain?.verified !== true && checkedAt(domain) > checkedAt(noticeDomain)) {
+        notice.value = null;
+      }
+      return;
+    }
+
+    // A null confirmation also covers a domain kept verified by an operator.
+    const noticeRecordedAt = noticeDomain?.updated?.getTime() ?? checkedAt(noticeDomain);
+    if (confirmedAt !== null && confirmedAt * 1000 > noticeRecordedAt) notice.value = null;
   }
 );
 const success = computed(() =>
   notice.value?.severity === 'success' ? t(notice.value.messageKey) : undefined
-);
-const outcomeAlert = computed(() =>
-  notice.value && notice.value.severity !== 'success' ? notice.value : null
 );
 const buttonDisabledDelay = ref(false);
 const isButtonDisabled = computed(() => isLoading.value || buttonDisabledDelay.value);
@@ -101,8 +100,7 @@ const verify = async () => {
     const result = await verifyDomain(props.domain.extid);
     if (result) {
       notice.value = domainVerifyNotice(result.details, result.record);
-      noticeCheckedAt = checkedAt(result.record);
-      noticeLeftUnverified = result.record?.verified !== true;
+      noticeDomain = result.record;
       emit('domainVerify', result);
 
       buttonDisabledDelay.value = true;

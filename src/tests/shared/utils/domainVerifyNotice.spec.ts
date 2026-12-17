@@ -117,6 +117,12 @@ describe.each([
     });
   });
 
+  it.each([1765692010, null])('keeps the TXT confirmation time (%s)', (confirmedAt) => {
+    expect(schema.parse({ txt_ownership_confirmed_at: confirmedAt })).toEqual({
+      txt_ownership_confirmed_at: confirmedAt,
+    });
+  });
+
   it('accepts a response without them (GET and list responses)', () => {
     const parsed = schema.parse({ cluster: null });
 
