@@ -6,7 +6,11 @@ import OIcon from '@/shared/components/icons/OIcon.vue';
 import { loggingService } from '@/services/logging.service';
 import { useDomainDnsRecord } from '@/shared/composables/useDomainDnsRecord';
 import { useDomainsManager } from '@/shared/composables/useDomainsManager';
-import { domainVerifyNotice, type DomainVerifyNotice } from '@/shared/utils/domainVerifyNotice';
+import {
+  domainVerifyNotice,
+  noticeOutdatedBy,
+  type DomainVerifyNotice,
+} from '@/shared/utils/domainVerifyNotice';
 import { CustomDomainProxy, type CustomDomainResponse } from '@/schemas/api/v3/responses/domains';
 import { type CustomDomain } from '@/schemas/shapes/v3/custom-domain';
 import { computed, ref, watch } from 'vue';

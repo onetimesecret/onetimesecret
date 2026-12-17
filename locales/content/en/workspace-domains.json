@@ -511,6 +511,10 @@
     "text": "Domain ownership verified.",
     "content_hash": "350938b4"
   },
+  "web.domains.verify_outcome.routing_pending": {
+    "text": "Domain ownership verified. Your domain doesn't point to us yet, so check its CNAME, A or ALIAS record. We check again automatically, and the status updates once the DNS change has spread.",
+    "content_hash": "845b075f"
+  },
   "web.domains.verify_outcome.active": {
     "text": "DNS verified. SSL is active.",
     "content_hash": "32d9bece"
