@@ -27,8 +27,12 @@ require_relative '../../apps/web/auth/lib/public_host'
 require_relative '../../spec/support/saml/test_idp'
 
 module SamlBrowserSpec
-  def self.capture(*command, timeout: 195)
-    Open3.popen3(*command, pgroup: true) do |stdin, stdout, stderr, child|
+  def self.capture(*command, timeout: 195, release_writer: nil)
+    options    = { pgroup: true }
+    options[3] = release_writer if release_writer
+    Open3.popen3(*command, options) do |stdin, stdout, stderr, child|
+      # Only Node writes to fd 3. Let a waiting GET see EOF if Node exits.
+      release_writer&.close
       stdin.close
       out = Thread.new { stdout.read }
       err = Thread.new { stderr.read }
@@ -46,6 +50,13 @@ module SamlBrowserSpec
         [out, err].each { |reader| reader.join(1) || reader.kill.join }
       end
     end
+  end
+
+  # Node sends the redirect path over a dedicated pipe after both binding
+  # probes. A late signal from another callback must never open this gate.
+  def self.wait_for_release(reader, path)
+    release = Timeout.timeout(15) { reader.readline }
+    raise 'Unexpected SAML callback release' unless release == "#{path}\n"
   end
 
   # All browser-visible hosts are reserved example domains. CONNECT maps only
@@ -141,7 +152,6 @@ RSpec.describe Onetime::Middleware::SamlCallbackTransport, lane_env: { 'SAML_ENA
     Familia.config.encryption_keys     = { browser: Base64.strict_encode64(SecureRandom.random_bytes(32)) }
     Familia.config.current_key_version = :browser
     idp                                = SamlSpec::TestIdp.new
-    completion_gate                    = nil
     server_thread                      = nil
 
     Dir.mktmpdir('saml-browser') do |directory|
@@ -345,14 +355,8 @@ RSpec.describe Onetime::Middleware::SamlCallbackTransport, lane_env: { 'SAML_ENA
               raise 'Unknown browser scenario' unless current
 
               observations.clear
-              completion_gate     = Queue.new
               pending_sid         = nil
               ENV['SAML_ENABLED'] = 'true'
-            end
-            if request.path == '/__fixture/release' && request.post?
-              pending_sid = nil
-              completion_gate << true
-              next [200, { 'content-type' => 'text/plain' }, ['Released']]
             end
             if request.path == '/auth/sso/saml' && request.post?
               pending_sid = request.cookies['saml.browser.session']
@@ -363,7 +367,8 @@ RSpec.describe Onetime::Middleware::SamlCallbackTransport, lane_env: { 'SAML_ENA
             if request.get? && described_class.callback?(env) && current[:bindingControls] &&
                browser_host == hosts.fetch(current[:surface].to_sym) &&
                request.cookies['saml.browser.session'] == pending_sid && !pending_sid.nil?
-              Timeout.timeout(15) { completion_gate.pop }
+              SamlBrowserSpec.wait_for_release(completion_gate, request.fullpath)
+              pending_sid = nil
             end
             callback                                                 = described_class.callback?(env)
             # The callback matrix isolates POST/GET settings. Initiation
@@ -394,9 +399,12 @@ RSpec.describe Onetime::Middleware::SamlCallbackTransport, lane_env: { 'SAML_ENA
             [404, { 'content-type' => 'text/plain' }, ['Not found']]
           end
         end
-        server_thread    = server.run
         manifest         = { origins: origins, proxy: proxy.url, scenarios: scenarios }
-        status, out, err = SamlBrowserSpec.capture('node', File.join(__dir__, 'saml_callback.mjs'), JSON.generate(manifest))
+        status, out, err = IO.pipe do |reader, writer|
+          completion_gate = reader
+          server_thread   = server.run
+          SamlBrowserSpec.capture('node', File.join(__dir__, 'saml_callback.mjs'), JSON.generate(manifest), release_writer: writer)
+        end
         expect(status.success?).to be(true), "Browser harness failed:\n#{err}\n#{out}"
         results          = JSON.parse(out)
         results.each do |result|
@@ -421,7 +429,6 @@ RSpec.describe Onetime::Middleware::SamlCallbackTransport, lane_env: { 'SAML_ENA
         expect(results.reject { |result| result['status'] == 'passed' }).to be_empty
       end
     ensure
-        completion_gate << true if completion_gate
         begin
           if server_thread
             server.stop(true)
@@ -455,6 +462,21 @@ RSpec.describe Onetime::Middleware::SamlCallbackTransport, lane_env: { 'SAML_ENA
   # rubocop:disable-next RSpec/NoExpectationExample -- The matrix helper asserts every independently reported browser case.
   it 'classifies direct/proxied hosts and preserves callback sessions across rewrite off/on and SameSite controls' do
     run_browser_matrix
+  end
+
+  it 'rejects a release left over from another callback' do
+    IO.pipe do |reader, writer|
+      writer.puts('/callback?saml_handle=previous')
+      expect { SamlBrowserSpec.wait_for_release(reader, '/callback?saml_handle=current') }
+        .to raise_error('Unexpected SAML callback release')
+    end
+  end
+
+  it 'reports EOF when the harness exits without releasing the callback' do
+    IO.pipe do |reader, writer|
+      SamlBrowserSpec.capture('node', '-e', 'process.exit(0)', release_writer: writer)
+      expect { SamlBrowserSpec.wait_for_release(reader, '/callback') }.to raise_error(EOFError)
+    end
   end
 
   it 'bounds inherited output pipes after the Node parent exits' do

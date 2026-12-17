@@ -112,8 +112,8 @@ module Onetime
               return ack!
             end
 
-            # Atomic idempotency claim: only one worker can claim a message
-            unless claim_for_processing(envelope.message_id)
+            # A redelivery takes over the lease left by an unsettled delivery.
+            unless claim_processing_lease(envelope.message_id, redelivered: envelope.redelivered?)
               log_info "Skipping duplicate message: #{envelope.message_id}"
               return ack!
             end
@@ -153,6 +153,7 @@ module Onetime
                 content_type: result.content_type
             end
 
+            complete_processing_claim(envelope.message_id)
             ack!
           end
         rescue Onetime::Http::SafeFetch::FetchTimeout => ex

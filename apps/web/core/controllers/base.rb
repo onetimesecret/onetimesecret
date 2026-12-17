@@ -169,7 +169,7 @@ module Core
       #
       # Same reject shape as the restrict_to gate
       # (ADR-034#reject-as-not-found-not-forbidden): Onetime::RecordNotFound,
-      # rendered as a 404 by otto_hooks. Runs before the signin/signup 302s so
+      # rendered as a 404 by otto_hooks. Runs before the signin/signup gates so
       # the answer in full mode does not depend on those settings.
       #
       # @raise [Onetime::RecordNotFound] in full auth mode
@@ -177,6 +177,15 @@ module Core
         return unless Onetime.auth_config.full_enabled?
 
         raise Onetime::RecordNotFound, 'Not Found'
+      end
+
+      # JSON clients display the error inline. For HTML, write the redirect
+      # directly because Otto treats a raised Onetime::Redirect as a 500.
+      def closed_auth_gate_response(message)
+        return json_error(message, status: 403) if json_requested?
+
+        res.redirect req.app_path('/')
+        nil
       end
 
       # Runtime gate for POST /signin.

@@ -14,6 +14,10 @@
 #       * already_processed? returns true when key exists (read-only check)
 #       * already_processed? returns false when key absent
 #       * claim_for_processing atomically claims message with SET NX EX
+#       * claim_processing_lease takes the short processing lease; on a
+#         redelivery it takes over a lease of any age, counting takeovers,
+#         refuses a fourth takeover, and skips a done or flat claim
+#       * complete_processing_claim replaces the lease with done for an hour
 #
 #   - Message parsing (Unit):
 #       * decode_message returns the parsed value from valid JSON
@@ -165,6 +169,162 @@ RSpec.describe Onetime::Jobs::Workers::BaseWorker, type: :integration do
         expect(result).to be false
         expect(final_keys).to eq(initial_keys)
       end
+    end
+  end
+
+  describe '#claim_processing_lease' do
+    let(:msg_id) { 'test-msg-lease-456' }
+    let(:redis_key) { "job:processed:#{msg_id}" }
+
+    def lease_ttl = Onetime::Jobs::QueueConfig::PROCESSING_LEASE_TTL
+
+    after { Familia.dbclient.del(redis_key) }
+
+    it 'takes the processing lease with the short TTL on a first delivery', :aggregate_failures do
+      expect(worker.claim_processing_lease(msg_id, redelivered: false)).to be true
+      expect(Familia.dbclient.get(redis_key)).to eq(described_class::CLAIM_PROCESSING)
+      # A worker killed mid-job must not block a later copy for the hour.
+      expect(Familia.dbclient.ttl(redis_key)).to be_between(lease_ttl - 1, lease_ttl)
+      expect(lease_ttl).to be < Onetime::Jobs::QueueConfig::IDEMPOTENCY_TTL
+    end
+
+    it 'skips a first delivery that finds a lease: another worker is on a copy right now', :aggregate_failures do
+      Familia.dbclient.set(redis_key, described_class::CLAIM_PROCESSING, ex: 30)
+
+      expect(worker.claim_processing_lease(msg_id, redelivered: false)).to be false
+      expect(Familia.dbclient.ttl(redis_key)).to be <= 30
+    end
+
+    it 'skips a first delivery that finds a lease taken over before' do
+      Familia.dbclient.set(redis_key, "#{described_class::CLAIM_PROCESSING}:3", ex: 30)
+
+      expect(worker.claim_processing_lease(msg_id, redelivered: false)).to be false
+    end
+
+    it 'treats nil redelivered (no delivery info) as a first delivery' do
+      Familia.dbclient.set(redis_key, described_class::CLAIM_PROCESSING, ex: lease_ttl)
+
+      expect(worker.claim_processing_lease(msg_id, redelivered: nil)).to be false
+    end
+
+    it 'returns false for a nil message id' do
+      expect(worker.claim_processing_lease(nil, redelivered: true)).to be false
+    end
+
+    # The earlier delivery took the lease and was never settled: its worker
+    # died before ack!/reject!. The redelivered flag decides the takeover;
+    # the lease's age does not.
+    context 'when the broker redelivers the message' do
+      it 'takes over the lease an unsettled delivery left, counts the takeover and renews it', :aggregate_failures do
+        Familia.dbclient.set(redis_key, described_class::CLAIM_PROCESSING, ex: 5)
+        allow(worker).to receive(:log_info)
+
+        expect(worker.claim_processing_lease(msg_id, redelivered: true)).to be true
+        expect(Familia.dbclient.get(redis_key)).to eq("#{described_class::CLAIM_PROCESSING}:1")
+        expect(Familia.dbclient.ttl(redis_key)).to be_between(lease_ttl - 1, lease_ttl)
+        expect(worker).to have_received(:log_info)
+          .with(/Took over the processing lease/, message_id: msg_id)
+      end
+
+      it 'counts each takeover of the same lease' do
+        Familia.dbclient.set(redis_key, described_class::CLAIM_PROCESSING, ex: lease_ttl)
+        allow(worker).to receive(:log_info)
+
+        values = Array.new(described_class::MAX_LEASE_TAKEOVERS) do
+          worker.claim_processing_lease(msg_id, redelivered: true)
+          Familia.dbclient.get(redis_key)
+        end
+
+        expect(values).to eq(%w[processing:1 processing:2 processing:3])
+      end
+
+      # The message killed its worker on every delivery: run it again and
+      # it would be redelivered without end (work queues have no delivery
+      # limit). The worker's rescue rejects it to the DLQ.
+      it 'refuses a redelivery once the lease was taken over three times', :aggregate_failures do
+        exhausted = "#{described_class::CLAIM_PROCESSING}:#{described_class::MAX_LEASE_TAKEOVERS}"
+        Familia.dbclient.set(redis_key, exhausted, ex: lease_ttl)
+        allow(worker).to receive(:log_error)
+
+        expect { worker.claim_processing_lease(msg_id, redelivered: true) }
+          .to raise_error(described_class::LeaseTakeoverLimitReached)
+        expect(worker).to have_received(:log_error).with(/already taken over 3 times/, message_id: msg_id)
+        expect(Familia.dbclient.get(redis_key)).to eq(exhausted)
+      end
+
+      # Only a run of digits after the prefix is a count. Lua's tonumber
+      # would read these as 1.5, -5, 16 and NaN.
+      %w[1.5 -5 0x10 nan].each do |count|
+        it "leaves a lease whose count is #{count} alone" do
+          malformed = "#{described_class::CLAIM_PROCESSING}:#{count}"
+          Familia.dbclient.set(redis_key, malformed, ex: lease_ttl)
+
+          expect([worker.claim_processing_lease(msg_id, redelivered: true), Familia.dbclient.get(redis_key)])
+            .to eq([false, malformed])
+        end
+      end
+
+      it 'takes the lease when no claim is left' do
+        expect([worker.claim_processing_lease(msg_id, redelivered: true), Familia.dbclient.get(redis_key)])
+          .to eq([true, described_class::CLAIM_PROCESSING])
+      end
+
+      it 'skips a message whose work is done' do
+        Familia.dbclient.set(redis_key, described_class::CLAIM_DONE, ex: 3600)
+
+        expect([worker.claim_processing_lease(msg_id, redelivered: true), Familia.dbclient.get(redis_key)])
+          .to eq([false, described_class::CLAIM_DONE])
+      end
+
+      # Workers before the lease wrote '1' for the whole idempotency hour,
+      # and the workers on the flat claim still do. Skipping it keeps the
+      # behaviour a rolling deploy started with (no second run).
+      it 'treats a flat claim as done' do
+        Familia.dbclient.set(redis_key, '1', ex: 3600)
+
+        expect([worker.claim_processing_lease(msg_id, redelivered: true), Familia.dbclient.get(redis_key)])
+          .to eq([false, '1'])
+      end
+    end
+  end
+
+  describe '#complete_processing_claim' do
+    let(:msg_id) { 'test-msg-complete-456' }
+    let(:redis_key) { "job:processed:#{msg_id}" }
+
+    after { Familia.dbclient.del(redis_key) }
+
+    it 'replaces the lease with done for the idempotency TTL', :aggregate_failures do
+      worker.claim_processing_lease(msg_id, redelivered: false)
+
+      expect(worker.complete_processing_claim(msg_id)).to be true
+      expect(Familia.dbclient.get(redis_key)).to eq(described_class::CLAIM_DONE)
+      expected_ttl = Onetime::Jobs::QueueConfig::IDEMPOTENCY_TTL
+      expect(Familia.dbclient.ttl(redis_key)).to be_between(expected_ttl - 1, expected_ttl)
+    end
+
+    it 'dedupes a redelivery once the claim is done' do
+      worker.claim_processing_lease(msg_id, redelivered: false)
+      worker.complete_processing_claim(msg_id)
+
+      expect(worker.claim_processing_lease(msg_id, redelivered: true)).to be false
+    end
+
+    it 'returns false for a nil message id' do
+      expect(worker.complete_processing_claim(nil)).to be false
+    end
+
+    it 'logs and returns false instead of raising on a datastore error', :aggregate_failures do
+      # Stub the write on the real client, so the after-hook cleanup (del)
+      # still reaches the datastore while the stub is active.
+      client = Familia.dbclient
+      allow(client).to receive(:set).and_raise(Redis::CannotConnectError, 'datastore down')
+      allow(Familia).to receive(:dbclient).and_return(client)
+      allow(worker).to receive(:log_error)
+
+      expect(worker.complete_processing_claim(msg_id)).to be false
+      expect(worker).to have_received(:log_error)
+        .with(/claim not marked done: Redis::CannotConnectError/, message_id: msg_id)
     end
   end
 

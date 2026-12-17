@@ -228,8 +228,8 @@
     "source_hash": "5260dda5"
   },
   "web.branding.logo_modal_hint": {
-    "text": "PNG, JPG vagy SVG. Javasolt 128x128px, legfeljebb 1MB.",
-    "source_hash": "75d00802"
+    "text": "PNG vagy JPG. Javasolt 128x128px, legfeljebb 1MB.",
+    "source_hash": "0a8f287c"
   },
   "web.branding.logo_modal_save": {
     "text": "Logó mentése",
@@ -440,8 +440,8 @@
     "source_hash": "03693698"
   },
   "web.branding.favicon_field_hint": {
-    "text": "ICO, PNG vagy SVG. A feltöltés lecseréli a lekért ikont.",
-    "source_hash": "dfa0bfcb"
+    "text": "ICO vagy PNG. A feltöltés lecseréli a lekért ikont.",
+    "source_hash": "08086ced"
   },
   "web.branding.favicon_preview_alt": {
     "text": "Domain favicon",
@@ -452,8 +452,8 @@
     "source_hash": "db7dca40"
   },
   "web.branding.favicon_modal_hint": {
-    "text": "ICO, PNG vagy SVG. Maximum 256KB. Lecseréli az automatikusan lekért ikont.",
-    "source_hash": "c9eafc83"
+    "text": "ICO vagy PNG. Maximum 256KB. Lecseréli az automatikusan lekért ikont.",
+    "source_hash": "1cfc01a3"
   },
   "web.branding.favicon_modal_save": {
     "text": "Favicon mentése",

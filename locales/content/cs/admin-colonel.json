@@ -288,8 +288,8 @@
     "source_hash": "2730183d"
   },
   "web.colonel.organizations.description": {
-    "text": "Sledování stavu synchronizace fakturace organizací",
-    "source_hash": "d8f4398b"
+    "text": "Spravuj organizace, členství a předplatná.",
+    "source_hash": "96047d0a"
   },
   "web.colonel.organizations.pageTitle": {
     "text": "Monitor stavu fakturace",
@@ -536,8 +536,8 @@
     "source_hash": "6170ab94"
   },
   "web.colonel.customDomains.description": {
-    "text": "Správa vlastních domén a značky",
-    "source_hash": "808ee2cb"
+    "text": "Spravuj vlastní domény a prohlédni si jejich konfiguraci.",
+    "source_hash": "2191ae61"
   },
   "web.colonel.titles.index": {
     "text": "Administrace",

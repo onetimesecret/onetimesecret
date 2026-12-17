@@ -4,8 +4,8 @@
     "source_hash": "8d59829c"
   },
   "web.admin.usage.description": {
-    "text": "Xuất chỉ số sử dụng cho một khoảng ngày.",
-    "source_hash": "97bd3325"
+    "text": "Xuất báo cáo sử dụng cho một khoảng ngày đã chọn.",
+    "source_hash": "2fd4c67a"
   },
   "web.admin.usage.startDate": {
     "text": "Ngày bắt đầu",

@@ -429,8 +429,8 @@
     "source_hash": "10c12029"
   },
   "web.login.errors.domain_not_allowed": {
-    "text": "El domini del teu correu electrònic no està autoritzat per al registre amb SSO. Si us plau, contacta amb el teu administrador.",
-    "source_hash": "87603782"
+    "text": "El domini del teu correu electrònic no està autoritzat per a aquest inici de sessió amb SSO. Si us plau, contacta amb el teu administrador.",
+    "source_hash": "952bcbc1"
   },
   "web.auth.check_email.title": {
     "text": "Comprova el teu correu electrònic",

@@ -1,0 +1,10 @@
+# Override just the selected class in the .amd64 map from rules.yml.
+spec:
+  inputs:
+    class:
+      options: [light, medium]
+    tags:
+      type: array
+---
+.amd64:
+  "$[[ inputs.class ]]": $[[ inputs.tags ]]

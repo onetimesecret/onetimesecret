@@ -4,8 +4,8 @@
     "source_hash": "0bc449a3"
   },
   "web.admin.banner.description": {
-    "text": "Veröffentliche eine websiteweite Ankündigung, die jedem Besucher angezeigt wird, oder entferne die aktuelle.",
-    "source_hash": "a0f720d7"
+    "text": "Veröffentliche und verwalte websiteweite Ankündigungen.",
+    "source_hash": "2d7ecd0d"
   },
   "web.admin.banner.loadError": {
     "text": "Das aktuelle Banner konnte nicht geladen werden.",

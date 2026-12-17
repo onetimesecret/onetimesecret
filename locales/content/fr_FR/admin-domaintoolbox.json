@@ -4,8 +4,8 @@
     "source_hash": "5a9333db"
   },
   "web.admin.domaintoolbox.description": {
-    "text": "Diagnostiquez et réparez les relations des domaines personnalisés : recherchez les orphelins, sondez le DNS/SSL, réparez la propriété et transférez entre organisations.",
-    "source_hash": "778537aa"
+    "text": "Dépannez la configuration des domaines et résolvez les problèmes de propriété.",
+    "source_hash": "70d61afb"
   },
   "web.admin.domaintoolbox.retry": {
     "text": "Réessayer",

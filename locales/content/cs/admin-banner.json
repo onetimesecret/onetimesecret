@@ -4,8 +4,8 @@
     "source_hash": "0bc449a3"
   },
   "web.admin.banner.description": {
-    "text": "Zveřejni oznámení pro celý web zobrazené každému návštěvníkovi, nebo aktuální oznámení odstraň.",
-    "source_hash": "a0f720d7"
+    "text": "Zveřejňuj a spravuj oznámení pro celý web.",
+    "source_hash": "2d7ecd0d"
   },
   "web.admin.banner.loadError": {
     "text": "Nepodařilo se načíst aktuální banner.",

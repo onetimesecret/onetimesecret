@@ -429,8 +429,8 @@
     "source_hash": "10c12029"
   },
   "web.login.errors.domain_not_allowed": {
-    "text": "Le domaine de votre courriel n'est pas autorisé pour l'inscription par SSO. Veuillez communiquer avec votre administrateur.",
-    "source_hash": "87603782"
+    "text": "Le domaine de votre courriel n'est pas autorisé pour cette connexion par SSO. Veuillez communiquer avec votre administrateur.",
+    "source_hash": "952bcbc1"
   },
   "web.auth.check_email.title": {
     "text": "Vérifiez votre courriel",

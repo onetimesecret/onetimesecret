@@ -767,12 +767,16 @@ const canRunCheck = computed(() => {
  * Save and check (unsaved) → Check and turn on (saved, off) → Check saved
  * configuration (saved, on; nothing to turn on).
  */
-const checkButtonLabel = computed(() => {
-  if (props.isSaving) return t('web.COMMON.saving');
-  if (props.isDiagnosing) return t('web.organizations.sso.diagnostics_running');
+const checkActionLabel = computed(() => {
   if (checkNeedsSave.value) return t('web.organizations.sso.diagnostics_save_and_check');
   if (!connectionOn.value) return t('web.organizations.sso.diagnostics_check_and_activate');
   return t('web.organizations.sso.diagnostics_button');
+});
+
+const checkButtonLabel = computed(() => {
+  if (props.isSaving) return t('web.COMMON.saving');
+  if (props.isDiagnosing) return t('web.organizations.sso.diagnostics_running');
+  return checkActionLabel.value;
 });
 
 const handleRunCheck = () => {
@@ -2233,7 +2237,9 @@ aria-hidden="true">*</span>
                     <p
                       class="mt-2 text-sm text-green-800 dark:text-green-200"
                       data-testid="sso-provider-check-next">
-                      {{ t('web.organizations.sso.provider_check_next') }}
+                      {{
+                        t('web.organizations.sso.provider_check_next', { action: checkActionLabel })
+                      }}
                     </p>
                     <details
                       v-if="advertisedTokenEndpointAuthMethods?.length"
@@ -2527,7 +2533,7 @@ aria-hidden="true">*</span>
             :data-action="checkNeedsSave ? 'save-and-check' : connectionOn ? 'check' : 'check-and-activate'"
             @click="handleRunCheck"
             :disabled="!canRunCheck"
-            class="inline-flex shrink-0 items-center gap-2 rounded-md bg-brand-600 px-4 py-2 font-brand text-sm font-semibold text-white shadow-sm hover:bg-brand-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-brand-500 dark:hover:bg-brand-400">
+            class="inline-flex max-w-full items-center justify-center gap-2 rounded-md bg-brand-600 px-4 py-2 font-brand text-sm font-semibold text-white shadow-sm hover:bg-brand-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-brand-500 dark:hover:bg-brand-400">
             <OIcon
               v-if="isDiagnosing || isSaving"
               collection="heroicons"

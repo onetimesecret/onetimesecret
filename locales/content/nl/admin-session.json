@@ -1,7 +1,7 @@
 {
   "web.admin.session.expired": {
-    "text": "Je beheerderssessie is verlopen. Log opnieuw in om door te gaan.",
-    "source_hash": "e970de7c"
+    "text": "Je beheerderssessie is verlopen. Voer je wachtwoord opnieuw in of log opnieuw in om door te gaan.",
+    "source_hash": "0ecd7cc2"
   },
   "web.admin.session.signIn": {
     "text": "Inloggen",

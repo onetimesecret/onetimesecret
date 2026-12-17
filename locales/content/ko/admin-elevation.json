@@ -28,8 +28,8 @@
     "source_hash": "6176eec2"
   },
   "web.admin.elevation.prompt.description": {
-    "text": "이 작업은 파괴적 작업입니다. 앞으로 {minutes}분 동안 파괴적 작업의 잠금을 해제하려면 비밀번호를 다시 입력하세요.",
-    "source_hash": "2e85bbdd"
+    "text": "앞으로 {minutes}분 동안 파괴적 작업의 잠금을 해제하려면 비밀번호를 다시 입력하세요.",
+    "source_hash": "f20a45eb"
   },
   "web.admin.elevation.prompt.confirm": {
     "text": "잠금 해제",

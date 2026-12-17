@@ -4,8 +4,8 @@
     "source_hash": "0bc449a3"
   },
   "web.admin.banner.description": {
-    "text": "פרסם הודעה בכל האתר המוצגת לכל מבקר, או נקה את ההודעה הנוכחית.",
-    "source_hash": "a0f720d7"
+    "text": "פרסם ונהל הודעות בכל האתר.",
+    "source_hash": "2d7ecd0d"
   },
   "web.admin.banner.loadError": {
     "text": "לא ניתן לטעון את הבאנר הנוכחי.",
