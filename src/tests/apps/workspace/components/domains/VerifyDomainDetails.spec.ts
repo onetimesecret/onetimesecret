@@ -267,7 +267,11 @@ describe('VerifyDomainDetails', () => {
   describe('verify outcome alert', () => {
     const outcomeAlert = '[data-testid="verify-outcome-alert"]';
 
-    const live = { verified: true, resolving: true, vhost: { status: 'ACTIVE_SSL', has_ssl: true } };
+    const live = {
+      verified: true,
+      resolving: true,
+      vhost: { status: 'ACTIVE_SSL', has_ssl: true },
+    };
     const dnsIncorrect = { verified: true, resolving: false, vhost: { status: 'DNS_INCORRECT' } };
     const verifyWith = async (
       details: Record<string, unknown> | undefined,
@@ -338,7 +342,9 @@ describe('VerifyDomainDetails', () => {
         { ...dnsIncorrect, vhost_fetch_failed_at: Math.floor(Date.now() / 1000) - 60 }
       );
 
-      expect(wrapper.find(outcomeAlert).text()).toBe('web.domains.verify_outcome.ownership_verified');
+      expect(wrapper.find(outcomeAlert).text()).toBe(
+        'web.domains.verify_outcome.ownership_verified'
+      );
     });
 
     it.each(['indeterminate', 'confirmation_expired'])(
@@ -493,6 +499,22 @@ describe('VerifyDomainDetails', () => {
       expect(wrapper.find(outcomeAlert).exists()).toBe(false);
     });
 
+    it('keeps "routing pending" when a later TXT confirmation arrives but routing is still wrong', async () => {
+      const wrapper = await routingPendingCheck();
+
+      await wrapper.setProps({
+        domain: createDomain({
+          verified: true,
+          resolving: false,
+          updated: laterCheck,
+          vhost: { last_monitored_unix: manualCheck, status: 'DNS_INCORRECT' },
+        }),
+        txtOwnershipConfirmedAt: laterCheck.getTime() / 1000,
+      } as never);
+
+      expect(wrapper.find(outcomeAlert).text()).toBe('web.domains.verify_outcome.routing_pending');
+    });
+
     it('keeps "routing pending" while later checks find the domain not resolving', async () => {
       const wrapper = await routingPendingCheck();
 
@@ -515,7 +537,9 @@ describe('VerifyDomainDetails', () => {
       const wrapper = mountComponent();
       await wrapper.find('[data-testid="verify-domain-details-button"]').trigger('click');
       await flushPromises();
-      expect(wrapper.find(outcomeAlert).text()).toBe('web.domains.verify_outcome.ownership_verified');
+      expect(wrapper.find(outcomeAlert).text()).toBe(
+        'web.domains.verify_outcome.ownership_verified'
+      );
 
       await wrapper.setProps({
         domain: createDomain({
