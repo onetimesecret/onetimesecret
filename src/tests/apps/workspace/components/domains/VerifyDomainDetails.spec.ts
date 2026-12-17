@@ -468,7 +468,7 @@ describe('VerifyDomainDetails', () => {
         record: createDomain({
           verified: true,
           resolving: false,
-          vhost: { last_monitored_unix: manualCheck },
+          vhost: { last_monitored_unix: manualCheck, status: 'DNS_INCORRECT' },
         }),
         details: { dns_outcome: 'validated', dns_indeterminate: false },
       });
@@ -500,11 +500,45 @@ describe('VerifyDomainDetails', () => {
         domain: createDomain({
           verified: true,
           resolving: false,
-          vhost: { last_monitored_unix: laterCheck },
+          vhost: { last_monitored_unix: laterCheck, status: 'DNS_INCORRECT' },
         }),
       } as never);
 
       expect(wrapper.find(outcomeAlert).text()).toBe('web.domains.verify_outcome.routing_pending');
+    });
+
+    it('clears "ownership verified" once a later check shows the domain live', async () => {
+      mockVerifyDomain.mockResolvedValueOnce({
+        record: createDomain({ verified: true, vhost: null }),
+        details: { dns_outcome: 'validated', dns_indeterminate: false },
+      });
+      const wrapper = mountComponent();
+      await wrapper.find('[data-testid="verify-domain-details-button"]').trigger('click');
+      await flushPromises();
+      expect(wrapper.find(outcomeAlert).text()).toBe('web.domains.verify_outcome.ownership_verified');
+
+      await wrapper.setProps({
+        domain: createDomain({
+          verified: true,
+          resolving: true,
+          vhost: { last_monitored_unix: laterCheck, has_ssl: true, status: 'ACTIVE_SSL' },
+        }),
+      } as never);
+
+      expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+    });
+
+    it('clears "routing pending" once a later check finds the domain unverified', async () => {
+      const wrapper = await routingPendingCheck();
+
+      await wrapper.setProps({
+        domain: createDomain({
+          verified: false,
+          vhost: { last_monitored_unix: laterCheck, status: 'DNS_INCORRECT' },
+        }),
+      } as never);
+
+      expect(wrapper.find(outcomeAlert).exists()).toBe(false);
     });
 
     it('keeps the alert while later checks still find the domain unverified', async () => {
