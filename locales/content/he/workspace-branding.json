@@ -228,8 +228,8 @@
     "source_hash": "5260dda5"
   },
   "web.branding.logo_modal_hint": {
-    "text": "PNG, JPG או SVG. מומלץ 128x128 פיקסלים, עד 1MB.",
-    "source_hash": "75d00802"
+    "text": "PNG או JPG. מומלץ 128x128 פיקסלים, עד 1MB.",
+    "source_hash": "0a8f287c"
   },
   "web.branding.logo_modal_save": {
     "text": "שמור לוגו",
@@ -440,8 +440,8 @@
     "source_hash": "03693698"
   },
   "web.branding.favicon_field_hint": {
-    "text": "ICO, PNG או SVG. העלאה מחליפה את הסמל שנשלף.",
-    "source_hash": "dfa0bfcb"
+    "text": "ICO או PNG. העלאה מחליפה את הסמל שנשלף.",
+    "source_hash": "08086ced"
   },
   "web.branding.favicon_preview_alt": {
     "text": "סמל אתר של הדומיין",
@@ -452,8 +452,8 @@
     "source_hash": "db7dca40"
   },
   "web.branding.favicon_modal_hint": {
-    "text": "ICO, PNG או SVG. עד 256KB. מחליף את הסמל שנשלף אוטומטית.",
-    "source_hash": "c9eafc83"
+    "text": "ICO או PNG. עד 256KB. מחליף את הסמל שנשלף אוטומטית.",
+    "source_hash": "1cfc01a3"
   },
   "web.branding.favicon_modal_save": {
     "text": "שמור סמל אתר",

@@ -429,8 +429,8 @@
     "source_hash": "10c12029"
   },
   "web.login.errors.domain_not_allowed": {
-    "text": "メールドメインはSSOサインアップに対して承認されていません。管理者にお問い合わせください。",
-    "source_hash": "87603782"
+    "text": "お使いのメールドメインは、このSSOサインインでは許可されていません。管理者にお問い合わせください。",
+    "source_hash": "952bcbc1"
   },
   "web.auth.check_email.title": {
     "text": "メールを確認してください",

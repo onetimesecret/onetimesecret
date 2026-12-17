@@ -4,8 +4,8 @@
     "source_hash": "8d59829c"
   },
   "web.admin.usage.description": {
-    "text": "Bir tarih aralığı için kullanım ölçümlerini dışa aktarın.",
-    "source_hash": "97bd3325"
+    "text": "Seçilen bir tarih aralığı için kullanım raporlarını dışa aktarın.",
+    "source_hash": "2fd4c67a"
   },
   "web.admin.usage.startDate": {
     "text": "Başlangıç Tarihi",

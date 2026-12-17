@@ -4,8 +4,8 @@
     "source_hash": "bfde7e68"
   },
   "web.admin.billing.description": {
-    "text": "구성된 요금제와 해당 이용 권한, 그리고 실시간 Stripe 동기화 카탈로그와의 편차를 읽기 전용으로 표시합니다.",
-    "source_hash": "05d5b332"
+    "text": "구독 요금제, 포함된 기능, 결제 설정을 검토합니다.",
+    "source_hash": "48c33c55"
   },
   "web.admin.billing.retry": {
     "text": "다시 시도",

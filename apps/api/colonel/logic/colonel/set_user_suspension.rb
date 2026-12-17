@@ -9,7 +9,9 @@ module ColonelAPI
   module Logic
     module Colonel
       # Base for the colonel suspend / unsuspend endpoints — the trust & safety
-      # "pause button" (reversible, destroys no data; contrast PurgeUser).
+      # "pause button" (destroys no customer data; contrast PurgeUser).
+      # Suspending revokes OAuth provider grants, which unsuspending does not
+      # restore.
       #
       # Thin adapter over Auth::Operations::Customers::SetSuspension (the single
       # implementation). The op performs the mutation, revokes the customer's
@@ -20,7 +22,7 @@ module ColonelAPI
       # Security invariant (epic #20): BOTH the router (role=colonel) AND this
       # logic (verify_one_of_roles!(colonel: true)) enforce the colonel role.
       class SetUserSuspensionBase < ColonelAPI::Logic::Base
-        attr_reader :user_id, :user, :reason, :change_result, :sessions_revoked
+        attr_reader :user_id, :user, :reason, :change_result, :sessions_revoked, :oauth_grants_revoked
 
         # @return [Boolean] target suspension state (subclass overrides)
         def suspended_target
@@ -68,21 +70,31 @@ module ColonelAPI
         end
 
         def process
-          result            = Auth::Operations::Customers::SetSuspension.new(
+          result                = Auth::Operations::Customers::SetSuspension.new(
             customer: user,
             suspended: suspended_target,
             actor: cust.extid, # acting colonel's PUBLIC id (never an objid)
             reason: reason,
           ).call
-          @change_result    = result.status
-          @sessions_revoked = result.sessions_revoked
+          @change_result        = result.status
+          @sessions_revoked     = result.sessions_revoked
+          @oauth_grants_revoked = result.oauth_grants_revoked
 
           success_data
         rescue Auth::Operations::Customers::SetSuspension::PrivilegedAccount => ex
           raise_form_error(ex.message, field: :user_id)
         end
 
+        # oauth_grants_revoked is present only when the install has OAuth
+        # grants to revoke: a count, or 'failed', the operator's cue to
+        # suspend again.
         def success_data
+          details                        = {
+            changed: change_result == :success,
+            sessions_revoked: sessions_revoked,
+            message: suspended_target ? 'User suspended' : 'User unsuspended',
+          }
+          details[:oauth_grants_revoked] = oauth_grants_revoked unless oauth_grants_revoked.nil?
           {
             record: {
               user_id: user.objid,
@@ -91,11 +103,7 @@ module ColonelAPI
               suspended: user.suspended?,
               updated: user.updated,
             },
-            details: {
-              changed: change_result == :success,
-              sessions_revoked: sessions_revoked,
-              message: suspended_target ? 'User suspended' : 'User unsuspended',
-            },
+            details: details,
           }
         end
       end

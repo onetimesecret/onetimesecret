@@ -1,7 +1,7 @@
 {
   "web.admin.session.expired": {
-    "text": "Twoja sesja administratora wygasła. Zaloguj się ponownie, aby kontynuować.",
-    "source_hash": "e970de7c"
+    "text": "Twoja sesja administratora wygasła. Wprowadź ponownie hasło lub zaloguj się ponownie, aby kontynuować.",
+    "source_hash": "0ecd7cc2"
   },
   "web.admin.session.signIn": {
     "text": "Zaloguj się",

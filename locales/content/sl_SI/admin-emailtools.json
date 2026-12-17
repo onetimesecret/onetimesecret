@@ -4,8 +4,8 @@
     "source_hash": "f9643d5a"
   },
   "web.admin.emailtools.description": {
-    "text": "Predoglejte si e-poštne predloge, pošljite preizkus dostave in spremljajte dostavljivost — diagnostika, ki je prej zahtevala SSH.",
-    "source_hash": "be85c9e9"
+    "text": "Predoglejte e-poštne predloge, preizkusite dostavo in preiščite težave z dostavo.",
+    "source_hash": "8c88d5ba"
   },
   "web.admin.emailtools.config.title": {
     "text": "Konfiguracija poštnega odjemalca",

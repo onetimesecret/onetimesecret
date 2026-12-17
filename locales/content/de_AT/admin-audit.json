@@ -1,11 +1,11 @@
 {
   "web.admin.audit.title": {
-    "text": "Audit-Log",
-    "source_hash": "47751f88"
+    "text": "Administrationsprotokoll",
+    "source_hash": "a7fdb090"
   },
   "web.admin.audit.description": {
-    "text": "Jede verändernde Administratoraktion, neueste zuerst — wer was mit wem gemacht hat und wie es ausging.",
-    "source_hash": "2326a1a0"
+    "text": "Prüfen Sie Administratoraktionen und ihre Ergebnisse.",
+    "source_hash": "79c569b3"
   },
   "web.admin.audit.categories.customer": {
     "text": "Kunden",

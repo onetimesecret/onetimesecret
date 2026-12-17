@@ -144,6 +144,26 @@ RSpec.describe Onetime::CustomDomain, 'certificate issuance', :datastore do
     end
   end
 
+  describe '#certificate_obtained_since_probe?' do
+    it 'reports success between an earlier probe and a newer probe' do
+      domain.vhost = { 'last_monitored_unix' => 1_700_000_000 }.to_json
+      expect(domain).not_to be_certificate_obtained_since_probe
+
+      domain.record_certificate_obtained!(at_ms: ms(1_700_000_005))
+      expect(domain).to be_certificate_obtained_since_probe
+
+      domain.vhost = { 'last_monitored_unix' => 1_700_000_010 }.to_json
+      expect(domain).not_to be_certificate_obtained_since_probe
+    end
+
+    it 'defers to a newer issuance failure' do
+      domain.record_certificate_obtained!(at_ms: ms(1_700_000_005))
+      domain.record_certificate_failure!(error: 'timeout', at_ms: ms(1_700_000_010))
+
+      expect(domain).not_to be_certificate_obtained_since_probe
+    end
+  end
+
   describe '#certificate_issuance_failure' do
     it 'is nil when nothing was recorded' do
       expect(domain.certificate_issuance_failure).to be_nil

@@ -1,11 +1,11 @@
 {
   "web.admin.audit.title": {
-    "text": "감사 로그",
-    "source_hash": "47751f88"
+    "text": "관리 로그",
+    "source_hash": "a7fdb090"
   },
   "web.admin.audit.description": {
-    "text": "데이터를 변경하는 모든 관리 작업을 최신순으로 표시합니다 — 누가 누구에게 무엇을 했고 어떻게 처리되었는지 보여줍니다.",
-    "source_hash": "2326a1a0"
+    "text": "관리 작업과 그 결과를 검토합니다.",
+    "source_hash": "79c569b3"
   },
   "web.admin.audit.categories.customer": {
     "text": "고객",

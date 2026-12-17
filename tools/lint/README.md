@@ -8,7 +8,7 @@ $ bin/lint --help
 $ bin/lint shell                        # shellcheck + actionlint, failing only above .github/lint-baseline/
 $ bin/lint shell --update               # re-record the baselines
 $ bin/lint shell --list                 # print the current findings, no verdict
-$ bin/lint install-shell-tools <dir>    # the pinned shellcheck and actionlint, Linux x86_64 only
+$ bin/lint install-shell-tools <dir>    # the pinned shellcheck and actionlint, Linux x86_64 or aarch64
 $ bin/lint version-pins                 # image tags and toolchain pins match .ruby-version and .node-version
 $ bin/lint ci-secrets                   # every secret a GitHub workflow reads is named in its header
 $ bin/lint adr [<path>...]              # every ADR-NNN#slug reference resolves

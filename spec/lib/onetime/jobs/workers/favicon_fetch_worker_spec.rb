@@ -173,7 +173,8 @@ RSpec.describe Onetime::Jobs::Workers::FaviconFetchWorker, type: :integration do
       it 'marks the message as processed (idempotency claim)' do
         worker.work_with_params(message, delivery_info, metadata)
 
-        expect(Familia.dbclient.exists?("job:processed:#{message_id}")).to be_truthy
+        expect(Familia.dbclient.get("job:processed:#{message_id}"))
+          .to eq(Onetime::Jobs::Workers::BaseWorker::CLAIM_DONE)
       end
 
       it 'passes force: true when the payload requests it (Phase 2 refresh)' do
@@ -232,6 +233,8 @@ RSpec.describe Onetime::Jobs::Workers::FaviconFetchWorker, type: :integration do
     end
 
     context 'idempotency' do
+      let(:claim_key) { Onetime::Jobs::QueueConfig.processing_claim_key(message_id) }
+
       it 'acks and does not reprocess a duplicate message' do
         # Pre-claim the message as another worker would have.
         Familia.dbclient.setex("job:processed:#{message_id}", 3600, '1')
@@ -240,6 +243,23 @@ RSpec.describe Onetime::Jobs::Workers::FaviconFetchWorker, type: :integration do
 
         expect(worker.acked?).to be true
         expect(Onetime::Operations::FetchDomainFavicon).not_to have_received(:new)
+      end
+
+      it 'fetches a broker redelivery whose earlier worker left a processing lease' do
+        Familia.dbclient.set(claim_key, Onetime::Jobs::Workers::BaseWorker::CLAIM_PROCESSING, ex: 600)
+
+        expect(worker.work_with_params(message, redelivered_info, metadata)).to eq(:ack)
+        expect(operation).to have_received(:call)
+        expect(Familia.dbclient.get(claim_key)).to eq(Onetime::Jobs::Workers::BaseWorker::CLAIM_DONE)
+      end
+
+      it 'rejects a redelivery past the takeover limit without fetching' do
+        at_limit = "#{Onetime::Jobs::Workers::BaseWorker::CLAIM_PROCESSING}:3"
+        Familia.dbclient.set(claim_key, at_limit, ex: 600)
+
+        expect(worker.work_with_params(message, redelivered_info, metadata)).to eq(:reject)
+        expect(operation).not_to have_received(:call)
+        expect(Familia.dbclient.get(claim_key)).to eq(at_limit)
       end
     end
 

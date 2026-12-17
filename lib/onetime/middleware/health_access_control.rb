@@ -5,6 +5,7 @@
 require 'otto/utils'
 require 'otto/env_keys'
 require_relative '../utils/client_ip'
+require_relative '../application/path_forms'
 
 module Onetime
   module Middleware
@@ -24,8 +25,8 @@ module Onetime
     # (PATH_INFO='/auth/health') where no route serves it: it passes this
     # middleware unmatched and 404s at the router, disclosing nothing.
     #
-    # Matching is on the NORMALIZED path (Otto::Utils.normalize_path), the
-    # same canonicalization the Otto router applies before dispatch — see
+    # Matching is on every form of the path (Application::PathForms), as the
+    # normalizers below this middleware and the Otto router turn it — see
     # health_endpoint?.
     #
     # Uses Otto::Privacy::IPPrivacy.private_or_localhost? which covers:
@@ -47,7 +48,7 @@ module Onetime
       def call(env)
         path = env['PATH_INFO']
 
-        return @app.call(env) unless health_endpoint?(path)
+        return @app.call(env) unless health_endpoint?(path, env)
 
         # Not Rack::Request#ip: on the otto 2.13 no-client-IP path
         # (delano/otto#292) REMOTE_ADDR is left raw, so #ip would judge the
@@ -76,7 +77,7 @@ module Onetime
       private
 
       # Whether the request was forwarded on behalf of a client this app
-      # cannot identify (OTS-AUTHZ-health-gate-proxy-allow-all).
+      # cannot identify.
       #
       # With trusted_proxy disabled (the shipped default) the client IP is
       # REMOTE_ADDR. Behind a reverse proxy on a private or loopback address
@@ -132,14 +133,23 @@ module Onetime
       # non-full modes the request reaches core unmatched and 404s at the
       # router), so a literal '/auth/health' branch would only gate a 404.
       #
-      # Normalize before matching, with the same canonicalization the Otto
-      # router applies before dispatch: the router serves `/health/` and
-      # percent-encoded spellings like `/health%2Fadvanced` as health routes,
-      # so gating the raw string would let those aliases through to the
-      # handler ungated.
-      def health_endpoint?(path)
-        normalized = Otto::Utils.normalize_path(path)
-        normalized == '/health' || normalized.start_with?('/health/')
+      # Matches every form of the path (Application::PathForms): the stack
+      # below this middleware and the Otto router serve `/health/`,
+      # percent-encoded spellings like `/health%2Fadvanced` and dot-segment
+      # spellings like `/x/../health/advanced` as health routes, so gating one
+      # spelling would let the others through to the handler ungated.
+      #
+      # @param env [Hash] the Rack env, for the per-request memo of the forms
+      #
+      # A path PathForms cannot judge is treated as a health path, so the
+      # failure restricts rather than opens. The mount guard refuses such a
+      # path before any application runs; this covers a mount-relative suffix.
+      def health_endpoint?(path, env = {})
+        Onetime::Application::PathForms.any?(env, path) do |form|
+          form == '/health' || form.start_with?('/health/')
+        end
+      rescue StandardError
+        true
       end
 
       def forbidden_response

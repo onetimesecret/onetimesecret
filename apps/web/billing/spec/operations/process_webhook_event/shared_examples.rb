@@ -31,30 +31,18 @@ module ProcessWebhookEventHelpers
   # federated path tests (cross-region price IDs are not in local catalog).
   # Override metadata to test missing plan_id scenarios explicitly.
   def build_stripe_subscription(id:, customer:, status:, metadata: {}, price_metadata: {}, current_period_end: nil)
-    period_end = current_period_end || (Time.now + 30 * 24 * 60 * 60).to_i
-    # Default plan_id in metadata for federation tests (cross-region price IDs
-    # are not in local catalog, so federation uses metadata lookup)
-    default_metadata = { 'plan_id' => 'identity_plus_v1' }
-    merged_metadata = default_metadata.merge(metadata)
-    Stripe::Subscription.construct_from({
-      id: id,
-      object: 'subscription',
-      customer: customer,
-      status: status,
-      metadata: merged_metadata,
-      current_period_end: period_end,
-      items: {
-        data: [{
-          price: {
-            id: 'price_test',
-            product: 'prod_test',
-            metadata: price_metadata,
-          },
-          # current_period_end on items (Stripe API 2025-11-17 structure)
-          current_period_end: period_end,
-        }],
-      },
-    })
+    item_overrides = {
+      'price_id' => 'price_test',
+      'price' => { 'product' => 'prod_test', 'metadata' => price_metadata },
+    }
+    item_overrides['current_period_end'] = current_period_end if current_period_end
+    StripeMockFactory.build_subscription(
+      'id' => id,
+      'customer' => customer,
+      'status' => status,
+      'metadata' => { 'plan_id' => 'identity_plus_v1' }.merge(metadata),
+      'items_data' => [StripeMockFactory.build_subscription_item_hash(item_overrides)],
+    )
   end
 
   # Build a Stripe::Checkout::Session for testing

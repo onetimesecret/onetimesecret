@@ -228,8 +228,8 @@
     "source_hash": "5260dda5"
   },
   "web.branding.logo_modal_hint": {
-    "text": "PNG, JPG lub SVG. Zalecane 128x128px, do 1MB.",
-    "source_hash": "75d00802"
+    "text": "PNG lub JPG. Zalecane 128x128px, do 1MB.",
+    "source_hash": "0a8f287c"
   },
   "web.branding.logo_modal_save": {
     "text": "Zapisz logo",
@@ -440,8 +440,8 @@
     "source_hash": "03693698"
   },
   "web.branding.favicon_field_hint": {
-    "text": "ICO, PNG lub SVG. Przesłanie zastępuje pobraną ikonę.",
-    "source_hash": "dfa0bfcb"
+    "text": "ICO lub PNG. Przesłanie zastępuje pobraną ikonę.",
+    "source_hash": "08086ced"
   },
   "web.branding.favicon_preview_alt": {
     "text": "Favicon domeny",
@@ -452,8 +452,8 @@
     "source_hash": "db7dca40"
   },
   "web.branding.favicon_modal_hint": {
-    "text": "ICO, PNG lub SVG. Do 256 KB. Zastępuje automatycznie pobraną ikonę.",
-    "source_hash": "c9eafc83"
+    "text": "ICO lub PNG. Do 256 KB. Zastępuje automatycznie pobraną ikonę.",
+    "source_hash": "1cfc01a3"
   },
   "web.branding.favicon_modal_save": {
     "text": "Zapisz favicon",

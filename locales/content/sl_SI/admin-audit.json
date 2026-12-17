@@ -1,11 +1,11 @@
 {
   "web.admin.audit.title": {
-    "text": "Revizijski dnevnik",
-    "source_hash": "47751f88"
+    "text": "Skrbniški dnevnik",
+    "source_hash": "a7fdb090"
   },
   "web.admin.audit.description": {
-    "text": "Vsako skrbniško dejanje, ki spreminja podatke, najnovejše najprej — kdo je komu kaj naredil in kako se je izteklo.",
-    "source_hash": "2326a1a0"
+    "text": "Preglejte skrbniška dejanja in njihove izide.",
+    "source_hash": "79c569b3"
   },
   "web.admin.audit.categories.customer": {
     "text": "Stranke",

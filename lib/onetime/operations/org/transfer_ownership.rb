@@ -61,7 +61,7 @@ module Onetime
       # MUST NOT audit.
       #
       # A FAILED transfer is audited symmetrically, and for the same reason it
-      # emits multiple events: `:invalid_role`/`:not_member` each record one
+      # emits multiple events: each refusal records one
       # `result: :failure`, and a raise out of apply! records one via
       # {Onetime::AuditedFailure}. `set_role!` raises a FRESH Onetime::Problem,
       # so SetRole's own refusal event and this op's failure event both land —
@@ -123,7 +123,7 @@ module Onetime
 
         # The complement: a privileged mutation was asked for and REFUSED. Each
         # records one `result: :failure` event.
-        REFUSAL_STATUSES = [:not_member, :invalid_role].freeze
+        REFUSAL_STATUSES = [:not_member, :invalid_role, :anonymous_owner].freeze
 
         # apply! mutates in three steps and rolls back BEFORE re-raising, so a
         # blown-up transfer can leave the org with two owners (doctor check 4 is
@@ -139,7 +139,7 @@ module Onetime
           detail: -> { { dry_run: @dry_run, to: @new_owner&.extid } }
 
         # @!attribute status [r] Symbol —
-        #   :planned (dry run) | :success | :no_change | :not_member | :invalid_role
+        #   :planned (dry run) | :success | :no_change | :not_member | :invalid_role | :anonymous_owner
         # @!attribute org_id [r] String — the org's PUBLIC extid.
         # @!attribute from_owner_id [r] String, nil — the outgoing owner's PUBLIC
         #   extid, or nil when `org.owner_id` resolved to no live customer
@@ -187,6 +187,7 @@ module Onetime
         #   best-effort rollback and BEFORE any audit event is written.
         def call
           return build(:invalid_role) unless DEMOTABLE_ROLES.include?(@demote_to)
+          return build(:anonymous_owner) if @new_owner.anonymous?
 
           target = Onetime::OrganizationMembership.find_by_org_customer(@org.objid, @new_owner.objid)
           return build(:not_member) unless target&.active?

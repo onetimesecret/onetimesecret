@@ -4,8 +4,8 @@
     "source_hash": "8d59829c"
   },
   "web.admin.usage.description": {
-    "text": "Használati metrikák exportálása egy dátumtartományra.",
-    "source_hash": "97bd3325"
+    "text": "Exportáljon használati jelentéseket a kiválasztott dátumtartományra.",
+    "source_hash": "2fd4c67a"
   },
   "web.admin.usage.startDate": {
     "text": "Kezdő dátum",
