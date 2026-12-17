@@ -1,7 +1,7 @@
 {
   "web.admin.session.expired": {
-    "text": "Tvoje administrátorská relace vypršela. Pro pokračování se znovu přihlas.",
-    "source_hash": "e970de7c"
+    "text": "Tvoje administrátorská relace vypršela. Pro pokračování znovu zadej heslo nebo se přihlas znovu.",
+    "source_hash": "0ecd7cc2"
   },
   "web.admin.session.signIn": {
     "text": "Přihlásit se",

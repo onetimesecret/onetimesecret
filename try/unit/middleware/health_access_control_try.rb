@@ -93,6 +93,23 @@ end
 @middleware.health_endpoint?('/%68ealth')
 #=> true
 
+## health_endpoint? - Matches /x/../health/advanced (PathTraversal resolves
+## the dot segment before the router sees it)
+@middleware.health_endpoint?('/x/../health/advanced')
+#=> true
+
+## health_endpoint? - Matches /he%00alth (UTF8Sanitizer drops the NUL)
+@middleware.health_endpoint?('/he%00alth')
+#=> true
+
+## health_endpoint? - A path PathForms cannot judge is restricted, not opened
+@middleware.health_endpoint?("/#{'a' * 5000}")
+#=> true
+
+## health_endpoint? - Does not match /x/../healthy
+@middleware.health_endpoint?('/x/../healthy')
+#=> false
+
 ## health_endpoint? - Does NOT match root path
 @middleware.health_endpoint?('/')
 #=> false
@@ -269,6 +286,13 @@ Otto::Privacy::IPPrivacy.private_or_localhost?('not_an_ip')
 @status
 #=> 403
 
+## call - Blocks the dot-segment alias /x/../health/advanced from a public IP
+@env = create_env('/', '8.8.8.8')
+@env['PATH_INFO'] = '/x/../health/advanced'
+@status, @headers, @body = @middleware.call(@env)
+@status
+#=> 403
+
 ## call - Blocks /health/ (trailing slash) from a public IP
 @env = create_env('/health/', '8.8.8.8')
 @status, @headers, @body = @middleware.call(@env)
@@ -397,10 +421,10 @@ Otto::Privacy::IPPrivacy.private_or_localhost?('not_an_ip')
 #=> 200
 
 ## call - Blocks any forwarded request behind a private proxy when proxy trust is off
-# OTS-AUTHZ-health-gate-proxy-allow-all: with trusted_proxy disabled the
-# resolved client is REMOTE_ADDR, the proxy's own private address, for every
-# request it forwards. The forwarding header shows the real client is someone
-# else, so the request is refused whatever that header claims.
+# With trusted_proxy disabled the resolved client is REMOTE_ADDR, the proxy's
+# own private address, for every request it forwards. The forwarding header
+# shows the real client is someone else, so the request is refused whatever
+# that header claims.
 @env = create_env('/health', '10.0.0.1')
 @env['HTTP_X_FORWARDED_FOR'] = '10.0.0.5'
 @env['otto.client_ip'] = '10.0.0.1'

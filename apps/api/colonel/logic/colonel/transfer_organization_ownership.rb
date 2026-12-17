@@ -126,6 +126,8 @@ module ColonelAPI
         # above, so seeing it means the pin broke, not that a preview happened.
         def handle_result_status
           case result.status
+          when :anonymous_owner
+            raise_form_error('Cannot transfer an organization to an anonymous customer', field: :new_owner)
           when :not_member
             raise_form_error(
               'Customer is not an active member of the organization. Add them as a member first.',

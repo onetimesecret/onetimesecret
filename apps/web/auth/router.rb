@@ -247,6 +247,27 @@ module Auth
       rodauth.two_factor_partially_authenticated?
     end
 
+    # Whether the Rodauth account of this session belongs to a suspended
+    # customer. Read for sessions the evaluator answered before its own
+    # suspension check (Auth::SessionRecheck.reason_for). The customer is
+    # resolved as Hooks::Account.resolve_customer resolves it: by external_id,
+    # or by email for an account with no external_id yet. An account without
+    # a row or a customer is left to Rodauth.
+    #
+    # Read from the accounts table directly, not through rodauth.account!:
+    # Rodauth allows one account retrieval per route, so loading it from the
+    # session here would make a login posted on this session fail with
+    # "account retrieved multiple times".
+    def session_account_suspended?
+      db = ::Auth::Database.connection
+      return false unless db
+
+      account = db[:accounts].where(id: session['account_id']).select(:external_id, :email).first
+      return false unless account
+
+      Auth::Config::Hooks::Account.resolve_customer(account)&.suspended? || false
+    end
+
     # How the gate's :revoked branch answers `path`: the logout is answered
     # here, a route Rodauth serves without a login continues as anonymous,
     # everything else is refused.
@@ -424,7 +445,12 @@ module Auth
       # overwritten by a fallback :active_session_unavailable, which would
       # preserve the cookie.
       customer_session_verdict = Onetime::Session::CustomerSessionEvaluator.evaluate(session, env: env)
-      auth_session_reason      = Auth::SessionRecheck.reason_for(customer_session_verdict, session, env)
+      auth_session_reason      = Auth::SessionRecheck.reason_for(
+        customer_session_verdict,
+        session,
+        env,
+        suspended: -> { session_account_suspended? },
+      )
 
       case auth_session_reason
       when :authenticated

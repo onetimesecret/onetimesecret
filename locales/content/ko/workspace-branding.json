@@ -228,8 +228,8 @@
     "source_hash": "5260dda5"
   },
   "web.branding.logo_modal_hint": {
-    "text": "PNG, JPG 또는 SVG. 권장 128x128px, 최대 1MB.",
-    "source_hash": "75d00802"
+    "text": "PNG 또는 JPG. 권장 128x128px, 최대 1MB.",
+    "source_hash": "0a8f287c"
   },
   "web.branding.logo_modal_save": {
     "text": "로고 저장",
@@ -440,8 +440,8 @@
     "source_hash": "03693698"
   },
   "web.branding.favicon_field_hint": {
-    "text": "ICO, PNG 또는 SVG. 업로드하면 가져온 아이콘이 대체됩니다.",
-    "source_hash": "dfa0bfcb"
+    "text": "ICO 또는 PNG. 업로드하면 가져온 아이콘이 대체됩니다.",
+    "source_hash": "08086ced"
   },
   "web.branding.favicon_preview_alt": {
     "text": "도메인 파비콘",
@@ -452,8 +452,8 @@
     "source_hash": "db7dca40"
   },
   "web.branding.favicon_modal_hint": {
-    "text": "ICO, PNG 또는 SVG. 최대 256KB. 자동으로 가져온 아이콘을 대체합니다.",
-    "source_hash": "c9eafc83"
+    "text": "ICO 또는 PNG. 최대 256KB. 자동으로 가져온 아이콘을 대체합니다.",
+    "source_hash": "1cfc01a3"
   },
   "web.branding.favicon_modal_save": {
     "text": "파비콘 저장",

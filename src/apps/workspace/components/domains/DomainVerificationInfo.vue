@@ -198,7 +198,7 @@
 
           <div class="flex flex-col">
             <span class="text-sm font-medium text-gray-500 dark:text-gray-400">{{
-              t('web.domains.ssl_renews')
+              t('web.domains.ssl_expires')
             }}</span>
             <span class="text-base text-gray-900 dark:text-white"><span v-if="domain?.vhost.ssl_active_until">{{
               domain?.vhost.ssl_active_until

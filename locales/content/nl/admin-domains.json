@@ -764,8 +764,8 @@
     "source_hash": "3a5ecca1"
   },
   "web.admin.domains.fields.verified": {
-    "text": "Geverifieerd",
-    "source_hash": "4f783840"
+    "text": "Eigendom geverifieerd",
+    "source_hash": "7ba47ed1"
   },
   "web.admin.domains.fields.resolving": {
     "text": "Verifiëren",
@@ -876,12 +876,12 @@
     "source_hash": "66dbebb2"
   },
   "web.admin.domains.override.description": {
-    "text": "Stel de vlaggen Geverifieerd en Verifiëren voor dit domein handmatig in. Wees voorzichtig.",
-    "source_hash": "bc3eb719"
+    "text": "Stel de vlaggen voor eigendomsverificatie en DNS-omzetting handmatig en onafhankelijk van elkaar in. Wees voorzichtig.",
+    "source_hash": "b34401c8"
   },
   "web.admin.domains.override.verified": {
-    "text": "Geverifieerd",
-    "source_hash": "4f783840"
+    "text": "Eigendom geverifieerd",
+    "source_hash": "7ba47ed1"
   },
   "web.admin.domains.override.resolving": {
     "text": "Verifiëren",

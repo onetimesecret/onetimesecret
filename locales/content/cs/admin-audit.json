@@ -1,11 +1,11 @@
 {
   "web.admin.audit.title": {
-    "text": "Protokol auditu",
-    "source_hash": "47751f88"
+    "text": "Protokol správy",
+    "source_hash": "a7fdb090"
   },
   "web.admin.audit.description": {
-    "text": "Každá měnící administrátorská akce, nejnovější první — kdo co komu udělal a jak to dopadlo.",
-    "source_hash": "2326a1a0"
+    "text": "Prohlédni si administrátorské akce a jejich výsledky.",
+    "source_hash": "79c569b3"
   },
   "web.admin.audit.categories.customer": {
     "text": "Zákazníci",

@@ -4,8 +4,8 @@
     "source_hash": "8d59829c"
   },
   "web.admin.usage.description": {
-    "text": "Exporta métricas de utilização para um intervalo de datas.",
-    "source_hash": "97bd3325"
+    "text": "Exporta relatórios de utilização para um intervalo de datas selecionado.",
+    "source_hash": "2fd4c67a"
   },
   "web.admin.usage.startDate": {
     "text": "Data de início",

@@ -28,8 +28,8 @@
     "source_hash": "6176eec2"
   },
   "web.admin.elevation.prompt.description": {
-    "text": "Bu işlem yıkıcı niteliktedir. Sonraki {minutes} dakika boyunca yıkıcı işlemlerin kilidini açmak için parolanızı yeniden girin.",
-    "source_hash": "2e85bbdd"
+    "text": "Sonraki {minutes} dakika boyunca yıkıcı işlemlerin kilidini açmak için parolanızı yeniden girin.",
+    "source_hash": "f20a45eb"
   },
   "web.admin.elevation.prompt.confirm": {
     "text": "Kilidi aç",

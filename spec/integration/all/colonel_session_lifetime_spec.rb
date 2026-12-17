@@ -103,6 +103,8 @@ RSpec.describe 'Admin-surface session lifetime (#4331)', type: :integration do
   def signed_in_as(user, authenticated_at: now)
     env 'rack.session', {
       'external_id' => user.extid,
+      # Full mode refuses a signed-in session without the Rodauth account id its login records.
+      'account_id' => 1,
       'authenticated' => true,
       # #4409: hand-seeded sessions need the surface marker the login hooks record.
       Onetime::Session::Surface::KEY => Onetime::Session::Surface::CANONICAL,

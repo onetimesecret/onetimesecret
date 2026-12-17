@@ -4,8 +4,8 @@
     "source_hash": "bfde7e68"
   },
   "web.admin.billing.description": {
-    "text": "Widok tylko do odczytu skonfigurowanych planów i ich uprawnień oraz wszelkich rozbieżności względem aktywnego katalogu zsynchronizowanego ze Stripe.",
-    "source_hash": "05d5b332"
+    "text": "Przeglądaj plany subskrypcji, uwzględnione funkcje i konfigurację płatności.",
+    "source_hash": "48c33c55"
   },
   "web.admin.billing.retry": {
     "text": "Spróbuj ponownie",

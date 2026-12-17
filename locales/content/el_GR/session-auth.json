@@ -429,8 +429,8 @@
     "source_hash": "10c12029"
   },
   "web.login.errors.domain_not_allowed": {
-    "text": "Ο τομέας email σας δεν έχει εξουσιοδότηση για εγγραφή μέσω SSO. Επικοινωνήστε με τον διαχειριστή σας.",
-    "source_hash": "87603782"
+    "text": "Ο τομέας email σας δεν έχει εξουσιοδότηση για αυτή τη σύνδεση μέσω SSO. Επικοινωνήστε με τον διαχειριστή σας.",
+    "source_hash": "952bcbc1"
   },
   "web.auth.check_email.title": {
     "text": "Ελέγξτε το email σας",

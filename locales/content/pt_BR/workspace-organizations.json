@@ -589,7 +589,7 @@
   },
   "web.organizations.sso.provider_type": {
     "text": "Tipo de Provedor",
-    "source_hash": "bdfbb1ec"
+    "source_hash": "8c0f6d3e"
   },
   "web.organizations.sso.provider_type_description": {
     "text": "Selecione o provedor de identidade da sua organização",
@@ -644,8 +644,8 @@
     "source_hash": "4d03ba8a"
   },
   "web.organizations.sso.issuer_hint": {
-    "text": "A URL de descoberta OIDC do seu provedor de identidade",
-    "source_hash": "6102d81b"
+    "text": "A URL do emissor (issuer) do seu provedor de identidade, por exemplo https://idp.example.com. Não informe a URL do documento de descoberta: /.well-known/openid-configuration é adicionado ao emissor.",
+    "source_hash": "af0ba289"
   },
   "web.organizations.sso.issuer_placeholder": {
     "text": "ex. https://login.exemplo.com",
@@ -656,8 +656,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Apenas usuários com endereços de e-mail desses domínios podem entrar. Deixe vazio para permitir todos os domínios.",
-    "source_hash": "1775e874"
+    "text": "Apenas usuários com endereços de e-mail desses domínios podem entrar. Deixe vazio para permitir qualquer domínio. Novas contas são criadas somente para endereços de domínios que sua organização comprovou possuir.",
+    "source_hash": "fcf7c6d9"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "ex. acme.com.br",
@@ -685,11 +685,11 @@
   },
   "web.organizations.sso.delete_config": {
     "text": "Excluir Configuração",
-    "source_hash": "9ac1ac7b"
+    "source_hash": "a9a30c7f"
   },
   "web.organizations.sso.delete_confirm": {
-    "text": "Tem certeza? Isso desativará o SSO para sua organização.",
-    "source_hash": "5b3f5b9d"
+    "text": "Tem certeza? Isso remove a configuração de SSO deste domínio.",
+    "source_hash": "ab6e2dcf"
   },
   "web.organizations.sso.load_error": {
     "text": "Falha ao carregar configuração de SSO",
@@ -716,24 +716,28 @@
     "source_hash": "4a960fe4"
   },
   "web.organizations.sso.test_connection": {
-    "text": "Testar Conexão",
-    "source_hash": "c02977b0"
+    "text": "Verificar Configurações do Provedor (opcional)",
+    "source_hash": "447b1969"
   },
   "web.organizations.sso.test_connection_hint": {
-    "text": "Verifica se o provedor de identidade está acessível (não valida credenciais)",
-    "source_hash": "22a23b68"
+    "text": "Usa os valores atualmente no formulário para verificar a descoberta do provedor. Não salva alterações, não verifica o segredo do cliente nem inicia sessão de nenhum usuário.",
+    "source_hash": "1a6f8c9a"
   },
   "web.organizations.sso.test_button": {
-    "text": "Testar Conexão",
-    "source_hash": "c02977b0"
+    "text": "Verificar Configurações do Provedor",
+    "source_hash": "f4474adf"
   },
   "web.organizations.sso.testing": {
-    "text": "Testando...",
-    "source_hash": "6c02a284"
+    "text": "Verificando...",
+    "source_hash": "2e5f79bb"
   },
   "web.organizations.sso.test_error": {
-    "text": "Falha ao testar conexão",
-    "source_hash": "c1d1f310"
+    "text": "Não foi possível verificar as configurações do provedor",
+    "source_hash": "3d7a4ea6"
+  },
+  "web.organizations.sso.provider_check_next": {
+    "text": "Esta verificação não testa o início de sessão. Em seguida, use “{action}” para verificar a configuração salva.",
+    "source_hash": "e1c02467"
   },
   "web.organizations.sso.auth_endpoint": {
     "text": "Endpoint de Autorização",
@@ -1032,8 +1036,8 @@
     "source_hash": "62fb14c2"
   },
   "web.organizations.audit.capped_notice": {
-    "text": "Apenas os {max} eventos mais recentes são mantidos; a atividade mais antiga foi removida.",
-    "source_hash": "da7901e2"
+    "text": "Apenas os {max} eventos de membros e os {guest_max} eventos de convidados mais recentes são mantidos; a atividade mais antiga foi removida.",
+    "source_hash": "43ecaff8"
   },
   "web.organizations.audit.collection_paused_notice": {
     "text": "A coleta de eventos está pausada; novas atividades de mensagens confidenciais não estão sendo registradas.",
@@ -1276,8 +1280,8 @@
     "source_hash": "ccaf6ca7"
   },
   "web.organizations.sso.test_connection_hint_saml": {
-    "text": "Verifica localmente a URL de SSO, o ID da entidade e o certificado; o provedor de identidade não é contatado",
-    "source_hash": "1dad3945"
+    "text": "Verifica localmente a URL, o ID da entidade e o certificado acima. Não entra em contato com o provedor de identidade nem conclui um início de sessão.",
+    "source_hash": "9d2e8cb0"
   },
   "web.organizations.sso.configured_issuer": {
     "text": "Emissor Configurado",
@@ -1316,12 +1320,12 @@
     "source_hash": "5c68357a"
   },
   "web.organizations.sso.diagnostics_hint": {
-    "text": "Verifica o que está armazenado para este domínio — no caso do Microsoft Entra ID, incluindo o segredo do cliente salvo — e relata cada camada separadamente. Não testa um início de sessão completo.",
-    "source_hash": "42505faa"
+    "text": "Verifica as configurações salvas e a descoberta do provedor. A verificação do segredo do cliente não está disponível para OIDC genérico. Não conclui o início de sessão de um usuário.",
+    "source_hash": "e7a4283d"
   },
   "web.organizations.sso.last_sign_in_none": {
-    "text": "Nenhum início de sessão por este domínio foi registrado ainda.",
-    "source_hash": "7f9d0f23"
+    "text": "Ainda não foi registrado nenhum início de sessão com SSO por este domínio.",
+    "source_hash": "cbf2fd10"
   },
   "web.organizations.sso.last_sign_in_succeeded": {
     "text": "O último início de sessão por este domínio foi concluído em {when}.",
@@ -1354,6 +1358,18 @@
   "web.organizations.sso.diagnostics_button": {
     "text": "Verificar configuração salva",
     "source_hash": "5c68357a"
+  },
+  "web.organizations.sso.diagnostics_save_and_check": {
+    "text": "Salvar e verificar",
+    "source_hash": "0a9315c0"
+  },
+  "web.organizations.sso.diagnostics_check_and_activate": {
+    "text": "Verificar e ativar",
+    "source_hash": "96ce6e12"
+  },
+  "web.organizations.sso.diagnostics_activation_hint": {
+    "text": "Se a verificação for aprovada, o SSO será ativado. Se falhar ou ficar incompleta, o SSO continuará desativado.",
+    "source_hash": "533dc500"
   },
   "web.organizations.sso.diagnostics_running": {
     "text": "Verificando...",

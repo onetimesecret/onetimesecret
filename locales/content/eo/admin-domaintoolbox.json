@@ -4,8 +4,8 @@
     "source_hash": "5a9333db"
   },
   "web.admin.domaintoolbox.description": {
-    "text": "Diagnozu kaj riparu propraj-domajnajn rilatojn: skanu orfojn, sondu DNS/SSL, riparu posedon, kaj transdonu inter organizoj.",
-    "source_hash": "778537aa"
+    "text": "Solvi problemojn pri domajna agordo kaj ripari posedoproblemojn.",
+    "source_hash": "70d61afb"
   },
   "web.admin.domaintoolbox.retry": {
     "text": "Reprovi",

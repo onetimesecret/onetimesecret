@@ -85,8 +85,7 @@ module Onetime
         end
         puts
 
-        # Vhost (Approximated) details
-        puts 'Vhost (Approximated):'
+        puts 'DNS and TLS status:'
         vhost_data = domain.parse_vhost
         if vhost_data.nil? || vhost_data.empty?
           puts '  (not set)'

@@ -112,7 +112,7 @@ export function useDomainsManager() {
       const result = await store.verifyDomain(extid);
       // A check that could not be completed, or found no record, does not
       // read as a success. See domainVerifyNotice.
-      const notice = domainVerifyNotice(result?.details);
+      const notice = domainVerifyNotice(result?.details, result?.record);
       notifications.show(t(notice.messageKey), notice.severity, 'top');
       // A completed check may have changed whether the domain is served
       // (either direction). The picker reads `served` from a snapshot that
