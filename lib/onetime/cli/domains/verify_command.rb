@@ -65,6 +65,10 @@ module Onetime
       # belongs here.
       BULK_ONLY_OPTIONS = [:rate_limit, :orphaned, :verified, :unverified, :org_id, :limit].freeze
 
+      # Stands in for a certificate failure record that could not be read,
+      # so the output does not say "none" when it does not know.
+      FAILURE_UNREADABLE = :unreadable
+
       # Which bulk-only options hold a value other than the declared default.
       #
       # Same technique -- and the same limitation -- as
@@ -272,27 +276,26 @@ module Onetime
         puts
 
         if result.success?
-          output_verification_results(result)
+          failure = certificate_failure(domain)
+          output_verification_results(result, failure)
           output_state_info(result)
           output_organization_info(domain) if dry_run
           output_feature_toggle_info(domain) if dry_run
-          output_diagnostic_commands(result, domain)
+          output_diagnostic_commands(result, domain, failure)
         else
           puts "ERROR: #{result.error}"
         end
         puts
       end
 
-      def output_verification_results(result)
-        failure = certificate_failure(result.domain)
-
+      def output_verification_results(result, failure)
         puts 'Verification Results:'
         puts "  DNS Validated:    #{format_dns(result)}"
         puts "  DNS Detail:       #{result.dns_message}" if result.dns_message
         puts "  SSL Ready:        #{format_ssl(result, failure)}"
-        if failure
-          puts "  SSL Detail:       #{failure_summary(failure)}"
-          puts "  CA Error:         #{failure[:error]}" unless failure[:error].to_s.empty?
+        puts "  SSL Detail:       #{failure_detail(failure)}" if failure
+        if failure.is_a?(Hash) && !failure[:error].to_s.empty?
+          puts "  CA Error:         #{failure[:error]}"
         end
         if result.tls_probe_skipped
           puts '  TLS Probe:        skipped (would start a new ACME order); --probe-tls runs it'
@@ -335,7 +338,7 @@ module Onetime
         puts
       end
 
-      def output_diagnostic_commands(result, domain)
+      def output_diagnostic_commands(result, domain, failure)
         puts 'Manual Verification Commands:'
         puts '-' * 70
 
@@ -372,10 +375,9 @@ module Onetime
         puts "   dig A #{domain.display_domain} +short"
         puts
 
-        failure = certificate_failure(domain)
-        status  = format_diagnostic_status(result.ssl_ready, false_label: 'PENDING')
-        status  = 'FAILED' if initial_issuance_failed?(result, failure)
-        status  = "#{status} (#{failure_summary(failure)})" if failure
+        status = format_diagnostic_status(result.ssl_ready, false_label: 'PENDING')
+        status = 'FAILED' if initial_issuance_failed?(result, failure)
+        status = "#{status} (#{failure_detail(failure)})" if failure
         puts '3. SSL Certificate:'
         puts "   Status: #{status}"
         puts
@@ -420,7 +422,8 @@ module Onetime
           puts '-' * 80
 
           result.results.each do |r|
-            status = r.success? ? r.current_state : 'ERROR'
+            status  = r.success? ? r.current_state : 'ERROR'
+            failure = bulk_certificate_failure(r)
             puts format(
               '%-40s %-12s %-12s %-10s',
               r.domain.display_domain[0..39],
@@ -429,7 +432,8 @@ module Onetime
               status,
             )
             puts "  Error: #{r.error}" unless r.success?
-            puts '  TLS probe skipped: certificate issuance failure is current' if r.tls_probe_skipped
+            puts "  SSL: #{failure_detail(failure) || 'issuance failed'}" if bulk_issuance_failed?(r, failure)
+            puts '  TLS probe skipped (would start a new ACME order); --probe-tls runs it' if r.tls_probe_skipped
           end
         end
         puts
@@ -467,11 +471,12 @@ module Onetime
       end
 
       def output_json_single(result, dry_run:)
-        domain = result.domain
-        output = result.to_h.merge(
+        domain  = result.domain
+        failure = certificate_failure(domain)
+        output  = result.to_h.merge(
           dry_run: dry_run,
           timestamp: Time.now.utc.iso8601,
-          certificate_issuance_failure: certificate_failure(domain),
+          **issuance_failure_json(result, failure),
         )
 
         if dry_run
@@ -491,9 +496,10 @@ module Onetime
         state_counts                                                  = Hash.new(0)
         result.results.each { |r| state_counts[r.current_state.to_s] += 1 }
 
-        issues = { orphaned: [], org_not_found: [], dns_failed: [], dns_indeterminate: [], dns_expired: [], ssl_failed: [] }
-        result.results.each do |r|
-          domain = r.domain
+        issues   = { orphaned: [], org_not_found: [], dns_failed: [], dns_indeterminate: [], dns_expired: [], ssl_failed: [] }
+        per_item = result.results.map do |r|
+          domain  = r.domain
+          failure = bulk_certificate_failure(r)
           issues[:orphaned] << domain.display_domain if domain.org_id.to_s.empty?
           if !domain.org_id.to_s.empty? && domain.primary_organization.nil?
             issues[:org_not_found] << domain.display_domain
@@ -501,10 +507,14 @@ module Onetime
           issues[:dns_failed] << domain.display_domain if r.dns_outcome == :failed
           issues[:dns_indeterminate] << domain.display_domain if r.dns_indeterminate
           issues[:dns_expired] << domain.display_domain if r.confirmation_expired
-          issues[:ssl_failed] << domain.display_domain if r.ssl_ready == false
+          if r.ssl_ready == false || bulk_issuance_failed?(r, failure)
+            issues[:ssl_failed] << domain.display_domain
+          end
+          r.to_h.merge(**issuance_failure_json(r, failure))
         end
 
         output = result.to_h.merge(
+          results: per_item,
           dry_run: dry_run,
           timestamp: Time.now.utc.iso8601,
           state_distribution: state_counts,
@@ -529,15 +539,55 @@ module Onetime
       end
 
       # The current certificate issuance failure with the CA's error text
-      # (operator view, as in the colonel console), or nil.
+      # (operator view, as in the colonel console), nil when there is none,
+      # or FAILURE_UNREADABLE when the read failed.
       def certificate_failure(domain)
-        domain.certificate_issuance_failure(detail: true)
+        domain.certificate_issuance_failure!(detail: true)
+      rescue StandardError => ex
+        OT.le "[cli-domains-verify] Could not read the certificate issuance failure for " \
+              "#{domain.display_domain}: #{ex.class}: #{ex.message}"
+        FAILURE_UNREADABLE
       end
 
-      # A failed renewal can leave a working certificate in place. Only an
-      # initial issuance failure explains a missing or inconclusive probe.
+      # Bulk reads the failure only where it can change the outcome: a
+      # verified certificate leaves nothing to explain.
+      def bulk_certificate_failure(result)
+        return nil unless result.success? && result.ssl_ready != true
+
+        certificate_failure(result.domain)
+      end
+
+      # Whether initial issuance failed, which every output reports the same
+      # way: the op skipped the probe for a current failure, or the record
+      # shows one and the probe found no certificate. A failed renewal can
+      # leave a working certificate in place, so only an initial issuance
+      # failure explains a missing or inconclusive probe.
       def initial_issuance_failed?(result, failure)
-        failure && !failure[:renewal] && result.ssl_ready != true
+        return true if result.tls_probe_skipped
+
+        failure.is_a?(Hash) && !failure[:renewal] && result.ssl_ready != true
+      end
+
+      def bulk_issuance_failed?(result, failure)
+        result.success? && initial_issuance_failed?(result, failure)
+      end
+
+      # JSON fields for the failure. ssl_ready stays the probe's own answer
+      # (null when it was skipped or inconclusive); ssl_issuance_failed is
+      # the verdict the human output shows as "no (issuance failed)".
+      def issuance_failure_json(result, failure)
+        {
+          ssl_issuance_failed: initial_issuance_failed?(result, failure),
+          certificate_issuance_failure: failure.is_a?(Hash) ? failure : nil,
+          certificate_issuance_failure_unreadable: failure == FAILURE_UNREADABLE,
+        }
+      end
+
+      def failure_detail(failure)
+        case failure
+        when Hash then failure_summary(failure)
+        when FAILURE_UNREADABLE then 'unavailable (could not read the issuance record)'
+        end
       end
 
       def format_ssl(result, failure)

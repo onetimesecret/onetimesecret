@@ -120,7 +120,16 @@ module Onetime
       # console shows it: the raw CA error and the issuers tried.
       def output_certificate_issuance(domain)
         puts 'Certificate Issuance:'
-        failure = domain.certificate_issuance_failure(detail: true)
+        begin
+          failure = domain.certificate_issuance_failure!(detail: true)
+        rescue StandardError => ex
+          OT.le "[cli-domains-info] Could not read the certificate issuance failure for " \
+                "#{domain.display_domain}: #{ex.class}: #{ex.message}"
+          puts "  Last Failure:         unavailable (could not read the issuance record: #{ex.class})"
+          puts
+          return
+        end
+
         if failure.nil?
           puts '  Last Failure:         none current'
         else

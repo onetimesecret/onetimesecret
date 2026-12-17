@@ -52,6 +52,7 @@ RSpec.describe 'Domains Command', type: :cli do
       save: true,
       primary_organization: organization,
       certificate_issuance_failure: nil,
+      certificate_issuance_failure!: nil,
       'updated=': nil,
       'org_id=': nil
     )
@@ -164,7 +165,7 @@ RSpec.describe 'Domains Command', type: :cli do
 
     it 'shows a current certificate issuance failure with the CA error' do
       allow(Onetime::CustomDomain).to receive(:load_by_display_domain).and_return(domain)
-      allow(domain).to receive(:certificate_issuance_failure).with(detail: true).and_return(
+      allow(domain).to receive(:certificate_issuance_failure!).with(detail: true).and_return(
         failed_at: 1_800_000_000, reason: 'caa', renewal: false, failures: 2,
         error: 'urn:ietf:params:acme:error:caa: CAA record forbids issuance',
         issuers: '[acme-v02.api.letsencrypt.org-directory]',
@@ -179,6 +180,19 @@ RSpec.describe 'Domains Command', type: :cli do
         'Issuers:              [acme-v02.api.letsencrypt.org-directory]',
         'CA Error:             urn:ietf:params:acme:error:caa: CAA record forbids issuance',
       )
+    end
+
+    it 'says the failure could not be read instead of "none current"' do
+      allow(Onetime::CustomDomain).to receive(:load_by_display_domain).and_return(domain)
+      allow(domain).to receive(:certificate_issuance_failure!).and_raise(Redis::CannotConnectError)
+      allow(OT).to receive(:le)
+
+      output = run_cli_command_quietly('domains', 'info', 'example.com')
+
+      expect(output[:stdout]).to include(
+        'Last Failure:         unavailable (could not read the issuance record: Redis::CannotConnectError)',
+      )
+      expect(output[:stdout]).not_to include('none current')
     end
 
     it 'handles non-existent domain' do
@@ -623,7 +637,7 @@ RSpec.describe 'Domains Command', type: :cli do
 
       before do
         allow(Onetime::CustomDomain).to receive(:load_by_display_domain).and_return(domain)
-        allow(domain).to receive(:certificate_issuance_failure).with(detail: true).and_return(failure)
+        allow(domain).to receive(:certificate_issuance_failure!).with(detail: true).and_return(failure)
       end
 
       it 'asks the op to leave the TLS probe out, and reports the failure' do
@@ -647,18 +661,41 @@ RSpec.describe 'Domains Command', type: :cli do
       it 'reports a skipped probe even if reading the failure details fails' do
         result = verify_result(ssl_ready: false)
         allow(result).to receive(:tls_probe_skipped).and_return(true)
-        allow(domain).to receive(:certificate_issuance_failure).with(detail: true).and_return(nil)
+        allow(domain).to receive(:certificate_issuance_failure!).and_raise(Redis::CannotConnectError)
+        allow(OT).to receive(:le)
         allow(Onetime::Operations::AdminVerifyDomain).to receive(:new)
           .and_return(instance_double(Onetime::Operations::AdminVerifyDomain, call: result))
 
         output = run_cli_command_quietly('domains', 'verify', 'example.com')
 
-        expect(output[:stdout]).to include('TLS Probe:        skipped')
+        expect(output[:stdout]).to include(
+          'SSL Ready:        no (issuance failed)',
+          'SSL Detail:       unavailable (could not read the issuance record)',
+          'TLS Probe:        skipped',
+          'Status: FAILED (unavailable',
+        )
+      end
+
+      it 'says in JSON that the failure could not be read' do
+        result = verify_result(ssl_ready: false)
+        allow(result).to receive(:tls_probe_skipped).and_return(true)
+        allow(domain).to receive(:certificate_issuance_failure!).and_raise(Redis::CannotConnectError)
+        allow(OT).to receive(:le)
+        allow(Onetime::Operations::AdminVerifyDomain).to receive(:new)
+          .and_return(instance_double(Onetime::Operations::AdminVerifyDomain, call: result))
+
+        payload = JSON.parse(run_cli_command_quietly('domains', 'verify', 'example.com', '--json')[:stdout])
+
+        expect(payload).to include(
+          'ssl_issuance_failed' => true,
+          'certificate_issuance_failure' => nil,
+          'certificate_issuance_failure_unreadable' => true,
+        )
       end
 
       { nil => %w[unknown UNKNOWN], false => %w[no PENDING], true => %w[yes PASS] }.each do |ready, (label, status)|
         it "keeps the TLS probe result #{label} after a failed renewal" do
-          allow(domain).to receive(:certificate_issuance_failure).with(detail: true).and_return(failure.merge(renewal: true))
+          allow(domain).to receive(:certificate_issuance_failure!).with(detail: true).and_return(failure.merge(renewal: true))
           allow(Onetime::Operations::AdminVerifyDomain).to receive(:new)
             .and_return(instance_double(Onetime::Operations::AdminVerifyDomain, call: verify_result(ssl_ready: ready)))
 
@@ -669,6 +706,17 @@ RSpec.describe 'Domains Command', type: :cli do
             'SSL Detail:       renewal failed: caa',
             "3. SSL Certificate:\n   Status: #{status}",
           )
+        end
+
+        it "keeps ssl_ready #{ready.inspect} in JSON after a failed renewal" do
+          allow(domain).to receive(:certificate_issuance_failure!).with(detail: true).and_return(failure.merge(renewal: true))
+          allow(Onetime::Operations::AdminVerifyDomain).to receive(:new)
+            .and_return(instance_double(Onetime::Operations::AdminVerifyDomain, call: verify_result(ssl_ready: ready)))
+
+          payload = JSON.parse(run_cli_command_quietly('domains', 'verify', 'example.com', '--json')[:stdout])
+
+          expect(payload).to include('ssl_ready' => ready, 'ssl_issuance_failed' => false)
+          expect(payload['certificate_issuance_failure']).to include('renewal' => true)
         end
       end
 
@@ -681,6 +729,63 @@ RSpec.describe 'Domains Command', type: :cli do
 
         expect(output[:stdout]).to include('SSL Ready:        no (issuance failed)')
         expect(output[:stdout]).not_to include('TLS Probe:')
+      end
+
+      # The human output and JSON give one verdict for an inconclusive probe.
+      it 'reports the same verdict in JSON with --probe-tls' do
+        allow(Onetime::Operations::AdminVerifyDomain).to receive(:new)
+          .and_return(double('AdminVerify', call: verify_result(ssl_ready: nil)))
+
+        payload = JSON.parse(run_cli_command_quietly('domains', 'verify', 'example.com', '--probe-tls', '--json')[:stdout])
+
+        expect(payload).to include('ssl_ready' => nil, 'ssl_issuance_failed' => true)
+      end
+
+      context 'in bulk mode' do
+        def bulk_of(result)
+          Onetime::Operations::VerifyDomain::BulkResult.new(
+            total: 1, verified_count: 1, failed_count: 0, skipped_count: 0,
+            results: [result], duration_seconds: 0.1
+          )
+        end
+
+        before do
+          allow(Onetime::CustomDomain).to receive(:load_multi).and_return([domain])
+        end
+
+        it 'gives the reason for a skipped probe' do
+          result = verify_result(ssl_ready: false)
+          allow(result).to receive(:tls_probe_skipped).and_return(true)
+          allow(Onetime::Operations::VerifyDomain).to receive(:new).and_return(double('Verify', call: bulk_of(result)))
+
+          output = run_cli_command_quietly('domains', 'verify', '--all')
+
+          expect(output[:stdout]).to include(
+            '  SSL: issuance failed: caa, 2 attempts',
+            '  TLS probe skipped (would start a new ACME order); --probe-tls runs it',
+          )
+        end
+
+        it 'counts an inconclusive probe with a current failure as ssl_failed in JSON' do
+          allow(Onetime::Operations::VerifyDomain).to receive(:new)
+            .and_return(double('Verify', call: bulk_of(verify_result(ssl_ready: nil))))
+
+          payload = JSON.parse(run_cli_command_quietly('domains', 'verify', '--all', '--probe-tls', '--json')[:stdout])
+
+          expect(payload['issue_details']['ssl_failed']).to eq(['example.com'])
+          expect(payload['results'].first).to include('ssl_issuance_failed' => true)
+        end
+
+        it 'does not read failures for a domain whose certificate verified' do
+          expect(domain).not_to receive(:certificate_issuance_failure!)
+          allow(Onetime::Operations::VerifyDomain).to receive(:new)
+            .and_return(double('Verify', call: bulk_of(verify_result(ssl_ready: true))))
+
+          payload = JSON.parse(run_cli_command_quietly('domains', 'verify', '--all', '--json')[:stdout])
+
+          expect(payload['issue_details']['ssl_failed']).to eq([])
+          expect(payload['results'].first).to include('ssl_issuance_failed' => false)
+        end
       end
 
       it 'includes the failure in JSON' do
