@@ -960,8 +960,8 @@
     "source_hash": "2f396c3e"
   },
   "web.domains.incoming.remove_all_confirmation": {
-    "text": "Biztosan eltávolít minden címzettet? A külső felhasználók többé nem küldhetnek titkokat erre a doménre.",
-    "source_hash": "06f9e551"
+    "text": "Törli a domén Bejövő titkok beállításait és címzettjeit? A feladók elveszítik a hozzáférést az űrlaphoz.",
+    "source_hash": "7718ff75"
   },
   "web.domains.incoming.max_recipients_reached": {
     "text": "Elérte a címzettek maximális számát",
@@ -976,8 +976,8 @@
     "source_hash": "f497862e"
   },
   "web.domains.incoming.delete_all_recipients": {
-    "text": "Az összes címzett törlése",
-    "source_hash": "207d0dbe"
+    "text": "Bejövő titkok konfigurációjának törlése",
+    "source_hash": "1b1d67de"
   },
   "web.domains.signin.title": {
     "text": "Bejelentkezési konfiguráció",
@@ -1584,12 +1584,12 @@
     "source_hash": "88833e0f"
   },
   "web.domains.sso.connection_disabled_badge": {
-    "text": "Kapcsolat letiltva",
-    "source_hash": "99d6092c"
+    "text": "Még nincs bekapcsolva",
+    "source_hash": "43b96022"
   },
   "web.domains.sso.connection_disabled_hint": {
-    "text": "Az SSO-hitelesítő adatok mentve vannak, de a kapcsolat ki van kapcsolva. Engedélyezze a Hitelesítő adatok szerkesztése alatt.",
-    "source_hash": "90180d6c"
+    "text": "Az SSO-hitelesítő adatok mentve vannak, de a kapcsolat még nincs bekapcsolva. Kattintson a „Beállítás befejezése” gombra, és futtassa le az ellenőrzést; az SSO akkor kapcsol be, ha az ellenőrzés sikeres.",
+    "source_hash": "a080309e"
   },
   "web.domains.sso.status_active_badge": {
     "text": "Aktív",
@@ -1694,5 +1694,9 @@
   "web.domains.sso.diagnostics_rate_limited_retry": {
     "text": "Ezt a konfigurációt az utóbbi időben túl sokszor ellenőrizték. Próbálja újra körülbelül {minutes} perc múlva.",
     "source_hash": "fdbdeaf6"
+  },
+  "web.domains.sso.finish_setup_button": {
+    "text": "Beállítás befejezése",
+    "source_hash": "bc01ae77"
   }
 }

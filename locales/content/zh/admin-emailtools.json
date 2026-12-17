@@ -4,8 +4,8 @@
     "source_hash": "f9643d5a"
   },
   "web.admin.emailtools.description": {
-    "text": "预览邮件模板、发送投递测试，并监控送达能力——这些诊断功能以前需要 SSH 才能使用。",
-    "source_hash": "be85c9e9"
+    "text": "预览邮件模板、测试投递，并排查投递问题。",
+    "source_hash": "8c88d5ba"
   },
   "web.admin.emailtools.config.title": {
     "text": "邮件发送配置",

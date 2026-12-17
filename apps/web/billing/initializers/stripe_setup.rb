@@ -75,7 +75,14 @@ module Billing
             config_enabled: Onetime.billing_config.enabled?,
           }
 
-        if stripe_key && !stripe_key.to_s.strip.empty?
+        if Onetime::BillingConfig.placeholder?(stripe_key)
+          Onetime.billing_logger.warn(
+            'Billing is enabled without a Stripe API key. ' \
+            'Stripe checkout is unavailable and plan entitlements still apply. ' \
+            'Organizations need the custom_domains entitlement to manage custom domains. ' \
+            'Configure STRIPE_API_KEY for Stripe billing or set BILLING_ENABLED=false for standalone mode.',
+          )
+        else
           Stripe.api_key     = stripe_key
           Stripe.api_version = stripe_api_version if stripe_api_version
           Onetime.billing_logger.info 'Stripe API configured',
@@ -83,8 +90,6 @@ module Billing
               api_version: stripe_api_version || 'default',
               key_prefix: stripe_key[0..7],
             }
-        else
-          Onetime.billing_logger.warn 'Stripe API key not configured - billing features disabled'
         end
       end
     end

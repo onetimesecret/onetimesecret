@@ -55,7 +55,7 @@ module Onetime
         puts '  3. org.members entries have backing customer objects (MEDIUM)'
         puts '  4. token_lookup entries are pending memberships (MEDIUM)'
         puts '  5. pending_invitations count matches actual (WARNING)'
-        puts '  6. domain_scope_id points to existing domain (WARNING)'
+        puts '  6. domain_scope_id points to existing domain (WARNING; --repair removes the membership)'
       end
     end
 

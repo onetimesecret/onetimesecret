@@ -2,6 +2,7 @@
 
 require 'spec_helper'
 require 'onetime/operations/domains/teardown'
+require 'onetime/operations/domains/transfer'
 require 'onetime/operations/provision_sender_domain'
 
 RSpec.describe Onetime::Operations::Domains::Teardown do
@@ -10,7 +11,7 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
     let(:domain) do
       instance_double(Onetime::CustomDomain,
         identifier: 'domain123', display_domain: 'example.com',
-        mailer_config: mailer_config, destroy!: true)
+        mailer_config: mailer_config, still_stored_for_org?: true, destroy!: true)
     end
     let(:strategy) { double('Strategy', delete_vhost: { message: 'deleted' }) }
     let(:sender_result) do
@@ -21,10 +22,15 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
       double('Familia::Lock', acquire: 'lock-token', release: true,
         dbkey: 'sender-identity-lock', dbclient: double('Redis', eval: 1))
     end
+    let(:name_lock) do
+      double('Familia::Lock', acquire: 'name-token', release: true,
+        dbkey: 'domain-vhost-lock', dbclient: double('Redis', eval: 1))
+    end
 
     before do
       allow(Onetime::CustomDomain::MailerConfig).to receive(:sender_identity_lock)
         .with('domain123').and_return(lock)
+      allow(Onetime::CustomDomain).to receive(:vhost_lock).with('example.com').and_return(name_lock)
       allow(Onetime::DomainValidation::Strategy).to receive(:for_config).and_return(strategy)
       allow(Onetime::Operations::DeleteSenderDomain).to receive(:new).and_return(sender_op)
     end
@@ -33,10 +39,13 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
       calls = []
       allow(lock).to receive(:acquire) { calls << :acquire; 'lock-token' }
       allow(lock.dbclient).to receive(:eval) { calls << :check; 1 }
+      allow(name_lock).to receive(:acquire) { calls << :name_acquire; 'name-token' }
+      allow(name_lock.dbclient).to receive(:eval) { calls << :name_check; 1 }
       allow(strategy).to receive(:delete_vhost) { calls << :vhost; { message: 'deleted' } }
       allow(sender_op).to receive(:call) { calls << :sender; sender_result }
       allow(domain).to receive(:destroy!) { calls << :destroy }
       allow(lock).to receive(:release) { calls << :release }
+      allow(name_lock).to receive(:release) { calls << :name_release }
 
       result = described_class.new(domain: domain).call
 
@@ -45,7 +54,9 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
       expect(strategy).to have_received(:delete_vhost).with(domain)
       expect(lock).to have_received(:acquire).with(ttl: 60)
       expect(lock).to have_received(:release).with('lock-token')
-      expect(calls).to eq([:acquire, :check, :vhost, :check, :sender, :check, :destroy, :check, :release])
+      expect(calls).to eq([:acquire, :check, :name_acquire, :name_check,
+                           :vhost, :check, :name_check, :sender, :check, :name_check,
+                           :destroy, :name_check, :name_release, :check, :release])
     end
 
     it 'leaves the provider vhost in place with keep_vhost and still tears down the rest' do
@@ -124,6 +135,17 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
       expect(lock).not_to have_received(:release)
     end
 
+    it 'refuses teardown while verification has the name lock' do
+      allow(name_lock).to receive(:acquire).and_return(false)
+
+      expect { described_class.new(domain: domain).call }.to raise_error(described_class::Busy)
+
+      expect(strategy).not_to have_received(:delete_vhost)
+      expect(sender_op).not_to have_received(:call)
+      expect(domain).not_to have_received(:destroy!)
+      expect(lock).to have_received(:release).with('lock-token')
+    end
+
     it 'stops before vhost teardown if the first ownership check fails' do
       allow(lock.dbclient).to receive(:eval).and_return(0)
 
@@ -199,6 +221,7 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
     it 'returns the final lease loss only after destroy has returned' do
       error = Onetime::Operations::SenderIdentityLease::Lost.new('lock lost after destroy')
       lease = instance_double(Onetime::Operations::SenderIdentityLease, acquire: true, check!: nil)
+      allow(Onetime::Operations::SenderIdentityLease).to receive(:new).and_call_original
       allow(Onetime::Operations::SenderIdentityLease).to receive(:new).with(lock).and_return(lease)
       allow(lease).to receive(:protect) do |&block|
         block.call(lease)
@@ -215,6 +238,7 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
     it 'does not capture unexpected errors after destroy has returned' do
       error = IOError.new('unexpected finalization error')
       lease = instance_double(Onetime::Operations::SenderIdentityLease, acquire: true, check!: nil)
+      allow(Onetime::Operations::SenderIdentityLease).to receive(:new).and_call_original
       allow(Onetime::Operations::SenderIdentityLease).to receive(:new).with(lock).and_return(lease)
       allow(lease).to receive(:protect) do |&block|
         block.call(lease)
@@ -241,6 +265,61 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
 
     def unique_fqdn(prefix)
       "#{prefix}-#{SecureRandom.hex(4)}.example.com"
+    end
+
+    it 'refuses a stale teardown after the domain moves to another organization' do
+      source = Onetime::Organization.new(display_name: 'Teardown source').tap(&:save)
+      target = Onetime::Organization.new(display_name: 'Teardown target').tap(&:save)
+      domain = create_domain(unique_fqdn('moved-before-remove'), source.objid)
+      stale  = Onetime::CustomDomain.find_by_identifier(domain.identifier)
+      vhost  = spy('vhost strategy')
+      allow(Onetime::DomainValidation::Strategy).to receive(:for_config).and_return(vhost)
+
+      Onetime::Operations::Domains::Transfer.new(
+        domain: domain, to_org: target, actor: 'spec', dry_run: false,
+      ).call
+
+      expect { described_class.new(domain: stale).call }.to raise_error(Onetime::RecordNotFound)
+      expect(vhost).not_to have_received(:delete_vhost)
+      expect(Onetime::CustomDomain.find_by_identifier(domain.identifier).org_id).to eq(target.objid)
+    ensure
+      Onetime::CustomDomain.find_by_identifier(domain.identifier)&.destroy! if domain
+      source&.destroy! if source&.exists?
+      target&.destroy! if target&.exists?
+    end
+
+    it 'does not transfer a domain while teardown deletes its provider state' do
+      source = Onetime::Organization.new(display_name: 'Teardown source').tap(&:save)
+      target = Onetime::Organization.new(display_name: 'Teardown target').tap(&:save)
+      domain = create_domain(unique_fqdn('moved-during-remove'), source.objid)
+      vhost  = double('vhost strategy')
+      transferred = false
+      allow(vhost).to receive(:delete_vhost) do
+        begin
+          result = Onetime::Operations::Domains::Transfer.new(
+            domain: Onetime::CustomDomain.find_by_identifier(domain.identifier),
+            to_org: target, actor: 'spec', dry_run: false,
+          ).call
+          transferred = result.status == :transferred
+        rescue Onetime::Problem
+          # A competing transfer is refused while teardown has the name lock.
+        end
+        { deleted: true }
+      end
+      allow(Onetime::DomainValidation::Strategy).to receive(:for_config).and_return(vhost)
+      sender_result = Onetime::Operations::DeleteSenderDomain::Result.new(
+        success: true, message: 'skipped', error: nil, outcome: :skipped,
+      )
+      allow(Onetime::Operations::DeleteSenderDomain).to receive(:new)
+        .and_return(double('sender cleanup', call: sender_result))
+
+      expect(described_class.new(domain: domain).call.removal_committed).to be(true)
+      expect(transferred).to be(false)
+      expect(target.domains.members).not_to include(domain.identifier)
+    ensure
+      Onetime::CustomDomain.find_by_identifier(domain.identifier)&.destroy! if domain
+      source&.destroy! if source&.exists?
+      target&.destroy! if target&.exists?
     end
 
     context 'with the sender identity lock' do

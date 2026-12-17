@@ -4,8 +4,8 @@
     "source_hash": "5a9333db"
   },
   "web.admin.domaintoolbox.description": {
-    "text": "تشخيص وإصلاح علاقات النطاقات المخصّصة: فحص النطاقات المعزولة، واختبار DNS/SSL، وإصلاح الملكية، والنقل بين المؤسسات.",
-    "source_hash": "778537aa"
+    "text": "استكشف مشكلات إعداد النطاق وأصلحها، وحلّ مشكلات الملكية.",
+    "source_hash": "70d61afb"
   },
   "web.admin.domaintoolbox.retry": {
     "text": "إعادة المحاولة",

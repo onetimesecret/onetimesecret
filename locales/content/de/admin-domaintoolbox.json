@@ -4,8 +4,8 @@
     "source_hash": "5a9333db"
   },
   "web.admin.domaintoolbox.description": {
-    "text": "Diagnostiziere und repariere Beziehungen benutzerdefinierter Domains: scanne verwaiste Einträge, prüfe DNS/SSL, repariere den Besitz und übertrage zwischen Organisationen.",
-    "source_hash": "778537aa"
+    "text": "Behebe Probleme bei der Domain-Einrichtung und kläre Besitzprobleme.",
+    "source_hash": "70d61afb"
   },
   "web.admin.domaintoolbox.retry": {
     "text": "Erneut versuchen",

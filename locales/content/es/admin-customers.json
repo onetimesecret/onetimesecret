@@ -4,8 +4,8 @@
     "source_hash": "aabe76f1"
   },
   "web.admin.customers.description": {
-    "text": "Encuentra a un cliente y resuelve problemas de soporte sin SSH.",
-    "source_hash": "00961ea3"
+    "text": "Encuentra cuentas de clientes y gestiona su acceso.",
+    "source_hash": "8610d198"
   },
   "web.admin.customers.actions.plan.label": {
     "text": "Plan",
@@ -84,8 +84,8 @@
     "source_hash": "cbfa275b"
   },
   "web.admin.customers.actions.suspend.confirmDescription": {
-    "text": "Impide que {email} inicie sesión y revoca sus sesiones activas. No se elimina ningún dato — esto es reversible.",
-    "source_hash": "e5d046bc"
+    "text": "Impide que {email} inicie sesión, revoca sus sesiones activas y revoca el acceso OAuth que concedió a otras aplicaciones. No se elimina ningún dato. Al reactivar la cuenta se restaura el inicio de sesión, pero no ese acceso OAuth: esas aplicaciones tendrán que volver a solicitar el consentimiento.",
+    "source_hash": "a5fe1148"
   },
   "web.admin.customers.actions.suspend.success": {
     "text": "Cuenta suspendida.",
@@ -838,5 +838,13 @@
   "web.admin.customers.list.orphanedAccounts.status.unknown": {
     "text": "Desconocida",
     "source_hash": "b764cdc0"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailed": {
+    "text": "Cuenta suspendida. No se revocaron las concesiones OAuth.",
+    "source_hash": "79c69421"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
+    "text": "No se pudieron revocar las concesiones OAuth que esta cuenta otorgó a otras aplicaciones, por lo que esas aplicaciones todavía pueden usarlas. Para volver a intentarlo, ejecuta {command} en el entorno del servidor con los mismos valores para AUTHENTICATION_MODE y AUTH_DATABASE_URL (por ejemplo, mediante docker compose exec app).",
+    "source_hash": "5f87eebb"
   }
 }

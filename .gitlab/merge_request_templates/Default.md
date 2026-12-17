@@ -11,4 +11,7 @@
 
 ## Test Plan
 
-<!-- How was this tested? -->
+<!-- Tested SHA, focused checks and affected lanes, results and gaps.
+For boot, upgrade or deployment changes, include the QA Garden case,
+both revisions and image digests, UTC time, results and first failure.
+For an early full run, give the reason and pipeline link. -->

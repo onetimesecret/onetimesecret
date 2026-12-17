@@ -80,7 +80,7 @@ require_relative '../customers/shared'
 
 module Onetime
   module CLI
-    # rubocop:disable Metrics/ClassLength
+    # rubocop:disable-next Metrics/ClassLength
     class DomainsDoctorCommand < Command
       desc 'Check custom domain data integrity'
 
@@ -273,10 +273,10 @@ module Onetime
       end
 
       def tally_strategy(domain, report)
-        features                               = Onetime::DomainValidation::Features
-        effective                              = features.effective_strategy_name_for(domain)
-        strategies                             = (report[:strategies] ||= new_strategy_report)
-        strategies[:counts][effective]         += 1
+        features                        = Onetime::DomainValidation::Features
+        effective                       = features.effective_strategy_name_for(domain)
+        strategies                      = (report[:strategies] ||= new_strategy_report)
+        strategies[:counts][effective] += 1
         return if features.override_strategy_name(domain).nil?
 
         strategies[:overrides] << { domain_fqdn: domain.display_domain, strategy: effective }
@@ -286,8 +286,9 @@ module Onetime
       def check_validation_strategy_value(domain, issues)
         return unless domain.respond_to?(:validation_strategy)
 
-        stored = domain.validation_strategy.to_s
+        stored   = domain.validation_strategy.to_s
         return if stored.strip.empty?
+
         features = Onetime::DomainValidation::Features
         return unless features.override_strategy_name(domain).nil?
 
@@ -357,6 +358,7 @@ module Onetime
 
         check_display_domain_index_integrity(issues, report, repair: repair)
         check_owners_index_integrity(issues, report, repair: repair, scope_org: scope_org)
+        check_ascii_index_legacy_keys(issues)
         check_ascii_index_integrity(issues)
 
         if scope_org
@@ -370,7 +372,7 @@ module Onetime
 
         report[:issues] << {
           type: :indexes,
-          issues: issues.sort_by { |i| SEVERITY_ORDER[i[:severity]] },
+          issues: issues.sort_by { |i| [SEVERITY_ORDER[i[:severity]], i[:check] == :ascii_index_legacy_key_present ? 0 : 1] },
         }
       end
 
@@ -432,6 +434,33 @@ module Onetime
         report[:repaired] << {
           action: :display_domain_index_cleaned,
           count: released,
+        }
+      end
+
+      # CHECK #12: Read the same source keys as the rename migration, including its backup.
+      def check_ascii_index_legacy_keys(issues)
+        index   = Onetime::CustomDomain.ascii_display_domain_index
+        old_key = index.dbkey.sub('ascii_display_domain_index', 'canonical_display_domain_index')
+        raise "unexpected index key #{index.dbkey.inspect}" if old_key == index.dbkey
+
+        present = [old_key, "#{old_key}:before-backfill"].select { |key| index.dbclient.exists?(key) }
+        return if present.empty?
+
+        issues << {
+          check: :ascii_index_legacy_key_present,
+          severity: :high,
+          message: "Legacy ASCII index key(s) present: #{present.join(', ')}",
+          repairable: false,
+          repair_action: 'Stop the application and run bin/ots migrate ' \
+                         'migrations/2026-10-15/20261015_01_rename_ascii_display_domain_index.rb --run ' \
+                         "(see #{ASCII_INDEX_RUNBOOK})",
+        }
+      rescue StandardError => ex
+        issues << {
+          check: :ascii_index_legacy_check_unavailable,
+          severity: :warning,
+          message: "Legacy ASCII index check unavailable: #{ex.class}: #{ex.message}",
+          repairable: false,
         }
       end
 
@@ -1080,7 +1109,7 @@ module Onetime
         puts
       end
 
-      # rubocop:disable Metrics/PerceivedComplexity
+      # rubocop:disable-next Metrics/PerceivedComplexity
       def output_text(report, repair:)
         puts 'Domain Health Check'
         puts '=' * 40
@@ -1162,7 +1191,6 @@ module Onetime
           puts 'All issues require manual intervention.'
         end
       end
-      # rubocop:enable Metrics/PerceivedComplexity
 
       def severity_tag(severity)
         case severity
@@ -1204,7 +1232,6 @@ module Onetime
         end
       end
     end
-    # rubocop:enable Metrics/ClassLength
 
     register 'domains doctor', DomainsDoctorCommand
   end

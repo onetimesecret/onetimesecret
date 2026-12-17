@@ -27,9 +27,10 @@ module Core
       include Controllers::Base
 
       def create_account
-        unless signup_enabled?
-          raise OT::Redirect.new('/')
-        end
+        # Simple mode only (Base#refuse_in_full_auth_mode!).
+        refuse_in_full_auth_mode!
+
+        return closed_auth_gate_response('Sign-up is unavailable on this site.') unless signup_enabled?
 
         enforce_password_restrict_to!
 
@@ -54,12 +55,14 @@ module Core
       end
 
       def request_reset_email
+        refuse_in_full_auth_mode!
         enforce_password_restrict_to!
 
         request_password_reset_email
       end
 
       def reset_password
+        refuse_in_full_auth_mode!
         enforce_password_restrict_to!
 
         reset_password_with_token

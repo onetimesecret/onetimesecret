@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require 'climate_control'
 require 'support/helpers/migration_test_helpers'
 
 # Test PostgreSQL migrations with real database
@@ -231,20 +232,11 @@ RSpec.describe 'Auth::Migrator PostgreSQL Integration', :postgres_database do
 
   describe 'dual URL handling' do
     context 'when AUTH_DATABASE_URL_MIGRATIONS is not set' do
-      around do |example|
-        # Temporarily unset migrations URL for this test
-        original = ENV['AUTH_DATABASE_URL_MIGRATIONS']
-        ENV.delete('AUTH_DATABASE_URL_MIGRATIONS')
-        example.run
-      ensure
-        ENV['AUTH_DATABASE_URL_MIGRATIONS'] = original if original
-      end
-
       it 'uses the same connection for migrations' do
-        # Default case - when migrations URL not set, use standard URL
-        expect(ENV['AUTH_DATABASE_URL_MIGRATIONS']).to be_nil
-
-        Sequel::Migrator.run(migration_db, migrations_dir)
+        ClimateControl.modify(AUTH_DATABASE_URL_MIGRATIONS: nil) do
+          expect(ENV['AUTH_DATABASE_URL_MIGRATIONS']).to be_nil
+          Sequel::Migrator.run(migration_db, migrations_dir)
+        end
         expect(get_schema_version(db: test_db)).to eq(EXPECTED_SCHEMA_VERSION)
       end
     end
@@ -254,7 +246,6 @@ RSpec.describe 'Auth::Migrator PostgreSQL Integration', :postgres_database do
         superuser_db = connect_as_superuser
         skip 'PostgreSQL superuser connection not available' unless superuser_db
 
-        original_migration_url = nil
         restricted_db = nil
 
         begin
@@ -287,10 +278,9 @@ RSpec.describe 'Auth::Migrator PostgreSQL Integration', :postgres_database do
             restricted_db.run("CREATE TABLE test_table (id INT)")
           end.to raise_error(Sequel::DatabaseError, /permission denied/)
 
-          original_migration_url = ENV['AUTH_DATABASE_URL_MIGRATIONS']
-          ENV['AUTH_DATABASE_URL_MIGRATIONS'] = ENV['AUTH_DATABASE_URL']
-
-          Sequel::Migrator.run(migration_db, migrations_dir)
+          ClimateControl.modify(AUTH_DATABASE_URL_MIGRATIONS: ENV['AUTH_DATABASE_URL']) do
+            Sequel::Migrator.run(migration_db, migrations_dir)
+          end
 
           # Grant DML on the freshly-created tables (simulates production
           # post-migration grant step for the restricted app user)
@@ -317,7 +307,6 @@ RSpec.describe 'Auth::Migrator PostgreSQL Integration', :postgres_database do
           expect(verify_core_tables_exist(db: test_db)).to be true
         ensure
           restricted_db&.disconnect
-          ENV['AUTH_DATABASE_URL_MIGRATIONS'] = original_migration_url
 
           begin
             setup_db.tables.each do |table|

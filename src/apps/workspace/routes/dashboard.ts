@@ -3,6 +3,7 @@
 import WorkspaceLayout from '@/apps/workspace/layouts/WorkspaceLayout.vue';
 import DashboardMain from '@/apps/workspace/dashboard/DashboardMain.vue';
 import DashboardRecent from '@/apps/workspace/dashboard/DashboardRecent.vue';
+import { loadDomainAdd } from '@/apps/workspace/domains/loadDomainAdd';
 import { useOrganizationStore } from '@/shared/stores/organizationStore';
 import { isDomainOwnershipChecked } from '@/utils/features';
 import type { RouteRecordRaw } from 'vue-router';
@@ -60,7 +61,7 @@ const routes: Array<RouteRecordRaw> = [
   {
     path: '/org/:orgid/domains/add',
     name: 'DomainAdd',
-    component: () => import('@/apps/workspace/domains/DomainAdd.vue'),
+    component: loadDomainAdd,
     meta: {
       title: 'web.TITLES.domain_add',
       requiresAuth: true,

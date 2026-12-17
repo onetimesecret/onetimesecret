@@ -960,8 +960,8 @@
     "source_hash": "2f396c3e"
   },
   "web.domains.incoming.remove_all_confirmation": {
-    "text": "Er du sikker på, at du vil fjerne alle modtagere? Eksterne brugere vil ikke længere kunne sende beskeder til dette domæne.",
-    "source_hash": "06f9e551"
+    "text": "Slet indstillingerne for indgående beskeder og modtagerne for dette domæne? Afsendere mister adgangen til formularen.",
+    "source_hash": "7718ff75"
   },
   "web.domains.incoming.max_recipients_reached": {
     "text": "Det maksimale antal modtagere er nået",
@@ -976,8 +976,8 @@
     "source_hash": "f497862e"
   },
   "web.domains.incoming.delete_all_recipients": {
-    "text": "Slet alle modtagere",
-    "source_hash": "207d0dbe"
+    "text": "Slet konfigurationen af indgående beskeder",
+    "source_hash": "1b1d67de"
   },
   "web.domains.signin.title": {
     "text": "Loginkonfiguration",
@@ -1584,12 +1584,12 @@
     "source_hash": "88833e0f"
   },
   "web.domains.sso.connection_disabled_badge": {
-    "text": "Forbindelse deaktiveret",
-    "source_hash": "99d6092c"
+    "text": "Ikke slået til endnu",
+    "source_hash": "43b96022"
   },
   "web.domains.sso.connection_disabled_hint": {
-    "text": "SSO-legitimationsoplysningerne er gemt, men forbindelsen er slået fra. Aktivér den under Rediger legitimationsoplysninger.",
-    "source_hash": "90180d6c"
+    "text": "SSO-legitimationsoplysningerne er gemt, men forbindelsen er ikke slået til endnu. Åbn “Afslut opsætning”, og kør kontrollen. SSO slås til, når den er bestået.",
+    "source_hash": "a080309e"
   },
   "web.domains.sso.status_active_badge": {
     "text": "Aktiv",
@@ -1694,5 +1694,9 @@
   "web.domains.sso.diagnostics_rate_limited_retry": {
     "text": "Denne konfiguration er blevet kontrolleret for mange gange for nylig. Prøv igen om cirka {minutes} minutter.",
     "source_hash": "fdbdeaf6"
+  },
+  "web.domains.sso.finish_setup_button": {
+    "text": "Afslut opsætning",
+    "source_hash": "bc01ae77"
   }
 }

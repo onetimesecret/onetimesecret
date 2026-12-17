@@ -1,11 +1,11 @@
 {
   "web.admin.audit.title": {
-    "text": "Nhật ký kiểm tra",
-    "source_hash": "47751f88"
+    "text": "Nhật ký quản trị",
+    "source_hash": "a7fdb090"
   },
   "web.admin.audit.description": {
-    "text": "Mọi hành động quản trị làm thay đổi dữ liệu, mới nhất trước — ai đã làm gì với ai, và kết quả ra sao.",
-    "source_hash": "2326a1a0"
+    "text": "Xem lại các hành động quản trị và kết quả của chúng.",
+    "source_hash": "79c569b3"
   },
   "web.admin.audit.categories.customer": {
     "text": "Khách hàng",

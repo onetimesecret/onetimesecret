@@ -4,8 +4,8 @@
     "source_hash": "6725e7bb"
   },
   "web.admin.system.description": {
-    "text": "Status do banco de dados, da fila e da infraestrutura.",
-    "source_hash": "0115f495"
+    "text": "Monitore a integridade dos serviços e o status da infraestrutura.",
+    "source_hash": "db1f84d9"
   },
   "web.admin.system.retry": {
     "text": "Tentar novamente",

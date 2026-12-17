@@ -4,8 +4,8 @@
     "source_hash": "bfde7e68"
   },
   "web.admin.billing.description": {
-    "text": "以只读方式查看已配置的方案及其权益，以及与实时 Stripe 同步目录之间的任何偏差。",
-    "source_hash": "05d5b332"
+    "text": "查看订阅方案、包含的功能和计费配置。",
+    "source_hash": "48c33c55"
   },
   "web.admin.billing.retry": {
     "text": "重试",

@@ -429,8 +429,8 @@
     "source_hash": "10c12029"
   },
   "web.login.errors.domain_not_allowed": {
-    "text": "E-posta alan adınız SSO ile kayıt için yetkili değil. Lütfen yöneticinizle iletişime geçin.",
-    "source_hash": "87603782"
+    "text": "E-posta alan adınız bu SSO ile oturum açmak için yetkili değil. Lütfen yöneticinizle iletişime geçin.",
+    "source_hash": "952bcbc1"
   },
   "web.auth.check_email.title": {
     "text": "E-postanızı kontrol edin",

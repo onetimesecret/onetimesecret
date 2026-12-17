@@ -226,6 +226,19 @@ const formatDate = (date: Date): string => new Intl.DateTimeFormat(undefined, {
           </div>
         </div>
 
+        <p
+          v-if="record.status === 'failed' && record.error === 'timeout'"
+          class="mt-2 text-sm text-rose-700 dark:text-rose-300"
+          data-testid="dns-record-error">
+          {{ t('web.domains.email.dns_error_timeout') }}
+        </p>
+        <p
+          v-else-if="record.status === 'failed' && record.error === 'ambiguous_record_set'"
+          class="mt-2 text-sm text-rose-700 dark:text-rose-300"
+          data-testid="dns-record-error">
+          {{ t('web.domains.email.dns_error_ambiguous') }}
+        </p>
+
         <!-- Name field -->
         <div class="mt-3">
           <div class="flex items-start justify-between gap-2">

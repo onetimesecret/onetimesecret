@@ -4,8 +4,8 @@
     "source_hash": "5a9333db"
   },
   "web.admin.domaintoolbox.description": {
-    "text": "Diagnostisera och reparera relationer för anpassade domäner: sök efter föräldralösa poster, sondera DNS/SSL, reparera ägarskap och överför mellan organisationer.",
-    "source_hash": "778537aa"
+    "text": "Felsök domänkonfigurationen och lös ägarskapsproblem.",
+    "source_hash": "70d61afb"
   },
   "web.admin.domaintoolbox.retry": {
     "text": "Försök igen",

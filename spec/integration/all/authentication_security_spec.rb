@@ -133,7 +133,11 @@ RSpec.describe 'Authentication Security Attack Vectors', type: :integration do
   describe 'password reset security vulnerabilities' do
     let(:secret) { double('Secret', custid: 'security@example.com', identifier: 'secret123', anonymous?: false, load_owner: customer, destroy!: nil, received!: nil) }
 
+    # These examples cover the simple-mode logic's own checks, so they pin
+    # simple mode: this file runs in every lane, and in full mode the logic
+    # refuses before any of these checks (the last example here).
     before do
+      allow(Onetime.auth_config).to receive(:full_enabled?).and_return(false)
       allow(Onetime::Secret).to receive(:find_by_identifier).and_return(secret)
       allow(customer).to receive(:valid_reset_secret!).and_return(true)
       allow(customer).to receive(:update_passphrase)
@@ -175,6 +179,14 @@ RSpec.describe 'Authentication Security Attack Vectors', type: :integration do
       reset_logic = AccountAPI::Logic::Authentication::ResetPassword.new(strategy_result, params)
 
       expect { reset_logic.process }.to raise_error(OT::FormError, /Account not verified/)
+    end
+
+    it 'refuses a valid reset request in full mode' do
+      allow(Onetime.auth_config).to receive(:full_enabled?).and_return(true)
+      params = { key: 'valid_secret', password: 'correct_horse_battery_staple', 'password-confirm': 'correct_horse_battery_staple' }
+      reset_logic = AccountAPI::Logic::Authentication::ResetPassword.new(strategy_result, params)
+
+      expect { reset_logic.raise_concerns }.to raise_error(Onetime::RecordNotFound)
     end
   end
 
