@@ -113,7 +113,7 @@ module Auth::Config::Features
                 reason: reason,
                 invite_token_prefix: invite_token[0..7].gsub(/[^a-zA-Z0-9\-_]/, '?'),
               )
-              super()
+              super() if Onetime::Security::VerificationEmailWindow.claim?(email_to)
             end
           end
         end

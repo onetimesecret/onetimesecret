@@ -124,6 +124,9 @@ strategy_result = MockStrategyResult.new(session: sess, user: nil)
 logic = AccountAPI::Logic::Account::CreateAccount.new strategy_result, @valid_params.call, 'en'
 logic.raise_concerns
 logic.process
+# process already sent this address its one verification email for the
+# window; clear the window so the call below reaches the Mailer.
+Onetime::Security::VerificationEmailWindow.reset!(logic.cust.email)
 original_deliver = Onetime::Mail::Mailer.method(:deliver)
 Onetime::Mail::Mailer.define_singleton_method(:deliver) do |*_args, **_kwargs|
   :delivered

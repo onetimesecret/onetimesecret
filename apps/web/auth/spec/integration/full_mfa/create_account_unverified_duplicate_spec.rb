@@ -104,6 +104,7 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
     expect(verification_key_row(account[:id])).not_to be_nil
 
     auth_db[:account_verification_keys].where(id: account[:id]).update(email_last_sent: Time.now - 3600)
+    Onetime::Security::VerificationEmailWindow.reset!(email)
     mailed.clear
     account
   end
