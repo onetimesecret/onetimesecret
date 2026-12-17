@@ -154,4 +154,26 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
       "expected one resend to #{email}, got: #{mailed.inspect}"
     expect(verification_key_row(account[:id])[:key]).to eq(key[:key])
   end
+
+  # Lettermint complaint case (Dec 2026): one verification email per address
+  # per window, whatever Rodauth's per-account resend window says.
+  it 'sends at most one verification email per address per window' do
+    email   = signup_email('window')
+    account = unverified_account(email)
+
+    clear_cookies
+    csrf_json_post('/auth/verify-account-resend', login: email)
+    expect(last_response.status).to eq(200)
+    expect(mailed.size).to eq(1), "expected the first resend to mail, got: #{mailed.inspect}"
+
+    # Out of Rodauth's own resend window again: only the address window
+    # is left to hold this one back.
+    auth_db[:account_verification_keys].where(id: account[:id]).update(email_last_sent: Time.now - 3600)
+    mailed.clear
+
+    clear_cookies
+    csrf_json_post('/auth/verify-account-resend', login: email)
+    expect(last_response.status).to eq(200)
+    expect(mailed).to be_empty, "expected no second email in the window, got: #{mailed.inspect}"
+  end
 end
