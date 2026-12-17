@@ -265,19 +265,52 @@ describe('VerifyDomainDetails', () => {
   describe('verify outcome alert', () => {
     const outcomeAlert = '[data-testid="verify-outcome-alert"]';
 
-    const verifyWith = async (details: Record<string, unknown> | undefined) => {
-      mockVerifyDomain.mockResolvedValueOnce({ record: { extid: 'dm-test-extid' }, details });
+    const live = { verified: true, resolving: true, vhost: { has_ssl: true } };
+    const verifyWith = async (
+      details: Record<string, unknown> | undefined,
+      record: Record<string, unknown> = {}
+    ) => {
+      mockVerifyDomain.mockResolvedValueOnce({
+        record: { extid: 'dm-test-extid', ...record },
+        details,
+      });
       const wrapper = mountComponent();
       await wrapper.find('[data-testid="verify-domain-details-button"]').trigger('click');
       await flushPromises();
       return wrapper;
     };
 
-    it('validated: the success text, and no outcome alert', async () => {
-      const wrapper = await verifyWith({ dns_outcome: 'validated', dns_indeterminate: false });
+    it('validated on a live domain: the success text, and no outcome alert', async () => {
+      const wrapper = await verifyWith({ dns_outcome: 'validated', dns_indeterminate: false }, live);
 
-      expect(wrapper.text()).toContain('web.domains.verify_outcome.ownership_verified');
+      expect(wrapper.text()).toContain('web.domains.verify_outcome.active');
       expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+    });
+
+    // Ownership passed, the domain does not point at us yet: an info alert that
+    // says so, not a green success beside the "DNS incorrect" badge.
+    it('validated while routing is pending: an info alert, no success text', async () => {
+      const wrapper = await verifyWith(
+        { dns_outcome: 'validated', dns_indeterminate: false },
+        { verified: true, resolving: false }
+      );
+      const alert = wrapper.find(outcomeAlert);
+
+      expect(alert.text()).toBe('web.domains.verify_outcome.routing_pending');
+      expect(alert.attributes('data-severity')).toBe('info');
+      expect(alert.classes()).toContain('bg-sky-50');
+      expect(wrapper.text()).not.toContain('web.domains.verify_outcome.active');
+    });
+
+    it('validated, resolving, certificate not confirmed: ownership verified as info', async () => {
+      const wrapper = await verifyWith(
+        { dns_outcome: 'validated', dns_indeterminate: false },
+        { verified: true, resolving: true, vhost: { has_ssl: false } }
+      );
+      const alert = wrapper.find(outcomeAlert);
+
+      expect(alert.text()).toBe('web.domains.verify_outcome.ownership_verified');
+      expect(alert.attributes('data-severity')).toBe('info');
     });
 
     it.each(['indeterminate', 'confirmation_expired'])(

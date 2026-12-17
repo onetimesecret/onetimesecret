@@ -407,16 +407,32 @@ describe('useDomainsManager', () => {
       return { result, show: mockDependencies.notificationsStore.show };
     };
 
-    it('validated: success toast, and the response is returned to the caller', async () => {
+    it('validated, routing pending: info toast that says so, and the response is returned to the caller', async () => {
       const details = { dns_outcome: 'validated', dns_indeterminate: false };
       const { result, show } = await toastFor(details);
 
       expect(show).toHaveBeenCalledWith(
-        'web.domains.verify_outcome.ownership_verified',
-        'success',
+        'web.domains.verify_outcome.routing_pending',
+        'info',
         'top'
       );
       expect(result).toEqual({ record: {}, details });
+    });
+
+    it('validated on a live domain: success toast', async () => {
+      const details = { dns_outcome: 'validated', dns_indeterminate: false };
+      mockDependencies.domainsStore.verifyDomain.mockResolvedValueOnce({
+        record: { verified: true, resolving: true, vhost: { has_ssl: true } },
+        details,
+      });
+      const { verifyDomain } = mountComposable(() => useDomainsManager());
+      await verifyDomain('dm-test-extid');
+
+      expect(mockDependencies.notificationsStore.show).toHaveBeenCalledWith(
+        'web.domains.verify_outcome.active',
+        'success',
+        'top'
+      );
     });
 
     it.each(['indeterminate', 'confirmation_expired'])(

@@ -2,7 +2,7 @@
 
 import { customDomainDetailsSchema as domainsApiDetailsSchema } from '@/schemas/api/domains/responses/domains';
 import { customDomainDetailsSchema } from '@/schemas/api/v3/responses/domains';
-import { domainVerifyNotice } from '@/shared/utils/domainVerifyNotice';
+import { domainVerifyNotice, noticeOutdatedBy } from '@/shared/utils/domainVerifyNotice';
 import { describe, expect, it } from 'vitest';
 
 const COMPLETED = {
@@ -15,28 +15,50 @@ const RECORD_NOT_FOUND = {
   severity: 'info',
 };
 
+const ACTIVE = { messageKey: 'web.domains.verify_outcome.active', severity: 'success' };
+const OWNERSHIP_VERIFIED = {
+  messageKey: 'web.domains.verify_outcome.ownership_verified',
+  severity: 'info',
+};
+const ROUTING_PENDING = {
+  messageKey: 'web.domains.verify_outcome.routing_pending',
+  severity: 'info',
+};
+
 describe('domainVerifyNotice', () => {
+  // Green only for a live domain. Ownership alone is info, so the notice does
+  // not contradict a "DNS incorrect" badge or an inactive certificate.
   it.each([
-    [true, true, true, 'active'],
-    [true, true, false, 'ownership_verified'],
-    [true, false, true, 'ownership_verified'],
-    [false, true, true, 'ownership_verified'],
-  ])('reports verified=%s, resolving=%s and TLS=%s as %s', (verified, resolving, has_ssl, outcome) => {
+    [true, true, true, ACTIVE],
+    [true, true, false, OWNERSHIP_VERIFIED],
+    [true, false, true, ROUTING_PENDING],
+    [true, false, false, ROUTING_PENDING],
+    [false, true, true, OWNERSHIP_VERIFIED],
+    [false, false, false, ROUTING_PENDING],
+  ])('reports verified=%s, resolving=%s and TLS=%s as %o', (verified, resolving, has_ssl, expected) => {
     const domain = { verified, resolving, vhost: { has_ssl } };
-    expect(domainVerifyNotice({ dns_outcome: 'validated' }, domain)).toEqual({
-      messageKey: `web.domains.verify_outcome.${outcome}`,
-      severity: 'success',
-    });
+    expect(domainVerifyNotice({ dns_outcome: 'validated' }, domain)).toEqual(expected);
+  });
+
+  // The rc2 report: the TXT record matched, the domain does not point at us
+  // yet. The notice says so instead of reading as finished.
+  it('ownership verified while routing is pending: says routing is pending, not success', () => {
+    const domain = { verified: true, resolving: false, vhost: null };
+    const notice = domainVerifyNotice({ dns_outcome: 'validated' }, domain);
+
+    expect(notice).toEqual(ROUTING_PENDING);
+    expect(notice.severity).not.toBe('success');
+  });
+
+  it('a validated outcome without a record says only that ownership is verified', () => {
+    expect(domainVerifyNotice({ dns_outcome: 'validated' })).toEqual(OWNERSHIP_VERIFIED);
   });
 
   // has_ssl can be carried from an earlier probe while the current one could
   // not confirm TLS. Ownership is what this check confirmed.
   it('a carried certificate with an inconclusive probe reads as ownership verified', () => {
     const domain = { verified: true, resolving: true, vhost: { has_ssl: true, ssl_inconclusive: true } };
-    expect(domainVerifyNotice({ dns_outcome: 'validated' }, domain)).toEqual({
-      messageKey: 'web.domains.verify_outcome.ownership_verified',
-      severity: 'success',
-    });
+    expect(domainVerifyNotice({ dns_outcome: 'validated' }, domain)).toEqual(OWNERSHIP_VERIFIED);
   });
 
   it('a failed status fetch cannot confirm TLS using the previously stored certificate', () => {
@@ -77,6 +99,32 @@ describe('domainVerifyNotice', () => {
 
   it.each([null, undefined, {}])('falls back to the neutral text without an outcome (%s)', (d) => {
     expect(domainVerifyNotice(d)).toEqual(COMPLETED);
+  });
+});
+
+// The background monitor keeps checking after a manual verify; a notice that
+// says the domain is not live yet goes out of date when it becomes live.
+describe('noticeOutdatedBy', () => {
+  const live = { verified: true, resolving: true, vhost: { has_ssl: true } };
+  const resolvingNoTls = { verified: true, resolving: true, vhost: { has_ssl: false } };
+  const notResolving = { verified: true, resolving: false, vhost: null };
+
+  it.each([
+    ['routing pending', ROUTING_PENDING, notResolving, false],
+    ['routing pending', ROUTING_PENDING, resolvingNoTls, true],
+    ['routing pending', ROUTING_PENDING, live, true],
+    ['ownership verified', OWNERSHIP_VERIFIED, resolvingNoTls, false],
+    ['ownership verified', OWNERSHIP_VERIFIED, live, true],
+    ['record not found', RECORD_NOT_FOUND, live, false],
+    ['could not tell', INCOMPLETE, live, false],
+    ['active', ACTIVE, live, false],
+  ])('%s against %o: %s', (_label, notice, domain, expected) => {
+    expect(noticeOutdatedBy(notice as never, domain)).toBe(expected);
+  });
+
+  it('nothing to judge without a notice or a domain', () => {
+    expect(noticeOutdatedBy(null, live)).toBe(false);
+    expect(noticeOutdatedBy(ROUTING_PENDING as never, null)).toBe(false);
   });
 });
 
