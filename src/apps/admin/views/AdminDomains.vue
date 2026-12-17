@@ -71,6 +71,13 @@
    * ({@link AdminDomainDnsDetails}).
    */
   const { t } = useI18n();
+
+  /** Human name for a canonical validation strategy; unknown names as sent. */
+  function strategyLabel(name: string): string {
+    const key = strategyLabelKey(name);
+    return key ? t(key) : name;
+  }
+
   const $api = useApi();
   const notifications = useNotificationsStore();
 
