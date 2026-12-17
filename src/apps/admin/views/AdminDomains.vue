@@ -5,6 +5,7 @@
   import AdminDomainDnsDetails from '@/apps/admin/components/AdminDomainDnsDetails.vue';
   import AdminOrgSelectorModal from '@/apps/admin/components/AdminOrgSelectorModal.vue';
   import DomainStateBadge from '@/apps/admin/components/domains/DomainStateBadge.vue';
+  import { strategyLabelKey } from '@/apps/admin/components/domains/domainStrategyLabels';
   import {
     AdminConfirmDialog,
     AdminRecordPanel,

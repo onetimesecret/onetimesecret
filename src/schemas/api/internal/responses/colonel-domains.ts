@@ -160,13 +160,79 @@ export const colonelDomainClusterSchema = z
   .passthrough()
   .nullable();
 
+/**
+ * How a domain is validated and where each step stands (computed
+ * server-side by `DomainDetailPresenter#domain_validation_status`). Times
+ * are Unix-epoch seconds, kept as numbers; the section formats them.
+ *
+ * Every strategy fact names the strategy IN EFFECT for this domain: its own
+ * override (ADR-015) when it has one, otherwise the install's.
+ */
+export const colonelDomainValidationSchema = z.object({
+  strategy: z.object({
+    /** Canonical name in effect: approximated, caddy_on_demand or passthrough. */
+    effective: z.string(),
+    /** `domain` when the domain's own strategy applies, else `install`. */
+    source: z.string(),
+    /** The domain's own strategy when honored, else null. */
+    override: z.string().nullable(),
+    /** The raw stored per-domain value, or null. */
+    stored: z.string().nullable(),
+    /** A stored value the install does not honor (unknown name, passthrough, or no overrides allowed). */
+    stored_ignored: z.boolean(),
+    /** The install strategy (features.domains.validation_strategy). */
+    install: z.string(),
+    /** Per-domain strategies are honored only on an approximated or caddy_on_demand install. */
+    install_allows_override: z.boolean(),
+    /** Strategies a domain may be set to. */
+    choices: z.array(z.string()),
+  }),
+  ownership: z.object({
+    verified: z.boolean(),
+    by_override: z.boolean(),
+    /** Last passing TXT check, or null when none is on record. */
+    txt_pass_at: z.number().nullable(),
+    /**
+     * First inconclusive TXT check since the last pass, or null. Verification
+     * is withdrawn by an inconclusive check more than 7 days after it. Never
+     * set for a domain held by an operator override.
+     */
+    unconfirmed_since: z.number().nullable().optional(),
+  }),
+  routing: z.object({
+    resolving: z.boolean(),
+    /**
+     * The last stored edge (vhost) status: Approximated's report or the Caddy
+     * on-demand TLS probe's, whichever strategy last checked the domain.
+     */
+    vhost_status: z.string().nullable(),
+    vhost_status_message: z.string().nullable().optional(),
+    /**
+     * The strategy that wrote vhost_status (`approximated` or
+     * `caddy_on_demand`), null when none is stored. When it differs from the
+     * strategy in effect, the status is from an earlier strategy.
+     */
+    vhost_source: z.string().nullable().optional(),
+    vhost_fetch_failed_at: z.number().nullable(),
+  }),
+  certificate: z.object({
+    ready: z.boolean(),
+    /** caddy_on_demand only: a certificate was issued after the last status check. */
+    certificate_obtained_since_probe: z.boolean().nullable().optional(),
+  }),
+});
+
+export type ColonelDomainValidation = z.infer<typeof colonelDomainValidationSchema>;
+
 export const colonelDomainDetailsSchema = z.object({
   cluster: colonelDomainClusterSchema,
+  // Optional + nullable so a server without the read-out still parses.
+  validation: colonelDomainValidationSchema.nullable().optional(),
 });
 
 /**
  * `POST /api/colonel/domains` and `GET /api/colonel/domains/:extid` →
- * `{ record: <full safe_dump>, details: { cluster } }`.
+ * `{ record: <full safe_dump>, details: { cluster, validation? } }`.
  */
 export const colonelDomainDetailResponseSchema = createApiResponseSchema(
   colonelDomainDetailRecordSchema,
@@ -227,3 +293,50 @@ export const colonelDomainOverrideResponseSchema = createApiResponseSchema(
 );
 
 export type ColonelDomainOverrideResponse = z.infer<typeof colonelDomainOverrideResponseSchema>;
+
+// ============================================================================
+// Colonel per-domain validation strategy (ADR-015).
+//
+// `POST /api/colonel/domains/:extid/strategy` sets or clears one domain's own
+// validation strategy through Operations::Domains::SetValidationStrategy.
+// `dry_run` defaults to TRUE server-side; an apply sends `dry_run: false` and
+// the domain name in X-OTS-Confirm. Refusals come back as `details.status`
+// (with `refused: true`), not as errors.
+// ============================================================================
+
+/** Request body. A null strategy clears the domain's own strategy. */
+export const colonelDomainStrategyRequestSchema = z.object({
+  strategy: z.string().nullable(),
+  dry_run: z.boolean(),
+  allow_unconfirmed: z.boolean().optional(),
+});
+
+/**
+ * The outcome. `status` is the op's status as a plain string: `planned` (dry
+ * run), `changed`, `unchanged`, or a refusal (`invalid_strategy`,
+ * `install_passthrough`, `unconfirmed`, with `refused: true`). `cluster` and
+ * `validation` describe the domain after the request, like the detail read.
+ */
+export const colonelDomainStrategyDetailsSchema = z.object({
+  status: z.string(),
+  refused: z.boolean(),
+  previous: z.string().nullable(),
+  requested: z.string().nullable(),
+  effective_before: z.string(),
+  effective_after: z.string(),
+  install_strategy: z.string(),
+  dry_run: z.boolean(),
+  cluster: colonelDomainClusterSchema.optional(),
+  validation: colonelDomainValidationSchema.nullable().optional(),
+});
+
+export type ColonelDomainStrategyRequest = z.infer<typeof colonelDomainStrategyRequestSchema>;
+export type ColonelDomainStrategyDetails = z.infer<typeof colonelDomainStrategyDetailsSchema>;
+
+/** `POST /api/colonel/domains/:extid/strategy` -> `{ record, details }`. */
+export const colonelDomainStrategyResponseSchema = createApiResponseSchema(
+  colonelDomainDetailRecordSchema,
+  colonelDomainStrategyDetailsSchema
+);
+
+export type ColonelDomainStrategyResponse = z.infer<typeof colonelDomainStrategyResponseSchema>;
