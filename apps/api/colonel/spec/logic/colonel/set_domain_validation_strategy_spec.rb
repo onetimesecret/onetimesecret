@@ -129,7 +129,7 @@ RSpec.describe ColonelAPI::Logic::Colonel::SetDomainValidationStrategy do
     it 'answers not found for an unknown domain' do
       allow(Onetime::CustomDomain).to receive(:find_by_extid).and_return(nil)
 
-      expect { logic_for('strategy' => 'caddy_on_demand').raise_concerns }
+      expect { logic_for({ 'strategy' => 'caddy_on_demand' }).raise_concerns }
         .to raise_error(Onetime::RecordNotFound)
     end
 
@@ -161,7 +161,7 @@ RSpec.describe ColonelAPI::Logic::Colonel::SetDomainValidationStrategy do
     end
 
     it 'treats an explicit dry_run=true like the default' do
-      data = run('strategy' => 'caddy', 'dry_run' => 'true')
+      data = run({ 'strategy' => 'caddy', 'dry_run' => 'true' })
 
       expect(data[:details]).to include(status: 'planned', requested: 'caddy_on_demand', dry_run: true)
       expect(custom_domain.saved_fields).to be_empty
@@ -263,7 +263,7 @@ RSpec.describe ColonelAPI::Logic::Colonel::SetDomainValidationStrategy do
     end
 
     it 'passes invalid_strategy through for an unknown name on a dry run' do
-      data = run('strategy' => 'bogus')
+      data = run({ 'strategy' => 'bogus' })
 
       expect(data[:details]).to include(status: 'invalid_strategy', refused: true, dry_run: true)
     end
@@ -290,7 +290,7 @@ RSpec.describe ColonelAPI::Logic::Colonel::SetDomainValidationStrategy do
       end
 
       it 'plans the move when allow_unconfirmed is set' do
-        data = run('strategy' => 'caddy_on_demand', 'allow_unconfirmed' => 'true')
+        data = run({ 'strategy' => 'caddy_on_demand', 'allow_unconfirmed' => 'true' })
 
         expect(data[:details]).to include(status: 'planned', refused: false)
       end
