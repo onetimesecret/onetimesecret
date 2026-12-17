@@ -6,7 +6,7 @@ import { domainVerifyNotice } from '@/shared/utils/domainVerifyNotice';
 import { describe, expect, it } from 'vitest';
 
 const COMPLETED = {
-  messageKey: 'web.domains.domain_verification_initiated_successfully',
+  messageKey: 'web.domains.verify_outcome.check_complete',
   severity: 'success',
 };
 const INCOMPLETE = { messageKey: 'web.domains.verify_outcome.indeterminate', severity: 'warning' };
@@ -16,10 +16,27 @@ const RECORD_NOT_FOUND = {
 };
 
 describe('domainVerifyNotice', () => {
-  it('keeps the success text for a matching TXT record only', () => {
-    expect(domainVerifyNotice({ dns_outcome: 'validated', dns_indeterminate: false })).toEqual(
-      COMPLETED
-    );
+  it.each([
+    [true, true, true, 'active'],
+    [true, true, false, 'ownership_verified'],
+    [true, false, true, 'ownership_verified'],
+    [false, true, true, 'ownership_verified'],
+  ])('reports verified=%s, resolving=%s and TLS=%s as %s', (verified, resolving, has_ssl, outcome) => {
+    const domain = { verified, resolving, vhost: { has_ssl } };
+    expect(domainVerifyNotice({ dns_outcome: 'validated' }, domain)).toEqual({
+      messageKey: `web.domains.verify_outcome.${outcome}`,
+      severity: 'success',
+    });
+  });
+
+  // has_ssl can be carried from an earlier probe while the current one could
+  // not confirm TLS. Ownership is what this check confirmed.
+  it('a carried certificate with an inconclusive probe reads as ownership verified', () => {
+    const domain = { verified: true, resolving: true, vhost: { has_ssl: true, ssl_inconclusive: true } };
+    expect(domainVerifyNotice({ dns_outcome: 'validated' }, domain)).toEqual({
+      messageKey: 'web.domains.verify_outcome.ownership_verified',
+      severity: 'success',
+    });
   });
 
   it.each(['indeterminate', 'confirmation_expired'])(
@@ -78,6 +95,12 @@ describe.each([
 
     expect(parsed.cluster?.dns_target_host).toBe('edge.example.net');
     expect(parsed.cluster?.dns_target_ip).toBe('198.51.100.7');
+  });
+
+  it('keeps the issuance event status', () => {
+    expect(schema.parse({ certificate_obtained_since_probe: true })).toEqual({
+      certificate_obtained_since_probe: true,
+    });
   });
 
   it('accepts a response without them (GET and list responses)', () => {

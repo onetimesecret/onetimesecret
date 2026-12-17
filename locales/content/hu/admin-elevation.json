@@ -28,8 +28,8 @@
     "source_hash": "6176eec2"
   },
   "web.admin.elevation.prompt.description": {
-    "text": "Ez a művelet destruktív. Adja meg újra jelszavát, hogy a következő {minutes} percre feloldja a destruktív műveleteket.",
-    "source_hash": "2e85bbdd"
+    "text": "Adja meg újra jelszavát, hogy a következő {minutes} percre feloldja a destruktív műveleteket.",
+    "source_hash": "f20a45eb"
   },
   "web.admin.elevation.prompt.confirm": {
     "text": "Feloldás",

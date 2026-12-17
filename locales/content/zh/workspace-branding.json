@@ -228,8 +228,8 @@
     "source_hash": "5260dda5"
   },
   "web.branding.logo_modal_hint": {
-    "text": "PNG、JPG 或 SVG。推荐 128x128 像素，最大 1MB。",
-    "source_hash": "75d00802"
+    "text": "PNG 或 JPG。推荐 128x128 像素，最大 1MB。",
+    "source_hash": "0a8f287c"
   },
   "web.branding.logo_modal_save": {
     "text": "保存 Logo",
@@ -440,8 +440,8 @@
     "source_hash": "03693698"
   },
   "web.branding.favicon_field_hint": {
-    "text": "支持 ICO、PNG 或 SVG。上传后将替换已获取的图标。",
-    "source_hash": "dfa0bfcb"
+    "text": "ICO 或 PNG。上传后将替换已获取的图标。",
+    "source_hash": "08086ced"
   },
   "web.branding.favicon_preview_alt": {
     "text": "域名 favicon",
@@ -452,8 +452,8 @@
     "source_hash": "db7dca40"
   },
   "web.branding.favicon_modal_hint": {
-    "text": "支持 ICO、PNG 或 SVG，最大 256KB。将替换自动获取的图标。",
-    "source_hash": "c9eafc83"
+    "text": "ICO 或 PNG，最大 256KB。将替换自动获取的图标。",
+    "source_hash": "1cfc01a3"
   },
   "web.branding.favicon_modal_save": {
     "text": "保存 favicon",

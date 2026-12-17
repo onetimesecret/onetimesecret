@@ -121,6 +121,9 @@ export const emailDnsRecordSchema = z.object({
   /** Whether the DNS record value matches the provisioned value. Null if not yet checked. */
   value_matches: z.boolean().nullable().optional(),
 
+  /** Per-record DNS diagnostic. Only known codes have display text. */
+  error: z.string().nullish(),
+
   /**
    * Whether the provider (e.g. Lettermint) has verified this specific
    * record. Absent if no provider data yet.

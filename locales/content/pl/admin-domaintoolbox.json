@@ -4,8 +4,8 @@
     "source_hash": "5a9333db"
   },
   "web.admin.domaintoolbox.description": {
-    "text": "Diagnozuj i naprawiaj relacje domen niestandardowych: skanuj osierocone rekordy, sprawdzaj DNS/SSL, naprawiaj własność i przenoś między organizacjami.",
-    "source_hash": "778537aa"
+    "text": "Diagnozuj problemy z konfiguracją domen i rozwiązuj problemy z własnością.",
+    "source_hash": "70d61afb"
   },
   "web.admin.domaintoolbox.retry": {
     "text": "Spróbuj ponownie",

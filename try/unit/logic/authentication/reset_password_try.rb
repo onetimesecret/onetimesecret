@@ -104,3 +104,46 @@ rescue => e
   e.class
 end
 #=> Onetime::MissingSecret
+
+# --- Full auth mode: this simple-mode logic refuses to run ---
+#
+# Rodauth owns credentials in full mode. This class writes the Redis
+# passphrase, which Rodauth's password change, lockout and session revocation
+# do not manage, so it refuses before reading the reset secret. The core
+# controller gate (refuse_in_full_auth_mode!) answers the same way; this
+# check keeps the logic safe if another caller reaches it.
+
+## In full mode a valid reset secret is refused with RecordNotFound
+@full_cust                                       = Onetime::Customer.create!(email: generate_random_email)
+@full_cust.update_passphrase 'oldp4ssw0rd'
+@full_cust.verified                              = 'true'
+@full_cust.save
+@full_secret                                     = Onetime::Secret.create!(owner_id: @full_cust.objid)
+@full_secret.default_expiration                  = 86_400
+@full_secret.verification                        = 'true'
+@full_secret.save
+@full_cust.reset_secret                          = @full_secret.identifier
+params                                           = {
+  'key' => @full_secret.identifier,
+  'password' => 'fullM0deP4ss',
+  'password-confirm' => 'fullM0deP4ss',
+}
+logic                                            = AccountAPI::Logic::Authentication::ResetPassword.new MockStrategyResult.anonymous, params
+auth_cfg                                         = Onetime.auth_config
+saved_mode                                       = auth_cfg.instance_variable_get(:@config)['mode']
+auth_cfg.instance_variable_get(:@config)['mode'] = 'full'
+begin
+  logic.raise_concerns
+  logic.process
+  :not_refused
+rescue StandardError => ex
+  ex.class
+ensure
+  auth_cfg.instance_variable_get(:@config)['mode'] = saved_mode
+end
+#=> Onetime::RecordNotFound
+
+## The refused full-mode reset leaves the passphrase and the reset secret as they were
+reloaded = Onetime::Customer.load(@full_cust.objid)
+[reloaded.passphrase?('oldp4ssw0rd'), reloaded.passphrase?('fullM0deP4ss'), Onetime::Secret.find_by_identifier(@full_secret.identifier).nil?]
+#=> [true, false, false]

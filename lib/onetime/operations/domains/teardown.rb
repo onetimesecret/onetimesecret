@@ -57,18 +57,30 @@ module Onetime
           sender_cleanup    = :kept
           begin
             lease.protect do
-              if @keep_vhost
-                OT.info "[Domains::Teardown] #{@domain.display_domain} vhost kept for the record that shares the name"
-              else
-                delete_vhost
+              name_lock  = Onetime::CustomDomain.vhost_lock(@domain.display_domain)
+              name_lease = Onetime::Operations::SenderIdentityLease.new(name_lock, label: 'Domain vhost')
+              unless name_lease.acquire
+                raise Busy, "Another change to #{@domain.display_domain} is in progress. Try again."
               end
-              lease.check!
-              unless @keep_sender_identity
-                sender_cleanup = Onetime::Operations::DeleteSenderDomain.new(mailer_config: @domain.mailer_config).call.outcome
+
+              name_lease.protect do
+                raise Onetime::RecordNotFound, 'The custom domain moved or was removed' unless @domain.still_stored_for_org?
+
+                if @keep_vhost
+                  OT.info "[Domains::Teardown] #{@domain.display_domain} vhost kept for the record that shares the name"
+                else
+                  delete_vhost
+                end
+                lease.check!
+                name_lease.check!
+                unless @keep_sender_identity
+                  sender_cleanup = Onetime::Operations::DeleteSenderDomain.new(mailer_config: @domain.mailer_config).call.outcome
+                end
+                lease.check!
+                name_lease.check!
+                @domain.destroy!
+                removal_committed = true
               end
-              lease.check!
-              @domain.destroy!
-              removal_committed = true
             end
           rescue Onetime::Operations::SenderIdentityLease::Lost => ex
             raise unless removal_committed

@@ -4,8 +4,8 @@
     "source_hash": "6725e7bb"
   },
   "web.admin.system.description": {
-    "text": "Stato di database, code e infrastruttura.",
-    "source_hash": "0115f495"
+    "text": "Monitora lo stato dei servizi e dell'infrastruttura.",
+    "source_hash": "db1f84d9"
   },
   "web.admin.system.retry": {
     "text": "Riprova",

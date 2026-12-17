@@ -237,7 +237,7 @@ for row in \
   "api-docs-diff|!reference [.rules, api-docs-diff]"; do
   assert_eq "${row%%|*} rules" "${row#*|}" "$(job_list "$(job_file "${row%%|*}")" "${row%%|*}" rules)"
 done
-assert_eq "validate-register rules: the weekly pipeline, then its paths" "\
+assert_eq "validate-register rules: the weekly set (nightly and weekly pipelines), then its paths" "\
 !reference [.rules, weekly]
 !reference [.rules, validate-register]" "$(job_list "$FRONTEND_JOBS" validate-register rules)"
 # The GitHub triggers these rule sets stand for. A trigger added there has to
@@ -444,7 +444,13 @@ for job in $JOBS; do
   definition="$(job_and_template "$(job_file "$job")" "$job")"
   assert_at_least "${job} found" 5 "$(count "$definition")" "lines"
   assert_contains "${job} is in the lint stage" "  stage: lint" "$definition"
-  assert_matches "${job} names a hosted runner" '^  tags: \[saas-linux-(small|medium)-amd64\]' "$definition"
+  if [[ $job == typescript-lint ]]; then
+    # shellcheck disable=SC2016 # Match the literal GitLab variable.
+    assert_matches "typescript-lint uses the medium runner class" '^  tags: \[\$RUNNER_MEDIUM\]$' "$definition"
+  else
+    # shellcheck disable=SC2016 # Match the literal GitLab variable.
+    assert_matches "${job} names a runner class" '^  tags: \[\$RUNNER_(LIGHT|HEAVY)\]$' "$definition"
+  fi
   assert_contains "${job} waits on no job" "  needs: []" "$definition"
   assert_matches "${job} has a timeout" '^  timeout: [0-9]+m' "$definition"
   assert_not_contains "${job} is not allowed to fail" "allow_failure" "$definition"

@@ -28,8 +28,8 @@
     "source_hash": "6176eec2"
   },
   "web.admin.elevation.prompt.description": {
-    "text": "Это деструктивное действие. Введите пароль ещё раз, чтобы разблокировать деструктивные действия на {minutes} мин.",
-    "source_hash": "2e85bbdd"
+    "text": "Введите пароль ещё раз, чтобы разблокировать деструктивные действия на {minutes} мин.",
+    "source_hash": "f20a45eb"
   },
   "web.admin.elevation.prompt.confirm": {
     "text": "Разблокировать",

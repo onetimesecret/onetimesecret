@@ -777,7 +777,7 @@
   },
   "web.organizations.sso.provider_type": {
     "text": "Sağlayıcı Türü",
-    "source_hash": "bdfbb1ec"
+    "source_hash": "8c0f6d3e"
   },
   "web.organizations.sso.provider_type_description": {
     "text": "Kuruluşunuzun kimlik sağlayıcısını seçin",
@@ -832,8 +832,8 @@
     "source_hash": "4d03ba8a"
   },
   "web.organizations.sso.issuer_hint": {
-    "text": "Kimlik sağlayıcınız için OIDC keşif URL'si",
-    "source_hash": "6102d81b"
+    "text": "Kimlik sağlayıcınızın Issuer URL'si, örneğin https://idp.example.com. Keşif belgesinin URL'sini girmeyin: /.well-known/openid-configuration, Issuer URL'sine otomatik olarak eklenir.",
+    "source_hash": "af0ba289"
   },
   "web.organizations.sso.issuer_placeholder": {
     "text": "örn. https://login.example.com",
@@ -856,8 +856,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Yalnızca bu alan adlarından e-posta adresine sahip kullanıcılar giriş yapabilir. Tüm alan adlarına izin vermek için boş bırakın.",
-    "source_hash": "1775e874"
+    "text": "Yalnızca bu alan adlarından e-posta adresine sahip kullanıcılar giriş yapabilir. Tüm alan adlarına izin vermek için boş bırakın. Yeni hesaplar yalnızca kuruluşunuzun sahibi olduğunu kanıtladığı alan adlarındaki adresler için oluşturulur.",
+    "source_hash": "fcf7c6d9"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "örn. acme.com",
@@ -901,11 +901,11 @@
   },
   "web.organizations.sso.delete_config": {
     "text": "Yapılandırmayı Sil",
-    "source_hash": "9ac1ac7b"
+    "source_hash": "a9a30c7f"
   },
   "web.organizations.sso.delete_confirm": {
-    "text": "Emin misiniz? Bu, kuruluşunuz için SSO'yu devre dışı bırakacak.",
-    "source_hash": "5b3f5b9d"
+    "text": "Emin misiniz? Bu işlem, bu alan adı için SSO yapılandırmasını kaldırır.",
+    "source_hash": "ab6e2dcf"
   },
   "web.organizations.sso.load_error": {
     "text": "SSO yapılandırması yüklenemedi",
@@ -932,24 +932,28 @@
     "source_hash": "4a960fe4"
   },
   "web.organizations.sso.test_connection": {
-    "text": "Bağlantıyı Test Et",
-    "source_hash": "c02977b0"
+    "text": "Sağlayıcı Ayarlarını Kontrol Et (isteğe bağlı)",
+    "source_hash": "447b1969"
   },
   "web.organizations.sso.test_connection_hint": {
-    "text": "Kimlik sağlayıcısının erişilebilir olduğunu doğrulayın (kimlik bilgilerini doğrulamaz)",
-    "source_hash": "22a23b68"
+    "text": "Sağlayıcı keşfini doğrulamak için formda şu anda bulunan değerleri kullanır. Değişiklikleri kaydetmez, client secret değerini kontrol etmez ve bir kullanıcının oturumunu açmaz.",
+    "source_hash": "1a6f8c9a"
   },
   "web.organizations.sso.test_button": {
-    "text": "Bağlantıyı Test Et",
-    "source_hash": "c02977b0"
+    "text": "Sağlayıcı Ayarlarını Kontrol Et",
+    "source_hash": "f4474adf"
   },
   "web.organizations.sso.testing": {
-    "text": "Test ediliyor...",
-    "source_hash": "6c02a284"
+    "text": "Kontrol ediliyor...",
+    "source_hash": "2e5f79bb"
   },
   "web.organizations.sso.test_error": {
-    "text": "Bağlantı test edilemedi",
-    "source_hash": "c1d1f310"
+    "text": "Sağlayıcı ayarları kontrol edilemedi",
+    "source_hash": "3d7a4ea6"
+  },
+  "web.organizations.sso.provider_check_next": {
+    "text": "Bu bir oturum açma testi değildir. Ardından kayıtlı yapılandırmayı kontrol etmek için “{action}” düğmesine tıklayın.",
+    "source_hash": "e1c02467"
   },
   "web.organizations.sso.auth_endpoint": {
     "text": "Yetkilendirme Uç Noktası",
@@ -1032,8 +1036,8 @@
     "source_hash": "62fb14c2"
   },
   "web.organizations.audit.capped_notice": {
-    "text": "Yalnızca en yeni {max} olay saklanır; eski aktivite kırpılmıştır.",
-    "source_hash": "da7901e2"
+    "text": "Yalnızca en yeni {max} üye olayı ve {guest_max} konuk olayı saklanır; eski aktivite kırpılmıştır.",
+    "source_hash": "43ecaff8"
   },
   "web.organizations.audit.collection_paused_notice": {
     "text": "Olay toplama duraklatıldı; yeni gizli mesaj aktivitesi kaydedilmiyor.",
@@ -1276,8 +1280,8 @@
     "source_hash": "ccaf6ca7"
   },
   "web.organizations.sso.test_connection_hint_saml": {
-    "text": "SSO URL'sini, Entity ID'yi ve sertifikayı yerel olarak denetler; kimlik sağlayıcıyla iletişime geçilmez",
-    "source_hash": "1dad3945"
+    "text": "Yukarıdaki URL'yi, Entity ID'yi ve sertifikayı yerel olarak denetler. Kimlik sağlayıcıyla iletişime geçmez ve oturum açma işlemini tamamlamaz.",
+    "source_hash": "9d2e8cb0"
   },
   "web.organizations.sso.configured_issuer": {
     "text": "Yapılandırılan Issuer",
@@ -1316,12 +1320,12 @@
     "source_hash": "5c68357a"
   },
   "web.organizations.sso.diagnostics_hint": {
-    "text": "Bu alan adı için kayıtlı olanları — Microsoft Entra ID için kayıtlı client secret dahil — kontrol eder ve her katmanı ayrı ayrı raporlar. Tam bir giriş testi yapmaz.",
-    "source_hash": "42505faa"
+    "text": "Kayıtlı ayarları ve sağlayıcı keşfini doğrular. Genel OIDC için client secret kontrolü kullanılamaz. Kullanıcının oturum açma işlemini tamamlamaz.",
+    "source_hash": "e7a4283d"
   },
   "web.organizations.sso.last_sign_in_none": {
-    "text": "Bu alan adı üzerinden henüz bir giriş kaydedilmedi.",
-    "source_hash": "7f9d0f23"
+    "text": "Bu alan adı üzerinden henüz bir SSO girişi kaydedilmedi.",
+    "source_hash": "cbf2fd10"
   },
   "web.organizations.sso.last_sign_in_succeeded": {
     "text": "Bu alan adı üzerinden son giriş {when} tarihinde tamamlandı.",
@@ -1354,6 +1358,18 @@
   "web.organizations.sso.diagnostics_button": {
     "text": "Kayıtlı Yapılandırmayı Kontrol Et",
     "source_hash": "5c68357a"
+  },
+  "web.organizations.sso.diagnostics_save_and_check": {
+    "text": "Kaydet ve Kontrol Et",
+    "source_hash": "0a9315c0"
+  },
+  "web.organizations.sso.diagnostics_check_and_activate": {
+    "text": "Kontrol Et ve Aç",
+    "source_hash": "96ce6e12"
+  },
+  "web.organizations.sso.diagnostics_activation_hint": {
+    "text": "Bu kontrol başarılı olduğunda SSO açılır. Kontrol başarısız olursa veya tamamlanmazsa SSO kapalı kalır.",
+    "source_hash": "533dc500"
   },
   "web.organizations.sso.diagnostics_running": {
     "text": "Kontrol ediliyor...",

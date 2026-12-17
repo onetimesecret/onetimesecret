@@ -75,8 +75,9 @@ module DomainsAPI
       #   activated              this run turned the record on
       #   already_enabled        the record was on before this run wrote
       #   not_passed             overall was failed or inconclusive
-      #   not_permitted          the provider type is unsupported, or saml
-      #                          while SAML is off on the install
+      #   not_permitted          the provider type is unsupported, saml
+      #                          while SAML is off on the install, or the
+      #                          caller's membership is domain-scoped
       #   configuration_changed  the credential fields changed, or the
       #                          record was deleted, while the checks ran
       # - activated_revision: only when activation is `activated`: the
@@ -394,6 +395,8 @@ module DomainsAPI
         #
         # @return [Boolean]
         def activation_permitted?
+          # PUT/PATCH refuse a domain-scoped caller (Base#refuse_domain_scoped_sso_change!).
+          return false if domain_scoped_caller?
           return false unless Onetime::CustomDomain::SsoConfig::PROVIDER_TYPES.include?(@provider_type)
           return false if @provider_type == 'saml' && !Onetime::SsoProvider::Saml.enabled?
 

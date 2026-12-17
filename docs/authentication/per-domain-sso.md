@@ -832,6 +832,17 @@ invitation and inherits its organization scope rather than the domain scope.
 The domain-scoped case in the Acme example arises from SSO joins, not from
 invitations.
 
+Because the IdP a domain's configuration names creates accounts for every
+email domain the organization has proven, activates pending invitations
+(organization-scoped ones included) and, with `grant_org_scope`, admits new
+members organization-wide, changing that configuration needs an
+organization-scoped membership: `PUT`, `PATCH` and `DELETE
+/api/domains/:extid/sso` refuse a domain-scoped member with 403
+(`domain_scoped_forbidden`), and a diagnostics run with `activate` reports
+`not_permitted` for one. A domain-scoped member who holds `manage_org` and
+`manage_sso` can still read the configuration, test the connection and run
+diagnostics. A site operator acting without a membership is not refused.
+
 `OrganizationMembership#can_access_domain?` evaluates both forms and is
 already the enforcement primitive for domain resource access (the domains API,
 `OrganizationLoader`). On the identity side,

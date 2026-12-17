@@ -4,8 +4,8 @@
     "source_hash": "6fa3cbf4"
   },
   "web.admin.sessions.description": {
-    "text": "Inspektera, sök och återkalla aktiva sessioner för incidenthantering.",
-    "source_hash": "784a3a44"
+    "text": "Granska aktiva sessioner och återkalla åtkomst vid behov.",
+    "source_hash": "08ce4b58"
   },
   "web.admin.sessions.anonymous": {
     "text": "Anonym",

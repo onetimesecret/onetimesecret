@@ -288,8 +288,8 @@
     "source_hash": "2730183d"
   },
   "web.colonel.organizations.description": {
-    "text": "Spremljaj zdravje sinhronizacije obračunavanja org",
-    "source_hash": "d8f4398b"
+    "text": "Upravljajte organizacije, članstva in naročnine.",
+    "source_hash": "96047d0a"
   },
   "web.colonel.organizations.pageTitle": {
     "text": "Monitor zdravja obračunavanja",
@@ -536,8 +536,8 @@
     "source_hash": "6170ab94"
   },
   "web.colonel.customDomains.description": {
-    "text": "Upravljaj lastne domene in blagovno znamko",
-    "source_hash": "808ee2cb"
+    "text": "Upravljajte lastne domene in preglejte njihovo konfiguracijo.",
+    "source_hash": "2191ae61"
   },
   "web.colonel.titles.index": {
     "text": "Administracija",

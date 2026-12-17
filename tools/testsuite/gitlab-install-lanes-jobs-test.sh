@@ -109,16 +109,24 @@ devcontainer devcontainer-ci.yml
 secret-rotation secret-rotation.yml
 EOF
 
-protects "each lane runs weekly, and in a merge request that changes its workflow's paths or the lanes' definition"
+protects "each lane runs in the nightly and weekly pipelines, and is a manual job in a merge request outside the train that changes its workflow's paths or the lanes' definition"
 # The merge request condition keeps a path rule out of nightly, tag and
-# manual pipelines, where rules:changes is always true.
+# manual pipelines, where rules:changes is always true, and out of the merge
+# train, which a manual job would hold up (Dec 15 2026). allow_failure lets
+# the merge request pipeline finish while the job waits for a click.
+mr_outside_train="    - if: '\$CI_PIPELINE_SOURCE == \"merge_request_event\" && \$CI_MERGE_REQUEST_EVENT_TYPE != \"merge_train\"'"
 while read -r job list; do
   assert_eq "${job} rules" "\
+    - !reference [.rules, not-draft]
     - !reference [.rules, weekly]
-    - if: '\$CI_PIPELINE_SOURCE == \"merge_request_event\"'
+${mr_outside_train}
       changes: !reference [.changes, install-lanes]
-    - if: '\$CI_PIPELINE_SOURCE == \"merge_request_event\"'
-      changes: !reference [.changes, ${list}]" "$(job_rules "$job")"
+      when: manual
+      allow_failure: true
+${mr_outside_train}
+      changes: !reference [.changes, ${list}]
+      when: manual
+      allow_failure: true" "$(job_rules "$job")"
 done << 'EOF'
 compose-smoke compose-smoke
 full-stack-smoke compose-smoke
@@ -145,7 +153,7 @@ while read -r file; do
 done <<< "$(gitlab_list install-lanes)"
 assert_eq "no job in smoke.yml names the whole ci list" "" "$(grep -n 'changes, ci\]' "$SMOKE" || true)"
 
-protects "the two lanes that test published images run weekly only, as their GitHub jobs do"
+protects "the two lanes that test published images run in the nightly and weekly pipelines only, never in a merge request, as their GitHub jobs do"
 for job in app-boot-pinned docker-run-readme; do
   assert_eq "${job} rules" "    - !reference [.rules, weekly]" "$(job_rules "$job")"
 done
@@ -176,7 +184,13 @@ assert_matches "compose-smoke.sh has one status for a skipped bring-up" '^[0-9]+
 assert_eq "compose-smoke allows that status" "\
   allow_failure:
     exit_codes: [${skipped}]" "$(smoke_job compose-smoke | awk '/^  allow_failure:$/ { on = 1; print; next } on { print; exit }')"
-assert_eq "it is the only allow_failure in smoke.yml" 1 "$(grep -c 'allow_failure' "$SMOKE")"
+# The other allow_failure lines are the manual merge request rules above,
+# one per rule.
+assert_eq "it is the only job-level allow_failure in smoke.yml" 1 "$(grep -c '^  allow_failure:' "$SMOKE")"
+assert_eq "every other allow_failure in smoke.yml is a manual merge request rule's" \
+  "$(grep -c '^      when: manual$' "$SMOKE")" "$(grep -c '^      allow_failure: true$' "$SMOKE")"
+assert_eq "smoke.yml has no other allow_failure" \
+  "$(($(grep -c '^      allow_failure: true$' "$SMOKE") + 1))" "$(grep -v '^ *#' "$SMOKE" | grep -c 'allow_failure')"
 
 protects "the clean-room lanes are the three of installer.yml's matrix"
 github_lanes="$(awk '/^  clean-room:$/ { on = 1 } on && /lane: \[/ { sub(/^.*lane: /, ""); print; exit }' "${WORKFLOWS}/installer.yml")"

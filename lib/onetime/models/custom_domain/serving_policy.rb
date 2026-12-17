@@ -66,9 +66,8 @@ module Onetime
       # upstream calls, a bulk refresh run) holds a copy loaded before it
       # started; a concurrent removal (Operations::Domains::Teardown) or
       # transfer in the meantime must not be undone by that copy's full
-      # save, which would write the record back and re-claim its name
-      # (OTS-LOGIC-domain-verify-resurrects-removed-domain). A failed read
-      # answers false: skipping one write is the safe side.
+      # save, which would write the record back and re-claim its name. A
+      # failed read answers false: skipping one write is the safe side.
       #
       # @return [Boolean]
       def still_stored_for_org?

@@ -7,6 +7,7 @@ require 'ipaddr' # check_admin_allowed_cidrs parses ADMIN_ALLOWED_CIDRS at boot
 require 'json' # String#to_json for YAML-safe BRAND_* interpolation (see brand block)
 require 'public_suffix' # validate_link_domains! parses LINK_DOMAINS entries at boot
 require_relative 'utils/admin_host_allowlist' # check_admin_allowed_hosts classifies ADMIN_ALLOWED_HOSTS at boot
+require_relative 'utils/canonical_hosts' # validate_domain_anchors! derives the anchors at boot
 require_relative 'config/reader'
 require_relative 'config/strict_keys'
 require_relative 'utils/config_resolver'
@@ -1353,6 +1354,14 @@ module Onetime
       # and this is the only placement that runs before any feature gating.
       validate_link_domains!(conf.dig('features', 'domains', 'link_domains'))
 
+      # Only with the domains feature on: that is the only case in which
+      # DomainStrategy parses the anchors at all (ADR-054).
+      validate_domain_anchors!(
+        enabled: conf.dig('features', 'domains', 'enabled'),
+        default_host: conf.dig('features', 'domains', 'default'),
+        site_host: conf.dig('site', 'host'),
+      )
+
       # Fire regardless of whether the admin surfaces are otherwise reachable:
       # an allowlist that names unusable entries is a typo the operator has to
       # hear about at boot rather than on the first admin request. Both WARN;
@@ -1419,6 +1428,67 @@ module Onetime
         'domain, so the link picker would have nothing to offer. Check for typos and ' \
         'private/internal hostnames (a host must have a public suffix, e.g. ' \
         'links.example.com). Unset LINK_DOMAINS entirely to offer the canonical domain.'
+    end
+
+    # Rejects a domains-enabled config whose anchor hosts (site.host and
+    # features.domains.default) DomainStrategy cannot use.
+    #
+    # Takes the raw config values rather than reading OT.conf so it can be
+    # driven directly by a spec without a booted config.
+    #
+    #   enabled: false                      -> return (DomainStrategy never
+    #                                          parses the anchors)
+    #   default: nil, site: 'localhost:3000' -> return (special-use name)
+    #   default: 'example.com', site: '127.0.0.1:3000' -> return
+    #   default: 'go.acme.cmo'              -> raise (unknown TLD)
+    #   default: nil, site: nil             -> raise (no primary host)
+    #
+    # Without this check a typo in the primary host left the domains feature
+    # on at runtime while DomainStrategy had no canonical set, so every
+    # request classified :invalid and the sign-in and sign-up gates closed.
+    # A typo in the secondary anchor dropped it from the canonical set, with
+    # the same result on that host. Neither has a safe fallback: treating
+    # every host as canonical would serve custom domains as the operator's
+    # own site. Failing loud, naming the setting, is the honest option, as
+    # for validate_link_domains!.
+    #
+    # Parseability is judged by DomainStrategy::Parser.parse_configured
+    # itself (a PSL name, a special-use name or an IP literal), so a host
+    # that boots here is a host the middleware will match (ADR-054).
+    #
+    # @param enabled [Boolean, String, nil] features.domains.enabled as loaded
+    # @param default_host [String, nil] features.domains.default as loaded
+    # @param site_host [String, nil] site.host as loaded
+    # @raise [Onetime::ConfigError] when the feature is on and an anchor is
+    #   missing or unparseable
+    # @return [void]
+    def validate_domain_anchors!(enabled:, default_host:, site_host:)
+      return unless enabled.to_s == 'true'
+
+      anchors = Onetime::Utils::CanonicalHosts.anchor_hosts(default_host: default_host, site_host: site_host)
+      if anchors.empty?
+        raise OT::ConfigError,
+          'DOMAINS_ENABLED is true but neither DEFAULT_DOMAIN (features.domains.default) nor ' \
+          'HOST (site.host) names a host, so there is no primary domain. Set one of them, ' \
+          'or set DOMAINS_ENABLED=false.'
+      end
+
+      settings = {
+        'DEFAULT_DOMAIN (features.domains.default)' => default_host,
+        'HOST (site.host)' => site_host,
+      }
+      rejected = settings.select do |_label, host|
+        listed = host.to_s.strip
+        !listed.empty? && !usable_domain_anchor?(listed)
+      end
+      return if rejected.empty?
+
+      described = rejected.map { |label, host| "#{label} #{host.to_s.strip.inspect}" }.join(' and ')
+      raise OT::ConfigError,
+        "DOMAINS_ENABLED is true but #{described} is not a usable host, so requests to it " \
+        'would be refused. A host must be a public domain (example.com), localhost, an IP ' \
+        'address, or a name under .localhost, .test, .example, .local, .home.arpa or ' \
+        '.internal. Check for typos, or set DOMAINS_ENABLED=false.'
     end
 
     # WARNs about a site.admin.allowed_hosts (ADMIN_ALLOWED_HOSTS, #4062) that
@@ -1573,6 +1643,16 @@ module Onetime
     #
     # @param host [String]
     # @return [Boolean]
+    # @param host [String] a configured anchor host, port allowed
+    # @return [Boolean] whether DomainStrategy can match it (ADR-054)
+    def usable_domain_anchor?(host)
+      require_relative 'middleware/domain_strategy'
+      Onetime::Middleware::DomainStrategy::Parser.parse_configured(host)
+      true
+    rescue PublicSuffix::DomainInvalid
+      false
+    end
+
     def parseable_link_domain?(host)
       hostname = Onetime::Utils::DomainParser.extract_hostname(host)
       return false if hostname.nil?

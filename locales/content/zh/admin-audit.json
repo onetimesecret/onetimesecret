@@ -1,11 +1,11 @@
 {
   "web.admin.audit.title": {
-    "text": "审计日志",
-    "source_hash": "47751f88"
+    "text": "管理日志",
+    "source_hash": "a7fdb090"
   },
   "web.admin.audit.description": {
-    "text": "记录每一次会产生变更的管理操作，最新的排在最前——谁对谁做了什么，以及执行结果如何。",
-    "source_hash": "2326a1a0"
+    "text": "查看管理操作及其结果。",
+    "source_hash": "79c569b3"
   },
   "web.admin.audit.categories.customer": {
     "text": "客户",

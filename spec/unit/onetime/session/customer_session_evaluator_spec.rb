@@ -45,6 +45,11 @@ RSpec.describe Onetime::Session::CustomerSessionEvaluator do
   let(:effective_customer) { principal }
 
   before do
+    # Simple mode unless a context below says otherwise: the session above
+    # has no account_id, and the order asserted in the first example is
+    # simple mode's. Without this, the result would follow whatever mode the
+    # process happened to boot in.
+    allow(Onetime.auth_config).to receive(:full_enabled?).and_return(false)
     allow(Onetime::Session::Surface).to receive(:match_status) do
       events << :surface
       :match
@@ -94,6 +99,39 @@ RSpec.describe Onetime::Session::CustomerSessionEvaluator do
       :active_session,
       :impersonation,
     ])
+  end
+
+  context 'when auth runs in full mode' do
+    before { allow(Onetime.auth_config).to receive(:full_enabled?).and_return(true) }
+
+    it 'refuses an authenticated session with no Rodauth account before loading the customer', :aggregate_failures do
+      verdict = described_class.evaluate(session, env: env)
+
+      expect(verdict.status).to eq(:rejected)
+      expect(verdict.reason).to eq(:identity_missing)
+      expect(events).to eq(['awaiting_mfa', 'authenticated', 'external_id', 'account_id'])
+      expect(Onetime::Customer).not_to have_received(:find_by_extid)
+    end
+
+    it 'refuses an empty account_id the same way' do
+      session['account_id'] = ''
+
+      expect(described_class.evaluate(session, env: env).reason).to eq(:identity_missing)
+    end
+
+    it 'authenticates a session that carries its Rodauth account' do
+      session['account_id'] = 42
+
+      expect(described_class.evaluate(session, env: env).status).to eq(:authenticated)
+    end
+  end
+
+  context 'when auth runs in simple mode' do
+    before { allow(Onetime.auth_config).to receive(:full_enabled?).and_return(false) }
+
+    it 'authenticates a session without account_id, which simple mode never writes' do
+      expect(described_class.evaluate(session, env: env).status).to eq(:authenticated)
+    end
   end
 
   it 'returns MFA-pending without loading or exposing an identity' do

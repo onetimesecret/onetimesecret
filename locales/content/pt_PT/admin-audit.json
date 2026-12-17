@@ -1,11 +1,11 @@
 {
   "web.admin.audit.title": {
-    "text": "Registo de auditoria",
-    "source_hash": "47751f88"
+    "text": "Registo de administração",
+    "source_hash": "a7fdb090"
   },
   "web.admin.audit.description": {
-    "text": "Todas as ações administrativas que efetuam alterações, das mais recentes para as mais antigas — quem fez o quê a quem, e como correu.",
-    "source_hash": "2326a1a0"
+    "text": "Revê as ações administrativas e os respetivos resultados.",
+    "source_hash": "79c569b3"
   },
   "web.admin.audit.categories.customer": {
     "text": "Clientes",

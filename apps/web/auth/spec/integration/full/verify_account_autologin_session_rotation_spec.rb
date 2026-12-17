@@ -150,6 +150,52 @@ RSpec.describe 'Verify-account autologin starts a new session id (#4466)', type:
     expect(rodauth_account_status_for(old_sid)).to eq(401)
   end
 
+  # The autologin session reaches the router as :not_authenticated, before
+  # the evaluator's suspension check, so Auth::SessionRecheck asks for the
+  # account's suspension itself. A suspended account that follows its
+  # verification link must not reach the login-required routes (account,
+  # change-password, passkeys, close-account) on the session it gets.
+  it 'does not let a suspended account use its autologin session', :aggregate_failures do
+    sign_up!
+    key      = emailed_verify_key
+    customer = Onetime::Customer.find_by_email(OT::Utils.normalize_email(account_email))
+    expect(customer).not_to be_nil
+    Auth::Operations::Customers::SetSuspension.new(
+      customer: customer, suspended: true, actor: 'verify-autologin-spec',
+    ).call
+
+    fetch_csrf_token
+    csrf_json_post('/auth/verify-account', key: key)
+    expect(last_response.status).to eq(200), last_response.body
+    new_sid = current_sid
+
+    expect(rodauth_account_status_for(new_sid)).to eq(401)
+    # The router destroyed the session on that request, as it does for every
+    # suspended session.
+    expect(blob_for(new_sid).to_h['account_id']).to be_nil
+  end
+
+  # An account created before the external_id backfill is matched by email,
+  # as Hooks::Account.resolve_customer matches it.
+  it 'does not let a suspended account with no external_id use its autologin session', :aggregate_failures do
+    account  = sign_up!
+    key      = emailed_verify_key
+    customer = Onetime::Customer.find_by_email(OT::Utils.normalize_email(account_email))
+    expect(customer).not_to be_nil
+    Auth::Operations::Customers::SetSuspension.new(
+      customer: customer, suspended: true, actor: 'verify-autologin-spec',
+    ).call
+    Auth::Database.connection[:accounts].where(id: account[:id]).update(external_id: nil)
+
+    fetch_csrf_token
+    csrf_json_post('/auth/verify-account', key: key)
+    expect(last_response.status).to eq(200), last_response.body
+    new_sid = current_sid
+
+    expect(rodauth_account_status_for(new_sid)).to eq(401)
+    expect(blob_for(new_sid).to_h['account_id']).to be_nil
+  end
+
   # useAuth.verifyAccount sends the browser to /signin, and the password
   # login posts on the autologin cookie. Rodauth counts that session as
   # logged in, so `already_logged_in` (config/base.rb) is consulted; it must
