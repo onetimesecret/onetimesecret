@@ -301,10 +301,17 @@
     if (neverConfirmed) lines.push(t(`${root}.noPassRisk`));
     if (txtRecordName.value) lines.push(t(`${root}.record`, { name: txtRecordName.value }));
 
-    let state: StepState = 'pending';
-    if (o.by_override) state = 'override';
-    else if (o.verified) state = unconfirmed || neverConfirmed ? 'warning' : 'passed';
+    const state = ownershipState(o, unconfirmed || neverConfirmed);
     return { key: 'ownership', title: t(`${root}.title`), state, lines };
+  }
+
+  function ownershipState(
+    o: ColonelDomainValidation['ownership'],
+    atRisk: boolean
+  ): StepState {
+    if (o.by_override) return 'override';
+    if (!o.verified) return 'pending';
+    return atRisk ? 'warning' : 'passed';
   }
 
   /**

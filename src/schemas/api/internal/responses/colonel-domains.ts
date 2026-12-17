@@ -178,7 +178,10 @@ export const colonelDomainValidationSchema = z.object({
     override: z.string().nullable(),
     /** The raw stored per-domain value, or null. */
     stored: z.string().nullable(),
-    /** A stored value the install does not honor (unknown name, passthrough, or no overrides allowed). */
+    /**
+     * A stored value the install does not honor (unknown name, passthrough,
+     * or no overrides allowed).
+     */
     stored_ignored: z.boolean(),
     /** The install strategy (features.domains.validation_strategy). */
     install: z.string(),
