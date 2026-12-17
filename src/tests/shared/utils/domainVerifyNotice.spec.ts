@@ -39,6 +39,20 @@ describe('domainVerifyNotice', () => {
     });
   });
 
+  it('a failed status fetch cannot confirm TLS using the previously stored certificate', () => {
+    const domain = {
+      verified: true,
+      resolving: true,
+      vhost: { has_ssl: true },
+      vhost_fetch_failed_at: 1765692010,
+    };
+
+    expect(domainVerifyNotice({ dns_outcome: 'validated' }, domain)).toEqual({
+      messageKey: 'web.domains.verify_outcome.ownership_verified',
+      severity: 'success',
+    });
+  });
+
   it.each(['indeterminate', 'confirmation_expired'])(
     '%s reads as "could not complete the check", not as a missing record',
     (dns_outcome) => {
@@ -100,6 +114,12 @@ describe.each([
   it('keeps the issuance event status', () => {
     expect(schema.parse({ certificate_obtained_since_probe: true })).toEqual({
       certificate_obtained_since_probe: true,
+    });
+  });
+
+  it.each([1765692010, null])('keeps the TXT confirmation time (%s)', (confirmedAt) => {
+    expect(schema.parse({ txt_ownership_confirmed_at: confirmedAt })).toEqual({
+      txt_ownership_confirmed_at: confirmedAt,
     });
   });
 

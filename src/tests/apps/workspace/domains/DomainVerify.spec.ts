@@ -415,6 +415,59 @@ describe('DomainVerify', () => {
       wrapper.unmount();
     });
 
+    it('retries a failed picker refresh even after the domain has active TLS', async () => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      const wrapper = await mountComponent();
+      mockRefreshDomains.mockClear().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+      mockRefresh
+        .mockImplementationOnce(async () => {
+          mockDomain.value = createMockDomain({
+            verified: true,
+            resolving: true,
+            vhost: { last_monitored_unix: 1704067201, status: 'ACTIVE_SSL', has_ssl: true },
+          });
+          return true;
+        })
+        .mockResolvedValueOnce(true);
+
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(mockRefreshDomains).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(mockRefreshDomains).toHaveBeenCalledTimes(2);
+      expect(mockRefresh).toHaveBeenCalledTimes(2);
+      wrapper.unmount();
+    });
+
+    it('keeps a slow picker refresh from overlapping the next poll', async () => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      const wrapper = await mountComponent();
+      let finishRefresh!: (success: boolean) => void;
+      const pendingRefresh = new Promise<boolean>((resolve) => { finishRefresh = resolve; });
+      mockRefreshDomains.mockClear().mockReturnValueOnce(pendingRefresh).mockResolvedValueOnce(true);
+      mockRefresh
+        .mockImplementationOnce(async () => {
+          mockDomain.value = createMockDomain({
+            verified: true,
+            resolving: true,
+            vhost: { last_monitored_unix: 1704067201, status: 'ACTIVE_SSL', has_ssl: true },
+          });
+          return true;
+        })
+        .mockResolvedValueOnce(true);
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(mockRefreshDomains).toHaveBeenCalledTimes(1);
+      expect(mockRefresh).toHaveBeenCalledTimes(1);
+
+      finishRefresh(false);
+      await flushPromises();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(mockRefreshDomains).toHaveBeenCalledTimes(2);
+      expect(mockRefresh).toHaveBeenCalledTimes(2);
+      wrapper.unmount();
+    });
+
     it('leaves the picker alone when ownership did not change', async () => {
       vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
       const wrapper = await mountComponent();

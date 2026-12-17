@@ -61,6 +61,24 @@ RSpec.describe 'details.cluster for a domain with its own validation strategy' d
 
       expect(payload(domain)[:details]).to include(certificate_obtained_since_probe: true)
     end
+
+    it 'reports a passing TXT check independently of the most recent TLS status' do
+      domain                       = record('caddy_on_demand')
+      domain.ownership_verified    = true
+      domain.verified_confirmed_at = 1_765_692_010
+      domain.vhost_fetch_failed_at = 1_765_692_011
+
+      expect(payload(domain)[:details]).to include(txt_ownership_confirmed_at: 1_765_692_010)
+    end
+
+    it 'keeps historical TXT confirmation out of the payload when verification comes from an override' do
+      domain                       = record('caddy_on_demand')
+      domain.ownership_verified    = true
+      domain.verified_by_override  = true
+      domain.verified_confirmed_at = 1_765_692_010
+
+      expect(payload(domain)[:details]).to include(txt_ownership_confirmed_at: nil)
+    end
   end
 
   describe DomainsAPI::Logic::Domains::AddDomain do

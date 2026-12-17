@@ -63,18 +63,25 @@ const OUTCOME_NOTICES: Record<string, DomainVerifyNotice> = {
   override_held: RECORD_NOT_FOUND,
 };
 
-// Verified, resolving, and serving TLS per the current probe. has_ssl can be
-// carried from an earlier probe while this one could not confirm TLS
-// (ssl_inconclusive); that reads as ownership verified, not active.
-function isActive(domain: Pick<CustomDomain, 'verified' | 'resolving' | 'vhost'> | null | undefined) {
+type VerifyDomainRecord = Pick<
+  CustomDomain,
+  'verified' | 'resolving' | 'vhost' | 'vhost_fetch_failed_at'
+>;
+
+// Both an inconclusive TLS probe and a failed status fetch can leave a
+// previously confirmed certificate on the record.
+function isActive(domain: VerifyDomainRecord | null | undefined) {
   const vhost = domain?.vhost;
-  const sslConfirmed = vhost?.has_ssl === true && vhost.ssl_inconclusive !== true;
+  const sslConfirmed =
+    vhost?.has_ssl === true &&
+    vhost.ssl_inconclusive !== true &&
+    domain?.vhost_fetch_failed_at == null;
   return domain?.verified === true && domain.resolving === true && sslConfirmed;
 }
 
 export function domainVerifyNotice(
   details: Pick<CustomDomainDetails, 'dns_outcome' | 'dns_indeterminate'> | null | undefined,
-  domain?: Pick<CustomDomain, 'verified' | 'resolving' | 'vhost'> | null
+  domain?: VerifyDomainRecord | null
 ): DomainVerifyNotice {
   if (details?.dns_outcome === 'validated') {
     return isActive(domain) ? ACTIVE : OWNERSHIP_VERIFIED;
