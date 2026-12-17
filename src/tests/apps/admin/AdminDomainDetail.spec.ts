@@ -831,4 +831,160 @@ describe('AdminDomainDetail', () => {
       );
     });
   });
+
+  describe('validation strategy (preview then typed-confirm)', () => {
+    function validation(overrides: Record<string, unknown> = {}) {
+      return {
+        strategy: {
+          effective: 'approximated',
+          source: 'install',
+          override: null,
+          stored: null,
+          stored_ignored: false,
+          install: 'approximated',
+          install_allows_override: true,
+          choices: ['approximated', 'caddy_on_demand'],
+          ...overrides,
+        },
+        ownership: { verified: true, by_override: false, txt_pass_at: 1700000000 },
+        routing: { resolving: true, vhost_status: null, vhost_fetch_failed_at: null },
+        certificate: { ready: true },
+      };
+    }
+
+    function payloadWithValidation(strategyOverrides: Record<string, unknown> = {}) {
+      const payload = detailPayload({ verified: true, verification_state: 'verified' });
+      return {
+        ...payload,
+        details: { ...payload.details, validation: validation(strategyOverrides) },
+      };
+    }
+
+    function strategyAck(
+      dryRun: boolean,
+      status = dryRun ? 'planned' : 'changed',
+      refused = false
+    ) {
+      return {
+        shrimp: '',
+        record: detailPayload().record,
+        details: {
+          status,
+          refused,
+          previous: null,
+          requested: 'caddy_on_demand',
+          effective_before: 'approximated',
+          effective_after: 'caddy_on_demand',
+          install_strategy: 'approximated',
+          dry_run: dryRun,
+        },
+      };
+    }
+
+    it('renders the validation section above the DNS section', async () => {
+      mockApi.get.mockResolvedValue({ data: payloadWithValidation() });
+      wrapper = mountView();
+      await flushPromises();
+
+      const html = wrapper.html();
+      const section = html.indexOf('data-testid="validation-section"');
+      expect(section).toBeGreaterThan(-1);
+      expect(section).toBeLessThan(html.indexOf('data-testid="dns-section"'));
+    });
+
+    it('previews with dry_run=true and applies with dry_run=false behind the typed token', async () => {
+      mockApi.get.mockResolvedValue({ data: payloadWithValidation() });
+      mockApi.post.mockImplementation((_url: string, body: { dry_run: boolean }) =>
+        Promise.resolve({ data: strategyAck(body.dry_run) })
+      );
+      wrapper = mountView();
+      await flushPromises();
+
+      await wrapper.find('[data-testid="strategy-select"]').setValue('caddy_on_demand');
+      await wrapper.find('[data-testid="strategy-preview"]').trigger('click');
+      await flushPromises();
+
+      expect(mockApi.post).toHaveBeenCalledWith(
+        `${DETAIL_URL}/strategy`,
+        { strategy: 'caddy_on_demand', dry_run: true },
+        undefined
+      );
+
+      await wrapper.find('[data-testid="strategy-apply"]').trigger('click');
+      await flushPromises();
+      expect(dialogSubmit(wrapper).attributes('disabled')).toBeDefined();
+      await dialogInput(wrapper).setValue(EXTID);
+      await wrapper.find('form').trigger('submit');
+      await flushPromises();
+
+      expect(mockApi.post).toHaveBeenCalledWith(
+        `${DETAIL_URL}/strategy`,
+        { strategy: 'caddy_on_demand', dry_run: false },
+        CONFIRM_HEADERS
+      );
+      expect(showMock).toHaveBeenCalledWith(
+        'web.admin.domains.validation.change.success',
+        'success'
+      );
+      expect(wrapper.find('[data-testid="strategy-changed"]').exists()).toBe(true);
+    });
+
+    it('reports a refused apply as a warning, not a success', async () => {
+      mockApi.get.mockResolvedValue({ data: payloadWithValidation() });
+      mockApi.post.mockImplementation((_url: string, body: { dry_run: boolean }) =>
+        Promise.resolve({
+          data: body.dry_run ? strategyAck(true) : strategyAck(false, 'unconfirmed', true),
+        })
+      );
+      wrapper = mountView();
+      await flushPromises();
+
+      await wrapper.find('[data-testid="strategy-select"]').setValue('caddy_on_demand');
+      await wrapper.find('[data-testid="strategy-preview"]').trigger('click');
+      await flushPromises();
+      await wrapper.find('[data-testid="strategy-apply"]').trigger('click');
+      await flushPromises();
+      await dialogInput(wrapper).setValue(EXTID);
+      await wrapper.find('form').trigger('submit');
+      await flushPromises();
+
+      expect(showMock).toHaveBeenCalledWith(
+        'web.admin.domains.validation.change.refusedShown',
+        'warning'
+      );
+      expect(wrapper.find('[data-testid="strategy-changed"]').exists()).toBe(false);
+      // The section keeps the refusal, in words, with the control that allows it.
+      expect(wrapper.find('[data-testid="strategy-plan-message"]').text()).toBe(
+        'web.admin.domains.validation.change.refusal.unconfirmed'
+      );
+      expect(wrapper.find('[data-testid="strategy-allow-unconfirmed"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="strategy-apply"]').exists()).toBe(false);
+    });
+
+    it('confirms a change of the stored value only in its own words', async () => {
+      mockApi.get.mockResolvedValue({ data: payloadWithValidation() });
+      mockApi.post.mockResolvedValue({
+        data: {
+          ...strategyAck(true),
+          details: {
+            ...strategyAck(true).details,
+            requested: 'approximated',
+            effective_after: 'approximated',
+          },
+        },
+      });
+      wrapper = mountView();
+      await flushPromises();
+
+      await wrapper.find('[data-testid="strategy-select"]').setValue('approximated');
+      await wrapper.find('[data-testid="strategy-preview"]').trigger('click');
+      await flushPromises();
+      await wrapper.find('[data-testid="strategy-apply"]').trigger('click');
+      await flushPromises();
+
+      expect(wrapper.text()).toContain(
+        'web.admin.domains.validation.change.confirmDescriptionStored'
+      );
+    });
+  });
 });
