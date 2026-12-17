@@ -512,8 +512,20 @@
     "content_hash": "350938b4"
   },
   "web.domains.verify_outcome.routing_pending": {
-    "text": "Domain ownership verified. Your domain doesn't point to us yet, so check its CNAME, A or ALIAS record. We check again automatically, and the status updates once the DNS change has spread.",
-    "content_hash": "845b075f"
+    "text": "Domain ownership verified. Your domain doesn't point to us yet, so check the record from step 2. We check again automatically, or you can click Verify Domain once the change takes effect.",
+    "content_hash": "bd69563a"
+  },
+  "web.domains.verify_outcome.routing_pending_short": {
+    "text": "Domain ownership verified. Your domain doesn't point to us yet.",
+    "content_hash": "c21310d1"
+  },
+  "web.domains.verify_outcome.certificate_pending": {
+    "text": "Domain ownership verified, and your domain points to us. The SSL certificate is set up automatically, so there's nothing more to do.",
+    "content_hash": "0ce32624"
+  },
+  "web.domains.verify_outcome.certificate_pending_short": {
+    "text": "Domain ownership verified. The SSL certificate is on its way.",
+    "content_hash": "2d6f5aec"
   },
   "web.domains.verify_outcome.active": {
     "text": "DNS verified. SSL is active.",

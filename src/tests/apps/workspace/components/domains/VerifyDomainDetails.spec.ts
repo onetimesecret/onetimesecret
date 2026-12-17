@@ -267,7 +267,8 @@ describe('VerifyDomainDetails', () => {
   describe('verify outcome alert', () => {
     const outcomeAlert = '[data-testid="verify-outcome-alert"]';
 
-    const live = { verified: true, resolving: true, vhost: { has_ssl: true } };
+    const live = { verified: true, resolving: true, vhost: { status: 'ACTIVE_SSL', has_ssl: true } };
+    const dnsIncorrect = { verified: true, resolving: false, vhost: { status: 'DNS_INCORRECT' } };
     const verifyWith = async (
       details: Record<string, unknown> | undefined,
       record: Record<string, unknown> = {}

@@ -1,16 +1,9 @@
 // src/shared/composables/useDomainStatus.ts
 
 import type { CustomDomain } from '@/schemas/shapes/v3';
+import { ACTIVE_BLOB_STATUSES, isStatusStale } from '@/shared/utils/domainStatusSignals';
 import { computed, type MaybeRefOrGetter, type Ref, toValue } from 'vue';
 import { useI18n } from 'vue-i18n';
-
-// Treat the cache as stale when the most recent vhost fetch failed within
-// this window. After it, the cached value is too old to trust either way and
-// we fall back to the regular active/warning/error precedence (which itself
-// was likely written before the failure window started). See issue #3080.
-const STALE_FRESHNESS_WINDOW_SECONDS = 6 * 60 * 60;
-
-const ACTIVE_BLOB_STATUSES: readonly string[] = ['ACTIVE', 'ACTIVE_SSL', 'ACTIVE_SSL_PROXIED'];
 
 /** Icon and colour for each status, in displayStatus precedence order. */
 const STATUS_APPEARANCE = {
