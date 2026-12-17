@@ -1,8 +1,8 @@
 // src/tests/apps/workspace/components/domains/VerifyDomainDetails.spec.ts
 
 import VerifyDomainDetails from '@/apps/workspace/components/domains/VerifyDomainDetails.vue';
-import { setDomainValidationStrategy } from '@tests/support/domainValidationStrategy';
 import { createTestI18n } from '@tests/setup';
+import { setDomainValidationStrategy } from '@tests/support/domainValidationStrategy';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ref } from 'vue';
@@ -142,7 +142,9 @@ describe('VerifyDomainDetails', () => {
     it('says the TXT record must stay in place', () => {
       const wrapper = mountComponent({ cluster: clusters[strategy] });
 
-      expect(wrapper.find('[data-testid="txt-record-keep"]').text()).toBe('web.domains.dns.keep_txt_record');
+      expect(wrapper.find('[data-testid="txt-record-keep"]').text()).toBe(
+        'web.domains.dns.keep_txt_record'
+      );
     });
 
     it('renders the verify button', () => {
@@ -281,7 +283,10 @@ describe('VerifyDomainDetails', () => {
     };
 
     it('validated on a live domain: the success text, and no outcome alert', async () => {
-      const wrapper = await verifyWith({ dns_outcome: 'validated', dns_indeterminate: false }, live);
+      const wrapper = await verifyWith(
+        { dns_outcome: 'validated', dns_indeterminate: false },
+        live
+      );
 
       expect(wrapper.text()).toContain('web.domains.verify_outcome.active');
       expect(wrapper.find(outcomeAlert).exists()).toBe(false);
@@ -322,9 +327,7 @@ describe('VerifyDomainDetails', () => {
         expect(alert.text()).toBe('web.domains.verify_outcome.indeterminate');
         expect(alert.attributes('data-severity')).toBe('warning');
         expect(alert.attributes('role')).toBe('status');
-        expect(wrapper.text()).not.toContain(
-          'web.domains.verify_outcome.ownership_verified'
-        );
+        expect(wrapper.text()).not.toContain('web.domains.verify_outcome.ownership_verified');
         expect(wrapper.text()).not.toContain('web.domains.verify_outcome.record_not_found');
       }
     );
@@ -335,9 +338,7 @@ describe('VerifyDomainDetails', () => {
 
       expect(alert.text()).toBe('web.domains.verify_outcome.record_not_found');
       expect(alert.attributes('data-severity')).toBe('info');
-      expect(wrapper.text()).not.toContain(
-        'web.domains.verify_outcome.ownership_verified'
-      );
+      expect(wrapper.text()).not.toContain('web.domains.verify_outcome.ownership_verified');
       expect(wrapper.text()).not.toContain('web.domains.verify_outcome.indeterminate');
     });
 
@@ -437,6 +438,50 @@ describe('VerifyDomainDetails', () => {
         domain: { ...overridden, vhost_fetch_failed_at: laterCheck.getTime() / 1000 + 10 },
       } as never);
       expect(wrapper.get(outcomeAlert).text()).toBe('web.domains.verify_outcome.record_not_found');
+    });
+
+    const routingPendingCheck = async () => {
+      mockVerifyDomain.mockResolvedValueOnce({
+        record: createDomain({
+          verified: true,
+          resolving: false,
+          vhost: { last_monitored_unix: manualCheck },
+        }),
+        details: { dns_outcome: 'validated', dns_indeterminate: false },
+      });
+      const wrapper = mountComponent();
+      await wrapper.find('[data-testid="verify-domain-details-button"]').trigger('click');
+      await flushPromises();
+      expect(wrapper.find(outcomeAlert).text()).toBe('web.domains.verify_outcome.routing_pending');
+      return wrapper;
+    };
+
+    it('clears "routing pending" once a later check shows the domain resolving', async () => {
+      const wrapper = await routingPendingCheck();
+
+      await wrapper.setProps({
+        domain: createDomain({
+          verified: true,
+          resolving: true,
+          vhost: { last_monitored_unix: laterCheck, status: 'PENDING_SSL' },
+        }),
+      } as never);
+
+      expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+    });
+
+    it('keeps "routing pending" while later checks find the domain not resolving', async () => {
+      const wrapper = await routingPendingCheck();
+
+      await wrapper.setProps({
+        domain: createDomain({
+          verified: true,
+          resolving: false,
+          vhost: { last_monitored_unix: laterCheck },
+        }),
+      } as never);
+
+      expect(wrapper.find(outcomeAlert).text()).toBe('web.domains.verify_outcome.routing_pending');
     });
 
     it('keeps the alert while later checks still find the domain unverified', async () => {
