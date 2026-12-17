@@ -70,13 +70,19 @@ module Auth::Config::Features
         # SECURITY: Token must be validated here — checking the raw param alone
         # would let an attacker add invite_token=garbage to suppress the email
         # for any signup, enabling email squatting.
+        #
+        # Every verification email this method sends first claims the
+        # recipient address's window (Onetime::Security::VerificationEmailWindow):
+        # one per address per hour across create-account and both resend
+        # routes. A send inside the window is skipped silently; the caller
+        # answers as it would after a send.
         auth.send_verify_account_email do
           # Use Rodauth's `param` rather than `request.params['invite_token']` so
           # this works under internal_request too (internal_request only populates
           # rodauth.params, not the Rack request body).
           invite_token = Auth::Config::Features::AccountManagement.invite_token_param(param_or_nil('invite_token'))
           if invite_token.empty?
-            super()
+            super() if Onetime::Security::VerificationEmailWindow.claim?(email_to)
           else
             invitation   = Onetime::OrganizationMembership.find_by_token(invite_token)
             valid_invite = invitation &&

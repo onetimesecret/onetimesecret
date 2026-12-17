@@ -94,8 +94,9 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
 
   # An unverified account made by an ordinary sign-up, its verification email
   # last sent an hour ago: outside Rodauth's resend window
-  # (verify_account_skip_resend_email_within, 300 seconds), so that window
-  # alone would not hold a resend back. Clears the mail the sign-up sent.
+  # (verify_account_skip_resend_email_within, 300 seconds) and outside the
+  # per-address window (Onetime::Security::VerificationEmailWindow), so
+  # neither alone would hold a resend back. Clears the mail the sign-up sent.
   def unverified_account(email)
     expect(sign_up(email)[:status]).to eq(200)
     account = account_rows(email).first
