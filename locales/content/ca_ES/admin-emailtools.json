@@ -4,8 +4,8 @@
     "source_hash": "f9643d5a"
   },
   "web.admin.emailtools.description": {
-    "text": "Previsualitza plantilles de correu electrònic, envia una prova de lliurament i supervisa la capacitat de lliurament — els diagnòstics que abans requerien SSH.",
-    "source_hash": "be85c9e9"
+    "text": "Previsualitza plantilles de correu electrònic, prova el lliurament i investiga problemes de lliurament.",
+    "source_hash": "8c88d5ba"
   },
   "web.admin.emailtools.config.title": {
     "text": "Configuració del servei de correu",

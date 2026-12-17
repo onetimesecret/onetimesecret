@@ -327,6 +327,9 @@ test.describe('authenticated bootstrap consistency (#4456, #4459, #4460, #4464)'
       SIGNUP_OPTIONS
     );
     const verifiedB = await verifyInFreshContext(browser, emailB, baseURL!);
+    // App startup can finish before verification. Wait for its success redirect
+    // so closing this context cannot cancel the verification request.
+    await waitForPathname(verifiedB, '/signin');
     await verifiedB.context().close();
     await signupB.close();
 

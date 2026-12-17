@@ -4,8 +4,8 @@
     "source_hash": "f9643d5a"
   },
   "web.admin.emailtools.description": {
-    "text": "Prévisualisez les modèles d'e-mail, envoyez un test de distribution et surveillez la délivrabilité — les diagnostics qui nécessitaient auparavant un accès SSH.",
-    "source_hash": "be85c9e9"
+    "text": "Prévisualisez les modèles d'e-mail, testez la distribution et examinez les problèmes de distribution.",
+    "source_hash": "8c88d5ba"
   },
   "web.admin.emailtools.config.title": {
     "text": "Configuration du service d'e-mail",

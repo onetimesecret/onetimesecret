@@ -241,10 +241,15 @@ assert_contains "ci.yml host-proxy-wire runs on the ruby filter" \
   "    if: needs.changes.outputs.ruby == 'true'" "$(github_job "$CI_WORKFLOW" host-proxy-wire)"
 assert_eq "ruby-4-preview.yml runs on its schedule and on dispatch" \
   "schedule workflow_dispatch " "$(workflow_events "$PREVIEW_WORKFLOW")"
-for pair in host-proxy-wire:ruby-lanes ruby-migration-lanes:migrations \
-  ruby-migration-concurrent-boot:migrations .ruby-preview:nightly-only; do
+for pair in host-proxy-wire:ruby-lanes .ruby-preview:nightly-only; do
   assert_eq "${pair%%:*} rules are ${pair##*:} and nothing else" \
     "    - !reference [.rules, ${pair##*:}]" "$(job_block "${pair%%:*}" rules)"
+done
+# The migration jobs are in the test stage, so a draft's pipeline skips them.
+for job in ruby-migration-lanes ruby-migration-concurrent-boot; do
+  assert_eq "${job} rules are full-suite, then migrations" "\
+    - !reference [.rules, full-suite]
+    - !reference [.rules, migrations]" "$(job_block "$job" rules)"
 done
 # `extends` merges in order and the last entry wins: with .ruby-preview
 # first, a preview job would take the default image and the rubocop job's

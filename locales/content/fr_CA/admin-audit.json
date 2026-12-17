@@ -1,11 +1,11 @@
 {
   "web.admin.audit.title": {
-    "text": "Journal d'audit",
-    "source_hash": "47751f88"
+    "text": "Journal d'administration",
+    "source_hash": "a7fdb090"
   },
   "web.admin.audit.description": {
-    "text": "Chaque action administrative modifiante, les plus récentes en premier — qui a fait quoi à qui, et comment cela s'est déroulé.",
-    "source_hash": "2326a1a0"
+    "text": "Passez en revue les actions administratives et leurs résultats.",
+    "source_hash": "79c569b3"
   },
   "web.admin.audit.categories.customer": {
     "text": "Clients",

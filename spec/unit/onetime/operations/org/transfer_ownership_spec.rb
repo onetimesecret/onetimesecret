@@ -243,6 +243,23 @@ RSpec.describe Onetime::Operations::Org::TransferOwnership do
     # A refusal is an ATTEMPTED privileged mutation, so it lands in the trail
     # with the same verb/target as a success — differing only in result:/detail.
     describe 'refusals' do
+      [true, false].each do |dry_run|
+        it "refuses an anonymous active member before changing ownership (dry_run=#{dry_run})" do
+          allow(new_owner).to receive(:anonymous?).and_return(true)
+
+          expect(build(dry_run: dry_run).call.status).to eq(:anonymous_owner)
+          expect(org).not_to have_received(:owner_id=)
+          expect(Onetime::Operations::Memberships::SetRole).not_to have_received(:new)
+          expect(Onetime::ColonelAuditEvent).to have_received(:record).once.with(
+            hash_including(
+              verb: 'organization.transfer_ownership',
+              result: :failure,
+              detail: hash_including(reason: 'anonymous_owner', dry_run: dry_run),
+            ),
+          )
+        end
+      end
+
       it 'returns :not_member when the target has no membership (D28)' do
         allow(Onetime::OrganizationMembership)
           .to receive(:find_by_org_customer).with('org-obj-1', 'cust-obj-new').and_return(nil)

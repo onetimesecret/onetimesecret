@@ -1,7 +1,7 @@
 {
   "web.admin.session.expired": {
-    "text": "Tu sesión de administración ha caducado. Vuelve a iniciar sesión para continuar.",
-    "source_hash": "e970de7c"
+    "text": "Tu sesión de administración ha caducado. Vuelve a introducir tu contraseña o inicia sesión de nuevo para continuar.",
+    "source_hash": "0ecd7cc2"
   },
   "web.admin.session.signIn": {
     "text": "Iniciar sesión",

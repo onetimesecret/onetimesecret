@@ -10,12 +10,15 @@
   import VerifyDomainDetails from '@/apps/workspace/components/domains/VerifyDomainDetails.vue';
   import { useDomainsManager } from '@/shared/composables/useDomainsManager';
   import { useDomain } from '@/shared/composables/useDomain';
+  import { useDomainContext } from '@/shared/composables/useDomainContext';
   import { useDomainDnsRecord } from '@/shared/composables/useDomainDnsRecord';
+  import { useDomainStatus } from '@/shared/composables/useDomainStatus';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { isDomainOwnershipChecked, isDomainOwnershipCheckedOf } from '@/utils/features';
   import { CustomDomainProxy, type CustomDomainResponse } from '@/schemas/api/v3/responses/domains';
   import { storeToRefs } from 'pinia';
-  import { computed, onMounted, ref } from 'vue';
+  import { useDocumentVisibility, useTimeoutPoll } from '@vueuse/core';
+  import { computed, onMounted, ref, watch } from 'vue';
   import { useRouter } from 'vue-router';
 
   const { t } = useI18n(); // auto-import
@@ -32,10 +35,13 @@
     domain,
     details,
     initialize: initializeDomain,
+    refresh: refreshDomain,
   } = useDomain(props.extid);
 
   // Keep useDomainsManager for verifyDomain (used by triggerVerification)
   const { verifyDomain } = useDomainsManager();
+  // The link-domain picker's snapshot; see useDomainContext.refreshDomains.
+  const { refreshDomains } = useDomainContext();
 
   const handleBack = () => {
     router.push(`/org/${props.orgid}/domains/${props.extid}`);
@@ -104,6 +110,40 @@
     return c ? isDomainOwnershipCheckedOf({ domains: c }) : isDomainOwnershipChecked();
   });
 
+  // Caddy and the scheduled domain checks update stored status independently
+  // of this page. Read it while the page is visible and setup is still pending.
+  // A TLS check that could not tell keeps the last known certificate fields
+  // (ssl_inconclusive), so that status still counts as pending.
+  const firstCheckComplete = ref(false);
+  const visibility = useDocumentVisibility();
+  const { isActive, isStale } = useDomainStatus(domain);
+  const showCertificateIssued = computed(() =>
+    details.value?.certificate_obtained_since_probe === true &&
+    domain.value?.verified === true && domain.value.resolving === true &&
+    !isActive.value && !domain.value.certificate_issuance_failure
+  );
+  const shouldPollStatus = computed(() =>
+    firstCheckComplete.value && visibility.value === 'visible' && !!domain.value &&
+    checksOwnership.value && !usesApproximatedProxy.value &&
+    (!isActive.value || isStale.value || domain.value.vhost?.has_ssl !== true ||
+      domain.value.vhost?.ssl_inconclusive === true)
+  );
+  // A background read that sees ownership change (the scheduler verified the
+  // domain, or a later check demoted it) changes whether the domain is served.
+  // Re-read the picker snapshot as the manual verify path does, so the
+  // link-domain picker offers the domain without another refresh.
+  const { pause, resume } = useTimeoutPoll(async () => {
+    const wasVerified = domain.value?.verified === true;
+    const landed = await refreshDomain();
+    if (landed && (domain.value?.verified === true) !== wasVerified) {
+      await refreshDomains();
+    }
+  }, 10_000, { immediate: false });
+  watch(shouldPollStatus, (shouldPoll) => {
+    if (shouldPoll) resume();
+    else pause();
+  });
+
   // Run the first check from this page. A domain that has never been checked
   // (no last_monitored_unix) gets one on mount under every strategy that
   // checks ownership, so a customer who has just added a domain sees a
@@ -134,12 +174,12 @@
     verificationInProgress.value = true;
     lastVerificationTime.value = Date.now();
 
-    const result = await verifyDomain(domain.value.extid);
-    if (result) {
-      await fetchDomain();
+    try {
+      const result = await verifyDomain(domain.value.extid);
+      if (result) await fetchDomain();
+    } finally {
+      verificationInProgress.value = false;
     }
-
-    verificationInProgress.value = false;
   };
 
   const handleDnsRecordsVerified = async () => {
@@ -159,6 +199,8 @@
       // Errors from fetchDomain are handled by useDomainsManager
       // This catch is a safety net for any unexpected errors
       console.error('Failed to initialize domain verification:', err);
+    } finally {
+      firstCheckComplete.value = true;
     }
   });
 </script>
@@ -181,6 +223,13 @@
     <h2 class="mb-6 text-xl font-bold text-gray-900 dark:text-white">
       {{ t('web.domains.verify_your_domain') }}
     </h2>
+
+    <p
+      v-if="showCertificateIssued"
+      role="status"
+      class="mb-6 rounded-md bg-sky-50 p-4 text-sm text-sky-800 dark:bg-sky-950 dark:text-sky-200">
+      {{ t('web.domains.certificate_issued_awaiting_probe') }}
+    </p>
 
     <DomainVerificationInfo
       v-if="domain && (domain.vhost?.last_monitored_unix || domain.certificate_issuance_failure)"

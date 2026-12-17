@@ -36,7 +36,7 @@ module Onetime
       # membership that already holds it is the same reach for the same
       # privilege, and the trail should not go quiet for it.
       #
-      # A REFUSED change (`:invalid_role` / `:not_found` / `:last_owner`) records
+      # A refused change (see REFUSAL_STATUSES) records
       # exactly one `result: :failure` event — the operator attempted a privileged
       # mutation and was refused, which belongs in the trail for the same reason
       # {Auth::Operations::Customers::SetSuspension}'s raising privilege guard does.
@@ -67,7 +67,7 @@ module Onetime
         # Each records one `result: :failure` event via {#build}. `:success` and
         # `:no_change` are excluded — each audits its own `result: :success`
         # event instead, the latter marked `outcome: 'no_change'`.
-        REFUSAL_STATUSES = [:invalid_role, :not_found, :last_owner].freeze
+        REFUSAL_STATUSES = [:invalid_role, :not_found, :last_owner, :anonymous_owner].freeze
 
         # change_role! / save can raise (datastore, materialization), and the
         # success-path record sits after them — so without this a blown-up role
@@ -82,7 +82,7 @@ module Onetime
 
         # @!attribute status [r] Symbol —
         #   :success | :no_change | :dry_run | :not_found | :invalid_role |
-        #   :last_owner
+        #   :last_owner | :anonymous_owner
         Result = Data.define(:status, :org_id, :customer_id, :from, :to)
 
         # @param org [Onetime::Organization] target org (caller resolves; required).
@@ -122,6 +122,8 @@ module Onetime
             record_no_change_event(from)
             return build(:no_change, from, from)
           end
+
+          return build(:anonymous_owner, from, @new_role) if @new_role == 'owner' && @customer.anonymous?
 
           # Guardrail: never demote the sole remaining owner (would orphan the org).
           if from == 'owner' && sole_owner?(@org, membership)
@@ -183,7 +185,7 @@ module Onetime
         end
 
         # Single exit point for every non-success status, so the refusal audit
-        # cannot be forgotten at one of the four early returns.
+        # cannot be forgotten at an early return.
         def build(status, from, to)
           record_refusal(status, from, to) if REFUSAL_STATUSES.include?(status)
 

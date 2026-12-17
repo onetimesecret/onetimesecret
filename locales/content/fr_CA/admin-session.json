@@ -1,7 +1,7 @@
 {
   "web.admin.session.expired": {
-    "text": "Votre session d'administration a expiré. Reconnectez-vous pour continuer.",
-    "source_hash": "e970de7c"
+    "text": "Votre session d'administration a expiré. Saisissez de nouveau votre mot de passe ou reconnectez-vous pour continuer.",
+    "source_hash": "0ecd7cc2"
   },
   "web.admin.session.signIn": {
     "text": "Se connecter",
