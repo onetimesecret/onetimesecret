@@ -912,6 +912,19 @@
               size="4"
               class="text-purple-600 dark:text-purple-400"
               :title="t('web.colonel.customDomains.status.publicApi')" />
+            <!-- Domain-level validation strategy (ADR-015): flagged only when the
+                 domain overrides the install default. -->
+            <span
+              v-if="row.validation_strategy_overridden && row.validation_strategy"
+              class="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium whitespace-nowrap text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+              :title="t('web.admin.domains.validation.list.overriddenTitle')"
+              :data-testid="`domain-strategy-${row.extid}`">
+              {{
+                t('web.admin.domains.validation.list.overridden', {
+                  strategy: strategyLabel(row.validation_strategy),
+                })
+              }}
+            </span>
           </div>
         </template>
 
