@@ -67,8 +67,13 @@ const notice = ref<DomainVerifyNotice | null>(null);
 // now works. A check that left the domain verified is not superseded that
 // way: an operator override keeps `verified` true while the TXT record is
 // still missing, so a later verified read says nothing new about the record.
+// Ownership can be confirmed and saved even when the TLS probe leaves its
+// previously stored timestamp in place.
 const checkedAt = (domain: CustomDomain | null | undefined): number =>
-  domain?.vhost?.last_monitored_unix?.getTime?.() ?? domain?.updated?.getTime?.() ?? 0;
+  Math.max(
+    domain?.vhost?.last_monitored_unix?.getTime?.() ?? 0,
+    domain?.updated?.getTime?.() ?? 0
+  );
 let noticeCheckedAt = 0;
 let noticeLeftUnverified = false;
 

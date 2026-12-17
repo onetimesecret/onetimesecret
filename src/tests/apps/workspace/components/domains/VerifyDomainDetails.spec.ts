@@ -373,6 +373,21 @@ describe('VerifyDomainDetails', () => {
       expect(wrapper.find(outcomeAlert).exists()).toBe(false);
     });
 
+    it('clears the alert when ownership passes and the status probe keeps the old timestamp', async () => {
+      const wrapper = await failedCheck();
+
+      await wrapper.setProps({
+        domain: createDomain({
+          verified: true,
+          updated: laterCheck,
+          vhost: { last_monitored_unix: manualCheck },
+          vhost_fetch_failed_at: laterCheck.getTime() / 1000,
+        }),
+      } as never);
+
+      expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+    });
+
     it('keeps the alert while later checks still find the domain unverified', async () => {
       const wrapper = await failedCheck();
 
