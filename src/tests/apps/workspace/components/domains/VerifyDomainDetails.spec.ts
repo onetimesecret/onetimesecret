@@ -298,7 +298,7 @@ describe('VerifyDomainDetails', () => {
     it('validated while routing is pending: an info alert, no success text', async () => {
       const wrapper = await verifyWith(
         { dns_outcome: 'validated', dns_indeterminate: false },
-        { verified: true, resolving: false }
+        dnsIncorrect
       );
       const alert = wrapper.find(outcomeAlert);
 
@@ -308,15 +308,37 @@ describe('VerifyDomainDetails', () => {
       expect(wrapper.text()).not.toContain('web.domains.verify_outcome.active');
     });
 
-    it('validated, resolving, certificate not confirmed: ownership verified as info', async () => {
+    it('validated, resolving, certificate pending: says the certificate is on its way, as info', async () => {
       const wrapper = await verifyWith(
         { dns_outcome: 'validated', dns_indeterminate: false },
-        { verified: true, resolving: true, vhost: { has_ssl: false } }
+        { verified: true, resolving: true, vhost: { status: 'PENDING_SSL', has_ssl: false } }
       );
       const alert = wrapper.find(outcomeAlert);
 
-      expect(alert.text()).toBe('web.domains.verify_outcome.ownership_verified');
+      expect(alert.text()).toBe('web.domains.verify_outcome.certificate_pending');
       expect(alert.attributes('data-severity')).toBe('info');
+    });
+
+    // Behind another proxy the domain does not resolve to us directly; the
+    // badge reads Active, so the notice must not ask for a DNS change.
+    it('validated on a live domain behind another proxy: the success text', async () => {
+      const wrapper = await verifyWith(
+        { dns_outcome: 'validated', dns_indeterminate: false },
+        { verified: true, resolving: false, vhost: { status: 'ACTIVE_SSL_PROXIED', has_ssl: true } }
+      );
+
+      expect(wrapper.text()).toContain('web.domains.verify_outcome.active');
+      expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+    });
+
+    // A status fetch that failed is "could not tell": no DNS instruction.
+    it('validated while the last status fetch failed: ownership verified only', async () => {
+      const wrapper = await verifyWith(
+        { dns_outcome: 'validated', dns_indeterminate: false },
+        { ...dnsIncorrect, vhost_fetch_failed_at: Math.floor(Date.now() / 1000) - 60 }
+      );
+
+      expect(wrapper.find(outcomeAlert).text()).toBe('web.domains.verify_outcome.ownership_verified');
     });
 
     it.each(['indeterminate', 'confirmation_expired'])(

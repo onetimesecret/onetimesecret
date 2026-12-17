@@ -22,43 +22,82 @@ const OWNERSHIP_VERIFIED = {
 };
 const ROUTING_PENDING = {
   messageKey: 'web.domains.verify_outcome.routing_pending',
+  toastKey: 'web.domains.verify_outcome.routing_pending_short',
+  severity: 'info',
+};
+const CERTIFICATE_PENDING = {
+  messageKey: 'web.domains.verify_outcome.certificate_pending',
+  toastKey: 'web.domains.verify_outcome.certificate_pending_short',
   severity: 'info',
 };
 
+const validated = { dns_outcome: 'validated' };
+const nowSeconds = () => Math.floor(Date.now() / 1000);
+
+// The states the status badge (useDomainStatus) shows for a verified domain.
+const live = { verified: true, vhost: { status: 'ACTIVE_SSL', has_ssl: true, is_resolving: true } };
+const proxied = {
+  verified: true,
+  vhost: { status: 'ACTIVE_SSL_PROXIED', has_ssl: true, is_resolving: false },
+};
+const dnsIncorrect = { verified: true, vhost: { status: 'DNS_INCORRECT', has_ssl: false, is_resolving: false } };
+const pendingSsl = { verified: true, vhost: { status: 'PENDING_SSL', has_ssl: false, is_resolving: true } };
+const certificateFailed = {
+  ...pendingSsl,
+  certificate_issuance_failure: { reason: 'caa', failed_at: nowSeconds() },
+};
+const noStatusYet = { verified: true, vhost: null };
+const probeFailed = {
+  verified: true,
+  vhost: { status: 'DNS_INCORRECT', has_ssl: false, is_resolving: false },
+  vhost_fetch_failed_at: nowSeconds() - 60,
+};
+const inconclusiveSsl = {
+  verified: true,
+  vhost: { status: 'ACTIVE_SSL', has_ssl: true, ssl_inconclusive: true, is_resolving: true },
+};
+const unverifiedButServing = { verified: false, vhost: { status: 'ACTIVE_SSL', has_ssl: true } };
+
 describe('domainVerifyNotice', () => {
-  // Green only for a live domain. Ownership alone is info, so the notice does
-  // not contradict a "DNS incorrect" badge or an inactive certificate.
+  // A validated TXT record proves ownership; the rest of the notice follows the
+  // same signals as the badge, so the two never disagree. Green only for live.
   it.each([
-    [true, true, true, ACTIVE],
-    [true, true, false, OWNERSHIP_VERIFIED],
-    [true, false, true, ROUTING_PENDING],
-    [true, false, false, ROUTING_PENDING],
-    [false, true, true, OWNERSHIP_VERIFIED],
-    [false, false, false, ROUTING_PENDING],
-  ])('reports verified=%s, resolving=%s and TLS=%s as %o', (verified, resolving, has_ssl, expected) => {
-    const domain = { verified, resolving, vhost: { has_ssl } };
-    expect(domainVerifyNotice({ dns_outcome: 'validated' }, domain)).toEqual(expected);
+    ['live', live, ACTIVE],
+    ['live behind another proxy', proxied, ACTIVE],
+    ['DNS incorrect', dnsIncorrect, ROUTING_PENDING],
+    ['certificate pending', pendingSsl, CERTIFICATE_PENDING],
+    ['certificate issuance failed', certificateFailed, OWNERSHIP_VERIFIED],
+    ['no status yet', noStatusYet, OWNERSHIP_VERIFIED],
+    ['status fetch failed recently', probeFailed, OWNERSHIP_VERIFIED],
+    ['TLS not confirmed by the current probe', inconclusiveSsl, OWNERSHIP_VERIFIED],
+    ['serving but not verified', unverifiedButServing, OWNERSHIP_VERIFIED],
+  ])('%s', (_label, domain, expected) => {
+    expect(domainVerifyNotice(validated, domain as never)).toEqual(expected);
   });
 
   // The rc2 report: the TXT record matched, the domain does not point at us
   // yet. The notice says so instead of reading as finished.
-  it('ownership verified while routing is pending: says routing is pending, not success', () => {
-    const domain = { verified: true, resolving: false, vhost: null };
-    const notice = domainVerifyNotice({ dns_outcome: 'validated' }, domain);
+  it('ownership verified while DNS is incorrect: says routing is pending, not success', () => {
+    const notice = domainVerifyNotice(validated, dnsIncorrect as never);
 
     expect(notice).toEqual(ROUTING_PENDING);
     expect(notice.severity).not.toBe('success');
   });
 
-  it('a validated outcome without a record says only that ownership is verified', () => {
-    expect(domainVerifyNotice({ dns_outcome: 'validated' })).toEqual(OWNERSHIP_VERIFIED);
+  // A host fronted by another proxy does not resolve to us directly; that is
+  // its normal live state, not a DNS problem.
+  it('a proxied live domain is not told to fix its DNS', () => {
+    expect(domainVerifyNotice(validated, proxied as never)).toEqual(ACTIVE);
   });
 
-  // has_ssl can be carried from an earlier probe while the current one could
-  // not confirm TLS. Ownership is what this check confirmed.
-  it('a carried certificate with an inconclusive probe reads as ownership verified', () => {
-    const domain = { verified: true, resolving: true, vhost: { has_ssl: true, ssl_inconclusive: true } };
-    expect(domainVerifyNotice({ dns_outcome: 'validated' }, domain)).toEqual(OWNERSHIP_VERIFIED);
+  // A status fetch that failed is "could not tell"; it never says to change DNS.
+  it('a status fetch that failed outside the freshness window no longer counts', () => {
+    const old = { ...probeFailed, vhost_fetch_failed_at: nowSeconds() - 7 * 60 * 60 };
+    expect(domainVerifyNotice(validated, old as never)).toEqual(ROUTING_PENDING);
+  });
+
+  it('a validated outcome without a record says only that ownership is verified', () => {
+    expect(domainVerifyNotice(validated)).toEqual(OWNERSHIP_VERIFIED);
   });
 
   it('a failed status fetch cannot confirm TLS using the previously stored certificate', () => {
@@ -103,27 +142,29 @@ describe('domainVerifyNotice', () => {
 });
 
 // The background monitor keeps checking after a manual verify; a notice that
-// says the domain is not live yet goes out of date when it becomes live.
+// says the domain is not live yet goes out of date when it moves on.
 describe('noticeOutdatedBy', () => {
-  const live = { verified: true, resolving: true, vhost: { has_ssl: true } };
-  const resolvingNoTls = { verified: true, resolving: true, vhost: { has_ssl: false } };
-  const notResolving = { verified: true, resolving: false, vhost: null };
-
   it.each([
-    ['routing pending', ROUTING_PENDING, notResolving, false],
-    ['routing pending', ROUTING_PENDING, resolvingNoTls, true],
+    ['routing pending', ROUTING_PENDING, dnsIncorrect, false],
+    ['routing pending', ROUTING_PENDING, pendingSsl, true],
     ['routing pending', ROUTING_PENDING, live, true],
-    ['ownership verified', OWNERSHIP_VERIFIED, resolvingNoTls, false],
+    ['routing pending', ROUTING_PENDING, probeFailed, true],
+    ['certificate pending', CERTIFICATE_PENDING, pendingSsl, false],
+    ['certificate pending', CERTIFICATE_PENDING, live, true],
+    ['ownership verified', OWNERSHIP_VERIFIED, noStatusYet, false],
+    ['ownership verified', OWNERSHIP_VERIFIED, pendingSsl, true],
     ['ownership verified', OWNERSHIP_VERIFIED, live, true],
+    ['routing pending', ROUTING_PENDING, { ...dnsIncorrect, verified: false }, true],
+    ['ownership verified', OWNERSHIP_VERIFIED, unverifiedButServing, true],
     ['record not found', RECORD_NOT_FOUND, live, false],
     ['could not tell', INCOMPLETE, live, false],
     ['active', ACTIVE, live, false],
   ])('%s against %o: %s', (_label, notice, domain, expected) => {
-    expect(noticeOutdatedBy(notice as never, domain)).toBe(expected);
+    expect(noticeOutdatedBy(notice as never, domain as never)).toBe(expected);
   });
 
   it('nothing to judge without a notice or a domain', () => {
-    expect(noticeOutdatedBy(null, live)).toBe(false);
+    expect(noticeOutdatedBy(null, live as never)).toBe(false);
     expect(noticeOutdatedBy(ROUTING_PENDING as never, null)).toBe(false);
   });
 });

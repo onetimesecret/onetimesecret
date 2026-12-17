@@ -150,7 +150,7 @@
       :class="
         outcomeAlert.severity === 'warning'
           ? 'bg-amber-50 text-amber-800 dark:bg-amber-900/30 dark:text-amber-100'
-          : 'bg-sky-50 text-sky-800 dark:bg-sky-900/30 dark:text-sky-100'
+          : 'bg-sky-50 text-sky-800 dark:bg-sky-950 dark:text-sky-200'
       ">
       <OIcon
         collection="mdi"
