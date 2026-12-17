@@ -288,11 +288,16 @@ Fixed
 Security
 --------
 
-- **Check** ``STRIPE_WEBHOOK_SIGNING_SECRET`` **before upgrading.** Billing
-  webhooks refuse a blank or placeholder signing secret, which let a forged
-  event through, and a deployment with a real ``STRIPE_API_KEY`` and no
-  signing secret refuses to boot. Set it to the endpoint's ``whsec_``
-  value.
+- **Check the webhook signing secret before upgrading when Stripe is
+  configured.** Billing webhooks refuse a blank or placeholder signing
+  secret, which let a forged event through, and a deployment with a real
+  ``STRIPE_API_KEY`` and no signing secret refuses to boot. Verify that
+  ``webhook_signing_secret`` in the effective ``billing.yaml`` resolves to
+  the endpoint's ``whsec_`` secret, without printing it. Setting
+  ``STRIPE_WEBHOOK_SIGNING_SECRET`` alone is not enough unless the YAML
+  references it, as ``etc/examples/billing.example.yaml`` does. A refused
+  boot comes after the auth migrations, so the rollback note under Added
+  applies.
 - **Check your proxies before upgrading.** otto 2.13 reads the client IP
   from ``X-Forwarded-For`` from the right, so a client can no longer steer
   rate limits, bans and the admin gate with a forged header. Every proxy in
