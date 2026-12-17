@@ -343,8 +343,7 @@ RSpec.describe 'Email template i18n integration' do
         data = template_data.except(:product_name)
         template = described_class.new(data)
         # Falls back to brand.product_name or the neutral 'Secure Links' (#3612)
-        expect(template.subject).to include('Welcome to')
-        expect(template.subject).to include('Please verify your email')
+        expect(template.subject).to start_with('Confirm your email address for ')
       end
     end
 
