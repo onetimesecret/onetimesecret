@@ -335,6 +335,14 @@ RSpec.describe AccountAPI::Logic::Account::CreateAccount do
         logic.raise_concerns
         logic.process
       end
+
+      it 'gives the new, unverified account its expiry after saving it' do
+        expect(new_customer).to receive(:save).ordered
+        expect(new_customer).to receive(:expire_unless_verified!).ordered
+
+        logic.raise_concerns
+        logic.process
+      end
     end
 
     context 'when account already exists' do

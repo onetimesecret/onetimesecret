@@ -82,6 +82,15 @@ module Onetime
         !!token
       end
 
+      # The configured window in seconds, or WINDOW when the setting is
+      # absent or not a positive integer.
+      #
+      # @return [Integer]
+      def configured_window
+        value = Integer(OT.conf&.get(CONFIG_PATH, nil), exception: false)
+        value&.positive? ? value : WINDOW
+      end
+
       # End the address's window now. For operators (a person who lost the
       # email and cannot wait) and for tests that send twice on purpose.
       #

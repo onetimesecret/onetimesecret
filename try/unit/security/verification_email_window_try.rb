@@ -95,6 +95,32 @@ key = @window.key_for(@addr)
 @redis.ttl(@window.key_for(@short)).between?(25, 30)
 #=> true
 
+## the configured window replaces the one-hour default
+set_verification_email_window(7200)
+@window.configured_window
+#=> 7200
+
+## claim? uses the configured window as the TTL
+@window.claim?(@confd)
+@redis.ttl(@window.key_for(@confd)).between?(7195, 7200)
+#=> true
+
+## a zero window falls back to one hour instead of turning the gate off
+set_verification_email_window(0)
+@window.configured_window
+#=> 3600
+
+## a value that is not a number falls back to one hour
+set_verification_email_window('soon')
+@window.configured_window
+#=> 3600
+
+## a missing setting is one hour
+set_verification_email_window(nil)
+@window.configured_window
+#=> 3600
+
+OT.send(:conf=, @saved_conf)
 @window.reset!(@addr)
 @window.reset!(@other)
 @window.reset!(@short)
