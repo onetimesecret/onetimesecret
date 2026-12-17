@@ -40,8 +40,14 @@ const proxied = {
   verified: true,
   vhost: { status: 'ACTIVE_SSL_PROXIED', has_ssl: true, is_resolving: false },
 };
-const dnsIncorrect = { verified: true, vhost: { status: 'DNS_INCORRECT', has_ssl: false, is_resolving: false } };
-const pendingSsl = { verified: true, vhost: { status: 'PENDING_SSL', has_ssl: false, is_resolving: true } };
+const dnsIncorrect = {
+  verified: true,
+  vhost: { status: 'DNS_INCORRECT', has_ssl: false, is_resolving: false },
+};
+const pendingSsl = {
+  verified: true,
+  vhost: { status: 'PENDING_SSL', has_ssl: false, is_resolving: true },
+};
 const certificateFailed = {
   ...pendingSsl,
   certificate_issuance_failure: { reason: 'caa', failed_at: nowSeconds() },
@@ -104,14 +110,11 @@ describe('domainVerifyNotice', () => {
     const domain = {
       verified: true,
       resolving: true,
-      vhost: { has_ssl: true },
-      vhost_fetch_failed_at: 1765692010,
+      vhost: { status: 'ACTIVE_SSL', has_ssl: true },
+      vhost_fetch_failed_at: nowSeconds() - 60,
     };
 
-    expect(domainVerifyNotice({ dns_outcome: 'validated' }, domain)).toEqual({
-      messageKey: 'web.domains.verify_outcome.ownership_verified',
-      severity: 'success',
-    });
+    expect(domainVerifyNotice({ dns_outcome: 'validated' }, domain)).toEqual(OWNERSHIP_VERIFIED);
   });
 
   it.each(['indeterminate', 'confirmation_expired'])(
@@ -125,9 +128,7 @@ describe('domainVerifyNotice', () => {
   );
 
   it.each(['failed', 'override_held'])('%s reads as "record not found"', (dns_outcome) => {
-    expect(domainVerifyNotice({ dns_outcome, dns_indeterminate: false })).toEqual(
-      RECORD_NOT_FOUND
-    );
+    expect(domainVerifyNotice({ dns_outcome, dns_indeterminate: false })).toEqual(RECORD_NOT_FOUND);
   });
 
   it('an outcome this client does not know still honours dns_indeterminate', () => {
