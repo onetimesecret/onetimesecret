@@ -94,6 +94,14 @@ Added
 Changed
 -------
 
+- **Check** ``etc/billing.yaml`` **before upgrading when billing is on.**
+  With ``BILLING_ENABLED=true`` and no ``billing.yaml``, an organization
+  whose plan is missing from the synced plan cache gets a 503
+  ``PlanCatalogUnavailable`` on signed-in secret creation, API v2 tokens and
+  domain calls, and granting custom domains from ``bin/ots`` fails. 0.26.21
+  has the same check, but more requests reach it now. Install the plan
+  catalog as ``etc/billing.yaml`` on every web host, or run
+  ``bin/ots billing catalog pull`` so the plan cache has every plan in use.
 - SMTP delivery now honors its configured authentication mechanism. Check
   ``SMTP_AUTH`` before upgrading: ``login`` selects AUTH LOGIN, while
   ``plain`` selects AUTH PLAIN. The default is ``plain``; see
@@ -181,6 +189,17 @@ Removed
 Fixed
 -----
 
+- Verifying a custom domain now shows a notice that matches its status
+  badge. A domain whose TXT record matches but that does not point at the
+  install yet, or that waits for its first certificate, gets a blue
+  information notice saying what is left, instead of a green success message
+  beside a "DNS incorrect" badge. Green is kept for a live domain, including
+  one behind another proxy. (!5161)
+- Custom domain verification reports SSL as active only when the status check
+  confirms it. The page clears old DNS warnings after TXT ownership is confirmed
+  and retries adding newly verified domains to the link picker after a temporary
+  permissions lookup failure. (!5162)
+- Escape closes the secret creation action menu. (!5112)
 - Secret creation no longer leaves a partial secret and receipt after a
   failed write, and reveal and burn update the receipt atomically. Malformed
   input returns a client error. (#4866, #4867, #4869, #4871, #4873)
@@ -334,9 +353,15 @@ Security
   used to clear the scope and so made the member org-wide. An organization's
   last owner is reported for manual repair instead. If automation runs
   ``--repair``, run the doctor once without it and read the report.
-- System roles require mailbox proof, and SSO-created, invited and unverified
-  accounts don't count until verified. Federated subscriptions wait for
-  verification. See ``docs/authentication/per-install-sso.md``. (#4735,
+- **Verify colonel, admin and staff accounts after upgrading.** System
+  roles require mailbox proof, and SSO-created, invited and unverified
+  accounts don't count until verified. An account verified before 0.27
+  without a recorded provenance (``legacy`` or blank ``verified_by``) keeps
+  its role but the role does nothing, so a colonel loses the admin console.
+  ``bin/ots customers doctor --all`` lists each one as
+  ``system_role_without_mailbox_proof``. Confirm the address with its owner,
+  then run ``bin/ots customers verify EMAIL``. Federated subscriptions wait
+  for verification. See ``docs/authentication/per-install-sso.md``. (#4735,
   #4754, #4914)
 - The OpenID Connect provider asserts ``email_verified: true`` only for
   accounts with mailbox proof, and no longer takes claim values from the
@@ -447,6 +472,7 @@ AI Assistance
   and helped with the organization ownership checks, sender DNS hints,
   domain doctor check, signup hashing change and Stripe test fixtures. The
   contributing commits record the details.
+- Codex implemented and reviewed the custom domain verification fixes in !5162.
 
 `Contribution records <https://gitlab.com/onetimesecret/onetimesecret/-/compare/v0.26.21...v0.27.0>`__.
 
