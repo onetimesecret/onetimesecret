@@ -8,6 +8,7 @@
   import { useDomainsManager } from '@/shared/composables/useDomainsManager';
   import {
     domainVerifyNotice,
+    isProgressNotice,
     noticeOutdatedBy,
     type DomainVerifyNotice,
   } from '@/shared/utils/domainVerifyNotice';
@@ -74,28 +75,34 @@
     domain?.vhost?.last_monitored_unix?.getTime?.() ?? domain?.updated?.getTime?.() ?? 0;
   let noticeDomain: CustomDomain | null | undefined;
 
-  // A "verified, not live yet" notice is cleared the same way once a newer
-  // stored check shows the domain resolving (or live), since the badge above
-  // then says more than the notice does.
+  // A later passing TXT check retires an alert that was about the TXT record
+  // ("could not tell", "record not found").
+  const txtAlertOutdated = (
+    domain: CustomDomain,
+    confirmedAt: number | null | undefined,
+    hasNewerStoredCheck: boolean
+  ): boolean => {
+    if (!domain.verified) return false;
+    if (confirmedAt === undefined) {
+      return noticeDomain?.verified !== true && hasNewerStoredCheck;
+    }
+    // A null confirmation also covers a domain kept verified by an operator.
+    const noticeRecordedAt = noticeDomain?.updated?.getTime() ?? checkedAt(noticeDomain);
+    return confirmedAt !== null && confirmedAt * 1000 > noticeRecordedAt;
+  };
+
+  // A "verified, not live yet" notice is retired only by a newer stored check
+  // that shows the domain resolving or live (or no longer verified): the badge
+  // above then says more than the notice does. A later TXT confirmation does not
+  // retire it, since routing may still be wrong.
   watch([() => props.domain, () => props.txtOwnershipConfirmedAt], ([domain, confirmedAt]) => {
     if (!outcomeAlert.value || !domain) return;
 
     const hasNewerStoredCheck = checkedAt(domain) > checkedAt(noticeDomain);
-    if (hasNewerStoredCheck && noticeOutdatedBy(notice.value, domain)) {
-      notice.value = null;
-      return;
-    }
-
-    if (!domain.verified) return;
-
-    if (confirmedAt === undefined) {
-      if (noticeDomain?.verified !== true && hasNewerStoredCheck) notice.value = null;
-      return;
-    }
-
-    // A null confirmation also covers a domain kept verified by an operator.
-    const noticeRecordedAt = noticeDomain?.updated?.getTime() ?? checkedAt(noticeDomain);
-    if (confirmedAt !== null && confirmedAt * 1000 > noticeRecordedAt) notice.value = null;
+    const outdated = isProgressNotice(notice.value)
+      ? hasNewerStoredCheck && noticeOutdatedBy(notice.value, domain)
+      : txtAlertOutdated(domain, confirmedAt, hasNewerStoredCheck);
+    if (outdated) notice.value = null;
   });
   const success = computed(() =>
     notice.value?.severity === 'success' ? t(notice.value.messageKey) : undefined

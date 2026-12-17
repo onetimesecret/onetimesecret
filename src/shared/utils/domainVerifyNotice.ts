@@ -151,6 +151,15 @@ export function domainVerifyNotice(
 }
 
 /**
+ * Whether the notice is a "verified, not live yet" one. Only newer status
+ * signals (see `noticeOutdatedBy`) can retire it; a later TXT confirmation says
+ * nothing about routing or the certificate.
+ */
+export function isProgressNotice(notice: DomainVerifyNotice | null | undefined): boolean {
+  return notice != null && PROGRESS_NOTICE_KEYS.has(notice.messageKey);
+}
+
+/**
  * Whether a newer read of the domain has moved past what a "verified, not
  * live yet" notice says. The background monitor keeps checking routing and
  * TLS after a manual check, so such a notice is out of date once the same
@@ -161,7 +170,7 @@ export function noticeOutdatedBy(
   notice: DomainVerifyNotice | null | undefined,
   domain: DomainVerifyState | null | undefined
 ): boolean {
-  if (!notice || !domain || !PROGRESS_NOTICE_KEYS.has(notice.messageKey)) return false;
+  if (!notice || !domain || !isProgressNotice(notice)) return false;
   if (domain.verified !== true) return true;
   return progressNotice(domain).messageKey !== notice.messageKey;
 }
