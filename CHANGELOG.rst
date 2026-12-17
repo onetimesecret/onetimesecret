@@ -24,7 +24,7 @@ linked release histories provide the underlying contribution records.
 
 .. _changelog-0.27.0:
 
-0.27.0 — 2026-12-11
+0.27.0 — 2026-12-DD
 ===================
 
 Added
@@ -85,7 +85,9 @@ Added
   (a dry run; ``--confirm`` to write). ``bin/ots customers doctor`` reports
   rows it has not reached. An earlier release refuses to start in full mode
   against a database with 015 applied, so migrate the auth schema down with
-  this release's files before rolling back past it. (#4744)
+  this release's files before rolling back past it. A start of this release
+  that fails still applies the auth migrations, so this holds after a failed
+  upgrade too. (#4744)
 - ``bin/ots customers list --suspended`` lists suspended accounts with their
   suspension time, oldest first.
 
