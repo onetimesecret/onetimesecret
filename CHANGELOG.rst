@@ -138,8 +138,12 @@ Changed
   and a required setting missing from the loaded config raises an error that
   names it. ``GET /api/colonel/config`` no longer returns the empty
   ``logging`` section. (#3991)
-- ``CONTACT_URL`` defaults to empty, so the Contact link is hidden until you
-  set it. A leftover ``CONTACT_URL=/feedback`` is treated as unset and logs a
+- **Set** ``CONTACT_URL`` **before upgrading if users should be able to reach
+  you.** It defaults to empty (it was ``/feedback``), so without it there is
+  no Contact link in the public footer, the help page, the receipt FAQ,
+  organization settings or the pricing page. The signed-in footer shows
+  Contact only when ``WORKSPACE_LINKS=true`` as well. A leftover
+  ``CONTACT_URL=/feedback`` is treated as unset and logs a
   ``CONFIG DEPRECATION`` line. The "contact support" link in security emails
   goes to ``CONTACT_URL``, or to ``BRAND_SUPPORT_EMAIL``.
 - The README Docker command and the simple Compose stack publish port 3000 on
