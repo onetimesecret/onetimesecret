@@ -50,7 +50,7 @@ RSpec.describe 'Email template i18n integration' do
           'email.welcome.subject',
           product_name: 'My Secret App'
         )
-        expect(result).to eq('Welcome to My Secret App - Please verify your email')
+        expect(result).to eq('Confirm your email address for My Secret App')
       end
 
       it 'uses default locale (en) when not specified' do

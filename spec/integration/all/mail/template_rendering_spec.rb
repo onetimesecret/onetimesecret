@@ -183,7 +183,8 @@ RSpec.describe 'Email Template Rendering', type: :integration do
 
       it 'contains expected translated phrases' do
         text = template.render_text
-        expect(text).to include('Welcome to')
+        expect(text).to include('Confirm your email address')
+        expect(text).to include("Didn't sign up? Ignore this email")
         expect(text).to include('verify')
       end
 

@@ -59,7 +59,7 @@ template.class
 ## ('Secure Links') — the legacy site_name tier was retired in #3612.
 template = Onetime::Mail::Templates::Welcome.new(@valid_data)
 template.subject
-#=> 'Welcome to Secure Links - Please verify your email'
+#=> 'Confirm your email address for Secure Links'
 
 ## Welcome subject interpolates brand.product_name when configured
 saved = YAML.load(YAML.dump(OT.conf))
