@@ -37,11 +37,13 @@
 #      branches are never taken — the spec passes vacuously or fails with
 #      `got: "127.0.0.1"`.
 #
-#   2. A PARSEABLE canonical host. The test config's site.host is
-#      `127.0.0.1:3000`; PublicSuffix cannot parse an IP literal, so
-#      initialize_from_config's `Parser.parse(canonical_domain)` raises,
-#      the parsed canonical set comes out EMPTY, and Chooserator returns nil
-#      for every host it is handed — including the canonical one. :invalid is
+#   2. A canonical set derived with the feature ON. The class state is
+#      derived by initialize_from_config, and with features.domains.enabled
+#      off it stops before parsing anything, so the parsed canonical set
+#      comes out EMPTY and Chooserator returns nil for every host it is
+#      handed — including the canonical one. (Before ADR-054 an IP-literal
+#      site.host such as the test config's `127.0.0.1:3000` emptied it too;
+#      it is now a name-matched ConfiguredHost.) :invalid is
 #      not an operator host
 #      (ADR-024#operator-defaults-require-positive-classification), so the
 #      tenant-safe default-OFF branch applies and Auth::SigninEnabled answers
@@ -81,8 +83,9 @@
 #
 # Same trick bin/visual uses (DEFAULT_DOMAIN=canonical.example.org): give the
 # classifier a real hostname to match. `features.domains.default` becomes the
-# PRIMARY canonical host (#3841), so the unparseable site.host is demoted to a
-# skipped set member instead of the entry that disables the whole feature.
+# PRIMARY canonical host (#3841), and the IP-literal site.host stays in the
+# set as a name-matched anchor (ADR-054), so fixture hosts classify against a
+# real hostname.
 #
 # Take the default unless a file needs a specific operator host: it is the
 # same host spec/config.test.yaml installs when DOMAINS_ENABLED=true, so

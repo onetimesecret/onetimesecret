@@ -10,6 +10,7 @@ require 'onetime/models/colonel_audit_event'
 require 'onetime/audited_failure'
 require 'onetime/operations/audit_attempt'
 require 'onetime/operations/domains/adoption_report'
+require 'onetime/operations/sender_identity_lease'
 
 module Onetime
   module Operations
@@ -65,6 +66,8 @@ module Onetime
         include Onetime::AuditedFailure
         include Onetime::Operations::AuditAttempt
 
+        class Busy < Onetime::Problem; end
+
         # Audit verb recorded for every applied transfer.
         AUDIT_VERB = 'domain.transfer'
 
@@ -118,6 +121,36 @@ module Onetime
 
         # @return [Result]
         def call
+          return transfer_without_name_lease if @dry_run
+
+          lock  = Onetime::CustomDomain.vhost_lock(@domain.display_domain)
+          lease = Onetime::Operations::SenderIdentityLease.new(lock, label: 'Domain ownership')
+          unless lease.acquire
+            raise Busy, "Another change to #{@domain.display_domain} is in progress. Try again."
+          end
+
+          result = nil
+          begin
+            lease.protect do
+              unless @domain.still_stored_for_org?
+                raise Onetime::Problem, 'Custom domain not found' unless @domain.exists?
+
+                raise Onetime::RecordNotFound, 'The custom domain moved to another organization'
+              end
+
+              result = transfer_without_name_lease
+            end
+          rescue Onetime::Operations::SenderIdentityLease::Lost => ex
+            raise unless result&.status == :transferred
+
+            OT.le "[Domains::Transfer] Name lock lost after transfer of #{@domain.display_domain}: #{ex.message}"
+          end
+          result
+        end
+
+        private
+
+        def transfer_without_name_lease
           # Snapshot the CURRENT owner before any mutation — this is the real "from".
           original_from_id = @domain.org_id
           current_org      = original_from_id.to_s.empty? ? nil : Onetime::Organization.load(original_from_id)
@@ -158,8 +191,6 @@ module Onetime
 
           build(:transferred, original_from_id, original_from_nm)
         end
-
-        private
 
         # From orphaned: the adoption shared with Create and Repair (see the
         # class comment). A failed claim writes nothing, so there is nothing

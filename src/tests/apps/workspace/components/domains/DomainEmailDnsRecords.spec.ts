@@ -13,6 +13,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createTestingPinia } from '@pinia/testing';
 import { createTestI18n } from '@tests/setup';
 import DomainEmailDnsRecords from '@/apps/workspace/components/domains/DomainEmailDnsRecords.vue';
+import { emailDnsRecordSchema } from '@/schemas/contracts/email-config';
 import type { EmailDnsRecord, EmailValidationStatus } from '@/schemas/contracts/email-config';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -152,6 +153,34 @@ describe('DomainEmailDnsRecords', () => {
   // ─────────────────────────────────────────────────────────────────────────
 
   describe('Per-record dual indicators (DNS + Resolving)', () => {
+    it('shows each known DNS failure only on the matching card', () => {
+      const base = { type: 'TXT', value: 'v=spf1 ~all', status: 'failed' };
+      const dnsRecords = [
+        { name: 'first.example.com', error: 'timeout' },
+        { name: 'second.example.com', error: 'ambiguous_record_set' },
+        { name: 'third.example.com', error: 'internal resolver detail' },
+        { name: 'fourth.example.com', error: null },
+        { name: 'fifth.example.com' },
+        { name: 'verified.example.com', status: 'verified', error: 'timeout' },
+        { name: 'pending.example.com', status: 'pending', error: 'ambiguous_record_set' },
+      ].map((row) => emailDnsRecordSchema.parse({ ...base, ...row }));
+
+      wrapper = mountComponent({ dnsRecords, validationStatus: 'failed' });
+
+      const cards = wrapper.findAll('[data-testid="dns-record-card"]');
+      const messages = cards.map((card) => card.find('[data-testid="dns-record-error"]'));
+      expect(messages.map((message) => message.exists() ? message.text() : null)).toEqual([
+        'web.domains.email.dns_error_timeout',
+        'web.domains.email.dns_error_ambiguous',
+        null,
+        null,
+        null,
+        null,
+        null,
+      ]);
+      expect(wrapper.text()).not.toContain('internal resolver detail');
+    });
+
     it('shows DNS and Resolving labels in each card', () => {
       wrapper = mountComponent();
 

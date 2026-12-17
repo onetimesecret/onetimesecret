@@ -4,8 +4,8 @@
     "source_hash": "bfde7e68"
   },
   "web.admin.billing.description": {
-    "text": "Chế độ xem chỉ đọc các gói đã cấu hình và quyền lợi của chúng, cùng mọi sai lệch so với danh mục trực tiếp được đồng bộ từ Stripe.",
-    "source_hash": "05d5b332"
+    "text": "Xem lại các gói đăng ký, tính năng đi kèm và cấu hình thanh toán.",
+    "source_hash": "48c33c55"
   },
   "web.admin.billing.retry": {
     "text": "Thử lại",

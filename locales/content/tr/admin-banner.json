@@ -4,8 +4,8 @@
     "source_hash": "0bc449a3"
   },
   "web.admin.banner.description": {
-    "text": "Her ziyaretçiye gösterilen site geneli bir duyuru yayınlayın veya mevcut olanı kaldırın.",
-    "source_hash": "a0f720d7"
+    "text": "Site genelindeki duyuruları yayınlayın ve yönetin.",
+    "source_hash": "2d7ecd0d"
   },
   "web.admin.banner.loadError": {
     "text": "Mevcut afiş yüklenemedi.",

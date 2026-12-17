@@ -4,8 +4,8 @@
     "source_hash": "f9643d5a"
   },
   "web.admin.emailtools.description": {
-    "text": "Wyświetlaj podgląd szablonów e-mail, wysyłaj testy dostarczania i monitoruj dostarczalność — diagnostyka, która wcześniej wymagała SSH.",
-    "source_hash": "be85c9e9"
+    "text": "Wyświetlaj podgląd szablonów e-mail, testuj dostarczanie i badaj problemy z dostarczaniem.",
+    "source_hash": "8c88d5ba"
   },
   "web.admin.emailtools.config.title": {
     "text": "Konfiguracja programu pocztowego",

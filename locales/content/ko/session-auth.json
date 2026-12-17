@@ -429,8 +429,8 @@
     "source_hash": "10c12029"
   },
   "web.login.errors.domain_not_allowed": {
-    "text": "회원님의 이메일 도메인은 SSO 가입이 허용되지 않습니다. 관리자에게 문의하세요.",
-    "source_hash": "87603782"
+    "text": "회원님의 이메일 도메인은 이 SSO 로그인이 허용되지 않습니다. 관리자에게 문의하세요.",
+    "source_hash": "952bcbc1"
   },
   "web.auth.check_email.title": {
     "text": "이메일을 확인하세요",

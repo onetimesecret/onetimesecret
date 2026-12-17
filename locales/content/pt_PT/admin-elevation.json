@@ -28,8 +28,8 @@
     "source_hash": "6176eec2"
   },
   "web.admin.elevation.prompt.description": {
-    "text": "Esta ação é destrutiva. Volta a introduzir a tua palavra-passe para desbloquear as ações destrutivas durante os próximos {minutes} minutos.",
-    "source_hash": "2e85bbdd"
+    "text": "Volta a introduzir a tua palavra-passe para desbloquear as ações destrutivas durante os próximos {minutes} minutos.",
+    "source_hash": "f20a45eb"
   },
   "web.admin.elevation.prompt.confirm": {
     "text": "Desbloquear",

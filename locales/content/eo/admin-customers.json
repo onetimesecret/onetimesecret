@@ -4,8 +4,8 @@
     "source_hash": "aabe76f1"
   },
   "web.admin.customers.description": {
-    "text": "Trovu klienton kaj solvu subtenproblemojn.",
-    "source_hash": "00961ea3"
+    "text": "Trovi klientajn kontojn kaj administri aliron.",
+    "source_hash": "8610d198"
   },
   "web.admin.customers.actions.plan.label": {
     "text": "Plano",
@@ -84,8 +84,8 @@
     "source_hash": "cbfa275b"
   },
   "web.admin.customers.actions.suspend.confirmDescription": {
-    "text": "Blokas {email} de ensaluto kaj revokas iliajn aktivajn seancojn. Neniuj datumoj estas forigitaj — ĉi tio estas malfarebla.",
-    "source_hash": "e5d046bc"
+    "text": "Malebligas ensaluton por {email}, finas la aktivajn seancojn de la konto kaj revokas la OAuth-aliron, kiun la konto donis al aliaj aplikaĵoj. Neniuj datumoj estas forigitaj. Nuligo de la suspendo restarigas ensaluton, sed ne tiun OAuth-aliron: tiuj aplikaĵoj devas denove peti konsenton.",
+    "source_hash": "a5fe1148"
   },
   "web.admin.customers.actions.suspend.success": {
     "text": "Konto suspendita.",
@@ -838,5 +838,13 @@
   "web.admin.customers.list.orphanedAccounts.status.unknown": {
     "text": "Nekonata",
     "source_hash": "b764cdc0"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailed": {
+    "text": "Konto suspendita. La OAuth-permesoj ne estis revokitaj.",
+    "source_hash": "79c69421"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
+    "text": "La OAuth-permesoj, kiujn ĉi tiu konto donis al aliaj aplikaĵoj, ne povis esti revokitaj, do tiuj aplikaĵoj ankoraŭ povas uzi ilin. Por reprovi, rulu {command} en la medio de la servilo kun la samaj valoroj por AUTHENTICATION_MODE kaj AUTH_DATABASE_URL (ekzemple per docker compose exec app).",
+    "source_hash": "5f87eebb"
   }
 }

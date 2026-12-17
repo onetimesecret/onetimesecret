@@ -960,8 +960,8 @@
     "source_hash": "2f396c3e"
   },
   "web.domains.incoming.remove_all_confirmation": {
-    "text": "Czy na pewno chcesz usunąć wszystkich odbiorców? Użytkownicy zewnętrzni nie będą już mogli wysyłać sekretów do tej domeny.",
-    "source_hash": "06f9e551"
+    "text": "Usunąć ustawienia przychodzących sekretów i odbiorców tej domeny? Nadawcy utracą dostęp do formularza.",
+    "source_hash": "7718ff75"
   },
   "web.domains.incoming.max_recipients_reached": {
     "text": "Osiągnięto maksymalną liczbę odbiorców",
@@ -976,8 +976,8 @@
     "source_hash": "f497862e"
   },
   "web.domains.incoming.delete_all_recipients": {
-    "text": "Usuń wszystkich odbiorców",
-    "source_hash": "207d0dbe"
+    "text": "Usuń konfigurację przychodzących sekretów",
+    "source_hash": "1b1d67de"
   },
   "web.domains.signin.title": {
     "text": "Konfiguracja logowania",
@@ -1584,12 +1584,12 @@
     "source_hash": "88833e0f"
   },
   "web.domains.sso.connection_disabled_badge": {
-    "text": "Połączenie wyłączone",
-    "source_hash": "99d6092c"
+    "text": "Jeszcze nie włączono",
+    "source_hash": "43b96022"
   },
   "web.domains.sso.connection_disabled_hint": {
-    "text": "Poświadczenia SSO są zapisane, ale połączenie jest wyłączone. Włącz je w sekcji Edytuj poświadczenia.",
-    "source_hash": "90180d6c"
+    "text": "Poświadczenia SSO są zapisane, ale połączenie nie jest jeszcze włączone. Otwórz „Dokończ konfigurację” i uruchom sprawdzenie; po jego pomyślnym zakończeniu SSO zostanie włączone.",
+    "source_hash": "a080309e"
   },
   "web.domains.sso.status_active_badge": {
     "text": "Aktywne",
@@ -1694,5 +1694,9 @@
   "web.domains.sso.diagnostics_rate_limited_retry": {
     "text": "Ta konfiguracja była ostatnio sprawdzana zbyt wiele razy. Spróbuj ponownie za około {minutes} min.",
     "source_hash": "fdbdeaf6"
+  },
+  "web.domains.sso.finish_setup_button": {
+    "text": "Dokończ konfigurację",
+    "source_hash": "bc01ae77"
   }
 }

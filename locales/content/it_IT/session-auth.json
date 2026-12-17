@@ -429,8 +429,8 @@
     "source_hash": "10c12029"
   },
   "web.login.errors.domain_not_allowed": {
-    "text": "Il tuo dominio email non è autorizzato per la registrazione tramite SSO. Contatta il tuo amministratore.",
-    "source_hash": "87603782"
+    "text": "Il tuo dominio email non è autorizzato per questo accesso tramite SSO. Contatta il tuo amministratore.",
+    "source_hash": "952bcbc1"
   },
   "web.auth.check_email.title": {
     "text": "Controlla la tua email",

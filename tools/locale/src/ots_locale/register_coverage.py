@@ -138,7 +138,7 @@ def assess(locale: str, resolved: dict[str, Any]) -> dict[str, Any]:
         "forbidden_tokens": token_names,
         "malformed_token_count": len(raw_tokens) - len(token_names),
         # Documented-but-unenforceable prohibitions. Zero at translation-rules
-        # v0.1.1: the resolver's _build_register drops register_spec from the
+        # v0.1.2: the resolver's _build_register drops register_spec from the
         # emitted model (lib/resolver/model.py), so no consumer can see them --
         # filed upstream. This surfaces them the moment that lands.
         "policy_only_count": len(policy_only),

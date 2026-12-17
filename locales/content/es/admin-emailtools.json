@@ -4,8 +4,8 @@
     "source_hash": "f9643d5a"
   },
   "web.admin.emailtools.description": {
-    "text": "Previsualiza plantillas de correo electrónico, envía una prueba de entrega y supervisa la entregabilidad — los diagnósticos que antes requerían SSH.",
-    "source_hash": "be85c9e9"
+    "text": "Previsualiza plantillas de correo electrónico, prueba la entrega e investiga problemas de entrega.",
+    "source_hash": "8c88d5ba"
   },
   "web.admin.emailtools.config.title": {
     "text": "Configuración del servicio de correo",

@@ -4,8 +4,8 @@
     "source_hash": "f9643d5a"
   },
   "web.admin.emailtools.description": {
-    "text": "Prévisualisez les modèles de courriel, envoyez un test de livraison et surveillez la délivrabilité — les diagnostics qui nécessitaient auparavant SSH.",
-    "source_hash": "be85c9e9"
+    "text": "Prévisualisez les modèles de courriel, testez la livraison et examinez les problèmes de livraison.",
+    "source_hash": "8c88d5ba"
   },
   "web.admin.emailtools.config.title": {
     "text": "Configuration du logiciel de messagerie",

@@ -24,6 +24,7 @@
 -->
 
 <script setup lang="ts">
+import { preloadDomainAdd } from '@/apps/workspace/domains/loadDomainAdd';
 import OIcon from '@/shared/components/icons/OIcon.vue';
 import type { ScopeSwitcherItem } from '@/shared/components/navigation/scopeSwitcher';
 import ScopeSwitcher from '@/shared/components/navigation/ScopeSwitcher.vue';
@@ -332,6 +333,10 @@ const navigateToAddDomain = (close?: () => void): void => {
     router.push('/domains/add');
   }
 };
+
+const preloadAddDomainRoute = () => {
+  if (canManageDomains.value && !props.locked) preloadDomainAdd();
+};
 </script>
 
 <template>
@@ -347,6 +352,8 @@ const navigateToAddDomain = (close?: () => void): void => {
     :settings-label="t('web.domains.domain_settings')"
     testid="domain-context-switcher"
     item-testid="domain-menu-item"
+    @pointerenter="preloadAddDomainRoute"
+    @focusin="preloadAddDomainRoute"
     @select="onSelect"
     @open-settings="onOpenSettings">
     <!-- Trigger: globe icon + current domain -->

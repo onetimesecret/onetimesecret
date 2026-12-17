@@ -1,6 +1,7 @@
 // src/shared/utils/domainVerifyNotice.ts
 
 import type { CustomDomainDetails } from '@/schemas/api/v3/responses/domains';
+import type { CustomDomain } from '@/schemas/shapes/v3/custom-domain';
 
 /**
  * The customer-facing message for a domain verify, chosen once here for the
@@ -18,8 +19,8 @@ import type { CustomDomainDetails } from '@/schemas/api/v3/responses/domains';
  *                             domain verified
  *
  * "Could not tell" asks the customer to try again, not to change DNS that may
- * be correct. An absent or unrecognised outcome (an older server) keeps the
- * neutral text the verify action has always shown.
+ * be correct. A response without a recognised outcome can only confirm that
+ * the check completed.
  *
  * The Colonel counterpart is `@/apps/admin/utils/verifyOutcomeNotice`.
  */
@@ -31,7 +32,17 @@ export interface DomainVerifyNotice {
 }
 
 const COMPLETED: DomainVerifyNotice = {
-  messageKey: 'web.domains.domain_verification_initiated_successfully',
+  messageKey: 'web.domains.verify_outcome.check_complete',
+  severity: 'success',
+};
+
+const OWNERSHIP_VERIFIED: DomainVerifyNotice = {
+  messageKey: 'web.domains.verify_outcome.ownership_verified',
+  severity: 'success',
+};
+
+const ACTIVE: DomainVerifyNotice = {
+  messageKey: 'web.domains.verify_outcome.active',
   severity: 'success',
 };
 
@@ -46,16 +57,29 @@ const RECORD_NOT_FOUND: DomainVerifyNotice = {
 };
 
 const OUTCOME_NOTICES: Record<string, DomainVerifyNotice> = {
-  validated: COMPLETED,
   indeterminate: INCOMPLETE,
   confirmation_expired: INCOMPLETE,
   failed: RECORD_NOT_FOUND,
   override_held: RECORD_NOT_FOUND,
 };
 
+// Verified, resolving, and serving TLS per the current probe. has_ssl can be
+// carried from an earlier probe while this one could not confirm TLS
+// (ssl_inconclusive); that reads as ownership verified, not active.
+function isActive(domain: Pick<CustomDomain, 'verified' | 'resolving' | 'vhost'> | null | undefined) {
+  const vhost = domain?.vhost;
+  const sslConfirmed = vhost?.has_ssl === true && vhost.ssl_inconclusive !== true;
+  return domain?.verified === true && domain.resolving === true && sslConfirmed;
+}
+
 export function domainVerifyNotice(
-  details: Pick<CustomDomainDetails, 'dns_outcome' | 'dns_indeterminate'> | null | undefined
+  details: Pick<CustomDomainDetails, 'dns_outcome' | 'dns_indeterminate'> | null | undefined,
+  domain?: Pick<CustomDomain, 'verified' | 'resolving' | 'vhost'> | null
 ): DomainVerifyNotice {
+  if (details?.dns_outcome === 'validated') {
+    return isActive(domain) ? ACTIVE : OWNERSHIP_VERIFIED;
+  }
+
   const notice = OUTCOME_NOTICES[details?.dns_outcome ?? ''];
   if (notice) return notice;
 

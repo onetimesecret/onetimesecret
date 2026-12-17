@@ -17,9 +17,10 @@ module Core
       include Onetime::LoggerMethods
 
       def authenticate # rubocop:disable Metrics/AbcSize
-        unless signin_enabled?
-          raise OT::Redirect.new('/')
-        end
+        # Simple mode only: in full mode Rodauth serves sign-in (Base#refuse_in_full_auth_mode!).
+        refuse_in_full_auth_mode!
+
+        return closed_auth_gate_response('Sign-in is unavailable on this site.') unless signin_enabled?
 
         # RESTRICT_TO ENFORCEMENT
         # (ADR-034#restrict-to-is-an-access-control-not-a-display-preference
@@ -28,11 +29,8 @@ module Core
         # than by Rodauth, so without this the same crafted POST that 404s in
         # full mode would still authenticate in simple mode.
         #
-        # 404, not the 302 above: ADR-034#reject-as-not-found-not-forbidden
-        # settled the reject shape as not-found — a restricted-away method
-        # presents no reachable surface. The 302 stays
-        # for signin_enabled?, which is a different question (sign-in is off
-        # here) with an answer the SPA already handles.
+        # ADR-034#reject-as-not-found-not-forbidden specifies a 404 when the
+        # password method is unavailable under the host's restriction policy.
         unless restrict_to_allows?('password')
           raise Onetime::RecordNotFound, 'Not Found'
         end

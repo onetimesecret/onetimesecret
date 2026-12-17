@@ -18,7 +18,8 @@ app_identifier: 'onetimesecret'
 enabled: <%= ENV.fetch('BILLING_ENABLED', 'false') %>
 stripe_key: 'sk_test_mock'
 webhook_signing_secret: 'whsec_test_mock'
-stripe_api_version: '2025-11-17.clover'
+# Match etc/examples/billing.example.yaml.
+stripe_api_version: '2025-12-15.clover'
 
 # Match fields for product identification in Stripe
 # Default: ['plan_id'] - matches by plan_id metadata only
@@ -175,6 +176,7 @@ plans:
       - create_secrets
       - view_receipt
       - api_access
+      - custom_domains
       - manage_teams
 
     limits:

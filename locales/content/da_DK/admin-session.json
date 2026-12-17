@@ -1,7 +1,7 @@
 {
   "web.admin.session.expired": {
-    "text": "Din administratorsession er udløbet. Log ind igen for at fortsætte.",
-    "source_hash": "e970de7c"
+    "text": "Din administratorsession er udløbet. Indtast din adgangskode igen, eller log ind igen for at fortsætte.",
+    "source_hash": "0ecd7cc2"
   },
   "web.admin.session.signIn": {
     "text": "Log ind",

@@ -106,6 +106,20 @@ RSpec.describe OrganizationAPI::Logic::Organizations::CreateOrganization do
       end
     end
 
+    context 'when display_name and description are at their limits' do
+      let(:params) do
+        {
+          'display_name' => 'x' * described_class::MAX_DISPLAY_NAME,
+          'description' => 'x' * described_class::MAX_DESCRIPTION,
+          'contact_email' => '',
+        }
+      end
+
+      it 'accepts both fields at their maximum lengths' do
+        expect { logic.raise_concerns }.not_to raise_error
+      end
+    end
+
     context 'when display_name is too long' do
       let(:params) do
         {

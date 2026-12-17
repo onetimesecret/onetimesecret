@@ -57,12 +57,13 @@ module Onetime
 
         # Whether the broker has delivered this message before.
         #
-        # Useful for logging and for bounding requeues, but not a substitute
-        # for the idempotency claim. A message can be delivered exactly once
-        # and still be a duplicate (publisher retry before broker ack), and a
-        # redelivered message might legitimately need processing (the worker
-        # crashed before its code ran). The Valkey claim remains the source
-        # of truth.
+        # BaseWorker#claim_processing_lease acts on it: a redelivered copy
+        # takes over a processing lease it finds, because the delivery that
+        # took the lease was never settled. The favicon worker uses it to
+        # requeue a timed-out fetch only once. It does not replace the
+        # idempotency key: a copy delivered for the first time can repeat
+        # finished work (a republish under the original message id), and the
+        # flag does not say whether the earlier delivery finished its work.
         #
         # @return [Boolean, nil] nil when there is no delivery info
         def redelivered?

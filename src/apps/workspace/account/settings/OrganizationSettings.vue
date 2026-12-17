@@ -5,6 +5,7 @@
   import MembersTable from '@/apps/workspace/components/members/MembersTable.vue';
   import SecretActivityTable from '@/apps/workspace/components/organizations/SecretActivityTable.vue';
   import SharingPolicyForm from '@/apps/workspace/components/organizations/SharingPolicyForm.vue';
+  import { preloadDomainAdd } from '@/apps/workspace/domains/loadDomainAdd';
   import type { OrganizationPermissions } from '@/schemas/api/account/responses/permissions';
   import { classifyError } from '@/schemas/errors';
   import { BillingService } from '@/services/billing.service';
@@ -849,6 +850,14 @@
     if (cached) organizationStore.setCurrentOrganization(cached);
     return loadPage();
   });
+
+  watch(
+    () => canCreateDomain.value && (activeTab.value === 'domains' || activeTab.value === 'sso'),
+    (showAddDomain) => {
+      if (showAddDomain) preloadDomainAdd();
+    },
+    { immediate: true }
+  );
 
   // Per-tab lazy loads on tab switch. 'activity' has no case here on purpose:
   // its panel is v-if'd on the active tab, so SecretActivityTable mounts on

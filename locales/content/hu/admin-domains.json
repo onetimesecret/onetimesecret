@@ -764,8 +764,8 @@
     "source_hash": "3a5ecca1"
   },
   "web.admin.domains.fields.verified": {
-    "text": "Ellenőrizve",
-    "source_hash": "4f783840"
+    "text": "Tulajdonjog ellenőrizve",
+    "source_hash": "7ba47ed1"
   },
   "web.admin.domains.fields.resolving": {
     "text": "Feloldás folyamatban",
@@ -876,12 +876,12 @@
     "source_hash": "66dbebb2"
   },
   "web.admin.domains.override.description": {
-    "text": "Kézzel állítsa be a domén ellenőrzött és feloldási jelzőit. Körültekintően használja.",
-    "source_hash": "bc3eb719"
+    "text": "Kézzel, egymástól függetlenül állítsa be a tulajdonjog-ellenőrzési és a feloldási jelzőt. Körültekintően használja.",
+    "source_hash": "b34401c8"
   },
   "web.admin.domains.override.verified": {
-    "text": "Ellenőrizve",
-    "source_hash": "4f783840"
+    "text": "Tulajdonjog ellenőrizve",
+    "source_hash": "7ba47ed1"
   },
   "web.admin.domains.override.resolving": {
     "text": "Feloldás folyamatban",

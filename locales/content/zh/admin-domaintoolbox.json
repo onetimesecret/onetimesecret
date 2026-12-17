@@ -4,8 +4,8 @@
     "source_hash": "5a9333db"
   },
   "web.admin.domaintoolbox.description": {
-    "text": "诊断和修复自定义域名关系：扫描孤立项、探测 DNS/SSL、修复所有权，以及在组织之间转移。",
-    "source_hash": "778537aa"
+    "text": "排查域名设置问题并解决所有权问题。",
+    "source_hash": "70d61afb"
   },
   "web.admin.domaintoolbox.retry": {
     "text": "重试",

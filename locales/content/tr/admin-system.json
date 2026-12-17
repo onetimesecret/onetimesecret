@@ -4,8 +4,8 @@
     "source_hash": "6725e7bb"
   },
   "web.admin.system.description": {
-    "text": "Veritabanı, kuyruk ve altyapı durumu.",
-    "source_hash": "0115f495"
+    "text": "Hizmet sağlığını ve altyapı durumunu izleyin.",
+    "source_hash": "db1f84d9"
   },
   "web.admin.system.retry": {
     "text": "Yeniden Dene",

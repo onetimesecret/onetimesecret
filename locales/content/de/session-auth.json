@@ -429,8 +429,8 @@
     "source_hash": "10c12029"
   },
   "web.login.errors.domain_not_allowed": {
-    "text": "Deine E-Mail-Domain ist nicht für die SSO-Registrierung autorisiert. Bitte wende dich an deinen Administrator.",
-    "source_hash": "87603782"
+    "text": "Deine E-Mail-Domain ist für diese SSO-Anmeldung nicht autorisiert. Bitte wende dich an deinen Administrator.",
+    "source_hash": "952bcbc1"
   },
   "web.auth.check_email.title": {
     "text": "Überprüfe deine E-Mails",

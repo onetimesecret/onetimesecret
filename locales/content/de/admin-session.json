@@ -1,7 +1,7 @@
 {
   "web.admin.session.expired": {
-    "text": "Deine Admin-Sitzung ist abgelaufen. Melde dich erneut an, um fortzufahren.",
-    "source_hash": "e970de7c"
+    "text": "Deine Admin-Sitzung ist abgelaufen. Gib dein Passwort erneut ein oder melde dich neu an, um fortzufahren.",
+    "source_hash": "0ecd7cc2"
   },
   "web.admin.session.signIn": {
     "text": "Anmelden",

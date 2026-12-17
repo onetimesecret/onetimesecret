@@ -429,8 +429,8 @@
     "source_hash": "10c12029"
   },
   "web.login.errors.domain_not_allowed": {
-    "text": "Je e-maildomein is niet geautoriseerd voor SSO-registratie. Neem contact op met je beheerder.",
-    "source_hash": "87603782"
+    "text": "Je e-maildomein is niet geautoriseerd voor deze SSO-login. Neem contact op met je beheerder.",
+    "source_hash": "952bcbc1"
   },
   "web.auth.check_email.title": {
     "text": "Controleer je e-mail",

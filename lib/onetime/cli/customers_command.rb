@@ -26,6 +26,7 @@ module Onetime
         puts 'Usage:'
         puts '  bin/ots customers list                           # List all customers'
         puts '  bin/ots customers list --by-email               # List grouped by email domain'
+        puts '  bin/ots customers list --suspended              # List suspended accounts'
         puts '  bin/ots customers create EMAIL                   # Create new customer'
         puts '  bin/ots customers create EMAIL --role colonel    # Create admin'
         puts

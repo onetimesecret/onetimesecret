@@ -105,14 +105,13 @@ jobs:
         with:
           filters: |
             e2e:
-              # Everything the image is built from (Dockerfile +
-              # docker/bake.hcl: the COPY inputs of the dependencies, build
-              # and final stages). The full lane exercises the backend baked
-              # into the image — Rodauth, the authdb migrations, the
-              # workspace/org APIs — so a backend-only change can break it
-              # just as a frontend change can. Same idea as the backend
-              # entries in e2e-full-auth.yml's filter, widened to the whole
-              # image because this lane tests the whole image.
+              # How the image is built, configured, migrated and installed,
+              # its dependency manifests, and the suite itself (Dec 15 2026).
+              # This is the `container-e2e` list in .gitlab/ci/rules.yml,
+              # which tools/testsuite/gitlab-image-jobs-test.sh holds to this
+              # filter. On GitLab the nightly pipeline runs these lanes
+              # against every change, so application code (apps, lib, src
+              # and the other image inputs) no longer selects them here.
               - 'Dockerfile'
               - '.dockerignore'
               - 'docker/**'
@@ -120,26 +119,12 @@ jobs:
               - 'Gemfile'
               - 'Gemfile.lock'
               - 'config.ru'
-              - 'apps/**'
-              - 'lib/**'
               - 'etc/**'
-              - 'bin/**'
               - 'migrations/**'
               - 'tools/setup/**'
-              # The image build compiles the locales with it (Dockerfile).
-              - 'tools/locale/src/**'
-              - 'locales/**'
-              - 'src/**'
-              - 'public/**'
-              - 'templates/**'
               - 'package.json'
               - 'pnpm-lock.yaml'
               - 'pnpm-workspace.yaml'
-              - 'tsconfig.json'
-              - 'vite.config.ts'
-              - 'eslint.config.ts'
-              # The suite itself: spec/config changes must run the
-              # suite they change
               - 'e2e/**'
               - '.github/workflows/**'
 

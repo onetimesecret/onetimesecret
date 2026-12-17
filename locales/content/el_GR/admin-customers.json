@@ -4,8 +4,8 @@
     "source_hash": "aabe76f1"
   },
   "web.admin.customers.description": {
-    "text": "Βρείτε έναν πελάτη και επιλύστε ζητήματα υποστήριξης.",
-    "source_hash": "00961ea3"
+    "text": "Βρείτε λογαριασμούς πελατών και διαχειριστείτε την πρόσβαση.",
+    "source_hash": "8610d198"
   },
   "web.admin.customers.actions.plan.label": {
     "text": "Πρόγραμμα",
@@ -84,8 +84,8 @@
     "source_hash": "cbfa275b"
   },
   "web.admin.customers.actions.suspend.confirmDescription": {
-    "text": "Αποκλείει τη σύνδεση του {email} και ανακαλεί τις ενεργές συνεδρίες του. Δεν διαγράφονται δεδομένα — αυτό είναι αναστρέψιμο.",
-    "source_hash": "e5d046bc"
+    "text": "Αποκλείει τη σύνδεση του {email}, ανακαλεί τις ενεργές συνεδρίες του και ανακαλεί την πρόσβαση OAuth που έχει παραχωρήσει σε άλλες εφαρμογές. Δεν διαγράφονται δεδομένα. Η άρση αναστολής επαναφέρει τη σύνδεση, αλλά όχι αυτή την πρόσβαση OAuth: οι εφαρμογές αυτές πρέπει να ζητήσουν ξανά συναίνεση.",
+    "source_hash": "a5fe1148"
   },
   "web.admin.customers.actions.suspend.success": {
     "text": "Ο λογαριασμός ανεστάλη.",
@@ -838,5 +838,13 @@
   "web.admin.customers.list.orphanedAccounts.status.unknown": {
     "text": "Άγνωστος",
     "source_hash": "b764cdc0"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailed": {
+    "text": "Ο λογαριασμός ανεστάλη. Η ανάκληση πρόσβασης OAuth απέτυχε.",
+    "source_hash": "79c69421"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
+    "text": "Δεν ήταν δυνατή η ανάκληση των εξουσιοδοτήσεων OAuth που έδωσε αυτός ο λογαριασμός σε άλλες εφαρμογές, επομένως οι εφαρμογές αυτές μπορούν ακόμη να τις χρησιμοποιούν. Για να δοκιμάσετε ξανά, εκτελέστε την εντολή {command} στο περιβάλλον του διακομιστή με τις ίδιες τιμές για τις μεταβλητές AUTHENTICATION_MODE και AUTH_DATABASE_URL (για παράδειγμα μέσω docker compose exec app).",
+    "source_hash": "5f87eebb"
   }
 }

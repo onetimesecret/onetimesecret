@@ -4,8 +4,8 @@
     "source_hash": "5a9333db"
   },
   "web.admin.domaintoolbox.description": {
-    "text": "사용자 지정 도메인 관계를 진단하고 복구합니다: 고아 항목 검사, DNS/SSL 조사, 소유권 복구, 조직 간 이전.",
-    "source_hash": "778537aa"
+    "text": "도메인 설정 문제를 해결하고 소유권 문제를 처리합니다.",
+    "source_hash": "70d61afb"
   },
   "web.admin.domaintoolbox.retry": {
     "text": "다시 시도",

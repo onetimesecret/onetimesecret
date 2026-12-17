@@ -4,8 +4,8 @@
     "source_hash": "8d59829c"
   },
   "web.admin.usage.description": {
-    "text": "Eksporti uzad-metrikojn por dat-intervalo.",
-    "source_hash": "97bd3325"
+    "text": "Eksporti uzadajn raportojn por elektita dat-intervalo.",
+    "source_hash": "2fd4c67a"
   },
   "web.admin.usage.startDate": {
     "text": "Komenca dato",

@@ -4,8 +4,8 @@
     "source_hash": "bfde7e68"
   },
   "web.admin.billing.description": {
-    "text": "設定済みのプランとそのエンタイトルメント、およびStripeと同期された最新カタログとの差異を読み取り専用で表示します。",
-    "source_hash": "05d5b332"
+    "text": "サブスクリプションプラン、含まれる機能、請求設定を確認します。",
+    "source_hash": "48c33c55"
   },
   "web.admin.billing.retry": {
     "text": "再試行",
