@@ -27,6 +27,7 @@ vi.mock('@/shared/components/icons/OIcon.vue', () => ({
 
 import DomainValidationSection from '@/apps/admin/components/domains/DomainValidationSection.vue';
 import { createTestI18n } from '@tests/setup';
+import { captureConsole } from '@tests/utils/appLogs';
 
 const i18n = createTestI18n();
 
@@ -431,6 +432,7 @@ describe('DomainValidationSection', () => {
     });
 
     it('reports a preview whose answer fails the contract', async () => {
+      const consoleError = captureConsole('error');
       mockApi.post.mockResolvedValue({ data: { shrimp: '', record: record(), details: {} } });
       wrapper = mountSection();
 
@@ -440,6 +442,10 @@ describe('DomainValidationSection', () => {
         'web.admin.domains.validation.change.degraded'
       );
       expect(find('strategy-plan').exists()).toBe(false);
+      expect(consoleError).toHaveBeenCalledWith(
+        expect.stringContaining('Schema validation failed for ColonelDomainStrategyResponse'),
+        expect.anything()
+      );
     });
 
     it('confirms a changed strategy and offers to verify now', async () => {
