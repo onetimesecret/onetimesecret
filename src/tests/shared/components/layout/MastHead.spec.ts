@@ -36,7 +36,7 @@ vi.mock('@/shared/components/logos/DefaultLogo.vue', () => ({
 vi.mock('@/shared/components/navigation/UserMenu.vue', () => ({
   default: {
     name: 'UserMenu',
-    template: '<div class="user-menu" :data-email="email" />',
+    template: '<div class="user-menu" :data-email="email" :data-colonel="String(colonel)" />',
     props: ['cust', 'email', 'colonel', 'awaitingMfa'],
   },
 }));
@@ -93,6 +93,7 @@ describe('MastHead', () => {
       awaiting_mfa?: boolean;
       email?: string | null;
       cust?: typeof mockCustomer | null;
+      colonel_authority?: boolean;
       domain_logo?: string | null;
       domain_branding?: Record<string, unknown> | null;
       domain_strategy?: string;
@@ -116,6 +117,7 @@ describe('MastHead', () => {
           awaiting_mfa: storeState.awaiting_mfa ?? false,
           email: storeState.email ?? null,
           cust: storeState.cust ?? null,
+          colonel_authority: storeState.colonel_authority ?? false,
           domain_logo: storeState.domain_logo ?? null,
           domain_branding: storeState.domain_branding ?? null,
           domain_strategy: storeState.domain_strategy ?? 'canonical',
@@ -619,6 +621,60 @@ describe('MastHead', () => {
       // Should not have context switcher container when not authenticated
       const html = wrapper.html();
       expect(html).not.toContain('test-context-switchers');
+    });
+  });
+
+  // The server grants the colonel role only with mailbox proof (#4735). An
+  // account whose role is 'colonel' without that proof must not be offered
+  // the Admin area: every request there is refused with 403.
+  describe('Admin link (colonel)', () => {
+    const colonelCustomer = { ...mockCustomer, role: 'colonel' };
+
+    const mountColonel = (colonelAuthority: boolean | undefined) =>
+      mountComponent(
+        {},
+        {
+          authenticated: true,
+          cust: colonelCustomer,
+          email: colonelCustomer.email,
+          colonel_authority: colonelAuthority,
+        }
+      );
+
+    it('offers the Admin area when the colonel role is in force', async () => {
+      wrapper = mountColonel(true);
+      await nextTick();
+
+      expect(wrapper.find('.user-menu').attributes('data-colonel')).toBe('true');
+    });
+
+    it('hides the Admin area when the colonel role lacks mailbox proof', async () => {
+      wrapper = mountColonel(false);
+      await nextTick();
+
+      expect(wrapper.find('.user-menu').attributes('data-colonel')).toBe('false');
+    });
+
+    it('hides the Admin area when the server does not send colonel_authority', async () => {
+      wrapper = mountColonel(undefined);
+      await nextTick();
+
+      expect(wrapper.find('.user-menu').attributes('data-colonel')).toBe('false');
+    });
+
+    it('never offers the Admin area to a customer, whatever the flag says', async () => {
+      wrapper = mountComponent(
+        {},
+        {
+          authenticated: true,
+          cust: mockCustomer,
+          email: mockCustomer.email,
+          colonel_authority: true,
+        }
+      );
+      await nextTick();
+
+      expect(wrapper.find('.user-menu').attributes('data-colonel')).toBe('false');
     });
   });
 

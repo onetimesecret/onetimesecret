@@ -977,6 +977,11 @@ export const bootstrapSchema = z.object({
   // (app-level restrict_to='sso' or per-domain enforce_sso_only) or auth mode
   // is not 'full'. Defaults true so consumer accounts keep the affordance.
   password_auth_permitted: z.boolean().default(true),
+  // Whether the colonel role is in force, not merely assigned. The server
+  // grants system roles only with mailbox proof (#4735), so a 'colonel' whose
+  // address lacks that proof is refused by every colonel endpoint. Defaults
+  // false: a backend that predates the field never unlocks the Admin link.
+  colonel_authority: z.boolean().default(false),
   custid: z.string().default(''),
   cust: bootstrapCustomerSchema.nullable().default(null),
   email: z.string().default(''),

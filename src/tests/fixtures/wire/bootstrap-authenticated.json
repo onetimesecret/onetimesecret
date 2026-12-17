@@ -4,6 +4,7 @@
   "awaiting_mfa": false,
   "has_password": true,
   "password_auth_permitted": true,
+  "colonel_authority": false,
   "custid": "01a12e81-10cd-709a-a5d8-e893ab286920",
   "cust": {
     "objid": "01a12e81-10cd-709a-a5d8-e893ab286920",

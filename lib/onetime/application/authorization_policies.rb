@@ -126,11 +126,12 @@ module Onetime
         return true if custom_check&.call
 
         # All checks failed
-        message = error_message || build_authorization_error_message(
-          colonel: colonel,
-          admin: admin,
-          has_custom: !custom_check.nil?,
-        )
+        message = error_message || system_role_proof_message(colonel: colonel, admin: admin) ||
+                  build_authorization_error_message(
+                    colonel: colonel,
+                    admin: admin,
+                    has_custom: !custom_check.nil?,
+                  )
 
         raise Onetime::Forbidden.new(message, error_key: error_key, args: args)
       end
@@ -309,6 +310,27 @@ module Onetime
       end
 
       private
+
+      # When the account HOLDS the required system role but the role is not in
+      # force for lack of mailbox proof (#4735), "Requires site admin" reads as
+      # a contradiction to the person who is, by role, the site admin. Name
+      # the actual cause and the operator's fix instead. Only the holder of
+      # the role ever sees this, so it discloses nothing to anyone else. The
+      # address stays a placeholder so the message never puts it in logs.
+      #
+      # @return [String, nil] the explanation, or nil when it does not apply
+      def system_role_proof_message(colonel:, admin:)
+        return nil if anonymous_user?
+        return nil if cust.mailbox_verified?
+
+        held = (colonel && cust.role == 'colonel') ||
+               (admin && %w[colonel admin].include?(cust.role))
+        return nil unless held
+
+        "Your #{cust.role} role is not active because this account's email " \
+          'address has not been confirmed by mailbox. An operator can confirm ' \
+          'it with: bin/ots customers verify EMAIL'
+      end
 
       # Build user-friendly error message from authorization requirements
       def build_authorization_error_message(colonel:, admin:, has_custom:)
