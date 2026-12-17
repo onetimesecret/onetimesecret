@@ -228,8 +228,8 @@
     "source_hash": "5260dda5"
   },
   "web.branding.logo_modal_hint": {
-    "text": "PNG, JPG, SVG rānei. Tūtohua 128x128px, tae atu ki te 1MB.",
-    "source_hash": "75d00802"
+    "text": "PNG, JPG rānei. Tūtohua 128x128px, tae atu ki te 1MB.",
+    "source_hash": "0a8f287c"
   },
   "web.branding.logo_modal_save": {
     "text": "Tiaki tohu",
@@ -440,8 +440,8 @@
     "source_hash": "03693698"
   },
   "web.branding.favicon_field_hint": {
-    "text": "ICO, PNG, SVG rānei. Ka whakakapi te tukuake i te ata i tikina.",
-    "source_hash": "dfa0bfcb"
+    "text": "ICO, PNG rānei. Ka whakakapi te tukuake i te ata i tikina.",
+    "source_hash": "08086ced"
   },
   "web.branding.favicon_preview_alt": {
     "text": "Favicon rohe",
@@ -452,8 +452,8 @@
     "source_hash": "db7dca40"
   },
   "web.branding.favicon_modal_hint": {
-    "text": "ICO, PNG, SVG rānei. Tae noa ki te 256KB. Ka whakakapi i te ata aunoa-tikina.",
-    "source_hash": "c9eafc83"
+    "text": "ICO, PNG rānei. Tae noa ki te 256KB. Ka whakakapi i te ata i tikina aunoatia.",
+    "source_hash": "1cfc01a3"
   },
   "web.branding.favicon_modal_save": {
     "text": "Tiaki favicon",

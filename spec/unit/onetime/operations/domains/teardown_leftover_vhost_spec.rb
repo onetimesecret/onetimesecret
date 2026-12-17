@@ -22,6 +22,7 @@ RSpec.describe Onetime::Operations::Domains::Teardown, 'leftover Approximated vh
       identifier: 'domain123',
       display_domain: 'example.com',
       mailer_config: nil,
+      still_stored_for_org?: true,
       destroy!: true,
       vhost: vhost,
       validation_strategy: stored_strategy,
@@ -37,12 +38,16 @@ RSpec.describe Onetime::Operations::Domains::Teardown, 'leftover Approximated vh
   let(:lock) do
     double('Familia::Lock', acquire: 'lock-token', release: true, dbkey: 'sender-identity-lock', dbclient: double('Redis', eval: 1))
   end
+  let(:name_lock) do
+    double('Familia::Lock', acquire: 'name-token', release: true, dbkey: 'domain-vhost-lock', dbclient: double('Redis', eval: 1))
+  end
   let(:sender_result) do
     Onetime::Operations::DeleteSenderDomain::Result.new(success: true, message: 'none', error: nil, outcome: :skipped)
   end
 
   before do
     allow(Onetime::CustomDomain::MailerConfig).to receive(:sender_identity_lock).and_return(lock)
+    allow(Onetime::CustomDomain).to receive(:vhost_lock).and_return(name_lock)
     allow(Onetime::Operations::DeleteSenderDomain).to receive(:new).and_return(double('DeleteSenderDomain', call: sender_result))
     allow(serving_approximated).to receive(:is_a?) { |klass| klass == Onetime::DomainValidation::ApproximatedStrategy }
     allow(Onetime::DomainValidation::Strategy).to receive(:build) do |name|

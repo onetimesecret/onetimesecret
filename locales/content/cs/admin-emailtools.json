@@ -4,8 +4,8 @@
     "source_hash": "f9643d5a"
   },
   "web.admin.emailtools.description": {
-    "text": "Prohlédni si náhledy e-mailových šablon, odešli testovací zprávu a sleduj doručitelnost — diagnostika, která dříve vyžadovala SSH.",
-    "source_hash": "be85c9e9"
+    "text": "Prohlédni si náhledy e-mailových šablon, otestuj doručování a zjisti příčiny problémů s doručením.",
+    "source_hash": "8c88d5ba"
   },
   "web.admin.emailtools.config.title": {
     "text": "Konfigurace maileru",

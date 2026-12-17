@@ -429,8 +429,8 @@
     "source_hash": "10c12029"
   },
   "web.login.errors.domain_not_allowed": {
-    "text": "Via retpoŝta domajno ne estas rajtigita por SSO-registriĝo. Bonvolu kontakti vian administranton.",
-    "source_hash": "87603782"
+    "text": "Via retpoŝta domajno ne estas rajtigita por ĉi tiu SSO-ensaluto. Bonvolu kontakti vian administranton.",
+    "source_hash": "952bcbc1"
   },
   "web.auth.check_email.title": {
     "text": "Kontrolu vian retpoŝton",

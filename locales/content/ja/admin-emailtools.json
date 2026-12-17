@@ -4,8 +4,8 @@
     "source_hash": "f9643d5a"
   },
   "web.admin.emailtools.description": {
-    "text": "メールテンプレートのプレビュー、配信テストの送信、到達性の監視を行えます — 従来はSSHが必要だった診断です。",
-    "source_hash": "be85c9e9"
+    "text": "メールテンプレートのプレビュー、配信テスト、配信に関する問題の調査を行えます。",
+    "source_hash": "8c88d5ba"
   },
   "web.admin.emailtools.config.title": {
     "text": "メーラーの構成",

@@ -520,12 +520,20 @@
     "content_hash": "cbfa275b"
   },
   "web.admin.customers.actions.suspend.confirmDescription": {
-    "text": "Blocks {email} from signing in and revokes their active sessions. No data is deleted — this is reversible.",
-    "content_hash": "e5d046bc"
+    "text": "Blocks {email} from signing in, revokes their active sessions and revokes the OAuth access they granted to other apps. No data is deleted. Unsuspending restores sign-in but not that OAuth access: those apps must ask for consent again.",
+    "content_hash": "a5fe1148"
   },
   "web.admin.customers.actions.suspend.success": {
     "text": "Account suspended.",
     "content_hash": "04c5f996"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailed": {
+    "text": "Account suspended, but its OAuth grants could not be revoked.",
+    "content_hash": "79c69421"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
+    "text": "The OAuth grants this account gave to other apps could not be revoked, so those apps can still use them. To try again, run {command} in the server's environment, with the same AUTHENTICATION_MODE and AUTH_DATABASE_URL (for example through docker compose exec app).",
+    "content_hash": "5f87eebb"
   },
   "web.admin.customers.actions.unsuspend.button": {
     "text": "Unsuspend account",

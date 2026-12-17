@@ -19,6 +19,7 @@
 import { useAuth } from '@/shared/composables/useAuth';
 import { useAuthStore } from '@/shared/stores/authStore';
 import { useCsrfStore } from '@/shared/stores/csrfStore';
+import { AxiosError, AxiosHeaders } from 'axios';
 import type AxiosMockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useRoute, useRouter } from 'vue-router';
@@ -69,6 +70,36 @@ describe('useAuth — auth-completion caller contract (ADR-046#auth-completion-c
     vi.restoreAllMocks();
     router.reset();
   });
+
+  it.each([
+    ['login', '/auth/login', 'Sign-in is unavailable on this site.'],
+    ['signup', '/auth/create-account', 'Sign-up is unavailable on this site.'],
+  ] as const)(
+    'shows the closed-gate message for %s without navigating',
+    async (action, endpoint, message) => {
+      axiosMock.onPost(endpoint).reply((config) => {
+        const request = { ...config, headers: new AxiosHeaders() };
+        throw new AxiosError(
+          'Request failed with status code 403',
+          AxiosError.ERR_BAD_REQUEST,
+          request,
+          undefined,
+          {
+            status: 403,
+            statusText: 'Forbidden',
+            headers: {},
+            config: request,
+            data: { error: message },
+          }
+        );
+      });
+      const auth = useAuth();
+
+      expect(await auth[action]('user@example.com', 'password')).toBe(false);
+      expect(auth.error.value).toBe(message);
+      expect(router.push).not.toHaveBeenCalled();
+    }
+  );
 
   describe('successful auth POST + failed bootstrap refresh', () => {
     it('does NOT navigate to Dashboard when the follow-up snapshot fails', async () => {

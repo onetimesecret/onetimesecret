@@ -777,7 +777,7 @@
   },
   "web.organizations.sso.provider_type": {
     "text": "Typ poskytovatele",
-    "source_hash": "bdfbb1ec"
+    "source_hash": "8c0f6d3e"
   },
   "web.organizations.sso.provider_type_description": {
     "text": "Vyber poskytovatele identity své organizace",
@@ -832,8 +832,8 @@
     "source_hash": "4d03ba8a"
   },
   "web.organizations.sso.issuer_hint": {
-    "text": "OIDC discovery URL tvého poskytovatele identity",
-    "source_hash": "6102d81b"
+    "text": "URL vydavatele (issuer) tvého poskytovatele identity, například https://idp.example.com. Nezadávej URL discovery dokumentu: /.well-known/openid-configuration se k vydavateli přidá automaticky.",
+    "source_hash": "af0ba289"
   },
   "web.organizations.sso.issuer_placeholder": {
     "text": "např. https://login.example.com",
@@ -856,8 +856,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Přihlásit se mohou pouze uživatelé s e-mailovými adresami z těchto domén. Ponech prázdné pro povolení všech domén.",
-    "source_hash": "1775e874"
+    "text": "Přihlásit se mohou pouze uživatelé s e-mailovými adresami z těchto domén. Ponech prázdné pro povolení všech domén. Nové účty se vytvářejí jen pro adresy z domén, u kterých tvoje organizace prokázala vlastnictví.",
+    "source_hash": "fcf7c6d9"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "např. acme.com",
@@ -901,11 +901,11 @@
   },
   "web.organizations.sso.delete_config": {
     "text": "Smazat konfiguraci",
-    "source_hash": "9ac1ac7b"
+    "source_hash": "a9a30c7f"
   },
   "web.organizations.sso.delete_confirm": {
-    "text": "Jsi si jistý? Tímto zakážeš SSO pro svou organizaci.",
-    "source_hash": "5b3f5b9d"
+    "text": "Jsi si jistý? Tímto odstraníš konfiguraci SSO pro tuto doménu.",
+    "source_hash": "ab6e2dcf"
   },
   "web.organizations.sso.load_error": {
     "text": "Načtení konfigurace SSO se nezdařilo",
@@ -932,24 +932,28 @@
     "source_hash": "4a960fe4"
   },
   "web.organizations.sso.test_connection": {
-    "text": "Otestovat připojení",
-    "source_hash": "c02977b0"
+    "text": "Zkontrolovat nastavení poskytovatele (volitelné)",
+    "source_hash": "447b1969"
   },
   "web.organizations.sso.test_connection_hint": {
-    "text": "Ověř, že je poskytovatel identity dostupný (neověřuje přihlašovací údaje)",
-    "source_hash": "22a23b68"
+    "text": "Použije hodnoty, které jsou aktuálně ve formuláři, a ověří discovery poskytovatele. Neukládá změny, nekontroluje client secret ani nikoho nepřihlašuje.",
+    "source_hash": "1a6f8c9a"
   },
   "web.organizations.sso.test_button": {
-    "text": "Otestovat připojení",
-    "source_hash": "c02977b0"
+    "text": "Zkontrolovat nastavení poskytovatele",
+    "source_hash": "f4474adf"
   },
   "web.organizations.sso.testing": {
-    "text": "Probíhá testování...",
-    "source_hash": "6c02a284"
+    "text": "Probíhá kontrola...",
+    "source_hash": "2e5f79bb"
   },
   "web.organizations.sso.test_error": {
-    "text": "Test připojení se nezdařil",
-    "source_hash": "c1d1f310"
+    "text": "Nastavení poskytovatele se nepodařilo zkontrolovat",
+    "source_hash": "3d7a4ea6"
+  },
+  "web.organizations.sso.provider_check_next": {
+    "text": "Tento krok netestuje přihlášení. Teď zvol „{action}“ a zkontroluj uloženou konfiguraci.",
+    "source_hash": "e1c02467"
   },
   "web.organizations.sso.auth_endpoint": {
     "text": "Autorizační endpoint",
@@ -1032,8 +1036,8 @@
     "source_hash": "62fb14c2"
   },
   "web.organizations.audit.capped_notice": {
-    "text": "Uchovává se pouze {max} nejnovějších událostí; starší aktivita byla odstraněna.",
-    "source_hash": "da7901e2"
+    "text": "Uchovává se pouze {max} nejnovějších událostí členů a {guest_max} nejnovějších událostí hostů; starší aktivita byla odstraněna.",
+    "source_hash": "43ecaff8"
   },
   "web.organizations.audit.collection_paused_notice": {
     "text": "Shromažďování událostí je pozastaveno; nová aktivita tajemství se nezaznamenává.",
@@ -1276,8 +1280,8 @@
     "source_hash": "ccaf6ca7"
   },
   "web.organizations.sso.test_connection_hint_saml": {
-    "text": "Lokálně zkontroluje SSO URL, Entity ID a certifikát; poskytovatel identity se nekontaktuje",
-    "source_hash": "1dad3945"
+    "text": "Lokálně zkontroluje výše uvedené URL, Entity ID a certifikát. Nekontaktuje poskytovatele identity ani nedokončí přihlášení.",
+    "source_hash": "9d2e8cb0"
   },
   "web.organizations.sso.configured_issuer": {
     "text": "Nakonfigurovaný Issuer",
@@ -1316,12 +1320,12 @@
     "source_hash": "5c68357a"
   },
   "web.organizations.sso.diagnostics_hint": {
-    "text": "Zkontroluje, co je pro tuto doménu uloženo — u Microsoft Entra ID včetně uloženého client secretu — a každou vrstvu vyhodnotí samostatně. Netestuje celé přihlášení.",
-    "source_hash": "42505faa"
+    "text": "Ověří uložená nastavení a discovery poskytovatele. Kontrola client secret není pro obecné OIDC dostupná. Nedokončí přihlášení uživatele.",
+    "source_hash": "e7a4283d"
   },
   "web.organizations.sso.last_sign_in_none": {
-    "text": "Přes tuto doménu zatím nebylo zaznamenáno žádné přihlášení.",
-    "source_hash": "7f9d0f23"
+    "text": "Přes tuto doménu zatím nebylo zaznamenáno žádné přihlášení přes SSO.",
+    "source_hash": "cbf2fd10"
   },
   "web.organizations.sso.last_sign_in_succeeded": {
     "text": "Poslední přihlášení přes tuto doménu bylo dokončeno {when}.",
@@ -1354,6 +1358,18 @@
   "web.organizations.sso.diagnostics_button": {
     "text": "Zkontrolovat uloženou konfiguraci",
     "source_hash": "5c68357a"
+  },
+  "web.organizations.sso.diagnostics_save_and_check": {
+    "text": "Uložit a zkontrolovat",
+    "source_hash": "0a9315c0"
+  },
+  "web.organizations.sso.diagnostics_check_and_activate": {
+    "text": "Zkontrolovat a zapnout",
+    "source_hash": "96ce6e12"
+  },
+  "web.organizations.sso.diagnostics_activation_hint": {
+    "text": "Po úspěšné kontrole se SSO zapne. Pokud kontrola selže nebo se nedokončí, SSO zůstane vypnuté.",
+    "source_hash": "533dc500"
   },
   "web.organizations.sso.diagnostics_running": {
     "text": "Kontrola probíhá...",

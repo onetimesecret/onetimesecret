@@ -429,8 +429,8 @@
     "source_hash": "10c12029"
   },
   "web.login.errors.domain_not_allowed": {
-    "text": "Az Ön e-mail-doménje nem jogosult az SSO-regisztrációra. Kérjük, forduljon az adminisztrátorhoz.",
-    "source_hash": "87603782"
+    "text": "Az Ön e-mail-doménje nem jogosult erre az SSO-bejelentkezésre. Kérjük, forduljon az adminisztrátorhoz.",
+    "source_hash": "952bcbc1"
   },
   "web.auth.check_email.title": {
     "text": "Ellenőrizze az e-mailjeit",

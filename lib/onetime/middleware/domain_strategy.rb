@@ -2,6 +2,7 @@
 #
 # frozen_string_literal: true
 
+require 'ipaddr'
 require 'public_suffix'
 require_relative '../logger_methods'
 
@@ -290,7 +291,7 @@ module Onetime
         custom_domain = nil
         lookup        = nil
         if domains_enabled?
-          display_domain  = env[Rack::DetectHost.result_field_name]
+          display_domain  = env[Rack::DetectHost.result_field_name] || configured_host_header(env)
           # OT.ld "[middleware] DomainStrategy: detected_host=#{display_domain.inspect} result_field_name=#{Rack::DetectHost.result_field_name}"
           classification  = Chooserator.classify(
             display_domain,
@@ -364,6 +365,31 @@ module Onetime
         [status, headers, body]
       end
 
+      # The Host header, when Rack::DetectHost found no host and the Host
+      # header names a configured host exactly.
+      #
+      # Rack::DetectHost never detects `localhost` or an IP literal
+      # (INVALID_HOSTS, valid_ip?), so a deployment whose configured host is
+      # one of those reached classification with no host and answered
+      # :invalid. Only an exact match against a configured ConfiguredHost is
+      # read here, so the answer is :canonical for the operator's own host and
+      # nil for every other host DetectHost rejected (ADR-054). A doubled Host
+      # (#4517) is not read: Rack cannot parse that authority, and this
+      # fallback takes no host from it.
+      #
+      # @param env [Hash]
+      # @return [String, nil] the normalized host, or nil
+      def configured_host_header(env)
+        named = Chooserator.configured_hosts(canonical_domains_parsed)
+        return nil if named.empty?
+
+        raw = env['HTTP_HOST'].to_s
+        return nil if raw.include?(',')
+
+        host = Onetime::Utils::DomainParser.extract_hostname(raw)
+        host if named.any? { |configured| configured.name == host }
+      end
+
       # The answer for a registered custom domain that is not served
       # (:unverified). The same fixed body for every such host and path, so it
       # carries nothing from the record. no-store, so the host starts working
@@ -416,6 +442,36 @@ module Onetime
       # match only (#4063). See Chooserator#choose_strategy.
       def anchor_domains_parsed
         self.class.anchor_domains_parsed || []
+      end
+
+      # A configured host that the Public Suffix List cannot parse: a
+      # special-use name such as `localhost` or `onetime.test`, or an IP
+      # literal (Parser.parse_configured). It lives in the parsed canonical
+      # and anchor sets beside PublicSuffix::Domain entries and is matched by
+      # name only (ADR-054). It answers false to #domain? and #subdomain?, so
+      # the PSL predicates in Chooserator (exact_host?, equal_to?, peer_of?,
+      # parent_of?, subdomain_of?) never match it.
+      ConfiguredHost = Data.define(:name) do
+        def domain? = false
+
+        def subdomain? = false
+
+        # An IP literal is matched exactly; it has no subdomains.
+        def ip?
+          Parser.ip_literal?(name)
+        end
+
+        # Whether a normalized request host is this host or, for a name, a
+        # subdomain of it.
+        #
+        # @param host [String] normalized host name
+        # @return [Symbol, nil] :canonical, :subdomain or nil
+        def match(host)
+          return :canonical if host == name
+          return nil if ip?
+
+          :subdomain if host.end_with?(".#{name}") && Parser.basically_valid?(host)
+        end
       end
 
       module Chooserator
@@ -548,6 +604,16 @@ module Onetime
             # the deployment owns.
             sweep_domains = anchor_domains.nil? ? canonical_domains : parse_host_set(anchor_domains)
 
+            # Configured hosts the PSL cannot parse are matched by name, before
+            # the request host is parsed: `localhost` and `onetime.test` never
+            # parse, and that was the QA Garden case-domains-on-localhost
+            # :invalid. Exact match over the full set, subdomains over anchors
+            # only, the same split as the PSL arms below. No custom-domain
+            # read: CustomDomain.valid? requires a PSL name, so no record can
+            # carry one of these names (ADR-054).
+            named = configured_host_strategy(request_domain, canonical_domains, sweep_domains)
+            return Classification.new(strategy: named, custom_domain: nil) if named
+
             request_domain = Parser.parse(request_domain)
 
             # Exact match against the FULL canonical set (pool included), plus
@@ -618,8 +684,11 @@ module Onetime
           # exact hosts and anchor www variants only, never the later sweeps.
           # Accepts raw hosts or already-parsed PublicSuffix::Domain objects.
           def canonical_without_lookup?(request_domain, canonical_domains, anchor_domains: nil)
-            request_domain    = Parser.parse(request_domain) unless request_domain.is_a?(PublicSuffix::Domain)
             canonical_domains = parse_host_set(canonical_domains)
+            name              = Onetime::Utils::DomainParser.extract_hostname(host_label(request_domain))
+            return true if configured_hosts(canonical_domains).any? { |host| host.name == name }
+
+            request_domain    = Parser.parse(request_domain) unless request_domain.is_a?(PublicSuffix::Domain)
             anchors           = anchor_domains.nil? ? canonical_domains : parse_host_set(anchor_domains)
 
             canonical_domains.any? { |host| exact_host?(request_domain, host) } ||
@@ -639,7 +708,9 @@ module Onetime
           def parse_host_set(hosts)
             hosts = [hosts] unless hosts.is_a?(Array)
             hosts.compact.filter_map do |host|
-              host.is_a?(PublicSuffix::Domain) ? host : Parser.parse(host)
+              next host if host.is_a?(PublicSuffix::Domain) || host.is_a?(ConfiguredHost)
+
+              Parser.parse_configured(host)
             rescue PublicSuffix::DomainInvalid => ex
               Onetime.http_logger.debug 'Skipping unparseable canonical host in strategy selection',
                 {
@@ -648,6 +719,29 @@ module Onetime
                 }
               nil
             end
+          end
+
+          # The name arm of {classify_host}: exact match against every
+          # ConfiguredHost in the canonical set, subdomain match against the
+          # ConfiguredHost anchors.
+          #
+          # @return [Symbol, nil] :canonical, :subdomain or nil
+          def configured_host_strategy(request_domain, canonical_domains, anchors)
+            named = configured_hosts(canonical_domains)
+            return nil if named.empty? # anchors are a subset of the canonical set
+
+            name = Onetime::Utils::DomainParser.extract_hostname(host_label(request_domain))
+            return nil if name.nil?
+            return :canonical if named.any? { |host| host.name == name }
+            return :subdomain if configured_hosts(anchors).any? { |host| host.match(name) == :subdomain }
+
+            nil
+          end
+
+          # @param hosts [Array]
+          # @return [Array<ConfiguredHost>]
+          def configured_hosts(hosts)
+            Array(hosts).grep(ConfiguredHost)
           end
 
           # Checks if domain matches canonical domain or its standard variants.
@@ -754,6 +848,10 @@ module Onetime
       # Delegates to Onetime::Utils::DomainParser for hostname extraction and
       # validation to maintain a single source of truth for domain parsing logic.
       module Parser
+        # Suffixes of the special-use names a configured host may carry
+        # without a Public Suffix List entry. See .special_use?.
+        SPECIAL_USE_SUFFIXES = %w[localhost test example local home.arpa internal].freeze
+
         class << self
           # Parses and validates a host string into a domain object.
           #
@@ -766,6 +864,54 @@ module Onetime
             raise PublicSuffix::DomainInvalid.new('Cannot parse host') unless basically_valid?(host)
 
             PublicSuffix.parse(host, default_rule: nil, ignore_private: false) # calls normalize
+          end
+
+          # Parses a host the operator CONFIGURED (site.host,
+          # features.domains.default, features.domains.link_domains).
+          #
+          # A configured host is matched by name, so it does not need a
+          # Public Suffix List entry. A name the PSL knows comes back as a
+          # PublicSuffix::Domain, exactly as #parse returns it. A special-use
+          # name or an IP literal comes back as a ConfiguredHost, matched by
+          # name only. Anything else still raises, so a typo such as
+          # `go.acme.cmo` fails; Onetime::Config.validate_domain_anchors!
+          # uses this method to stop the boot on one (ADR-054).
+          #
+          # @param host [String]
+          # @return [PublicSuffix::Domain, ConfiguredHost]
+          # @raise [PublicSuffix::DomainInvalid] for a malformed or unknown name
+          def parse_configured(host)
+            parse(host)
+          rescue PublicSuffix::DomainInvalid
+            name = Onetime::Utils::DomainParser.extract_hostname(host)
+            raise unless special_use?(name)
+
+            ConfiguredHost.new(name: name)
+          end
+
+          # Whether a normalized host name is an IP literal or a special-use
+          # name that no public registry delegates: `localhost` and
+          # `*.localhost` (RFC 6761), `*.test` and `*.example` (RFC 2606),
+          # `*.local` (RFC 6762), `*.home.arpa` (RFC 8375) and `*.internal`
+          # (ICANN, reserved for private use).
+          #
+          # @param name [String, nil] a host name from DomainParser.extract_hostname
+          # @return [Boolean]
+          def special_use?(name)
+            return false if name.nil? || name.empty?
+            return true if ip_literal?(name)
+            return false unless basically_valid?(name)
+
+            name == 'localhost' || SPECIAL_USE_SUFFIXES.any? { |suffix| name.end_with?(".#{suffix}") }
+          end
+
+          # @param name [String]
+          # @return [Boolean]
+          def ip_literal?(name)
+            IPAddr.new(name)
+            true
+          rescue IPAddr::InvalidAddressError, IPAddr::AddressFamilyError
+            false
           end
 
           # Performs basic validation checks before parsing.
@@ -821,7 +967,8 @@ module Onetime
         # @param enabled [Boolean] features.domains.enabled
         # @param default [String, nil] features.domains.default
         # @param link_domains [Array<String>, String, nil] features.domains.link_domains
-        def configure(enabled:, default: nil, link_domains: nil)
+        # @param site_host [String, nil] site.host; read from the config when omitted
+        def configure(enabled:, default: nil, link_domains: nil, site_host: OT.conf.get('site.host'))
           Onetime.http_logger.debug 'DomainStrategy initializing from config',
             {
               domains_enabled_before: domains_enabled,
@@ -830,7 +977,6 @@ module Onetime
           @domains_enabled = enabled
 
           default_host = domains_enabled ? default : nil
-          site_host    = OT.conf.get('site.host')
           # Gated exactly like default_host. CanonicalHosts.link_hosts:
           # DEFAULTS to reading features.domains.link_domains, so this call
           # site MUST pass the kwarg explicitly — omitting it would let the
@@ -872,10 +1018,19 @@ module Onetime
           # We don't need to get into any domain parsing if domains are disabled
           return unless domains_enabled?
 
-          # The primary host must parse: failure lands in the DomainInvalid
-          # rescue below, which disables the domains feature.
-          Parser.parse(canonical_domain)
-          @canonical_domains_parsed = parse_canonical_set(canonical_domains)
+          # The primary host must parse, by the PSL or as a special-use name
+          # or IP literal (Parser.parse_configured, ADR-054). A booted config
+          # cannot reach the rescue below: Onetime::Config
+          # .validate_domain_anchors! stops the boot first. The rescue stays
+          # for callers that pass configure their own values, such as specs;
+          # it leaves no canonical set, so every request classifies :invalid.
+          Parser.parse_configured(canonical_domain)
+          @canonical_domains_parsed = parse_canonical_set(
+            canonical_domains,
+            anchors: Onetime::Utils::CanonicalHosts.normalized_anchor_hosts(
+              default_host: default_host, site_host: site_host,
+            ),
+          )
           @anchor_domains_parsed    = select_anchor_domains(default_host: default_host, site_host: site_host)
           @link_domains             = resolve_link_domains(link_hosts)
         rescue PublicSuffix::DomainInvalid => ex
@@ -915,18 +1070,33 @@ module Onetime
           hosts.any? { |candidate| Onetime::Utils::DomainParser.extract_hostname(candidate) == normalized }
         end
 
-        # Parses each canonical host, skipping unparseable entries (e.g. an IP
-        # literal site.host in dev). The primary host is parsed separately and
-        # still disables domains on failure.
+        # Parses each canonical host, skipping unparseable entries. Anchors
+        # parse as configured hosts (ADR-054), and a booted config has
+        # already rejected an unparseable anchor
+        # (Onetime::Config.validate_domain_anchors!), so a skip here is a
+        # link-pool member or a value passed to configure directly.
         #
         # A skip is a per-host config defect, never a feature-level one: the
         # remaining hosts keep serving and domains_enabled? stays true. Logged
         # at error level (naming the host) because reaching here means the
         # PRIMARY parsed while a sibling did not, which is always operator
-        # error rather than the tolerated dev IP-literal case.
-        def parse_canonical_set(hosts)
+        # error.
+        #
+        # An ANCHOR (site.host, features.domains.default) may be a special-use
+        # name or an IP literal (Parser.parse_configured, ADR-054). A
+        # features.domains.link_domains member may not: it is a host for links
+        # sent to other people, so it must be a public name, and
+        # Onetime::Config.validate_link_domains! judges it the same way.
+        #
+        # @param hosts [Array<String>] the canonical set, primary first
+        # @param anchors [Array<String>] normalized anchor names
+        def parse_canonical_set(hosts, anchors: [])
           hosts.filter_map do |host|
-            Parser.parse(host)
+            if anchors.include?(Onetime::Utils::DomainParser.extract_hostname(host))
+              Parser.parse_configured(host)
+            else
+              Parser.parse(host)
+            end
           rescue PublicSuffix::DomainInvalid => ex
             OT.le "[middleware] DomainStrategy: skipping unparseable canonical host: #{host.inspect} " \
                   "error=#{ex.message} (remaining canonical hosts unaffected)"

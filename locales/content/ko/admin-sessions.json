@@ -4,8 +4,8 @@
     "source_hash": "6fa3cbf4"
   },
   "web.admin.sessions.description": {
-    "text": "인시던트 대응을 위해 활성 세션을 검사, 검색, 취소합니다.",
-    "source_hash": "784a3a44"
+    "text": "활성 세션을 검토하고 필요할 때 액세스를 취소합니다.",
+    "source_hash": "08ce4b58"
   },
   "web.admin.sessions.anonymous": {
     "text": "익명",

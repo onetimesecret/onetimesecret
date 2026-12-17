@@ -276,7 +276,7 @@ describe('VerifyDomainDetails', () => {
     it('validated: the success text, and no outcome alert', async () => {
       const wrapper = await verifyWith({ dns_outcome: 'validated', dns_indeterminate: false });
 
-      expect(wrapper.text()).toContain('web.domains.domain_verification_initiated_successfully');
+      expect(wrapper.text()).toContain('web.domains.verify_outcome.ownership_verified');
       expect(wrapper.find(outcomeAlert).exists()).toBe(false);
     });
 
@@ -290,7 +290,7 @@ describe('VerifyDomainDetails', () => {
         expect(alert.attributes('data-severity')).toBe('warning');
         expect(alert.attributes('role')).toBe('status');
         expect(wrapper.text()).not.toContain(
-          'web.domains.domain_verification_initiated_successfully'
+          'web.domains.verify_outcome.ownership_verified'
         );
         expect(wrapper.text()).not.toContain('web.domains.verify_outcome.record_not_found');
       }
@@ -303,7 +303,7 @@ describe('VerifyDomainDetails', () => {
       expect(alert.text()).toBe('web.domains.verify_outcome.record_not_found');
       expect(alert.attributes('data-severity')).toBe('info');
       expect(wrapper.text()).not.toContain(
-        'web.domains.domain_verification_initiated_successfully'
+        'web.domains.verify_outcome.ownership_verified'
       );
       expect(wrapper.text()).not.toContain('web.domains.verify_outcome.indeterminate');
     });
@@ -311,7 +311,7 @@ describe('VerifyDomainDetails', () => {
     it('a response without an outcome keeps the neutral success text', async () => {
       const wrapper = await verifyWith(undefined);
 
-      expect(wrapper.text()).toContain('web.domains.domain_verification_initiated_successfully');
+      expect(wrapper.text()).toContain('web.domains.verify_outcome.check_complete');
       expect(wrapper.find(outcomeAlert).exists()).toBe(false);
     });
 
@@ -332,10 +332,93 @@ describe('VerifyDomainDetails', () => {
 
         expect(mockVerifyDomain).toHaveBeenCalledTimes(2);
         expect(wrapper.find(outcomeAlert).exists()).toBe(false);
-        expect(wrapper.text()).toContain('web.domains.domain_verification_initiated_successfully');
+        expect(wrapper.text()).toContain('web.domains.verify_outcome.ownership_verified');
       } finally {
         vi.useRealTimers();
       }
+    });
+  });
+
+  // The page keeps reading the stored status after a manual check. Caddy or
+  // the scheduled checks can verify the domain later; the manual result must
+  // not keep telling the customer to change DNS that now works.
+  describe('a newer stored check', () => {
+    const outcomeAlert = '[data-testid="verify-outcome-alert"]';
+    const manualCheck = new Date('2026-12-14T06:00:00Z');
+    const laterCheck = new Date('2026-12-14T06:00:10Z');
+
+    const failedCheck = async () => {
+      mockVerifyDomain.mockResolvedValueOnce({
+        record: createDomain({ verified: false, vhost: { last_monitored_unix: manualCheck } }),
+        details: { dns_outcome: 'failed', dns_indeterminate: false },
+      });
+      const wrapper = mountComponent();
+      await wrapper.find('[data-testid="verify-domain-details-button"]').trigger('click');
+      await flushPromises();
+      expect(wrapper.find(outcomeAlert).exists()).toBe(true);
+      return wrapper;
+    };
+
+    it('clears the alert once a later check shows the domain verified', async () => {
+      const wrapper = await failedCheck();
+
+      await wrapper.setProps({
+        domain: createDomain({
+          verified: true,
+          resolving: true,
+          vhost: { last_monitored_unix: laterCheck, has_ssl: true, status: 'ACTIVE_SSL' },
+        }),
+      } as never);
+
+      expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+    });
+
+    it('keeps the alert while later checks still find the domain unverified', async () => {
+      const wrapper = await failedCheck();
+
+      await wrapper.setProps({
+        domain: createDomain({ verified: false, vhost: { last_monitored_unix: laterCheck } }),
+      } as never);
+
+      expect(wrapper.find(outcomeAlert).text()).toBe('web.domains.verify_outcome.record_not_found');
+    });
+
+    it('keeps the alert for the refetch of the same check', async () => {
+      mockVerifyDomain.mockResolvedValueOnce({
+        record: createDomain({ verified: true, vhost: { last_monitored_unix: manualCheck } }),
+        details: { dns_outcome: 'override_held', dns_indeterminate: false },
+      });
+      const wrapper = mountComponent();
+      await wrapper.find('[data-testid="verify-domain-details-button"]').trigger('click');
+      await flushPromises();
+
+      await wrapper.setProps({
+        domain: createDomain({ verified: true, vhost: { last_monitored_unix: manualCheck } }),
+      } as never);
+
+      expect(wrapper.find(outcomeAlert).text()).toBe('web.domains.verify_outcome.record_not_found');
+    });
+
+    it('keeps the alert when a later check leaves an operator override in place', async () => {
+      // The override keeps the domain verified while the TXT record is missing,
+      // so a newer verified read does not mean the record was found.
+      mockVerifyDomain.mockResolvedValueOnce({
+        record: createDomain({ verified: true, vhost: { last_monitored_unix: manualCheck } }),
+        details: { dns_outcome: 'override_held', dns_indeterminate: false },
+      });
+      const wrapper = mountComponent();
+      await wrapper.find('[data-testid="verify-domain-details-button"]').trigger('click');
+      await flushPromises();
+
+      await wrapper.setProps({
+        domain: createDomain({
+          verified: true,
+          resolving: true,
+          vhost: { last_monitored_unix: laterCheck, status: 'PENDING_SSL' },
+        }),
+      } as never);
+
+      expect(wrapper.find(outcomeAlert).text()).toBe('web.domains.verify_outcome.record_not_found');
     });
   });
 

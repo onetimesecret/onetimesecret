@@ -4,8 +4,8 @@
     "source_hash": "5a9333db"
   },
   "web.admin.domaintoolbox.description": {
-    "text": "Diagnose en repareer aangepaste-domeinrelaties: scan wezen, controleer DNS/SSL, repareer eigendom en draag over tussen organisaties.",
-    "source_hash": "778537aa"
+    "text": "Los problemen met de domeininstelling op en herstel eigendomsproblemen.",
+    "source_hash": "70d61afb"
   },
   "web.admin.domaintoolbox.retry": {
     "text": "Opnieuw proberen",

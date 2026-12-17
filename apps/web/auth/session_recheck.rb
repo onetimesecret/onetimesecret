@@ -43,7 +43,8 @@ require 'onetime/session/customer_session_evaluator'
 #       /auth/account, change-password, passkey removal and the rest of its
 #       login-required routes to that session.
 #
-#   Both kinds carry everything the two checks need: every `login_session`
+#   Both kinds carry everything the surface and active-session checks need
+#   (the suspension check reads the account row): every `login_session`
 #   passes through `update_session`, where the join key
 #   (config/features/active_sessions.rb) and the surface marker
 #   (config/overrides/surface_binding.rb) are stamped.
@@ -51,8 +52,8 @@ require 'onetime/session/customer_session_evaluator'
 # WHAT THIS DOES NOT DO
 #   It does not reorder the shared evaluator; MFA still short-circuits first
 #   for every other caller. It only adds, on the one surface where
-#   `account_id` alone authorizes, the two checks the evaluator had not yet
-#   reached when it answered.
+#   `account_id` alone authorizes, the surface, suspension and active-session
+#   checks the evaluator had not yet reached when it answered.
 #
 # WHERE THIS LIVES: a plain module beside the router, with no dependency on
 # the Rodauth configuration, so the router and its unit spec
@@ -89,11 +90,22 @@ module Auth
     # row of a live challenge fresh, which is the intended reading of
     # "in use".
     #
+    # The evaluator also answers :awaiting_mfa and :not_authenticated before
+    # its suspension check. A suspended account's autologin session would
+    # otherwise reach Rodauth's login-required routes (account,
+    # change-password, passkeys, close-account), and its MFA-pending session
+    # the second-factor challenge. `suspended` is the router's
+    # lookup of the Rodauth account's customer; a true answer becomes the
+    # evaluator's own :account_suspended, which the router destroys. A lookup
+    # that raises is the evaluator's outage verdict, :customer_unavailable.
+    #
     # @param verdict [Onetime::Session::CustomerSessionEvaluator::Verdict]
     # @param session [#[]] the Rack session (string keys)
     # @param env [Hash] the Rack env
+    # @param suspended [#call] answers whether the session's account is
+    #   suspended
     # @return [Symbol] one of Onetime::Session::CustomerSessionEvaluator::REASONS
-    def reason_for(verdict, session, env)
+    def reason_for(verdict, session, env, suspended:)
       reason = verdict.reason
       return reason if verdict.authenticated?
       return reason unless rodauth_logged_in?(session)
@@ -104,6 +116,11 @@ module Auth
         case Onetime::Session::Surface.match_status(session, env)
         when :mismatch then return :surface_mismatch
         when :unavailable then reason = :customer_unavailable
+        else
+          case suspension_status(suspended)
+          when :suspended then return :account_suspended
+          when :unavailable then reason = :customer_unavailable
+          end
         end
       elsif !BEFORE_ACTIVE_SESSION.include?(reason)
         return reason
@@ -125,6 +142,16 @@ module Auth
     # Rack session has none, and neither check applies to it.
     def rodauth_logged_in?(session)
       session.respond_to?(:[]) && !session['account_id'].to_s.empty?
+    end
+
+    # @param suspended [#call]
+    # @return [Symbol, nil] :suspended, :unavailable, or nil (not suspended).
+    #   A lookup that is not callable raises and answers :unavailable.
+    def suspension_status(suspended)
+      suspended.call ? :suspended : nil
+    rescue StandardError => ex
+      OT.le "[auth_session_recheck] Suspension lookup failed: #{ex.class}: #{ex.message}"
+      :unavailable
     end
   end
 end

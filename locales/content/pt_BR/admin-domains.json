@@ -764,8 +764,8 @@
     "source_hash": "3a5ecca1"
   },
   "web.admin.domains.fields.verified": {
-    "text": "Verificado",
-    "source_hash": "4f783840"
+    "text": "Propriedade verificada",
+    "source_hash": "7ba47ed1"
   },
   "web.admin.domains.fields.resolving": {
     "text": "Resolvendo",
@@ -876,12 +876,12 @@
     "source_hash": "66dbebb2"
   },
   "web.admin.domains.override.description": {
-    "text": "Defina manualmente os indicadores de verificado e resolvendo deste domínio. Use com cautela.",
-    "source_hash": "bc3eb719"
+    "text": "Defina manualmente e de forma independente os indicadores de verificação de propriedade e de resolução. Use com cautela.",
+    "source_hash": "b34401c8"
   },
   "web.admin.domains.override.verified": {
-    "text": "Verificado",
-    "source_hash": "4f783840"
+    "text": "Propriedade verificada",
+    "source_hash": "7ba47ed1"
   },
   "web.admin.domains.override.resolving": {
     "text": "Resolvendo",

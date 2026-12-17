@@ -429,8 +429,8 @@
     "source_hash": "10c12029"
   },
   "web.login.errors.domain_not_allowed": {
-    "text": "Dit e-maildomæne er ikke godkendt til SSO-tilmelding. Kontakt din administrator.",
-    "source_hash": "87603782"
+    "text": "Dit e-maildomæne er ikke godkendt til dette SSO-login. Kontakt din administrator.",
+    "source_hash": "952bcbc1"
   },
   "web.auth.check_email.title": {
     "text": "Tjek din e-mail",
