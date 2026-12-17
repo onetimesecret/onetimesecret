@@ -90,6 +90,12 @@ Added
   upgrade too. (#4744)
 - ``bin/ots customers list --suspended`` lists suspended accounts with their
   suspension time, oldest first.
+- The colonel console's domain page has a Validation section. It shows which
+  validation strategy serves the domain and whether that is the domain's own
+  setting or the install default, lists the ownership, routing and certificate
+  steps with their status, and lets a colonel preview and then set or clear the
+  domain's own strategy behind a typed confirmation. The domain list marks
+  domains that use their own strategy. (!5164)
 
 Changed
 -------
@@ -478,6 +484,8 @@ AI Assistance
   domain doctor check, signup hashing change and Stripe test fixtures. The
   contributing commits record the details.
 - Codex implemented and reviewed the custom domain verification fixes in !5162.
+- Claude implemented the colonel domain validation-strategy read-out, the
+  strategy endpoint and the console section, with their tests.
 
 `Contribution records <https://gitlab.com/onetimesecret/onetimesecret/-/compare/v0.26.21...v0.27.0>`__.
 
