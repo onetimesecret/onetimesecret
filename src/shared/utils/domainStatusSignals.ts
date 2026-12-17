@@ -7,7 +7,11 @@ import type { CustomDomain } from '@/schemas/shapes/v3';
  * served. ACTIVE_SSL_PROXIED is a host fronted by another proxy (Cloudflare,
  * for example): it does not resolve to us directly, and that is normal.
  */
-export const ACTIVE_BLOB_STATUSES: readonly string[] = ['ACTIVE', 'ACTIVE_SSL', 'ACTIVE_SSL_PROXIED'];
+export const ACTIVE_BLOB_STATUSES: readonly string[] = [
+  'ACTIVE',
+  'ACTIVE_SSL',
+  'ACTIVE_SSL_PROXIED',
+];
 
 // Treat the cache as stale when the most recent vhost fetch failed within
 // this window. After it, the cached value is too old to trust either way and
