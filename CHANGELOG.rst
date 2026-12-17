@@ -172,6 +172,12 @@ Changed
 - ``bin/ots billing catalog validate`` warns when a local plan omits the
   ``custom_domains`` entitlement, including legacy plans. With ``--strict``
   the warning fails validation. The check grants no entitlements.
+- The account verification email now reads as a one-time confirmation. The
+  subject is "Confirm your email address for <product name>" instead of
+  "Welcome to <product name> - Please verify your email", and a line near the
+  top tells anyone who did not sign up to ignore it. English only for now;
+  other locales show their existing translation until they are retranslated.
+  (!5165)
 
 Deprecated
 ----------
@@ -290,6 +296,20 @@ Fixed
   including MX and SPF at the same hostname. (#4052)
 - Domain doctor reports a legacy ASCII index or its backup and points to the
   rename migration. (#4894)
+- An email address now gets at most one account verification email per hour,
+  whichever path sends it (sign-up, duplicate sign-up, resend, unverified
+  sign-in, password reset for a pending account) and however many accounts
+  were opened for it. Before, each account had its own five-minute resend
+  limit, so an address someone else typed in could keep receiving the email.
+  Requests answer the same whether or not an email went out. The window is
+  set by ``site.authentication.unverified_signups.verification_email_window``
+  (``AUTH_VERIFICATION_EMAIL_WINDOW``, default 3600 seconds). (!5166)
+- A new account that never verifies its email address now expires from
+  Redis/Valkey after ``site.authentication.unverified_signups.account_ttl``
+  (``AUTH_UNVERIFIED_ACCOUNT_TTL``, default 7 days; 0 turns it off).
+  Verifying the address removes the expiry. In full auth mode the SQL account
+  row stays, so a later sign-up or resend for an expired address returns an
+  error until that row is removed. (!5166, #4970)
 
 Security
 --------
@@ -486,6 +506,9 @@ AI Assistance
 - Codex implemented and reviewed the custom domain verification fixes in !5162.
 - Claude implemented the colonel domain validation-strategy read-out, the
   strategy endpoint and the console section, with their tests.
+- Claude drafted the verification email copy change and its test updates,
+  and wrote the per-address verification email window, the expiry for
+  unverified customer records, and their tests.
 
 `Contribution records <https://gitlab.com/onetimesecret/onetimesecret/-/compare/v0.26.21...v0.27.0>`__.
 
