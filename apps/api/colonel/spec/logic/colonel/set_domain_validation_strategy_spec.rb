@@ -141,7 +141,7 @@ RSpec.describe ColonelAPI::Logic::Colonel::SetDomainValidationStrategy do
 
   describe 'dry run (the default)' do
     it 'needs no confirmation and writes nothing' do
-      data = run('strategy' => 'caddy_on_demand')
+      data = run({ 'strategy' => 'caddy_on_demand' })
 
       expect(data[:details]).to include(
         status: 'planned',
@@ -168,7 +168,7 @@ RSpec.describe ColonelAPI::Logic::Colonel::SetDomainValidationStrategy do
     end
 
     it 'answers with the current record and validation read-out' do
-      data = run('strategy' => 'caddy_on_demand')
+      data = run({ 'strategy' => 'caddy_on_demand' })
 
       expect(data[:record]).to include(domain_id: 'cd_internal', extid: 'cd_target')
       expect(data[:details][:validation][:strategy]).to include(effective: 'approximated', source: 'install')
@@ -284,7 +284,7 @@ RSpec.describe ColonelAPI::Logic::Colonel::SetDomainValidationStrategy do
       let(:custom_domain) { domain(confirmed: nil) }
 
       it 'passes unconfirmed through for a move onto caddy_on_demand' do
-        data = run('strategy' => 'caddy_on_demand')
+        data = run({ 'strategy' => 'caddy_on_demand' })
 
         expect(data[:details]).to include(status: 'unconfirmed', refused: true)
       end
