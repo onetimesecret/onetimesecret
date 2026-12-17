@@ -336,7 +336,7 @@ RSpec.describe 'Email template i18n integration' do
     describe '#subject' do
       it 'returns translated subject with interpolated product name' do
         template = described_class.new(template_data)
-        expect(template.subject).to eq('Welcome to My Secret App - Please verify your email')
+        expect(template.subject).to eq('Confirm your email address for My Secret App')
       end
 
       it 'uses default product name when not provided' do

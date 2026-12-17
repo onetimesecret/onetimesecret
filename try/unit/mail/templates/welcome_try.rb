@@ -72,7 +72,7 @@ begin
 ensure
   OT.send(:conf=, saved) rescue nil
 end
-#=> 'Welcome to Acme Vault - Please verify your email'
+#=> 'Confirm your email address for Acme Vault'
 
 ## Welcome recipient_email returns email_address from data
 template = Onetime::Mail::Templates::Welcome.new(@valid_data)
