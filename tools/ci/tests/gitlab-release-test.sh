@@ -382,6 +382,7 @@ job="$(awk '/^gitlab-release:$/ { on = 1; print; next } on && /^[^ #]/ { exit } 
 assert_contains "the job calls bin/ci gitlab-release" "    - bin/ci gitlab-release" "$job"
 assert_contains "the job is in the release stage" "  stage: release" "$job"
 assert_not_contains "the job waits for every stage before it" "needs:" "$job"
+assert_contains "the job downloads no other job's artifacts" "  dependencies: []" "$job"
 assert_not_contains "the job is not allowed to fail" "allow_failure" "$job"
 assert_contains "the job cannot be cancelled by a later push" "  interruptible: false" "$job"
 assert_matches "the job's image is pinned by digest" '  image: python:[0-9.]+-[a-z]+@sha256:[0-9a-f]{64}' "$job"

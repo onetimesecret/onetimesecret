@@ -93,6 +93,9 @@ gitlab-release:
     max: 1
     when: script_failure
   interruptible: false
+  # With no `needs`, a job downloads the artifacts of every job before it.
+  # This one reads the clone only.
+  dependencies: []
   rules:
     - !reference [.rules, release-tag]
   variables:
