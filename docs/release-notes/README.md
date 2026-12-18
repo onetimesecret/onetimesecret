@@ -42,3 +42,12 @@ The command reads the notes and the changelog from the tag, so it runs from any 
 On a branch without the job, create the release as soon as the tag's pipeline has passed. GitHub publishes the images of such a tag as for any other, and its release job then waits five minutes for the GitLab release before it fails.
 
 Then run the GitHub workflow by hand with the tag. It creates the GitHub page only if GHCR has the tag's three images, whichever run of the image workflow published them. If it does not, publish them first: re-run the image workflow's run for the tag, and the page follows it.
+
+## When the release job fails
+
+The `gitlab-release` job is the last of the tag's pipeline. When it fails, the pipeline fails and GitHub publishes no images for the tag. The job log has the reason.
+
+- The tag has no suffix and `CHANGELOG.rst` has no section for it. The command above refuses such a tag too. A release written on GitLab by hand is accepted.
+- GitLab refused the request or did not answer. Create the release with the command above.
+
+Then retry the job: it finds the release, leaves it as it is and passes, and the pipeline passes with it. On GitHub, re-run the `gitlab-gate` job of the image workflow's run for the tag. The images are published and the GitHub page follows.
