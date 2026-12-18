@@ -213,7 +213,7 @@ RSpec.describe 'Email Template Rendering', type: :integration do
 
     describe '#subject' do
       it 'returns translated subject with product_name' do
-        expect(template.subject).to include('Welcome')
+        expect(template.subject).to include('Confirm your email address for')
         expect(template.subject).to include('Test Product')
       end
 
