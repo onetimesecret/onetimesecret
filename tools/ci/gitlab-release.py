@@ -1,0 +1,416 @@
+#!/usr/bin/env python3
+"""tools/ci/gitlab-release.py — bin/ci gitlab-release: the GitLab release of a tag.
+
+Creates the release page of a v* tag on GitLab, from files at the tag:
+
+  - docs/release-notes/<tag>.md, when the tag has one: the notes a person
+    wrote for the release (Deployment Notes, upgrade steps). Copied as is.
+  - CHANGELOG.rst: the section of the tag's version, converted from
+    reStructuredText to Markdown. A release candidate (v1.2.3-rc0) reads
+    the section of the version it leads to (1.2.3).
+
+A tag with no suffix must have a changelog section, or the command fails
+and creates nothing. A tag with a suffix is a pre-release: its page says so
+and may have no section.
+
+A release that exists is left as it is, whoever wrote it, so a second run
+changes nothing.
+
+A job creates the release as the tag arrives, and GitLab dates it then. A
+run outside a job can come any time later, so it dates the release at the
+tag: the tagger's date of an annotated tag, the commit's of any other.
+GitLab lists releases by that date, and a release for an older tag would
+otherwise be listed as the newest.
+
+Usage:
+  bin/ci gitlab-release [--tag <tag>] [--dry-run]
+
+  --tag <tag>   the tag to release. Default: $CI_COMMIT_TAG.
+  --dry-run     print the description and call no API.
+
+Environment:
+  CI_COMMIT_TAG     the tag, in a tag pipeline
+  CI_JOB_TOKEN      authenticates in a job (JOB-TOKEN header)
+  GITLAB_TOKEN      authenticates outside a job (PRIVATE-TOKEN header)
+  CI_API_V4_URL     default https://gitlab.com/api/v4
+  CI_PROJECT_ID     default onetimesecret/onetimesecret
+  CI_PROJECT_URL    default https://gitlab.com/onetimesecret/onetimesecret
+
+Exit status: 0 the release exists now, or the description was printed;
+1 it could not be created; 64 usage.
+
+Python's standard library only: the job installs nothing.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+TAG_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$")
+ANCHOR_RE = re.compile(r"^\.\. _changelog-v?([0-9A-Za-z.-]+):\s*$")
+UNDERLINE_RE = re.compile(r"^([-=~^\"+#*])\1{2,}\s*$")
+BULLET_RE = re.compile(r"^(\s*)[-*+] (\S.*)$")
+INLINE_RE = re.compile(
+    r"``(?P<code>.+?)``(?!`)"
+    r"|`(?P<text>[^`<]+?)\s*<(?P<url>[^`>]+)>`__?"
+    r"|`(?P<ref>[^`]+)`__?"
+)
+CONTRIBUTION_RE = re.compile(r"^`Contribution records <[^>]+>`__\.?$")
+
+NOTES_DIR = "docs/release-notes"
+CHANGELOG = "CHANGELOG.rst"
+DEFAULT_API = "https://gitlab.com/api/v4"
+DEFAULT_PROJECT = "onetimesecret/onetimesecret"
+DEFAULT_PROJECT_URL = "https://gitlab.com/onetimesecret/onetimesecret"
+
+
+class ReleaseError(Exception):
+    """A reason the release cannot be described or created."""
+
+
+# --- reStructuredText to Markdown --------------------------------------------
+#
+# The changelog is written by scriv in a small part of reStructuredText:
+# category headings, bullet lists, paragraphs, ``literals``, `text <url>`__
+# links and `::` literal blocks. That part is converted. Anything else is
+# copied as text, and tools/ci/tests/gitlab-release-test.sh converts every
+# section of CHANGELOG.rst and fails on markup left behind.
+
+
+def inline(text: str) -> str:
+    """One paragraph's inline markup, as Markdown."""
+
+    def replace(match: re.Match[str]) -> str:
+        if match.group("code") is not None:
+            code = match.group("code")
+            if "`" in code:
+                return f"`` {code} ``"
+            return f"`{code}`"
+        if match.group("url") is not None:
+            return f"[{match.group('text').strip()}]({match.group('url').strip()})"
+        return match.group("ref")
+
+    return INLINE_RE.sub(replace, text)
+
+
+def indent_of(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
+def rst_to_markdown(lines: list[str]) -> str:
+    """The body of one changelog section, as Markdown.
+
+    A paragraph or list item becomes one line: GitHub, where the release is
+    copied, breaks a line at every newline.
+    """
+    chunks: list[list[str]] = []
+    current: list[str] = []
+    for line in lines:
+        if line.strip():
+            current.append(line.rstrip())
+        elif current:
+            chunks.append(current)
+            current = []
+    if current:
+        chunks.append(current)
+
+    out: list[str] = []
+    code: list[list[str]] = []
+    literal_indent: int | None = None
+
+    def flush_code() -> None:
+        nonlocal literal_indent
+        if code:
+            base = min(indent_of(row) for chunk in code for row in chunk)
+            pad = " " * (literal_indent or 0)
+            block = [pad + "```"]
+            for index, chunk in enumerate(code):
+                if index:
+                    block.append("")
+                block.extend(pad + row[base:] for row in chunk)
+            block.append(pad + "```")
+            out.append("\n".join(block))
+            code.clear()
+        literal_indent = None
+
+    for chunk in chunks:
+        if literal_indent is not None:
+            if min(indent_of(row) for row in chunk) > literal_indent:
+                code.append(chunk)
+                continue
+            flush_code()
+
+        # A link target, a comment or a directive, with its indented body.
+        if chunk[0].startswith(".. "):
+            continue
+
+        if len(chunk) == 2 and UNDERLINE_RE.match(chunk[1]) and len(chunk[1]) >= len(chunk[0]):
+            level = "###" if chunk[1][0] in "-=" else "####"
+            out.append(f"{level} {chunk[0].strip()}")
+            continue
+
+        # Items: each bullet starts one; other lines continue the item above.
+        items: list[tuple[int, bool, list[str]]] = []
+        for row in chunk:
+            bullet = BULLET_RE.match(row)
+            if bullet:
+                items.append((len(bullet.group(1)), True, [bullet.group(2).strip()]))
+            elif items:
+                items[-1][2].append(row.strip())
+            else:
+                items.append((indent_of(row), False, [row.strip()]))
+
+        rendered: list[str] = []
+        for indent, is_bullet, parts in items:
+            text = " ".join(parts)
+            if not is_bullet and CONTRIBUTION_RE.match(text):
+                continue
+            if text.endswith("::"):
+                literal_indent = indent + 2 if is_bullet else indent
+                text = text[:-2].rstrip()
+                text = f"{text}:" if text else ""
+            if not text:
+                continue
+            marker = "- " if is_bullet else ""
+            rendered.append(" " * indent + marker + inline(text))
+        if rendered:
+            out.append("\n".join(rendered))
+
+    flush_code()
+    return "\n\n".join(out)
+
+
+def changelog_section(changelog: str, version: str) -> list[str] | None:
+    """The lines under the version's heading, or None when it has no section."""
+    lines = changelog.splitlines()
+    start = None
+    for number, line in enumerate(lines):
+        anchor = ANCHOR_RE.match(line)
+        if not anchor:
+            continue
+        if start is not None:
+            return strip_title(lines[start:number])
+        if anchor.group(1) == version:
+            start = number + 1
+    if start is not None:
+        return strip_title(lines[start:])
+    return None
+
+
+def strip_title(lines: list[str]) -> list[str]:
+    """Without the section's own heading ("1.2.3 — 2026-01-01" over "===")."""
+    for number, line in enumerate(lines[:-1]):
+        if not line.strip():
+            continue
+        if UNDERLINE_RE.match(lines[number + 1]) and lines[number + 1].startswith("="):
+            return lines[number + 2 :]
+        break
+    return lines
+
+
+# --- the tag and its neighbours -------------------------------------------------
+
+
+def parse_tag(tag: str) -> tuple[tuple[int, int, int], str | None]:
+    match = TAG_RE.match(tag)
+    if not match:
+        raise ReleaseError(f"'{tag}' is not a release tag (v<major>.<minor>.<patch>[-suffix])")
+    return (int(match.group(1)), int(match.group(2)), int(match.group(3))), match.group(4)
+
+
+def suffix_key(suffix: str) -> list[tuple[int, int | str]]:
+    """Orders rc2 before rc10."""
+    return [(0, int(part)) if part.isdigit() else (1, part) for part in re.findall(r"\d+|\D+", suffix)]
+
+
+def previous_tag(tag: str, candidates: list[str]) -> str | None:
+    """The release this one follows, among the tags its commit contains.
+
+    A release follows the release before it. A pre-release follows the
+    newest of: the release before it, and the earlier pre-releases of its
+    own version.
+    """
+    version, suffix = parse_tag(tag)
+    best: tuple[tuple, str] | None = None
+    for candidate in candidates:
+        if candidate == tag or not TAG_RE.match(candidate):
+            continue
+        other, other_suffix = parse_tag(candidate)
+        if other_suffix is None:
+            if other >= version:
+                continue
+            key = (other, 1, [])
+        else:
+            if suffix is None or other != version or suffix_key(other_suffix) >= suffix_key(suffix):
+                continue
+            key = (other, 0, suffix_key(other_suffix))
+        if best is None or key > best[0]:
+            best = (key, candidate)
+    return best[1] if best else None
+
+
+def git(*args: str) -> str | None:
+    """A git command's output, or None when git refuses."""
+    result = subprocess.run(["git", *args], capture_output=True, text=True, check=False)
+    return result.stdout if result.returncode == 0 else None
+
+
+def file_at_tag(tag: str, path: str) -> str | None:
+    return git("show", f"refs/tags/{tag}:{path}")
+
+
+def tag_date(tag: str) -> str | None:
+    """When the tag was made, in ISO 8601, or None when git does not say."""
+    date = git("for-each-ref", "--format=%(creatordate:iso-strict)", f"refs/tags/{tag}")
+    return (date or "").strip() or None
+
+
+# --- the description ----------------------------------------------------------------
+
+
+def describe(tag: str, project_url: str) -> str:
+    version, suffix = parse_tag(tag)
+    if git("rev-parse", "--verify", "--quiet", f"refs/tags/{tag}^{{commit}}") is None:
+        raise ReleaseError(f"tag {tag} is not in this clone")
+
+    number = ".".join(str(part) for part in version)
+    changelog = file_at_tag(tag, CHANGELOG)
+    section = None
+    if changelog is not None:
+        for name in ([f"{number}-{suffix}"] if suffix else []) + [number]:
+            section = changelog_section(changelog, name)
+            if section is not None:
+                break
+    if section is None and suffix is None:
+        raise ReleaseError(
+            f"{CHANGELOG} at {tag} has no section for {number} "
+            f"(.. _changelog-{number}:). Run `scriv collect` and commit it before tagging."
+        )
+
+    parts: list[str] = []
+    if suffix is not None:
+        kind = "Release candidate" if suffix.lower().startswith("rc") else "Pre-release"
+        parts.append(f"**{kind}.** Not for production.")
+
+    notes = file_at_tag(tag, f"{NOTES_DIR}/{tag}.md")
+    if notes and notes.strip():
+        parts.append(notes.strip())
+
+    if section is not None:
+        changes = rst_to_markdown(section)
+        if changes:
+            parts.append(f"## Changes\n\n{changes}")
+
+    parts.append(
+        "## Container images\n\n"
+        f"Use the `{tag}` tag for `onetimesecret/onetimesecret`, "
+        "`onetimesecret/onetimesecret-s6` or `onetimesecret/onetimesecret-lite` "
+        "on Docker Hub or GHCR once the publish workflow completes."
+    )
+
+    links = [f"[Changelog]({project_url}/-/blob/{tag}/{CHANGELOG})"]
+    merged = git("tag", "--list", "v*", "--merged", f"refs/tags/{tag}")
+    previous = previous_tag(tag, merged.split()) if merged else None
+    if previous:
+        links.append(f"[Contribution records]({project_url}/-/compare/{previous}...{tag})")
+    parts.append(" · ".join(links))
+
+    return "\n\n".join(parts) + "\n"
+
+
+# --- the API ------------------------------------------------------------------------
+
+
+def request(method: str, url: str, token_header: tuple[str, str] | None, body: dict | None = None):
+    """(status, parsed JSON or text). Raises ReleaseError when nothing answers."""
+    headers = {"Accept": "application/json"}
+    if token_header:
+        headers[token_header[0]] = token_header[1]
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as response:
+            status, raw = response.status, response.read()
+    except urllib.error.HTTPError as error:
+        status, raw = error.code, error.read()
+    except (urllib.error.URLError, TimeoutError) as error:
+        raise ReleaseError(f"{method} {url}: {error}") from error
+    text = raw.decode("utf-8", "replace")
+    try:
+        return status, json.loads(text)
+    except ValueError:
+        return status, text
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="bin/ci gitlab-release", add_help=True)
+    parser.add_argument("--tag", default=os.environ.get("CI_COMMIT_TAG", ""))
+    parser.add_argument("--dry-run", action="store_true")
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as stop:
+        return 0 if stop.code == 0 else 64
+    if not args.tag:
+        print("bin/ci gitlab-release: no tag: pass --tag or run in a tag pipeline", file=sys.stderr)
+        return 64
+
+    tag = args.tag
+    api = os.environ.get("CI_API_V4_URL") or DEFAULT_API
+    project = urllib.parse.quote(os.environ.get("CI_PROJECT_ID") or DEFAULT_PROJECT, safe="")
+    project_url = os.environ.get("CI_PROJECT_URL") or DEFAULT_PROJECT_URL
+    releases = f"{api}/projects/{project}/releases"
+    page = f"{project_url}/-/releases/{tag}"
+
+    try:
+        parse_tag(tag)
+        if args.dry_run:
+            sys.stdout.write(describe(tag, project_url))
+            return 0
+
+        token_header = None
+        in_job = bool(os.environ.get("CI_JOB_TOKEN"))
+        if in_job:
+            token_header = ("JOB-TOKEN", os.environ["CI_JOB_TOKEN"])
+        elif os.environ.get("GITLAB_TOKEN"):
+            token_header = ("PRIVATE-TOKEN", os.environ["GITLAB_TOKEN"])
+        else:
+            raise ReleaseError("no token: set CI_JOB_TOKEN (in a job) or GITLAB_TOKEN")
+
+        status, found = request("GET", f"{releases}/{urllib.parse.quote(tag, safe='')}", token_header)
+        if status == 200 and isinstance(found, dict) and found.get("tag_name") == tag:
+            print(f"A GitLab release for {tag} already exists; leaving it as is: {page}")
+            return 0
+        if status != 404:
+            raise ReleaseError(f"looking for the release of {tag}: HTTP {status}: {found}")
+
+        release = {"name": tag, "tag_name": tag, "description": describe(tag, project_url)}
+        if not in_job:
+            released_at = tag_date(tag)
+            if released_at:
+                release["released_at"] = released_at
+        status, created = request("POST", releases, token_header, release)
+        if status == 409:
+            print(f"A GitLab release for {tag} was created meanwhile; leaving it as is: {page}")
+            return 0
+        if status != 201:
+            raise ReleaseError(f"creating the release of {tag}: HTTP {status}: {created}")
+        print(f"Created the GitLab release for {tag}: {page}")
+        return 0
+    except ReleaseError as error:
+        print(f"bin/ci gitlab-release: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

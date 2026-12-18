@@ -742,8 +742,9 @@ retry_jobs="$(while read -r file; do
     /^[A-Za-z0-9_.][^:]*:$/ { job = $0; sub(/:$/, "", job) }
     /^  retry:/ { print job }' "$file"
 done < <(ci_files) | LC_ALL=C sort)"
-assert_eq "the jobs that set retry: api-docs-diff for Bump.sh, typescript-pilot to 0, and the two Ruby jobs" "\
+assert_eq "the jobs that set retry: api-docs-diff for Bump.sh, gitlab-release for the release API, typescript-pilot to 0, and the two Ruby jobs" "\
 api-docs-diff
+gitlab-release
 ruby-auth-browser
 ruby-lanes
 typescript-pilot" "$retry_jobs"

@@ -8,21 +8,36 @@ name: GitHub release (mirror)
 # Hub and GHCR. This workflow then creates the matching GitHub release page so
 # that the product footers (github.com/.../releases/tag/v<version>), people
 # watching releases here, and other consumers of release events keep working.
-# The release notes live on GitLab; the page created here links to them.
+#
+# The page is a copy of the GitLab release of the same tag, which GitLab's tag
+# pipeline creates in its last job (.gitlab/ci/release.yml). The image
+# workflow waits for that pipeline, so the GitLab release is there first.
+# .github/scripts/github-release.sh has the steps. When GitLab has no release
+# for the tag, the job fails and creates no page.
 #
 # Trigger: completion of the image workflow, so a release page appears only
 # after the images for that tag were published. A workflow_run workflow is
-# always read from the default branch (main), not from the tagged commit.
+# always read from the default branch (main), not from the tagged commit, and
+# so is the script it checks out.
 #
-# Idempotent: when a release for the tag already exists (for example one a
-# maintainer wrote by hand, with its Deployment Notes), it is left alone.
+# A run started by hand with a tag copies the GitLab release's notes again
+# into a page this workflow created: that is how an edit made on GitLab
+# reaches GitHub. It creates a page for a tag that has none only when GHCR
+# has the tag's images; the script asks the registry, for a run this trigger
+# started too. A tag whose images were published by a run of the image
+# workflow started by hand gets its page that way: this trigger follows the
+# run a tag's push starts, and no other.
+#
+# Idempotent: when a release for the tag already exists that a person wrote
+# (for example with its Deployment Notes), it is left alone.
 #
 # A release created with GITHUB_TOKEN starts no other workflow, so the
 # `release: published` trigger of visual-archive.yml does not fire for it.
-# The last step dispatches visual-archive.yml at the tag instead, and does so
-# again on a re-run when the existing release is this workflow's own, so a
-# failed dispatch is recovered by re-running the job. Archiving a tag a
-# second time replaces the archive with a new render of the same tag.
+# The last step dispatches visual-archive.yml at the tag instead, while GHCR
+# has no archive of the tag. A dispatch or a render that failed is recovered
+# by running the job again; a run that only copies the notes of a tag whose
+# archive exists renders nothing. To render a tag's archive again, dispatch
+# visual-archive.yml at the tag.
 
 on:
   workflow_run:
@@ -31,12 +46,12 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing v* tag to create the GitHub release for'
+        description: 'Existing v* tag to create the GitHub release for, or to copy its GitLab release notes again'
         required: true
         type: string
 
 permissions:
-  contents: write  # gh release create
+  contents: write  # gh release create, gh release edit
   actions: write   # gh workflow run visual-archive.yml
 
 concurrency:
@@ -57,6 +72,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      - name: Checkout the release script
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: .github/scripts
+          sparse-checkout-cone-mode: false
+
       - name: Create the release page
         id: create
         env:
@@ -65,59 +86,9 @@ jobs:
           # For a tag push, workflow_run.head_branch is the tag name.
           TAG: ${{ github.event.workflow_run.head_branch || inputs.tag }}
           RUN_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: |
-          set -euo pipefail
-
-          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
-            echo "::error::'$TAG' is not a release tag (v<major>.<minor>.<patch>[-suffix])"
-            exit 1
-          fi
-
-          # The tag must exist here, and for a workflow_run it must still point
-          # at the commit the images were built from.
-          tag_sha=$(gh api "repos/${GH_REPO}/commits/${TAG}" --jq .sha)
-          if [ -n "${RUN_SHA}" ] && [ "${tag_sha}" != "${RUN_SHA}" ]; then
-            echo "::error::tag ${TAG} is at ${tag_sha}; the images were built from ${RUN_SHA}"
-            exit 1
-          fi
-
-          if author=$(gh release view "$TAG" --json author --jq .author.login 2> /dev/null); then
-            echo "A GitHub release for ${TAG} already exists (author: ${author}); leaving it as is."
-            # A release this workflow created fired no release trigger, so a
-            # re-run dispatches the archive again: the first run may have
-            # failed after creating the release. A release a person created
-            # already started visual-archive.yml through `release: published`.
-            case "$author" in
-              'github-actions[bot]' | github-actions) echo "dispatch_archive=true" >> "$GITHUB_OUTPUT" ;;
-              *) echo "dispatch_archive=false" >> "$GITHUB_OUTPUT" ;;
-            esac
-            exit 0
-          fi
-
-          gitlab="https://gitlab.com/onetimesecret/onetimesecret"
-          cat > notes.md <<EOF
-          Release notes: ${gitlab}/-/releases/${TAG}
-          Changelog: ${gitlab}/-/blob/${TAG}/CHANGELOG.rst
-
-          Images:
-
-          - \`docker.io/onetimesecret/onetimesecret:${TAG}\`
-          - \`ghcr.io/onetimesecret/onetimesecret:${TAG}\`
-
-          The \`onetimesecret-s6\` and \`onetimesecret-lite\` images carry the same tag in both registries.
-
-          Development, issues and merge requests are on GitLab: ${gitlab}.
-          This repository is a read-only mirror.
-          EOF
-
-          flags=()
-          case "$TAG" in
-            *-*) flags=(--prerelease --latest=false) ;;
-          esac
-
-          gh release create "$TAG" --verify-tag --title "$TAG" \
-            --notes-file notes.md "${flags[@]}"
-          echo "dispatch_archive=true" >> "$GITHUB_OUTPUT"
+          # https://gitlab.com/onetimesecret/onetimesecret
+          GITLAB_PROJECT_ID: '88874403'
+        run: ./.github/scripts/github-release.sh
 
       - name: Dispatch the visual archive
         if: steps.create.outputs.dispatch_archive == 'true'
