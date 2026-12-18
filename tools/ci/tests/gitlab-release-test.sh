@@ -392,7 +392,12 @@ rule="$(awk '/^  release-tag:$/ { on = 1; next } on && /^  [^ ]/ { exit } on' "$
 # shellcheck disable=SC2016 # GitLab CI variables, matched as rules.yml writes them
 assert_contains "the rule is a pushed release tag" \
   '    - if: '"'"'$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$/'"'" "$rule"
-assert_eq "the rule has no other condition" 1 "$(grep -c ' if: ' <<< "$rule")"
+project="$(sed -n 's/^DEFAULT_PROJECT = "\(.*\)"$/\1/p' "$SCRIPT")"
+# shellcheck disable=SC2016 # as above
+assert_contains "the rule keeps the job out of every other project" \
+  '    - if: '"'"'$CI_PROJECT_PATH != "'"${project}"'"'"'"$'\n''      when: never' "$rule"
+assert_eq "the project is checked before the tag, and nothing else is" "CI_PROJECT_PATH CI_PIPELINE_SOURCE" \
+  "$(sed -nE 's/^    - if: .\$(CI_[A-Z_]+) .*$/\1/p' <<< "$rule" | paste -sd ' ' -)"
 assert_eq "the job clones the tags before this one" "GIT_DEPTH: '0'" "$(sed -n 's/^    \(GIT_DEPTH: .*\)$/\1/p' <<< "$job")"
 stages="$(awk '/^stages:$/ { on = 1; next } on && /^  - / { print $2; next } on && /^  #/ { next } on { exit }' "$ROOT_CONFIG" | paste -sd ' ' -)"
 assert_matches "release is the last stage" ' release$' "$stages"
