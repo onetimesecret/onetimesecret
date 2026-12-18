@@ -45,6 +45,7 @@ printf '%s\n' "$ASSERT_SUITE"
 # --- a repository with four tags ------------------------------------------------
 #
 #   v1.0.0      a release with a changelog section
+#   v1.0.0-rc9  an annotated tag of the same commit, made on 2026-01-02
 #   v1.1.0-rc1  a pre-release with no section for 1.1.0 yet
 #   v1.1.0-rc2  a pre-release with the 1.1.0 section
 #   v1.1.0      the release, with a notes file
@@ -129,6 +130,7 @@ repo_git init --quiet
   section_1_0_0
 } > "${REPO}/CHANGELOG.rst"
 commit_and_tag v1.0.0
+GIT_COMMITTER_DATE='2026-01-02T03:04:05+01:00' repo_git tag -a -m 'release candidate' v1.0.0-rc9 v1.0.0
 commit_and_tag v1.1.0-rc1
 {
   changelog_head
@@ -326,8 +328,20 @@ assert_eq "the release is named after the tag" "v1.1.0 v1.1.0" "$(jq -r '.body |
 assert_eq "the description is the dry run's" "$expected" "$(jq -r '.body | fromjson | .description' <<< "$created")"
 assert_not_contains "the token is not printed" "job-token" "$OUT"
 
+assert_eq "a job leaves the release's date to GitLab" "false" "$(jq -r '.body | fromjson | has("released_at")' <<< "$created")"
+
 run 404 201 GITLAB_TOKEN=personal-token -- --tag v1.0.0
 assert_eq "outside a job, a personal token is sent" "personal-token" "$(jq -r 'select(.method == "POST").private_token' <<< "$REQUESTED")"
+
+protects "a release created outside a job is dated at its tag, not at the run"
+# GitLab lists releases by this date. Without it, the release of an older
+# tag created today is listed as the newest.
+assert_eq "a tag with no date of its own is dated at its commit" \
+  "$(repo_git log -1 --format=%cI v1.0.0)" "$(jq -r 'select(.method == "POST").body | fromjson | .released_at' <<< "$REQUESTED")"
+run 404 201 GITLAB_TOKEN=personal-token -- --tag v1.0.0-rc9
+# An offset other than zero: git writes zero as `Z` or as `+00:00`, by version.
+assert_eq "an annotated tag is dated when it was made" \
+  "2026-01-02T03:04:05+01:00" "$(jq -r 'select(.method == "POST").body | fromjson | .released_at' <<< "$REQUESTED")"
 
 protects "a release that exists is left alone"
 run 200 201 CI_JOB_TOKEN=job-token -- --tag v1.1.0

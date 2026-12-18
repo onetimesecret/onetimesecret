@@ -16,6 +16,12 @@ and may have no section.
 A release that exists is left as it is, whoever wrote it, so a second run
 changes nothing.
 
+A job creates the release as the tag arrives, and GitLab dates it then. A
+run outside a job can come any time later, so it dates the release at the
+tag: the tagger's date of an annotated tag, the commit's of any other.
+GitLab lists releases by that date, and a release for an older tag would
+otherwise be listed as the newest.
+
 Usage:
   bin/ci gitlab-release [--tag <tag>] [--dry-run]
 
@@ -261,6 +267,12 @@ def file_at_tag(tag: str, path: str) -> str | None:
     return git("show", f"refs/tags/{tag}:{path}")
 
 
+def tag_date(tag: str) -> str | None:
+    """When the tag was made, in ISO 8601, or None when git does not say."""
+    date = git("for-each-ref", "--format=%(creatordate:iso-strict)", f"refs/tags/{tag}")
+    return (date or "").strip() or None
+
+
 # --- the description ----------------------------------------------------------------
 
 
@@ -367,7 +379,8 @@ def main(argv: list[str]) -> int:
             return 0
 
         token_header = None
-        if os.environ.get("CI_JOB_TOKEN"):
+        in_job = bool(os.environ.get("CI_JOB_TOKEN"))
+        if in_job:
             token_header = ("JOB-TOKEN", os.environ["CI_JOB_TOKEN"])
         elif os.environ.get("GITLAB_TOKEN"):
             token_header = ("PRIVATE-TOKEN", os.environ["GITLAB_TOKEN"])
@@ -381,10 +394,12 @@ def main(argv: list[str]) -> int:
         if status != 404:
             raise ReleaseError(f"looking for the release of {tag}: HTTP {status}: {found}")
 
-        description = describe(tag, project_url)
-        status, created = request(
-            "POST", releases, token_header, {"name": tag, "tag_name": tag, "description": description}
-        )
+        release = {"name": tag, "tag_name": tag, "description": describe(tag, project_url)}
+        if not in_job:
+            released_at = tag_date(tag)
+            if released_at:
+                release["released_at"] = released_at
+        status, created = request("POST", releases, token_header, release)
         if status == 409:
             print(f"A GitLab release for {tag} was created meanwhile; leaving it as is: {page}")
             return 0

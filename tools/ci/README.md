@@ -115,7 +115,7 @@ their composite actions.
 | `fresh-clone` | refuses | runs `bin/setup`, its doctor, `bin/setup --test`, the unit and browser lanes and Vitest in the checkout, then requires a clean `git status` |
 | `bash32-gate` | runs `bash -n` over the install scripts in a `bash:3.2` container | the same |
 | `devcontainer` | refuses | builds the devcontainer with the devcontainer CLI as a non-root user and runs its test lane |
-| `gitlab-release` | with `--dry-run`, prints the description of `--tag`; without it, creates that tag's GitLab release with `GITLAB_TOKEN` unless one exists | creates the release of `CI_COMMIT_TAG` with the job token unless one exists |
+| `gitlab-release` | with `--dry-run`, prints the description of `--tag`; without it, creates that tag's GitLab release with `GITLAB_TOKEN` unless one exists, dated at the tag | creates the release of `CI_COMMIT_TAG` with the job token unless one exists |
 
 The refusals key on `GITLAB_CI=true`. `toolchain`, `prepare` and the daemon
 start mount filesystems, move cgroups, switch the iptables backend, install

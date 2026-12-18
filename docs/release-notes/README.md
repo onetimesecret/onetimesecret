@@ -37,4 +37,6 @@ For a tag whose pipeline did not create a release, with a token that can write t
 $ GITLAB_TOKEN=... bin/ci gitlab-release --tag v1.2.3
 ```
 
+The command reads the notes and the changelog from the tag, so any checkout that has the tag will do. It dates the release at the tag, so the release of an older tag is listed where it belongs.
+
 Then run the GitHub workflow by hand with the tag. It creates the GitHub page only if GHCR has the tag's three images, whichever run of the image workflow published them. If it does not, publish them first: re-run the image workflow's run for the tag, and the page follows it.
