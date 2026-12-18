@@ -274,7 +274,13 @@ expected="$(
 
 ## Container images
 
-Use the `v1.1.0` tag for `onetimesecret/onetimesecret`, `onetimesecret/onetimesecret-s6` or `onetimesecret/onetimesecret-lite` on Docker Hub or GHCR once the publish workflow completes.
+Published to GHCR and Docker Hub once the image workflow for the tag completes.
+
+| Image | GHCR | Docker Hub |
+| --- | --- | --- |
+| `onetimesecret` | [`ghcr.io/onetimesecret/onetimesecret:v1.1.0`](https://github.com/onetimesecret/onetimesecret/pkgs/container/onetimesecret) | [`docker.io/onetimesecret/onetimesecret:v1.1.0`](https://hub.docker.com/r/onetimesecret/onetimesecret/tags?name=v1.1.0) |
+| `onetimesecret-s6` | [`ghcr.io/onetimesecret/onetimesecret-s6:v1.1.0`](https://github.com/onetimesecret/onetimesecret/pkgs/container/onetimesecret-s6) | [`docker.io/onetimesecret/onetimesecret-s6:v1.1.0`](https://hub.docker.com/r/onetimesecret/onetimesecret-s6/tags?name=v1.1.0) |
+| `onetimesecret-lite` | [`ghcr.io/onetimesecret/onetimesecret-lite:v1.1.0`](https://github.com/onetimesecret/onetimesecret/pkgs/container/onetimesecret-lite) | [`docker.io/onetimesecret/onetimesecret-lite:v1.1.0`](https://hub.docker.com/r/onetimesecret/onetimesecret-lite/tags?name=v1.1.0) |
 
 [Changelog](https://gitlab.example/group/project/-/blob/v1.1.0/CHANGELOG.rst) · [Contribution records](https://gitlab.example/group/project/-/compare/v1.0.0...v1.1.0)
 MD
@@ -299,7 +305,7 @@ assert_contains "a wrapped item is one line" "- The first fix, written over two 
 protects "the tag comes from the pipeline when no option names it"
 run 404 201 CI_COMMIT_TAG=v1.0.0 -- --dry-run
 assert_eq "CI_COMMIT_TAG is read" 0 "$RC"
-assert_contains "CI_COMMIT_TAG's release is described" "the \`v1.0.0\` tag" "$OUT"
+assert_contains "CI_COMMIT_TAG's release is described" "ghcr.io/onetimesecret/onetimesecret:v1.0.0" "$OUT"
 
 # --- refusals ---------------------------------------------------------------------------
 

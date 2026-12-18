@@ -292,6 +292,30 @@ def tag_date(tag: str) -> str | None:
 
 # --- the description ----------------------------------------------------------------
 
+# The images GitHub publishes for a tag, on both registries, under the tag
+# itself (docker/bake.hcl, the `ci` group; .github/workflows/
+# build-and-publish-oci-images.yml). They are published after this release
+# is created, so the links go to each image's page and not to a digest.
+IMAGES = ("onetimesecret", "onetimesecret-s6", "onetimesecret-lite")
+GHCR_PAGE = "https://github.com/onetimesecret/onetimesecret/pkgs/container"
+DOCKER_HUB_PAGE = "https://hub.docker.com/r/onetimesecret"
+
+
+def container_images(tag: str) -> str:
+    """The section that names each image of the tag on GHCR and Docker Hub."""
+    rows = [
+        f"| `{name}` "
+        f"| [`ghcr.io/onetimesecret/{name}:{tag}`]({GHCR_PAGE}/{name}) "
+        f"| [`docker.io/onetimesecret/{name}:{tag}`]({DOCKER_HUB_PAGE}/{name}/tags?name={tag}) |"
+        for name in IMAGES
+    ]
+    return (
+        "## Container images\n\n"
+        "Published to GHCR and Docker Hub once the image workflow for the tag completes.\n\n"
+        "| Image | GHCR | Docker Hub |\n"
+        "| --- | --- | --- |\n" + "\n".join(rows)
+    )
+
 
 def describe(tag: str, project_url: str) -> str:
     version, suffix = parse_tag(tag)
@@ -326,12 +350,7 @@ def describe(tag: str, project_url: str) -> str:
         if changes:
             parts.append(f"## Changes\n\n{changes}")
 
-    parts.append(
-        "## Container images\n\n"
-        f"Use the `{tag}` tag for `onetimesecret/onetimesecret`, "
-        "`onetimesecret/onetimesecret-s6` or `onetimesecret/onetimesecret-lite` "
-        "on Docker Hub or GHCR once the publish workflow completes."
-    )
+    parts.append(container_images(tag))
 
     links = [f"[Changelog]({project_url}/-/blob/{tag}/{CHANGELOG})"]
     merged = git("tag", "--list", "v*", "--merged", f"refs/tags/{tag}")

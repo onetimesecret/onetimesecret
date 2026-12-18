@@ -450,10 +450,10 @@ assert_contains "the archive step reads the script's output" \
 protects "the script asks for the images the page names and the image workflow publishes"
 images="$(sed -nE 's/^IMAGES="\$\{IMAGES:-([^}]+)\}"$/\1/p' "$SCRIPT")"
 assert_eq "the script's images are the suite's" "${IMAGES[*]}" "$images"
-# The GitLab release's description names them, and GitHub's page copies it.
-# shellcheck disable=SC2016 # backticks of Markdown, matched as the script writes them
+# The GitLab release's description names them, and GitHub's page copies it
+# (IMAGES in tools/ci/gitlab-release.py, each under onetimesecret/).
 assert_eq "they are the images the release description names" "${IMAGES[*]}" \
-  "$(grep -oE '`onetimesecret/onetimesecret[a-z0-9-]*`' "$RELEASE_SCRIPT" | tr -d '`' | paste -sd ' ' -)"
+  "$(sed -nE 's/^IMAGES = \((.*)\)$/\1/p' "$RELEASE_SCRIPT" | tr ',' '\n' | tr -d '" ' | sed 's/^/onetimesecret\//' | paste -sd ' ' -)"
 # docker/bake.hcl: each target of the `ci` group pushes <registry>/onetimesecret<suffix>.
 ci_targets="$(sed -nE '/^group "ci" \{$/,/^\}$/s/^ +targets = \[(.*)\]$/\1/p' "$BAKE" | tr -d '" ' | tr ',' ' ')"
 pushed=''
