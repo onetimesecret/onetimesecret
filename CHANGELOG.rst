@@ -85,29 +85,20 @@ Added
   (a dry run; ``--confirm`` to write). ``bin/ots customers doctor`` reports
   rows it has not reached. An earlier release refuses to start in full mode
   against a database with 015 applied, so migrate the auth schema down with
-  this release's files before rolling back past it. A start of this release
-  that fails still applies the auth migrations, so this holds after a failed
-  upgrade too. (#4744)
+  this release's files before rolling back past it, including when startup
+  fails after migration 015 runs. (#4744)
 - ``bin/ots customers list --suspended`` lists suspended accounts with their
   suspension time, oldest first.
-- The colonel console's domain page has a Validation section. It shows which
-  validation strategy serves the domain and whether that is the domain's own
-  setting or the install default, lists the ownership, routing and certificate
-  steps with their status, and lets a colonel preview and then set or clear the
-  domain's own strategy behind a typed confirmation. The domain list marks
-  domains that use their own strategy. (!5164)
+- The colonel domain page shows validation steps and the effective strategy.
+  Colonels can preview, set or clear a domain's own strategy there. (!5164)
 
 Changed
 -------
 
 - **Check** ``etc/billing.yaml`` **before upgrading when billing is on.**
-  With ``BILLING_ENABLED=true`` and no ``billing.yaml``, an organization
-  whose plan is missing from the synced plan cache gets a 503
-  ``PlanCatalogUnavailable`` on signed-in secret creation, API v2 tokens and
-  domain calls, and granting custom domains from ``bin/ots`` fails. 0.26.21
-  has the same check, but more requests reach it now. Install the plan
-  catalog as ``etc/billing.yaml`` on every web host, or run
-  ``bin/ots billing catalog pull`` so the plan cache has every plan in use.
+  Install the plan catalog on every web host, or sync every plan in use with
+  ``bin/ots billing catalog pull``. Missing plans can block organization
+  requests. See ``apps/web/billing/docs/plan-definitions.md``.
 - SMTP delivery now honors its configured authentication mechanism. Check
   ``SMTP_AUTH`` before upgrading: ``login`` selects AUTH LOGIN, while
   ``plain`` selects AUTH PLAIN. The default is ``plain``; see
@@ -138,14 +129,10 @@ Changed
   and a required setting missing from the loaded config raises an error that
   names it. ``GET /api/colonel/config`` no longer returns the empty
   ``logging`` section. (#3991)
-- **Set** ``CONTACT_URL`` **before upgrading if users should be able to reach
-  you.** It defaults to empty (it was ``/feedback``), so without it there is
-  no Contact link in the public footer, the help page, the receipt FAQ,
-  organization settings or the pricing page. The signed-in footer shows
-  Contact only when ``WORKSPACE_LINKS=true`` as well. A leftover
-  ``CONTACT_URL=/feedback`` is treated as unset and logs a
-  ``CONFIG DEPRECATION`` line. The "contact support" link in security emails
-  goes to ``CONTACT_URL``, or to ``BRAND_SUPPORT_EMAIL``.
+- **Set** ``CONTACT_URL`` **before upgrading if users need a Contact link.**
+  It now defaults to empty, and the old ``/feedback`` value is treated as
+  unset. The signed-in footer also needs ``WORKSPACE_LINKS=true``. Security
+  emails use ``CONTACT_URL`` or ``BRAND_SUPPORT_EMAIL`` for support.
 - The README Docker command and the simple Compose stack publish port 3000 on
   loopback only. Use the full stack or a TLS proxy for remote access.
 - ``etc/examples/Caddyfile-example`` blocks ``/api/internal/acme`` from public
@@ -176,12 +163,9 @@ Changed
 - ``bin/ots billing catalog validate`` warns when a local plan omits the
   ``custom_domains`` entitlement, including legacy plans. With ``--strict``
   the warning fails validation. The check grants no entitlements.
-- The account verification email now reads as a one-time confirmation. The
-  subject is "Confirm your email address for <product name>" instead of
-  "Welcome to <product name> - Please verify your email", and a line near the
-  top tells anyone who did not sign up to ignore it. English only for now;
-  other locales show their existing translation until they are retranslated.
-  (!5165)
+- The English account verification email now reads as a one-time confirmation
+  and tells recipients who did not sign up to ignore it. Other locales retain
+  their existing translation. (!5165)
 
 Deprecated
 ----------
@@ -205,16 +189,12 @@ Removed
 Fixed
 -----
 
-- Verifying a custom domain whose TXT record matches, but which does not point
-  to us yet, now says that ownership is verified and asks the customer to check
-  the address record from step 2. It used to show a green "Domain ownership
-  verified." next to a "DNS incorrect" badge. A domain that points to us and is
-  waiting for its first SSL certificate gets its own message. Green is used only
-  once the domain is live; the earlier steps are shown in blue. (!5161)
-- Custom domain verification reports SSL as active only when the status check
-  confirms it. The page clears old DNS warnings after TXT ownership is confirmed
-  and retries adding newly verified domains to the link picker after a temporary
-  permissions lookup failure. (!5162)
+- Custom domain verification distinguishes confirmed ownership from pending
+  routing or certificate setup, and shows the domain as live only after SSL is
+  confirmed. (!5161, !5162)
+- Confirming TXT ownership clears old DNS warnings. A temporary permissions
+  lookup failure no longer prevents a verified domain from reaching the link
+  picker. (!5162)
 - Escape closes the secret creation action menu. (!5112)
 - Secret creation no longer leaves a partial secret and receipt after a
   failed write, and reveal and burn update the receipt atomically. Malformed
@@ -300,34 +280,24 @@ Fixed
   including MX and SPF at the same hostname. (#4052)
 - Domain doctor reports a legacy ASCII index or its backup and points to the
   rename migration. (#4894)
-- An email address now gets at most one account verification email per hour,
-  whichever path sends it (sign-up, duplicate sign-up, resend, unverified
-  sign-in, password reset for a pending account) and however many accounts
-  were opened for it. Before, each account had its own five-minute resend
-  limit, so an address someone else typed in could keep receiving the email.
-  Requests answer the same whether or not an email went out. The window is
-  set by ``site.authentication.unverified_signups.verification_email_window``
-  (``AUTH_VERIFICATION_EMAIL_WINDOW``, default 3600 seconds). (!5166)
-- A new account that never verifies its email address now expires from
-  Redis/Valkey after ``site.authentication.unverified_signups.account_ttl``
-  (``AUTH_UNVERIFIED_ACCOUNT_TTL``, default 7 days; 0 turns it off).
-  Verifying the address removes the expiry. In full auth mode the SQL account
-  row stays, so a later sign-up or resend for an expired address returns an
-  error until that row is removed. (!5166, #4970)
+- An address receives at most one account verification email per hour across
+  sign-up and resend paths. Set ``AUTH_VERIFICATION_EMAIL_WINDOW`` to change
+  the window (default 3600 seconds). (!5166)
+- Unverified new accounts expire from Redis/Valkey after seven days by
+  default (``AUTH_UNVERIFIED_ACCOUNT_TTL``; 0 disables expiry). In full auth
+  mode the SQL row remains and blocks sign-up or resend until removed.
+  (!5166, #4970)
 
 Security
 --------
 
 - **Check the webhook signing secret before upgrading when Stripe is
-  configured.** Billing webhooks refuse a blank or placeholder signing
-  secret, which let a forged event through, and a deployment with a real
-  ``STRIPE_API_KEY`` and no signing secret refuses to boot. Verify that
-  ``webhook_signing_secret`` in the effective ``billing.yaml`` resolves to
-  the endpoint's ``whsec_`` secret, without printing it. Setting
-  ``STRIPE_WEBHOOK_SIGNING_SECRET`` alone is not enough unless the YAML
-  references it, as ``etc/examples/billing.example.yaml`` does. A refused
-  boot comes after the auth migrations, so the rollback note under Added
-  applies.
+  configured.** Billing webhooks now reject blank or placeholder signing
+  secrets. Verify that ``webhook_signing_secret`` in the effective
+  ``billing.yaml`` resolves to the endpoint's ``whsec_`` value. An environment
+  variable alone is insufficient unless the YAML references it; see
+  ``etc/examples/billing.example.yaml``. A missing secret prevents startup,
+  but the auth migrations may already have run (see Added).
 - **Check your proxies before upgrading.** otto 2.13 reads the client IP
   from ``X-Forwarded-For`` from the right, so a client can no longer steer
   rate limits, bans and the admin gate with a forged header. Every proxy in
@@ -388,16 +358,11 @@ Security
   used to clear the scope and so made the member org-wide. An organization's
   last owner is reported for manual repair instead. If automation runs
   ``--repair``, run the doctor once without it and read the report.
-- **Verify colonel, admin and staff accounts after upgrading.** System
-  roles require mailbox proof, and SSO-created, invited and unverified
-  accounts don't count until verified. An account verified before 0.27
-  without a recorded provenance (``legacy`` or blank ``verified_by``) keeps
-  its role but the role does nothing, so a colonel loses the admin console.
-  ``bin/ots customers doctor --all`` lists each one as
-  ``system_role_without_mailbox_proof``. Confirm the address with its owner,
-  then run ``bin/ots customers verify EMAIL``. Federated subscriptions wait
-  for verification. See ``docs/authentication/per-install-sso.md``. (#4735,
-  #4754, #4914)
+- **Check colonel, admin and staff accounts after upgrading.** System roles
+  now require mailbox proof. Use ``bin/ots customers doctor --all`` to find
+  accounts lacking proof; confirm each address with its owner, then run
+  ``bin/ots customers verify EMAIL``. See
+  ``docs/authentication/per-install-sso.md``. (#4735, #4754, #4914)
 - The OpenID Connect provider asserts ``email_verified: true`` only for
   accounts with mailbox proof, and no longer takes claim values from the
   ``claims`` request parameter. ``bin/ots customers verify`` gives an
@@ -507,15 +472,8 @@ AI Assistance
   and helped with the organization ownership checks, sender DNS hints,
   domain doctor check, signup hashing change and Stripe test fixtures. The
   contributing commits record the details.
-- Codex implemented and reviewed the custom domain verification fixes in !5162.
-- Claude implemented the routing-pending and certificate-pending verify
-  notices, combined them with the TXT confirmation handling from !5162, and
-  wrote the tests.
-- Claude implemented the colonel domain validation-strategy read-out, the
-  strategy endpoint and the console section, with their tests.
-- Claude drafted the verification email copy change and its test updates,
-  and wrote the per-address verification email window, the expiry for
-  unverified customer records, and their tests.
+- Codex helped with custom domain verification in !5162. Claude helped with
+  the domain notices, colonel validation controls and verification emails.
 
 `Contribution records <https://gitlab.com/onetimesecret/onetimesecret/-/compare/v0.26.21...v0.27.0>`__.
 
