@@ -94,8 +94,9 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
 
   # An unverified account made by an ordinary sign-up, its verification email
   # last sent an hour ago: outside Rodauth's resend window
-  # (verify_account_skip_resend_email_within, 300 seconds), so that window
-  # alone would not hold a resend back. Clears the mail the sign-up sent.
+  # (verify_account_skip_resend_email_within, 300 seconds) and outside the
+  # per-address window (Onetime::Security::VerificationEmailWindow), so
+  # neither alone would hold a resend back. Clears the mail the sign-up sent.
   def unverified_account(email)
     expect(sign_up(email)[:status]).to eq(200)
     account = account_rows(email).first
@@ -103,6 +104,7 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
     expect(verification_key_row(account[:id])).not_to be_nil
 
     auth_db[:account_verification_keys].where(id: account[:id]).update(email_last_sent: Time.now - 3600)
+    Onetime::Security::VerificationEmailWindow.reset!(email)
     mailed.clear
     account
   end
@@ -151,5 +153,40 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
     expect(mailed.map(&:first)).to contain_exactly(include(to: contain_exactly(email))),
       "expected one resend to #{email}, got: #{mailed.inspect}"
     expect(verification_key_row(account[:id])[:key]).to eq(key[:key])
+  end
+
+  # Lettermint complaint case (Dec 2026): one verification email per address
+  # per window, whatever Rodauth's per-account resend window says.
+  it 'sends at most one verification email per address per window' do
+    email   = signup_email('window')
+    account = unverified_account(email)
+
+    clear_cookies
+    csrf_json_post('/auth/verify-account-resend', login: email)
+    expect(last_response.status).to eq(200)
+    expect(mailed.size).to eq(1), "expected the first resend to mail, got: #{mailed.inspect}"
+
+    # Out of Rodauth's own resend window again: only the address window
+    # is left to hold this one back.
+    auth_db[:account_verification_keys].where(id: account[:id]).update(email_last_sent: Time.now - 3600)
+    mailed.clear
+
+    clear_cookies
+    csrf_json_post('/auth/verify-account-resend', login: email)
+    expect(last_response.status).to eq(200)
+    expect(mailed).to be_empty, "expected no second email in the window, got: #{mailed.inspect}"
+  end
+
+  # Lettermint complaint case (Dec 2026): a customer record nobody verifies
+  # expires (Customer::Features::UnverifiedExpiration). Verification removes
+  # the TTL through SetCustomerVerification, covered in
+  # try/unit/models/customer/unverified_expiration_try.rb.
+  it 'gives the new, unverified customer record the unverified TTL' do
+    email   = signup_email('ttl')
+    account = unverified_account(email)
+
+    customer = Onetime::Customer.find_by_extid(account[:external_id])
+    expect(customer).not_to be_nil
+    expect(customer.ttl).to be_between(1, Onetime::Customer.unverified_account_ttl)
   end
 end

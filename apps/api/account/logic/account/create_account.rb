@@ -153,6 +153,11 @@ module AccountAPI::Logic
 
           cust.save
 
+          # An unverified account expires unless it is verified within the
+          # configured period (Customer::Features::UnverifiedExpiration).
+          # A no-op under autoverify, where the account is already verified.
+          cust.expire_unless_verified!
+
           session_id = @strategy_result.session['id']
           ip_address = create_account_client_ip
           OT.info "[new-customer] #{cust.objid} #{cust.role} #{ip_address} #{session_id}"

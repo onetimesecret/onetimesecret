@@ -39,6 +39,7 @@
 # =============================================================================
 
 require_relative '../integration_spec_helper'
+require 'onetime/security/verification_email_window'
 
 RSpec.describe 'Duplicate-signup verification resend in simple mode (audit dead-branch finding)', type: :integration do
   include Rack::Test::Methods
@@ -82,6 +83,11 @@ RSpec.describe 'Duplicate-signup verification resend in simple mode (audit dead-
       @deliveries << { template: template, email: data[:email_address] }
       true
     end
+
+    # These examples cover the per-customer cooldown and send twice to one
+    # address on purpose; the per-address window has its own tests
+    # (try/unit/security/verification_email_window_try.rb).
+    allow(Onetime::Security::VerificationEmailWindow).to receive(:claim?).and_return(true)
 
     @created_emails = []
   end
