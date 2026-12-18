@@ -285,8 +285,9 @@ Fixed
   the window (default 3600 seconds). (!5166)
 - Unverified new accounts expire from Redis/Valkey after seven days by
   default (``AUTH_UNVERIFIED_ACCOUNT_TTL``; 0 disables expiry). In full auth
-  mode the SQL row remains and blocks sign-up or resend until removed.
-  (!5166, #4970)
+  mode, sign-up or resend for an expired address can keep failing until the
+  SQL account row and the Redis/Valkey email index entry are cleaned up
+  together. (!5166, #4970)
 
 Security
 --------
