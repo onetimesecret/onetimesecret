@@ -24,7 +24,7 @@ linked release histories provide the underlying contribution records.
 
 .. _changelog-0.27.0:
 
-0.27.0 — 2026-12-DD
+0.27.0 — 2026-12-18
 ===================
 
 Added
