@@ -11,7 +11,11 @@
 # that page sends readers to the GitLab release of the same tag. v0.26.21
 # had a GitHub page whose "Release notes" link answered 404, because nothing
 # checked that the GitLab release existed. The script must copy the GitLab
-# release's description, and must create no page when GitLab has no release.
+# release's description. When GitLab has no release, the tag's images are
+# published all the same and the footers already link to the page, so the
+# script must still create it, link it to the tag's changelog, name no
+# GitLab release in it, and warn. It must not replace a page it created
+# earlier with that link.
 # A page a person wrote must stay as written. A page this workflow created
 # must take the GitLab release's current text, so an edit on GitLab can be
 # brought over. A pre-release tag must not become GitHub's "latest".
@@ -288,16 +292,45 @@ assert_eq "a name that is not an image repository is refused" 64 "$RC"
 
 # --- no GitLab release ---------------------------------------------------------------
 
-protects "no page is created for a tag GitLab has no release for"
+protects "a tag GitLab has no release for gets a page that links to its changelog"
 scenario v1.2.3
 echo "404 missing.json" > "$WORK/run/queue"
 run v1.2.3 RELEASE_WAIT_ATTEMPTS=3
-assert_eq "a missing GitLab release fails" 1 "$RC"
+assert_eq "a missing GitLab release exits 0" 0 "$RC"
 assert_eq "it asked as often as allowed" 3 "$(wc -l < "$WORK/run/curl.log" | tr -d ' ')"
 assert_eq "it paused between the requests" 2 "$(wc -l < "$WORK/run/sleeps.log" | tr -d ' ')"
-assert_not_contains "nothing was created" "release create" "$GH"
-assert_contains "the error says how to recover" "bin/ci gitlab-release --tag v1.2.3" "$OUT"
-assert_eq "nothing is dispatched" "" "$OUTPUT"
+assert_contains "the page is created" "release create v1.2.3 --verify-tag --title v1.2.3 --notes-file" "$GH"
+without_release="$(
+  cat << 'MD'
+The changes in v1.2.3 are in the [changelog](https://gitlab.com/onetimesecret/onetimesecret/-/blob/v1.2.3/CHANGELOG.rst).
+
+---
+
+Development, issues and merge requests are on [GitLab](https://gitlab.com/onetimesecret/onetimesecret); this repository is a read-only mirror.
+MD
+)"
+assert_eq "the notes link to the changelog at the tag" "$without_release" "$NOTES"
+assert_not_contains "the notes name no GitLab release" "/-/releases/" "$NOTES"
+assert_contains "the run warns" "::warning::GitLab has no release for v1.2.3" "$OUT"
+assert_not_contains "and reports no error" "::error::" "$OUT"
+assert_contains "the warning says how to get the release's text" "bin/ci gitlab-release --tag v1.2.3" "$OUT"
+assert_eq "the visual archive is dispatched" "dispatch_archive=true" "$OUTPUT"
+
+scenario v1.2.3
+echo "exit 7" > "$WORK/run/queue"
+run v1.2.3 RELEASE_WAIT_ATTEMPTS=2
+assert_eq "a GitLab that does not answer gets the same page" "0 ${without_release}" "${RC} ${NOTES}"
+
+scenario v1.2.3-rc0
+echo "404 missing.json" > "$WORK/run/queue"
+run v1.2.3-rc0 RELEASE_WAIT_ATTEMPTS=1
+assert_contains "a pre-release without a GitLab release is still a pre-release" "--prerelease --latest=false" "$GH"
+
+scenario v1.2.3
+echo "404 missing.json" > "$WORK/run/queue"
+registry_has "${IMAGES[@]/%/:v1.2.2}"
+run v1.2.3 RUN_SHA= RELEASE_WAIT_ATTEMPTS=1
+assert_eq "without the images there is still no page" "1 0" "${RC} $(grep -c 'release create' <<< "$GH")"
 
 scenario v1.2.3
 printf '%s\n' "404 missing.json" "exit 7" "200 release.json" > "$WORK/run/queue"
@@ -355,6 +388,18 @@ scenario v1.2.3
 registry_has "${ARCHIVE}:v1.2.2"
 run v1.2.3 'STUB_RELEASE_AUTHOR=github-actions[bot]' RUN_SHA=
 assert_eq "another tag's archive does not count" "dispatch_archive=true" "$OUTPUT"
+
+protects "a page this workflow created is not replaced with the changelog link"
+# The second run for a tag: the page may hold a copy of a release GitLab no
+# longer answers for, or the changelog link of the first run.
+scenario v1.2.3
+echo "404 missing.json" > "$WORK/run/queue"
+run v1.2.3 'STUB_RELEASE_AUTHOR=github-actions[bot]' RUN_SHA= RELEASE_WAIT_ATTEMPTS=2
+assert_eq "the workflow's own page without a GitLab release exits 0" 0 "$RC"
+assert_eq "it is neither edited nor created again" 0 "$(grep -cE 'release (edit|create)' <<< "$GH")"
+assert_contains "the run warns" "::warning::GitLab has no release for v1.2.3" "$OUT"
+assert_contains "the log says the page was left" "The GitHub release for v1.2.3 is left as it is." "$OUT"
+assert_eq "a tag with no archive still has it dispatched" "dispatch_archive=true" "$OUTPUT"
 
 protects "a registry that cannot be asked about the archive does not lose it"
 for failure in STUB_TOKEN_STATUS=503 STUB_TOKEN_STATUS=exit STUB_MANIFEST_STATUS=500 STUB_MANIFEST_STATUS=exit; do

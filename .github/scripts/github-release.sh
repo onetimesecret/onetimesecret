@@ -7,11 +7,13 @@
 # same tag: GitLab's tag pipeline creates that one (.gitlab/ci/release.yml),
 # and the image workflow that starts this one waits for that pipeline.
 #
-# A GitHub release needs a GitLab release to copy. When GitLab has none after
-# the wait, the script fails and creates nothing: a page that links to a
-# release that does not exist is what v0.26.21 had. Create the GitLab release
-# (`bin/ci gitlab-release --tag <tag>`), then run the workflow by hand with
-# that tag.
+# When GitLab has no release after the wait, the page is created without
+# one: it links to the tag's changelog, and the run warns. The tag's images
+# are published by then and the product's footers link to this page. Such a
+# page names no GitLab release: a link to a release that does not exist is
+# what v0.26.21 had. Create the GitLab release (`bin/ci gitlab-release --tag
+# <tag>`), then run the workflow by hand with that tag, and the page takes
+# the release's text.
 #
 # A new page also needs the images: it is created only when the registry has
 # the tag for each image the page names. The script asks the registry itself,
@@ -28,7 +30,8 @@
 #   - created by this workflow: its notes are replaced with the GitLab
 #     release's as they are now. Running the workflow by hand with a tag is
 #     how an edit made on GitLab reaches GitHub. The images are not asked
-#     for again: the page exists because they did.
+#     for again: the page exists because they did. When GitLab has no
+#     release, the page is left as it is and the run warns.
 #
 # Environment:
 #   GH_TOKEN, GH_REPO       for the gh CLI (required)
@@ -62,8 +65,9 @@
 #   - false for a page a person wrote, whose `release: published` event
 #     already started the archive.
 #
-# Exit status: 0 the page exists and is current; 1 it could not be made;
-# 64 a required value is missing or malformed.
+# Exit status: 0 the page exists, and a warning says so when GitLab had no
+# release to copy; 1 it could not be made; 64 a required value is missing or
+# malformed.
 #
 set -euo pipefail
 
@@ -196,21 +200,37 @@ for attempt in $(seq 1 "$RELEASE_WAIT_ATTEMPTS"); do
   echo "GitLab release for ${TAG}: HTTP ${status:-none} (attempt ${attempt} of ${RELEASE_WAIT_ATTEMPTS})"
   [ "$attempt" -eq "$RELEASE_WAIT_ATTEMPTS" ] || sleep "$RELEASE_WAIT_SECONDS"
 done
-if [ "$found" != true ]; then
-  fail "GitLab has no release for ${TAG} (${page}). Create it with \`bin/ci gitlab-release --tag ${TAG}\`, then run this workflow by hand with tag ${TAG}."
-fi
 
-jq -r '.description' "${work}/release.json" > "${work}/notes.md"
-cat >> "${work}/notes.md" << EOF
+# The notes: the GitLab release's description, or without one a link to the
+# changelog at the tag, which every tag has.
+if [ "$found" = true ]; then
+  notes_from="$page"
+  jq -r '.description' "${work}/release.json" > "${work}/notes.md"
+  cat >> "${work}/notes.md" << EOF
 
 ---
 
 This page is a copy of the [GitLab release](${page}). Development, issues and merge requests are on [GitLab](${GITLAB_URL}); this repository is a read-only mirror.
 EOF
+else
+  notes_from="${GITLAB_URL}/-/blob/${TAG}/CHANGELOG.rst"
+  echo "::warning::GitLab has no release for ${TAG} (${page}). Create it with \`bin/ci gitlab-release --tag ${TAG}\`, then run this workflow by hand with tag ${TAG}: the GitHub page takes its text."
+  cat > "${work}/notes.md" << EOF
+The changes in ${TAG} are in the [changelog](${notes_from}).
 
-if [ "$own" = true ]; then
+---
+
+Development, issues and merge requests are on [GitLab](${GITLAB_URL}); this repository is a read-only mirror.
+EOF
+fi
+
+if [ "$own" = true ] && [ "$found" != true ]; then
+  # What the page has may be an earlier copy of a release; a link to the
+  # changelog does not replace it.
+  echo "The GitHub release for ${TAG} is left as it is."
+elif [ "$own" = true ]; then
   gh release edit "$TAG" --notes-file "${work}/notes.md"
-  echo "Updated the notes of the GitHub release for ${TAG} from ${page}."
+  echo "Updated the notes of the GitHub release for ${TAG} from ${notes_from}."
 else
   flags=()
   case "$TAG" in
@@ -218,7 +238,7 @@ else
   esac
   gh release create "$TAG" --verify-tag --title "$TAG" \
     --notes-file "${work}/notes.md" "${flags[@]}"
-  echo "Created the GitHub release for ${TAG} from ${page}."
+  echo "Created the GitHub release for ${TAG} from ${notes_from}."
 fi
 
 # The archive of a tag is rendered once. A run that only brings the notes

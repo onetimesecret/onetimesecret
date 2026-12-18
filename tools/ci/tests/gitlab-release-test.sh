@@ -14,7 +14,12 @@
 # the release for every v* tag whose pipeline passes, and must not replace
 # one a person wrote. A release without a changelog section would publish an
 # empty page, so a tag with no suffix fails instead, before any request that
-# writes. The description is read by operators deciding whether to upgrade:
+# writes. GitHub publishes a tag's images only when its pipeline passes, and
+# the job is the pipeline's last: what the tag lacks must fail it (exit 1),
+# and a request GitLab refuses or does not answer must not (exit 75, which
+# the job allows), or an outage of the Releases API holds back the images of
+# a tag that is in order. The description is read by operators deciding
+# whether to upgrade:
 # reStructuredText left in it (double backticks, `text <url>`__, `::`) shows
 # as noise on both hosts, so every section of the real CHANGELOG.rst is
 # converted here and checked for leftovers.
@@ -152,7 +157,7 @@ commit_and_tag v1.2.0
 #
 # Answers GET .../releases/<tag> with STUB_GET (a status; 200 carries the
 # tag's release) and POST .../releases with STUB_POST, and logs each request
-# as one JSON line.
+# as one JSON line. The status `drop` closes the connection with no answer.
 
 REQUESTS="${WORK}/requests.jsonl"
 PORT_FILE="${WORK}/port"
@@ -178,7 +183,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             }) + "\n")
         with open(state_file, encoding="utf-8") as handle:
             get_status, post_status = handle.read().split()
-        status = int(get_status if self.command == "GET" else post_status)
+        status = get_status if self.command == "GET" else post_status
+        if status == "drop":
+            return
+        status = int(status)
         tag = self.path.rsplit("/", 1)[-1]
         payload = json.dumps({"tag_name": tag} if status in (200, 201) else {"message": "stub"})
         self.send_response(status)
@@ -351,13 +359,34 @@ assert_contains "the log says it was left" "already exists; leaving it as is" "$
 run 404 409 CI_JOB_TOKEN=job-token -- --tag v1.1.0
 assert_eq "a release created meanwhile exits 0" 0 "$RC"
 
-protects "a request GitLab refuses fails the job"
+protects "a request GitLab refuses or does not answer has its own exit status"
+exit_gitlab="$(sed -n 's/^EXIT_GITLAB = \([0-9]*\)$/\1/p' "$SCRIPT")"
+assert_eq "the status is 75" 75 "$exit_gitlab"
 run 404 403 CI_JOB_TOKEN=job-token -- --tag v1.1.0
-assert_eq "a refused create fails" 1 "$RC"
+assert_eq "a refused create exits with it" "$exit_gitlab" "$RC"
 assert_contains "the error has the status" "HTTP 403" "$OUT"
+assert_contains "the log says the tag is in order" "v1.1.0 can be released" "$OUT"
 run 500 201 CI_JOB_TOKEN=job-token -- --tag v1.1.0
-assert_eq "a failed lookup fails" 1 "$RC"
+assert_eq "a failed lookup exits with it" "$exit_gitlab" "$RC"
 assert_eq "and creates nothing" "GET" "$(methods)"
+run drop 201 CI_JOB_TOKEN=job-token -- --tag v1.1.0
+assert_eq "a lookup with no answer exits with it" "$exit_gitlab GET" "${RC} $(methods)"
+run 404 drop CI_JOB_TOKEN=job-token -- --tag v1.1.0
+assert_eq "a create with no answer exits with it" "$exit_gitlab GET POST" "${RC} $(methods)"
+assert_not_contains "no answer is not a crash" "Traceback" "$OUT"
+assert_not_contains "the token is not printed" "job-token" "$OUT"
+
+protects "a tag that cannot be released fails as one, whatever GitLab answers"
+# The lookup comes before the tag is read. If its failure decided the exit
+# status, a tag with no changelog section would pass the pipeline with a
+# warning while GitLab was down, and GitHub would publish its images.
+for lookup in 500 drop; do
+  run "$lookup" 201 CI_JOB_TOKEN=job-token -- --tag v1.2.0
+  assert_eq "no section and a lookup answered ${lookup} exits 1" 1 "$RC"
+  assert_contains "with ${lookup} the error names the missing section" "has no section for 1.2.0" "$OUT"
+  run "$lookup" 201 CI_JOB_TOKEN=job-token -- --tag v9.9.9
+  assert_eq "a tag the clone does not have and a lookup answered ${lookup} exits 1" 1 "$RC"
+done
 
 # --- the real changelog ---------------------------------------------------------------------
 
@@ -393,16 +422,19 @@ assert_eq "markup left behind" "" "$(grep -v '^sections ' <<< "$leftovers")"
 
 protects "the release job runs last, for release tags only, and calls the command"
 job="$(awk '/^gitlab-release:$/ { on = 1; print; next } on && /^[^ #]/ { exit } on' "$RELEASE_JOBS")"
+rule_text="$(awk '/^  release-tag:$/ { on = 1; next } on && /^  [^ ]/ { exit } on' "$RULES")"
 assert_contains "the job calls bin/ci gitlab-release" "    - bin/ci gitlab-release" "$job"
 assert_contains "the job is in the release stage" "  stage: release" "$job"
 assert_not_contains "the job waits for every stage before it" "needs:" "$job"
 assert_contains "the job downloads no other job's artifacts" "  dependencies: []" "$job"
-assert_not_contains "the job is not allowed to fail" "allow_failure" "$job"
+assert_eq "the job may fail on the status for GitLab's failures, and on no other" "exit_codes: ${exit_gitlab}" \
+  "$(sed -n '/^  allow_failure:$/,/^  [a-z]/p' <<< "$job" | sed -n 's/^    //p' | paste -sd ' ' -)"
+assert_eq "no rule of the job replaces that allowance" 0 "$(grep -c 'allow_failure' <<< "$rule_text")"
 assert_contains "the job cannot be cancelled by a later push" "  interruptible: false" "$job"
 assert_matches "the job's image is pinned by digest" '  image: python:[0-9.]+-[a-z]+@sha256:[0-9a-f]{64}' "$job"
 assert_contains "the job takes the release tag rule" "    - !reference [.rules, release-tag]" "$job"
 assert_eq "the job has no other rule" 1 "$(sed -n '/^  rules:$/,/^  [a-z]/p' <<< "$job" | grep -c '^    - ')"
-rule="$(awk '/^  release-tag:$/ { on = 1; next } on && /^  [^ ]/ { exit } on' "$RULES")"
+rule="$rule_text"
 # shellcheck disable=SC2016 # GitLab CI variables, matched as rules.yml writes them
 assert_contains "the rule is a pushed release tag" \
   '    - if: '"'"'$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$/'"'" "$rule"

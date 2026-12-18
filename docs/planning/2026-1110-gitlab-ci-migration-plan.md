@@ -822,14 +822,19 @@ commits are mirrored there (inferred).
   and no section fails the job, and with it the pipeline and GitHub's
   publish. A tag with a suffix is a pre-release and may have no section. A
   release that already exists, such as one written by hand, is left as it
-  is. The job calls the Releases API with the job token, not the `release:`
-  keyword: the keyword needs an image with `glab`, and the description is
-  built by a script either way.
+  is. A request that GitLab refuses or does not answer, for a tag that is
+  in order, fails the job with a warning only (exit 75,
+  `allow_failure:exit_codes`): the pipeline passes and GitHub publishes the
+  images. The job calls the Releases API with the job token, not the
+  `release:` keyword: the keyword needs an image with `glab`, and the
+  description is built by a script either way.
 - The GitHub release page is created by `github-release.yml` after the
   images for the tag are published (§2.4), so after the GitLab release. It
   copies the GitLab release's description
-  (`.github/scripts/github-release.sh`) and fails, changing nothing, when
-  GitLab has no release for the tag. A new page also needs the images: none
+  (`.github/scripts/github-release.sh`). When GitLab has no release for the
+  tag, a new page links to the tag's changelog and the run warns; a page
+  the workflow created earlier is left as it is. A new page also needs the
+  images: none
   is created when GHCR does not have the tag for each of the three. That
   check is what keeps a run started by hand from creating a page before
   the images exist. It asks

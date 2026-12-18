@@ -13,7 +13,8 @@ name: GitHub release (mirror)
 # pipeline creates in its last job (.gitlab/ci/release.yml). The image
 # workflow waits for that pipeline, so the GitLab release is there first.
 # .github/scripts/github-release.sh has the steps. When GitLab has no release
-# for the tag, the job fails and creates no page.
+# for the tag, the page links to the tag's changelog and the run warns; a
+# run started by hand after the GitLab release exists replaces that text.
 #
 # Trigger: completion of the image workflow, so a release page appears only
 # after the images for that tag were published. A workflow_run workflow is
