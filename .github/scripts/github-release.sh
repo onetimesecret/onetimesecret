@@ -40,6 +40,8 @@
 #   IMAGES                  the image repositories there, separated by spaces
 #                           (onetimesecret/onetimesecret and its -s6 and
 #                           -lite variants)
+#   ARCHIVE                 the repository there that visual-archive.yml
+#                           pushes a tag's archive to (<GH_REPO>/visual-baselines)
 #   GITLAB_PROJECT_ID       the numeric GitLab project id (required)
 #   GITLAB_API              default https://gitlab.com/api/v4
 #   GITLAB_URL              default https://gitlab.com/onetimesecret/onetimesecret
@@ -49,9 +51,16 @@
 # The project is public, so the Releases API needs no token and none is sent.
 # The images are public too: the registry gives a pull token to anyone.
 #
-# Output (GITHUB_OUTPUT): dispatch_archive=true when the page is this
-# workflow's own, so the visual archive is dispatched for it; false for a
-# page a person wrote, whose `release: published` event already started it.
+# Output (GITHUB_OUTPUT): dispatch_archive, whether the workflow dispatches
+# the visual archive of the tag.
+#
+#   - For a page that is this workflow's own, created now or before: true
+#     when the registry has no archive of the tag, or cannot be asked. After
+#     a dispatch or a render that failed, running the workflow again
+#     recovers it. false when the archive exists: bringing an edit over
+#     renders nothing.
+#   - false for a page a person wrote, whose `release: published` event
+#     already started the archive.
 #
 # Exit status: 0 the page exists and is current; 1 it could not be made;
 # 64 a required value is missing or malformed.
@@ -64,6 +73,7 @@ RELEASE_WAIT_ATTEMPTS="${RELEASE_WAIT_ATTEMPTS:-10}"
 RELEASE_WAIT_SECONDS="${RELEASE_WAIT_SECONDS:-30}"
 REGISTRY="${REGISTRY:-https://ghcr.io}"
 IMAGES="${IMAGES:-onetimesecret/onetimesecret onetimesecret/onetimesecret-s6 onetimesecret/onetimesecret-lite}"
+ARCHIVE="${ARCHIVE:-${GH_REPO:-}/visual-baselines}"
 # What a tag's manifest can be: an index for several platforms, or one image.
 MANIFEST_TYPES='application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json'
 
@@ -96,18 +106,19 @@ output() { # <name=value>
   || usage_error "REGISTRY must be an https URL with no path (got '${REGISTRY}')"
 read -r -a images <<< "$IMAGES"
 [ "${#images[@]}" -gt 0 ] || usage_error "IMAGES names no image repository"
-for image in "${images[@]}"; do
+for image in "${images[@]}" "$ARCHIVE"; do
   [[ "$image" =~ ^[a-z0-9]+([._/-][a-z0-9]+)*$ ]] \
-    || usage_error "IMAGES has a name that is not an image repository (got '${image}')"
+    || usage_error "IMAGES and ARCHIVE name repositories in the registry (got '${image}')"
 done
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-# registry_has <repository>: whether the registry has TAG there. It gives an
-# anonymous pull token for a public repository, and the tag's manifest then
-# answers 200 or 404. Any other answer fails the script: "could not ask" must
-# not read as "not published", nor as "published".
+# registry_has <repository>: 0 when the registry has TAG there, 1 when it does
+# not, 2 when it could not be asked, with the reason in registry_error. It
+# gives an anonymous pull token for a public repository, and the tag's
+# manifest then answers 200 or 404. No other answer reads as either.
+registry_error=''
 registry_has() {
   local repo="$1" status token=''
   status="$(curl --silent --show-error --max-time 30 --retry 3 --output "${work}/token.json" \
@@ -115,15 +126,19 @@ registry_has() {
   if [ "$status" = 200 ]; then
     token="$(jq -r 'if type == "object" then .token // empty else empty end' "${work}/token.json" 2> /dev/null)" || token=''
   fi
-  [ -n "$token" ] || fail "could not get a pull token for ${repo} from ${REGISTRY} (HTTP ${status:-none})"
+  if [ -z "$token" ]; then
+    registry_error="could not get a pull token for ${repo} from ${REGISTRY} (HTTP ${status:-none})"
+    return 2
+  fi
   status="$(curl --silent --show-error --max-time 30 --retry 3 --head --output /dev/null \
     --write-out '%{http_code}' -H "Authorization: Bearer ${token}" -H "Accept: ${MANIFEST_TYPES}" \
     "${REGISTRY}/v2/${repo}/manifests/${TAG}")" || status=''
   case "$status" in
     200) return 0 ;;
     404) return 1 ;;
-    *) fail "could not ask ${REGISTRY} for ${repo}:${TAG} (HTTP ${status:-none})" ;;
   esac
+  registry_error="could not ask ${REGISTRY} for ${repo}:${TAG} (HTTP ${status:-none})"
+  return 2
 }
 
 # The tag must exist here, and for a workflow_run it must still point at the
@@ -146,11 +161,16 @@ if author="$(gh release view "$TAG" --json author --jq .author.login 2> /dev/nul
 fi
 
 # A new page is for published images: the registry has the tag for every
-# image. A request that fails creates nothing.
+# image. A registry that cannot be asked creates nothing.
 if [ "$own" != true ]; then
   for image in "${images[@]}"; do
-    registry_has "$image" \
-      || fail "${REGISTRY#https://}/${image}:${TAG} does not exist, so the images are not published and no release page is created. Re-run the image workflow's run for the tag, which this workflow follows; after publishing with a run started by hand, run this workflow by hand with tag ${TAG}."
+    has=0
+    registry_has "$image" || has=$?
+    case "$has" in
+      0) ;;
+      1) fail "${REGISTRY#https://}/${image}:${TAG} does not exist, so the images are not published and no release page is created. Re-run the image workflow's run for the tag, which this workflow follows; after publishing with a run started by hand, run this workflow by hand with tag ${TAG}." ;;
+      *) fail "$registry_error" ;;
+    esac
   done
   echo "${REGISTRY#https://} has the images of ${TAG}."
 fi
@@ -200,4 +220,22 @@ else
     --notes-file "${work}/notes.md" "${flags[@]}"
   echo "Created the GitHub release for ${TAG} from ${page}."
 fi
-output "dispatch_archive=true"
+
+# The archive of a tag is rendered once. A run that only brings the notes
+# over finds it in the registry and dispatches nothing.
+has=0
+registry_has "$ARCHIVE" || has=$?
+case "$has" in
+  0)
+    echo "${REGISTRY#https://}/${ARCHIVE}:${TAG} exists; the visual archive is not dispatched again."
+    output "dispatch_archive=false"
+    ;;
+  1)
+    echo "${REGISTRY#https://}/${ARCHIVE}:${TAG} does not exist; the visual archive is dispatched."
+    output "dispatch_archive=true"
+    ;;
+  *)
+    echo "::warning::${registry_error}; the visual archive is dispatched in case ${TAG} has none."
+    output "dispatch_archive=true"
+    ;;
+esac

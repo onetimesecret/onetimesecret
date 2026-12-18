@@ -15,6 +15,9 @@
 # A page a person wrote must stay as written. A page this workflow created
 # must take the GitLab release's current text, so an edit on GitLab can be
 # brought over. A pre-release tag must not become GitHub's "latest".
+# Bringing an edit over must not render the tag's visual archive again, a
+# job of up to 30 minutes, while a tag with no archive must still get one
+# from a second run.
 # The page also tells readers which image tags to pull, and the GitLab
 # release exists before the images do. The workflow can be started by hand
 # for any tag, so the script must find the tag's images in the registry
@@ -36,12 +39,13 @@ source "${TEST_DIR}/lib/assert.sh"
 SCRIPT="${REPO_ROOT}/.github/scripts/github-release.sh"
 WORKFLOW="${REPO_ROOT}/.github/workflows/github-release.yml"
 OCI_WORKFLOW="${REPO_ROOT}/.github/workflows/build-and-publish-oci-images.yml"
+ARCHIVE_WORKFLOW="${REPO_ROOT}/.github/workflows/visual-archive.yml"
 BAKE="${REPO_ROOT}/docker/bake.hcl"
 RELEASE_SCRIPT="${REPO_ROOT}/tools/ci/gitlab-release.py"
 
 printf '%s\n' "$ASSERT_SUITE"
 
-for file in "$SCRIPT" "$WORKFLOW" "$OCI_WORKFLOW" "$BAKE" "$RELEASE_SCRIPT"; do
+for file in "$SCRIPT" "$WORKFLOW" "$OCI_WORKFLOW" "$ARCHIVE_WORKFLOW" "$BAKE" "$RELEASE_SCRIPT"; do
   if [ ! -f "$file" ]; then
     printf 'FAIL: %s not found\n' "$file" >&2
     exit 1
@@ -150,15 +154,17 @@ OTHER_SHA=89abcdef0123456789abcdef0123456789abcdef
 PROJECT=4242
 
 IMAGES=(onetimesecret/onetimesecret onetimesecret/onetimesecret-s6 onetimesecret/onetimesecret-lite)
+# Where visual-archive.yml pushes, for the GH_REPO of these runs.
+ARCHIVE=owner/repo/visual-baselines
 
 # Sets the tags the registry has: each argument is <repository>:<tag>.
 registry_has() {
   printf '%s\n' "$@" > "$WORK/run/registry"
 }
 
-# Starts a scenario: empty logs, the three images of <tag> in the registry,
-# and the GitLab release of <tag> with a two-line description as the only
-# queued response.
+# Starts a scenario: empty logs, the three images of <tag> in the registry
+# and no archive, and the GitLab release of <tag> with a two-line description
+# as the only queued response.
 scenario() { # <tag>
   rm -rf "$WORK/run"
   mkdir -p "$WORK/run"
@@ -196,8 +202,8 @@ run v1.2.3
 assert_eq "a tag with a GitLab release exits 0" 0 "$RC"
 assert_contains "it asks GitLab for the tag's release" \
   "https://gitlab.com/api/v4/projects/${PROJECT}/releases/v1.2.3" "$(cat "$WORK/run/curl.log")"
-assert_eq "it asks the registry for the tag of each image" \
-  "$(printf 'https://ghcr.io/v2/%s/manifests/v1.2.3\n' "${IMAGES[@]}")" "$(grep /manifests/ <<< "$ASKED")"
+assert_eq "it asks the registry for the tag of each image, then of the archive" \
+  "$(printf 'https://ghcr.io/v2/%s/manifests/v1.2.3\n' "${IMAGES[@]}" "$ARCHIVE")" "$(grep /manifests/ <<< "$ASKED")"
 assert_contains "it creates the release for the tag" "release create v1.2.3 --verify-tag --title v1.2.3 --notes-file" "$GH"
 expected="$(
   cat << 'MD'
@@ -318,8 +324,36 @@ assert_eq "the workflow's own page exits 0" 0 "$RC"
 assert_contains "its notes are replaced" "release edit v1.2.3 --notes-file" "$GH"
 assert_not_contains "it is not created again" "release create" "$GH"
 assert_eq "the notes are the GitLab release's" "$expected" "$NOTES"
-assert_eq "the archive is dispatched again" "dispatch_archive=true" "$OUTPUT"
-assert_eq "the registry is not asked again" "" "$ASKED"
+assert_eq "a tag with no archive has it dispatched again" "dispatch_archive=true" "$OUTPUT"
+assert_eq "the registry is asked for the archive, not for the images again" \
+  "https://ghcr.io/v2/${ARCHIVE}/manifests/v1.2.3" "$(grep /manifests/ <<< "$ASKED")"
+
+protects "bringing an edit over does not render an archive that exists"
+scenario v1.2.3
+registry_has "${ARCHIVE}:v1.2.3"
+run v1.2.3 'STUB_RELEASE_AUTHOR=github-actions[bot]' RUN_SHA=
+assert_eq "the workflow's own page with an archive exits 0" 0 "$RC"
+assert_contains "its notes are replaced" "release edit v1.2.3 --notes-file" "$GH"
+assert_eq "the archive is not dispatched again" "dispatch_archive=false" "$OUTPUT"
+scenario v1.2.3
+registry_has "${IMAGES[@]/%/:v1.2.3}" "${ARCHIVE}:v1.2.3"
+run v1.2.3
+assert_eq "a new page for a tag that has its archive dispatches none" \
+  "1 dispatch_archive=false" "$(grep -c 'release create' <<< "$GH") ${OUTPUT}"
+scenario v1.2.3
+registry_has "${ARCHIVE}:v1.2.2"
+run v1.2.3 'STUB_RELEASE_AUTHOR=github-actions[bot]' RUN_SHA=
+assert_eq "another tag's archive does not count" "dispatch_archive=true" "$OUTPUT"
+
+protects "a registry that cannot be asked about the archive does not lose it"
+for failure in STUB_TOKEN_STATUS=503 STUB_TOKEN_STATUS=exit STUB_MANIFEST_STATUS=500 STUB_MANIFEST_STATUS=exit; do
+  scenario v1.2.3
+  registry_has "${ARCHIVE}:v1.2.3"
+  run v1.2.3 'STUB_RELEASE_AUTHOR=github-actions[bot]' RUN_SHA= "$failure"
+  assert_eq "with ${failure} the notes are replaced and the archive is dispatched" \
+    "0 1 dispatch_archive=true" "${RC} $(grep -c 'release edit' <<< "$GH") ${OUTPUT}"
+  assert_contains "with ${failure} the log says why" "::warning::could not" "$OUT"
+done
 
 # --- refusals ----------------------------------------------------------------------------
 
@@ -361,6 +395,7 @@ protects "the script asks for the images the page names and the image workflow p
 images="$(sed -nE 's/^IMAGES="\$\{IMAGES:-([^}]+)\}"$/\1/p' "$SCRIPT")"
 assert_eq "the script's images are the suite's" "${IMAGES[*]}" "$images"
 # The GitLab release's description names them, and GitHub's page copies it.
+# shellcheck disable=SC2016 # backticks of Markdown, matched as the script writes them
 assert_eq "they are the images the release description names" "${IMAGES[*]}" \
   "$(grep -oE '`onetimesecret/onetimesecret[a-z0-9-]*`' "$RELEASE_SCRIPT" | tr -d '`' | paste -sd ' ' -)"
 # docker/bake.hcl: each target of the `ci` group pushes <registry>/onetimesecret<suffix>.
@@ -371,6 +406,9 @@ for target in $ci_targets; do
   pushed="${pushed:+${pushed} }onetimesecret/onetimesecret${suffix}"
 done
 assert_eq "they are the images the workflow's bake group pushes" "${IMAGES[*]}" "$pushed"
+assert_eq "the archive asked for is in the repository visual-archive.yml pushes to" \
+  "$(sed -nE 's/^ +REF="ghcr\.io\/\$\{GITHUB_REPOSITORY\}\/([a-z-]+):\$\{TAG\}"$/\1/p' "$ARCHIVE_WORKFLOW")" \
+  "$(sed -nE 's/^ARCHIVE="\$\{ARCHIVE:-\$\{GH_REPO:-\}\/([a-z-]+)\}"$/\1/p' "$SCRIPT")"
 assert_contains "the registry asked is where that group pushes by default" \
   "$(sed -nE 's/^REGISTRY="\$\{REGISTRY:-https:\/\/([^}]+)\}"$/\1/p' "$SCRIPT")/onetimesecret" "$(cat "$BAKE")"
 

@@ -33,10 +33,11 @@ name: GitHub release (mirror)
 #
 # A release created with GITHUB_TOKEN starts no other workflow, so the
 # `release: published` trigger of visual-archive.yml does not fire for it.
-# The last step dispatches visual-archive.yml at the tag instead, and does so
-# again on a re-run when the existing release is this workflow's own, so a
-# failed dispatch is recovered by re-running the job. Archiving a tag a
-# second time replaces the archive with a new render of the same tag.
+# The last step dispatches visual-archive.yml at the tag instead, while GHCR
+# has no archive of the tag. A dispatch or a render that failed is recovered
+# by running the job again; a run that only copies the notes of a tag whose
+# archive exists renders nothing. To render a tag's archive again, dispatch
+# visual-archive.yml at the tag.
 
 on:
   workflow_run:
