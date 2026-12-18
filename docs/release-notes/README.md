@@ -37,4 +37,4 @@ For a tag whose pipeline did not create a release, with a token that can write t
 $ GITLAB_TOKEN=... bin/ci gitlab-release --tag v1.2.3
 ```
 
-Then run the GitHub workflow by hand with the tag. It creates the GitHub page only if the image workflow succeeded for that tag at the tag's commit; if it did not, re-run the image workflow instead, and the page follows it.
+Then run the GitHub workflow by hand with the tag. It creates the GitHub page only if GHCR has the tag's three images, whichever run of the image workflow published them. If it does not, publish them first: re-run the image workflow's run for the tag, and the page follows it.

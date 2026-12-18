@@ -17,12 +17,15 @@
 # brought over. A pre-release tag must not become GitHub's "latest".
 # The page also tells readers which image tags to pull, and the GitLab
 # release exists before the images do. The workflow can be started by hand
-# for any tag, so the script must find the successful image run for that tag
-# and commit itself before it creates a page.
+# for any tag, so the script must find the tag's images in the registry
+# itself before it creates a page. It must not ask which run published them:
+# the images of v0.27.0-rc1 and v0.27.0-rc2 came from runs of the image
+# workflow started by hand, and those tags need their pages too.
 #
-# gh, curl and sleep are stubs on PATH. curl answers the request for the
-# GitLab release from a queue of `<status> <body file>` lines; the queue's
-# last line repeats.
+# gh, curl and sleep are stubs on PATH. curl answers the registry from the
+# list of tags it has (the file `registry`), and the request for the GitLab
+# release from a queue of `<status> <body file>` lines; the queue's last line
+# repeats.
 set -uo pipefail
 
 TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -33,10 +36,12 @@ source "${TEST_DIR}/lib/assert.sh"
 SCRIPT="${REPO_ROOT}/.github/scripts/github-release.sh"
 WORKFLOW="${REPO_ROOT}/.github/workflows/github-release.yml"
 OCI_WORKFLOW="${REPO_ROOT}/.github/workflows/build-and-publish-oci-images.yml"
+BAKE="${REPO_ROOT}/docker/bake.hcl"
+RELEASE_SCRIPT="${REPO_ROOT}/tools/ci/gitlab-release.py"
 
 printf '%s\n' "$ASSERT_SUITE"
 
-for file in "$SCRIPT" "$WORKFLOW" "$OCI_WORKFLOW"; do
+for file in "$SCRIPT" "$WORKFLOW" "$OCI_WORKFLOW" "$BAKE" "$RELEASE_SCRIPT"; do
   if [ ! -f "$file" ]; then
     printf 'FAIL: %s not found\n' "$file" >&2
     exit 1
@@ -47,10 +52,10 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/stubs"
 
-# gh: `api .../commits/<tag>` prints STUB_TAG_SHA, and `api .../runs` prints
-# image-runs.json or exits with STUB_RUNS_STATUS. `release view` prints
-# STUB_RELEASE_AUTHOR, or fails when it is empty. `release create` and
-# `release edit` are logged, and the notes file they name is kept.
+# gh: `api .../commits/<tag>` prints STUB_TAG_SHA; any other `api` call is
+# unexpected and fails. `release view` prints STUB_RELEASE_AUTHOR, or fails
+# when it is empty. `release create` and `release edit` are logged, and the
+# notes file they name is kept.
 cat > "$WORK/stubs/gh" << 'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -59,10 +64,6 @@ case "$1 ${2:-}" in
   api\ *)
     case "$*" in
       */commits/*) printf '%s\n' "$STUB_TAG_SHA" ;;
-      */actions/workflows/*/runs*)
-        [ "${STUB_RUNS_STATUS:-0}" -eq 0 ] || exit "$STUB_RUNS_STATUS"
-        cat "$RELEASE_TEST_DIR/image-runs.json"
-        ;;
       *) echo "gh stub: unexpected api call: $*" >&2; exit 99 ;;
     esac
     ;;
@@ -80,15 +81,55 @@ case "$1 ${2:-}" in
   *) echo "gh stub: unexpected call: $*" >&2; exit 99 ;;
 esac
 STUB
+# curl: the last argument is the URL.
+#   <registry>/token?scope=repository:<repo>:pull   answers STUB_TOKEN_STATUS
+#     (200) with a pull token, or exits when it is `exit`.
+#   <registry>/v2/<repo>/manifests/<tag>   answers STUB_MANIFEST_STATUS when
+#     set; else 401 without that token, 200 when `registry` lists
+#     <repo>:<tag>, and 404 when it does not.
+#   anything else is the GitLab release, answered from the queue.
+# Registry requests are logged in registry.log, the others in curl.log.
 cat > "$WORK/stubs/curl" << 'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
-printf '%s\n' "$*" >> "$RELEASE_TEST_DIR/curl.log"
+args="$*"
 out=''
-while [ "$#" -gt 1 ]; do
-  if [ "$1" = --output ]; then out="$2"; fi
+url=''
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = --output ] && [ "$#" -gt 1 ]; then out="$2"; fi
+  url="$1"
   shift
 done
+case "$url" in
+  */token\?scope=repository:*:pull)
+    printf '%s\n' "$url" >> "$RELEASE_TEST_DIR/registry.log"
+    status="${STUB_TOKEN_STATUS:-200}"
+    if [ "$status" = exit ]; then exit 7; fi
+    if [ "$status" = 200 ]; then echo '{"token":"pull-token"}' > "$out"; else echo '{}' > "$out"; fi
+    printf '%s' "$status"
+    exit 0
+    ;;
+  */v2/*/manifests/*)
+    printf '%s\n' "$url" >> "$RELEASE_TEST_DIR/registry.log"
+    if [ -n "${STUB_MANIFEST_STATUS:-}" ]; then
+      if [ "$STUB_MANIFEST_STATUS" = exit ]; then exit 7; fi
+      printf '%s' "$STUB_MANIFEST_STATUS"
+      exit 0
+    fi
+    case "$args" in
+      *'Authorization: Bearer pull-token'*) ;;
+      *) printf 401; exit 0 ;;
+    esac
+    name="${url#*/v2/}"
+    if grep -qxF "${name%/manifests/*}:${name##*/manifests/}" "$RELEASE_TEST_DIR/registry"; then
+      printf 200
+    else
+      printf 404
+    fi
+    exit 0
+    ;;
+esac
+printf '%s\n' "$args" >> "$RELEASE_TEST_DIR/curl.log"
 n=$(($(cat "$RELEASE_TEST_DIR/curl.count" 2> /dev/null || echo 0) + 1))
 echo "$n" > "$RELEASE_TEST_DIR/curl.count"
 line="$(sed -n "${n}p" "$RELEASE_TEST_DIR/queue")"
@@ -108,48 +149,41 @@ SHA=0123456789abcdef0123456789abcdef01234567
 OTHER_SHA=89abcdef0123456789abcdef0123456789abcdef
 PROJECT=4242
 
-# One run of the image workflow as GitHub's API returns it: the successful
-# run for the push of <tag> at $SHA. Arguments are jq assignments that
-# replace a field, for example `.conclusion = "failure"`.
-image_run() { # <tag> [<jq assignment>...]
-  local tag="$1" filter='.'
-  shift
-  local edit
-  for edit in "$@"; do filter="${filter} | ${edit}"; done
-  jq -cn --arg tag "$tag" --arg sha "$SHA" \
-    '{event: "push", head_branch: $tag, head_sha: $sha, status: "completed", conclusion: "success"}' \
-    | jq -c "$filter"
-}
-# Sets the image runs GitHub lists: each argument is one run.
-image_runs() {
-  printf '%s\n' "$@" | jq -cs '{total_count: length, workflow_runs: .}' > "$WORK/run/image-runs.json"
+IMAGES=(onetimesecret/onetimesecret onetimesecret/onetimesecret-s6 onetimesecret/onetimesecret-lite)
+
+# Sets the tags the registry has: each argument is <repository>:<tag>.
+registry_has() {
+  printf '%s\n' "$@" > "$WORK/run/registry"
 }
 
-# Starts a scenario: empty logs, one successful image run for <tag>, and the
-# GitLab release of <tag> with a two-line description as the only queued
-# response.
+# Starts a scenario: empty logs, the three images of <tag> in the registry,
+# and the GitLab release of <tag> with a two-line description as the only
+# queued response.
 scenario() { # <tag>
   rm -rf "$WORK/run"
   mkdir -p "$WORK/run"
   : > "$WORK/run/gh.log"
   : > "$WORK/run/curl.log"
+  : > "$WORK/run/registry.log"
   : > "$WORK/run/sleeps.log"
   : > "$WORK/run/output"
   jq -n --arg tag "$1" '{tag_name: $tag, description: "## Changes\n\n- One `change`. (#1)"}' > "$WORK/run/release.json"
   echo '{"message":"404 Not Found"}' > "$WORK/run/missing.json"
   echo "200 release.json" > "$WORK/run/queue"
-  image_runs "$(image_run "$1")"
+  registry_has "${IMAGES[@]/%/:$1}"
 }
-# run <tag> [<env assignments>...]: sets OUT, RC, GH (the gh calls), NOTES
-# (the notes file a create or edit was given) and OUTPUT (GITHUB_OUTPUT).
+# run <tag> [<env assignments>...]: sets OUT, RC, GH (the gh calls), ASKED
+# (the registry requests), NOTES (the notes file a create or edit was given)
+# and OUTPUT (GITHUB_OUTPUT).
 run() {
   local tag="$1"
   shift
-  OUT="$(env -u GITLAB_API -u GITLAB_URL PATH="$WORK/stubs:$PATH" RELEASE_TEST_DIR="$WORK/run" \
+  OUT="$(env -u GITLAB_API -u GITLAB_URL -u REGISTRY -u IMAGES PATH="$WORK/stubs:$PATH" RELEASE_TEST_DIR="$WORK/run" \
     GITHUB_OUTPUT="$WORK/run/output" GH_TOKEN=stub GH_REPO=owner/repo GITLAB_PROJECT_ID="$PROJECT" \
     STUB_TAG_SHA="$SHA" RUN_SHA="$SHA" STUB_RELEASE_AUTHOR='' TAG="$tag" "$@" bash "$SCRIPT" 2>&1)"
   RC=$?
   GH="$(cat "$WORK/run/gh.log")"
+  ASKED="$(cat "$WORK/run/registry.log")"
   NOTES="$(cat "$WORK/run/notes.md" 2> /dev/null || true)"
   OUTPUT="$(cat "$WORK/run/output")"
 }
@@ -162,8 +196,8 @@ run v1.2.3
 assert_eq "a tag with a GitLab release exits 0" 0 "$RC"
 assert_contains "it asks GitLab for the tag's release" \
   "https://gitlab.com/api/v4/projects/${PROJECT}/releases/v1.2.3" "$(cat "$WORK/run/curl.log")"
-assert_contains "it asks GitHub for the tag's successful image runs at its commit" \
-  "api --method GET repos/owner/repo/actions/workflows/build-and-publish-oci-images.yml/runs -f event=push -f branch=v1.2.3 -f head_sha=${SHA} -f status=success" "$GH"
+assert_eq "it asks the registry for the tag of each image" \
+  "$(printf 'https://ghcr.io/v2/%s/manifests/v1.2.3\n' "${IMAGES[@]}")" "$(grep /manifests/ <<< "$ASKED")"
 assert_contains "it creates the release for the tag" "release create v1.2.3 --verify-tag --title v1.2.3 --notes-file" "$GH"
 expected="$(
   cat << 'MD'
@@ -190,49 +224,50 @@ assert_contains "it is created as a pre-release" "--prerelease --latest=false" "
 
 protects "no page is created for a tag whose images were not published"
 # The case a run started by hand can meet: the tag is on GitHub and GitLab
-# has its release, but the image workflow never succeeded for it. Such a run
-# has no RUN_SHA.
+# has its release, but the registry has no image for it. Such a run has no
+# RUN_SHA.
 scenario v1.2.3
-jq -cn '{total_count: 0, workflow_runs: []}' > "$WORK/run/image-runs.json"
+registry_has "${IMAGES[@]/%/:v1.2.2}"
 run v1.2.3 RUN_SHA=
 assert_eq "tag and notes without images fails" 1 "$RC"
 assert_not_contains "nothing was created" "release create" "$GH"
 assert_eq "GitLab is not asked" "" "$(cat "$WORK/run/curl.log")"
 assert_contains "the error says the images are missing" "the images are not published" "$OUT"
+assert_contains "the error names the image" "ghcr.io/onetimesecret/onetimesecret:v1.2.3 does not exist" "$OUT"
 assert_eq "nothing is dispatched" "" "$OUTPUT"
 
+for missing in "${IMAGES[@]}"; do
+  scenario v1.2.3
+  grep -vxF "${missing}:v1.2.3" "$WORK/run/registry" > "$WORK/run/registry.new"
+  mv "$WORK/run/registry.new" "$WORK/run/registry"
+  run v1.2.3 RUN_SHA=
+  assert_eq "without ${missing} nothing is created" "1 0" "${RC} $(grep -c 'release create' <<< "$GH")"
+done
+
+protects "the images count whichever run of the image workflow published them"
+# v0.27.0-rc1 and v0.27.0-rc2: the tag's push run failed at the gate, and a
+# run started by hand published the images. GitHub's runs are not asked for
+# (the gh stub fails any such call), only the registry.
 scenario v1.2.3
 run v1.2.3 RUN_SHA=
 assert_eq "a run started by hand creates the page once the images exist" 0 "$RC"
 assert_contains "the page is created" "release create v1.2.3" "$GH"
+assert_not_contains "no run of the image workflow is asked for" "actions/" "$GH"
 
-# GitHub is asked for successful push runs of this tag at this commit. A run
-# that is none of those must not count if the answer has one anyway.
-for edit in '.conclusion = "failure"' '.conclusion = "cancelled"' '.status = "in_progress" | .conclusion = null' \
-  ".head_sha = \"${OTHER_SHA}\"" '.head_branch = "v1.2.4"' '.event = "workflow_dispatch"' '.event = "schedule"'; do
+protects "a registry that cannot be asked creates nothing"
+for failure in STUB_TOKEN_STATUS=503 STUB_TOKEN_STATUS=exit STUB_MANIFEST_STATUS=500 STUB_MANIFEST_STATUS=401 \
+  STUB_MANIFEST_STATUS=exit; do
   scenario v1.2.3
-  image_runs "$(image_run v1.2.3 "$edit")"
-  run v1.2.3 RUN_SHA=
-  assert_eq "an image run with ${edit} creates nothing" "1 0" "${RC} $(grep -c 'release create' <<< "$GH")"
+  run v1.2.3 RUN_SHA= "$failure"
+  assert_eq "with ${failure} nothing is created" "1 0" "${RC} $(grep -c 'release create' <<< "$GH")"
+  assert_not_contains "with ${failure} the images are not called unpublished" "the images are not published" "$OUT"
 done
-
 scenario v1.2.3
-image_runs "$(image_run v1.2.3 '.conclusion = "failure"')" "$(image_run v1.2.3)"
-run v1.2.3 RUN_SHA=
-assert_eq "one successful run among failed ones is enough" 0 "$RC"
-
+run v1.2.3 REGISTRY=http://ghcr.io
+assert_eq "a registry address that is not https is refused" 64 "$RC"
 scenario v1.2.3
-run v1.2.3 RUN_SHA= STUB_RUNS_STATUS=1
-assert_eq "a failed request for the runs creates nothing" "1 0" "${RC} $(grep -c 'release create' <<< "$GH")"
-scenario v1.2.3
-echo '[]' > "$WORK/run/image-runs.json"
-run v1.2.3 RUN_SHA=
-assert_eq "an answer that is not a list of runs creates nothing" "1 0" "${RC} $(grep -c 'release create' <<< "$GH")"
-
-protects "the image run is the one for the commit the tag points to now"
-scenario v1.2.3
-run v1.2.3 RUN_SHA= STUB_TAG_SHA="$OTHER_SHA"
-assert_eq "a tag that moved since its images were built gets no page" "1 0" "${RC} $(grep -c 'release create' <<< "$GH")"
+run v1.2.3 'IMAGES=onetimesecret/onetimesecret ../other'
+assert_eq "a name that is not an image repository is refused" 64 "$RC"
 
 # --- no GitLab release ---------------------------------------------------------------
 
@@ -284,7 +319,7 @@ assert_contains "its notes are replaced" "release edit v1.2.3 --notes-file" "$GH
 assert_not_contains "it is not created again" "release create" "$GH"
 assert_eq "the notes are the GitLab release's" "$expected" "$NOTES"
 assert_eq "the archive is dispatched again" "dispatch_archive=true" "$OUTPUT"
-assert_not_contains "the image runs are not asked for again" "actions/workflows" "$GH"
+assert_eq "the registry is not asked again" "" "$ASKED"
 
 # --- refusals ----------------------------------------------------------------------------
 
@@ -318,12 +353,25 @@ assert_eq "it is the project the image workflow's gate asks" \
 # shellcheck disable=SC2016 # GitHub expressions, matched as the workflow writes them
 assert_contains "the tag is the image run's, or the one typed" \
   '          TAG: ${{ github.event.workflow_run.head_branch || inputs.tag }}' "$workflow"
-image_workflow="$(sed -nE 's/^IMAGE_WORKFLOW="\$\{IMAGE_WORKFLOW:-([^}]+)\}"$/\1/p' "$SCRIPT")"
-assert_eq "the script asks for the runs of the workflow that starts this one" \
-  "$(sed -nE "s/^name: (.+)$/\\1/p" "${REPO_ROOT}/.github/workflows/${image_workflow}")" \
-  "$(sed -nE "s/^    workflows: \['(.+)'\]$/\\1/p" "$WORKFLOW")"
-assert_contains "the job may read workflow runs" "  actions: write " "$workflow"
+assert_contains "the job may dispatch the archive" "  actions: write " "$workflow"
 assert_contains "the archive step reads the script's output" \
   "        if: steps.create.outputs.dispatch_archive == 'true'" "$workflow"
+
+protects "the script asks for the images the page names and the image workflow publishes"
+images="$(sed -nE 's/^IMAGES="\$\{IMAGES:-([^}]+)\}"$/\1/p' "$SCRIPT")"
+assert_eq "the script's images are the suite's" "${IMAGES[*]}" "$images"
+# The GitLab release's description names them, and GitHub's page copies it.
+assert_eq "they are the images the release description names" "${IMAGES[*]}" \
+  "$(grep -oE '`onetimesecret/onetimesecret[a-z0-9-]*`' "$RELEASE_SCRIPT" | tr -d '`' | paste -sd ' ' -)"
+# docker/bake.hcl: each target of the `ci` group pushes <registry>/onetimesecret<suffix>.
+ci_targets="$(sed -nE '/^group "ci" \{$/,/^\}$/s/^ +targets = \[(.*)\]$/\1/p' "$BAKE" | tr -d '" ' | tr ',' ' ')"
+pushed=''
+for target in $ci_targets; do
+  suffix="$(sed -nE "/^target \"${target}\" \{\$/,/^\}\$/s/^ +tags += tags\\(\"(.*)\"\\)\$/\\1/p" "$BAKE")"
+  pushed="${pushed:+${pushed} }onetimesecret/onetimesecret${suffix}"
+done
+assert_eq "they are the images the workflow's bake group pushes" "${IMAGES[*]}" "$pushed"
+assert_contains "the registry asked is where that group pushes by default" \
+  "$(sed -nE 's/^REGISTRY="\$\{REGISTRY:-https:\/\/([^}]+)\}"$/\1/p' "$SCRIPT")/onetimesecret" "$(cat "$BAKE")"
 
 finish
