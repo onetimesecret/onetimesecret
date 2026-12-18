@@ -814,7 +814,7 @@ commits are mirrored there (inferred).
 **Release.** Each release has two pages.
 
 - The GitLab release is created by the `gitlab-release` job, alone in the
-  last stage of the tag pipeline (`bin/ci gitlab-release`, added 2026-12-11).
+  last stage of the tag pipeline (`bin/ci gitlab-release`).
   Its description is `docs/release-notes/<tag>.md`, when the tag has that
   file, followed by the tag's section of `CHANGELOG.rst` converted to
   Markdown. The scriv section for a version exists only after someone runs
