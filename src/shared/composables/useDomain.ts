@@ -107,7 +107,7 @@ export function useDomain(domainId?: string) {
       if (!domainId) return;
       const result = await store.verifyDomain(domainId);
       const notice = domainVerifyNotice(result.details, result.record);
-      notifications.show(t(notice.messageKey), notice.severity, 'top');
+      notifications.show(t(notice.toastKey ?? notice.messageKey), notice.severity, 'top');
       await initialize();
     });
 
