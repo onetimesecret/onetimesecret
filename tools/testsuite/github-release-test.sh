@@ -90,7 +90,10 @@ STUB
 #     (200) with a pull token, or exits when it is `exit`.
 #   <registry>/v2/<repo>/manifests/<tag>   answers STUB_MANIFEST_STATUS when
 #     set; else 401 without that token, 200 when `registry` lists
-#     <repo>:<tag>, and 404 when it does not.
+#     <repo>:<tag>, and 404 when it does not. As on ghcr.io, a tag that is
+#     there answers 404 too unless the request accepts its media type: an
+#     index for an image built for several platforms, one manifest for an
+#     archive.
 #   anything else is the GitLab release, answered from the queue.
 # Registry requests are logged in registry.log, the others in curl.log.
 cat > "$WORK/stubs/curl" << 'STUB'
@@ -125,6 +128,14 @@ case "$url" in
       *) printf 401; exit 0 ;;
     esac
     name="${url#*/v2/}"
+    case "${name%/manifests/*}" in
+      */visual-baselines) media='application/vnd.oci.image.manifest.v1+json' ;;
+      *) media='application/vnd.oci.image.index.v1+json' ;;
+    esac
+    case "$args" in
+      *'Accept: '*"$media"*) ;;
+      *) printf 404; exit 0 ;;
+    esac
     if grep -qxF "${name%/manifests/*}:${name##*/manifests/}" "$RELEASE_TEST_DIR/registry"; then
       printf 200
     else
