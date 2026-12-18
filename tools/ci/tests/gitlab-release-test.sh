@@ -410,6 +410,7 @@ project="$(sed -n 's/^DEFAULT_PROJECT = "\(.*\)"$/\1/p' "$SCRIPT")"
 # shellcheck disable=SC2016 # as above
 assert_contains "the rule keeps the job out of every other project" \
   '    - if: '"'"'$CI_PROJECT_PATH != "'"${project}"'"'"'"$'\n''      when: never' "$rule"
+# shellcheck disable=SC2016 # a sed pattern for those variables
 assert_eq "the project is checked before the tag, and nothing else is" "CI_PROJECT_PATH CI_PIPELINE_SOURCE" \
   "$(sed -nE 's/^    - if: .\$(CI_[A-Z_]+) .*$/\1/p' <<< "$rule" | paste -sd ' ' -)"
 assert_eq "the job clones the tags before this one" "GIT_DEPTH: '0'" "$(sed -n 's/^    \(GIT_DEPTH: .*\)$/\1/p' <<< "$job")"
