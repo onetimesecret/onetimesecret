@@ -205,12 +205,12 @@ Removed
 Fixed
 -----
 
-- Verifying a custom domain now shows a notice that matches its status
-  badge. A domain whose TXT record matches but that does not point at the
-  install yet, or that waits for its first certificate, gets a blue
-  information notice saying what is left, instead of a green success message
-  beside a "DNS incorrect" badge. Green is kept for a live domain, including
-  one behind another proxy. (!5161)
+- Verifying a custom domain whose TXT record matches, but which does not point
+  to us yet, now says that ownership is verified and asks the customer to check
+  the address record from step 2. It used to show a green "Domain ownership
+  verified." next to a "DNS incorrect" badge. A domain that points to us and is
+  waiting for its first SSL certificate gets its own message. Green is used only
+  once the domain is live; the earlier steps are shown in blue. (!5161)
 - Custom domain verification reports SSL as active only when the status check
   confirms it. The page clears old DNS warnings after TXT ownership is confirmed
   and retries adding newly verified domains to the link picker after a temporary
@@ -508,6 +508,9 @@ AI Assistance
   domain doctor check, signup hashing change and Stripe test fixtures. The
   contributing commits record the details.
 - Codex implemented and reviewed the custom domain verification fixes in !5162.
+- Claude implemented the routing-pending and certificate-pending verify
+  notices, combined them with the TXT confirmation handling from !5162, and
+  wrote the tests.
 - Claude implemented the colonel domain validation-strategy read-out, the
   strategy endpoint and the console section, with their tests.
 - Claude drafted the verification email copy change and its test updates,
