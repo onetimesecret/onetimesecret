@@ -36,8 +36,19 @@ Environment:
   CI_PROJECT_ID     default onetimesecret/onetimesecret
   CI_PROJECT_URL    default https://gitlab.com/onetimesecret/onetimesecret
 
-Exit status: 0 the release exists now, or the description was printed;
-1 it could not be created; 64 usage.
+Exit status:
+  0   the release exists now, or the description was printed
+  1   the tag cannot be released: it is not a release tag, it is not in
+      this clone, or it has no suffix and no changelog section
+  64  usage
+  75  the tag can be released, and GitLab refused a request or did not
+      answer. Nothing was created.
+
+1 is about the tag and 75 is about GitLab. The job fails the tag's pipeline
+on 1 and only warns on 75 (.gitlab/ci/release.yml), so a tag that is in
+order gets its images while its release page is missing. When GitLab cannot
+say whether a release exists, the tag is still read, and a tag that cannot
+be released exits 1.
 
 Python's standard library only: the job installs nothing.
 """
@@ -45,6 +56,7 @@ Python's standard library only: the job installs nothing.
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import re
@@ -70,10 +82,15 @@ CHANGELOG = "CHANGELOG.rst"
 DEFAULT_API = "https://gitlab.com/api/v4"
 DEFAULT_PROJECT = "onetimesecret/onetimesecret"
 DEFAULT_PROJECT_URL = "https://gitlab.com/onetimesecret/onetimesecret"
+EXIT_GITLAB = 75
 
 
 class ReleaseError(Exception):
     """A reason the release cannot be described or created."""
+
+
+class GitLabError(ReleaseError):
+    """GitLab refused a request or did not answer."""
 
 
 # --- reStructuredText to Markdown --------------------------------------------
@@ -330,7 +347,7 @@ def describe(tag: str, project_url: str) -> str:
 
 
 def request(method: str, url: str, token_header: tuple[str, str] | None, body: dict | None = None):
-    """(status, parsed JSON or text). Raises ReleaseError when nothing answers."""
+    """(status, parsed JSON or text). Raises GitLabError when nothing answers."""
     headers = {"Accept": "application/json"}
     if token_header:
         headers[token_header[0]] = token_header[1]
@@ -344,8 +361,10 @@ def request(method: str, url: str, token_header: tuple[str, str] | None, body: d
             status, raw = response.status, response.read()
     except urllib.error.HTTPError as error:
         status, raw = error.code, error.read()
-    except (urllib.error.URLError, TimeoutError) as error:
-        raise ReleaseError(f"{method} {url}: {error}") from error
+    except (OSError, http.client.HTTPException) as error:
+        # No answer, or one cut short: a refused connection, a timeout, a
+        # connection closed part-way.
+        raise GitLabError(f"{method} {url}: {error!r}") from error
     text = raw.decode("utf-8", "replace")
     try:
         return status, json.loads(text)
@@ -392,7 +411,7 @@ def main(argv: list[str]) -> int:
             print(f"A GitLab release for {tag} already exists; leaving it as is: {page}")
             return 0
         if status != 404:
-            raise ReleaseError(f"looking for the release of {tag}: HTTP {status}: {found}")
+            raise GitLabError(f"looking for the release of {tag}: HTTP {status}: {found}")
 
         release = {"name": tag, "tag_name": tag, "description": describe(tag, project_url)}
         if not in_job:
@@ -404,9 +423,24 @@ def main(argv: list[str]) -> int:
             print(f"A GitLab release for {tag} was created meanwhile; leaving it as is: {page}")
             return 0
         if status != 201:
-            raise ReleaseError(f"creating the release of {tag}: HTTP {status}: {created}")
+            raise GitLabError(f"creating the release of {tag}: HTTP {status}: {created}")
         print(f"Created the GitLab release for {tag}: {page}")
         return 0
+    except GitLabError as error:
+        print(f"bin/ci gitlab-release: {error}", file=sys.stderr)
+        # GitLab may have failed before the tag was read. The tag is read
+        # here, so one that cannot be released fails as such.
+        try:
+            describe(tag, project_url)
+        except ReleaseError as unreleasable:
+            print(f"bin/ci gitlab-release: {unreleasable}", file=sys.stderr)
+            return 1
+        print(
+            f"bin/ci gitlab-release: {tag} can be released; only the request to GitLab failed "
+            f"(exit {EXIT_GITLAB}). See \"When the release job fails\" in {NOTES_DIR}/README.md.",
+            file=sys.stderr,
+        )
+        return EXIT_GITLAB
     except ReleaseError as error:
         print(f"bin/ci gitlab-release: {error}", file=sys.stderr)
         return 1

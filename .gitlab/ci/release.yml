@@ -73,8 +73,13 @@ api-docs-diff:
 #     pipeline then fails too, and GitHub publishes no image for the tag: its
 #     gate (.github/scripts/gitlab-pipeline-gate.sh) waits for this pipeline.
 #     A tag with a suffix (v1.2.3-rc0) is a pre-release and may have none.
+#   - A tag that can be released, and a request GitLab refuses or does not
+#     answer: the command exits 75 and the job fails with a warning. The
+#     pipeline passes, so GitHub publishes the images, and the tag has no
+#     GitLab release until a person creates it (docs/release-notes/README.md).
 #   - GitHub's release page is created after the images are published, so
-#     after this job. It copies this release's description
+#     after this job. It copies this release's description, or links to the
+#     tag's changelog when this job created no release
 #     (.github/scripts/github-release.sh).
 #   - A release that exists is left as it is. Re-running the job after a
 #     person wrote the release, or after a first run created it, changes
@@ -93,6 +98,10 @@ gitlab-release:
     max: 1
     when: script_failure
   interruptible: false
+  # What the tag lacks fails the pipeline (exit 1). What GitLab's API does
+  # not do is a warning (exit 75, tools/ci/gitlab-release.py).
+  allow_failure:
+    exit_codes: 75
   # With no `needs`, a job downloads the artifacts of every job before it.
   # This one reads the clone only.
   dependencies: []
