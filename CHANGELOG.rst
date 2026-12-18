@@ -24,7 +24,7 @@ linked release histories provide the underlying contribution records.
 
 .. _changelog-0.27.0:
 
-0.27.0 — 2026-12-11
+0.27.0 — 2026-12-18
 ===================
 
 Added
@@ -85,13 +85,20 @@ Added
   (a dry run; ``--confirm`` to write). ``bin/ots customers doctor`` reports
   rows it has not reached. An earlier release refuses to start in full mode
   against a database with 015 applied, so migrate the auth schema down with
-  this release's files before rolling back past it. (#4744)
+  this release's files before rolling back past it, including when startup
+  fails after migration 015 runs. (#4744)
 - ``bin/ots customers list --suspended`` lists suspended accounts with their
   suspension time, oldest first.
+- The colonel domain page shows validation steps and the effective strategy.
+  Colonels can preview, set or clear a domain's own strategy there. (!5164)
 
 Changed
 -------
 
+- **Check** ``etc/billing.yaml`` **before upgrading when billing is on.**
+  Install the plan catalog on every web host, or sync every plan in use with
+  ``bin/ots billing catalog pull``. Missing plans can block organization
+  requests. See ``apps/web/billing/docs/plan-definitions.md``.
 - SMTP delivery now honors its configured authentication mechanism. Check
   ``SMTP_AUTH`` before upgrading: ``login`` selects AUTH LOGIN, while
   ``plain`` selects AUTH PLAIN. The default is ``plain``; see
@@ -122,10 +129,10 @@ Changed
   and a required setting missing from the loaded config raises an error that
   names it. ``GET /api/colonel/config`` no longer returns the empty
   ``logging`` section. (#3991)
-- ``CONTACT_URL`` defaults to empty, so the Contact link is hidden until you
-  set it. A leftover ``CONTACT_URL=/feedback`` is treated as unset and logs a
-  ``CONFIG DEPRECATION`` line. The "contact support" link in security emails
-  goes to ``CONTACT_URL``, or to ``BRAND_SUPPORT_EMAIL``.
+- **Set** ``CONTACT_URL`` **before upgrading if users need a Contact link.**
+  It now defaults to empty, and the old ``/feedback`` value is treated as
+  unset. The signed-in footer also needs ``WORKSPACE_LINKS=true``. Security
+  emails use ``CONTACT_URL`` or ``BRAND_SUPPORT_EMAIL`` for support.
 - The README Docker command and the simple Compose stack publish port 3000 on
   loopback only. Use the full stack or a TLS proxy for remote access.
 - ``etc/examples/Caddyfile-example`` blocks ``/api/internal/acme`` from public
@@ -156,6 +163,9 @@ Changed
 - ``bin/ots billing catalog validate`` warns when a local plan omits the
   ``custom_domains`` entitlement, including legacy plans. With ``--strict``
   the warning fails validation. The check grants no entitlements.
+- The English account verification email now reads as a one-time confirmation
+  and tells recipients who did not sign up to ignore it. Other locales retain
+  their existing translation. (!5165)
 
 Deprecated
 ----------
@@ -179,6 +189,13 @@ Removed
 Fixed
 -----
 
+- Custom domain verification distinguishes confirmed ownership from pending
+  routing or certificate setup, and shows the domain as live only after SSL is
+  confirmed. (!5161, !5162)
+- Confirming TXT ownership clears old DNS warnings. A temporary permissions
+  lookup failure no longer prevents a verified domain from reaching the link
+  picker. (!5162)
+- Escape closes the secret creation action menu. (!5112)
 - Secret creation no longer leaves a partial secret and receipt after a
   failed write, and reveal and burn update the receipt atomically. Malformed
   input returns a client error. (#4866, #4867, #4869, #4871, #4873)
@@ -263,15 +280,24 @@ Fixed
   including MX and SPF at the same hostname. (#4052)
 - Domain doctor reports a legacy ASCII index or its backup and points to the
   rename migration. (#4894)
+- An address receives at most one account verification email per hour across
+  sign-up and resend paths. Set ``AUTH_VERIFICATION_EMAIL_WINDOW`` to change
+  the window (default 3600 seconds). (!5166)
+- Unverified new accounts expire from Redis/Valkey after seven days by
+  default (``AUTH_UNVERIFIED_ACCOUNT_TTL``; 0 disables expiry). In full auth
+  mode the SQL row remains and blocks sign-up or resend until removed.
+  (!5166, #4970)
 
 Security
 --------
 
-- **Check** ``STRIPE_WEBHOOK_SIGNING_SECRET`` **before upgrading.** Billing
-  webhooks refuse a blank or placeholder signing secret, which let a forged
-  event through, and a deployment with a real ``STRIPE_API_KEY`` and no
-  signing secret refuses to boot. Set it to the endpoint's ``whsec_``
-  value.
+- **Check the webhook signing secret before upgrading when Stripe is
+  configured.** Billing webhooks now reject blank or placeholder signing
+  secrets. Verify that ``webhook_signing_secret`` in the effective
+  ``billing.yaml`` resolves to the endpoint's ``whsec_`` value. An environment
+  variable alone is insufficient unless the YAML references it; see
+  ``etc/examples/billing.example.yaml``. A missing secret prevents startup,
+  but the auth migrations may already have run (see Added).
 - **Check your proxies before upgrading.** otto 2.13 reads the client IP
   from ``X-Forwarded-For`` from the right, so a client can no longer steer
   rate limits, bans and the admin gate with a forged header. Every proxy in
@@ -332,10 +358,11 @@ Security
   used to clear the scope and so made the member org-wide. An organization's
   last owner is reported for manual repair instead. If automation runs
   ``--repair``, run the doctor once without it and read the report.
-- System roles require mailbox proof, and SSO-created, invited and unverified
-  accounts don't count until verified. Federated subscriptions wait for
-  verification. See ``docs/authentication/per-install-sso.md``. (#4735,
-  #4754, #4914)
+- **Check colonel, admin and staff accounts after upgrading.** System roles
+  now require mailbox proof. Use ``bin/ots customers doctor --all`` to find
+  accounts lacking proof; confirm each address with its owner, then run
+  ``bin/ots customers verify EMAIL``. See
+  ``docs/authentication/per-install-sso.md``. (#4735, #4754, #4914)
 - The OpenID Connect provider asserts ``email_verified: true`` only for
   accounts with mailbox proof, and no longer takes claim values from the
   ``claims`` request parameter. ``bin/ots customers verify`` gives an
@@ -445,6 +472,8 @@ AI Assistance
   and helped with the organization ownership checks, sender DNS hints,
   domain doctor check, signup hashing change and Stripe test fixtures. The
   contributing commits record the details.
+- Codex helped with custom domain verification in !5162. Claude helped with
+  the domain notices, colonel validation controls and verification emails.
 
 `Contribution records <https://gitlab.com/onetimesecret/onetimesecret/-/compare/v0.26.21...v0.27.0>`__.
 

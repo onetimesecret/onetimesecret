@@ -211,7 +211,8 @@ RSpec.describe AccountAPI::Logic::Account::CreateAccount do
         'signup_domain_id=': nil,
         'provisioning_origin=': nil,
         save: true,
-        update_passphrase: true
+        update_passphrase: true,
+        expire_unless_verified!: true
       )
     end
 
@@ -237,6 +238,7 @@ RSpec.describe AccountAPI::Logic::Account::CreateAccount do
 
       before do
         allow(logic).to receive(:send_verification_email).and_return(true)
+        allow(customer).to receive(:expire_unless_verified!)
         expect(Argon2::Password).to receive(:create).with(password, customer.argon2_hash_cost)
           .once.and_return(new_hash)
       end
@@ -329,6 +331,14 @@ RSpec.describe AccountAPI::Logic::Account::CreateAccount do
       it 'does not attempt to capture signup_domain_id' do
         expect(Onetime::CustomDomain).not_to receive(:load_by_display_domain)
         expect(new_customer).not_to receive(:signup_domain_id=)
+
+        logic.raise_concerns
+        logic.process
+      end
+
+      it 'gives the new, unverified account its expiry after saving it' do
+        expect(new_customer).to receive(:save).ordered
+        expect(new_customer).to receive(:expire_unless_verified!).ordered
 
         logic.raise_concerns
         logic.process

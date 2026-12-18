@@ -70,6 +70,8 @@ require_relative 'colonel/create_custom_domain'
 require_relative 'colonel/get_custom_domain'
 require_relative 'colonel/remove_custom_domain'
 require_relative 'colonel/override_domain_verification'
+# Per-domain validation strategy (ADR-015): set/clear, dry-run first
+require_relative 'colonel/set_domain_validation_strategy'
 
 # Organizations
 require_relative 'colonel/list_organizations'

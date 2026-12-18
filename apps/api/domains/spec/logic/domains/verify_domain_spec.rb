@@ -21,6 +21,7 @@ RSpec.describe DomainsAPI::Logic::Domains::VerifyDomain do
       Onetime::CustomDomain,
       identifier: 'domain123',
       display_domain: 'example.com',
+      ownership_verified: false,
       certificate_obtained_since_probe?: false,
       safe_dump: { 'display_domain' => 'example.com', 'verified' => false },
     )

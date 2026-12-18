@@ -71,7 +71,7 @@ module DomainsAPI::Logic
 
       def success_data
         cluster = Onetime::DomainValidation::Features.safe_dump_for(custom_domain)
-        details = { cluster: cluster }
+        details = { cluster: cluster, txt_ownership_confirmed_at: txt_ownership_confirmed_at }
         if cluster[:validation_strategy] == 'caddy_on_demand'
           details[:certificate_obtained_since_probe] = custom_domain.certificate_obtained_since_probe?
         end
@@ -81,6 +81,15 @@ module DomainsAPI::Logic
           record: custom_domain.safe_dump,
           details: details,
         }
+      end
+
+      private
+
+      def txt_ownership_confirmed_at
+        return unless custom_domain.ownership_verified == true && custom_domain.verified_by_override != true
+        return unless custom_domain.txt_pass_recorded?
+
+        custom_domain.verified_confirmed_at.to_i
       end
     end
   end

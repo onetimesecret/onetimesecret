@@ -524,6 +524,16 @@
     - if: '$CI_PIPELINE_SOURCE != "merge_request_event"'
     - changes: !reference [.changes, ci]
     - changes: !reference [.changes, gems]
+  # The push of a release tag: v<major>.<minor>.<patch>, with or without a
+  # suffix. For the job that creates the tag's GitLab release. Only in this
+  # project: the release names this project's images, and GitHub's page
+  # copies this project's release. The same tag pushed to a fork or a mirror
+  # creates no release there.
+  release-tag:
+    - !reference [.rules, not-weekly]
+    - if: '$CI_PROJECT_PATH != "onetimesecret/onetimesecret"'
+      when: never
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$/'
   # Every Ruby change, and a change to the pipeline: RuboCop and the lanes
   # that ran on every Ruby change on GitHub.
   ruby-lanes:

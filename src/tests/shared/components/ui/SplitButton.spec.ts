@@ -553,6 +553,119 @@ describe('SplitButton Keyboard Shortcut Logic (Unit Tests)', () => {
   });
 });
 
+describe('SplitButton Escape dismissal', () => {
+  let host: HTMLElement;
+  let outside: HTMLButtonElement;
+  let wrapper: VueWrapper;
+  const parentKeydown = vi.fn();
+  const submit = vi.fn((event: Event) => event.preventDefault());
+
+  beforeEach(() => {
+    parentKeydown.mockClear();
+    submit.mockClear();
+    host = document.createElement('div');
+    outside = document.createElement('button');
+    const form = document.createElement('form');
+    form.addEventListener('submit', submit);
+    host.append(form, outside);
+    host.addEventListener('keydown', parentKeydown);
+    document.body.append(host);
+    wrapper = mount(SplitButton, { attachTo: form, props: { withGenerate: true } });
+  });
+
+  afterEach(() => {
+    wrapper.unmount();
+    host.remove();
+  });
+
+  const toggle = () => wrapper.get<HTMLButtonElement>('[data-testid="split-button-dropdown-toggle"]');
+  const primary = () => wrapper.get<HTMLButtonElement>('[data-testid="split-button-submit"]');
+  const option = () => wrapper.get<HTMLButtonElement>('[data-testid="split-button-option-generate-password"]');
+  const menuIsOpen = () => wrapper.find('#split-button-dropdown').exists();
+
+  async function escape(target: HTMLElement, init: KeyboardEventInit = {}, keyCode?: number) {
+    target.focus();
+    expect(document.activeElement).toBe(target);
+    const event = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    });
+    if (keyCode !== undefined) Object.defineProperty(event, 'keyCode', { value: keyCode });
+    target.dispatchEvent(event);
+    await nextTick();
+    return event;
+  }
+
+  it.each(['toggle', 'option', 'primary'] as const)('dismisses an open menu from the %s', async (origin) => {
+    const trigger = toggle();
+    await trigger.trigger('click');
+    const targets = { toggle: trigger.element, option: option().element, primary: primary().element };
+    const target = targets[origin];
+    const event = await escape(target);
+
+    expect({
+      open: menuIsOpen(),
+      expanded: trigger.attributes('aria-expanded'),
+      controls: trigger.attributes('aria-controls'),
+      prevented: event.defaultPrevented,
+      parentCalls: parentKeydown.mock.calls.length,
+    }).toEqual({ open: false, expanded: 'false', controls: undefined, prevented: true, parentCalls: 0 });
+    expect(document.activeElement).toBe(origin === 'option' ? trigger.element : target);
+    expect(wrapper.emitted('update:action')).toEqual([['create-link']]);
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('lets Escape reach the parent while the menu is closed or focus is outside', async () => {
+    const trigger = toggle();
+    const closedEvent = await escape(trigger.element);
+    expect(menuIsOpen()).toBe(false);
+    expect(closedEvent.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(trigger.element);
+    expect(parentKeydown).toHaveBeenCalledExactlyOnceWith(closedEvent);
+
+    await trigger.trigger('click');
+    const outsideEvent = await escape(outside);
+    expect(menuIsOpen()).toBe(true);
+    expect(outsideEvent.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(outside);
+    expect(parentKeydown).toHaveBeenLastCalledWith(outsideEvent);
+
+    outside.click();
+    await nextTick();
+    expect(menuIsOpen()).toBe(false);
+    expect(document.activeElement).toBe(outside);
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { init: { isComposing: true }, keyCode: undefined },
+    { init: { isComposing: false }, keyCode: 229 },
+  ])('ignores Escape belonging to input composition (%j)', async ({ init, keyCode }) => {
+    await toggle().trigger('click');
+    const target = option().element;
+    const event = await escape(target, init, keyCode);
+
+    expect(menuIsOpen()).toBe(true);
+    expect(document.activeElement).toBe(target);
+    expect(event.defaultPrevented).toBe(false);
+    expect(parentKeydown).toHaveBeenCalledExactlyOnceWith(event);
+  });
+
+  it('leaves an already-consumed Escape to the original handler', async () => {
+    await toggle().trigger('click');
+    const target = option().element;
+    target.addEventListener('keydown', (event) => event.preventDefault(), { once: true });
+    const event = await escape(target);
+
+    expect(menuIsOpen()).toBe(true);
+    expect(document.activeElement).toBe(target);
+    expect(event.defaultPrevented).toBe(true);
+    expect(parentKeydown).toHaveBeenCalledExactlyOnceWith(event);
+  });
+});
+
 describe('SplitButton Platform Detection', () => {
   const originalPlatform = navigator.platform;
 

@@ -148,8 +148,8 @@ delete a secret, change or purge an account, change a role, transfer or delete a
 domain or a domain config, transfer or delete an organization, change or remove
 a membership, revoke a session or all of an account's sessions, purge a DLQ.
 Tier 2 is reversible but removes a defence, denies service or grants privilege —
-unverify, suspend, domain repair/override, domain-config upsert, entitlement
-overrides, membership add, DLQ replay, rate-limit reset.
+unverify, suspend, domain repair/override/strategy change, domain-config upsert,
+entitlement overrides, membership add, DLQ replay, rate-limit reset.
 
 Which verb is in which tier is **committed data**, not prose:
 `apps/api/colonel/destructive_actions.rb`, with a spec that fails if a new
@@ -208,6 +208,7 @@ verbs echo the queue name because a queue has no second identifier.
 | `DELETE /sessions/:session_handle` | the session owner's **email** (its external id, or the handle for an anonymous session) | yes |
 | `POST /domains/:extid/repair` | the **domain name** | yes |
 | `POST /domains/:extid/override` | the **domain name** | yes |
+| `POST /domains/:extid/strategy` (apply only; a dry run needs none) | the **domain name** | yes |
 | `POST /domains/:extid/transfer` | the **domain name** | yes |
 | `DELETE /domains/:extid` | the **domain name** | yes |
 | `PUT\|DELETE /domains/:extid/configs/:kind` | `"<domain name>:<kind>"` | yes |

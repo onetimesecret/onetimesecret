@@ -113,7 +113,7 @@ export function useDomainsManager() {
       // A check that could not be completed, or found no record, does not
       // read as a success. See domainVerifyNotice.
       const notice = domainVerifyNotice(result?.details, result?.record);
-      notifications.show(t(notice.messageKey), notice.severity, 'top');
+      notifications.show(t(notice.toastKey ?? notice.messageKey), notice.severity, 'top');
       // A completed check may have changed whether the domain is served
       // (either direction). The picker reads `served` from a snapshot that
       // only startup and organization switch refresh, so re-read it now and

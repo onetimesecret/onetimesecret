@@ -50,7 +50,7 @@ RSpec.describe 'Email template i18n integration' do
           'email.welcome.subject',
           product_name: 'My Secret App'
         )
-        expect(result).to eq('Welcome to My Secret App - Please verify your email')
+        expect(result).to eq('Confirm your email address for My Secret App')
       end
 
       it 'uses default locale (en) when not specified' do
@@ -336,15 +336,14 @@ RSpec.describe 'Email template i18n integration' do
     describe '#subject' do
       it 'returns translated subject with interpolated product name' do
         template = described_class.new(template_data)
-        expect(template.subject).to eq('Welcome to My Secret App - Please verify your email')
+        expect(template.subject).to eq('Confirm your email address for My Secret App')
       end
 
       it 'uses default product name when not provided' do
         data = template_data.except(:product_name)
         template = described_class.new(data)
         # Falls back to brand.product_name or the neutral 'Secure Links' (#3612)
-        expect(template.subject).to include('Welcome to')
-        expect(template.subject).to include('Please verify your email')
+        expect(template.subject).to start_with('Confirm your email address for ')
       end
     end
 

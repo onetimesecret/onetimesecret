@@ -1,8 +1,8 @@
 // src/tests/apps/workspace/components/domains/VerifyDomainDetails.spec.ts
 
 import VerifyDomainDetails from '@/apps/workspace/components/domains/VerifyDomainDetails.vue';
-import { setDomainValidationStrategy } from '@tests/support/domainValidationStrategy';
 import { createTestI18n } from '@tests/setup';
+import { setDomainValidationStrategy } from '@tests/support/domainValidationStrategy';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ref } from 'vue';
@@ -142,7 +142,9 @@ describe('VerifyDomainDetails', () => {
     it('says the TXT record must stay in place', () => {
       const wrapper = mountComponent({ cluster: clusters[strategy] });
 
-      expect(wrapper.find('[data-testid="txt-record-keep"]').text()).toBe('web.domains.dns.keep_txt_record');
+      expect(wrapper.find('[data-testid="txt-record-keep"]').text()).toBe(
+        'web.domains.dns.keep_txt_record'
+      );
     });
 
     it('renders the verify button', () => {
@@ -265,19 +267,84 @@ describe('VerifyDomainDetails', () => {
   describe('verify outcome alert', () => {
     const outcomeAlert = '[data-testid="verify-outcome-alert"]';
 
-    const verifyWith = async (details: Record<string, unknown> | undefined) => {
-      mockVerifyDomain.mockResolvedValueOnce({ record: { extid: 'dm-test-extid' }, details });
+    const live = {
+      verified: true,
+      resolving: true,
+      vhost: { status: 'ACTIVE_SSL', has_ssl: true },
+    };
+    const dnsIncorrect = { verified: true, resolving: false, vhost: { status: 'DNS_INCORRECT' } };
+    const verifyWith = async (
+      details: Record<string, unknown> | undefined,
+      record: Record<string, unknown> = {}
+    ) => {
+      mockVerifyDomain.mockResolvedValueOnce({
+        record: { extid: 'dm-test-extid', ...record },
+        details,
+      });
       const wrapper = mountComponent();
       await wrapper.find('[data-testid="verify-domain-details-button"]').trigger('click');
       await flushPromises();
       return wrapper;
     };
 
-    it('validated: the success text, and no outcome alert', async () => {
-      const wrapper = await verifyWith({ dns_outcome: 'validated', dns_indeterminate: false });
+    it('validated on a live domain: the success text, and no outcome alert', async () => {
+      const wrapper = await verifyWith(
+        { dns_outcome: 'validated', dns_indeterminate: false },
+        live
+      );
 
-      expect(wrapper.text()).toContain('web.domains.verify_outcome.ownership_verified');
+      expect(wrapper.text()).toContain('web.domains.verify_outcome.active');
       expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+    });
+
+    // Ownership passed, the domain does not point at us yet: an info alert that
+    // says so, not a green success beside the "DNS incorrect" badge.
+    it('validated while routing is pending: an info alert, no success text', async () => {
+      const wrapper = await verifyWith(
+        { dns_outcome: 'validated', dns_indeterminate: false },
+        dnsIncorrect
+      );
+      const alert = wrapper.find(outcomeAlert);
+
+      expect(alert.text()).toBe('web.domains.verify_outcome.routing_pending');
+      expect(alert.attributes('data-severity')).toBe('info');
+      expect(alert.classes()).toContain('bg-sky-50');
+      expect(wrapper.text()).not.toContain('web.domains.verify_outcome.active');
+    });
+
+    it('validated, resolving, certificate pending: says the certificate is on its way, as info', async () => {
+      const wrapper = await verifyWith(
+        { dns_outcome: 'validated', dns_indeterminate: false },
+        { verified: true, resolving: true, vhost: { status: 'PENDING_SSL', has_ssl: false } }
+      );
+      const alert = wrapper.find(outcomeAlert);
+
+      expect(alert.text()).toBe('web.domains.verify_outcome.certificate_pending');
+      expect(alert.attributes('data-severity')).toBe('info');
+    });
+
+    // Behind another proxy the domain does not resolve to us directly; the
+    // badge reads Active, so the notice must not ask for a DNS change.
+    it('validated on a live domain behind another proxy: the success text', async () => {
+      const wrapper = await verifyWith(
+        { dns_outcome: 'validated', dns_indeterminate: false },
+        { verified: true, resolving: false, vhost: { status: 'ACTIVE_SSL_PROXIED', has_ssl: true } }
+      );
+
+      expect(wrapper.text()).toContain('web.domains.verify_outcome.active');
+      expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+    });
+
+    // A status fetch that failed is "could not tell": no DNS instruction.
+    it('validated while the last status fetch failed: ownership verified only', async () => {
+      const wrapper = await verifyWith(
+        { dns_outcome: 'validated', dns_indeterminate: false },
+        { ...dnsIncorrect, vhost_fetch_failed_at: Math.floor(Date.now() / 1000) - 60 }
+      );
+
+      expect(wrapper.find(outcomeAlert).text()).toBe(
+        'web.domains.verify_outcome.ownership_verified'
+      );
     });
 
     it.each(['indeterminate', 'confirmation_expired'])(
@@ -289,9 +356,7 @@ describe('VerifyDomainDetails', () => {
         expect(alert.text()).toBe('web.domains.verify_outcome.indeterminate');
         expect(alert.attributes('data-severity')).toBe('warning');
         expect(alert.attributes('role')).toBe('status');
-        expect(wrapper.text()).not.toContain(
-          'web.domains.verify_outcome.ownership_verified'
-        );
+        expect(wrapper.text()).not.toContain('web.domains.verify_outcome.ownership_verified');
         expect(wrapper.text()).not.toContain('web.domains.verify_outcome.record_not_found');
       }
     );
@@ -302,9 +367,7 @@ describe('VerifyDomainDetails', () => {
 
       expect(alert.text()).toBe('web.domains.verify_outcome.record_not_found');
       expect(alert.attributes('data-severity')).toBe('info');
-      expect(wrapper.text()).not.toContain(
-        'web.domains.verify_outcome.ownership_verified'
-      );
+      expect(wrapper.text()).not.toContain('web.domains.verify_outcome.ownership_verified');
       expect(wrapper.text()).not.toContain('web.domains.verify_outcome.indeterminate');
     });
 
@@ -324,7 +387,7 @@ describe('VerifyDomainDetails', () => {
         // The button re-enables 3 seconds after a check.
         await vi.advanceTimersByTimeAsync(3000);
         mockVerifyDomain.mockResolvedValueOnce({
-          record: { extid: 'dm-test-extid' },
+          record: { extid: 'dm-test-extid', ...live },
           details: { dns_outcome: 'validated', dns_indeterminate: false },
         });
         await wrapper.find('[data-testid="verify-domain-details-button"]').trigger('click');
@@ -332,7 +395,7 @@ describe('VerifyDomainDetails', () => {
 
         expect(mockVerifyDomain).toHaveBeenCalledTimes(2);
         expect(wrapper.find(outcomeAlert).exists()).toBe(false);
-        expect(wrapper.text()).toContain('web.domains.verify_outcome.ownership_verified');
+        expect(wrapper.text()).toContain('web.domains.verify_outcome.active');
       } finally {
         vi.useRealTimers();
       }
@@ -367,6 +430,135 @@ describe('VerifyDomainDetails', () => {
           verified: true,
           resolving: true,
           vhost: { last_monitored_unix: laterCheck, has_ssl: true, status: 'ACTIVE_SSL' },
+        }),
+      } as never);
+
+      expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+    });
+
+    it('clears the alert when ownership passes and the status probe keeps the old timestamp', async () => {
+      const wrapper = await failedCheck();
+
+      await wrapper.setProps({
+        domain: createDomain({
+          verified: true,
+          updated: laterCheck,
+          vhost: { last_monitored_unix: manualCheck },
+          vhost_fetch_failed_at: laterCheck.getTime() / 1000,
+        }),
+        txtOwnershipConfirmedAt: laterCheck.getTime() / 1000,
+      } as never);
+
+      expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+    });
+
+    it('keeps a failed TXT warning after an operator override and a subsequent probe failure', async () => {
+      const wrapper = await failedCheck();
+      const overridden = createDomain({
+        verified: true,
+        updated: laterCheck,
+        vhost: { last_monitored_unix: manualCheck },
+      });
+
+      await wrapper.setProps({ domain: overridden, txtOwnershipConfirmedAt: null } as never);
+      expect(wrapper.get(outcomeAlert).text()).toBe('web.domains.verify_outcome.record_not_found');
+
+      await wrapper.setProps({
+        domain: { ...overridden, vhost_fetch_failed_at: laterCheck.getTime() / 1000 + 10 },
+      } as never);
+      expect(wrapper.get(outcomeAlert).text()).toBe('web.domains.verify_outcome.record_not_found');
+    });
+
+    const routingPendingCheck = async () => {
+      mockVerifyDomain.mockResolvedValueOnce({
+        record: createDomain({
+          verified: true,
+          resolving: false,
+          vhost: { last_monitored_unix: manualCheck, status: 'DNS_INCORRECT' },
+        }),
+        details: { dns_outcome: 'validated', dns_indeterminate: false },
+      });
+      const wrapper = mountComponent();
+      await wrapper.find('[data-testid="verify-domain-details-button"]').trigger('click');
+      await flushPromises();
+      expect(wrapper.find(outcomeAlert).text()).toBe('web.domains.verify_outcome.routing_pending');
+      return wrapper;
+    };
+
+    it('clears "routing pending" once a later check shows the domain resolving', async () => {
+      const wrapper = await routingPendingCheck();
+
+      await wrapper.setProps({
+        domain: createDomain({
+          verified: true,
+          resolving: true,
+          vhost: { last_monitored_unix: laterCheck, status: 'PENDING_SSL' },
+        }),
+      } as never);
+
+      expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+    });
+
+    it('keeps "routing pending" when a later TXT confirmation arrives but routing is still wrong', async () => {
+      const wrapper = await routingPendingCheck();
+
+      await wrapper.setProps({
+        domain: createDomain({
+          verified: true,
+          resolving: false,
+          updated: laterCheck,
+          vhost: { last_monitored_unix: manualCheck, status: 'DNS_INCORRECT' },
+        }),
+        txtOwnershipConfirmedAt: laterCheck.getTime() / 1000,
+      } as never);
+
+      expect(wrapper.find(outcomeAlert).text()).toBe('web.domains.verify_outcome.routing_pending');
+    });
+
+    it('keeps "routing pending" while later checks find the domain not resolving', async () => {
+      const wrapper = await routingPendingCheck();
+
+      await wrapper.setProps({
+        domain: createDomain({
+          verified: true,
+          resolving: false,
+          vhost: { last_monitored_unix: laterCheck, status: 'DNS_INCORRECT' },
+        }),
+      } as never);
+
+      expect(wrapper.find(outcomeAlert).text()).toBe('web.domains.verify_outcome.routing_pending');
+    });
+
+    it('clears "ownership verified" once a later check shows the domain live', async () => {
+      mockVerifyDomain.mockResolvedValueOnce({
+        record: createDomain({ verified: true, vhost: null }),
+        details: { dns_outcome: 'validated', dns_indeterminate: false },
+      });
+      const wrapper = mountComponent();
+      await wrapper.find('[data-testid="verify-domain-details-button"]').trigger('click');
+      await flushPromises();
+      expect(wrapper.find(outcomeAlert).text()).toBe(
+        'web.domains.verify_outcome.ownership_verified'
+      );
+
+      await wrapper.setProps({
+        domain: createDomain({
+          verified: true,
+          resolving: true,
+          vhost: { last_monitored_unix: laterCheck, has_ssl: true, status: 'ACTIVE_SSL' },
+        }),
+      } as never);
+
+      expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+    });
+
+    it('clears "routing pending" once a later check finds the domain unverified', async () => {
+      const wrapper = await routingPendingCheck();
+
+      await wrapper.setProps({
+        domain: createDomain({
+          verified: false,
+          vhost: { last_monitored_unix: laterCheck, status: 'DNS_INCORRECT' },
         }),
       } as never);
 

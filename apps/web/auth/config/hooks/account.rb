@@ -354,6 +354,9 @@ module Auth::Config::Hooks
               customer.verified    = true
               customer.verified_by = 'invite_token'
               customer.save
+              # Defensive: nothing sets the unverified TTL before this branch,
+              # but a verified record must never keep one.
+              customer.clear_unverified_expiration!
 
               # The migration 015 columns move with the status. They record
               # mailbox proof only, so for an invite signup they stay
@@ -401,6 +404,17 @@ module Auth::Config::Hooks
             # mailbox-verified owner to acquire a federation identity. An
             # operator verification can apply the pending subscription later.
             require_verification = Onetime.auth_config.verify_account_loaded?
+
+            # A standard signup that must verify gets the unverified TTL, so a
+            # record nobody verifies expires instead of living forever
+            # (Customer::Features::UnverifiedExpiration). after_verify_account
+            # removes it through SetCustomerVerification. Not under
+            # autoverify: with verify_account off, nothing would remove it.
+            if require_verification
+              Onetime::ErrorHandler.safe_execute('expire_unverified_customer', external_id: customer.extid) do
+                customer.expire_unless_verified!
+              end
+            end
 
             Onetime::ErrorHandler.safe_execute('ensure_default_workspace', external_id: customer.extid) do
               Auth::Operations::EnsureDefaultWorkspace.new(

@@ -104,6 +104,21 @@
     }
   }
 
+  function handleEscape(event: KeyboardEvent) {
+    if (!isDropdownOpen.value || event.defaultPrevented || event.isComposing || event.keyCode === 229) {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+    isDropdownOpen.value = false;
+
+    const dropdown = dropdownRef.value;
+    if (dropdown?.contains(dropdown.ownerDocument.activeElement)) {
+      toggleRef.value?.focus();
+    }
+  }
+
   onMounted(() => {
     document.addEventListener('click', handleClickOutside);
     // Emit initial action
@@ -138,6 +153,7 @@
   <div
     class="relative inline-flex w-full sm:w-auto"
     role="group"
+    @keydown.esc="handleEscape"
     ref="buttonRef">
     <!-- Visually hidden announcement for screen readers when action changes -->
     <div
