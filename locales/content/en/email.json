@@ -60,9 +60,9 @@
     "content_hash": "b835b7d6"
   },
   "email.welcome.not_you": {
-    "text": "Didn't sign up? Ignore this email and you will not hear from us again.",
+    "text": "Didn't sign up? Ignore this email. No action is needed.",
     "renderer": "erb",
-    "content_hash": "b628dac6"
+    "content_hash": "958d40fc"
   },
   "email.welcome.verify_prompt": {
     "text": "Please verify your email address by clicking the link below:",
