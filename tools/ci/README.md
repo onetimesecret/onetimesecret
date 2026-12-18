@@ -84,6 +84,12 @@ followed by the tag's section of `CHANGELOG.rst` as Markdown
 (`docs/release-notes/README.md`). GitHub's release page copies it
 (`.github/scripts/github-release.sh`).
 
+The command exits 1 for a tag that cannot be released, and 75 when the tag
+is in order and GitLab refuses the request or does not answer. The job fails
+the pipeline on 1 and shows a warning on 75 (`allow_failure:exit_codes` in
+`.gitlab/ci/release.yml`): GitHub publishes a tag's images when its pipeline
+passes, and they do not wait for the release page.
+
 The design is in `docs/planning/2026-1110-gitlab-ci-migration-plan.md`:
 §4.3 for the execution environment, §5 for this package. The package has
 only the commands a GitLab job calls today. The GitHub workflows still use
