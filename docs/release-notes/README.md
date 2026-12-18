@@ -31,12 +31,14 @@ A release that exists is never replaced by the job. Edit it on GitLab. To bring 
 
 ## A tag with no release
 
-For a tag whose pipeline did not create a release, with a token that can write to the project:
+A tag has no GitLab release when its pipeline created none: the pipeline was skipped or failed, or the tag is on a branch that does not have the `gitlab-release` job, such as the `rel/0.26` hotfix line. Create the release with a token that can write to the project:
 
 ```console
 $ GITLAB_TOKEN=... bin/ci gitlab-release --tag v1.2.3
 ```
 
-The command reads the notes and the changelog from the tag, so any checkout that has the tag will do. It dates the release at the tag, so the release of an older tag is listed where it belongs.
+The command reads the notes and the changelog from the tag, so it runs from any checkout that has the command and the tag: for a hotfix tag, a `develop` checkout after `git fetch --tags`. It dates the release at the tag, so the release of an older tag is listed where it belongs.
+
+On a branch without the job, create the release as soon as the tag's pipeline has passed. GitHub publishes the images of such a tag as for any other, and its release job then waits five minutes for the GitLab release before it fails.
 
 Then run the GitHub workflow by hand with the tag. It creates the GitHub page only if GHCR has the tag's three images, whichever run of the image workflow published them. If it does not, publish them first: re-run the image workflow's run for the tag, and the page follows it.
