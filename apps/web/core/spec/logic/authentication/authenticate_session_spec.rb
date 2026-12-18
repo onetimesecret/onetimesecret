@@ -1132,6 +1132,9 @@ RSpec.describe Core::Logic::Authentication::AuthenticateSession do
       allow(customer).to receive(:record_verification_pointer!).and_return(true)
       allow(Onetime::Receipt).to receive(:spawn_pair).and_return([double('Receipt'), secret])
       allow(Onetime::Mail::Mailer).to receive(:deliver)
+      # Both groups mail test_email; keep the per-address window
+      # (VerificationEmailWindow) from skipping whichever runs second.
+      allow(Onetime::Security::VerificationEmailWindow).to receive(:claim?).and_return(true)
     end
 
     it 'reproduces the blank @locale from a blank locale param' do
@@ -1168,6 +1171,9 @@ RSpec.describe Core::Logic::Authentication::AuthenticateSession do
       allow(customer).to receive(:record_verification_pointer!).and_return(true)
       allow(Onetime::Receipt).to receive(:spawn_pair).and_return([double('Receipt'), secret])
       allow(Onetime::Mail::Mailer).to receive(:deliver)
+      # Both groups mail test_email; keep the per-address window
+      # (VerificationEmailWindow) from skipping whichever runs second.
+      allow(Onetime::Security::VerificationEmailWindow).to receive(:claim?).and_return(true)
     end
 
     it 'records the digest of the address the email goes to before saving the secret' do

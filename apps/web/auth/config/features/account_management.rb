@@ -57,6 +57,22 @@ module Auth::Config::Features
           checkout_path || auth_path || '/account'
         end
 
+        # Claim the address's verification email window at most once per
+        # Rodauth instance. A harness that applies this configuration to a
+        # subclass of an already configured Auth class (for example
+        # full_mfa/webauthn_verify_account_recovery_codes_spec.rb) stacks two
+        # send_verify_account_email overrides; without the memo the inner one
+        # claims the same address again, gets false and skips the send.
+        # rubocop:disable Lint/NestedMethodDefinition -- Rodauth's auth_class_eval pattern
+        auth.auth_class_eval do
+          def verification_email_window_claimed?
+            return @verification_email_window_claimed if defined?(@verification_email_window_claimed)
+
+            @verification_email_window_claimed = Onetime::Security::VerificationEmailWindow.claim?(email_to)
+          end
+        end
+        # rubocop:enable Lint/NestedMethodDefinition
+
         # Suppress verification email only for valid invite signups.
         # The invite link proves email ownership, so no extra verification needed.
         #
@@ -82,7 +98,7 @@ module Auth::Config::Features
           # rodauth.params, not the Rack request body).
           invite_token = Auth::Config::Features::AccountManagement.invite_token_param(param_or_nil('invite_token'))
           if invite_token.empty?
-            super() if Onetime::Security::VerificationEmailWindow.claim?(email_to)
+            super() if verification_email_window_claimed?
           else
             invitation   = Onetime::OrganizationMembership.find_by_token(invite_token)
             valid_invite = invitation &&
@@ -113,7 +129,7 @@ module Auth::Config::Features
                 reason: reason,
                 invite_token_prefix: invite_token[0..7].gsub(/[^a-zA-Z0-9\-_]/, '?'),
               )
-              super() if Onetime::Security::VerificationEmailWindow.claim?(email_to)
+              super() if verification_email_window_claimed?
             end
           end
         end
