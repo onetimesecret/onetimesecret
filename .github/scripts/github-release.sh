@@ -27,8 +27,8 @@
 #   - written by a person: left as it is.
 #   - created by this workflow: its notes are replaced with the GitLab
 #     release's as they are now. Running the workflow by hand with a tag is
-#     how an edit made on GitLab reaches GitHub. The registry is not asked
-#     again: the page exists because the images did.
+#     how an edit made on GitLab reaches GitHub. The images are not asked
+#     for again: the page exists because they did.
 #
 # Environment:
 #   GH_TOKEN, GH_REPO       for the gh CLI (required)

@@ -828,10 +828,11 @@ commits are mirrored there (inferred).
 - The GitHub release page is created by `github-release.yml` after the
   images for the tag are published (§2.4), so after the GitLab release. It
   copies the GitLab release's description
-  (`.github/scripts/github-release.sh`) and fails, creating nothing, when
-  GitLab has no release for the tag, or when GHCR does not have the tag
-  for each of the three images. The second check is what keeps a run
-  started by hand from creating a page before the images exist. It asks
+  (`.github/scripts/github-release.sh`) and fails, changing nothing, when
+  GitLab has no release for the tag. A new page also needs the images: none
+  is created when GHCR does not have the tag for each of the three. That
+  check is what keeps a run started by hand from creating a page before
+  the images exist. It asks
   the registry and not for a run of the image workflow, so a tag published
   by a run started by hand, which skips the gate, gets its page from a run
   of `github-release.yml` started by hand. A GitHub release that a person wrote
