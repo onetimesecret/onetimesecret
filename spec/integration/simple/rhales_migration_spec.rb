@@ -241,12 +241,18 @@ RSpec.describe 'Rhales Migration Integration', type: :integration do
         expect(doc.css('meta[name="robots"]').map { |node| node['content'] }).to eq(['noindex, nofollow'])
       end
 
-      context 'on a recipient page' do
+      context 'on a branded recipient page' do
         let(:request_path) { '/secret/disposable' }
+
+        before do
+          request.env['onetime.domain_strategy'] = :custom
+          request.env['onetime.display_domain'] = 'demo.example.org'
+        end
 
         it 'shows the precise custom interval without a second robots tag' do
           mode = Onetime::DemoMode.from_env('DEMO_MODE' => 'true', 'DEMO_PURGE_INTERVAL' => '91')
           allow(Onetime).to receive(:demo_mode).and_return(mode)
+          expect(doc.at_css('title').text).to include('demo.example.org')
           expect(doc.at_css('.demo-notice').text).to include('purged every 91 seconds')
           expect(doc.css('meta[name="robots"]').length).to eq(1)
         end

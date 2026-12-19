@@ -100,7 +100,9 @@ module Onetime
           use_sender = sender_config&.enabled? && sender_config.verified?
 
           normalized = {
-            to: extract_email_address(email[:to]),
+            # Let the demo delivery guard inspect the whole list before
+            # Base normalizes it to a single recipient.
+            to: Onetime.demo_mode.enabled? ? email[:to] : extract_email_address(email[:to]),
             from: use_sender ? sender_config.from_address : (extract_email_address(email[:from]) || from_address),
             reply_to: use_sender && sender_config.reply_to ? sender_config.reply_to : email[:reply_to]&.to_s,
             subject: email[:subject]&.to_s,

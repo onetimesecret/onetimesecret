@@ -51,6 +51,8 @@ RSpec.describe Onetime::DemoMode do
   end
 
   it 'disables billing and defaults to the disabled mail transport', :aggregate_failures do
+    allow(ENV).to receive(:fetch).and_call_original
+    allow(ENV).to receive(:fetch).with('BILLING_ENABLED', nil).and_return('true')
     expect(Onetime.billing_config.enabled?).to be(false)
     expect(Onetime::Mail::Mailer.backend_provider).to eq('disabled')
     expect(mode.permits_mail_to?('user@example.org')).to be(false)
@@ -72,6 +74,15 @@ RSpec.describe Onetime::DemoMode do
       allow(backend).to receive(:build_mail_message).and_return(message)
       expect { backend.deliver(email) }.to raise_error(Onetime::Mail::DeliveryError, /demo mail policy/)
       expect(backend).to have_received(:deliver_with_settings).once
+    end
+
+    it 'checks all raw recipients before choosing the first mailbox', :aggregate_failures do
+      allow(Onetime::Mail::Mailer).to receive(:delivery_backend).and_return(backend)
+      allow(backend).to receive(:deliver_with_settings)
+      raw = email.merge(to: ['a@example.com', 'b@example.org'])
+      expect { Onetime::Mail::Mailer.deliver_raw(raw) }
+        .to raise_error(Onetime::Mail::DeliveryError, /demo mail policy/)
+      expect(backend).not_to have_received(:deliver_with_settings)
     end
 
     it 'rejects malformed, mixed, subdomain and unrelated recipients before provider dispatch', :aggregate_failures do

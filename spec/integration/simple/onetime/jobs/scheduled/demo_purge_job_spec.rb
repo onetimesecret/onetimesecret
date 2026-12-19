@@ -61,11 +61,33 @@ RSpec.describe Onetime::Jobs::Scheduled::DemoPurgeJob, type: :integration do
     expect(Onetime::Receipt.expiration_timeline.score(live.identifier)).to be_nil
   end
 
-  it 'reports a successful sweep and effective settings only to operators', :aggregate_failures do
-    described_class.perform
-    status = Onetime::Operations::DemoStatus.call
-    expect(status).to include(enabled: true, purge_interval: 90, mail_transport: 'disabled', billing_enabled: false)
-    expect(status[:last_success_at]).to be_positive
-    expect(described_class.perform).to eq(removed: 0)
+  context 'with the registered scheduler callback' do
+    let(:scheduler) { Rufus::Scheduler.new(frequency: 0.01) }
+
+    before { described_class.schedule(scheduler) }
+
+    after do
+      scheduler.shutdown(:kill)
+      Familia.dbclient.del(Onetime::Jobs::JobRun.key('demo_purge'))
+    end
+
+    it 'removes a guest pair and reports a successful sweep', :aggregate_failures do
+      guest = Onetime::Receipt.spawn_pair(nil, 3600, 'guest demo')
+      pairs << guest
+      scheduler.jobs.first.call
+      status = Onetime::Operations::DemoStatus.call
+      expect(status).to include(enabled: true, purge_interval: 90, mail_transport: 'disabled', billing_enabled: false)
+      expect(status[:last_success_at]).to be_positive
+      expect(guest.map { |record| ttl(record) }).to eq([-2, -2])
+      expect(described_class.perform).to eq(removed: 0)
+    end
+
+    it 'keeps the previous successful timestamp when a sweep fails', :aggregate_failures do
+      Familia.dbclient.set(described_class::LAST_SUCCESS, 42)
+      allow(Onetime::Receipt).to receive(:dbclient).and_raise(Redis::ConnectionError, 'offline')
+      scheduler.jobs.first.call
+      expect(Onetime::Jobs::JobRun.read('demo_purge')).to include('last_status' => 'error')
+      expect(Onetime::Operations::DemoStatus.call[:last_success_at]).to eq(42)
+    end
   end
 end
