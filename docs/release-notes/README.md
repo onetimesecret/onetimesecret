@@ -9,7 +9,7 @@ Notes a person writes for one release, shown at the top of its release page: Dep
    - for a tag with a suffix, such as `v1.2.3-rc0`, a line that says it is a pre-release;
    - `docs/release-notes/<tag>.md` as it is at the tag, when the file exists;
    - the section of `CHANGELOG.rst` for the tag's version, as Markdown (a pre-release reads the section of the version it leads to);
-   - the container image names, and links to the changelog and to the changes since the release before.
+   - the container images on GHCR and Docker Hub, with links to each, and links to the changelog and to the changes since the release before.
 3. GitHub builds and publishes the images, then creates its release page as a copy of the GitLab release (`.github/workflows/github-release.yml`). No page is created for a tag whose images were not published.
 
 A tag with no suffix must have a changelog section. Without one the job fails, the pipeline fails, and GitHub publishes no images for the tag.
