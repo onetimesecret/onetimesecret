@@ -537,7 +537,7 @@ module Onetime
         # Not on the expiration timeline: the owner is never warned that their
         # own verification link is about to expire.
         _receipt, secret = Onetime::Receipt.spawn_pair(
-          customer&.objid, 24.days, msg, expiration_notifications: false
+          customer&.objid, 24.days, msg, expiration_notifications: false, account_mechanics: true
         )
 
         secret.verification    = true

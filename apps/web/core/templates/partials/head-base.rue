@@ -1,6 +1,17 @@
 <template>
   <!-- Character encoding and viewport -->
   <meta charset="UTF-8">
+  {{#if demo_notice}}
+  <style nonce="{{app.nonce}}">
+    .demo-notice {
+      background: #fef3c7;
+      color: #78350f;
+      text-align: center;
+      padding: .75rem 1rem;
+      font: 600 .9375rem/1.5 system-ui, sans-serif;
+    }
+  </style>
+  {{/if}}
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
   <!-- Security headers. X-Content-Type-Options and Permissions-Policy are
