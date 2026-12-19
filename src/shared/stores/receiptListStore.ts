@@ -6,7 +6,8 @@ import { gracefulParse } from '@/utils/schemaValidation';
 import { useApi } from '@/shared/composables/useApi';
 import type { AxiosRequestConfig } from 'axios';
 import { defineStore, PiniaCustomProperties } from 'pinia';
-import { computed, ref, shallowReactive, type Ref } from 'vue';
+import { computed, inject, ref, shallowReactive, type Ref } from 'vue';
+import { routerKey, type RouteLocationNormalizedLoaded } from 'vue-router';
 
 /**
  * Options for filtering receipt list queries.
@@ -62,6 +63,15 @@ export type ReceiptListStore = {
 type ReceiptMemo = Pick<ReceiptList, 'memo'>;
 type ReceiptMemoUpdate = Pick<ReceiptList, 'identifier' | 'key' | 'memo'>;
 
+function receiptListRequestConfig(options: FetchListOptions): AxiosRequestConfig {
+  const params: Record<string, string> = {};
+  if (options.scope) params.scope = options.scope;
+  if (options.domainExtid) params.domain_extid = options.domainExtid;
+  const config: AxiosRequestConfig = { params };
+  if (options.passive === true) config.passive = true;
+  return config;
+}
+
 function mergeSavedMemos(receipts: ReceiptList[], savedMemos: ReadonlyMap<string, ReceiptMemo>) {
   if (savedMemos.size === 0) return receipts;
   return receipts.map((receipt) => {
@@ -93,6 +103,7 @@ function updateCachedMemo(receipts: ReceiptList[] | null | undefined, update: Re
 /* eslint max-lines-per-function: off */
 export const useReceiptListStore = defineStore('receiptList', () => {
   const $api = useApi();
+  const router = inject(routerKey, null);
   let lastListRequestId = 0;
   let listWriteCutoff = 0;
   let pendingListMemos = new Set<Map<string, ReceiptMemo>>();
@@ -107,7 +118,9 @@ export const useReceiptListStore = defineStore('receiptList', () => {
   const count = ref<number | null>(null);
   const currentScope = ref<FetchListOptions['scope']>(undefined);
   const scopeLabel = ref<string | null>(null);
-  let workspaceEntryRefresh: Promise<void> | undefined;
+  let workspaceEntryRefresh:
+    | { route: RouteLocationNormalizedLoaded | undefined; promise: Promise<void> }
+    | undefined;
 
   // Getters
   // Whether the list has been fetched. Not "init() has run": the auto-init
@@ -123,15 +136,9 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     return { isLoaded };
   }
 
-  async function fetchList(options: FetchListOptions = {}) {
+  async function loadList(options: FetchListOptions, shouldApply = () => true) {
     const requestId = ++lastListRequestId;
-    // Build query params based on options
-    const params: Record<string, string> = {};
-    if (options.scope) params.scope = options.scope;
-    if (options.domainExtid) params.domain_extid = options.domainExtid;
-
-    const config: AxiosRequestConfig = { params };
-    if (options.passive === true) config.passive = true;
+    const config = receiptListRequestConfig(options);
 
     const pendingLists = pendingListMemos;
     const savedMemos = new Map<string, ReceiptMemo>();
@@ -142,6 +149,7 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     } finally {
       pendingLists.delete(savedMemos);
     }
+    if (!shouldApply()) return;
 
     const result = gracefulParse(
       responseSchemas.receiptList,
@@ -170,6 +178,10 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     return validated;
   }
 
+  function fetchList(options: FetchListOptions = {}) {
+    return loadList(options);
+  }
+
   /**
    * Load the list unless it is already loaded; `force` reloads it.
    *
@@ -182,19 +194,25 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     await fetchList(options);
   }
 
-  // The workspace layout and receipt views can mount during the same read.
-  // Share their active, unfiltered entry request while it is pending.
+  // The layout and receipt view can mount in the same navigation. The router
+  // supplies a new route object on each navigation, even on a return visit.
   function refreshOnWorkspaceEntry(force = false): Promise<void> {
     if (!force && isLoaded.value) return Promise.resolve();
 
-    if (!workspaceEntryRefresh) {
-      const pending = refreshRecords(force).finally(() => {
-        if (workspaceEntryRefresh === pending) workspaceEntryRefresh = undefined;
-      });
-      workspaceEntryRefresh = pending;
+    const route = router?.currentRoute.value;
+    if (workspaceEntryRefresh && workspaceEntryRefresh.route === route) {
+      return workspaceEntryRefresh.promise;
     }
 
-    return workspaceEntryRefresh;
+    // A response from an earlier entry must not replace this entry's list.
+    const isCurrent = () => workspaceEntryRefresh?.promise === pending;
+    const pending: Promise<void> = loadList({}, isCurrent)
+      .then(() => undefined)
+      .finally(() => {
+        if (isCurrent()) workspaceEntryRefresh = undefined;
+      });
+    workspaceEntryRefresh = { route, promise: pending };
+    return pending;
   }
 
   function pendingMemoFor(id: string) {
