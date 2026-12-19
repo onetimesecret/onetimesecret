@@ -12,6 +12,7 @@
 require 'yaml'
 require 'erb'
 require 'singleton'
+require_relative 'demo_mode'
 require_relative 'utils/config_resolver'
 require_relative 'utils/enumerables'
 
@@ -40,7 +41,7 @@ module Onetime
 
     # Whether billing is enabled
     # Returns false if file doesn't exist or enabled is not set.
-    # ENV['BILLING_ENABLED'] overrides config whenever it is present —
+    # Outside demo mode, ENV['BILLING_ENABLED'] overrides config when present —
     # including when it is blank, which resolves to false (billing off)
     # rather than falling back to the config file. Only an absent variable
     # reaches the config key. Accepts the shared boolean token vocabulary
@@ -48,6 +49,8 @@ module Onetime
     # other set value raises Onetime::ConfigError rather than silently
     # disabling billing (BILLING_ENABLED=1 used to mean "off").
     def enabled?
+      return false if Onetime.demo_mode.enabled?
+
       env_val = ENV.fetch('BILLING_ENABLED', nil)
       return Onetime::Utils::Strings.strict_bool!('BILLING_ENABLED', env_val, default: false) unless env_val.nil?
 

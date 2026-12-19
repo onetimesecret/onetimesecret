@@ -1,0 +1,90 @@
+# spec/unit/onetime/demo_mode_spec.rb
+#
+# frozen_string_literal: true
+
+require 'spec_helper'
+require 'onetime/mail'
+require 'onetime/jobs/scheduled/demo_purge_job'
+
+RSpec.describe Onetime::DemoMode do
+  let(:settings) { { 'DEMO_MODE' => 'true' } }
+  let(:mode) { described_class.from_env(settings) }
+  let(:job) { Onetime::Jobs::Scheduled::DemoPurgeJob }
+  let(:scheduler) { instance_spy(Rufus::Scheduler) }
+
+  before do
+    allow(Onetime).to receive(:demo_mode) { mode }
+    allow(job).to receive(:every)
+  end
+
+  it 'does nothing by default, even with a period configured', :aggregate_failures do
+    settings.replace('DEMO_PURGE_INTERVAL' => '60')
+    expect(mode).not_to be_enabled
+    expect(mode.purge_interval).to be_nil
+    expect(mode.permits_mail_to?('anywhere@example.org')).to be(true)
+    job.schedule(scheduler)
+    expect(job).not_to have_received(:every)
+    expect(job.perform).to eq(skipped: true)
+  end
+
+  it 'schedules non-overlapping sweeps every 20 minutes by default', :aggregate_failures do
+    job.schedule(scheduler)
+    expect(job).to have_received(:every).with(scheduler, '1200s', overlap: false)
+  end
+
+  it 'accepts a period in seconds', :aggregate_failures do
+    settings['DEMO_PURGE_INTERVAL'] = '91'
+    job.schedule(scheduler)
+    expect(job).to have_received(:every).with(scheduler, '91s', overlap: false)
+  end
+
+  it 'rejects ambiguous switches, invalid periods and non-domain entries at boot', :aggregate_failures do
+    expect { described_class.from_env('DEMO_MODE' => 'maybe') }.to raise_error(Onetime::ConfigError)
+    ['', '0', '-1', '10m', '3.5', '999999999999'].each do |value|
+      expect { described_class.from_env(settings.merge('DEMO_PURGE_INTERVAL' => value)) }
+        .to raise_error(Onetime::ConfigError, /DEMO_PURGE_INTERVAL/)
+    end
+    ['*.example.org', 'a@example.org', 'example.org,', '.org', 'bad domain'].each do |value|
+      expect { described_class.from_env(settings.merge('MAIL_ALLOWED_DOMAINS' => value)) }
+        .to raise_error(Onetime::ConfigError, /MAIL_ALLOWED_DOMAINS/)
+    end
+  end
+
+  it 'disables billing and defaults to the disabled mail transport', :aggregate_failures do
+    expect(Onetime.billing_config.enabled?).to be(false)
+    expect(Onetime::Mail::Mailer.backend_provider).to eq('disabled')
+    expect(mode.permits_mail_to?('user@example.org')).to be(false)
+  end
+
+  context 'with an explicit list' do
+    let(:settings) { super().merge('MAIL_ALLOWED_DOMAINS' => 'EXAMPLE.com, example.dev') }
+    let(:backend) { Onetime::Mail::Delivery::SMTP.new(host: 'localhost') }
+
+    def email
+      { to: 'user+test@Example.com', from: 'sender@example.com', subject: 'Demo', text_body: 'Test' }
+    end
+
+    it 'allows the exact domains and checks the final SMTP envelope', :aggregate_failures do
+      expect(mode.permits_mail_to?(['a@example.com', 'b@EXAMPLE.DEV'])).to be(true)
+      allow(backend).to receive(:deliver_with_settings)
+      backend.deliver(email)
+      message = Mail.new(to: email[:to], bcc: 'other@example.org')
+      allow(backend).to receive(:build_mail_message).and_return(message)
+      expect { backend.deliver(email) }.to raise_error(Onetime::Mail::DeliveryError, /demo mail policy/)
+      expect(backend).to have_received(:deliver_with_settings).once
+    end
+
+    it 'rejects malformed, mixed, subdomain and unrelated recipients before provider dispatch', :aggregate_failures do
+      [Onetime::Mail::Delivery::SendGrid.new(api_key: 'test'), backend].each do |transport|
+        allow(transport).to receive(:perform_delivery)
+        [nil, '', 'a@sub.example.com', 'a@notexample.com', 'a@example.com.invalid',
+         'b@example.org, a@example.com', ['a@example.com', 'b@example.org'],
+         "a@example.com\r\nBcc: b@example.org"].each do |to|
+          expect { transport.deliver(email.merge(to: to)) }
+            .to raise_error(Onetime::Mail::DeliveryError, /demo mail policy/)
+        end
+        expect(transport).not_to have_received(:perform_delivery)
+      end
+    end
+  end
+end

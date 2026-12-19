@@ -206,6 +206,8 @@ module Onetime
         # @return [String] provider name: 'ses' | 'sendgrid' | 'lettermint' |
         #   'smtp2go' | 'smtp' | 'mailkube' | 'logger' (the safe fallback).
         def determine_provider
+          return 'disabled' if Onetime.demo_mode.mail_disabled?
+
           mode = OT.conf&.get('emailer.mode', nil).to_s.strip.downcase
 
           return mode if mode && !mode.empty?

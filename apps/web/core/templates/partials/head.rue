@@ -1,6 +1,9 @@
 <template>
   <!-- Include base head tags -->
   {{> partials/head-base}}
+  {{#if demo_notice}}
+  <meta name="robots" content="noindex, nofollow">
+  {{/if}}
 
   <!-- Open Graph meta tags -->
   <meta property="og:type" content="website">
