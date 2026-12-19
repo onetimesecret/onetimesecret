@@ -127,8 +127,8 @@ gem 'rodauth-tools', '~> 0.4.0'
 #
 # omniauth-apple declares no direct `omniauth` dependency (only
 # omniauth-oauth2 and json-jwt, both unversioned). Keep an explicit floor
-# for the host-header validation fix in OmniAuth 2.2.0.
-gem 'omniauth', '>= 2.2.0', '< 3.0'
+# for upstream fixes. OmniAuth 2.4.3 addresses GHSA-hrv3-7rwv-g99h.
+gem 'omniauth', '>= 2.4.3', '< 3.0'
 gem 'omniauth-apple', '~> 1.4'
 gem 'omniauth-entra-id', '~> 3.1'
 gem 'omniauth-github', '~> 2.0'
