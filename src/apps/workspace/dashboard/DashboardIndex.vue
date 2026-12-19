@@ -108,6 +108,7 @@
 
     <RecentSecretsTable
       ref="recentSecretsTableRef"
-      :show-workspace-mode-toggle="true" />
+      :show-workspace-mode-toggle="true"
+      share-workspace-entry-read />
   </div>
 </template>

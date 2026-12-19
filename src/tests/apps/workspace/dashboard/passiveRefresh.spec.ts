@@ -1,6 +1,6 @@
 // src/tests/apps/workspace/dashboard/passiveRefresh.spec.ts
 //
-// Which dashboard requests declare themselves passive (RISK-2026-09-19-04).
+// Dashboard receipt requests on navigation and in the background (RISK-2026-09-19-04).
 //
 // DashboardRecent and RecentSecretsTable both load the receipt list when the
 // person arrives (navigation: an ordinary request) and then keep it fresh on a
@@ -9,7 +9,10 @@
 // the assertion is the header on the outgoing request.
 
 import RecentSecretsTable from '@/apps/secret/components/RecentSecretsTable.vue';
+import SecretLinksTable from '@/apps/secret/components/SecretLinksTable.vue';
+import DashboardMain from '@/apps/workspace/dashboard/DashboardMain.vue';
 import DashboardRecent from '@/apps/workspace/dashboard/DashboardRecent.vue';
+import WorkspaceLayout from '@/apps/workspace/layouts/WorkspaceLayout.vue';
 import { requestInterceptor, SESSION_ACTIVITY_HEADER } from '@/plugins/axios/interceptors';
 import { _resetForTesting } from '@/services/bootstrap.service';
 import { BACKGROUND_REFRESH_INTERVAL_MS } from '@/shared/composables/useBackgroundRefresh';
@@ -17,18 +20,21 @@ import { useAuthStore } from '@/shared/stores/authStore';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { toWire } from '@/tests/fixtures/bootstrap-wire';
 import { authenticatedBootstrap } from '@/tests/fixtures/bootstrap.fixture';
+import { mockReceiptRecent } from '@/tests/fixtures/receipt.fixture';
+import { dropRouterMockProvides } from '@/tests/utils/routerSetup';
 import { mount, type VueWrapper } from '@vue/test-utils';
 import type { AxiosInstance } from 'axios';
 import type AxiosMockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Component } from 'vue';
+import { h, type Component } from 'vue';
+import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router';
 
 import { createTestI18n, setupTestPinia } from '../../../setup';
 
 const RECENT = '/api/v3/receipt/recent';
 const BOOTSTRAP_KEY = '__BOOTSTRAP_ME__';
 
-describe('dashboard receipt refreshes: active vs passive', () => {
+describe('dashboard receipt refreshes', () => {
   let api: AxiosInstance;
   let axiosMock: AxiosMockAdapter;
   let pinia: Awaited<ReturnType<typeof setupTestPinia>>['pinia'];
@@ -49,12 +55,20 @@ describe('dashboard receipt refreshes: active vs passive', () => {
     document.dispatchEvent(new Event('visibilitychange'));
   };
 
-  async function mountAuthenticated(component: Component) {
+  const layoutError = vi.fn();
+
+  async function mountAuthenticated(component: Component, router?: Router) {
     wrapper = mount(component, {
       global: {
-        plugins: [pinia, createTestI18n()],
+        plugins: [pinia, createTestI18n(), ...(router ? [router] : [])],
         provide: { api },
+        config: router ? { errorHandler: layoutError } : undefined,
         stubs: {
+          ...(router ? { RouterView: false } : {}),
+          BaseLayout: { template: '<div><slot name="main" /></div>' },
+          PrivacyOptionsBar: true,
+          UpgradeBanner: true,
+          WorkspaceSecretForm: true,
           SecretReceiptTable: true,
           SecretLinksTable: true,
           TableSkeleton: true,
@@ -68,7 +82,22 @@ describe('dashboard receipt refreshes: active vs passive', () => {
     await vi.advanceTimersByTimeAsync(0);
   }
 
+  async function mountWorkspace(path: string) {
+    dropRouterMockProvides();
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/account', component: { render: () => null } },
+        { path: '/dashboard', component: DashboardMain },
+      ],
+    });
+    await router.push(path);
+    await mountAuthenticated({ render: () => h(WorkspaceLayout, () => h(RouterView)) }, router);
+    return router;
+  }
+
   beforeEach(async () => {
+    layoutError.mockClear();
     _resetForTesting();
     (window as unknown as Record<string, unknown>)[BOOTSTRAP_KEY] = toWire(authenticatedBootstrap);
 
@@ -103,6 +132,45 @@ describe('dashboard receipt refreshes: active vs passive', () => {
     _resetForTesting();
     delete (window as unknown as Record<string, unknown>)[BOOTSTRAP_KEY];
   });
+
+  it('shares one active request between the layout and dashboard on direct entry', async () => {
+    axiosMock.onGet(RECENT).reply(200, { ...mockReceiptRecent, count: 1 });
+    await mountWorkspace('/dashboard');
+
+    expect(declarations()).toEqual([undefined]);
+    expect(wrapper!.getComponent(SecretLinksTable).props('records')).toMatchObject([
+      { shortid: 'sec-short1' },
+    ]);
+    expect(layoutError).not.toHaveBeenCalled();
+  });
+
+  it.each([500, 200])(
+    'loads the dashboard while the account receipt request is pending and later returns %s',
+    async (status) => {
+      let replyToAccount!: (response: [number, object]) => void;
+      const accountResponse = new Promise<[number, object]>((resolve) => {
+        replyToAccount = resolve;
+      });
+      axiosMock.resetHandlers();
+      axiosMock.onGet(RECENT).replyOnce(() => accountResponse);
+      axiosMock.onGet(RECENT).reply(200, { ...mockReceiptRecent, count: 1 });
+      const router = await mountWorkspace('/account');
+      const layout = wrapper!.getComponent(WorkspaceLayout).element;
+      expect(declarations()).toEqual([undefined]);
+
+      await router.push('/dashboard');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(wrapper!.getComponent(WorkspaceLayout).element).toBe(layout);
+      expect(declarations()).toEqual([undefined, undefined]);
+      const table = wrapper!.getComponent(SecretLinksTable);
+      expect(table.props('records')).toMatchObject([{ shortid: 'sec-short1' }]);
+
+      replyToAccount([status, { records: [], details: {}, count: 0 }]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(table.props('records')).toMatchObject([{ shortid: 'sec-short1' }]);
+      expect(layoutError).toHaveBeenCalledTimes(status === 500 ? 1 : 0);
+    }
+  );
 
   describe.each([
     ['DashboardRecent (/recent)', DashboardRecent],
