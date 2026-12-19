@@ -4,8 +4,8 @@
     "source_hash": "6fa3cbf4"
   },
   "web.admin.sessions.description": {
-    "text": "Kiểm tra, tìm kiếm và thu hồi các phiên đang hoạt động để ứng phó sự cố.",
-    "source_hash": "784a3a44"
+    "text": "Xem lại các phiên đang hoạt động và thu hồi quyền truy cập khi cần.",
+    "source_hash": "08ce4b58"
   },
   "web.admin.sessions.anonymous": {
     "text": "Ẩn danh",

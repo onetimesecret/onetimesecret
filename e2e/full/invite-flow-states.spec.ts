@@ -381,7 +381,10 @@ test.describe('INV-010: Invalid Token State', () => {
     await expect(invitationDetails).not.toBeVisible();
   });
 
-  test('revoked invitation link becomes invalid', async ({ page, context }) => {
+  // Quarantined 2026-12-15 (flaky): page.goto on the revoked link sometimes
+  // aborts with net::ERR_ABORTED. See e2e/QUARANTINE.md and
+  // https://gitlab.com/onetimesecret/onetimesecret/-/work_items/4968
+  test.fixme('revoked invitation link becomes invalid', async ({ page, context }) => {
     // Create an invitation (storageState session is the org owner)
     const testEmail = uniqueTestEmail('revoke-test');
     const orgExtid = await openFirstOrgMembersTab(page);

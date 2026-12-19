@@ -1,7 +1,7 @@
 {
   "web.admin.session.expired": {
-    "text": "관리자 세션이 만료되었습니다. 계속하려면 다시 로그인하세요.",
-    "source_hash": "e970de7c"
+    "text": "관리자 세션이 만료되었습니다. 계속하려면 비밀번호를 다시 입력하거나 다시 로그인하세요.",
+    "source_hash": "0ecd7cc2"
   },
   "web.admin.session.signIn": {
     "text": "로그인",

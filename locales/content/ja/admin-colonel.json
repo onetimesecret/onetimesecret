@@ -288,8 +288,8 @@
     "source_hash": "2730183d"
   },
   "web.colonel.organizations.description": {
-    "text": "組織の請求同期の健全性を監視します",
-    "source_hash": "d8f4398b"
+    "text": "組織、メンバーシップ、サブスクリプションを管理します。",
+    "source_hash": "96047d0a"
   },
   "web.colonel.organizations.pageTitle": {
     "text": "請求ヘルスモニター",
@@ -536,8 +536,8 @@
     "source_hash": "6170ab94"
   },
   "web.colonel.customDomains.description": {
-    "text": "カスタムドメインとブランディングを管理します",
-    "source_hash": "808ee2cb"
+    "text": "カスタムドメインを管理し、その設定を確認します。",
+    "source_hash": "2191ae61"
   },
   "web.colonel.titles.index": {
     "text": "管理",

@@ -511,6 +511,30 @@ describe('SplitButton Keyboard Shortcuts', () => {
   });
 
   describe('Button Disabled States', () => {
+    it('closes the open action menu while submitting and re-enables both controls afterward', async () => {
+      wrapper = mountComponent({ withGenerate: true });
+      const submit = wrapper.get<HTMLButtonElement>('[data-testid="split-button-submit"]');
+      const toggle = wrapper.get<HTMLButtonElement>('[data-testid="split-button-dropdown-toggle"]');
+      const state = () => ({
+        submitDisabled: submit.element.disabled,
+        toggleDisabled: toggle.element.disabled,
+        menuOpen: wrapper.find('#split-button-dropdown').exists(),
+      });
+
+      await toggle.trigger('click');
+      expect(state()).toEqual({ submitDisabled: false, toggleDisabled: false, menuOpen: true });
+      await wrapper.setProps({ isSubmitting: true });
+      const pending = state();
+      await wrapper.setProps({ isSubmitting: false });
+
+      expect({ pending, settled: state() }).toEqual({
+        pending: { submitDisabled: true, toggleDisabled: true, menuOpen: false },
+        settled: { submitDisabled: false, toggleDisabled: false, menuOpen: false },
+      });
+      await toggle.trigger('click');
+      expect(wrapper.find('#split-button-dropdown').exists()).toBe(true);
+    });
+
     it('main button is disabled when disabled prop is true', () => {
       wrapper = mountComponent({
         disabled: true,

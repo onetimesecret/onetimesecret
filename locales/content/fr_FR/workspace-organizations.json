@@ -589,7 +589,7 @@
   },
   "web.organizations.sso.provider_type": {
     "text": "Type de fournisseur",
-    "source_hash": "bdfbb1ec"
+    "source_hash": "8c0f6d3e"
   },
   "web.organizations.sso.provider_type_description": {
     "text": "Sélectionnez le fournisseur d'identité de votre organisation",
@@ -644,8 +644,8 @@
     "source_hash": "4d03ba8a"
   },
   "web.organizations.sso.issuer_hint": {
-    "text": "L'URL de découverte OIDC de votre fournisseur d'identité",
-    "source_hash": "6102d81b"
+    "text": "L'URL de l'émetteur (issuer) de votre fournisseur d'identité, par exemple https://idp.example.com. Ne saisissez pas l'URL du document de découverte : /.well-known/openid-configuration est ajouté à l'émetteur.",
+    "source_hash": "af0ba289"
   },
   "web.organizations.sso.issuer_placeholder": {
     "text": "ex. https://login.example.com",
@@ -656,8 +656,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Seuls les utilisateurs disposant d'une adresse e-mail sur ces domaines peuvent se connecter. Laissez vide pour autoriser tous les domaines.",
-    "source_hash": "1775e874"
+    "text": "Seuls les utilisateurs disposant d'une adresse e-mail sur ces domaines peuvent se connecter. Laissez vide pour autoriser tous les domaines. Les nouveaux comptes ne sont créés que pour les adresses de domaines dont votre organisation a prouvé être propriétaire.",
+    "source_hash": "fcf7c6d9"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "ex. acme.com",
@@ -685,11 +685,11 @@
   },
   "web.organizations.sso.delete_config": {
     "text": "Supprimer la configuration",
-    "source_hash": "9ac1ac7b"
+    "source_hash": "a9a30c7f"
   },
   "web.organizations.sso.delete_confirm": {
-    "text": "Voulez-vous continuer ? Cela désactivera le SSO pour votre organisation.",
-    "source_hash": "5b3f5b9d"
+    "text": "Voulez-vous continuer ? Cela supprime la configuration SSO de ce domaine.",
+    "source_hash": "ab6e2dcf"
   },
   "web.organizations.sso.load_error": {
     "text": "Échec du chargement de la configuration SSO",
@@ -716,24 +716,28 @@
     "source_hash": "4a960fe4"
   },
   "web.organizations.sso.test_connection": {
-    "text": "Tester la connexion",
-    "source_hash": "c02977b0"
+    "text": "Vérifier les paramètres du fournisseur (facultatif)",
+    "source_hash": "447b1969"
   },
   "web.organizations.sso.test_connection_hint": {
-    "text": "Vérifiez que le fournisseur d'identité est joignable (ne valide pas les identifiants)",
-    "source_hash": "22a23b68"
+    "text": "Utilise les valeurs actuelles du formulaire pour vérifier la découverte du fournisseur. N'enregistre pas les modifications, ne vérifie pas le secret client et ne connecte aucun utilisateur.",
+    "source_hash": "1a6f8c9a"
   },
   "web.organizations.sso.test_button": {
-    "text": "Tester la connexion",
-    "source_hash": "c02977b0"
+    "text": "Vérifier les paramètres du fournisseur",
+    "source_hash": "f4474adf"
   },
   "web.organizations.sso.testing": {
-    "text": "Test en cours...",
-    "source_hash": "6c02a284"
+    "text": "Vérification en cours...",
+    "source_hash": "2e5f79bb"
   },
   "web.organizations.sso.test_error": {
-    "text": "Échec du test de connexion",
-    "source_hash": "c1d1f310"
+    "text": "Impossible de vérifier les paramètres du fournisseur",
+    "source_hash": "3d7a4ea6"
+  },
+  "web.organizations.sso.provider_check_next": {
+    "text": "Il ne s'agit pas d'un test de connexion. Sélectionnez ensuite « {action} » pour vérifier la configuration enregistrée.",
+    "source_hash": "e1c02467"
   },
   "web.organizations.sso.auth_endpoint": {
     "text": "Point de terminaison d'autorisation",
@@ -1032,8 +1036,8 @@
     "source_hash": "62fb14c2"
   },
   "web.organizations.audit.capped_notice": {
-    "text": "Seuls les {max} événements les plus récents sont conservés ; l'activité plus ancienne a été supprimée.",
-    "source_hash": "da7901e2"
+    "text": "Seuls les {max} événements de membres et les {guest_max} événements d'invités les plus récents sont conservés ; l'activité plus ancienne a été supprimée.",
+    "source_hash": "43ecaff8"
   },
   "web.organizations.audit.collection_paused_notice": {
     "text": "La collecte des événements est en pause ; la nouvelle activité des secrets n'est pas enregistrée.",
@@ -1276,8 +1280,8 @@
     "source_hash": "ccaf6ca7"
   },
   "web.organizations.sso.test_connection_hint_saml": {
-    "text": "Vérifie localement l'URL SSO, l'ID d'entité et le certificat ; le fournisseur d'identité n'est pas contacté",
-    "source_hash": "1dad3945"
+    "text": "Vérifie localement l'URL, l'ID d'entité et le certificat ci-dessus. Ne contacte pas le fournisseur d'identité et ne connecte aucun utilisateur.",
+    "source_hash": "9d2e8cb0"
   },
   "web.organizations.sso.configured_issuer": {
     "text": "Émetteur configuré",
@@ -1316,12 +1320,12 @@
     "source_hash": "5c68357a"
   },
   "web.organizations.sso.diagnostics_hint": {
-    "text": "Vérifie ce qui est stocké pour ce domaine — pour Microsoft Entra ID, y compris le secret client enregistré — et rend compte de chaque couche séparément. Cela ne teste pas une connexion complète.",
-    "source_hash": "42505faa"
+    "text": "Vérifie les paramètres enregistrés et la découverte du fournisseur. La vérification du secret client n'est pas disponible pour OIDC générique. Cette vérification ne connecte aucun utilisateur.",
+    "source_hash": "e7a4283d"
   },
   "web.organizations.sso.last_sign_in_none": {
-    "text": "Aucune connexion via ce domaine n'a encore été enregistrée.",
-    "source_hash": "7f9d0f23"
+    "text": "Aucune connexion SSO via ce domaine n'a encore été enregistrée.",
+    "source_hash": "cbf2fd10"
   },
   "web.organizations.sso.last_sign_in_succeeded": {
     "text": "La dernière connexion via ce domaine a abouti le {when}.",
@@ -1354,6 +1358,18 @@
   "web.organizations.sso.diagnostics_button": {
     "text": "Vérifier la configuration enregistrée",
     "source_hash": "5c68357a"
+  },
+  "web.organizations.sso.diagnostics_save_and_check": {
+    "text": "Enregistrer et vérifier",
+    "source_hash": "0a9315c0"
+  },
+  "web.organizations.sso.diagnostics_check_and_activate": {
+    "text": "Vérifier et activer",
+    "source_hash": "96ce6e12"
+  },
+  "web.organizations.sso.diagnostics_activation_hint": {
+    "text": "Si cette vérification réussit, le SSO s'active. Si elle échoue ou reste incomplète, le SSO reste désactivé.",
+    "source_hash": "533dc500"
   },
   "web.organizations.sso.diagnostics_running": {
     "text": "Vérification en cours...",

@@ -186,6 +186,15 @@ RSpec.describe ColonelAPI::Logic::Colonel::TransferOrganizationOwnership do
       expect(data[:record][:demoted]).to eq([])
     end
 
+    it 'reports an anonymous recipient on the new_owner field' do
+      logic = logic_for(status: :anonymous_owner)
+      logic.raise_concerns
+
+      expect { logic.process }.to raise_error(Onetime::FormError, /anonymous/) do |error|
+        expect(error.field).to eq(:new_owner)
+      end
+    end
+
     it 'raises a form error on :not_member with the add-first remediation' do
       logic = logic_for(status: :not_member)
       logic.raise_concerns

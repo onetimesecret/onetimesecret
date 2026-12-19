@@ -10,14 +10,17 @@
 # the documentation does not state is a defect in the job or in the
 # documentation.
 #
-# When they run. The weekly pipeline runs all of them. A merge request
-# pipeline runs a job when the merge request changes a path in the job's list
-# in .gitlab/ci/rules.yml, which is the `paths:` of its GitHub workflow, or
-# changes this file or a command it calls (the `install-lanes` list, in place
-# of the workflow file's own entry). A change to another part of the pipeline
-# selects none of them, as a change to another workflow selects none on
-# GitHub. app-boot-pinned and docker-run-readme test published images and run
-# in the weekly pipeline only, as on GitHub. Nightly, tag and other manual
+# When they run. The nightly and weekly pipelines run all of them (the
+# nightly since Dec 15 2026). A merge request pipeline outside the merge
+# train offers a job as a manual job, allowed to fail, when the merge request
+# changes a path in the job's list in .gitlab/ci/rules.yml, which is the
+# `paths:` of its GitHub workflow, or changes this file or a command it calls
+# (the `install-lanes` list, in place of the workflow file's own entry). A
+# change to another part of the pipeline offers none of them, as a change to
+# another workflow selects none on GitHub. The train runs none of them: a
+# manual job would hold it up, and the nightly pipeline runs them all after
+# the merge. app-boot-pinned and docker-run-readme test published images and
+# are never offered in a merge request, as on GitHub. Tag and other manual
 # pipelines run none of them: what a workflow_dispatch of one workflow is on
 # GitHub is here a manual run of the whole weekly set (the `schedule` input).
 #
@@ -80,19 +83,27 @@
 # Exit code 110: in a merge request pipeline, when the pinned image is not
 # published, the bring-up is skipped (a release merge request raises the pin
 # before the tag exists). The job then shows a warning instead of a pass,
-# where GitHub writes a notice to the run summary. No other failure is
-# allowed, and in the weekly pipeline an unpublished pin fails the job
-# (tools/ci/compose-smoke.sh).
+# where GitHub writes a notice to the run summary. In the nightly and weekly
+# pipelines an unpublished pin fails the job (tools/ci/compose-smoke.sh).
+# The merge request rules are manual and allow every failure (Dec 15 2026),
+# and a rule's allow_failure replaces the job's, so the job-level allowance
+# for 110 no longer decides anything. It stays as the contract
+# tools/ci/compose-smoke.sh names.
 compose-smoke:
   extends: .smoke-docker
   tags: [$RUNNER_LIGHT_DOCKER]
   timeout: 20m
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, weekly]
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train"'
       changes: !reference [.changes, install-lanes]
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: manual
+      allow_failure: true
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train"'
       changes: !reference [.changes, compose-smoke]
+      when: manual
+      allow_failure: true
   allow_failure:
     exit_codes: [110]
   script:
@@ -116,19 +127,24 @@ full-stack-smoke:
   extends: .smoke-docker
   timeout: 45m
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, weekly]
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train"'
       changes: !reference [.changes, install-lanes]
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: manual
+      allow_failure: true
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train"'
       changes: !reference [.changes, compose-smoke]
+      when: manual
+      allow_failure: true
   script:
     - bin/ci compose-smoke full
 
 # The app service of the full stack from the published image the compose
 # file pins (GitHub: app-boot-pinned). full-stack-smoke builds from source,
 # so it cannot see a published release that the compose file's volumes or
-# boot migrations no longer fit. Weekly only: a release merge request may pin
-# a tag that is not published yet.
+# boot migrations no longer fit. The nightly and weekly pipelines only: a
+# release merge request may pin a tag that is not published yet.
 app-boot-pinned:
   extends: .smoke-docker
   tags: [$RUNNER_LIGHT_DOCKER]
@@ -140,7 +156,8 @@ app-boot-pinned:
 
 # The `docker run` quick start with the image tag README.md names (GitHub:
 # docker-run-readme): the check that the documentation points at a tag that
-# exists and boots. Weekly only, for the same reason as app-boot-pinned.
+# exists and boots. The nightly and weekly pipelines only, for the same
+# reason as app-boot-pinned.
 docker-run-readme:
   extends: .smoke-docker
   tags: [$RUNNER_LIGHT_DOCKER]
@@ -156,11 +173,16 @@ docker-run-readme:
 baremetal-boot:
   extends: .smoke-host
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, weekly]
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train"'
       changes: !reference [.changes, install-lanes]
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: manual
+      allow_failure: true
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train"'
       changes: !reference [.changes, baremetal-boot]
+      when: manual
+      allow_failure: true
   script:
     - bin/setup
     - bin/testsuite-installer baremetal-boot
@@ -171,11 +193,16 @@ baremetal-boot:
 secret-rotation:
   extends: .smoke-host
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, weekly]
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train"'
       changes: !reference [.changes, install-lanes]
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: manual
+      allow_failure: true
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train"'
       changes: !reference [.changes, secret-rotation]
+      when: manual
+      allow_failure: true
   script:
     - bin/setup
     - bin/testsuite-installer secret-rotation
@@ -193,11 +220,16 @@ fresh-clone:
   extends: .smoke-docker
   timeout: 30m
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, weekly]
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train"'
       changes: !reference [.changes, install-lanes]
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: manual
+      allow_failure: true
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train"'
       changes: !reference [.changes, fresh-clone]
+      when: manual
+      allow_failure: true
   before_script:
     - bin/ci toolchain
     - bin/ci docker up
@@ -215,11 +247,16 @@ clean-room:
   extends: .smoke-docker
   timeout: 30m
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, weekly]
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train"'
       changes: !reference [.changes, install-lanes]
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: manual
+      allow_failure: true
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train"'
       changes: !reference [.changes, installer]
+      when: manual
+      allow_failure: true
   parallel:
     matrix:
       - INSTALLER_LANE: [baremetal, posix, ruby-old]
@@ -233,11 +270,16 @@ bash-32-gate:
   tags: [$RUNNER_LIGHT_DOCKER]
   timeout: 10m
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, weekly]
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train"'
       changes: !reference [.changes, install-lanes]
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: manual
+      allow_failure: true
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train"'
       changes: !reference [.changes, installer]
+      when: manual
+      allow_failure: true
   script:
     - bin/ci bash32-gate
 
@@ -251,11 +293,16 @@ devcontainer:
   extends: .smoke-docker
   timeout: 45m
   rules:
+    - !reference [.rules, not-draft]
     - !reference [.rules, weekly]
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train"'
       changes: !reference [.changes, install-lanes]
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: manual
+      allow_failure: true
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train"'
       changes: !reference [.changes, devcontainer]
+      when: manual
+      allow_failure: true
   before_script:
     - bin/ci toolchain
     - bin/ci docker up

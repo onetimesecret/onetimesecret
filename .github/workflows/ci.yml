@@ -194,7 +194,34 @@ jobs:
               # The simple job also checks fresh Ruby payloads against TS schemas.
               - '.github/scripts/check-api-v3-fresh-schemas.sh'
               - 'tools/testsuite/api-v3-fresh-schemas-test.sh'
-              - 'src/**'
+              # Of src/, only what the Ruby jobs read (Dec 15 2026), as the
+              # `ruby` list in .gitlab/ci/rules.yml has it. The fresh-schema
+              # check runs the two producer specs, with Vitest's global setup
+              # and console guard, against the schemas and the contract
+              # fixtures, and the schemas import src/utils, src/services,
+              # src/shared and src/types/identifiers.ts.
+              # lib/onetime/authorization/registry.rb loads
+              # src/schemas/contracts/authorization-registry.json.
+              # snapshot_ordering_spec.rb globs schemas, shared, services,
+              # plugins, router and utils; email_redaction_corpus_try.rb reads
+              # the diagnostics scrubber in src/plugins;
+              # frontend_provider_parity_spec.rb reads
+              # DomainEmailConfigForm.vue; vite_manifest_spec.rb reads
+              # src/assets/style.css.
+              - 'src/schemas/**'
+              - 'src/shared/**'
+              - 'src/utils/**'
+              - 'src/services/**'
+              - 'src/plugins/**'
+              - 'src/router/**'
+              - 'src/types/identifiers.ts'
+              - 'src/apps/workspace/components/domains/DomainEmailConfigForm.vue'
+              - 'src/assets/style.css'
+              - 'src/tests/contracts/**'
+              - 'src/tests/schemas/api/v3-openapi-producer.spec.ts'
+              - 'src/tests/globalSetup.ts'
+              - 'src/tests/setup-console-guard.ts'
+              - 'src/tests/console-guard.exempt.ts'
               - 'tools/openapi/**'
               - 'package.json'
               - 'pnpm-lock.yaml'

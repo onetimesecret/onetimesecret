@@ -4,8 +4,8 @@
     "source_hash": "f9643d5a"
   },
   "web.admin.emailtools.description": {
-    "text": "הצג תצוגה מקדימה של תבניות דוא״ל, שלח בדיקת מסירה ונטר יכולת מסירה — האבחונים שקודם לכן חייבו SSH.",
-    "source_hash": "be85c9e9"
+    "text": "הצג תצוגה מקדימה של תבניות דוא״ל, בדוק מסירה וחקור בעיות מסירה.",
+    "source_hash": "8c88d5ba"
   },
   "web.admin.emailtools.config.title": {
     "text": "תצורת שולח הדואר",

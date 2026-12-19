@@ -2,7 +2,7 @@
 
 module Onetime
   module Operations
-    # Keeps the existing Familia lock alive while a synchronous provider call
+    # Keeps a Familia lock alive while a synchronous provider call
     # blocks. Loss is sticky: never reacquire and continue another owner's work.
     # Checkpoints stop subsequent local/provider steps, but cannot fence a remote
     # request already in flight when Redis becomes unavailable or the lease expires.
@@ -18,8 +18,9 @@ module Onetime
 
       class Lost < StandardError; end
 
-      def initialize(lock)
+      def initialize(lock, label: 'Sender identity')
         @lock    = lock
+        @label   = label
         @mutex   = Mutex.new
         @wake    = ConditionVariable.new
         @stopped = false
@@ -95,7 +96,7 @@ module Onetime
       end
 
       def lose!(reason)
-        @failure = Lost.new("Sender identity lock lost: #{reason}. Operation stopped; provider state may have changed.")
+        @failure = Lost.new("#{@label} lock lost: #{reason}. Operation stopped; provider state may have changed.")
       end
 
       def monotonic_now

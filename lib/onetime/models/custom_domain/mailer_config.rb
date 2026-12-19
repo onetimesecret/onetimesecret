@@ -43,6 +43,9 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
   # See lib/onetime/mail/mailer.rb for provider implementations.
   PROVIDER_TYPES = (%w[smtp] + (Onetime::Mail::ProviderRegistry.providers - %w[smtp])).freeze
 
+  # Other check errors can contain raw resolver exception messages.
+  PUBLIC_DNS_ERRORS = %w[timeout ambiguous_record_set].freeze
+
   prefix :custom_domain__mailer_config
 
   feature :encrypted_fields
@@ -383,19 +386,24 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
     domain_provider_status = provider_data['status']
     current_status         = verification_status || 'pending'
 
-    data.map do |record|
-      name  = record['name']
-      check = dns_checks.find { |c| c['name'] == name }
+    # SES provisions an MX and an SPF TXT record at the same name.
+    # Match the facts to the exact input the worker checked.
+    checks_by_record = dns_checks.to_h do |fact|
+      [fact.values_at('name', 'type', 'value'), fact]
+    end
 
+    data.map do |record|
+      name        = record['name']
       is_optional = [true, 'true'].include?(record['optional'])
+      check       = checks_by_record[[name, record['type'].to_s.upcase, record['value'].to_s]] unless is_optional
 
       # Per-record status from DNS check facts when available;
       # fall back to overall status only when no check data exists yet.
       # Optional records are never DNS-checked, so they stay 'pending'.
-      per_record_status = if is_optional
-                            'pending'
-                          elsif check
+      per_record_status = if check
                             check['value_matches'] ? 'verified' : 'failed'
+                          elsif is_optional || dns_checks.any?
+                            'pending'
                           else
                             current_status
                           end
@@ -406,15 +414,37 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
         'value' => record['value'],
         'status' => per_record_status,
       }
-      result['optional'] = true if [true, 'true'].include?(record['optional'])
+      result['optional'] = true if is_optional
       if check
         result['dns_exists']    = check['dns_exists']
         result['value_matches'] = check['value_matches']
+        result['error']         = check['error'] if !check['value_matches'] && PUBLIC_DNS_ERRORS.include?(check['error'])
       end
 
-      apply_provider_verification(result, name, provider_records, domain_provider_status)
+      apply_provider_verification(result, provider_records, domain_provider_status, provider_data['raw_provider_response'])
 
       result.compact
+    end
+  end
+
+  def ses_verification_details?(details, provider_records)
+    provider_records.empty? && details.is_a?(Hash) && details.key?('dkim_tokens') && effective_provider == 'ses'
+  end
+
+  # SES reports DKIM and MAIL FROM separately. Limit each provider signal
+  # to the matching records. DNS value checks remain independent.
+  def ses_record_verified?(record, status, details)
+    case record['type']
+    when 'CNAME'
+      domain = from_address.to_s.split('@', 2).last
+      status == 'success' && Array(details['dkim_tokens']).any? do |token|
+        record['name'] == "#{token}._domainkey.#{domain}" && record['value'] == "#{token}.dkim.amazonses.com"
+      end
+    when 'MX', 'TXT'
+      details['mail_from_status'] == 'SUCCESS' && !record['name'].to_s.empty? &&
+        record['name'] == details['mail_from_domain']
+    else
+      false
     end
   end
 
@@ -425,10 +455,16 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
   # at the domain level. provider_status_verified? accepts both.
   #
   # @param result [Hash] Record hash to annotate (mutated in place)
-  # @param name [String] DNS record hostname to match
   # @param provider_records [Array<Hash>] Per-record provider data
   # @param domain_provider_status [String, nil] Domain-level provider status
-  def apply_provider_verification(result, name, provider_records, domain_provider_status)
+  # @param details [Hash, nil] Provider-specific information from the latest check
+  def apply_provider_verification(result, provider_records, domain_provider_status, details)
+    if ses_verification_details?(details, provider_records)
+      result['provider_verified'] = ses_record_verified?(result, domain_provider_status, details)
+      return
+    end
+
+    name = result['name']
     if provider_records.any?
       provider_rec                = provider_records.find { |p| p['name'].to_s == name }
       record_status               = provider_rec&.dig('status')

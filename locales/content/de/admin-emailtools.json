@@ -4,8 +4,8 @@
     "source_hash": "f9643d5a"
   },
   "web.admin.emailtools.description": {
-    "text": "Zeige eine Vorschau von E-Mail-Vorlagen an, sende einen Zustelltest und überwache die Zustellbarkeit — die Diagnosefunktionen, die zuvor SSH erforderten.",
-    "source_hash": "be85c9e9"
+    "text": "Zeige eine Vorschau von E-Mail-Vorlagen an, teste die Zustellung und untersuche Zustellprobleme.",
+    "source_hash": "8c88d5ba"
   },
   "web.admin.emailtools.config.title": {
     "text": "Mailer-Konfiguration",

@@ -26,8 +26,11 @@ module Onetime
     # - atomic_write is refused for a record that is not stored yet, and
     #   refuses an identity change made inside its block.
     # - Partial writes (save_fields, multi_field_update,
-    #   multi_field_fast_write, the fast writers such as display_domain!) are
-    #   refused when they name an identity field. Others pass through.
+    #   multi_field_fast_write, the fast writers such as status!) are
+    #   refused when they name an identity field or org_id, and refused for a
+    #   copy of a removed or moved record (see below). Run them outside
+    #   a Familia transaction or pipeline. Only this instance's own
+    #   atomic_write has already checked the record under WATCH.
     #
     # Stored values are read with HMGET and compared with the in-memory
     # values. Dirty tracking cannot be used: new and the loaders set fields
@@ -43,14 +46,117 @@ module Onetime
     # caller must not hold its own WATCH on the pinned connection across a
     # full write.
     #
+    # The WATCH only covers a destroy! that runs during the write. A copy
+    # that came from a stored record (loaded by a finder or load_multi,
+    # refreshed, or written once by a full write) and whose key is gone by
+    # the time it is written is refused the same way, instead of being
+    # treated as a new record: writing it would store the hash again, with
+    # its old organization and verification, without the organization
+    # listing and sibling configs destroy! removed, and take the index
+    # entries destroy! released. VerifyDomain works on such a copy for the
+    # length of its DNS and provider calls. The copy is marked when it is
+    # hydrated (instantiate_from_hash, refresh!) and when the guard sees it
+    # stored. Only a record built with new, never stored, takes the
+    # new-record path.
+    #
+    # A partial write of such a copy is refused too: Familia writes the
+    # named fields and lists the record in instances again whether or not
+    # its key exists, which would leave a hash of those fields alone
+    # (FetchDomainFavicon's outcome, SetValidationStrategy, the fast
+    # writers VerifyDomain uses). The read and transactional write share
+    # a pinned connection and WATCH; fast writers on loaded copies use the
+    # same transactional path instead of a bare HSET. Like Familia's
+    # fast writers, they return true for both inserts and overwrites,
+    # leave the expiration alone and read raw bytes when given no value.
+    #
+    # A copy of a record that moved to another organization since it was
+    # read is refused the same way. The copy keeps the org_id it was loaded
+    # with, or last wrote itself; every write compares it with the stored
+    # org_id, in the read the write makes anyway (the HMGET of the identity
+    # fields, or of the partial-write check). A full write would put the
+    # old organization back (Domains::Transfer moved the record meanwhile),
+    # and a partial write would change, on the old organization's behalf, a
+    # record that now belongs to another. Domains::Transfer itself writes
+    # from a copy whose stored org_id is still the one it loaded. org_id is
+    # written only by full writes and atomic_write, which record the value
+    # they wrote; a partial write that names it is refused.
+    #
+    # A stale copy raises Onetime::RecordNotFound, so a request that loaded
+    # the record before the removal or the move answers 404. An unrelated
+    # transaction or pipeline raises Familia::OperationModeError before
+    # queuing a partial write. Its reads would only return futures.
+    #
     # Raw hash commands (hset, hmset, remove_field) are not guarded: they are
     # the plumbing the writers above use inside their own transactions.
+    # Writes to the related keys (brand, logo, icon) are not guarded either:
+    # a copy of a removed or moved record can still write those keys.
+    # UpdateDomainBrand and RemoveDomainImage save the record first, so the
+    # guard refuses before they touch them. UpdateDomainImage and
+    # FetchDomainFavicon write them with no guarded write just before, so a
+    # removal or move during those calls is not refused here.
     #
     # Prepended so the fast writers Familia generates for each field can be
     # wrapped, and so the guard runs before CustomDomain#save's own checks.
     module IdentityGuard
       # The fields derived from, or equal to, the domain name.
       IDENTITY_FIELDS = [:display_domain, :base_domain, :subdomain, :trd, :tld, :sld].freeze
+
+      # Fields a partial write may not name.
+      FULL_WRITE_ONLY_FIELDS = (IDENTITY_FIELDS + [:org_id]).freeze
+
+      # Every loader (find_by_identifier, load_multi, load_multi_by_keys and
+      # their aliases) builds its instances here. The instance is marked as
+      # a copy of a stored record, with the org_id it was loaded with.
+      module ClassMethods
+        def instantiate_from_hash(...)
+          super.tap { |instance| instance.send(:mark_synced!) }
+        end
+      end
+
+      def self.prepended(base)
+        base.singleton_class.prepend(ClassMethods)
+        guard_fast_writers(base)
+      end
+
+      # Wraps the fast writer of every field defined so far (all of
+      # CustomDomain's fields are defined before the prepend) except the
+      # identity fields and org_id, which have their own wrappers below. A
+      # fast writer given no value is a read (HGET) and passes through.
+      def self.guard_fast_writers(base)
+        base.field_types.each_value do |field_type|
+          name = field_type.fast_method_name
+          next if name.nil? || FULL_WRITE_ONLY_FIELDS.include?(field_type.name)
+
+          define_method(name) do |*args|
+            return super(*args) if fast_writer_read?(args) || args.size != 1 || !stored_record? ||
+                                   Fiber[:custom_domain_atomic_write_guard].equal?(self)
+
+            # Familia's fast writer uses a bare HSET. Route loaded copies
+            # through its transactional writer so the WATCH below can stop a
+            # removal or transfer between our read and the field write.
+            # CoercingFieldType wraps the original fast writer; this wrapper
+            # runs before it, so apply the same conversion here.
+            value  = field_type.respond_to?(:coerce) ? field_type.coerce(args.first) : args.first
+            return super(*args) if value.nil?
+
+            result = multi_field_update(**{ field_type.name => value, update_expiration: false })
+            result.successful?
+          end
+        end
+      end
+      private_class_method :guard_fast_writers
+
+      # Familia refresh! does not raise for a missing key (its EXISTS check
+      # reads an Integer, which is always truthy); it reads no fields and
+      # returns the names of the fields it set. The copy is marked only when
+      # it read some, so a new object refreshed against a missing key stays
+      # a new record.
+      def refresh!(...)
+        result      = super
+        read_fields = result.is_a?(Array) ? result.any? : exists?
+        mark_synced! if read_fields
+        result
+      end
 
       def save(...)
         guard_identity_full_write { super }
@@ -64,42 +170,84 @@ module Onetime
         guard_identity_full_write(create_only: true) { super }
       end
 
-      def atomic_write(...)
+      def atomic_write(update_expiration: true, watch_keys: nil, pre_check: nil)
         return super if Fiber[:familia_transaction] # Familia refuses the nesting itself
 
-        stored = stored_identity
-        if stored.nil?
-          raise Onetime::Problem,
-            'A custom domain is created with create! or save, not atomic_write'
-        end
+        with_guarded_connection do
+          stored = stored_identity
+          if stored.nil?
+            if stored_record?
+              OT.lw "[CustomDomain] Refused atomic_write to #{extid}: the record was removed"
+              raise Onetime::RecordNotFound, 'The custom domain no longer exists'
+            end
 
-        super do
-          result = yield
-          # Inside the MULTI: compares with the values read above, no reads here.
-          refuse_identity_change!(stored)
+            raise Onetime::Problem,
+              'A custom domain is created with create! or save, not atomic_write'
+          end
+          refuse_moved_copy!(stored[:org_id], 'atomic_write')
+          mark_stored!
+
+          # Familia checks again after WATCH and retries its MULTI when the
+          # record changes. Include this key even when the caller watches other
+          # keys, and preserve the caller's pre-check.
+          watched_check  = proc do
+            stored = stored_identity
+            if stored.nil?
+              raise Onetime::RecordNotFound, 'The custom domain no longer exists'
+            end
+
+            refuse_moved_copy!(stored[:org_id], 'atomic_write')
+            pre_check&.call
+          end
+          # Orphan adoption has already WATCHed this key on the pinned
+          # connection and refuses the adoption when EXEC is discarded. Watching
+          # it here too would hand the write to Familia's retry, which reads
+          # again and goes ahead.
+          external_watch = Fiber[:custom_domain_external_watch].equal?(self)
+          keys           = external_watch ? watch_keys : [dbkey, *Array(watch_keys)].uniq
+          check          = external_watch ? pre_check : watched_check
+          result         = super(update_expiration: update_expiration, watch_keys: keys, pre_check: check) do
+            previous                                 = Fiber[:custom_domain_atomic_write_guard]
+            Fiber[:custom_domain_atomic_write_guard] = self
+            block_result                             = yield
+            # Inside the MULTI: compares with the values read above, no reads here.
+            refuse_identity_change!(stored)
+            block_result
+          ensure
+            Fiber[:custom_domain_atomic_write_guard] = previous
+          end
+          mark_synced! if write_landed?(result)
           result
         end
       end
 
       def save_fields(*names, **)
         refuse_identity_partial_write!(names)
-        super
+        guard_partial_write { super }
       end
 
       def multi_field_update(**fields)
-        refuse_identity_partial_write!(fields.keys - [:update_expiration])
-        super
+        guard_multi_field_write(fields) { super }
       end
 
       def multi_field_fast_write(**fields)
-        refuse_identity_partial_write!(fields.keys - [:update_expiration])
-        super
+        guard_multi_field_write(fields) { super }
       end
 
-      IDENTITY_FIELDS.each do |name|
+      # Capture the transaction result that save_fields and
+      # multi_field_fast_write otherwise hide behind their self return. An
+      # aborted EXEC applied no commands and must be retried or refused.
+      def transaction(...)
+        result           = super
+        capture          = Fiber[:custom_domain_partial_transaction]
+        capture[:result] = result if capture && capture[:record].equal?(self)
+        result
+      end
+
+      FULL_WRITE_ONLY_FIELDS.each do |name|
         # With no value the fast writer is a read (HGET); only a write is refused.
         define_method(:"#{name}!") do |*args|
-          refuse_identity_partial_write!([name]) unless args.empty? || args.first.nil? || args.first.is_a?(Redis::Future)
+          refuse_identity_partial_write!([name]) unless fast_writer_read?(args)
           super(*args)
         end
       end
@@ -110,42 +258,106 @@ module Onetime
 
       private
 
+      def guard_multi_field_write(fields, &)
+        values = fields.except(:update_expiration)
+        refuse_identity_partial_write!(values.keys)
+        return guard_partial_write(&) unless Fiber[:custom_domain_atomic_write_guard].equal?(self)
+
+        # Inside atomic_write the nested transaction returns a future.
+        # Familia 2.13 queues the write but restores or skips the setters
+        # until it sees a completed MultiResult. Keep the object in sync
+        # so the outer full save cannot overwrite the queued values.
+        # Exclude identifier setters, which would also change lookup keys.
+        guard_rollback_safe_fields!(values.keys)
+        queued = yield
+        values.each { |name, value| public_send(:"#{name}=", value) }
+        queued
+      end
+
+      def guard_partial_write
+        return yield unless stored_record?
+
+        if Fiber[:familia_transaction] || Fiber[:familia_pipeline]
+          return yield if Fiber[:custom_domain_atomic_write_guard].equal?(self)
+
+          raise Familia::OperationModeError,
+            'A stored custom domain cannot be partially written inside a transaction or pipeline. ' \
+            'Write it separately or use setters inside its own atomic_write block.'
+        end
+
+        with_guarded_connection do |conn|
+          ATTEMPTS.times do
+            conn.watch(dbkey)
+            capture  = { record: self, result: nil }
+            previous = Fiber[:custom_domain_partial_transaction]
+            begin
+              refuse_partial_write_of_stale_copy!
+              Fiber[:custom_domain_partial_transaction] = capture
+              result                                    = yield
+            ensure
+              Fiber[:custom_domain_partial_transaction] = previous
+              conn.unwatch
+            end
+
+            write = capture[:result]
+            return result if write.is_a?(Familia::MultiResult) && write.successful?
+            raise write.errors.first if write.is_a?(Familia::MultiResult) && write.errors?
+            next if write.is_a?(Familia::MultiResult) && write.aborted?
+
+            raise Familia::Problem, 'The partial custom domain write did not complete'
+          end
+
+          raise Familia::OptimisticLockError, "#{dbkey} changed during #{ATTEMPTS} attempts"
+        end
+      end
+
       def guard_identity_full_write(create_only: false, &)
         # Familia refuses a save inside a transaction or pipeline; reads here
         # would only return futures.
         return yield if Fiber[:familia_transaction] || Fiber[:familia_pipeline]
 
         with_guarded_connection do |conn|
-          was_stored = false
-          result     = nil
+          result = nil
           ATTEMPTS.times do
             conn.watch(dbkey)
             begin
               stored = stored_identity
               if stored.nil?
-                # Stored at the previous read: destroy! took it in between.
-                # Writing now would store the hash again, without the rest
-                # of the record (organization listing, sibling configs,
-                # ASCII claim) that destroy! removed.
-                raise Onetime::Problem, 'The custom domain no longer exists' if was_stored
+                # Stored when this copy was loaded, or at the previous read:
+                # destroy! took it in between. Writing now would store the
+                # hash again, without the rest of the record (organization
+                # listing, sibling configs, ASCII entry) that destroy!
+                # removed. RecordNotFound, so a request that loaded the
+                # record before the removal answers 404.
+                if stored_record?
+                  OT.lw "[CustomDomain] Refused to store #{extid} again: the record was removed"
+                  raise Onetime::RecordNotFound, 'The custom domain no longer exists'
+                end
 
                 conn.unwatch
                 return guard_new_record_full_write(&)
               end
 
+              # Compared before mark_stored! and before the write: this copy's
+              # org_id in memory may be the new one (Domains::Transfer).
+              refuse_moved_copy!(stored[:org_id], 'a full write')
+              mark_stored!
+
               # Familia retries create-only saves internally, without re-reading
               # this guard. Never let it recreate a record we observed as stored.
               raise Familia::RecordExistsError, dbkey if create_only
 
-              was_stored = true
               refuse_identity_change!(stored)
-              result     = yield
+              result = yield
             ensure
               # No-op after EXEC; otherwise clears a WATCH that would follow
               # the connection back into the pool.
               conn.unwatch
             end
-            return result if write_landed?(result)
+            if write_landed?(result)
+              mark_synced!
+              return result
+            end
             # The EXEC was discarded: the key changed after the WATCH. Read
             # again; a destroyed record is refused above, a changed one is
             # written again.
@@ -177,8 +389,37 @@ module Onetime
           release_claim_unless_stored(ascii_name) if created
           raise
         end
-        release_claim_unless_stored(ascii_name) if created && !write_landed?(result)
+        if write_landed?(result)
+          mark_synced!
+        elsif created
+          release_claim_unless_stored(ascii_name)
+        end
         result
+      end
+
+      # Whether this copy came from a stored record: hydrated by a loader or
+      # refresh!, or seen stored by the guard (including a full write of its
+      # own that went through). A copy built with new and never written is
+      # not one. See the module comment: such a copy is not stored again once
+      # its key is gone.
+      #
+      # @return [Boolean]
+      def stored_record?
+        @identity_guard_stored == true
+      end
+
+      def mark_stored!
+        @identity_guard_stored = true
+      end
+
+      # Marks this copy as one of a stored record whose stored org_id is the
+      # one in memory now: just loaded (instantiate_from_hash, refresh!) or
+      # just written by this copy (a full write or atomic_write that went
+      # through). A copy never marked this way has no org_id to compare and
+      # skips the moved-record check.
+      def mark_synced!
+        mark_stored!
+        @identity_guard_org_id = org_id
       end
 
       # Releases a claim this write took, unless the record was stored after
@@ -194,13 +435,13 @@ module Onetime
         OT.le "[CustomDomain] Kept the ASCII claim for #{extid}: #{ex.class}: #{ex.message}"
       end
 
-      # @return [Hash{Symbol => String, nil}, nil] raw stored identity values,
-      #   or nil when the record is not stored
+      # @return [Hash{Symbol => String, nil}, nil] raw stored identity values
+      #   and org_id, or nil when the record is not stored
       def stored_identity
-        raw = dbclient.hmget(dbkey, *IDENTITY_FIELDS.map(&:to_s))
+        raw = dbclient.hmget(dbkey, *FULL_WRITE_ONLY_FIELDS.map(&:to_s))
         return nil if raw.all?(&:nil?) && !exists?
 
-        IDENTITY_FIELDS.zip(raw).to_h
+        FULL_WRITE_ONLY_FIELDS.zip(raw).to_h
       end
 
       def refuse_identity_change!(stored)
@@ -211,8 +452,63 @@ module Onetime
         raise Onetime::Problem, 'The domain name of a custom domain cannot be changed'
       end
 
+      # One read in the common case (HMGET); EXISTS and HLEN only when the
+      # stored name is missing.
+      #
+      # @raise [Onetime::RecordNotFound] for a copy of a stored record whose
+      #   key is gone, or that moved to another organization since this copy
+      #   read it (see the module comment)
+      def refuse_partial_write_of_stale_copy!
+        # Inside a transaction or pipeline a read returns a future.
+        return if Fiber[:familia_transaction] || Fiber[:familia_pipeline]
+        return unless stored_record?
+
+        stored_name, stored_org = dbclient.hmget(dbkey, 'display_domain', 'org_id')
+        if stored_name.nil? && !exists?
+          OT.lw "[CustomDomain] Refused a partial write to #{extid}: the record was removed"
+          raise Onetime::RecordNotFound, 'The custom domain no longer exists'
+        end
+
+        refuse_moved_copy!(stored_org, 'a partial write')
+      end
+
+      # @param raw_org [String, nil] org_id as stored (from HMGET)
+      # @param write [String] the write refused, for the log line
+      # @raise [Onetime::RecordNotFound] when the stored org_id is not the one
+      #   this copy loaded or last wrote. The same answer as a removed record:
+      #   to the organization that loaded it, the domain no longer exists.
+      def refuse_moved_copy!(raw_org, write)
+        return if stored_org_matches_synced?(raw_org)
+
+        OT.lw "[CustomDomain] Refused #{write} to #{extid}: the record moved to another organization"
+        raise Onetime::RecordNotFound, 'The custom domain no longer exists'
+      end
+
+      # Whether the stored org_id is the one recorded by mark_synced!. True
+      # when nothing was recorded. An absent field, an empty value, JSON
+      # null and a JSON empty string are all no organization. A stored
+      # value matches as its serialised form or as the plain string a
+      # pre-JSON record stored; it is decoded only when neither matches.
+      #
+      # @param raw [String, nil] org_id as stored
+      # @return [Boolean]
+      def stored_org_matches_synced?(raw)
+        return true unless defined?(@identity_guard_org_id)
+
+        synced = @identity_guard_org_id.to_s
+        return synced.empty? if raw.nil? || raw.empty?
+        return true if raw == serialize_value(synced) || raw == synced
+
+        deserialize_value(raw, field_name: :org_id).to_s == synced
+      end
+
+      # A Redis::Future is a BasicObject with no nil?, so it is checked first.
+      def fast_writer_read?(args)
+        args.empty? || args.first.is_a?(Redis::Future) || args.first.nil?
+      end
+
       def refuse_identity_partial_write!(names)
-        named = names.map(&:to_sym) & IDENTITY_FIELDS
+        named = names.map(&:to_sym) & FULL_WRITE_ONLY_FIELDS
         return if named.empty?
 
         raise Onetime::Problem,

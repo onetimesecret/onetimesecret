@@ -606,6 +606,7 @@
                 <div class="mb-0 mt-3 sm:mt-0">
                   <SplitButton
                     :with-generate="props.withGenerate"
+                    :is-submitting="isSubmitting"
                     :corner-class="cornerClass"
                     :primary-color="primaryColor"
                     :button-text-light="buttonTextLight"

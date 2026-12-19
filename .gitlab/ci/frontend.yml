@@ -30,6 +30,7 @@ frontend-build:
   cache: []
   rules:
     - !reference [.rules, ruby-lanes]
+    - !reference [.rules, ruby-simple]
     - !reference [.rules, auth-lanes]
     - !reference [.rules, nightly-lanes]
     - !reference [.rules, auth-suites]
@@ -49,17 +50,15 @@ frontend-build:
       - public/web/dist/
 
 # `pnpm type-check`, `pnpm lint` and `bin/openapi test`, the three steps of
-# GitHub's typescript-lint job. It needs Node and the node modules: no gems, no
-# services. The Ruby
-# image is here because bin/ci toolchain installs Node into it, as in
-# frontend-build.
+# GitHub's typescript-lint job. As in frontend-build, bin/ci toolchain
+# installs Node in the Ruby image. The application type check exhausted
+# the default Node heap on light runners with a 3 GiB job limit.
 typescript-lint:
   extends: .ruby-job
   stage: lint
-  tags: [$RUNNER_LIGHT]
+  tags: [$RUNNER_MEDIUM]
   needs: []
-  # GitHub's job has 10 minutes. This one also installs its toolchain, on a
-  # runner with half the cores.
+  # Allow time for the toolchain installation as well as the checks.
   timeout: 15m
   # No gems are installed here, so the bundle cache is not restored.
   cache: []
@@ -123,8 +122,8 @@ i18n-validate:
   needs: []
   timeout: 10m
   variables:
-    TRANSLATION_RULES_REF: v0.1.1
-    TRANSLATION_RULES_COMMIT: 658c4109b629ffb7d1926a7c8c00e2c08076228a
+    TRANSLATION_RULES_REF: v0.1.2
+    TRANSLATION_RULES_COMMIT: 02cb37cb66c098d143481770860ad6cb6e0b45a7
     LOCALE_UV_VERSION: '0.9.7'
   before_script:
     - python -m pip install --disable-pip-version-check --root-user-action=ignore 'jsonschema>=4.21,<5' 'referencing>=0.32,<1' 'pyyaml>=6,<7'
@@ -134,10 +133,10 @@ i18n-validate:
 # register token fails the job. The authority's own lint is off here, as in
 # the workflow, so only content can fail it.
 #
-# The scan covers every governed locale in the weekly pipeline, on a push to
-# main or develop, and in tag and manual pipelines, where rules:changes is
-# always true (the workflow has no tag run). The nightly pipeline does not
-# run it, as no nightly workflow does. In
+# The scan covers every governed locale in the nightly and weekly pipelines,
+# on a push to main or develop, and in tag and manual pipelines, where
+# rules:changes is always true (the workflow has no tag run). The nightly
+# runs it since Dec 15 2026, when the weekly set joined the nightly. In
 # a merge request it covers the locales whose content the merge request
 # changes, and every locale when the merge request changes this file or the
 # command, where the pins and the scan are defined (the workflow does the

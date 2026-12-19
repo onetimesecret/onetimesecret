@@ -28,8 +28,8 @@
     "source_hash": "6176eec2"
   },
   "web.admin.elevation.prompt.description": {
-    "text": "Diese Aktion ist destruktiv. Geben Sie Ihr Passwort erneut ein, um destruktive Aktionen für die nächsten {minutes} Minuten freizuschalten.",
-    "source_hash": "2e85bbdd"
+    "text": "Geben Sie Ihr Passwort erneut ein, um destruktive Aktionen für die nächsten {minutes} Minuten freizuschalten.",
+    "source_hash": "f20a45eb"
   },
   "web.admin.elevation.prompt.confirm": {
     "text": "Freischalten",

@@ -11,7 +11,7 @@ module Onetime
   # Resolves customer identity for routes, helpers, and bootstrap.
   #
   # Keep the checks in policy order: session, MFA, authenticated flag,
-  # external identity, surface, customer load, suspension, credential watermark,
+  # external identity (with the Rodauth account in full mode), surface, customer load, suspension, credential watermark,
   # caller-owned admin boundary (`before_active`), active-session gate, then
   # impersonation. Route authorization and organization context follow.
   #
@@ -132,6 +132,7 @@ module Onetime
 
       external_id = @session['external_id']
       return verdict(:rejected, :identity_missing) if external_id.to_s.empty?
+      return verdict(:rejected, :identity_missing) if rodauth_account_missing?
       # No Rack env (a bare helper harness) means no resolved surface to match:
       # refuse, as the compatibility helper did before the evaluator.
       return verdict(:rejected, :surface_mismatch) unless @env.is_a?(Hash)
@@ -173,6 +174,19 @@ module Onetime
         customer: customer,
         impersonation: marker,
       )
+    end
+
+    # In full mode every sign-in goes through Rodauth, whose login stamps
+    # account_id into the session (SyncSession). An authenticated session
+    # without it was written by the simple-mode login: before the install
+    # switched to full mode, or through the simple-mode routes while they
+    # still answered in full mode. Neither passed Rodauth's second factor or
+    # created an active-session row, so the session is refused rather than
+    # exempted from the active-session gate.
+    def rodauth_account_missing?
+      return false unless Onetime.auth_config&.full_enabled?
+
+      @session['account_id'].to_s.empty?
     end
 
     # Session identity is resolved by extid ONLY. Email fallback is deliberately

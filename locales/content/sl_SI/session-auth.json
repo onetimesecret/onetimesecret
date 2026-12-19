@@ -429,8 +429,8 @@
     "source_hash": "10c12029"
   },
   "web.login.errors.domain_not_allowed": {
-    "text": "Vaša e-poštna domena ni pooblaščena za registracijo prek SSO. Obrnite se na svojega skrbnika.",
-    "source_hash": "87603782"
+    "text": "Vaša e-poštna domena ni pooblaščena za to prijavo prek SSO. Obrnite se na svojega skrbnika.",
+    "source_hash": "952bcbc1"
   },
   "web.auth.check_email.title": {
     "text": "Preverite svojo e-pošto",
