@@ -110,14 +110,14 @@ email = template.to_email(from: 'noreply@example.com')
 ## before the verification link (Lettermint complaint case, Dec 2026)
 template = Onetime::Mail::Templates::Welcome.new(@valid_data)
 text = template.render_text
-not_you = text.index("Didn't sign up? Ignore this email")
+not_you = text.index("If you didn't sign up, you can ignore this email")
 [not_you.nil?, not_you.to_i < text.index('/secret/welcome_verify_key_456').to_i]
 #=> [false, true]
 
 ## Welcome HTML body carries the same line before the verification button
 template = Onetime::Mail::Templates::Welcome.new(@valid_data)
 html = template.render_html
-not_you = html.index('Didn&#39;t sign up? Ignore this email') || html.index("Didn't sign up? Ignore this email")
+not_you = html.index('If you didn&#39;t sign up, you can ignore this email') || html.index("If you didn't sign up, you can ignore this email")
 [not_you.nil?, not_you.to_i < html.index('/secret/welcome_verify_key_456').to_i]
 #=> [false, true]
 
