@@ -40,6 +40,7 @@
 
   const emit = defineEmits<{
     (e: 'update:modelValue', value: boolean): void;
+    (e: 'afterLeave'): void;
     (e: 'update:ttl', value: number): void;
     (e: 'update:passphrase', value: string): void;
   }>();
@@ -88,7 +89,8 @@
 <template>
   <TransitionRoot
     :show="modelValue"
-    as="template">
+    as="template"
+    @after-leave="emit('afterLeave')">
     <Dialog
       @close="closeSheet"
       class="relative z-50">
