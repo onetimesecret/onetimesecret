@@ -126,9 +126,6 @@ const STATUS_FAMILY_MAP: Record<number, NonNullable<LinkSsoErrorCode>> = {
   410: 'invalid_token',
   409: 'link_conflict',
   429: 'link_rate_limited',
-  401: 'invalid_password',
-  403: 'invalid_password',
-  422: 'invalid_password',
 };
 
 /**
@@ -137,9 +134,9 @@ const STATUS_FAMILY_MAP: Record<number, NonNullable<LinkSsoErrorCode>> = {
  * fallback — so a specific code arriving on a shared status can never be
  * shadowed (mirrors useSsoLinkConfirm's resolver after #3882). The status
  * families (400 => malformed request, 404/410 => spent token, 409 => conflict,
- * 429 => rate limited, 401/403/422 => wrong password) are defence for a
- * code-less response. Returns null when the failure is neither (e.g. a 5xx)
- * so the caller surfaces a generic message.
+ * 429 => rate limited) cover code-less responses. A 401 can also mean
+ * link_expired. Require the explicit invalid_password code before
+ * attributing a failure to the password.
  */
 function resolveLinkErrorCode(
   status: number | undefined,
@@ -195,9 +192,7 @@ export function useLinkSso() {
 
   /**
    * Classifies and stores a failure from the (status, backend error_code) pair.
-   * `fallback` lets a caller bias an unclassifiable failure — e.g. any GET of the
-   * challenge context that fails at all means there is no usable context, so the
-   * fetch biases to 'invalid_token' (dead-end) rather than a generic retry.
+   * Only a 200 carrying an error body uses the legacy challenge fallback.
    */
   function setLinkError(
     status: number | undefined,
@@ -229,10 +224,10 @@ export function useLinkSso() {
           `/auth/link-sso/${encodeURIComponent(token)}`
         );
       } catch (err) {
-        // Any failure to load the context means the token is spent/expired/
-        // unknown — bias the dead-end classification to 'invalid_token'.
+        // A failed load prevents display of the form. It cannot establish
+        // that the token expired without a corresponding code or status.
         const resp = readErrorResponse(err);
-        setLinkError(resp?.status, resp?.data?.error_code, 'invalid_token');
+        setLinkError(resp?.status, resp?.data?.error_code);
         throw err;
       }
 

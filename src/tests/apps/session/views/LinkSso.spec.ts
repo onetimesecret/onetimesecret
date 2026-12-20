@@ -373,6 +373,32 @@ describe('LinkSso', () => {
       expect(wrapper.find('[data-testid="link-sso-error"]').exists()).toBe(true);
       expect(wrapper.find('[data-testid="link-sso-unavailable"]').exists()).toBe(false);
       expect(input.element.value).toBe('');
+      expect(input.attributes('aria-invalid')).toBe('true');
+    });
+
+    it('shows a generic failure without treating the password as invalid', async () => {
+      mockState.verifyLink.mockImplementation(async () => {
+        mockState.errorCode.value = null;
+        mockState.error.value = 'web.link_sso.errors.generic';
+        return null;
+      });
+      wrapper = mountComponent();
+      await flushPromises();
+
+      const input = wrapper.get<HTMLInputElement>('[data-testid="link-sso-password-input"]');
+      await input.setValue('typed pw');
+      const focus = vi.spyOn(input.element, 'focus');
+      await wrapper.get('form').trigger('submit');
+      await flushPromises();
+
+      expect(wrapper.get('[data-testid="link-sso-error"]').text()).toBe(
+        'web.link_sso.errors.generic'
+      );
+      expect(input.element.value).toBe('typed pw');
+      expect(input.attributes('aria-invalid')).toBeUndefined();
+      expect(focus).not.toHaveBeenCalled();
+      expect(mockSetAuthenticated).not.toHaveBeenCalled();
+      expect(mockPush).not.toHaveBeenCalled();
     });
 
     it('dead-ends to the settings pointer when the token expired mid-flow', async () => {
@@ -390,6 +416,9 @@ describe('LinkSso', () => {
 
       expect(mockSetAuthenticated).not.toHaveBeenCalled();
       expect(wrapper.find('[data-testid="link-sso-unavailable"]').exists()).toBe(true);
+      expect(wrapper.get('#link-sso-unavailable-title').text()).toBe(
+        'web.link_sso.unavailable_title'
+      );
     });
 
     // #3889: link_conflict (account re-emailed since mint, or identity bound to
@@ -412,6 +441,7 @@ describe('LinkSso', () => {
       expect(wrapper.find('[data-testid="link-sso-unavailable"]').exists()).toBe(true);
       expect(wrapper.find('[data-testid="link-sso-password-input"]').exists()).toBe(false);
       // The panel names the actual reason, not the generic expired copy.
+      expect(wrapper.get('#link-sso-unavailable-title').text()).toBe('web.COMMON.error');
       expect(wrapper.find('#link-sso-unavailable-message').text()).toBe(
         'web.link_sso.errors.link_conflict'
       );
@@ -443,6 +473,7 @@ describe('LinkSso', () => {
         'web.link_sso.errors.link_rate_limited'
       );
       expect(input.element.value).toBe('correct horse');
+      expect(input.attributes('aria-invalid')).toBeUndefined();
     });
 
     // invalid_request (400) means the submit was malformed — not a password
@@ -468,6 +499,7 @@ describe('LinkSso', () => {
         'web.link_sso.errors.invalid_request'
       );
       expect(input.element.value).toBe('typed pw');
+      expect(input.attributes('aria-invalid')).toBeUndefined();
     });
   });
 
