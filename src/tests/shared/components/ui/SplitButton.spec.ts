@@ -8,24 +8,8 @@
 
 import { mount, VueWrapper } from '@vue/test-utils';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { ref, nextTick } from 'vue';
+import { nextTick } from 'vue';
 import SplitButton from '@/shared/components/ui/SplitButton.vue';
-
-// Track the magic keys mock state
-const mockMetaEnter = ref(false);
-const mockControlEnter = ref(false);
-
-// Mock useMagicKeys from @vueuse/core
-vi.mock('@vueuse/core', () => ({
-  useMagicKeys: vi.fn(() => ({
-    'Meta+Enter': mockMetaEnter,
-    'Control+Enter': mockControlEnter,
-  })),
-  whenever: vi.fn((_source, callback) => {
-    // Store reference to callback for manual triggering in tests
-    (vi as unknown as { __wheneverCallback: typeof callback }).__wheneverCallback = callback;
-  }),
-}));
 
 // Mock vue-i18n
 vi.mock('vue-i18n', () => ({
@@ -42,18 +26,19 @@ vi.mock('vue-i18n', () => ({
 
 describe('SplitButton Keyboard Shortcuts', () => {
   let wrapper: VueWrapper;
+  let shortcutHost: HTMLElement | undefined;
   const originalPlatform = navigator.platform;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mockMetaEnter.value = false;
-    mockControlEnter.value = false;
   });
 
   afterEach(() => {
     if (wrapper) {
       wrapper.unmount();
     }
+    shortcutHost?.remove();
+    shortcutHost = undefined;
     // Restore original platform
     Object.defineProperty(navigator, 'platform', {
       value: originalPlatform,
@@ -62,8 +47,9 @@ describe('SplitButton Keyboard Shortcuts', () => {
     });
   });
 
-  const mountComponent = (props: Record<string, unknown> = {}) => {
+  const mountComponent = (props: Record<string, unknown> = {}, attachTo?: HTMLElement) => {
     return mount(SplitButton, {
+      attachTo,
       props: {
         content: '',
         withGenerate: false,
@@ -83,6 +69,129 @@ describe('SplitButton Keyboard Shortcuts', () => {
       },
     });
   };
+
+  describe('native keyboard shortcuts', () => {
+    type KeyOptions = KeyboardEventInit & { keyCode?: number };
+
+    function dispatchKey(target: HTMLElement, type: 'keydown' | 'keyup', options: KeyOptions) {
+      const { keyCode, ...init } = options;
+      const event = new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init });
+      if (keyCode !== undefined) Object.defineProperty(event, 'keyCode', { value: keyCode });
+      target.dispatchEvent(event);
+      return event;
+    }
+
+    async function pressShortcut(target: HTMLElement, modifier: 'Control' | 'Meta', options: KeyOptions = {}) {
+      const modifiers = { ctrlKey: modifier === 'Control', metaKey: modifier === 'Meta' };
+      dispatchKey(target, 'keydown', { key: modifier, ...modifiers });
+      const enter = dispatchKey(target, 'keydown', { key: 'Enter', ...modifiers, ...options });
+      await nextTick();
+      dispatchKey(target, 'keyup', { key: 'Enter', ...modifiers });
+      dispatchKey(target, 'keyup', { key: modifier });
+      await nextTick();
+      return enter;
+    }
+
+    function mountInForm(props: Record<string, unknown> = {}) {
+      const form = document.createElement('form');
+      const content = document.createElement('textarea');
+      const outside = document.createElement('input');
+      const submit = vi.fn((event: SubmitEvent) => event.preventDefault());
+      form.addEventListener('submit', submit);
+      form.append(content);
+      shortcutHost = document.createElement('div');
+      shortcutHost.append(form, outside);
+      document.body.append(shortcutHost);
+      wrapper = mountComponent({ keyboardShortcutEnabled: true, ...props }, form);
+      const button = wrapper.get<HTMLButtonElement>('[data-testid="split-button-submit"]').element;
+      return { content, outside, submit, button };
+    }
+
+    it.each(['Control', 'Meta'] as const)('submits once on %s+Enter and consumes the key', async (modifier) => {
+      const { content, submit, button } = mountInForm();
+      content.focus();
+      const enter = await pressShortcut(content, modifier);
+
+      expect(submit).toHaveBeenCalledTimes(1);
+      expect(submit.mock.calls[0][0].submitter).toBe(button);
+      expect(enter.defaultPrevented).toBe(true);
+    });
+
+    it.each(['Control', 'Meta'] as const)('honors an editor that consumes %s+Enter', async (modifier) => {
+      const { outside, submit } = mountInForm();
+      outside.focus();
+      outside.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') event.preventDefault();
+      });
+      const enter = await pressShortcut(outside, modifier);
+
+      expect(enter.defaultPrevented).toBe(true);
+      expect(submit).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { disabled: true },
+      { keyboardShortcutEnabled: false },
+    ])('does not consume or submit a shortcut when %j', async (props) => {
+      const { content, submit } = mountInForm(props);
+      const enter = await pressShortcut(content, 'Control');
+
+      expect(enter.defaultPrevented).toBe(false);
+      expect(submit).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { isComposing: true },
+      { isComposing: false, keyCode: 229 },
+    ])('does not consume or submit a shortcut with %j', async (options) => {
+      const { content, submit } = mountInForm();
+      const enter = await pressShortcut(content, 'Control', options);
+
+      expect(enter.defaultPrevented).toBe(false);
+      expect(submit).not.toHaveBeenCalled();
+    });
+
+    it('consumes a repeated shortcut on the focused submit button without submitting again', async () => {
+      const { submit, button } = mountInForm();
+      button.focus();
+      expect(document.activeElement).toBe(button);
+      dispatchKey(button, 'keydown', { key: 'Control', ctrlKey: true });
+      const enter = dispatchKey(button, 'keydown', { key: 'Enter', ctrlKey: true });
+      await nextTick();
+      const repeat = dispatchKey(button, 'keydown', { key: 'Enter', ctrlKey: true, repeat: true });
+      await nextTick();
+      dispatchKey(button, 'keyup', { key: 'Enter', ctrlKey: true });
+      dispatchKey(button, 'keyup', { key: 'Control' });
+
+      expect(enter.defaultPrevented).toBe(true);
+      expect(repeat.defaultPrevented).toBe(true);
+      expect(submit).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves plain Enter alone and still allows a direct button click', async () => {
+      const { content, submit, button } = mountInForm();
+      const enter = dispatchKey(content, 'keydown', { key: 'Enter' });
+      await nextTick();
+      dispatchKey(content, 'keyup', { key: 'Enter' });
+
+      expect(enter.defaultPrevented).toBe(false);
+      expect(submit).not.toHaveBeenCalled();
+      button.click();
+      expect(submit).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not submit when Control is pressed after an already-held Enter', async () => {
+      const { content, submit } = mountInForm();
+      dispatchKey(content, 'keydown', { key: 'Enter' });
+      await nextTick();
+      dispatchKey(content, 'keydown', { key: 'Control', ctrlKey: true });
+      await nextTick();
+      dispatchKey(content, 'keyup', { key: 'Enter', ctrlKey: true });
+      dispatchKey(content, 'keyup', { key: 'Control' });
+
+      expect(submit).not.toHaveBeenCalled();
+    });
+  });
 
   describe('Brand shadow color fallback', () => {
     it('uses the primaryColor for --button-shadow-color when provided', () => {
@@ -449,52 +558,6 @@ describe('SplitButton Keyboard Shortcuts', () => {
 describe('SplitButton Keyboard Shortcut Logic (Unit Tests)', () => {
   // These tests verify the keyboard shortcut logic in isolation
   // without mounting the full component
-
-  describe('submitShortcut computed behavior', () => {
-    it('returns true when keyboardShortcutEnabled and Meta+Enter pressed', () => {
-      const keyboardShortcutEnabled = true;
-      const metaEnter = true;
-      const controlEnter = false;
-
-      const submitShortcut =
-        keyboardShortcutEnabled && (metaEnter || controlEnter);
-
-      expect(submitShortcut).toBe(true);
-    });
-
-    it('returns true when keyboardShortcutEnabled and Control+Enter pressed', () => {
-      const keyboardShortcutEnabled = true;
-      const metaEnter = false;
-      const controlEnter = true;
-
-      const submitShortcut =
-        keyboardShortcutEnabled && (metaEnter || controlEnter);
-
-      expect(submitShortcut).toBe(true);
-    });
-
-    it('returns false when keyboardShortcutEnabled is false even if shortcut pressed', () => {
-      const keyboardShortcutEnabled = false;
-      const metaEnter = true;
-      const controlEnter = false;
-
-      const submitShortcut =
-        keyboardShortcutEnabled && (metaEnter || controlEnter);
-
-      expect(submitShortcut).toBe(false);
-    });
-
-    it('returns false when no shortcut key is pressed', () => {
-      const keyboardShortcutEnabled = true;
-      const metaEnter = false;
-      const controlEnter = false;
-
-      const submitShortcut =
-        keyboardShortcutEnabled && (metaEnter || controlEnter);
-
-      expect(submitShortcut).toBe(false);
-    });
-  });
 
   describe('handleMainClick guard behavior', () => {
     it('does not emit when button is disabled', () => {
