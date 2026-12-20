@@ -560,7 +560,7 @@ RSpec.describe 'Domains Command', type: :cli do
     def verify_result(ssl_ready: true, is_resolving: true)
       double('VerifyResult',
         domain: domain, success?: true, dns_validated: true, dns_indeterminate: false, dns_outcome: :validated,
-        dns_message: 'TXT record validated', ssl_ready: ssl_ready,
+        dns_message: 'TXT record validated', confirmation_expired: false, ssl_ready: ssl_ready,
         is_resolving: is_resolving, previous_state: :pending, current_state: :verified,
         changed?: true, persisted: true, error: nil, tls_probe_skipped: false,
         to_h: {

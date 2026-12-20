@@ -170,7 +170,7 @@ RSpec.describe Onetime::CustomDomain, 'certificate issuance', :datastore do
     end
 
     it 'reads a datastore error as nil, and the bang form raises it' do
-      allow(domain).to receive(:certificate_issuance).and_raise(Redis::CannotConnectError)
+      allow(domain).to receive(:certificate_issuance_data).and_raise(Redis::CannotConnectError)
       allow(OT).to receive(:le)
 
       expect(domain.certificate_issuance_failure).to be_nil
@@ -370,6 +370,12 @@ RSpec.describe Onetime::CustomDomain, 'certificate issuance', :datastore do
     it 'is false when the event names no issuers' do
       expect(described_class.certificate_test_ca_retry?(error_for(staging), nil)).to be(false)
       expect(described_class.certificate_test_ca_retry?(error_for(staging), '')).to be(false)
+    end
+
+    ['[]', '[ ]'].each do |empty_list|
+      it "counts a production failure when Caddy prints #{empty_list} as the issuer list" do
+        expect(described_class.certificate_test_ca_retry?(error_for(prod), empty_list)).to be(false)
+      end
     end
 
     # When unsure, count: dropping a real failure hides it from the owner.

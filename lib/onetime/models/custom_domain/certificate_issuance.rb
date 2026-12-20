@@ -362,7 +362,8 @@ module Onetime
         # @return [Boolean]
         def certificate_test_ca_retry?(error, issuers)
           directory = error.to_s[CA_DIRECTORY, 1]
-          return false if directory.nil? || issuers.to_s.strip.empty?
+          # Caddy prints an empty issuer list as []. No key means no evidence of a retry.
+          return false if directory.nil? || issuers.to_s.delete('[]').strip.empty?
 
           key = acme_issuer_key(directory)
           return false if key.nil?
