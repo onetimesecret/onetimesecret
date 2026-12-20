@@ -189,6 +189,7 @@
   const handleSubmit = () => {
     // Use appropriate submission type based on selected action
     if (selectedAction.value === 'generate-password') {
+      if (hasContent.value) return;
       return submit('generate');
     }
     return submit('conceal');
@@ -615,7 +616,7 @@
                     :primary-color="primaryColor"
                     :button-text-light="buttonTextLight"
                     :disabled="selectedAction === 'create-link' && !hasContent"
-                    :disable-generate="selectedAction === 'create-link' && hasContent"
+                    :disable-generate="hasContent"
                     :keyboard-shortcut-enabled="true"
                     :show-keyboard-hint="false"
                     :aria-label="
