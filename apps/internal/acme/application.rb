@@ -51,14 +51,99 @@ module Internal
         # Always verify domain ownership. The check_verification parameter
         # was removed from the HTTP interface to prevent any local process
         # from bypassing DNS verification via query string.
-        allowed = Application.domain_allowed?(domain)
-        status  = allowed ? 200 : 403
+        reason = Application.refusal_reason(domain)
+        status = reason ? 403 : 200
 
-        OT.info "[Internal::ACME] Domain check: #{domain} -> #{status}"
+        OT.info "[Internal::ACME] Domain check: #{RefusalLog.loggable(domain)} -> #{status}"
+        RefusalLog.record(domain, reason) if reason
 
         res.status          = status
         res['content-type'] = 'text/plain'
-        res.body            = [allowed ? 'OK' : 'Forbidden']
+        res.body            = [reason ? 'Forbidden' : 'OK']
+      end
+    end
+
+    # Warning-level log of permission refusals, with the name Caddy asked
+    # about and why it was refused, so a 403 in the request log can be
+    # traced to a name. The request log has no query string, and the
+    # per-request line above is at info, below the level production and
+    # staging log at.
+    #
+    # Caddy asks on every TLS handshake for a name it has no certificate
+    # for, so a scan of random names (or one busy unverified domain) is a
+    # burst of refusals. At most LIMIT lines are written per WINDOW seconds
+    # in each process; the rest are counted, and the count is written in one
+    # line with the first refusal after the window closes (none is written
+    # if no refusal follows). Refusals over the limit are still logged at
+    # debug.
+    module RefusalLog
+      LIMIT  = 20
+      WINDOW = 60
+
+      # Longest name logged; DNS names are at most 253 characters.
+      MAX_NAME_LENGTH = 253
+
+      @mutex        = Mutex.new
+      @window_start = 0
+      @logged       = 0
+      @suppressed   = 0
+
+      class << self
+        # @param domain [String] the name Caddy asked about (untrusted)
+        # @param reason [String] see Application.refusal_reason
+        # @return [void]
+        def record(domain, reason)
+          line           = "[Internal::ACME] Refused certificate permission for #{loggable(domain)}: #{reason}"
+          summary, write = admit
+          OT.lw summary if summary
+          write ? OT.lw(line) : OT.ld(line)
+        end
+
+        # The name as given in the TLS handshake (SNI), so untrusted: one
+        # line, printable, bounded.
+        def loggable(domain)
+          text = domain.to_s.encode('UTF-8', invalid: :replace, undef: :replace, replace: '?')
+          text = text.gsub(/[[:cntrl:]\p{Cf}\s]+/, '?')
+          text.length > MAX_NAME_LENGTH ? "#{text[0, MAX_NAME_LENGTH]}…" : text
+        end
+
+        # Forgets the current window (specs).
+        def reset!
+          @mutex.synchronize do
+            @window_start = 0
+            @logged       = 0
+            @suppressed   = 0
+          end
+        end
+
+        private
+
+        # @return [Array(String, nil), Boolean] a summary of the refusals
+        #   suppressed in the window that just closed, if any; whether this
+        #   refusal may be written
+        def admit
+          now = Familia.now.to_i
+          @mutex.synchronize do
+            summary = nil
+            if now - @window_start >= WINDOW
+              if @suppressed.positive?
+                summary = "[Internal::ACME] #{@suppressed} further certificate permission " \
+                          "refusal(s) not logged in the previous #{WINDOW}s"
+              end
+              @window_start = now
+              @logged       = 0
+              @suppressed   = 0
+            end
+
+            if @logged < LIMIT
+              @logged += 1
+              [summary, true]
+            else
+              @suppressed += 1
+              [summary, false]
+            end
+          end
+        end
       end
     end
 
@@ -120,6 +205,16 @@ module Internal
         at_ms   = event_time(params['at'])
         if event == 'cert_failed'
           error = Onetime::CustomDomain.normalize_certificate_error(params['error'])
+          # The raw error: the CA is named at its end, which the stored
+          # (bounded) text can cut off.
+          if Onetime::CustomDomain.certificate_test_ca_retry?(params['error'], params['issuers'])
+            # The configured CA's own failure was recorded already; see
+            # CertificateIssuance.certificate_test_ca_retry?.
+            OT.lw '[Internal::ACME] Certificate retry on the test CA failed for ' \
+                  "#{custom_domain.display_domain} (not counted): #{error}"
+            return
+          end
+
           custom_domain.record_certificate_failure!(
             error: error, renewal: renewal, issuers: params['issuers'], at_ms: at_ms,
           )
@@ -294,22 +389,51 @@ module Internal
 
       class << self
         def domain_allowed?(domain, check_verification: true)
-          # Load and check if this domain exists in our CustomDomain database
-          custom_domain = Onetime::CustomDomain.load_by_display_domain(domain)
+          return refusal_reason(domain).nil? if check_verification
 
-          return false if custom_domain.nil?
-
-          return true unless check_verification
-
-          # IMPORTANT: Only allow domains that have been verified via DNS TXT record.
-          # This proves the customer actually owns the domain before Caddy issues a cert.
-          # The ACME HTTP challenge (handled by Caddy) is separate from DNS ownership proof.
-          # serving_authorized? also refuses a record with no organization,
-          # which is never served, whatever its verified flag says.
-          custom_domain.serving_authorized? && custom_domain.ready?
+          # Only used from specs and the console: existence alone.
+          !Onetime::CustomDomain.load_by_display_domain(domain).nil?
         rescue StandardError => ex
-          OT.le "[Internal::ACME] Error checking domain #{domain}: #{ex.message}"
+          OT.le "[Internal::ACME] Error checking domain #{RefusalLog.loggable(domain)}: #{ex.message}"
           false
+        end
+
+        # Why Caddy may not obtain a certificate for this name, or nil when
+        # it may.
+        #
+        # IMPORTANT: Only allow domains that have been verified via DNS TXT
+        # record. This proves the customer actually owns the domain before
+        # Caddy issues a cert. The ACME HTTP challenge (handled by Caddy) is
+        # separate from DNS ownership proof. serving_authorized? also refuses
+        # a record with no organization, which is never served, whatever its
+        # verified flag says.
+        #
+        # @param domain [String]
+        # @return [String, nil] unknown (no custom domain by that name),
+        #   no_organization, unverified (ownership not proven), no_challenge
+        #   (no TXT challenge generated), not_resolving, or "error (<class>)"
+        #   when the lookup raised (the datastore failed). The error is
+        #   logged here at debug only: Caddy asks on every handshake, so an
+        #   outage would log one error per request. RefusalLog writes the
+        #   reason, with the class, under its rate limit.
+        def refusal_reason(domain)
+          custom_domain = Onetime::CustomDomain.record_for_display_domain(domain)
+          return 'unknown' if custom_domain.nil?
+
+          unless custom_domain.serving_authorized?
+            return custom_domain.org_id.to_s.empty? ? 'no_organization' : 'unverified'
+          end
+          return nil if custom_domain.ready?
+
+          case custom_domain.verification_state
+          when :unverified then 'no_challenge'
+          when :pending then 'not_resolving'
+          else 'unverified'
+          end
+        rescue StandardError => ex
+          OT.ld "[Internal::ACME] Error checking domain #{RefusalLog.loggable(domain)}: " \
+                "#{ex.class}: #{ex.message}"
+          "error (#{ex.class})"
         end
       end
     end

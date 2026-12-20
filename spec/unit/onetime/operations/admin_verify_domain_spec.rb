@@ -51,7 +51,7 @@ RSpec.describe Onetime::Operations::AdminVerifyDomain do
     described_class.new(domain: domain, actor: 'ur_col').call
 
     expect(Onetime::Operations::VerifyDomain).to have_received(:new).with(
-      domain: domain, persist: true
+      domain: domain, persist: true, skip_tls_probe_on_failure: false
     )
   end
 
@@ -126,7 +126,7 @@ RSpec.describe Onetime::Operations::AdminVerifyDomain do
     described_class.new(domain: domain, actor: 'ur_col', persist: false).call
 
     expect(Onetime::Operations::VerifyDomain).to have_received(:new).with(
-      domain: domain, persist: false
+      domain: domain, persist: false, skip_tls_probe_on_failure: false
     )
     expect(Onetime::ColonelAuditEvent).to have_received(:record).once
   end
