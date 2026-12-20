@@ -6,9 +6,9 @@ index fd6cccf5aa..e13723a267 100644
    let pendingListMemos = new Set<Map<string, ReceiptMemo>>();
 +  // Keep dispatched saves ordered even when the receipt cache is reset.
 +  const memoSaveTails = new Map<string, Promise<unknown>>();
- 
+
 @@ -178,4 +180,17 @@ export const useReceiptListStore = defineStore('receiptList', () => {
- 
+
 -  async function updateMemo(id: string, memo: string) {
 +  function updateMemo(id: string, memo: string) {
      const pendingLists = pendingListMemos;
@@ -31,7 +31,7 @@ index 513d9f9058..9d1efa24e3 100644
 --- a/src/tests/stores/receiptListStore.spec.ts
 +++ b/src/tests/stores/receiptListStore.spec.ts
 @@ -577,2 +577,86 @@ describe('receiptListStore', () => {
- 
+
 +  describe('updateMemo queue', () => {
 +    const receiptId = mockReceiptRecentRecords[0].identifier;
 +    const otherId = 'other-receipt';

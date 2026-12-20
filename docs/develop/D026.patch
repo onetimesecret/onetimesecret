@@ -8,17 +8,17 @@ index 01ed443b3a..b128956d23 100644
    import { useReceipt } from '@/shared/composables/useReceipt';
 -  import { onMounted, onUnmounted } from 'vue';
 +  import { computed, onMounted, onUnmounted, ref } from 'vue';
- 
+
    interface Props {
      receiptIdentifier: string;
 @@ -12,10 +12,25 @@
    const props = defineProps<Props>();
- 
+
    const { t } = useI18n();
 -  const { record, details, isLoading, passphrase, fetch, burn, reset } = useReceipt(props.receiptIdentifier);
 +  const { record, details, isLoading, error, passphrase, fetch, burn, reset } =
 +    useReceipt(props.receiptIdentifier);
- 
+
 -  onMounted(() => {
 -    fetch();
 +  // A failed GET can leave an earlier receipt in the store. Capture this
@@ -38,7 +38,7 @@ index 01ed443b3a..b128956d23 100644
 +      ? 'unavailable'
 +      : 'failed';
    });
- 
+
    onUnmounted(reset);
 @@ -25,7 +40,7 @@
    <div>

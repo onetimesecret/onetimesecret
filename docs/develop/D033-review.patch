@@ -20,12 +20,12 @@ index 65b9031723..75abb1ced5 100644
 @@ -49,7 +49,8 @@
        props.submissionStatus?.status === 'success',
    }));
- 
+
 -  const { isCopied, copyButtonText, copyFailed, copyStatus, copySecretContent } = useSecretCopy();
 +  const { isCopied, writing, copyButtonText, copyFailed, copyStatus, copySecretContent } =
 +    useSecretCopy(isMarkdown);
  </script>
- 
+
  <template>
 @@ -138,9 +139,12 @@
      <template #action-button>
@@ -47,12 +47,12 @@ index c922ca25d6..9fdcd87d99 100644
 @@ -48,7 +48,8 @@
        props.submissionStatus?.status === 'success',
    }));
- 
+
 -  const { isCopied, copyButtonText, copyFailed, copyStatus, copySecretContent } = useSecretCopy();
 +  const { isCopied, writing, copyButtonText, copyFailed, copyStatus, copySecretContent } =
 +    useSecretCopy(isMarkdown);
  </script>
- 
+
  <template>
 @@ -176,6 +177,9 @@
          <!-- prettier-ignore-attribute class -->
@@ -73,7 +73,7 @@ index 13d4be0354..6a79252c9e 100644
 -import { computed, ref } from 'vue';
 +import { computed, ref, type ComputedRef } from 'vue';
  import { useI18n } from 'vue-i18n';
- 
+
  /** Keep the visible button and the recipient's live region in sync. */
 -export function useSecretCopy() {
 +export function useSecretCopy(isMarkdown: ComputedRef<boolean>) {
@@ -82,7 +82,7 @@ index 13d4be0354..6a79252c9e 100644
    const copyFailed = ref(false);
 -  let writing = false;
 +  const writing = ref(false);
- 
+
    const copyButtonText = computed(() =>
      isCopied.value ? t('web.STATUS.copied') : t('web.LABELS.copy_to_clipboard')
    );
@@ -93,7 +93,7 @@ index 13d4be0354..6a79252c9e 100644
      if (copyFailed.value) return t('web.secrets.copy_content_manually');
      return isCopied.value ? t('web.secrets.secret_content_copied_to_clipboard') : '';
    });
- 
+
    async function copySecretContent(value?: string) {
 -    if (value === undefined || writing) return;
 -    writing = true;
@@ -109,7 +109,7 @@ index 13d4be0354..6a79252c9e 100644
 +      writing.value = false;
      }
    }
- 
+
 -  return { isCopied, copyButtonText, copyFailed, copyStatus, copySecretContent };
 +  return { isCopied, writing, copyButtonText, copyFailed, copyStatus, copySecretContent };
  }
@@ -128,7 +128,7 @@ index a3a7fd3327..34c6885dd3 100644
  import { captureConsole } from '@tests/utils/appLogs';
 @@ -10,6 +12,7 @@ import { captureConsole } from '@tests/utils/appLogs';
  enableAutoUnmount(afterEach);
- 
+
  const value = 'Synthetic selection';
 +const markdown = 'A **sample**\n\nSecond paragraph';
  const copied = 'web.secrets.secret_content_copied_to_clipboard';
@@ -136,7 +136,7 @@ index a3a7fd3327..34c6885dd3 100644
  const writeText = vi.fn<(text: string) => Promise<void>>();
 @@ -38,10 +41,17 @@ function messages() {
  }
- 
+
  describe.each(['canonical', 'branded'])('%s recipient copy status', layout => {
 -  function display() {
 -    const props = { record: { ...mockSecretRecord, secret_value: value }, details: null };

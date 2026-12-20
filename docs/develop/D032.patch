@@ -5,14 +5,14 @@ index 8060e61ec3..10996cf440 100644
 @@ -70,10 +70,8 @@ export function useReceipt(receiptIdentifier: string, options?: ReceiptOptions)
          throw createError('Cannot burn this secret', 'human', 'error'); // fires synchronously fyi
        }
- 
+
 -      await store.burn(receiptIdentifier, passphrase.value);
 -
 -      // Should be handled by the async handler
 -      //notifications.show('Secret burned successfully', 'success');
 +      const result = await store.burn(receiptIdentifier, passphrase.value);
 +      if (result === undefined) return;
- 
+
        await router.push({
          name: 'Receipt link',
 diff --git a/src/shared/stores/receiptStore.ts b/src/shared/stores/receiptStore.ts
@@ -26,7 +26,7 @@ index 0e8001fc72..af2f6953f5 100644
 -  // pending reads, including remounts with the same receipt identifier.
 +  // pending reads and burn responses, even on a remount of the same receipt.
    let fetchVersion = 0;
- 
+
    /**
 @@ -173,6 +173,7 @@ export const useReceiptStore = defineStore('receipt', () => {
     *
@@ -39,7 +39,7 @@ index 0e8001fc72..af2f6953f5 100644
 @@ -183,11 +184,20 @@ export const useReceiptStore = defineStore('receipt', () => {
        throw createError('Cannot burn this receipt', 'human', 'error');
      }
- 
+
 -    const endpoint = getEndpoint(`/receipt/${key}/burn`);
 -    const response = await $api.post(endpoint, {
 -      passphrase,
@@ -59,7 +59,7 @@ index 0e8001fc72..af2f6953f5 100644
 +      throw error;
 +    }
 +    if (version !== fetchVersion) return;
- 
+
      const result = gracefulParse(
        responseSchemas.receipt,
 diff --git a/src/tests/components/ReceiptBurnNavigation.spec.ts b/src/tests/components/ReceiptBurnNavigation.spec.ts
@@ -244,7 +244,7 @@ index 77afb53895..b6aeed6c59 100644
 @@ -181,6 +181,14 @@ describe('useReceipt', () => {
        });
      });
- 
+
 +    it('does not navigate when the store discards a stale burn response', async () => {
 +      vi.mocked(useReceiptStore().burn).mockResolvedValueOnce(undefined);
 +      vi.mocked(routerMock.push).mockClear();

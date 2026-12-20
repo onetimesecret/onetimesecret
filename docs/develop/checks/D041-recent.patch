@@ -2,10 +2,10 @@ diff --git a/apps/api/v1/spec/controllers/show_receipt_recent_spec.rb b/apps/api
 index 24a7e0d60a..9b2c85bebb 100644
 --- a/apps/api/v1/spec/controllers/show_receipt_recent_spec.rb
 +++ b/apps/api/v1/spec/controllers/show_receipt_recent_spec.rb
-@@ -56,6 +56,55 @@ RSpec.describe V1::Controllers::Index, '#show_receipt_recent' do
+@@ -56,5 +56,54 @@ RSpec.describe V1::Controllers::Index, '#show_receipt_recent' do
      allow(app).to receive(:authorized).and_yield
    end
- 
+
 +  describe 'recent receipt URLs' do
 +    # Keep the actual controller, ShowReceiptList and V1 serializer in the path.
 +    # The customer index and the receipt lookup are synthetic.
@@ -57,4 +57,3 @@ index 24a7e0d60a..9b2c85bebb 100644
 +
    describe '#show_receipt_recent' do
      let(:logic) { instance_double(V1::Logic::Secrets::ShowReceiptList) }
- 

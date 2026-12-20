@@ -121,7 +121,7 @@ index b52a414094..e8643b08fa 100644
 -    brand_product_name,
    } = storeToRefs(bootstrapStore);
 +  const { attributionText, attributionTitle, versionTitle } = useFooterLabels();
- 
+
    const { isCustom } = storeToRefs(useProductIdentity());
    // Keeps the bottom bar's left cell occupied — see useFooterAnchor.
 @@ -85,7 +85,7 @@

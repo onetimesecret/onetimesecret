@@ -18,7 +18,7 @@ index 13baab1686..1ec859a153 100644
 @@ -176,6 +176,20 @@ describe('BrandedMastHead auth nav links (default-off)', () => {
      expect(wrapper.find('[data-testid="branded-signin-link"]').exists()).toBe(false);
    });
- 
+
 +  it('keeps the logo when the layout hides otherwise enabled shortcuts', async () => {
 +    wrapper = mountBranded({
 +      authentication: authOn,
@@ -59,7 +59,7 @@ index ed132b9989..bea6789b9b 100644
 -  // Restore the installation setting with the receipt's route prop still false.
    await setHeader(true);
    expect(page.findAll('nav a')).toHaveLength(2);
- 
+
 -  await page.setProps({ displayNavigation: true });
 -  expect(page.findAll('nav a')).toHaveLength(2);
 +  await page.setProps({ displayNavigation: false });
@@ -72,7 +72,7 @@ index 2c23d6d89a..c9a36f61fb 100644
 --- a/src/tests/shared/components/layout/MastHead.locales.spec.ts
 +++ b/src/tests/shared/components/layout/MastHead.locales.spec.ts
 @@ -149,7 +149,7 @@ describe('header identity with compiled locale messages', () => {
- 
+
    it('interpolates the tenant name in the branded header across locale changes', async () => {
      const { global, setLocale } = headerState(custom);
 -    const page = mount(BrandedHeader, { global });

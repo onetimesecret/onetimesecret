@@ -5,7 +5,7 @@ index 055a874e28..241af351d4 100644
 @@ -32,7 +32,14 @@
    const showWarning = ref(false);
    const warningMessage = ref<HTMLElement | null>(null);
- 
+
 -  const { record, details, isLoading, fetch, reset } = useReceipt(props.receiptIdentifier);
 +  const { record, details, isLoading, error, fetch, reset } = useReceipt(props.receiptIdentifier);
 +
@@ -15,7 +15,7 @@ index 055a874e28..241af351d4 100644
 +    const code = error.value?.code;
 +    return code === 404 || code === '404' || code === 410 || code === '410';
 +  });
- 
+
    // A generated value is shown here once: the receipt fetch itself consumes
    // that one-time display server-side, so from the request going out until the
 @@ -40,7 +47,7 @@
@@ -25,20 +25,20 @@ index 055a874e28..241af351d4 100644
 -    () => isLoading.value || !!(details.value?.show_secret && details.value?.secret_value)
 +    () => isLoading.value || (!error.value && !!(details.value?.show_secret && details.value?.secret_value))
    );
- 
+
    const { onExpirationEvent } = useSecretExpiration(
 @@ -116,12 +123,20 @@
          {{ t('web.COMMON.back') }}
        </button>
- 
+
 -      <ReceiptSkeleton v-if="isLoading" />
 +      <ReceiptSkeleton v-if="isLoading || (!record && !error)" />
- 
+
 -      <div v-else-if="!record || !details">
 +      <div v-else-if="isUnavailable">
          <UnknownReceipt />
        </div>
- 
+
 +      <p
 +        v-else-if="error || !details"
 +        role="alert"
@@ -55,7 +55,7 @@ index 9d09dd55fa..8060e61ec3 100644
 --- a/src/shared/composables/useReceipt.ts
 +++ b/src/shared/composables/useReceipt.ts
 @@ -60,8 +60,8 @@ export function useReceipt(receiptIdentifier: string, options?: ReceiptOptions)
- 
+
    const fetch = async () =>
      wrap(async () => {
 -      const result = await store.fetch(receiptIdentifier);
@@ -63,7 +63,7 @@ index 9d09dd55fa..8060e61ec3 100644
 +      error.value = null;
 +      return store.fetch(receiptIdentifier);
      });
- 
+
    const burn = () =>
 diff --git a/src/tests/components/ShowReceiptResponses.spec.ts b/src/tests/components/ShowReceiptResponses.spec.ts
 new file mode 100644
@@ -205,7 +205,7 @@ index cb0f0e261a..77afb53895 100644
 @@ -263,6 +263,20 @@ describe('useReceipt', () => {
        expect(error.value?.severity).toBe('error');
      });
- 
+
 +    it('clears the previous fetch error when a later request succeeds', async () => {
 +      const logs = captureAppLogs();
 +      store.fetch.mockRejectedValueOnce(new Error('Network error'));

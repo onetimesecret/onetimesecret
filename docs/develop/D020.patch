@@ -33,9 +33,9 @@ index c53bca32ab..4fda4531c4 100644
      error.value = null;
 +    recoveryCodeInvalid.value = false;
    }
- 
+
 @@ -485,4 +488,5 @@ export function useMfa() {
- 
+
        if (isAuthError(validated)) {
 +        recoveryCodeInvalid.value = true;
          // Map server error to HTTP status code for consistent error handling
@@ -70,7 +70,7 @@ index 3322cb7bb4..4248f4f77c 100644
          return false;
 @@ -264,4 +267,22 @@ describe('MfaChallenge', () => {
      });
- 
+
 +    it('announces a recovery service failure without marking the code invalid', async () => {
 +      mockMfaState.verifyRecoveryCode.mockImplementationOnce(async () => {
 +        mockMfaState.error.value = 'web.auth.security.internal_error';
@@ -97,28 +97,28 @@ index 2a22a27293..b007d9e9af 100644
 +++ b/src/tests/composables/useMfa.spec.ts
 @@ -626,8 +626,9 @@ describe('useMfa', () => {
        axiosMock.onPost('/auth/recovery-auth').reply(200, errorResponse);
- 
+
 -      const { verifyRecoveryCode, error } = useMfa();
 +      const { verifyRecoveryCode, error, recoveryCodeInvalid } = useMfa();
        const result = await verifyRecoveryCode('USED_CODE');
- 
+
        expect(result).toBe(false);
 +      expect(recoveryCodeInvalid.value).toBe(true);
        expect(error.value).toBe('web.auth.security.recovery_code_used');
      });
 @@ -650,12 +651,24 @@ describe('useMfa', () => {
        axiosMock.onPost('/auth/recovery-auth').reply(410, { error: 'Code already used' });
- 
+
 -      const { verifyRecoveryCode, error } = useMfa();
 +      const { verifyRecoveryCode, error, recoveryCodeInvalid } = useMfa();
        const result = await verifyRecoveryCode('USED_CODE');
- 
+
        expect(result).toBe(false);
 +      expect(recoveryCodeInvalid.value).toBe(false);
        expect(error.value).toBe('web.auth.security.internal_error');
      });
    });
- 
+
 +  it.each([429, 503])('keeps HTTP %i separate from recovery code rejection', async (status) => {
 +    axiosMock.onPost('/auth/recovery-auth').replyOnce(200, { error: 'Invalid recovery code' });
 +    axiosMock.onPost('/auth/recovery-auth').replyOnce(status, { error: 'Unavailable' });

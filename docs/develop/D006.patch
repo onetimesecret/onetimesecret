@@ -11,11 +11,11 @@ index e24976c5a3..ec4a3c7f4a 100644
 +// V3 inherits V2's nesting. Omitting "secret" selects the server defaults.
  // See: apps/api/v2/logic/secrets/base_secret_action.rb#process_params
  // V3::Logic::Secrets::GenerateSecret < V2::Logic::Secrets::GenerateSecret
- 
+
 @@ -12,9 +11,12 @@ import { z } from 'zod';
- 
+
  import { generatePayloadSchema } from './content/generate';
- 
+
 -export const generateSecretRequestSchema = z.object({
 -  /** Transport wrapper — inherited from V2 BaseSecretAction */
 -  secret: generatePayloadSchema,
@@ -27,7 +27,7 @@ index e24976c5a3..ec4a3c7f4a 100644
 +  // Strict parsing rejects misplaced top-level options like { length: 24 }.
 +  z.strictObject({ secret: generatePayloadSchema.optional() }),
 +]);
- 
+
  export type GenerateSecretRequest = z.infer<typeof generateSecretRequestSchema>;
 diff --git a/src/tests/schemas/api/v3-openapi-producer.spec.ts b/src/tests/schemas/api/v3-openapi-producer.spec.ts
 index 9dff3e895b..8d33418bae 100644
@@ -36,7 +36,7 @@ index 9dff3e895b..8d33418bae 100644
 @@ -59,12 +59,25 @@ describe('actual OpenAPI generator, without generated output writes', () => {
        ).resolves.toBeDefined();
      });
- 
+
 +    for (const prefix of ['', '/guest']) {
 +      const base = `/api/${version}${prefix}/secret`;
 +      it(`${base} accepts defaults and keeps generation options nested`, () => {
@@ -74,7 +74,7 @@ index 8a04615555..88af83100e 100644
 -import { describe, expect, it } from 'vitest';
 +import { describe, expect, expectTypeOf, it } from 'vitest';
  import { z } from 'zod';
- 
+
  describe('V3 operation requests reflect producer parsing', () => {
 @@ -49,6 +49,13 @@ describe('V3 operation requests reflect producer parsing', () => {
        requests.concealSecretRequestSchema.parse({ secret: { secret: 'synthetic value' } })

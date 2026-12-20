@@ -33,7 +33,7 @@ index 3832f66abd..85ded26118 100644
 +
      // Disable the Create Link action when no content
 @@ -90,2 +93,6 @@
- 
+
 +  watch(() => props.isSubmitting, (isSubmitting) => {
 +    if (isSubmitting) isDropdownOpen.value = false;
 +  });
@@ -77,9 +77,9 @@ index 3d4c03558c..e9e65732a8 100644
 @@ -10,2 +11,3 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  import { nextTick } from 'vue';
 +import { captureAppLogs } from '../utils/appLogs';
- 
+
 @@ -89,2 +91,118 @@ describe('useSecretConcealer', () => {
- 
+
 +    function deferred<T>() {
 +      let resolve!: (value: T) => void;
 +      const promise = new Promise<T>((settle) => {

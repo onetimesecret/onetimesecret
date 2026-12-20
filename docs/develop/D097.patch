@@ -13,7 +13,7 @@ index a142cb8465..7b1f9aa525 100644
 -      });
      }
    });
- 
+
 +  async function restoreTriggerFocus() {
 +    // Wait for Vue to remove the dialog's focus trap after leave.
 +    await nextTick();

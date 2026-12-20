@@ -52,6 +52,6 @@ index f36262a337..ae43baae3a 100644
                  expect(burned.fetch('state')).to eq('burned')
 -                expect_links(burned, key, origin, stored)
 +                expect_links(burned, key, site, stored)
- 
+
                  clear_body_headers
                  get "/api/v1/receipt/#{key}"

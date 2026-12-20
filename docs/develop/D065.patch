@@ -4,7 +4,7 @@ index c279683969..5d5d40308a 100644
 +++ b/src/apps/secret/components/form/SecretForm.vue
 @@ -222,7 +222,7 @@
  </script>
- 
+
  <template>
 -  <div class="mx-auto min-w-[320px] max-w-2xl space-y-6">
 +  <div class="mx-auto max-w-2xl space-y-6">

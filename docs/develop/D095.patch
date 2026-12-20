@@ -3,7 +3,7 @@ index 4c4e9a553c..c0a7b7c1cf 100644
 --- a/src/apps/secret/components/form/SecretForm.vue
 +++ b/src/apps/secret/components/form/SecretForm.vue
 @@ -135,7 +135,11 @@
- 
+
        // In workspace mode, stay on page; otherwise navigate to receipt
        if (!props.workspaceMode) {
 -        router.push(`/receipt/${response.record.receipt.identifier}`);

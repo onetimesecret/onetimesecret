@@ -13,7 +13,7 @@ index 3832f66abd..0022d41397 100644
 +  const toggleRef = ref<HTMLButtonElement | null>(null);
    const dropdownRef = ref<HTMLElement | null>(null);
 @@ -94,3 +94,7 @@
- 
+
 -  function setAction(action: ActionType) {
 +  async function setAction(action: ActionType, event: MouseEvent) {
 +    const toggle = toggleRef.value;

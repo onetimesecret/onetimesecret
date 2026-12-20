@@ -4,7 +4,7 @@ index 5cdc685833..10810c88f9 100644
 +++ b/apps/api/domains/spec/integration/simple/domain_sender_config_spec.rb
 @@ -530,4 +530,71 @@ RSpec.describe 'Domain Sender Config API', type: :integration do
        end
- 
+
 +      def check_ses(dkim_status, mail_status)
 +        require 'aws-sdk-sesv2'
 +        require 'onetime/operations/check_provider_verification'
@@ -80,14 +80,14 @@ index 08294b1772..fea5e7e89b 100644
 +++ b/lib/onetime/models/custom_domain/mailer_config.rb
 @@ -413,5 +413,5 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
        end
- 
+
 -      apply_provider_verification(result, name, provider_records, domain_provider_status)
 +      apply_provider_verification(result, provider_records, domain_provider_status, provider_data['raw_provider_response'])
- 
+
        result.compact
 @@ -419,4 +419,25 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
    end
- 
+
 +  def ses_verification_details?(details, provider_records)
 +    provider_records.empty? && details.is_a?(Hash) && details.key?('dkim_tokens') && effective_provider == 'ses'
 +  end

@@ -4,7 +4,7 @@ index d5293f292f..c7e216a290 100644
 +++ b/src/apps/secret/components/SecretLinksTableRowConsole.vue
 @@ -93,11 +93,13 @@
    };
- 
+
    const saveMemo = () => {
 +    if (!isEditingMemo.value) return;
 +    isEditingMemo.value = false;
@@ -15,7 +15,7 @@ index d5293f292f..c7e216a290 100644
      }
 -    isEditingMemo.value = false;
    };
- 
+
    const cancelEditingMemo = () => {
 diff --git a/src/apps/secret/components/SecretLinksTableRowLedger.vue b/src/apps/secret/components/SecretLinksTableRowLedger.vue
 index 59e2ab931e..90844ab777 100644
@@ -23,7 +23,7 @@ index 59e2ab931e..90844ab777 100644
 +++ b/src/apps/secret/components/SecretLinksTableRowLedger.vue
 @@ -51,11 +51,13 @@
    };
- 
+
    const saveMemo = () => {
 +    if (!isEditingMemo.value) return;
 +    isEditingMemo.value = false;
@@ -34,7 +34,7 @@ index 59e2ab931e..90844ab777 100644
      }
 -    isEditingMemo.value = false;
    };
- 
+
    const cancelEditingMemo = () => {
 diff --git a/src/apps/secret/components/SecretLinksTableRowSlotMachine.vue b/src/apps/secret/components/SecretLinksTableRowSlotMachine.vue
 index cb9012a587..63a63d2af4 100644
@@ -42,7 +42,7 @@ index cb9012a587..63a63d2af4 100644
 +++ b/src/apps/secret/components/SecretLinksTableRowSlotMachine.vue
 @@ -58,11 +58,13 @@
    };
- 
+
    const saveMemo = () => {
 +    if (!isEditingMemo.value) return;
 +    isEditingMemo.value = false;
@@ -53,7 +53,7 @@ index cb9012a587..63a63d2af4 100644
      }
 -    isEditingMemo.value = false;
    };
- 
+
    const cancelEditingMemo = () => {
 diff --git a/src/apps/secret/components/SecretLinksTableRowTimeline.vue b/src/apps/secret/components/SecretLinksTableRowTimeline.vue
 index ce1f9adaca..d16c3a7f1e 100644
@@ -61,7 +61,7 @@ index ce1f9adaca..d16c3a7f1e 100644
 +++ b/src/apps/secret/components/SecretLinksTableRowTimeline.vue
 @@ -51,11 +51,13 @@
    };
- 
+
    const saveMemo = () => {
 +    if (!isEditingMemo.value) return;
 +    isEditingMemo.value = false;
@@ -72,7 +72,7 @@ index ce1f9adaca..d16c3a7f1e 100644
      }
 -    isEditingMemo.value = false;
    };
- 
+
    const cancelEditingMemo = () => {
 diff --git a/src/tests/apps/secret/components/SecretLinksTableRowConsole.spec.ts b/src/tests/apps/secret/components/SecretLinksTableRowConsole.spec.ts
 index b2c08bfe16..d6f939f31e 100644
@@ -80,7 +80,7 @@ index b2c08bfe16..d6f939f31e 100644
 +++ b/src/tests/apps/secret/components/SecretLinksTableRowConsole.spec.ts
 @@ -6,6 +6,9 @@
  // broken /secret/undefined link.
- 
+
  import SecretLinksTableRowConsole from '@/apps/secret/components/SecretLinksTableRowConsole.vue';
 +import SecretLinksTableRowLedger from '@/apps/secret/components/SecretLinksTableRowLedger.vue';
 +import SecretLinksTableRowSlotMachine from '@/apps/secret/components/SecretLinksTableRowSlotMachine.vue';
@@ -91,7 +91,7 @@ index b2c08bfe16..d6f939f31e 100644
 @@ -45,9 +48,13 @@ function createRecord(overrides: Partial<RecentSecretRecord> = {}): RecentSecret
    };
  }
- 
+
 -function mountRow(record: RecentSecretRecord) {
 -  return mount(SecretLinksTableRowConsole, {
 -    props: { record, index: 1, isLast: true },

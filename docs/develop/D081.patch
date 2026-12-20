@@ -3,7 +3,7 @@ index acde450c98..fd6cccf5aa 100644
 --- a/src/shared/stores/receiptListStore.ts
 +++ b/src/shared/stores/receiptListStore.ts
 @@ -59,2 +59,33 @@ export type ReceiptListStore = {
- 
+
 +type ReceiptMemo = Pick<ReceiptList, 'memo'>;
 +type ReceiptMemoUpdate = Pick<ReceiptList, 'identifier' | 'key' | 'memo'>;
 +
@@ -39,9 +39,9 @@ index acde450c98..fd6cccf5aa 100644
 @@ -64,2 +95,3 @@ export const useReceiptListStore = defineStore('receiptList', () => {
    let listWriteCutoff = 0;
 +  let pendingListMemos = new Set<Map<string, ReceiptMemo>>();
- 
+
 @@ -97,3 +129,11 @@ export const useReceiptListStore = defineStore('receiptList', () => {
- 
+
 -    const response = await $api.get('/api/v3/receipt/recent', config);
 +    const pendingLists = pendingListMemos;
 +    const savedMemos = new Map<string, ReceiptMemo>();
@@ -52,7 +52,7 @@ index acde450c98..fd6cccf5aa 100644
 +    } finally {
 +      pendingLists.delete(savedMemos);
 +    }
- 
+
 @@ -117,4 +157,4 @@ export const useReceiptListStore = defineStore('receiptList', () => {
      listWriteCutoff = requestId;
 -    records.value = validated.records ?? [];
@@ -67,7 +67,7 @@ index acde450c98..fd6cccf5aa 100644
 +    const { data } = await $api.patch(`/api/v3/receipt/${id}`, { memo });
 +    const updatedRecord: ReceiptMemoUpdate | undefined = data?.record;
 +    if (pendingLists !== pendingListMemos || !updatedRecord) return data;
- 
+
 -    // Update the local record with the response from the API
 -    if (records.value && response.data?.record) {
 -      const updatedRecord = response.data.record;
@@ -89,7 +89,7 @@ index acde450c98..fd6cccf5aa 100644
 +        savedMemos.set(`key:${updatedRecord.key}`, savedMemo);
        }
 @@ -155,3 +195,6 @@ export const useReceiptListStore = defineStore('receiptList', () => {
- 
+
 -    return response.data;
 +    updateCachedMemo(records.value, updatedRecord);
 +    updateCachedMemo(details.value?.pending_receipts, updatedRecord);
@@ -109,7 +109,7 @@ index d64f1d96fa..513d9f9058 100644
 +import memoResponse from '../contracts/fixtures/api-v3-http/auth-update-memo.json';
  import { setupTestPinia } from '../setup';
 @@ -371,2 +372,188 @@ describe('receiptListStore', () => {
- 
+
 +  describe('memo updates while refreshing the list', () => {
 +    const recentPath = '/api/v3/receipt/recent';
 +    const initial = { ...mockReceiptRecentRecords[0], memo: 'initial memo' };

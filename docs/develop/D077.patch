@@ -4,15 +4,15 @@ index 3c0f300658..0502c2d8e4 100644
 +++ b/src/apps/workspace/dashboard/DashboardRecent.vue
 @@ -15,7 +15,7 @@
    defineProps<Props>();
- 
+
    const { t } = useI18n(); // auto-import
 -  const { details, recordCount, isLoading, refreshRecords, refreshInBackground, error } =
 +  const { details, recordCount, isLoading, refreshOnWorkspaceEntry, refreshInBackground, error } =
      useReceiptList();
- 
+
    const sectionId = ref(`dashboard-recent-${Math.random().toString(36).substring(2, 9)}`);
 @@ -31,7 +31,7 @@
- 
+
    // The load on arrival is navigation: an ordinary, active request.
    onMounted(() => {
 -    refreshRecords();
@@ -25,7 +25,7 @@ index c7a4d96c33..b8278c9947 100644
 --- a/src/apps/workspace/layouts/WorkspaceLayout.vue
 +++ b/src/apps/workspace/layouts/WorkspaceLayout.vue
 @@ -69,12 +69,13 @@
- 
+
    // Centralize store refreshing to avoid duplicate API calls from header and footer
    onMounted(() => {
 -    receiptListStore.refreshRecords(true);
@@ -37,7 +37,7 @@ index c7a4d96c33..b8278c9947 100644
      }
 +    return receiptRefresh;
    });
- 
+
    // Filter out sidebar-specific props for child components that don't need them
 diff --git a/src/shared/composables/useReceiptList.ts b/src/shared/composables/useReceiptList.ts
 index 1a29f283eb..8aafe4e87f 100644
@@ -46,7 +46,7 @@ index 1a29f283eb..8aafe4e87f 100644
 @@ -54,6 +54,8 @@ export function useReceiptList() {
        await store.refreshRecords(force);
      });
- 
+
 +  const refreshOnWorkspaceEntry = () => wrap(() => store.refreshOnWorkspaceEntry());
 +
    /**
@@ -77,13 +77,13 @@ index e1a164732b..7ed807227d 100644
    const currentScope = ref<FetchListOptions['scope']>(undefined);
    const scopeLabel = ref<string | null>(null);
 +  let workspaceEntryRefresh: Promise<void> | undefined;
- 
+
    // Getters
    // Whether the list has been fetched. Not "init() has run": the auto-init
 @@ -129,6 +131,21 @@ export const useReceiptListStore = defineStore('receiptList', () => {
      await fetchList(options);
    }
- 
+
 +  // The workspace layout and Recents view can mount during the same read.
 +  // Share this active, unfiltered entry request between those two callers.
 +  function refreshOnWorkspaceEntry(force = false): Promise<void> {
@@ -101,7 +101,7 @@ index e1a164732b..7ed807227d 100644
 +
    async function updateMemo(id: string, memo: string) {
      const response = await $api.patch(`/api/v3/receipt/${id}`, { memo });
- 
+
 @@ -154,6 +171,7 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     * Implementation of $reset() for setup stores since it's not automatically available.
     */
@@ -125,7 +125,7 @@ index 8ef9fa7451..5fefbd80d0 100644
 @@ -133,6 +133,87 @@ describe('receiptListStore', () => {
      });
    });
- 
+
 +  describe('refreshOnWorkspaceEntry', () => {
 +    let respond: ((status?: number) => void)[];
 +

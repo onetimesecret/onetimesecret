@@ -7,13 +7,13 @@ index 1d3286cb7a..f16c93b3c7 100644
  import OIcon from '@/shared/components/icons/OIcon.vue';
  import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/vue';
 +import { onBeforeUnmount } from 'vue';
- 
+
  import type { ScopeSwitcherItem } from './scopeSwitcher';
- 
+
 @@ -67,6 +68,60 @@ const emit = defineEmits<{
    (e: 'open-settings', id: string): void;
  }>();
- 
+
 +const viewportInset = 8;
 +let positionedDropdown: HTMLElement | null = null;
 +let stopPositioning: (() => void) | undefined;

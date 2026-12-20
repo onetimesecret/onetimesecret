@@ -18,7 +18,7 @@ index 13baab1686..1ec859a153 100644
 @@ -176,6 +176,20 @@ describe('BrandedMastHead auth nav links (default-off)', () => {
      expect(wrapper.find('[data-testid="branded-signin-link"]').exists()).toBe(false);
    });
- 
+
 +  it('keeps the logo when the layout hides otherwise enabled shortcuts', async () => {
 +    wrapper = mountBranded({
 +      authentication: authOn,

@@ -5,7 +5,7 @@ index 3832f66abd..dc81010c5d 100644
 @@ -104,6 +104,21 @@
      }
    }
- 
+
 +  function handleEscape(event: KeyboardEvent) {
 +    if (!isDropdownOpen.value || event.defaultPrevented || event.isComposing || event.keyCode === 229) {
 +      return;
@@ -36,10 +36,10 @@ diff --git a/src/tests/shared/components/ui/SplitButton.spec.ts b/src/tests/shar
 index 0e6a2c186e..fc898c34c1 100644
 --- a/src/tests/shared/components/ui/SplitButton.spec.ts
 +++ b/src/tests/shared/components/ui/SplitButton.spec.ts
-@@ -553,6 +553,119 @@ describe('SplitButton Keyboard Shortcut Logic (Unit Tests)', () => {
+@@ -553,5 +553,118 @@ describe('SplitButton Keyboard Shortcut Logic (Unit Tests)', () => {
    });
  });
- 
+
 +describe('SplitButton Escape dismissal', () => {
 +  let host: HTMLElement;
 +  let outside: HTMLButtonElement;
@@ -155,4 +155,3 @@ index 0e6a2c186e..fc898c34c1 100644
 +
  describe('SplitButton Platform Detection', () => {
    const originalPlatform = navigator.platform;
- 

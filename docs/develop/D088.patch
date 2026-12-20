@@ -8,27 +8,27 @@ index 3832f66abd..ab00c252e5 100644
    import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 -  import { useMagicKeys, whenever } from '@vueuse/core';
    import { useMenuPlacement } from '@/shared/composables/useMenuPlacement';
- 
+
    const { t } = useI18n();
 @@ -106,12 +105,14 @@
- 
+
    onMounted(() => {
      document.addEventListener('click', handleClickOutside);
 +    window.addEventListener('keydown', handleShortcut);
      // Emit initial action
      emit('update:action', selectedAction.value);
    });
- 
+
    onBeforeUnmount(() => {
      document.removeEventListener('click', handleClickOutside);
 +    window.removeEventListener('keydown', handleShortcut);
    });
- 
+
    // Platform detection for keyboard hint
 @@ -120,18 +121,26 @@
    );
    const shortcutHint = computed(() => (isMac.value ? '⌘ Enter' : 'Ctrl Enter'));
- 
+
 -  // Keyboard shortcut: Cmd+Enter (Mac) or Ctrl+Enter (Windows/Linux)
 -  const keys = useMagicKeys();
 -  const submitShortcut = computed(
@@ -61,20 +61,20 @@ index 3832f66abd..ab00c252e5 100644
 +    if (!event.repeat) button.click();
 +  }
  </script>
- 
+
  <template>
 diff --git a/src/tests/shared/components/ui/SplitButton.spec.ts b/src/tests/shared/components/ui/SplitButton.spec.ts
 index 0e6a2c186e..dc845c9a1c 100644
 --- a/src/tests/shared/components/ui/SplitButton.spec.ts
 +++ b/src/tests/shared/components/ui/SplitButton.spec.ts
 @@ -8,25 +8,9 @@
- 
+
  import { mount, VueWrapper } from '@vue/test-utils';
  import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 -import { ref, nextTick } from 'vue';
 +import { nextTick } from 'vue';
  import SplitButton from '@/shared/components/ui/SplitButton.vue';
- 
+
 -// Track the magic keys mock state
 -const mockMetaEnter = ref(false);
 -const mockControlEnter = ref(false);
@@ -95,18 +95,18 @@ index 0e6a2c186e..dc845c9a1c 100644
  vi.mock('vue-i18n', () => ({
    useI18n: vi.fn(() => ({
 @@ -42,18 +26,19 @@ vi.mock('vue-i18n', () => ({
- 
+
  describe('SplitButton Keyboard Shortcuts', () => {
    let wrapper: VueWrapper;
 +  let shortcutHost: HTMLElement | undefined;
    const originalPlatform = navigator.platform;
- 
+
    beforeEach(() => {
      vi.clearAllMocks();
 -    mockMetaEnter.value = false;
 -    mockControlEnter.value = false;
    });
- 
+
    afterEach(() => {
      if (wrapper) {
        wrapper.unmount();
@@ -119,7 +119,7 @@ index 0e6a2c186e..dc845c9a1c 100644
 @@ -62,8 +47,9 @@ describe('SplitButton Keyboard Shortcuts', () => {
      });
    });
- 
+
 -  const mountComponent = (props: Record<string, unknown> = {}) => {
 +  const mountComponent = (props: Record<string, unknown> = {}, attachTo?: HTMLElement) => {
      return mount(SplitButton, {
@@ -130,7 +130,7 @@ index 0e6a2c186e..dc845c9a1c 100644
 @@ -84,6 +70,129 @@ describe('SplitButton Keyboard Shortcuts', () => {
      });
    };
- 
+
 +  describe('native keyboard shortcuts', () => {
 +    type KeyOptions = KeyboardEventInit & { keyCode?: number };
 +
@@ -260,7 +260,7 @@ index 0e6a2c186e..dc845c9a1c 100644
 @@ -426,52 +535,6 @@ describe('SplitButton Keyboard Shortcut Logic (Unit Tests)', () => {
    // These tests verify the keyboard shortcut logic in isolation
    // without mounting the full component
- 
+
 -  describe('submitShortcut computed behavior', () => {
 -    it('returns true when keyboardShortcutEnabled and Meta+Enter pressed', () => {
 -      const keyboardShortcutEnabled = true;

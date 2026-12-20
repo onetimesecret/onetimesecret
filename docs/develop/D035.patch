@@ -5,13 +5,13 @@ index 0e8001fc72..721f900714 100644
 @@ -157,7 +157,8 @@ export const useReceiptStore = defineStore('receipt', () => {
        'ReceiptResponse'
      );
- 
+
 -    if (!result.ok) {
 +    // The form and the details link use different aliases for this request.
 +    if (!result.ok || result.data.record.key !== key || result.data.record.identifier !== key) {
        throw new Error('Unable to load receipt. Please try again.');
      }
- 
+
 diff --git a/src/tests/components/ReceiptIdentity.spec.ts b/src/tests/components/ReceiptIdentity.spec.ts
 new file mode 100644
 index 0000000000..cc0dfe2432

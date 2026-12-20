@@ -7,7 +7,7 @@ index 006ffcab9f..d58beace7d 100644
 +  import { useI18n } from 'vue-i18n';
    import { RouterLink } from 'vue-router';
 @@ -33,2 +34,3 @@
- 
+
 +  const { t } = useI18n();
    const identityStore = useProductIdentity();
 @@ -42,14 +44,6 @@
@@ -49,9 +49,9 @@ index d38092b3ec..32f54abd9b 100644
 @@ -19,2 +19,3 @@ import { nextTick } from 'vue';
  import BrandedHero from '@/apps/secret/components/branded/BrandedHero.vue';
 +import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
- 
+
 @@ -187,2 +188,40 @@ describe('BrandedHero logo', () => {
- 
+
 +  it.each([
 +    ['/', 'web.layout.return_home'],
 +    ['/team', 'web.receipt.open_link'],

@@ -29,7 +29,7 @@ index 548427541b..65b9031723 100644
 @@ -49,25 +49,7 @@
        props.submissionStatus?.status === 'success',
    }));
- 
+
 -  const { isCopied, copyToClipboard } = useClipboard();
 -
 -  const copySecretContent = async () => {
@@ -51,10 +51,10 @@ index 548427541b..65b9031723 100644
 -  const isCopiedText = computed(() => isCopied ? t('web.STATUS.copied') : t('web.LABELS.copy_to_clipboard') );
 +  const { isCopied, copyButtonText, copyFailed, copyStatus, copySecretContent } = useSecretCopy();
  </script>
- 
+
  <template>
 @@ -155,15 +137,14 @@
- 
+
      <template #action-button>
        <button
 -        @click="copySecretContent"
@@ -103,7 +103,7 @@ index cb3f1abb78..c922ca25d6 100644
 @@ -48,28 +48,7 @@
        props.submissionStatus?.status === 'success',
    }));
- 
+
 -  const { isCopied, copyToClipboard } = useClipboard();
 -
 -  // Use different translation keys for copy button text based on state
@@ -128,7 +128,7 @@ index cb3f1abb78..c922ca25d6 100644
 -  };
 +  const { isCopied, copyButtonText, copyFailed, copyStatus, copySecretContent } = useSecretCopy();
  </script>
- 
+
  <template>
 @@ -196,7 +175,7 @@
        <div class="mt-4">
@@ -149,7 +149,7 @@ index cb3f1abb78..c922ca25d6 100644
 +          :class="copyFailed ? 'mt-2 text-sm text-red-700 dark:text-red-300' : 'sr-only'">
 +          {{ copyStatus }}
 +        </p>
- 
+
          <!-- Navigation -->
          <div
 diff --git a/src/apps/secret/composables/useSecretCopy.ts b/src/apps/secret/composables/useSecretCopy.ts

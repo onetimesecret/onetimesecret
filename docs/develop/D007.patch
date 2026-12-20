@@ -3,7 +3,7 @@ index aef0e9b337..7986789a89 100644
 --- a/src/apps/session/views/MfaChallenge.vue
 +++ b/src/apps/session/views/MfaChallenge.vue
 @@ -49,6 +49,13 @@
- 
+
    const otpCode = ref('');
    const recoveryCode = ref('');
 +  const sessionUnavailable = ref(false);
@@ -53,15 +53,15 @@ index aef0e9b337..7986789a89 100644
      loggingService.debug('[MfaChallenge] After setAuthenticated - auth complete');
 @@ -193,7 +195,7 @@
      if (otpCode.value.length !== 6) return;
- 
+
      loggingService.debug('[MfaChallenge] Verifying OTP...');
 -    clearError();
 +    clearChallengeError();
      const success = await verifyOtp(otpCode.value);
      loggingService.debug('[MfaChallenge] OTP verification result:', { success });
- 
+
 @@ -212,7 +214,7 @@
- 
+
    // Verify with a passkey (webauthn second factor)
    const handleVerifyWebAuthn = async () => {
 -    clearError();
@@ -81,11 +81,11 @@ index aef0e9b337..7986789a89 100644
 @@ -241,7 +243,7 @@
    const handleRecoverySubmit = async () => {
      if (!recoveryCode.value.trim()) return;
- 
+
 -    clearError();
 +    clearChallengeError();
      const success = await verifyRecoveryCode(recoveryCode.value.trim());
- 
+
      if (success) {
 @@ -270,6 +272,14 @@
      :show-return-home="false">
@@ -109,7 +109,7 @@ index dcc494bb91..3322cb7bb4 100644
 @@ -207,6 +207,90 @@ describe('MfaChallenge', () => {
      w.find(`[data-testid="mfa-${name}-panel"]`);
    const byTestId = (w: VueWrapper, id: string) => w.find(`[data-testid="${id}"]`);
- 
+
 +  describe('feedback after factor verification', () => {
 +    const unavailable = 'web.auth.session.verification_unavailable_title';
 +

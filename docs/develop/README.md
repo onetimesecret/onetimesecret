@@ -127,13 +127,23 @@ Pick the highest-impact runnable case first. Each row is a hypothesis.
 4. If reproduced, trace the cause and document a small proposal. Where feasible, save a regression test with a local patch and compare before and after in isolation. Keep failed attempts and limitations in the report. Record a fix on develop only after a fresh unpatched check there.
 5. Try one meaningful variation, reuse the check and add any distinct lead to the queue. When it drains, inspect changes since the last checked SHA, failed jobs, recent bug reports and adjacent untested paths. Skip repeated work without new evidence.
 6. Delegate focused research, reproduction, fixes and adversarial review when useful. Give each writer a separate disposable copy. Record each finding in the [review ledger](REVIEW.md), have the reviewer check the final diff and reconcile it with the combined replay.
-7. Update this register, the case report and [handoff](../mission.md) together. After three unsuccessful attempts at a blocker, log it in `BLOCKED.md` at the repo root, state what would unblock it and take the next independent case. A repeatable failing test is evidence.
+7. Update this register, the case report and the local handoff together. After three unsuccessful attempts at a blocker, log it in `BLOCKED.md` at the repo root, state what would unblock it and take the next independent case. A repeatable failing test is evidence.
 
 Keep raw investigation and replay artifacts local. Use synthetic data and isolated checkouts. Deliver validated changes in named branches with draft MRs and record the verified source and target in the handoff. Ask when an essential decision blocks useful work. Leave merges, deployment and access changes to maintainers.
 
 ## Replay
 
-Run from the root of a test checkout. Check Ruby against `.ruby-version`.
+The replay commands use the original `tasks/develop` paths. From the root
+of a fresh disposable checkout at `c4d3c86188a8bc32b1056cb5e30fc30e21ac8e15`,
+set `ARCHIVE_ROOT` to the absolute path of the checkout containing this archive.
+Copy the whole directory, including its manifest and hidden files.
+
+```sh
+test ! -e tasks/develop || exit 1
+mkdir -p tasks && cp -R "${ARCHIVE_ROOT:?}/docs/develop" tasks/develop
+```
+
+Stay in the disposable checkout. Check Ruby against `.ruby-version`.
 If needed, run `OTS_SETUP_SKIP_BROWSERS=1 bin/setup --test` with that Ruby.
 Require `.test-mode` before tests. Ruby tests always use the lane runner.
 

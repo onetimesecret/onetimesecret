@@ -10,7 +10,7 @@ index 3b825c323a..62a4005e84 100644
          allow(described_class).to receive(:receipt_hsh).and_return({
            'metadata_key' => receipt_key,
            'state' => 'burned',
-@@ -384,6 +385,8 @@ RSpec.describe V1::Controllers::Index, type: :request do
+@@ -384,5 +385,7 @@ RSpec.describe V1::Controllers::Index, type: :request do
            ),
          )
          app.burn_secret
@@ -18,4 +18,3 @@ index 3b825c323a..62a4005e84 100644
 +          .with(receipt, hash_including(domains_enabled: false))
        end
      end
- 

@@ -5,14 +5,14 @@ index d028b8c6e0..28cc82baf9 100644
 @@ -1,9 +1,15 @@
 -import type { Router } from 'vue-router';
 +import type { RouteLocation, RouteLocationNormalized, Router } from 'vue-router';
- 
+
 -const attempts = new WeakMap<Router, number>();
 +interface NavigationState {
 +  sequence: number;
 +  pending: WeakSet<RouteLocation> | null;
 +}
 +const attempts = new WeakMap<Router, NavigationState>();
- 
+
 -export function navigationAttempt(router: Router): number {
 -  return attempts.get(router) ?? 0;
 +/** An action started during a navigation cannot own a later redirect. */
@@ -20,7 +20,7 @@ index d028b8c6e0..28cc82baf9 100644
 +  const state = attempts.get(router);
 +  return state?.pending ? null : state?.sequence ?? 0;
  }
- 
+
  /**
 @@ -11,7 +17,19 @@ export function navigationAttempt(router: Router): number {
   * A redirect from an earlier action must yield even if that change is cancelled.
@@ -54,7 +54,7 @@ index 54d1c3196a..abbcdc093c 100644
        // navigation without overriding the user's destination.
 -      if (result === undefined || attempt !== navigationAttempt(router)) return;
 +      if (result === undefined || attempt === null || attempt !== navigationAttempt(router)) return;
- 
+
        await router.push({
          name: 'Receipt link',
 diff --git a/src/tests/components/ReceiptBurnNavigation.spec.ts b/src/tests/components/ReceiptBurnNavigation.spec.ts
@@ -69,13 +69,13 @@ index d2c1e5e25a..1f74c8fab8 100644
  import { defineComponent, h, type Component } from 'vue';
 -import { createMemoryHistory, createRouter, RouterView, useRoute } from 'vue-router';
 +import { createMemoryHistory, createRouter, RouterView, useRoute, type Router } from 'vue-router';
- 
+
  import receiptRoutes from '@/apps/secret/routes/receipt';
  import { watchNavigationAttempts } from '@/router/navigationAttempts';
 @@ -41,6 +41,34 @@ const burned = {
    details: mockBurnedReceiptDetailsRaw,
  };
- 
+
 +async function delayNavigation(router: Router, path: string) {
 +  let decide!: (decision: boolean | string) => void;
 +  const remove = router.beforeEach(to => to.fullPath === path
@@ -106,11 +106,11 @@ index d2c1e5e25a..1f74c8fab8 100644
 +
  describe.each(['/receipt/first', '/receipt/first/burn'])('burn submitted on %s', path => {
    let setup: Awaited<ReturnType<typeof setupTestPinia>>;
- 
+
 @@ -53,7 +81,9 @@ describe.each(['/receipt/first', '/receipt/first/burn'])('burn submitted on %s',
      setup.axiosMock?.reset();
    });
- 
+
 -  async function submit(guard?: { to: string; check: () => Promise<boolean>; tryBeforeSubmit?: boolean }) {
 +  type Guard = { to: string; check: () => Promise<boolean | string>; tryBeforeSubmit?: boolean };
 +
@@ -147,7 +147,7 @@ index d2c1e5e25a..1f74c8fab8 100644
 -    return { router, page, store: useReceiptStore(), finish };
 +    return { router, page, store: useReceiptStore(), finish, mock };
    }
- 
+
 +  async function confirm({ page, mock }: Awaited<ReturnType<typeof open>>) {
 +    // Use the mounted, enabled buttons. Native click also submits the
 +    // dedicated form, so this cannot pass by invoking a hidden handler.

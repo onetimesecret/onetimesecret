@@ -27,7 +27,7 @@ index 0e59805225..0afa77186c 100644
 +  }
 +  window.history.replaceState(state, '', `${url.pathname}${url.search}${url.hash}`);
  };
- 
+
  onMounted(() => {
 diff --git a/src/tests/apps/session/views/Login.spec.ts b/src/tests/apps/session/views/Login.spec.ts
 index 7eba4853aa..39e2fbbfea 100644
@@ -39,7 +39,7 @@ index 7eba4853aa..39e2fbbfea 100644
  import { nextTick } from 'vue';
 -import { createMemoryHistory, createRouter, Router } from 'vue-router';
 +import { createMemoryHistory, createRouter, createWebHistory, Router } from 'vue-router';
- 
+
  // Mounts with a real router; see useRealRouter.
  useRealRouter();
 @@ -111,10 +111,11 @@ describe('Login.vue auth_error handling', () => {
@@ -59,7 +59,7 @@ index 7eba4853aa..39e2fbbfea 100644
 @@ -159,6 +160,30 @@ describe('Login.vue auth_error handling', () => {
      mockIsPasswordSignInOffered.mockReturnValue(true);
    });
- 
+
 +  it.each([
 +    ['auth_error', 'sso_failed'],
 +    ['auth_notice', 'link_verification_sent'],

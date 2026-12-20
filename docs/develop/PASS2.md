@@ -28,13 +28,14 @@ used synthetic data. No live customers or deployed settings were involved.
 
 Keep the whole evidence directory when copying. The directory's ignore
 exception includes the [manifest](series.txt) alongside the patches.
-The [service retry notes](BLOCKED.md) and [handoff](../mission.md) are
-local files ignored by Git. The outcomes are also recorded below.
+The [service retry notes](BLOCKED.md) are included. The original handoff
+was local to the investigation. The outcomes are also recorded below.
 
 ## Review a group
 
-Run from a test checkout of that commit with this evidence directory in
-place. The [verifier](checks/verify_series.py) uses temporary Git indexes
+Follow the [replay setup](README.md#replay) to copy `docs/develop` to
+`tasks/develop` in a disposable test checkout of that commit.
+The [verifier](checks/verify_series.py) uses temporary Git indexes
 and objects. Its default mode checks every group separately, then checks
 them together. It never checks out the candidates. Export mode reapplies
 its single consolidated diff to another temporary index and compares the
@@ -85,8 +86,8 @@ have their own replay instructions.
 also runs separately. The [earlier replay](REPLAY.md) covers the first
 14 files in their original order.
 
-Use a **fresh disposable copy** with no pre-existing edits. Copy the
-current `tasks/develop` directory there. Use the repository Ruby and
+Use a **fresh disposable copy** with no pre-existing edits. Repeat the
+[replay setup](README.md#replay) there. Use the repository Ruby and
 pnpm versions. Run `OTS_SETUP_SKIP_BROWSERS=1 bin/setup --test` when
 the checkout needs test mode. Browser probes require separately installed
 Playwright engines.

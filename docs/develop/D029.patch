@@ -12,11 +12,11 @@ index 28a50a4379..c82d386415 100644
    import { computed } from 'vue';
 @@ -11,6 +12,7 @@
    const { t } = useI18n();
- 
+
    const bootstrapStore = useBootstrapStore();
 +  const identity = useProductIdentity();
    const { homepage_config } = storeToRefs(bootstrapStore);
- 
+
    /**
 @@ -69,7 +71,7 @@
        <router-link
@@ -32,7 +32,7 @@ index 85479794e2..2cd8672600 100644
 --- a/src/shared/components/layout/MastHead.vue
 +++ b/src/shared/components/layout/MastHead.vue
 @@ -21,8 +21,8 @@
- 
+
    // Brand identity resolves through the central resolver so the masthead shares
    // one neutral-safe source of truth with every other surface — the header reads
 -  // no raw brand/identity bootstrap fields directly. `productName` replaces the
@@ -68,10 +68,10 @@ index 85479794e2..2cd8672600 100644
 +  // is the asset being shown) > the resolver's header name.
 +  const getLogoAlt = () => props.logo?.alt || installLogoAlt.value || productNameForHeader.value;
    const getLogoHref = () => props.logo?.href || headerConfig.value?.logo?.href || '/';
- 
+
    // Custom install-wide logo: operator set BRAND_LOGO_URL. Distinct from the
 @@ -136,28 +128,14 @@
- 
+
      return !isCustomStaticLogo.value && !isUserPresent.value;
    };
 -  // The wordmark text is the resolver's productName (brand.product_name or
@@ -103,7 +103,7 @@ index 85479794e2..2cd8672600 100644
 +  // DefaultLogo reads ariaLabel on the fallback mark.
 +  const getAriaLabel = () => props.logo?.ariaLabel || getLogoAlt();
    const getIsColonelArea = () => props.logo?.isColonelArea ?? props.colonel;
- 
+
    // Helper function to get logo configuration
 diff --git a/src/shared/components/layout/TransactionalHeader.vue b/src/shared/components/layout/TransactionalHeader.vue
 index eecbb5dae1..787f42bd8b 100644
@@ -119,12 +119,12 @@ index eecbb5dae1..787f42bd8b 100644
    import { computed } from 'vue';
 @@ -20,6 +21,7 @@
    });
- 
+
    const authStore = useAuthStore();
 +  const identity = useProductIdentity();
    const bootstrapStore = useBootstrapStore();
    const { authentication, homepage_config } = storeToRefs(bootstrapStore);
- 
+
 @@ -91,7 +93,7 @@
            <router-link
              v-if="authentication?.signin && showDomainSignin"
@@ -141,7 +141,7 @@ index 632a14ed25..75818e398e 100644
 @@ -236,6 +236,14 @@ export const useProductIdentity = defineStore('productIdentity', () => {
     */
    const showPlatformIdentity = computed(() => isOperatorHost.value && !logoUri.value);
- 
+
 +  // Use the same identity for the header wordmark, accessible name and
 +  // sign-in tooltip. A missing tenant label falls back to the neutral name.
 +  const productNameForHeader = computed(() =>

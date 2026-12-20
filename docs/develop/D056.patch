@@ -30,7 +30,7 @@ index 2fbf437ced..df665a79ce 100644
      receiptIdentifier: route.params.receiptIdentifier as string,
    }),
  } as const;
- 
+
 +// Receipt and burn use the tenant's own logo and keep the attribution
 +// even when the tenant has no logo.
 +const customReceiptLayout = (hasDomainLogo: boolean) => ({
@@ -64,9 +64,9 @@ index 96ed008474..2cc5bff90f 100644
 --- a/src/router/guards.routes.ts
 +++ b/src/router/guards.routes.ts
 @@ -62,23 +62,16 @@ export async function setupRouterGuards(router: Router): Promise<void> {
- 
+
      const existing = (to.meta.layoutProps ?? {}) as Record<string, unknown>;
- 
+
 -    // Guard overrides win over route-defined static defaults.
 -    // Per-route beforeEnter guards run AFTER beforeEach and can
 -    // still override these values for route-specific needs.
@@ -90,7 +90,7 @@ index 96ed008474..2cc5bff90f 100644
        displayFooterLinks: false,
 +      ...to.meta.customDomainLayout?.(!!bootstrapStore.domain_logo),
      };
- 
+
      return true;
 diff --git a/src/tests/router/guards.receiptLayout.spec.ts b/src/tests/router/guards.receiptLayout.spec.ts
 new file mode 100644
@@ -230,6 +230,6 @@ index e4b8226205..2ec0824072 100644
      layoutProps?: LayoutProps | ImprovedLayoutProps;
 +    /** Recompute custom-domain layout overrides on every navigation. */
 +    customDomainLayout?: (hasDomainLogo: boolean) => LayoutProps;
- 
+
      // TODO: Do a find for this key and replace with data loading approach
      initialData?: AxiosResponse<unknown>;

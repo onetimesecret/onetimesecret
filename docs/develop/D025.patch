@@ -34,23 +34,23 @@ index 28fa1e7485..01ed443b3a 100644
    import { useReceipt } from '@/shared/composables/useReceipt';
 -  import { onMounted } from 'vue';
 +  import { onMounted, onUnmounted } from 'vue';
- 
+
    interface Props {
      receiptIdentifier: string;
 @@ -12,11 +12,13 @@
    const props = defineProps<Props>();
- 
+
    const { t } = useI18n();
 -  const { record, details, isLoading, passphrase, fetch, burn } = useReceipt(props.receiptIdentifier);
 +  const { record, details, isLoading, passphrase, fetch, burn, reset } = useReceipt(props.receiptIdentifier);
- 
+
    onMounted(() => {
      fetch();
    });
 +
 +  onUnmounted(reset);
  </script>
- 
+
  <template>
 diff --git a/src/apps/secret/routes/receipt.ts b/src/apps/secret/routes/receipt.ts
 index 2fbf437ced..c5d074ce48 100644
@@ -83,7 +83,7 @@ index f286449cbe..09351abbef 100644
 -  if (!kept?.length) return route.fullPath;
 +  const queryKeys = route.meta?.viewKeyQuery;
 +  if (!kept?.length && !queryKeys) return route.fullPath;
- 
+
    const params = Object.fromEntries(
 -    Object.entries(route.params).filter(([name]) => !kept.includes(name))
 +    Object.entries(route.params).filter(([name]) => !kept?.includes(name))
@@ -100,7 +100,7 @@ index f286449cbe..09351abbef 100644
 +    queryKeys ? '' : route.hash,
    ]);
  }
- 
+
  /**
   * True when a navigation changes the URL but keeps the routed view mounted,
 - * i.e. only params the route lists in `meta.keepMountedAcrossParams` changed.
@@ -119,7 +119,7 @@ index d115fe6a83..0e8001fc72 100644
 +  // The routed views share this store. A later GET or a reset supersedes
 +  // pending reads, including remounts with the same receipt identifier.
 +  let fetchVersion = 0;
- 
+
    /**
     * Returns the appropriate endpoint path based on current API mode.
 @@ -138,7 +141,16 @@ export const useReceiptStore = defineStore('receipt', () => {

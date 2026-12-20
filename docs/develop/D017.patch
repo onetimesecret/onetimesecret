@@ -15,7 +15,7 @@ index 1a2796d045..a436f753ef 100644
 +    replaceCode(input.value);
      return;
    }
- 
+
 -  // Only allow numbers
 -  if (value && !/^\d$/.test(value)) {
 -    digitValues[index].value = '';
@@ -23,7 +23,7 @@ index 1a2796d045..a436f753ef 100644
 -  }
 +  // Publish incomplete edits too, so a parent cannot submit the previous code.
 +  digitValues[index].value = /^\d$/.test(input.value) ? input.value : '';
- 
+
    // Move to next input if value entered
 -  if (value && index < 5) {
 +  if (digitValues[index].value && index < 5) {
@@ -38,7 +38,7 @@ index 1a2796d045..a436f753ef 100644
 -  const digits = pastedData.replace(/\D/g, '').split('').slice(0, 6);
 +  replaceCode(event.clipboardData?.getData('text') || '');
 +};
- 
+
 -  digits.forEach((digit, index) => {
 -    if (index < 6) {
 -      digitValues[index].value = digit;
@@ -51,7 +51,7 @@ index 1a2796d045..a436f753ef 100644
 +  digitValues.forEach((digit, index) => {
 +    digit.value = digits[index] ?? '';
    });
- 
+
    // Focus last filled input or first empty one
 diff --git a/src/apps/session/components/OtpSetupWizard.vue b/src/apps/session/components/OtpSetupWizard.vue
 index bd6889d80c..e13c66b1cc 100644
@@ -60,7 +60,7 @@ index bd6889d80c..e13c66b1cc 100644
 @@ -43,11 +43,6 @@ onMounted(async () => {
    await setupMfa();
  });
- 
+
 -// Handle OTP code input
 -const handleOtpComplete = (code: string) => {
 -  otpCode.value = code;
@@ -89,7 +89,7 @@ index aef0e9b337..c0da38d2b5 100644
 +              @input="otpCode = $event"
                @complete="handleOtpComplete" />
            </div>
- 
+
 diff --git a/src/tests/apps/session/components/OtpCodeInput.spec.ts b/src/tests/apps/session/components/OtpCodeInput.spec.ts
 new file mode 100644
 index 0000000000..d8795c063e
@@ -183,7 +183,7 @@ index dcc494bb91..910d9b0745 100644
 @@ -220,6 +220,32 @@ describe('MfaChallenge', () => {
        expect(panel(wrapper, 'webauthn').exists()).toBe(false);
      });
- 
+
 +    it('disables submission after editing a complete code down to five digits', async () => {
 +      const { default: OtpCodeInput } = await vi.importActual<
 +        typeof import('@/apps/session/components/OtpCodeInput.vue')

@@ -22,12 +22,12 @@ RSpec.describe Onetime::DomainValidation::TxtResolver do
         timeout: 2,
         attempt_timeout: budget,
       )
-      offset = 0.0
-      allow(resolver).to receive(:monotonic).and_wrap_original { |clock| clock.call + offset }
+      offset   = 0.0
+      allow(resolver).to(receive(:monotonic).and_wrap_original { |clock| clock.call + offset })
       allow(resolver).to receive(:udp_exchange).and_wrap_original do |exchange, *args|
         exchange.call(*args).tap { offset += 0.3 }
       end
-      lookup = -> { resolver.lookup('synthetic.example.com') }
+      lookup   = -> { resolver.lookup('synthetic.example.com') }
 
       if budget < 0.3
         expect { lookup.call }.to raise_error(described_class::NoReplyError, /timed out before TCP retry/)

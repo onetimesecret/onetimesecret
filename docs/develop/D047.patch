@@ -4,7 +4,7 @@ index 006ffcab9f..ca4c573d1a 100644
 +++ b/src/apps/secret/components/branded/BrandedHero.vue
 @@ -32,8 +32,14 @@
    }>();
- 
+
    const identityStore = useProductIdentity();
 -  const { logoUri, logoDarkSource, displayName, cornerClass, headingFontClass, fontFamilyClass } =
 -    storeToRefs(identityStore);
@@ -17,7 +17,7 @@ index 006ffcab9f..ca4c573d1a 100644
 +    fontFamilyClass,
 +  } = storeToRefs(identityStore);
  </script>
- 
+
  <template>
 @@ -74,7 +80,7 @@
          <BrandMark
@@ -33,13 +33,13 @@ index d38092b3ec..3fa3c1e18e 100644
 --- a/src/tests/apps/secret/components/branded/BrandedHero.spec.ts
 +++ b/src/tests/apps/secret/components/branded/BrandedHero.spec.ts
 @@ -22,6 +22,7 @@ const i18n = createTestI18n();
- 
+
  interface Overrides {
    domain_logo?: string | null;
 +  display_domain?: string;
    domain_branding?: Record<string, unknown>;
  }
- 
+
 @@ -44,7 +45,7 @@ const mountHero = (props: HeroProps = {}, overrides: Overrides = {}): VueWrapper
              ? overrides.domain_logo
              : 'https://cdn.example/acme-logo.png',
@@ -52,7 +52,7 @@ index d38092b3ec..3fa3c1e18e 100644
 @@ -142,6 +143,32 @@ describe('BrandedHero logo', () => {
      expect(wrapper.find('img').attributes('alt')).toBe('Acme Corp');
    });
- 
+
 +  it.each([
 +    { description: 'Acme Corp', domain: 'vault.example', link: '/', name: 'Acme Corp' },
 +    { description: '', domain: 'vault.example', link: '/', name: 'vault.example' },

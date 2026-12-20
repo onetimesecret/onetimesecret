@@ -8,12 +8,12 @@ index 1ece37c8c0..67b3e00f0f 100644
 +  import { computed, defineAsyncComponent, onBeforeUnmount } from 'vue';
    import type { RecentSecretRecord } from '@/shared/composables/useRecentSecrets';
 @@ -54,3 +54,3 @@
- 
+
 -  defineEmits<{
 +  const emit = defineEmits<{
      copy: [];
 @@ -59,2 +59,12 @@
- 
+
 +  let isUnmounting = false;
 +  onBeforeUnmount(() => {
 +    isUnmounting = true;
@@ -35,14 +35,14 @@ index 6584dc052e..aa7bebb793 100644
 --- a/src/tests/apps/secret/components/SecretLinksTableRowVariants.spec.ts
 +++ b/src/tests/apps/secret/components/SecretLinksTableRowVariants.spec.ts
 @@ -9,2 +9,3 @@
- 
+
 +import SecretLinksTableRow from '@/apps/secret/components/SecretLinksTableRow.vue';
  import SecretLinksTableRowLedger from '@/apps/secret/components/SecretLinksTableRowLedger.vue';
 @@ -17,3 +18,3 @@ import { mount } from '@vue/test-utils';
  import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 -import type { Component } from 'vue';
 +import { defineComponent, h, ref, type Component } from 'vue';
- 
+
 @@ -138 +139,89 @@ describe.each(variants)('SecretLinksTableRow%s share link (M10)', (_name, Row) =
  });
 +

@@ -5,10 +5,10 @@ index 1d61a0fa42..150b82657c 100644
 @@ -13,4 +13,6 @@ import SecretReceiptTableItem from '@/apps/secret/components/SecretReceiptTableI
  import type { ReceiptList } from '@/schemas/shapes/v3/receipt';
 +import { useId } from 'vue';
- 
+
  const { t } = useI18n();
 +const revealedHeadingId = `revealed-receipts-heading-${useId()}`;
- 
+
 @@ -41,3 +43,3 @@ defineProps<Props>();
          class="mb-8"
 -        aria-labelledby="pending-receipts-heading">
@@ -30,14 +30,14 @@ index 7083c458ec..98c5f16d07 100644
    import { useReceiptList } from '@/shared/composables/useReceiptList';
 -  import { onMounted, computed, ref } from 'vue';
 +  import { onMounted, computed, ref, useId } from 'vue';
- 
+
 @@ -21,2 +21,6 @@
    const sectionId = ref(`dashboard-recent-${Math.random().toString(36).substring(2, 9)}`);
 +  const recentHeadingId = `dashboard-recent-heading-${useId()}`;
 +  const hasVisibleHeading = computed(
 +    () => !error.value && !isLoading.value && recordCount.value > 0
 +  );
- 
+
 @@ -42,3 +46,4 @@
        :id="sectionId"
 -      aria-labelledby="dashboard-recent-heading"

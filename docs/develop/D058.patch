@@ -5,7 +5,7 @@ index 85479794e2..39cd63e877 100644
 @@ -176,6 +176,16 @@
    // Simplified logo configuration with prop override support
    const logoConfig = computed(getLogoConfig);
- 
+
 +  const showStaticSiteName = computed(
 +    () => logoConfig.value.showSiteName && !!logoConfig.value.siteName.trim()
 +  );
@@ -77,7 +77,7 @@ index fea8dc0641..48fe64a336 100644
 @@ -1052,6 +1054,97 @@ describe('MastHead', () => {
      });
    });
- 
+
 +  describe('Static logo failure', () => {
 +    const installation = {
 +      brand_logo_url: '/img/missing.svg',

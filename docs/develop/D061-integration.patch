@@ -35,7 +35,7 @@ index c6d6892b2a..24632b9935 100644
                :img-style="imgInlineStyle"
                :height="logoConfig.size">
                <template #fallback>
-@@ -286,17 +291,18 @@
+@@ -286,16 +291,17 @@
              </BrandMark>
              <span
                v-if="showStaticSiteName"
@@ -46,7 +46,7 @@ index c6d6892b2a..24632b9935 100644
            </a>
          </div>
        </div>
- 
+
 -      <!-- Context Switchers slot (collapses progressively: org text at lg+, domain text at md+) -->
 +      <!-- Let the switchers wrap to the next row if a wide asset leaves too little room. -->
        <div
@@ -56,4 +56,3 @@ index c6d6892b2a..24632b9935 100644
 +        :class="isVueComponent ? 'min-w-0' : 'min-w-min'">
          <slot name="context-switchers"></slot>
        </div>
- 

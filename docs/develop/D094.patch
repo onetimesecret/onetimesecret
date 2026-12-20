@@ -17,7 +17,7 @@ index 0e6a2c186e..72a84a42fa 100644
 @@ -350,13 +350,31 @@ describe('SplitButton Keyboard Shortcuts', () => {
        expect(mainButton.attributes('aria-label')).toBe('Create Link');
      });
- 
+
 -    it('has aria-haspopup on dropdown toggle', () => {
 -      wrapper = mountComponent({
 -        withGenerate: true,
@@ -34,7 +34,7 @@ index 0e6a2c186e..72a84a42fa 100644
 +      const collapsedHasPopup = toggleButton.attributes('aria-haspopup');
 +      expect(toggleButton.attributes('aria-expanded')).toBe('false');
 +      expect(toggleButton.attributes('aria-controls')).toBeUndefined();
- 
+
 -      const toggleButton = wrapper.find('button[aria-label="Show more actions"]');
 -      expect(toggleButton.attributes('aria-haspopup')).toBe('true');
 +      await toggleButton.trigger('click');
@@ -50,5 +50,5 @@ index 0e6a2c186e..72a84a42fa 100644
 +      expect(collapsedHasPopup).toBeUndefined();
 +      expect(toggleButton.attributes('aria-haspopup')).toBeUndefined();
      });
- 
+
      it('has aria-expanded that changes with dropdown state', async () => {

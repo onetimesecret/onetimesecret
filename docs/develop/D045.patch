@@ -7,12 +7,12 @@ diff --git a/src/shared/components/layout/TransactionalHeader.vue b/src/shared/c
    // concern); both must hold to render (see template v-if).
 -  const { headerEnabled } = useHeaderEnabled();
 +  const { headerEnabled, navigationEnabled } = useHeaderEnabled();
- 
+
    // Per-domain link toggles. This header renders on BOTH the canonical site
    // and custom-domain transactional pages, so the null case must mean "show":
 @@ -58,8 +58,9 @@
  </script>
- 
+
  <template>
 +  <!-- Without a masthead this wrapper only contains navigation. -->
    <header
@@ -26,17 +26,17 @@ diff --git a/src/apps/secret/components/layout/BrandedMastHead.vue b/src/apps/se
 +++ b/src/apps/secret/components/layout/BrandedMastHead.vue
 @@ -1,5 +1,6 @@
  <!-- src/apps/secret/components/layout/BrandedMastHead.vue -->
- 
+
  <script setup lang="ts">
    import BrandedHero from '@/apps/secret/components/branded/BrandedHero.vue';
 +  import { useHeaderEnabled } from '@/shared/composables/useHeaderEnabled';
    import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 @@ -9,5 +10,6 @@
    import { useI18n } from 'vue-i18n';
- 
+
    const { t } = useI18n();
 +  const { navigationEnabled } = useHeaderEnabled();
- 
+
    const bootstrapStore = useBootstrapStore();
 @@ -46,7 +48,7 @@
    <div class="relative bg-white py-8 transition-colors duration-200 dark:bg-gray-900">

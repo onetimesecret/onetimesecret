@@ -8,7 +8,7 @@ index aef0e9b337..edff652907 100644
    const mfaStatus = ref<MfaStatus | null>(null);
 -  const otpInputRef = ref<HTMLInputElement | null>(null);
 +  const otpInputRef = ref<InstanceType<typeof OtpCodeInput> | null>(null);
- 
+
    // Per-factor flags. The additive status fields are optional (older backends
    // omit them) — undefined is treated as false everywhere.
 @@ -203,10 +203,7 @@
@@ -22,7 +22,7 @@ index aef0e9b337..edff652907 100644
 +      otpInputRef.value?.clear();
      }
    };
- 
+
 diff --git a/src/tests/apps/session/views/MfaChallenge.spec.ts b/src/tests/apps/session/views/MfaChallenge.spec.ts
 index dcc494bb91..98e750244f 100644
 --- a/src/tests/apps/session/views/MfaChallenge.spec.ts
@@ -30,7 +30,7 @@ index dcc494bb91..98e750244f 100644
 @@ -53,16 +53,6 @@ vi.mock('@/apps/session/components/AuthView.vue', () => ({
    }),
  }));
- 
+
 -// OtpCodeInput: six-input widget, irrelevant here — expose the complete emit.
 -vi.mock('@/apps/session/components/OtpCodeInput.vue', () => ({
 -  default: defineComponent({
@@ -47,7 +47,7 @@ index dcc494bb91..98e750244f 100644
 @@ -176,8 +166,9 @@ describe('MfaChallenge', () => {
      }
    });
- 
+
 -  const mountChallenge = async () => {
 +  const mountChallenge = async (attachTo?: HTMLElement) => {
      const w = mount(MfaChallenge, {

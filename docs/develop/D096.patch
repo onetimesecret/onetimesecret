@@ -28,9 +28,9 @@ index 09c4644c82..939c2c8bbf 100644
 +
 +    trigger.focus({ preventScroll: true });
 +  }
- 
+
    const hasPassphrase = computed(() => !!props.currentPassphrase);
- 
+
 @@ -94,6 +107,7 @@
        <!-- Mobile: Summary button that opens bottom sheet -->
        <button
@@ -52,7 +52,7 @@ index e9c7b65873..574b2f37eb 100644
 --- a/src/apps/workspace/components/forms/privacy-options/PrivacyOptionsSheet.vue
 +++ b/src/apps/workspace/components/forms/privacy-options/PrivacyOptionsSheet.vue
 @@ -40,6 +40,7 @@
- 
+
    const emit = defineEmits<{
      (e: 'update:modelValue', value: boolean): void;
 +    (e: 'afterLeave'): void;

@@ -9,12 +9,12 @@ index f6175525d0..57ed1d1736 100644
 +    /** Share a pending receipt read with WorkspaceLayout. */
 +    shareWorkspaceEntryRead?: boolean;
    }
- 
+
    const props = withDefaults(defineProps<Props>(), {
      showWorkspaceModeToggle: true,
 +    shareWorkspaceEntryRead: false,
    });
- 
+
    const { t } = useI18n();
 @@ -23,6 +26,7 @@
      workspaceMode,
@@ -39,7 +39,7 @@ index 8723397c4d..afe59bd1a6 100644
 --- a/src/apps/workspace/dashboard/DashboardIndex.vue
 +++ b/src/apps/workspace/dashboard/DashboardIndex.vue
 @@ -108,6 +108,7 @@
- 
+
      <RecentSecretsTable
        ref="recentSecretsTableRef"
 -      :show-workspace-mode-toggle="true" />
@@ -63,7 +63,7 @@ index 6a73b2a318..4c950219b4 100644
 @@ -270,6 +272,10 @@ function useApiRecentSecrets(
      });
    };
- 
+
 +  const fetchOnWorkspaceEntry = async () => {
 +    await wrap(() => store.refreshOnWorkspaceEntry(true));
 +  };
@@ -82,7 +82,7 @@ index 6a73b2a318..4c950219b4 100644
 @@ -394,6 +401,12 @@ export function useRecentSecrets(): UseRecentSecretsReturn {
      }
    };
- 
+
 +  const fetchOnWorkspaceEntry = async () => {
 +    if (!isAuthenticated.value) return fetch();
 +    error.value = null;
@@ -107,25 +107,25 @@ index 7ed807227d..79a0b2851f 100644
 @@ -131,8 +131,8 @@ export const useReceiptListStore = defineStore('receiptList', () => {
      await fetchList(options);
    }
- 
+
 -  // The workspace layout and Recents view can mount during the same read.
 -  // Share this active, unfiltered entry request between those two callers.
 +  // The workspace layout and receipt views can mount during the same read.
 +  // Share their active, unfiltered entry request while it is pending.
    function refreshOnWorkspaceEntry(force = false): Promise<void> {
      if (!force && isLoaded.value) return Promise.resolve();
- 
+
 diff --git a/src/tests/composables/useRecentSecrets.spec.ts b/src/tests/composables/useRecentSecrets.spec.ts
 index fe4c4f75d8..c94f9eeb6d 100644
 --- a/src/tests/composables/useRecentSecrets.spec.ts
 +++ b/src/tests/composables/useRecentSecrets.spec.ts
 @@ -53,11 +53,14 @@ vi.mock('@/shared/stores/localReceiptStore', () => ({
  }));
- 
+
  const mockApiRecords = ref<ReceiptList[]>([]);
 +const mockFetchList = vi.fn().mockResolvedValue(undefined);
 +const mockRefreshOnWorkspaceEntry = vi.fn().mockResolvedValue(undefined);
- 
+
  vi.mock('@/shared/stores/receiptListStore', () => ({
    useReceiptListStore: vi.fn(() => ({
      records: mockApiRecords,
@@ -138,7 +138,7 @@ index fe4c4f75d8..c94f9eeb6d 100644
 @@ -145,6 +148,45 @@ describe('useRecentSecrets', () => {
      vi.clearAllMocks();
    });
- 
+
 +  describe('workspace entry', () => {
 +    it('waits for the forced entry read and keeps ordinary fetch independent', async () => {
 +      vi.mocked(useAuthStore).mockReturnValue({

@@ -51,16 +51,16 @@ index 0ae177d878..baab095b5c 100644
 +++ b/src/shared/components/ui/LanguageToggle.vue
 @@ -36,7 +36,6 @@
    } = useLanguage();
- 
+
    const isMenuOpen = ref(false);
 -  const menuItems = ref<HTMLElement[]>([]);
- 
+
    const ariaLabel = computed(() =>
      t('web.layout.current_language_is_currentlocal', [currentLocaleName.value])
 @@ -78,16 +77,20 @@
      isMenuOpen.value = false;
    };
- 
+
 -  const focusNextItem = () => {
 -    const currentIndex = menuItems.value.indexOf(document.activeElement as HTMLElement);
 -    const nextIndex = (currentIndex + 1) % menuItems.value.length;
@@ -70,7 +70,7 @@ index 0ae177d878..baab095b5c 100644
 +    const menu = event.currentTarget as HTMLDivElement;
 +    const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'));
 +    if (!items.length) return;
- 
+
 -  const focusPreviousItem = () => {
 -    const currentIndex = menuItems.value.indexOf(document.activeElement as HTMLElement);
 -    const previousIndex = (currentIndex - 1 + menuItems.value.length) % menuItems.value.length;
@@ -85,10 +85,10 @@ index 0ae177d878..baab095b5c 100644
 +    const nextIndex = (currentIndex + direction + items.length) % items.length;
 +    items[nextIndex].focus();
    };
- 
+
    const announceLanguageChange = (locale: string) => {
 @@ -145,11 +148,6 @@
- 
+
    onMounted(() => {
      initializeLanguage();
 -    // Note: Querying menu items here might be too early if the menu isn't rendered initially.

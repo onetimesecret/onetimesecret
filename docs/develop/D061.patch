@@ -24,7 +24,7 @@ index 85479794e2..daa07bf2dd 100644
              :aria-label="logoConfig.alt">
              <!-- Light/dark img pair + dark-mode swap live in BrandMark; the
                   fallback slot stays empty because logoConfig.url is always a
-@@ -284,22 +286,26 @@
+@@ -284,21 +286,25 @@
                :logo-uri="logoConfig.url"
                :logo-dark-uri="logoConfig.darkUrl"
                :alt="logoConfig.alt"
@@ -44,7 +44,7 @@ index 85479794e2..daa07bf2dd 100644
            </a>
          </div>
        </div>
- 
+
 -      <!-- Context Switchers slot (collapses progressively: org text at lg+, domain text at md+) -->
 +      <!-- Let the switchers wrap to the next row if a wide asset leaves too little room. -->
        <div
@@ -54,4 +54,3 @@ index 85479794e2..daa07bf2dd 100644
 +        :class="isVueComponent ? 'min-w-0' : 'min-w-min'">
          <slot name="context-switchers"></slot>
        </div>
- 

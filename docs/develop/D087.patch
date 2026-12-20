@@ -5,9 +5,9 @@ index da25afeb54..e28cd96d22 100644
 @@ -86,2 +86,3 @@
    const memoInputRef = ref<HTMLInputElement | null>(null);
 +  const memoButtonRef = ref<HTMLButtonElement | null>(null);
- 
+
 @@ -107,10 +108,24 @@
- 
+
 -  const handleMemoKeydown = (event: KeyboardEvent) => {
 +  const handleMemoKeydown = async (event: KeyboardEvent) => {
      if (event.isComposing || event.keyCode === 229) return;
@@ -15,7 +15,7 @@ index da25afeb54..e28cd96d22 100644
 +
 +    const input = memoInputRef.value;
 +    const wasFocused = input && input.ownerDocument.activeElement === input;
- 
+
      if (event.key === 'Enter') {
 +      // Enter would otherwise activate the button when focus returns to it.
 +      event.preventDefault();
@@ -44,9 +44,9 @@ index 6b1c78250b..12e06c25f3 100644
 @@ -44,2 +44,3 @@
    const memoInputRef = ref<HTMLInputElement | null>(null);
 +  const memoButtonRef = ref<HTMLButtonElement | null>(null);
- 
+
 @@ -65,10 +66,24 @@
- 
+
 -  const handleMemoKeydown = (event: KeyboardEvent) => {
 +  const handleMemoKeydown = async (event: KeyboardEvent) => {
      if (event.isComposing || event.keyCode === 229) return;
@@ -54,7 +54,7 @@ index 6b1c78250b..12e06c25f3 100644
 +
 +    const input = memoInputRef.value;
 +    const wasFocused = input && input.ownerDocument.activeElement === input;
- 
+
      if (event.key === 'Enter') {
 +      // Enter would otherwise activate the button when focus returns to it.
 +      event.preventDefault();
@@ -83,9 +83,9 @@ index 75a3211cec..ce8dc85a7f 100644
 @@ -51,2 +51,3 @@
    const memoInputRef = ref<HTMLInputElement | null>(null);
 +  const memoButtonRef = ref<HTMLButtonElement | null>(null);
- 
+
 @@ -72,10 +73,24 @@
- 
+
 -  const handleMemoKeydown = (event: KeyboardEvent) => {
 +  const handleMemoKeydown = async (event: KeyboardEvent) => {
      if (event.isComposing || event.keyCode === 229) return;
@@ -93,7 +93,7 @@ index 75a3211cec..ce8dc85a7f 100644
 +
 +    const input = memoInputRef.value;
 +    const wasFocused = input && input.ownerDocument.activeElement === input;
- 
+
      if (event.key === 'Enter') {
 +      // Enter would otherwise activate the button when focus returns to it.
 +      event.preventDefault();
@@ -122,9 +122,9 @@ index ce96f0e1fe..2b80ba54d3 100644
 @@ -44,2 +44,3 @@
    const memoInputRef = ref<HTMLInputElement | null>(null);
 +  const memoButtonRef = ref<HTMLButtonElement | null>(null);
- 
+
 @@ -65,10 +66,24 @@
- 
+
 -  const handleMemoKeydown = (event: KeyboardEvent) => {
 +  const handleMemoKeydown = async (event: KeyboardEvent) => {
      if (event.isComposing || event.keyCode === 229) return;
@@ -132,7 +132,7 @@ index ce96f0e1fe..2b80ba54d3 100644
 +
 +    const input = memoInputRef.value;
 +    const wasFocused = input && input.ownerDocument.activeElement === input;
- 
+
      if (event.key === 'Enter') {
 +      // Enter would otherwise activate the button when focus returns to it.
 +      event.preventDefault();
@@ -159,7 +159,7 @@ index ce52aeac64..287ac56547 100644
 --- a/src/tests/apps/secret/components/SecretLinksTableRowConsole.spec.ts
 +++ b/src/tests/apps/secret/components/SecretLinksTableRowConsole.spec.ts
 @@ -147,3 +147,3 @@ describe.each(['console', 'ledger', 'slotmachine', 'timeline'] as const)(
- 
+
 -        expect(ordinaryKey.defaultPrevented).toBe(false);
 +        expect(ordinaryKey.defaultPrevented).toBe(key === 'Enter');
          expect(wrapper.find(selector).exists()).toBe(false);

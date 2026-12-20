@@ -48,7 +48,7 @@ index 5cdc685833..cc5e398727 100644
 +          .to eq([%w[failed timeout], ['pending', nil], ['pending', nil]])
 +      end
      end
- 
+
      context 'when sender config does not exist' do
 diff --git a/lib/onetime/models/custom_domain/mailer_config.rb b/lib/onetime/models/custom_domain/mailer_config.rb
 index 08294b1772..b4315bd26e 100644
@@ -57,17 +57,17 @@ index 08294b1772..b4315bd26e 100644
 @@ -43,6 +43,9 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
    # See lib/onetime/mail/mailer.rb for provider implementations.
    PROVIDER_TYPES = (%w[smtp] + (Onetime::Mail::ProviderRegistry.providers - %w[smtp])).freeze
- 
+
 +  # Other check errors can contain raw resolver exception messages.
 +  PUBLIC_DNS_ERRORS = %w[timeout ambiguous_record_set].freeze
 +
    prefix :custom_domain__mailer_config
- 
+
    feature :encrypted_fields
 @@ -383,19 +386,24 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
      domain_provider_status = provider_data['status']
      current_status         = verification_status || 'pending'
- 
+
 -    data.map do |record|
 -      name  = record['name']
 -      check = dns_checks.find { |c| c['name'] == name }
@@ -76,12 +76,12 @@ index 08294b1772..b4315bd26e 100644
 +    checks_by_record = dns_checks.to_h do |fact|
 +      [fact.values_at('name', 'type', 'value'), fact]
 +    end
- 
+
 +    data.map do |record|
 +      name        = record['name']
        is_optional = [true, 'true'].include?(record['optional'])
 +      check       = checks_by_record[[name, record['type'].to_s.upcase, record['value'].to_s]] unless is_optional
- 
+
        # Per-record status from DNS check facts when available;
        # fall back to overall status only when no check data exists yet.
        # Optional records are never DNS-checked, so they stay 'pending'.
@@ -106,7 +106,7 @@ index 08294b1772..b4315bd26e 100644
          result['value_matches'] = check['value_matches']
 +        result['error']         = check['error'] if !check['value_matches'] && PUBLIC_DNS_ERRORS.include?(check['error'])
        end
- 
+
        apply_provider_verification(result, name, provider_records, domain_provider_status)
 diff --git a/locales/content/en/workspace-domains.json b/locales/content/en/workspace-domains.json
 index 259195b333..1301a70e8d 100644
@@ -134,7 +134,7 @@ index d0cf99be22..f323a319a9 100644
 @@ -226,6 +226,19 @@ const formatDate = (date: Date): string => new Intl.DateTimeFormat(undefined, {
            </div>
          </div>
- 
+
 +        <p
 +          v-if="record.status === 'failed' && record.error === 'timeout'"
 +          class="mt-2 text-sm text-rose-700 dark:text-rose-300"
@@ -158,7 +158,7 @@ index 34296c97d5..3f1a2d29d7 100644
 @@ -121,6 +121,9 @@ export const emailDnsRecordSchema = z.object({
    /** Whether the DNS record value matches the provisioned value. Null if not yet checked. */
    value_matches: z.boolean().nullable().optional(),
- 
+
 +  /** Per-record DNS diagnostic. Only known codes have display text. */
 +  error: z.string().nullish(),
 +
@@ -175,11 +175,11 @@ index 2b7748c5b1..c20d43341f 100644
  import DomainEmailDnsRecords from '@/apps/workspace/components/domains/DomainEmailDnsRecords.vue';
 +import { emailDnsRecordSchema } from '@/schemas/contracts/email-config';
  import type { EmailDnsRecord, EmailValidationStatus } from '@/schemas/contracts/email-config';
- 
+
  // ─────────────────────────────────────────────────────────────────────────────
-@@ -152,6 +153,30 @@ describe('DomainEmailDnsRecords', () => {
+@@ -152,5 +153,29 @@ describe('DomainEmailDnsRecords', () => {
    // ─────────────────────────────────────────────────────────────────────────
- 
+
    describe('Per-record dual indicators (DNS + Resolving)', () => {
 +    it('shows each known DNS failure only on the matching card', () => {
 +      const base = { type: 'TXT', value: 'v=spf1 ~all', status: 'failed' };
@@ -207,4 +207,3 @@ index 2b7748c5b1..c20d43341f 100644
 +
      it('shows DNS and Resolving labels in each card', () => {
        wrapper = mountComponent();
- 

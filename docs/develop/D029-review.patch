@@ -12,7 +12,7 @@ index 2cd8672600..fd22a36748 100644
 +    (getLogoUrl() === installLogoUri.value && installLogoAlt.value) ||
 +    productNameForHeader.value;
    const getLogoHref = () => props.logo?.href || headerConfig.value?.logo?.href || '/';
- 
+
    // Custom install-wide logo: operator set BRAND_LOGO_URL. Distinct from the
 diff --git a/src/shared/stores/identityStore.ts b/src/shared/stores/identityStore.ts
 index 75818e398e..c564609b8c 100644
@@ -27,7 +27,7 @@ index 75818e398e..c564609b8c 100644
 +        state.displayDomain?.trim() ||
 +        NEUTRAL_BRAND_DEFAULTS.product_name
    );
- 
+
    /**
 diff --git a/src/tests/shared/components/layout/MastHead.locales.spec.ts b/src/tests/shared/components/layout/MastHead.locales.spec.ts
 index a8594e2d8b..2c23d6d89a 100644
@@ -40,11 +40,11 @@ index a8594e2d8b..2c23d6d89a 100644
 +import { DEFAULT_LOGO_COMPONENT } from '@/shared/constants/brand';
  import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
  import { useProductIdentity } from '@/shared/stores/identityStore';
- 
+
 @@ -96,11 +97,40 @@ describe('header identity with compiled locale messages', () => {
      expect(page.get('#logo .font-brand').text()).toBe('Caller name');
    });
- 
+
 +  it('keeps the accessible name paired with the displayed asset across caller changes', async () => {
 +    const { global } = headerState({
 +      brand_product_name: operator,

@@ -39,7 +39,7 @@ index b2c08bfe16..ce52aeac64 100644
 --- a/src/tests/apps/secret/components/SecretLinksTableRowConsole.spec.ts
 +++ b/src/tests/apps/secret/components/SecretLinksTableRowConsole.spec.ts
 @@ -63,2 +63,98 @@ function mountRow(record: RecentSecretRecord) {
- 
+
 +describe.each(['console', 'ledger', 'slotmachine', 'timeline'] as const)(
 +  '%s row memo input composition',
 +  (variant) => {

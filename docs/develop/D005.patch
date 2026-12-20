@@ -4,7 +4,7 @@ index 1aeeefff3d..d1378467e2 100644
 +++ b/src/schemas/api/v3/requests/generate-secret.ts
 @@ -12,7 +12,8 @@ import { z } from 'zod';
  import { generatePayloadSchema } from './content/generate';
- 
+
  export const generateSecretRequestSchema = z.union([
 -  z.object({ secret: generatePayloadSchema }),
 +  // BaseSecretAction also selects defaults when the wrapper is JSON null.

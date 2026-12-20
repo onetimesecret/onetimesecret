@@ -16,9 +16,9 @@ index 9b2c85bebb..5e6daf3b4d 100644
 --- a/apps/api/v1/spec/controllers/show_receipt_recent_spec.rb
 +++ b/apps/api/v1/spec/controllers/show_receipt_recent_spec.rb
 @@ -88,7 +88,7 @@ RSpec.describe V1::Controllers::Index, '#show_receipt_recent' do
- 
+
              app.show_receipt_recent
- 
+
 -            host = domain.empty? ? 'site.example' : domain
 +            host = enabled && !domain.empty? ? domain : 'site.example'
              url  = "https://#{host}/receipt/receipt_1"

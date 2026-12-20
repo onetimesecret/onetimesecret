@@ -5,10 +5,10 @@ index 4bafd1e3c9..26ed8c2a06 100644
 @@ -125,7 +125,7 @@
          {{ t('web.COMMON.back') }}
        </button>
- 
+
 -      <ReceiptSkeleton v-if="isLoading || (!started && !record)" />
 +      <ReceiptSkeleton v-if="!started || isLoading" />
- 
+
        <div v-else-if="isUnavailable">
          <UnknownReceipt />
 diff --git a/src/tests/components/ShowReceiptCapabilities.spec.ts b/src/tests/components/ShowReceiptCapabilities.spec.ts
@@ -27,28 +27,28 @@ index 1122e324b9..0a0df094b8 100644
 @@ -113,23 +113,27 @@ describe('ShowReceipt - burn capability gating', () => {
      vi.clearAllMocks();
    });
- 
+
 -  it('hides the Burn action when ui.capabilities.burn is false', () => {
 +  it('hides the Burn action when ui.capabilities.burn is false', async () => {
      const wrapper = mountReceipt(false);
 +    await nextTick();
      expect(wrapper.findComponent(BurnButtonForm).exists()).toBe(false);
    });
- 
+
 -  it('shows the Burn action when ui.capabilities.burn is true', () => {
 +  it('shows the Burn action when ui.capabilities.burn is true', async () => {
      const wrapper = mountReceipt(true);
 +    await nextTick();
      expect(wrapper.findComponent(BurnButtonForm).exists()).toBe(true);
    });
- 
+
 -  it('shows the Burn action when the capability flag is unset (default enabled)', () => {
 +  it('shows the Burn action when the capability flag is unset (default enabled)', async () => {
      const wrapper = mountReceipt(undefined);
 +    await nextTick();
      expect(wrapper.findComponent(BurnButtonForm).exists()).toBe(true);
    });
- 
+
 -  it('keeps the Burn action hidden for an unavailable receipt regardless of capability', () => {
 +  it('keeps the Burn action hidden for an unavailable receipt regardless of capability', async () => {
      const wrapper = mountReceipt(true, burnedRecord());
@@ -63,7 +63,7 @@ index daee8ddd90..28148d0c7e 100644
 @@ -48,19 +48,39 @@ describe('ShowReceipt fetch outcomes', () => {
      });
    }
- 
+
 -  async function renderReceipt() {
 -    const wrapper = shallowMount(ShowReceipt, {
 +  function mountReceipt() {
@@ -82,7 +82,7 @@ index daee8ddd90..28148d0c7e 100644
      expect(setup.axiosMock?.history.get.map(request => request.url)).toEqual([url]);
      return wrapper;
    }
- 
+
 +  it('does not insert an earlier receipt before the new GET starts', async () => {
 +    const store = useReceiptStore();
 +    store.record = { ...mockReceiptRecord, identifier: 'earlier', key: 'earlier' };

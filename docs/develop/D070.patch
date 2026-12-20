@@ -4,7 +4,7 @@ index 11051e8ba9..d17368fb83 100644
 +++ b/src/apps/secret/components/SecretReceiptTableItem.vue
 @@ -241,7 +241,7 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
        </div>
- 
+
        <!-- Header line: #N  padlock  SYMBOL STATUS  Memo/ID -->
 -      <div class="relative flex items-start gap-2">
 +      <div class="relative flex flex-wrap items-start gap-2">
@@ -38,7 +38,7 @@ index 11051e8ba9..d17368fb83 100644
 +              {{ secretReceipt.share_domain }}
 +            </span>
            </div>
- 
+
            <!-- Recipients line (if shown) -->
 @@ -428,7 +430,9 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
                >&#9500;&#9472;</span
@@ -49,7 +49,7 @@ index 11051e8ba9..d17368fb83 100644
 +              {{ secretReceipt.recipients }}
 +            </span>
            </div>
- 
+
            <!-- Expires line with timestamp on right -->
 @@ -476,7 +480,9 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
                >&#9500;&#9472;</span
@@ -60,7 +60,7 @@ index 11051e8ba9..d17368fb83 100644
 +              {{ secretReceipt.share_domain }}
 +            </span>
            </div>
- 
+
            <div class="flex items-center justify-between">
 diff --git a/src/apps/workspace/dashboard/DashboardRecent.vue b/src/apps/workspace/dashboard/DashboardRecent.vue
 index 3c0f300658..7083c458ec 100644
@@ -68,7 +68,7 @@ index 3c0f300658..7083c458ec 100644
 +++ b/src/apps/workspace/dashboard/DashboardRecent.vue
 @@ -37,7 +37,7 @@
  </script>
- 
+
  <template>
 -  <div class="container mx-auto min-w-[320px] max-w-2xl">
 +  <div class="container mx-auto max-w-2xl">

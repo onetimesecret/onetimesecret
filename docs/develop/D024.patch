@@ -2,10 +2,10 @@ diff --git a/spec/integration/simple/rhales_migration_spec.rb b/spec/integration
 index e16a8ea9dd..6fa75c0125 100644
 --- a/spec/integration/simple/rhales_migration_spec.rb
 +++ b/spec/integration/simple/rhales_migration_spec.rb
-@@ -236,6 +236,17 @@ RSpec.describe 'Rhales Migration Integration', type: :integration do
+@@ -236,5 +236,16 @@ RSpec.describe 'Rhales Migration Integration', type: :integration do
          expect(doc.css('meta[name="robots"]').first['content']).to eq('noindex, nofollow')
        end
- 
+
 +      it 'uses the custom domain for both social tags on a secret link', :aggregate_failures do
 +        request.env['onetime.domain_strategy'] = :custom
 +        request.env['onetime.display_domain']  = 'secrets.partner.example'
@@ -19,4 +19,3 @@ index e16a8ea9dd..6fa75c0125 100644
 +
        it 'unfurls with neutral Open Graph text and the page URL', :aggregate_failures do
          canonical = doc.css('link[rel="canonical"]').first['href']
- 

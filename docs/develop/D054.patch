@@ -5,7 +5,7 @@ index 4ef113461c..87d41d7a39 100644
 @@ -10,17 +10,11 @@
      plus the optional dark-theme variant, swapped via the app's class-based
      `dark:` utilities so it tracks the theme toggle, not the OS scheme.
- 
+
 -    A logo that 404s is treated as absent: an internal @error flag (reset
 -    whenever the URL changes so a subsequent valid URL gets a chance to
 -    load) flips rendering to the `fallback` slot. Consumers put their own
@@ -22,13 +22,13 @@ index 4ef113461c..87d41d7a39 100644
 +    image fails, keep the dark image mounted. Keep the fallback visible
 +    in both themes until the dark image loads, then show it only in light
 +    mode. A dark URL alone never activates a pair.
- 
+
      Sizing/styling is the consumer's job via `imgClass` (applied to both
      imgs so the light/dark pair always match) and optional `imgStyle` /
 @@ -67,24 +61,27 @@
    };
    const hasUsableLogo = computed(() => !!props.logoUri && !logoError.value);
- 
+
 -  // Same treatment for the dark variant, tracked separately: a dark asset that
 -  // 404s must not take the (working) light asset down with it.
 -  const logoDarkError = ref(false);
@@ -57,7 +57,7 @@ index 4ef113461c..87d41d7a39 100644
 +  const hasUsableDarkLogo = computed(() => !!pairedDarkUri.value && darkStatus.value !== 'failed');
 +  const darkLoaded = computed(() => darkStatus.value === 'loaded');
  </script>
- 
+
  <template>
 -  <template v-if="hasUsableLogo">
 +  <template v-if="hasUsableLogo || hasUsableDarkLogo">
@@ -118,7 +118,7 @@ index 1424cfcb5f..dc9814faff 100644
  //     instead of blanking the mark in dark mode
 @@ -26,6 +26,34 @@ const mountMark = (props: Record<string, unknown> = {}, slots: Record<string, st
    });
- 
+
  const fallbackSlot = { fallback: '<div data-testid="fallback-mark" />' };
 +const darkPair = { logoDarkUri: '/imagine/cd123/logo-dark.png' };
 +
@@ -148,7 +148,7 @@ index 1424cfcb5f..dc9814faff 100644
 +  expect(dark.element.closest('[class~="dark:hidden"]')).toBeNull();
 +  expect(fallback.element.parentElement?.closest('[class~="dark:hidden"]')).toBeTruthy();
 +}
- 
+
  describe('BrandMark', () => {
    describe('light img', () => {
 @@ -95,8 +123,6 @@ describe('BrandMark', () => {
@@ -159,30 +159,30 @@ index 1424cfcb5f..dc9814faff 100644
 -
      it('removes the dark img after it fires @error', async () => {
        const wrapper = mountMark(darkPair, fallbackSlot);
- 
+
 @@ -125,14 +151,13 @@ describe('BrandMark', () => {
        expect(wrapper.find('[data-testid="fallback-mark"]').exists()).toBe(false);
      });
- 
+
 -    it('renders the fallback slot only when BOTH imgs error', async () => {
 +    it('uses the fallback in both themes when the dark img fails first and then the light img', async () => {
        const wrapper = mountMark(darkPair, fallbackSlot);
- 
+
        await wrapper.find('[data-testid="logo-dark"]').trigger('error');
        await wrapper.find('img').trigger('error');
- 
+
 -      expect(wrapper.find('img').exists()).toBe(false);
 -      expect(wrapper.find('[data-testid="fallback-mark"]').exists()).toBe(true);
 +      expectFallbackInBothThemes(wrapper);
      });
- 
+
      it('resets the dark error state when logoDarkUri changes', async () => {
 @@ -159,18 +184,120 @@ describe('BrandMark', () => {
        expect(imgs[1].classes()).toContain('dark:block');
        expect(wrapper.find('[data-testid="fallback-mark"]').exists()).toBe(false);
      });
 +  });
- 
+
 -    it('a light-img error still falls through to the fallback when the dark img is fine', async () => {
 +  describe('paired logos after a light img error', () => {
 +    it('keeps the fallback in both themes until the pending dark img loads', async () => {
@@ -209,11 +209,11 @@ index 1424cfcb5f..dc9814faff 100644
 +
 +    it('uses the fallback in both themes if the dark img subsequently fails', async () => {
        const wrapper = mountMark(darkPair, fallbackSlot);
- 
+
 -      await wrapper.find('img').trigger('error');
 +      await wrapper.get('img[src="/imagine/cd123/logo.png"]').trigger('error');
 +      await wrapper.get('[data-testid="logo-dark"]').trigger('error');
- 
+
 -      expect(wrapper.find('img').exists()).toBe(false);
 -      expect(wrapper.find('[data-testid="fallback-mark"]').exists()).toBe(true);
 +      expectFallbackInBothThemes(wrapper);
@@ -292,7 +292,7 @@ index 1424cfcb5f..dc9814faff 100644
 +      expectDarkWithLightFallback(wrapper, darkPair.logoDarkUri);
      });
    });
- 
+
    describe('fallback slot', () => {
 +    it.each([null, ''])('ignores an unpaired dark URL when logoUri is %j', logoUri => {
 +      const wrapper = mountMark({ ...darkPair, logoUri }, fallbackSlot);
@@ -301,13 +301,13 @@ index 1424cfcb5f..dc9814faff 100644
 +
      it('renders the fallback slot when logoUri is null', () => {
        const wrapper = mountMark({ logoUri: null }, fallbackSlot);
- 
+
 @@ -185,7 +312,7 @@ describe('BrandMark', () => {
        expect(wrapper.find('img').exists()).toBe(false);
      });
- 
+
 -    it('does not render the fallback slot alongside a usable logo', () => {
 +    it('does not render the fallback slot alongside a usable light logo', () => {
        const wrapper = mountMark({}, fallbackSlot);
- 
+
        expect(wrapper.find('img').exists()).toBe(true);

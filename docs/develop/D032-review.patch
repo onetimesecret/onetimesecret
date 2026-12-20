@@ -3,7 +3,7 @@ index 1f61520867..f24e5bc275 100644
 --- a/src/router/index.ts
 +++ b/src/router/index.ts
 @@ -11,6 +11,8 @@ import workspaceRoutes from '@/apps/workspace/routes';
- 
+
  // Cross-cutting routes
  import { watchRouteLoads } from '@/utils/routeLoadFailure';
 +
@@ -17,7 +17,7 @@ index 1f61520867..f24e5bc275 100644
     */
 +  watchNavigationAttempts(router);
    watchRouteLoads(router);
- 
+
    // Dev-only: warn when PII rides in a URL query. Registered here (not in
 diff --git a/src/router/navigationAttempts.ts b/src/router/navigationAttempts.ts
 new file mode 100644
@@ -48,7 +48,7 @@ index 10996cf440..54d1c3196a 100644
 +++ b/src/shared/composables/useReceipt.ts
 @@ -1,5 +1,6 @@
  // src/shared/composables/useReceipt.ts
- 
+
 +import { navigationAttempt } from '@/router/navigationAttempts';
  import { ApplicationError } from '@/schemas';
  import { useAuthStore } from '@/shared/stores/authStore';
@@ -56,14 +56,14 @@ index 10996cf440..54d1c3196a 100644
 @@ -70,8 +71,11 @@ export function useReceipt(receiptIdentifier: string, options?: ReceiptOptions)
          throw createError('Cannot burn this secret', 'human', 'error'); // fires synchronously fyi
        }
- 
+
 +      const attempt = navigationAttempt(router);
        const result = await store.burn(receiptIdentifier, passphrase.value);
 -      if (result === undefined) return;
 +      // While a guard is pending, keep the terminal receipt for a cancelled
 +      // navigation without overriding the user's destination.
 +      if (result === undefined || attempt !== navigationAttempt(router)) return;
- 
+
        await router.push({
          name: 'Receipt link',
 diff --git a/src/tests/components/ReceiptBurnNavigation.spec.ts b/src/tests/components/ReceiptBurnNavigation.spec.ts
@@ -72,7 +72,7 @@ index a1c99a917c..d2c1e5e25a 100644
 +++ b/src/tests/components/ReceiptBurnNavigation.spec.ts
 @@ -5,6 +5,7 @@ import { defineComponent, h, type Component } from 'vue';
  import { createMemoryHistory, createRouter, RouterView, useRoute } from 'vue-router';
- 
+
  import receiptRoutes from '@/apps/secret/routes/receipt';
 +import { watchNavigationAttempts } from '@/router/navigationAttempts';
  import { routeViewKey } from '@/router/viewKey';
@@ -81,7 +81,7 @@ index a1c99a917c..d2c1e5e25a 100644
 @@ -52,7 +53,7 @@ describe.each(['/receipt/first', '/receipt/first/burn'])('burn submitted on %s',
      setup.axiosMock?.reset();
    });
- 
+
 -  async function submit() {
 +  async function submit(guard?: { to: string; check: () => Promise<boolean>; tryBeforeSubmit?: boolean }) {
      const mock = setup.axiosMock;
@@ -110,7 +110,7 @@ index a1c99a917c..d2c1e5e25a 100644
 @@ -116,6 +123,83 @@ describe.each(['/receipt/first', '/receipt/first/burn'])('burn submitted on %s',
      expect(logs.error).not.toHaveBeenCalled();
    });
- 
+
 +  it.each([200, 503])('discards HTTP %i after a store reset while still mounted', async status => {
 +    const logs = captureAppLogs();
 +    const { router, store, page, finish } = await submit();

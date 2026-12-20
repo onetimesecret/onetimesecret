@@ -5,7 +5,7 @@ index ed9da5a571..f36262a337 100644
 @@ -269,6 +269,84 @@ RSpec.describe 'Host and proxy simulation matrix: link emitters (#4223)', :share
            created
          end
- 
+
 +        describe 'D037 V1 URL choices for shares created before the domains feature is disabled' do
 +          # In-memory configuration scoped to this example, as in the host
 +          # matrix. Rebuild the middleware cache after each transition.

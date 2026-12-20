@@ -8,11 +8,11 @@ index 0ae177d878..ff0d270e4c 100644
    import { DEFAULT_LOCALE } from '@/shared/stores/languageStore';
 -  import { computed, onMounted, onUnmounted, ref, useId } from 'vue';
 +  import { computed, onMounted, onUnmounted, ref, useId, watch } from 'vue';
- 
+
    import OIcon from '@/shared/components/icons/OIcon.vue';
- 
+
 @@ -37,6 +37,36 @@
- 
+
    const isMenuOpen = ref(false);
    const menuItems = ref<HTMLElement[]>([]);
 +  const menu = ref<HTMLDivElement | null>(null);
@@ -45,11 +45,11 @@ index 0ae177d878..ff0d270e4c 100644
 +    keepInView();
 +    onCleanup(() => cancelAnimationFrame(frame));
 +  }, { flush: 'post' });
- 
+
    const ariaLabel = computed(() =>
      t('web.layout.current_language_is_currentlocal', [currentLocaleName.value])
 @@ -222,6 +252,7 @@
- 
+
      <div
        v-if="isMenuOpen"
 +      ref="menu"

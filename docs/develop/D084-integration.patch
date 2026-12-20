@@ -6,7 +6,7 @@ index c7e216a290..06bc605566 100644
    const memoInputRef = ref<HTMLInputElement | null>(null);
 +  let memoAtOpen = '';
 +  const currentMemo = () => props.record.pendingMemo ?? props.record.memo ?? '';
- 
+
    const startEditingMemo = async () => {
 -    memoInputValue.value = props.record.memo || '';
 +    memoInputValue.value = currentMemo();
@@ -25,7 +25,7 @@ index 90844ab777..fed68d4328 100644
    const memoInputRef = ref<HTMLInputElement | null>(null);
 +  let memoAtOpen = '';
 +  const currentMemo = () => props.record.pendingMemo ?? props.record.memo ?? '';
- 
+
    const startEditingMemo = async () => {
 -    memoInputValue.value = props.record.memo || '';
 +    memoInputValue.value = currentMemo();
@@ -44,7 +44,7 @@ index 63a63d2af4..fb3f9f24ed 100644
    const memoInputRef = ref<HTMLInputElement | null>(null);
 +  let memoAtOpen = '';
 +  const currentMemo = () => props.record.pendingMemo ?? props.record.memo ?? '';
- 
+
    const startEditingMemo = async () => {
 -    memoInputValue.value = props.record.memo || '';
 +    memoInputValue.value = currentMemo();
@@ -63,7 +63,7 @@ index d16c3a7f1e..1573cda7f4 100644
    const memoInputRef = ref<HTMLInputElement | null>(null);
 +  let memoAtOpen = '';
 +  const currentMemo = () => props.record.pendingMemo ?? props.record.memo ?? '';
- 
+
    const startEditingMemo = async () => {
 -    memoInputValue.value = props.record.memo || '';
 +    memoInputValue.value = currentMemo();
@@ -102,7 +102,7 @@ index b82cb65cbc..7fd3b60c9f 100644
  import { defineStore, PiniaCustomProperties } from 'pinia';
 -import { computed, ref, type Ref } from 'vue';
 +import { computed, ref, shallowReactive, type Ref } from 'vue';
- 
+
 @@ -52,2 +52,3 @@ export type ReceiptListStore = {
    updateMemo: (id: string, memo: string) => Promise<void>;
 +  pendingMemoFor: (id: string) => string | undefined;
@@ -110,9 +110,9 @@ index b82cb65cbc..7fd3b60c9f 100644
 @@ -99,2 +100,3 @@ export const useReceiptListStore = defineStore('receiptList', () => {
    const memoSaveTails = new Map<string, Promise<unknown>>();
 +  const pendingMemos = shallowReactive(new Map<string, string>());
- 
+
 @@ -197,2 +199,6 @@ export const useReceiptListStore = defineStore('receiptList', () => {
- 
+
 +  function pendingMemoFor(id: string) {
 +    return pendingMemos.get(id);
 +  }
@@ -195,7 +195,7 @@ index c94f9eeb6d..6d80cc9818 100644
 @@ -33,2 +33,3 @@ const mockHasMessages = ref(false);
  const mockIsInitialized = ref(false);
 +const mockPendingMemos = ref(new Map<string, string>());
- 
+
 @@ -66,2 +67,3 @@ vi.mock('@/shared/stores/receiptListStore', () => ({
      }),
 +    pendingMemoFor: (id: string) => mockPendingMemos.value.get(id),
@@ -203,7 +203,7 @@ index c94f9eeb6d..6d80cc9818 100644
 @@ -135,2 +137,3 @@ describe('useRecentSecrets', () => {
      mockApiRecords.value = [];
 +    mockPendingMemos.value.clear();
- 
+
 @@ -351,2 +354,17 @@ describe('useRecentSecrets', () => {
    describe('transformApiRecord', () => {
 +    it('projects a queued clear separately from the accepted memo', () => {

@@ -5,7 +5,7 @@ index 4e8123bac2..55f6dddb20 100644
 @@ -596,6 +596,39 @@ RSpec.describe 'Domain Sender Config API', type: :integration do
          expect(json_body.dig('record', 'dns_records', 0, 'provider_verified')).to be(true)
        end
- 
+
 +      %w[queued processing].each do |phase|
 +        it "hides the previous SES result while the provider check is #{phase}" do
 +          check_ses('SUCCESS', 'SUCCESS')
@@ -41,13 +41,13 @@ index 4e8123bac2..55f6dddb20 100644
 +
        it 'returns verification fields' do
          json_get api_path(test_custom_domain.extid)
- 
+
 diff --git a/lib/onetime/models/custom_domain/mailer_config.rb b/lib/onetime/models/custom_domain/mailer_config.rb
 index 5fe2ea6c00..dcc13b3cbd 100644
 --- a/lib/onetime/models/custom_domain/mailer_config.rb
 +++ b/lib/onetime/models/custom_domain/mailer_config.rb
 @@ -381,7 +381,7 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
- 
+
      data                   = dns_records.value
      dns_checks             = dns_check_results&.value || []
 -    provider_data          = provider_dns_data&.value || {}
@@ -58,7 +58,7 @@ index 5fe2ea6c00..dcc13b3cbd 100644
 @@ -427,6 +427,15 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
      end
    end
- 
+
 +  # Revalidation clears the job outcome but keeps the previous provider
 +  # response. Do not display it as a fresh result while the job is active.
 +  def current_provider_check
@@ -74,7 +74,7 @@ index 5fe2ea6c00..dcc13b3cbd 100644
 @@ -464,24 +473,24 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
        return
      end
- 
+
 -    name = result['name']
      if provider_records.any?
 -      provider_rec                = matching_provider_record(provider_records, name, result)
@@ -89,7 +89,7 @@ index 5fe2ea6c00..dcc13b3cbd 100644
        result['provider_verified'] = provider_status_verified?(domain_provider_status)
      end
    end
- 
+
 -  # Older results may have only a hostname. When more than one row has
 -  # that name, prefer the row with the matching DNS type and value.
 -  def matching_provider_record(records, name, result)
@@ -100,12 +100,12 @@ index 5fe2ea6c00..dcc13b3cbd 100644
 +  def matching_provider_record(records, result)
 +    candidates = records.select { |row| row['name'].to_s == result['name'] }
 +    return candidates.first if candidates.one? && candidates.first.values_at('type', 'value').all?(&:nil?)
- 
+
 -    candidates.find { |row| row.values_at('type', 'value') == result.values_at('type', 'value') }
 +    matches = candidates.select { |row| row.values_at('type', 'value') == result.values_at('type', 'value') }
 +    matches.first if matches.one?
    end
- 
+
    # Whether a provider status string indicates verified.
 diff --git a/locales/content/en/workspace-domains.json b/locales/content/en/workspace-domains.json
 index 1301a70e8d..adcb3a19bc 100644
@@ -147,7 +147,7 @@ index f323a319a9..320f05fc5e 100644
 +          data-testid="dns-record-error">
 +          {{ t('web.domains.email.dns_error_mismatch') }}
 +        </p>
- 
+
          <!-- Name field -->
          <div class="mt-3">
 diff --git a/src/tests/apps/workspace/components/domains/DomainEmailDnsRecords.spec.ts b/src/tests/apps/workspace/components/domains/DomainEmailDnsRecords.spec.ts
@@ -156,7 +156,7 @@ index c20d43341f..d321f5356d 100644
 +++ b/src/tests/apps/workspace/components/domains/DomainEmailDnsRecords.spec.ts
 @@ -153,6 +153,24 @@ describe('DomainEmailDnsRecords', () => {
    // ─────────────────────────────────────────────────────────────────────────
- 
+
    describe('Per-record dual indicators (DNS + Resolving)', () => {
 +    it('explains a mismatched DNS value even when the provider reports success', () => {
 +      const record = emailDnsRecordSchema.parse({
