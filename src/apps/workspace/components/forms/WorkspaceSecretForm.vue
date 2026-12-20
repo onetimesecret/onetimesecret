@@ -171,7 +171,11 @@
         // Navigate to receipt page if workspace mode is off OR if generating password
         // (generated passwords must be viewed on receipt page since they're only shown once)
         if (!localReceiptStore.workspaceMode || selectedAction.value === 'generate-password') {
-          router.push(`/receipt/${newMessage.receiptExtid}`);
+          try {
+            await router.push(`/receipt/${newMessage.receiptExtid}`);
+          } catch {
+            // The router reports navigation errors after the receipt has been created.
+          }
         } else {
           loggingService.debug('[WorkspaceSecretForm] staying on page', {
             timestamp,
