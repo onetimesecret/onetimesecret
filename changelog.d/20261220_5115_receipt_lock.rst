@@ -1,0 +1,5 @@
+Fixed
+-----
+
+- The explanation for a receipt lock wraps inside the receipt card and
+  stays visible on small screens. (!5115)

@@ -1,0 +1,5 @@
+Fixed
+-----
+
+- Pressing Enter saves a receipt memo once. Confirming text with an
+  input method no longer saves an unfinished edit. (!5097)

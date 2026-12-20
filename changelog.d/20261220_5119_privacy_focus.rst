@@ -1,0 +1,5 @@
+Fixed
+-----
+
+- Closing Privacy Options on mobile returns keyboard focus to the button
+  that opened it. (!5119)

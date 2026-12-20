@@ -1,0 +1,6 @@
+Fixed
+-----
+
+- After a rejected sign-in code, the next attempt starts with empty
+  boxes. A service or session error no longer marks a recovery code as
+  invalid. (!5092)

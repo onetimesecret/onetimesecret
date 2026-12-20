@@ -1,0 +1,5 @@
+Fixed
+-----
+
+- On secret confirmation and unavailable-secret pages, screen readers
+  now announce that the Need Help button opens a dialog. (!5130)

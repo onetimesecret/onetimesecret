@@ -1,0 +1,5 @@
+Fixed
+-----
+
+- On narrow screens, the secret creation form fits within the page
+  margins in the workspace and on custom domains. (!5082)
