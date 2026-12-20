@@ -31,6 +31,7 @@ const mockConcealedMessages = ref<LocalReceipt[]>([]);
 const mockWorkspaceMode = ref(false);
 const mockHasMessages = ref(false);
 const mockIsInitialized = ref(false);
+const mockPendingMemos = ref(new Map<string, string>());
 
 vi.mock('@/shared/stores/localReceiptStore', () => ({
   useLocalReceiptStore: vi.fn(() => ({
@@ -64,6 +65,7 @@ vi.mock('@/shared/stores/receiptListStore', () => ({
     $reset: vi.fn(() => {
       mockApiRecords.value = [];
     }),
+    pendingMemoFor: (id: string) => mockPendingMemos.value.get(id),
   })),
 }));
 
@@ -133,6 +135,7 @@ describe('useRecentSecrets', () => {
     mockHasMessages.value = false;
     mockIsInitialized.value = false;
     mockApiRecords.value = [];
+    mockPendingMemos.value.clear();
 
     // Default to unauthenticated
     vi.mocked(useAuthStore).mockReturnValue({
@@ -349,6 +352,21 @@ describe('useRecentSecrets', () => {
   });
 
   describe('transformApiRecord', () => {
+    it('projects a queued clear separately from the accepted memo', () => {
+      vi.mocked(useAuthStore).mockReturnValue({
+        isFullyAuthenticated: true,
+      } as ReturnType<typeof useAuthStore>);
+      const receipt = { ...createMockApiRecord(), memo: 'accepted memo' };
+      mockApiRecords.value = [receipt];
+      const { records } = useRecentSecrets();
+
+      mockPendingMemos.value.set(receipt.identifier, '');
+      expect(records.value[0]).toMatchObject({ memo: 'accepted memo', pendingMemo: '' });
+      mockPendingMemos.value.delete(receipt.identifier);
+      expect(records.value[0].pendingMemo).toBeUndefined();
+      expect(records.value[0].memo).toBe('accepted memo');
+    });
+
     it('uses secret_identifier when available (preferred over secret_shortid)', async () => {
       vi.mocked(useAuthStore).mockReturnValue({
         isFullyAuthenticated: true,
