@@ -135,7 +135,11 @@
 
       // In workspace mode, stay on page; otherwise navigate to receipt
       if (!props.workspaceMode) {
-        router.push(`/receipt/${response.record.receipt.identifier}`);
+        try {
+          await router.push(`/receipt/${response.record.receipt.identifier}`);
+        } catch {
+          // The router reports navigation errors after the receipt has been created.
+        }
       }
     },
   });
