@@ -4,6 +4,7 @@
   "awaiting_mfa": false,
   "has_password": false,
   "password_auth_permitted": true,
+  "colonel_authority": false,
   "custid": null,
   "cust": null,
   "email": null,

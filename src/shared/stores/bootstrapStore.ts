@@ -111,6 +111,7 @@ export const ACCOUNT_SCOPED_KEYS = [
   'email',
   'customer_since',
   'has_password',
+  'colonel_authority',
   'impersonation',
   'organization',
   'custom_domains',

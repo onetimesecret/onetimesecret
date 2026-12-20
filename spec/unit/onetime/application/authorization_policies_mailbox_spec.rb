@@ -66,4 +66,55 @@ RSpec.describe Onetime::Application::AuthorizationPolicies do
       expect(policy_for(email_admin).has_system_role?(:staff)).to be(true)
     end
   end
+
+  # A colonel without mailbox proof is refused, but "Requires site admin"
+  # reads as nonsense to the person who holds the role. The refusal names the
+  # cause and the operator's fix instead (seen after the rc0 upgrade, where
+  # older colonels carry verified_by: 'legacy').
+  describe '#verify_one_of_roles! refusal message' do
+    def refusal_for(cust, **opts)
+      policy_for(cust).verify_one_of_roles!(**opts)
+      nil
+    rescue Onetime::Forbidden => ex
+      ex.message
+    end
+
+    it 'explains the missing mailbox proof to a colonel verified as legacy' do
+      message = refusal_for(customer(role: 'colonel', verified_by: 'legacy'), colonel: true)
+
+      expect(message).to include('colonel role is not active')
+      expect(message).to include('bin/ots customers verify EMAIL')
+    end
+
+    it 'explains the missing mailbox proof to an admin on an admin gate' do
+      message = refusal_for(customer(role: 'admin', verified_by: 'sso'), admin: true)
+
+      expect(message).to include('admin role is not active')
+    end
+
+    it 'does not put the account email in the message' do
+      cust    = customer(role: 'colonel', verified_by: 'legacy')
+      message = refusal_for(cust, colonel: true)
+
+      expect(message).not_to include(cust.email)
+    end
+
+    it 'keeps the generic message for a customer who does not hold the role' do
+      expect(refusal_for(customer(role: 'customer', verified_by: 'legacy'), colonel: true)).to eq('Requires site admin')
+    end
+
+    it 'keeps the generic message for an admin on a colonel-only gate' do
+      expect(refusal_for(customer(role: 'admin', verified_by: 'legacy'), colonel: true)).to eq('Requires site admin')
+    end
+
+    it "keeps a caller's own error message" do
+      message = refusal_for(customer(role: 'colonel', verified_by: 'legacy'), colonel: true, error_message: 'Custom refusal')
+
+      expect(message).to eq('Custom refusal')
+    end
+
+    it 'does not raise for a colonel with mailbox proof' do
+      expect(refusal_for(customer(role: 'colonel', verified_by: 'email'), colonel: true)).to be_nil
+    end
+  end
 end

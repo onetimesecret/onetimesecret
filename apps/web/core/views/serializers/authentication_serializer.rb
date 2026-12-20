@@ -53,6 +53,14 @@ module Core
           # SSO-managed empty state.
           output['password_auth_permitted'] = password_auth_permitted?(view_vars)
 
+          # Whether the colonel role is in force for this account, not merely
+          # assigned. The server grants system roles only with mailbox proof
+          # (AuthorizationPolicies#has_system_role?, #4735), so an account whose
+          # role is 'colonel' but whose address lacks that proof gets 403 from
+          # every colonel endpoint. The frontend reads this instead of
+          # cust.role so it does not offer an Admin area that cannot load.
+          output['colonel_authority'] = cust.role?(:colonel) && cust.mailbox_verified?
+
           # Add entitlement preview state for colonels. The planid comes from
           # the request-scoped context (ADR-020) — the same source the
           # entitlement chokepoints consult — so the banner cannot disagree
@@ -95,6 +103,7 @@ module Core
             'awaiting_mfa' => false,
             'has_password' => false,
             'password_auth_permitted' => true,
+            'colonel_authority' => false,
             'custid' => nil,
             'cust' => nil,
             'email' => nil,

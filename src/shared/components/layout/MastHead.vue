@@ -17,7 +17,8 @@
 
   const authStore = useAuthStore();
   const bootstrapStore = useBootstrapStore();
-  const { authentication, awaiting_mfa, email, cust, ui } = storeToRefs(bootstrapStore);
+  const { authentication, awaiting_mfa, email, cust, ui, colonel_authority } =
+    storeToRefs(bootstrapStore);
 
   // Brand identity resolves through the central resolver so the masthead shares
   // one neutral-safe source of truth with every other surface — the header reads
@@ -45,7 +46,12 @@
     colonel: false,
   });
 
-  const isColonel = computed(() => cust.value?.role === 'colonel');
+  // The role alone is not enough: the server grants it only with mailbox
+  // proof (#4735), and offering an Admin area that 403s on every request
+  // reads as a broken session. colonel_authority is the server's verdict.
+  const isColonel = computed(
+    () => cust.value?.role === 'colonel' && colonel_authority.value === true
+  );
 
   // User is partially or fully authenticated - use centralized auth store getter
   // Partially: email verified but awaiting MFA (awaiting_mfa = true, has email but no cust)

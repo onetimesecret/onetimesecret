@@ -437,6 +437,56 @@ RSpec.describe Core::Views::AuthenticationSerializer do
     end
   end
 
+  # The colonel role is in force only with mailbox proof (#4735). The flag
+  # tells the frontend whether to offer the Admin area, so an account whose
+  # role is 'colonel' without that proof is not shown a link that only 403s.
+  describe 'colonel_authority' do
+    def cust_with(colonel:, mailbox_verified:)
+      instance_double(
+        Onetime::Customer,
+        safe_dump: { 'custid' => 'colonel@example.com' },
+        custid: 'colonel@example.com',
+        email: 'colonel@example.com',
+        created: nil,
+        mailbox_verified?: mailbox_verified,
+      ).tap do |cust|
+        allow(cust).to receive(:role?) { |guess| colonel && guess.to_s == 'colonel' }
+      end
+    end
+
+    def serialize_for(cust)
+      described_class.serialize(
+        'authenticated' => true,
+        'cust' => cust,
+        'sess' => { 'external_id' => 'ur_colonel' },
+      )
+    end
+
+    before do
+      allow(described_class).to receive_messages(account_has_password?: true, password_auth_permitted?: true)
+      Onetime::Session::Impersonation.clear_context
+    end
+
+    after { Onetime::Session::Impersonation.clear_context }
+
+    it 'is true for a colonel with mailbox proof' do
+      expect(serialize_for(cust_with(colonel: true, mailbox_verified: true))['colonel_authority']).to be(true)
+    end
+
+    it 'is false for a colonel without mailbox proof' do
+      expect(serialize_for(cust_with(colonel: true, mailbox_verified: false))['colonel_authority']).to be(false)
+    end
+
+    it 'is false for a customer who is not a colonel' do
+      expect(serialize_for(cust_with(colonel: false, mailbox_verified: true))['colonel_authority']).to be(false)
+    end
+
+    it 'is false when the request is not authenticated' do
+      output = described_class.serialize('authenticated' => false, 'cust' => nil, 'sess' => {})
+      expect(output['colonel_authority']).to be(false)
+    end
+  end
+
   describe 'output template' do
     it 'declares auth_status, defaulting to the most restrictive settled state' do
       expect(described_class.output_template).to include(
@@ -446,6 +496,10 @@ RSpec.describe Core::Views::AuthenticationSerializer do
 
     it 'defaults password_auth_permitted to true' do
       expect(described_class.output_template['password_auth_permitted']).to be(true)
+    end
+
+    it 'defaults colonel_authority to false' do
+      expect(described_class.output_template['colonel_authority']).to be(false)
     end
 
     it 'defaults impersonation to nil — absence is the safe state' do
