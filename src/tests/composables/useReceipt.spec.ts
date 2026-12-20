@@ -1,5 +1,6 @@
 // src/tests/composables/useReceipt.spec.ts
 
+import { watchNavigationAttempts } from '@/router/navigationAttempts';
 import { useReceipt } from '@/shared/composables/useReceipt';
 import type { Receipt, ReceiptDetails } from '@/schemas/shapes/v3/receipt';
 import { AxiosError } from 'axios';
@@ -155,7 +156,7 @@ describe('useReceipt', () => {
       // block above for why), so this bridges through `unknown` rather than
       // matching Store<"receipt", ...>'s unwrapped shape directly.
       const storeMock = {
-        burn: vi.fn().mockResolvedValue(undefined),
+        burn: vi.fn().mockResolvedValue({ record: mockBurnedReceiptRecord }),
         canBurn: ref(true),
         fetch: vi.fn(),
         record: ref(null),
@@ -179,6 +180,32 @@ describe('useReceipt', () => {
           ts: expect.any(String),
         }),
       });
+    });
+
+    it('skips the burn redirect after a cancelled navigation attempt', async () => {
+      const { createRouter, createMemoryHistory } =
+        await vi.importActual<typeof import('vue-router')>('vue-router');
+      const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+          { path: '/receipt/:receiptIdentifier', name: 'Receipt link', component: {} },
+          { path: '/away', component: {} },
+        ],
+      });
+      watchNavigationAttempts(router);
+      await router.push('/receipt/abc');
+      router.beforeEach((to) => to.path !== '/away');
+      const push = vi.spyOn(router, 'push');
+      vi.mocked(useRouter).mockReturnValueOnce(router);
+      vi.mocked(useReceiptStore().burn).mockImplementationOnce(async () => {
+        await router.push('/away');
+        return { shrimp: 'test', record: mockBurnedReceiptRecord };
+      });
+
+      await useReceipt('abc').burn();
+
+      expect(push).toHaveBeenCalledExactlyOnceWith('/away');
+      expect(router.currentRoute.value.fullPath).toBe('/receipt/abc');
     });
 
     it('should include timestamp in redirect query', async () => {

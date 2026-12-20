@@ -174,9 +174,8 @@
  * Routing Strategy Explained:
  * - Dynamically selects layout based on current route metadata
  * - Keys the routed view with routeViewKey($route), so a navigation creates a
- *   fresh component instance, except one that changes only params the route
- *   lists in meta.keepMountedAcrossParams: that keeps the mounted instance
- *   (e.g. a :tab switch on /org/:extid/:tab?)
+ *   fresh component instance unless only URL parts excluded by the route's
+ *   meta.keepMountedAcrossParams or meta.viewKeyQuery settings changed.
  * - Maintains consistent layout while updating page content
  *
  * @see /src/router/index.ts for route definitions
@@ -218,8 +217,7 @@
          RouteErrorBoundary swaps a thrown route subtree for a visible error
          panel so a render/setup failure never leaves a silent blank page
          (the global errorHandler only logs). Reset on every route change;
-         keyed by routeViewKey, which is the fullPath unless the route lists
-         params in meta.keepMountedAcrossParams (e.g. a settings :tab). -->
+         keyed by routeViewKey, which defaults to fullPath. -->
     <router-view
       v-slot="{ Component }"
       class="rounded-md">

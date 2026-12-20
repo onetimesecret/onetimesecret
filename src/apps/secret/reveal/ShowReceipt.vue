@@ -32,7 +32,15 @@
   const showWarning = ref(false);
   const warningMessage = ref<HTMLElement | null>(null);
 
-  const { record, details, isLoading, fetch, reset } = useReceipt(props.receiptIdentifier);
+  const { record, details, isLoading, error, fetch, reset } = useReceipt(props.receiptIdentifier);
+  const started = ref(false);
+
+  // A failed request can leave a previous receipt in the shared store.
+  // Only an explicit missing or gone response warrants the unavailable view.
+  const isUnavailable = computed(() => {
+    const code = error.value?.code;
+    return code === 404 || code === '404' || code === 410 || code === '410';
+  });
 
   // A generated value is shown here once: the receipt fetch itself consumes
   // that one-time display server-side, so from the request going out until the
@@ -40,7 +48,7 @@
   // to load, an ended session; see src/utils/forcedPageLoad.ts) must stand
   // down. isLoading covers the fetch in flight.
   useUnrecoverableContent(
-    () => isLoading.value || !!(details.value?.show_secret && details.value?.secret_value)
+    () => isLoading.value || (!error.value && !!(details.value?.show_secret && details.value?.secret_value))
   );
 
   const { onExpirationEvent } = useSecretExpiration(
@@ -74,6 +82,7 @@
   );
 
   onMounted(() => {
+    started.value = true;
     fetch();
 
     // Handle expiration events at page level
@@ -116,11 +125,19 @@
         {{ t('web.COMMON.back') }}
       </button>
 
-      <ReceiptSkeleton v-if="isLoading" />
+      <ReceiptSkeleton v-if="!started || isLoading" />
 
-      <div v-else-if="!record || !details">
+      <div v-else-if="isUnavailable">
         <UnknownReceipt />
       </div>
+
+      <p
+        v-else-if="error || !record || !details"
+        role="alert"
+        data-testid="receipt-load-error"
+        class="mx-auto my-14 max-w-3xl text-center text-gray-800 dark:text-gray-200">
+        {{ t('web.dashboard.fetch_error_description') }}
+      </p>
 
       <div
         v-else-if="record && details"

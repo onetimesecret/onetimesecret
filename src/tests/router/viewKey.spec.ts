@@ -4,6 +4,7 @@
 // remounts the page on every navigation; a route's meta.keepMountedAcrossParams
 // narrows that so a tab switch (/org/:extid/:tab?) keeps the page mounted.
 
+import receiptRoutes from '@/apps/secret/routes/receipt';
 import organizationRoutes from '@/apps/workspace/routes/organizations';
 import { keepsRoutedView, routeViewKey } from '@/router/viewKey';
 import { describe, expect, it } from 'vitest';
@@ -14,6 +15,7 @@ const Page = { render: () => null };
 const router = createRouter({
   history: createMemoryHistory(),
   routes: [
+    ...receiptRoutes,
     // The real org settings record, so its meta is what is under test.
     ...organizationRoutes.map((record) => ({ ...record, component: Page }) as RouteRecordRaw),
     { path: '/secret/:secretIdentifier', name: 'Secret', component: Page },
@@ -45,6 +47,14 @@ describe('routeViewKey', () => {
 
   it('never collides with another route', () => {
     expect(routeViewKey(at('/org/on1a'))).not.toBe(routeViewKey(at('/dashboard')));
+  });
+
+  it('retains a receipt for incidental URL edits but reloads after a burn or ID change', () => {
+    const receipt = at('/receipt/abc');
+    expect(keepsRoutedView(at('/receipt/abc?tab=summary#details'), receipt)).toBe(true);
+    expect(keepsRoutedView(at('/receipt/abc?ts=123'), receipt)).toBe(false);
+    expect(keepsRoutedView(at('/receipt/def'), receipt)).toBe(false);
+    expect(keepsRoutedView(at('/receipt/abc/burn'), receipt)).toBe(false);
   });
 });
 

@@ -3,6 +3,7 @@
 // IMPORTANT: This test uses centralized test setup pattern
 // DO NOT revert to individual axios.create() - use setupTestPinia() instead
 import { useReceiptStore } from '@/shared/stores/receiptStore';
+import { flushPromises } from '@vue/test-utils';
 import { setupTestPinia } from '../setup';
 import type { AxiosInstance } from 'axios';
 import type { ComponentPublicInstance } from 'vue';
@@ -335,6 +336,88 @@ describe('receiptStore', () => {
   });
 
   describe('Concurrency and Race Conditions', () => {
+    describe('navigation during a burn', () => {
+      const { key, identifier } = mockReceiptRecordRaw;
+      const endpoint = `/api/v3/receipt/${key}`;
+      const active = { record: mockReceiptRecordRaw, details: mockReceiptDetailsRaw };
+      const burned = {
+        record: { ...mockBurnedReceiptRecordRaw, key, identifier },
+        details: mockBurnedReceiptDetailsRaw,
+      };
+      const other = {
+        record: { ...mockReceiptRecordRaw, key: 'other', identifier: 'other' },
+        details: mockReceiptDetailsRaw,
+      };
+
+      function startBurn() {
+        let finish!: (response: [number, unknown]) => void;
+        const pending = new Promise<[number, unknown]>((resolve) => {
+          finish = resolve;
+        });
+        axiosMock?.onPost(`${endpoint}/burn`).reply(() => pending);
+        axiosMock?.onGet('/api/v3/receipt/other').reply(200, other);
+        store.record = mockReceiptRecord;
+        const request = store.burn(key);
+        store.$reset();
+        return { request, finish };
+      }
+
+      it('reads the terminal state once when returning to the same receipt', async () => {
+        const { request, finish } = startBurn();
+        await store.fetch('other');
+        store.$reset();
+
+        let serverState: typeof active | typeof burned = active;
+        axiosMock?.onGet(endpoint).reply(() => [200, serverState]);
+        const returning = store.fetch(key);
+        await flushPromises();
+        serverState = burned;
+        finish([200, burned]);
+
+        await expect(request).resolves.toBeUndefined();
+        await returning;
+        expect(store.record?.is_burned).toBe(true);
+        expect(store.canBurn).toBe(false);
+        expect(axiosMock?.history.get.map(({ url }) => url)).toEqual([
+          '/api/v3/receipt/other',
+          endpoint,
+        ]);
+      });
+
+      it('does not issue a delayed read after another reset', async () => {
+        const { request, finish } = startBurn();
+        axiosMock?.onGet(endpoint).reply(200, active);
+        const returning = store.fetch(key);
+        store.$reset();
+        finish([200, burned]);
+
+        await Promise.all([request, returning]);
+        expect(axiosMock?.history.get).toHaveLength(0);
+        expect(store.record).toBeNull();
+        expect(store.details).toBeNull();
+      });
+
+      it('leaves another receipt usable while the first burn completes', async () => {
+        const { request, finish } = startBurn();
+        await store.fetch('other');
+        finish([200, burned]);
+        await expect(request).resolves.toBeUndefined();
+        expect(store.record?.key).toBe('other');
+        expect(store.canBurn).toBe(true);
+      });
+
+      it('still reads the receipt after a rejected burn on an earlier view', async () => {
+        const { request, finish } = startBurn();
+        axiosMock?.onGet(endpoint).reply(200, active);
+        const returning = store.fetch(key);
+        finish([403, {}]);
+        await expect(request).resolves.toBeUndefined();
+        await returning;
+        expect(store.record).toEqual(mockReceiptRecord);
+        expect(store.canBurn).toBe(true);
+      });
+    });
+
     // Concurrent Request Handling
     describe('Burn Operation Concurrency', () => {
       it('handles concurrent fetch requests gracefully', async () => {
