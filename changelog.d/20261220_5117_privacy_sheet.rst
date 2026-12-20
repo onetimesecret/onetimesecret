@@ -1,0 +1,5 @@
+Fixed
+-----
+
+- On short mobile screens, you can scroll within Privacy Options to
+  reach the controls at the bottom. (!5117)
