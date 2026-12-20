@@ -61,6 +61,7 @@ import type { ApplicationError } from '@/schemas/errors';
 import { useAuthStore } from '@/shared/stores/authStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import type { OtpSetupData, MfaStatus } from '@/types/auth';
+import { isAxiosError } from 'axios';
 import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 
@@ -480,9 +481,20 @@ export function useMfa() {
     verifyResponse.value = null;
 
     const result = await wrap(async () => {
-      const response = await $api.post<OtpVerifyResponse>('/auth/recovery-auth', {
-        'recovery-code': code,
-      });
+      const response = await $api
+        .post<OtpVerifyResponse>('/auth/recovery-auth', { 'recovery-code': code })
+        .catch((err: unknown) => {
+          // Rodauth also returns 401 for an expired session. Only a field error
+          // identifies an invalid code. Keep the normal HTTP error handling.
+          if (isAxiosError(err) && err.response?.status === 401) {
+            const result = otpVerifyResponseSchema.safeParse(err.response.data);
+            recoveryCodeInvalid.value =
+              result.success &&
+              isAuthError(result.data) &&
+              result.data['field-error']?.[0] === 'recovery-code';
+          }
+          throw err;
+        });
 
       const validated = otpVerifyResponseSchema.parse(response.data);
 

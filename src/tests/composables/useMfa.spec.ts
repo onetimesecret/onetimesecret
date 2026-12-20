@@ -647,6 +647,26 @@ describe('useMfa', () => {
       expect(error.value).toBe('web.auth.security.recovery_code_not_found');
     });
 
+    it.each([
+      { error: 'Session expired' },
+      { error: 'Authentication failed', 'field-error': ['password', 'Invalid password'] },
+    ])('clears a recovery-code rejection on an unrelated 401 ($error)', async (otherError) => {
+      axiosMock.onPost('/auth/recovery-auth').replyOnce(401, {
+        error: 'Authentication failed',
+        'field-error': ['recovery-code', 'Invalid recovery code'],
+      });
+      axiosMock.onPost('/auth/recovery-auth').replyOnce(401, otherError);
+      const mfa = useMfa();
+
+      expect(await mfa.verifyRecoveryCode('synthetic')).toBe(false);
+      expect(mfa.recoveryCodeInvalid.value).toBe(true);
+      expect(mfa.error.value).toBeTruthy();
+
+      expect(await mfa.verifyRecoveryCode('synthetic')).toBe(false);
+      expect(mfa.recoveryCodeInvalid.value).toBe(false);
+      expect(mfa.error.value).toBeTruthy();
+    });
+
     it('handles 410 status for used codes', async () => {
       axiosMock.onPost('/auth/recovery-auth').reply(410, { error: 'Code already used' });
 
