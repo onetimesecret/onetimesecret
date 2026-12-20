@@ -325,13 +325,13 @@ RSpec.describe Onetime::Operations::ProvisionSenderDomain do
       end
 
       before do
-        stub_const('Onetime::Operations::SenderIdentityLease::TTL', 1)
         stub_const('Onetime::Operations::SenderIdentityLease::RENEW_INTERVAL', 0.05)
       end
 
       after { mock_lock.force_unlock! }
 
       it 'excludes teardown beyond the initial TTL through provider calls and persistence' do
+        stub_const('Onetime::Operations::SenderIdentityLease::TTL', 1)
         token = nil
         allow(mock_strategy).to receive(:provision_dns_records) do
           token = mock_lock.value
