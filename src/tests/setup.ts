@@ -9,7 +9,11 @@ import { vi } from 'vitest';
 import type { App, ComponentPublicInstance } from 'vue';
 import { createApp, h } from 'vue';
 import { createI18n } from 'vue-i18n';
-import { createSharedApiInstance, installSharedAxiosMock } from './setup-stores';
+import {
+  createSharedApiInstance,
+  installSharedAxiosMock,
+  releaseAuthStoreAtTestEnd,
+} from './setup-stores';
 
 // Use the shared axios instance that works with AxiosMockAdapter
 const createApi = (): AxiosInstance => createSharedApiInstance();
@@ -199,6 +203,7 @@ export async function setupTestPinia(options: SetupTestPiniaOptions = {}): Promi
     });
 
     app.use(pinia);
+    releaseAuthStoreAtTestEnd(pinia);
 
     // Provide API to Vue context AFTER Pinia is installed
     app.provide('api', api);

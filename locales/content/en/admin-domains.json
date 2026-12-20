@@ -989,5 +989,313 @@
   "web.admin.domains.override.acceptOwnershipHint": {
     "text": "This domain is verified, but not by override. Under passthrough, tenant SSO treats a domain as a proven email domain only after an override. Confirm the organization owns the domain first.",
     "content_hash": "b482df28"
+  },
+  "web.admin.domains.validation.title": {
+    "text": "Validation",
+    "content_hash": "68e1ca57"
+  },
+  "web.admin.domains.validation.description": {
+    "text": "How this domain proves ownership and gets a certificate, and how far it has got.",
+    "content_hash": "cc5d2e8a"
+  },
+  "web.admin.domains.validation.unavailable": {
+    "text": "Validation details are not available from this server.",
+    "content_hash": "5ce9921b"
+  },
+  "web.admin.domains.validation.strategies.approximated": {
+    "text": "Approximated",
+    "content_hash": "6536e503"
+  },
+  "web.admin.domains.validation.strategies.caddy_on_demand": {
+    "text": "Caddy on-demand TLS",
+    "content_hash": "fe672aac"
+  },
+  "web.admin.domains.validation.strategies.passthrough": {
+    "text": "Passthrough",
+    "content_hash": "3068402e"
+  },
+  "web.admin.domains.validation.summary.effective": {
+    "text": "Strategy in effect",
+    "content_hash": "a24d95ce"
+  },
+  "web.admin.domains.validation.summary.source": {
+    "text": "Set by",
+    "content_hash": "bd6cc9a4"
+  },
+  "web.admin.domains.validation.summary.sourceDomain": {
+    "text": "This domain",
+    "content_hash": "f66b026d"
+  },
+  "web.admin.domains.validation.summary.sourceInstall": {
+    "text": "Install default",
+    "content_hash": "958cff8b"
+  },
+  "web.admin.domains.validation.summary.install": {
+    "text": "Install default",
+    "content_hash": "958cff8b"
+  },
+  "web.admin.domains.validation.summary.storedIgnored": {
+    "text": "This domain has a stored strategy of \"{value}\" that is not used.",
+    "content_hash": "6063b671"
+  },
+  "web.admin.domains.validation.summary.storedIgnoredInvalid": {
+    "text": "It is not a strategy a domain can use. Choose a strategy below or reset to the install default to clear it.",
+    "content_hash": "8af378de"
+  },
+  "web.admin.domains.validation.summary.storedIgnoredInstall": {
+    "text": "This install does not allow per-domain strategies.",
+    "content_hash": "00d3bcf7"
+  },
+  "web.admin.domains.validation.change.title": {
+    "text": "Change strategy",
+    "content_hash": "6920891b"
+  },
+  "web.admin.domains.validation.change.noOverride": {
+    "text": "This install uses {strategy} for every domain. A domain cannot have its own strategy here.",
+    "content_hash": "fcd833d3"
+  },
+  "web.admin.domains.validation.change.clearStored": {
+    "text": "This domain still has a stored strategy. Clear it so it cannot take effect if the install allows per-domain strategies later.",
+    "content_hash": "18c229a3"
+  },
+  "web.admin.domains.validation.change.selectLabel": {
+    "text": "Strategy for this domain",
+    "content_hash": "007f8c31"
+  },
+  "web.admin.domains.validation.change.selectHint": {
+    "text": "Install default follows the install if its strategy changes. Picking a strategy pins this domain to it.",
+    "content_hash": "24d5a41d"
+  },
+  "web.admin.domains.validation.change.installDefault": {
+    "text": "Install default ({strategy})",
+    "content_hash": "c70fc958"
+  },
+  "web.admin.domains.validation.change.planned": {
+    "text": "This would change the strategy from {from} to {to}.",
+    "content_hash": "8c4df3f8"
+  },
+  "web.admin.domains.validation.change.plannedStored": {
+    "text": "This changes only the stored value. The strategy in effect stays {to}.",
+    "content_hash": "b313f456"
+  },
+  "web.admin.domains.validation.change.unchanged": {
+    "text": "Nothing to change: this domain already uses that setting.",
+    "content_hash": "48c407aa"
+  },
+  "web.admin.domains.validation.change.refusal.invalid_strategy": {
+    "text": "That is not a strategy a domain can use.",
+    "content_hash": "b2b020d1"
+  },
+  "web.admin.domains.validation.change.refusal.install_passthrough": {
+    "text": "This install uses passthrough, so a domain cannot have its own strategy.",
+    "content_hash": "b5d889bd"
+  },
+  "web.admin.domains.validation.change.refusal.unconfirmed": {
+    "text": "This domain is verified but has no passing TXT check on record. Under Caddy on-demand TLS it would lose verification on its first inconclusive DNS lookup and stop being served. Run Verify first, or allow the move below.",
+    "content_hash": "925d5242"
+  },
+  "web.admin.domains.validation.change.refusal.other": {
+    "text": "The server refused this change ({status}).",
+    "content_hash": "a63ccdba"
+  },
+  "web.admin.domains.validation.change.allowUnconfirmed": {
+    "text": "Allow the move without a passing TXT check",
+    "content_hash": "61fd26e4"
+  },
+  "web.admin.domains.validation.change.allowUnconfirmedHint": {
+    "text": "Risk: the domain may stop being served until a TXT check passes. Preview again after changing this.",
+    "content_hash": "b3ea4452"
+  },
+  "web.admin.domains.validation.change.apply": {
+    "text": "Apply strategy change",
+    "content_hash": "e239b116"
+  },
+  "web.admin.domains.validation.change.degraded": {
+    "text": "The server answered, but the preview could not be read. Reload and try again.",
+    "content_hash": "2ccd4a74"
+  },
+  "web.admin.domains.validation.change.changed": {
+    "text": "Strategy changed from {from} to {to}. Status updates under the new strategy on the next verify.",
+    "content_hash": "d437c98a"
+  },
+  "web.admin.domains.validation.change.changedStored": {
+    "text": "The stored strategy was updated. The strategy in effect stays {to}.",
+    "content_hash": "97ac10b3"
+  },
+  "web.admin.domains.validation.change.verifyNow": {
+    "text": "Verify now",
+    "content_hash": "db383efb"
+  },
+  "web.admin.domains.validation.change.confirmTitle": {
+    "text": "Change validation strategy?",
+    "content_hash": "b806c080"
+  },
+  "web.admin.domains.validation.change.confirmDescription": {
+    "text": "This moves {domain} from {from} to {to}. Retype the domain's public ID to continue.",
+    "content_hash": "11f1fa33"
+  },
+  "web.admin.domains.validation.change.confirmDescriptionStored": {
+    "text": "This changes only the stored strategy on {domain}. It stays on {to}. Retype the domain's public ID to continue.",
+    "content_hash": "1da2fb9f"
+  },
+  "web.admin.domains.validation.change.button": {
+    "text": "Change strategy",
+    "content_hash": "6920891b"
+  },
+  "web.admin.domains.validation.change.success": {
+    "text": "Validation strategy changed.",
+    "content_hash": "03055895"
+  },
+  "web.admin.domains.validation.change.unchangedNotice": {
+    "text": "Nothing changed: {domain} already uses that setting.",
+    "content_hash": "4d8f639c"
+  },
+  "web.admin.domains.validation.change.refusedNotice": {
+    "text": "The server refused the change ({status}). Nothing was changed.",
+    "content_hash": "0fb1fbac"
+  },
+  "web.admin.domains.validation.change.refusedShown": {
+    "text": "The server refused the change, so nothing was changed. The reason is shown under Change strategy.",
+    "content_hash": "54d0b8ea"
+  },
+  "web.admin.domains.validation.change.notApplied": {
+    "text": "The server did not confirm the change. Reload to see the current strategy.",
+    "content_hash": "a91ebd73"
+  },
+  "web.admin.domains.validation.steps.title": {
+    "text": "Validation steps",
+    "content_hash": "44ec9da9"
+  },
+  "web.admin.domains.validation.steps.ownership.title": {
+    "text": "Ownership (TXT record)",
+    "content_hash": "65ae6b58"
+  },
+  "web.admin.domains.validation.steps.ownership.notChecked": {
+    "text": "Passthrough does not check ownership itself.",
+    "content_hash": "6911ca5f"
+  },
+  "web.admin.domains.validation.steps.ownership.lastPass": {
+    "text": "Last passing TXT check: {when}",
+    "content_hash": "6aa5c20e"
+  },
+  "web.admin.domains.validation.steps.ownership.noPass": {
+    "text": "No passing TXT check on record.",
+    "content_hash": "a218875c"
+  },
+  "web.admin.domains.validation.steps.ownership.unconfirmedSince": {
+    "text": "TXT checks have been inconclusive since {when}. If they stay inconclusive for 7 days, the next check withdraws verification.",
+    "content_hash": "77658d79"
+  },
+  "web.admin.domains.validation.steps.ownership.noPassRisk": {
+    "text": "No TXT pass is on record, so under Caddy on-demand TLS the first inconclusive TXT lookup withdraws verification. Run Verify to record a pass.",
+    "content_hash": "f5db33f9"
+  },
+  "web.admin.domains.validation.steps.ownership.record": {
+    "text": "TXT record: {name}",
+    "content_hash": "b4cd1b0c"
+  },
+  "web.admin.domains.validation.steps.routing.title": {
+    "text": "Routing",
+    "content_hash": "bcba696f"
+  },
+  "web.admin.domains.validation.steps.routing.resolving": {
+    "text": "The domain points at this service.",
+    "content_hash": "1e02f3fc"
+  },
+  "web.admin.domains.validation.steps.routing.notResolving": {
+    "text": "The domain does not point at this service yet.",
+    "content_hash": "2554225a"
+  },
+  "web.admin.domains.validation.steps.routing.edgeStatus": {
+    "text": "Edge status: {status}",
+    "content_hash": "f26d4a8e"
+  },
+  "web.admin.domains.validation.steps.routing.edgeStatusEarlier": {
+    "text": "Edge status from {strategy}, an earlier strategy: {status}",
+    "content_hash": "d20ce1d4"
+  },
+  "web.admin.domains.validation.steps.routing.fetchFailed": {
+    "text": "Could not read the edge status since {when}.",
+    "content_hash": "30cf764d"
+  },
+  "web.admin.domains.validation.steps.certificate.title": {
+    "text": "Certificate",
+    "content_hash": "2a93a8a4"
+  },
+  "web.admin.domains.validation.steps.certificate.ready": {
+    "text": "A certificate is in place.",
+    "content_hash": "2b58669c"
+  },
+  "web.admin.domains.validation.steps.certificate.notReady": {
+    "text": "No certificate yet.",
+    "content_hash": "43c85bda"
+  },
+  "web.admin.domains.validation.steps.certificate.failure": {
+    "text": "The last certificate request failed. See the certificate failure details above.",
+    "content_hash": "b22f1c08"
+  },
+  "web.admin.domains.validation.steps.certificate.obtainedSinceProbe": {
+    "text": "A certificate was obtained since the last probe.",
+    "content_hash": "3f5c53a6"
+  },
+  "web.admin.domains.validation.steps.observedEarlier": {
+    "text": "Last checked under {strategy}. The next verify checks this step under {effective}.",
+    "content_hash": "34439e1f"
+  },
+  "web.admin.domains.validation.status.passed": {
+    "text": "Done",
+    "content_hash": "11a6767d"
+  },
+  "web.admin.domains.validation.status.override": {
+    "text": "By override",
+    "content_hash": "db737c41"
+  },
+  "web.admin.domains.validation.status.pending": {
+    "text": "Waiting",
+    "content_hash": "6e293a8c"
+  },
+  "web.admin.domains.validation.status.failed": {
+    "text": "Failed",
+    "content_hash": "031a8f0f"
+  },
+  "web.admin.domains.validation.status.warning": {
+    "text": "Check",
+    "content_hash": "9d60841e"
+  },
+  "web.admin.domains.validation.lastCheck.title": {
+    "text": "Last check",
+    "content_hash": "c982b23d"
+  },
+  "web.admin.domains.validation.lastCheck.outcome": {
+    "text": "DNS outcome",
+    "content_hash": "723adef1"
+  },
+  "web.admin.domains.validation.lastCheck.message": {
+    "text": "DNS message",
+    "content_hash": "dae82c18"
+  },
+  "web.admin.domains.validation.lastCheck.ssl": {
+    "text": "Certificate ready",
+    "content_hash": "606d418c"
+  },
+  "web.admin.domains.validation.lastCheck.resolving": {
+    "text": "Resolving",
+    "content_hash": "3287a034"
+  },
+  "web.admin.domains.validation.lastCheck.error": {
+    "text": "Error",
+    "content_hash": "54a0e8c1"
+  },
+  "web.admin.domains.validation.lastCheck.unknown": {
+    "text": "Unknown",
+    "content_hash": "b764cdc0"
+  },
+  "web.admin.domains.validation.list.overridden": {
+    "text": "{strategy} (own)",
+    "content_hash": "c7b6f8c4"
+  },
+  "web.admin.domains.validation.list.overriddenTitle": {
+    "text": "This domain uses its own validation strategy instead of the install default.",
+    "content_hash": "7d455e48"
   }
 }

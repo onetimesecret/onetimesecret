@@ -287,7 +287,7 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
 
       <!-- Header line: #N  padlock  SYMBOL STATUS  Memo/ID -->
       <div
-        class="relative flex items-start gap-2"
+        class="relative flex flex-wrap items-start gap-2"
         @mouseleave="hideUnfocusedEncryptionTooltip">
         <!-- Index prefix (links to receipt) -->
         <router-link
@@ -362,7 +362,7 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
           <span
             v-if="secretReceipt.memo"
             :class="[
-              'truncate',
+              'block truncate',
               isActive
                 ? 'text-gray-900 dark:text-gray-100'
                 : 'text-gray-600 dark:text-gray-400',
@@ -379,7 +379,7 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
         <!-- Actions (header line, right side) — stop propagation to prevent row click -->
         <div
           v-if="isActive"
-          class="flex flex-shrink-0 items-center gap-1 sm:gap-2"
+          class="ml-auto flex flex-shrink-0 items-center gap-1 sm:gap-2"
           @click.stop>
           <!-- Copy button: icon-only on mobile, text on sm+ -->
           <button
@@ -460,7 +460,9 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
               >&#9500;&#9472;</span
             >
             <span class="text-gray-400 dark:text-gray-500">via:</span>
-            <span class="ml-1 text-gray-500 dark:text-gray-400">{{ secretReceipt.share_domain }}</span>
+            <span class="ml-1 min-w-0 wrap-anywhere text-gray-500 dark:text-gray-400">
+              {{ secretReceipt.share_domain }}
+            </span>
           </div>
 
           <!-- Recipients line (if shown) -->
@@ -473,7 +475,9 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
               >&#9500;&#9472;</span
             >
             <span class="text-gray-400 dark:text-gray-500">to:</span>
-            <span class="ml-1 text-gray-500 dark:text-gray-400">{{ secretReceipt.recipients }}</span>
+            <span class="ml-1 min-w-0 wrap-anywhere text-gray-500 dark:text-gray-400">
+              {{ secretReceipt.recipients }}
+            </span>
           </div>
 
           <!-- Expires line with timestamp on right -->
@@ -521,7 +525,9 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
               >&#9500;&#9472;</span
             >
             <span class="text-gray-400 dark:text-gray-500">via:</span>
-            <span class="ml-1 text-gray-500 dark:text-gray-400">{{ secretReceipt.share_domain }}</span>
+            <span class="ml-1 min-w-0 wrap-anywhere text-gray-500 dark:text-gray-400">
+              {{ secretReceipt.share_domain }}
+            </span>
           </div>
 
           <div class="flex items-center justify-between">

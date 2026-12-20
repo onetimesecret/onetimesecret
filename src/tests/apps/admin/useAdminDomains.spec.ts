@@ -328,4 +328,180 @@ describe('useAdminDomains', () => {
       expect(details).toBeNull();
     });
   });
+
+  describe('validation strategy', () => {
+    const EXTID = 'cd_abc123';
+    const DETAIL_URL = `/api/colonel/domains/${EXTID}`;
+    const STRATEGY_URL = `${DETAIL_URL}/strategy`;
+
+    const detailRecord = () => ({
+      domain_id: 'cd1',
+      extid: EXTID,
+      display_domain: 'secrets.example.com',
+      verification_state: 'verified',
+      verified: true,
+      resolving: true,
+      ready: true,
+      validation_strategy: 'approximated',
+      validation_strategy_overridden: false,
+    });
+
+    const validation = () => ({
+      strategy: {
+        effective: 'approximated',
+        source: 'install',
+        override: null,
+        stored: null,
+        stored_ignored: false,
+        install: 'approximated',
+        install_allows_override: true,
+        choices: ['approximated', 'caddy_on_demand'],
+      },
+      ownership: {
+        verified: true,
+        by_override: false,
+        txt_pass_at: 1700000000,
+        unconfirmed_since: null,
+      },
+      routing: {
+        resolving: true,
+        vhost_status: 'ACTIVE_SSL',
+        vhost_status_message: null,
+        vhost_fetch_failed_at: null,
+      },
+      certificate: { ready: true, certificate_obtained_since_probe: null },
+    });
+
+    const strategyDetails = (overrides: Record<string, unknown> = {}) => ({
+      status: 'planned',
+      refused: false,
+      previous: null,
+      requested: 'caddy_on_demand',
+      effective_before: 'approximated',
+      effective_after: 'caddy_on_demand',
+      install_strategy: 'approximated',
+      dry_run: true,
+      cluster: { proxy_ip: '203.0.113.5' },
+      validation: validation(),
+      ...overrides,
+    });
+
+    it('fetchDetail returns the validation read-out', async () => {
+      mockApi.get.mockResolvedValue({
+        data: {
+          shrimp: '',
+          record: detailRecord(),
+          details: { cluster: { proxy_ip: '203.0.113.5' }, validation: validation() },
+        },
+      });
+      const store = useAdminDomains();
+
+      const detail = await store.fetchDetail(EXTID);
+
+      expect(mockApi.get).toHaveBeenCalledWith(DETAIL_URL);
+      expect(detail?.validation?.strategy.effective).toBe('approximated');
+      expect(detail?.validation?.ownership.txt_pass_at).toBe(1700000000);
+    });
+
+    it('fetchDetail reports a null validation when an older server omits it', async () => {
+      mockApi.get.mockResolvedValue({
+        data: { shrimp: '', record: detailRecord(), details: { cluster: null } },
+      });
+      const store = useAdminDomains();
+
+      const detail = await store.fetchDetail(EXTID);
+
+      expect(detail).not.toBeNull();
+      expect(detail?.validation).toBeNull();
+    });
+
+    it('setStrategy previews with an explicit dry run and no confirm header', async () => {
+      mockApi.post.mockResolvedValue({
+        data: { shrimp: '', record: detailRecord(), details: strategyDetails() },
+      });
+      const store = useAdminDomains();
+
+      const details = await store.setStrategy(EXTID, { strategy: 'caddy_on_demand', dryRun: true });
+
+      expect(mockApi.post).toHaveBeenCalledWith(
+        STRATEGY_URL,
+        { strategy: 'caddy_on_demand', dry_run: true },
+        undefined
+      );
+      expect(details?.status).toBe('planned');
+      expect(details?.effective_after).toBe('caddy_on_demand');
+    });
+
+    it('setStrategy applies with the confirm header and allow_unconfirmed when set', async () => {
+      mockApi.post.mockResolvedValue({
+        data: {
+          shrimp: '',
+          record: detailRecord(),
+          details: strategyDetails({ status: 'changed', dry_run: false }),
+        },
+      });
+      const store = useAdminDomains();
+
+      const details = await store.setStrategy(EXTID, {
+        strategy: 'caddy_on_demand',
+        dryRun: false,
+        allowUnconfirmed: true,
+        confirm: 'secrets.example.com',
+      });
+
+      expect(mockApi.post).toHaveBeenCalledWith(
+        STRATEGY_URL,
+        { strategy: 'caddy_on_demand', dry_run: false, allow_unconfirmed: true },
+        { headers: { 'X-OTS-Confirm': 'secrets.example.com' } }
+      );
+      expect(details?.status).toBe('changed');
+      expect(details?.dry_run).toBe(false);
+    });
+
+    it('setStrategy sends a null strategy to clear the override', async () => {
+      mockApi.post.mockResolvedValue({
+        data: {
+          shrimp: '',
+          record: detailRecord(),
+          details: strategyDetails({ requested: null, effective_after: 'approximated' }),
+        },
+      });
+      const store = useAdminDomains();
+
+      await store.setStrategy(EXTID, { strategy: null, dryRun: true });
+
+      expect(mockApi.post).toHaveBeenCalledWith(
+        STRATEGY_URL,
+        { strategy: null, dry_run: true },
+        undefined
+      );
+    });
+
+    it('setStrategy returns a refusal as data', async () => {
+      mockApi.post.mockResolvedValue({
+        data: {
+          shrimp: '',
+          record: detailRecord(),
+          details: strategyDetails({ status: 'unconfirmed', refused: true }),
+        },
+      });
+      const store = useAdminDomains();
+
+      const details = await store.setStrategy(EXTID, { strategy: 'caddy_on_demand', dryRun: true });
+
+      expect(details?.status).toBe('unconfirmed');
+      expect(details?.refused).toBe(true);
+    });
+
+    it('setStrategy resolves null when a 2xx ack fails the contract', async () => {
+      mockApi.post.mockResolvedValue({
+        data: { shrimp: '', record: detailRecord(), details: { bogus: true } },
+      });
+      const store = useAdminDomains();
+
+      const details = await store.setStrategy(EXTID, { strategy: 'caddy_on_demand', dryRun: true });
+
+      expect(details).toBeNull();
+    });
+  });
 });

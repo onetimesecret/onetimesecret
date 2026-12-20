@@ -4,8 +4,8 @@
     "source_hash": "6fa3cbf4"
   },
   "web.admin.sessions.description": {
-    "text": "Проверявайте, търсете и отменяйте активни сесии при реакция на инциденти.",
-    "source_hash": "784a3a44"
+    "text": "Прегледайте активните сесии и отнемете достъпа при необходимост.",
+    "source_hash": "08ce4b58"
   },
   "web.admin.sessions.anonymous": {
     "text": "Анонимен",

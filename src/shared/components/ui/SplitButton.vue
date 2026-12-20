@@ -4,8 +4,7 @@
 
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
-  import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
-  import { useMagicKeys, whenever } from '@vueuse/core';
+  import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue';
   import { useMenuPlacement } from '@/shared/composables/useMenuPlacement';
 
   const { t } = useI18n();
@@ -16,6 +15,7 @@
   const props = defineProps({
     content: { type: String, default: '' },
     withGenerate: { type: Boolean, default: false },
+    isSubmitting: { type: Boolean, default: false },
     disabled: { type: Boolean, default: false },
     disableGenerate: { type: Boolean, default: false },
     cornerClass: { type: String, default: '' },
@@ -41,6 +41,8 @@
   const { placement } = useMenuPlacement(toggleRef, dropdownRef);
   const isContentEmpty = computed(() => !props.content.trim());
   const isMainButtonDisabled = computed(() => {
+    if (props.isSubmitting) return true;
+
     // Disable the Create Link action when no content
     if (selectedAction.value === 'create-link') {
       return props.disabled || (!isContentEmpty.value && !props.content);
@@ -88,6 +90,10 @@
     return labels[selectedAction.value];
   });
 
+  watch(() => props.isSubmitting, (isSubmitting) => {
+    if (isSubmitting) isDropdownOpen.value = false;
+  });
+
   function handleDropdownToggle() {
     isDropdownOpen.value = !isDropdownOpen.value;
   }
@@ -104,14 +110,31 @@
     }
   }
 
+  function handleEscape(event: KeyboardEvent) {
+    if (!isDropdownOpen.value || event.defaultPrevented || event.isComposing || event.keyCode === 229) {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+    isDropdownOpen.value = false;
+
+    const dropdown = dropdownRef.value;
+    if (dropdown?.contains(dropdown.ownerDocument.activeElement)) {
+      toggleRef.value?.focus();
+    }
+  }
+
   onMounted(() => {
     document.addEventListener('click', handleClickOutside);
+    window.addEventListener('keydown', handleShortcut);
     // Emit initial action
     emit('update:action', selectedAction.value);
   });
 
   onBeforeUnmount(() => {
     document.removeEventListener('click', handleClickOutside);
+    window.removeEventListener('keydown', handleShortcut);
   });
 
   // Platform detection for keyboard hint
@@ -120,24 +143,33 @@
   );
   const shortcutHint = computed(() => (isMac.value ? '⌘ Enter' : 'Ctrl Enter'));
 
-  // Keyboard shortcut: Cmd+Enter (Mac) or Ctrl+Enter (Windows/Linux)
-  const keys = useMagicKeys();
-  const submitShortcut = computed(
-    () => props.keyboardShortcutEnabled && (keys['Meta+Enter'].value || keys['Control+Enter'].value)
-  );
-
-  whenever(submitShortcut, () => {
-    if (!isMainButtonDisabled.value) {
-      // Programmatically click the submit button to trigger native form submission
-      submitButtonRef.value?.click();
+  function handleShortcut(event: KeyboardEvent) {
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.keyCode === 229 ||
+      event.key !== 'Enter' ||
+      !(event.metaKey || event.ctrlKey) ||
+      !props.keyboardShortcutEnabled ||
+      isMainButtonDisabled.value
+    ) {
+      return;
     }
-  });
+
+    const button = submitButtonRef.value;
+    if (!button) return;
+
+    // Prevent native activation if the submit button already has focus.
+    event.preventDefault();
+    if (!event.repeat) button.click();
+  }
 </script>
 
 <template>
   <div
     class="relative inline-flex w-full sm:w-auto"
     role="group"
+    @keydown.esc="handleEscape"
     ref="buttonRef">
     <!-- Visually hidden announcement for screen readers when action changes -->
     <div
@@ -237,6 +269,7 @@ ry="2" />
         'border-l p-3.5 transition-all duration-300',
         'hover:opacity-100 hover:shadow-[0_8px_20px_-4px_var(--button-shadow-color)]',
         'active:scale-[0.98]',
+        'disabled:cursor-not-allowed disabled:opacity-60',
       ]"
       :style="{
         backgroundColor: `${primaryColor}`,
@@ -246,6 +279,7 @@ ry="2" />
         '--button-shadow-color': primaryColor || 'var(--color-brand-500)',
       }"
       ref="toggleRef"
+      :disabled="props.isSubmitting"
       @click="handleDropdownToggle"
       data-testid="split-button-dropdown-toggle"
       aria-label="Show more actions"

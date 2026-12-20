@@ -5,6 +5,8 @@
   import DomainConfigsSection from '@/apps/admin/components/domains/DomainConfigsSection.vue';
   import DomainProbeResult from '@/apps/admin/components/domains/DomainProbeResult.vue';
   import DomainStateBadge from '@/apps/admin/components/domains/DomainStateBadge.vue';
+  import DomainValidationSection from '@/apps/admin/components/domains/DomainValidationSection.vue';
+  import { strategyLabelKey } from '@/apps/admin/components/domains/domainStrategyLabels';
   import { AdminConfirmDialog, StatCard } from '@/apps/admin/components/kit';
   import { useAdminDestructiveMutation } from '@/apps/admin/composables/useAdminDestructiveMutation';
   import { useAdminMutation } from '@/apps/admin/composables/useAdminMutation';
@@ -13,7 +15,10 @@
   import type { ColonelDomainRemoveDetails } from '@/apps/admin/stores/useAdminDomains';
   import { verifyOutcomeNotice } from '@/apps/admin/utils/verifyOutcomeNotice';
   import { colonelDomainDetailResponseSchema } from '@/schemas/api/internal/responses/colonel-domains';
-  import type { ColonelDomainVerifyDetails } from '@/schemas/api/internal/responses/colonel-domains';
+  import type {
+    ColonelDomainStrategyDetails,
+    ColonelDomainVerifyDetails,
+  } from '@/schemas/api/internal/responses/colonel-domains';
   import type {
     ColonelDomainProbeDetails,
     ColonelDomainRepairDetails,
@@ -44,8 +49,10 @@
    *     repair   — dry-run PREVIEW first, apply behind typed confirmation.
    *     transfer — dry-run PREVIEW first, apply behind typed confirmation.
    *     remove   — dry-run PREVIEW first, apply behind typed confirmation.
-   *   `dry_run` defaults to TRUE server-side on repair/transfer/remove, so the
-   *   preview is free and the apply must say `dry_run: false` explicitly.
+   *     strategy — dry-run PREVIEW in {@link DomainValidationSection}, apply
+   *                here behind typed confirmation.
+   *   `dry_run` defaults to TRUE server-side on repair/transfer/remove/strategy,
+   *   so the preview is free and the apply must say `dry_run: false` explicitly.
    * - Audit is emitted SERVER-SIDE by each operation; nothing here logs it.
    */
   const props = defineProps<{
@@ -77,6 +84,7 @@
 
   const record = computed(() => domainData.value?.record ?? null);
   const cluster = computed(() => domainData.value?.details?.cluster ?? null);
+  const validation = computed(() => domainData.value?.details?.validation ?? null);
 
   /** A non-404 network/HTTP failure, or a Zod contract mismatch. */
   const loadFailed = computed(
@@ -303,9 +311,31 @@
     return record.value?.display_domain ?? publicId.value;
   }
 
+  // ---- Validation strategy (preview in the section → typed-confirm apply) -----
+
+  /** A previewed change the section asks the page to apply. */
+  interface StrategyChange {
+    strategy: string | null;
+    allowUnconfirmed: boolean;
+    from: string;
+    to: string;
+  }
+
+  /** The previewed change the section asked to apply; read by the dialog. */
+  const pendingStrategy = ref<StrategyChange | null>(null);
+  /** The applied change's ack, handed back to the section. */
+  const strategyResult = ref<ColonelDomainStrategyDetails | null>(null);
+  /** The last verify run on this page, kept for the section's "Last check". */
+  const lastVerify = ref<ColonelDomainVerifyDetails | null>(null);
+
+  function strategyName(name: string): string {
+    const key = strategyLabelKey(name);
+    return key ? t(key) : name;
+  }
+
   // ---- The single guarded-action dialog --------------------------------------
 
-  type ActionKey = 'verify' | 'repair' | 'transfer' | 'remove';
+  type ActionKey = 'verify' | 'repair' | 'transfer' | 'remove' | 'strategy';
 
   const dialogOpen = ref(false);
   const activeAction = ref<ActionKey | null>(null);
@@ -340,6 +370,23 @@
           confirm: applyConfirmToken(),
         });
         return;
+      case 'strategy': {
+        const change = pendingStrategy.value;
+        if (!change) throw new Error('No strategy change pending');
+        // dry_run defaults to TRUE server-side: only an ack that says
+        // `dry_run: false` reports an applied request.
+        const strategyAck = await store.setStrategy(publicId.value, {
+          strategy: change.strategy,
+          dryRun: false,
+          allowUnconfirmed: change.allowUnconfirmed,
+          confirm: applyConfirmToken(),
+        });
+        if (!strategyAck || strategyAck.dry_run !== false) {
+          throw new Error(t('web.admin.domains.validation.change.notApplied'));
+        }
+        strategyResult.value = strategyAck;
+        return;
+      }
       case 'remove': {
         // The endpoint DEFAULTS dry_run to true and the false flag rides the
         // query string, so the ack must PROVE the apply happened: only
@@ -360,8 +407,11 @@
     }
   });
 
-  /** Repair, transfer and remove all rewrite or destroy ownership state. */
-  const DANGER_ACTIONS: readonly ActionKey[] = ['repair', 'transfer', 'remove'];
+  /**
+   * Repair, transfer and remove rewrite or destroy ownership state; a strategy
+   * change moves the domain to another edge. All four take the typed token.
+   */
+  const DANGER_ACTIONS: readonly ActionKey[] = ['repair', 'transfer', 'remove', 'strategy'];
 
   /**
    * i18n root per action. Verify points at the SHARED `verify.*` subtree the
@@ -373,6 +423,7 @@
     repair: 'web.admin.domains.actions.repair',
     transfer: 'web.admin.domains.actions.transfer',
     remove: 'web.admin.domains.actions.remove',
+    strategy: 'web.admin.domains.validation.change',
   };
 
   const dialogConfig = computed(() => {
@@ -393,10 +444,21 @@
     const args: Record<string, string> = {
       domain: record.value?.display_domain ?? publicId.value,
       org: transferToOrg.value.trim(),
+      from: pendingStrategy.value ? strategyName(pendingStrategy.value.from) : '',
+      to: pendingStrategy.value ? strategyName(pendingStrategy.value.to) : '',
     };
+    // A strategy change that keeps the strategy in effect (clearing an ignored
+    // value, pinning the install's own) changes only the stored value.
+    const storedOnly =
+      action === 'strategy' &&
+      pendingStrategy.value !== null &&
+      pendingStrategy.value.from === pendingStrategy.value.to;
     return {
       title: t(`${root}.confirmTitle`),
-      description: t(`${root}.confirmDescription`, args),
+      description: t(
+        storedOnly ? `${root}.confirmDescriptionStored` : `${root}.confirmDescription`,
+        args
+      ),
       // Typed-confirmation gate: retype the domain's public id, matching the
       // console convention (AdminCustomerDetail, Domain Toolbox).
       confirmToken: isDanger ? publicId.value : undefined,
@@ -429,11 +491,39 @@
         if (key === 'repair') return repairApplicable.value;
         if (key === 'transfer') return transferApplicable.value && transferReady.value;
         if (key === 'remove') return removeApplicable.value;
+        if (key === 'strategy') return pendingStrategy.value !== null;
         return true;
       },
       requiresElevation: (key) => ELEVATED_ACTIONS.includes(key),
     }
   );
+
+  /** The toast for an applied strategy request: changed, unchanged or refused. */
+  function notifyStrategyOutcome(): void {
+    const result = strategyResult.value;
+    const domain = record.value?.display_domain ?? publicId.value;
+    if (result?.status === 'changed') {
+      notifications.show(t('web.admin.domains.validation.change.success'), 'success');
+    } else if (result?.status === 'unchanged') {
+      notifications.show(
+        t('web.admin.domains.validation.change.unchangedNotice', { domain }),
+        'info'
+      );
+    } else if (result?.refused) {
+      // The section keeps the refusal on screen with its reason in words.
+      notifications.show(t('web.admin.domains.validation.change.refusedShown'), 'warning');
+    } else {
+      notifications.show(
+        t('web.admin.domains.validation.change.refusedNotice', { status: result?.status ?? '' }),
+        'warning'
+      );
+    }
+  }
+
+  function onStrategyApply(change: StrategyChange): void {
+    pendingStrategy.value = change;
+    requestAction('strategy');
+  }
 
   function notifyVerifyOutcome(): void {
     const { messageKey, severity } = verifyOutcomeNotice(verifyResult.value);
@@ -454,7 +544,13 @@
 
     if (action === 'verify') {
       notifyVerifyOutcome();
+      lastVerify.value = verifyResult.value;
       verifyResult.value = null;
+      // The verify refreshed status under the strategy now in effect.
+      strategyResult.value = null;
+    } else if (action === 'strategy') {
+      notifyStrategyOutcome();
+      pendingStrategy.value = null;
     } else if (action === 'remove' && removeResult.value?.sender_cleanup === 'failed') {
       // The record is gone, but the provider sender identity may remain.
       notifications.show(
@@ -487,6 +583,7 @@
   function onCancel(): void {
     dialogOpen.value = false;
     activeAction.value = null;
+    pendingStrategy.value = null;
     resetMutation();
   }
 
@@ -1014,6 +1111,17 @@
         :extid="publicId"
         :display-domain="record.display_domain" />
 
+      <!-- Validation strategy + steps (above DNS: it decides which records apply) -->
+      <DomainValidationSection
+        :extid="publicId"
+        :record="record"
+        :validation="validation"
+        :last-verify="lastVerify"
+        :applied-change="strategyResult"
+        :busy="actionOpening || dialogOpen || mutationLoading"
+        @apply="onStrategyApply"
+        @verify="requestAction('verify')" />
+
       <!-- DNS records to publish (same component the attach panel uses) -->
       <section
         class="rounded-lg border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-900"
@@ -1250,7 +1358,7 @@
       </section>
     </div>
 
-    <!-- Shared guarded-action dialog (typed-confirm for repair/transfer/remove). -->
+    <!-- Shared guarded-action dialog (typed-confirm for repair/transfer/remove/strategy). -->
     <AdminConfirmDialog
       v-model:open="dialogOpen"
       :title="dialogConfig.title"

@@ -50,14 +50,19 @@
     "content_hash": "2d544dad"
   },
   "email.welcome.subject": {
-    "text": "Welcome to %{product_name} - Please verify your email",
+    "text": "Confirm your email address for %{product_name}",
     "renderer": "erb",
-    "content_hash": "96008c17"
+    "content_hash": "b95d26d6"
   },
   "email.welcome.title": {
-    "text": "Welcome to %{product_name}!",
+    "text": "Confirm your email address",
     "renderer": "erb",
-    "content_hash": "77e7dda4"
+    "content_hash": "b835b7d6"
+  },
+  "email.welcome.not_you": {
+    "text": "Didn't sign up? Ignore this email. No action is needed.",
+    "renderer": "erb",
+    "content_hash": "958d40fc"
   },
   "email.welcome.verify_prompt": {
     "text": "Please verify your email address by clicking the link below:",
@@ -80,9 +85,9 @@
     "content_hash": "dc75bf9f"
   },
   "email.welcome.postscript": {
-    "text": "P.S. This email was sent to %{email_address}. If you did not create an account, you can safely ignore this message.",
+    "text": "P.S. This email was sent to %{email_address}.",
     "renderer": "erb",
-    "content_hash": "05709148"
+    "content_hash": "8ab1dbea"
   },
   "email.password_request.subject": {
     "text": "Reset your password (%{display_domain})",

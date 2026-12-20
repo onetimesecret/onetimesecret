@@ -288,8 +288,8 @@
     "source_hash": "2730183d"
   },
   "web.colonel.organizations.description": {
-    "text": "Synchronisierungszustand der Organisationsabrechnung überwachen",
-    "source_hash": "d8f4398b"
+    "text": "Verwalte Organisationen, Mitgliedschaften und Abonnements.",
+    "source_hash": "96047d0a"
   },
   "web.colonel.organizations.pageTitle": {
     "text": "Abrechnungszustand-Monitor",
@@ -536,8 +536,8 @@
     "source_hash": "6170ab94"
   },
   "web.colonel.customDomains.description": {
-    "text": "Eigene Domains und Branding verwalten",
-    "source_hash": "808ee2cb"
+    "text": "Verwalte eigene Domains und prüfe ihre Konfiguration.",
+    "source_hash": "2191ae61"
   },
   "web.colonel.titles.index": {
     "text": "Administration",

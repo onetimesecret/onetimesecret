@@ -72,9 +72,7 @@ function trendsPayload() {
 }
 
 /** Route each of the two independent dashboard reads by URL. */
-function routeGet(
-  overrides: Partial<Record<string, () => Promise<{ data: unknown }>>> = {}
-) {
+function routeGet(overrides: Partial<Record<string, () => Promise<{ data: unknown }>>> = {}) {
   mockApi.get.mockImplementation((url: string) => {
     const custom = overrides[url];
     if (custom) return custom();
@@ -107,6 +105,29 @@ describe('AdminOverview (real dashboard — observability lane)', () => {
     wrapper?.unmount();
   });
 
+  it('shows the demo mail policy and flags a missing purge scheduler', async () => {
+    const data = statsPayload();
+    const demo = {
+      enabled: true,
+      purge_interval: 1200,
+      scheduler_alive: false,
+      schedule: 'unknown',
+      last_success_at: null,
+      mail_transport: 'smtp',
+      mail_allowed_domains: ['example.com', 'example.dev'],
+      billing_enabled: false,
+    };
+    routeGet({
+      [STATS_URL]: async () => ({ data: { ...data, details: { ...data.details, demo } } }),
+    });
+    wrapper = mountView(pinia);
+    await flushPromises();
+    const status = wrapper.get('[data-testid="demo-status"]');
+    expect(status.text()).toContain('example.com, example.dev');
+    expect(status.text()).toContain('smtp');
+    expect(status.find('[role="alert"]').exists()).toBe(true);
+  });
+
   it('fetches stats and trends in parallel on mount', async () => {
     routeGet();
     wrapper = mountView(pinia);
@@ -119,6 +140,7 @@ describe('AdminOverview (real dashboard — observability lane)', () => {
     // The feedback read-out is gone; the overview no longer calls /info.
     expect(urls).not.toContain('/api/colonel/info');
     await flushPromises();
+    expect(wrapper.find('[data-testid="demo-status"]').exists()).toBe(false);
   });
 
   it('renders real stat tiles from the stats endpoint (incl. session_count)', async () => {

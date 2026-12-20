@@ -31,8 +31,13 @@ module Onetime
           # @return [self] Enable method chaining
           def update_passphrase(val, **)
             self.passphrase_encryption = '2'
-            self.passphrase            = ::Argon2::Password.create(val, argon2_hash_cost)
+            self.passphrase            = hash_passphrase(val)
             self
+          end
+
+          # Compute an Argon2id hash without modifying the record.
+          def hash_passphrase(val)
+            ::Argon2::Password.create(val, argon2_hash_cost)
           end
 
           def has_passphrase?

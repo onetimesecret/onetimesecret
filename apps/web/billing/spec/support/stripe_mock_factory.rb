@@ -2,7 +2,7 @@
 #
 # frozen_string_literal: true
 
-# Factory methods for creating Stripe API mock objects in tests.
+# Factory methods for Stripe API mock objects modeled on 2025-12-15.clover.
 # Uses Stripe::*.construct_from() which is the official pattern for creating
 # test fixtures that behave like real Stripe API objects.
 module StripeMockFactory
@@ -70,11 +70,10 @@ module StripeMockFactory
       'id' => "sub_test_#{SecureRandom.hex(8)}",
       'object' => 'subscription',
       'status' => 'active',
-      'current_period_start' => Time.now.to_i,
-      'current_period_end' => (Time.now + 30 * 24 * 60 * 60).to_i,
       'cancel_at_period_end' => false,
       'canceled_at' => nil,
       'items' => { 'object' => 'list', 'data' => items_data, 'has_more' => false },
+      'discounts' => [],
       'metadata' => {},
       'livemode' => false
     }
@@ -84,10 +83,13 @@ module StripeMockFactory
   def build_subscription_item_hash(overrides = {})
     overrides = overrides.dup
     price_id = overrides.delete('price_id') || 'price_test_mock'
+    period_start = Time.now.to_i
 
     defaults = {
       'id' => "si_test_#{SecureRandom.hex(4)}",
       'object' => 'subscription_item',
+      'current_period_start' => period_start,
+      'current_period_end' => period_start + 30 * 24 * 60 * 60,
       'price' => {
         'id' => price_id,
         'object' => 'price',
@@ -107,6 +109,7 @@ module StripeMockFactory
       'customer' => 'cus_test_default',
       'amount_due' => 1900,
       'amount_paid' => 1900,
+      'discounts' => [],
       'currency' => 'cad',
       'status' => 'paid',
       'created' => Time.now.to_i,
@@ -131,6 +134,7 @@ module StripeMockFactory
       'object' => 'invoice',
       'amount_due' => 1900,
       'amount_remaining' => 1900,
+      'discounts' => [],
       'currency' => 'cad',
       'created' => Time.now.to_i,
       'period_start' => Time.now.to_i,

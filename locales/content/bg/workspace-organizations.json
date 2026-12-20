@@ -777,7 +777,7 @@
   },
   "web.organizations.sso.provider_type": {
     "text": "Тип доставчик",
-    "source_hash": "bdfbb1ec"
+    "source_hash": "8c0f6d3e"
   },
   "web.organizations.sso.provider_type_description": {
     "text": "Изберете доставчика на идентичност на вашата организация",
@@ -832,8 +832,8 @@
     "source_hash": "4d03ba8a"
   },
   "web.organizations.sso.issuer_hint": {
-    "text": "OIDC URL адресът за откриване на вашия доставчик на идентичност",
-    "source_hash": "6102d81b"
+    "text": "URL адресът на издателя (issuer) на вашия доставчик на идентичност, например https://idp.example.com. Не въвеждайте URL адреса на документа за откриване: /.well-known/openid-configuration се добавя към издателя.",
+    "source_hash": "af0ba289"
   },
   "web.organizations.sso.issuer_placeholder": {
     "text": "напр. https://login.example.com",
@@ -856,8 +856,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Само потребители с имейл адреси от тези домейни могат да влизат. Оставете празно, за да разрешите всички домейни.",
-    "source_hash": "1775e874"
+    "text": "Само потребители с имейл адреси от тези домейни могат да влизат. Оставете празно, за да разрешите всеки домейн. Нови акаунти се създават само за адреси от домейни, чиято собственост вашата организация е доказала.",
+    "source_hash": "fcf7c6d9"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "напр. acme.com",
@@ -901,11 +901,11 @@
   },
   "web.organizations.sso.delete_config": {
     "text": "Изтриване на конфигурацията",
-    "source_hash": "9ac1ac7b"
+    "source_hash": "a9a30c7f"
   },
   "web.organizations.sso.delete_confirm": {
-    "text": "Сигурни ли сте? Това ще деактивира SSO за вашата организация.",
-    "source_hash": "5b3f5b9d"
+    "text": "Сигурни ли сте? Това ще премахне SSO конфигурацията за този домейн.",
+    "source_hash": "ab6e2dcf"
   },
   "web.organizations.sso.load_error": {
     "text": "Неуспешно зареждане на SSO конфигурацията",
@@ -932,24 +932,28 @@
     "source_hash": "4a960fe4"
   },
   "web.organizations.sso.test_connection": {
-    "text": "Тест на връзката",
-    "source_hash": "c02977b0"
+    "text": "Проверка на настройките на доставчика (по избор)",
+    "source_hash": "447b1969"
   },
   "web.organizations.sso.test_connection_hint": {
-    "text": "Проверете дали доставчикът на идентичност е достъпен (не валидира идентификационните данни)",
-    "source_hash": "22a23b68"
+    "text": "Използва стойностите, които в момента са във формата, за да провери откриването на доставчика. Не запазва промените, не проверява client secret и не извършва вход на потребител.",
+    "source_hash": "1a6f8c9a"
   },
   "web.organizations.sso.test_button": {
-    "text": "Тест на връзката",
-    "source_hash": "c02977b0"
+    "text": "Проверка на настройките на доставчика",
+    "source_hash": "f4474adf"
   },
   "web.organizations.sso.testing": {
-    "text": "Тестване...",
-    "source_hash": "6c02a284"
+    "text": "Проверява се...",
+    "source_hash": "2e5f79bb"
   },
   "web.organizations.sso.test_error": {
-    "text": "Неуспешен тест на връзката",
-    "source_hash": "c1d1f310"
+    "text": "Настройките на доставчика не можаха да бъдат проверени",
+    "source_hash": "3d7a4ea6"
+  },
+  "web.organizations.sso.provider_check_next": {
+    "text": "Това не е тест за влизане. След това изберете „{action}“, за да проверите запазената конфигурация.",
+    "source_hash": "e1c02467"
   },
   "web.organizations.sso.auth_endpoint": {
     "text": "Крайна точка за оторизация",
@@ -1032,8 +1036,8 @@
     "source_hash": "62fb14c2"
   },
   "web.organizations.audit.capped_notice": {
-    "text": "Запазени са само най-новите {max} събития; по-старата активност е изтрита.",
-    "source_hash": "da7901e2"
+    "text": "Запазват се само най-новите {max} събития на членове и {guest_max} събития на гости; по-старата активност е изтрита.",
+    "source_hash": "43ecaff8"
   },
   "web.organizations.audit.collection_paused_notice": {
     "text": "Събирането на събития е на пауза; новата активност на тайни не се записва.",
@@ -1276,8 +1280,8 @@
     "source_hash": "ccaf6ca7"
   },
   "web.organizations.sso.test_connection_hint_saml": {
-    "text": "Проверява локално SSO URL адреса, Entity ID и сертификата; доставчикът на идентичност не се контактува",
-    "source_hash": "1dad3945"
+    "text": "Проверява локално URL адреса, Entity ID и сертификата по-горе. Не се свързва с доставчика на идентичност и не завършва влизане.",
+    "source_hash": "9d2e8cb0"
   },
   "web.organizations.sso.configured_issuer": {
     "text": "Конфигуриран Issuer",
@@ -1316,12 +1320,12 @@
     "source_hash": "5c68357a"
   },
   "web.organizations.sso.diagnostics_hint": {
-    "text": "Проверява какво е запазено за този домейн — за Microsoft Entra ID включително запазения client secret — и докладва за всеки слой поотделно. Не тества пълно влизане.",
-    "source_hash": "42505faa"
+    "text": "Проверява запазените настройки и откриването на доставчика. Проверка на client secret не е налична за общ OIDC. Не завършва влизане на потребител.",
+    "source_hash": "e7a4283d"
   },
   "web.organizations.sso.last_sign_in_none": {
-    "text": "Все още няма регистрирано влизане през този домейн.",
-    "source_hash": "7f9d0f23"
+    "text": "Все още не е регистрирано влизане чрез SSO през този домейн.",
+    "source_hash": "cbf2fd10"
   },
   "web.organizations.sso.last_sign_in_succeeded": {
     "text": "Последното влизане през този домейн завърши успешно на {when}.",
@@ -1354,6 +1358,18 @@
   "web.organizations.sso.diagnostics_button": {
     "text": "Проверка на запазената конфигурация",
     "source_hash": "5c68357a"
+  },
+  "web.organizations.sso.diagnostics_save_and_check": {
+    "text": "Запазване и проверка",
+    "source_hash": "0a9315c0"
+  },
+  "web.organizations.sso.diagnostics_check_and_activate": {
+    "text": "Проверка и включване",
+    "source_hash": "96ce6e12"
+  },
+  "web.organizations.sso.diagnostics_activation_hint": {
+    "text": "При успешна проверка SSO се включва. Ако проверката е неуспешна или не завърши, SSO остава изключено.",
+    "source_hash": "533dc500"
   },
   "web.organizations.sso.diagnostics_running": {
     "text": "Проверяване...",

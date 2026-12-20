@@ -6,7 +6,7 @@
   import { SecretDisplayType } from '@/schemas/contracts/secret';
   import { brandSettingsSchema } from '@/schemas/shapes/v3/custom-domain';
   import type { Secret, SecretDetails } from '@/schemas/shapes/v3/secret';
-  import { useClipboard } from '@/shared/composables/useClipboard';
+  import { useSecretCopy } from '@/apps/secret/composables/useSecretCopy';
   import { useProductIdentity } from '@/shared/stores/identityStore';
   import { computed } from 'vue';
   import { useI18n } from 'vue-i18n';
@@ -49,25 +49,8 @@
       props.submissionStatus?.status === 'success',
   }));
 
-  const { isCopied, copyToClipboard } = useClipboard();
-
-  const copySecretContent = async () => {
-    if (props.record?.secret_value === undefined) {
-      return;
-    }
-
-    await copyToClipboard(props.record?.secret_value);
-
-    // Announce copy success to screen readers
-    const announcement = document.createElement('div');
-    announcement.setAttribute('role', 'status');
-    announcement.setAttribute('aria-live', 'polite');
-    announcement.textContent = t('web.secrets.secret_content_copied_to_clipboard');
-    document.body.appendChild(announcement);
-    setTimeout(() => announcement.remove(), 1000);
-  };
-
-  const isCopiedText = computed(() => isCopied ? t('web.STATUS.copied') : t('web.LABELS.copy_to_clipboard') );
+  const { isCopied, writing, copyButtonText, copyFailed, copyStatus, copySecretContent } =
+    useSecretCopy(isMarkdown);
 </script>
 
 <template>
@@ -155,15 +138,17 @@
 
     <template #action-button>
       <button
-        @click="copySecretContent"
-        :title="isCopiedText"
+        @click="copySecretContent(record?.secret_value)"
+        :aria-disabled="writing"
+        :aria-busy="writing"
+        :title="copyButtonText"
         class="inline-flex items-center justify-center rounded-md bg-brand-500 px-4 py-2.5 text-sm font-medium shadow-sm transition-colors duration-150 ease-in-out hover:bg-brand-600 hover:shadow focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
         :class="[
+          { 'cursor-wait opacity-60': writing },
           fontFamilyClass,
           cornerClass,
           productIdentity.buttonTextLight ? 'text-white' : 'text-gray-900',
         ]"
-        aria-live="polite"
         :aria-label="isCopied ? t('web.COMMON.secret_copied_to_clipboard') : t('web.COMMON.copy_secret_to_clipboard')"
         :aria-pressed="isCopied">
         <svg
@@ -194,8 +179,14 @@
             stroke-width="2"
             d="M5 13l4 4L19 7" />
         </svg>
-        <span>{{ isCopied ? t('web.STATUS.copied') : t('web.LABELS.copy_to_clipboard') }}</span>
+        <span>{{ copyButtonText }}</span>
       </button>
+      <p
+        role="status"
+        aria-live="polite"
+        :class="copyFailed ? 'mt-2 text-sm text-red-700 dark:text-red-300' : 'sr-only'">
+        {{ copyStatus }}
+      </p>
     </template>
   </BaseSecretDisplay>
 </template>

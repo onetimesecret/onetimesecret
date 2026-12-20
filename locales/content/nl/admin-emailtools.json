@@ -4,8 +4,8 @@
     "source_hash": "f9643d5a"
   },
   "web.admin.emailtools.description": {
-    "text": "Bekijk e-mailsjablonen, stuur een bezorgingstest en monitor bezorgbaarheid — de diagnostiek waarvoor voorheen SSH nodig was.",
-    "source_hash": "be85c9e9"
+    "text": "Bekijk een voorbeeld van e-mailsjablonen, test de bezorging en onderzoek bezorgproblemen.",
+    "source_hash": "8c88d5ba"
   },
   "web.admin.emailtools.config.title": {
     "text": "Mailerconfiguratie",

@@ -4,8 +4,8 @@
     "source_hash": "6725e7bb"
   },
   "web.admin.system.description": {
-    "text": "Статус бази даних, черги та інфраструктури.",
-    "source_hash": "0115f495"
+    "text": "Відстежуйте стан сервісів та інфраструктури.",
+    "source_hash": "db1f84d9"
   },
   "web.admin.system.retry": {
     "text": "Повторити",

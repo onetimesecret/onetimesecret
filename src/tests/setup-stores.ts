@@ -5,8 +5,8 @@ import { autoInitPlugin } from '@/plugins/pinia/autoInitPlugin';
 import { createTestingPinia } from '@pinia/testing';
 import axios, { AxiosInstance } from 'axios';
 import AxiosMockAdapter from 'axios-mock-adapter';
-import { setActivePinia } from 'pinia';
-import { beforeEach, vi } from 'vitest';
+import { getActivePinia, setActivePinia, type Pinia } from 'pinia';
+import { beforeEach, onTestFinished, vi } from 'vitest';
 import { _resetForTesting as resetBootstrapService } from '@/services/bootstrap.service';
 import { baseBootstrap } from './fixtures/bootstrap.fixture';
 
@@ -97,6 +97,32 @@ vi.mock('vue', async () => {
   };
 });
 
+// The auth store keeps working after the test that created it: a failed
+// refresh schedules a retry timer, a refresh can still be in flight, and
+// init() adds a visibilitychange listener to the document every test in the
+// file shares. Left alone, they send GET /bootstrap/me during later tests, and
+// an error logged there fails a test that never touched auth (the console
+// guard, setup-console-guard.ts). The store's own $dispose() stops all three;
+// each test ends by calling it on every auth store it created.
+const piniasThisTest = new Set<Pinia>();
+
+/**
+ * Releases the auth store of `pinia`, if it has one, when the current test
+ * finishes. The per-test pinia below and `setupTestPinia()`'s are registered
+ * already, and so is whichever pinia is active when the test ends. Call this
+ * only for a pinia a spec creates without making it active.
+ */
+export function releaseAuthStoreAtTestEnd(pinia: Pinia): void {
+  piniasThisTest.add(pinia);
+}
+
+function releaseAuthStore(pinia: Pinia): void {
+  // Pinia's store map is internal, but it is the only way to find a store
+  // without creating it. Creating one here would run its init().
+  const stores = (pinia as unknown as { _s: Map<string, { $dispose?: () => unknown }> })._s;
+  void stores.get('auth')?.$dispose?.();
+}
+
 // Setup global Pinia instance and window state
 beforeEach(() => {
   // The bootstrap service keeps the last applied snapshot in module state, and
@@ -120,4 +146,12 @@ beforeEach(() => {
     createSpy: vi.fn,
   });
   setActivePinia(pinia);
+
+  piniasThisTest.add(pinia);
+  onTestFinished(() => {
+    const active = getActivePinia();
+    if (active) piniasThisTest.add(active);
+    for (const used of piniasThisTest) releaseAuthStore(used);
+    piniasThisTest.clear();
+  });
 });

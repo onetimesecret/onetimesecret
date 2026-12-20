@@ -136,6 +136,7 @@ end
 # Load core CLI commands
 require_relative 'cli/simple_commands'
 require_relative 'cli/status_command'
+require_relative 'cli/demo_status_command'
 require_relative 'cli/server_command'
 require_relative 'cli/boot_test_command'
 require_relative 'cli/completion_command'

@@ -95,6 +95,8 @@ module ColonelAPI
         # :no_change is an idempotent 200 (already at the target role).
         def handle_result_status
           case result.status
+          when :anonymous_owner
+            raise_form_error('Cannot grant ownership to an anonymous customer', field: :member_id)
           when :invalid_role
             raise_form_error(
               "Invalid role '#{new_role}'. Must be one of: #{Onetime::Operations::Memberships::SetRole::VALID_ROLES.join(', ')}",

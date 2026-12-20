@@ -2,6 +2,8 @@
 #
 # frozen_string_literal: true
 
+require 'onetime/security/verification_email_window'
+
 module Auth::Config::Features
   module AccountManagement
     def self.configure(auth)
@@ -55,6 +57,22 @@ module Auth::Config::Features
           checkout_path || auth_path || '/account'
         end
 
+        # Claim the address's verification email window at most once per
+        # Rodauth instance. A harness that applies this configuration to a
+        # subclass of an already configured Auth class (for example
+        # full_mfa/webauthn_verify_account_recovery_codes_spec.rb) stacks two
+        # send_verify_account_email overrides; without the memo the inner one
+        # claims the same address again, gets false and skips the send.
+        # rubocop:disable Lint/NestedMethodDefinition -- Rodauth's auth_class_eval pattern
+        auth.auth_class_eval do
+          def verification_email_window_claimed?
+            return @verification_email_window_claimed if defined?(@verification_email_window_claimed)
+
+            @verification_email_window_claimed = Onetime::Security::VerificationEmailWindow.claim?(email_to)
+          end
+        end
+        # rubocop:enable Lint/NestedMethodDefinition
+
         # Suppress verification email only for valid invite signups.
         # The invite link proves email ownership, so no extra verification needed.
         #
@@ -68,13 +86,19 @@ module Auth::Config::Features
         # SECURITY: Token must be validated here — checking the raw param alone
         # would let an attacker add invite_token=garbage to suppress the email
         # for any signup, enabling email squatting.
+        #
+        # Every verification email this method sends first claims the
+        # recipient address's window (Onetime::Security::VerificationEmailWindow):
+        # one per address per hour across create-account and both resend
+        # routes. A send inside the window is skipped silently; the caller
+        # answers as it would after a send.
         auth.send_verify_account_email do
           # Use Rodauth's `param` rather than `request.params['invite_token']` so
           # this works under internal_request too (internal_request only populates
           # rodauth.params, not the Rack request body).
           invite_token = Auth::Config::Features::AccountManagement.invite_token_param(param_or_nil('invite_token'))
           if invite_token.empty?
-            super()
+            super() if verification_email_window_claimed?
           else
             invitation   = Onetime::OrganizationMembership.find_by_token(invite_token)
             valid_invite = invitation &&
@@ -105,7 +129,7 @@ module Auth::Config::Features
                 reason: reason,
                 invite_token_prefix: invite_token[0..7].gsub(/[^a-zA-Z0-9\-_]/, '?'),
               )
-              super()
+              super() if verification_email_window_claimed?
             end
           end
         end

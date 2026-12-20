@@ -734,6 +734,9 @@ module Onetime
       #
       def create!(display_name, owner_customer, contact_email = nil, **)
         raise Onetime::Problem, 'Owner required' if owner_customer.nil?
+        if owner_customer.anonymous?
+          raise Onetime::Problem, 'Cannot create an organization owned by an anonymous customer'
+        end
 
         display_name = display_name.to_s.strip
         raise Onetime::Problem, 'Display name required' if display_name.empty?

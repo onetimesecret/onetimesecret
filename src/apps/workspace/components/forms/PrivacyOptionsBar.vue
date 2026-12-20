@@ -13,7 +13,7 @@
    * reading as privacy settings. They stay visible on mobile, outside the
    * sheet.
    */
-  import { computed, ref } from 'vue';
+  import { computed, nextTick, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useMediaQuery } from '@vueuse/core';
   import OIcon from '@/shared/components/icons/OIcon.vue';
@@ -52,6 +52,19 @@
   // Responsive breakpoint detection
   const isMobile = useMediaQuery('(max-width: 639px)');
   const showMobileSheet = ref(false);
+  const mobileTrigger = ref<HTMLButtonElement | null>(null);
+
+  async function restoreMobileTriggerFocus() {
+    // The transition emits before Vue removes the dialog's focus trap.
+    await nextTick();
+    const trigger = mobileTrigger.value;
+    if (showMobileSheet.value || !trigger?.isConnected || trigger.disabled) return;
+
+    const { activeElement, body } = trigger.ownerDocument;
+    if (activeElement && activeElement !== body) return;
+
+    trigger.focus({ preventScroll: true });
+  }
 
   const hasPassphrase = computed(() => !!props.currentPassphrase);
 
@@ -94,6 +107,7 @@
       <!-- Mobile: Summary button that opens bottom sheet -->
       <button
         v-else
+        ref="mobileTrigger"
         type="button"
         :disabled="isSubmitting"
         class="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs
@@ -160,6 +174,7 @@
     :current-ttl="currentTtl"
     :current-passphrase="currentPassphrase"
     :disabled="isSubmitting"
+    @after-leave="restoreMobileTriggerFocus"
     @update:ttl="emit('update:ttl', $event)"
     @update:passphrase="emit('update:passphrase', $event)" />
 </template>

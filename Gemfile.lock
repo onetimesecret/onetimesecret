@@ -97,7 +97,7 @@ GEM
     crack (1.0.1)
       bigdecimal
       rexml
-    crass (1.0.8)
+    crass (1.0.10)
     csv (3.3.6)
     database_cleaner-core (2.0.1)
     database_cleaner-sequel (2.0.2)
@@ -262,10 +262,9 @@ GEM
       snaky_hash (~> 2.0, >= 2.0.9)
       version_gem (~> 1.1, >= 1.1.17)
     observer (0.1.2)
-    oj (3.17.4)
+    oj (3.17.8)
       bigdecimal (>= 3.0)
-      ostruct (>= 0.2)
-    omniauth (2.2.0)
+    omniauth (2.4.3)
       hashie (>= 3.5.2)
       logger
       rack (>= 2.2.8)
@@ -479,8 +478,8 @@ GEM
       fugit (~> 1.1, >= 1.11.1)
     safety_net_attestation (0.5.0)
       jwt (>= 2.0, < 4.0)
-    sanitize (7.0.2)
-      crass (~> 1.0.8)
+    sanitize (7.0.4)
+      crass (~> 1.0.9)
       nokogiri (>= 1.19.7)
     securerandom (0.4.1)
     semantic_logger (4.18.0)
@@ -667,7 +666,7 @@ DEPENDENCIES
   mail
   mailkube (~> 1.4)
   oauth2 (~> 2.1)
-  omniauth (>= 2.2.0, < 3.0)
+  omniauth (>= 2.4.3, < 3.0)
   omniauth-apple (~> 1.4)
   omniauth-entra-id (~> 3.1)
   omniauth-github (~> 2.0)
@@ -719,7 +718,7 @@ DEPENDENCIES
   ruby-lsp (~> 0.26.9)
   ruby-saml (= 1.18.1)
   rufus-scheduler (~> 3.9)
-  sanitize (~> 7.0, >= 7.0.2)
+  sanitize (~> 7.0, >= 7.0.4)
   semantic_logger (~> 4.17)
   sendgrid-ruby
   sentry-ruby

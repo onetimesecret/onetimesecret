@@ -1,11 +1,11 @@
 {
   "web.admin.audit.title": {
-    "text": "Registre d'auditoria",
-    "source_hash": "47751f88"
+    "text": "Registre d'administració",
+    "source_hash": "a7fdb090"
   },
   "web.admin.audit.description": {
-    "text": "Cada acció d'administració que modifica dades, la més recent primer — qui ha fet què a qui, i com ha anat.",
-    "source_hash": "2326a1a0"
+    "text": "Revisa les accions d'administració i els seus resultats.",
+    "source_hash": "79c569b3"
   },
   "web.admin.audit.categories.customer": {
     "text": "Clients",

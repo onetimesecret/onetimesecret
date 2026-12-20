@@ -172,6 +172,7 @@ module Onetime
     feature :safe_dump_fields
     feature :with_custom_domains
     feature :status
+    feature :unverified_expiration
     feature :role_index
     feature :housekeeping
 

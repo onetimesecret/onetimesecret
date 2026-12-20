@@ -360,6 +360,10 @@ module Onetime
               resolving: domain.resolving.to_s == 'true',
               verification_state: domain.verification_state.to_s,
               ready: domain.ready?,
+              # The strategy in effect for this domain (ADR-015) and whether
+              # it is the domain's own; the admin list badges overridden rows.
+              validation_strategy: domain.effective_validation_strategy,
+              validation_strategy_overridden: !domain.validation_strategy_override.nil?,
               created: domain.created,
               updated: domain.updated,
               org_id: domain.org_id,

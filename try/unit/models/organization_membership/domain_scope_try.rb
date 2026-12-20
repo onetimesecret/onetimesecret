@@ -24,8 +24,9 @@ OT.boot! :test
 @domain_b_objid = "cust_domain_#{SecureRandom.hex(8)}"
 
 # Domain-like objects for can_access_domain? which expects domain.objid
-@domain_a = OpenStruct.new(objid: @domain_a_objid)
-@domain_b = OpenStruct.new(objid: @domain_b_objid)
+domain_stub = Struct.new(:objid)
+@domain_a = domain_stub.new(@domain_a_objid)
+@domain_b = domain_stub.new(@domain_b_objid)
 
 
 # =============================================================================

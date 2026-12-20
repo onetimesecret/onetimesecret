@@ -27,6 +27,8 @@
 #   bin/ci fresh-clone              the documented contributor path, from bin/setup to a clean tree (GitLab CI only)
 #   bin/ci bash32-gate              parse the install scripts under bash 3.2
 #   bin/ci devcontainer             build the devcontainer and run its test lane (GitLab CI only)
+#   bin/ci gitlab-release [--tag <tag>] [--dry-run]
+#                                   create the GitLab release of a v* tag from its changelog section
 #
 # See tools/ci/README.md.
 #
@@ -70,6 +72,7 @@ case "$command" in
   fresh-clone) exec "${BASH:-bash}" "${HERE}/fresh-clone.sh" "$@" ;;
   bash32-gate) exec "${BASH:-bash}" "${HERE}/bash32-gate.sh" "$@" ;;
   devcontainer) exec "${BASH:-bash}" "${HERE}/devcontainer.sh" "$@" ;;
+  gitlab-release) exec python3 "${HERE}/gitlab-release.py" "$@" ;;
   -h | --help | help) usage ;;
   "")
     usage >&2

@@ -764,8 +764,8 @@
     "source_hash": "3a5ecca1"
   },
   "web.admin.domains.fields.verified": {
-    "text": "Đã xác minh",
-    "source_hash": "4f783840"
+    "text": "Đã xác minh quyền sở hữu",
+    "source_hash": "7ba47ed1"
   },
   "web.admin.domains.fields.resolving": {
     "text": "Đang phân giải",
@@ -876,12 +876,12 @@
     "source_hash": "66dbebb2"
   },
   "web.admin.domains.override.description": {
-    "text": "Đặt thủ công cờ đã xác minh và đang phân giải cho tên miền này. Hãy thận trọng khi sử dụng.",
-    "source_hash": "bc3eb719"
+    "text": "Đặt thủ công cờ xác minh quyền sở hữu và cờ đang phân giải một cách độc lập. Hãy thận trọng khi sử dụng.",
+    "source_hash": "b34401c8"
   },
   "web.admin.domains.override.verified": {
-    "text": "Đã xác minh",
-    "source_hash": "4f783840"
+    "text": "Đã xác minh quyền sở hữu",
+    "source_hash": "7ba47ed1"
   },
   "web.admin.domains.override.resolving": {
     "text": "Đang phân giải",

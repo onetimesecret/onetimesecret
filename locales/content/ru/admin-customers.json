@@ -4,8 +4,8 @@
     "source_hash": "aabe76f1"
   },
   "web.admin.customers.description": {
-    "text": "Найдите клиента и решите вопросы поддержки.",
-    "source_hash": "00961ea3"
+    "text": "Находите учётные записи клиентов и управляйте доступом.",
+    "source_hash": "8610d198"
   },
   "web.admin.customers.actions.plan.label": {
     "text": "План",
@@ -84,8 +84,8 @@
     "source_hash": "cbfa275b"
   },
   "web.admin.customers.actions.suspend.confirmDescription": {
-    "text": "Блокирует вход для {email} и отзывает его активные сессии. Данные не удаляются — действие обратимо.",
-    "source_hash": "e5d046bc"
+    "text": "Блокирует вход для {email}, отзывает его активные сессии и отзывает доступ OAuth, предоставленный другим приложениям. Данные не удаляются. Возобновление аккаунта восстановит вход, но не этот доступ OAuth: этим приложениям придётся снова запросить согласие.",
+    "source_hash": "a5fe1148"
   },
   "web.admin.customers.actions.suspend.success": {
     "text": "Аккаунт приостановлен.",
@@ -838,5 +838,13 @@
   "web.admin.customers.list.orphanedAccounts.status.unknown": {
     "text": "Неизвестно",
     "source_hash": "b764cdc0"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailed": {
+    "text": "Аккаунт приостановлен. Разрешения OAuth не отозваны.",
+    "source_hash": "79c69421"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
+    "text": "Не удалось отозвать разрешения OAuth, которые этот аккаунт предоставил другим приложениям, поэтому эти приложения всё ещё могут ими пользоваться. Чтобы повторить попытку, выполните {command} в окружении сервера с теми же значениями переменных AUTHENTICATION_MODE и AUTH_DATABASE_URL (например, через docker compose exec app).",
+    "source_hash": "5f87eebb"
   }
 }

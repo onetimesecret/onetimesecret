@@ -777,7 +777,7 @@
   },
   "web.organizations.sso.provider_type": {
     "text": "Τύπος παρόχου",
-    "source_hash": "bdfbb1ec"
+    "source_hash": "8c0f6d3e"
   },
   "web.organizations.sso.provider_type_description": {
     "text": "Επιλέξτε τον πάροχο ταυτότητας του οργανισμού σας",
@@ -832,8 +832,8 @@
     "source_hash": "4d03ba8a"
   },
   "web.organizations.sso.issuer_hint": {
-    "text": "Το URL ανακάλυψης OIDC για τον πάροχο ταυτότητάς σας",
-    "source_hash": "6102d81b"
+    "text": "Το URL εκδότη (issuer) του παρόχου ταυτότητάς σας, για παράδειγμα https://idp.example.com. Μην εισαγάγετε το URL του εγγράφου ανακάλυψης: το /.well-known/openid-configuration προστίθεται αυτόματα στον εκδότη.",
+    "source_hash": "af0ba289"
   },
   "web.organizations.sso.issuer_placeholder": {
     "text": "π.χ. https://login.example.com",
@@ -856,8 +856,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Μόνο οι χρήστες με διευθύνσεις email από αυτούς τους τομείς μπορούν να συνδεθούν. Αφήστε το κενό για να επιτρέψετε όλους τους τομείς.",
-    "source_hash": "1775e874"
+    "text": "Μόνο οι χρήστες με διευθύνσεις email από αυτούς τους τομείς μπορούν να συνδεθούν. Αφήστε το κενό για να επιτρέψετε οποιονδήποτε τομέα. Νέοι λογαριασμοί δημιουργούνται μόνο για διευθύνσεις σε τομείς που ο οργανισμός σας έχει αποδείξει ότι του ανήκουν.",
+    "source_hash": "fcf7c6d9"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "π.χ. acme.com",
@@ -901,11 +901,11 @@
   },
   "web.organizations.sso.delete_config": {
     "text": "Διαγραφή διαμόρφωσης",
-    "source_hash": "9ac1ac7b"
+    "source_hash": "a9a30c7f"
   },
   "web.organizations.sso.delete_confirm": {
-    "text": "Είστε βέβαιοι; Αυτό θα απενεργοποιήσει το SSO για τον οργανισμό σας.",
-    "source_hash": "5b3f5b9d"
+    "text": "Είστε βέβαιοι; Αυτό αφαιρεί τη διαμόρφωση SSO για αυτόν τον τομέα.",
+    "source_hash": "ab6e2dcf"
   },
   "web.organizations.sso.load_error": {
     "text": "Αποτυχία φόρτωσης της διαμόρφωσης SSO",
@@ -932,24 +932,28 @@
     "source_hash": "4a960fe4"
   },
   "web.organizations.sso.test_connection": {
-    "text": "Δοκιμή σύνδεσης",
-    "source_hash": "c02977b0"
+    "text": "Έλεγχος ρυθμίσεων παρόχου (προαιρετικό)",
+    "source_hash": "447b1969"
   },
   "web.organizations.sso.test_connection_hint": {
-    "text": "Επαληθεύστε ότι ο πάροχος ταυτότητας είναι προσβάσιμος (δεν επικυρώνει τα διαπιστευτήρια)",
-    "source_hash": "22a23b68"
+    "text": "Χρησιμοποιεί τις τιμές που υπάρχουν αυτή τη στιγμή στη φόρμα για να επαληθεύσει την ανακάλυψη του παρόχου. Δεν αποθηκεύει αλλαγές, δεν ελέγχει το Client Secret και δεν συνδέει κάποιον χρήστη.",
+    "source_hash": "1a6f8c9a"
   },
   "web.organizations.sso.test_button": {
-    "text": "Δοκιμή σύνδεσης",
-    "source_hash": "c02977b0"
+    "text": "Έλεγχος ρυθμίσεων παρόχου",
+    "source_hash": "f4474adf"
   },
   "web.organizations.sso.testing": {
-    "text": "Δοκιμή...",
-    "source_hash": "6c02a284"
+    "text": "Έλεγχος...",
+    "source_hash": "2e5f79bb"
   },
   "web.organizations.sso.test_error": {
-    "text": "Αποτυχία δοκιμής σύνδεσης",
-    "source_hash": "c1d1f310"
+    "text": "Δεν ήταν δυνατός ο έλεγχος των ρυθμίσεων παρόχου",
+    "source_hash": "3d7a4ea6"
+  },
+  "web.organizations.sso.provider_check_next": {
+    "text": "Δεν πρόκειται για δοκιμή σύνδεσης χρήστη. Στη συνέχεια, επιλέξτε «{action}» για να ελέγξετε την αποθηκευμένη διαμόρφωση.",
+    "source_hash": "e1c02467"
   },
   "web.organizations.sso.auth_endpoint": {
     "text": "Τελικό σημείο εξουσιοδότησης",
@@ -1032,8 +1036,8 @@
     "source_hash": "62fb14c2"
   },
   "web.organizations.audit.capped_notice": {
-    "text": "Μόνο τα {max} πιο πρόσφατα συμβάντα διατηρούνται· η παλαιότερη δραστηριότητα έχει περικοπεί.",
-    "source_hash": "da7901e2"
+    "text": "Διατηρούνται μόνο τα {max} πιο πρόσφατα συμβάντα μελών και τα {guest_max} πιο πρόσφατα συμβάντα επισκεπτών· η παλαιότερη δραστηριότητα έχει περικοπεί.",
+    "source_hash": "43ecaff8"
   },
   "web.organizations.audit.collection_paused_notice": {
     "text": "Η συλλογή συμβάντων έχει παύσει· η νέα δραστηριότητα μυστικών δεν καταγράφεται.",
@@ -1276,8 +1280,8 @@
     "source_hash": "ccaf6ca7"
   },
   "web.organizations.sso.test_connection_hint_saml": {
-    "text": "Ελέγχει τοπικά το URL SSO, το Entity ID και το πιστοποιητικό — δεν γίνεται επικοινωνία με τον πάροχο ταυτότητας",
-    "source_hash": "1dad3945"
+    "text": "Ελέγχει τοπικά το URL, το Entity ID και το πιστοποιητικό παραπάνω. Δεν επικοινωνεί με τον πάροχο ταυτότητας και δεν ολοκληρώνει σύνδεση.",
+    "source_hash": "9d2e8cb0"
   },
   "web.organizations.sso.configured_issuer": {
     "text": "Διαμορφωμένος εκδότης",
@@ -1316,12 +1320,12 @@
     "source_hash": "5c68357a"
   },
   "web.organizations.sso.diagnostics_hint": {
-    "text": "Ελέγχει ό,τι είναι αποθηκευμένο για αυτόν τον τομέα — για το Microsoft Entra ID, συμπεριλαμβανομένου του αποθηκευμένου Client Secret — και αναφέρει κάθε επίπεδο ξεχωριστά. Δεν δοκιμάζει μια πλήρη σύνδεση.",
-    "source_hash": "42505faa"
+    "text": "Επαληθεύει τις αποθηκευμένες ρυθμίσεις και την ανακάλυψη του παρόχου. Έλεγχος του Client Secret δεν είναι διαθέσιμος για γενικό OIDC. Δεν ολοκληρώνει σύνδεση χρήστη.",
+    "source_hash": "e7a4283d"
   },
   "web.organizations.sso.last_sign_in_none": {
-    "text": "Δεν έχει καταγραφεί ακόμη σύνδεση μέσω αυτού του τομέα.",
-    "source_hash": "7f9d0f23"
+    "text": "Δεν έχει καταγραφεί ακόμη σύνδεση SSO μέσω αυτού του τομέα.",
+    "source_hash": "cbf2fd10"
   },
   "web.organizations.sso.last_sign_in_succeeded": {
     "text": "Η τελευταία σύνδεση μέσω αυτού του τομέα ολοκληρώθηκε στις {when}.",
@@ -1354,6 +1358,18 @@
   "web.organizations.sso.diagnostics_button": {
     "text": "Έλεγχος αποθηκευμένης διαμόρφωσης",
     "source_hash": "5c68357a"
+  },
+  "web.organizations.sso.diagnostics_save_and_check": {
+    "text": "Αποθήκευση και έλεγχος",
+    "source_hash": "0a9315c0"
+  },
+  "web.organizations.sso.diagnostics_check_and_activate": {
+    "text": "Έλεγχος και ενεργοποίηση",
+    "source_hash": "96ce6e12"
+  },
+  "web.organizations.sso.diagnostics_activation_hint": {
+    "text": "Αν ο έλεγχος είναι επιτυχής, το SSO ενεργοποιείται. Αν αποτύχει ή δεν ολοκληρωθεί, το SSO παραμένει απενεργοποιημένο.",
+    "source_hash": "533dc500"
   },
   "web.organizations.sso.diagnostics_running": {
     "text": "Έλεγχος...",

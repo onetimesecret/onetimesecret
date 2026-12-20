@@ -116,10 +116,13 @@ module HostProxyMatrix
       headers: { 'Host' => 'localhost:3000' }, proto: nil,
       rack_host: 'localhost', detected: nil, display: '{canonical}', strategy: :invalid,
       origin: 'http://{canonical}:3000', tenant_host: nil, webauthn_host: nil },
+    # ADR-054: site.host is a configured host, matched by name, so the
+    # Host header that names it classifies :canonical although DetectHost
+    # rejects the IP literal.
     { id: 'H08', case: 'the IP-literal site.host itself',
       headers: { 'Host' => SITE_HOST }, proto: nil,
-      rack_host: '127.0.0.1', detected: nil, display: '{canonical}', strategy: :invalid,
-      origin: 'http://{canonical}:3000', tenant_host: nil, webauthn_host: nil },
+      rack_host: '127.0.0.1', detected: nil, display: '127.0.0.1', strategy: :canonical,
+      origin: 'http://127.0.0.1:3000', tenant_host: nil, webauthn_host: '127.0.0.1' },
     { id: 'H09', case: 'a host that is not a valid hostname',
       headers: { 'Host' => 'bad_host.tenant-example.com' },
       rack_host: 'bad_host.tenant-example.com', detected: nil, display: '{canonical}', strategy: :invalid,
@@ -146,7 +149,9 @@ module HostProxyMatrix
       rewritten: { rack_host: '{canonical}', rack_base_url: CANONICAL_ORIGIN } },
     # No hostname survives anywhere: rack_host and webauthn_host are both
     # nil, so the WebAuthn rp_id fallback has nothing to return. DetectHost
-    # accepted no host, so there is nothing to rewrite to.
+    # accepted no host, so there is nothing to rewrite to. The configured-host
+    # fallback (ADR-054) reads no doubled Host, so this stays :invalid
+    # although H08 is :canonical.
     { id: 'D04', case: 'doubled IP-literal site.host',
       headers: { 'Host' => "#{SITE_HOST}, #{SITE_HOST}" }, proto: nil,
       rack_host: nil,

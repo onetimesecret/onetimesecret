@@ -224,7 +224,8 @@ assert_eq "the selector runs auth on every event but a pull request" yes \
 assert_eq "the selector reads the ci:auth label" yes "$(in_file "$SELECTOR" 'index("ci:auth")')"
 
 protects "each auth suite uses the auth-suites rule set, through one template"
-assert_eq "the template's rules are that set and nothing else" "!reference [.rules, auth-suites]" \
+assert_eq "the template's rules are full-suite, then that set" "!reference [.rules, full-suite]
+!reference [.rules, auth-suites]" \
   "$(job_list .auth-suite 2 rules)"
 for job in e2e-full-auth e2e-tenant-connect; do
   assert_eq "${job} extends the template" ".auth-suite" "$(job_value "$job" 2 extends)"
@@ -255,7 +256,8 @@ assert_eq "rules.yml visual-regression, as written" "\
     - if: '\$CI_PIPELINE_SOURCE == \"merge_request_event\"'
       changes: !reference [.changes, visual]
     - if: '\$CI_PIPELINE_SOURCE =~ /^(web|api)\$/'" "$(rule_set visual-regression)"
-assert_eq "the visual job's rules are that set and nothing else" "!reference [.rules, visual-regression]" \
+assert_eq "the visual job's rules are full-suite, then that set" "!reference [.rules, full-suite]
+!reference [.rules, visual-regression]" \
   "$(job_list visual 2 rules)"
 
 # ── The frontend build ───────────────────────────────────────────────────
@@ -381,10 +383,12 @@ protects "every job states its stage, runner, timeout, needs and rules, itself o
 assert_contains ".gitlab-ci.yml has the e2e stage" "  - e2e" "$(cat "$ROOT_CONFIG")"
 assert_contains ".gitlab-ci.yml includes e2e.yml" "  - local: .gitlab/ci/e2e.yml" "$(cat "$ROOT_CONFIG")"
 assert_eq "the shared template is in the e2e stage" "e2e" "$(job_value .browser-suite 2 stage)"
-assert_eq "the shared template takes the image, the runner and the cache of the lane jobs" ".ruby-job" \
+assert_eq "the shared template takes the image and the cache of the lane jobs" ".ruby-job" \
   "$(job_value .browser-suite 2 extends)"
-assert_matches "that template names a runner class" '^  tags: \[\$RUNNER_HEAVY\]$' \
+assert_matches "the lane template names a runner class" '^  tags: \[\$RUNNER_HEAVY\]$' \
   "$(gitlab_job "$RUBY_JOBS" .ruby-job | grep '^  tags:')"
+assert_matches "the shared template names the medium runner class" '^  tags: \[\$RUNNER_MEDIUM\]$' \
+  "$(gitlab_job "$E2E_JOBS" .browser-suite | grep '^  tags:')"
 assert_matches "and an image by digest" '^  image: [a-z0-9./-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$' \
   "$(gitlab_job "$RUBY_JOBS" .ruby-job | grep '^  image:')"
 assert_not_contains "no job in e2e.yml names another image" "image:" "$jobs_text"
