@@ -7,10 +7,10 @@
   import LanguageToggle from '@/shared/components/ui/LanguageToggle.vue';
   import FooterLinks from '@/shared/components/layout/FooterLinks.vue';
   import ThemeToggle from '@/shared/components/ui/ThemeToggle.vue';
-  import { NEUTRAL_BRAND_DEFAULTS } from '@/shared/constants/brand';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { useProductIdentity } from '@/shared/stores/identityStore';
   import { useFooterAnchor } from '@/shared/composables/useFooterConfig';
+  import { useFooterLabels } from '@/shared/composables/useFooterLabels';
   import type { LayoutProps } from '@/types/ui/layouts';
   import { storeToRefs } from 'pinia';
   import { computed } from 'vue';
@@ -31,8 +31,8 @@
     ot_version,
     ot_version_long,
     ui,
-    brand_product_name,
   } = storeToRefs(bootstrapStore);
+  const { attributionText, attributionTitle, versionTitle } = useFooterLabels();
 
   const { isCustom } = storeToRefs(useProductIdentity());
   // Keeps the bottom bar's left cell occupied — see useFooterAnchor.
@@ -85,7 +85,7 @@
           text-xs text-gray-600 dark:text-gray-400 md:w-auto md:justify-start md:text-left">
           <span
             v-if="showVersion"
-            :title="`${t('web.homepage.onetime_secret_literal')} ${t('web.COMMON.version')}`">
+            :title="versionTitle">
             <a
               :href="`https://github.com/onetimesecret/onetimesecret/releases/tag/v${ot_version}`"
               :aria-label="t('web.layout.release_notes')">
@@ -99,12 +99,12 @@
           </span>
           <span
             v-if="showPoweredBy"
-            :title="`${t('web.homepage.onetime_secret_literal', { product_name: brand_product_name ?? NEUTRAL_BRAND_DEFAULTS.product_name })} ${t('web.COMMON.version')}`">
+            :title="attributionTitle">
             <a
               :href="t('web.COMMON.website_url')"
               target="_blank"
               rel="noopener noreferrer">
-              {{ t('web.branding.powered_by_onetime_secret', { product_name: brand_product_name ?? NEUTRAL_BRAND_DEFAULTS.product_name }) }}
+              {{ attributionText }}
             </a>
           </span>
         </div>
