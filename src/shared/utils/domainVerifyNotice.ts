@@ -1,6 +1,8 @@
 // src/shared/utils/domainVerifyNotice.ts
 
 import type { CustomDomainDetails } from '@/schemas/api/v3/responses/domains';
+import type { CustomDomain } from '@/schemas/shapes/v3/custom-domain';
+import { ACTIVE_BLOB_STATUSES, isStatusStale } from '@/shared/utils/domainStatusSignals';
 
 /**
  * The customer-facing message for a domain verify, chosen once here for the
@@ -18,8 +20,14 @@ import type { CustomDomainDetails } from '@/schemas/api/v3/responses/domains';
  *                             domain verified
  *
  * "Could not tell" asks the customer to try again, not to change DNS that may
- * be correct. An absent or unrecognised outcome (an older server) keeps the
- * neutral text the verify action has always shown.
+ * be correct. A response without a recognised outcome can only confirm that
+ * the check completed.
+ *
+ * A matching TXT record proves ownership only. What else the notice says comes
+ * from the same signals as the status badge (useDomainStatus), so the two
+ * never disagree: the status blob (`vhost.status`) for routing and the
+ * certificate, and a recent failed status fetch for "could not tell". Green is
+ * kept for a domain that is live; every step before that is `info`.
  *
  * The Colonel counterpart is `@/apps/admin/utils/verifyOutcomeNotice`.
  */
@@ -28,10 +36,47 @@ export type DomainVerifyNoticeSeverity = 'success' | 'info' | 'warning';
 export interface DomainVerifyNotice {
   messageKey: string;
   severity: DomainVerifyNoticeSeverity;
+  /** A shorter text for the toast, where the inline alert gives the details. */
+  toastKey?: string;
 }
 
+/** The fields of the stored domain the notice reads. */
+export type DomainVerifyState = Pick<
+  CustomDomain,
+  'verified' | 'vhost' | 'vhost_fetch_failed_at' | 'certificate_issuance_failure'
+>;
+
 const COMPLETED: DomainVerifyNotice = {
-  messageKey: 'web.domains.domain_verification_initiated_successfully',
+  messageKey: 'web.domains.verify_outcome.check_complete',
+  severity: 'success',
+};
+
+// Ownership confirmed; nothing current is known about routing or the
+// certificate (no status yet, the last status fetch failed, or the probe could
+// not confirm TLS).
+const OWNERSHIP_VERIFIED: DomainVerifyNotice = {
+  messageKey: 'web.domains.verify_outcome.ownership_verified',
+  severity: 'info',
+};
+
+// Ownership confirmed; the status probe saw that the domain does not point at
+// us (the "DNS incorrect" badge).
+const ROUTING_PENDING: DomainVerifyNotice = {
+  messageKey: 'web.domains.verify_outcome.routing_pending',
+  toastKey: 'web.domains.verify_outcome.routing_pending_short',
+  severity: 'info',
+};
+
+// Ownership confirmed and the domain points at us; the first certificate has
+// not been issued yet (the "certificate pending" badge). Nothing to do.
+const CERTIFICATE_PENDING: DomainVerifyNotice = {
+  messageKey: 'web.domains.verify_outcome.certificate_pending',
+  toastKey: 'web.domains.verify_outcome.certificate_pending_short',
+  severity: 'info',
+};
+
+const ACTIVE: DomainVerifyNotice = {
+  messageKey: 'web.domains.verify_outcome.active',
   severity: 'success',
 };
 
@@ -46,19 +91,86 @@ const RECORD_NOT_FOUND: DomainVerifyNotice = {
 };
 
 const OUTCOME_NOTICES: Record<string, DomainVerifyNotice> = {
-  validated: COMPLETED,
   indeterminate: INCOMPLETE,
   confirmation_expired: INCOMPLETE,
   failed: RECORD_NOT_FOUND,
   override_held: RECORD_NOT_FOUND,
 };
 
+// The notices for "ownership verified, not live yet", and the live one they
+// lead to. Each says where a verified domain stands, read from the badge's
+// signals.
+const PROGRESS_NOTICE_KEYS: ReadonlySet<string> = new Set([
+  OWNERSHIP_VERIFIED.messageKey,
+  ROUTING_PENDING.messageKey,
+  CERTIFICATE_PENDING.messageKey,
+]);
+
+// Serving TLS per the current probe. has_ssl can be carried from an earlier
+// probe while this one could not confirm TLS (ssl_inconclusive); that reads as
+// ownership verified, not active.
+function sslConfirmed(vhost: DomainVerifyState['vhost']): boolean {
+  return vhost?.has_ssl === true && vhost.ssl_inconclusive !== true;
+}
+
+// Resolving, first certificate not issued yet. A failed issuance has its own
+// badge and needs someone to act, so it does not get "nothing to do".
+function awaitingCertificate(domain: DomainVerifyState): boolean {
+  return domain.vhost?.status === 'PENDING_SSL' && !domain.certificate_issuance_failure;
+}
+
+function progressNotice(domain: DomainVerifyState | null | undefined): DomainVerifyNotice {
+  // Without a record, or while the last status fetch failed, there is nothing
+  // current to say about routing.
+  if (!domain || isStatusStale(domain)) return OWNERSHIP_VERIFIED;
+
+  const status = domain.vhost?.status ?? '';
+  const verified = domain.verified === true;
+
+  // Live per the badge (ACTIVE_SSL_PROXIED included: a host behind another
+  // proxy does not resolve to us directly), and serving TLS.
+  if (verified && ACTIVE_BLOB_STATUSES.includes(status)) {
+    return sslConfirmed(domain.vhost) ? ACTIVE : OWNERSHIP_VERIFIED;
+  }
+  if (status === 'DNS_INCORRECT') return ROUTING_PENDING;
+  if (verified && awaitingCertificate(domain)) return CERTIFICATE_PENDING;
+  return OWNERSHIP_VERIFIED;
+}
+
 export function domainVerifyNotice(
-  details: Pick<CustomDomainDetails, 'dns_outcome' | 'dns_indeterminate'> | null | undefined
+  details: Pick<CustomDomainDetails, 'dns_outcome' | 'dns_indeterminate'> | null | undefined,
+  domain?: DomainVerifyState | null
 ): DomainVerifyNotice {
+  if (details?.dns_outcome === 'validated') return progressNotice(domain);
+
   const notice = OUTCOME_NOTICES[details?.dns_outcome ?? ''];
   if (notice) return notice;
 
   // An outcome this client does not know, flagged as "could not tell".
   return details?.dns_indeterminate === true ? INCOMPLETE : COMPLETED;
+}
+
+/**
+ * Whether the notice is a "verified, not live yet" one. Only newer status
+ * signals (see `noticeOutdatedBy`) can retire it; a later TXT confirmation says
+ * nothing about routing or the certificate.
+ */
+export function isProgressNotice(notice: DomainVerifyNotice | null | undefined): boolean {
+  return notice != null && PROGRESS_NOTICE_KEYS.has(notice.messageKey);
+}
+
+/**
+ * Whether a newer read of the domain has moved past what a "verified, not
+ * live yet" notice says. The background monitor keeps checking routing and
+ * TLS after a manual check, so such a notice is out of date once the same
+ * signals would pick another one (the domain now resolves, or is live), or
+ * once the domain is no longer verified. Other notices are not judged here.
+ */
+export function noticeOutdatedBy(
+  notice: DomainVerifyNotice | null | undefined,
+  domain: DomainVerifyState | null | undefined
+): boolean {
+  if (!notice || !domain || !isProgressNotice(notice)) return false;
+  if (domain.verified !== true) return true;
+  return progressNotice(domain).messageKey !== notice.messageKey;
 }

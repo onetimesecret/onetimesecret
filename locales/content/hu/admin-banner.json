@@ -4,8 +4,8 @@
     "source_hash": "0bc449a3"
   },
   "web.admin.banner.description": {
-    "text": "Tegyen közzé egy webhelyszintű közleményt, amely minden látogató számára megjelenik, vagy törölje a jelenlegit.",
-    "source_hash": "a0f720d7"
+    "text": "Tegyen közzé és kezeljen webhelyszintű közleményeket.",
+    "source_hash": "2d7ecd0d"
   },
   "web.admin.banner.loadError": {
     "text": "Nem sikerült betölteni a jelenlegi szalagcímet.",

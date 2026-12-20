@@ -9,7 +9,9 @@
 # WHAT THIS PROTECTS
 #
 # The `ruby` and `typescript` lists in rules.yml are copies of the filters of
-# the same names in ci.yml's `changes` job, and `auth` is a copy of
+# the same names in ci.yml's `changes` job (`ruby` split in two: its Node
+# entries are the `ruby-node` list, which only the simple lane and the
+# frontend build add), and `auth` is a copy of
 # .github/auth-paths.yml, all rewritten for GitLab: a pattern that ends in
 # `/**` ends in `/**/*`, because GitLab's File.fnmatch matches a trailing
 # `/**` one directory level deep (migration plan §7, S3 results). A path
@@ -251,9 +253,24 @@ for name in ruby typescript; do
   gitlab="$(gitlab_list "$name")"
   assert_at_least "ci.yml ${name} filter extracted" 10 "$(count "$github")" "patterns"
   assert_at_least "rules.yml ${name} list extracted" 10 "$(count "$gitlab")" "patterns"
-  assert_eq "rules.yml ${name} is ci.yml's filter with /** rewritten to /**/*" \
-    "$(printf '%s\n' "$github" | for_gitlab)" "$gitlab"
+  if [ "$name" = ruby ]; then
+    # GitHub's ruby filter is rules.yml's ruby and ruby-node together.
+    assert_eq "rules.yml ruby and ruby-node are ci.yml's ruby filter with /** rewritten to /**/*" \
+      "$(printf '%s\n' "$github" | for_gitlab | LC_ALL=C sort)" \
+      "$(printf '%s\n%s\n' "$gitlab" "$(gitlab_list ruby-node)" | LC_ALL=C sort)"
+  else
+    assert_eq "rules.yml ${name} is ci.yml's filter with /** rewritten to /**/*" \
+      "$(printf '%s\n' "$github" | for_gitlab)" "$gitlab"
+  fi
 done
+
+protects "a JavaScript dependency bump runs the simple lane and the frontend build, and no other Ruby job"
+assert_eq "rules.yml ruby-node is the two Node package files" "package.json
+pnpm-lock.yaml" "$(gitlab_list ruby-node)"
+assert_not_contains "rules.yml ruby has no Node package file" "package.json" "$(gitlab_list ruby)"
+assert_eq "ruby-simple is ruby-lanes plus the ruby-node list" \
+  "$(printf '%s\n%s\n' "$(gitlab_block .rules ruby-lanes)" 'changes: !reference [.changes, ruby-node]')" \
+  "$(gitlab_block .rules ruby-simple)"
 
 protects "rules.yml auth selects what .github/auth-paths.yml selects"
 # The .github/ entries of auth-paths.yml select GitHub's own selection
@@ -333,7 +350,7 @@ assert_contains "jobs read the input through PIPELINE_SCHEDULE" \
 
 protects "the weekly pipeline runs the weekly set and nothing else"
 sets="$(rule_set_names)"
-for name in not-weekly not-nightly unscheduled ruby-lanes auth-lanes nightly-lanes nightly-only weekly; do
+for name in not-weekly not-nightly not-draft full-suite unscheduled ruby-lanes auth-lanes nightly-lanes nightly-only weekly container-e2e-checks; do
   assert_contains "rules.yml has the rule set ${name}" "$name" "$sets"
 done
 # shellcheck disable=SC2016 # GitLab CI variables, matched as rules.yml writes them
@@ -342,13 +359,17 @@ done
     '$PIPELINE_SCHEDULE == "weekly"' "$(gitlab_block .rules not-weekly)"
   assert_eq "not-weekly keeps the job out of it" "      when: never" \
     "$(awk '$0 == "  not-weekly:" { on = 1; next } on && /^      / { print; exit }' "$RULES")"
-  assert_contains "weekly matches the weekly pipeline" \
-    '$PIPELINE_SCHEDULE == "weekly"' "$(gitlab_block .rules weekly)"
+  # The nightly pipeline runs the weekly set too (Dec 15 2026): the install
+  # and boot lanes and the register scan are environment checks, which no
+  # merge request runs by itself any more.
+  assert_eq "weekly matches the nightly and the weekly pipeline" \
+    "    - if: '\$PIPELINE_SCHEDULE =~ /^(nightly|weekly)\$/'" \
+    "$(grep -A1 '^  weekly:$' "$RULES" | tail -n 1)"
   assert_contains "nightly-only matches the nightly pipeline" \
     '$PIPELINE_SCHEDULE == "nightly"' "$(gitlab_block .rules nightly-only)"
 }
 while read -r name; do
-  case "$name" in not-weekly | not-nightly | nightly-only | weekly) continue ;; esac
+  case "$name" in not-weekly | not-nightly | not-draft | full-suite | nightly-only | weekly) continue ;; esac
   assert_eq "rule set ${name} starts with not-weekly" \
     "!reference [.rules, not-weekly]" "$(gitlab_block .rules "$name" | head -n 1)"
 done <<< "$sets"
@@ -403,18 +424,35 @@ done <<< "$(printf '%s\n' "$entries" | awk -F'\t' -v ref="$always_ref" '$2 == re
 
 protects "the jobs with no selection of their own run in every pipeline but the two scheduled ones, and the path-selected ones are kept out of the weekly one"
 first_entry_of() { printf '%s\n' "$first_entries" | awk -F'\t' -v job="$1" '$1 == job { print $2 }'; }
-for job in .lint-python bundler-audit; do
-  assert_eq "${job} uses unscheduled" '!reference [.rules, unscheduled]' "$(first_entry_of "$job")"
+assert_eq ".lint-python uses unscheduled" '!reference [.rules, unscheduled]' "$(first_entry_of .lint-python)"
+# Three static-analysis jobs read one part of the tree. In a merge request
+# they run on their own list or the ci list; in every other unscheduled
+# pipeline they run whatever changed.
+for pair in shell-lint:lint-shell:shell-lint logship:lint-logship:logship bundler-audit:lint-gems:gems; do
+  IFS=: read -r job set list <<< "$pair"
+  assert_eq "${job} uses ${set} and nothing else" "!reference [.rules, ${set}]" \
+    "$(printf '%s\n' "$entries" | awk -F'\t' -v job="$job" '$1 == job { print $2 }')"
+  # gitlab_block strips one quote at each end of an entry, hence the if: line.
+  assert_eq "rule set ${set}: outside merge requests always, in one on its paths" "\
+!reference [.rules, not-weekly]
+!reference [.rules, not-nightly]
+if: '\$CI_PIPELINE_SOURCE != \"merge_request_event\"
+changes: !reference [.changes, ci]
+changes: !reference [.changes, ${list}]" "$(gitlab_block .rules "$set")"
 done
-for job in compose-quick-start smoke-lane; do
-  assert_eq "${job} starts with not-weekly" '!reference [.rules, not-weekly]' "$(first_entry_of "$job")"
-done
+assert_eq "compose-quick-start starts with not-weekly" '!reference [.rules, not-weekly]' "$(first_entry_of compose-quick-start)"
+# smoke-lane is in the test stage, so not-draft comes first (see below).
+assert_eq "smoke-lane starts with not-draft, then not-weekly" "\
+!reference [.rules, not-draft]
+!reference [.rules, not-weekly]" "$(printf '%s\n' "$entries" | awk -F'\t' '$1 == "smoke-lane" { print $2 }' | head -n 2)"
 
-protects "the nightly pipeline runs what GitHub's scheduled workflows run, and no job from a workflow that has no schedule"
+protects "the nightly pipeline runs what GitHub's scheduled workflows run and the environment checks, and no other job from a workflow that has no schedule"
 # rules:changes is true in a scheduled pipeline, so without this entry the
-# nightly ran twelve jobs that no GitHub schedule runs: the static-analysis
-# jobs, the quick-start check, the config and register gates and the three
-# container e2e suites.
+# nightly ran jobs that no GitHub schedule runs: the static-analysis jobs,
+# the quick-start check and the config and derive gates. The environment
+# checks run there on purpose since Dec 15 2026: container e2e (its own
+# set, in images.yml), the install and boot lanes and the register scan (the
+# weekly set).
 # shellcheck disable=SC2016 # GitLab CI variables, matched as rules.yml writes them
 assert_contains "not-nightly matches the nightly pipeline" \
   '$PIPELINE_SCHEDULE == "nightly"' "$(gitlab_block .rules not-nightly)"
@@ -426,7 +464,9 @@ not_nightly_sets="$(while read -r name; do
 done <<< "$sets")"
 assert_eq "the rule sets kept out of the nightly" "\
 config-validate
-container-playwright
+lint-gems
+lint-logship
+lint-shell
 resolved-derive-gate
 unscheduled
 validate-register" "$(printf '%s\n' "$not_nightly_sets" | sort)"
@@ -437,8 +477,9 @@ done <<< "$not_nightly_sets"
 assert_eq "compose-quick-start: not-nightly follows not-weekly" "$not_nightly_ref" \
   "$(printf '%s\n' "$entries" | awk -F'\t' '$1 == "compose-quick-start" { print $2 }' | sed -n 2p)"
 # The workflows those sets come from. validate-register.yml has a schedule:
-# the weekly register scan, which is the weekly pipeline's job here.
-for workflow in static-analysis.yml e2e.yml validate-config.yml resolved-derive-gate.yml compose-smoke.yml; do
+# the weekly register scan, which the weekly set runs here, in the nightly
+# and the weekly pipeline.
+for workflow in static-analysis.yml validate-config.yml resolved-derive-gate.yml compose-smoke.yml; do
   assert_eq "${workflow} has no nightly schedule" "" \
     "$(grep -E "^ *- cron: '[0-9]+ [0-9]+ \* \* \*'" "${REPO_ROOT}/.github/workflows/${workflow}" || true)"
 done
@@ -457,7 +498,8 @@ protects "the Vitest job is selected as GitHub's typescript-unit job is, and by 
 # on a medium runner. The runner under ci/typescript-pilot/ is in neither the
 # typescript list nor the ci list: without an entry of its own, a change to
 # run.py or to its tests would merge without the job that runs them.
-assert_eq "typescript-pilot's rules are the typescript-checks set, then one path list" "\
+assert_eq "typescript-pilot's rules are full-suite, the typescript-checks set, then one path list" "\
+!reference [.rules, full-suite]
 !reference [.rules, typescript-checks]
 changes:" "$(printf '%s\n' "$entries" | awk -F'\t' '$1 == "typescript-pilot" { print $2 }')"
 assert_eq "that list is the job's own runner directory" "        - ci/typescript-pilot/**/*" \
@@ -481,16 +523,32 @@ pilot="$(gitlab_job "$ROOT_CONFIG" typescript-pilot)"
 assert_contains "typescript-pilot selects amd64 in the medium class" "  tags: !reference [.amd64, medium]" "$pilot"
 assert_contains "the pilot reports the medium class override" "    PILOT_RESOURCE_CLASS: \$RUNNER_MEDIUM" "$pilot"
 
+protects "the long auth lanes are heavy jobs unless RUNNER_HEAVY_LONG names other runners"
+assert_contains "by default the long class is the heavy class" "  long: [\$RUNNER_HEAVY]" "$(gitlab_job "$RULES" .heavy)"
+assert_contains "the override names RUNNER_HEAVY_LONG" "  long: [\$RUNNER_HEAVY_LONG]" \
+  "$(gitlab_job "${REPO_ROOT}/.gitlab/ci/heavy-long.yml" .heavy)"
+assert_contains "the override is read only when RUNNER_HEAVY_LONG is set" "\
+  - local: .gitlab/ci/heavy-long.yml
+    rules:
+      - if: '\$RUNNER_HEAVY_LONG'" "$overrides"
+assert_contains "ruby-auth-lanes takes the long class" "  tags: !reference [.heavy, long]" \
+  "$(gitlab_job "${REPO_ROOT}/.gitlab/ci/ruby.yml" ruby-auth-lanes)"
+
 protects "which pipelines exist, and that a later push cancels neither a release tag's pipeline nor a scheduled one"
 # The nightly is the only run of the billing configurations on a branch, and
 # GitHub's image publish waits for a tag's pipeline: neither may be cancelled
 # by the next merge.
 assert_eq "workflow rules" "\
   rules:
+    - if: '\$CI_PIPELINE_SOURCE == \"merge_request_event\" && \$CI_MERGE_REQUEST_EVENT_TYPE == \"merge_train\"'
+      auto_cancel:
+        on_new_commit: none
     - if: '\$CI_PIPELINE_SOURCE == \"merge_request_event\"'
     - if: '\$CI_PIPELINE_SOURCE == \"push\" && \$CI_COMMIT_BRANCH == \"develop\" && \$CI_OPEN_MERGE_REQUESTS'
       when: never
     - if: '\$CI_PIPELINE_SOURCE == \"push\" && (\$CI_COMMIT_BRANCH == \"main\" || \$CI_COMMIT_BRANCH == \"develop\")'
+      auto_cancel:
+        on_new_commit: none
     - if: '\$CI_PIPELINE_SOURCE == \"push\" && \$CI_COMMIT_TAG =~ /^v/'
       auto_cancel:
         on_new_commit: none
@@ -502,8 +560,74 @@ assert_eq "workflow rules" "\
   auto_cancel:
     on_new_commit: interruptible" "$(workflow_block)"
 
+protects "a draft runs the lint and build stages, a ready merge request adds the smoke lane, and the rest of the test and e2e stages run in the merge train"
+# The test, e2e and smoke jobs that a merge request pipeline can select list
+# not-draft or full-suite first; no lint or build job lists either. A job
+# added to those stages without one would run in every merge request's
+# pipeline and queue on the runners.
+# shellcheck disable=SC2016 # GitLab CI variables, matched as rules.yml writes them
+{
+  assert_contains "not-draft matches a draft merge request outside a merge train" \
+    '$CI_MERGE_REQUEST_DRAFT == "true" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train"' \
+    "$(gitlab_block .rules not-draft)"
+  # The whole condition: a merge request pipeline, not the train's, and no
+  # ci:full label. Without the event type test the train would run nothing
+  # but lint, build and the smoke lane; without the label test there would
+  # be no way to run the full set before the train.
+  assert_eq "full-suite matches a merge request pipeline outside a merge train without the ci:full label" \
+    '    - if: '\''$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train" && ($CI_MERGE_REQUEST_LABELS == null || $CI_MERGE_REQUEST_LABELS !~ /(^|,)ci:full(,|$)/)'\''' \
+    "$(grep -A1 '^  full-suite:$' "$RULES" | tail -n 1)"
+}
+for name in not-draft full-suite; do
+  assert_eq "${name} keeps the job out of it" "      when: never" \
+    "$(awk -v key="  ${name}:" '$0 == key { on = 1; next } on && /^      / { print; exit }' "$RULES")"
+  assert_eq "rule set ${name} has one entry" 1 "$(count "$(gitlab_block .rules "$name")")"
+done
+draft_ref='!reference [.rules, not-draft]'
+full_ref='!reference [.rules, full-suite]'
+# The smoke lane runs in a ready merge request's own pipeline: it is the
+# quick check before the train. The environment checks, container-e2e and
+# the smoke stage, are manual jobs in a ready merge request's pipeline and
+# not offered in a draft's.
+draft_jobs="\
+baremetal-boot
+bash-32-gate
+clean-room
+compose-smoke
+container-e2e
+devcontainer
+fresh-clone
+full-stack-smoke
+secret-rotation
+smoke-lane"
+full_jobs="\
+.auth-suite
+acme-pebble
+container-validation
+ruby-auth-browser
+ruby-auth-lanes
+ruby-lane-simple
+ruby-lanes
+ruby-migration-concurrent-boot
+ruby-migration-lanes
+typescript-pilot
+visual"
+assert_eq "the jobs that list not-draft" "$draft_jobs" \
+  "$(printf '%s\n' "$entries" | awk -F'\t' -v ref="$draft_ref" '$2 == ref { print $1 }' | LC_ALL=C sort -u)"
+assert_eq "the jobs that list full-suite" "$full_jobs" \
+  "$(printf '%s\n' "$entries" | awk -F'\t' -v ref="$full_ref" '$2 == ref { print $1 }' | LC_ALL=C sort -u)"
+while read -r job; do
+  assert_eq "${job}: not-draft is its first rule" "$draft_ref" "$(first_entry_of "$job")"
+done <<< "$draft_jobs"
+while read -r job; do
+  assert_eq "${job}: full-suite is its first rule" "$full_ref" "$(first_entry_of "$job")"
+done <<< "$full_jobs"
+rule_sets_text="$(sed -n '/^\.rules:/,$p' "$RULES" | grep -vE '^  (not-draft|full-suite):')"
+assert_not_contains "no rule set includes not-draft" "$draft_ref" "$rule_sets_text"
+assert_not_contains "no rule set includes full-suite" "$full_ref" "$rule_sets_text"
+
 protects "each Ruby job uses the rule set of its GitHub job"
-for pair in rubocop:ruby-lanes ruby-lanes:ruby-lanes ruby-lane-simple:ruby-lanes \
+for pair in rubocop:ruby-lanes ruby-lanes:ruby-lanes ruby-lane-simple:ruby-simple \
   ruby-auth-lanes:auth-lanes ruby-auth-browser:auth-lanes ruby-billing-lanes:nightly-lanes; do
   assert_contains "${pair%%:*} uses ${pair##*:}" \
     "- !reference [.rules, ${pair##*:}]" "$(gitlab_job "$RUBY_JOBS" "${pair%%:*}")"
@@ -513,7 +637,7 @@ protects "the frontend build runs in every pipeline that has a lane job that nee
 # A lane job `needs` frontend-build. When a lane job's rules select it and
 # frontend-build's do not, GitLab refuses to create the pipeline.
 build_job="$(gitlab_job "$FRONTEND_JOBS" frontend-build)"
-for name in ruby-lanes auth-lanes nightly-lanes; do
+for name in ruby-lanes ruby-simple auth-lanes nightly-lanes; do
   assert_contains "frontend-build uses ${name}" "- !reference [.rules, ${name}]" "$build_job"
 done
 lane_template="$(gitlab_job "$RUBY_JOBS" .lane)"
@@ -602,6 +726,38 @@ assert_eq "the shared cache is read-only by default" "    policy: pull" \
   "$(gitlab_job "$RUBY_JOBS" .ruby-job | grep '^ *policy:')"
 for job in rubocop smoke-lane; do
   assert_contains "${job} writes the bundle cache" "    policy: pull-push" "$(gitlab_job "$RUBY_JOBS" "$job")"
+done
+
+protects "two Ruby jobs with a known intermittent failure retry once after a script failure, and no other test or e2e job retries"
+# Since Dec 15 2026 these jobs run once per merge request, in the merge train,
+# where one intermittent failure drops the merge request from the train:
+# ruby-lanes for the timing tryout in
+# try/security/email_enumeration_prevention_try.rb, ruby-auth-browser for
+# "socket hang up" in tests/browser/saml_callback_spec.rb. One retry, and
+# only after the script failed: a real failure still fails both attempts.
+# The container e2e and Playwright suites fix or quarantine a flaky test
+# (e2e/QUARANTINE.md), so they never retry.
+retry_jobs="$(while read -r file; do
+  awk '
+    /^[A-Za-z0-9_.][^:]*:$/ { job = $0; sub(/:$/, "", job) }
+    /^  retry:/ { print job }' "$file"
+done < <(ci_files) | LC_ALL=C sort)"
+assert_eq "the jobs that set retry: api-docs-diff for Bump.sh, gitlab-release for the release API, typescript-pilot to 0, and the two Ruby jobs" "\
+api-docs-diff
+gitlab-release
+ruby-auth-browser
+ruby-lanes
+typescript-pilot" "$retry_jobs"
+for job in ruby-lanes ruby-auth-browser; do
+  assert_eq "${job} retries once, after a script failure only" "\
+  retry:
+    max: 1
+    when: [script_failure]" "$(gitlab_job "$RUBY_JOBS" "$job" | awk '/^  retry:$/ { on = 1; print; next } on && /^    / { print; next } on { exit }')"
+done
+assert_eq "typescript-pilot states that it does not retry" "  retry: 0" \
+  "$(gitlab_job "$ROOT_CONFIG" typescript-pilot | grep '^  retry:')"
+for file in images.yml e2e.yml; do
+  assert_eq "no job in ${file} retries" "" "$(grep -n 'retry' "${REPO_ROOT}/.gitlab/ci/${file}" | grep -v '^[0-9]*: *#' || true)"
 done
 
 finish

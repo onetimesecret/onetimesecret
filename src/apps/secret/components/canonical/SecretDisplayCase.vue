@@ -6,7 +6,7 @@
   import SecretDisplayHelpContent from '@/apps/secret/components/SecretDisplayHelpContent.vue';
   import SecretMarkdownContent from '@/apps/secret/components/SecretMarkdownContent.vue';
   import { SecretDisplayType } from '@/schemas/contracts/secret';
-  import { useClipboard } from '@/shared/composables/useClipboard';
+  import { useSecretCopy } from '@/apps/secret/composables/useSecretCopy';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import type { Secret, SecretDetails } from '@/schemas/shapes/v3/secret';
   import { computed } from 'vue';
@@ -48,28 +48,8 @@
       props.submissionStatus?.status === 'success',
   }));
 
-  const { isCopied, copyToClipboard } = useClipboard();
-
-  // Use different translation keys for copy button text based on state
-  const copyButtonText = computed(() =>
-    isCopied.value ? t('web.STATUS.copied') : t('web.LABELS.copy_to_clipboard')
-  );
-
-  const copySecretContent = async () => {
-    if (props.record?.secret_value === undefined) {
-      return;
-    }
-
-    await copyToClipboard(props.record?.secret_value);
-
-    // Announce copy success to screen readers
-    const announcement = document.createElement('div');
-    announcement.setAttribute('role', 'status');
-    announcement.setAttribute('aria-live', 'polite');
-    announcement.textContent = t('web.secrets.secret_content_copied_to_clipboard');
-    document.body.appendChild(announcement);
-    setTimeout(() => announcement.remove(), 1000);
-  };
+  const { isCopied, writing, copyButtonText, copyFailed, copyStatus, copySecretContent } =
+    useSecretCopy(isMarkdown);
 </script>
 
 <template>
@@ -196,7 +176,10 @@
       <div class="mt-4">
         <!-- prettier-ignore-attribute class -->
         <button
-          @click="copySecretContent"
+          @click="copySecretContent(record?.secret_value)"
+          :aria-disabled="writing"
+          :aria-busy="writing"
+          :class="{ 'cursor-wait opacity-60': writing }"
           :title="copyButtonText"
           class="inline-flex items-center justify-center rounded-md
             bg-brand-500 px-4 py-2.5 text-sm font-medium
@@ -243,6 +226,12 @@
           </svg>
           <span>{{ copyButtonText }}</span>
         </button>
+        <p
+          role="status"
+          aria-live="polite"
+          :class="copyFailed ? 'mt-2 text-sm text-red-700 dark:text-red-300' : 'sr-only'">
+          {{ copyStatus }}
+        </p>
 
         <!-- Navigation -->
         <div

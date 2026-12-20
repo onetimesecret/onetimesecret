@@ -9,6 +9,7 @@ require 'onetime/mail'
 require 'onetime/refinements/stripe_refinements'
 require 'onetime/logic/organization_context'
 require 'onetime/security/input_sanitizers'
+require 'onetime/security/verification_email_window'
 require 'onetime/application/authorization_policies'
 require_relative '../authorization/registry'
 
@@ -521,13 +522,22 @@ module Onetime
       #   - AccountAPI::Logic::Account::CreateAccount (implicit cust)
       #   - Core::Logic::Authentication::AuthenticateSession (implicit cust)
       #   - AccountAPI::Logic::Authentication::ResetPasswordRequest (explicit)
+      #
+      # @return [Boolean] true when the email was delivered; false when the
+      #   address's verification window was already claimed or delivery
+      #   raised
       def send_verification_email(_token = nil, customer: cust)
+        # One verification email per address per window, whichever path
+        # asks (Onetime::Security::VerificationEmailWindow). Checked before
+        # the secret is minted, so a skipped send rotates nothing.
+        return false unless Onetime::Security::VerificationEmailWindow.claim?(customer&.email)
+
         msg = format("Thanks for verifying your account. We got you a secret fortune cookie!\n\n\"%s\"", OT::Utils.random_fortune)
 
         # Not on the expiration timeline: the owner is never warned that their
         # own verification link is about to expire.
         _receipt, secret = Onetime::Receipt.spawn_pair(
-          customer&.objid, 24.days, msg, expiration_notifications: false
+          customer&.objid, 24.days, msg, expiration_notifications: false, account_mechanics: true
         )
 
         secret.verification    = true

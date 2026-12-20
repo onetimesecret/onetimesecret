@@ -4,8 +4,8 @@
     "source_hash": "8d59829c"
   },
   "web.admin.usage.description": {
-    "text": "日付範囲の使用状況メトリクスをエクスポートします。",
-    "source_hash": "97bd3325"
+    "text": "選択した日付範囲の使用状況レポートをエクスポートします。",
+    "source_hash": "2fd4c67a"
   },
   "web.admin.usage.startDate": {
     "text": "開始日",

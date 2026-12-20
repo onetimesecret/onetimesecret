@@ -338,6 +338,12 @@ export const colonelCustomDomainSchema = z.object({
   resolving: z.boolean(),
   verification_state: z.string(),
   ready: z.boolean(),
+  /**
+   * Validation strategy in effect for this row (ADR-015), and whether it is
+   * the domain's own rather than the install's. Optional for rolling deploys.
+   */
+  validation_strategy: z.string().nullable().optional(),
+  validation_strategy_overridden: z.boolean().nullable().optional(),
   created: transforms.fromNumber.toDate,
   updated: transforms.fromNumber.toDateNullable,
   org_id: z.string(),
@@ -386,6 +392,21 @@ export const colonelCustomDomainsDetailsSchema = z.object({
  * Lightweight stats schema for dashboard display
  */
 export const colonelStatsDetailsSchema = z.object({
+  demo: z
+    .discriminatedUnion('enabled', [
+      z.object({ enabled: z.literal(false) }),
+      z.object({
+        enabled: z.literal(true),
+        purge_interval: z.number().int().positive(),
+        scheduler_alive: z.boolean(),
+        schedule: z.enum(['scheduled', 'not_scheduled', 'unknown']),
+        last_success_at: z.number().nullable(),
+        mail_transport: z.string(),
+        mail_allowed_domains: z.array(z.string()),
+        billing_enabled: z.boolean(),
+      }),
+    ])
+    .optional(),
   counts: z.object({
     customer_count: z.number(),
     emails_sent: z.number(),

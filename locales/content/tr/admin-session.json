@@ -1,7 +1,7 @@
 {
   "web.admin.session.expired": {
-    "text": "Yönetici oturumunuzun süresi doldu. Devam etmek için yeniden oturum açın.",
-    "source_hash": "e970de7c"
+    "text": "Yönetici oturumunuzun süresi doldu. Devam etmek için parolanızı yeniden girin veya yeniden oturum açın.",
+    "source_hash": "0ecd7cc2"
   },
   "web.admin.session.signIn": {
     "text": "Oturum aç",

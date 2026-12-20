@@ -4,8 +4,8 @@
     "source_hash": "f9643d5a"
   },
   "web.admin.emailtools.description": {
-    "text": "이메일 템플릿을 미리 보고, 전달 테스트를 보내고, 전달 가능성을 모니터링합니다 — 이전에는 SSH가 필요했던 진단 기능입니다.",
-    "source_hash": "be85c9e9"
+    "text": "이메일 템플릿을 미리 보고, 전달 테스트를 하고, 전달 문제를 조사합니다.",
+    "source_hash": "8c88d5ba"
   },
   "web.admin.emailtools.config.title": {
     "text": "메일러 구성",

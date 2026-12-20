@@ -77,6 +77,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification, 'with a real (migrated
       :verified= => nil,
       :verified_by= => nil,
       save: true,
+      clear_unverified_expiration!: true,
     )
   end
 

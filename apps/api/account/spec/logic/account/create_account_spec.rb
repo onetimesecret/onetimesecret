@@ -211,7 +211,8 @@ RSpec.describe AccountAPI::Logic::Account::CreateAccount do
         'signup_domain_id=': nil,
         'provisioning_origin=': nil,
         save: true,
-        update_passphrase: true
+        update_passphrase: true,
+        expire_unless_verified!: true
       )
     end
 
@@ -229,6 +230,69 @@ RSpec.describe AccountAPI::Logic::Account::CreateAccount do
       allow(Onetime::Customer).to receive(:create!).and_return(new_customer)
       allow(logic).to receive(:send_verification_email)
       allow(I18n).to receive(:t).and_return('Check your email')
+    end
+
+    describe 'password hashing work' do
+      let(:customer) { Onetime::Customer.new(email: email, role: 'customer') }
+      let(:new_hash) { 'replacement-hash' }
+
+      before do
+        allow(logic).to receive(:send_verification_email).and_return(true)
+        allow(customer).to receive(:expire_unless_verified!)
+        expect(Argon2::Password).to receive(:create).with(password, customer.argon2_hash_cost)
+          .once.and_return(new_hash)
+      end
+
+      it 'hashes the password once and saves the hash for a new account' do
+        allow(Onetime::Customer).to receive(:create!).with(email: email).and_return(customer)
+        expect(customer).to receive(:save) do
+          expect(customer.passphrase).to eq(new_hash)
+        end
+
+        logic.raise_concerns
+        logic.process
+      end
+
+      context 'for a duplicate signup' do
+        before do
+          customer.passphrase = 'existing-hash'
+          customer.passphrase_encryption = '1'
+          allow(Onetime::Customer).to receive(:find_by_email).with(email).and_return(customer)
+        end
+
+        shared_examples 'a duplicate signup that discards the new hash' do
+          it 'hashes the password once without changing the existing passphrase' do
+            logic.raise_concerns
+
+            expect { logic.process }
+              .not_to change { [customer.passphrase, customer.passphrase_encryption] }
+          end
+        end
+
+        context 'when the mailbox is verified' do
+          before { allow(customer).to receive(:mailbox_verified?).and_return(true) }
+
+          include_examples 'a duplicate signup that discards the new hash'
+        end
+
+        context 'when the mailbox is unverified and a resend is allowed' do
+          before do
+            allow(customer).to receive(:mailbox_verified?).and_return(false)
+            allow(logic).to receive(:claim_verification_resend_slot?).with(customer).and_return(true)
+          end
+
+          include_examples 'a duplicate signup that discards the new hash'
+        end
+
+        context 'when the mailbox is unverified and a resend is suppressed' do
+          before do
+            allow(customer).to receive(:mailbox_verified?).and_return(false)
+            allow(logic).to receive(:claim_verification_resend_slot?).with(customer).and_return(false)
+          end
+
+          include_examples 'a duplicate signup that discards the new hash'
+        end
+      end
     end
 
     context 'when display_domain is provided and CustomDomain exists' do
@@ -271,6 +335,14 @@ RSpec.describe AccountAPI::Logic::Account::CreateAccount do
         logic.raise_concerns
         logic.process
       end
+
+      it 'gives the new, unverified account its expiry after saving it' do
+        expect(new_customer).to receive(:save).ordered
+        expect(new_customer).to receive(:expire_unless_verified!).ordered
+
+        logic.raise_concerns
+        logic.process
+      end
     end
 
     context 'when account already exists' do
@@ -284,7 +356,8 @@ RSpec.describe AccountAPI::Logic::Account::CreateAccount do
           # Stored form is the canonical STRING 'true' (BooleanFieldType);
           # the predicate account_verified? is the correct read.
           verified: 'true',
-          account_verified?: true, mailbox_verified?: true
+          account_verified?: true, mailbox_verified?: true,
+          hash_passphrase: nil
         )
       end
 
@@ -322,7 +395,8 @@ RSpec.describe AccountAPI::Logic::Account::CreateAccount do
             obscure_email: 'e***g@example.com',
             role: 'customer',
             verified: 'false',
-            account_verified?: false, mailbox_verified?: false
+            account_verified?: false, mailbox_verified?: false,
+            hash_passphrase: nil
           )
         end
 

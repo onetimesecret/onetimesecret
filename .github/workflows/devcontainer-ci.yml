@@ -22,8 +22,6 @@ on:
       - 'tools/setup/**'
       - 'Gemfile'
       - 'Gemfile.lock'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
       - '.ruby-version'
       - '.node-version'
       - '.github/workflows/devcontainer-ci.yml'

@@ -26,6 +26,7 @@ acme-pebble:
   variables:
     OTS_CADDY_BIN: tmp/acme-pebble-bin/ots-caddy/usr/bin/caddy
   rules:
+    - !reference [.rules, full-suite]
     - !reference [.rules, acme-pebble]
   before_script:
     - apt-get update -qq

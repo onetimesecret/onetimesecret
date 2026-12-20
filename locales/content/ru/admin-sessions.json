@@ -4,8 +4,8 @@
     "source_hash": "6fa3cbf4"
   },
   "web.admin.sessions.description": {
-    "text": "Изучайте, ищите и отзывайте активные сессии для реагирования на инциденты.",
-    "source_hash": "784a3a44"
+    "text": "Просматривайте активные сессии и при необходимости отзывайте доступ.",
+    "source_hash": "08ce4b58"
   },
   "web.admin.sessions.anonymous": {
     "text": "Анонимно",

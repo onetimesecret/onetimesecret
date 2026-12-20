@@ -141,13 +141,15 @@ RSpec.describe Onetime::Config, 'LINK_DOMAINS validation (#4063)' do
   # raise_concerns is deleted, so pin the wiring separately.
   describe '.raise_concerns wiring' do
     # The minimum conf that reaches the link_domains check: a global secret
-    # (or the nil-secret escape hatch) and a truemail block.
+    # (or the nil-secret escape hatch) and a truemail block. site.host gives
+    # the domains feature a primary host, which validate_domain_anchors!
+    # requires once this check has passed (ADR-054).
     def conf_with(link_domains, domains_enabled: true)
       domains                 = { 'enabled' => domains_enabled }
       domains['link_domains'] = link_domains unless link_domains == :unset
 
       {
-        'site' => { 'secret' => 'a-test-secret' },
+        'site' => { 'secret' => 'a-test-secret', 'host' => 'localhost:3000' },
         'mail' => { 'truemail' => {} },
         'features' => { 'domains' => domains },
       }

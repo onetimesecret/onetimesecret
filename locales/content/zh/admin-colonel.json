@@ -288,8 +288,8 @@
     "source_hash": "2730183d"
   },
   "web.colonel.organizations.description": {
-    "text": "监控组织账单同步状态",
-    "source_hash": "d8f4398b"
+    "text": "管理组织、成员资格和订阅。",
+    "source_hash": "96047d0a"
   },
   "web.colonel.organizations.pageTitle": {
     "text": "账单健康监控",
@@ -536,8 +536,8 @@
     "source_hash": "6170ab94"
   },
   "web.colonel.customDomains.description": {
-    "text": "管理自定义域名和品牌",
-    "source_hash": "808ee2cb"
+    "text": "管理自定义域名并查看其配置。",
+    "source_hash": "2191ae61"
   },
   "web.colonel.titles.index": {
     "text": "管理",

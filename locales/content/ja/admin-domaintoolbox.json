@@ -4,8 +4,8 @@
     "source_hash": "5a9333db"
   },
   "web.admin.domaintoolbox.description": {
-    "text": "カスタムドメインの関連付けを診断・修復します: 孤立したドメインのスキャン、DNS/SSLの検査、所有権の修復、組織間の移管を行えます。",
-    "source_hash": "778537aa"
+    "text": "ドメイン設定のトラブルシューティングを行い、所有権の問題を解決します。",
+    "source_hash": "70d61afb"
   },
   "web.admin.domaintoolbox.retry": {
     "text": "再試行",

@@ -4,8 +4,8 @@
     "source_hash": "6725e7bb"
   },
   "web.admin.system.description": {
-    "text": "حالة قاعدة البيانات وقائمة الانتظار والبنية التحتية.",
-    "source_hash": "0115f495"
+    "text": "راقب سلامة الخدمة وحالة البنية التحتية.",
+    "source_hash": "db1f84d9"
   },
   "web.admin.system.retry": {
     "text": "إعادة المحاولة",

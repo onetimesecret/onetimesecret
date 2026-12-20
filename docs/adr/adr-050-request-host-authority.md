@@ -203,6 +203,14 @@ host. Put a non-default public port in `HTTP_HOST`, then remove
 `SERVER_PORT` as the server's listening port. A matching received hostname
 is left intact, including its port; this is not universal port normalization.
 
+### 2026-12-16: Configured hosts that detection rejects
+
+[ADR-054](adr-054-configured-hosts-are-matched-by-name.md) classifies a
+request whose `Host` detection rejects as `:canonical` when that `Host` names
+a configured host exactly, such as `site.host` set to `localhost` or an IP
+literal. The organization scope rule above is unchanged: the scope is empty,
+as for any canonical host. `Rack::DetectHost` is unchanged.
+
 ### Open decisions and rollout
 
 As of 2026-10-09, rewriting remains opt-in. Required full-stack proxy coverage

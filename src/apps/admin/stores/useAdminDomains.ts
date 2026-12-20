@@ -11,10 +11,13 @@ import { colonelCustomDomainsResponseSchema } from '@/schemas/api/internal/respo
 import {
   colonelDomainDetailResponseSchema,
   colonelDomainOverrideResponseSchema,
+  colonelDomainStrategyResponseSchema,
   colonelDomainVerifyResponseSchema,
   type ColonelDomainCluster,
   type ColonelDomainDetailRecord,
   type ColonelDomainOverrideDetails,
+  type ColonelDomainStrategyDetails,
+  type ColonelDomainValidation,
   type ColonelDomainVerifyDetails,
 } from '@/schemas/api/internal/responses/colonel-domains';
 import {
@@ -107,10 +110,12 @@ export interface DomainListFilters {
   orgId?: string;
 }
 
-/** The `{ record, cluster }` pair every domain detail read resolves to. */
+/** The `{ record, cluster, validation }` every domain detail read resolves to. */
 export interface ColonelDomainDetail {
   record: ColonelDomainDetailRecord;
   cluster: ColonelDomainCluster;
+  /** Null when the server predates the validation read-out. */
+  validation: ColonelDomainValidation | null;
 }
 
 /** Options for the repair verb. `dryRun` is explicit — never defaulted here. */
@@ -139,6 +144,19 @@ export interface DomainTransferOptions {
 /** Options for the configs-ensure verb. `dryRun` is explicit — never defaulted here. */
 export interface DomainConfigsEnsureOptions {
   dryRun: boolean;
+}
+
+/**
+ * Options for the validation-strategy verb. `dryRun` is explicit — never
+ * defaulted here. A null `strategy` clears the domain's own strategy.
+ */
+export interface DomainStrategyOptions {
+  strategy: string | null;
+  dryRun: boolean;
+  /** Permit a move onto caddy_on_demand with no TXT pass on record. */
+  allowUnconfirmed?: boolean;
+  /** The domain's hostname, required in X-OTS-Confirm on the APPLY path (#4326). */
+  confirm?: string;
 }
 
 /** Options for the manual verification override. Both flags optional. */
@@ -192,7 +210,11 @@ async function fetchDomainDetail(
     'ColonelDomainDetailResponse'
   );
   if (!parsed.ok) return null;
-  return { record: parsed.data.record, cluster: parsed.data.details?.cluster ?? null };
+  return {
+    record: parsed.data.record,
+    cluster: parsed.data.details?.cluster ?? null,
+    validation: parsed.data.details?.validation ?? null,
+  };
 }
 
 /**
@@ -232,6 +254,33 @@ async function overrideDomain(
     colonelDomainOverrideResponseSchema,
     response.data,
     'ColonelDomainOverrideResponse'
+  );
+  return parsed.ok ? parsed.data.details ?? null : null;
+}
+
+/**
+ * Set or clear one domain's validation strategy (ADR-015). `dryRun: true`
+ * PREVIEWS (writes nothing, needs no confirmation); `dryRun: false` applies
+ * and audits. Refusals are NOT errors: they resolve with `status` set to the
+ * refusal and `refused: true`, so the caller must read `status` before
+ * reporting a change.
+ */
+async function setDomainStrategy(
+  $api: AxiosInstance,
+  extid: string,
+  options: DomainStrategyOptions
+): Promise<ColonelDomainStrategyDetails | null> {
+  const body: Record<string, unknown> = {
+    strategy: options.strategy,
+    dry_run: options.dryRun,
+  };
+  if (options.allowUnconfirmed) body.allow_unconfirmed = true;
+
+  const response = await $api.post(`${domainPath(extid)}/strategy`, body, headersFor(options.confirm));
+  const parsed = gracefulParse(
+    colonelDomainStrategyResponseSchema,
+    response.data,
+    'ColonelDomainStrategyResponse'
   );
   return parsed.ok ? parsed.data.details ?? null : null;
 }
@@ -438,6 +487,8 @@ function bindOperations($api: AxiosInstance) {
     verify: (extid: string) => verifyDomain($api, extid),
     override: (extid: string, options: DomainOverrideOptions) =>
       overrideDomain($api, extid, options),
+    setStrategy: (extid: string, options: DomainStrategyOptions) =>
+      setDomainStrategy($api, extid, options),
     probe: (extid: string, timeout?: number) => probeDomain($api, extid, timeout),
     repair: (extid: string, options: DomainRepairOptions) =>
       repairDomain($api, extid, options),

@@ -764,8 +764,8 @@
     "source_hash": "3a5ecca1"
   },
   "web.admin.domains.fields.verified": {
-    "text": "تم التحقق",
-    "source_hash": "4f783840"
+    "text": "تم التحقق من الملكية",
+    "source_hash": "7ba47ed1"
   },
   "web.admin.domains.fields.resolving": {
     "text": "جارٍ الحل",
@@ -876,12 +876,12 @@
     "source_hash": "66dbebb2"
   },
   "web.admin.domains.override.description": {
-    "text": "عيّن يدوياً علامتَي التحقق والحل لهذا النطاق. استخدم ذلك بحذر.",
-    "source_hash": "bc3eb719"
+    "text": "عيّن يدوياً علامتَي التحقق من الملكية والحل بشكل مستقل. استخدم ذلك بحذر.",
+    "source_hash": "b34401c8"
   },
   "web.admin.domains.override.verified": {
-    "text": "تم التحقق",
-    "source_hash": "4f783840"
+    "text": "تم التحقق من الملكية",
+    "source_hash": "7ba47ed1"
   },
   "web.admin.domains.override.resolving": {
     "text": "جارٍ الحل",

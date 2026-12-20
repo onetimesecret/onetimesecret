@@ -49,6 +49,23 @@ RSpec.describe Onetime::Operations::Memberships::SetRole do
       allow(membership).to receive(:change_role!).and_return(true)
     end
 
+    [true, false].each do |dry_run|
+      it "refuses to promote an anonymous member (dry_run=#{dry_run})" do
+        allow(customer).to receive(:anonymous?).and_return(true)
+
+        result = described_class.new(
+          org: org, customer: customer, new_role: 'owner', actor: actor, dry_run: dry_run
+        ).call
+
+        expect(result.status).to eq(:anonymous_owner)
+        expect(membership).not_to have_received(:change_role!)
+        expect(membership).not_to have_received(:save)
+        expect(Onetime::ColonelAuditEvent).to have_received(:record).once.with(
+          hash_including(verb: 'membership.set_role', result: :failure, detail: hash_including(reason: 'anonymous_owner')),
+        )
+      end
+    end
+
     it 'changes the role and returns :success with from/to' do
       result = described_class.new(org: org, customer: customer, new_role: 'admin', actor: actor).call
 
@@ -250,7 +267,17 @@ RSpec.describe Onetime::Operations::Memberships::SetRole do
       )
     end
 
-    it 'allows demoting an owner when another owner remains' do
+    it 'keeps setting the existing owner role idempotent for an anonymous customer' do
+      allow(customer).to receive(:anonymous?).and_return(true)
+
+      result = described_class.new(org: org, customer: customer, new_role: 'owner', actor: actor).call
+
+      expect(result.status).to eq(:no_change)
+      expect(owner_membership).not_to have_received(:change_role!)
+    end
+
+    it 'allows demoting an anonymous owner when another owner remains' do
+      allow(customer).to receive(:anonymous?).and_return(true)
       other_owner = double('OrganizationMembership', owner?: true)
       allow(Onetime::OrganizationMembership)
         .to receive(:active_for_org).with(org).and_return([owner_membership, other_owner])
@@ -307,7 +334,7 @@ RSpec.describe Onetime::Operations::Memberships::SetRole do
     end
 
     def customer_for(_org_objid)
-      double('Customer', objid: 'cust-obj-mat', extid: 'ur_mat_member')
+      double('Customer', objid: 'cust-obj-mat', extid: 'ur_mat_member', anonymous?: false)
     end
   end
 end

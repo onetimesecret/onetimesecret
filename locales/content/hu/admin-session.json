@@ -1,7 +1,7 @@
 {
   "web.admin.session.expired": {
-    "text": "Adminisztrátori munkamenete lejárt. A folytatáshoz jelentkezzen be újra.",
-    "source_hash": "e970de7c"
+    "text": "Adminisztrátori munkamenete lejárt. A folytatáshoz adja meg újra jelszavát, vagy jelentkezzen be újra.",
+    "source_hash": "0ecd7cc2"
   },
   "web.admin.session.signIn": {
     "text": "Bejelentkezés",

@@ -1,8 +1,8 @@
 // src/tests/composables/useMfa.spec.ts
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { useMfa } from '@/shared/composables/useMfa';
-import { useAuthStore } from '@/shared/stores/authStore';
+import { useAuthStore, type AuthStore } from '@/shared/stores/authStore';
 import { setupTestPinia } from '../setup';
 import QRCode from 'qrcode';
 import type AxiosMockAdapter from 'axios-mock-adapter';
@@ -243,6 +243,18 @@ describe('useMfa', () => {
   });
 
   describe('enableMfa - Complete setup', () => {
+    // A successful enable ends with authStore.refresh(). Unstubbed, it sends
+    // GET /bootstrap/me, which has no mock handler here and gets a 404. The
+    // coordinator then schedules a retry on a jittered backoff timer that
+    // outlives the test, so more 404s arrive during later tests. One that
+    // arrives before a later test's beforeEach has called captureAppLogs()
+    // reaches console.error, and the console guard fails that test.
+    let authRefresh: MockInstance<AuthStore['refresh']>;
+
+    beforeEach(() => {
+      authRefresh = vi.spyOn(useAuthStore(), 'refresh').mockResolvedValue('applied');
+    });
+
     it('successfully enables MFA with valid OTP', async () => {
       const successResponse = {
         success: 'Two-factor authentication has been enabled',
@@ -268,7 +280,6 @@ describe('useMfa', () => {
     // it in place; the next ordinary refresh would otherwise read it as a
     // replaced session and force a page load.
     it('asks the auth store for one auth-mutation snapshot after enabling', async () => {
-      const authRefresh = vi.spyOn(useAuthStore(), 'refresh').mockResolvedValue('applied');
       axiosMock.onPost('/auth/otp-setup').reply(200, { success: 'Enabled' });
 
       const { enableMfa } = useMfa();
@@ -280,7 +291,6 @@ describe('useMfa', () => {
     });
 
     it('does not ask for a snapshot when enabling fails', async () => {
-      const authRefresh = vi.spyOn(useAuthStore(), 'refresh').mockResolvedValue('applied');
       axiosMock.onPost('/auth/otp-setup').reply(500, { error: 'Internal error' });
 
       const { enableMfa } = useMfa();

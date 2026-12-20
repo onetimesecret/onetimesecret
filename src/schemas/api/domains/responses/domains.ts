@@ -32,6 +32,8 @@ export const customDomainDetailsSchema = z.object({
     .optional()
     .nullable(),
   domain_context: z.string().optional().nullable(),
+  certificate_obtained_since_probe: z.boolean().optional(),
+  txt_ownership_confirmed_at: z.number().int().positive().nullable().optional(),
   // Verify responses only (POST /api/domains/:extid/verify): what the TXT
   // check learned. `indeterminate` and `confirmation_expired` mean the check
   // could not be completed, which is not the same as `failed` (record missing

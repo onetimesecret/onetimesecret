@@ -92,6 +92,7 @@
     {{/if}}
   </head>
   <body class="font-serif bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100">
+    {{> partials/demo-notice}}
     <div id="app">
       <!-- Fallback: Vue replaces this on mount. If Vue fails to load, this remains visible.
            The two loader pieces can be shown or hidden independently by flipping the

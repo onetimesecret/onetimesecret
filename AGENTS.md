@@ -169,6 +169,39 @@ proper test mode. `bin/setup --test` creates `.test-mode` with or
 without direnv; with direnv installed it also wires `.envrc` so every
 shell in the checkout runs with the test environment.
 
+### Coordinating merge requests
+
+- Assign one session to push, request CI and monitor each MR. Use the
+  [review round skill](.agents/skills/mr-review-round/SKILL.md) from
+  draft through handoff. Run focused checks locally, finish the affected
+  lanes and batch related fixes into one push. Report the tested SHA,
+  commands, results and gaps. For boot, upgrade or deployment configuration,
+  compare pinned candidate and baseline images in QA Garden when authorized.
+- When authorized to post, publish the first substantive review promptly
+  and save its GitLab note link. Keep private reviews private. Record
+  owner evidence for exceptional full runs in the session.
+- Check the target before requesting full CI and again before queueing.
+  Use the two-slot train for routine full runs. Coordinate at most one
+  queued or running pre-train `ci:full` pipeline per batch. Continue
+  local work in parallel. Follow replacements when the target advances.
+  Leave a queued source alone unless it needs a fix.
+- When `develop` fails because of a merge, revert first: open a revert
+  MR for that merge and queue it before anything else
+  (`CONTRIBUTING.md`, "When `develop` fails"). Fix the change in a new MR
+  after the revert merges. A runner or outside-service failure gets a job
+  retry, not a revert.
+- Compare the failing example and log with the target at the revision
+  tested. Distinguish inherited failures, new failures, runner problems
+  and unknowns. A matching job name alone is insufficient.
+- Follow the [comparison protocol](docs/development/ruby-mr-comparison.md)
+  for ten-MR measurements. The coordinator collects GitLab evidence,
+  including nightly jobs, retries and runner incidents. Count only
+  confirmed agent runs. Keep missing evidence unknown.
+- For an authorized merge, follow the [merge skill](.agents/skills/merge/SKILL.md).
+  Use auto-merge pinned to the reviewed SHA and follow the train. GitLab
+  enforces the train for every user, so an immediate merge is refused;
+  never ask for an override. Keep unrelated changes off queued branches.
+
 ## Terms and phrases to avoid
 
 Do not use any of the following terms or phrases or sentence structures:

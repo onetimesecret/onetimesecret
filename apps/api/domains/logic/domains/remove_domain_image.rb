@@ -51,10 +51,14 @@ module DomainsAPI::Logic
         @greenlighted = true
       end
 
+      # Saved before the image is deleted, as in
+      # UpdateDomainBrand#update_brand_settings: the guarded save raises
+      # RecordNotFound (404) for a domain removed or moved to another
+      # organization since raise_concerns loaded it, and the image is kept.
       def process
-        _image_field.delete! # delete the entire db hash key
         @custom_domain.updated = OT.now.to_i
         @custom_domain.save
+        _image_field.delete! # delete the entire db hash key
 
         success_data
       end

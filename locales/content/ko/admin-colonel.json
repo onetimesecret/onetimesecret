@@ -288,8 +288,8 @@
     "source_hash": "2730183d"
   },
   "web.colonel.organizations.description": {
-    "text": "조직 결제 동기화 상태 모니터링",
-    "source_hash": "d8f4398b"
+    "text": "조직, 멤버십, 구독을 관리합니다.",
+    "source_hash": "96047d0a"
   },
   "web.colonel.organizations.pageTitle": {
     "text": "결제 상태 모니터",
@@ -536,8 +536,8 @@
     "source_hash": "6170ab94"
   },
   "web.colonel.customDomains.description": {
-    "text": "사용자 지정 도메인 및 브랜딩 관리",
-    "source_hash": "808ee2cb"
+    "text": "사용자 지정 도메인을 관리하고 구성을 검토합니다.",
+    "source_hash": "2191ae61"
   },
   "web.colonel.titles.index": {
     "text": "관리",
