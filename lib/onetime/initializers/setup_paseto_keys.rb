@@ -45,7 +45,7 @@ module Onetime
       @depends_on = [:logging, :secrets]
       @provides   = [:paseto_keys]
 
-      MIN_SECRET_LENGTH = 32
+      MIN_SECRET_LENGTH = Onetime::Paseto::MIN_SECRET_LENGTH
 
       def execute(_context)
         secret = OT.conf.get('site.secret')

@@ -52,24 +52,7 @@
 # running under full mode via the dedicated `spec:integration:oauth` rake task.
 # =============================================================================
 
-# Pre-boot setup must run before require_relative '../../spec_helper' so the env
-# vars are visible to the auth_config the first time Onetime.boot! runs in
-# this RSpec process. The boot is one-shot (memoized) — once it happens
-# without AUTH_OAUTH_ENABLED, the IdP feature is off for the rest of the
-# process and this spec fails or skips.
-
-require 'openssl'
-require 'securerandom'
-
-ENV['AUTH_OAUTH_ENABLED']           = 'true'
-ENV['OAUTH_ISSUER']               ||= 'http://localhost:3000/auth'
-ENV['OAUTH_JWT_RSA_PRIVATE_KEY']  ||= OpenSSL::PKey::RSA.new(2048).to_pem
-ENV['OAUTH_SP_DEV_CLIENT_SECRET'] ||= "spec-sp-secret-#{SecureRandom.hex(12)}"
-
-ENV['AUTHENTICATION_MODE'] ||= 'full'
-ENV['RACK_ENV']            ||= 'test'
-
-require_relative '../../spec_helper'
+require_relative 'oauth_helper'
 
 require 'base64'
 require 'cgi'

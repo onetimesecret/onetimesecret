@@ -50,20 +50,7 @@
 # spec:integration:oauth rake task runs it under full mode.
 # =============================================================================
 
-require 'openssl'
-require 'securerandom'
-
-# Pre-boot env: identical shape to oauth_idp_protocol_spec.rb so the trio can
-# be invoked in a single rspec call (boot is memoized, first writer wins).
-ENV['AUTH_OAUTH_ENABLED']           = 'true'
-ENV['OAUTH_ISSUER']               ||= 'http://localhost:3000/auth'
-ENV['OAUTH_JWT_RSA_PRIVATE_KEY']  ||= OpenSSL::PKey::RSA.new(2048).to_pem
-ENV['OAUTH_SP_DEV_CLIENT_SECRET'] ||= "spec-sp-secret-#{SecureRandom.hex(12)}"
-
-ENV['AUTHENTICATION_MODE'] ||= 'full'
-ENV['RACK_ENV']            ||= 'test'
-
-require_relative '../../spec_helper'
+require_relative 'oauth_helper'
 
 require 'base64'
 require 'cgi'
@@ -228,6 +215,116 @@ RSpec.describe 'OAuth/OIDC IdP token lifecycle', :sqlite_database, type: :integr
     raise "redeem_fresh_grant failed: #{last_response.status} #{last_response.body}" unless last_response.status == 200
 
     body.merge('account' => account, 'grant_id' => grant[:id])
+  end
+
+  describe 'per-client access tokens' do
+    shared_examples 'a bearer bound to its grant' do
+      it 'rejects a previously issued bearer if the client changes format' do
+        token = redeem_fresh_grant.fetch('access_token')
+        expect(get_userinfo(token).status).to eq(200)
+        allow_any_instance_of(Auth::Config).to receive(:oauth_paseto_client?)
+          .with(client_id).and_return(!token.start_with?('v4.public.'))
+        expect(get_userinfo(token).status).to eq(401)
+      end
+
+      it 'rejects a revoked grant even with another active grant for this account and client' do
+        original = redeem_fresh_grant(with_refresh: true)
+        second   = seed_authorization_code(account_id: original.fetch('account')[:id])
+        current  = post_token_for_code(second.fetch(:code))
+        header 'Authorization', basic_auth_header
+        post '/auth/revoke', { token: original.fetch('refresh_token'), token_type_hint: 'refresh_token' }
+        expect(last_response.status).to eq(200)
+        expect(get_userinfo(original.fetch('access_token')).status).to eq(401)
+        expect(get_userinfo(current.fetch('access_token')).status).to eq(200)
+      end
+
+      it 'rejects a bearer once the grant expires or its scope changes' do
+        response = redeem_fresh_grant
+        grant    = auth_db[:oauth_grants].where(id: response.fetch('grant_id'))
+        grant.update(scopes: 'openid')
+        expect(get_userinfo(response.fetch('access_token')).status).to eq(401)
+        grant.update(scopes: 'openid email profile', expires_in: Time.now - 10)
+        expect(get_userinfo(response.fetch('access_token')).status).to eq(401)
+      end
+    end
+
+    include_examples 'a bearer bound to its grant'
+
+    it 'keeps the unlisted development client on JWT for both grants' do
+      original = redeem_fresh_grant(with_refresh: true)
+      renewed  = post_token_for_refresh(original.fetch('refresh_token'))
+
+      [original, renewed].each do |response|
+        token    = response.fetch('access_token')
+        payload  = JWT.decode(token, rsa_public, true, algorithm: 'RS256').first
+        expect(payload.fetch('client_id')).to eq(client_id)
+        expect(payload.fetch('grant_id')).to eq(original.fetch('grant_id'))
+        identity = JWT.decode(response.fetch('id_token'), rsa_public, true, algorithm: 'RS256').first
+        expect(identity).not_to have_key('grant_id')
+        expect(get_userinfo(token).status).to eq(200)
+      end
+    end
+
+    context 'with a registered PASETO client' do
+      let(:client_id) { 'ots-paseto-spec' }
+      let(:applications) { auth_db[:oauth_applications] }
+
+      before do
+        dev = applications.where(client_id: 'onetimesecret-sp-dev').first
+        applications.insert(dev.except(:id).merge(client_id: client_id))
+      end
+
+      after { applications.where(client_id: client_id).delete }
+
+      include_examples 'a bearer bound to its grant'
+
+      def check_paseto_response(response)
+        token    = response.fetch('access_token')
+        expect(token).to start_with('v4.public.')
+        expect(response.fetch('token_type').downcase).to eq('bearer')
+        expect(response.fetch('expires_in')).to eq(3600)
+        identity = JWT.decode(response.fetch('id_token'), rsa_public, true, algorithm: 'RS256').first
+        digest   = Base64.urlsafe_encode64(Digest::SHA256.digest(token)[0, 16], padding: false)
+        expect(identity.fetch('at_hash')).to eq(digest)
+        expect(identity.fetch('aud')).to eq(client_id)
+        expect(identity).not_to have_key('grant_id')
+        expect(get_userinfo(token).status).to eq(200)
+        expect(JSON.parse(last_response.body).fetch('sub')).to eq(identity.fetch('sub'))
+      end
+
+      it 'issues PASETO on exchange and refresh, binding each JWT ID token to the bearer' do
+        original = redeem_fresh_grant(with_refresh: true, nonce: 'oidc-nonce')
+        check_paseto_response(original)
+        renewed  = post_token_for_refresh(original.fetch('refresh_token'))
+        check_paseto_response(renewed)
+        expect(renewed.fetch('refresh_token')).not_to eq(original.fetch('refresh_token'))
+        expect(renewed.fetch('access_token')).not_to eq(original.fetch('access_token'))
+        expect(post_token_for_refresh(original.fetch('refresh_token')).fetch('error')).to eq('invalid_grant')
+      end
+
+      it 'supports an explicitly public registration with S256 PKCE' do
+        applications.where(client_id: client_id).update(token_endpoint_auth_method: 'none')
+        grant = seed_authorization_code(account_id: create_verified_account[:id])
+        header 'Host', 'localhost:3000'
+        header 'Accept', 'application/json'
+        post '/auth/token',
+          {
+            grant_type: 'authorization_code',
+            code: grant[:code],
+            client_id: client_id,
+            code_verifier: code_verifier,
+            redirect_uri: redirect_uri,
+          }
+        expect(last_response.status).to eq(200)
+        check_paseto_response(JSON.parse(last_response.body))
+      end
+
+      it 'rejects an invalid PASETO and an ID token as bearers' do
+        response = redeem_fresh_grant
+        expect(get_userinfo('v4.public.invalid').status).to eq(401)
+        expect(get_userinfo(response.fetch('id_token')).status).to eq(401)
+      end
+    end
   end
 
   # ─── Refresh-token grant ─────────────────────────────────────────────────

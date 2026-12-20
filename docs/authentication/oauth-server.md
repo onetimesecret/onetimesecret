@@ -8,7 +8,7 @@
 
 ## Overview
 
-OneTimeSecret can act as an OAuth2 / OpenID Connect identity provider (OP). External relying parties (RPs) authenticate users against an OTS instance using the standard authorization-code + PKCE flow, OIDC discovery, and JWKS public-key publication. The implementation is built on [rodauth-oauth](https://gitlab.com/honeyryderchuck/rodauth-oauth) 1.6.4.
+OneTimeSecret can act as an OAuth2 / OpenID Connect identity provider (OP). External relying parties (RPs) authenticate users against an OTS instance using the standard authorization-code + PKCE flow, OIDC discovery, and JWKS public-key publication. The implementation uses the [rodauth-oauth fork](https://gitlab.com/onetimesecret/upstream-forks/rodauth-oauth) pinned in the Gemfile.
 
 This is the inverse role of the OmniAuth feature documented in [per-install-sso.md](per-install-sso.md): OmniAuth makes OTS a **service provider** (consumer) of external IdPs; this feature makes OTS act **as an IdP**. Both can be enabled simultaneously.
 
@@ -47,6 +47,39 @@ The issuer URL is published in discovery metadata and embedded as the `iss` clai
 See `apps/web/auth/config/features/oauth.rb:75-78`.
 
 Set `OAUTH_ISSUER` explicitly for any production deployment where `base_url` is computed from a request header (clients reject ID tokens whose `iss` does not match the issuer they discovered). **Rotating the issuer after deploy invalidates every live ID token** — clients will reject them as `iss` mismatches.
+
+### Access token format by client
+
+The default access token is a signed JWT. To issue PASETO v4.public to a
+first-party client, set `OAUTH_PASETO_CLIENT_IDS` to its registered
+`client_id`. Separate multiple IDs with spaces. For example, to enable the
+local development client and a registered desktop client, set
+
+```bash
+export OAUTH_PASETO_CLIENT_IDS="onetimesecret-sp-dev desktop"
+```
+
+Restart all issuer instances with the same list. IDs match exactly and
+are case-sensitive. An empty list leaves every client on JWT. Setting the
+variable does not register applications or enable the OAuth issuer.
+
+Both authorization-code exchange and refresh use the configured format.
+Clients send the returned string unchanged as `Authorization: Bearer <access_token>`
+to `/auth/userinfo`. If a relying party verifies JWT access tokens using
+JWKS, leave its client ID off the list. The JWKS endpoint publishes RSA
+keys for JWTs. OpenID Connect ID tokens stay on JWT for every client.
+[OpenID Connect Core §2](https://openid.net/specs/openid-connect-core-1_0.html#IDToken)
+specifies “The ID Token is represented as a JSON Web Token (JWT)”.
+
+UserInfo accepts only the client's configured format. Changing the list
+immediately invalidates the previous format for affected clients on each
+restarted instance. There is no database migration. Refresh tokens retain
+their existing format and rotation policy.
+
+The OAuth signer derives a separate Ed25519 key from the current `SECRET`.
+With a nonempty client list the issuer refuses to start if `SECRET` has
+fewer than 32 characters. Rotating `SECRET` invalidates OAuth PASETOs.
+The API v3 PASETO switch and tokens are independent of this feature.
 
 ## Endpoints
 
@@ -162,20 +195,18 @@ Claims emitted in ID tokens and from `/userinfo` (see `apps/web/auth/config/hook
 
 **`auth_time` omission (sessionless accounts).** The gem's `id_token_claims` unconditionally writes `auth_time = get_oidc_account_last_login_at(account_id).to_i`. When the account has no row in `active_sessions`, the helper returns `nil` and `nil.to_i == 0`, which the gem then emits as `auth_time: 0` (interpreted as 1970-01-01T00:00:00Z by RP clients). OIDC Core 1.0 §2 requires `auth_time` to be the actual authentication moment, so the v1 override drops the claim when it would serialize to 0 (`apps/web/auth/config/features/oauth.rb:196-218`, fix in commit `9e83377f2`).
 
-## JWT Validation Notes
+## Token validation
 
 **ID token `iss` claim.** Must match the discovery `issuer` value. If you set `OAUTH_ISSUER`, RPs must discover from that exact URL (or be configured with that issuer string) — token validation will fail otherwise.
 
-**`/userinfo` does not enforce JWT `exp` at the gate.** rodauth-oauth 1.6.4 (`oauth_jwt_base.rb:217-285`, json-jwt branch) wraps claim validation in an AND-chain: a JWT is rejected only when **every** claim check fails simultaneously. A bearer token with a valid `iss`/`aud`/`iat`/`jti` and an expired `exp` passes the JWT-level gate.
-
-In practice `/userinfo` is protected by the **DB-row gate** (`oauth_base.rb:596-602`): `valid_oauth_grant_ds` filters `oauth_grants.expires_in >= CURRENT_TIMESTAMP`, and `/token` writes `now + oauth_access_token_expires_in` (3600s) into that column on every exchange. The row's expiry is the effective expiry for issued access tokens; an attacker cannot forge a row.
-
-The override is **not** applied here — patching the gem's predicate safely requires re-implementing all six claim checks and tracking upstream on every bump. The correct fix belongs upstream. Regression coverage pins both halves:
-
-- `apps/web/auth/spec/integration/oauth_idp_lifecycle_spec.rb:312` — documents the gem's current behavior (test will fail with 401 once the gem is patched).
-- `apps/web/auth/spec/integration/oauth_idp_lifecycle_spec.rb:355` — pins the DB-row gate.
-
-See `apps/web/auth/config/features/oauth.rb:239-281` for the full analysis ([#3231](https://github.com/onetimesecret/onetimesecret/issues/3231)).
+**UserInfo.** The pinned Rodauth fork verifies JWTs, including expiry.
+The OAuth PASETO verifier checks the signature, key ID, issuer, audience
+and validity period. Both paths check the client, subject, grant ID and
+scopes against a live grant. A second grant for the same account and
+client cannot substitute for a revoked grant. JWT access tokens issued
+before the addition of `grant_id` are rejected. See
+[`OAuthAccessTokens`](../../apps/web/auth/config/features/oauth_access_tokens.rb)
+and the [lifecycle tests](../../apps/web/auth/spec/integration/oauth/oauth_idp_lifecycle_spec.rb).
 
 ## Token Lifetimes
 
@@ -192,7 +223,7 @@ See `apps/web/auth/config/features/oauth.rb:239-281` for the full analysis ([#32
 
 ### Key Rotation
 
-`OAUTH_JWT_RSA_PRIVATE_KEY` is the only signing key in v1 — there is no secondary key for staged rotation. Replacing it requires:
+The issuer uses `OAUTH_JWT_RSA_PRIVATE_KEY` for ID tokens and JWT access tokens. To replace it, follow these steps.
 
 1. Stop the application.
 2. Update the env var with the new PEM.
