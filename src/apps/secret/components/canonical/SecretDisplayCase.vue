@@ -69,11 +69,6 @@
           v-if="helpEnabled"
           link-icon-name="question-mark-circle-16-solid"
           link-text-label="">
-          <button
-            type="button"
-            class="ml-4 text-sm font-medium text-brand-600 hover:text-brand-500 focus:underline focus:outline-none dark:text-brand-400 dark:hover:text-brand-300">
-            {{ t('web.COMMON.need_help') }}?
-          </button>
           <template #content>
             <SecretDisplayHelpContent />
           </template>
