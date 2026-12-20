@@ -150,7 +150,8 @@ gem 'omniauth_openid_connect', '~> 0.8'
 # declared here so a provider gem that still pins jwt ~> 2 (omniauth-auth0
 # 3.2 did, and moved the lock from 3.2.0 to 2.10.3) fails resolution instead
 # of silently downgrading a crypto library on the auth path.
-gem 'jwt', '~> 3.2'
+# Version 3.3.1 fixes GHSA-gp6v-qjfx-hrxc.
+gem 'jwt', '>= 3.3.1', '< 4.0'
 # omniauth-oauth2 is transitive (every OAuth2 strategy above), floored the same
 # way: 1.9.0 compares the callback `state` in constant time (#174), and that
 # check is what the OAuth connect-intent binding relies on. The released
