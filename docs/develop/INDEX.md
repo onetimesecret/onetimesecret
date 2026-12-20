@@ -1,9 +1,10 @@
-# Develop investigation delivery
+# Develop investigation index through D089
 
-These draft merge requests organize the tested changes from the
-develop investigation at [c4d3c86188](https://gitlab.com/onetimesecret/onetimesecret/-/commit/c4d3c86188a8bc32b1056cb5e30fc30e21ac8e15).
-Each draft has its own commits and validation notes. The target column
-shows which drafts to review in order.
+This historical snapshot covers the first 89 cases in the investigation
+of [develop at c4d3c86188](https://gitlab.com/onetimesecret/onetimesecret/-/commit/c4d3c86188a8bc32b1056cb5e30fc30e21ac8e15).
+The targets and queue reflect the original review order. Follow the MR
+links for current status and see the [investigation archive](https://gitlab.com/onetimesecret/onetimesecret/-/merge_requests/5106)
+for later work through D099.
 
 | Cases | Delivery | Draft MR | Target |
 | --- | --- | --- | --- |
@@ -35,8 +36,4 @@ shows which drafts to review in order.
 - D001, D010, D031, D040 and D063 were verification cases. The investigation retained their outcomes locally.
 - D005, D012, D018, D035, D037, D041 and D048 are conditional proposals or alternatives. They need separate evidence or a product decision before delivery.
 - D014 is remaining translation work. D030 covers a retired flow. D043 needs an attribution decision. D046 records intermittent test timing.
-- Queued for investigation · D049, D052, D053, D055, D057, D059, D060, D062, D064, D066, D067, D069, D071, D073, D074, D075, D078, D089.
-
-The detailed investigation archive and replay inputs are retained in
-the originating workspace. The draft branches carry the changes and
-the reviewable regression coverage for this delivery.
+- Queued at the D089 cutoff · D049, D052, D053, D055, D057, D059, D060, D062, D064, D066, D067, D069, D071, D073, D074, D075, D078, D089.
