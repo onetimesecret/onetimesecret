@@ -36,7 +36,6 @@
   } = useLanguage();
 
   const isMenuOpen = ref(false);
-  const menuItems = ref<HTMLElement[]>([]);
   const menu = ref<HTMLDivElement | null>(null);
 
   watch(menu, (panel, _previous, onCleanup) => {
@@ -108,16 +107,20 @@
     isMenuOpen.value = false;
   };
 
-  const focusNextItem = () => {
-    const currentIndex = menuItems.value.indexOf(document.activeElement as HTMLElement);
-    const nextIndex = (currentIndex + 1) % menuItems.value.length;
-    menuItems.value[nextIndex].focus();
-  };
+  const moveMenuFocus = (event: KeyboardEvent, direction: -1 | 1) => {
+    const panel = event.currentTarget as HTMLDivElement;
+    const items = Array.from(panel.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'));
+    if (!items.length) return;
 
-  const focusPreviousItem = () => {
-    const currentIndex = menuItems.value.indexOf(document.activeElement as HTMLElement);
-    const previousIndex = (currentIndex - 1 + menuItems.value.length) % menuItems.value.length;
-    menuItems.value[previousIndex].focus();
+    const activeItem = panel.ownerDocument.activeElement;
+    const currentIndex = items.findIndex((item) => item === activeItem);
+    if (currentIndex === -1) {
+      items[direction === 1 ? 0 : items.length - 1].focus();
+      return;
+    }
+
+    const nextIndex = (currentIndex + direction + items.length) % items.length;
+    items[nextIndex].focus();
   };
 
   const announceLanguageChange = (locale: string) => {
@@ -175,11 +178,6 @@
 
   onMounted(() => {
     initializeLanguage();
-    // Note: Querying menu items here might be too early if the menu isn't rendered initially.
-    // Consider updating menuItems when the menu opens if issues persist.
-    menuItems.value = Array.from(
-      document.querySelectorAll(`[id='${dropdownId}'] [role="menuitem"]`)
-    ) as HTMLElement[];
     document.addEventListener('click', handleClickOutside);
     document.addEventListener('keydown', handleEscapeKey);
   });
@@ -261,8 +259,8 @@
       role="menu"
       aria-orientation="vertical"
       @keydown.esc="closeMenu"
-      @keydown.up.prevent="focusPreviousItem"
-      @keydown.down.prevent="focusNextItem">
+      @keydown.up.prevent="moveMenuFocus($event, -1)"
+      @keydown.down.prevent="moveMenuFocus($event, 1)">
       <!-- Apply the maxHeight prop here -->
       <div
         :id="dropdownId"
