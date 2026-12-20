@@ -1,0 +1,249 @@
+diff --git a/locales/content/en/secret-manage.json b/locales/content/en/secret-manage.json
+index 2a2c773da9..a85a3a2ebf 100644
+--- a/locales/content/en/secret-manage.json
++++ b/locales/content/en/secret-manage.json
+@@ -131,6 +131,10 @@
+     "text": "Could not copy. Select and copy the text manually.",
+     "content_hash": "59adfd54"
+   },
++  "web.secrets.copy_markdown_manually": {
++    "text": "Could not copy. Select and copy the original Markdown in {source} view.",
++    "content_hash": "a4d63714"
++  },
+   "web.secrets.secret_content": {
+     "text": "Secret content",
+     "content_hash": "a0c96d15"
+diff --git a/src/apps/secret/components/branded/SecretDisplayCase.vue b/src/apps/secret/components/branded/SecretDisplayCase.vue
+index 65b9031723..75abb1ced5 100644
+--- a/src/apps/secret/components/branded/SecretDisplayCase.vue
++++ b/src/apps/secret/components/branded/SecretDisplayCase.vue
+@@ -49,7 +49,8 @@
+       props.submissionStatus?.status === 'success',
+   }));
+
+-  const { isCopied, copyButtonText, copyFailed, copyStatus, copySecretContent } = useSecretCopy();
++  const { isCopied, writing, copyButtonText, copyFailed, copyStatus, copySecretContent } =
++    useSecretCopy(isMarkdown);
+ </script>
+
+ <template>
+@@ -138,9 +139,12 @@
+     <template #action-button>
+       <button
+         @click="copySecretContent(record?.secret_value)"
++        :aria-disabled="writing"
++        :aria-busy="writing"
+         :title="copyButtonText"
+         class="inline-flex items-center justify-center rounded-md bg-brand-500 px-4 py-2.5 text-sm font-medium shadow-sm transition-colors duration-150 ease-in-out hover:bg-brand-600 hover:shadow focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+         :class="[
++          { 'cursor-wait opacity-60': writing },
+           fontFamilyClass,
+           cornerClass,
+           productIdentity.buttonTextLight ? 'text-white' : 'text-gray-900',
+diff --git a/src/apps/secret/components/canonical/SecretDisplayCase.vue b/src/apps/secret/components/canonical/SecretDisplayCase.vue
+index c922ca25d6..9fdcd87d99 100644
+--- a/src/apps/secret/components/canonical/SecretDisplayCase.vue
++++ b/src/apps/secret/components/canonical/SecretDisplayCase.vue
+@@ -48,7 +48,8 @@
+       props.submissionStatus?.status === 'success',
+   }));
+
+-  const { isCopied, copyButtonText, copyFailed, copyStatus, copySecretContent } = useSecretCopy();
++  const { isCopied, writing, copyButtonText, copyFailed, copyStatus, copySecretContent } =
++    useSecretCopy(isMarkdown);
+ </script>
+
+ <template>
+@@ -176,6 +177,9 @@
+         <!-- prettier-ignore-attribute class -->
+         <button
+           @click="copySecretContent(record?.secret_value)"
++          :aria-disabled="writing"
++          :aria-busy="writing"
++          :class="{ 'cursor-wait opacity-60': writing }"
+           :title="copyButtonText"
+           class="inline-flex items-center justify-center rounded-md
+             bg-brand-500 px-4 py-2.5 text-sm font-medium
+diff --git a/src/apps/secret/composables/useSecretCopy.ts b/src/apps/secret/composables/useSecretCopy.ts
+index 13d4be0354..6a79252c9e 100644
+--- a/src/apps/secret/composables/useSecretCopy.ts
++++ b/src/apps/secret/composables/useSecretCopy.ts
+@@ -1,34 +1,37 @@
+ import { useClipboard } from '@/shared/composables/useClipboard';
+-import { computed, ref } from 'vue';
++import { computed, ref, type ComputedRef } from 'vue';
+ import { useI18n } from 'vue-i18n';
+
+ /** Keep the visible button and the recipient's live region in sync. */
+-export function useSecretCopy() {
++export function useSecretCopy(isMarkdown: ComputedRef<boolean>) {
+   const { t } = useI18n();
+   const { isCopied, copyToClipboard } = useClipboard();
+   const copyFailed = ref(false);
+-  let writing = false;
++  const writing = ref(false);
+
+   const copyButtonText = computed(() =>
+     isCopied.value ? t('web.STATUS.copied') : t('web.LABELS.copy_to_clipboard')
+   );
+   const copyStatus = computed(() => {
++    if (copyFailed.value && isMarkdown.value) {
++      return t('web.secrets.copy_markdown_manually', { source: t('web.secrets.markdown_source') });
++    }
+     if (copyFailed.value) return t('web.secrets.copy_content_manually');
+     return isCopied.value ? t('web.secrets.secret_content_copied_to_clipboard') : '';
+   });
+
+   async function copySecretContent(value?: string) {
+-    if (value === undefined || writing) return;
+-    writing = true;
++    if (value === undefined || writing.value) return;
++    writing.value = true;
+     // A second attempt can begin before the first success indicator expires.
+     isCopied.value = false;
+     copyFailed.value = false;
+     try {
+       copyFailed.value = !(await copyToClipboard(value));
+     } finally {
+-      writing = false;
++      writing.value = false;
+     }
+   }
+
+-  return { isCopied, copyButtonText, copyFailed, copyStatus, copySecretContent };
++  return { isCopied, writing, copyButtonText, copyFailed, copyStatus, copySecretContent };
+ }
+diff --git a/src/tests/components/RecipientCopyStatus.spec.ts b/src/tests/components/RecipientCopyStatus.spec.ts
+index a3a7fd3327..34c6885dd3 100644
+--- a/src/tests/components/RecipientCopyStatus.spec.ts
++++ b/src/tests/components/RecipientCopyStatus.spec.ts
+@@ -3,6 +3,8 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+ import Branded from '@/apps/secret/components/branded/SecretDisplayCase.vue';
+ import Canonical from '@/apps/secret/components/canonical/SecretDisplayCase.vue';
++import { createI18nInstance } from '@/i18n';
++import { SecretDisplayType } from '@/schemas/contracts/secret';
+ import { mockSecretRecord } from '@tests/fixtures/receipt.fixture';
+ import { createTestI18n, setupTestPinia } from '@tests/setup';
+ import { captureConsole } from '@tests/utils/appLogs';
+@@ -10,6 +12,7 @@ import { captureConsole } from '@tests/utils/appLogs';
+ enableAutoUnmount(afterEach);
+
+ const value = 'Synthetic selection';
++const markdown = 'A **sample**\n\nSecond paragraph';
+ const copied = 'web.secrets.secret_content_copied_to_clipboard';
+ const failed = 'web.secrets.copy_content_manually';
+ const writeText = vi.fn<(text: string) => Promise<void>>();
+@@ -38,10 +41,17 @@ function messages() {
+ }
+
+ describe.each(['canonical', 'branded'])('%s recipient copy status', layout => {
+-  function display() {
+-    const props = { record: { ...mockSecretRecord, secret_value: value }, details: null };
++  function display(locale?: ReturnType<typeof createI18nInstance>, showMarkdown = false) {
++    const props = {
++      record: {
++        ...mockSecretRecord,
++        display_type: showMarkdown ? SecretDisplayType.MARKDOWN : SecretDisplayType.TEXT,
++        secret_value: showMarkdown ? markdown : value,
++      },
++      details: null,
++    };
+     const global = {
+-      plugins: [setup.pinia, createTestI18n()],
++      plugins: [setup.pinia, locale?.instance ?? createTestI18n()],
+       provide: { api: setup.api },
+       stubs: { NeedHelpModal: true, OIcon: true, RouterLink: true },
+     };
+@@ -110,4 +120,91 @@ describe.each(['canonical', 'branded'])('%s recipient copy status', layout => {
+     await flushPromises();
+     expect(messages()).not.toContain(copied);
+   });
++
++  it('exposes one pending write and accepts a retry after rejection', async () => {
++    const errors = captureConsole('error');
++    let deny!: () => void;
++    writeText.mockReturnValueOnce(new Promise<void>((_, reject) => {
++      deny = () => reject(new Error('Denied'));
++    }));
++    const { button, click } = display();
++    await click();
++    await click();
++    expect(writeText).toHaveBeenCalledExactlyOnceWith(value);
++    expect(button.attributes('aria-busy')).toBe('true');
++    expect(button.attributes('aria-disabled')).toBe('true');
++    deny();
++    await flushPromises();
++    expect(errors).toHaveBeenCalledOnce();
++    expect(messages()).toContain(failed);
++    expect(button.attributes('aria-busy')).toBe('false');
++    expect(button.attributes('aria-disabled')).toBe('false');
++    await click();
++    expect(writeText).toHaveBeenCalledTimes(2);
++    expect(messages()).toContain(copied);
++  });
++
++  async function compiledLocale(code: string) {
++    const locale = createI18nInstance();
++    // The second locale exercises fallback for missing messages.
++    locale.composer.missingWarn = false;
++    locale.composer.fallbackWarn = false;
++    expect(await locale.setLocale(code)).toBe(true);
++    return locale;
++  }
++
++  it.each(['en', 'de'])('renders compiled plain-text guidance in %s', async code => {
++    const errors = captureConsole('error');
++    const locale = await compiledLocale(code);
++    const { page, click } = display(locale);
++    writeText.mockRejectedValueOnce(new Error('Denied'));
++    await click();
++    expect(errors).toHaveBeenCalledOnce();
++    const text = page.get('[role="status"]').text();
++    expect(text).not.toContain('web.secrets.');
++    if (code === 'en' || !locale.composer.te(failed, code)) {
++      expect(text).toBe('Could not copy. Select and copy the text manually.');
++    }
++  });
++
++  it.each(['en', 'de'])('names the Source control for raw Markdown in %s', async code => {
++    const errors = captureConsole('error');
++    const locale = await compiledLocale(code);
++    const { page, click } = display(locale, true);
++    const source = page.get('[data-testid="secret-markdown-view-source"]');
++    const rendered = page.get('[data-testid="secret-content-markdown"]');
++    await vi.waitFor(() => expect(rendered.text()).toContain('sample'));
++    expect(rendered.text()).not.toContain('**sample**');
++    let deny!: () => void;
++    writeText.mockReturnValueOnce(new Promise<void>((_, reject) => {
++      deny = () => reject(new Error('Denied'));
++    }));
++    await click();
++    expect(writeText).toHaveBeenCalledExactlyOnceWith(markdown);
++    (source.element as HTMLButtonElement).focus();
++    deny();
++    await flushPromises();
++    expect(document.activeElement).toBe(source.element);
++    expect(source.attributes('aria-pressed')).toBe('false');
++    const status = page.get('[role="status"]');
++    expect(status.text()).toContain(source.text());
++    expect(status.text()).not.toContain('web.secrets.');
++    if (code === 'en' || !locale.composer.te('web.secrets.copy_markdown_manually', code)) {
++      expect(status.text()).toBe(
++        'Could not copy. Select and copy the original Markdown in ' + source.text() + ' view.'
++      );
++    }
++    await source.trigger('click');
++    const textarea = page.get('[data-testid="secret-content"]').element as HTMLTextAreaElement;
++    expect(textarea.value).toBe(markdown);
++    expect(textarea.readOnly).toBe(true);
++    writeText.mockRejectedValueOnce(new Error('Denied'));
++    await click();
++    expect(errors).toHaveBeenCalledTimes(2);
++    expect(writeText).toHaveBeenNthCalledWith(2, markdown);
++    expect(status.text()).toContain(source.text());
++    await click();
++    expect(writeText).toHaveBeenNthCalledWith(3, markdown);
++    expect(status.text()).toBe(locale.composer.t(copied));
++  });
+ });

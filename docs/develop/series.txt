@@ -1,0 +1,13 @@
+generation  D006
+linking     D003
+mfa         D007 D011 D017 D020
+dns         D004 D009 D012 D018 D021
+upload      D013
+history     D015 D016
+receipt     D023 D025-reset D025 D026 D026-controls D027 D032 D035 D032-review D042
+preview     D024
+origins     D028 checks/D037-domains-disabled D037-candidate D037-controller checks/D041-recent D041-candidate
+masthead    D029 D029-review
+footer      D034
+copy        D033 D033-review D038
+navigation  D045 D045-review

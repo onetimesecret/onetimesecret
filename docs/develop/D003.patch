@@ -1,0 +1,260 @@
+diff --git a/src/apps/session/views/LinkSso.vue b/src/apps/session/views/LinkSso.vue
+index 82acbfae82..e5d4669804 100644
+--- a/src/apps/session/views/LinkSso.vue
++++ b/src/apps/session/views/LinkSso.vue
+@@ -59,6 +59,12 @@
+   // prose below ("You signed in with SSO"). See utils/features.ts.
+   const providerDisplayName = computed(() => providerLabel(challenge.value?.provider ?? ''));
+
++  const unavailableTitle = computed(() =>
++    !token.value || errorCode.value === 'invalid_token'
++      ? t('web.link_sso.unavailable_title')
++      : t('web.COMMON.error')
++  );
++
+   // Dead-end-panel body: the specific classified reason when one was set
+   // (spent token / conflict), else the generic expired copy (e.g. the token was
+   // missing from the URL entirely, so no request ever ran). Mirrors
+@@ -103,7 +109,7 @@
+
+     const context = await fetchChallenge(token.value);
+     if (!context) {
+-      // Token spent / expired / unknown — keep the H-3 refusal, point at settings.
++      // No challenge to display. Show the failure and the sign-in action.
+       challengeUnavailable.value = true;
+     }
+   });
+@@ -184,20 +190,11 @@
+       return;
+     }
+
+-    if (errorCode.value === 'link_rate_limited' || errorCode.value === 'invalid_request') {
+-      // Not a password verdict — leave the form as-is; clearing and refocusing
+-      // the field would misrepresent either failure as a wrong password.
+-      // - link_rate_limited: throttled BEFORE the token was consumed, so the
+-      //   challenge is still live and a retry after the lockout can succeed;
+-      //   the inline error says "wait". An immediate retype would re-trip it.
+-      // - invalid_request: malformed submit (missing token/password) that the
+-      //   guards above should make impossible; surface its copy inline.
+-      return;
++    // Keep the field intact for request failures, throttling and generic errors.
++    if (errorCode.value === 'invalid_password') {
++      password.value = '';
++      passwordInputRef.value?.focus();
+     }
+-
+-    // Wrong password: clear the field and let the user try again.
+-    password.value = '';
+-    passwordInputRef.value?.focus();
+   };
+
+   // Cancel / dead-end: an unauthenticated user is sent to sign in with their
+@@ -256,7 +253,7 @@
+             tabindex="-1"
+             aria-describedby="link-sso-unavailable-message"
+             class="text-lg font-medium text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:text-white">
+-            {{ t('web.link_sso.unavailable_title') }}
++            {{ unavailableTitle }}
+           </h2>
+           <p
+             id="link-sso-unavailable-message"
+@@ -310,7 +307,7 @@
+                 type="password"
+                 autocomplete="current-password"
+                 :disabled="isLoading"
+-                :aria-invalid="error ? 'true' : undefined"
++                :aria-invalid="errorCode === 'invalid_password' ? 'true' : undefined"
+                 :aria-describedby="error ? 'link-sso-error' : 'link-sso-instructions'"
+                 :placeholder="t('web.link_sso.password_placeholder')"
+                 class="block w-full appearance-none rounded-md border border-gray-300 px-3 py-2 placeholder:text-gray-400 focus:border-brand-500 focus:outline-none focus:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder:text-gray-500"
+diff --git a/src/shared/composables/useLinkSso.ts b/src/shared/composables/useLinkSso.ts
+index 393df07394..0ee822b60b 100644
+--- a/src/shared/composables/useLinkSso.ts
++++ b/src/shared/composables/useLinkSso.ts
+@@ -126,9 +126,6 @@ const STATUS_FAMILY_MAP: Record<number, NonNullable<LinkSsoErrorCode>> = {
+   410: 'invalid_token',
+   409: 'link_conflict',
+   429: 'link_rate_limited',
+-  401: 'invalid_password',
+-  403: 'invalid_password',
+-  422: 'invalid_password',
+ };
+
+ /**
+@@ -137,9 +134,9 @@ const STATUS_FAMILY_MAP: Record<number, NonNullable<LinkSsoErrorCode>> = {
+  * fallback — so a specific code arriving on a shared status can never be
+  * shadowed (mirrors useSsoLinkConfirm's resolver after #3882). The status
+  * families (400 => malformed request, 404/410 => spent token, 409 => conflict,
+- * 429 => rate limited, 401/403/422 => wrong password) are defence for a
+- * code-less response. Returns null when the failure is neither (e.g. a 5xx)
+- * so the caller surfaces a generic message.
++ * 429 => rate limited) cover code-less responses. A 401 can also mean
++ * link_expired. Require the explicit invalid_password code before
++ * attributing a failure to the password.
+  */
+ function resolveLinkErrorCode(
+   status: number | undefined,
+@@ -195,9 +192,7 @@ export function useLinkSso() {
+
+   /**
+    * Classifies and stores a failure from the (status, backend error_code) pair.
+-   * `fallback` lets a caller bias an unclassifiable failure — e.g. any GET of the
+-   * challenge context that fails at all means there is no usable context, so the
+-   * fetch biases to 'invalid_token' (dead-end) rather than a generic retry.
++   * Only a 200 carrying an error body uses the legacy challenge fallback.
+    */
+   function setLinkError(
+     status: number | undefined,
+@@ -229,10 +224,10 @@ export function useLinkSso() {
+           `/auth/link-sso/${encodeURIComponent(token)}`
+         );
+       } catch (err) {
+-        // Any failure to load the context means the token is spent/expired/
+-        // unknown — bias the dead-end classification to 'invalid_token'.
++        // A failed load prevents display of the form. It cannot establish
++        // that the token expired without a corresponding code or status.
+         const resp = readErrorResponse(err);
+-        setLinkError(resp?.status, resp?.data?.error_code, 'invalid_token');
++        setLinkError(resp?.status, resp?.data?.error_code);
+         throw err;
+       }
+
+diff --git a/src/tests/apps/session/views/LinkSso.spec.ts b/src/tests/apps/session/views/LinkSso.spec.ts
+index 89d06091f6..cc104a5153 100644
+--- a/src/tests/apps/session/views/LinkSso.spec.ts
++++ b/src/tests/apps/session/views/LinkSso.spec.ts
+@@ -373,6 +373,32 @@ describe('LinkSso', () => {
+       expect(wrapper.find('[data-testid="link-sso-error"]').exists()).toBe(true);
+       expect(wrapper.find('[data-testid="link-sso-unavailable"]').exists()).toBe(false);
+       expect(input.element.value).toBe('');
++      expect(input.attributes('aria-invalid')).toBe('true');
++    });
++
++    it('shows a generic failure without treating the password as invalid', async () => {
++      mockState.verifyLink.mockImplementation(async () => {
++        mockState.errorCode.value = null;
++        mockState.error.value = 'web.link_sso.errors.generic';
++        return null;
++      });
++      wrapper = mountComponent();
++      await flushPromises();
++
++      const input = wrapper.get<HTMLInputElement>('[data-testid="link-sso-password-input"]');
++      await input.setValue('typed pw');
++      const focus = vi.spyOn(input.element, 'focus');
++      await wrapper.get('form').trigger('submit');
++      await flushPromises();
++
++      expect(wrapper.get('[data-testid="link-sso-error"]').text()).toBe(
++        'web.link_sso.errors.generic'
++      );
++      expect(input.element.value).toBe('typed pw');
++      expect(input.attributes('aria-invalid')).toBeUndefined();
++      expect(focus).not.toHaveBeenCalled();
++      expect(mockSetAuthenticated).not.toHaveBeenCalled();
++      expect(mockPush).not.toHaveBeenCalled();
+     });
+
+     it('dead-ends to the settings pointer when the token expired mid-flow', async () => {
+@@ -390,6 +416,9 @@ describe('LinkSso', () => {
+
+       expect(mockSetAuthenticated).not.toHaveBeenCalled();
+       expect(wrapper.find('[data-testid="link-sso-unavailable"]').exists()).toBe(true);
++      expect(wrapper.get('#link-sso-unavailable-title').text()).toBe(
++        'web.link_sso.unavailable_title'
++      );
+     });
+
+     // #3889: link_conflict (account re-emailed since mint, or identity bound to
+@@ -412,6 +441,7 @@ describe('LinkSso', () => {
+       expect(wrapper.find('[data-testid="link-sso-unavailable"]').exists()).toBe(true);
+       expect(wrapper.find('[data-testid="link-sso-password-input"]').exists()).toBe(false);
+       // The panel names the actual reason, not the generic expired copy.
++      expect(wrapper.get('#link-sso-unavailable-title').text()).toBe('web.COMMON.error');
+       expect(wrapper.find('#link-sso-unavailable-message').text()).toBe(
+         'web.link_sso.errors.link_conflict'
+       );
+@@ -443,6 +473,7 @@ describe('LinkSso', () => {
+         'web.link_sso.errors.link_rate_limited'
+       );
+       expect(input.element.value).toBe('correct horse');
++      expect(input.attributes('aria-invalid')).toBeUndefined();
+     });
+
+     // invalid_request (400) means the submit was malformed — not a password
+@@ -468,6 +499,7 @@ describe('LinkSso', () => {
+         'web.link_sso.errors.invalid_request'
+       );
+       expect(input.element.value).toBe('typed pw');
++      expect(input.attributes('aria-invalid')).toBeUndefined();
+     });
+   });
+
+diff --git a/src/tests/composables/useLinkSso.spec.ts b/src/tests/composables/useLinkSso.spec.ts
+index 19fda417b8..658ff72bd8 100644
+--- a/src/tests/composables/useLinkSso.spec.ts
++++ b/src/tests/composables/useLinkSso.spec.ts
+@@ -89,6 +89,16 @@ describe('useLinkSso', () => {
+       expect(errorCode.value).toBe('invalid_token');
+     });
+
++    it.each([401, 403, 422, 500])('keeps an unclassified GET %i generic', async (status) => {
++      axiosMock.onGet('/auth/link-sso/tok123').reply(status, { error: 'Request failed' });
++
++      const { fetchChallenge, challenge, error, errorCode } = useLinkSso();
++      expect(await fetchChallenge('tok123')).toBeNull();
++      expect(challenge.value).toBeNull();
++      expect(errorCode.value).toBeNull();
++      expect(error.value).toBe('web.link_sso.errors.generic');
++    });
++
+     it('treats a 200 error body as a spent token', async () => {
+       axiosMock.onGet('/auth/link-sso/weird').reply(200, { error: 'expired' });
+
+@@ -133,15 +143,17 @@ describe('useLinkSso', () => {
+       expect(body).toEqual({ token: 'tok123', password: 'sekret', shrimp: 'test-shrimp' });
+     });
+
+-    it('classifies a wrong password (403) as invalid_password (retryable)', async () => {
+-      axiosMock.onPost('/auth/link-sso').reply(403, { error: 'invalid credentials' });
++    it.each([
++      [401, {}],
++      [403, '<html>Forbidden</html>'],
++      [422, { error: 'Unprocessable request' }],
++    ] as const)('uses the generic message for a code-less %i', async (status, body) => {
++      axiosMock.onPost('/auth/link-sso').reply(status, body);
+
+       const { verifyLink, error, errorCode } = useLinkSso();
+-      const result = await verifyLink('tok123', 'wrong');
+-
+-      expect(result).toBeNull();
+-      expect(errorCode.value).toBe('invalid_password');
+-      expect(error.value).toBe('web.link_sso.errors.invalid_password');
++      expect(await verifyLink('tok123', 'test-only')).toBeNull();
++      expect(errorCode.value).toBeNull();
++      expect(error.value).toBe('web.link_sso.errors.generic');
+     });
+
+     it('honors an explicit error_code (invalid_password) over the status', async () => {
+@@ -167,10 +179,8 @@ describe('useLinkSso', () => {
+       expect(error.value).toBe('web.link_sso.errors.invalid_token');
+     });
+
+-    // Backend returns 401 (not 404/410) with error_code 'link_expired' for a
+-    // consumed/expired token. Without the explicit code mapping the 401 would
+-    // fall through to invalid_password (retryable) — but the token is single-use,
+-    // so a retry can never succeed. It MUST dead-end.
++    // Both wrong passwords and expired challenges arrive on 401.
++    // The error code distinguishes them.
+     it('classifies a spent token (401 link_expired) as invalid_token (dead-end)', async () => {
+       axiosMock
+         .onPost('/auth/link-sso')
+@@ -341,7 +351,7 @@ describe('useLinkSso', () => {
+
+   describe('clearError', () => {
+     it('resets both error and errorCode', async () => {
+-      axiosMock.onPost('/auth/link-sso').reply(403, { error: 'nope' });
++      axiosMock.onPost('/auth/link-sso').reply(401, { error_code: 'invalid_password' });
+
+       const { verifyLink, clearError, error, errorCode } = useLinkSso();
+       await verifyLink('tok123', 'wrong');

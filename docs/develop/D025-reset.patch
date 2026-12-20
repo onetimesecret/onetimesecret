@@ -1,0 +1,60 @@
+diff --git a/src/apps/secret/reveal/ShowReceipt.vue b/src/apps/secret/reveal/ShowReceipt.vue
+index 241af351d4..4bafd1e3c9 100644
+--- a/src/apps/secret/reveal/ShowReceipt.vue
++++ b/src/apps/secret/reveal/ShowReceipt.vue
+@@ -33,6 +33,7 @@
+   const warningMessage = ref<HTMLElement | null>(null);
+
+   const { record, details, isLoading, error, fetch, reset } = useReceipt(props.receiptIdentifier);
++  const started = ref(false);
+
+   // A failed request can leave a previous receipt in the shared store.
+   // Only an explicit missing or gone response warrants the unavailable view.
+@@ -81,6 +82,7 @@
+   );
+
+   onMounted(() => {
++    started.value = true;
+     fetch();
+
+     // Handle expiration events at page level
+@@ -123,14 +125,14 @@
+         {{ t('web.COMMON.back') }}
+       </button>
+
+-      <ReceiptSkeleton v-if="isLoading || (!record && !error)" />
++      <ReceiptSkeleton v-if="isLoading || (!started && !record)" />
+
+       <div v-else-if="isUnavailable">
+         <UnknownReceipt />
+       </div>
+
+       <p
+-        v-else-if="error || !details"
++        v-else-if="error || !record || !details"
+         role="alert"
+         data-testid="receipt-load-error"
+         class="mx-auto my-14 max-w-3xl text-center text-gray-800 dark:text-gray-200">
+diff --git a/src/tests/components/ShowReceiptResponses.spec.ts b/src/tests/components/ShowReceiptResponses.spec.ts
+index 5af5043f31..daee8ddd90 100644
+--- a/src/tests/components/ShowReceiptResponses.spec.ts
++++ b/src/tests/components/ShowReceiptResponses.spec.ts
+@@ -70,6 +70,18 @@ describe('ShowReceipt fetch outcomes', () => {
+     expect(wrapper.find(loadError).exists()).toBe(false);
+   });
+
++  it('stops showing old data without starting a new loading state on reset', async () => {
++    setup.axiosMock?.onGet(url).reply(200, good);
++    const wrapper = await renderReceipt();
++    expect(wrapper.find(card).exists()).toBe(true);
++    useReceiptStore().$reset();
++    await flushPromises();
++    expect(wrapper.find(card).exists()).toBe(false);
++    expect(wrapper.find(loadError).exists()).toBe(true);
++    expect(hasUnrecoverableContent()).toBe(false);
++    expect(setup.axiosMock?.history.get).toHaveLength(1);
++  });
++
+   it.each([404, 410])('keeps the unavailable view for HTTP %i', async status => {
+     rejectGet(status, { error_type: 'RecordNotFound', request_id: 'test-id' });
+     const wrapper = await renderReceipt();

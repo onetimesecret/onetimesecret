@@ -1,0 +1,10 @@
+[
+  ["D005", "generate", {}, 200],
+  ["D005", "generate", {"secret": {}}, 200],
+  ["D005", "generate", {"secret": null}, 200],
+  ["D005", "generate", {"secret": false}, 422],
+  ["D005", "generate", {"secret": 0}, 422],
+  ["D005", "generate", {"secret": []}, 422],
+  ["D005", "generate", {"secret": ""}, 422],
+  ["D005", "conceal", {"secret": null}, 422]
+]

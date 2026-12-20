@@ -1,0 +1,183 @@
+diff --git a/src/apps/secret/components/RecentSecretsTable.vue b/src/apps/secret/components/RecentSecretsTable.vue
+index f6175525d0..57ed1d1736 100644
+--- a/src/apps/secret/components/RecentSecretsTable.vue
++++ b/src/apps/secret/components/RecentSecretsTable.vue
+@@ -10,10 +10,13 @@
+   export interface Props {
+     /** Whether to show the workspace mode toggle checkbox. Default true. */
+     showWorkspaceModeToggle?: boolean;
++    /** Share a pending receipt read with WorkspaceLayout. */
++    shareWorkspaceEntryRead?: boolean;
+   }
+
+   const props = withDefaults(defineProps<Props>(), {
+     showWorkspaceModeToggle: true,
++    shareWorkspaceEntryRead: false,
+   });
+
+   const { t } = useI18n();
+@@ -23,6 +26,7 @@
+     workspaceMode,
+     toggleWorkspaceMode,
+     fetch,
++    fetchOnWorkspaceEntry,
+     refreshStatuses,
+     refreshInBackground,
+     clear,
+@@ -59,7 +63,8 @@
+   // The load on arrival is navigation: an ordinary, active request.
+   // For guest users, also refresh statuses from server to sync with actual state
+   onMounted(async () => {
+-    await fetch();
++    const loadInitialRecords = props.shareWorkspaceEntryRead ? fetchOnWorkspaceEntry : fetch;
++    await loadInitialRecords();
+     if (!isAuthenticated.value) {
+       await refreshStatuses();
+     }
+diff --git a/src/apps/workspace/dashboard/DashboardIndex.vue b/src/apps/workspace/dashboard/DashboardIndex.vue
+index 8723397c4d..afe59bd1a6 100644
+--- a/src/apps/workspace/dashboard/DashboardIndex.vue
++++ b/src/apps/workspace/dashboard/DashboardIndex.vue
+@@ -108,6 +108,7 @@
+
+     <RecentSecretsTable
+       ref="recentSecretsTableRef"
+-      :show-workspace-mode-toggle="true" />
++      :show-workspace-mode-toggle="true"
++      share-workspace-entry-read />
+   </div>
+ </template>
+diff --git a/src/shared/composables/useRecentSecrets.ts b/src/shared/composables/useRecentSecrets.ts
+index 6a73b2a318..4c950219b4 100644
+--- a/src/shared/composables/useRecentSecrets.ts
++++ b/src/shared/composables/useRecentSecrets.ts
+@@ -74,6 +74,8 @@ export interface UseRecentSecretsReturn {
+   hasRecords: ComputedRef<boolean>;
+   /** Fetch/refresh records from source */
+   fetch: (options?: FetchListOptions) => Promise<void>;
++  /** Load the workspace dashboard, sharing a pending layout entry read. */
++  fetchOnWorkspaceEntry: () => Promise<void>;
+   /** Refresh receipt statuses from server (local mode only, updates isReceived/isBurned) */
+   refreshStatuses: (options?: { silent?: boolean }) => Promise<void>;
+   /**
+@@ -270,6 +272,10 @@ function useApiRecentSecrets(
+     });
+   };
+
++  const fetchOnWorkspaceEntry = async () => {
++    await wrap(() => store.refreshOnWorkspaceEntry(true));
++  };
++
+   const clear = () => {
+     store.$reset();
+   };
+@@ -294,6 +300,7 @@ function useApiRecentSecrets(
+     hasRecords,
+     workspaceMode,
+     fetch,
++    fetchOnWorkspaceEntry,
+     refreshStatuses,
+     clear,
+     toggleWorkspaceMode,
+@@ -394,6 +401,12 @@ export function useRecentSecrets(): UseRecentSecretsReturn {
+     }
+   };
+
++  const fetchOnWorkspaceEntry = async () => {
++    if (!isAuthenticated.value) return fetch();
++    error.value = null;
++    await api.fetchOnWorkspaceEntry();
++  };
++
+   const clear = () => {
+     if (isAuthenticated.value) {
+       api.clear();
+@@ -453,6 +466,7 @@ export function useRecentSecrets(): UseRecentSecretsReturn {
+     error,
+     hasRecords,
+     fetch,
++    fetchOnWorkspaceEntry,
+     refreshStatuses,
+     refreshInBackground,
+     clear,
+diff --git a/src/shared/stores/receiptListStore.ts b/src/shared/stores/receiptListStore.ts
+index 7ed807227d..79a0b2851f 100644
+--- a/src/shared/stores/receiptListStore.ts
++++ b/src/shared/stores/receiptListStore.ts
+@@ -131,8 +131,8 @@ export const useReceiptListStore = defineStore('receiptList', () => {
+     await fetchList(options);
+   }
+
+-  // The workspace layout and Recents view can mount during the same read.
+-  // Share this active, unfiltered entry request between those two callers.
++  // The workspace layout and receipt views can mount during the same read.
++  // Share their active, unfiltered entry request while it is pending.
+   function refreshOnWorkspaceEntry(force = false): Promise<void> {
+     if (!force && isLoaded.value) return Promise.resolve();
+
+diff --git a/src/tests/composables/useRecentSecrets.spec.ts b/src/tests/composables/useRecentSecrets.spec.ts
+index fe4c4f75d8..c94f9eeb6d 100644
+--- a/src/tests/composables/useRecentSecrets.spec.ts
++++ b/src/tests/composables/useRecentSecrets.spec.ts
+@@ -53,11 +53,14 @@ vi.mock('@/shared/stores/localReceiptStore', () => ({
+ }));
+
+ const mockApiRecords = ref<ReceiptList[]>([]);
++const mockFetchList = vi.fn().mockResolvedValue(undefined);
++const mockRefreshOnWorkspaceEntry = vi.fn().mockResolvedValue(undefined);
+
+ vi.mock('@/shared/stores/receiptListStore', () => ({
+   useReceiptListStore: vi.fn(() => ({
+     records: mockApiRecords,
+-    fetchList: vi.fn(),
++    fetchList: mockFetchList,
++    refreshOnWorkspaceEntry: mockRefreshOnWorkspaceEntry,
+     $reset: vi.fn(() => {
+       mockApiRecords.value = [];
+     }),
+@@ -145,6 +148,45 @@ describe('useRecentSecrets', () => {
+     vi.clearAllMocks();
+   });
+
++  describe('workspace entry', () => {
++    it('waits for the forced entry read and keeps ordinary fetch independent', async () => {
++      vi.mocked(useAuthStore).mockReturnValue({
++        isFullyAuthenticated: true,
++      } as ReturnType<typeof useAuthStore>);
++      let release!: () => void;
++      mockRefreshOnWorkspaceEntry.mockReturnValueOnce(
++        new Promise<void>((resolve) => {
++          release = resolve;
++        })
++      );
++      const { fetch, fetchOnWorkspaceEntry } = useRecentSecrets();
++
++      let entrySettled = false;
++      const entry = fetchOnWorkspaceEntry().then(() => {
++        entrySettled = true;
++      });
++
++      expect(mockRefreshOnWorkspaceEntry).toHaveBeenCalledExactlyOnceWith(true);
++      expect(mockFetchList).not.toHaveBeenCalled();
++
++      await fetch();
++      expect(mockFetchList).toHaveBeenCalledExactlyOnceWith({});
++      expect(entrySettled).toBe(false);
++      release();
++      await entry;
++    });
++
++    it('initializes the local source for guests without a receipt-list request', async () => {
++      const { fetchOnWorkspaceEntry } = useRecentSecrets();
++
++      await fetchOnWorkspaceEntry();
++
++      expect(mockIsInitialized.value).toBe(true);
++      expect(mockRefreshOnWorkspaceEntry).not.toHaveBeenCalled();
++      expect(mockFetchList).not.toHaveBeenCalled();
++    });
++  });
++
+   describe('transformLocalRecord', () => {
+     it('correctly transforms LocalReceipt to RecentSecretRecord', async () => {
+       const now = Date.now();

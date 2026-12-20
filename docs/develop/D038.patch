@@ -1,0 +1,112 @@
+diff --git a/src/shared/composables/useClipboard.ts b/src/shared/composables/useClipboard.ts
+index 69160523c6..036e29c292 100644
+--- a/src/shared/composables/useClipboard.ts
++++ b/src/shared/composables/useClipboard.ts
+@@ -5,6 +5,7 @@ import { ref, computed, onUnmounted } from 'vue'
+ export function useClipboard() {
+   const isCopied = ref(false)
+   let resetTimerId: ReturnType<typeof setTimeout> | null = null
++  let unmounted = false
+
+   // Check if clipboard API is available (requires secure context: HTTPS or localhost)
+   const isClipboardAvailable = computed(() => typeof navigator !== 'undefined' && 'clipboard' in navigator)
+@@ -22,6 +23,8 @@ export function useClipboard() {
+
+     try {
+       await navigator.clipboard.writeText(text)
++      // Preserve the write result without scheduling UI work after teardown.
++      if (unmounted) return true
+       isCopied.value = true
+       if (resetTimerId !== null) {
+         clearTimeout(resetTimerId)
+@@ -38,6 +41,7 @@ export function useClipboard() {
+   }
+
+   onUnmounted(() => {
++    unmounted = true
+     if (resetTimerId !== null) {
+       clearTimeout(resetTimerId)
+       resetTimerId = null
+diff --git a/src/tests/composables/useClipboardLifecycle.spec.ts b/src/tests/composables/useClipboardLifecycle.spec.ts
+new file mode 100644
+index 0000000000..08894d4b80
+--- /dev/null
++++ b/src/tests/composables/useClipboardLifecycle.spec.ts
+@@ -0,0 +1,77 @@
++// Late clipboard settlement must not start new UI work after unmount.
++import { mount } from '@vue/test-utils';
++import { defineComponent } from 'vue';
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++import { useClipboard } from '@/shared/composables/useClipboard';
++import { captureConsole } from '@tests/utils/appLogs';
++
++describe('clipboard write lifecycle', () => {
++  const writeText = vi.fn<(text: string) => Promise<void>>();
++  beforeEach(() => {
++    writeText.mockReset().mockResolvedValue(undefined);
++    vi.stubGlobal('navigator', { clipboard: { writeText } });
++  });
++  afterEach(() => {
++    vi.clearAllTimers();
++    vi.useRealTimers();
++    vi.unstubAllGlobals();
++  });
++
++  function mountHelper() {
++    let clipboard!: ReturnType<typeof useClipboard>;
++    const host = mount(defineComponent({
++      setup() {
++        clipboard = useClipboard();
++        return () => null;
++      },
++    }));
++    // Exclude unrelated timers from test app startup.
++    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
++    return { host, clipboard };
++  }
++
++  it('returns the late write result without arming a timer for the departed view', async () => {
++    let finish!: () => void;
++    writeText.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
++    const { host, clipboard } = mountHelper();
++    const result = clipboard.copyToClipboard('synthetic');
++    expect(writeText).toHaveBeenCalledExactlyOnceWith('synthetic');
++    host.unmount();
++    expect(vi.getTimerCount()).toBe(0);
++    finish();
++    expect(await result).toBe(true);
++    expect(vi.getTimerCount()).toBe(0);
++    expect(clipboard.isCopied.value).toBe(false);
++  });
++
++  it('still resets an active success after two seconds', async () => {
++    const { host, clipboard } = mountHelper();
++    expect(await clipboard.copyToClipboard('synthetic')).toBe(true);
++    expect(vi.getTimerCount()).toBe(1);
++    vi.advanceTimersByTime(1999);
++    expect(clipboard.isCopied.value).toBe(true);
++    vi.advanceTimersByTime(1);
++    expect(clipboard.isCopied.value).toBe(false);
++    expect(vi.getTimerCount()).toBe(0);
++    host.unmount();
++  });
++
++  it('clears a pending reset on unmount', async () => {
++    const { host, clipboard } = mountHelper();
++    expect(await clipboard.copyToClipboard('synthetic')).toBe(true);
++    expect(vi.getTimerCount()).toBe(1);
++    host.unmount();
++    expect(vi.getTimerCount()).toBe(0);
++  });
++
++  it('retains a false result on rejection without a success timer', async () => {
++    const errors = captureConsole('error');
++    writeText.mockRejectedValueOnce(new Error('Denied'));
++    const { host, clipboard } = mountHelper();
++    expect(await clipboard.copyToClipboard('synthetic')).toBe(false);
++    expect(errors).toHaveBeenCalledOnce();
++    expect(clipboard.isCopied.value).toBe(false);
++    expect(vi.getTimerCount()).toBe(0);
++    host.unmount();
++  });
++});

@@ -1,0 +1,44 @@
+diff --git a/src/schemas/api/v3/requests/content/base.ts b/src/schemas/api/v3/requests/content/base.ts
+index e250a0c96d..56aed2c699 100644
+--- a/src/schemas/api/v3/requests/content/base.ts
++++ b/src/schemas/api/v3/requests/content/base.ts
+@@ -9,7 +9,10 @@ export const baseSecretPayloadSchema = z.object({
+   share_domain: z.string().optional(),
+   recipient: z.string().optional(),
+   passphrase: z.string().optional(),
+-  ttl: z.union([z.string().regex(/^\d+$/).transform(Number), z.number().int()]).optional(),
++  ttl: z
++    .union([z.string().regex(/^\d+$/).transform(Number), z.number().int()])
++    .optional()
++    .describe('Requested lifetime in whole seconds. Send an integer or a string of digits, such as 3600 or "3600".'),
+   /**
+    * How the recipient's client should present the value. Omitted means
+    * plain text. Honored on conceal only; the generate endpoint ignores it
+diff --git a/src/tests/schemas/api/v3-openapi-producer.spec.ts b/src/tests/schemas/api/v3-openapi-producer.spec.ts
+index 9dff3e895b..598e391747 100644
+--- a/src/tests/schemas/api/v3-openapi-producer.spec.ts
++++ b/src/tests/schemas/api/v3-openapi-producer.spec.ts
+@@ -90,6 +90,23 @@ describe('actual OpenAPI generator, without generated output writes', () => {
+       ]);
+       expect(list.responses['422']).toEqual(standardErrorResponses[422]);
+     });
++
++    for (const prefix of ['', '/guest']) {
++      it.each(['conceal', 'generate'])(`${version}${prefix}: %s documents whole-second TTLs`, (name) => {
++        const schema = request(version, `/api/${version}${prefix}/secret/${name}`);
++        const fields = name === 'conceal' ? { secret: 'example' } : {};
++        expect(validatePayload(schema, { secret: fields })).toBe(true);
++        for (const ttl of [3600, '3600', '03600']) {
++          expect(validatePayload(schema, { secret: { ...fields, ttl } })).toBe(true);
++        }
++        for (const ttl of ['3600.0', 1800.5, '1800.5']) {
++          expect(validatePayload(schema, { secret: { ...fields, ttl } })).toBe(false);
++        }
++        for (const branch of schema.anyOf ?? [schema]) {
++          expect(branch.properties.secret.properties.ttl.description).toMatch(/whole seconds/i);
++        }
++      });
++    }
+   }
+
+   it('V2 response mappings, deprecated aliases, and access metadata are unchanged', () => {

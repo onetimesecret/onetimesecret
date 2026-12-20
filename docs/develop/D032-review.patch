@@ -1,0 +1,193 @@
+diff --git a/src/router/index.ts b/src/router/index.ts
+index 1f61520867..f24e5bc275 100644
+--- a/src/router/index.ts
++++ b/src/router/index.ts
+@@ -11,6 +11,8 @@ import workspaceRoutes from '@/apps/workspace/routes';
+
+ // Cross-cutting routes
+ import { watchRouteLoads } from '@/utils/routeLoadFailure';
++
++import { watchNavigationAttempts } from './navigationAttempts';
+ import { installPiiQueryDevWarning } from './piiQueryGuard';
+ import publicRoutes from './public.routes';
+ import { keepsRoutedView } from './viewKey';
+@@ -149,6 +151,7 @@ export function createAppRouter(): Router {
+    * exists: route guards via setupRouterGuards(), the global error boundary
+    * (globalErrorBoundary.ts) and useAsyncHandler in navigation guards.
+    */
++  watchNavigationAttempts(router);
+   watchRouteLoads(router);
+
+   // Dev-only: warn when PII rides in a URL query. Registered here (not in
+diff --git a/src/router/navigationAttempts.ts b/src/router/navigationAttempts.ts
+new file mode 100644
+index 0000000000..d028b8c6e0
+--- /dev/null
++++ b/src/router/navigationAttempts.ts
+@@ -0,0 +1,17 @@
++import type { Router } from 'vue-router';
++
++const attempts = new WeakMap<Router, number>();
++
++export function navigationAttempt(router: Router): number {
++  return attempts.get(router) ?? 0;
++}
++
++/**
++ * Observe navigation before an async guard can delay the route change.
++ * A redirect from an earlier action must yield even if that change is cancelled.
++ */
++export function watchNavigationAttempts(router: Router): void {
++  router.beforeEach(() => {
++    attempts.set(router, navigationAttempt(router) + 1);
++  });
++}
+diff --git a/src/shared/composables/useReceipt.ts b/src/shared/composables/useReceipt.ts
+index 10996cf440..54d1c3196a 100644
+--- a/src/shared/composables/useReceipt.ts
++++ b/src/shared/composables/useReceipt.ts
+@@ -1,5 +1,6 @@
+ // src/shared/composables/useReceipt.ts
+
++import { navigationAttempt } from '@/router/navigationAttempts';
+ import { ApplicationError } from '@/schemas';
+ import { useAuthStore } from '@/shared/stores/authStore';
+ import { useReceiptStore } from '@/shared/stores/receiptStore';
+@@ -70,8 +71,11 @@ export function useReceipt(receiptIdentifier: string, options?: ReceiptOptions)
+         throw createError('Cannot burn this secret', 'human', 'error'); // fires synchronously fyi
+       }
+
++      const attempt = navigationAttempt(router);
+       const result = await store.burn(receiptIdentifier, passphrase.value);
+-      if (result === undefined) return;
++      // While a guard is pending, keep the terminal receipt for a cancelled
++      // navigation without overriding the user's destination.
++      if (result === undefined || attempt !== navigationAttempt(router)) return;
+
+       await router.push({
+         name: 'Receipt link',
+diff --git a/src/tests/components/ReceiptBurnNavigation.spec.ts b/src/tests/components/ReceiptBurnNavigation.spec.ts
+index a1c99a917c..d2c1e5e25a 100644
+--- a/src/tests/components/ReceiptBurnNavigation.spec.ts
++++ b/src/tests/components/ReceiptBurnNavigation.spec.ts
+@@ -5,6 +5,7 @@ import { defineComponent, h, type Component } from 'vue';
+ import { createMemoryHistory, createRouter, RouterView, useRoute } from 'vue-router';
+
+ import receiptRoutes from '@/apps/secret/routes/receipt';
++import { watchNavigationAttempts } from '@/router/navigationAttempts';
+ import { routeViewKey } from '@/router/viewKey';
+ import { useNotificationsStore } from '@/shared/stores/notificationsStore';
+ import { useReceiptStore } from '@/shared/stores/receiptStore';
+@@ -52,7 +53,7 @@ describe.each(['/receipt/first', '/receipt/first/burn'])('burn submitted on %s',
+     setup.axiosMock?.reset();
+   });
+
+-  async function submit() {
++  async function submit(guard?: { to: string; check: () => Promise<boolean>; tryBeforeSubmit?: boolean }) {
+     const mock = setup.axiosMock;
+     if (!mock) throw new Error('Missing mock adapter');
+     let finish!: (reply: [number, unknown]) => void;
+@@ -66,6 +67,8 @@ describe.each(['/receipt/first', '/receipt/first/burn'])('burn submitted on %s',
+       history: createMemoryHistory(),
+       routes: [...receiptRoutes, { path: '/away', component: { render: () => h('div') } }],
+     });
++    watchNavigationAttempts(router);
++    if (guard) router.beforeEach(to => to.fullPath === guard.to ? guard.check() : true);
+     await router.push(path);
+     await router.isReady();
+     const page = mount(Shell, {
+@@ -87,6 +90,10 @@ describe.each(['/receipt/first', '/receipt/first/burn'])('burn submitted on %s',
+       },
+     });
+     await flushPromises();
++    if (guard?.tryBeforeSubmit) {
++      await router.push(guard.to);
++      expect(router.currentRoute.value.fullPath).toBe(path);
++    }
+     if (path.endsWith('/burn')) {
+       await page.get('form').trigger('submit');
+       expect(page.find('form').exists()).toBe(false);
+@@ -116,6 +123,83 @@ describe.each(['/receipt/first', '/receipt/first/burn'])('burn submitted on %s',
+     expect(logs.error).not.toHaveBeenCalled();
+   });
+
++  it.each([200, 503])('discards HTTP %i after a store reset while still mounted', async status => {
++    const logs = captureAppLogs();
++    const { router, store, page, finish } = await submit();
++    store.$reset();
++    await flushPromises();
++    finish([status, status === 200 ? burned : {}]);
++    await flushPromises();
++    expect(router.currentRoute.value.fullPath).toBe(path);
++    expect(store.record).toBeNull();
++    expect(store.details).toBeNull();
++    expect(page.find('form').exists()).toBe(false);
++    expect(useNotificationsStore().show).not.toHaveBeenCalled();
++    expect(logs.error).not.toHaveBeenCalled();
++    expect(setup.axiosMock?.history.get).toHaveLength(1);
++  });
++
++  it.each([
++    { to: '/away', allowed: true },
++    { to: '/away', allowed: false },
++    { to: path.replace('first', 'second'), allowed: true },
++    { to: path + '?tab=2', allowed: true },
++    { to: path + '#timeline', allowed: true },
++  ])('does not preempt a pending navigation to $to (allowed: $allowed)', async ({ to, allowed }) => {
++    let decide!: (allow: boolean) => void;
++    let waiting = false;
++    const { router, page, store, finish } = await submit({
++      to,
++      check: () => new Promise<boolean>(resolve => {
++        waiting = true;
++        decide = resolve;
++      }),
++    });
++    const navigation = router.push(to);
++    await flushPromises();
++    expect(waiting).toBe(true);
++    finish([200, burned]);
++    await flushPromises();
++    expect.soft(router.currentRoute.value.fullPath).toBe(path);
++
++    decide(allowed);
++    await navigation;
++    await flushPromises();
++    expect.soft(router.currentRoute.value.fullPath).toBe(allowed ? to : path);
++    if (allowed && to === '/away') {
++      expect(store.record).toBeNull();
++      expect(store.details).toBeNull();
++    } else if (to.includes('/second')) {
++      expect(store.record?.identifier).toBe('second');
++    } else {
++      expect(store.record?.is_burned).toBe(true);
++      expect(page.find('form').exists()).toBe(false);
++    }
++    expect(setup.axiosMock?.history.get.filter(req => req.url === endpoint('first')))
++      .toHaveLength(allowed && path.endsWith('/burn') && to.startsWith(path) ? 2 : 1);
++  });
++
++  it.each(['?tab=2', '#timeline'])('preserves a completed change to %s on success', async suffix => {
++    const { router, store, finish } = await submit();
++    await router.push(path + suffix);
++    await flushPromises();
++    finish([200, burned]);
++    await flushPromises();
++    expect(router.currentRoute.value.fullPath).toBe(path + suffix);
++    expect(store.record?.is_burned).toBe(true);
++    expect(setup.axiosMock?.history.get).toHaveLength(path.endsWith('/burn') ? 2 : 1);
++  });
++
++  it('redirects on a regular submission after an earlier cancelled navigation', async () => {
++    const { router, store, finish } = await submit({
++      to: '/away', check: async () => false, tryBeforeSubmit: true,
++    });
++    finish([200, burned]);
++    await flushPromises();
++    expect(router.currentRoute.value.fullPath).toMatch(/^\/receipt\/first\?ts=\d+$/);
++    expect(store.record?.is_burned).toBe(true);
++  });
++
+   it('does not reload a receipt after leaving for another page', async () => {
+     const { router, store, finish } = await submit();
+     await router.push('/away');

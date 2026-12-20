@@ -1,0 +1,54 @@
+diff --git a/src/shared/components/ui/SplitButton.vue b/src/shared/components/ui/SplitButton.vue
+index 3832f66abd..a958d778f0 100644
+--- a/src/shared/components/ui/SplitButton.vue
++++ b/src/shared/components/ui/SplitButton.vue
+@@ -250,7 +250,6 @@ ry="2" />
+       data-testid="split-button-dropdown-toggle"
+       aria-label="Show more actions"
+       :aria-expanded="isDropdownOpen"
+-      aria-haspopup="true"
+       :aria-controls="isDropdownOpen ? 'split-button-dropdown' : undefined">
+       <!-- Gradient overlay for depth -->
+       <span class="absolute inset-0 bg-gradient-to-br from-white/20 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" aria-hidden="true"></span>
+diff --git a/src/tests/shared/components/ui/SplitButton.spec.ts b/src/tests/shared/components/ui/SplitButton.spec.ts
+index 0e6a2c186e..72a84a42fa 100644
+--- a/src/tests/shared/components/ui/SplitButton.spec.ts
++++ b/src/tests/shared/components/ui/SplitButton.spec.ts
+@@ -350,13 +350,31 @@ describe('SplitButton Keyboard Shortcuts', () => {
+       expect(mainButton.attributes('aria-label')).toBe('Create Link');
+     });
+
+-    it('has aria-haspopup on dropdown toggle', () => {
+-      wrapper = mountComponent({
+-        withGenerate: true,
+-      });
++    it.each([
++      { withGenerate: false, labels: ['Create Link'] },
++      { withGenerate: true, labels: ['Create Link', 'Generate'] },
++    ])('discloses native action buttons with withGenerate=$withGenerate', async ({
++      withGenerate,
++      labels,
++    }) => {
++      wrapper = mountComponent({ withGenerate });
++      const toggleButton = wrapper.get('button[aria-label="Show more actions"]');
++      const collapsedHasPopup = toggleButton.attributes('aria-haspopup');
++      expect(toggleButton.attributes('aria-expanded')).toBe('false');
++      expect(toggleButton.attributes('aria-controls')).toBeUndefined();
+
+-      const toggleButton = wrapper.find('button[aria-label="Show more actions"]');
+-      expect(toggleButton.attributes('aria-haspopup')).toBe('true');
++      await toggleButton.trigger('click');
++
++      const dropdown = wrapper.get('#split-button-dropdown');
++      expect(toggleButton.attributes('aria-expanded')).toBe('true');
++      expect(toggleButton.attributes('aria-controls')).toBe(dropdown.attributes('id'));
++      expect(dropdown.attributes('role')).not.toBe('menu');
++      expect(dropdown.find('[role~="menuitem"]').exists()).toBe(false);
++
++      const options = dropdown.findAll('button[type="button"]');
++      expect(options.map((option) => option.text())).toEqual(labels);
++      expect(collapsedHasPopup).toBeUndefined();
++      expect(toggleButton.attributes('aria-haspopup')).toBeUndefined();
+     });
+
+     it('has aria-expanded that changes with dropdown state', async () => {

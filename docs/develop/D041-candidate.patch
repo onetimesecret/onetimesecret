@@ -1,0 +1,34 @@
+diff --git a/apps/api/v1/controllers/index.rb b/apps/api/v1/controllers/index.rb
+index a9ab52bbc2..a077932a49 100644
+--- a/apps/api/v1/controllers/index.rb
++++ b/apps/api/v1/controllers/index.rb
+@@ -156,7 +156,7 @@ module V1
+           logic.process
+           recent_receipts = logic.receipts.collect { |md|
+             next if md.nil?
+-            hash = self.class.receipt_hsh(md, :custid => cust&.email)
++            hash = self.class.receipt_hsh(md, custid: cust&.email, domains_enabled: logic.domains_enabled)
+             hash.delete 'secret_key'  # Don't call md.delete, that will delete from the db
+             hash
+           }.compact
+diff --git a/apps/api/v1/spec/controllers/show_receipt_recent_spec.rb b/apps/api/v1/spec/controllers/show_receipt_recent_spec.rb
+index 9b2c85bebb..5e6daf3b4d 100644
+--- a/apps/api/v1/spec/controllers/show_receipt_recent_spec.rb
++++ b/apps/api/v1/spec/controllers/show_receipt_recent_spec.rb
+@@ -88,7 +88,7 @@ RSpec.describe V1::Controllers::Index, '#show_receipt_recent' do
+
+             app.show_receipt_recent
+
+-            host = domain.empty? ? 'site.example' : domain
++            host = enabled && !domain.empty? ? domain : 'site.example'
+             url  = "https://#{host}/receipt/receipt_1"
+             expect(captured.length).to eq(1)
+             expect(captured.first).to include(
+@@ -115,6 +115,7 @@ RSpec.describe V1::Controllers::Index, '#show_receipt_recent' do
+       allow(logic).to receive(:domain_strategy=)
+       allow(logic).to receive(:display_domain=)
+       allow(logic).to receive(:ip_match=)
++      allow(logic).to receive(:domains_enabled).and_return(true)
+       allow(logic).to receive(:raise_concerns)
+       allow(logic).to receive(:process)
+     end

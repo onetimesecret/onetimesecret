@@ -1,0 +1,174 @@
+diff --git a/src/shared/components/layout/MastHead.vue b/src/shared/components/layout/MastHead.vue
+index 85479794e2..39cd63e877 100644
+--- a/src/shared/components/layout/MastHead.vue
++++ b/src/shared/components/layout/MastHead.vue
+@@ -176,6 +176,16 @@
+   // Simplified logo configuration with prop override support
+   const logoConfig = computed(getLogoConfig);
+
++  const showStaticSiteName = computed(
++    () => logoConfig.value.showSiteName && !!logoConfig.value.siteName.trim()
++  );
++  const staticLogoLinkLabel = computed(() => {
++    const { alt, href, siteName } = logoConfig.value;
++    if (alt.trim()) return alt;
++    if (showStaticSiteName.value) return siteName;
++    return t(href === '/' ? 'web.layout.return_home' : 'web.receipt.open_link');
++  });
++
+   // When a caller passes an explicit pixel size via props.logo.size, we must NOT
+   // apply a Tailwind h-* class (the class would override the pixel value). In that
+   // case we render the height via an inline style and skip the responsive class.
+@@ -274,11 +284,7 @@
+             :href="logoConfig.href"
+             data-testid="header-logo-link"
+             class="flex items-center gap-3"
+-            :aria-label="logoConfig.alt">
+-            <!-- Light/dark img pair + dark-mode swap live in BrandMark; the
+-                 fallback slot stays empty because logoConfig.url is always a
+-                 real asset URL here (the sentinel takes the component branch
+-                 above). A 404'd logo simply renders nothing. -->
++            :aria-label="staticLogoLinkLabel">
+             <BrandMark
+               id="logo"
+               :logo-uri="logoConfig.url"
+@@ -286,9 +292,19 @@
+               :alt="logoConfig.alt"
+               :img-class="['w-auto object-contain transition-transform', imgHeightClass]"
+               :img-style="imgInlineStyle"
+-              :height="logoConfig.size" />
++              :height="logoConfig.size">
++              <template #fallback>
++                <!-- prettier-ignore-attribute class -->
++                <span
++                  v-if="!showStaticSiteName"
++                  class="max-w-[min(18rem,70vw)] font-brand text-lg leading-tight font-bold
++                    wrap-anywhere text-gray-700 underline dark:text-gray-200">
++                  {{ staticLogoLinkLabel }}
++                </span>
++              </template>
++            </BrandMark>
+             <span
+-              v-if="logoConfig.showSiteName"
++              v-if="showStaticSiteName"
+               class="font-brand text-lg leading-tight font-bold">
+               {{ logoConfig.siteName }}
+             </span>
+diff --git a/src/tests/shared/components/layout/MastHead.spec.ts b/src/tests/shared/components/layout/MastHead.spec.ts
+index fea8dc0641..48fe64a336 100644
+--- a/src/tests/shared/components/layout/MastHead.spec.ts
++++ b/src/tests/shared/components/layout/MastHead.spec.ts
+@@ -3,6 +3,7 @@
+ import MastHead from '@/shared/components/layout/MastHead.vue';
+ import { NEUTRAL_BRAND_DEFAULTS } from '@/shared/constants/brand';
+ import { useAuthStore } from '@/shared/stores/authStore';
++import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
+ import { createTestingPinia } from '@pinia/testing';
+ import { createTestI18n } from '@tests/setup';
+ import { mount, VueWrapper } from '@vue/test-utils';
+@@ -776,6 +777,7 @@ describe('MastHead', () => {
+             },
+             layout: {
+               main_navigation: 'Main Navigation',
++              return_home: 'Return home',
+             },
+             COMMON: {
+               header_create_account: 'Create Account',
+@@ -1052,6 +1054,97 @@ describe('MastHead', () => {
+     });
+   });
+
++  describe('Static logo failure', () => {
++    const installation = {
++      brand_logo_url: '/img/missing.svg',
++      brand_logo_alt: 'North emblem',
++      brand_product_name: 'North Studio',
++    };
++    const linkSelector = '[data-testid="header-logo-link"]';
++
++    it.each([null, false])(
++      'keeps the logo link visible and restores the image after a URL change (show_name=%s)',
++      async (showName) => {
++        wrapper = mountComponent(
++          {},
++          { ...installation, header_logo: { href: '/welcome', show_name: showName } }
++        );
++        const link = wrapper.get(linkSelector);
++        const originalLink = link.element;
++
++        expect(link.text()).toBe('');
++        expect(link.get('img').attributes('src')).toBe('/img/missing.svg');
++        await link.get('img').trigger('error');
++
++        expect(link.find('img').exists()).toBe(false);
++        expect(link.text()).toBe('North emblem');
++        expect(wrapper.get(linkSelector).element).toBe(originalLink);
++        expect(link.attributes('href')).toBe('/welcome');
++        expect(link.attributes('aria-label')).toBe('North emblem');
++
++        useBootstrapStore().$patch({ brand_logo_url: '/img/recovered.svg' });
++        await nextTick();
++
++        expect(link.get('img').attributes('src')).toBe('/img/recovered.svg');
++        expect(link.text()).toBe('');
++        expect(wrapper.get(linkSelector).element).toBe(originalLink);
++      }
++    );
++
++    it('keeps the enabled wordmark as the only visible text after a logo error', async () => {
++      wrapper = mountComponent(
++        {},
++        { ...installation, header_logo: { href: '/welcome', show_name: true } }
++      );
++      const link = wrapper.get(linkSelector);
++      expect(link.text()).toBe('North Studio');
++      await link.get('img').trigger('error');
++
++      expect(link.find('img').exists()).toBe(false);
++      expect(link.text()).toBe('North Studio');
++      expect(link.attributes('href')).toBe('/welcome');
++      expect(link.attributes('aria-label')).toBe('North emblem');
++    });
++
++    it('uses the link action if the text describing the missing logo is blank', async () => {
++      wrapper = mountComponent(
++        {},
++        {
++          ...installation,
++          brand_logo_alt: ' \u00a0 ',
++          header_logo: { href: '/welcome', show_name: false },
++        }
++      );
++      const link = wrapper.get(linkSelector);
++      await link.get('img').trigger('error');
++
++      expect(link.text()).toBe('web.receipt.open_link');
++      expect(link.attributes('href')).toBe('/welcome');
++    });
++
++    it('uses a caller logo label and destination after the caller logo fails', async () => {
++      wrapper = mountComponent(
++        {
++          logo: {
++            url: '/img/caller.svg',
++            alt: 'Workspace emblem',
++            href: '/dashboard',
++            showSiteName: false,
++            isUserPresent: false,
++          },
++        },
++        { ...installation, header_logo: { href: '/', show_name: true } }
++      );
++      const link = wrapper.get(linkSelector);
++      expect(link.get('img').attributes('src')).toBe('/img/caller.svg');
++      await link.get('img').trigger('error');
++
++      expect(link.text()).toBe('Workspace emblem');
++      expect(link.attributes('href')).toBe('/dashboard');
++      expect(link.attributes('aria-label')).toBe('Workspace emblem');
++    });
++  });
++
+   describe('Dark-theme logo variant (brand_logo_dark_url)', () => {
+     // Component-level rendering of the dark swap. Store gating
+     // (installLogoDarkUri nulling on custom domains / tenant logos / missing

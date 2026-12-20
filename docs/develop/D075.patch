@@ -1,0 +1,150 @@
+diff --git a/src/apps/secret/components/SecretReceiptTableItem.vue b/src/apps/secret/components/SecretReceiptTableItem.vue
+index 11051e8ba9..976a7bed84 100644
+--- a/src/apps/secret/components/SecretReceiptTableItem.vue
++++ b/src/apps/secret/components/SecretReceiptTableItem.vue
+@@ -30,7 +30,8 @@ import { ttlPercentage } from '@/utils/ttlUrgency';
+ import { formatDistanceToNow } from 'date-fns';
+ import { storeToRefs } from 'pinia';
+ import { useRouter } from 'vue-router';
+-import { ref, computed } from 'vue';
++import { ref, computed, watch } from 'vue';
++import { chooseMenuPlacement, viewportBottomBoundary, type MenuPlacement } from '@/shared/composables/useMenuPlacement';
+
+ const router = useRouter();
+ const { t } = useI18n();
+@@ -54,6 +55,50 @@ const isCopied = ref(false);
+
+ // Layer 3: Encryption tooltip visibility
+ const showEncryptionTooltip = ref(false);
++const encryptionBadge = ref<HTMLElement | null>(null);
++const encryptionTooltip = ref<HTMLElement | null>(null);
++const encryptionTooltipPlacement = ref<MenuPlacement>('below');
++
++const hideUnfocusedEncryptionTooltip = () => {
++  if (!encryptionBadge.value?.matches(':focus')) {
++    showEncryptionTooltip.value = false;
++  }
++};
++
++watch(encryptionTooltip, (tooltip, _, onCleanup) => {
++  if (!tooltip) return;
++
++  const header = tooltip.offsetParent;
++  const card = tooltip.closest('ul')?.parentElement;
++  const updatePlacement = () => {
++    if (!header) return;
++    const anchor = header.getBoundingClientRect();
++    const clip = card?.getBoundingClientRect();
++    const top = Math.max(0, clip?.top ?? 0);
++    const bottom = Math.min(viewportBottomBoundary(), clip?.bottom ?? Infinity);
++    encryptionTooltipPlacement.value = chooseMenuPlacement(
++      { top: anchor.top - top, bottom: anchor.bottom - top },
++      tooltip.offsetHeight,
++      bottom - top,
++      0
++    );
++  };
++  const dismiss = (event: KeyboardEvent) => {
++    if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented) {
++      showEncryptionTooltip.value = false;
++    }
++  };
++
++  updatePlacement();
++  window.addEventListener('scroll', updatePlacement, { capture: true, passive: true });
++  window.addEventListener('resize', updatePlacement);
++  window.addEventListener('keydown', dismiss);
++  onCleanup(() => {
++    window.removeEventListener('scroll', updatePlacement, true);
++    window.removeEventListener('resize', updatePlacement);
++    window.removeEventListener('keydown', dismiss);
++  });
++}, { flush: 'post' });
+
+ const bootstrapStore = useBootstrapStore();
+ // The Burn link follows ui.capabilities.burn, like the receipt page.
+@@ -241,7 +286,9 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
+       </div>
+
+       <!-- Header line: #N  padlock  SYMBOL STATUS  Memo/ID -->
+-      <div class="relative flex items-start gap-2">
++      <div
++        class="relative flex items-start gap-2"
++        @mouseleave="hideUnfocusedEncryptionTooltip">
+         <!-- Index prefix (links to receipt) -->
+         <router-link
+           :to="receiptRoute"
+@@ -257,9 +304,9 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
+           - EAP items add lock-check icon
+         -->
+         <div
+-          class="group/encrypt relative flex-shrink-0"
++          ref="encryptionBadge"
++          class="group/encrypt flex-shrink-0"
+           @mouseenter="showEncryptionTooltip = true"
+-          @mouseleave="showEncryptionTooltip = false"
+           @focus="showEncryptionTooltip = true"
+           @blur="showEncryptionTooltip = false"
+           tabindex="0"
+@@ -291,7 +338,9 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
+             leave-to-class="opacity-0 translate-y-1">
+             <div
+               v-if="showEncryptionTooltip"
+-              class="absolute -top-8 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded bg-gray-800 px-2 py-1 text-xs font-medium text-white shadow-lg dark:bg-gray-700">
++              ref="encryptionTooltip"
++              :class="encryptionTooltipPlacement === 'above' ? 'bottom-full' : 'top-full'"
++              class="absolute start-0 z-20 w-max max-w-full rounded bg-gray-800 px-2 py-1 text-xs font-medium text-white shadow-lg [overflow-wrap:anywhere] dark:bg-gray-700">
+               <template v-if="hasPassphrase">
+                 {{ t('web.LABELS.encrypted') }}
+                 <span class="text-teal-300"> + {{ t('web.LABELS.passphrase_protected') }}</span>
+@@ -299,10 +348,6 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
+               <template v-else>
+                 {{ t('web.LABELS.encrypted') }}
+               </template>
+-              <!-- Tooltip arrow -->
+-              <div
+-                class="absolute -bottom-1 left-1/2 size-2 -translate-x-1/2 rotate-45 bg-gray-800 dark:bg-gray-700"
+-                aria-hidden="true"></div>
+             </div>
+           </Transition>
+         </div>
+diff --git a/src/tests/apps/secret/components/SecretReceiptTableItem.spec.ts b/src/tests/apps/secret/components/SecretReceiptTableItem.spec.ts
+index cca45efb81..9ad2afd8e6 100644
+--- a/src/tests/apps/secret/components/SecretReceiptTableItem.spec.ts
++++ b/src/tests/apps/secret/components/SecretReceiptTableItem.spec.ts
+@@ -2,7 +2,7 @@
+
+ import { mount, VueWrapper } from '@vue/test-utils';
+ import { describe, it, expect, vi, beforeEach } from 'vitest';
+-import type { ComponentPublicInstance } from 'vue';
++import { nextTick, type ComponentPublicInstance } from 'vue';
+ import { ReceiptState } from '@/schemas/shapes/v3/receipt';
+ import type { ReceiptList } from '@/schemas/shapes/v3/receipt';
+
+@@ -161,6 +161,26 @@ describe('SecretReceiptTableItem', () => {
+     });
+   }
+
++  it.each(['focus', 'mouseenter'])('dismisses the encryption hint after %s on Escape', async (event) => {
++    const wrapper = mountComponent({ has_passphrase: true });
++    try {
++      const badge = wrapper.get('[role="img"][tabindex="0"]');
++      const tooltip = '[role="img"][tabindex="0"] > div';
++      await badge.trigger(event);
++      expect(wrapper.get(tooltip).text()).toContain('web.LABELS.passphrase_protected');
++
++      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true }));
++      await nextTick();
++      expect(wrapper.find(tooltip).exists()).toBe(true);
++
++      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
++      await vi.waitFor(() => expect(wrapper.find(tooltip).exists()).toBe(false));
++      expect(badge.attributes('aria-label')).toContain('web.LABELS.passphrase_protected');
++    } finally {
++      wrapper.unmount();
++    }
++  });
++
+   describe('display key rendering', () => {
+     it('displays truncated secret_shortid when present', () => {
+       const wrapper = mountComponent({ secret_shortid: 'abc12345' });

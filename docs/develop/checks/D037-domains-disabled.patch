@@ -1,0 +1,89 @@
+diff --git a/apps/web/auth/spec/integration/full/host_proxy_link_emitters_spec.rb b/apps/web/auth/spec/integration/full/host_proxy_link_emitters_spec.rb
+index ed9da5a571..f36262a337 100644
+--- a/apps/web/auth/spec/integration/full/host_proxy_link_emitters_spec.rb
++++ b/apps/web/auth/spec/integration/full/host_proxy_link_emitters_spec.rb
+@@ -269,6 +269,84 @@ RSpec.describe 'Host and proxy simulation matrix: link emitters (#4223)', :share
+           created
+         end
+
++        describe 'D037 V1 URL choices for shares created before the domains feature is disabled' do
++          # In-memory configuration scoped to this example, as in the host
++          # matrix. Rebuild the middleware cache after each transition.
++          def with_domains_disabled
++            saved_config   = OT.conf.get('features.domains')
++            saved_features = Onetime::Runtime.features
++            begin
++              OT.conf.get('features')['domains'] = saved_config.merge('enabled' => false, 'default' => nil)
++              Onetime::Runtime.features = saved_features.with(domains_enabled: false)
++              Onetime::Middleware::DomainStrategy.initialize_from_config
++              expect(OT.conf.get('features.domains.enabled')).to be(false)
++              expect(Onetime::Runtime.features.domains?).to be(false)
++              yield
++            ensure
++              OT.conf.get('features')['domains'] = saved_config
++              Onetime::Runtime.features = saved_features
++              Onetime::Middleware::DomainStrategy.initialize_from_config
++            end
++          end
++
++          def expect_links(body, key, origin, domain)
++            expect(body.fetch('share_domain')).to eq(domain)
++            expect(body.fetch('metadata_url')).to eq("#{origin}/receipt/#{key}")
++            expect(body.fetch('receipt_url')).to eq(body.fetch('metadata_url'))
++          end
++
++          { tenant_forwarded: '{tenant}', canonical_host: '' }.each do |shape, domain|
++            it "compares successful receipt, reveal and burn replies for #{shape}" do
++              expect(OT.conf.get('features.domains.enabled')).to be(true)
++              expect(Onetime::Runtime.features.domains?).to be(true)
++              stored = fill(domain)
++              origin = link_origin_for(stored)
++              site   = HostProxyMatrix::SITE_HOST_ORIGIN
++              reveal = create_share_on(shape)
++              burn   = create_share_on(shape)
++              key    = burn.fetch('metadata_key')
++              expect_links(reveal, reveal.fetch('metadata_key'), origin, stored)
++              expect_links(burn, key, origin, stored)
++
++              get "/api/v1/receipt/#{key}"
++              expect(last_response.status).to eq(200)
++              expect_links(JSON.parse(last_response.body), key, origin, stored)
++
++              with_domains_disabled do
++                get "/api/v1/receipt/#{key}"
++                expect(last_response.status).to eq(200)
++                expect(last_request.env['onetime.domain_strategy']).to eq(:canonical)
++                expect(last_request.env['onetime.display_domain']).to eq(HostProxyMatrix::SITE_HOST)
++                expect_links(JSON.parse(last_response.body), key, site, stored)
++
++                post "/api/v1/secret/#{reveal.fetch('secret_key')}", {}
++                expect(last_response.status).to eq(200)
++                expect(JSON.parse(last_response.body).fetch('share_domain')).to eq(site)
++
++                clear_body_headers
++                post "/api/v1/receipt/#{key}/burn", {}
++                expect(last_response.status).to eq(200)
++                burned = JSON.parse(last_response.body).fetch('state')
++                expect(burned.fetch('state')).to eq('burned')
++                expect_links(burned, key, origin, stored)
++
++                clear_body_headers
++                get "/api/v1/receipt/#{key}"
++                expect(last_response.status).to eq(200)
++                after_burn = JSON.parse(last_response.body)
++                expect(after_burn.fetch('state')).to eq('burned')
++                expect_links(after_burn, key, site, stored)
++              end
++
++              expect(OT.conf.get('features.domains.enabled')).to be(true)
++              expect(Onetime::Runtime.features.domains?).to be(true)
++              get "/api/v1/receipt/#{key}"
++              expect(last_response.status).to eq(200)
++              expect_links(JSON.parse(last_response.body), key, origin, stored)
++            end
++          end
++        end
++
+         { tenant_forwarded: '{tenant}', canonical_host: '' }.each do |shape, domain|
+           it "returns the full share origin on V1 reveal for #{shape}", :aggregate_failures do
+             created = create_share_on(shape)

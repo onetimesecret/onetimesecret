@@ -1,0 +1,69 @@
+diff --git a/src/apps/secret/components/SecretReceiptTable.vue b/src/apps/secret/components/SecretReceiptTable.vue
+index 1d61a0fa42..150b82657c 100644
+--- a/src/apps/secret/components/SecretReceiptTable.vue
++++ b/src/apps/secret/components/SecretReceiptTable.vue
+@@ -13,4 +13,6 @@ import SecretReceiptTableItem from '@/apps/secret/components/SecretReceiptTableI
+ import type { ReceiptList } from '@/schemas/shapes/v3/receipt';
++import { useId } from 'vue';
+
+ const { t } = useI18n();
++const revealedHeadingId = `revealed-receipts-heading-${useId()}`;
+
+@@ -41,3 +43,3 @@ defineProps<Props>();
+         class="mb-8"
+-        aria-labelledby="pending-receipts-heading">
++        :aria-label="t('web.dashboard.title_not_received')">
+         <!-- Console-style list with pending receipts -->
+@@ -88,5 +90,5 @@ defineProps<Props>();
+         class="mb-8"
+-        aria-labelledby="revealed-receipts-heading">
++        :aria-labelledby="revealedHeadingId">
+         <h3
+-          id="revealed-receipts-heading"
++          :id="revealedHeadingId"
+           class="mb-4 text-lg font-medium text-gray-600 dark:text-gray-300">
+diff --git a/src/apps/workspace/dashboard/DashboardRecent.vue b/src/apps/workspace/dashboard/DashboardRecent.vue
+index 7083c458ec..98c5f16d07 100644
+--- a/src/apps/workspace/dashboard/DashboardRecent.vue
++++ b/src/apps/workspace/dashboard/DashboardRecent.vue
+@@ -10,3 +10,3 @@
+   import { useReceiptList } from '@/shared/composables/useReceiptList';
+-  import { onMounted, computed, ref } from 'vue';
++  import { onMounted, computed, ref, useId } from 'vue';
+
+@@ -21,2 +21,6 @@
+   const sectionId = ref(`dashboard-recent-${Math.random().toString(36).substring(2, 9)}`);
++  const recentHeadingId = `dashboard-recent-heading-${useId()}`;
++  const hasVisibleHeading = computed(
++    () => !error.value && !isLoading.value && recordCount.value > 0
++  );
+
+@@ -42,3 +46,4 @@
+       :id="sectionId"
+-      aria-labelledby="dashboard-recent-heading"
++      :aria-labelledby="hasVisibleHeading ? recentHeadingId : undefined"
++      :aria-label="hasVisibleHeading ? undefined : t('web.LABELS.title_recent_secrets')"
+       class="mt-6">
+@@ -55,3 +60,3 @@
+         <div
+-          v-if="recordCount > 0"
++          v-if="hasVisibleHeading"
+           class="mb-4 flex items-center justify-between">
+@@ -60,3 +65,3 @@
+             <h2
+-              id="dashboard-recent-heading"
++              :id="recentHeadingId"
+               class="text-lg font-medium text-gray-600 dark:text-gray-300">
+@@ -75,5 +80,3 @@
+         <!-- Content area -->
+-        <div
+-          role="region"
+-          aria-live="polite">
++        <div aria-live="polite">
+           <SecretReceiptTable
+@@ -82,4 +85,3 @@
+             :revealed-receipts="revealedReceipts"
+-            :is-loading="isLoading"
+-            :aria-labelledby="'dashboard-recent-heading'" />
++            :is-loading="isLoading" />
+           <EmptyState

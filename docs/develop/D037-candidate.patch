@@ -1,0 +1,57 @@
+diff --git a/apps/api/v1/controllers/class_methods.rb b/apps/api/v1/controllers/class_methods.rb
+index fb9b0c0887..0adb7aca97 100644
+--- a/apps/api/v1/controllers/class_methods.rb
++++ b/apps/api/v1/controllers/class_methods.rb
+@@ -177,6 +177,7 @@ module V1
+       # @param md [Receipt] The receipt object to process
+       # @param opts [Hash] Options — :custid (email), :secret_ttl, :value,
+       #   :passphrase_required, :metadata_url (override computed URL)
++      #   :domains_enabled (false selects the site host for computed URLs)
+       # @return [Hash] V1-shaped response hash with string keys
+       #
+       def receipt_hsh md, opts={}
+@@ -241,7 +242,11 @@ module V1
+         v1_metadata_url = opts[:metadata_url]
+         if v1_metadata_url.nil? || v1_metadata_url.to_s.empty?
+           domain = hsh.fetch('share_domain', nil).to_s
+-          domain = Onetime.conf.get('site.host').to_s if domain.empty?
++          # A share can outlive the domains feature. Burn replies follow
++          # the current receipt read while preserving the stored share_domain.
++          if domain.empty? || !opts.fetch(:domains_enabled, true)
++            domain = Onetime.conf.get('site.host').to_s
++          end
+           unless domain.empty?
+             scheme = Onetime.conf.get('site.ssl') ? 'https://' : 'http://'
+             v1_metadata_url = "#{scheme}#{domain}/receipt/#{md.identifier}"
+diff --git a/apps/api/v1/controllers/index.rb b/apps/api/v1/controllers/index.rb
+index a7792b0403..a9ab52bbc2 100644
+--- a/apps/api/v1/controllers/index.rb
++++ b/apps/api/v1/controllers/index.rb
+@@ -195,8 +195,12 @@ module V1
+           logic.raise_concerns
+           logic.process
+           if logic.greenlighted
+-            json :state           => self.class.receipt_hsh(logic.receipt, :custid => cust&.email),
+-                :secret_shortkey => logic.receipt.secret_shortid
++            state = self.class.receipt_hsh(
++              logic.receipt,
++              custid: cust&.email,
++              domains_enabled: logic.domains_enabled,
++            )
++            json state: state, secret_shortkey: logic.receipt.secret_shortid
+           else
+             secret_not_found_response
+           end
+diff --git a/apps/web/auth/spec/integration/full/host_proxy_link_emitters_spec.rb b/apps/web/auth/spec/integration/full/host_proxy_link_emitters_spec.rb
+index f36262a337..ae43baae3a 100644
+--- a/apps/web/auth/spec/integration/full/host_proxy_link_emitters_spec.rb
++++ b/apps/web/auth/spec/integration/full/host_proxy_link_emitters_spec.rb
+@@ -328,7 +328,7 @@ RSpec.describe 'Host and proxy simulation matrix: link emitters (#4223)', :share
+                 expect(last_response.status).to eq(200)
+                 burned = JSON.parse(last_response.body).fetch('state')
+                 expect(burned.fetch('state')).to eq('burned')
+-                expect_links(burned, key, origin, stored)
++                expect_links(burned, key, site, stored)
+
+                 clear_body_headers
+                 get "/api/v1/receipt/#{key}"

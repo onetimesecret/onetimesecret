@@ -1,0 +1,45 @@
+diff --git a/apps/web/auth/spec/integration/full/host_proxy_link_emitters_spec.rb b/apps/web/auth/spec/integration/full/host_proxy_link_emitters_spec.rb
+index 5b6d08a630..ed9da5a571 100644
+--- a/apps/web/auth/spec/integration/full/host_proxy_link_emitters_spec.rb
++++ b/apps/web/auth/spec/integration/full/host_proxy_link_emitters_spec.rb
+@@ -257,6 +257,40 @@ RSpec.describe 'Host and proxy simulation matrix: link emitters (#4223)', :share
+           domain.to_s.empty? ? HostProxyMatrix::SITE_HOST_ORIGIN : "https://#{domain}"
+         end
+
++        def create_share_on(shape)
++          row = HostProxyMatrix.shape(shape)
++          apply_topology(row)
++          post '/api/v1/share', { secret: 'synthetic share', ttl: 3600 }
++          expect(last_response.status).to eq(200)
++
++          created = JSON.parse(last_response.body)
++          clear_body_headers
++          apply_topology(row)
++          created
++        end
++
++        { tenant_forwarded: '{tenant}', canonical_host: '' }.each do |shape, domain|
++          it "returns the full share origin on V1 reveal for #{shape}", :aggregate_failures do
++            created = create_share_on(shape)
++            post "/api/v1/secret/#{created.fetch('secret_key')}", {}
++
++            expect(last_response.status).to eq(200)
++            expect(JSON.parse(last_response.body).fetch('share_domain')).to eq(link_origin_for(fill(domain)))
++          end
++
++          it "keeps the V1 receipt URLs on the share origin after a burn for #{shape}", :aggregate_failures do
++            created = create_share_on(shape)
++            key     = created.fetch('metadata_key')
++            post "/api/v1/receipt/#{key}/burn", {}
++
++            expect(last_response.status).to eq(200)
++            burned = JSON.parse(last_response.body).fetch('state')
++            expect(burned.fetch('state')).to eq('burned')
++            expect(burned.fetch('metadata_url')).to eq("#{link_origin_for(fill(domain))}/receipt/#{key}")
++            expect(burned.fetch('receipt_url')).to eq(burned.fetch('metadata_url'))
++          end
++        end
++
+         HostProxyMatrix::SHARE_ROWS.each do |row|
+           it HostProxyMatrix.row_name(row) do
+             expected = row_for_run(row)

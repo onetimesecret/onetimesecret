@@ -1,0 +1,212 @@
+diff --git a/src/apps/workspace/dashboard/DashboardRecent.vue b/src/apps/workspace/dashboard/DashboardRecent.vue
+index 3c0f300658..0502c2d8e4 100644
+--- a/src/apps/workspace/dashboard/DashboardRecent.vue
++++ b/src/apps/workspace/dashboard/DashboardRecent.vue
+@@ -15,7 +15,7 @@
+   defineProps<Props>();
+
+   const { t } = useI18n(); // auto-import
+-  const { details, recordCount, isLoading, refreshRecords, refreshInBackground, error } =
++  const { details, recordCount, isLoading, refreshOnWorkspaceEntry, refreshInBackground, error } =
+     useReceiptList();
+
+   const sectionId = ref(`dashboard-recent-${Math.random().toString(36).substring(2, 9)}`);
+@@ -31,7 +31,7 @@
+
+   // The load on arrival is navigation: an ordinary, active request.
+   onMounted(() => {
+-    refreshRecords();
++    refreshOnWorkspaceEntry();
+     backgroundRefresh.start();
+   });
+ </script>
+diff --git a/src/apps/workspace/layouts/WorkspaceLayout.vue b/src/apps/workspace/layouts/WorkspaceLayout.vue
+index c7a4d96c33..b8278c9947 100644
+--- a/src/apps/workspace/layouts/WorkspaceLayout.vue
++++ b/src/apps/workspace/layouts/WorkspaceLayout.vue
+@@ -69,12 +69,13 @@
+
+   // Centralize store refreshing to avoid duplicate API calls from header and footer
+   onMounted(() => {
+-    receiptListStore.refreshRecords(true);
++    const receiptRefresh = receiptListStore.refreshOnWorkspaceEntry(true);
+     // Only fetch domain list for users who can manage domains (admins/owners)
+     // Members get domain context from the permissions API via useDomainContext
+     if (domains_enabled.value && canManageDomain.value) {
+       domainsStore.refreshRecords({ force: true });
+     }
++    return receiptRefresh;
+   });
+
+   // Filter out sidebar-specific props for child components that don't need them
+diff --git a/src/shared/composables/useReceiptList.ts b/src/shared/composables/useReceiptList.ts
+index 1a29f283eb..8aafe4e87f 100644
+--- a/src/shared/composables/useReceiptList.ts
++++ b/src/shared/composables/useReceiptList.ts
+@@ -54,6 +54,8 @@ export function useReceiptList() {
+       await store.refreshRecords(force);
+     });
+
++  const refreshOnWorkspaceEntry = () => wrap(() => store.refreshOnWorkspaceEntry());
++
+   /**
+    * Reload the list for a timer or a tab-visibility change: nobody asked for
+    * it, so it is declared passive (it does not count as session activity) and
+@@ -91,6 +93,7 @@ export function useReceiptList() {
+     // Actions
+     fetch,
+     refreshRecords,
++    refreshOnWorkspaceEntry,
+     refreshInBackground,
+     reset,
+   };
+diff --git a/src/shared/stores/receiptListStore.ts b/src/shared/stores/receiptListStore.ts
+index e1a164732b..7ed807227d 100644
+--- a/src/shared/stores/receiptListStore.ts
++++ b/src/shared/stores/receiptListStore.ts
+@@ -48,6 +48,7 @@ export type ReceiptListStore = {
+   // Actions
+   fetchList: (options?: FetchListOptions) => Promise<void>;
+   refreshRecords: (force?: boolean, options?: FetchListOptions) => Promise<void>;
++  refreshOnWorkspaceEntry: (force?: boolean) => Promise<void>;
+   updateMemo: (id: string, memo: string) => Promise<void>;
+   $reset: () => void;
+ } & PiniaCustomProperties;
+@@ -68,6 +69,7 @@ export const useReceiptListStore = defineStore('receiptList', () => {
+   const count = ref<number | null>(null);
+   const currentScope = ref<FetchListOptions['scope']>(undefined);
+   const scopeLabel = ref<string | null>(null);
++  let workspaceEntryRefresh: Promise<void> | undefined;
+
+   // Getters
+   // Whether the list has been fetched. Not "init() has run": the auto-init
+@@ -129,6 +131,21 @@ export const useReceiptListStore = defineStore('receiptList', () => {
+     await fetchList(options);
+   }
+
++  // The workspace layout and Recents view can mount during the same read.
++  // Share this active, unfiltered entry request between those two callers.
++  function refreshOnWorkspaceEntry(force = false): Promise<void> {
++    if (!force && isLoaded.value) return Promise.resolve();
++
++    if (!workspaceEntryRefresh) {
++      const pending = refreshRecords(force).finally(() => {
++        if (workspaceEntryRefresh === pending) workspaceEntryRefresh = undefined;
++      });
++      workspaceEntryRefresh = pending;
++    }
++
++    return workspaceEntryRefresh;
++  }
++
+   async function updateMemo(id: string, memo: string) {
+     const response = await $api.patch(`/api/v3/receipt/${id}`, { memo });
+
+@@ -154,6 +171,7 @@ export const useReceiptListStore = defineStore('receiptList', () => {
+    * Implementation of $reset() for setup stores since it's not automatically available.
+    */
+   function $reset() {
++    workspaceEntryRefresh = undefined;
+     records.value = null;
+     details.value = null;
+     count.value = null;
+@@ -178,6 +196,7 @@ export const useReceiptListStore = defineStore('receiptList', () => {
+     // Actions
+     fetchList,
+     refreshRecords,
++    refreshOnWorkspaceEntry,
+     updateMemo,
+     $reset,
+   };
+diff --git a/src/tests/stores/receiptListStore.spec.ts b/src/tests/stores/receiptListStore.spec.ts
+index 8ef9fa7451..5fefbd80d0 100644
+--- a/src/tests/stores/receiptListStore.spec.ts
++++ b/src/tests/stores/receiptListStore.spec.ts
+@@ -133,6 +133,87 @@ describe('receiptListStore', () => {
+     });
+   });
+
++  describe('refreshOnWorkspaceEntry', () => {
++    let respond: ((status?: number) => void)[];
++
++    beforeEach(() => {
++      respond = [];
++      axiosMock.onGet('/api/v3/receipt/recent').reply(
++        () =>
++          new Promise((resolve) => {
++            respond.push((status = 200) => resolve([status, mockReceiptRecent]));
++          })
++      );
++    });
++
++    it.each([false, true])('shares a cold read when the first call uses force=%s', async (force) => {
++      const first = store.refreshOnWorkspaceEntry(force);
++      const second = store.refreshOnWorkspaceEntry(!force);
++      await vi.waitFor(() => expect(respond).toHaveLength(1));
++      respond[0]();
++      await Promise.all([first, second]);
++      expect(store.isLoaded).toBe(true);
++      expect(axiosMock.history.get).toHaveLength(1);
++
++      const forced = store.refreshOnWorkspaceEntry(true);
++      await vi.waitFor(() => expect(respond).toHaveLength(2));
++      await store.refreshOnWorkspaceEntry();
++      expect(axiosMock.history.get).toHaveLength(2);
++      respond[1]();
++      await forced;
++    });
++
++    it('keeps ordinary, passive and scoped requests independent', async () => {
++      const requests = [
++        store.refreshOnWorkspaceEntry(),
++        store.refreshRecords(true),
++        store.refreshRecords(true, { passive: true, silent: true }),
++        store.fetchList({ scope: 'domain', domainExtid: 'example-id' }),
++      ];
++      await vi.waitFor(() => expect(respond).toHaveLength(4));
++      expect(axiosMock.history.get.map((request) => [request.passive, request.params])).toEqual([
++        [undefined, {}],
++        [undefined, {}],
++        [true, {}],
++        [undefined, { scope: 'domain', domain_extid: 'example-id' }],
++      ]);
++      respond.forEach((resolve) => resolve());
++      await Promise.all(requests);
++    });
++
++    it('rejects both waiters and allows a retry', async () => {
++      const failed = Promise.allSettled([
++        store.refreshOnWorkspaceEntry(),
++        store.refreshOnWorkspaceEntry(true),
++      ]);
++      await vi.waitFor(() => expect(respond).toHaveLength(1));
++      respond[0](500);
++      expect((await failed).map(({ status }) => status)).toEqual(['rejected', 'rejected']);
++      expect(store.isLoaded).toBe(false);
++
++      const retried = store.refreshOnWorkspaceEntry();
++      await vi.waitFor(() => expect(respond).toHaveLength(2));
++      respond[1]();
++      await retried;
++      expect(store.isLoaded).toBe(true);
++    });
++
++    it('does not reuse a pre-reset entry read or clear its replacement', async () => {
++      const beforeReset = store.refreshOnWorkspaceEntry();
++      await vi.waitFor(() => expect(respond).toHaveLength(1));
++      store.$reset();
++
++      const afterReset = store.refreshOnWorkspaceEntry();
++      await vi.waitFor(() => expect(respond).toHaveLength(2));
++      respond[0]();
++      await beforeReset;
++      const joined = store.refreshOnWorkspaceEntry(true);
++      respond[1]();
++      await Promise.all([afterReset, joined]);
++      expect(axiosMock.history.get).toHaveLength(2);
++    });
++  });
++
+   describe('loading state', () => {
+     it('successfully fetches data with async operation', async () => {
+       const mockResponse = {

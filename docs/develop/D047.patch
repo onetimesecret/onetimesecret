@@ -1,0 +1,84 @@
+diff --git a/src/apps/secret/components/branded/BrandedHero.vue b/src/apps/secret/components/branded/BrandedHero.vue
+index 006ffcab9f..ca4c573d1a 100644
+--- a/src/apps/secret/components/branded/BrandedHero.vue
++++ b/src/apps/secret/components/branded/BrandedHero.vue
+@@ -32,8 +32,14 @@
+   }>();
+
+   const identityStore = useProductIdentity();
+-  const { logoUri, logoDarkSource, displayName, cornerClass, headingFontClass, fontFamilyClass } =
+-    storeToRefs(identityStore);
++  const {
++    logoUri,
++    logoDarkSource,
++    productNameForHeader,
++    cornerClass,
++    headingFontClass,
++    fontFamilyClass,
++  } = storeToRefs(identityStore);
+ </script>
+
+ <template>
+@@ -74,7 +80,7 @@
+         <BrandMark
+           :logo-uri="logoUri"
+           :logo-dark-uri="logoDarkSource"
+-          :alt="displayName"
++          :alt="productNameForHeader"
+           :img-class="[cornerClass, 'mb-8 h-16 w-auto max-w-full object-contain sm:h-20']"
+           data-testid="brand-logo" />
+       </component>
+diff --git a/src/tests/apps/secret/components/branded/BrandedHero.spec.ts b/src/tests/apps/secret/components/branded/BrandedHero.spec.ts
+index d38092b3ec..3fa3c1e18e 100644
+--- a/src/tests/apps/secret/components/branded/BrandedHero.spec.ts
++++ b/src/tests/apps/secret/components/branded/BrandedHero.spec.ts
+@@ -22,6 +22,7 @@ const i18n = createTestI18n();
+
+ interface Overrides {
+   domain_logo?: string | null;
++  display_domain?: string;
+   domain_branding?: Record<string, unknown>;
+ }
+
+@@ -44,7 +45,7 @@ const mountHero = (props: HeroProps = {}, overrides: Overrides = {}): VueWrapper
+             ? overrides.domain_logo
+             : 'https://cdn.example/acme-logo.png',
+         domains_enabled: true,
+-        display_domain: 'secrets.acme.com',
++        display_domain: overrides.display_domain ?? 'secrets.acme.com',
+         site_host: 'onetimesecret.com',
+         canonical_domain: 'onetimesecret.com',
+         domain_id: 'cd_acme',
+@@ -142,6 +143,32 @@ describe('BrandedHero logo', () => {
+     expect(wrapper.find('img').attributes('alt')).toBe('Acme Corp');
+   });
+
++  it.each([
++    { description: 'Acme Corp', domain: 'vault.example', link: '/', name: 'Acme Corp' },
++    { description: '', domain: 'vault.example', link: '/', name: 'vault.example' },
++    { description: '   ', domain: 'vault.example', link: '/', name: 'vault.example' },
++    { description: '\u00a0', domain: 'vault.example', link: '/', name: 'vault.example' },
++    { description: '   ', domain: 'vault.example', link: undefined, name: 'vault.example' },
++    { description: '   ', domain: '  ', link: '/', name: 'Secure Links' },
++  ])('names both logo variants with $name (case $#)', async ({ description, domain, link, name }) => {
++    wrapper = mountHero(
++      { title: undefined, subtitle: undefined, logoLinkTo: link },
++      {
++        display_domain: domain,
++        domain_branding: {
++          description,
++          primary_color: '#36454F',
++          logo_dark_url: 'https://cdn.example/acme-logo-dark.png',
++        },
++      }
++    );
++    await nextTick();
++
++    expect(wrapper.find('a').exists()).toBe(!!link);
++    const images = wrapper.findAll(link ? 'a img' : 'img');
++    expect(images.map((image) => image.attributes('alt'))).toEqual([name, name]);
++  });
++
+   it('hides the logo block entirely when no logo is configured', async () => {
+     wrapper = mountHero({}, { domain_logo: null });
+     await nextTick();

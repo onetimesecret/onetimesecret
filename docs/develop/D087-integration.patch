@@ -1,0 +1,284 @@
+diff --git a/src/apps/secret/components/SecretLinksTableRowConsole.vue b/src/apps/secret/components/SecretLinksTableRowConsole.vue
+index c1a47372ed..af7e01e47b 100644
+--- a/src/apps/secret/components/SecretLinksTableRowConsole.vue
++++ b/src/apps/secret/components/SecretLinksTableRowConsole.vue
+@@ -86,2 +86,3 @@
+   const memoInputRef = ref<HTMLInputElement | null>(null);
++  const memoButtonRef = ref<HTMLButtonElement | null>(null);
+   let memoAtOpen = '';
+@@ -112,10 +113,24 @@
+
+-  const handleMemoKeydown = (event: KeyboardEvent) => {
++  const handleMemoKeydown = async (event: KeyboardEvent) => {
+     if (event.isComposing || event.keyCode === 229) return;
++    if (event.key !== 'Enter' && event.key !== 'Escape') return;
++
++    const input = memoInputRef.value;
++    const wasFocused = input && input.ownerDocument.activeElement === input;
+
+     if (event.key === 'Enter') {
++      // Enter would otherwise activate the button when focus returns to it.
++      event.preventDefault();
+       saveMemo();
+-    } else if (event.key === 'Escape') {
++    } else {
+       cancelEditingMemo();
+     }
++
++    if (!wasFocused) return;
++    await nextTick();
++
++    const button = memoButtonRef.value;
++    if (button?.isConnected && button.ownerDocument.activeElement === button.ownerDocument.body) {
++      button.focus();
++    }
+   };
+@@ -365,2 +380,3 @@
+             <button
++              ref="memoButtonRef"
+               type="button"
+diff --git a/src/apps/secret/components/SecretLinksTableRowLedger.vue b/src/apps/secret/components/SecretLinksTableRowLedger.vue
+index d574056359..ef9879907e 100644
+--- a/src/apps/secret/components/SecretLinksTableRowLedger.vue
++++ b/src/apps/secret/components/SecretLinksTableRowLedger.vue
+@@ -44,2 +44,3 @@
+   const memoInputRef = ref<HTMLInputElement | null>(null);
++  const memoButtonRef = ref<HTMLButtonElement | null>(null);
+   let memoAtOpen = '';
+@@ -70,10 +71,24 @@
+
+-  const handleMemoKeydown = (event: KeyboardEvent) => {
++  const handleMemoKeydown = async (event: KeyboardEvent) => {
+     if (event.isComposing || event.keyCode === 229) return;
++    if (event.key !== 'Enter' && event.key !== 'Escape') return;
++
++    const input = memoInputRef.value;
++    const wasFocused = input && input.ownerDocument.activeElement === input;
+
+     if (event.key === 'Enter') {
++      // Enter would otherwise activate the button when focus returns to it.
++      event.preventDefault();
+       saveMemo();
+-    } else if (event.key === 'Escape') {
++    } else {
+       cancelEditingMemo();
+     }
++
++    if (!wasFocused) return;
++    await nextTick();
++
++    const button = memoButtonRef.value;
++    if (button?.isConnected && button.ownerDocument.activeElement === button.ownerDocument.body) {
++      button.focus();
++    }
+   };
+@@ -266,2 +281,3 @@
+             <button
++              ref="memoButtonRef"
+               type="button"
+diff --git a/src/apps/secret/components/SecretLinksTableRowSlotMachine.vue b/src/apps/secret/components/SecretLinksTableRowSlotMachine.vue
+index 442378ce42..d098d9d365 100644
+--- a/src/apps/secret/components/SecretLinksTableRowSlotMachine.vue
++++ b/src/apps/secret/components/SecretLinksTableRowSlotMachine.vue
+@@ -51,2 +51,3 @@
+   const memoInputRef = ref<HTMLInputElement | null>(null);
++  const memoButtonRef = ref<HTMLButtonElement | null>(null);
+   let memoAtOpen = '';
+@@ -77,10 +78,24 @@
+
+-  const handleMemoKeydown = (event: KeyboardEvent) => {
++  const handleMemoKeydown = async (event: KeyboardEvent) => {
+     if (event.isComposing || event.keyCode === 229) return;
++    if (event.key !== 'Enter' && event.key !== 'Escape') return;
++
++    const input = memoInputRef.value;
++    const wasFocused = input && input.ownerDocument.activeElement === input;
+
+     if (event.key === 'Enter') {
++      // Enter would otherwise activate the button when focus returns to it.
++      event.preventDefault();
+       saveMemo();
+-    } else if (event.key === 'Escape') {
++    } else {
+       cancelEditingMemo();
+     }
++
++    if (!wasFocused) return;
++    await nextTick();
++
++    const button = memoButtonRef.value;
++    if (button?.isConnected && button.ownerDocument.activeElement === button.ownerDocument.body) {
++      button.focus();
++    }
+   };
+@@ -280,2 +295,3 @@
+                 <button
++                  ref="memoButtonRef"
+                   type="button"
+diff --git a/src/apps/secret/components/SecretLinksTableRowTimeline.vue b/src/apps/secret/components/SecretLinksTableRowTimeline.vue
+index 72ec87b4dc..b92053ff9c 100644
+--- a/src/apps/secret/components/SecretLinksTableRowTimeline.vue
++++ b/src/apps/secret/components/SecretLinksTableRowTimeline.vue
+@@ -44,2 +44,3 @@
+   const memoInputRef = ref<HTMLInputElement | null>(null);
++  const memoButtonRef = ref<HTMLButtonElement | null>(null);
+   let memoAtOpen = '';
+@@ -70,10 +71,24 @@
+
+-  const handleMemoKeydown = (event: KeyboardEvent) => {
++  const handleMemoKeydown = async (event: KeyboardEvent) => {
+     if (event.isComposing || event.keyCode === 229) return;
++    if (event.key !== 'Enter' && event.key !== 'Escape') return;
++
++    const input = memoInputRef.value;
++    const wasFocused = input && input.ownerDocument.activeElement === input;
+
+     if (event.key === 'Enter') {
++      // Enter would otherwise activate the button when focus returns to it.
++      event.preventDefault();
+       saveMemo();
+-    } else if (event.key === 'Escape') {
++    } else {
+       cancelEditingMemo();
+     }
++
++    if (!wasFocused) return;
++    await nextTick();
++
++    const button = memoButtonRef.value;
++    if (button?.isConnected && button.ownerDocument.activeElement === button.ownerDocument.body) {
++      button.focus();
++    }
+   };
+@@ -234,2 +249,3 @@
+                 <button
++                  ref="memoButtonRef"
+                   type="button"
+diff --git a/src/tests/apps/secret/components/SecretLinksTableRowConsole.spec.ts b/src/tests/apps/secret/components/SecretLinksTableRowConsole.spec.ts
+index 560b50f6f9..60a6bce036 100644
+--- a/src/tests/apps/secret/components/SecretLinksTableRowConsole.spec.ts
++++ b/src/tests/apps/secret/components/SecretLinksTableRowConsole.spec.ts
+@@ -154,3 +154,3 @@ describe.each(['console', 'ledger', 'slotmachine', 'timeline'] as const)(
+
+-        expect(ordinaryKey.defaultPrevented).toBe(false);
++        expect(ordinaryKey.defaultPrevented).toBe(key === 'Enter');
+         expect(wrapper.find(selector).exists()).toBe(false);
+diff --git a/src/tests/apps/secret/components/SecretLinksTableRowMemoFocus.spec.ts b/src/tests/apps/secret/components/SecretLinksTableRowMemoFocus.spec.ts
+new file mode 100644
+index 0000000000..186ecb37d5
+--- /dev/null
++++ b/src/tests/apps/secret/components/SecretLinksTableRowMemoFocus.spec.ts
+@@ -0,0 +1,113 @@
++import SecretLinksTableRow from '@/apps/secret/components/SecretLinksTableRow.vue';
++import type { RecentSecretRecord } from '@/shared/composables/useRecentSecrets';
++import { createTestingPinia } from '@pinia/testing';
++import { createTestI18n } from '@tests/setup';
++import { enableAutoUnmount, mount } from '@vue/test-utils';
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++
++vi.mock('vue-router', () => ({
++  useRouter: vi.fn(() => ({ push: vi.fn() })),
++}));
++
++enableAutoUnmount(afterEach);
++
++const record: RecentSecretRecord = {
++  id: 'memo-receipt',
++  extid: 'memo-receipt',
++  shortid: 'memo-short',
++  secretExtid: 'memo-secret',
++  hasPassphrase: false,
++  ttl: 3600,
++  createdAt: new Date(),
++  isPreviewed: false,
++  isRevealed: false,
++  isBurned: false,
++  isExpired: false,
++  isDestroyed: false,
++  source: 'local',
++  originalRecord: {} as RecentSecretRecord['originalRecord'],
++  memo: 'original memo',
++};
++
++const memoButton = 'button[class~="group/memo"]';
++const memoInput = 'input[maxlength="100"]';
++
++describe.each(['console', 'ledger', 'slotmachine', 'timeline'] as const)(
++  '%s memo editor keyboard focus',
++  (variant) => {
++    let host: HTMLElement;
++    let outside: HTMLButtonElement;
++
++    beforeEach(() => {
++      host = document.createElement('div');
++      outside = document.createElement('button');
++      outside.textContent = 'Outside the editor';
++      host.append(outside);
++      document.body.append(host);
++      vi.stubGlobal('IntersectionObserver', class {
++        observe() {}
++        disconnect() {}
++      });
++    });
++
++    afterEach(() => {
++      host.remove();
++      vi.unstubAllGlobals();
++    });
++
++    async function openMemo(onUpdateMemo = vi.fn()) {
++      const wrapper = mount(SecretLinksTableRow, {
++        attachTo: host,
++        props: { record, index: 1, variant, 'onUpdate:memo': onUpdateMemo },
++        global: {
++          plugins: [
++            createTestI18n(),
++            createTestingPinia({
++              createSpy: vi.fn,
++              initialState: { bootstrap: { site_host: 'onetimesecret.com' } },
++            }),
++          ],
++          stubs: { RouterLink: true, OIcon: true, Transition: false },
++        },
++      });
++      await vi.dynamicImportSettled();
++      await wrapper.get(memoButton).trigger('click');
++      const input = wrapper.get<HTMLInputElement>(memoInput);
++      await input.setValue('  changed memo  ');
++      expect(document.activeElement).toBe(input.element);
++      return { wrapper, input, onUpdateMemo };
++    }
++
++    it.each(['Enter', 'Escape'])('returns focus to the memo button after %s', async (key) => {
++      const { wrapper, input, onUpdateMemo } = await openMemo();
++      await input.trigger('keydown', { key });
++      await wrapper.vm.$nextTick();
++
++      expect(wrapper.find(memoInput).exists()).toBe(false);
++      expect(onUpdateMemo.mock.calls).toEqual(key === 'Enter' ? [[record.id, 'changed memo']] : []);
++      expect(document.activeElement?.tagName).toBe('BUTTON');
++      expect(document.activeElement).toBe(wrapper.get(memoButton).element);
++    });
++
++    it('keeps the outside focus destination when blur saves the memo', async () => {
++      const { wrapper, onUpdateMemo } = await openMemo();
++      outside.focus();
++      await wrapper.vm.$nextTick();
++
++      expect(wrapper.find(memoInput).exists()).toBe(false);
++      expect(onUpdateMemo).toHaveBeenCalledExactlyOnceWith(record.id, 'changed memo');
++      expect(document.activeElement).toBe(outside);
++    });
++
++    it('keeps focus moved synchronously by the save listener', async () => {
++      const onUpdateMemo = vi.fn().mockImplementationOnce(() => outside.focus());
++      const { wrapper, input } = await openMemo(onUpdateMemo);
++      await input.trigger('keydown', { key: 'Enter' });
++      await wrapper.vm.$nextTick();
++
++      expect(wrapper.find(memoInput).exists()).toBe(false);
++      expect(onUpdateMemo).toHaveBeenCalledWith(record.id, 'changed memo');
++      expect(document.activeElement).toBe(outside);
++    });
++  }
++);

@@ -1,0 +1,21 @@
+diff --git a/spec/integration/simple/rhales_migration_spec.rb b/spec/integration/simple/rhales_migration_spec.rb
+index e16a8ea9dd..6fa75c0125 100644
+--- a/spec/integration/simple/rhales_migration_spec.rb
++++ b/spec/integration/simple/rhales_migration_spec.rb
+@@ -236,5 +236,16 @@ RSpec.describe 'Rhales Migration Integration', type: :integration do
+         expect(doc.css('meta[name="robots"]').first['content']).to eq('noindex, nofollow')
+       end
+
++      it 'uses the custom domain for both social tags on a secret link', :aggregate_failures do
++        request.env['onetime.domain_strategy'] = :custom
++        request.env['onetime.display_domain']  = 'secrets.partner.example'
++
++        expect(doc.css('meta[property="og:url"]').first['content']).to eq("http://secrets.partner.example#{request_path}")
++        expect(doc.css('meta[property="og:title"]').first['content']).to eq('A secret link was shared with you')
++        expect(doc.css('meta[property="twitter:domain"]').first['content']).to eq('secrets.partner.example')
++        expect(view.view_vars['baseuri']).to eq('http://localhost:7143')
++        expect(doc.css('meta[property="og:image"], meta[name="twitter:image"]')).to be_empty
++      end
++
+       it 'unfurls with neutral Open Graph text and the page URL', :aggregate_failures do
+         canonical = doc.css('link[rel="canonical"]').first['href']
