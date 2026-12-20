@@ -2,9 +2,10 @@
 
 import { ApplicationError } from '@/schemas/errors';
 import { useDomainsStore, useNotificationsStore } from '@/shared/stores';
-import { computed, ref } from 'vue';
+import { domainVerifyNotice } from '@/shared/utils/domainVerifyNotice';
+import { computed, getCurrentScope, ref, type EffectScope } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useRouter } from 'vue-router';
+import { useRouter, type Router } from 'vue-router';
 
 import { AsyncHandlerOptions, useAsyncHandler } from './useAsyncHandler';
 
@@ -29,6 +30,21 @@ import { AsyncHandlerOptions, useAsyncHandler } from './useAsyncHandler';
  * await initialize();
  */
 
+// The domain is gone or no longer visible to this viewer: deleted, moved, or
+// access revoked. Retrying cannot change that answer.
+const isDomainUnavailable = (err: ApplicationError) =>
+  err.code === 404 || err.code === 422 || err.code === 403;
+
+// An error handler that leaves the page for an unavailable domain, unless the
+// request outlived the page. Returns whether it navigated.
+function leaveForUnavailableDomain(router: Router, scope: EffectScope | undefined) {
+  return (err: ApplicationError): boolean => {
+    if (!isDomainUnavailable(err) || scope?.active === false) return false;
+    void router.push({ name: 'NotFound' });
+    return true;
+  };
+}
+
 export function useDomain(domainId?: string) {
   const store = useDomainsStore();
   const notifications = useNotificationsStore();
@@ -41,18 +57,21 @@ export function useDomain(domainId?: string) {
   const domain = ref<any>(null);
   const details = ref<any>(null);
 
+  const scope = getCurrentScope();
+  const leaveIfUnavailable = leaveForUnavailableDomain(router, scope);
+
   const defaultAsyncHandlerOptions: AsyncHandlerOptions = {
     notify: (message, severity) => notifications.show(message, severity, 'top'),
     setLoading: (loading) => (isLoading.value = loading),
     onError: (err) => {
-      if (err.code === 404 || err.code === 422 || err.code === 403) {
-        return router.push({ name: 'NotFound' });
-      }
-      error.value = err;
+      if (!leaveIfUnavailable(err)) error.value = err;
     },
   };
 
   const { wrap } = useAsyncHandler(defaultAsyncHandlerOptions);
+  // Background reads stay quiet so the next poll can retry, but an unavailable
+  // domain leaves the page (ending its polling) as a foreground read does.
+  const { wrap: wrapBackground } = useAsyncHandler({ notify: false, onError: leaveIfUnavailable });
 
   const canVerify = computed(() => {
     if (!domain.value) return false;
@@ -62,25 +81,33 @@ export function useDomain(domainId?: string) {
     return !lastMonitored || currentTime - domainUpdated >= 10;
   });
 
+  // A background read can finish after a post-verification refresh. Keep
+  // the newer request's result and discard reads that outlive the page.
+  let loadRevision = 0;
+
+  const load = async () => {
+    if (!domainId) return false;
+    const revision = ++loadRevision;
+    const data = await store.getDomain(domainId);
+    if (scope?.active === false || revision !== loadRevision) return false;
+    domain.value = data.record;
+    details.value = data.details;
+    isInitialized.value = true;
+    return true;
+  };
+
   // Resolves to `true` only when the refetch actually landed. `wrap` returns
   // `undefined` (and surfaces an error notification) when getDomain throws,
   // so callers can gate success feedback on a real refresh instead of
   // assuming one happened.
-  const initialize = () =>
-    wrap(async () => {
-      if (!domainId) return false;
-      const data = await store.getDomain(domainId);
-      domain.value = data.record;
-      details.value = data.details;
-      isInitialized.value = true;
-      return true;
-    });
+  const initialize = () => wrap(load);
 
   const verify = () =>
     wrap(async () => {
       if (!domainId) return;
-      await store.verifyDomain(domainId);
-      notifications.show(t('web.domains.domain_verification_initiated_successfully'), 'success', 'top');
+      const result = await store.verifyDomain(domainId);
+      const notice = domainVerifyNotice(result.details, result.record);
+      notifications.show(t(notice.toastKey ?? notice.messageKey), notice.severity, 'top');
       await initialize();
     });
 
@@ -100,6 +127,7 @@ export function useDomain(domainId?: string) {
     details,
     canVerify,
     initialize,
+    refresh: () => wrapBackground(load),
     verify,
     remove,
   };

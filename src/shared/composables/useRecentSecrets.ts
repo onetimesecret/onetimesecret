@@ -58,6 +58,8 @@ export interface RecentSecretRecord {
   originalRecord: LocalReceipt | ReceiptList;
   /** Optional user-defined memo for identifying the secret */
   memo?: string;
+  /** Latest submitted memo for reopening the editor while a save is pending. */
+  pendingMemo?: string;
 }
 
 /**
@@ -74,6 +76,8 @@ export interface UseRecentSecretsReturn {
   hasRecords: ComputedRef<boolean>;
   /** Fetch/refresh records from source */
   fetch: (options?: FetchListOptions) => Promise<void>;
+  /** Load the workspace dashboard, sharing a pending layout entry read. */
+  fetchOnWorkspaceEntry: () => Promise<void>;
   /** Refresh receipt statuses from server (local mode only, updates isReceived/isBurned) */
   refreshStatuses: (options?: { silent?: boolean }) => Promise<void>;
   /**
@@ -258,7 +262,13 @@ function useApiRecentSecrets(
   // Filter out records with missing secret_shortid to prevent broken share links
   const records = computed<RecentSecretRecord[]>(() => {
     if (!storeRecords.value) return [];
-    return storeRecords.value.filter((record) => !!record.secret_shortid).map(transformApiRecord);
+    return storeRecords.value
+      .filter((record) => !!record.secret_shortid)
+      .map((record) => {
+        const recent = transformApiRecord(record);
+        recent.pendingMemo = store.pendingMemoFor(recent.id);
+        return recent;
+      });
   });
 
   const hasRecords = computed(() => records.value.length > 0);
@@ -268,6 +278,10 @@ function useApiRecentSecrets(
     await wrapper(async () => {
       await store.fetchList(options);
     });
+  };
+
+  const fetchOnWorkspaceEntry = async () => {
+    await wrap(() => store.refreshOnWorkspaceEntry(true));
   };
 
   const clear = () => {
@@ -294,6 +308,7 @@ function useApiRecentSecrets(
     hasRecords,
     workspaceMode,
     fetch,
+    fetchOnWorkspaceEntry,
     refreshStatuses,
     clear,
     toggleWorkspaceMode,
@@ -394,6 +409,12 @@ export function useRecentSecrets(): UseRecentSecretsReturn {
     }
   };
 
+  const fetchOnWorkspaceEntry = async () => {
+    if (!isAuthenticated.value) return fetch();
+    error.value = null;
+    await api.fetchOnWorkspaceEntry();
+  };
+
   const clear = () => {
     if (isAuthenticated.value) {
       api.clear();
@@ -453,6 +474,7 @@ export function useRecentSecrets(): UseRecentSecretsReturn {
     error,
     hasRecords,
     fetch,
+    fetchOnWorkspaceEntry,
     refreshStatuses,
     refreshInBackground,
     clear,

@@ -118,9 +118,11 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
   /**
    * Handles form submission for both conceal and generate operations
    */
-  const submit = async (type: SubmitType = 'conceal') =>
+  const submit = async (type: SubmitType = 'conceal') => {
+    if (isSubmitting.value) return;
+
     // eslint-disable-next-line complexity -- temporary debug logging
-    wrap(async () => {
+    return wrap(async () => {
       const timestamp = Date.now();
       loggingService.debug('[DEBUG:useSecretConcealer] Submit started', {
         timestamp,
@@ -159,6 +161,8 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
 
       return response;
     });
+  };
+
   return {
     form,
     validation,

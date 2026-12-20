@@ -102,6 +102,8 @@ module ColonelAPI
                   "status=#{result.status}, dry_run=#{dry_run}, to=#{result.to_org_id}"
 
           success_data
+        rescue Onetime::Operations::Domains::Transfer::Busy => ex
+          raise_form_error(ex.message, field: :extid, error_type: :conflict)
         end
 
         def success_data

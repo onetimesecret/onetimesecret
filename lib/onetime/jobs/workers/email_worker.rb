@@ -162,7 +162,7 @@ module Onetime
 
             validate_deliverable!(data, invocation.message_id)
 
-            claim_status, remaining_seconds = claim_email(invocation.message_id)
+            claim_status, remaining_seconds = claim_email(invocation.message_id, redelivered: envelope.redelivered?)
             case claim_status
             when :deferred
               return reschedule_mailkube_delivery(msg, envelope, remaining_seconds)
@@ -186,13 +186,13 @@ module Onetime
                 deliver_email(data)
               end
             end
-            # Delivery returned: the claim now stays, whatever happens next,
-            # so a broker redelivery of this message is acked as a duplicate.
-            # It does not stop a DLQ replay, which releases the claim before
-            # it republishes: a message rejected from here on can be sent a
-            # second time by a replay (see release_claim).
+            # Delivery returned: the claim is marked done and stays, whatever
+            # happens next, so a broker redelivery of this message is acked as
+            # a duplicate. It does not stop a DLQ replay, which releases the
+            # claim before it republishes: a message rejected from here on can
+            # be sent a second time by a replay (see release_claim).
             invocation.claim_held = false
-            extend_claim_to_idempotency_ttl(invocation.message_id)
+            complete_processing_claim(invocation.message_id)
 
             outcome, reason = delivery_outcome(result)
             if outcome == 'sent'
@@ -274,9 +274,8 @@ module Onetime
           # A shutdown signal mid-delivery: let the broker's redelivery run
           # the message again instead of acking it as a duplicate. Before
           # delivery returned the mail may or may not have gone out; a
-          # second send beats a lost password-reset or verification link
-          # (OTS-LOGIC-worker-crash-after-claim-drops-message). After it
-          # returned, claim_held is false and this is a no-op.
+          # second send beats a lost password-reset or verification link.
+          # After it returned, claim_held is false and this is a no-op.
           release_claim(invocation) if invocation
           flush_logs
           raise # Re-raise to let Sneakers handle process-level exceptions
@@ -287,10 +286,17 @@ module Onetime
 
         private
 
-        def claim_email(message_id)
+        # A redelivery whose earlier delivery was never settled (the worker
+        # was killed mid-send) takes over the processing lease it finds
+        # (claim_processing_lease) instead of being acked as a duplicate.
+        #
+        # @param redelivered [Boolean, nil] Envelope#redelivered?
+        # @return [Symbol, Array(Symbol, Integer)] :claimed, :duplicate, or
+        #   :deferred with the cooldown's remaining seconds
+        def claim_email(message_id, redelivered:)
           key = QueueConfig.processing_claim_key(message_id)
           loop do
-            return :claimed if claim_for_processing(message_id, ttl: QueueConfig::PROCESSING_LEASE_TTL)
+            return :claimed if claim_processing_lease(message_id, redelivered: redelivered)
 
             # The key can change from cooldown to processing between reads.
             # Use one snapshot so a processing claim cannot extend a cooldown.
@@ -328,17 +334,6 @@ module Onetime
 
           invocation.claim_held = false
           true
-        end
-
-        # Delivery returned: turn the short processing lease into the full
-        # idempotency window, so a broker redelivery within the hour is
-        # still acked as a duplicate. Best-effort: on a datastore error the
-        # lease expires early and a late redelivery may send again.
-        def extend_claim_to_idempotency_ttl(message_id)
-          key = Onetime::Jobs::QueueConfig.processing_claim_key(message_id)
-          Familia.dbclient.expire(key, Onetime::Jobs::QueueConfig::IDEMPOTENCY_TTL)
-        rescue StandardError => ex
-          log_error "Idempotency claim not extended: #{ex.class}", message_id: message_id
         end
 
         def mailkube_cooldown_recorded?(key)

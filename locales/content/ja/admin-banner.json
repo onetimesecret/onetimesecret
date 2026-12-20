@@ -4,8 +4,8 @@
     "source_hash": "0bc449a3"
   },
   "web.admin.banner.description": {
-    "text": "すべての訪問者に表示されるサイト全体のお知らせを公開、または現在のお知らせを削除します。",
-    "source_hash": "a0f720d7"
+    "text": "サイト全体のお知らせを公開・管理します。",
+    "source_hash": "2d7ecd0d"
   },
   "web.admin.banner.loadError": {
     "text": "現在のバナーを読み込めませんでした。",

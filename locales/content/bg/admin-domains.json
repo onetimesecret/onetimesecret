@@ -764,8 +764,8 @@
     "source_hash": "3a5ecca1"
   },
   "web.admin.domains.fields.verified": {
-    "text": "Проверен",
-    "source_hash": "4f783840"
+    "text": "Собствеността е проверена",
+    "source_hash": "7ba47ed1"
   },
   "web.admin.domains.fields.resolving": {
     "text": "Разрешаване",
@@ -876,12 +876,12 @@
     "source_hash": "66dbebb2"
   },
   "web.admin.domains.override.description": {
-    "text": "Ръчно задаване на флаговете за проверка и разрешаване за този домейн. Използвайте с внимание.",
-    "source_hash": "bc3eb719"
+    "text": "Задайте ръчно проверката на собствеността и флаговете за разрешаване независимо един от друг. Използвайте с внимание.",
+    "source_hash": "b34401c8"
   },
   "web.admin.domains.override.verified": {
-    "text": "Проверен",
-    "source_hash": "4f783840"
+    "text": "Собствеността е проверена",
+    "source_hash": "7ba47ed1"
   },
   "web.admin.domains.override.resolving": {
     "text": "Разрешаване",

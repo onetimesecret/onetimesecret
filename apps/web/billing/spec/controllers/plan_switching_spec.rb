@@ -93,6 +93,7 @@ RSpec.describe 'Plan Switching Workflow', :integration do
       id: 'si_test123',
       price: price,
       quantity: 1,
+      current_period_start: Time.now.to_i,
       current_period_end: (Time.now + 30 * 24 * 60 * 60).to_i,
     }.merge(attrs))
   end
@@ -111,8 +112,6 @@ RSpec.describe 'Plan Switching Workflow', :integration do
       status: 'active',
       customer: 'cus_test123',
       currency: 'cad',
-      current_period_start: Time.now.to_i,
-      current_period_end: (Time.now + 30 * 24 * 60 * 60).to_i,
       items: subscription_items,
       metadata: {},
       cancel_at_period_end: false,

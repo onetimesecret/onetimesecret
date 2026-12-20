@@ -429,8 +429,8 @@
     "source_hash": "10c12029"
   },
   "web.login.errors.domain_not_allowed": {
-    "text": "Ihr E-Mail-Bereich ist nicht für die SSO-Registrierung autorisiert. Bitte wenden Sie sich an Ihren Administrator.",
-    "source_hash": "87603782"
+    "text": "Ihr E-Mail-Bereich ist für diese SSO-Anmeldung nicht autorisiert. Bitte wenden Sie sich an Ihren Administrator.",
+    "source_hash": "952bcbc1"
   },
   "web.auth.check_email.title": {
     "text": "Überprüfen Sie Ihre E-Mails",

@@ -1,11 +1,11 @@
 {
   "web.admin.audit.title": {
-    "text": "Журнал аудита",
-    "source_hash": "47751f88"
+    "text": "Журнал администрирования",
+    "source_hash": "a7fdb090"
   },
   "web.admin.audit.description": {
-    "text": "Каждое изменяющее действие администратора, новые сверху — кто, что и с кем сделал, и как это прошло.",
-    "source_hash": "2326a1a0"
+    "text": "Просматривайте действия администраторов и их результаты.",
+    "source_hash": "79c569b3"
   },
   "web.admin.audit.categories.customer": {
     "text": "Клиенты",

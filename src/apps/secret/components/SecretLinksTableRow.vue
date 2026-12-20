@@ -28,7 +28,7 @@
 -->
 
 <script setup lang="ts">
-  import { computed, defineAsyncComponent } from 'vue';
+  import { computed, defineAsyncComponent, onBeforeUnmount } from 'vue';
   import type { RecentSecretRecord } from '@/shared/composables/useRecentSecrets';
 
   /**
@@ -52,10 +52,20 @@
     }
   );
 
-  defineEmits<{
+  const emit = defineEmits<{
     copy: [];
     'update:memo': [id: string, memo: string];
   }>();
+
+  let isUnmounting = false;
+  onBeforeUnmount(() => {
+    isUnmounting = true;
+  });
+
+  function forwardMemoUpdate(id: string, memo: string) {
+    // Removing a focused editor can dispatch blur during row teardown.
+    if (!isUnmounting) emit('update:memo', id, memo);
+  }
 
   // Async component loading for code splitting
   const variantComponents = {
@@ -83,5 +93,5 @@
     :index="index"
     :is-last="isLast"
     @copy="$emit('copy')"
-    @update:memo="(id: string, memo: string) => $emit('update:memo', id, memo)" />
+    @update:memo="forwardMemoUpdate" />
 </template>

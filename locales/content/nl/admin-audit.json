@@ -1,11 +1,11 @@
 {
   "web.admin.audit.title": {
-    "text": "Auditlogboek",
-    "source_hash": "47751f88"
+    "text": "Beheerlogboek",
+    "source_hash": "a7fdb090"
   },
   "web.admin.audit.description": {
-    "text": "Elke wijzigende beheerdersactie, nieuwste eerst — wie deed wat bij wie, en hoe het afliep.",
-    "source_hash": "2326a1a0"
+    "text": "Bekijk beheerdersacties en de resultaten ervan.",
+    "source_hash": "79c569b3"
   },
   "web.admin.audit.categories.customer": {
     "text": "Klanten",

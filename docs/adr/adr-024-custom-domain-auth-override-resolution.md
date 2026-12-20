@@ -197,3 +197,16 @@ as an inventory.
 `restrict_to` enforcement, degradation, and coverage-scope decisions live in
 [ADR-034](adr-034-restrict-to-enforcement.md). Account↔domain identity scope
 lives in [ADR-035](adr-035-tenant-identity-auth-policy-scope.md).
+
+## Implementation Notes
+
+### 2026-12-16: The operator's own special-use host classifies positively
+
+[ADR-054](adr-054-configured-hosts-are-matched-by-name.md) matches configured
+hosts by name, so a `site.host` or `features.domains.default` such as
+`localhost`, `onetime.test` or an IP literal classifies `:canonical` instead
+of `:invalid`. The rule in
+[operator auth defaults require a positive operator classification](#operator-defaults-require-positive-classification)
+is unchanged; this gives the operator's own host the positive classification
+it asks for. Unknown hosts still classify `:invalid` and keep the tenant
+default-off branch.

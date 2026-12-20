@@ -90,15 +90,16 @@ module ColonelAPI
 
         private
 
-        # Only :invalid_role is a client error; :no_change is an idempotent 200
-        # (customer is already a member — role changes go through set-role).
         def handle_result_status
-          return unless result.status == :invalid_role
-
-          raise_form_error(
-            "Invalid role '#{role}'. Must be one of: #{Onetime::Operations::Memberships::Add::VALID_ROLES.join(', ')}",
-            field: :role,
-          )
+          case result.status
+          when :anonymous_owner
+            raise_form_error('Cannot grant ownership to an anonymous customer', field: :customer)
+          when :invalid_role
+            raise_form_error(
+              "Invalid role '#{role}'. Must be one of: #{Onetime::Operations::Memberships::Add::VALID_ROLES.join(', ')}",
+              field: :role,
+            )
+          end
         end
       end
     end

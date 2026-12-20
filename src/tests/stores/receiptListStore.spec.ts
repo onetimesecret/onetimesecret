@@ -4,6 +4,7 @@ import { createApi } from '@/api';
 import { useReceiptListStore } from '@/shared/stores/receiptListStore';
 import AxiosMockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import memoResponse from '../contracts/fixtures/api-v3-http/auth-update-memo.json';
 import { setupTestPinia } from '../setup';
 
 import {
@@ -87,6 +88,143 @@ describe('receiptListStore', () => {
     });
   });
 
+  describe('fetchList ordering', () => {
+    let respond: (index: number, status: number, body: unknown) => Promise<void>;
+
+    function snapshot(memo: string, count: number, scopeLabel: string | null = null) {
+      return {
+        records: [{ ...mockReceiptRecentRecords[0], memo }],
+        details: {
+          ...mockReceiptRecentDetails,
+          now: mockReceiptRecentDetails.now + count,
+          scope_label: scopeLabel,
+        },
+        count,
+      };
+    }
+
+    beforeEach(() => {
+      const pending: Array<(reply: [number, unknown]) => void> = [];
+      axiosMock.onGet('/api/v3/receipt/recent').reply(
+        () => new Promise<[number, unknown]>((resolve) => pending.push(resolve))
+      );
+      respond = async (index, status, body) => {
+        await vi.waitFor(() => expect(pending.length).toBeGreaterThan(index));
+        pending[index]([status, body]);
+      };
+    });
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it('keeps the newer valid snapshot when an older request completes last', async () => {
+      const older = snapshot('organization memo', 1, 'Example organization');
+      const newer = snapshot('domain memo', 2, 'example.test');
+      const first = store.fetchList({ scope: 'org', passive: true });
+      const second = store.fetchList({ scope: 'domain', domainExtid: 'domain-test' });
+
+      await respond(1, 200, newer);
+      await expect(second).resolves.toMatchObject({
+        count: 2,
+        records: [{ memo: 'domain memo' }],
+      });
+      await respond(0, 200, older);
+      await expect(first).resolves.toMatchObject({
+        count: 1,
+        records: [{ memo: 'organization memo' }],
+      });
+
+      expect(store).toMatchObject({
+        records: [{ memo: 'domain memo' }],
+        details: { now: newer.details.now, scope_label: 'example.test' },
+        count: 2,
+        currentScope: 'domain',
+        scopeLabel: 'example.test',
+      });
+      expect(axiosMock.history.get.map(({ params, passive }) => ({ params, passive }))).toEqual([
+        { params: { scope: 'org' }, passive: true },
+        { params: { scope: 'domain', domain_extid: 'domain-test' }, passive: undefined },
+      ]);
+    });
+
+    it('can display an older valid snapshot while the newer request is pending', async () => {
+      const first = store.fetchList();
+      const second = store.fetchList();
+
+      await respond(0, 200, snapshot('initial memo', 1));
+      await first;
+      expect(store.records).toMatchObject([{ memo: 'initial memo' }]);
+
+      await respond(1, 200, snapshot('updated memo', 2));
+      await second;
+      expect(store.records).toMatchObject([{ memo: 'updated memo' }]);
+    });
+
+    it('returns null for an older malformed response without clearing the newer snapshot', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const first = store.fetchList();
+      const second = store.fetchList();
+      const newer = snapshot('valid memo', 2);
+
+      await respond(1, 200, newer);
+      await second;
+      await respond(0, 200, { records: [{ invalid: true }] });
+      await expect(first).resolves.toBeNull();
+
+      expect(store).toMatchObject({
+        records: [{ memo: 'valid memo' }],
+        details: { now: newer.details.now },
+        count: 2,
+      });
+    });
+
+    it('still stores an older valid snapshot after the newer request rejects', async () => {
+      const first = store.fetchList();
+      const second = store.fetchList();
+      const rejection = expect(second).rejects.toThrow();
+
+      await respond(1, 500, {});
+      await rejection;
+      expect(store.records).toBeNull();
+
+      await respond(0, 200, snapshot('valid memo', 1));
+      await first;
+      expect(store.records).toMatchObject([{ memo: 'valid memo' }]);
+    });
+
+    it('preserves the current malformed fallback and accepts an older valid snapshot after it', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const first = store.fetchList();
+      const second = store.fetchList();
+
+      await respond(1, 200, { records: [{ invalid: true }] });
+      await expect(second).resolves.toBeNull();
+      expect(store).toMatchObject({ records: [], count: 0 });
+      expect(store.details).toEqual({});
+
+      await respond(0, 200, snapshot('valid memo', 1));
+      await first;
+      expect(store.records).toMatchObject([{ memo: 'valid memo' }]);
+    });
+
+    it('ignores a response issued before reset and accepts a fresh request', async () => {
+      const first = store.fetchList({ scope: 'org' });
+      await vi.waitFor(() => expect(axiosMock.history.get).toHaveLength(1));
+      store.$reset();
+      const second = store.fetchList();
+
+      await respond(0, 200, snapshot('discarded memo', 1, 'Example organization'));
+      await expect(first).resolves.toMatchObject({ records: [{ memo: 'discarded memo' }] });
+      expect(store).toMatchObject({ records: null, details: null, count: null, scopeLabel: null });
+      expect(store.currentScope).toBeUndefined();
+      expect(store.isLoaded).toBe(false);
+
+      await respond(1, 200, snapshot('fresh memo', 2));
+      await second;
+      expect(store.records).toMatchObject([{ memo: 'fresh memo' }]);
+      expect(store.isLoaded).toBe(true);
+    });
+  });
+
   describe('refreshRecords', () => {
     it('fetches once on an auto-initialized store, then only when forced', async () => {
       // The auto-init plugin has already run init(), as it does in the app.
@@ -130,6 +268,87 @@ describe('receiptListStore', () => {
       await store.refreshRecords(true);
       expect(store.isLoaded).toBe(true);
       expect(axiosMock.history.get.length).toBe(2);
+    });
+  });
+
+  describe('refreshOnWorkspaceEntry', () => {
+    let respond: ((status?: number) => void)[];
+
+    beforeEach(() => {
+      respond = [];
+      axiosMock.onGet('/api/v3/receipt/recent').reply(
+        () =>
+          new Promise((resolve) => {
+            respond.push((status = 200) => resolve([status, mockReceiptRecent]));
+          })
+      );
+    });
+
+    it.each([false, true])('shares a cold read when the first call uses force=%s', async (force) => {
+      const first = store.refreshOnWorkspaceEntry(force);
+      const second = store.refreshOnWorkspaceEntry(!force);
+      await vi.waitFor(() => expect(respond).toHaveLength(1));
+      respond[0]();
+      await Promise.all([first, second]);
+      expect(store.isLoaded).toBe(true);
+      expect(axiosMock.history.get).toHaveLength(1);
+
+      const forced = store.refreshOnWorkspaceEntry(true);
+      await vi.waitFor(() => expect(respond).toHaveLength(2));
+      await store.refreshOnWorkspaceEntry();
+      expect(axiosMock.history.get).toHaveLength(2);
+      respond[1]();
+      await forced;
+    });
+
+    it('keeps ordinary, passive and scoped requests independent', async () => {
+      const requests = [
+        store.refreshOnWorkspaceEntry(),
+        store.refreshRecords(true),
+        store.refreshRecords(true, { passive: true, silent: true }),
+        store.fetchList({ scope: 'domain', domainExtid: 'example-id' }),
+      ];
+      await vi.waitFor(() => expect(respond).toHaveLength(4));
+      expect(axiosMock.history.get.map((request) => [request.passive, request.params])).toEqual([
+        [undefined, {}],
+        [undefined, {}],
+        [true, {}],
+        [undefined, { scope: 'domain', domain_extid: 'example-id' }],
+      ]);
+      respond.forEach((resolve) => resolve());
+      await Promise.all(requests);
+    });
+
+    it('rejects both waiters and allows a retry', async () => {
+      const failed = Promise.allSettled([
+        store.refreshOnWorkspaceEntry(),
+        store.refreshOnWorkspaceEntry(true),
+      ]);
+      await vi.waitFor(() => expect(respond).toHaveLength(1));
+      respond[0](500);
+      expect((await failed).map(({ status }) => status)).toEqual(['rejected', 'rejected']);
+      expect(store.isLoaded).toBe(false);
+
+      const retried = store.refreshOnWorkspaceEntry();
+      await vi.waitFor(() => expect(respond).toHaveLength(2));
+      respond[1]();
+      await retried;
+      expect(store.isLoaded).toBe(true);
+    });
+
+    it('does not reuse a pre-reset entry read or clear its replacement', async () => {
+      const beforeReset = store.refreshOnWorkspaceEntry();
+      await vi.waitFor(() => expect(respond).toHaveLength(1));
+      store.$reset();
+
+      const afterReset = store.refreshOnWorkspaceEntry();
+      await vi.waitFor(() => expect(respond).toHaveLength(2));
+      respond[0]();
+      await beforeReset;
+      const joined = store.refreshOnWorkspaceEntry(true);
+      respond[1]();
+      await Promise.all([afterReset, joined]);
+      expect(axiosMock.history.get).toHaveLength(2);
     });
   });
 
@@ -232,6 +451,235 @@ describe('receiptListStore', () => {
     });
   });
 
+  describe('memo updates while refreshing the list', () => {
+    const recentPath = '/api/v3/receipt/recent';
+    const initial = { ...mockReceiptRecentRecords[0], memo: 'initial memo' };
+    const memoPath = `/api/v3/receipt/${initial.identifier}`;
+
+    function listReply(records: (typeof initial)[]) {
+      return {
+        records,
+        count: records.length,
+        details: {
+          ...mockReceiptRecentDetails,
+          has_items: records.length > 0,
+          pending_receipts: records.filter((record) => !record.is_destroyed),
+          revealed_receipts: records.filter((record) => record.is_destroyed),
+        },
+      };
+    }
+
+    function memoReply(memo: string | null) {
+      return {
+        record: {
+          ...memoResponse.body.record,
+          identifier: initial.identifier,
+          key: initial.key,
+          memo,
+        },
+      };
+    }
+
+    function holdReply() {
+      let respond!: (reply: [number, unknown]) => void;
+      const response = new Promise<[number, unknown]>((resolve) => {
+        respond = resolve;
+      });
+      return { response, respond };
+    }
+
+    beforeEach(async () => {
+      axiosMock.onGet(recentPath).replyOnce(200, listReply([initial]));
+      await store.fetchList();
+    });
+
+    it('retains the acknowledged memo while applying all other fields from a pending GET', async () => {
+      const held = holdReply();
+      axiosMock.onGet(recentPath).replyOnce(() => held.response);
+      const refresh = store.fetchList({ passive: true });
+      await vi.waitFor(() => expect(axiosMock.history.get).toHaveLength(2));
+
+      const savedMemo = 'R&D notes';
+      const ack = memoReply(savedMemo);
+      axiosMock.onPatch(memoPath).replyOnce(200, ack);
+      await expect(store.updateMemo(initial.identifier, 'R&amp;D notes')).resolves.toEqual(ack);
+      expect(JSON.parse(axiosMock.history.patch[0].data)).toEqual({ memo: 'R&amp;D notes' });
+      const memoBeforeRefresh = store.records?.[0].memo;
+      const pendingMemoBeforeRefresh = store.details?.pending_receipts?.[0].memo;
+
+      const revealed = { ...initial, state: 'revealed', is_destroyed: true, is_revealed: true };
+      const other = { ...initial, identifier: 'other-receipt', key: 'other-key', memo: 'other memo' };
+      held.respond([200, listReply([revealed, other])]);
+      await expect(refresh).resolves.toMatchObject({
+        records: [{ memo: 'initial memo' }, { memo: 'other memo' }],
+        details: { revealed_receipts: [{ memo: 'initial memo' }] },
+      });
+
+      expect(memoBeforeRefresh).toBe(savedMemo);
+      expect(pendingMemoBeforeRefresh).toBe(savedMemo);
+      expect(store.records).toMatchObject([
+        { memo: savedMemo, state: 'revealed', is_destroyed: true },
+        { memo: 'other memo' },
+      ]);
+      expect(store.details?.revealed_receipts).toMatchObject([{ memo: savedMemo, state: 'revealed' }]);
+      expect(store.details?.pending_receipts).toMatchObject([{ memo: 'other memo' }]);
+      expect(store.count).toBe(2);
+
+      axiosMock.onGet(recentPath).replyOnce(
+        200,
+        listReply([{ ...revealed, memo: 'later server memo' }])
+      );
+      await store.fetchList();
+      expect(store.records?.[0].memo).toBe('later server memo');
+      expect(store.details?.revealed_receipts?.[0].memo).toBe('later server memo');
+
+      const cleared = memoReply('');
+      axiosMock.onPatch(memoPath).replyOnce(200, cleared);
+      await store.updateMemo(initial.identifier, '');
+      expect(store.records?.[0].memo).toBe('');
+      expect(store.details?.revealed_receipts?.[0].memo).toBe('');
+    });
+
+    it('keeps a post-save snapshot if the older read finishes after it', async () => {
+      const held = holdReply();
+      axiosMock.onGet(recentPath).replyOnce(() => held.response);
+      const older = store.fetchList();
+      await vi.waitFor(() => expect(axiosMock.history.get).toHaveLength(2));
+
+      axiosMock.onPatch(memoPath).replyOnce(200, memoReply('acknowledged edit'));
+      await store.updateMemo(initial.identifier, 'acknowledged edit');
+      axiosMock.onGet(recentPath).replyOnce(200, listReply([{ ...initial, memo: 'later server memo' }]));
+      await store.fetchList();
+
+      held.respond([200, listReply([initial])]);
+      await expect(older).resolves.toMatchObject({ records: [{ memo: 'initial memo' }] });
+      expect(store.records?.[0].memo).toBe('later server memo');
+      expect(store.details?.pending_receipts?.[0].memo).toBe('later server memo');
+    });
+
+    it('keeps a null memo through previously started reads and accepts a missing row', async () => {
+      const first = holdReply();
+      const second = holdReply();
+      const missing = holdReply();
+      axiosMock.onGet(recentPath).replyOnce(() => first.response);
+      axiosMock.onGet(recentPath).replyOnce(() => second.response);
+      axiosMock.onGet(recentPath).replyOnce(() => missing.response);
+      const firstRead = store.fetchList();
+      const secondRead = store.fetchList();
+      const missingRead = store.fetchList();
+      await vi.waitFor(() => expect(axiosMock.history.get).toHaveLength(4));
+
+      axiosMock.onPatch(memoPath).replyOnce(200, memoReply(null));
+      await store.updateMemo(initial.identifier, '');
+
+      first.respond([200, listReply([initial])]);
+      await firstRead;
+      const memoAfterFirst = store.records?.[0].memo;
+      const pendingMemoAfterFirst = store.details?.pending_receipts?.[0].memo;
+      second.respond([200, listReply([initial])]);
+      await secondRead;
+      const memoAfterSecond = store.records?.[0].memo;
+      const pendingMemoAfterSecond = store.details?.pending_receipts?.[0].memo;
+      missing.respond([200, listReply([])]);
+      await missingRead;
+
+      expect(memoAfterFirst).toBeNull();
+      expect(pendingMemoAfterFirst).toBeNull();
+      expect(memoAfterSecond).toBeNull();
+      expect(pendingMemoAfterSecond).toBeNull();
+      expect(store.records).toEqual([]);
+      expect(store.details?.pending_receipts).toEqual([]);
+      expect(store.count).toBe(0);
+    });
+
+    it('propagates a failed save without overlaying either receipt projection', async () => {
+      const held = holdReply();
+      axiosMock.onGet(recentPath).replyOnce(() => held.response);
+      const refresh = store.fetchList();
+      await vi.waitFor(() => expect(axiosMock.history.get).toHaveLength(2));
+
+      axiosMock.onPatch(memoPath).replyOnce(500);
+      await expect(store.updateMemo(initial.identifier, 'failed draft')).rejects.toThrow();
+      expect(store.records?.[0].memo).toBe('initial memo');
+
+      held.respond([200, listReply([{ ...initial, memo: 'server memo' }])]);
+      await refresh;
+      expect(store.records?.[0].memo).toBe('server memo');
+      expect(store.details?.pending_receipts?.[0].memo).toBe('server memo');
+    });
+
+    it('ignores a save acknowledgement that arrives after a reset', async () => {
+      const held = holdReply();
+      axiosMock.onPatch(memoPath).replyOnce(() => held.response);
+      const save = store.updateMemo(initial.identifier, 'older edit');
+      await vi.waitFor(() => expect(axiosMock.history.patch).toHaveLength(1));
+
+      store.$reset();
+      axiosMock.onGet(recentPath).replyOnce(200, listReply([{ ...initial, memo: 'after reset' }]));
+      await store.fetchList();
+      const heldRefresh = holdReply();
+      axiosMock.onGet(recentPath).replyOnce(() => heldRefresh.response);
+      const refresh = store.fetchList();
+      await vi.waitFor(() => expect(axiosMock.history.get).toHaveLength(3));
+
+      const ack = memoReply('older edit');
+      held.respond([200, ack]);
+      await expect(save).resolves.toEqual(ack);
+      const memoAfterAck = store.records?.[0].memo;
+      const pendingMemoAfterAck = store.details?.pending_receipts?.[0].memo;
+      heldRefresh.respond([200, listReply([{ ...initial, memo: 'later after reset' }])]);
+      await refresh;
+
+      expect(memoAfterAck).toBe('after reset');
+      expect(pendingMemoAfterAck).toBe('after reset');
+      expect(store.records?.[0].memo).toBe('later after reset');
+      expect(store.details?.pending_receipts?.[0].memo).toBe('later after reset');
+    });
+
+    it('keeps the latest queued draft separate from the acknowledged memo', async () => {
+      const id = initial.identifier;
+      const first = holdReply();
+      const second = holdReply();
+      axiosMock.onPatch(memoPath).replyOnce(() => first.response);
+      axiosMock.onPatch(memoPath).replyOnce(() => second.response);
+
+      const firstSave = store.updateMemo(id, 'first draft');
+      expect(store.pendingMemoFor(id)).toBe('first draft');
+      const clearSave = store.updateMemo(id, '');
+      const rejection = expect(clearSave).rejects.toThrow();
+      expect(store.pendingMemoFor(id)).toBe('');
+      expect(store.pendingMemoFor('another-receipt')).toBeUndefined();
+      expect(store.records?.[0].memo).toBe('initial memo');
+
+      first.respond([200, memoReply('normalized first memo')]);
+      await firstSave;
+      expect(store.pendingMemoFor(id)).toBe('');
+      expect(store.records?.[0].memo).toBe('normalized first memo');
+
+      second.respond([500, {}]);
+      await rejection;
+      expect(store.pendingMemoFor(id)).toBeUndefined();
+      expect(store.records?.[0].memo).toBe('normalized first memo');
+    });
+
+    it('clears the edit hint when resetting while a save is in flight', async () => {
+      const held = holdReply();
+      axiosMock.onPatch(memoPath).replyOnce(() => held.response);
+      const save = store.updateMemo(initial.identifier, 'draft before reset');
+      await vi.waitFor(() => expect(axiosMock.history.patch).toHaveLength(1));
+      const beforeReset = store.pendingMemoFor(initial.identifier);
+      store.$reset();
+      const afterReset = store.pendingMemoFor(initial.identifier);
+
+      held.respond([200, memoReply('old acknowledgement')]);
+      await save;
+      expect(beforeReset).toBe('draft before reset');
+      expect(afterReset).toBeUndefined();
+      expect(store.pendingMemoFor(initial.identifier)).toBeUndefined();
+      expect(store.records).toBeNull();
+    });
+  });
+
   // Add hydration test if the feature is actually used
   describe('hydration', () => {
     it('refreshes records on store hydration', async () => {
@@ -248,6 +696,90 @@ describe('receiptListStore', () => {
       // Verify hydration behavior
       await store.refreshRecords();
       expect(axiosMock.history.get.length).toBe(1); // Should only call once
+    });
+  });
+
+  describe('updateMemo queue', () => {
+    const receiptId = mockReceiptRecentRecords[0].identifier;
+    const otherId = 'other-receipt';
+
+    function ack(id: string, memo: string) {
+      return { record: { identifier: id, key: id, memo } };
+    }
+
+    function holdFirstSave() {
+      let settle!: (reply: [number, unknown]) => void;
+      const response = new Promise<[number, unknown]>((resolve) => {
+        settle = resolve;
+      });
+      const dispatched: string[] = [];
+      axiosMock.onPatch(`/api/v3/receipt/${receiptId}`).reply((request) => {
+        const { memo } = JSON.parse(request.data);
+        dispatched.push(memo);
+        return dispatched.length === 1 ? response : [200, ack(receiptId, memo)];
+      });
+      return { dispatched, settle };
+    }
+
+    it('sends same-receipt saves in order and lets another receipt save in parallel', async () => {
+      const { dispatched, settle } = holdFirstSave();
+      const first = store.updateMemo(receiptId, 'first edit');
+      await vi.waitFor(() => expect(dispatched).toEqual(['first edit']));
+      const second = store.updateMemo(receiptId, 'second edit');
+
+      const otherAck = ack(otherId, 'other edit');
+      axiosMock.onPatch(`/api/v3/receipt/${otherId}`).replyOnce(200, otherAck);
+      await expect(store.updateMemo(otherId, 'other edit')).resolves.toEqual(otherAck);
+      const sentBeforeFirstSettled = [...dispatched];
+
+      const firstAck = ack(receiptId, 'first acknowledged');
+      settle([200, firstAck]);
+      await expect(first).resolves.toEqual(firstAck);
+      await expect(second).resolves.toEqual(ack(receiptId, 'second edit'));
+
+      expect(sentBeforeFirstSettled).toEqual(['first edit']);
+      expect(dispatched).toEqual(['first edit', 'second edit']);
+    });
+
+    it('sends the next edit after a rejection and preserves the first error', async () => {
+      const { dispatched, settle } = holdFirstSave();
+      const first = store.updateMemo(receiptId, 'failing edit');
+      const rejection = expect(first).rejects.toThrow();
+      await vi.waitFor(() => expect(dispatched).toEqual(['failing edit']));
+      const second = store.updateMemo(receiptId, 'retry edit');
+
+      axiosMock.onPatch(`/api/v3/receipt/${otherId}`).replyOnce(200, ack(otherId, 'other edit'));
+      await store.updateMemo(otherId, 'other edit');
+      const sentBeforeRejection = [...dispatched];
+
+      settle([500, {}]);
+      await rejection;
+      await expect(second).resolves.toEqual(ack(receiptId, 'retry edit'));
+
+      expect(sentBeforeRejection).toEqual(['failing edit']);
+      expect(dispatched).toEqual(['failing edit', 'retry edit']);
+    });
+
+    it('drops queued edits on reset and keeps a fresh edit behind the active save', async () => {
+      const { dispatched, settle } = holdFirstSave();
+      const active = store.updateMemo(receiptId, 'active before reset');
+      await vi.waitFor(() => expect(dispatched).toEqual(['active before reset']));
+      const queued = store.updateMemo(receiptId, 'queued before reset');
+
+      store.$reset();
+      const fresh = store.updateMemo(receiptId, 'after reset');
+      axiosMock.onGet('/api/v3/receipt/recent').replyOnce(200, mockReceiptRecent);
+      await store.fetchList();
+      const sentBeforeActiveSettled = [...dispatched];
+
+      const activeAck = ack(receiptId, 'old acknowledgement');
+      settle([200, activeAck]);
+      const results = await Promise.all([active, queued, fresh]);
+
+      expect(sentBeforeActiveSettled).toEqual(['active before reset']);
+      expect(dispatched).toEqual(['active before reset', 'after reset']);
+      expect(results).toEqual([activeAck, undefined, ack(receiptId, 'after reset')]);
+      expect(store.records?.[0].memo).toBe('after reset');
     });
   });
 

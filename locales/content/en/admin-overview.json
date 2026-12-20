@@ -1,4 +1,32 @@
 {
+  "web.admin.overview.demo.heading": {
+    "text": "Demo mode",
+    "content_hash": "ee0a6711"
+  },
+  "web.admin.overview.demo.period": {
+    "text": "Purge interval in seconds: {seconds}",
+    "content_hash": "a8add991"
+  },
+  "web.admin.overview.demo.checkScheduler": {
+    "text": "Check the scheduler. The purge job is missing or the scheduler has stopped reporting.",
+    "content_hash": "18dc0fd4"
+  },
+  "web.admin.overview.demo.lastPurge": {
+    "text": "Last successful purge:",
+    "content_hash": "279433de"
+  },
+  "web.admin.overview.demo.transport": {
+    "text": "Mail transport:",
+    "content_hash": "eb80b173"
+  },
+  "web.admin.overview.demo.domains": {
+    "text": "Allowed recipient domains:",
+    "content_hash": "8479aa29"
+  },
+  "web.admin.overview.demo.none": {
+    "text": "None",
+    "content_hash": "dc937b59"
+  },
   "web.admin.overview.description": {
     "text": "View activity and usage trends.",
     "content_hash": "64c09c09"

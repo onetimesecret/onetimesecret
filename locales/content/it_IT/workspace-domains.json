@@ -960,8 +960,8 @@
     "source_hash": "2f396c3e"
   },
   "web.domains.incoming.remove_all_confirmation": {
-    "text": "Sei sicuro di voler rimuovere tutti i destinatari? Gli utenti esterni non potranno più inviare segreti a questo dominio.",
-    "source_hash": "06f9e551"
+    "text": "Eliminare le impostazioni dei segreti in arrivo e i destinatari di questo dominio? I mittenti perderanno l'accesso al modulo.",
+    "source_hash": "7718ff75"
   },
   "web.domains.incoming.max_recipients_reached": {
     "text": "Numero massimo di destinatari raggiunto",
@@ -976,8 +976,8 @@
     "source_hash": "f497862e"
   },
   "web.domains.incoming.delete_all_recipients": {
-    "text": "Elimina tutti i destinatari",
-    "source_hash": "207d0dbe"
+    "text": "Elimina la configurazione dei segreti in arrivo",
+    "source_hash": "1b1d67de"
   },
   "web.domains.signin.title": {
     "text": "Configurazione dell'accesso",
@@ -1584,12 +1584,12 @@
     "source_hash": "88833e0f"
   },
   "web.domains.sso.connection_disabled_badge": {
-    "text": "Connessione disattivata",
-    "source_hash": "99d6092c"
+    "text": "Non ancora attivata",
+    "source_hash": "43b96022"
   },
   "web.domains.sso.connection_disabled_hint": {
-    "text": "Le credenziali SSO sono salvate, ma la connessione è disattivata. Abilitala in “Modifica credenziali”.",
-    "source_hash": "90180d6c"
+    "text": "Le credenziali SSO sono salvate, ma la connessione non è ancora attivata. Apri “Completa la configurazione” ed esegui la verifica; l'SSO si attiva quando la supera.",
+    "source_hash": "a080309e"
   },
   "web.domains.sso.status_active_badge": {
     "text": "Attivo",
@@ -1694,5 +1694,9 @@
   "web.domains.sso.diagnostics_rate_limited_retry": {
     "text": "Questa configurazione è stata controllata troppe volte di recente. Riprova tra circa {minutes} minuti.",
     "source_hash": "fdbdeaf6"
+  },
+  "web.domains.sso.finish_setup_button": {
+    "text": "Completa la configurazione",
+    "source_hash": "bc01ae77"
   }
 }

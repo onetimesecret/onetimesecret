@@ -4,8 +4,8 @@
     "source_hash": "5a9333db"
   },
   "web.admin.domaintoolbox.description": {
-    "text": "Özel alan adı ilişkilerini teşhis edin ve onarın: sahipsizleri tarayın, DNS/SSL denetleyin, sahipliği onarın ve kuruluşlar arasında aktarın.",
-    "source_hash": "778537aa"
+    "text": "Alan adı kurulumundaki sorunları giderin ve sahiplik sorunlarını çözün.",
+    "source_hash": "70d61afb"
   },
   "web.admin.domaintoolbox.retry": {
     "text": "Yeniden Dene",

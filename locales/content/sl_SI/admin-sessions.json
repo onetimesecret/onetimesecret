@@ -4,8 +4,8 @@
     "source_hash": "6fa3cbf4"
   },
   "web.admin.sessions.description": {
-    "text": "Preglejte, iščite in prekličite aktivne seje za odzivanje na incidente.",
-    "source_hash": "784a3a44"
+    "text": "Preglejte aktivne seje in po potrebi prekličite dostop.",
+    "source_hash": "08ce4b58"
   },
   "web.admin.sessions.anonymous": {
     "text": "Anonimno",

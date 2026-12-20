@@ -945,7 +945,7 @@
             v-for="method in restrictMethods"
             :key="method.value"
             :class="[
-              'relative flex items-center justify-between rounded-lg border p-4 focus-within:ring-2 focus-within:ring-brand-500 focus-within:ring-offset-2 dark:focus-within:ring-offset-gray-800',
+              'relative flex flex-col items-start gap-3 rounded-lg border p-4 focus-within:ring-2 focus-within:ring-brand-500 focus-within:ring-offset-2 sm:flex-row sm:items-center sm:justify-between dark:focus-within:ring-offset-gray-800',
               method.available ? 'cursor-pointer' : 'cursor-not-allowed opacity-60',
               formState.restrict_to === method.value
                 ? 'border-brand-500 bg-brand-50 dark:border-brand-400 dark:bg-brand-900/20'
@@ -1018,7 +1018,7 @@
 
             <span
               v-if="method.value === 'sso'"
-              class="ml-3 flex-shrink-0">
+              class="max-w-full sm:shrink-0">
               <button
                 v-if="ssoConfigurable"
                 type="button"

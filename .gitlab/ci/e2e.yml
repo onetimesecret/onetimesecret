@@ -26,10 +26,12 @@
 #   - visual: Valkey is the compose.test.yml service; the result is the job's
 #     status and its artifacts, with no comment on the merge request.
 
-# What the four jobs share. The image, the runner and the bundle cache are
-# those of the lane jobs (.ruby-job in ruby.yml).
+# What the four jobs share. The image and the bundle cache are those of the
+# lane jobs (.ruby-job in ruby.yml); the runner class is the medium one
+# (.gitlab-ci.yml, `variables:`).
 .browser-suite:
   extends: .ruby-job
+  tags: [$RUNNER_MEDIUM]
   stage: e2e
   needs:
     - job: frontend-build
@@ -57,6 +59,7 @@
   # timeout: a job that is cut off first uploads no traces.
   timeout: 50m
   rules:
+    - !reference [.rules, full-suite]
     - !reference [.rules, auth-suites]
   variables:
     # A JUnit report next to the reporters of e2e/playwright.config.ts, which
@@ -121,6 +124,7 @@ visual:
   # daemon and pulls the Playwright image.
   timeout: 35m
   rules:
+    - !reference [.rules, full-suite]
     - !reference [.rules, visual-regression]
   variables:
     E2E_SERVICES: valkey

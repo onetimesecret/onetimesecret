@@ -176,26 +176,46 @@ OT.conf.get('site')['host'] = @site_host
 @chooser.choose_strategy('sub.example-app.com', @strategy_class.canonical_domains_parsed)
 #=> :subdomain
 
-## Unparseable site.host (IP literal) is skipped from the parsed set
+## IP-literal site.host joins the parsed set as a name-matched host (ADR-054)
 @strategy_class.reset!
 OT.conf.get('site')['host'] = '127.0.0.1:3000'
 @strategy_class.configure(enabled: true, default: @default_host)
 @strategy_class.canonical_domains_parsed.map(&:name)
-#=> ['example-links.net']
+#=> ['example-links.net', '127.0.0.1']
 
-## Unparseable host in the canonical set does not poison exact matches
+## IP-literal site.host is a ConfiguredHost, not a PublicSuffix::Domain
+@strategy_class.canonical_domains_parsed.last.class
+#=> Onetime::Middleware::DomainStrategy::ConfiguredHost
+
+## IP-literal site.host classifies :canonical by exact name
+@chooser.choose_strategy('127.0.0.1:3000', @strategy_class.canonical_domains_parsed)
+#=> :canonical
+
+## An IP literal has no subdomains
+@chooser.choose_strategy('sub.127.0.0.1', @strategy_class.canonical_domains_parsed)
+#=> nil
+
+## A name-matched IP literal in the canonical set does not poison PSL exact matches
 @chooser.choose_strategy('example-links.net', ['127.0.0.1:3000', 'example-links.net'])
 #=> :canonical
 
-## Canonical set with only unparseable hosts classifies nil (:invalid)
+## A canonical set holding only an IP literal classifies other hosts nil (:invalid)
 @chooser.choose_strategy('example-links.net', ['127.0.0.1:3000'])
 #=> nil
 
-## Re-init with an unparseable primary disables domains and clears the parsed set
+## Re-init with an IP-literal primary keeps domains enabled (ADR-054)
 @strategy_class.reset!
 OT.conf.get('site')['host'] = @site_host
 @strategy_class.configure(enabled: true, default: @default_host)
 @strategy_class.configure(enabled: true, default: '127.0.0.1:3000')
+[@strategy_class.domains_enabled?, @strategy_class.canonical_domains_parsed.map(&:name)]
+#=> [true, ['127.0.0.1', 'example-app.com']]
+
+## Re-init with a malformed primary (unknown TLD) disables domains and clears the parsed set
+@strategy_class.reset!
+OT.conf.get('site')['host'] = @site_host
+@strategy_class.configure(enabled: true, default: @default_host)
+@strategy_class.configure(enabled: true, default: 'go.acme.cmo')
 [@strategy_class.domains_enabled?, @strategy_class.canonical_domains_parsed]
 #=> [false, []]
 

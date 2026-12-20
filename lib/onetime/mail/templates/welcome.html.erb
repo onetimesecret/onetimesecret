@@ -4,6 +4,11 @@
   <p style="margin: 0;"><%= t('email.welcome.title', product_name: product_name) %></p>
 </div>
 
+<!-- Not you: first thing a recipient who did not sign up reads -->
+<p style="font-family: Helvetica, Arial, sans-serif; font-size: 14px; line-height: 20px; color: #333333; margin: 0 0 16px 0;">
+  <%= h(t('email.welcome.not_you')) %>
+</p>
+
 <!-- Body -->
 <div style="font-family: Helvetica, Arial, sans-serif; font-size: 14px; line-height: 20px; color: #333333;">
   <p><%= t('email.welcome.verify_prompt') %></p>

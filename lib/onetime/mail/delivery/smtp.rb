@@ -62,6 +62,7 @@ module Onetime
                 "via #{settings[:address]}:#{settings[:port]} (auth: #{settings[:authentication] || 'none'})"
 
           mail_message = build_mail_message(email)
+          enforce_demo_policy!(mail_message.smtp_envelope_to) if Onetime.demo_mode.enabled?
 
           begin
             deliver_with_settings(mail_message, settings)

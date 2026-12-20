@@ -4,8 +4,8 @@
     "source_hash": "aabe76f1"
   },
   "web.admin.customers.description": {
-    "text": "Znajdź klienta i rozwiąż problemy zgłoszone do pomocy technicznej.",
-    "source_hash": "00961ea3"
+    "text": "Znajdź konta klientów i zarządzaj dostępem.",
+    "source_hash": "8610d198"
   },
   "web.admin.customers.actions.plan.label": {
     "text": "Plan",
@@ -84,8 +84,8 @@
     "source_hash": "cbfa275b"
   },
   "web.admin.customers.actions.suspend.confirmDescription": {
-    "text": "Blokuje logowanie dla {email} i unieważnia jego aktywne sesje. Żadne dane nie zostaną usunięte — tę operację można cofnąć.",
-    "source_hash": "e5d046bc"
+    "text": "Blokuje logowanie dla {email}, unieważnia jego aktywne sesje i unieważnia dostęp OAuth, który przyznano innym aplikacjom. Żadne dane nie zostaną usunięte. Cofnięcie zawieszenia przywraca logowanie, ale nie ten dostęp OAuth: te aplikacje muszą ponownie poprosić o zgodę.",
+    "source_hash": "a5fe1148"
   },
   "web.admin.customers.actions.suspend.success": {
     "text": "Konto zawieszone.",
@@ -838,5 +838,13 @@
   "web.admin.customers.list.orphanedAccounts.status.unknown": {
     "text": "Nieznane",
     "source_hash": "b764cdc0"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailed": {
+    "text": "Konto zawieszone. Nie unieważniono uprawnień OAuth.",
+    "source_hash": "79c69421"
+  },
+  "web.admin.customers.actions.suspend.oauthGrantsFailedDetail": {
+    "text": "Nie udało się unieważnić uprawnień OAuth, które to konto przyznało innym aplikacjom, więc aplikacje te nadal mogą z nich korzystać. Aby spróbować ponownie, uruchom {command} w środowisku serwera z tymi samymi wartościami zmiennych AUTHENTICATION_MODE i AUTH_DATABASE_URL (na przykład przez docker compose exec app).",
+    "source_hash": "5f87eebb"
   }
 }

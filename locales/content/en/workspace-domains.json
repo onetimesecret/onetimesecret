@@ -319,6 +319,10 @@
     "text": "SSL Renews",
     "content_hash": "c49a8cff"
   },
+  "web.domains.ssl_expires": {
+    "text": "SSL expires",
+    "content_hash": "3e1eaf39"
+  },
   "web.domains.dns_record": {
     "text": "DNS Record",
     "content_hash": "33cbb244"
@@ -487,6 +491,10 @@
     "text": "Follow these steps to verify domain ownership and elevate your online presence:",
     "content_hash": "a33f94d3"
   },
+  "web.domains.verify_dns_instructions": {
+    "text": "Add these DNS records to verify ownership and connect your domain.",
+    "content_hash": "a3a6b82f"
+  },
   "web.domains.domain_verification_steps": {
     "text": "Domain Verification Steps",
     "content_hash": "16dca977"
@@ -494,6 +502,38 @@
   "web.domains.domain_verification_initiated_successfully": {
     "text": "Domain verification initiated successfully.",
     "content_hash": "5969b924"
+  },
+  "web.domains.verify_outcome.check_complete": {
+    "text": "Domain check complete.",
+    "content_hash": "50c40362"
+  },
+  "web.domains.verify_outcome.ownership_verified": {
+    "text": "Domain ownership verified.",
+    "content_hash": "350938b4"
+  },
+  "web.domains.verify_outcome.routing_pending": {
+    "text": "Domain ownership verified. Your domain doesn't point to us yet, so check the record from step 2. We check again automatically, or you can click Verify Domain once the change takes effect.",
+    "content_hash": "bd69563a"
+  },
+  "web.domains.verify_outcome.routing_pending_short": {
+    "text": "Domain ownership verified. Your domain doesn't point to us yet.",
+    "content_hash": "c21310d1"
+  },
+  "web.domains.verify_outcome.certificate_pending": {
+    "text": "Domain ownership verified, and your domain points to us. The SSL certificate is set up automatically, so there's nothing more to do.",
+    "content_hash": "0ce32624"
+  },
+  "web.domains.verify_outcome.certificate_pending_short": {
+    "text": "Domain ownership verified. The SSL certificate is on its way.",
+    "content_hash": "2d6f5aec"
+  },
+  "web.domains.verify_outcome.active": {
+    "text": "DNS verified. SSL is active.",
+    "content_hash": "32d9bece"
+  },
+  "web.domains.certificate_issued_awaiting_probe": {
+    "text": "Certificate issued. The next TLS check will confirm that it is being served.",
+    "content_hash": "73958327"
   },
   "web.domains.verify_outcome.indeterminate": {
     "text": "We couldn't complete the DNS check just now. This doesn't mean your records are wrong. Please try again in a few minutes.",
@@ -1014,6 +1054,14 @@
   "web.domains.email.provider_check_label": {
     "text": "Provider",
     "content_hash": "472590ae"
+  },
+  "web.domains.email.dns_error_timeout": {
+    "text": "The DNS lookup timed out. Try checking again in a few minutes.",
+    "content_hash": "a29b3f9b"
+  },
+  "web.domains.email.dns_error_ambiguous": {
+    "text": "Multiple records match this policy. Check this hostname for duplicate SPF or DMARC records.",
+    "content_hash": "4720c1a2"
   },
   "web.domains.email.dns_optional_label": {
     "text": "Recommended",

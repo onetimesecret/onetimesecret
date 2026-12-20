@@ -71,6 +71,25 @@ $ bin/ci bash32-gate            # the install scripts parse under bash 3.2
 $ bin/ci devcontainer           # build the devcontainer and run its test lane
 ```
 
+The last job of a release tag's pipeline creates the tag's GitLab release
+(`.gitlab/ci/release.yml`):
+
+```console
+$ bin/ci gitlab-release                         # in the tag pipeline: the release of $CI_COMMIT_TAG
+$ bin/ci gitlab-release --tag v1.2.3 --dry-run  # print the description, call no API
+```
+
+The description is `docs/release-notes/<tag>.md`, when the tag has that file,
+followed by the tag's section of `CHANGELOG.rst` as Markdown
+(`docs/release-notes/README.md`). GitHub's release page copies it
+(`.github/scripts/github-release.sh`).
+
+The command exits 1 for a tag that cannot be released, and 75 when the tag
+is in order and GitLab refuses the request or does not answer. The job fails
+the pipeline on 1 and shows a warning on 75 (`allow_failure:exit_codes` in
+`.gitlab/ci/release.yml`): GitHub publishes a tag's images when its pipeline
+passes, and they do not wait for the release page.
+
 The design is in `docs/planning/2026-1110-gitlab-ci-migration-plan.md`:
 §4.3 for the execution environment, §5 for this package. The package has
 only the commands a GitLab job calls today. The GitHub workflows still use
@@ -102,6 +121,7 @@ their composite actions.
 | `fresh-clone` | refuses | runs `bin/setup`, its doctor, `bin/setup --test`, the unit and browser lanes and Vitest in the checkout, then requires a clean `git status` |
 | `bash32-gate` | runs `bash -n` over the install scripts in a `bash:3.2` container | the same |
 | `devcontainer` | refuses | builds the devcontainer with the devcontainer CLI as a non-root user and runs its test lane |
+| `gitlab-release` | with `--dry-run`, prints the description of `--tag`; without it, creates that tag's GitLab release with `GITLAB_TOKEN` unless one exists, dated at the tag | creates the release of `CI_COMMIT_TAG` with the job token unless one exists |
 
 The refusals key on `GITLAB_CI=true`. `toolchain`, `prepare` and the daemon
 start mount filesystems, move cgroups, switch the iptables backend, install

@@ -4,8 +4,8 @@
     "source_hash": "6725e7bb"
   },
   "web.admin.system.description": {
-    "text": "데이터베이스, 대기열 및 인프라 상태입니다.",
-    "source_hash": "0115f495"
+    "text": "서비스 상태와 인프라 상태를 모니터링합니다.",
+    "source_hash": "db1f84d9"
   },
   "web.admin.system.retry": {
     "text": "다시 시도",

@@ -11,7 +11,7 @@ import { createTestingPinia } from '@pinia/testing';
 import { mount, type VueWrapper } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 
@@ -234,7 +234,9 @@ describe('PrivacyOptionsBar (mobile pill)', () => {
   const mountBar = (rules: Rules) => {
     isMobile.value = true;
     wrapper = mount(PrivacyOptionsBar, {
+      attachTo: document.body,
       props: { currentTtl: 3600, currentPassphrase: '' },
+      slots: { trailing: '<button type="button" data-testid="other-option">Other option</button>' },
       global: {
         plugins: [pinia(rules)],
         stubs: { PrivacyOptionsSheet: true },
@@ -254,5 +256,30 @@ describe('PrivacyOptionsBar (mobile pill)', () => {
   it('has no marker when a passphrase is optional', () => {
     mountBar({ minimum_length: 6, maximum_length: 10 });
     expect(marker().exists()).toBe(false);
+  });
+
+  it.each([
+    { start: 'the document body', shouldRestore: true },
+    { start: 'another control', shouldRestore: false },
+  ])('preserves focus ownership after closing from $start', async ({ shouldRestore }) => {
+    mountBar({});
+    const opener = wrapper.get('button').element;
+    const otherOption = wrapper.get<HTMLButtonElement>('[data-testid="other-option"]').element;
+    const sheet = wrapper.getComponent(PrivacyOptionsSheet);
+
+    opener.focus();
+    await wrapper.get('button').trigger('click');
+    expect(sheet.props('modelValue')).toBe(true);
+    opener.blur();
+    sheet.vm.$emit('update:modelValue', false);
+    await nextTick();
+    expect(sheet.props('modelValue')).toBe(false);
+
+    if (!shouldRestore) otherOption.focus();
+    expect(document.activeElement).toBe(shouldRestore ? document.body : otherOption);
+    sheet.vm.$emit('afterLeave');
+    await nextTick();
+
+    expect(document.activeElement).toBe(shouldRestore ? opener : otherOption);
   });
 });

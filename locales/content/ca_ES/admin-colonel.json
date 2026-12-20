@@ -288,8 +288,8 @@
     "source_hash": "2730183d"
   },
   "web.colonel.organizations.description": {
-    "text": "Supervisar la salut de sincronització de facturació d'organitzacions",
-    "source_hash": "d8f4398b"
+    "text": "Gestiona les organitzacions, els membres i les subscripcions.",
+    "source_hash": "96047d0a"
   },
   "web.colonel.organizations.pageTitle": {
     "text": "Monitor de salut de facturació",
@@ -536,8 +536,8 @@
     "source_hash": "6170ab94"
   },
   "web.colonel.customDomains.description": {
-    "text": "Gestionar dominis personalitzats i marca",
-    "source_hash": "808ee2cb"
+    "text": "Gestiona els dominis personalitzats i revisa'n la configuració.",
+    "source_hash": "2191ae61"
   },
   "web.colonel.titles.index": {
     "text": "Administració",

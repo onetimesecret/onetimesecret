@@ -22,7 +22,10 @@
 #      - Uses real Redis instance with mocked Mail module
 #
 #   4. Idempotency mark (Integration)
-#      - Tests that successful delivery creates Redis idempotency key
+#      - Tests that successful delivery creates Redis idempotency key and
+#        marks it done
+#      - Tests that a redelivery takes over a processing lease left by a
+#        worker killed mid-delivery, and skips a done or flat claim
 #      - Uses real Redis instance with mocked Mail module
 #
 #   5. Failure handling (Unit)
@@ -342,9 +345,9 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
         expect(Onetime::Mail).not_to have_received(:deliver_raw)
       end
 
-      # OTS-LOGIC-worker-crash-after-claim-drops-message: the claim is a short
-      # lease while delivery is in flight, so a worker killed mid-delivery
-      # does not suppress the broker's redelivery for an hour.
+      # The claim is a short lease while delivery is in flight, so a worker
+      # killed mid-delivery does not leave a one-hour claim that would make
+      # the broker's redelivery an acked duplicate.
       it 'holds only the processing lease while delivery is in flight' do
         lease_ttl = nil
         allow(Onetime::Mail).to receive(:deliver) do |*|
@@ -374,6 +377,182 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
         ttl = Familia.dbclient.ttl("job:processed:#{message_id}")
         expect(ttl).to be > 0
         expect(ttl).to be <= Onetime::Jobs::QueueConfig::IDEMPOTENCY_TTL
+      end
+
+      # The broker's redelivery of a message it handed out before and that was
+      # never settled.
+      def redelivered_info
+        DeliveryInfoStub.new(delivery_tag: 2, routing_key: 'email.message.send', redelivered?: true)
+      end
+
+      # Ends the first delivery the way a hard kill (SIGKILL, OOM) does: throw
+      # unwinds the stack without raising, so no rescue clause in the worker
+      # runs. The claim is neither released nor completed and the message is
+      # not settled.
+      def kill_first_delivery
+        kill_first_delivery_with(message, delivery_info, metadata)
+      end
+
+      # @param first [Array] the arguments of the first work_with_params call
+      def kill_first_delivery_with(*first)
+        allow(Onetime::Mail).to receive(:deliver) { throw :killed }
+        catch(:killed) { worker.work_with_params(*first) }
+        allow(Onetime::Mail).to receive(:deliver).and_return(nil)
+      end
+
+      # The broker redelivers the unsettled message at once, flagged as
+      # redelivered. It must be sent, not acked as a duplicate.
+      it 'delivers a redelivered message whose worker was killed mid-delivery', :aggregate_failures do
+        kill_first_delivery
+        redelivery = test_worker_class.new
+
+        redelivery.work_with_params(message, redelivered_info, metadata)
+
+        expect(Onetime::Mail).to have_received(:deliver).twice
+        expect([worker.acked?, worker.rejected?, redelivery.acked?]).to eq([false, false, true])
+      end
+
+      def pop_unsettled(queue)
+        Timeout.timeout(10, Timeout::Error, 'RabbitMQ did not deliver the message') do
+          loop do
+            delivery = queue.pop(manual_ack: true)
+            return delivery if delivery.last
+
+            sleep 0.01
+          end
+        end
+      end
+
+      # Publishes the message to a new queue, works the first delivery until
+      # it is killed, and closes its channel without settling it. The queue is
+      # exclusive to the connection, so closing the connection removes it even
+      # when this raises before the example has the queue to delete.
+      #
+      # @return [String] the queue name
+      def kill_first_broker_delivery(connection)
+        channel = connection.create_channel
+        queue   = channel.queue("test.email.redelivery.#{SecureRandom.hex(6)}", durable: false, exclusive: true)
+        queue.publish(message, message_id: message_id, headers: metadata.headers)
+
+        info, props, payload = pop_unsettled(queue)
+        kill_first_delivery_with(payload, info, props)
+        channel.close
+        queue.name
+      end
+
+      # Same as above with a real broker instead of DeliveryInfoStub: the
+      # channel that had the first delivery closes without settling it, and
+      # RabbitMQ hands the message out again with the redelivered flag set.
+      it 'sends the copy RabbitMQ redelivers after the channel closed without settling', :aggregate_failures do
+        connection = Bunny.new(ENV.fetch('RABBITMQ_URL')).start
+        queue      = connection.create_channel.queue(kill_first_broker_delivery(connection), durable: false, exclusive: true)
+
+        info, props, payload = pop_unsettled(queue)
+
+        expect(info.redelivered?).to be true
+        expect(test_worker_class.new.work_with_params(payload, info, props)).to eq(:ack)
+        expect(Onetime::Mail).to have_received(:deliver).twice
+      ensure
+        queue&.delete
+        connection&.close
+      end
+
+      # Kills the first delivery and three redeliveries, then lets delivery
+      # return normally again. Clears the delivery events first: message_id
+      # is the same in every example of this context.
+      def kill_four_deliveries
+        Onetime::DeliveryEvent.events.clear
+        kill_first_delivery
+        allow(Onetime::Mail).to receive(:deliver) { throw :killed }
+        3.times { catch(:killed) { test_worker_class.new.work_with_params(message, redelivered_info, metadata) } }
+        allow(Onetime::Mail).to receive(:deliver).and_return(nil)
+      end
+
+      def events_for_message
+        Onetime::DeliveryEvent.recent(50).select { |event| event['message_id'] == message_id }
+      end
+
+      # A message whose worker dies on every delivery (out of memory on that
+      # payload, say) runs once and is taken over three times; the next
+      # redelivery goes to the DLQ instead of looping without end. Delivery
+      # would succeed this time, so only the limit stops it.
+      it 'rejects the fourth redelivery of a message whose worker keeps dying, without sending it', :aggregate_failures do
+        kill_four_deliveries
+        last = test_worker_class.new
+
+        expect(last.work_with_params(message, redelivered_info, metadata)).to eq(:reject)
+        expect(Onetime::Mail).to have_received(:deliver).exactly(4).times
+        expect(Familia.dbclient.get(claim_key)).to eq("#{Onetime::Jobs::Workers::BaseWorker::CLAIM_PROCESSING}:3")
+        expect(events_for_message.map { |event| event.values_at('outcome', 'error_class') })
+          .to eq([['failed', 'Onetime::Jobs::Workers::BaseWorker::LeaseTakeoverLimitReached']])
+      end
+
+      def claim_key
+        Onetime::Jobs::QueueConfig.processing_claim_key(message_id)
+      end
+
+      it 'marks the claim done for the full TTL after successful delivery', :aggregate_failures do
+        worker.work_with_params(message, delivery_info, metadata)
+
+        expect(Familia.dbclient.get(claim_key)).to eq(Onetime::Jobs::Workers::BaseWorker::CLAIM_DONE)
+        expect(Familia.dbclient.ttl(claim_key)).to be > Onetime::Jobs::QueueConfig::PROCESSING_LEASE_TTL
+      end
+
+      it 'skips a redelivered message whose claim is done', :aggregate_failures do
+        Familia.dbclient.set(claim_key, Onetime::Jobs::Workers::BaseWorker::CLAIM_DONE, ex: 3600)
+
+        worker.work_with_params(message, redelivered_info, metadata)
+
+        expect(worker.acked?).to be true
+        expect(Onetime::Mail).not_to have_received(:deliver)
+      end
+
+      # Written by workers before the lease; left behind by a rolling deploy.
+      # Treated as done, so the rollout never sends twice.
+      it 'skips a redelivered message with a flat claim', :aggregate_failures do
+        Familia.dbclient.setex(claim_key, 3600, '1')
+
+        worker.work_with_params(message, redelivered_info, metadata)
+
+        expect(worker.acked?).to be true
+        expect(Onetime::Mail).not_to have_received(:deliver)
+      end
+
+      it 'skips a first delivery while another worker has the processing lease', :aggregate_failures do
+        lease = Onetime::Jobs::QueueConfig::PROCESSING_LEASE_TTL
+        Familia.dbclient.set(claim_key, Onetime::Jobs::Workers::BaseWorker::CLAIM_PROCESSING, ex: lease)
+
+        worker.work_with_params(message, delivery_info, metadata)
+
+        expect(worker.acked?).to be true
+        expect(Onetime::Mail).not_to have_received(:deliver)
+      end
+
+      # The takeover is for a lease only: a redelivery during a Mailkube
+      # cooldown is rescheduled, not sent.
+      it 'reschedules a redelivered message during a Mailkube cooldown', :aggregate_failures do
+        Familia.dbclient.set(claim_key, 'mailkube_cooldown', ex: 30)
+        allow(worker).to receive(:republish_with_confirmation).and_return(true)
+
+        expect(worker.work_with_params(message, redelivered_info, metadata)).to eq(:ack)
+        expect(worker).to have_received(:republish_with_confirmation).with(message, anything, routing_key: anything)
+        expect(Onetime::Mail).not_to have_received(:deliver)
+      end
+
+      # End to end on the signal path: the rescue releases the claim before
+      # it re-raises, and the broker's redelivery sends the mail.
+      it 'works the redelivery after a shutdown signal interrupted the first delivery', :aggregate_failures do
+        allow(Onetime::Mail).to receive(:deliver).and_raise(Interrupt)
+
+        expect { worker.work_with_params(message, delivery_info, metadata) }.to raise_error(Interrupt)
+        expect([worker.acked?, worker.rejected?, Familia.dbclient.exists?(claim_key)]).to eq([false, false, false])
+
+        allow(Onetime::Mail).to receive(:deliver).and_return(nil)
+        worker.work_with_params(message, redelivered_info, metadata)
+
+        expect(worker.acked?).to be true
+        expect(Onetime::Mail).to have_received(:deliver).twice
+        expect(Familia.dbclient.get(claim_key)).to eq(Onetime::Jobs::Workers::BaseWorker::CLAIM_DONE)
       end
     end
 
@@ -1033,7 +1212,7 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
         shared_examples 'an observable parse rejection' do
           it 'records one failed event using only the envelope id and zero delivery attempts' do
             expect(worker).to receive(:reject!).once.and_call_original
-            expect(worker).not_to receive(:claim_for_processing)
+            expect(worker).not_to receive(:claim_processing_lease)
 
             settled = worker.work_with_params(invalid_message, delivery_info, invalid_metadata)
 
@@ -1615,7 +1794,7 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
 
         shared_examples 'a rejected invalid message' do
           it 'rejects without delivering and records exactly one failed invalid_message event' do
-            expect(worker).not_to receive(:claim_for_processing)
+            expect(worker).not_to receive(:claim_processing_lease)
 
             settled = worker.work_with_params(invalid_message, delivery_info, metadata)
 
@@ -1727,7 +1906,7 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
       end
 
       it 'records one failed event when the idempotency claim raises' do
-        allow(worker).to receive(:claim_for_processing).and_raise(RedisClient::CannotConnectError, 'down')
+        allow(worker).to receive(:claim_processing_lease).and_raise(RedisClient::CannotConnectError, 'down')
 
         settled = worker.work_with_params(message, delivery_info, metadata)
 
@@ -1833,7 +2012,7 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
 
       it 'records nothing for a ping message' do
         ping = JSON.generate(template: 'ping_test', data: { test: true, ping_id: 'ping-1' })
-        expect(worker).not_to receive(:claim_for_processing)
+        expect(worker).not_to receive(:claim_processing_lease)
         expect(Onetime::DeliveryEvent).not_to receive(:record)
 
         worker.work_with_params(ping, delivery_info, metadata)

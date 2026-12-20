@@ -407,16 +407,49 @@ describe('useDomainsManager', () => {
       return { result, show: mockDependencies.notificationsStore.show };
     };
 
-    it('validated: success toast, and the response is returned to the caller', async () => {
+    it('validated without a status yet: ownership verified as info, and the response is returned to the caller', async () => {
       const details = { dns_outcome: 'validated', dns_indeterminate: false };
       const { result, show } = await toastFor(details);
 
       expect(show).toHaveBeenCalledWith(
-        'web.domains.domain_verification_initiated_successfully',
-        'success',
+        'web.domains.verify_outcome.ownership_verified',
+        'info',
         'top'
       );
       expect(result).toEqual({ record: {}, details });
+    });
+
+    // The toast takes the short text; the inline alert on the page has the rest.
+    it('validated while DNS is incorrect: the short routing-pending toast, as info', async () => {
+      const details = { dns_outcome: 'validated', dns_indeterminate: false };
+      mockDependencies.domainsStore.verifyDomain.mockResolvedValueOnce({
+        record: { verified: true, resolving: false, vhost: { status: 'DNS_INCORRECT' } },
+        details,
+      });
+      const { verifyDomain } = mountComposable(() => useDomainsManager());
+      await verifyDomain('dm-test-extid');
+
+      expect(mockDependencies.notificationsStore.show).toHaveBeenCalledWith(
+        'web.domains.verify_outcome.routing_pending_short',
+        'info',
+        'top'
+      );
+    });
+
+    it('validated on a live domain: success toast', async () => {
+      const details = { dns_outcome: 'validated', dns_indeterminate: false };
+      mockDependencies.domainsStore.verifyDomain.mockResolvedValueOnce({
+        record: { verified: true, resolving: true, vhost: { status: 'ACTIVE_SSL', has_ssl: true } },
+        details,
+      });
+      const { verifyDomain } = mountComposable(() => useDomainsManager());
+      await verifyDomain('dm-test-extid');
+
+      expect(mockDependencies.notificationsStore.show).toHaveBeenCalledWith(
+        'web.domains.verify_outcome.active',
+        'success',
+        'top'
+      );
     });
 
     it.each(['indeterminate', 'confirmation_expired'])(
@@ -476,7 +509,7 @@ describe('useDomainsManager', () => {
       const { show } = await toastFor(undefined);
 
       expect(show).toHaveBeenCalledWith(
-        'web.domains.domain_verification_initiated_successfully',
+        'web.domains.verify_outcome.check_complete',
         'success',
         'top'
       );
