@@ -110,7 +110,8 @@ assert_not_contains() { # <label> <needle> <haystack>
 
 assert_matches() { # <label> <ere> <haystack>
   local label="$1" ere="$2" haystack="$3"
-  if printf '%s' "$haystack" | grep -Eq -- "$ere"; then
+  # Drain stdin so an early match cannot give the writer SIGPIPE under pipefail.
+  if printf '%s' "$haystack" | grep -E -- "$ere" > /dev/null; then
     _assert_pass "$label"
     return 0
   fi
