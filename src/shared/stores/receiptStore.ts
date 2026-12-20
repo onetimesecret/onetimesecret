@@ -72,6 +72,9 @@ export const useReceiptStore = defineStore('receipt', () => {
   // The routed views share this store. A later GET or a reset supersedes
   // pending reads and burn responses, even on a remount of the same receipt.
   let fetchVersion = 0;
+  // A reset discards the view, but a submitted burn can still change the
+  // receipt on the server. Track those requests until they settle.
+  const pendingBurns = new Map<string, Set<Promise<unknown>>>();
 
   /**
    * Returns the appropriate endpoint path based on current API mode.
@@ -142,6 +145,14 @@ export const useReceiptStore = defineStore('receipt', () => {
   async function fetch(key: string) {
     const endpoint = getEndpoint(`/receipt/${key}`);
     const version = ++fetchVersion;
+    // Returning to the same receipt before its burn completes could read a
+    // still-active link. Wait to issue this view's one GET, even on failure.
+    const pending = pendingBurns.get(key);
+    if (pending) {
+      await Promise.allSettled(pending);
+      if (version !== fetchVersion) return;
+    }
+
     let response;
     try {
       response = await $api.get(endpoint);
@@ -187,15 +198,22 @@ export const useReceiptStore = defineStore('receipt', () => {
     // The POST may still take effect after navigation. Only the view that
     // submitted it should receive its result or error.
     const version = fetchVersion;
+    const request = $api.post(getEndpoint(`/receipt/${key}/burn`), {
+      passphrase,
+      continue: true,
+    });
+    const pending = pendingBurns.get(key) ?? new Set<Promise<unknown>>();
+    pending.add(request);
+    pendingBurns.set(key, pending);
     let response;
     try {
-      response = await $api.post(getEndpoint(`/receipt/${key}/burn`), {
-        passphrase,
-        continue: true,
-      });
+      response = await request;
     } catch (error) {
       if (version !== fetchVersion) return;
       throw error;
+    } finally {
+      pending.delete(request);
+      if (!pending.size) pendingBurns.delete(key);
     }
     if (version !== fetchVersion) return;
 
