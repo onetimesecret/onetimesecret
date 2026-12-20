@@ -111,15 +111,22 @@ const authNoticeMessages: Record<string, string> = {
 // <router-view> by $route.fullPath and forces a fresh component instance on any
 // route change (query-only changes included), so a router.replace() dropping the
 // param would REMOUNT this view and discard the banner we just set — the same
-// fullPath-remount trap the verifiedNotice handling above sidesteps. replaceState
-// updates only the URL bar, leaving Vue Router's route (and this instance)
-// intact, so the banner survives while a refresh no longer re-shows it.
+// fullPath-remount trap the verifiedNotice handling above sidesteps. Keep the
+// current component mounted and update the browser entry in place.
 const stripConsumedQueryParam = (name: string) => {
   if (typeof window === 'undefined') return;
   const url = new URL(window.location.href);
   if (!url.searchParams.has(name)) return;
   url.searchParams.delete(name);
-  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+  // Vue Router uses state.current when it saves the previous entry on push.
+  // Clean its base-relative path separately so Back cannot revive the banner.
+  let state = window.history.state;
+  if (typeof state?.current === 'string' && state.current.startsWith('/')) {
+    const current = new URL(state.current, url.origin);
+    current.searchParams.delete(name);
+    state = { ...state, current: `${current.pathname}${current.search}${current.hash}` };
+  }
+  window.history.replaceState(state, '', `${url.pathname}${url.search}${url.hash}`);
 };
 
 onMounted(() => {

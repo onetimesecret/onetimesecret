@@ -31,7 +31,7 @@ import { flushPromises, mount, VueWrapper } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useRealRouter } from '@/tests/utils/routerSetup';
 import { nextTick } from 'vue';
-import { createMemoryHistory, createRouter, Router } from 'vue-router';
+import { createMemoryHistory, createRouter, createWebHistory, Router } from 'vue-router';
 
 // Mounts with a real router; see useRealRouter.
 useRealRouter();
@@ -111,17 +111,19 @@ describe('Login.vue auth_error handling', () => {
   const createWrapper = async (
     query: Record<string, string> = {},
     initialState: Record<string, unknown> = {},
-    historyState: Record<string, unknown> | null = null
+    historyState: Record<string, unknown> | null = null,
+    history = createMemoryHistory(),
+    hash = ''
   ) => {
     router = createRouter({
-      history: createMemoryHistory(),
+      history,
       routes: [
         { path: '/signin', name: 'signin', component: Login },
         { path: '/signup', name: 'signup', component: { template: '<div />' } },
       ],
     });
 
-    await router.push({ path: '/signin', query });
+    await router.push({ path: '/signin', query, hash });
     await router.isReady();
 
     // The post-verification signal arrives via browser History state (as
@@ -157,6 +159,75 @@ describe('Login.vue auth_error handling', () => {
     // cases seed it) so neither bleeds into the next case.
     window.history.replaceState(null, '', '/');
     mockIsPasswordSignInOffered.mockReturnValue(true);
+  });
+
+  it.each([
+    ['auth_error', 'sso_failed'],
+    ['auth_notice', 'link_verification_sent'],
+  ])('keeps a consumed %s out of the sign-in entry on Back', async (key, value) => {
+    const history = createWebHistory();
+    try {
+      wrapper = await createWrapper({ [key]: value, keep: 'yes' }, {}, null, history);
+      await flushPromises();
+      expect(window.location.search).toBe('?keep=yes');
+      await router.push('/signup');
+      const popped = new Promise<void>((resolve) => {
+        window.addEventListener('popstate', () => resolve(), { once: true });
+      });
+      router.back();
+      await popped;
+      await flushPromises();
+      expect(window.location.pathname).toBe('/signin');
+      expect(window.location.search).toBe('?keep=yes');
+      expect(router.currentRoute.value.query).toEqual({ keep: 'yes' });
+    } finally {
+      history.destroy();
+    }
+  });
+
+  it('preserves a nested base, query and fragment across Back and Forward', async () => {
+    const history = createWebHistory('/embedded/');
+    const traverse = async (direction: -1 | 1) => {
+      const popped = new Promise<void>((resolve) => {
+        window.addEventListener('popstate', () => resolve(), { once: true });
+      });
+      router.go(direction);
+      await popped;
+      await flushPromises();
+    };
+    try {
+      wrapper = await createWrapper(
+        { auth_error: 'sso_failed', keep: 'a b', auth_notice: 'link_verification_sent' },
+        {},
+        null,
+        history,
+        '#return'
+      );
+      await flushPromises();
+      expect(wrapper.find('[role="alert"]').exists()).toBe(true);
+      expect(window.location.pathname).toBe('/embedded/signin');
+      expect(window.history.state.current).toBe('/signin?keep=a+b#return');
+      await router.push('/signup');
+      await traverse(-1);
+      expect(window.location.pathname).toBe('/embedded/signin');
+      expect(window.location.hash).toBe('#return');
+      expect(router.currentRoute.value.query).toEqual({ keep: 'a b' });
+      const reloaded = mount(Login, {
+        global: { plugins: [router, i18n, createTestingPinia({ createSpy: vi.fn })] },
+      });
+      try {
+        await flushPromises();
+        expect(reloaded.find('[role="alert"]').exists()).toBe(false);
+      } finally {
+        reloaded.unmount();
+      }
+      await traverse(1);
+      expect(window.location.pathname).toBe('/embedded/signup');
+      await traverse(-1);
+      expect(router.currentRoute.value.fullPath).toBe('/signin?keep=a+b#return');
+    } finally {
+      history.destroy();
+    }
   });
 
   describe('error code handling', () => {
