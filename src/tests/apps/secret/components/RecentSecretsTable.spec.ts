@@ -307,22 +307,24 @@ describe('RecentSecretsTable', () => {
       expect(mockClear).toHaveBeenCalledOnce();
     });
 
-    it('renders child table within the region container', async () => {
+    it('renders the child table within the polite live container', async () => {
       const wrapper = await mountComponent();
       await flushPromises();
 
-      const region = wrapper.find('[role="region"]');
-      expect(region.exists()).toBe(true);
-      expect(region.element.children.length).toBeGreaterThan(0);
+      expect(wrapper.find('[aria-live="polite"] [data-testid="secret-links-table"]').exists()).toBe(true);
     });
 
-    it('renders region with aria-live for accessibility', async () => {
+    it('keeps the live container mounted without adding another landmark', async () => {
       const wrapper = await mountComponent();
       await flushPromises();
 
-      const region = wrapper.find('[role="region"]');
-      expect(region.exists()).toBe(true);
-      expect(region.attributes('aria-live')).toBe('polite');
+      const live = wrapper.get('[aria-live="polite"]');
+      expect(live.attributes('role')).toBeUndefined();
+
+      mockRecords.value = [];
+      await flushPromises();
+
+      expect(wrapper.get('[aria-live="polite"]').element).toBe(live.element);
     });
   });
 
@@ -344,8 +346,7 @@ describe('RecentSecretsTable', () => {
       const wrapper = await mountComponent();
       await flushPromises();
 
-      const region = wrapper.find('[role="region"]');
-      expect(region.exists()).toBe(true);
+      expect(wrapper.find('[aria-live="polite"]').exists()).toBe(true);
     });
   });
 
@@ -375,11 +376,7 @@ describe('RecentSecretsTable', () => {
       const wrapper = await mountComponent();
       await flushPromises();
 
-      // Verify component renders without error with mixed sources
-      // The SecretLinksTable stub is inside the region container
-      const region = wrapper.find('[role="region"]');
-      expect(region.exists()).toBe(true);
-      expect(region.element.children.length).toBeGreaterThan(0);
+      expect(wrapper.find('[aria-live="polite"] [data-testid="secret-links-table"]').exists()).toBe(true);
     });
   });
 });
