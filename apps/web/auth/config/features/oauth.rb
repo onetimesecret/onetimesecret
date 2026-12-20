@@ -31,9 +31,7 @@
 #   - GET /.well-known/openid-configuration
 #   - GET /.well-known/oauth-authorization-server
 #
-# JWT signing keys: not provisioned here. See the comment in the configure
-# block. Without keys, /token and OIDC ID-token issuance will fail at
-# request time, but boot is unaffected.
+# OIDC ID tokens always need the RSA key, including for PASETO clients.
 #
 
 require 'rodauth/oauth'
@@ -41,6 +39,10 @@ require 'rodauth/oauth'
 module Auth::Config::Features
   module OAuth
     def self.configure(auth)
+      # Rodauth selects a JWT backend when :oidc loads. SSO providers
+      # sometimes load this first, but the issuer can run without SSO.
+      require 'json/jwt'
+
       auth.enable :oauth_authorization_code_grant,
         :oauth_pkce,
         :oidc,
@@ -245,9 +247,7 @@ module Auth::Config::Features
 
       # ─── /userinfo JWT exp enforcement — two layers ────────────────────
       # rodauth-oauth's json-jwt branch (oauth_jwt_base.rb:217-285) is the
-      # active code path here because both json-jwt and ruby-jwt are loaded
-      # and `defined?(JSON::JWT)` wins at gem load time (oauth_jwt_base.rb:
-      # 132).
+      # active path because we require json/jwt before enabling :oidc.
       #
       # History (#3231): upstream's post-decode claim validation used to be
       # an AND-chain of failure conditions, so it only rejected a JWT when

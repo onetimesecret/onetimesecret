@@ -114,6 +114,9 @@ gem 'rodauth-oauth',
 gem 'rodauth-omniauth', '~> 0.4'
 gem 'rodauth-tools', '~> 0.4.0'
 
+# OAuth issuer backend for JWT access and ID tokens, independent of SSO.
+gem 'json-jwt', '~> 1.17', require: false
+
 # OmniAuth providers (SSO via OIDC)
 # NOTE: omniauth_openid_connect transitively pulls in activesupport (via
 # openid_connect → activemodel, rack-oauth2, json-jwt, swd, webfinger). No
