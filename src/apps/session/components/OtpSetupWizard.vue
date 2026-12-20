@@ -43,11 +43,6 @@ onMounted(async () => {
   await setupMfa();
 });
 
-// Handle OTP code input
-const handleOtpComplete = (code: string) => {
-  otpCode.value = code;
-};
-
 // Verify OTP and move to recovery codes step
 const handleVerify = async () => {
   if (!password.value || otpCode.value.length !== 6) {
@@ -199,7 +194,7 @@ const canVerify = computed(() => password.value && otpCode.value.length === 6 &&
               <OtpCodeInput
                 ref="otpInputRef"
                 :disabled="isLoading"
-                @complete="handleOtpComplete" />
+                @input="otpCode = $event" />
               <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
                 {{ t('web.auth.mfa.enter_code_description') }}
               </p>

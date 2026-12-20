@@ -52,22 +52,16 @@ if (props.autoFocus) {
 // Handle input for each digit
 const handleInput = (index: number, event: Event) => {
   const input = event.target as HTMLInputElement;
-  const value = input.value;
-
-  // Only allow single digit
-  if (value.length > 1) {
-    digitValues[index].value = value.charAt(0);
+  if (input.value.length > 1 && /\d/.test(input.value)) {
+    replaceCode(input.value);
     return;
   }
 
-  // Only allow numbers
-  if (value && !/^\d$/.test(value)) {
-    digitValues[index].value = '';
-    return;
-  }
+  // Publish incomplete edits too, so a parent cannot submit the previous code.
+  digitValues[index].value = /^\d$/.test(input.value) ? input.value : '';
 
   // Move to next input if value entered
-  if (value && index < 5) {
+  if (digitValues[index].value && index < 5) {
     nextTick(() => {
       inputRefs[index + 1].value?.focus();
     });
@@ -90,13 +84,16 @@ const handleKeydown = (index: number, event: KeyboardEvent) => {
 // Handle paste
 const handlePaste = (event: ClipboardEvent) => {
   event.preventDefault();
-  const pastedData = event.clipboardData?.getData('text') || '';
-  const digits = pastedData.replace(/\D/g, '').split('').slice(0, 6);
+  replaceCode(event.clipboardData?.getData('text') || '');
+};
 
-  digits.forEach((digit, index) => {
-    if (index < 6) {
-      digitValues[index].value = digit;
-    }
+// Pasting or entering several digits at once replaces the whole entry.
+const replaceCode = (text: string) => {
+  const digits = text.replace(/\D/g, '').slice(0, 6);
+  if (!digits.length) return;
+
+  digitValues.forEach((digit, index) => {
+    digit.value = digits[index] ?? '';
   });
 
   // Focus last filled input or first empty one

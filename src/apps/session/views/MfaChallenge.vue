@@ -24,6 +24,7 @@
   const {
     verifyOtp,
     verifyRecoveryCode,
+    recoveryCodeInvalid,
     fetchMfaStatus,
     verifyResponse,
     isLoading,
@@ -49,6 +50,13 @@
 
   const otpCode = ref('');
   const recoveryCode = ref('');
+  const sessionUnavailable = ref(false);
+
+  const clearChallengeError = () => {
+    sessionUnavailable.value = false;
+    clearError();
+  };
+
   const mode = ref<ChallengeMode>('otp');
   /**
    * Mode selected from the fetched status on mount. The recovery panel's back
@@ -59,7 +67,7 @@
    */
   const initialMode = ref<ChallengeMode>('otp');
   const mfaStatus = ref<MfaStatus | null>(null);
-  const otpInputRef = ref<HTMLInputElement | null>(null);
+  const otpInputRef = ref<InstanceType<typeof OtpCodeInput> | null>(null);
 
   // Per-factor flags. The additive status fields are optional (older backends
   // omit them) — undefined is treated as false everywhere.
@@ -111,13 +119,11 @@
       loggingService.debug('[MfaChallenge] MFA not enabled, completing auth');
       // ADR-046#auth-completion-caller-contract: gate navigation on the RefreshOutcome. If the
       // follow-up snapshot does not land `authenticated`, do NOT push to Dashboard —
-      // the guard would bounce back. Surface via the composable's existing
-      // error ref so the panel stays retryable.
+      // the guard would bounce back. Report the session problem above the panel.
       const outcome = await ensureAuthenticated(authStore, 'mfa-not-enabled');
       if (outcome === 'superseded') return;
       if (outcome !== 'applied') {
-        // TODO(#4501): confirm error UX with design.
-        error.value = 'Verification unavailable. Please try again.';
+        sessionUnavailable.value = true;
         return;
       }
       router.push('/');
@@ -167,15 +173,12 @@
     // ADR-046#auth-completion-caller-contract: gate navigation on the RefreshOutcome. On a failed
     // follow-up snapshot the /mfa-verify page previously handed off to
     // navigateAfterAuth which pushes to a protected destination; the guard
-    // would bounce back to /signin, losing the second-factor session. Retry
-    // verification once (never re-POST the OTP/recovery/webauthn), then
-    // surface a retryable error via the same error ref the panel already
-    // shows.
+    // would bounce back to /signin. Report a failed refresh separately
+    // from factor errors, including when the passkey panel is active.
     const outcome = await ensureAuthenticated(authStore, 'mfa-complete');
     if (outcome === 'superseded') return; // Newer coordinator run owns this.
     if (outcome !== 'applied') {
-      // TODO(#4501): confirm error UX with design.
-      error.value = 'Verification unavailable. Please try again.';
+      sessionUnavailable.value = true;
       return;
     }
     loggingService.debug('[MfaChallenge] After setAuthenticated - auth complete');
@@ -193,7 +196,7 @@
     if (otpCode.value.length !== 6) return;
 
     loggingService.debug('[MfaChallenge] Verifying OTP...');
-    clearError();
+    clearChallengeError();
     const success = await verifyOtp(otpCode.value);
     loggingService.debug('[MfaChallenge] OTP verification result:', { success });
 
@@ -203,16 +206,13 @@
       // Clear input on error
       loggingService.debug('[MfaChallenge] OTP failed, clearing input');
       otpCode.value = '';
-      if (otpInputRef.value) {
-        otpInputRef.value.value = '';
-        otpInputRef.value.focus();
-      }
+      otpInputRef.value?.clear();
     }
   };
 
   // Verify with a passkey (webauthn second factor)
   const handleVerifyWebAuthn = async () => {
-    clearError();
+    clearChallengeError();
     // verifyWebAuthnMfa clears + sets the composable's own error ref, which
     // the panel surfaces directly.
     const success = await verifyWebAuthnMfa();
@@ -226,7 +226,7 @@
   // Switch between challenge modes (otp / recovery / webauthn)
   const switchMode = (target: ChallengeMode) => {
     mode.value = target;
-    clearError();
+    clearChallengeError();
     clearWebAuthnError();
     otpCode.value = '';
     recoveryCode.value = '';
@@ -241,7 +241,7 @@
   const handleRecoverySubmit = async () => {
     if (!recoveryCode.value.trim()) return;
 
-    clearError();
+    clearChallengeError();
     const success = await verifyRecoveryCode(recoveryCode.value.trim());
 
     if (success) {
@@ -270,6 +270,14 @@
     :show-return-home="false">
     <template #form>
       <div class="space-y-6">
+        <div
+          v-if="sessionUnavailable"
+          class="rounded-md bg-red-50 p-4 text-sm text-red-800 dark:bg-red-900/20 dark:text-red-200"
+          role="alert"
+          data-testid="mfa-session-error">
+          {{ t('web.auth.session.verification_unavailable_title') }}
+        </div>
+
         <!-- Unsupported browser (terminal): webauthn is the account's only
              completable factor and this browser cannot perform the ceremony.
              Mirrors the PasskeySettings unsupported notice; Cancel (footer)
@@ -308,6 +316,7 @@
               ref="otpInputRef"
               :disabled="isLoading"
               :aria-describedby="error ? 'otp-error' : 'otp-instructions'"
+              @input="otpCode = $event"
               @complete="handleOtpComplete" />
           </div>
 
@@ -380,8 +389,8 @@
                 v-model="recoveryCode"
                 type="text"
                 :disabled="isLoading"
-                :aria-invalid="error ? 'true' : undefined"
-                :aria-describedby="error ? 'recovery-code-error' : undefined"
+                :aria-invalid="recoveryCodeInvalid ? 'true' : undefined"
+                :aria-describedby="recoveryCodeInvalid ? 'recovery-code-error' : undefined"
                 :placeholder="t('web.auth.mfa.recovery_code_placeholder')"
                 class="block w-full appearance-none rounded-md border border-gray-300 px-3 py-2 placeholder:text-gray-400 focus:border-brand-500 focus:outline-none focus:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder:text-gray-500"
                 data-testid="mfa-recovery-code-input" />
