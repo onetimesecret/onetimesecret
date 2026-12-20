@@ -4,8 +4,8 @@
     "source_hash": "0bc449a3"
   },
   "web.admin.banner.description": {
-    "text": "Publica un anuncio para todo el sitio que se muestra a cada visitante, o elimina el actual.",
-    "source_hash": "a0f720d7"
+    "text": "Publica y gestiona anuncios para todo el sitio.",
+    "source_hash": "2d7ecd0d"
   },
   "web.admin.banner.loadError": {
     "text": "No se pudo cargar el banner actual.",

@@ -24,6 +24,10 @@ import DomainContextSwitcher from '@/apps/workspace/components/navigation/Domain
 // dropdown is dismissed on navigation. Hoisted so it is available inside the
 // (hoisted) vi.mock factory below.
 const { mockClose } = vi.hoisted(() => ({ mockClose: vi.fn() }));
+const { mockPreloadDomainAdd } = vi.hoisted(() => ({ mockPreloadDomainAdd: vi.fn() }));
+vi.mock('@/apps/workspace/domains/loadDomainAdd', () => ({
+  preloadDomainAdd: mockPreloadDomainAdd,
+}));
 
 // --- HeadlessUI: render slot content unconditionally -------------------------
 vi.mock('@headlessui/vue', () => ({
@@ -238,6 +242,15 @@ describe('DomainContextSwitcher add/manage call-to-action', () => {
     await addLink(wrapper).trigger('click');
 
     expect(mockPush).toHaveBeenCalledWith('/org/org1/domains/add');
+  });
+
+  it('starts loading the add-domain page when an owner focuses the switcher', async () => {
+    wrapper = mount(DomainContextSwitcher);
+
+    await wrapper.get('[data-testid="domain-context-switcher-trigger"]').trigger('focusin');
+
+    expect(mockPreloadDomainAdd).toHaveBeenCalledOnce();
+    expect(mockPush).not.toHaveBeenCalled();
   });
 
   it('navigates to the org-qualified add-domain page from the header [+] icon', async () => {

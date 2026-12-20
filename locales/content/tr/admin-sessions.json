@@ -4,8 +4,8 @@
     "source_hash": "6fa3cbf4"
   },
   "web.admin.sessions.description": {
-    "text": "Olaylara müdahale için etkin oturumları inceleyin, arayın ve iptal edin.",
-    "source_hash": "784a3a44"
+    "text": "Etkin oturumları inceleyin ve gerektiğinde erişimi iptal edin.",
+    "source_hash": "08ce4b58"
   },
   "web.admin.sessions.anonymous": {
     "text": "Anonim",

@@ -4,8 +4,8 @@
     "source_hash": "f9643d5a"
   },
   "web.admin.emailtools.description": {
-    "text": "E-posta şablonlarını önizleyin, bir teslimat testi gönderin ve teslim edilebilirliği izleyin — daha önce SSH gerektiren tanılamalar.",
-    "source_hash": "be85c9e9"
+    "text": "E-posta şablonlarını önizleyin, teslimatı test edin ve teslimat sorunlarını araştırın.",
+    "source_hash": "8c88d5ba"
   },
   "web.admin.emailtools.config.title": {
     "text": "Posta yapılandırması",

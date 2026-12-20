@@ -178,6 +178,7 @@ module Onetime
       OT.d9s_enabled = false
 
       # Normalize environment variables prior to loading the YAML config
+      @demo_mode = Onetime::DemoMode.from_env
       OT::Config.before_load
 
       # Loads the configuration and renders all value templates (ERB)

@@ -288,8 +288,8 @@
     "source_hash": "2730183d"
   },
   "web.colonel.organizations.description": {
-    "text": "Моніторинг стану синхронізації платежів організацій",
-    "source_hash": "d8f4398b"
+    "text": "Керуйте організаціями, членствами та підписками.",
+    "source_hash": "96047d0a"
   },
   "web.colonel.organizations.pageTitle": {
     "text": "Монітор стану платежів",
@@ -536,8 +536,8 @@
     "source_hash": "6170ab94"
   },
   "web.colonel.customDomains.description": {
-    "text": "Керування власними доменами та брендуванням",
-    "source_hash": "808ee2cb"
+    "text": "Керуйте власними доменами та переглядайте їхню конфігурацію.",
+    "source_hash": "2191ae61"
   },
   "web.colonel.titles.index": {
     "text": "Адміністрування",

@@ -6,6 +6,11 @@ with every Ruby change; billing's integration lane and the billing-on
 full-mode rows run on the nightly and on a release tag only. Everything else
 runs on `main`, nightly, on release tags, and in the merge queue.
 
+On GitLab, since 2026-12-15, the same list and label select these jobs in
+the merge train pipeline. A merge request's own pipeline runs them only
+when it also has the `ci:full` label (`full-suite` in
+[.gitlab/ci/rules.yml](../../.gitlab/ci/rules.yml)).
+
 ## What is selected
 
 The [auth path list](../../.github/auth-paths.yml) and the `ci:auth` label

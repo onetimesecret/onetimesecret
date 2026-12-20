@@ -4,6 +4,7 @@
 
 require_relative '../base'
 require 'onetime/operations/sessions/store'
+require 'onetime/operations/demo_status'
 
 module ColonelAPI
   module Logic
@@ -76,6 +77,7 @@ module ColonelAPI
           {
             record: {},
             details: {
+              demo: Onetime::Operations::DemoStatus.call,
               counts: {
                 session_count: session_count,
                 customer_count: customer_count,

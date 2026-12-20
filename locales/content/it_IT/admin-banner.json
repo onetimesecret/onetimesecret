@@ -4,8 +4,8 @@
     "source_hash": "0bc449a3"
   },
   "web.admin.banner.description": {
-    "text": "Pubblica un annuncio a livello di sito mostrato a ogni visitatore, oppure rimuovi quello attuale.",
-    "source_hash": "a0f720d7"
+    "text": "Pubblica e gestisci gli annunci a livello di sito.",
+    "source_hash": "2d7ecd0d"
   },
   "web.admin.banner.loadError": {
     "text": "Impossibile caricare il banner attuale.",

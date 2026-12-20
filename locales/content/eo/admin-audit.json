@@ -1,11 +1,11 @@
 {
   "web.admin.audit.title": {
-    "text": "Kontrola protokolo",
-    "source_hash": "47751f88"
+    "text": "Administra protokolo",
+    "source_hash": "a7fdb090"
   },
   "web.admin.audit.description": {
-    "text": "Ĉiu modifanta administra ago, plej nova unue — kiu faris kion al kiu, kaj kiel ĝi rezultis.",
-    "source_hash": "2326a1a0"
+    "text": "Kontroli administrajn agojn kaj iliajn rezultojn.",
+    "source_hash": "79c569b3"
   },
   "web.admin.audit.categories.customer": {
     "text": "Klientoj",

@@ -3,11 +3,13 @@
 import { useSecretConcealer } from '@/shared/composables/useSecretConcealer';
 import { useOrganizationStore } from '@/shared/stores/organizationStore';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
+import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { useSecretStore, type ApiMode } from '@/shared/stores/secretStore';
 import { Router, useRouter } from 'vue-router';
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTick } from 'vue';
+import { captureAppLogs } from '../utils/appLogs';
 
 // Mock vue-i18n for useAsyncHandler dependency
 vi.mock('vue-i18n', () => ({
@@ -85,6 +87,122 @@ describe('useSecretConcealer', () => {
         setApiMode: vi.fn(),
       };
       vi.mocked(useSecretStore).mockReturnValue(store as ReturnType<typeof useSecretStore>);
+    });
+
+    function deferred<T>() {
+      let resolve!: (value: T) => void;
+      const promise = new Promise<T>((settle) => {
+        resolve = settle;
+      });
+      return { promise, resolve };
+    }
+
+    function fillForm(instance: ReturnType<typeof useSecretConcealer>, mode: 'conceal' | 'generate') {
+      instance.operations.updateField('ttl', 3600);
+      if (mode === 'conceal') instance.operations.updateField('secret', 'synthetic draft');
+    }
+
+    function prepareSubmission(mode: 'conceal' | 'generate', onSuccess = vi.fn()) {
+      const dispatch = vi.fn().mockResolvedValue(mockResponse);
+      vi.mocked(useSecretStore).mockReturnValue({ ...useSecretStore(), [mode]: dispatch });
+      const instance = useSecretConcealer({ onSuccess });
+      fillForm(instance, mode);
+      return { instance, dispatch, onSuccess };
+    }
+
+    describe.each(['conceal', 'generate'] as const)('%s submission in flight', (mode) => {
+      it('skips same-tick and later duplicates while a request is pending', async () => {
+        const request = deferred<typeof mockResponse>();
+        const { instance, dispatch, onSuccess } = prepareSubmission(mode);
+        dispatch.mockReturnValueOnce(request.promise);
+        const validate = vi.spyOn(instance.validation, mode === 'conceal' ? 'validate' : 'validateGenerate');
+        const notify = vi.spyOn(useNotificationsStore(), 'show').mockImplementation(() => {});
+
+        const first = instance.submit(mode);
+        const sameTick = await instance.submit(mode);
+        const busyAfterSameTick = instance.isSubmitting.value;
+        instance.operations.updateField('recipient', 'invalid-email');
+        const whilePending = await instance.submit(mode);
+        const busyBeforeResponse = instance.isSubmitting.value;
+
+        request.resolve(mockResponse);
+        await expect(first).resolves.toEqual(mockResponse);
+
+        expect({
+          duplicates: [sameTick, whilePending],
+          busyAfterSameTick,
+          busyBeforeResponse,
+          validationCount: validate.mock.calls.length,
+          requests: dispatch.mock.calls.length,
+          notices: notify.mock.calls.length,
+        }).toEqual({
+          duplicates: [undefined, undefined],
+          busyAfterSameTick: true,
+          busyBeforeResponse: true,
+          validationCount: 1,
+          requests: 1,
+          notices: 0,
+        });
+        expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ kind: mode, ttl: 3600 }));
+        expect(onSuccess).toHaveBeenCalledExactlyOnceWith(mockResponse);
+        expect(instance.isSubmitting.value).toBe(false);
+      });
+
+      it('stays busy until the async success callback finishes', async () => {
+        const callback = deferred<void>();
+        const onSuccess = vi.fn().mockReturnValueOnce(callback.promise);
+        const { instance, dispatch } = prepareSubmission(mode, onSuccess);
+        const first = instance.submit(mode);
+        await vi.waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+
+        const duplicate = await instance.submit(mode);
+        const busyDuringCallback = instance.isSubmitting.value;
+        callback.resolve(undefined);
+        await expect(first).resolves.toEqual(mockResponse);
+
+        expect(duplicate).toBeUndefined();
+        expect(busyDuringCallback).toBe(true);
+        expect(dispatch).toHaveBeenCalledTimes(1);
+        expect(onSuccess).toHaveBeenCalledExactlyOnceWith(mockResponse);
+        expect(instance.isSubmitting.value).toBe(false);
+      });
+
+      it('clears busy state after an API failure and permits an explicit retry', async () => {
+        const { instance, dispatch, onSuccess } = prepareSubmission(mode);
+        const notify = vi.spyOn(useNotificationsStore(), 'show').mockImplementation(() => {});
+        const logs = captureAppLogs();
+        dispatch.mockRejectedValueOnce(new Error('Synthetic request failed'));
+
+        await expect(instance.submit(mode)).resolves.toBeUndefined();
+        expect(dispatch).toHaveBeenCalledTimes(1);
+        expect(onSuccess).not.toHaveBeenCalled();
+        expect(notify).toHaveBeenCalledTimes(1);
+        expect(logs.error).toHaveBeenCalledWith(expect.objectContaining({ message: 'Synthetic request failed' }));
+        expect(instance.isSubmitting.value).toBe(false);
+
+        await expect(instance.submit(mode)).resolves.toEqual(mockResponse);
+        expect(dispatch).toHaveBeenCalledTimes(2);
+        expect(onSuccess).toHaveBeenCalledExactlyOnceWith(mockResponse);
+        expect(instance.isSubmitting.value).toBe(false);
+      });
+    });
+
+    it('does not block an independent form instance', async () => {
+      const request = deferred<typeof mockResponse>();
+      const { instance: first, dispatch } = prepareSubmission('conceal');
+      dispatch.mockReturnValueOnce(request.promise);
+      const second = useSecretConcealer();
+      fillForm(second, 'conceal');
+
+      const pending = first.submit('conceal');
+      await expect(second.submit('conceal')).resolves.toEqual(mockResponse);
+      expect(dispatch).toHaveBeenCalledTimes(2);
+      expect(first.isSubmitting.value).toBe(true);
+      expect(second.isSubmitting.value).toBe(false);
+
+      request.resolve(mockResponse);
+      await expect(pending).resolves.toEqual(mockResponse);
+      expect(first.isSubmitting.value).toBe(false);
     });
 
     it.skip('handles successful secret sharing', async () => {

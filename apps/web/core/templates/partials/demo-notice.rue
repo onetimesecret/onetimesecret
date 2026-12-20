@@ -1,0 +1,5 @@
+<template>
+  {{#if demo_notice}}
+  <aside role="note" class="demo-notice">{{demo_notice}}</aside>
+  {{/if}}
+</template>

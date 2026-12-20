@@ -960,8 +960,8 @@
     "source_hash": "2f396c3e"
   },
   "web.domains.incoming.remove_all_confirmation": {
-    "text": "האם אתה בטוח שברצונך להסיר את כל הנמענים? משתמשים חיצוניים לא יוכלו עוד לשלוח סודות לדומיין זה.",
-    "source_hash": "06f9e551"
+    "text": "למחוק את הגדרות הסודות הנכנסים ואת הנמענים של דומיין זה? השולחים יאבדו את הגישה לטופס.",
+    "source_hash": "7718ff75"
   },
   "web.domains.incoming.max_recipients_reached": {
     "text": "הגעת למספר המרבי של נמענים",
@@ -976,8 +976,8 @@
     "source_hash": "f497862e"
   },
   "web.domains.incoming.delete_all_recipients": {
-    "text": "מחק את כל הנמענים",
-    "source_hash": "207d0dbe"
+    "text": "מחק את תצורת הסודות הנכנסים",
+    "source_hash": "1b1d67de"
   },
   "web.domains.signin.title": {
     "text": "תצורת כניסה",
@@ -1584,12 +1584,12 @@
     "source_hash": "88833e0f"
   },
   "web.domains.sso.connection_disabled_badge": {
-    "text": "החיבור מושבת",
-    "source_hash": "99d6092c"
+    "text": "עדיין לא הופעל",
+    "source_hash": "43b96022"
   },
   "web.domains.sso.connection_disabled_hint": {
-    "text": "פרטי הכניסה של SSO שמורים, אך החיבור כבוי. הפעל אותו תחת ערוך פרטי כניסה.",
-    "source_hash": "90180d6c"
+    "text": "פרטי הכניסה של SSO שמורים, אך החיבור עדיין לא מופעל. פתח את “סיים הגדרה” והפעל את הבדיקה; SSO מופעל כשהיא עוברת בהצלחה.",
+    "source_hash": "a080309e"
   },
   "web.domains.sso.status_active_badge": {
     "text": "פעיל",
@@ -1694,5 +1694,9 @@
   "web.domains.sso.diagnostics_rate_limited_retry": {
     "text": "תצורה זו נבדקה יותר מדי פעמים לאחרונה. נסה שוב בעוד כ-{minutes} דקות.",
     "source_hash": "fdbdeaf6"
+  },
+  "web.domains.sso.finish_setup_button": {
+    "text": "סיים הגדרה",
+    "source_hash": "bc01ae77"
   }
 }

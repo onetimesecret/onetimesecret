@@ -21,6 +21,8 @@ RSpec.describe DomainsAPI::Logic::Domains::VerifyDomain do
       Onetime::CustomDomain,
       identifier: 'domain123',
       display_domain: 'example.com',
+      ownership_verified: false,
+      certificate_obtained_since_probe?: false,
       safe_dump: { 'display_domain' => 'example.com', 'verified' => false },
     )
   end
@@ -37,7 +39,7 @@ RSpec.describe DomainsAPI::Logic::Domains::VerifyDomain do
 
   let(:logic) { described_class.new(strategy_result, { 'extid' => 'dm123' }) }
 
-  let(:cluster) { { 'type' => 'caddy_on_demand', 'validation_strategy' => 'caddy_on_demand' } }
+  let(:cluster) { { type: 'caddy_on_demand', validation_strategy: 'caddy_on_demand' } }
 
   # A real Result, so dns_outcome is the operation's own derivation rather
   # than a value restated here.
@@ -153,8 +155,8 @@ RSpec.describe DomainsAPI::Logic::Domains::VerifyDomain do
       expect(details['dns_outcome']).to eq('indeterminate')
     end
 
-    it 'adds nothing before the operation has run' do
-      expect(logic.success_data[:details].keys).to eq([:cluster])
+    it 'omits the TXT outcome before the operation has run' do
+      expect(logic.success_data[:details]).not_to include('dns_outcome', 'dns_indeterminate')
     end
   end
 end

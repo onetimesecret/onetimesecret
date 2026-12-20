@@ -33,8 +33,10 @@ pipeline is not success.
   `origin` (GitHub) or other remotes.
 - Merge method: merge commit (project `merge_method: merge`). Never pass
   `--squash` or `--rebase`.
-- Protected/never-commit branches: `main` (GitLab protected), and `develop`,
-  `rel/*` (`no-commit-to-branch` in `.pre-commit-config.yaml`).
+- Protected/never-commit branches: `main` and `develop` (GitLab protected;
+  nobody can push to `develop`, and every merge into it goes through the
+  merge train), and `rel/*` (`no-commit-to-branch` in
+  `.pre-commit-config.yaml`).
 - Conflict preference: **pause**. Never resolve merge conflicts yourself.
 - Git rules (`AGENTS.md`, "Using git"): never amend, restore, rebase, or
   force-push. Prefix editor-capable git commands with `GIT_EDITOR=true`.
@@ -42,6 +44,10 @@ pipeline is not success.
   commit messages, merge request text, and changelog fragments.
 
 ## 1. Preflight
+
+Confirm which session owns pushes, CI requests and monitoring. Pick up its
+[review record](../mr-review-round/SKILL.md) and reuse checks for the same
+revision. If another session owns the MR, coordinate a handoff first.
 
 1. `git --no-optional-locks status --short --branch` and
    `git --no-pager log --oneline -10`.
@@ -89,11 +95,16 @@ Local runs are a safety net, not a substitute for the required pipeline.
   - `tests/lanes/run <lane> --only <path>[:LINE]` while iterating.
   - `tests/lanes/run <lane>` once for the full affected lane before pushing
     (`unit` covers most changes).
-  If `.test-mode` is absent, skip Ruby tests and say so in the Test Plan.
+  If `.test-mode` is absent, follow the setup steps in `AGENTS.md`.
+  If setup is blocked, report the missing coverage. Never run the suite
+  against the development environment.
 - Frontend (no services needed; scripts in `package.json`):
   `pnpm test`, `pnpm run lint`, `pnpm run type-check`.
-- CI shell scripts under `.github/scripts/`: `bin/testsuite run` and
-  `bin/lint shell` (`AGENTS.md`, "Running tests").
+- For CI shell scripts under `tools/ci/`, `tools/oci/` or `.github/scripts/`,
+  run `bin/testsuite run` and `bin/lint shell` (`AGENTS.md`, "Running tests").
+- For boot, upgrades or deployment configuration, use the review round's
+  paired QA Garden check before requesting early full CI. Report missing
+  evidence if deployment access or authorization is unavailable.
 
 If a check fails, fix the change or stop and report it. Do not bypass hooks
 (`--no-verify`) on the branch being merged.
@@ -101,14 +112,11 @@ If a check fails, fix the change or stop and report it. Do not bypass hooks
 ## 4. Publish and open or update the merge request
 
 1. `git push -u gitlab <branch>` (never to a protected branch; never force).
-2. Write the description to a temporary file following
-   `.github/pull_request_template.md`:
-   - `## Summary`: issue link `[#N](https://github.com/onetimesecret/onetimesecret/issues/N)`
-     when one exists, plus a brief description of the behavior change;
-   - `## Related Issues`: `Fixes #N` / `Closes #N` where applicable;
-   - `## Test Plan`: the checks actually run and their results, and any skipped.
-3. If no merge request exists:
-   `glab mr create -R onetimesecret/onetimesecret --source-branch <branch> --target-branch <target> --title "<title>" --description-file <file> --push=false --yes`.
+2. Follow `.gitlab/merge_request_templates/Default.md`. Record what changed,
+   any related issues, the tested SHA, commands, results and skipped checks.
+   Write the description to a temporary file.
+3. If no merge request exists, start a draft with
+   `glab mr create -R onetimesecret/onetimesecret --source-branch <branch> --target-branch <target> --title "<title>" --description-file <file> --draft --push=false --yes`.
    If one exists, update its description only if it is materially stale
    (`glab mr update <iid> -R onetimesecret/onetimesecret --description-file <file>`).
 4. Record the merge request IID and URL.
@@ -137,43 +145,93 @@ treat partial output as a complete result or an error as an empty list.
    Every resolvable discussion must be resolved, and every P1 needs a
    disposition: fixed (cite the commit), refuted (one short reply citing the
    relevant invariant), or ticketed (`AGENTS.md`, "Replying to review
-   comments"). Enforce this even though GitLab currently does not. Changes that
-   widen access require explicit operator approval (`AGENTS.md`,
+   comments"). Check both even when project settings change. Preserve
+   the first substantive published review link. Respect private review
+   instructions. A missing public timestamp is a measurement gap.
+   Changes that widen access require explicit operator approval (`AGENTS.md`,
    "Security-posture decisions"); stop if that approval is absent. Do not
    resolve someone else's discussion without addressing it.
 3. **Live settings.** Re-read target protection and merge settings:
    `glab api projects/onetimesecret%2Fonetimesecret/protected_branches --paginate` and
    `glab api projects/onetimesecret%2Fonetimesecret`. Read `merge_method`,
+   `merge_trains_enabled`, `merge_train_enforcement`,
    `only_allow_merge_if_pipeline_succeeds`,
    `only_allow_merge_if_all_discussions_are_resolved`, and
-   `approvals_before_merge` from the returned JSON. Stop if the request fails
+   `approvals_before_merge` from the returned JSON. Check applicable
+   approval rules on the MR. Stop if trains are disabled, a request fails
    or any required setting cannot be verified.
    Satisfy anything they require (e.g. approvals). If `merge_method` is no
-   longer `merge`, stop and report it rather than guessing.
-4. **Pipeline (required).** A GitLab pipeline must exist for the merge
-   request's current head `sha` and have status `success`. Check `head_pipeline`
-   (its `sha` must equal the MR `sha`) or
-   `glab api projects/onetimesecret%2Fonetimesecret/merge_requests/<iid>/pipelines --paginate`.
-   While a pipeline is `created`/`pending`/`running`, wait for it
-   (`glab ci status -R onetimesecret/onetimesecret --branch <branch> --wait`)
-   and re-check. Pending, failed, canceled, skipped, missing, or unverifiable
-   pipelines block the merge. If the repository has no GitLab CI configuration
-   (no `.gitlab-ci.yml`) and therefore no pipeline, stop with "not merged: no
-   verifiable pipeline". Never merge on a pipeline for an earlier commit, and
-   never use admin or bypass merges. On a failure, read the job log
-   (`glab ci trace`), reproduce locally (`tests/lanes/run --only <path>:<LINE>`
-   for Ruby), fix, push, and restart this gate.
+   longer `merge`, stop and report it rather than guessing. Since
+   2026-12-15 `merge_train_enforcement` is `enforce_for_all_users` and
+   `max_pipelines_per_merge_train` is 2. If either reads otherwise, report
+   it, and still queue only through auto-merge.
+4. **Ready pipeline.** Check the latest pipeline on the target branch.
+   If it failed because of a merge, the repair is a revert MR for that
+   merge (`CONTRIBUTING.md`, "When `develop` fails"); do not queue this MR
+   until the revert merges. Coordinate with other MR owners
+   as described in `AGENTS.md`. When authorized to merge and the review
+   checks pass, mark the draft ready with
+   `glab mr update <iid> -R onetimesecret/onetimesecret --ready`.
+   A draft pipeline covers lint and build. Ready adds applicable smoke
+   checks. The train runs the full set selected by the paths. Inspect
+   the MR's pipelines for a matching run after it became ready. Reuse
+   it, including when queued or running.
 
-## 6. Merge
+   Only request `ci:full` when earlier coverage is needed. Before starting
+   one, including by pushing to a ready MR with that label, wait for any
+   other full MR run in the batch to finish. Apply the label before
+   creation. The two train slots are separate.
 
-1. Re-read `glab mr view <iid> -R onetimesecret/onetimesecret -F json` and
-   confirm `sha` equals the commit verified in step 5.
-2. Merge with a merge commit, pinned to the verified head:
-   `glab mr merge <iid> -R onetimesecret/onetimesecret --sha <verified-sha> --auto-merge=false --yes`.
-   Source-branch removal follows the project default (enabled).
-3. If GitLab rejects the merge (SHA moved, conflicts, permissions), report
-   "not merged" with the exact error; re-enter step 5 only if new commits are
-   expected and in scope.
+   If the required run is missing on the current head, request one from
+   the MR's Pipelines tab or
+   `glab api --method POST projects/onetimesecret%2Fonetimesecret/merge_requests/<iid>/pipelines`.
+   For early full runs, capture the trigger, source SHA and pipeline ID
+   in the owner session and verify the actual jobs.
+5. **Verify the run.** Use the MR's latest applicable pipeline ID. For a
+   detached MR pipeline, match its SHA to the reviewed source SHA. For
+   merged results and trains, verify this MR's ref and check the pipeline
+   commit's `parent_ids` for the exact source SHA with
+   `glab api projects/onetimesecret%2Fonetimesecret/repository/commits/<pipeline-sha>`.
+   An unrelated branch pipeline or external review check cannot satisfy
+   this step. If the head changes, review the new changes and repeat the
+   checks before queueing.
+6. **Wait for success.** Require a successful MR pipeline for the
+   verified revision before requesting auto-merge. Check lint, build and
+   applicable smoke checks, or the full suite with `ci:full`. Diagnose a
+   failed train before queueing again. Monitor existing queue
+   entries and follow replacements when the target changes. Stop on
+   missing, skipped or unverifiable results or a cancellation without a
+   replacement. Inspect failed jobs before retrying. Compare examples
+   and logs with the tested target revision. For a confirmed transient
+   failure, retry only the affected job when GitLab permits it. Record
+   the original job, incident evidence and retry result separately. For a
+   failing Ruby example, first run `tests/lanes/run --only <path>:<LINE>`.
+   Fix in-scope causes, run the affected lane, push related fixes
+   together and repeat the checks.
+
+## 6. Queue and monitor
+
+1. Re-read the MR. Confirm the source SHA and target still match step 5.
+   If already merged, verify the outcome in step 7. If already queued,
+   skip submission and monitor that entry. Before a new submission,
+   recheck the latest target pipeline and apply the broken-target rule
+   in step 5. A newer target alone is no reason to push a source update.
+2. Set `iid` to the MR number and `sha` to its verified source SHA. Request
+   auto-merge through the [GitLab API](https://docs.gitlab.com/api/merge_requests/#merge-a-merge-request).
+
+   ```sh
+   glab api --method PUT "projects/onetimesecret%2Fonetimesecret/merge_requests/${iid}/merge" \
+     -f sha="$sha" -F auto_merge=true
+   ```
+
+3. Confirm queueing or merge on GitLab. Never fall back to an immediate
+   merge. If rejected, report the error. Monitor the MR and latest train
+   pipeline by ID. Recheck the source on every replacement. If the MR
+   leaves the train, inspect the reason before acting. Repeat step 5 for
+   in-scope changes. Respect an explicit cancellation.
+4. If the train fails, diagnose the failure as in step 5. If the MR
+   merges, confirm the successful train result for this revision and
+   proceed to step 7. Report any unexpected merge or missing evidence.
 
 ## 7. Confirm the result
 
@@ -181,6 +239,11 @@ treat partial output as a complete result or an error as an empty list.
    `merged`; note `merge_commit_sha`.
 2. `git fetch gitlab` and
    `git merge-base --is-ancestor <merge_commit_sha> gitlab/<target>`.
+   Verify that the successful train and merge commits have the reviewed
+   source as second parent and the same Git tree. A preceding train entry
+   can make their first parents differ. If either commit is unavailable
+   locally, compare GitLab parent IDs and all paginated root tree entries.
+   Report any missing evidence or mismatch.
 3. If the local target branch exists, has no unique commits, and the working
    tree allows it, switch to it and `git merge --ff-only gitlab/<target>`.
    Otherwise leave local branches alone and say why.

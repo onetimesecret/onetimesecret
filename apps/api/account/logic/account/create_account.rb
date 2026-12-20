@@ -89,13 +89,15 @@ module AccountAPI::Logic
       end
 
       def process
-        # Security: Timing-safe account creation to prevent email enumeration
         # Always return the same success message regardless of account existence
         existing_customer = Onetime::Customer.find_by_email(email)
 
         if existing_customer
           # Account already exists - handle silently without revealing this fact
           @cust = existing_customer
+
+          # Match the new account's hashing work while leaving credentials intact.
+          @cust.hash_passphrase(password)
 
           # If the account carries no mailbox proof, resend the verification
           # email; if it does, do nothing but still return success. An
@@ -150,6 +152,11 @@ module AccountAPI::Logic
                                      end
 
           cust.save
+
+          # An unverified account expires unless it is verified within the
+          # configured period (Customer::Features::UnverifiedExpiration).
+          # A no-op under autoverify, where the account is already verified.
+          cust.expire_unless_verified!
 
           session_id = @strategy_result.session['id']
           ip_address = create_account_client_ip

@@ -42,6 +42,22 @@ module Core
       SECRET_LINK_PATH  = %r{\A/secret(?:/|\z)}
       RECEIPT_PAGE_PATH = %r{\A/receipt(?:/|\z)|\A/incoming/.}
 
+      def demo_notice(locale)
+        seconds = Onetime.demo_mode.purge_interval
+        return unless seconds
+
+        minutes = (seconds % 60).zero?
+        count   = minutes ? seconds / 60 : seconds
+        unit    = minutes ? 'minute' : 'second'
+        unit   += 's' unless count == 1
+        I18n.t(
+          "web.COMMON.demo_#{unit}",
+          locale: locale,
+          period: count,
+          default: "For testing and demos only. Secrets and receipts are purged every #{count} #{unit}.",
+        )
+      end
+
       # Initialize core variables used throughout view rendering. These values
       # are the source of truth for te values that they represent. Any other
       # values that the serializers want can be derived from here.
@@ -332,6 +348,7 @@ module Core
           'awaiting_mfa' => awaiting_mfa,
           'baseuri' => baseuri,
           'is_secret_page' => secret_page,
+          'demo_notice' => demo_notice(i18n_locale),
           'page_url' => page_url,
           'cust' => cust,
           'description' => description,

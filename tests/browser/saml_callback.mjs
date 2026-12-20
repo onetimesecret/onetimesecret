@@ -1,6 +1,6 @@
 // Invoked only by the Ruby browser lane spec, which owns all fixture servers.
 import { chromium, firefox, webkit, expect } from '@playwright/test';
-import { existsSync } from 'node:fs';
+import { existsSync, writeSync } from 'node:fs';
 
 const { origins, proxy, scenarios } = JSON.parse(process.argv[2]);
 const callbackPath = '/auth/sso/saml/callback';
@@ -194,13 +194,18 @@ try {
           );
           let bindingChecks = 0;
 
-          const getPromise = scenario.refusal
-            ? null
-            : page.waitForResponse(
-                (response) =>
-                  response.url().startsWith(`${base}${callbackPath}?`) &&
-                  response.request().method() === 'GET'
-              );
+          // The heading below waits for the redirected document. Record its
+          // response without leaving a rejected waiter if a probe fails.
+          let completion;
+          page.on('response', (response) => {
+            if (
+              !completion &&
+              response.url().startsWith(`${base}${callbackPath}?`) &&
+              response.request().method() === 'GET'
+            ) {
+              completion = response;
+            }
+          });
           await page
             .getByRole('button', { name: 'Return signed assertion' })
             .click({ noWaitAfter: true });
@@ -229,11 +234,11 @@ try {
                 expect((await sessionCookie(context, base)).value).toBe(pending.value);
                 bindingChecks = await checkBindingControls(browser, base, location, pending);
                 expect(bindingChecks).toBe(2);
+                expect(completion).toBeUndefined();
               } finally {
-                // Release the bounded fixture gate; the original browser still
-                // completes its real redirect with browser-selected cookies.
-                const release = await context.request.post(`${base}/__fixture/release`);
-                expect(release.status()).toBe(200);
+                // Ruby passes a pipe on fd 3. Release the real browser GET
+                // without a separate HTTP request through the fixture proxy.
+                writeSync(3, `${location}\n`);
               }
             }
             phase = 'completion';
@@ -241,7 +246,7 @@ try {
               sameSite === 'Strict' ? 'Refused' : 'Assertion accepted'
             );
 
-            const completion = await getPromise;
+            expect(completion).toBeDefined();
             expect(completion.status()).toBe(sameSite === 'Strict' ? 401 : 200);
             const headers = await completion.allHeaders();
             expect(headers['referrer-policy']).toBe('no-referrer');

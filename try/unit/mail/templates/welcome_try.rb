@@ -59,7 +59,7 @@ template.class
 ## ('Secure Links') — the legacy site_name tier was retired in #3612.
 template = Onetime::Mail::Templates::Welcome.new(@valid_data)
 template.subject
-#=> 'Welcome to Secure Links - Please verify your email'
+#=> 'Confirm your email address for Secure Links'
 
 ## Welcome subject interpolates brand.product_name when configured
 saved = YAML.load(YAML.dump(OT.conf))
@@ -72,7 +72,7 @@ begin
 ensure
   OT.send(:conf=, saved) rescue nil
 end
-#=> 'Welcome to Acme Vault - Please verify your email'
+#=> 'Confirm your email address for Acme Vault'
 
 ## Welcome recipient_email returns email_address from data
 template = Onetime::Mail::Templates::Welcome.new(@valid_data)
@@ -103,8 +103,28 @@ template.render_text.include?('/secret/welcome_verify_key_456')
 ## Welcome to_email returns complete hash
 template = Onetime::Mail::Templates::Welcome.new(@valid_data)
 email = template.to_email(from: 'noreply@example.com')
-[email[:to], email[:subject].include?('verify')]
+[email[:to], email[:subject].start_with?('Confirm your email address')]
 #=> ['newuser@example.com', true]
+
+## Welcome text body tells a recipient who did not sign up to ignore it,
+## before the verification link (Lettermint complaint case, Dec 2026)
+template = Onetime::Mail::Templates::Welcome.new(@valid_data)
+text = template.render_text
+not_you = text.index("Didn't sign up? Ignore this email")
+[not_you.nil?, not_you.to_i < text.index('/secret/welcome_verify_key_456').to_i]
+#=> [false, true]
+
+## Welcome HTML body carries the same line before the verification button
+template = Onetime::Mail::Templates::Welcome.new(@valid_data)
+html = template.render_html
+not_you = html.index('Didn&#39;t sign up? Ignore this email') || html.index("Didn't sign up? Ignore this email")
+[not_you.nil?, not_you.to_i < html.index('/secret/welcome_verify_key_456').to_i]
+#=> [false, true]
+
+## Welcome text body no longer opens as a welcome message
+template = Onetime::Mail::Templates::Welcome.new(@valid_data)
+template.render_text.include?('Welcome to')
+#=> false
 
 ## Welcome accepts verification_path for full mode (no secret required)
 full_mode_data = {

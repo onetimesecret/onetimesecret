@@ -2,11 +2,11 @@
 
 import { customDomainDetailsSchema as domainsApiDetailsSchema } from '@/schemas/api/domains/responses/domains';
 import { customDomainDetailsSchema } from '@/schemas/api/v3/responses/domains';
-import { domainVerifyNotice } from '@/shared/utils/domainVerifyNotice';
+import { domainVerifyNotice, noticeOutdatedBy } from '@/shared/utils/domainVerifyNotice';
 import { describe, expect, it } from 'vitest';
 
 const COMPLETED = {
-  messageKey: 'web.domains.domain_verification_initiated_successfully',
+  messageKey: 'web.domains.verify_outcome.check_complete',
   severity: 'success',
 };
 const INCOMPLETE = { messageKey: 'web.domains.verify_outcome.indeterminate', severity: 'warning' };
@@ -15,11 +15,106 @@ const RECORD_NOT_FOUND = {
   severity: 'info',
 };
 
+const ACTIVE = { messageKey: 'web.domains.verify_outcome.active', severity: 'success' };
+const OWNERSHIP_VERIFIED = {
+  messageKey: 'web.domains.verify_outcome.ownership_verified',
+  severity: 'info',
+};
+const ROUTING_PENDING = {
+  messageKey: 'web.domains.verify_outcome.routing_pending',
+  toastKey: 'web.domains.verify_outcome.routing_pending_short',
+  severity: 'info',
+};
+const CERTIFICATE_PENDING = {
+  messageKey: 'web.domains.verify_outcome.certificate_pending',
+  toastKey: 'web.domains.verify_outcome.certificate_pending_short',
+  severity: 'info',
+};
+
+const validated = { dns_outcome: 'validated' };
+const nowSeconds = () => Math.floor(Date.now() / 1000);
+
+// The states the status badge (useDomainStatus) shows for a verified domain.
+const live = { verified: true, vhost: { status: 'ACTIVE_SSL', has_ssl: true, is_resolving: true } };
+const proxied = {
+  verified: true,
+  vhost: { status: 'ACTIVE_SSL_PROXIED', has_ssl: true, is_resolving: false },
+};
+const dnsIncorrect = {
+  verified: true,
+  vhost: { status: 'DNS_INCORRECT', has_ssl: false, is_resolving: false },
+};
+const pendingSsl = {
+  verified: true,
+  vhost: { status: 'PENDING_SSL', has_ssl: false, is_resolving: true },
+};
+const certificateFailed = {
+  ...pendingSsl,
+  certificate_issuance_failure: { reason: 'caa', failed_at: nowSeconds() },
+};
+const noStatusYet = { verified: true, vhost: null };
+const probeFailed = {
+  verified: true,
+  vhost: { status: 'DNS_INCORRECT', has_ssl: false, is_resolving: false },
+  vhost_fetch_failed_at: nowSeconds() - 60,
+};
+const inconclusiveSsl = {
+  verified: true,
+  vhost: { status: 'ACTIVE_SSL', has_ssl: true, ssl_inconclusive: true, is_resolving: true },
+};
+const unverifiedButServing = { verified: false, vhost: { status: 'ACTIVE_SSL', has_ssl: true } };
+
 describe('domainVerifyNotice', () => {
-  it('keeps the success text for a matching TXT record only', () => {
-    expect(domainVerifyNotice({ dns_outcome: 'validated', dns_indeterminate: false })).toEqual(
-      COMPLETED
-    );
+  // A validated TXT record proves ownership; the rest of the notice follows the
+  // same signals as the badge, so the two never disagree. Green only for live.
+  it.each([
+    ['live', live, ACTIVE],
+    ['live behind another proxy', proxied, ACTIVE],
+    ['DNS incorrect', dnsIncorrect, ROUTING_PENDING],
+    ['certificate pending', pendingSsl, CERTIFICATE_PENDING],
+    ['certificate issuance failed', certificateFailed, OWNERSHIP_VERIFIED],
+    ['no status yet', noStatusYet, OWNERSHIP_VERIFIED],
+    ['status fetch failed recently', probeFailed, OWNERSHIP_VERIFIED],
+    ['TLS not confirmed by the current probe', inconclusiveSsl, OWNERSHIP_VERIFIED],
+    ['serving but not verified', unverifiedButServing, OWNERSHIP_VERIFIED],
+  ])('%s', (_label, domain, expected) => {
+    expect(domainVerifyNotice(validated, domain as never)).toEqual(expected);
+  });
+
+  // The rc2 report: the TXT record matched, the domain does not point at us
+  // yet. The notice says so instead of reading as finished.
+  it('ownership verified while DNS is incorrect: says routing is pending, not success', () => {
+    const notice = domainVerifyNotice(validated, dnsIncorrect as never);
+
+    expect(notice).toEqual(ROUTING_PENDING);
+    expect(notice.severity).not.toBe('success');
+  });
+
+  // A host fronted by another proxy does not resolve to us directly; that is
+  // its normal live state, not a DNS problem.
+  it('a proxied live domain is not told to fix its DNS', () => {
+    expect(domainVerifyNotice(validated, proxied as never)).toEqual(ACTIVE);
+  });
+
+  // A status fetch that failed is "could not tell"; it never says to change DNS.
+  it('a status fetch that failed outside the freshness window no longer counts', () => {
+    const old = { ...probeFailed, vhost_fetch_failed_at: nowSeconds() - 7 * 60 * 60 };
+    expect(domainVerifyNotice(validated, old as never)).toEqual(ROUTING_PENDING);
+  });
+
+  it('a validated outcome without a record says only that ownership is verified', () => {
+    expect(domainVerifyNotice(validated)).toEqual(OWNERSHIP_VERIFIED);
+  });
+
+  it('a failed status fetch cannot confirm TLS using the previously stored certificate', () => {
+    const domain = {
+      verified: true,
+      resolving: true,
+      vhost: { status: 'ACTIVE_SSL', has_ssl: true },
+      vhost_fetch_failed_at: nowSeconds() - 60,
+    };
+
+    expect(domainVerifyNotice({ dns_outcome: 'validated' }, domain)).toEqual(OWNERSHIP_VERIFIED);
   });
 
   it.each(['indeterminate', 'confirmation_expired'])(
@@ -33,9 +128,7 @@ describe('domainVerifyNotice', () => {
   );
 
   it.each(['failed', 'override_held'])('%s reads as "record not found"', (dns_outcome) => {
-    expect(domainVerifyNotice({ dns_outcome, dns_indeterminate: false })).toEqual(
-      RECORD_NOT_FOUND
-    );
+    expect(domainVerifyNotice({ dns_outcome, dns_indeterminate: false })).toEqual(RECORD_NOT_FOUND);
   });
 
   it('an outcome this client does not know still honours dns_indeterminate', () => {
@@ -46,6 +139,34 @@ describe('domainVerifyNotice', () => {
 
   it.each([null, undefined, {}])('falls back to the neutral text without an outcome (%s)', (d) => {
     expect(domainVerifyNotice(d)).toEqual(COMPLETED);
+  });
+});
+
+// The background monitor keeps checking after a manual verify; a notice that
+// says the domain is not live yet goes out of date when it moves on.
+describe('noticeOutdatedBy', () => {
+  it.each([
+    ['routing pending', ROUTING_PENDING, dnsIncorrect, false],
+    ['routing pending', ROUTING_PENDING, pendingSsl, true],
+    ['routing pending', ROUTING_PENDING, live, true],
+    ['routing pending', ROUTING_PENDING, probeFailed, true],
+    ['certificate pending', CERTIFICATE_PENDING, pendingSsl, false],
+    ['certificate pending', CERTIFICATE_PENDING, live, true],
+    ['ownership verified', OWNERSHIP_VERIFIED, noStatusYet, false],
+    ['ownership verified', OWNERSHIP_VERIFIED, pendingSsl, true],
+    ['ownership verified', OWNERSHIP_VERIFIED, live, true],
+    ['routing pending', ROUTING_PENDING, { ...dnsIncorrect, verified: false }, true],
+    ['ownership verified', OWNERSHIP_VERIFIED, unverifiedButServing, true],
+    ['record not found', RECORD_NOT_FOUND, live, false],
+    ['could not tell', INCOMPLETE, live, false],
+    ['active', ACTIVE, live, false],
+  ])('%s against %o: %s', (_label, notice, domain, expected) => {
+    expect(noticeOutdatedBy(notice as never, domain as never)).toBe(expected);
+  });
+
+  it('nothing to judge without a notice or a domain', () => {
+    expect(noticeOutdatedBy(null, live as never)).toBe(false);
+    expect(noticeOutdatedBy(ROUTING_PENDING as never, null)).toBe(false);
   });
 });
 
@@ -78,6 +199,18 @@ describe.each([
 
     expect(parsed.cluster?.dns_target_host).toBe('edge.example.net');
     expect(parsed.cluster?.dns_target_ip).toBe('198.51.100.7');
+  });
+
+  it('keeps the issuance event status', () => {
+    expect(schema.parse({ certificate_obtained_since_probe: true })).toEqual({
+      certificate_obtained_since_probe: true,
+    });
+  });
+
+  it.each([1765692010, null])('keeps the TXT confirmation time (%s)', (confirmedAt) => {
+    expect(schema.parse({ txt_ownership_confirmed_at: confirmedAt })).toEqual({
+      txt_ownership_confirmed_at: confirmedAt,
+    });
   });
 
   it('accepts a response without them (GET and list responses)', () => {

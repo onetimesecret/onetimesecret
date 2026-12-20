@@ -2,91 +2,137 @@
 
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
-import OIcon from '@/shared/components/icons/OIcon.vue';
-import { loggingService } from '@/services/logging.service';
-import { useDomainDnsRecord } from '@/shared/composables/useDomainDnsRecord';
-import { useDomainsManager } from '@/shared/composables/useDomainsManager';
-import { domainVerifyNotice, type DomainVerifyNotice } from '@/shared/utils/domainVerifyNotice';
-import { CustomDomainProxy, type CustomDomainResponse } from '@/schemas/api/v3/responses/domains';
-import { type CustomDomain } from '@/schemas/shapes/v3/custom-domain';
-import { computed, ref } from 'vue';
+  import OIcon from '@/shared/components/icons/OIcon.vue';
+  import { loggingService } from '@/services/logging.service';
+  import { useDomainDnsRecord } from '@/shared/composables/useDomainDnsRecord';
+  import { useDomainsManager } from '@/shared/composables/useDomainsManager';
+  import {
+    domainVerifyNotice,
+    isProgressNotice,
+    noticeOutdatedBy,
+    type DomainVerifyNotice,
+  } from '@/shared/utils/domainVerifyNotice';
+  import { CustomDomainProxy, type CustomDomainResponse } from '@/schemas/api/v3/responses/domains';
+  import { type CustomDomain } from '@/schemas/shapes/v3/custom-domain';
+  import { computed, ref, watch } from 'vue';
 
-import BasicFormAlerts from '@/shared/components/forms/BasicFormAlerts.vue';
-import DetailField from '@/shared/components/ui/DetailField.vue';
-import { txtRecordName } from '@/shared/utils/txtRecordName';
+  import BasicFormAlerts from '@/shared/components/forms/BasicFormAlerts.vue';
+  import DetailField from '@/shared/components/ui/DetailField.vue';
+  import { txtRecordName } from '@/shared/utils/txtRecordName';
 
-interface Props {
-  domain: CustomDomain;
-  cluster?: CustomDomainProxy | null;
-  withVerifyCTA?: boolean;
-}
+  interface Props {
+    domain: CustomDomain;
+    cluster?: CustomDomainProxy | null;
+    withVerifyCTA?: boolean;
+    txtOwnershipConfirmedAt?: number | null;
+  }
 
-const props = withDefaults(defineProps<Props>(), {
-  domain: () => ({} as CustomDomain),
-  cluster: null,
-  withVerifyCTA: false,
-});
+  const props = withDefaults(defineProps<Props>(), {
+    domain: () => ({}) as CustomDomain,
+    cluster: null,
+    withVerifyCTA: false,
+  });
 
-// Define the emit function with the type
-const emit = defineEmits<{
-  (e: 'domainVerify', data: CustomDomainResponse): void;
-}>();
+  // Define the emit function with the type
+  const emit = defineEmits<{
+    (e: 'domainVerify', data: CustomDomainResponse): void;
+  }>();
 
-const { verifyDomain, isLoading, error } = useDomainsManager();
-const { t } = useI18n();
+  const { verifyDomain, isLoading, error } = useDomainsManager();
+  const { t } = useI18n();
 
-// Step 2: the address record. The TXT record in step 1 is the same under every
-// strategy that checks ownership; where the domain points is not (Approximated's
-// proxy, or this install's own host). See useDomainDnsRecord.
-const { kind, recordType, recordHost, recordHostAppendix, recordDisplayName, recordTarget } =
-  useDomainDnsRecord(
-    () => props.domain,
-    () => props.cluster
+  // Step 2: the address record. The TXT record in step 1 is the same under every
+  // strategy that checks ownership; where the domain points is not (Approximated's
+  // proxy, or this install's own host). See useDomainDnsRecord.
+  const { kind, recordType, recordHost, recordHostAppendix, recordDisplayName, recordTarget } =
+    useDomainDnsRecord(
+      () => props.domain,
+      () => props.cluster
+    );
+
+  // Step 1: the TXT record name in A-label form, the name the server queries,
+  // as a host relative to the zone. See txtRecordName.
+  const txtRecord = computed(() => txtRecordName(props.domain));
+
+  const addressRecordHeading = computed(() => {
+    if (kind.value === 'a') return t('web.domains.2_create_the_a_record');
+    if (kind.value === 'alias') return t('web.domains.2_create_the_alias_record');
+    return t('web.domains.2_create_the_cname_record');
+  });
+
+  // What the last check learned about the TXT record. Only a live domain reads
+  // as a success; "could not tell", "record not found" and "verified, not live
+  // yet" get their own alert so the customer is not steered to change DNS that
+  // may be correct, and a green message never sits beside "DNS incorrect".
+  const notice = ref<DomainVerifyNotice | null>(null);
+  const outcomeAlert = computed(() =>
+    notice.value && notice.value.severity !== 'success' ? notice.value : null
   );
 
-// Step 1: the TXT record name in A-label form, the name the server queries,
-// as a host relative to the zone. See txtRecordName.
-const txtRecord = computed(() => txtRecordName(props.domain));
+  // The timestamp on a manual response sets the threshold for a later TXT
+  // confirmation. Older servers only provide the domain and TLS timestamps.
+  const checkedAt = (domain: CustomDomain | null | undefined): number =>
+    domain?.vhost?.last_monitored_unix?.getTime?.() ?? domain?.updated?.getTime?.() ?? 0;
+  let noticeDomain: CustomDomain | null | undefined;
 
-const addressRecordHeading = computed(() => {
-  if (kind.value === 'a') return t('web.domains.2_create_the_a_record');
-  if (kind.value === 'alias') return t('web.domains.2_create_the_alias_record');
-  return t('web.domains.2_create_the_cname_record');
-});
-
-// What the last check learned about the TXT record. Only a match reads as a
-// success; "could not tell" and "record not found" get their own alert so the
-// customer is not steered to change DNS that may be correct.
-const notice = ref<DomainVerifyNotice | null>(null);
-const success = computed(() =>
-  notice.value?.severity === 'success' ? t(notice.value.messageKey) : undefined
-);
-const outcomeAlert = computed(() =>
-  notice.value && notice.value.severity !== 'success' ? notice.value : null
-);
-const buttonDisabledDelay = ref(false);
-const isButtonDisabled = computed(() => isLoading.value || buttonDisabledDelay.value);
-const buttonText = computed(() => isLoading.value ? t('web.COMMON.processing') : t('web.domains.verify_domain'));
-
-const verify = async () => {
-  loggingService.info('Refreshing DNS verification details...');
-
-  try {
-    const result = await verifyDomain(props.domain.extid);
-    if (result) {
-      notice.value = domainVerifyNotice(result.details);
-      emit('domainVerify', result);
-
-      buttonDisabledDelay.value = true;
+  // A later passing TXT check retires an alert that was about the TXT record
+  // ("could not tell", "record not found").
+  const txtAlertOutdated = (
+    domain: CustomDomain,
+    confirmedAt: number | null | undefined,
+    hasNewerStoredCheck: boolean
+  ): boolean => {
+    if (!domain.verified) return false;
+    if (confirmedAt === undefined) {
+      return noticeDomain?.verified !== true && hasNewerStoredCheck;
     }
+    // A null confirmation also covers a domain kept verified by an operator.
+    const noticeRecordedAt = noticeDomain?.updated?.getTime() ?? checkedAt(noticeDomain);
+    return confirmedAt !== null && confirmedAt * 1000 > noticeRecordedAt;
+  };
 
-    setTimeout(() => {
-      buttonDisabledDelay.value = false;
-    }, 3000);
-  } catch (err) {
-    console.error('Verification failed:', err);
-  }
-};
+  // A "verified, not live yet" notice is retired only by a newer stored check
+  // that shows the domain resolving or live (or no longer verified): the badge
+  // above then says more than the notice does. A later TXT confirmation does not
+  // retire it, since routing may still be wrong.
+  watch([() => props.domain, () => props.txtOwnershipConfirmedAt], ([domain, confirmedAt]) => {
+    if (!outcomeAlert.value || !domain) return;
+
+    const hasNewerStoredCheck = checkedAt(domain) > checkedAt(noticeDomain);
+    const outdated = isProgressNotice(notice.value)
+      ? hasNewerStoredCheck && noticeOutdatedBy(notice.value, domain)
+      : txtAlertOutdated(domain, confirmedAt, hasNewerStoredCheck);
+    if (outdated) notice.value = null;
+  });
+  const success = computed(() =>
+    notice.value?.severity === 'success' ? t(notice.value.messageKey) : undefined
+  );
+  const buttonDisabledDelay = ref(false);
+  const isButtonDisabled = computed(() => isLoading.value || buttonDisabledDelay.value);
+  const buttonText = computed(() =>
+    isLoading.value ? t('web.COMMON.processing') : t('web.domains.verify_domain')
+  );
+
+  const verify = async () => {
+    loggingService.info('Refreshing DNS verification details...');
+
+    try {
+      const result = await verifyDomain(props.domain.extid);
+      if (result) {
+        notice.value = domainVerifyNotice(result.details, result.record);
+        noticeDomain = result.record;
+        emit('domainVerify', result);
+
+        buttonDisabledDelay.value = true;
+      }
+
+      setTimeout(() => {
+        buttonDisabledDelay.value = false;
+      }, 3000);
+    } catch (err) {
+      console.error('Verification failed:', err);
+    }
+  };
 </script>
 
 <template>
@@ -95,7 +141,7 @@ const verify = async () => {
       {{ t('web.domains.domain_verification_steps') }}
     </h2>
     <p class="mb-6 text-lg text-gray-600 dark:text-gray-300">
-      {{ t('web.domains.follow_these_steps_to_verify_domain_ownership_an') }}
+      {{ t('web.domains.verify_dns_instructions') }}
     </p>
 
     <BasicFormAlerts
@@ -111,12 +157,12 @@ const verify = async () => {
       :class="
         outcomeAlert.severity === 'warning'
           ? 'bg-amber-50 text-amber-800 dark:bg-amber-900/30 dark:text-amber-100'
-          : 'bg-sky-50 text-sky-800 dark:bg-sky-900/30 dark:text-sky-100'
+          : 'bg-sky-50 text-sky-800 dark:bg-sky-950 dark:text-sky-200'
       ">
       <OIcon
         collection="mdi"
         :name="outcomeAlert.severity === 'warning' ? 'alert-circle-outline' : 'information-outline'"
-        class="mr-3 mt-0.5 size-5 shrink-0"
+        class="mt-0.5 mr-3 size-5 shrink-0"
         aria-hidden="true" />
       <p class="text-sm">
         {{ t(outcomeAlert.messageKey) }}
@@ -131,11 +177,7 @@ const verify = async () => {
         :aria-busy="isLoading"
         @click="verify"
         :disabled="isButtonDisabled"
-        class="flex items-center gap-2 rounded-lg bg-brand-500 px-6 py-3
-          text-lg font-semibold
-          text-white transition
-          duration-100
-          ease-in-out hover:bg-brand-600 disabled:cursor-not-allowed disabled:bg-gray-400">
+        class="flex items-center gap-2 rounded-lg bg-brand-500 px-6 py-3 text-lg font-semibold text-white transition duration-100 ease-in-out hover:bg-brand-600 disabled:cursor-not-allowed disabled:bg-gray-400">
         <span>{{ buttonText }}</span>
         <OIcon
           collection="mdi"
@@ -155,7 +197,8 @@ const verify = async () => {
           {{ t('web.domains.add_this_hostname_to_your_dns_configuration') }}
         </p>
 
-        <div class="divide-y divide-gray-200 rounded-lg border border-gray-200 bg-white dark:divide-gray-700 dark:border-gray-700 dark:bg-gray-600">
+        <div
+          class="divide-y divide-gray-200 rounded-lg border border-gray-200 bg-white dark:divide-gray-700 dark:border-gray-700 dark:bg-gray-600">
           <DetailField
             :label="t('web.COMMON.type')"
             value="TXT" />
@@ -193,7 +236,8 @@ const verify = async () => {
           {{ addressRecordHeading }}
         </h3>
 
-        <div class="divide-y divide-gray-200 rounded-lg border border-gray-200 bg-white dark:divide-gray-700 dark:border-gray-700 dark:bg-gray-600">
+        <div
+          class="divide-y divide-gray-200 rounded-lg border border-gray-200 bg-white dark:divide-gray-700 dark:border-gray-700 dark:bg-gray-600">
           <DetailField
             :label="t('web.COMMON.type')"
             :value="recordType" />
@@ -239,7 +283,7 @@ const verify = async () => {
       <OIcon
         collection="mdi"
         name="information-outline"
-        class="mr-2 mt-0.5 size-5 shrink-0 text-brandcomp-700"
+        class="mt-0.5 mr-2 size-5 shrink-0 text-brandcomp-700"
         aria-hidden="true" />
       <p class="text-sm text-gray-500 dark:text-gray-400">
         {{ t('web.domains.it_may_take_a_few_minutes_for_your_ssl_certifica') }}

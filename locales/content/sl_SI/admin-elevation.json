@@ -28,8 +28,8 @@
     "source_hash": "6176eec2"
   },
   "web.admin.elevation.prompt.description": {
-    "text": "To dejanje je destruktivno. Znova vnesite svoje geslo, da odklenete destruktivna dejanja za naslednjih {minutes} min.",
-    "source_hash": "2e85bbdd"
+    "text": "Znova vnesite svoje geslo, da odklenete destruktivna dejanja za naslednjih {minutes} min.",
+    "source_hash": "f20a45eb"
   },
   "web.admin.elevation.prompt.confirm": {
     "text": "Odkleni",

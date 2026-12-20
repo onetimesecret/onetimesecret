@@ -5,6 +5,7 @@
 require 'openssl'
 require 'mail'
 require_relative '../errors'
+require_relative '../../demo_mode'
 
 module Onetime
   module Mail
@@ -65,6 +66,8 @@ module Onetime
         #   perform_delivery returns nil). NotTransmitted when a backend that
         #   does not transmit still handled it (Logger).
         def deliver(email)
+          # Check before normalization, which can reduce arrays to one recipient.
+          enforce_demo_policy!(email[:to]) if transmits?
           email = normalize_email(email)
 
           # Outbound suppression guard: never send to an address with a recorded
@@ -146,6 +149,12 @@ module Onetime
         end
 
         protected
+
+        def enforce_demo_policy!(addresses)
+          return if Onetime.demo_mode.permits_mail_to?(addresses)
+
+          raise Onetime::Mail::DeliveryError, 'Recipient blocked by demo mail policy'
+        end
 
         # Best-effort global "emails sent" tally, surfaced on the colonel stats
         # dashboard (issue #3653, debt §7 — the send chokepoint for emails_sent).

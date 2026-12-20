@@ -69,12 +69,13 @@
 
   // Centralize store refreshing to avoid duplicate API calls from header and footer
   onMounted(() => {
-    receiptListStore.refreshRecords(true);
+    const receiptRefresh = receiptListStore.refreshOnWorkspaceEntry(true);
     // Only fetch domain list for users who can manage domains (admins/owners)
     // Members get domain context from the permissions API via useDomainContext
     if (domains_enabled.value && canManageDomain.value) {
       domainsStore.refreshRecords({ force: true });
     }
+    return receiptRefresh;
   });
 
   // Filter out sidebar-specific props for child components that don't need them

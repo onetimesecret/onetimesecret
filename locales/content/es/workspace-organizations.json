@@ -589,7 +589,7 @@
   },
   "web.organizations.sso.provider_type": {
     "text": "Tipo de proveedor",
-    "source_hash": "bdfbb1ec"
+    "source_hash": "8c0f6d3e"
   },
   "web.organizations.sso.provider_type_description": {
     "text": "Selecciona el proveedor de identidad de tu organización",
@@ -644,8 +644,8 @@
     "source_hash": "4d03ba8a"
   },
   "web.organizations.sso.issuer_hint": {
-    "text": "La URL de descubrimiento OIDC de tu proveedor de identidad",
-    "source_hash": "6102d81b"
+    "text": "La URL del emisor (issuer) de tu proveedor de identidad, por ejemplo https://idp.example.com. No introduzcas la URL del documento de descubrimiento: /.well-known/openid-configuration se añade al emisor.",
+    "source_hash": "af0ba289"
   },
   "web.organizations.sso.issuer_placeholder": {
     "text": "ej. https://login.example.com",
@@ -656,8 +656,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Solo los usuarios con direcciones de correo electrónico de estos dominios pueden iniciar sesión. Déjalo vacío para permitir todos los dominios.",
-    "source_hash": "1775e874"
+    "text": "Solo los usuarios con direcciones de correo electrónico de estos dominios pueden iniciar sesión. Déjalo vacío para permitir cualquier dominio. Solo se crean cuentas nuevas para direcciones de dominios que tu organización ha demostrado que le pertenecen.",
+    "source_hash": "fcf7c6d9"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "ej. acme.com",
@@ -685,11 +685,11 @@
   },
   "web.organizations.sso.delete_config": {
     "text": "Eliminar configuración",
-    "source_hash": "9ac1ac7b"
+    "source_hash": "a9a30c7f"
   },
   "web.organizations.sso.delete_confirm": {
-    "text": "¿Estás seguro? Esto deshabilitará el SSO para tu organización.",
-    "source_hash": "5b3f5b9d"
+    "text": "¿Estás seguro? Esto elimina la configuración de SSO de este dominio.",
+    "source_hash": "ab6e2dcf"
   },
   "web.organizations.sso.load_error": {
     "text": "Error al cargar la configuración de SSO",
@@ -716,24 +716,28 @@
     "source_hash": "4a960fe4"
   },
   "web.organizations.sso.test_connection": {
-    "text": "Probar conexión",
-    "source_hash": "c02977b0"
+    "text": "Comprobar la configuración del proveedor (opcional)",
+    "source_hash": "447b1969"
   },
   "web.organizations.sso.test_connection_hint": {
-    "text": "Verifica que el proveedor de identidad es accesible (no valida las credenciales)",
-    "source_hash": "22a23b68"
+    "text": "Usa los valores actuales del formulario para verificar el descubrimiento del proveedor. No guarda cambios, no comprueba el secreto de cliente ni inicia sesión con ningún usuario.",
+    "source_hash": "1a6f8c9a"
   },
   "web.organizations.sso.test_button": {
-    "text": "Probar conexión",
-    "source_hash": "c02977b0"
+    "text": "Comprobar la configuración del proveedor",
+    "source_hash": "f4474adf"
   },
   "web.organizations.sso.testing": {
-    "text": "Probando...",
-    "source_hash": "6c02a284"
+    "text": "Comprobando...",
+    "source_hash": "2e5f79bb"
   },
   "web.organizations.sso.test_error": {
-    "text": "Error al probar la conexión",
-    "source_hash": "c1d1f310"
+    "text": "No se pudo comprobar la configuración del proveedor",
+    "source_hash": "3d7a4ea6"
+  },
+  "web.organizations.sso.provider_check_next": {
+    "text": "Esta no es una prueba de inicio de sesión. A continuación, usa «{action}» para comprobar la configuración guardada.",
+    "source_hash": "e1c02467"
   },
   "web.organizations.sso.auth_endpoint": {
     "text": "Punto de autorización",
@@ -1032,8 +1036,8 @@
     "source_hash": "62fb14c2"
   },
   "web.organizations.audit.capped_notice": {
-    "text": "Solo se conservan los {max} eventos más recientes; la actividad más antigua se ha recortado.",
-    "source_hash": "da7901e2"
+    "text": "Solo se conservan los {max} eventos de miembros y los {guest_max} eventos de invitados más recientes; la actividad más antigua se ha recortado.",
+    "source_hash": "43ecaff8"
   },
   "web.organizations.audit.collection_paused_notice": {
     "text": "La recopilación de eventos está en pausa; la nueva actividad de secretos no se está registrando.",
@@ -1276,8 +1280,8 @@
     "source_hash": "ccaf6ca7"
   },
   "web.organizations.sso.test_connection_hint_saml": {
-    "text": "Comprueba localmente la URL de SSO, el ID de entidad y el certificado; no se contacta con el proveedor de identidad",
-    "source_hash": "1dad3945"
+    "text": "Comprueba localmente la URL, el ID de entidad y el certificado de arriba. No contacta con el proveedor de identidad ni completa ningún inicio de sesión.",
+    "source_hash": "9d2e8cb0"
   },
   "web.organizations.sso.configured_issuer": {
     "text": "Emisor configurado",
@@ -1316,12 +1320,12 @@
     "source_hash": "5c68357a"
   },
   "web.organizations.sso.diagnostics_hint": {
-    "text": "Comprueba lo que hay almacenado para este dominio — en Microsoft Entra ID, incluido el secreto de cliente guardado — e informa de cada capa por separado. No prueba un inicio de sesión completo.",
-    "source_hash": "42505faa"
+    "text": "Verifica la configuración guardada y el descubrimiento del proveedor. La comprobación del secreto de cliente no está disponible para OIDC genérico. No completa el inicio de sesión de un usuario.",
+    "source_hash": "e7a4283d"
   },
   "web.organizations.sso.last_sign_in_none": {
-    "text": "Todavía no se ha registrado ningún inicio de sesión a través de este dominio.",
-    "source_hash": "7f9d0f23"
+    "text": "Todavía no se ha registrado ningún inicio de sesión con SSO a través de este dominio.",
+    "source_hash": "cbf2fd10"
   },
   "web.organizations.sso.last_sign_in_succeeded": {
     "text": "El último inicio de sesión a través de este dominio se completó el {when}.",
@@ -1354,6 +1358,18 @@
   "web.organizations.sso.diagnostics_button": {
     "text": "Comprobar la configuración guardada",
     "source_hash": "5c68357a"
+  },
+  "web.organizations.sso.diagnostics_save_and_check": {
+    "text": "Guardar y comprobar",
+    "source_hash": "0a9315c0"
+  },
+  "web.organizations.sso.diagnostics_check_and_activate": {
+    "text": "Comprobar y activar",
+    "source_hash": "96ce6e12"
+  },
+  "web.organizations.sso.diagnostics_activation_hint": {
+    "text": "Si se supera esta comprobación, se activa el SSO. Si falla o queda incompleta, el SSO sigue desactivado.",
+    "source_hash": "533dc500"
   },
   "web.organizations.sso.diagnostics_running": {
     "text": "Comprobando...",

@@ -129,6 +129,36 @@ preview(
 )
 #=> [[], false, 0, 1]
 
+## SetDomainValidationStrategy previews with no confirmation and writes nothing
+## at all: passthrough is never a per-domain strategy, so the op refuses it
+## (invalid_strategy) before its dry-run branch whatever the install strategy,
+## and a refused preview records no observation.
+preview(
+  ColonelAPI::Logic::Colonel::SetDomainValidationStrategy,
+  { 'extid' => @domain.extid, 'strategy' => 'passthrough' },
+  @domain.dbkey,
+)
+#=> [[], false, 0, 0]
+
+## SetDomainValidationStrategy previews a PLANNED change with no confirmation,
+## mutating nothing — one observation. Only an approximated or caddy_on_demand
+## install honors a per-domain strategy, so this case sets the install to
+## approximated and puts it back afterwards. @domain is unverified, so the op's
+## unconfirmed refusal does not apply and it reaches its dry-run branch.
+@features        = Onetime::DomainValidation::Features
+@saved_strategy  = @features.strategy_name
+begin
+  @features.strategy_name = 'approximated'
+  preview(
+    ColonelAPI::Logic::Colonel::SetDomainValidationStrategy,
+    { 'extid' => @domain.extid, 'strategy' => 'caddy_on_demand' },
+    @domain.dbkey,
+  )
+ensure
+  @features.strategy_name = @saved_strategy
+end
+#=> [[], false, 0, 1]
+
 ## ChangeUserEmail previews with no confirmation, mutating nothing — one observation
 preview(
   ColonelAPI::Logic::Colonel::ChangeUserEmail,

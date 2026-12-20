@@ -10,10 +10,13 @@
   export interface Props {
     /** Whether to show the workspace mode toggle checkbox. Default true. */
     showWorkspaceModeToggle?: boolean;
+    /** Share a pending receipt read with WorkspaceLayout. */
+    shareWorkspaceEntryRead?: boolean;
   }
 
   const props = withDefaults(defineProps<Props>(), {
     showWorkspaceModeToggle: true,
+    shareWorkspaceEntryRead: false,
   });
 
   const { t } = useI18n();
@@ -23,6 +26,7 @@
     workspaceMode,
     toggleWorkspaceMode,
     fetch,
+    fetchOnWorkspaceEntry,
     refreshStatuses,
     refreshInBackground,
     clear,
@@ -59,7 +63,8 @@
   // The load on arrival is navigation: an ordinary, active request.
   // For guest users, also refresh statuses from server to sync with actual state
   onMounted(async () => {
-    await fetch();
+    const loadInitialRecords = props.shareWorkspaceEntryRead ? fetchOnWorkspaceEntry : fetch;
+    await loadInitialRecords();
     if (!isAuthenticated.value) {
       await refreshStatuses();
     }

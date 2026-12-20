@@ -53,7 +53,8 @@ RSpec.describe Onetime::Jobs::Workers::DnsRecordCheckWorker do
   before do
     allow(worker).to receive(:logger).and_return(double('logger').as_null_object)
     allow(worker).to receive(:with_trace_context).and_yield
-    allow(worker).to receive(:claim_for_processing).and_return(true)
+    allow(worker).to receive(:claim_processing_lease).and_return(true)
+    allow(worker).to receive(:complete_processing_claim).and_return(true)
     allow(Onetime::CustomDomain::MailerConfig).to receive(:find_by_domain_id)
       .with('domain-abc').and_return(mailer_config)
     allow(Onetime::Mail::SenderStrategies).to receive(:for_provider)
@@ -141,6 +142,33 @@ RSpec.describe Onetime::Jobs::Workers::DnsRecordCheckWorker do
       expect(work).to eq(:ack)
       expect(strategy).not_to have_received(:check_dns_records)
       expect(dns_check_results_key).not_to have_received(:value=)
+      expect(worker).to have_received(:complete_processing_claim).with('msg-4047')
+    end
+  end
+
+  describe 'an unsettled delivery' do
+    let(:dns_records) { [{ 'value_matches' => true }] }
+    let(:delivery_info) do
+      double('DeliveryInfo', delivery_tag: 2, routing_key: described_class::QUEUE_NAME, redelivered?: true)
+    end
+
+    it 'passes the broker redelivery flag to the lease and completes after checking DNS' do
+      expect(work).to eq(:ack)
+      expect(worker).to have_received(:claim_processing_lease).with('msg-4047', redelivered: true)
+      expect(strategy).to have_received(:check_dns_records)
+      expect(worker).to have_received(:complete_processing_claim).with('msg-4047')
+    end
+  end
+
+  describe 'a deleted mailer config' do
+    let(:dns_records) { [] }
+
+    it 'completes the lease before acknowledging the missing config' do
+      allow(Onetime::CustomDomain::MailerConfig).to receive(:find_by_domain_id).and_return(nil)
+
+      expect(work).to eq(:ack)
+      expect(strategy).not_to have_received(:check_dns_records)
+      expect(worker).to have_received(:complete_processing_claim).with('msg-4047')
     end
   end
 end

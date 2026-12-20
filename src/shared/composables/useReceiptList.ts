@@ -54,6 +54,8 @@ export function useReceiptList() {
       await store.refreshRecords(force);
     });
 
+  const refreshOnWorkspaceEntry = () => wrap(() => store.refreshOnWorkspaceEntry());
+
   /**
    * Reload the list for a timer or a tab-visibility change: nobody asked for
    * it, so it is declared passive (it does not count as session activity) and
@@ -91,6 +93,7 @@ export function useReceiptList() {
     // Actions
     fetch,
     refreshRecords,
+    refreshOnWorkspaceEntry,
     refreshInBackground,
     reset,
   };

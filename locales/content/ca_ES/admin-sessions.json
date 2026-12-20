@@ -4,8 +4,8 @@
     "source_hash": "6fa3cbf4"
   },
   "web.admin.sessions.description": {
-    "text": "Inspecciona, cerca i revoca les sessions actives per a la resposta a incidents.",
-    "source_hash": "784a3a44"
+    "text": "Revisa les sessions actives i revoca l'accés quan calgui.",
+    "source_hash": "08ce4b58"
   },
   "web.admin.sessions.anonymous": {
     "text": "Anònim",

@@ -30,7 +30,7 @@ module ColonelAPI
 
     TIER2 = %w[
       UnverifyUser SuspendUser
-      RepairDomain OverrideDomainVerification UpsertDomainConfig
+      RepairDomain OverrideDomainVerification SetDomainValidationStrategy UpsertDomainConfig
       ManageEntitlementOverride AddMembership ManageMembershipEntitlementOverride
       ReplayDlq ResetRateLimit
       ReplayDlqMessage RunChore

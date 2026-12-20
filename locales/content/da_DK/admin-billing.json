@@ -4,8 +4,8 @@
     "source_hash": "bfde7e68"
   },
   "web.admin.billing.description": {
-    "text": "Skrivebeskyttet visning af konfigurerede planer og deres rettigheder samt eventuel afvigelse fra det aktive Stripe-synkroniserede katalog.",
-    "source_hash": "05d5b332"
+    "text": "Gennemgå abonnementsplaner, inkluderede funktioner og faktureringskonfiguration.",
+    "source_hash": "48c33c55"
   },
   "web.admin.billing.retry": {
     "text": "Prøv igen",

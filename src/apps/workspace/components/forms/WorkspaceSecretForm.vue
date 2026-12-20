@@ -558,6 +558,7 @@
               <div class="flex w-full items-center gap-2.5 sm:ml-auto sm:w-auto">
                 <SplitButton
                   :with-generate="true"
+                  :is-submitting="isSubmitting"
                   :corner-class="cornerClass"
                   :primary-color="primaryColor"
                   :button-text-light="buttonTextLight"

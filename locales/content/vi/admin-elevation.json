@@ -28,8 +28,8 @@
     "source_hash": "6176eec2"
   },
   "web.admin.elevation.prompt.description": {
-    "text": "Đây là thao tác phá hủy. Nhập lại mật khẩu để mở khóa các thao tác phá hủy trong {minutes} phút tới.",
-    "source_hash": "2e85bbdd"
+    "text": "Nhập lại mật khẩu để mở khóa các thao tác phá hủy trong {minutes} phút tới.",
+    "source_hash": "f20a45eb"
   },
   "web.admin.elevation.prompt.confirm": {
     "text": "Mở khóa",

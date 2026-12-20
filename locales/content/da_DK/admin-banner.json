@@ -4,8 +4,8 @@
     "source_hash": "0bc449a3"
   },
   "web.admin.banner.description": {
-    "text": "Udgiv en meddelelse for hele webstedet, der vises for alle besøgende, eller ryd den nuværende.",
-    "source_hash": "a0f720d7"
+    "text": "Udgiv og administrer meddelelser for hele webstedet.",
+    "source_hash": "2d7ecd0d"
   },
   "web.admin.banner.loadError": {
     "text": "Det nuværende banner kunne ikke indlæses.",

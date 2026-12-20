@@ -4,8 +4,8 @@
     "source_hash": "5a9333db"
   },
   "web.admin.domaintoolbox.description": {
-    "text": "Diagnostica y repara las relaciones de dominios personalizados: busca huérfanos, sondea DNS/SSL, repara la propiedad y transfiere entre organizaciones.",
-    "source_hash": "778537aa"
+    "text": "Soluciona problemas de configuración de dominios y resuelve incidencias de propiedad.",
+    "source_hash": "70d61afb"
   },
   "web.admin.domaintoolbox.retry": {
     "text": "Reintentar",

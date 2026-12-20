@@ -100,8 +100,8 @@ module Onetime
               return ack!
             end
 
-            # Atomic idempotency claim: only one worker can claim a message
-            unless claim_for_processing(envelope.message_id)
+            # A redelivery takes over the lease left by an unsettled delivery.
+            unless claim_processing_lease(envelope.message_id, redelivered: envelope.redelivered?)
               log_info "Skipping duplicate message: #{envelope.message_id}"
               return ack!
             end
@@ -113,6 +113,7 @@ module Onetime
             mailer_config = Onetime::CustomDomain::MailerConfig.find_by_domain_id(domain_id)
             unless mailer_config
               log_error "MailerConfig not found for domain_id: #{domain_id}", message_id: envelope.message_id, metadata: envelope.summary
+              complete_processing_claim(envelope.message_id)
               return ack! # Don't retry -- config won't appear on its own
             end
 
@@ -127,6 +128,7 @@ module Onetime
             end
             unless marked
               log_info "DNS record check skipped: #{domain_id} was deleted or its sender address changed"
+              complete_processing_claim(envelope.message_id)
               return ack!
             end
 
@@ -160,6 +162,7 @@ module Onetime
             end
             unless stored
               log_info "DNS record check result dropped: #{domain_id} was deleted or its sender address changed"
+              complete_processing_claim(envelope.message_id)
               return ack!
             end
 
@@ -180,6 +183,7 @@ module Onetime
                 provider_check_status: stored.provider_check_status
             end
 
+            complete_processing_claim(envelope.message_id)
             ack!
           end
         rescue StandardError => ex
