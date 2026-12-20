@@ -6,6 +6,7 @@
   import { useHeaderEnabled } from '@/shared/composables/useHeaderEnabled';
   import { useAuthStore } from '@/shared/stores/authStore';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
+  import { useProductIdentity } from '@/shared/stores/identityStore';
   import type { LayoutProps } from '@/types/ui/layouts';
   import { storeToRefs } from 'pinia';
   import { computed } from 'vue';
@@ -20,6 +21,7 @@
   });
 
   const authStore = useAuthStore();
+  const identity = useProductIdentity();
   const bootstrapStore = useBootstrapStore();
   const { authentication, homepage_config } = storeToRefs(bootstrapStore);
 
@@ -92,7 +94,7 @@
           <router-link
             v-if="authentication?.signin && showDomainSignin"
             to="/signin"
-            :title="t('web.homepage.log_in_to_onetime_secret')"
+            :title="t('web.homepage.log_in_to_onetime_secret', { product_name: identity.productNameForHeader })"
             data-testid="header-signin-link"
             class="text-gray-600 transition-colors duration-200
               hover:text-gray-800 dark:text-gray-300 dark:hover:text-white">

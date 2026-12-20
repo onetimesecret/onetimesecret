@@ -236,6 +236,16 @@ export const useProductIdentity = defineStore('productIdentity', () => {
    */
   const showPlatformIdentity = computed(() => isOperatorHost.value && !logoUri.value);
 
+  // Use the same identity for the header wordmark, accessible name and
+  // sign-in tooltip. A missing tenant label falls back to the neutral name.
+  const productNameForHeader = computed(() =>
+    showPlatformIdentity.value
+      ? productName.value
+      : state.brand?.description?.trim() ||
+        state.displayDomain?.trim() ||
+        NEUTRAL_BRAND_DEFAULTS.product_name
+  );
+
   /**
    * Operator-configured install-wide logo asset (BRAND_LOGO_URL /
    * brand.logo_url, flattened to `brand_logo_url` in the bootstrap payload).
@@ -373,6 +383,7 @@ export const useProductIdentity = defineStore('productIdentity', () => {
     isSubdomain,
     displayName,
     productName,
+    productNameForHeader,
     showPlatformIdentity,
     installLogoUri,
     installLogoDarkUri,

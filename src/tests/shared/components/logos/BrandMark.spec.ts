@@ -3,10 +3,10 @@
 // BrandMark — the shared light/dark logo pair with fallback-slot behavior.
 // Guards the contract consumed by MastHead and the disabled-homepage variants:
 //   - light img always renders when logoUri is usable
-//   - dark img renders ONLY when logoDarkUri is set (data-testid="logo-dark",
-//     `hidden dark:block`), with the light img gaining `dark:hidden`
-//   - the fallback slot renders when logoUri is null/empty AND after @error,
-//     and NEVER co-renders with a logo
+//   - a configured pair swaps the images with hidden dark:block and dark:hidden
+//   - a missing light URL uses the fallback in both themes
+//   - after a light error the fallback covers both themes until the dark img
+//     loads, then only light mode needs it
 //   - the internal error flags reset when logoUri / logoDarkUri change
 //   - a broken dark logo degrades to the light logo (drops `dark:hidden`)
 //     instead of blanking the mark in dark mode
@@ -26,6 +26,34 @@ const mountMark = (props: Record<string, unknown> = {}, slots: Record<string, st
   });
 
 const fallbackSlot = { fallback: '<div data-testid="fallback-mark" />' };
+const darkPair = { logoDarkUri: '/imagine/cd123/logo-dark.png' };
+
+function expectFallbackInBothThemes(wrapper: ReturnType<typeof mountMark>) {
+  expect(wrapper.find('img').exists()).toBe(false);
+  const fallback = wrapper.get('[data-testid="fallback-mark"]');
+  expect(fallback.element.closest('[class~="dark:hidden"]')).toBeNull();
+}
+
+function expectPendingDarkWithFallback(wrapper: ReturnType<typeof mountMark>, src: string) {
+  expect(wrapper.findAll('img')).toHaveLength(1);
+  const dark = wrapper.get('img[data-testid="logo-dark"]');
+  expect(dark.attributes('src')).toBe(src);
+  expect(dark.classes()).toContain('hidden');
+  expect.soft(dark.classes()).not.toContain('dark:block');
+  const fallback = wrapper.get('[data-testid="fallback-mark"]');
+  expect.soft(fallback.element.closest('[class~="dark:hidden"], .hidden')).toBeNull();
+}
+
+function expectDarkWithLightFallback(wrapper: ReturnType<typeof mountMark>, src: string) {
+  const fallback = wrapper.get('[data-testid="fallback-mark"]');
+  expect(wrapper.findAll('img')).toHaveLength(1);
+  const dark = wrapper.get('img[data-testid="logo-dark"]');
+  expect(dark.attributes('src')).toBe(src);
+  expect(dark.attributes('alt')).toBe('Acme logo');
+  expect(dark.classes()).toEqual(expect.arrayContaining(['hidden', 'dark:block']));
+  expect(dark.element.closest('[class~="dark:hidden"]')).toBeNull();
+  expect(fallback.element.parentElement?.closest('[class~="dark:hidden"]')).toBeTruthy();
+}
 
 describe('BrandMark', () => {
   describe('light img', () => {
@@ -95,8 +123,6 @@ describe('BrandMark', () => {
   // (wrong path, CDN misconfiguration). The mark must not go blank in dark
   // mode: drop the dark img and un-hide the working light one.
   describe('broken dark img', () => {
-    const darkPair = { logoDarkUri: '/imagine/cd123/logo-dark.png' };
-
     it('removes the dark img after it fires @error', async () => {
       const wrapper = mountMark(darkPair, fallbackSlot);
 
@@ -125,14 +151,13 @@ describe('BrandMark', () => {
       expect(wrapper.find('[data-testid="fallback-mark"]').exists()).toBe(false);
     });
 
-    it('renders the fallback slot only when BOTH imgs error', async () => {
+    it('uses the fallback in both themes when the dark img fails first and then the light img', async () => {
       const wrapper = mountMark(darkPair, fallbackSlot);
 
       await wrapper.find('[data-testid="logo-dark"]').trigger('error');
       await wrapper.find('img').trigger('error');
 
-      expect(wrapper.find('img').exists()).toBe(false);
-      expect(wrapper.find('[data-testid="fallback-mark"]').exists()).toBe(true);
+      expectFallbackInBothThemes(wrapper);
     });
 
     it('resets the dark error state when logoDarkUri changes', async () => {
@@ -159,18 +184,120 @@ describe('BrandMark', () => {
       expect(imgs[1].classes()).toContain('dark:block');
       expect(wrapper.find('[data-testid="fallback-mark"]').exists()).toBe(false);
     });
+  });
 
-    it('a light-img error still falls through to the fallback when the dark img is fine', async () => {
+  describe('paired logos after a light img error', () => {
+    it('keeps the fallback in both themes until the pending dark img loads', async () => {
+      const wrapper = mountMark(darkPair, fallbackSlot);
+      const dark = wrapper.get('[data-testid="logo-dark"]');
+
+      await wrapper.get('img[src="/imagine/cd123/logo.png"]').trigger('error');
+      expect(wrapper.get('[data-testid="logo-dark"]').element).toBe(dark.element);
+      expectPendingDarkWithFallback(wrapper, darkPair.logoDarkUri);
+
+      await dark.trigger('load');
+      expectDarkWithLightFallback(wrapper, darkPair.logoDarkUri);
+    });
+
+    it('keeps an already loaded dark img in place when the light img fails', async () => {
+      const wrapper = mountMark(darkPair, fallbackSlot);
+      const dark = wrapper.get('[data-testid="logo-dark"]');
+      await dark.trigger('load');
+      await wrapper.get('img[src="/imagine/cd123/logo.png"]').trigger('error');
+
+      expect(wrapper.get('[data-testid="logo-dark"]').element).toBe(dark.element);
+      expectDarkWithLightFallback(wrapper, darkPair.logoDarkUri);
+    });
+
+    it('uses the fallback in both themes if the dark img subsequently fails', async () => {
       const wrapper = mountMark(darkPair, fallbackSlot);
 
-      await wrapper.find('img').trigger('error');
+      await wrapper.get('img[src="/imagine/cd123/logo.png"]').trigger('error');
+      await wrapper.get('[data-testid="logo-dark"]').trigger('error');
 
-      expect(wrapper.find('img').exists()).toBe(false);
-      expect(wrapper.find('[data-testid="fallback-mark"]').exists()).toBe(true);
+      expectFallbackInBothThemes(wrapper);
+    });
+
+    it('restores the pair when the light URL is replaced', async () => {
+      const wrapper = mountMark(darkPair, fallbackSlot);
+      await wrapper.get('img[src="/imagine/cd123/logo.png"]').trigger('error');
+      await wrapper.setProps({ logoUri: '/imagine/cd123/logo-v2.png' });
+
+      expect(wrapper.get('img[src="/imagine/cd123/logo-v2.png"]').classes()).toContain('dark:hidden');
+      expect(wrapper.get('[data-testid="logo-dark"]').attributes('src')).toBe(darkPair.logoDarkUri);
+      expect(wrapper.find('[data-testid="fallback-mark"]').exists()).toBe(false);
+    });
+
+    it('retries a replaced dark URL while the light img is still broken', async () => {
+      const wrapper = mountMark(darkPair, fallbackSlot);
+      await wrapper.get('[data-testid="logo-dark"]').trigger('error');
+      await wrapper.get('img').trigger('error');
+      expectFallbackInBothThemes(wrapper);
+
+      const replacement = '/imagine/cd123/logo-dark-v2.png';
+      await wrapper.setProps({ logoDarkUri: replacement });
+      expectPendingDarkWithFallback(wrapper, replacement);
+      await wrapper.get('[data-testid="logo-dark"]').trigger('load');
+      expectDarkWithLightFallback(wrapper, replacement);
+    });
+
+    it('waits for a replacement dark URL even when the previous dark img loaded', async () => {
+      const wrapper = mountMark(darkPair, fallbackSlot);
+      await wrapper.get('[data-testid="logo-dark"]').trigger('load');
+      await wrapper.get('img[src="/imagine/cd123/logo.png"]').trigger('error');
+      expectDarkWithLightFallback(wrapper, darkPair.logoDarkUri);
+
+      const replacement = '/imagine/cd123/logo-dark-v2.png';
+      await wrapper.setProps({ logoDarkUri: replacement });
+      expectPendingDarkWithFallback(wrapper, replacement);
+      await wrapper.get('[data-testid="logo-dark"]').trigger('load');
+      expectDarkWithLightFallback(wrapper, replacement);
+    });
+
+    it.each(['load', 'error'])('ignores a late %s from a detached dark img', async event => {
+      const wrapper = mountMark(darkPair, fallbackSlot);
+      await wrapper.get('img[src="/imagine/cd123/logo.png"]').trigger('error');
+      const previous = wrapper.get('[data-testid="logo-dark"]');
+      expectPendingDarkWithFallback(wrapper, darkPair.logoDarkUri);
+
+      await wrapper.setProps({ logoDarkUri: null });
+      expectFallbackInBothThemes(wrapper);
+      expect(previous.element.parentNode).toBeNull();
+
+      const replacement = '/imagine/cd123/logo-dark-v2.png';
+      await wrapper.setProps({ logoDarkUri: replacement });
+      const current = wrapper.get('[data-testid="logo-dark"]');
+      expect(current.element).not.toBe(previous.element);
+      expectPendingDarkWithFallback(wrapper, replacement);
+
+      await previous.trigger(event);
+      expectPendingDarkWithFallback(wrapper, replacement);
+      expect(wrapper.get('[data-testid="logo-dark"]').element).toBe(current.element);
+
+      await current.trigger('load');
+      expectDarkWithLightFallback(wrapper, replacement);
+    });
+
+    it('waits for a new dark load after the light URL is removed and restored', async () => {
+      const wrapper = mountMark(darkPair, fallbackSlot);
+      await wrapper.get('[data-testid="logo-dark"]').trigger('load');
+      await wrapper.setProps({ logoUri: null });
+      expectFallbackInBothThemes(wrapper);
+
+      await wrapper.setProps({ logoUri: '/imagine/cd123/logo-v2.png' });
+      await wrapper.get('img[src="/imagine/cd123/logo-v2.png"]').trigger('error');
+      expectPendingDarkWithFallback(wrapper, darkPair.logoDarkUri);
+      await wrapper.get('[data-testid="logo-dark"]').trigger('load');
+      expectDarkWithLightFallback(wrapper, darkPair.logoDarkUri);
     });
   });
 
   describe('fallback slot', () => {
+    it.each([null, ''])('ignores an unpaired dark URL when logoUri is %j', logoUri => {
+      const wrapper = mountMark({ ...darkPair, logoUri }, fallbackSlot);
+      expectFallbackInBothThemes(wrapper);
+    });
+
     it('renders the fallback slot when logoUri is null', () => {
       const wrapper = mountMark({ logoUri: null }, fallbackSlot);
 
@@ -185,7 +312,7 @@ describe('BrandMark', () => {
       expect(wrapper.find('img').exists()).toBe(false);
     });
 
-    it('does not render the fallback slot alongside a usable logo', () => {
+    it('does not render the fallback slot alongside a usable light logo', () => {
       const wrapper = mountMark({}, fallbackSlot);
 
       expect(wrapper.find('img').exists()).toBe(true);

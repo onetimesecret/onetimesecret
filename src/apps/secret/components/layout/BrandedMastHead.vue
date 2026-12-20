@@ -4,6 +4,7 @@
   import BrandedHero from '@/apps/secret/components/branded/BrandedHero.vue';
   import { useHeaderEnabled } from '@/shared/composables/useHeaderEnabled';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
+  import { useProductIdentity } from '@/shared/stores/identityStore';
   import type { LayoutProps } from '@/types/ui/layouts';
   import { storeToRefs } from 'pinia';
   import { computed } from 'vue';
@@ -13,6 +14,7 @@
   const { navigationEnabled } = useHeaderEnabled();
 
   const bootstrapStore = useBootstrapStore();
+  const identity = useProductIdentity();
   const { homepage_config } = storeToRefs(bootstrapStore);
 
   /**
@@ -71,7 +73,7 @@
       <router-link
         v-if="showSignIn"
         to="/signin"
-        :title="t('web.homepage.log_in_to_onetime_secret')"
+        :title="t('web.homepage.log_in_to_onetime_secret', { product_name: identity.productNameForHeader })"
         data-testid="branded-signin-link"
         class="text-sm text-gray-600 transition-colors duration-200
           hover:text-gray-800 dark:text-gray-300 dark:hover:text-white">

@@ -10,17 +10,11 @@
     plus the optional dark-theme variant, swapped via the app's class-based
     `dark:` utilities so it tracks the theme toggle, not the OS scheme.
 
-    A logo that 404s is treated as absent: an internal @error flag (reset
-    whenever the URL changes so a subsequent valid URL gets a chance to
-    load) flips rendering to the `fallback` slot. Consumers put their own
-    monogram/keyhole/placeholder markup there — the slot boundary guarantees
-    the fallback only appears when no usable logo exists.
-
-    Light and dark each get their own error flag. A broken dark variant must
-    not blank the header in dark mode: when the dark asset errors we drop the
-    dark img AND drop `dark:hidden` from the light img, so the working light
-    logo degrades gracefully into dark mode. Only when the light asset is
-    also unusable do we fall through to the `fallback` slot.
+    Each image tracks its own error until its URL changes. A failed dark
+    image leaves the light image visible in both themes. If only the light
+    image fails, keep the dark image mounted. Keep the fallback visible
+    in both themes until the dark image loads, then show it only in light
+    mode. A dark URL alone never activates a pair.
 
     Sizing/styling is the consumer's job via `imgClass` (applied to both
     imgs so the light/dark pair always match) and optional `imgStyle` /
@@ -67,24 +61,27 @@
   };
   const hasUsableLogo = computed(() => !!props.logoUri && !logoError.value);
 
-  // Same treatment for the dark variant, tracked separately: a dark asset that
-  // 404s must not take the (working) light asset down with it.
-  const logoDarkError = ref(false);
-  watch(
-    () => props.logoDarkUri,
-    () => {
-      logoDarkError.value = false;
-    }
-  );
-  const onLogoDarkError = () => {
-    logoDarkError.value = true;
+  // The dark image can outlive a failed light image, but it still needs
+  // a configured light URL. A replacement starts with its own load state.
+  const pairedDarkUri = computed(() => (props.logoUri && props.logoDarkUri) || null);
+  const darkImage = ref<HTMLImageElement | null>(null);
+  const darkStatus = ref<'pending' | 'loaded' | 'failed'>('pending');
+  watch(pairedDarkUri, () => {
+    darkStatus.value = 'pending';
+  });
+  const onDarkResult = (event: Event) => {
+    // A detached image can finish after its replacement has mounted.
+    if (event.currentTarget !== darkImage.value) return;
+    darkStatus.value = event.type === 'load' ? 'loaded' : 'failed';
   };
-  const hasUsableDarkLogo = computed(() => !!props.logoDarkUri && !logoDarkError.value);
+  const hasUsableDarkLogo = computed(() => !!pairedDarkUri.value && darkStatus.value !== 'failed');
+  const darkLoaded = computed(() => darkStatus.value === 'loaded');
 </script>
 
 <template>
-  <template v-if="hasUsableLogo">
+  <template v-if="hasUsableLogo || hasUsableDarkLogo">
     <img
+      v-if="hasUsableLogo"
       v-bind="$attrs"
       :src="logoUri ?? ''"
       :alt="alt"
@@ -92,18 +89,27 @@
       :style="imgStyle"
       :height="height"
       @error="onLogoError" />
+    <div
+      v-else-if="$slots.fallback"
+      class="contents"
+      :class="{ 'dark:hidden': darkLoaded }">
+      <slot name="fallback"></slot>
+    </div>
     <!-- Dark-theme logo variant (brand.logo_dark_url): swapped by the
          app's class-based dark mode so it tracks the theme toggle. Dropped
          entirely if it errors, which also un-hides the light img above. -->
     <img
       v-if="hasUsableDarkLogo"
+      :key="pairedDarkUri ?? ''"
+      ref="darkImage"
       data-testid="logo-dark"
-      :src="logoDarkUri ?? ''"
+      :src="pairedDarkUri ?? ''"
       :alt="alt"
-      :class="['hidden dark:block', imgClass]"
+      :class="['hidden', { 'dark:block': hasUsableLogo || darkLoaded }, imgClass]"
       :style="imgStyle"
       :height="height"
-      @error="onLogoDarkError" />
+      @load="onDarkResult"
+      @error="onDarkResult" />
   </template>
   <slot
     v-else
