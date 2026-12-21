@@ -18,7 +18,6 @@ ruby-runtime:
   variables:
     DOCKER_HOST: tcp://docker:2375
     DOCKER_TLS_CERTDIR: ""
-    FF_NETWORK_PER_BUILD: "true"
   script:
     - apk add --no-cache bash
     - bash scripts/check-version-pins.sh
