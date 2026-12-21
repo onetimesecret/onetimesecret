@@ -3,10 +3,13 @@ workflow:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH == "rel/0.26" || $CI_COMMIT_TAG'
 
+variables:
+  RUNNER_MEDIUM: light-docker
+
 ruby-runtime:
   stage: test
   image: docker:29.9.3-cli@sha256:5a7af0dcb0e46c803efe9b45371dd21cb500e5b4453250394ac6f06d49b6e6f1
-  tags: [saas-linux-medium-amd64]
+  tags: [$RUNNER_MEDIUM]
   timeout: 25m
   services:
     - name: docker:29.9.3-dind@sha256:7bf70dcb85c822e3fa6f2d332143e474b99147b9d7b39102b0cfe8b04a7dd61b
