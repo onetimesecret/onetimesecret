@@ -124,12 +124,21 @@ module Onetime
       # SELECT on a pooled client. Check DB 11 before changing the default DB.
       def each_message_target
         unless Integer(@client.connection.fetch(:db)) == LEGACY_DB
-          Familia.with_isolated_dbclient(LEGACY_DB) do |legacy|
+          with_legacy_client do |legacy|
             MESSAGE_KEYS.each { |key| yield legacy, "db #{LEGACY_DB}", key }
           end
         end
 
         MESSAGE_KEYS.each { |key| yield @client, 'default db', key }
+      end
+
+      # Familia's isolated client changes the URI path, but a ?db= query
+      # overrides that path. Set the database after resolving all URI options.
+      def with_legacy_client
+        legacy = Redis.new(Familia.uri.conf.merge(db: LEGACY_DB))
+        yield legacy
+      ensure
+        legacy&.close
       end
 
       def remove_messages(client, label, key)
