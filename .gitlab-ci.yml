@@ -22,7 +22,6 @@ ruby-runtime:
   script:
     - apk add --no-cache bash
     - bash scripts/check-version-pins.sh
-    - docker buildx create --driver docker-container --use
     - >
       docker buildx bake -f docker/bake.hcl main --load
       --set main.tags=onetimesecret-hotfix:ci
