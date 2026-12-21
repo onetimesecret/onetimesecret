@@ -112,8 +112,8 @@ test.describe('Simple mode: verify an account from the emailed link (#4831)', ()
       expect(response.status(), `reveal failed: ${await response.text()}`).toBe(200);
       await expect(visitor.getByTestId('secret-content')).toHaveValue(/fortune cookie/);
 
-      // Simple mode signs a pending account in too (it only resends the
-      // email), so landing in the app proves nothing. The account record does.
+      // Reaching the emailed link proves mailbox access. The account record
+      // verifies that reveal completed the pending account's verification.
       await visitor.goto('/signin');
       await waitForAppReady(visitor);
       await signIn(visitor, email, PASSWORD);

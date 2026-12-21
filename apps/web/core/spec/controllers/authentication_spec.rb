@@ -63,6 +63,7 @@ RSpec.describe Core::Controllers::Authentication do
         raise_concerns: nil,
         process: nil,
         cust: customer,
+        greenlighted: true,
       )
       allow(Core::Logic::Authentication::AuthenticateSession).to receive(:new).and_return(logic)
       allow(req).to receive_messages(
@@ -82,6 +83,32 @@ RSpec.describe Core::Controllers::Authentication do
         'kind' => 'custom',
         'id' => 'domain-abc',
       )
+    end
+
+    it 'leaves a pending customer signed out while keeping the verification response' do
+      customer = instance_double(Onetime::Customer,
+        extid: 'ur_pending', email: 'pending@example.com', role: 'customer',
+        custid: 'cust_pending', obscure_email: 'p***@example.com')
+      allow(customer).to receive(:role?).with(:colonel).and_return(false)
+      logic = instance_double(Core::Logic::Authentication::AuthenticateSession,
+        raise_concerns: nil, process: { status: 'pending' }, cust: customer,
+        greenlighted: false)
+      allow(Core::Logic::Authentication::AuthenticateSession).to receive(:new).and_return(logic)
+      allow(req).to receive_messages(post?: true,
+        params: { 'login' => 'pending@example.com', 'password' => 'valid-password', 'remember_me' => '1' })
+      env['HTTP_ACCEPT'] = 'application/json'
+
+      result = controller.send(:perform_authentication)
+
+      expect(result).to include(next_action: 'verify_email')
+
+      expect(session_data).not_to have_key('external_id')
+      expect(session_data).not_to have_key('email')
+      expect(session_data).not_to have_key('role')
+      expect(session_data).not_to have_key('authenticated')
+      expect(session_data).not_to have_key('authenticated_at')
+      expect(session_data).not_to have_key('authenticated_surface')
+      expect(session_data).not_to have_key(Onetime::Session::RememberMe::SESSION_KEY)
     end
 
     # #4466: the logic raises Incomplete when the session id the request
