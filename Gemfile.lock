@@ -657,6 +657,7 @@ DEPENDENCIES
   httparty
   i18n (~> 1.14)
   irb
+  json-jwt (~> 1.17)
   json_schemer
   jwt (>= 3.3.1, < 4.0)
   kanayago (~> 0.7)

@@ -121,35 +121,32 @@ Practical consequences:
 
 1. **Set feature flags before requiring specs.** `apps/web/auth/spec/spec_helper.rb:114-115` reloads `Onetime.auth_config` and then `require`s the auth `application.rb`, which triggers `Auth::Config.configure`. Any env var read at configure time becomes immutable in-process.
 
-2. **The OAuth IdP specs pre-boot the env.** `oauth_idp_*_spec.rb` files set `AUTH_OAUTH_ENABLED`, `OAUTH_ISSUER`, `OAUTH_JWT_RSA_PRIVATE_KEY`, and `OAUTH_SP_DEV_CLIENT_SECRET` at the **top of the file** (before any `require`):
+2. **Load the shared OAuth setup first.** Every spec in the OAuth suite loads
+   [`oauth_helper.rb`](../../apps/web/auth/spec/integration/oauth/oauth_helper.rb)
+   before the auth spec helper. It configures the issuer, a test RSA key,
+   the dev client secret and the PASETO client list. The seeded dev client
+   exercises JWT and a separate registration exercises PASETO.
 
-   ```ruby
-   ENV['AUTH_OAUTH_ENABLED']         = 'true'
-   ENV['OAUTH_ISSUER']               ||= 'http://localhost:3000/auth'
-   ENV['OAUTH_JWT_RSA_PRIVATE_KEY']  ||= OpenSSL::PKey::RSA.new(2048).to_pem
-   ENV['OAUTH_SP_DEV_CLIENT_SECRET'] ||= "spec-sp-secret-#{SecureRandom.hex(12)}"
+To exercise PASETO in the local browser flow, add
+`OAUTH_PASETO_CLIENT_IDS=onetimesecret-sp-dev` to the issuer environment
+and restart. See [access token format by client](oauth-server.md#access-token-format-by-client).
 
-   require_relative '../spec_helper'
-   ```
-
-3. **First-loaded spec wins.** If you run the full suite, whichever spec triggers `Auth::Config.configure` first selects the configuration for every subsequent spec. The fix landed in commits `5541ae845` (capture-and-restore ENV in `before(:all)/after(:all)` to bound contamination), `73b9b3ff3` and `88d675bb5` (reload `auth_config` before loading `application.rb` in spec_helper).
-
-Run the IdP specs:
+Run the IdP specs from a test checkout with the lane runner.
 
 ```bash
-# Single file
-bundle exec rspec apps/web/auth/spec/integration/oauth_idp_lifecycle_spec.rb
-
-# All IdP integration specs
-bundle exec rspec apps/web/auth/spec/integration/oauth_idp_*_spec.rb
-
-# Full auth suite
-bundle exec rspec apps/web/auth/spec/
+tests/lanes/run full-sqlite --only apps/web/auth/spec/integration/oauth/oauth_idp_lifecycle_spec.rb
+tests/lanes/run full-sqlite --only apps/web/auth/spec/integration/oauth
+tests/lanes/run full-pg --only apps/web/auth/spec/integration/oauth
+tests/lanes/run full-sqlite
 ```
+
+The PostgreSQL command also exercises issuer startup without organization
+SSO. In that configuration the issuer loads its JWT backend itself, even
+when the client uses PASETO access tokens.
 
 ## Common Pitfalls
 
-**`OAUTH_JWT_RSA_PRIVATE_KEY must be set` on boot.** Either the env var is missing or it was rotated between processes. Regenerate with `bin/generate_oauth_keys >> .env` and remove the previous `OAUTH_JWT_RSA_PRIVATE_KEY=...` line from `.env`. Rotation invalidates every live ID/access token.
+**`OAUTH_JWT_RSA_PRIVATE_KEY must be set` on boot.** Either the env var is missing or it was rotated between processes. Regenerate with `bin/generate_oauth_keys >> .env` and remove the previous `OAUTH_JWT_RSA_PRIVATE_KEY=...` line from `.env`. RSA rotation invalidates ID tokens and JWT access tokens.
 
 **Spec sees "OAuth IdP feature is not enabled" at boot.** An earlier spec triggered `Auth::Config.configure` without `AUTH_OAUTH_ENABLED=true`. Run the OAuth spec file in isolation, or ensure your spec pre-boots the env at file load (the `oauth_idp_*_spec.rb` files do this).
 

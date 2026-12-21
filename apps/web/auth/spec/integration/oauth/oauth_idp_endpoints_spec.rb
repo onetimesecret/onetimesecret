@@ -39,20 +39,7 @@
 # rake task runs it under full mode.
 # =============================================================================
 
-require 'openssl'
-require 'securerandom'
-
-# Pre-boot env: same shape as protocol_spec so the two can run in the same
-# rspec invocation (boot is memoized; first writer wins on AUTH_OAUTH_ENABLED).
-ENV['AUTH_OAUTH_ENABLED']           = 'true'
-ENV['OAUTH_ISSUER']               ||= 'http://localhost:3000/auth'
-ENV['OAUTH_JWT_RSA_PRIVATE_KEY']  ||= OpenSSL::PKey::RSA.new(2048).to_pem
-ENV['OAUTH_SP_DEV_CLIENT_SECRET'] ||= "spec-sp-secret-#{SecureRandom.hex(12)}"
-
-ENV['AUTHENTICATION_MODE'] ||= 'full'
-ENV['RACK_ENV']            ||= 'test'
-
-require_relative '../../spec_helper'
+require_relative 'oauth_helper'
 
 require 'base64'
 require 'cgi'
@@ -406,6 +393,16 @@ RSpec.describe 'OAuth/OIDC IdP endpoints', :sqlite_database, type: :integration 
 
       expect(last_response.status).to eq(401), "Body: #{last_response.body}"
       expect(parse_error(last_response)['error']).to eq('invalid_token')
+    end
+
+    { array: ['invalid'], map: { value: 'invalid' } }.each do |shape, token|
+      it "returns 401 invalid_token for an access_token query parameter of type #{shape}", :aggregate_failures do
+        header 'Host', 'localhost:3000'
+        get '/auth/userinfo', { access_token: token }
+
+        expect(last_response.status).to eq(401), "Body: #{last_response.body}"
+        expect(parse_error(last_response)['error']).to eq('invalid_token')
+      end
     end
 
     it 'sets WWW-Authenticate on the 401 response' do

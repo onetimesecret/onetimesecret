@@ -44,20 +44,7 @@
 # rake task runs it under full mode.
 # =============================================================================
 
-require 'openssl'
-require 'securerandom'
-
-# Pre-boot env must run BEFORE spec_helper. Boot is one-shot — first writer
-# wins on AUTH_OAUTH_ENABLED.
-ENV['AUTH_OAUTH_ENABLED']        = 'true'
-ENV['OAUTH_ISSUER']              ||= 'http://localhost:3000/auth'
-ENV['OAUTH_JWT_RSA_PRIVATE_KEY'] ||= OpenSSL::PKey::RSA.new(2048).to_pem
-ENV['OAUTH_SP_DEV_CLIENT_SECRET'] ||= "spec-sp-secret-#{SecureRandom.hex(12)}"
-
-ENV['AUTHENTICATION_MODE'] ||= 'full'
-ENV['RACK_ENV']            ||= 'test'
-
-require_relative '../../spec_helper'
+require_relative 'oauth_helper'
 
 require 'base64'
 require 'bcrypt'
