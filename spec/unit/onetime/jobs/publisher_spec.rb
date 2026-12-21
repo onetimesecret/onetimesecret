@@ -36,7 +36,7 @@ RSpec.describe Onetime::Jobs::Publisher do
 
   describe 'constants' do
     it 'defines FALLBACK_STRATEGIES with valid options' do
-      expect(described_class::FALLBACK_STRATEGIES).to eq(%i[async_thread sync raise none])
+      expect(described_class::FALLBACK_STRATEGIES).to eq(%i[async_thread sync sync_raise raise none])
     end
 
     it 'defines DEFAULT_FALLBACK as :async_thread' do
@@ -277,6 +277,26 @@ RSpec.describe Onetime::Jobs::Publisher do
         expect {
           publisher.enqueue_email(:welcome, { email: 'test@example.com' }, fallback: :sync)
         }.to raise_error(NoMethodError)
+      end
+    end
+
+    context 'with fallback: :sync_raise' do
+      it 'returns true when synchronous delivery succeeds' do
+        allow(Onetime::Mail).to receive(:deliver)
+
+        result = publisher.enqueue_email(:welcome, { email: 'test@example.com' }, fallback: :sync_raise)
+
+        expect(result).to be true
+        expect(Onetime::Mail).to have_received(:deliver)
+      end
+
+      it 'raises a delivery error when synchronous delivery fails' do
+        allow(Onetime::Mail).to receive(:deliver)
+          .and_raise(Onetime::Mail::DeliveryError.new('SMTP unreachable', transient: true))
+
+        expect {
+          publisher.enqueue_email(:welcome, { email: 'test@example.com' }, fallback: :sync_raise)
+        }.to raise_error(Onetime::Mail::DeliveryError, 'SMTP unreachable')
       end
     end
 

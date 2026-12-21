@@ -36,7 +36,7 @@ RSpec.describe Onetime::CLI::RotatePendingInvitationsCommand, :datastore do
     old_token = invitation.token
     expect(Onetime::OrganizationMembership.find_by_token(old_token)&.objid).to eq(invitation.objid)
 
-    expect { subject.call(run: true) }.to output(/Rotated and mailed: 1\. Failed: 0/).to_stdout
+    expect { subject.call(run: true) }.to output(/Rotated and queued\/delivered: 1\. Failed: 0/).to_stdout
 
     new_token = @mailed_token
     expect(new_token).not_to eq(old_token)
@@ -45,7 +45,21 @@ RSpec.describe Onetime::CLI::RotatePendingInvitationsCommand, :datastore do
     expect(Onetime::Jobs::Publisher).to have_received(:enqueue_email).with(
       :organization_invitation,
       hash_including(invite_token: new_token),
-      fallback: :sync,
+      fallback: :sync_raise,
     )
+  end
+
+  it 'leaves expired invitation tokens unchanged during preview and rotation' do
+    invitation.invited_at = Familia.now.to_f - Onetime::OrganizationMembership::INVITATION_TTL_SECONDS - 60
+    invitation.save
+    old_token = invitation.token
+    expect(invitation).to be_expired
+
+    expect { subject.call }.to output(/Pending invitations: 0/).to_stdout
+    expect { subject.call(run: true) }.to output(/Rotated and queued\/delivered: 0\. Failed: 0/).to_stdout
+
+    expect(Onetime::OrganizationMembership.load(invitation.objid).token).to eq(old_token)
+    expect(Onetime::OrganizationMembership.find_by_token(old_token)&.objid).to eq(invitation.objid)
+    expect(Onetime::Jobs::Publisher).not_to have_received(:enqueue_email)
   end
 end

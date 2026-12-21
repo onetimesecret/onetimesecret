@@ -48,7 +48,7 @@ module Onetime
         self.class.logger
       end
       # Valid fallback strategies
-      FALLBACK_STRATEGIES = [:async_thread, :sync, :raise, :none].freeze
+      FALLBACK_STRATEGIES = [:async_thread, :sync, :sync_raise, :raise, :none].freeze
 
       # Default fallback - async thread is non-blocking for Puma
       DEFAULT_FALLBACK = :async_thread
@@ -59,7 +59,8 @@ module Onetime
         # @param data [Hash] Template data
         # @param fallback [Symbol] Fallback strategy if RabbitMQ unavailable
         # @param domain_id [String, nil] Domain identifier for per-domain sender config
-        # @return [Boolean] true if published to queue, false if fallback used
+        # @return [Boolean] true if queued or delivered via :sync_raise,
+        #   false if another fallback was used
         def enqueue_email(template, data, fallback: DEFAULT_FALLBACK, domain_id: nil)
           new.enqueue_email(template, data, fallback: fallback, domain_id: domain_id)
         end
@@ -633,7 +634,7 @@ module Onetime
       # Execute the configured fallback strategy
       # @param fallback [Symbol] Fallback strategy
       # @param email_type [Symbol] :templated or :raw
-      # @return [Boolean] false (fallback was used, not queued)
+      # @return [Boolean] true when :sync_raise delivered, false for other fallbacks
       def execute_fallback(fallback, email_type)
         case fallback
         when :async_thread
@@ -642,6 +643,8 @@ module Onetime
         when :sync
           send_synchronously(email_type)
           false
+        when :sync_raise
+          send_synchronously!(email_type)
         when :raise
           raise Onetime::Mail::DeliveryError, 'RabbitMQ unavailable and fallback disabled'
         when :none
@@ -688,7 +691,8 @@ module Onetime
       # reset, etc.) has already persisted its record before the email step,
       # and a resend path exists, so a delivery failure is logged/reported
       # rather than propagated as an HTTP 500. Callers that need the failure to
-      # propagate should use fallback: :raise instead.
+      # propagate while still attempting delivery should use :sync_raise.
+      # :raise skips fallback delivery when the queue is unavailable.
       #
       # Only Onetime::Mail::DeliveryError is swallowed — that is the type the
       # mail layer raises for transport/provider failures (SMTP unreachable,
@@ -699,6 +703,13 @@ module Onetime
       # @param email_type [Symbol] :templated or :raw
       # @return [Boolean] true if delivered, false if delivery failed
       def send_synchronously(email_type)
+        send_synchronously!(email_type)
+      rescue Onetime::Mail::DeliveryError => ex
+        report_delivery_failure(ex, email_type, :sync)
+        false
+      end
+
+      def send_synchronously!(email_type)
         template  = @pending_template
         data      = @pending_data
         raw_email = @pending_raw_email
@@ -709,9 +720,6 @@ module Onetime
         deliver_email(email_type, template: template, data: data, raw_email: raw_email, domain_id: domain_id)
         logger.info 'Sent email synchronously', email_type: email_type
         true
-      rescue Onetime::Mail::DeliveryError => ex
-        report_delivery_failure(ex, email_type, :sync)
-        false
       end
 
       # Log and report a best-effort fallback delivery failure without

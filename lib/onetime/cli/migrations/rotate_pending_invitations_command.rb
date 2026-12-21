@@ -21,7 +21,7 @@ module Onetime
           next unless org
 
           org.list_pending_invitations.each do |invitation|
-            list << [org, invitation] if invitation.pending?
+            list << [org, invitation] if invitation.pending? && !invitation.expired?
           end
         end
 
@@ -44,7 +44,7 @@ module Onetime
           invitation.save
           invitation.update_in_class_token_lookup(old_token)
 
-          Onetime::Jobs::Publisher.enqueue_email(
+          queued_or_delivered = Onetime::Jobs::Publisher.enqueue_email(
             :organization_invitation,
             {
               invited_email: invitation.invited_email,
@@ -54,15 +54,18 @@ module Onetime
               invite_token: invitation.token,
               locale: inviter&.locale.to_s.empty? ? OT.default_locale : inviter.locale,
             },
-            fallback: :sync,
+            fallback: :sync_raise,
           )
+          raise Onetime::Problem, 'Replacement email was not queued or delivered' unless queued_or_delivered
+
           rotated += 1
         rescue StandardError => ex
           failed += 1
           warn "Invitation #{invitation.objid} in #{org.extid}: #{ex.class}: #{ex.message}"
         end
 
-        puts "Rotated and mailed: #{rotated}. Failed: #{failed}."
+        puts "Rotated and queued/delivered: #{rotated}. Failed: #{failed}."
+        warn 'Fix failed invitations and rerun; their tokens may already be rotated.' if failed.positive?
         raise Onetime::Problem, 'Invitation rotation incomplete' if failed.positive?
       end
     end
