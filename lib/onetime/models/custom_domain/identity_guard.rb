@@ -91,9 +91,9 @@ module Onetime
     # Writes to the related keys (brand, logo, icon) are not guarded either:
     # a copy of a removed or moved record can still write those keys.
     # UpdateDomainBrand and RemoveDomainImage save the record first, so the
-    # guard refuses before they touch them. UpdateDomainImage and
-    # FetchDomainFavicon write them with no guarded write just before, so a
-    # removal or move during those calls is not refused here.
+    # guard refuses before they touch them. UpdateDomainImage uses
+    # save_uploaded_image so its related writes share the guarded transaction.
+    # FetchDomainFavicon writes the related keys separately.
     #
     # Prepended so the fast writers Familia generates for each field can be
     # wrapped, and so the guard runs before CustomDomain#save's own checks.
@@ -226,6 +226,24 @@ module Onetime
         guard_partial_write { super }
       end
 
+      # Keep the timestamp, image and derived cache in one EXEC. A full
+      # atomic_write would also persist unrelated fields loaded before upload.
+      def save_uploaded_image(field, attributes, lease:)
+        raise ArgumentError, 'Unknown domain image' unless [:logo, :icon].include?(field)
+        raise Onetime::RecordNotFound, 'The custom domain no longer exists' unless stored_record?
+
+        lease.with_write_guard do |key, check_token|
+          guard_partial_write(watch_key: key, pre_check: check_token) do
+            transaction do
+              image = public_send(field)
+              image.update(attributes)
+              image.remove_field('encoded_favicon')
+              hset('updated', serialize_value(OT.now.to_i))
+            end
+          end
+        end
+      end
+
       def multi_field_update(**fields)
         guard_multi_field_write(fields) { super }
       end
@@ -274,24 +292,26 @@ module Onetime
         queued
       end
 
-      def guard_partial_write
+      def guard_partial_write(watch_key: nil, pre_check: nil)
         return yield unless stored_record?
 
         if Fiber[:familia_transaction] || Fiber[:familia_pipeline]
-          return yield if Fiber[:custom_domain_atomic_write_guard].equal?(self)
+          return yield if !pre_check && Fiber[:custom_domain_atomic_write_guard].equal?(self)
 
           raise Familia::OperationModeError,
             'A stored custom domain cannot be partially written inside a transaction or pipeline. ' \
             'Write it separately or use setters inside its own atomic_write block.'
         end
 
-        with_guarded_connection do |conn|
+        keys = watch_key ? [dbkey, watch_key] : [dbkey]
+        with_guarded_connection(require_pool: !watch_key.nil?) do |conn|
           ATTEMPTS.times do
-            conn.watch(dbkey)
+            conn.watch(*keys)
             capture  = { record: self, result: nil }
             previous = Fiber[:custom_domain_partial_transaction]
             begin
               refuse_partial_write_of_stale_copy!
+              pre_check&.call(conn)
               Fiber[:custom_domain_partial_transaction] = capture
               result                                    = yield
             ensure
@@ -370,8 +390,8 @@ module Onetime
       # WATCH, the read and the write must share one connection. Without a
       # pool Familia may answer each call with another client, and the WATCH
       # does not hold.
-      def with_guarded_connection
-        return yield(dbclient) unless Onetime::Runtime.infrastructure.database_pool
+      def with_guarded_connection(require_pool: false)
+        return yield(dbclient) unless require_pool || Onetime::Runtime.infrastructure.database_pool
 
         Onetime.with_pinned_dbclient { yield dbclient }
       end

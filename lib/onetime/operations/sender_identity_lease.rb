@@ -76,7 +76,29 @@ module Onetime
         end
       end
 
+      # Take the mutex before WATCH (which locks the Redis connection).
+      # A renewal takes these locks in that order and would also invalidate
+      # WATCH by changing the TTL. Keep this block to the local transaction.
+      def with_write_guard
+        @mutex.synchronize do
+          raise @failure if @failure
+
+          yield @key, method(:check_token!)
+        end
+      end
+
       private
+
+      # Run after WATCH on each attempt, without extending the watched key.
+      def check_token!(conn)
+        token = conn.get(@key)
+        if monotonic_now >= @deadline
+          lose!('local lease deadline elapsed')
+        elsif !@token || token != @token
+          lose!('lock token no longer belongs to this operation')
+        end
+        raise @failure if @failure
+      end
 
       def renew
         return if @failure

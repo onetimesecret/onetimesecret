@@ -136,45 +136,47 @@ module DomainsAPI::Logic
         width, height = dimensions
         ratio         = height && !height.zero? ? width.to_f / height : nil
 
-        # Transfer and teardown use this same name lease. Keep the ownership
-        # check and separate image-hash writes under it so neither can move
-        # or remove the domain between the check and the last image write.
+        attributes = {
+          'encoded' => encoded_content,
+          'filename' => @filename,
+          'content_type' => @content_type,
+          'height' => height,
+          'width' => width,
+          'ratio' => ratio,
+          'bytes' => @bytes,
+          'favicon_source' => 'user_upload',
+        }
+
         lock  = Onetime::CustomDomain.vhost_lock(@custom_domain.display_domain)
         lease = Onetime::Operations::SenderIdentityLease.new(lock, label: 'Domain image')
-        raise Onetime::Problem, 'Another change to this domain is in progress. Try again.' unless lease.acquire
-
-        lease.protect do
-          # The upload may have spent time reading and inspecting bytes after
-          # authorization loaded this domain. Refuse a stale copy before
-          # writing its separate image hash.
-          @custom_domain.updated = OT.now.to_i
-          @custom_domain.save_fields(:updated)
-
-          # These fields are their own db hash key. The guarded partial write above
-          # checks ownership; these writes persist directly to that key.
-          _image_field['encoded']      = encoded_content
-          _image_field['filename']     = @filename
-          _image_field['content_type'] = @content_type
-          _image_field['height']       = height
-          _image_field['width']        = width
-          _image_field['ratio']        = ratio
-          _image_field['bytes']        = @bytes
-
-          # Tag the source so the favicon fetch worker never clobbers a user
-          # upload, and drop the stale derived favicon cache on re-upload so
-          # GetFavicon regenerates from the new bytes (#3780).
-          _image_field['favicon_source'] = 'user_upload'
-          _image_field.remove_field('encoded_favicon')
-
-          success_data
+        unless lease.acquire
+          raise_form_error('Another change to this domain is in progress. Please try again.', field: :extid, error_type: :conflict)
         end
+
+        committed = false
+        begin
+          lease.protect do
+            @custom_domain.save_uploaded_image(self.class.field, attributes, lease: lease)
+            committed = true
+          end
+        rescue Onetime::Operations::SenderIdentityLease::Lost, Familia::OptimisticLockError => ex
+          unless committed
+            raise_form_error('The domain changed during the upload. Please try again.', field: :extid, error_type: :conflict)
+          end
+          OT.lw "[UpdateDomainImage] Lease lost after image update for #{@display_domain}: #{ex.message}"
+        end
+
+        # A subsequent owner may already have replaced the image.
+        success_data(attributes)
       end
 
-      def success_data
+      def success_data(attributes)
         klass = self.class
         OT.ld "[#{klass}] Preparing #{klass.field} response for: #{@display_domain}"
         {
-          record: _image_field.hgetall,
+          # Unknown dimensions clear old values in storage. The response
+          # schema accepts omitted numeric fields, but rejects nulls.
+          record: attributes.compact,
           details: {
             msg: "Image updated successfully for #{@custom_domain.display_domain}",
           },
@@ -189,13 +191,6 @@ module DomainsAPI::Logic
 
       def config_entitlement_error
         'Custom branding requires the custom_branding entitlement. Please upgrade your plan.'
-      end
-
-      private
-
-      # e.g. custom_domain.logo
-      def _image_field
-        custom_domain.send(self.class.field)
       end
     end
 
