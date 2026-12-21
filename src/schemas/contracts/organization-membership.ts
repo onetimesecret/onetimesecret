@@ -158,7 +158,6 @@ export function isValidMembershipRole(role: string): role is MembershipRole {
  * - expires_at: computed invitation expiration timestamp
  * - expired: computed boolean indicating if invitation has expired
  * - resend_count: number of times invitation was resent
- * - token: secure token for invitation links (null after acceptance)
  *
  * @category Contracts
  * @see {@link "shapes/v2/organization-membership".organizationMembershipSchema} - V2 wire format

@@ -746,7 +746,6 @@ export type V2WireOrganizationMembership = {
   expires_at: string | null;
   expired: string;
   resend_count: string;
-  token: string | null;
 };
 
 /**
@@ -769,7 +768,6 @@ export type V3WireOrganizationMembership = {
   expires_at: number | null;
   expired: boolean;
   resend_count: number;
-  token: string | null;
 };
 
 // -----------------------------------------------------------------------------
@@ -805,8 +803,6 @@ export function toV2WireOrganizationMembership(
     // Number: string
     resend_count: numberToString(canonical.resend_count),
 
-    // Nullable string
-    token: canonical.token,
   };
 }
 
@@ -843,8 +839,6 @@ export function toV3WireOrganizationMembership(
     // Number: native
     resend_count: canonical.resend_count,
 
-    // Nullable string
-    token: canonical.token,
   };
 }
 
