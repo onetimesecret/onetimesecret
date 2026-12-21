@@ -36,7 +36,14 @@
 #
 #   valkey-cli ZRANGE feedback:instances 0 -1 WITHSCORES > feedback-export.txt
 #   valkey-cli ZRANGE onetime:feedback 0 -1 WITHSCORES > feedback-legacy-export.txt
+#   valkey-cli -n 11 ZRANGE feedback:instances 0 -1 WITHSCORES > feedback-db11-export.txt
 #   valkey-cli -n 11 ZRANGE onetime:feedback 0 -1 WITHSCORES > feedback-legacy-db11-export.txt
+#
+# If a previous --run recorded this migration as applied or skipped, it
+# may have missed DB 11. Preview this migration by ID (below) to check.
+# The runner will not repeat a recorded write. Leave the registry intact.
+# After confirming the database and exporting any messages you need,
+# use only the DB 11 cleanup command below for leftover feedback there.
 #
 # Equivalent manual cleanup, for installs that prefer not to run migrations
 # (add -n <db> if your default database is not 0):
