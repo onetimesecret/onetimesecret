@@ -25,7 +25,6 @@
 # =============================================================================
 
 require_relative '../../spec_helper'
-require 'cgi'
 
 RSpec.describe 'Sign-up for an address that has an unverified account',
   :aggregate_failures,
@@ -154,36 +153,6 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
     expect(mailed.map(&:first)).to contain_exactly(include(to: contain_exactly(email))),
       "expected one resend to #{email}, got: #{mailed.inspect}"
     expect(verification_key_row(account[:id])[:key]).to eq(key[:key])
-  end
-
-  it 'lets the mailbox owner choose a new password after duplicate signup and resend' do
-    email   = signup_email('dup-owner')
-    account = unverified_account(email)
-    expect(auth_db[:account_password_hashes].where(id: account[:id]).count).to eq(0)
-
-    expect(sign_up(email)[:status]).to eq(200)
-    expect(mailed).to be_empty
-
-    clear_cookies
-    csrf_json_post('/auth/verify-account-resend', login: email)
-    expect(last_response.status).to eq(200)
-    expect(mailed.size).to eq(1)
-    link = mailed.first.first[:body].to_s[%r{https?://\S+?/verify-account\?key=\S+}]
-    expect(link).not_to be_nil
-    key = CGI.parse(URI.parse(link).query).fetch('key').first
-
-    owner_password = 'MailboxOwner-Password123!'
-    clear_cookies
-    csrf_json_post('/auth/verify-account', key: key, password: owner_password)
-    expect(last_response.status).to eq(200), last_response.body
-
-    clear_cookies
-    csrf_json_post('/auth/login', login: email, password: password)
-    expect(last_response.status).not_to eq(200)
-
-    clear_cookies
-    csrf_json_post('/auth/login', login: email, password: owner_password)
-    expect(last_response.status).to eq(200), last_response.body
   end
 
   # Lettermint complaint case (Dec 2026): one verification email per address

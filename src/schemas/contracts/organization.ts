@@ -204,6 +204,7 @@ export const organizationInvitationContractSchema = z.object({
   invited_at: z.number(),
   expires_at: z.number(),
   resend_count: z.number().int().min(0),
+  token: z.string().optional(),
 });
 
 export type OrganizationInvitationContract = z.infer<typeof organizationInvitationContractSchema>;

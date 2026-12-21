@@ -105,12 +105,6 @@ RSpec.describe 'Invite signup via Rodauth internal_request (issue #3221)', type:
     account_row = Auth::Database.connection[:accounts].where(email: invited_email).first
     expect(account_row).not_to be_nil
     expect(account_row[:status_id]).to eq(2)
-    # The invited recipient follows an emailed bearer link, which remains a
-    # separate signup path that must create a usable password immediately.
-    password_row = Auth::Database.connection[:account_password_hashes]
-      .where(id: account_row[:id]).first
-    expect(password_row).not_to be_nil
-    expect(Argon2::Password.verify_password(password, password_row[:password_hash])).to be(true)
     # Migration 015 (ADR-051): the invite token is NOT mailbox proof, since
     # the inviter holds it too, so the proof columns stay empty while the
     # account opens verified.

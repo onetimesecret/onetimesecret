@@ -237,6 +237,7 @@ test.describe('Pending Plan Intent - Signup Flow', () => {
 
     // Form fields should be accessible
     await expect(page.getByTestId('signup-email-input')).toBeVisible();
+    await expect(page.getByTestId('signup-password-input')).toBeVisible();
     await expect(page.getByTestId('signup-terms-checkbox')).toBeVisible();
     await expect(page.getByTestId('signup-submit')).toBeVisible();
   });
@@ -268,8 +269,7 @@ test.describe('Pending Plan Intent - Signup Flow', () => {
     // Fill form with test data. A unique address, because this really does
     // create an account on the target.
     await page.getByTestId('signup-email-input').fill(uniqueEmailAddress('plan-3126-body'));
-    const signupPassword = page.getByTestId('signup-password-input');
-    if (await signupPassword.isVisible()) await signupPassword.fill(SIGNUP_OPTIONS.password);
+    await page.getByTestId('signup-password-input').fill(SIGNUP_OPTIONS.password);
     await page.getByTestId('signup-terms-checkbox').check();
 
     // Submit and wait for the response (pass or fail — only the request
@@ -456,7 +456,7 @@ test.describe('Plan intent journey (issue #4306)', () => {
     expect(requestBody?.product).toBe(PLAN.product);
     expect(requestBody?.interval).toBe(PLAN.interval);
 
-    const verifyPage = await verifyInFreshContext(browser, email, baseURL!, SIGNUP_OPTIONS.password);
+    const verifyPage = await verifyInFreshContext(browser, email, baseURL!);
 
     try {
       // verify-account validated the plan against the catalog and put the
@@ -543,7 +543,7 @@ test.describe('Plan intent journey (issue #4306)', () => {
     // The SPA forwards the selection as-is; validation is the server's job.
     expect(requestBody?.product).toBe('nonexistent_plan_v9');
 
-    const verifyPage = await verifyInFreshContext(browser, email, baseURL!, SIGNUP_OPTIONS.password);
+    const verifyPage = await verifyInFreshContext(browser, email, baseURL!);
 
     try {
       await verifyPage.waitForURL(/\/signin/);

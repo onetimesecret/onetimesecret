@@ -217,7 +217,6 @@ require_relative 'cli/housekeeping/run_command'
 
 # Load migration CLI commands
 require_relative 'cli/migrations/backfill_email_hash_command'
-require_relative 'cli/migrations/rotate_pending_invitations_command'
 require_relative 'cli/migrations/backfill_stripe_email_hash_command'
 require_relative 'cli/migrations/backfill_subscription_status_command'
 require_relative 'cli/migrations/backfill_secret_counts_command'

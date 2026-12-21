@@ -82,7 +82,6 @@ case "${1:-} ${2:-}" in
     ;;
   "pull "*) exit "${STUB_PULL_STATUS:-0}" ;;
   "image inspect") exit "${STUB_IMAGE_STATUS:-0}" ;;
-  "port oci-e2e-mailpit") echo '127.0.0.1:32812' ;;
   "run "*)
     case " $* " in *" --network-alias redis "*) exit 0 ;; esac
     while [ "$#" -gt 1 ]; do
@@ -151,7 +150,6 @@ case "${1:-}" in
   test:playwright)
     printf 'playwright-env base=%s ci=%s email=%s password=%s cwd=%s\n' "${PLAYWRIGHT_BASE_URL:-}" \
       "${CI:-}" "${TEST_USER_EMAIL:-}" "${TEST_USER_PASSWORD:+set}" "$PWD" >> "$STUB_CALLS"
-    printf 'playwright-mailpit %s\n' "${MAILPIT_URL:-}" >> "$STUB_CALLS"
     printf 'playwright-secrets %s%s%s\n' "${SECRET:+SECRET }" "${ACCOUNT_ID_SECRET:+ACCOUNT_ID_SECRET }" \
       "${AUTH_SECRET:+AUTH_SECRET }" >> "$STUB_CALLS"
     if [ -n "${STUB_REPORT:-}" ]; then
@@ -425,11 +423,8 @@ assert_eq "the full lane exits 0" 0 "$RC"
 # The full lane generates all three. They are for the container.
 assert_eq "Playwright's environment has none of the container's secrets" "playwright-secrets " \
   "$(printf '%s\n' "$CALLED" | grep '^playwright-secrets')"
-assert_contains "only loopback publishes the test mailbox" \
-  "docker run -d --name oci-e2e-mailpit --network oci-e2e --network-alias mailpit -p 127.0.0.1::8025" "$CALLED"
-assert_contains "Playwright reads the mapped Mailpit port" "playwright-mailpit http://127.0.0.1:32812" "$CALLED"
 assert_contains "the full lane's container" \
-  "${APP_RUN} ${BASE_ENV/EMAILER_MODE=logger/EMAILER_MODE=smtp} -e AUTHENTICATION_MODE=full -e SMTP_HOST=mailpit -e SMTP_PORT=1025 -e SMTP_TLS=false -e AUTH_DATABASE_URL=sqlite://data/auth.db -e ACCOUNT_ID_SECRET -e AUTH_SECRET -e AUTH_VERIFY_ACCOUNT_ENABLED=false -e CREATE_ACCOUNT_RATE_LIMIT_ENABLED=false -e ENABLE_ORGS=true ${REF}" "$CALLED"
+  "${APP_RUN} ${BASE_ENV} -e AUTHENTICATION_MODE=full -e AUTH_DATABASE_URL=sqlite://data/auth.db -e ACCOUNT_ID_SECRET -e AUTH_SECRET -e AUTH_VERIFY_ACCOUNT_ENABLED=false -e CREATE_ACCOUNT_RATE_LIMIT_ENABLED=false -e ENABLE_ORGS=true ${REF}" "$CALLED"
 for name in SECRET ACCOUNT_ID_SECRET AUTH_SECRET; do
   assert_contains "the full lane's ${name} has a value in docker's environment" "run-env ${name} set" "$CALLED"
 done

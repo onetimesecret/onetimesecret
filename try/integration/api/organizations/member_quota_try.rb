@@ -215,10 +215,10 @@ BillingTestHelpers.with_billing_enabled(plans: [@admin_capped_plan]) do
   get url, {}, headers
   listed = JSON.parse(last_response.body).fetch('records').find { |record| record['id'] == @invite8_id }
   list_status = last_response.status
-  post "#{url}/#{listed.fetch('id')}/resend", {}.to_json, headers.merge('CONTENT_TYPE' => 'application/json')
+  post "#{url}/#{listed.fetch('token')}/resend", {}.to_json, headers.merge('CONTENT_TYPE' => 'application/json')
   resend_status = last_response.status
-  id = JSON.parse(last_response.body).fetch('record').fetch('id')
-  delete "#{url}/#{id}", {}, headers
+  token = JSON.parse(last_response.body).fetch('record').fetch('token')
+  delete "#{url}/#{token}", {}, headers
   [list_status, resend_status, last_response.status, JSON.parse(last_response.body)['revoked']]
 end
 #=> [200, 200, 200, true]

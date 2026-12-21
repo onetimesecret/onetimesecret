@@ -513,12 +513,9 @@ module Core
         yield if block_given?
 
         if json_requested?
-          message = success_message.respond_to?(:call) ? success_message.call : success_message
-          data    = success_data.respond_to?(:call) ? success_data.call : success_data
-          json_success(message, data: data)
+          json_success(success_message, data: success_data)
         else
-          destination = success_redirect.respond_to?(:call) ? success_redirect.call : success_redirect
-          res.redirect destination
+          res.redirect success_redirect
           nil
         end
       rescue OT::FormError => ex

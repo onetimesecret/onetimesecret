@@ -49,15 +49,12 @@ RSpec.describe 'Verify-account autologin starts a new session id (#4466)', type:
   before(:all) { boot_onetime_app }
 
   let(:password) { 'VerifyRotation-Password123!' }
-  let(:passkey_subflag) { false }
   let(:account_email) { unique_test_email('verify-rotation') }
   let(:store) { Onetime::Operations::Sessions::Store }
   let(:db) { Familia.dbclient }
 
   before do
     allow(Onetime.auth_config).to receive(:verify_account_enabled?).and_return(true)
-    allow(Onetime.auth_config).to receive(:webauthn_enabled?).and_return(false)
-    allow(Onetime.auth_config).to receive(:webauthn_verify_account_enabled?).and_return(passkey_subflag)
     router = Class.new(Auth::Router)
     router.plugin :rodauth do
       Auth::Config::Features::AccountManagement.configure(self)
@@ -112,56 +109,15 @@ RSpec.describe 'Verify-account autologin starts a new session id (#4466)', type:
     CGI.parse(URI.parse(link).query).fetch('key').first
   end
 
-  def sign_up!(submitted_password: nil)
+  def sign_up!
     clear_cookies
-    payload = { login: account_email }
-    payload[:password] = submitted_password if submitted_password
-    csrf_json_post('/auth/create-account', payload)
+    csrf_json_post('/auth/create-account', login: account_email, password: password)
     expect(last_response.status).to eq(200), last_response.body
     expect(json_body['next_action']).to eq('verify_email')
 
     account = auth_db[:accounts].where(email: OT::Utils.normalize_email(account_email)).first
     expect(account[:status_id]).to eq(AuthTestConstants::STATUS_UNVERIFIED)
-    expect(auth_db[:account_password_hashes].where(id: account[:id]).count).to eq(0)
     account
-  end
-
-  it 'keeps the account pending and key valid until the mailbox holder supplies a password' do
-    account = sign_up!
-    key     = emailed_verify_key
-    csrf_json_post('/auth/verify-account', key: key)
-    expect(last_response.status).to eq(422)
-    expect(auth_db[:accounts].where(id: account[:id]).get(:status_id)).to eq(AuthTestConstants::STATUS_UNVERIFIED)
-    expect(auth_db[:account_verification_keys].where(id: account[:id]).count).to eq(1)
-
-    csrf_json_post('/auth/verify-account', key: key, password: password)
-    expect(last_response.status).to eq(200), last_response.body
-    expect(auth_db[:account_password_hashes].where(id: account[:id]).count).to eq(1)
-  end
-
-  it 'accepts only the password chosen by the mailbox holder after verification' do
-    sign_up!(submitted_password: password)
-    csrf_json_post('/auth/verify-account', key: emailed_verify_key, password: 'MailboxOwner-Password123!')
-    expect(last_response.status).to eq(200), last_response.body
-
-    clear_cookies
-    csrf_json_post('/auth/login', login: account_email, password: password)
-    expect(last_response.status).not_to eq(200)
-
-    clear_cookies
-    csrf_json_post('/auth/login', login: account_email, password: 'MailboxOwner-Password123!')
-    expect(last_response.status).to eq(200), last_response.body
-  end
-
-  context 'when the passkey verification subflag is set but WebAuthn is disabled' do
-    let(:passkey_subflag) { true }
-
-    it 'still writes the password only when the mailbox holder verifies' do
-      account = sign_up!
-      csrf_json_post('/auth/verify-account', key: emailed_verify_key, password: password)
-      expect(last_response.status).to eq(200), last_response.body
-      expect(auth_db[:account_password_hashes].where(id: account[:id]).count).to eq(1)
-    end
   end
 
   it 'signs the verified account in under a new id and ends the old one', :aggregate_failures do
@@ -176,7 +132,7 @@ RSpec.describe 'Verify-account autologin starts a new session id (#4466)', type:
     expect(blob_for(old_sid)).not_to be_nil
     expect(blob_for(old_sid)['authenticated']).not_to be(true)
 
-    csrf_json_post('/auth/verify-account', key: key, password: password)
+    csrf_json_post('/auth/verify-account', key: key)
     expect(last_response.status).to eq(200), last_response.body
     expect(auth_db[:accounts].where(id: account[:id]).get(:status_id)).to eq(AuthTestConstants::STATUS_VERIFIED)
 
@@ -209,7 +165,7 @@ RSpec.describe 'Verify-account autologin starts a new session id (#4466)', type:
     ).call
 
     fetch_csrf_token
-    csrf_json_post('/auth/verify-account', key: key, password: password)
+    csrf_json_post('/auth/verify-account', key: key)
     expect(last_response.status).to eq(200), last_response.body
     new_sid = current_sid
 
@@ -232,7 +188,7 @@ RSpec.describe 'Verify-account autologin starts a new session id (#4466)', type:
     Auth::Database.connection[:accounts].where(id: account[:id]).update(external_id: nil)
 
     fetch_csrf_token
-    csrf_json_post('/auth/verify-account', key: key, password: password)
+    csrf_json_post('/auth/verify-account', key: key)
     expect(last_response.status).to eq(200), last_response.body
     new_sid = current_sid
 
@@ -247,7 +203,7 @@ RSpec.describe 'Verify-account autologin starts a new session id (#4466)', type:
   it 'lets the password login the SPA sends next complete on the autologin cookie', :aggregate_failures do
     account = sign_up!
     fetch_csrf_token
-    csrf_json_post('/auth/verify-account', key: emailed_verify_key, password: password)
+    csrf_json_post('/auth/verify-account', key: emailed_verify_key)
     expect(last_response.status).to eq(200), last_response.body
     expect(blob_for(current_sid)).to include('account_id' => account[:id])
     expect(blob_for(current_sid)['authenticated']).not_to be(true)

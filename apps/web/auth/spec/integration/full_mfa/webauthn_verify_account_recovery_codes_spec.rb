@@ -72,6 +72,7 @@ RSpec.describe 'Passkey verify-account with recovery codes auto-added', :full_au
   # server offers there (Auth::PublicHost.webauthn_host).
   include_context 'domains enabled'
 
+  let(:password) { 'WebauthnRecovery-Password123!' }
   let(:codes_limit) { Auth::Config::Features::MFA::RECOVERY_CODES_LIMIT }
 
   before do
@@ -161,13 +162,12 @@ RSpec.describe 'Passkey verify-account with recovery codes auto-added', :full_au
   def sign_up!(email)
     @emails << email
     header 'Host', canonical_host
-    csrf_json_post('/auth/create-account', login: email)
+    csrf_json_post('/auth/create-account', login: email, password: password)
     expect(last_response.status).to eq(200), last_response.body
     expect(json_body['next_action']).to eq('verify_email')
 
     account = auth_db[:accounts].where(email: OT::Utils.normalize_email(email)).first
     expect(account[:status_id]).to eq(AuthTestConstants::STATUS_UNVERIFIED)
-    expect(auth_db[:account_password_hashes].where(id: account[:id]).count).to eq(0)
     account
   end
 

@@ -6,7 +6,7 @@ module OrganizationAPI::Logic
   module Invitations
     # Revoke (cancel) a pending invitation
     #
-    # DELETE /api/org/:extid/invitations/:id
+    # DELETE /api/org/:extid/invitations/:token
     #
     # Requires the manage_members capability in the target organization.
     #
@@ -14,8 +14,8 @@ module OrganizationAPI::Logic
       attr_reader :organization, :invitation
 
       def process_params
-        @extid         = sanitize_identifier(params['extid'])
-        @invitation_id = sanitize_identifier(params['id'])
+        @extid = sanitize_identifier(params['extid'])
+        @token = sanitize_identifier(params['token'])
       end
 
       def raise_concerns
@@ -30,8 +30,8 @@ module OrganizationAPI::Logic
           raise_form_error(error_key: 'api.organizations.errors.domain_scoped_forbidden', error_type: :forbidden)
         end
 
-        # Management uses the record id, never the emailed bearer token.
-        @invitation = Onetime::OrganizationMembership.load(@invitation_id)
+        # Find invitation by token
+        @invitation = Onetime::OrganizationMembership.find_by_token(@token)
         if @invitation.nil?
           raise_not_found(error_key: 'api.organizations.invitations.errors.invitation_not_found')
         end
@@ -43,7 +43,7 @@ module OrganizationAPI::Logic
 
         # Can only revoke pending invitations
         unless @invitation.pending?
-          raise_form_error(error_key: 'api.organizations.invitations.errors.revoke_only_pending', field: :id, error_type: :invalid)
+          raise_form_error(error_key: 'api.organizations.invitations.errors.revoke_only_pending', field: :token, error_type: :invalid)
         end
       end
 

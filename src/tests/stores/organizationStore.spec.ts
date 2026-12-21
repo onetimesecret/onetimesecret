@@ -1600,6 +1600,7 @@ describe('Organization Store', () => {
       invited_at: Math.floor(new Date('2024-01-01T00:00:00Z').getTime() / 1000),
       expires_at: Math.floor(new Date('2024-01-08T00:00:00Z').getTime() / 1000),
       resend_count: 0,
+      token: 'secure-token-abc123',
     };
 
     const mockInvitationRaw2 = {
@@ -1612,6 +1613,7 @@ describe('Organization Store', () => {
       invited_at: Math.floor(new Date('2024-01-02T00:00:00Z').getTime() / 1000),
       expires_at: Math.floor(new Date('2024-01-09T00:00:00Z').getTime() / 1000),
       resend_count: 1,
+      token: 'secure-token-def456',
     };
 
     describe('fetchInvitations', () => {
@@ -1656,8 +1658,8 @@ describe('Organization Store', () => {
           status: 'pending',
           invited_by: 'owner@example.com',
           resend_count: 0,
+          token: 'secure-token-abc123',
         });
-        expect(invitations[0]).not.toHaveProperty('token');
       });
 
       it('sets loading state during fetch', async () => {
@@ -1809,6 +1811,7 @@ describe('Organization Store', () => {
             invited_at: Date.now() / 1000,
             expires_at: Date.now() / 1000 + 604800,
             resend_count: 0,
+            token: 'secure-token-abc123',
           },
         ];
       });
@@ -1816,7 +1819,7 @@ describe('Organization Store', () => {
       it('resends an invitation successfully', async () => {
         // Mock the resend endpoint
         axiosMock
-          ?.onPost('/api/organizations/on123abc/invitations/inv-123/resend')
+          ?.onPost('/api/organizations/on123abc/invitations/secure-token-abc123/resend')
           .reply(200, {});
 
         // Mock the refresh fetch with updated resend count
@@ -1824,7 +1827,7 @@ describe('Organization Store', () => {
           records: [{ ...mockInvitationRaw, resend_count: 1 }],
         });
 
-        await store.resendInvitation('on123abc', 'inv-123');
+        await store.resendInvitation('on123abc', 'secure-token-abc123');
 
         // Should have refreshed invitations
         expect(store.invitations[0].resend_count).toBe(1);
@@ -1837,7 +1840,7 @@ describe('Organization Store', () => {
         });
 
         axiosMock
-          ?.onPost('/api/organizations/on123abc/invitations/inv-123/resend')
+          ?.onPost('/api/organizations/on123abc/invitations/secure-token-abc123/resend')
           .reply(async () => {
             await requestPromise;
             return [200, {}];
@@ -1847,7 +1850,7 @@ describe('Organization Store', () => {
           records: [mockInvitationRaw],
         });
 
-        const resendPromise = store.resendInvitation('on123abc', 'inv-123');
+        const resendPromise = store.resendInvitation('on123abc', 'secure-token-abc123');
         expect(store.loading).toBe(true);
 
         resolveRequest!(undefined);
@@ -1871,6 +1874,7 @@ describe('Organization Store', () => {
             invited_at: Date.now() / 1000,
             expires_at: Date.now() / 1000 + 604800,
             resend_count: 0,
+            token: 'token-to-revoke',
           },
           {
             id: objId('inv-456'),
@@ -1882,31 +1886,32 @@ describe('Organization Store', () => {
             invited_at: Date.now() / 1000,
             expires_at: Date.now() / 1000 + 604800,
             resend_count: 0,
+            token: 'token-to-keep',
           },
         ];
       });
 
       it('revokes an invitation successfully', async () => {
         axiosMock
-          ?.onDelete('/api/organizations/on123abc/invitations/inv-123')
+          ?.onDelete('/api/organizations/on123abc/invitations/token-to-revoke')
           .reply(200, {});
 
-        await store.revokeInvitation('on123abc', 'inv-123');
+        await store.revokeInvitation('on123abc', 'token-to-revoke');
 
         expect(store.invitations).toHaveLength(1);
-        expect(store.invitations[0].id).toBe('inv-456');
+        expect(store.invitations[0].token).toBe('token-to-keep');
       });
 
       it('removes revoked invitation from store', async () => {
         axiosMock
-          ?.onDelete('/api/organizations/on123abc/invitations/inv-123')
+          ?.onDelete('/api/organizations/on123abc/invitations/token-to-revoke')
           .reply(200, {});
 
         const initialCount = store.invitations.length;
-        await store.revokeInvitation('on123abc', 'inv-123');
+        await store.revokeInvitation('on123abc', 'token-to-revoke');
 
         expect(store.invitations).toHaveLength(initialCount - 1);
-        expect(store.invitations.find((inv) => inv.id === 'inv-123')).toBeUndefined();
+        expect(store.invitations.find((inv) => inv.token === 'token-to-revoke')).toBeUndefined();
       });
 
       it('sets loading state during revoke', async () => {
@@ -1916,13 +1921,13 @@ describe('Organization Store', () => {
         });
 
         axiosMock
-          ?.onDelete('/api/organizations/on123abc/invitations/inv-123')
+          ?.onDelete('/api/organizations/on123abc/invitations/token-to-revoke')
           .reply(async () => {
             await requestPromise;
             return [200, {}];
           });
 
-        const revokePromise = store.revokeInvitation('on123abc', 'inv-123');
+        const revokePromise = store.revokeInvitation('on123abc', 'token-to-revoke');
         expect(store.loading).toBe(true);
 
         resolveRequest!(undefined);

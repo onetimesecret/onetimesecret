@@ -44,14 +44,12 @@ useRealRouter();
 // on a bare object is always truthy). Declaring them at module scope alongside
 // a lazily-dereferencing vi.mock factory is safe despite hoisting.
 const mockVerifyAccount = vi.fn();
-const mockVerifyAccountWithPasskey = vi.fn();
 const mockIsLoading = ref(false);
 const mockError = ref<string | null>(null);
 
 vi.mock('@/shared/composables/useAuth', () => ({
   useAuth: () => ({
     verifyAccount: mockVerifyAccount,
-    verifyAccountWithPasskey: mockVerifyAccountWithPasskey,
     isLoading: mockIsLoading,
     error: mockError,
   }),
@@ -71,11 +69,7 @@ describe('VerifyAccount.vue escape links', () => {
   let router: Router;
   let wrapper: VueWrapper;
 
-  const createWrapper = async (
-    query: Record<string, string> = {},
-    setPasswordOnVerify = false,
-    verifyWithPasskey = false
-  ) => {
+  const createWrapper = async (query: Record<string, string> = {}) => {
     router = createRouter({
       history: createMemoryHistory(),
       routes: [
@@ -98,13 +92,7 @@ describe('VerifyAccount.vue escape links', () => {
             stubActions: true,
             initialState: {
               bootstrap: {
-                authentication: {
-                  enabled: true,
-                  signin: true,
-                  signup: true,
-                  set_password_on_verify: setPasswordOnVerify,
-                  verify_with_passkey: verifyWithPasskey,
-                },
+                authentication: { enabled: true, signin: true, signup: true },
               },
             },
           }),
@@ -126,8 +114,6 @@ describe('VerifyAccount.vue escape links', () => {
     // failure-path escape links.
     mockVerifyAccount.mockReset();
     mockVerifyAccount.mockResolvedValue(false);
-    mockVerifyAccountWithPasskey.mockReset();
-    mockVerifyAccountWithPasskey.mockResolvedValue(false);
   });
 
   afterEach(() => {
@@ -213,38 +199,5 @@ describe('VerifyAccount.vue escape links', () => {
       expect(mockVerifyAccount).toHaveBeenCalledWith('good-key');
       expect(wrapper.findComponent('[data-testid="verify-signin-link"]').exists()).toBe(false);
     });
-  });
-
-  it('waits for the mailbox holder to choose a password before verification', async () => {
-    wrapper = await createWrapper({ key: 'good-key' }, true);
-    expect(mockVerifyAccount).not.toHaveBeenCalled();
-    expect(wrapper.find('[data-testid="verify-password-form"]').exists()).toBe(true);
-    await wrapper.find('[data-testid="verify-password-input"]').setValue('NewPassword123!');
-    await wrapper.find('[data-testid="verify-password-form"]').trigger('submit');
-    await flushPromises();
-    expect(mockVerifyAccount).toHaveBeenCalledWith('good-key', 'NewPassword123!');
-  });
-
-  it('waits for a click before starting passkey verification', async () => {
-    wrapper = await createWrapper({ key: 'passkey-key' }, false, true);
-    expect(mockVerifyAccount).not.toHaveBeenCalled();
-    expect(mockVerifyAccountWithPasskey).not.toHaveBeenCalled();
-    expect(wrapper.find('[data-testid="verify-passkey-form"]').exists()).toBe(true);
-    await wrapper.find('[data-testid="verify-passkey-form"]').trigger('submit');
-    await flushPromises();
-    expect(mockVerifyAccountWithPasskey).toHaveBeenCalledWith('passkey-key');
-  });
-
-  it('shows recovery actions when a submitted verification key is expired', async () => {
-    wrapper = await createWrapper({ key: 'stale-key' }, true);
-    mockVerifyAccount.mockImplementation(async () => {
-      mockError.value = 'expired verification key';
-      return false;
-    });
-    await wrapper.find('[data-testid="verify-password-input"]').setValue('NewPassword123!');
-    await wrapper.find('[data-testid="verify-password-form"]').trigger('submit');
-    await flushPromises();
-    expect(wrapper.find('[data-testid="verify-password-form"]').exists()).toBe(false);
-    expect(wrapper.findComponent('[data-testid="verify-signin-link"]').exists()).toBe(true);
   });
 });

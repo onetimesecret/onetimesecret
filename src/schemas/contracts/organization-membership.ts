@@ -219,6 +219,8 @@ export const organizationMembershipCanonical = z.object({
   /** Number of times the invitation was resent. */
   resend_count: z.number(),
 
+  /** Secure token for invitation links (cleared after acceptance). */
+  token: z.string().nullable(),
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

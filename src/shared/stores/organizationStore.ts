@@ -757,11 +757,11 @@ export const useOrganizationStore = defineStore('organization', () => {
    *
    * @param extid - The external ID for API calls
    */
-  async function resendInvitation(extid: string, id: string): Promise<void> {
+  async function resendInvitation(extid: string, token: string): Promise<void> {
     loading.value = true;
 
     try {
-      await $api.post(`/api/organizations/${extid}/invitations/${id}/resend`);
+      await $api.post(`/api/organizations/${extid}/invitations/${token}/resend`);
 
       // Refresh invitations to get updated resend count
       await fetchInvitations(extid);
@@ -775,14 +775,14 @@ export const useOrganizationStore = defineStore('organization', () => {
    *
    * @param extid - The external ID for API calls
    */
-  async function revokeInvitation(extid: string, id: string): Promise<void> {
+  async function revokeInvitation(extid: string, token: string): Promise<void> {
     loading.value = true;
 
     try {
-      await $api.delete(`/api/organizations/${extid}/invitations/${id}`);
+      await $api.delete(`/api/organizations/${extid}/invitations/${token}`);
 
       // Remove from invitations array
-      invitations.value = invitations.value.filter((inv) => inv.id !== id);
+      invitations.value = invitations.value.filter((inv) => inv.token !== token);
     } finally {
       loading.value = false;
     }
