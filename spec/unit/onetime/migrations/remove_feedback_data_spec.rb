@@ -6,8 +6,8 @@ require_relative '../../../../migrations/2026-11-29/20261129_01_remove_feedback_
 RSpec.describe Onetime::Migrations::RemoveFeedbackData, :aggregate_failures do
   include OnetimeStateHelpers
 
-  let(:default_db) { 0 }
   let(:server) { "redis://127.0.0.1:#{Lanes::DatastorePool::TEST_DATASTORE_PORT}" }
+  let(:default_uri) { "#{server}/0" }
 
   # Seed and inspect each DB independently. The application's pool returns a
   # default-DB connection even for Familia.dbclient(11).
@@ -16,9 +16,8 @@ RSpec.describe Onetime::Migrations::RemoveFeedbackData, :aggregate_failures do
 
   around do |example|
     snapshot    = snapshot_familia_pool_config
-    uri         = "#{server}/#{default_db}"
-    Familia.uri = uri
-    pool        = ConnectionPool.new(size: 1, timeout: 5) { Onetime.create_pooled_dbclient(uri) }
+    Familia.uri = default_uri
+    pool        = ConnectionPool.new(size: 1, timeout: 5) { Onetime.create_pooled_dbclient(default_uri) }
 
     Onetime::Runtime.update_infrastructure(database_pool: pool)
     Familia.connection_provider = Onetime.pooled_connection_provider(pool)
@@ -120,13 +119,33 @@ RSpec.describe Onetime::Migrations::RemoveFeedbackData, :aggregate_failures do
 
   it 'leaves default feedback intact when DB 11 is unavailable' do
     db[0].zadd(instances, 1, 'first')
-    allow(Familia).to receive(:with_isolated_dbclient).with(11).and_raise(Redis::CannotConnectError)
+    unavailable = instance_double(Redis, close: nil)
+    allow(unavailable).to receive(:exists?).and_raise(Redis::CannotConnectError)
+    allow(Redis).to receive(:new).and_call_original
+    allow(Redis).to receive(:new).with(hash_including(db: 11)).and_return(unavailable)
+
     expect { migrate(run: true) }.to raise_error(Redis::CannotConnectError)
+    expect(unavailable).to have_received(:close)
     expect(db[0].zcard(instances)).to eq(1)
   end
 
+  context 'when the default URI also selects DB 0 in the query string' do
+    let(:default_uri) { "#{server}/0?db=0" }
+
+    it 'still finds and deletes legacy messages in DB 11' do
+      db[11].zadd(legacy, 1, 'old')
+      expect(migration.migration_needed?).to be(true)
+      db[0].zadd(instances, [[2, 'first'], [3, 'second']])
+      expect(migrate).to include(would_delete_messages: 3, would_delete_message_keys: 2)
+      expect(migrate(run: true)).to include(deleted_messages: 3, deleted_message_keys: 2)
+      expect(db[11].exists?(legacy)).to be(false)
+      expect(db[0].exists?(instances)).to be(false)
+      expect(Familia.uri.to_s).to eq(default_uri)
+    end
+  end
+
   context 'when DB 11 is the default' do
-    let(:default_db) { 11 }
+    let(:default_uri) { "#{server}/11" }
 
     it 'counts DB 11 once and leaves DB 0 alone' do
       db[0].zadd(instances, 1, 'other')
