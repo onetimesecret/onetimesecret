@@ -240,6 +240,12 @@ install_git_hooks() {
     || { echo "Warning: pre-push hook install failed"; return; }
 }
 
+install_push_guard() {
+  git rev-parse --git-common-dir >/dev/null 2>&1 || return 0
+  "$ROOT/tools/setup/guard-internal-push.sh" --install ||
+    echo "Warning: internal push guard not installed. See tools/setup/README.md." >&2
+}
+
 # Closing note for the opt-in new-worktree setup (tools/setup/
 # new-worktree.sh). Silent once this clone has opted in.
 worktree_setup_hint() {
@@ -311,6 +317,7 @@ cmd_dev() {
   echo "---"
   echo "Installing git hooks (pre-commit, pre-push)..."
   install_git_hooks
+  install_push_guard
 
   # Intentionally does NOT run `pnpm run build`. Production assets in
   # public/web cause confusion about which files are actually being served
@@ -387,6 +394,7 @@ port_serving() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 
 cmd_test() {
   info "Setting up test environment..."
+  install_push_guard
 
   local compose_cmd=""
   if command -v docker &>/dev/null; then
