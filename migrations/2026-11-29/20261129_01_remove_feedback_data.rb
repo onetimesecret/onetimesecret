@@ -40,7 +40,7 @@
 #   valkey-cli -n 11 ZRANGE onetime:feedback 0 -1 WITHSCORES > feedback-legacy-db11-export.txt
 #
 # If a previous --run recorded this migration as applied or skipped, it
-# may have missed DB 11. Preview this migration by ID (below) to check.
+# may have missed DB 11. Preview it by file path (below) to check.
 # The runner will not repeat a recorded write. Leave the registry intact.
 # After confirming the database and exporting any messages you need,
 # use only the DB 11 cleanup command below for leftover feedback there.
@@ -53,9 +53,9 @@
 #   valkey-cli --scan --pattern 'feedback:submissions:*' | xargs -r valkey-cli DEL
 #   valkey-cli --scan --pattern 'feedback:locked:*' | xargs -r valkey-cli DEL
 #
-# Usage:
-#   bin/ots migrate 20261129_01_remove_feedback_data           # Preview
-#   bin/ots migrate --run 20261129_01_remove_feedback_data     # Execute
+# Preview first. Use --run only after reviewing the preview and exports.
+#   bin/ots migrate migrations/2026-11-29/20261129_01_remove_feedback_data.rb
+#   bin/ots migrate migrations/2026-11-29/20261129_01_remove_feedback_data.rb --run
 #
 require 'familia/migration'
 
