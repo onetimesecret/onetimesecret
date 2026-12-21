@@ -248,6 +248,30 @@ RSpec.describe Onetime::Mail::Templates::IncomingSecret do
     end
   end
 
+  describe 'memo in the notification' do
+    before do
+      allow(I18n).to receive(:t) { |key, **_opts| key.to_s }
+    end
+
+    it 'uses the translated default for older jobs without a label' do
+      expect(template.render_text).to include('email.incoming_secret.memo_label Please review')
+      expect(template.render_html).to include('email.incoming_secret.memo_label</strong> Please review')
+    end
+
+    it 'renders both values literally in text, escaped in HTML and absent from the subject' do
+      message = described_class.new(valid_data.merge(memo_label: 'R&D <case>', memo: 'A&B <number>'))
+      expect(message.render_text).to include('R&D <case>: A&B <number>')
+      expect(message.render_html).to include('R&amp;D &lt;case&gt;:</strong> A&amp;B &lt;number&gt;')
+      expect(message.subject).to eq('email.incoming_secret.subject')
+    end
+
+    it 'omits the custom label when an optional memo was blank' do
+      message = described_class.new(valid_data.merge(memo_label: 'Ticket number', memo: ''))
+      expect(message.render_text).not_to include('Ticket number')
+      expect(message.render_html).not_to include('Ticket number')
+    end
+  end
+
   # ---------------------------------------------------------------------------
   # ERB template rendering — passphrase conditional block
   #

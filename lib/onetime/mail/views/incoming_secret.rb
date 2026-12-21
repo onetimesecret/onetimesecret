@@ -17,6 +17,7 @@ module Onetime
       # Optional data:
       #   share_domain: Custom domain for secret sharing
       #   memo:         Brief description from sender (shown in body, not subject for security)
+      #   memo_label:   Custom domain label at submission time
       #   baseuri:      Override site base URI
       #
       # NOTE: Uses primitive data types for RabbitMQ serialization.
@@ -56,6 +57,13 @@ module Onetime
           !memo.to_s.empty?
         end
 
+        def memo_label
+          label = data[:memo_label].to_s
+          return EmailTranslations.translate('email.incoming_secret.memo_label', locale: locale) if label.empty?
+
+          label.end_with?(':', '：') ? label : "#{label}:"
+        end
+
         def signature_link
           site_baseuri
         end
@@ -76,6 +84,7 @@ module Onetime
           computed_data = data.merge(
             uri_path: uri_path,
             memo: memo,
+            memo_label: memo_label,
             has_memo: has_memo?,
             has_passphrase: has_passphrase?,
             signature_link: signature_link,

@@ -3,5 +3,20 @@
     "text": "Custom domain organization could not be resolved",
     "context": "Returned when require_domain_entitlement! cannot resolve the owning organization for a custom domain (lib/onetime/incoming/recipient_resolver.rb)",
     "content_hash": "b30d65d2"
+  },
+  "api.incoming.errors.memo_invalid": {
+    "text": "Enter the memo as text",
+    "context": "The sender supplied a value other than text in the memo field.",
+    "content_hash": "d00f3c7f"
+  },
+  "api.incoming.errors.memo_required": {
+    "text": "A memo is required",
+    "context": "A custom domain requires a reference in its Incoming Secrets form.",
+    "content_hash": "858a22d3"
+  },
+  "api.incoming.errors.memo_too_long": {
+    "text": "The memo must be %{max} characters or fewer",
+    "context": "The reference exceeds the custom domain memo limit.",
+    "content_hash": "e01a23db"
   }
 }

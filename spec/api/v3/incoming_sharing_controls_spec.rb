@@ -43,10 +43,10 @@ RSpec.describe 'Incoming Secrets creation controls', type: :integration do
     logic.process.fetch(:config)
   end
 
-  def incoming_secret(passphrase)
+  def incoming_secret(passphrase, fields = {})
     Incoming::Logic::CreateIncomingSecret.new(strategy, {
       'secret' => { 'secret' => 'confidential', 'recipient' => config.public_recipients.first.fetch('digest'),
-                    'passphrase' => passphrase, 'ttl' => 604_801 },
+                    'passphrase' => passphrase, 'ttl' => 604_801 }.merge(fields),
     })
   end
 
@@ -57,13 +57,17 @@ RSpec.describe 'Incoming Secrets creation controls', type: :integration do
   end
 
   it 'ignores a post_url saved by an earlier build and drops it on the next write' do
-    stored = JSON.parse(config.settings_json).merge('post_url' => 'http://169.254.169.254/latest')
+    stored = JSON.parse(config.settings_json).except('memo_label', 'memo_prompt', 'memo_required')
+    stored['post_url'] = 'http://169.254.169.254/latest'
     config.settings_json = JSON.generate(stored)
     config.save
 
     reloaded = Onetime::CustomDomain::IncomingConfig.load(domain.identifier)
-    expect(reloaded.settings.keys).to contain_exactly(:passphrase_required, :max_ttl, :email_disabled)
+    expect(reloaded.settings.keys).to contain_exactly(
+      :passphrase_required, :max_ttl, :email_disabled, :memo_required, :memo_label, :memo_prompt,
+    )
     expect(reloaded.settings).to include(passphrase_required: true, max_ttl: 120, email_disabled: true)
+    expect(public_config).to include(memo_required: false, memo_label: nil, memo_prompt: nil)
 
     reloaded.apply_settings(max_ttl: 300)
     expect(JSON.parse(reloaded.settings_json).keys).not_to include('post_url')
@@ -71,6 +75,71 @@ RSpec.describe 'Incoming Secrets creation controls', type: :integration do
 
   it 'refuses post_url as a model setting' do
     expect(Onetime::CustomDomain::IncomingConfig.invalid_setting(post_url: 'https://hooks.example.net/x')).to eq(:post_url)
+  end
+
+  describe 'custom domain memo' do
+    def update_settings(**settings)
+      Onetime::CustomDomain::IncomingConfig.update_for_domain!(domain.identifier) do |stored|
+        stored.apply_settings(settings)
+      end
+    end
+
+    it 'normalizes copy on creation and exposes it only for the configured domain' do
+      other = Onetime::CustomDomain.create!("other-#{run_id}.example.com", organization.objid)
+      other_config = Onetime::CustomDomain::IncomingConfig.create!(
+        domain_id: other.identifier, memo_label: " \u00a0<b>Case</b> ", memo_prompt: ' A &amp; B ', memo_required: true,
+      )
+      resolver = Onetime::Incoming::RecipientResolver.new(domain_strategy: :custom, display_domain: other.display_domain)
+      expect(resolver.config_data).to include(memo_label: 'Case', memo_prompt: 'A & B', memo_required: true)
+      expect(public_config).to include(memo_required: false, memo_label: nil, memo_prompt: nil)
+      canonical = Onetime::Incoming::RecipientResolver.new(domain_strategy: :canonical).config_data
+      expect(canonical.slice(:memo_label, :memo_prompt, :memo_required)).to be_empty
+    ensure
+      other_config&.destroy!
+      other&.destroy!
+    end
+
+    it 'rechecks the current requirement even without a passphrase and refuses blank references' do
+      expect(public_config[:memo_required]).to be false
+      update_settings(passphrase_required: false, memo_required: true)
+      expect(public_config[:passphrase_input_required]).to be false
+      expect(Onetime::Receipt).not_to receive(:spawn_pair)
+      expect(Onetime::Jobs::Publisher).not_to receive(:enqueue_email)
+      [{}, { 'memo' => '' }, { 'memo' => " \t\u00a0\u3000" }, { 'memo' => '<b></b>&nbsp;' }].each do |fields|
+        expect { incoming_secret(nil, fields).raise_concerns }.to raise_error(Onetime::FormError) do |error|
+          expect(error.to_h).to include(field: :memo, error_key: 'api.incoming.errors.memo_required')
+        end
+      end
+    end
+
+    it 'rejects malformed references even for an optional memo, without silently clipping them' do
+      expect(Onetime::Receipt).not_to receive(:spawn_pair)
+      expect(Onetime::Jobs::Publisher).not_to receive(:enqueue_email)
+      [nil, false, 3, ['case'], { 'case' => 'a' }].each do |invalid|
+        expect { incoming_secret(phrase, 'memo' => invalid).raise_concerns }.to raise_error(Onetime::FormError) do |error|
+          expect(error.to_h).to include(field: :memo, error_key: 'api.incoming.errors.memo_invalid')
+        end
+      end
+      expect { incoming_secret(phrase, 'memo' => '📌' * 51).raise_concerns }.to raise_error(Onetime::FormError) do |error|
+        expect(error.to_h).to include(field: :memo, error_key: 'api.incoming.errors.memo_too_long')
+        expect(error.args).to eq(max: 50)
+      end
+    end
+
+    it 'saves only the normalized memo on the receipt and queues its label as submitted' do
+      update_settings(memo_required: true, memo_label: 'Ticket number')
+      reference = '📌' * 50
+      logic = incoming_secret(phrase, 'memo' => " \u00a0#{reference} ", 'memo_label' => 'Sender label')
+      logic.raise_concerns
+      update_settings(memo_label: 'New label')
+      expect(Onetime::Jobs::Publisher).to receive(:enqueue_email).once.with(
+        :incoming_secret, hash_including(memo_label: 'Ticket number', memo: reference), domain_id: domain.identifier,
+      )
+      response = logic.process
+      expect(response[:details]).to include(memo: reference)
+      expect(response.to_s).not_to match(/Ticket number|New label|Sender label/)
+      expect(Onetime::Receipt.load(logic.receipt.identifier).memo).to eq(reference)
+    end
   end
 
   it 'rejects blank or malformed required passphrases before storing a secret or queuing mail' do
@@ -84,7 +153,7 @@ RSpec.describe 'Incoming Secrets creation controls', type: :integration do
   it 'stores the clamped lifetime and passphrase and still queues email to the configured recipient' do
     logic = incoming_secret(phrase)
     expect(Onetime::Jobs::Publisher).to receive(:enqueue_email).once.with(
-      :incoming_secret, hash_including(recipient: recipient, has_passphrase: true), domain_id: domain.identifier,
+      :incoming_secret, hash_including(recipient: recipient, has_passphrase: true, memo: ''), domain_id: domain.identifier,
     )
     logic.raise_concerns
     logic.process

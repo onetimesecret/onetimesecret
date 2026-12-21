@@ -160,7 +160,7 @@ module Onetime
       def config_data
         defaults = Onetime::CustomDomain::IncomingConfig::DEFAULTS
         if @domain_strategy == :custom
-          settings = incoming_config&.settings || {}
+          settings = incoming_config&.settings || Onetime::CustomDomain::IncomingConfig::SETTING_DEFAULTS
           ttl      = defaults[:default_ttl]
           memo_max = defaults[:memo_max_length]
         else
@@ -176,6 +176,7 @@ module Onetime
         {
           enabled: enabled?,
           memo_max_length: memo_max,
+          **settings.slice(:memo_label, :memo_prompt, :memo_required),
           secret_max_length: secret_max_length,
           default_ttl: policy.clamp_ttl(ttl || defaults[:default_ttl], ceiling: ceiling),
           passphrase_input_required: required && !default_passphrase.to_s.match?(/[^[:space:]]/),

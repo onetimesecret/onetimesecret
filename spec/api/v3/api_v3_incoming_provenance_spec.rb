@@ -80,6 +80,11 @@ RSpec.describe 'Incoming provenance at first receipt persistence', type: :integr
     end
   end
 
+  it 'preserves the main site memo limit and truncation behaviour' do
+    logic = incoming_logic(extra_payload: { 'memo' => 'a' * 51 })
+    expect(logic.memo).to eq('a' * 50)
+  end
+
   it 'ignores client provenance, recipient metadata and domain identifiers' do
     logic = incoming_logic(domain: 'incoming.example.com', extra_payload: {
       'source' => 'standard', 'recipients' => 'attacker@example.com',

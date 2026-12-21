@@ -19,6 +19,8 @@ module DomainsAPI
       # - enabled: Boolean (optional, default false)
       # - recipients: Array of {email, name} objects
       # - passphrase_required: Require passphrase protection for Incoming submissions.
+      # - memo_label, memo_prompt: Optional plain text. Blank restores the translated default.
+      # - memo_required: Require a memo on submissions to this domain.
       # - max_ttl: Optional lifetime ceiling in seconds, at least 60. Null clears it.
       # - email_disabled: Reserved delivery setting. Delivery continues by email.
       #
@@ -155,7 +157,9 @@ module DomainsAPI
           model       = Onetime::CustomDomain::IncomingConfig
           keys        = model::SETTING_DEFAULTS.keys
           settings    = params.slice(*keys.map(&:to_s)).transform_keys(&:to_sym)
-          if (invalid = model.invalid_setting(settings))
+          # Validate the normalized length, but pass original inputs to the
+          # model so the write sanitizes the same source as a direct create.
+          if (invalid = model.invalid_setting(model.normalize_settings(settings)))
             raise_form_error 'Invalid Incoming Secrets setting',
               error_key: 'api.domains.errors.invalid_incoming_setting',
               field: invalid,
