@@ -280,6 +280,8 @@ const authenticationSettingsInner = z.object({
   signin: z.boolean().default(true),
   autoverify: z.boolean().default(false),
   required: z.boolean().default(false),
+  set_password_on_verify: z.boolean().default(false),
+  verify_with_passkey: z.boolean().default(false),
   mode: z.enum(['simple', 'full']).optional(),
 });
 
@@ -458,14 +460,16 @@ export const secretOptionsSchema = z.object({
    * @sync lib/onetime/secret_lifetime_policy.rb — SecretLifetimePolicy.guest_ceiling
    */
   ttl_max_anonymous: z.number().int().positive().nullish(),
-  host_sharing_policy: z.object({
-    max_ttl: z.number().int().positive(),
-    passphrase_required: z.boolean(),
-    organization_extid: z.string().optional(),
-    domain_passphrase_required: z.boolean().optional(),
-    recipient_email_mode: z.enum(['unrestricted', 'disabled', 'restricted']).optional(),
-    recipient_email_domains: z.array(z.string()).optional(),
-  }).optional(),
+  host_sharing_policy: z
+    .object({
+      max_ttl: z.number().int().positive(),
+      passphrase_required: z.boolean(),
+      organization_extid: z.string().optional(),
+      domain_passphrase_required: z.boolean().optional(),
+      recipient_email_mode: z.enum(['unrestricted', 'disabled', 'restricted']).optional(),
+      recipient_email_domains: z.array(z.string()).optional(),
+    })
+    .optional(),
   passphrase: passphraseSchema.optional(),
   password_generation: passwordGenerationSchema.optional(),
 });
@@ -771,7 +775,12 @@ export const SNAPSHOT_GENERATED_AT_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{
  *                     The reason is never on a public payload.
  * - `unavailable`   — the session could not be verified. NOT a sign-out.
  */
-export const authStatusValues = ['authenticated', 'anonymous', 'mfa_pending', 'unavailable'] as const;
+export const authStatusValues = [
+  'authenticated',
+  'anonymous',
+  'mfa_pending',
+  'unavailable',
+] as const;
 export const authStatusSchema = z.enum(authStatusValues);
 export type AuthStatus = z.infer<typeof authStatusSchema>;
 
@@ -844,13 +853,7 @@ const bootstrapTimestamp = z
  * them as decimal strings ("0"); observed on a live /bootstrap/me body. A
  * number is accepted too, so parsing an already-parsed snapshot is idempotent.
  */
-const bootstrapCounter = z.union([
-  z.number(),
-  z
-    .string()
-    .regex(/^\d+$/)
-    .transform(Number),
-]);
+const bootstrapCounter = z.union([z.number(), z.string().regex(/^\d+$/).transform(Number)]);
 
 /**
  * `customerCanonical` with the wire encoding `cust.safe_dump` really has:
@@ -898,241 +901,242 @@ export const bootstrapCustomerSchema = customerCanonical.extend({
  * When in doubt, check the Ruby serializer's `output_template` and the field
  * assignment logic to determine which pattern applies.
  */
-export const bootstrapSchema = z.object({
-  // ─────────────────────────────────────────────────────────────────────────────
-  // ConfigSerializer fields
-  // ─────────────────────────────────────────────────────────────────────────────
-  api: apiInterfaceSchema.default(apiInterfaceSchema.parse({})),
-  authentication: authenticationSettingsSchema.default(authenticationSettingsInner.parse({})),
-  d9s_enabled: z.boolean().default(false),
-  diagnostics: diagnosticsSchema.default(diagnosticsInner.parse({})),
-  docs_host: z.string().default(''),
-  domains: featuresDomainsSchema.optional(),
-  domains_enabled: z.boolean().default(false),
-  features: featuresSchema.default(featuresSchema.parse({})),
-  frontend_development: z.boolean().default(false),
-  frontend_host: z.string().default(''),
-  billing_enabled: z.boolean().default(false),
-  regions: regionsConfigSchema.optional(),
-  regions_enabled: z.boolean().default(false),
-  secret_options: secretOptionsSchema.default(secretOptionsSchema.parse({})),
-  site_host: z.string().default(''),
-  support_email: z.string().default(''),
-  support_host: z.string().default(''),
-  checkout_host: z.string().default(''),
-  ui: uiInterfaceSchema.default(uiInterfaceSchema.parse({})),
-  // First-class legal/policy URLs (site.legal, #4278). Always emitted by
-  // ConfigSerializer ({} on a bare config), so `.default()` keeps the type
-  // non-optional; the inner parse({}) fills each field's null default.
-  legal: legalLinksSchema.default(legalLinksSchema.parse({})),
-  available_jurisdictions: z.array(z.string()).default([]),
+export const bootstrapSchema = z
+  .object({
+    // ─────────────────────────────────────────────────────────────────────────────
+    // ConfigSerializer fields
+    // ─────────────────────────────────────────────────────────────────────────────
+    api: apiInterfaceSchema.default(apiInterfaceSchema.parse({})),
+    authentication: authenticationSettingsSchema.default(authenticationSettingsInner.parse({})),
+    d9s_enabled: z.boolean().default(false),
+    diagnostics: diagnosticsSchema.default(diagnosticsInner.parse({})),
+    docs_host: z.string().default(''),
+    domains: featuresDomainsSchema.optional(),
+    domains_enabled: z.boolean().default(false),
+    features: featuresSchema.default(featuresSchema.parse({})),
+    frontend_development: z.boolean().default(false),
+    frontend_host: z.string().default(''),
+    billing_enabled: z.boolean().default(false),
+    regions: regionsConfigSchema.optional(),
+    regions_enabled: z.boolean().default(false),
+    secret_options: secretOptionsSchema.default(secretOptionsSchema.parse({})),
+    site_host: z.string().default(''),
+    support_email: z.string().default(''),
+    support_host: z.string().default(''),
+    checkout_host: z.string().default(''),
+    ui: uiInterfaceSchema.default(uiInterfaceSchema.parse({})),
+    // First-class legal/policy URLs (site.legal, #4278). Always emitted by
+    // ConfigSerializer ({} on a bare config), so `.default()` keeps the type
+    // non-optional; the inner parse({}) fills each field's null default.
+    legal: legalLinksSchema.default(legalLinksSchema.parse({})),
+    available_jurisdictions: z.array(z.string()).default([]),
 
-  // Frontend rendering config for the disabled-homepage view. All knobs
-  // optional with auto-detection defaults; backend may omit entirely.
-  disabled_homepage: disabledHomepageConfigSchema.default(disabledHomepageConfigSchema.parse({})),
+    // Frontend rendering config for the disabled-homepage view. All knobs
+    // optional with auto-detection defaults; backend may omit entirely.
+    disabled_homepage: disabledHomepageConfigSchema.default(disabledHomepageConfigSchema.parse({})),
 
-  // ─────────────────────────────────────────────────────────────────────────────
-  // Brand fields (per-installation defaults from OT.conf['brand'])
-  //
-  // Resolution order at the store layer:
-  //   1. domain_branding.<field>           (per-domain, from Redis)
-  //   2. bootstrapStore.brand_<field>      (per-installation, these fields)
-  //   3. NEUTRAL_BRAND_DEFAULTS.<field>    (frontend neutral fallback)
-  //
-  // No `.default()` here by design — defaults flow through
-  // NEUTRAL_BRAND_DEFAULTS at the store layer, not the schema. Eager
-  // `.default()` would short-circuit the nullish-coalescing fallback chain.
-  // ─────────────────────────────────────────────────────────────────────────────
-  brand_primary_color: z.string().nullish(),
-  brand_product_name: z.string().nullish(),
-  brand_product_domain: z.string().nullish(),
-  brand_support_email: z.string().nullish(),
-  brand_corner_style: z.enum(cornerStyleValues).nullish(),
-  brand_font_family: z.enum(fontFamilyValues).nullish(),
-  brand_button_text_light: z.boolean().nullish(),
-  brand_logo_url: z.string().nullish(),
-  brand_logo_dark_url: z.string().nullish(),
-  brand_logo_alt: z.string().nullish(),
-  brand_favicon_url: z.string().nullish(),
+    // ─────────────────────────────────────────────────────────────────────────────
+    // Brand fields (per-installation defaults from OT.conf['brand'])
+    //
+    // Resolution order at the store layer:
+    //   1. domain_branding.<field>           (per-domain, from Redis)
+    //   2. bootstrapStore.brand_<field>      (per-installation, these fields)
+    //   3. NEUTRAL_BRAND_DEFAULTS.<field>    (frontend neutral fallback)
+    //
+    // No `.default()` here by design — defaults flow through
+    // NEUTRAL_BRAND_DEFAULTS at the store layer, not the schema. Eager
+    // `.default()` would short-circuit the nullish-coalescing fallback chain.
+    // ─────────────────────────────────────────────────────────────────────────────
+    brand_primary_color: z.string().nullish(),
+    brand_product_name: z.string().nullish(),
+    brand_product_domain: z.string().nullish(),
+    brand_support_email: z.string().nullish(),
+    brand_corner_style: z.enum(cornerStyleValues).nullish(),
+    brand_font_family: z.enum(fontFamilyValues).nullish(),
+    brand_button_text_light: z.boolean().nullish(),
+    brand_logo_url: z.string().nullish(),
+    brand_logo_dark_url: z.string().nullish(),
+    brand_logo_alt: z.string().nullish(),
+    brand_favicon_url: z.string().nullish(),
 
-  // ─────────────────────────────────────────────────────────────────────────────
-  // AuthenticationSerializer fields
-  // ─────────────────────────────────────────────────────────────────────────────
-  apitoken: z.string().optional(),
-  // The server's statement about the customer session (#4462). `.optional()`
-  // with no default: a backend that predates the field omits it, and the
-  // client then derives a status from the two booleans below — a derivation
-  // that can only withhold. See effectiveAuthStatus().
-  auth_status: authStatusSchema.optional(),
-  // Compatibility projections of `auth_status`. The serializer computes both
-  // FROM it, so the three never disagree on a payload from a current backend.
-  authenticated: z.boolean().default(false),
-  awaiting_mfa: z.boolean().optional().default(false),
-  // Tri-state: true/false are definitive; null means the server could not
-  // determine it (transient auth-DB failure during serialization). The store
-  // treats null as "no information" and keeps the last known value.
-  has_password: z.boolean().nullable().optional().default(false),
-  // Policy axis independent of has_password (#3886): whether this account is
-  // permitted to hold a local password. false only when SSO is enforced
-  // (app-level restrict_to='sso' or per-domain enforce_sso_only) or auth mode
-  // is not 'full'. Defaults true so consumer accounts keep the affordance.
-  password_auth_permitted: z.boolean().default(true),
-  // Whether the colonel role is in force, not merely assigned. The server
-  // grants system roles only with mailbox proof (#4735), so a 'colonel' whose
-  // address lacks that proof is refused by every colonel endpoint. Defaults
-  // false: a backend that predates the field never unlocks the Admin link.
-  colonel_authority: z.boolean().default(false),
-  custid: z.string().default(''),
-  cust: bootstrapCustomerSchema.nullable().default(null),
-  email: z.string().default(''),
-  // customer_since: formatted date string (e.g., "Mar 21, 2026") from Ruby epochdom()
-  customer_since: z.string().optional(),
+    // ─────────────────────────────────────────────────────────────────────────────
+    // AuthenticationSerializer fields
+    // ─────────────────────────────────────────────────────────────────────────────
+    apitoken: z.string().optional(),
+    // The server's statement about the customer session (#4462). `.optional()`
+    // with no default: a backend that predates the field omits it, and the
+    // client then derives a status from the two booleans below — a derivation
+    // that can only withhold. See effectiveAuthStatus().
+    auth_status: authStatusSchema.optional(),
+    // Compatibility projections of `auth_status`. The serializer computes both
+    // FROM it, so the three never disagree on a payload from a current backend.
+    authenticated: z.boolean().default(false),
+    awaiting_mfa: z.boolean().optional().default(false),
+    // Tri-state: true/false are definitive; null means the server could not
+    // determine it (transient auth-DB failure during serialization). The store
+    // treats null as "no information" and keeps the last known value.
+    has_password: z.boolean().nullable().optional().default(false),
+    // Policy axis independent of has_password (#3886): whether this account is
+    // permitted to hold a local password. false only when SSO is enforced
+    // (app-level restrict_to='sso' or per-domain enforce_sso_only) or auth mode
+    // is not 'full'. Defaults true so consumer accounts keep the affordance.
+    password_auth_permitted: z.boolean().default(true),
+    // Whether the colonel role is in force, not merely assigned. The server
+    // grants system roles only with mailbox proof (#4735), so a 'colonel' whose
+    // address lacks that proof is refused by every colonel endpoint. Defaults
+    // false: a backend that predates the field never unlocks the Admin link.
+    colonel_authority: z.boolean().default(false),
+    custid: z.string().default(''),
+    cust: bootstrapCustomerSchema.nullable().default(null),
+    email: z.string().default(''),
+    // customer_since: formatted date string (e.g., "Mar 21, 2026") from Ruby epochdom()
+    customer_since: z.string().optional(),
 
-  // Active impersonation overlay, or null. `.nullable().default(null)` rather
-  // than `.optional()`: the serializer emits the key on every response (null
-  // when inactive), and a always-present key is what lets a stop or an expiry
-  // CLEAR the banner — bootstrapStore.update() filters undefined out of the
-  // merge, so an omitted key would leave a stale marker on screen.
-  impersonation: impersonationSchema.nullable().default(null),
+    // Active impersonation overlay, or null. `.nullable().default(null)` rather
+    // than `.optional()`: the serializer emits the key on every response (null
+    // when inactive), and a always-present key is what lets a stop or an expiry
+    // CLEAR the banner — bootstrapStore.update() filters undefined out of the
+    // merge, so an omitted key would leave a stale marker on screen.
+    impersonation: impersonationSchema.nullable().default(null),
 
-  // ─────────────────────────────────────────────────────────────────────────────
-  // DomainSerializer fields
-  // ─────────────────────────────────────────────────────────────────────────────
-  baseuri: z.string().default(''),
-  canonical_domain: z.string().default(''),
-  // Resolved link pool for the domain-context picker (#4063). Contract is
-  // Array<String>, never null and never absent from a booted server: the
-  // serializer's output_template seeds `[]` and DomainStrategy.link_domains
-  // resolves an unset LINK_DOMAINS to [canonical_domain] server-side.
-  //
-  // `.default([])` — NOT `.nullable()`, and NOT `.optional()`:
-  //  - a Zod default fires only for `undefined`, so an explicit `null` from a
-  //    hypothetical nil-valued key would be a parse error, not a default.
-  //    That is deliberate: it makes a Ruby-side regression loud.
-  //  - `.optional()` would leave the key out of `bootstrapSchema.parse({})`,
-  //    which is where the store's state shape comes from (bootstrapStore.ts:30),
-  //    so Pinia would not track it reactively.
-  //
-  // `[]` therefore means exactly one thing to consumers: a stale pre-#4063
-  // server (field absent). useDomainContext maps that back to
-  // [canonicalDomain]. The frontend must never re-derive the unset case
-  // itself — the server already resolved it.
-  //
-  // Values are normalized server-side (lowercased, port-stripped), so they
-  // compare directly against `custom_domains` display_domain strings.
-  // `canonical_domain` is NOT guaranteed to be a member: the canonical host
-  // may be an internal platform address the picker deliberately hides.
-  link_domains: z.array(z.string()).default([]),
-  custom_domains: z.array(z.string()).optional().default([]),
-  display_domain: z.string().default(''),
-  domain_branding: brandSettingsCanonical.nullable().default(null),
-  domain_context: z.string().nullish().default(null),
-  homepage_config: homepageConfigCanonical.nullable().default(null),
-  domain_id: z.string().default(''),
-  domain_locale: z.string().nullable().default(null),
-  domain_logo: z.string().nullable().default(null),
-  domain_strategy: domainStrategySchema.default('canonical'),
+    // ─────────────────────────────────────────────────────────────────────────────
+    // DomainSerializer fields
+    // ─────────────────────────────────────────────────────────────────────────────
+    baseuri: z.string().default(''),
+    canonical_domain: z.string().default(''),
+    // Resolved link pool for the domain-context picker (#4063). Contract is
+    // Array<String>, never null and never absent from a booted server: the
+    // serializer's output_template seeds `[]` and DomainStrategy.link_domains
+    // resolves an unset LINK_DOMAINS to [canonical_domain] server-side.
+    //
+    // `.default([])` — NOT `.nullable()`, and NOT `.optional()`:
+    //  - a Zod default fires only for `undefined`, so an explicit `null` from a
+    //    hypothetical nil-valued key would be a parse error, not a default.
+    //    That is deliberate: it makes a Ruby-side regression loud.
+    //  - `.optional()` would leave the key out of `bootstrapSchema.parse({})`,
+    //    which is where the store's state shape comes from (bootstrapStore.ts:30),
+    //    so Pinia would not track it reactively.
+    //
+    // `[]` therefore means exactly one thing to consumers: a stale pre-#4063
+    // server (field absent). useDomainContext maps that back to
+    // [canonicalDomain]. The frontend must never re-derive the unset case
+    // itself — the server already resolved it.
+    //
+    // Values are normalized server-side (lowercased, port-stripped), so they
+    // compare directly against `custom_domains` display_domain strings.
+    // `canonical_domain` is NOT guaranteed to be a member: the canonical host
+    // may be an internal platform address the picker deliberately hides.
+    link_domains: z.array(z.string()).default([]),
+    custom_domains: z.array(z.string()).optional().default([]),
+    display_domain: z.string().default(''),
+    domain_branding: brandSettingsCanonical.nullable().default(null),
+    domain_context: z.string().nullish().default(null),
+    homepage_config: homepageConfigCanonical.nullable().default(null),
+    domain_id: z.string().default(''),
+    domain_locale: z.string().nullable().default(null),
+    domain_logo: z.string().nullable().default(null),
+    domain_strategy: domainStrategySchema.default('canonical'),
 
-  // ─────────────────────────────────────────────────────────────────────────────
-  // I18nSerializer fields
-  // ─────────────────────────────────────────────────────────────────────────────
-  locale: z.string().default('en'),
-  default_locale: z.string().default('en'),
-  // OT.fallback_locale is the config's `i18n.fallback_locale` verbatim: a map
-  // of locale -> fallback chain (the shape vue-i18n takes, see src/i18n.ts),
-  // or a single locale string on a minimal config.
-  fallback_locale: z
-    .union([
-      z.string(),
-      z.record(
+    // ─────────────────────────────────────────────────────────────────────────────
+    // I18nSerializer fields
+    // ─────────────────────────────────────────────────────────────────────────────
+    locale: z.string().default('en'),
+    default_locale: z.string().default('en'),
+    // OT.fallback_locale is the config's `i18n.fallback_locale` verbatim: a map
+    // of locale -> fallback chain (the shape vue-i18n takes, see src/i18n.ts),
+    // or a single locale string on a minimal config.
+    fallback_locale: z
+      .union([
         z.string(),
-        z.union([z.array(z.string()), z.string().transform((locale) => [locale])])
-      ),
-    ])
-    .default('en'),
-  supported_locales: z.array(z.string()).default([]),
-  i18n_enabled: z.boolean().default(true),
-  // Date/time display format: 'locale', 'iso8601', 'us', 'eu', 'eu-dot', 'uk',
-  // 'long', or a date-fns pattern
-  date_format: z.string().default('locale'),
-  datetime_format: z.string().default('locale'),
+        z.record(
+          z.string(),
+          z.union([z.array(z.string()), z.string().transform((locale) => [locale])])
+        ),
+      ])
+      .default('en'),
+    supported_locales: z.array(z.string()).default([]),
+    i18n_enabled: z.boolean().default(true),
+    // Date/time display format: 'locale', 'iso8601', 'us', 'eu', 'eu-dot', 'uk',
+    // 'long', or a date-fns pattern
+    date_format: z.string().default('locale'),
+    datetime_format: z.string().default('locale'),
 
-  // ─────────────────────────────────────────────────────────────────────────────
-  // MessagesSerializer fields
-  // ─────────────────────────────────────────────────────────────────────────────
-  messages: z.array(messageSchema).nullable().default([]),
-  global_banner: z.string().nullable().default(null),
-  // Audience scope for the global broadcast banner. Consumed by BaseLayout to
-  // decide which page audiences (and whether custom domains) see the banner.
-  // Mirrors Onetime::Operations::BannerState::VALID_SCOPES. Default 'no_recipient'
-  // keeps legacy string-only banners off recipient pages and custom domains.
-  global_banner_scope: z
-    .enum(['all', 'no_recipient', 'workspace'])
-    .nullable()
-    .default('no_recipient'),
+    // ─────────────────────────────────────────────────────────────────────────────
+    // MessagesSerializer fields
+    // ─────────────────────────────────────────────────────────────────────────────
+    messages: z.array(messageSchema).nullable().default([]),
+    global_banner: z.string().nullable().default(null),
+    // Audience scope for the global broadcast banner. Consumed by BaseLayout to
+    // decide which page audiences (and whether custom domains) see the banner.
+    // Mirrors Onetime::Operations::BannerState::VALID_SCOPES. Default 'no_recipient'
+    // keeps legacy string-only banners off recipient pages and custom domains.
+    global_banner_scope: z
+      .enum(['all', 'no_recipient', 'workspace'])
+      .nullable()
+      .default('no_recipient'),
 
-  // ─────────────────────────────────────────────────────────────────────────────
-  // SystemSerializer fields
-  // ─────────────────────────────────────────────────────────────────────────────
-  ot_version: z.string().default(''),
-  ot_version_long: z.string().default(''),
-  ruby_version: z.string().default(''),
-  shrimp: z.string().default(''),
-  // No `nonce` field: the CSP nonce is server-side only (RISK-2026-08-14-M08).
-  // A backend that still emits it is tolerated (unknown keys are stripped),
-  // but nothing in the client may read it from here; see
-  // useDnsWidget.resolveCspNonce for the DOM-based lookup.
+    // ─────────────────────────────────────────────────────────────────────────────
+    // SystemSerializer fields
+    // ─────────────────────────────────────────────────────────────────────────────
+    ot_version: z.string().default(''),
+    ot_version_long: z.string().default(''),
+    ruby_version: z.string().default(''),
+    shrimp: z.string().default(''),
+    // No `nonce` field: the CSP nonce is server-side only (RISK-2026-08-14-M08).
+    // A backend that still emits it is tolerated (unknown keys are stripped),
+    // but nothing in the client may read it from here; see
+    // useDnsWidget.resolveCspNonce for the DOM-based lookup.
 
-  // Snapshot ordering (ADR-046). Present only on a complete snapshot of an
-  // ORDERED session (authenticated or MFA-pending). ABSENT — never null —
-  // for every other payload, for a degraded hydration whose allocation
-  // failed, and from a backend that predates the contract. The epoch and the
-  // version are validated as a unit by the superRefine below.
-  //
-  // `snapshot_version` is a decimal STRING, never a JSON number: compare with
-  // BigInt. `snapshot_generated_at` is diagnostic only and deliberately has
-  // NO format constraint here: a missing or malformed timestamp must not
-  // fail the parse of a payload whose ordering pair is valid. Its format
-  // (SNAPSHOT_GENERATED_AT_PATTERN) is checked separately, for diagnostics.
-  snapshot_epoch: z.string().regex(SNAPSHOT_EPOCH_PATTERN).optional(),
-  snapshot_version: z.string().regex(SNAPSHOT_VERSION_PATTERN).optional(),
-  snapshot_generated_at: z.string().optional(),
-  homepage_mode: z.string().nullable().default(null),
-  enjoyTheVue: z.boolean().default(false),
+    // Snapshot ordering (ADR-046). Present only on a complete snapshot of an
+    // ORDERED session (authenticated or MFA-pending). ABSENT — never null —
+    // for every other payload, for a degraded hydration whose allocation
+    // failed, and from a backend that predates the contract. The epoch and the
+    // version are validated as a unit by the superRefine below.
+    //
+    // `snapshot_version` is a decimal STRING, never a JSON number: compare with
+    // BigInt. `snapshot_generated_at` is diagnostic only and deliberately has
+    // NO format constraint here: a missing or malformed timestamp must not
+    // fail the parse of a payload whose ordering pair is valid. Its format
+    // (SNAPSHOT_GENERATED_AT_PATTERN) is checked separately, for diagnostics.
+    snapshot_epoch: z.string().regex(SNAPSHOT_EPOCH_PATTERN).optional(),
+    snapshot_version: z.string().regex(SNAPSHOT_VERSION_PATTERN).optional(),
+    snapshot_generated_at: z.string().optional(),
+    homepage_mode: z.string().nullable().default(null),
+    enjoyTheVue: z.boolean().default(false),
 
-  // ─────────────────────────────────────────────────────────────────────────────
-  // OrganizationSerializer fields
-  // ─────────────────────────────────────────────────────────────────────────────
-  organization: organizationSchema.optional(),
+    // ─────────────────────────────────────────────────────────────────────────────
+    // OrganizationSerializer fields
+    // ─────────────────────────────────────────────────────────────────────────────
+    organization: organizationSchema.optional(),
 
-  // ─────────────────────────────────────────────────────────────────────────────
-  // DiagnosticsSerializer fields
-  // ─────────────────────────────────────────────────────────────────────────────
-  // Pseudonymous Sentry user context: a single `actor_ref`, the keyed one-way
-  // digest of the customer extid. ABSENT (not empty, not null) for anonymous
-  // sessions — see diagnosticsRefSchema above for the full rationale and for
-  // why the inner object is strict rather than passthrough. Optional also
-  // means an older backend that never emits the block degrades to
-  // setUser(null) rather than failing the whole payload parse.
-  diagnostics_ref: diagnosticsRefSchema.optional(),
+    // ─────────────────────────────────────────────────────────────────────────────
+    // DiagnosticsSerializer fields
+    // ─────────────────────────────────────────────────────────────────────────────
+    // Pseudonymous Sentry user context: a single `actor_ref`, the keyed one-way
+    // digest of the customer extid. ABSENT (not empty, not null) for anonymous
+    // sessions — see diagnosticsRefSchema above for the full rationale and for
+    // why the inner object is strict rather than passthrough. Optional also
+    // means an older backend that never emits the block degrades to
+    // setUser(null) rather than failing the whole payload parse.
+    diagnostics_ref: diagnosticsRefSchema.optional(),
 
-  // ─────────────────────────────────────────────────────────────────────────────
-  // Billing/Stripe fields
-  // ─────────────────────────────────────────────────────────────────────────────
-  stripe_customer: z.custom<Stripe.Customer>().optional(),
-  stripe_subscriptions: z.array(z.custom<Stripe.Subscription>()).optional(),
+    // ─────────────────────────────────────────────────────────────────────────────
+    // Billing/Stripe fields
+    // ─────────────────────────────────────────────────────────────────────────────
+    stripe_customer: z.custom<Stripe.Customer>().optional(),
+    stripe_subscriptions: z.array(z.custom<Stripe.Subscription>()).optional(),
 
-  // ─────────────────────────────────────────────────────────────────────────────
-  // Entitlement test mode (colonel only)
-  // ─────────────────────────────────────────────────────────────────────────────
-  entitlement_preview_planid: z.string().nullish(),
-  entitlement_preview_plan_name: z.string().nullish(),
+    // ─────────────────────────────────────────────────────────────────────────────
+    // Entitlement test mode (colonel only)
+    // ─────────────────────────────────────────────────────────────────────────────
+    entitlement_preview_planid: z.string().nullish(),
+    entitlement_preview_plan_name: z.string().nullish(),
 
-  // ─────────────────────────────────────────────────────────────────────────────
-  // Development (always emitted by ConfigSerializer)
-  // ─────────────────────────────────────────────────────────────────────────────
-  development: developmentConfigSchema.default(developmentConfigSchema.parse({})),
-})
+    // ─────────────────────────────────────────────────────────────────────────────
+    // Development (always emitted by ConfigSerializer)
+    // ─────────────────────────────────────────────────────────────────────────────
+    development: developmentConfigSchema.default(developmentConfigSchema.parse({})),
+  })
   // ADR-046: the ordering pair is a unit — both present and valid, or both
   // absent. Zod 4 keeps the object type through a refinement, so `.shape`,
   // `parse({})` and `z.infer` are unchanged. JSON Schema cannot express the

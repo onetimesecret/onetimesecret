@@ -127,7 +127,9 @@ export async function submitSignup(
 
   await expect(page.getByTestId('signup-form')).toBeVisible();
   await page.getByTestId('signup-email-input').fill(email);
-  await page.getByTestId('signup-password-input').fill(options.password);
+  const signupPassword = page.getByTestId('signup-password-input');
+  const choosesPasswordAtSignup = await signupPassword.isVisible();
+  if (choosesPasswordAtSignup) await signupPassword.fill(options.password);
   await page.getByTestId('signup-terms-checkbox').check();
   const [response] = await Promise.all([
     page.waitForResponse((r) => r.url().includes('/auth/create-account')),
@@ -152,6 +154,12 @@ export async function submitSignup(
   // the sign-in form is unusable until the account is verified.
   await page.waitForURL(/\/check-email/);
   await expect(page.getByTestId('check-email-view')).toBeVisible();
+  expect(requestBody).not.toBeNull();
+  if (choosesPasswordAtSignup) {
+    expect(requestBody).toMatchObject({ password: options.password });
+  } else {
+    expect(requestBody).not.toHaveProperty('password');
+  }
 
   return { email, requestBody };
 }
@@ -172,7 +180,8 @@ export async function submitSignup(
 export async function verifyInFreshContext(
   browser: Browser,
   email: string,
-  baseURL: string
+  baseURL: string,
+  password: string
 ): Promise<Page> {
   const emailedUrl = await waitForVerificationUrl(email);
 
@@ -186,6 +195,10 @@ export async function verifyInFreshContext(
 
   await page.goto(verificationUrl);
   await waitForAppReady(page);
+
+  await expect(page.getByTestId('verify-password-form')).toBeVisible();
+  await page.getByTestId('verify-password-input').fill(password);
+  await page.getByTestId('verify-password-submit').click();
 
   return page;
 }

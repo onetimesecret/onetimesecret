@@ -9,8 +9,8 @@
 # this step (login_session -> clear_session -> session.destroy,
 # apps/web/auth/config/base.rb); these examples drive the simple-mode route
 # end to end and check the same outcome there: the anonymous id the browser
-# held before signing in is ended, the signed-in session lives under a new
-# id, and nothing the previous occupant left in the session crosses over.
+# used before login ends. Only a verified account gets a signed-in session
+# under the new id. Nothing from the previous occupant crosses over.
 #
 # The real session store runs underneath, so "ended" means what a logout
 # means: no blob under the old id, and a request presenting the old cookie
@@ -113,8 +113,8 @@ RSpec.describe 'Simple-mode password sign-in starts a new session id (#4466)', t
     expect(Onetime::Session::Sidecar.read(sid, 'elevated_until')).not_to be_nil
   end
 
-  shared_examples 'a sign-in that starts a new session id' do
-    it 'signs in under a new id and ends the old one', :aggregate_failures do
+  shared_examples 'a login that rotates the session' do
+    it 'starts a new id and ends the old one', :aggregate_failures do
       old_sid, token = anonymous_session!
 
       expect(login!(customer, token).status).to eq(200), last_response.body
@@ -125,8 +125,7 @@ RSpec.describe 'Simple-mode password sign-in starts a new session id (#4466)', t
       expect(session_store.find_key(db, old_sid)).to be_nil
       expect(Onetime::Session::Ended.ended?(old_sid)).to be(true)
 
-      blob = blob_for(new_sid)
-      expect(blob).to include('authenticated' => true, 'external_id' => customer.extid)
+      expect_session_identity(blob_for(new_sid))
     end
 
     it 'carries nothing the previous occupant left in the session', :aggregate_failures do
@@ -137,7 +136,7 @@ RSpec.describe 'Simple-mode password sign-in starts a new session id (#4466)', t
 
       new_sid = current_session_id
       blob    = blob_for(new_sid)
-      expect(blob).to include('external_id' => customer.extid)
+      expect_session_identity(blob)
       expect(blob).not_to have_key('seeded_by_previous_occupant')
       expect(blob).not_to have_key(Onetime::Session::RememberMe::SESSION_KEY)
       expect(blob).not_to have_key('elevated_until')
@@ -149,7 +148,11 @@ RSpec.describe 'Simple-mode password sign-in starts a new session id (#4466)', t
   context 'with a verified account' do
     let(:customer) { create_customer(verified: true) }
 
-    include_examples 'a sign-in that starts a new session id'
+    def expect_session_identity(blob)
+      expect(blob).to include('authenticated' => true, 'external_id' => customer.extid)
+    end
+
+    include_examples 'a login that rotates the session'
 
     it 'leaves the old cookie signed out on a session-authenticated route', :aggregate_failures do
       old_sid, token = anonymous_session!
@@ -186,7 +189,24 @@ RSpec.describe 'Simple-mode password sign-in starts a new session id (#4466)', t
 
     before { expect(customer.pending?).to be(true) }
 
-    include_examples 'a sign-in that starts a new session id'
+    def expect_session_identity(blob)
+      expect(blob).not_to have_key('authenticated')
+      expect(blob).not_to have_key('external_id')
+      expect(blob).not_to have_key('authenticated_at')
+      expect(blob).not_to have_key('authenticated_surface')
+    end
+
+    include_examples 'a login that rotates the session'
+
+    it 'keeps both sessions anonymous even with remember-me selected', :aggregate_failures do
+      old_sid, token = anonymous_session!
+      expect(login!(customer, token, 'remember-me' => true).status).to eq(200), last_response.body
+      new_sid = current_session_id
+
+      expect(blob_for(new_sid)).not_to have_key(Onetime::Session::RememberMe::SESSION_KEY)
+      expect(account_status_for(old_sid)).to eq(401)
+      expect(account_status_for(new_sid)).to eq(401)
+    end
   end
 
   # The login must not succeed on a session whose old id could not be ended:
