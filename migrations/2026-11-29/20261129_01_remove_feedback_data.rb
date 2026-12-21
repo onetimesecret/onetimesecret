@@ -83,15 +83,12 @@ module Onetime
 
       def prepare
         @client = Familia.dbclient
-        # A client for the legacy database, in the style of
-        # 20250727_03_customer_custom_domain_cleanup (Familia.dbclient(db)).
-        # Skipped when the default database already is the legacy one, so a
-        # key is never counted twice.
-        @legacy_client = default_db == LEGACY_DB ? nil : Familia.dbclient(LEGACY_DB)
       end
 
       def migration_needed?
-        return true if message_targets.any? { |client, _label, key| client.exists?(key) }
+        each_message_target do |client, _label, key|
+          return true if client.exists?(key)
+        end
 
         RATE_LIMIT_PATTERNS.any? do |pattern|
           @client.scan_each(match: pattern, count: SCAN_BATCH).first
@@ -101,7 +98,7 @@ module Onetime
       def migrate
         run_mode_banner
 
-        message_targets.each { |client, label, key| remove_messages(client, label, key) }
+        each_message_target { |client, label, key| remove_messages(client, label, key) }
         RATE_LIMIT_PATTERNS.each { |pattern| remove_pattern(pattern) }
 
         print_summary do |mode|
@@ -115,22 +112,17 @@ module Onetime
 
       private
 
-      # [client, label, key] for each message key in each database to check.
-      def message_targets
-        clients = [[@client, 'default db']]
-        clients << [@legacy_client, "db #{LEGACY_DB}"] if @legacy_client
-        clients.flat_map do |client, label|
-          MESSAGE_KEYS.map { |key| [client, label, key] }
+      # The app's connection provider always returns a default-DB client,
+      # even for Familia.dbclient(11). Use a separate connection so we never
+      # SELECT on a pooled client. Check DB 11 before changing the default DB.
+      def each_message_target
+        unless Integer(@client.connection.fetch(:db)) == LEGACY_DB
+          Familia.with_isolated_dbclient(LEGACY_DB) do |legacy|
+            MESSAGE_KEYS.each { |key| yield legacy, "db #{LEGACY_DB}", key }
+          end
         end
-      end
 
-      # The default client's database number, or nil when it cannot be told.
-      def default_db
-        conn = @client.respond_to?(:connection) ? @client.connection : nil
-        db   = conn.is_a?(Hash) ? conn[:db] : nil
-        db&.to_i
-      rescue StandardError
-        nil
+        MESSAGE_KEYS.each { |key| yield @client, 'default db', key }
       end
 
       def remove_messages(client, label, key)
