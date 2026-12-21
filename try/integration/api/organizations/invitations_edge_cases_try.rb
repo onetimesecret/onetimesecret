@@ -122,8 +122,8 @@ post "/api/invite/#{@expired_token}/accept",
 last_response.status >= 400
 #=> true
 
-## POST /api/invite/:token/resend - Resend WORKS for expired invitation (refreshes it)
-post "/api/organizations/#{@org.extid}/invitations/#{@expired_token}/resend",
+## Resending by ID refreshes an expired invitation
+post "/api/organizations/#{@org.extid}/invitations/#{@expired_invite.objid}/resend",
   {}.to_json,
   { 'rack.session' => @owner_session, 'CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json' }
 last_response.status
@@ -155,10 +155,11 @@ resp = JSON.parse(last_response.body)
 [last_response.status, resp['record']['email']]
 #=> [200, @nonexistent_email]
 
-## Invitation token stored in response for non-existent user
-@no_account_token = JSON.parse(last_response.body)['record']['token']
-@no_account_token.nil? == false && @no_account_token.length >= 43
-#=> true
+## The management response omits the token used by the recipient
+record = JSON.parse(last_response.body).fetch('record')
+@no_account_token = Onetime::OrganizationMembership.load(record.fetch('id')).token
+[record.key?('token'), @no_account_token.length >= 43]
+#=> [false, true]
 
 ## GET shows invitation details for non-existent user via token
 get "/api/invite/#{@no_account_token}", {}, { 'HTTP_ACCEPT' => 'application/json' }
@@ -196,8 +197,8 @@ post "/api/invite/#{@no_account_token}/accept",
 post "/api/organizations/#{@org.extid}/invitations",
   { email: @case_email_lower, role: 'member' }.to_json,
   { 'rack.session' => @owner_session, 'CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json' }
-@case_resp = JSON.parse(last_response.body)
-@case_token = @case_resp['record']['token']
+record = JSON.parse(last_response.body).fetch('record')
+@case_token = Onetime::OrganizationMembership.load(record.fetch('id')).token
 [last_response.status, @case_token.nil? == false]
 #=> [200, true]
 
@@ -246,39 +247,35 @@ last_response.status
   role: 'member',
   inviter: @owner
 )
-@resend_token = @resend_invite.token
 @resend_invite.resend_count.to_i
 #=> 0
 
 ## First resend increments count to 1
-post "/api/organizations/#{@org.extid}/invitations/#{@resend_token}/resend",
+post "/api/organizations/#{@org.extid}/invitations/#{@resend_invite.objid}/resend",
   {}.to_json,
   { 'rack.session' => @owner_session, 'CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json' }
 resp = JSON.parse(last_response.body)
-@resend_token = resp['record']['token']
 [last_response.status, resp['record']['resend_count']]
 #=> [200, 1]
 
 ## Second resend increments count to 2
-post "/api/organizations/#{@org.extid}/invitations/#{@resend_token}/resend",
+post "/api/organizations/#{@org.extid}/invitations/#{@resend_invite.objid}/resend",
   {}.to_json,
   { 'rack.session' => @owner_session, 'CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json' }
 resp = JSON.parse(last_response.body)
-@resend_token = resp['record']['token']
 [last_response.status, resp['record']['resend_count']]
 #=> [200, 2]
 
 ## Third resend increments count to 3 (max)
-post "/api/organizations/#{@org.extid}/invitations/#{@resend_token}/resend",
+post "/api/organizations/#{@org.extid}/invitations/#{@resend_invite.objid}/resend",
   {}.to_json,
   { 'rack.session' => @owner_session, 'CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json' }
 resp = JSON.parse(last_response.body)
-@resend_token = resp['record']['token']
 [last_response.status, resp['record']['resend_count']]
 #=> [200, 3]
 
 ## Fourth resend fails - max limit reached
-post "/api/organizations/#{@org.extid}/invitations/#{@resend_token}/resend",
+post "/api/organizations/#{@org.extid}/invitations/#{@resend_invite.objid}/resend",
   {}.to_json,
   { 'rack.session' => @owner_session, 'CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json' }
 last_response.status >= 400
@@ -346,13 +343,13 @@ reset_invite_rate_limiter!
 #=> false
 
 ## First resend generates new token (v2)
-post "/api/organizations/#{@org.extid}/invitations/#{@token_v1}/resend",
+post "/api/organizations/#{@org.extid}/invitations/#{@token_inv_invite.objid}/resend",
   {}.to_json,
   { 'rack.session' => @owner_session, 'CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json' }
-resp = JSON.parse(last_response.body)
-@token_v2 = resp['record']['token']
-@token_v1 != @token_v2
-#=> true
+record = JSON.parse(last_response.body).fetch('record')
+@token_v2 = Onetime::OrganizationMembership.load(@token_inv_invite.objid).token
+[last_response.status, record.key?('token'), @token_v1 != @token_v2]
+#=> [200, false, true]
 
 ## Old token (v1) cannot be used for resend
 post "/api/organizations/#{@org.extid}/invitations/#{@token_v1}/resend",
@@ -372,13 +369,12 @@ last_response.status
 #=> 200
 
 ## Second resend generates new token (v3), invalidates v2
-post "/api/organizations/#{@org.extid}/invitations/#{@token_v2}/resend",
+post "/api/organizations/#{@org.extid}/invitations/#{@token_inv_invite.objid}/resend",
   {}.to_json,
   { 'rack.session' => @owner_session, 'CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json' }
-resp = JSON.parse(last_response.body)
-@token_v3 = resp['record']['token']
-[@token_v2 != @token_v3, last_response.status]
-#=> [true, 200]
+@token_v3 = Onetime::OrganizationMembership.load(@token_inv_invite.objid).token
+[@token_v2 != @token_v3, last_response.status, Onetime::OrganizationMembership.find_by_token(@token_v3)&.objid]
+#=> [true, 200, @token_inv_invite.objid]
 
 ## Old token (v2) now invalid
 get "/api/invite/#{@token_v2}", {}, { 'HTTP_ACCEPT' => 'application/json' }

@@ -122,33 +122,32 @@ module Core
         # `suspended` is only ever raised past a verified password. A pending
         # account is not refused: the logic answers it with success data.
         #
-        # On both of its success paths the logic has already emptied the
+        # On both of its completion paths the logic has already emptied the
         # session and moved it to a new id (#4466,
         # AuthenticateSession#start_new_session!) before the block below
-        # runs, so the block writes the identity into a fresh session.
+        # runs, so the block writes a greenlit identity into a fresh session.
         execute_with_error_handling(
           logic,
-          success_message: 'You have been logged in',
-          success_redirect: '/',
+          success_message: -> { logic.greenlighted ? 'You have been logged in' : 'Check your email to verify your account' },
+          success_data: -> { logic.greenlighted ? {} : { next_action: 'verify_email' } },
+          success_redirect: -> { logic.greenlighted ? '/' : '/check-email' },
           error_redirect: '/signin',
           error_status: 401,
           failure_codes: { 'invalid' => :invalid_credentials, 'suspended' => :suspended_credentials },
         ) do
           cust_after = logic.cust
 
-          # The identity keys for both success paths. The logic's `sess` is
-          # this same Rack session; the greenlit path has already written
-          # most of these, the pending path none of them.
-          session['external_id']      = cust_after.extid
-          session['email']            = cust_after.email
-          session['role']             = cust_after.role
-          # This is the `sessionauth` marker required by session-only Account
-          # API routes, including /api/account/destroy. It is the authenticated
-          # session contract for Core's simple-auth login flow.
-          session['authenticated']    = true
-          session['authenticated_at'] = Familia.now.to_i
-          Onetime::Session::Surface.record(session, req.env)
-          forget_customer_session_verdict
+          # Pending accounts receive the verification notice on a fresh,
+          # anonymous session. Only a greenlit account gets identity keys.
+          if logic.greenlighted
+            session['external_id']      = cust_after.extid
+            session['email']            = cust_after.email
+            session['role']             = cust_after.role
+            session['authenticated']    = true
+            session['authenticated_at'] = Familia.now.to_i
+            Onetime::Session::Surface.record(session, req.env)
+            forget_customer_session_verdict
+          end
 
           # #4327: an identity change must always land UNELEVATED. The logic
           # cleared the session before this block runs, so a colonel step-up
@@ -166,7 +165,7 @@ module Core
           # occupant's deadline; the delete is kept for the same reason as
           # the elevated_until one above.
           session.delete(Onetime::Session::RememberMe::SESSION_KEY)
-          if Onetime::Session::RememberMe.enabled? && Onetime::Session::RememberMe.requested?(req.params[Onetime::Session::RememberMe::PARAM])
+          if logic.greenlighted && Onetime::Session::RememberMe.enabled? && Onetime::Session::RememberMe.requested?(req.params[Onetime::Session::RememberMe::PARAM])
             Onetime::Session::RememberMe.stamp(session)
           end
 
@@ -176,12 +175,13 @@ module Core
               email: cust_after.obscure_email,
               external_id: cust_after.extid,
               role: cust_after.role,
+              authenticated: !!logic.greenlighted,
               session_handle: Onetime::SessionMetadata.handle_for(session.id&.public_id),
               ip: Onetime::Utils::ClientIp.from_request(req),
             }
 
           # Override redirect for colonel role
-          if !json_requested? && cust_after.role?(:colonel)
+          if logic.greenlighted && !json_requested? && cust_after.role?(:colonel)
             auth_logger.debug 'Redirecting colonel to admin panel',
               {
                 user_id: cust_after.custid,

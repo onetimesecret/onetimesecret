@@ -625,6 +625,18 @@ describe('Login.vue auth_error handling', () => {
       expect(selector.attributes('data-initial-mode')).toBe('password');
     });
 
+    it('defaults to the passkey tab after passkey verification', async () => {
+      wrapper = await createWrapper(
+        {},
+        { bootstrap: { authentication: { verify_with_passkey: true } } },
+        verifiedState
+      );
+      await flushPromises();
+      expect(
+        wrapper.find('[data-testid="auth-method-selector"]').attributes('data-initial-mode')
+      ).toBe('passkey');
+    });
+
     it('never puts verified in the URL and clears the one-shot flag after showing the banner', async () => {
       wrapper = await createWrapper({}, {}, verifiedState);
       await flushPromises();
