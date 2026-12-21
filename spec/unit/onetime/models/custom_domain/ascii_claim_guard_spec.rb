@@ -488,13 +488,38 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
       # When the new organization's listing cannot be written, Transfer saves
       # the same copy again with the old org_id. The copy wrote the new
       # org_id itself, so that save goes through.
-      it 'lets Domains::Transfer roll back with the copy it moved' do
+      it 'restores both organization listings when a transfer rolls back', :aggregate_failures do
         rec  = create
         copy = reload(rec)
         allow(other_org).to receive(:add_domain).and_raise(Redis::CannotConnectError, 'listing write failed')
 
         expect { transfer(copy) }.to raise_error(RuntimeError, /Failed to add domain to organization collection/)
-        expect([reload(rec).org_id, described_class.owners.get(rec.identifier)]).to eq([org.objid, org.objid])
+        expect(stored_owner(rec)).to eq([org.objid, org.objid, false, true, nil])
+      end
+
+      it 'refuses teardown during a failed transfer and restores the original owner', :aggregate_failures do
+        rec   = create
+        stale = reload(rec)
+        allow(org).to receive(:remove_domain).and_wrap_original do |original, *args|
+          expect { Onetime::Operations::Domains::Teardown.new(domain: stale).call }
+            .to raise_error(Onetime::Operations::Domains::Teardown::Busy)
+          original.call(*args)
+        end
+        allow(other_org).to receive(:add_domain).and_raise(Redis::CannotConnectError, 'listing write failed')
+
+        expect { transfer(reload(rec)) }.to raise_error(RuntimeError, /Failed to add domain to organization collection/)
+        expect(stored_owner(rec)).to eq([org.objid, org.objid, false, true, nil])
+      end
+
+      it 'removes a destination listing written before the add failed', :aggregate_failures do
+        rec = create
+        allow(other_org).to receive(:add_domain).and_wrap_original do |original, *args|
+          original.call(*args)
+          raise Redis::CannotConnectError, 'response lost after listing write'
+        end
+
+        expect { transfer(reload(rec)) }.to raise_error(RuntimeError, /Failed to add domain to organization collection/)
+        expect(stored_owner(rec)).to eq([org.objid, org.objid, false, true, nil])
       end
 
       it 'saves a copy refreshed after the move, and keeps the move' do

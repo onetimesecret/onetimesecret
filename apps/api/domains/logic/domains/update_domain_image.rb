@@ -135,12 +135,17 @@ module DomainsAPI::Logic
         width, height = dimensions
         ratio         = height && !height.zero? ? width.to_f / height : nil
 
+        # The upload may have spent time reading and inspecting bytes after
+        # authorization loaded this domain. Refuse a stale copy before writing
+        # its separate image hash, as brand updates and image removal do.
+        @custom_domain.updated = OT.now.to_i
+        @custom_domain.save
+
         # Add the encoded image and metadata to the custom domain
         # image field (e.g. logo, icon, etc). These fields are their
-        # own db hash keys and not in the main custom domain
-        # object hash. That means these attribtues are being
-        # directly saved into the database and we do not need to call
-        # custom_domain.save to persist these changes.
+        # own db hash keys and not in the main custom domain object hash.
+        # The guarded save above checks ownership; these writes persist
+        # directly to the image hash.
         _image_field['encoded']      = encoded_content
         _image_field['filename']     = @filename
         _image_field['content_type'] = @content_type

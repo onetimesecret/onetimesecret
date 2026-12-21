@@ -18,6 +18,7 @@
 
 require_relative File.join(Onetime::HOME, 'spec', 'integration', 'integration_spec_helper')
 require 'onetime/operations/domains/transfer'
+require 'tempfile'
 
 RSpec.describe 'Brand update and image removal for a domain removed or moved during the request', type: :integration do
   include Rack::Test::Methods
@@ -80,6 +81,22 @@ RSpec.describe 'Brand update and image removal for a domain removed or moved dur
   def remove_logo
     csrf_delete "/api/domains/#{domain.extid}/logo"
     last_response.status
+  end
+
+  def upload_logo
+    Tempfile.create(['domain-logo', '.png']) do |file|
+      file.binmode
+      file.write(Base64.decode64('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/4e0AAAAASUVORK5CYII='))
+      file.flush
+      token = ensure_csrf_token
+      header 'Content-Type', nil
+      header 'Accept', 'application/json'
+      header 'X-CSRF-Token', token if token
+      post "/api/domains/#{domain.extid}/logo", {
+        image: Rack::Test::UploadedFile.new(file.path, 'image/png'), shrimp: token,
+      }
+      last_response.status
+    end
   end
 
   def store_logo
@@ -168,5 +185,31 @@ RSpec.describe 'Brand update and image removal for a domain removed or moved dur
     expect(error_message).to eq('The custom domain no longer exists')
     expect(stored_owner(other)).to eq([other.objid, other.objid, true, false])
     expect(domain.logo.key?('encoded')).to be(true)
+  end
+
+  it 'refuses a logo upload after the domain moves during image processing', :aggregate_failures do
+    store_logo
+    old_logo = domain.logo.hgetall
+    other = move_after_the_request_loads_the_domain
+
+    expect(upload_logo).to eq(404)
+    expect(stored_owner(other)).to eq([other.objid, other.objid, true, false])
+    expect(domain.logo.hgetall).to eq(old_logo)
+  end
+
+  it 'leaves no logo after the domain is removed during image processing', :aggregate_failures do
+    removed = false
+    allow(Onetime::CustomDomain).to receive(:find_by_extid).and_wrap_original do |original, *args, **kwargs|
+      original.call(*args, **kwargs).tap do
+        next if removed
+
+        removed = true
+        Onetime::CustomDomain.find_by_identifier(domain.identifier).destroy!
+      end
+    end
+
+    expect(upload_logo).to eq(404)
+    expect(domain.exists?).to be(false)
+    expect(domain.logo.hgetall).to be_empty
   end
 end

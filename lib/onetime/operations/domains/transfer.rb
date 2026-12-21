@@ -215,7 +215,8 @@ module Onetime
           @domain.save
           Onetime::CustomDomain.record_owner(@domain, @to_org.org_id)
 
-          # Add to the new organization's collection, rolling back org_id on failure.
+          # Add to the new organization's collection, restoring the source
+          # listing as well as both ownership records if the add fails.
           begin
             @to_org.add_domain(@domain.domainid)
           rescue StandardError => ex
@@ -224,6 +225,11 @@ module Onetime
             @domain.org_id = original_from_id
             @domain.save
             Onetime::CustomDomain.record_owner(@domain, @domain.org_id)
+            # The add may have written its relationship before its caller
+            # observed an error. Clear that partial destination entry first,
+            # or Organization#add_domain will reject the source restoration.
+            @to_org.remove_domain(@domain.domainid)
+            current_org&.add_domain(@domain.domainid)
             raise "Failed to add domain to organization collection: #{ex.message}"
           end
         end
