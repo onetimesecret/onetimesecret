@@ -220,8 +220,8 @@ RSpec.describe 'Brand update and image removal for a domain removed or moved dur
     blocked   = false
     allow(Onetime::CustomDomain).to receive(:find_by_extid).and_wrap_original do |original, *args, **kwargs|
       original.call(*args, **kwargs).tap do |loaded|
-        allow(loaded).to receive(:save).and_wrap_original do |save, *save_args|
-          save.call(*save_args).tap do
+        allow(loaded).to receive(:save_fields).and_wrap_original do |save_fields, *field_names|
+          save_fields.call(*field_names).tap do
             next if attempted
 
             attempted = true
@@ -242,5 +242,22 @@ RSpec.describe 'Brand update and image removal for a domain removed or moved dur
     expect([attempted, blocked]).to eq([true, true])
     expect(stored_owner(other)).to eq([organization.objid, organization.objid, false, true])
     expect(domain.logo['favicon_source']).to eq('user_upload')
+  end
+
+  it 'preserves a validation strategy changed after the upload loaded the domain', :aggregate_failures do
+    changed = false
+    allow(Onetime::CustomDomain).to receive(:find_by_extid).and_wrap_original do |original, *args, **kwargs|
+      original.call(*args, **kwargs).tap do
+        next if changed
+
+        changed = true
+        current = Onetime::CustomDomain.find_by_identifier(domain.identifier)
+        current.validation_strategy = 'caddy_on_demand'
+        current.save_fields(:validation_strategy)
+      end
+    end
+
+    expect(upload_logo).to eq(200)
+    expect(Onetime::CustomDomain.find_by_identifier(domain.identifier).validation_strategy).to eq('caddy_on_demand')
   end
 end

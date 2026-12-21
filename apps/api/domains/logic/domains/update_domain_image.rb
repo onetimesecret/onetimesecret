@@ -148,9 +148,9 @@ module DomainsAPI::Logic
           # authorization loaded this domain. Refuse a stale copy before
           # writing its separate image hash.
           @custom_domain.updated = OT.now.to_i
-          @custom_domain.save
+          @custom_domain.save_fields(:updated)
 
-          # These fields are their own db hash key. The guarded save above
+          # These fields are their own db hash key. The guarded partial write above
           # checks ownership; these writes persist directly to that key.
           _image_field['encoded']      = encoded_content
           _image_field['filename']     = @filename
