@@ -10,9 +10,9 @@
 // (AUTH_VERIFY_ACCOUNT_ENABLED=false) and turns off the per-IP signup limiter
 // (CREATE_ACCOUNT_RATE_LIMIT_ENABLED=false), so a test can sign up as many
 // throwaway accounts as it needs and join them to an org through the real
-// invitation flow, with no mail interceptor. A throwaway owner can also be
-// given more organizations (createOrganization) for tests that need an
-// account with several workspaces.
+// invitation flow. Mailpit receives the links for the test invitees.
+// A throwaway owner can also be given more organizations
+// (createOrganization) for tests that need several workspaces.
 //
 // Every account made here is new, so the shared storageState owner's org
 // never gains a member and its account never joins a second org. Suites that
@@ -43,6 +43,7 @@ import { expect, type Browser, type BrowserContext, type Page } from '@playwrigh
 import { randomBytes } from 'node:crypto';
 
 import { FRESH_CONTEXT, signIn, waitForAppReady } from './auth-journey';
+import { extractLinks, waitForMessage } from './mailpit';
 import { getFirstOrganization } from './organizations';
 
 export type InvitableRole = 'member' | 'admin';
@@ -209,10 +210,7 @@ export async function inviteMember(
   await expect(page.getByText(/invitation sent/i)).toBeVisible();
 }
 
-/**
- * The pending invitation token for `email`, read through the org's
- * invitations API with the inviter's session.
- */
+/** Check the management record, then follow the invitee's test email. */
 export async function invitationToken(
   page: Page,
   orgExtid: string,
@@ -222,8 +220,15 @@ export async function invitationToken(
   expect(response.ok(), `GET invitations for ${orgExtid}`).toBe(true);
   const data = await response.json();
   const invitation = data.records?.find((inv: { email: string }) => inv.email === email);
-  expect(invitation?.token, `a pending invitation for ${email} in ${orgExtid}`).toBeTruthy();
-  return invitation.token as string;
+  expect(invitation?.id, `a pending invitation for ${email} in ${orgExtid}`).toBeTruthy();
+  expect(invitation).not.toHaveProperty('token');
+
+  const message = await waitForMessage(email);
+  const [link] = extractLinks(message, '/invite/');
+  if (!link) throw new Error('Expected an invitation link in the test email');
+  const match = new URL(link).pathname.match(/^\/invite\/([^/]+)\/?$/);
+  if (!match) throw new Error('Unexpected invitation link path in the test email');
+  return match[1];
 }
 
 /**

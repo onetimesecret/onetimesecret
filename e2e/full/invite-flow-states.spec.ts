@@ -106,7 +106,7 @@ test.describe('INV-002: New User Magic Link Flow', () => {
   // links are off unless AUTH_EMAIL_AUTH_ENABLED=true, the link arrives by
   // email (so a mail interceptor must catch it), and the invite page offers
   // one only on a custom domain or on a host restricted to email auth
-  // (show_invite.rb, AcceptInvite.vue). The full lane has none of these.
+  // (show_invite.rb, AcceptInvite.vue). The full lane lacks that configuration.
   // Unimplemented placeholder -> test.fixme. See e2e/QUARANTINE.md.
   test.fixme('new user can join via magic link', async () => {
     // TODO(#3421): drive the magic-link join once a lane provides all three.
@@ -125,7 +125,7 @@ test.describe('INV-003: New User SSO Flow', () => {
   // test.fixme. See e2e/QUARANTINE.md.
   test.fixme('new user can join via SSO', async () => {
     // TODO(#3421): drive the SSO join once a lane provides an IdP. The token
-    // comes from the invitations API, as in INV-001.
+    // comes from the test mailbox, as in INV-001.
   });
 });
 
