@@ -1,0 +1,169 @@
+// src/tests/apps/secret/components/IncomingMemo.spec.ts
+
+import BrandedHomepage from '@/apps/secret/conceal/BrandedHomepage.vue';
+import IncomingForm from '@/apps/secret/conceal/IncomingForm.vue';
+import IncomingSuccess from '@/apps/secret/conceal/IncomingSuccess.vue';
+import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
+import { createTestI18n, setupTestPinia } from '@tests/setup';
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('@/i18n', () => ({
+  globalComposer: { t: (key: string) => key, te: () => false },
+}));
+
+vi.mock('vue-router', async (importOriginal) => ({
+  ...await importOriginal<typeof import('vue-router')>(),
+  useRoute: () => ({ params: { receiptKey: 'example' } }),
+  useRouter: () => ({ push: vi.fn() }),
+}));
+
+enableAutoUnmount(afterEach);
+
+const ticket = {
+  memo_required: true,
+  memo_label: 'Ticket number',
+  memo_prompt: 'For example, CASE-246',
+};
+
+async function openForm(
+  page: typeof IncomingForm | typeof BrandedHomepage,
+  settings: Record<string, unknown>,
+  domain: 'canonical' | 'custom' = 'custom'
+) {
+  const { pinia, api, axiosMock } = await setupTestPinia({ mountApp: false });
+  useBootstrapStore().$patch({
+    domain_strategy: domain,
+    homepage_config: { enabled: true, secrets_mode: 'incoming' },
+  });
+  axiosMock!.onGet('/api/incoming/config').reply(200, {
+    config: {
+      enabled: true,
+      recipients: [{ digest: 'abc', display_name: 'Support' }],
+      ...settings,
+    },
+  });
+  const wrapper = mount(page, { global: { plugins: [pinia, createTestI18n()], provide: { api } } });
+  await flushPromises();
+  await wrapper.get('#incoming-recipient').trigger('click');
+  await wrapper.get('[role="option"]').trigger('click');
+  await wrapper.get('textarea').setValue('example');
+  return {
+    wrapper,
+    api: axiosMock!,
+    memo: wrapper.get<HTMLInputElement>('#incoming-memo'),
+    submit: wrapper.get<HTMLButtonElement>('button[type="submit"]'),
+  };
+}
+
+describe('Incoming memo on custom domains', () => {
+  it.each([
+    { name: 'direct form', page: IncomingForm },
+    { name: 'branded homepage', page: BrandedHomepage },
+  ])('puts the required field first on the $name and keeps the notice visible', async ({ page }) => {
+    const { memo, submit, wrapper } = await openForm(page, ticket);
+    const fields = wrapper.findAll('#incoming-recipient, #incoming-memo, textarea');
+    expect(fields[1].element).toBe(memo.element);
+    expect(memo.element.required).toBe(true);
+    expect(memo.element.labels?.[0]?.textContent).toContain('Ticket number');
+    expect(memo.element.labels?.[0]?.textContent).toContain('*');
+    expect(memo.attributes('aria-label')).toBeUndefined();
+    expect(memo.element.placeholder).toBe(ticket.memo_prompt);
+    expect(memo.attributes('maxlength')).toBeUndefined();
+    expect(submit.element.disabled).toBe(true);
+    expect(wrapper.find('#memo-error').exists()).toBe(false);
+    for (const value of [' \u00a0\u0085', '<i></i>', '<br>', '&lt;b&gt;&lt;/b&gt;']) {
+      await memo.setValue(value);
+      expect(submit.element.disabled).toBe(true);
+      expect(memo.attributes('aria-invalid')).toBe('true');
+      expect(memo.attributes('aria-describedby')).toContain('memo-error');
+      expect(memo.attributes('aria-describedby')).toContain('memo-notice');
+      expect(wrapper.get('#memo-notice').text()).toBe('incoming.memo_notice');
+    }
+    await memo.setValue('CASE-246');
+    expect(submit.element.disabled).toBe(false);
+    expect(wrapper.find('#memo-error').exists()).toBe(false);
+    expect(wrapper.get('#memo-notice').text()).toBe('incoming.memo_notice');
+    await wrapper.get('[data-testid="incoming-form-reset"]').trigger('click');
+    expect(memo.element.value).toBe('');
+    expect(memo.element.required).toBe(true);
+    expect(wrapper.find('#memo-error').exists()).toBe(false);
+  });
+
+  it('keeps optional translated defaults after the secret and counts Unicode code points', async () => {
+    const { memo, submit, wrapper } = await openForm(IncomingForm, {
+      memo_required: false, memo_label: null, memo_prompt: null,
+    });
+    expect(wrapper.findAll('#incoming-memo, textarea')[1].element).toBe(memo.element);
+    expect(memo.element.required).toBe(false);
+    expect(memo.element.labels?.[0]?.textContent?.trim()).toBe('incoming.memo_label');
+    expect(memo.element.placeholder).toBe('incoming.memo_placeholder');
+    expect(memo.attributes('aria-describedby')).toContain('memo-notice');
+    expect(submit.element.disabled).toBe(false);
+    await memo.setValue('🙂'.repeat(51));
+    expect(wrapper.get('#memo-counter').text()).toBe('51 / 50');
+    expect(submit.element.disabled).toBe(true);
+    await memo.setValue('🙂'.repeat(50));
+    expect(wrapper.get('#memo-counter').text()).toBe('50 / 50');
+    expect(submit.element.disabled).toBe(false);
+  });
+
+  it('retains input and shows a field error when the requirement changes before submission', async () => {
+    const { wrapper, submit, api } = await openForm(IncomingForm, {});
+    api.onPost('/api/incoming/secret').reply(422, {
+      field: 'memo', error_key: 'api.incoming.errors.memo_required', error: 'Enter a reference.',
+    });
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(wrapper.get('#memo-error').text()).toBe('Enter a reference.');
+    expect(wrapper.get('textarea').element.value).toBe('example');
+    expect(submit.element.disabled).toBe(true);
+    await wrapper.get('#incoming-memo').setValue('CASE-246');
+    expect(submit.element.disabled).toBe(false);
+  });
+
+  it('keeps the main site memo optional with the native limit and no domain copy', async () => {
+    const { memo, submit, wrapper } = await openForm(IncomingForm, ticket, 'canonical');
+    expect(memo.element.required).toBe(false);
+    expect(memo.element.maxLength).toBe(50);
+    expect(memo.element.placeholder).toBe('incoming.memo_placeholder');
+    expect(wrapper.find('#memo-notice').exists()).toBe(false);
+    expect(wrapper.find('#memo-counter').exists()).toBe(false);
+    expect(submit.element.disabled).toBe(false);
+  });
+
+  it('keeps a server rejection visible on blur until the sender edits the reference', async () => {
+    const { wrapper, memo, submit, api } = await openForm(IncomingForm, ticket);
+    api.onPost('/api/incoming/secret').reply(422, {
+      field: 'memo', error_key: 'api.incoming.errors.memo_invalid', error: 'Use plain text.',
+    });
+    await memo.setValue('Example case');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    await memo.trigger('blur');
+    expect(wrapper.get('#memo-error').text()).toBe('Use plain text.');
+    expect(submit.element.disabled).toBe(true);
+    await memo.setValue('CASE-246');
+    expect(wrapper.find('#memo-error').exists()).toBe(false);
+    expect(submit.element.disabled).toBe(false);
+  });
+
+  it('confirms submission on a custom domain without promising delivery', async () => {
+    await setupTestPinia();
+    useBootstrapStore().$patch({ domain_strategy: 'custom', display_domain: 'share.example.org' });
+    document.title = 'Secret Sent Successfully - share.example.org';
+    const wrapper = mount(IncomingSuccess, { global: { plugins: [createTestI18n()] } });
+    expect(wrapper.get('h1').text()).toBe('incoming.submitted_title');
+    expect(wrapper.text()).toContain('incoming.submitted_description');
+    expect(document.title).toBe('incoming.submitted_title - share.example.org');
+  });
+
+  it('preserves the main site success title', async () => {
+    await setupTestPinia();
+    useBootstrapStore().$patch({ domain_strategy: 'canonical' });
+    document.title = 'Secret Sent Successfully - Example';
+    const wrapper = mount(IncomingSuccess, { global: { plugins: [createTestI18n()] } });
+    expect(wrapper.get('h1').text()).toBe('incoming.success_title');
+    expect(document.title).toBe('Secret Sent Successfully - Example');
+  });
+});

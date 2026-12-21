@@ -376,6 +376,86 @@ test.describe('Incoming Secrets - Form Validation', () => {
   });
 });
 
+test.describe('Incoming Secrets - Custom domain memo', () => {
+  for (const { path, required } of [
+    { path: '/incoming', required: true },
+    { path: '/incoming', required: false },
+    { path: '/', required: true },
+  ]) {
+    const mode = required ? 'required' : 'optional';
+    test(`shows the disclosure and enforces the ${mode} reference at ${path}`, async ({ page }) => {
+      // Supply the custom host's bootstrap just as the server does before Vue starts.
+      await page.route(path, async (route) => {
+        const response = await route.fetch();
+        const body = (await response.text()).replace(
+          /(<script[^>]*data-window="__BOOTSTRAP_ME__"[^>]*>)([\s\S]*?)(<\/script>)/,
+          (_, open, data, close) => open + JSON.stringify({
+            ...JSON.parse(data),
+            domain_strategy: 'custom',
+            domains_enabled: true,
+            display_domain: 'share.example.com',
+            domain_id: 'cd_example',
+            homepage_config: {
+              domain_id: 'cd_example',
+              enabled: true,
+              secrets_mode: 'incoming',
+              created_at: null,
+              updated_at: null,
+            },
+          }) + close
+        );
+        await route.fulfill({ response, body });
+      });
+      await mockIncomingConfig(page, {
+        config: {
+          ...MOCK_CONFIG_ENABLED.config,
+          memo_required: required,
+          memo_label: 'Ticket number',
+          memo_prompt: 'For example, CASE-246',
+        },
+      });
+      await page.goto(path);
+      await expectFormReady(page);
+      const form = page.getByTestId('incoming-form');
+      const memo = form.getByRole('textbox', { name: 'Ticket number', exact: true });
+      await expect(memo).toHaveAttribute('placeholder', 'For example, CASE-246');
+      await expect(memo).toHaveAccessibleDescription(/email.*receipt/i);
+      const secret = form.locator('textarea').first();
+      const submit = form.locator('button[type="submit"]');
+      await form.locator('#incoming-recipient').click();
+      await page.getByText(MOCK_RECIPIENTS[0].display_name, { exact: true }).first().click();
+      await secret.fill('Test content');
+      const first = form.locator('#incoming-memo, textarea').first();
+      await expect(first).toHaveJSProperty('tagName', required ? 'INPUT' : 'TEXTAREA');
+      if (required) {
+        await expect(memo).toHaveAttribute('required', '');
+        await expect(submit).toBeDisabled();
+      } else {
+        await expect(submit).toBeEnabled();
+        // The owner makes the memo mandatory while the form is open.
+        await mockIncomingSecretCreate(page, {
+          field: 'memo',
+          error_key: 'api.incoming.errors.memo_required',
+          error: 'A memo is required',
+        }, 422);
+        await submit.click();
+        await expect(form.locator('#memo-error')).toHaveText('A memo is required');
+        await expect(secret).toHaveValue('Test content');
+        await expect(memo).toHaveAttribute('required', '');
+        await expect(submit).toBeDisabled();
+      }
+      await memo.fill('🎟'.repeat(51));
+      await expect(submit).toBeDisabled();
+      await expect(memo).toHaveValue('🎟'.repeat(51));
+      await memo.fill('CASE-246');
+      await expect(submit).toBeEnabled();
+      await expect(form.locator('#memo-notice')).toBeVisible();
+      await form.getByTestId('incoming-form-reset').click();
+      await expect(memo).toHaveValue('');
+    });
+  }
+});
+
 test.describe('Incoming Secrets - Memo Character Counter', () => {
   test.beforeEach(async ({ page }) => {
     page.setDefaultTimeout(15000);

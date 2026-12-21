@@ -19,6 +19,10 @@ export type IncomingRecipient = z.infer<typeof incomingRecipientSchema>;
 export const incomingConfigSchema = z.object({
   enabled: z.boolean(),
   memo_max_length: z.number().int().positive().default(50),
+  // Only custom domains publish these. Null copy uses the sender's locale.
+  memo_label: z.string().nullish(),
+  memo_prompt: z.string().nullish(),
+  memo_required: z.boolean().optional(),
   secret_max_length: z.number().int().positive().default(10000),
   recipients: z.array(incomingRecipientSchema).default([]),
   default_ttl: z.number().int().positive().optional(),

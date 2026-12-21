@@ -18,7 +18,7 @@
    * form tracks the domain's brand color; without them the form renders
    * exactly as the /incoming route page always has.
    */
-  import { ref } from 'vue';
+  import { computed, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useDurationFormat } from '@/shared/composables/useDurationFormat';
   import { useIncomingSecret } from '@/shared/composables/useIncomingSecret';
@@ -43,6 +43,11 @@
     form,
     errors,
     isSubmitting,
+    customDomain,
+    memoLabel,
+    memoPrompt,
+    memoRequired,
+    memoLength,
     memoMaxLength,
     secretMaxLength,
     passphraseRequired,
@@ -75,8 +80,22 @@
 
   const secretContentRef = ref<InstanceType<typeof SecretContentInputArea> | null>(null);
 
-  const handleTitleBlur = () => {
-    validateMemo();
+  // Place required references first in both the visual and keyboard order.
+  const memoProps = computed(() => ({
+    customDomain: customDomain.value,
+    label: memoLabel.value,
+    placeholder: memoPrompt.value,
+    required: memoRequired.value,
+    charCount: memoLength.value,
+    maxLength: memoMaxLength.value,
+    modelValue: form.value.memo,
+    error: errors.value.memo,
+    disabled: isSubmitting.value,
+  }));
+
+  const handleMemoUpdate = (value: string) => {
+    form.value.memo = value;
+    if (customDomain.value) validateMemo();
   };
 
   const handleRecipientBlur = () => {
@@ -114,7 +133,12 @@
         :disabled="isSubmitting"
         @blur="handleRecipientBlur" />
 
-      <!-- Secret Content (Second) -->
+      <IncomingMemoInput
+        v-if="memoRequired"
+        v-bind="memoProps"
+        @update:model-value="handleMemoUpdate"
+        @blur="validateMemo" />
+
       <div>
         <label
           for="secret-content"
@@ -142,7 +166,6 @@
         </span>
       </div>
 
-      <!-- Memo Input (Last - optional, like e-transfer) -->
       <label v-if="passphraseRequired" class="block text-sm font-medium">
         {{ t('incoming.required_passphrase') }}
         <input
@@ -180,11 +203,10 @@
       </label>
 
       <IncomingMemoInput
-        v-model="form.memo"
-        :max-length="memoMaxLength"
-        :error="errors.memo"
-        :disabled="isSubmitting"
-        @blur="handleTitleBlur" />
+        v-if="!memoRequired"
+        v-bind="memoProps"
+        @update:model-value="handleMemoUpdate"
+        @blur="validateMemo" />
 
       <!-- Action Buttons -->
       <p v-if="defaultTtl" class="text-sm text-gray-600 dark:text-gray-300">

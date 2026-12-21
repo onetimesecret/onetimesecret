@@ -276,6 +276,19 @@ describe('DomainIncoming', () => {
       expect(wrapper.find('[data-testid="form-alerts"]').exists()).toBe(true);
     });
 
+    it('offers retry instead of an editable blank configuration after a failed read', async () => {
+      mockIncomingConfigState = createMockIncomingConfigState({
+        error: ref(wrapError('Unable to load', 'technical', 'error', null)),
+        isInitialized: ref(false),
+      });
+      wrapper = mountComponent();
+      await flushPromises();
+      expect(wrapper.find('[data-testid="incoming-config-form"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="form-alerts"]').exists()).toBe(true);
+      await wrapper.get('[data-testid="incoming-retry"]').trigger('click');
+      expect(mockInitializeIncomingConfig).toHaveBeenCalledTimes(2);
+    });
+
     it('passes isLoading to form when initializing', async () => {
       mockIncomingConfigState = createMockIncomingConfigState({
         isLoading: ref(true),

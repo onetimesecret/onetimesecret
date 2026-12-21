@@ -5,7 +5,8 @@ import { z } from 'zod';
 /**
  * Schema for incoming secret creation payload
  * The server chooses the lifetime and may require a sender-supplied passphrase.
- * Memo is optional - only secret and recipient are required
+ * Custom domains can require a memo. The form and server apply that rule
+ * using the current domain config, which is outside this transport schema.
  * Recipient is now a hash string instead of email for security
  * Note: Memo max length validation is enforced by backend config and UI component
  */
