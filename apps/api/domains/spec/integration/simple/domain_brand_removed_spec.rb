@@ -212,4 +212,35 @@ RSpec.describe 'Brand update and image removal for a domain removed or moved dur
     expect(domain.exists?).to be(false)
     expect(domain.logo.hgetall).to be_empty
   end
+
+  it 'blocks a transfer between the image ownership check and hash writes', :aggregate_failures do
+    other = Onetime::Organization.new(display_name: "Logo race #{test_run_id}").tap(&:save)
+    moved_to << other
+    attempted = false
+    blocked   = false
+    allow(Onetime::CustomDomain).to receive(:find_by_extid).and_wrap_original do |original, *args, **kwargs|
+      original.call(*args, **kwargs).tap do |loaded|
+        allow(loaded).to receive(:save).and_wrap_original do |save, *save_args|
+          save.call(*save_args).tap do
+            next if attempted
+
+            attempted = true
+            begin
+              Onetime::Operations::Domains::Transfer.new(
+                domain: Onetime::CustomDomain.find_by_identifier(domain.identifier),
+                to_org: other, actor: 'spec', dry_run: false,
+              ).call
+            rescue Onetime::Operations::Domains::Transfer::Busy
+              blocked = true
+            end
+          end
+        end
+      end
+    end
+
+    expect(upload_logo).to eq(200)
+    expect([attempted, blocked]).to eq([true, true])
+    expect(stored_owner(other)).to eq([organization.objid, organization.objid, false, true])
+    expect(domain.logo['favicon_source']).to eq('user_upload')
+  end
 end

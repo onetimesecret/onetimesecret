@@ -6,6 +6,7 @@ require 'base64'
 require 'fastimage'
 
 require 'onetime/domain_validation/strategy'
+require 'onetime/operations/sender_identity_lease'
 require_relative '../base'
 require 'onetime/image_content'
 require_relative '../../policies/domain_config_authorization'
@@ -135,32 +136,38 @@ module DomainsAPI::Logic
         width, height = dimensions
         ratio         = height && !height.zero? ? width.to_f / height : nil
 
-        # The upload may have spent time reading and inspecting bytes after
-        # authorization loaded this domain. Refuse a stale copy before writing
-        # its separate image hash, as brand updates and image removal do.
-        @custom_domain.updated = OT.now.to_i
-        @custom_domain.save
+        # Transfer and teardown use this same name lease. Keep the ownership
+        # check and separate image-hash writes under it so neither can move
+        # or remove the domain between the check and the last image write.
+        lock  = Onetime::CustomDomain.vhost_lock(@custom_domain.display_domain)
+        lease = Onetime::Operations::SenderIdentityLease.new(lock, label: 'Domain image')
+        raise Onetime::Problem, 'Another change to this domain is in progress. Try again.' unless lease.acquire
 
-        # Add the encoded image and metadata to the custom domain
-        # image field (e.g. logo, icon, etc). These fields are their
-        # own db hash keys and not in the main custom domain object hash.
-        # The guarded save above checks ownership; these writes persist
-        # directly to the image hash.
-        _image_field['encoded']      = encoded_content
-        _image_field['filename']     = @filename
-        _image_field['content_type'] = @content_type
-        _image_field['height']       = height
-        _image_field['width']        = width
-        _image_field['ratio']        = ratio
-        _image_field['bytes']        = @bytes
+        lease.protect do
+          # The upload may have spent time reading and inspecting bytes after
+          # authorization loaded this domain. Refuse a stale copy before
+          # writing its separate image hash.
+          @custom_domain.updated = OT.now.to_i
+          @custom_domain.save
 
-        # Tag the source so the favicon fetch worker never clobbers a user
-        # upload, and drop the stale derived favicon cache on re-upload so
-        # GetFavicon regenerates from the new bytes (#3780).
-        _image_field['favicon_source'] = 'user_upload'
-        _image_field.remove_field('encoded_favicon')
+          # These fields are their own db hash key. The guarded save above
+          # checks ownership; these writes persist directly to that key.
+          _image_field['encoded']      = encoded_content
+          _image_field['filename']     = @filename
+          _image_field['content_type'] = @content_type
+          _image_field['height']       = height
+          _image_field['width']        = width
+          _image_field['ratio']        = ratio
+          _image_field['bytes']        = @bytes
 
-        success_data
+          # Tag the source so the favicon fetch worker never clobbers a user
+          # upload, and drop the stale derived favicon cache on re-upload so
+          # GetFavicon regenerates from the new bytes (#3780).
+          _image_field['favicon_source'] = 'user_upload'
+          _image_field.remove_field('encoded_favicon')
+
+          success_data
+        end
       end
 
       def success_data
