@@ -52,6 +52,11 @@ esac
 NETWORK=oci-e2e
 VALKEY=oci-e2e-valkey
 APP=oci-e2e-app
+MAILPIT=oci-e2e-mailpit
+containers=("$APP" "$VALKEY")
+if [ "$LANE" = full ]; then
+  containers+=("$MAILPIT")
+fi
 BASE_URL=http://localhost:3000
 LOG_DIR="${OCI_REPO_ROOT}/tmp/e2e-container-logs"
 REPORT=e2e/test-results/results.json
@@ -73,7 +78,7 @@ finish() {
     tail -n 100 "${LOG_DIR}/app.log" 2> /dev/null || true
     oci_section_end oci_e2e_log
   fi
-  oci_remove "$NETWORK" "$APP" "$VALKEY"
+  oci_remove "$NETWORK" "${containers[@]}"
   exit "$rc"
 }
 
@@ -91,9 +96,8 @@ start_app() {
   # AUTH_AUTOVERIFY=true: simple-mode signups are verified at once, so
   # e2e/global.setup.ts can register and sign in its account. It has no
   # effect on verification in full mode.
-  # EMAILER_MODE=logger: there is no SMTP server here. With the default
-  # (smtp, to a placeholder host) a flow that sends mail synchronously,
-  # such as an organization invitation, answers 500.
+  # Only the full lane reads invitation emails. Deliver them synchronously
+  # to the isolated test mailbox on the app's network.
   # AUTHENTICATION_MODE: stated for every lane, so the simple lanes keep
   # testing simple mode if the default changes.
   oci_export_secrets SECRET
@@ -106,7 +110,7 @@ start_app() {
     -e SESSION_COOKIE_SECURE=false
     -e BRAND_PRIMARY_COLOR='#3B82F6'
     -e AUTH_AUTOVERIFY=true
-    -e EMAILER_MODE=logger
+    -e EMAILER_MODE="$mailer"
     -e AUTHENTICATION_MODE="$AUTH_MODE"
   )
 
@@ -126,6 +130,7 @@ start_app() {
     # e2e/full/scope-switcher.spec.ts observes.
     oci_export_secrets ACCOUNT_ID_SECRET AUTH_SECRET
     docker_env+=(
+      -e SMTP_HOST=mailpit -e SMTP_PORT=1025 -e SMTP_TLS=false
       -e AUTH_DATABASE_URL=sqlite://data/auth.db
       -e ACCOUNT_ID_SECRET
       -e AUTH_SECRET
@@ -239,11 +244,20 @@ flaky_gate() {
 }
 
 # Leftovers of an earlier run on the same daemon.
-oci_remove "$NETWORK" "$APP" "$VALKEY"
+oci_remove "$NETWORK" "${containers[@]}"
 trap finish EXIT
 
 oci_section_start oci_e2e_start "Start Valkey and ${image} (${LANE} lane, ${AUTH_MODE} auth mode)"
 oci_valkey_up "$NETWORK" "$VALKEY"
+mailer='logger'
+if [ "$LANE" = full ]; then
+  docker run -d --name "$MAILPIT" --network "$NETWORK" --network-alias mailpit -p 127.0.0.1::8025 \
+    axllent/mailpit:v1.31.6@sha256:23fe39e81bde596a918000b3135c0f85dc8bb4c9ea6be274b051143f3e300387 > /dev/null ||
+    oci_die "could not start Mailpit"
+  mailbox="$(docker port "$MAILPIT" 8025/tcp)" || oci_die "could not find the Mailpit HTTP port"
+  export MAILPIT_URL="http://${mailbox}"
+  mailer='smtp'
+fi
 start_app
 wait_for_app
 check_health

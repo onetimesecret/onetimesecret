@@ -196,6 +196,7 @@ export type ReauthResponse = z.infer<typeof reauthResponseSchema>;
  * 3. Plain success - least specific
  */
 export const loginResponseSchema = z.union([
+  z.object({ success: z.string(), next_action: z.literal('verify_email') }),
   authSuccessWithMfaSchema, // Most specific - has mfa_required
   authSuccessWithBillingSchema, // Moderately specific - has billing_redirect
   authSuccessSchema, // Least specific - just { success }

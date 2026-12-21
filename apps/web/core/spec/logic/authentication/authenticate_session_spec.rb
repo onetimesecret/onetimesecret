@@ -261,6 +261,13 @@ RSpec.describe Core::Logic::Authentication::AuthenticateSession do
             logic.process
           end
 
+          it 'returns pending data without an authenticated session' do
+            logic.process
+            expect(logic.greenlighted).to be_nil
+            expect(session_data).not_to have_key('external_id')
+            expect(session_data).not_to have_key('authenticated')
+          end
+
           it 'logs pending customer login' do
             expect(mock_logger).to receive(:info).with('Login pending customer verification', hash_including(:customer_id, :email))
             expect(mock_logger).to receive(:info).with('Resending verification email (autoverify disabled)', hash_including(:customer_id, :email))
@@ -370,7 +377,7 @@ RSpec.describe Core::Logic::Authentication::AuthenticateSession do
       expect(session_data).not_to have_key('csrf')
     end
 
-    it 'clears and rotates for a pending account, whose identity the controller writes' do
+    it 'clears and rotates for a pending account without writing an identity' do
       allow(customer).to receive(:pending?).and_return(true)
       expect_rotation_of_the_emptied_session
 

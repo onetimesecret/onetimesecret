@@ -6,8 +6,8 @@
 # Integration tests for Organization Admin Invitation API endpoints:
 # - POST /api/organizations/:extid/invitations (create invitation)
 # - GET /api/organizations/:extid/invitations (list pending invitations)
-# - POST /api/organizations/:extid/invitations/:token/resend (resend invitation)
-# - DELETE /api/organizations/:extid/invitations/:token (revoke invitation)
+# - POST /api/organizations/:extid/invitations/:id/resend (resend invitation)
+# - DELETE /api/organizations/:extid/invitations/:id (revoke invitation)
 
 require 'rack/test'
 require_relative '../../../support/test_helpers'
@@ -108,9 +108,10 @@ record = resp['record']
   record.key?('status'),
   record.key?('invited_by'),
   record.key?('invited_at'),
-  record.key?('expires_at')
+  record.key?('expires_at'),
+  record.key?('token')
 ]
-#=> [true, true, true, true, true, true, true, true]
+#=> [true, true, true, true, true, true, true, true, false]
 
 ## POST /api/organizations/:extid/invitations - Created invitation has pending status
 resp = JSON.parse(last_response.body)
@@ -202,9 +203,10 @@ first_invite = resp['records'].first
 [
   first_invite.key?('email'),
   first_invite.key?('role'),
-  first_invite.key?('status')
+  first_invite.key?('status'),
+  resp['records'].all? { |invite| invite['id'] && !invite.key?('token') }
 ]
-#=> [true, true, true]
+#=> [true, true, true, true]
 
 ## GET /api/organizations/:extid/invitations - Only returns pending invitations
 resp = JSON.parse(last_response.body)
@@ -235,57 +237,54 @@ body = JSON.parse(last_response.body)
 [@invitation_to_resend.nil?, @token_to_resend.nil?, @original_invited_at.nil?]
 #=> [false, false, false]
 
-## POST /api/organizations/:extid/invitations/:token/resend - Owner can resend invitation
+## POST /api/organizations/:extid/invitations/:id/resend - Owner can resend invitation
 sleep 0.01 # Ensure timestamp difference
-post "/api/organizations/#{@org.extid}/invitations/#{@token_to_resend}/resend",
+post "/api/organizations/#{@org.extid}/invitations/#{@invitation_to_resend.objid}/resend",
   {}.to_json,
   { 'rack.session' => @owner_session, 'CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json' }
 resp = JSON.parse(last_response.body)
 [last_response.status, resp['record']['resend_count']]
 #=> [200, 1]
 
-## POST /api/organizations/:extid/invitations/:token/resend - Resend generates new token
-resp = JSON.parse(last_response.body)
-@new_token = resp['record']['token']
-@new_token != @token_to_resend
-#=> true
-
-## POST /api/organizations/:extid/invitations/:token/resend - Resend updates timestamp
+## Resend rotates the emailed token and keeps the management ID
+record = JSON.parse(last_response.body).fetch('record')
 @invitation_to_resend = Onetime::OrganizationMembership.load(@invitation_to_resend.objid)
+[record.fetch('id') == @invitation_to_resend.objid, record.key?('token'), @invitation_to_resend.token != @token_to_resend]
+#=> [true, false, true]
+
+## POST /api/organizations/:extid/invitations/:id/resend - Resend updates timestamp
 @invitation_to_resend.invited_at > @original_invited_at
 #=> true
 
-## POST /api/organizations/:extid/invitations/:token/resend - Old token no longer works
-post "/api/organizations/#{@org.extid}/invitations/#{@token_to_resend}/resend",
+## A current email token cannot be used as a management ID
+post "/api/organizations/#{@org.extid}/invitations/#{@invitation_to_resend.token}/resend",
   {}.to_json,
   { 'rack.session' => @owner_session, 'CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json' }
-last_response.status >= 400
-#=> true
+last_response.status
+#=> 404
 
-## POST /api/organizations/:extid/invitations/:token/resend - Admin can resend invitation
-post "/api/organizations/#{@org.extid}/invitations/#{@new_token}/resend",
+## POST /api/organizations/:extid/invitations/:id/resend - Admin can resend invitation
+post "/api/organizations/#{@org.extid}/invitations/#{@invitation_to_resend.objid}/resend",
   {}.to_json,
   { 'rack.session' => @admin_session, 'CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json' }
 resp = JSON.parse(last_response.body)
 [last_response.status, resp['record']['resend_count']]
 #=> [200, 2]
 
-## POST /api/organizations/:extid/invitations/:token/resend - Member cannot resend invitation
-@invitation_to_resend = Onetime::OrganizationMembership.load(@invitation_to_resend.objid)
-@current_token = @invitation_to_resend.token
-post "/api/organizations/#{@org.extid}/invitations/#{@current_token}/resend",
+## POST /api/organizations/:extid/invitations/:id/resend - Member cannot resend invitation
+post "/api/organizations/#{@org.extid}/invitations/#{@invitation_to_resend.objid}/resend",
   {}.to_json,
   { 'rack.session' => @member_session, 'CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json' }
 body = JSON.parse(last_response.body)
 [last_response.status, body['error_type'], body['capability'], body.key?('upgrade_to')]
 #=> [403, 'CapabilityRequired', 'manage_members', false]
 
-## POST /api/organizations/:extid/invitations/:token/resend - Returns 400 for invalid token
-post "/api/organizations/#{@org.extid}/invitations/invalid_token/resend",
+## POST /api/organizations/:extid/invitations/:id/resend - Returns 404 for unknown ID
+post "/api/organizations/#{@org.extid}/invitations/invalid_id/resend",
   {}.to_json,
   { 'rack.session' => @owner_session, 'CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json' }
-last_response.status >= 400
-#=> true
+last_response.status
+#=> 404
 
 ## Setup for resend limit test - create invitation with max resends
 @invite_email_limit = generate_unique_test_email("invite_limit")
@@ -297,12 +296,11 @@ last_response.status >= 400
 )
 @invitation_limit.resend_count = 3 # MAX_RESENDS
 @invitation_limit.save
-@token_limit = @invitation_limit.token
-@token_limit.nil? == false
-#=> true
+@invitation_limit.resend_count
+#=> 3
 
-## POST /api/organizations/:extid/invitations/:token/resend - Returns 400 when resend limit reached
-post "/api/organizations/#{@org.extid}/invitations/#{@token_limit}/resend",
+## POST /api/organizations/:extid/invitations/:id/resend - Rejects when resend limit reached
+post "/api/organizations/#{@org.extid}/invitations/#{@invitation_limit.objid}/resend",
   {}.to_json,
   { 'rack.session' => @owner_session, 'CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json' }
 last_response.status >= 400
@@ -314,20 +312,20 @@ last_response.status >= 400
 [@invitation_to_revoke.nil?, @token_to_revoke.nil?]
 #=> [false, false]
 
-## DELETE /api/organizations/:extid/invitations/:token - Owner can revoke invitation
-delete "/api/organizations/#{@org.extid}/invitations/#{@token_to_revoke}",
+## DELETE /api/organizations/:extid/invitations/:id - Owner can revoke invitation
+delete "/api/organizations/#{@org.extid}/invitations/#{@invitation_to_revoke.objid}",
   {},
   { 'rack.session' => @owner_session, 'HTTP_ACCEPT' => 'application/json' }
 resp = JSON.parse(last_response.body)
 [last_response.status, resp['revoked']]
 #=> [200, true]
 
-## DELETE /api/organizations/:extid/invitations/:token - Revoked invitation no longer findable by token
+## DELETE /api/organizations/:extid/invitations/:id - Revoked invitation no longer findable by token
 Onetime::OrganizationMembership.find_by_token(@token_to_revoke).nil?
 #=> true
 
-## DELETE /api/organizations/:extid/invitations/:token - Cannot revoke already revoked invitation
-delete "/api/organizations/#{@org.extid}/invitations/#{@token_to_revoke}",
+## DELETE /api/organizations/:extid/invitations/:id - Cannot revoke already revoked invitation
+delete "/api/organizations/#{@org.extid}/invitations/#{@invitation_to_revoke.objid}",
   {},
   { 'rack.session' => @owner_session, 'HTTP_ACCEPT' => 'application/json' }
 last_response.status >= 400
@@ -341,12 +339,11 @@ last_response.status >= 400
   role: 'member',
   inviter: @owner
 )
-@token_admin_revoke = @invitation_admin_revoke.token
-@token_admin_revoke.nil? == false
+@invitation_admin_revoke.pending?
 #=> true
 
-## DELETE /api/organizations/:extid/invitations/:token - Admin can revoke invitation
-delete "/api/organizations/#{@org.extid}/invitations/#{@token_admin_revoke}",
+## DELETE /api/organizations/:extid/invitations/:id - Admin can revoke invitation
+delete "/api/organizations/#{@org.extid}/invitations/#{@invitation_admin_revoke.objid}",
   {},
   { 'rack.session' => @admin_session, 'HTTP_ACCEPT' => 'application/json' }
 last_response.status
@@ -360,24 +357,23 @@ last_response.status
   role: 'member',
   inviter: @owner
 )
-@token_member_revoke = @invitation_member_revoke.token
-@token_member_revoke.nil? == false
+@invitation_member_revoke.pending?
 #=> true
 
-## DELETE /api/organizations/:extid/invitations/:token - Member cannot revoke invitation
-delete "/api/organizations/#{@org.extid}/invitations/#{@token_member_revoke}",
+## DELETE /api/organizations/:extid/invitations/:id - Member cannot revoke invitation
+delete "/api/organizations/#{@org.extid}/invitations/#{@invitation_member_revoke.objid}",
   {},
   { 'rack.session' => @member_session, 'HTTP_ACCEPT' => 'application/json' }
 body = JSON.parse(last_response.body)
 [last_response.status, body['error_type'], body['capability'], body.key?('upgrade_to')]
 #=> [403, 'CapabilityRequired', 'manage_members', false]
 
-## DELETE /api/organizations/:extid/invitations/:token - Returns 400 for invalid token
-delete "/api/organizations/#{@org.extid}/invitations/invalid_token",
+## DELETE /api/organizations/:extid/invitations/:id - Returns 404 for unknown ID
+delete "/api/organizations/#{@org.extid}/invitations/invalid_id",
   {},
   { 'rack.session' => @owner_session, 'HTTP_ACCEPT' => 'application/json' }
-last_response.status >= 400
-#=> true
+last_response.status
+#=> 404
 
 ## A member granted manage_members can list the organization's invitations
 @member_membership = Onetime::OrganizationMembership.find_by_org_customer(@org.objid, @member.objid)

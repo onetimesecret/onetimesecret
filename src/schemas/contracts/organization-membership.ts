@@ -158,7 +158,6 @@ export function isValidMembershipRole(role: string): role is MembershipRole {
  * - expires_at: computed invitation expiration timestamp
  * - expired: computed boolean indicating if invitation has expired
  * - resend_count: number of times invitation was resent
- * - token: secure token for invitation links (null after acceptance)
  *
  * @category Contracts
  * @see {@link "shapes/v2/organization-membership".organizationMembershipSchema} - V2 wire format
@@ -219,8 +218,6 @@ export const organizationMembershipCanonical = z.object({
   /** Number of times the invitation was resent. */
   resend_count: z.number(),
 
-  /** Secure token for invitation links (cleared after acceptance). */
-  token: z.string().nullable(),
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

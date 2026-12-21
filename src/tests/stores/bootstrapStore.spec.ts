@@ -668,6 +668,8 @@ describe('bootstrapStore', () => {
           signin: false,
           autoverify: true,
           required: true,
+          set_password_on_verify: false,
+          verify_with_passkey: false,
         },
       });
 
@@ -679,6 +681,8 @@ describe('bootstrapStore', () => {
       expect(store.authentication?.signin).toBe(false);
       expect(store.authentication?.autoverify).toBe(true);
       expect(store.authentication?.required).toBe(true);
+      expect(store.authentication?.set_password_on_verify).toBe(false);
+      expect(store.authentication?.verify_with_passkey).toBe(false);
     });
 
     it('preserves secret options through reset (server config)', () => {

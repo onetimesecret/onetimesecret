@@ -110,6 +110,23 @@ RSpec.describe 'Auth::Migrator PostgreSQL Integration', :postgres_database do
   end
 
   describe 'partial migration state' do
+    it 'removes only pending password hashes when upgrading from version 15' do
+      Sequel::Migrator.run(migration_db, migrations_dir, target: 15)
+      pending_id = setup_db[:accounts].insert(
+        email: 'pending-016@example.com', status_id: 1, external_id: SecureRandom.uuid,
+      )
+      verified_id = setup_db[:accounts].insert(
+        email: 'verified-016@example.com', status_id: 2, external_id: SecureRandom.uuid,
+      )
+      setup_db[:account_password_hashes].insert(id: pending_id, password_hash: 'pending-hash')
+      setup_db[:account_password_hashes].insert(id: verified_id, password_hash: 'verified-hash')
+
+      Sequel::Migrator.run(migration_db, migrations_dir)
+
+      expect(test_db[:account_password_hashes].where(id: pending_id).count).to eq(0)
+      expect(test_db[:account_password_hashes].where(id: verified_id).get(:password_hash)).to eq('verified-hash')
+    end
+
     it 'completes remaining migrations from version 1' do
       create_partial_migration_state(db: migration_db, version: 1)
       expect(get_schema_version(db: test_db)).to eq(1)

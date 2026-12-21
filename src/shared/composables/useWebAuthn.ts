@@ -39,6 +39,31 @@ type WebAuthnChallengeResponse = {
 
 type WebAuthnResponse = WebAuthnSuccessResponse | WebAuthnErrorResponse | WebAuthnChallengeResponse;
 
+/**
+ * Read phase 1 of a Rodauth two-phase WebAuthn route. The challenge arrives
+ * with a 422 missing-credential response or, if the server changes, a 2xx.
+ */
+export async function fetchWebAuthnChallenge(
+  api: AxiosInstance,
+  path: string,
+  payload: Record<string, unknown>,
+  expectedKey: 'webauthn_setup' | 'webauthn_auth'
+): Promise<WebAuthnChallengeResponse> {
+  try {
+    const response = await api.post<WebAuthnChallengeResponse>(path, payload);
+    return response.data;
+  } catch (err: unknown) {
+    const axiosErr = err as { response?: { status?: number; data?: Record<string, unknown> } };
+    const data = axiosErr.response?.data;
+
+    if (axiosErr.response?.status === 422 && data && data[expectedKey]) {
+      return data as WebAuthnChallengeResponse;
+    }
+
+    throw err;
+  }
+}
+
 function isError(response: WebAuthnResponse): response is WebAuthnErrorResponse {
   return 'error' in response;
 }
@@ -100,46 +125,6 @@ export function useWebAuthn() {
   }
 
   /**
-   * Phase 1 of a Rodauth two-phase WebAuthn route: POST without the credential
-   * param to obtain the ceremony challenge.
-   *
-   * Rodauth's JSON layer populates the webauthn_* challenge keys in its
-   * before_*_route hook WITHOUT returning early (json.rb:137-165), so the
-   * credential-less POST falls through to the route's missing-param
-   * throw_error_reason(..., invalid_field_error_status) and the challenge
-   * arrives in a 422 body alongside error/field-error. Same Rodauth quirk
-   * useMfa.setupMfa handles for otp-setup (the "HMAC 422 flow"). A 2xx body
-   * carrying the keys is tolerated in case server behavior differs.
-   *
-   * @param path - Auth route path (webauthn-setup / webauthn-login / webauthn-auth)
-   * @param payload - Request body (shrimp, and password/login when applicable)
-   * @param expectedKey - Challenge key family the route emits
-   * @returns the challenge payload; throws on responses without it
-   */
-  async function fetchWebAuthnChallenge(
-    path: string,
-    payload: Record<string, unknown>,
-    expectedKey: 'webauthn_setup' | 'webauthn_auth'
-  ): Promise<WebAuthnChallengeResponse> {
-    try {
-      const response = await $api.post<WebAuthnChallengeResponse>(path, payload);
-      return response.data;
-    } catch (err: unknown) {
-      const axiosErr = err as { response?: { status?: number; data?: Record<string, unknown> } };
-      const data = axiosErr.response?.data;
-
-      if (axiosErr.response?.status === 422 && data && data[expectedKey]) {
-        // Expected challenge delivery, not a real error
-        return data as WebAuthnChallengeResponse;
-      }
-
-      // Anything else (401 wrong password / no matching login, 5xx, network)
-      // is a genuine failure for the caller's catch block.
-      throw err;
-    }
-  }
-
-  /**
    * Registers a new WebAuthn credential (setup flow)
    *
    * Password confirmation is only required for accounts that HAVE a local
@@ -161,6 +146,7 @@ export function useWebAuthn() {
     try {
       // 1. Get registration challenge from server (arrives in a 422 body)
       const challengeData = await fetchWebAuthnChallenge(
+        $api,
         '/auth/webauthn-setup',
         {
           ...(password ? { password } : {}),
@@ -240,6 +226,7 @@ export function useWebAuthn() {
       // webauthn_auth key family (json.rb), NOT webauthn_login — same keys
       // as the MFA route.
       const challengeData = await fetchWebAuthnChallenge(
+        $api,
         '/auth/webauthn-login',
         {
           login: email,
@@ -328,6 +315,7 @@ export function useWebAuthn() {
     try {
       // 1. Get MFA challenge from server (arrives in a 422 body)
       const challengeData = await fetchWebAuthnChallenge(
+        $api,
         '/auth/webauthn-auth',
         { shrimp: csrfStore.shrimp },
         'webauthn_auth'

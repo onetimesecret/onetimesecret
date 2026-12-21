@@ -57,7 +57,19 @@ module Core
           'enabled' => site.dig('interface', 'api', 'enabled') != false,
           'guest_routes' => site.dig('interface', 'api', 'guest_routes') || {},
         }
-        output['authentication'] = site.fetch('authentication', nil)
+        authentication = site.fetch('authentication', nil)
+
+        output['authentication'] = if authentication.is_a?(Hash)
+                                     authentication.merge(
+                                       'set_password_on_verify' =>
+                                         Onetime.auth_config.verify_account_loaded? &&
+                                         !(Onetime.auth_config.webauthn_enabled? &&
+                                           Onetime.auth_config.webauthn_verify_account_enabled?),
+                                       'verify_with_passkey' =>
+                                         Onetime.auth_config.webauthn_enabled? &&
+                                         Onetime.auth_config.webauthn_verify_account_enabled?,
+                                     )
+                                   end
         output['homepage_mode']  = view_vars['homepage_mode']
         output['secret_options'] = build_secret_options(site, view_vars)
         output['site_host']      = site['host']

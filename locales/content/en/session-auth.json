@@ -244,6 +244,11 @@
     "text": "Verify Your Account",
     "content_hash": "3e2303ab"
   },
+  "web.auth.verify.choose_password": {
+    "text": "Choose a password to finish verifying your account.",
+    "context": "Shown to the mailbox holder before submitting a verification link.",
+    "content_hash": "6435c5cd"
+  },
   "web.auth.verify.success": {
     "text": "Your account has been verified successfully",
     "content_hash": "902d0f47"

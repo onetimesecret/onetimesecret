@@ -116,7 +116,8 @@ test.describe('authenticated bootstrap consistency (#4456, #4459, #4460, #4464)'
   async function verifyInFreshContext(
     browser: Browser,
     email: string,
-    baseURL: string
+    baseURL: string,
+    password: string
   ): Promise<Page> {
     const trackedBrowser = new Proxy(browser, {
       get(target, property) {
@@ -133,7 +134,7 @@ test.describe('authenticated bootstrap consistency (#4456, #4459, #4460, #4464)'
       },
     });
 
-    return verifyInFreshContextBase(trackedBrowser, email, baseURL);
+    return verifyInFreshContextBase(trackedBrowser, email, baseURL, password);
   }
 
   test.afterEach(async () => {
@@ -165,7 +166,7 @@ test.describe('authenticated bootstrap consistency (#4456, #4459, #4460, #4464)'
     baseURL: string
   ): Promise<{ session: Page; email: string }> {
     const { email } = await submitSignup(page, '/signup', SIGNUP_OPTIONS);
-    const verified = await verifyInFreshContext(browser, email, baseURL);
+    const verified = await verifyInFreshContext(browser, email, baseURL, SIGNUP_OPTIONS.password);
     await signIn(verified, email, SIGNUP_OPTIONS.password);
     // signIn() returns once the form is SUBMITTED. Leaving /signin is what
     // says the session exists; a tab opened before that is anonymous.
@@ -326,7 +327,7 @@ test.describe('authenticated bootstrap consistency (#4456, #4459, #4460, #4464)'
       '/signup',
       SIGNUP_OPTIONS
     );
-    const verifiedB = await verifyInFreshContext(browser, emailB, baseURL!);
+    const verifiedB = await verifyInFreshContext(browser, emailB, baseURL!, SIGNUP_OPTIONS.password);
     // App startup can finish before verification. Wait for its success redirect
     // so closing this context cannot cancel the verification request.
     await waitForPathname(verifiedB, '/signin');

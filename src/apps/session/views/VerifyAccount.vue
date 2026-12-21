@@ -12,20 +12,24 @@
 
   const route = useRoute();
   const { t } = useI18n();
-  const { verifyAccount, isLoading, error } = useAuth();
+  const { verifyAccount, verifyAccountWithPasskey, isLoading, error, fieldError } = useAuth();
   const authStore = useAuthStore();
   const bootstrapStore = useBootstrapStore();
   const { authentication } = bootstrapStore;
-  const signupEnabled = computed(
-    () => authentication?.enabled && authentication?.signup
-  );
-  const signinEnabled = computed(
-    () => authentication?.enabled && authentication?.signin
-  );
+  const signupEnabled = computed(() => authentication?.enabled && authentication?.signup);
+  const signinEnabled = computed(() => authentication?.enabled && authentication?.signin);
 
   const verificationKey = ref<string>('');
   const verificationComplete = ref(false);
   const verificationSuccess = ref(false);
+  const password = ref('');
+  const setPasswordOnVerify = computed(() => authentication?.set_password_on_verify === true);
+  const verifyWithPasskey = computed(() => authentication?.verify_with_passkey === true);
+  const invalidKey = computed(() =>
+    /invalid verification key|expired verification key|already verified/.test(
+      error.value?.toLowerCase() ?? ''
+    )
+  );
 
   /**
    * The return destination the user is mid-journey to, if this URL still
@@ -79,28 +83,31 @@
     return error.value;
   });
 
+  async function submitVerification() {
+    if (!verificationKey.value || (setPasswordOnVerify.value && !password.value)) return;
+    try {
+      await authStore.refresh({ kind: 'ordinary', reason: 'csrf' });
+      if (verifyWithPasskey.value) {
+        verificationSuccess.value = await verifyAccountWithPasskey(verificationKey.value);
+      } else if (setPasswordOnVerify.value) {
+        verificationSuccess.value = await verifyAccount(verificationKey.value, password.value);
+      } else {
+        verificationSuccess.value = await verifyAccount(verificationKey.value);
+      }
+    } catch {
+      verificationSuccess.value = false;
+    } finally {
+      verificationComplete.value = true;
+    }
+  }
+
   onMounted(async () => {
     // Extract key from query params (Rodauth sends ?key=...)
     verificationKey.value = route.query.key as string;
 
-    // Auto-submit verification on mount if key is present
-    if (verificationKey.value) {
-      try {
-        // Refresh bootstrap to ensure fresh CSRF token before verification
-        // This handles the case where user clicks verification link from email
-        // in a new session or after the original session expired
-        await authStore.refresh({ kind: 'ordinary', reason: 'csrf' });
-
-        const success = await verifyAccount(verificationKey.value);
-        verificationSuccess.value = success;
-      } catch {
-        // Handle unexpected errors (network issues, etc.)
-        verificationSuccess.value = false;
-        // Error is already captured in the error ref from useAuth
-      } finally {
-        // Always mark verification as complete, whether success or failure
-        verificationComplete.value = true;
-      }
+    // Password and passkey ceremonies need explicit user interaction.
+    if (verificationKey.value && !setPasswordOnVerify.value && !verifyWithPasskey.value) {
+      await submitVerification();
     }
   });
 </script>
@@ -177,6 +184,72 @@
         </div>
       </div>
 
+      <form
+        v-else-if="setPasswordOnVerify && verificationKey && !invalidKey"
+        class="space-y-4"
+        data-testid="verify-password-form"
+        @submit.prevent="submitVerification">
+        <p
+          v-if="errorMessage"
+          role="alert"
+          class="text-sm text-red-700 dark:text-red-300">
+          {{ errorMessage }}
+        </p>
+        <p class="text-sm text-gray-600 dark:text-gray-300">
+          {{ t('web.auth.verify.choose_password') }}
+        </p>
+        <label
+          for="verify-password"
+          class="block text-sm font-medium text-gray-700 dark:text-gray-300">
+          {{ t('web.COMMON.field_password') }}
+        </label>
+        <input
+          id="verify-password"
+          v-model="password"
+          name="password"
+          type="password"
+          autocomplete="new-password"
+          required
+          minlength="8"
+          :disabled="isLoading"
+          :aria-invalid="fieldError?.[0] === 'password' ? 'true' : undefined"
+          data-testid="verify-password-input"
+          class="block w-full rounded-md border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-700 dark:text-white" />
+        <p class="text-sm text-gray-600 dark:text-gray-300">
+          {{ t('web.COMMON.password_requirements') }}
+        </p>
+        <button
+          type="submit"
+          :disabled="isLoading"
+          data-testid="verify-password-submit"
+          class="w-full rounded-md bg-brand-600 px-4 py-2 text-white disabled:opacity-50">
+          {{ t('web.auth.verify.title') }}
+        </button>
+      </form>
+
+      <form
+        v-else-if="verifyWithPasskey && verificationKey && !invalidKey"
+        class="space-y-4"
+        data-testid="verify-passkey-form"
+        @submit.prevent="submitVerification">
+        <p
+          v-if="errorMessage"
+          role="alert"
+          class="text-sm text-red-700 dark:text-red-300">
+          {{ errorMessage }}
+        </p>
+        <p class="text-sm text-gray-600 dark:text-gray-300">
+          {{ t('web.auth.webauthn.description') }}
+        </p>
+        <button
+          type="submit"
+          :disabled="isLoading"
+          data-testid="verify-passkey-submit"
+          class="w-full rounded-md bg-brand-600 px-4 py-2 text-white disabled:opacity-50">
+          {{ t('web.auth.passkeys.register_passkey') }}
+        </button>
+      </form>
+
       <!-- Error state -->
       <div
         v-else-if="verificationComplete && !verificationSuccess"
@@ -251,14 +324,14 @@
               v-if="signinEnabled"
               :to="signinLink"
               data-testid="verify-signin-link"
-              class="inline-flex justify-center rounded-md bg-brand-600 px-4 py-2 font-brand text-lg  text-white shadow-sm hover:bg-brand-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 dark:bg-brand-500 dark:hover:bg-brand-400">
+              class="inline-flex justify-center rounded-md bg-brand-600 px-4 py-2 font-brand text-lg text-white shadow-sm hover:bg-brand-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 dark:bg-brand-500 dark:hover:bg-brand-400">
               {{ t('web.login.button_sign_in') }}
             </router-link>
             <router-link
               v-if="signupEnabled"
               :to="signupLink"
               data-testid="verify-signup-link"
-              class="inline-flex justify-center rounded-md bg-white px-4 py-2 font-brand text-lg  text-gray-900 shadow-sm ring-1 ring-gray-300 ring-inset hover:bg-gray-50 dark:bg-gray-800 dark:text-white dark:ring-gray-700 dark:hover:bg-gray-700">
+              class="inline-flex justify-center rounded-md bg-white px-4 py-2 font-brand text-lg text-gray-900 shadow-sm ring-1 ring-gray-300 ring-inset hover:bg-gray-50 dark:bg-gray-800 dark:text-white dark:ring-gray-700 dark:hover:bg-gray-700">
               {{ t('web.auth.verify.create_new_account') }}
             </router-link>
           </div>

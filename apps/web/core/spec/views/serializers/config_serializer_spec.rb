@@ -114,6 +114,8 @@ RSpec.describe Core::Views::ConfigSerializer do
       mfa_enabled?: false,
       email_auth_enabled?: false,
       webauthn_enabled?: false,
+      verify_account_loaded?: false,
+      webauthn_verify_account_enabled?: false,
       sso_enabled?: false,
       sso_only_enabled?: false,
       restrict_to: nil,
@@ -152,6 +154,34 @@ RSpec.describe Core::Views::ConfigSerializer do
     it 'includes sso in features' do
       result = described_class.serialize(base_view_vars)
       expect(result['features']).to have_key('sso')
+    end
+
+    it 'identifies passkey verification separately from password verification' do
+      allow(mock_auth_config).to receive_messages(
+        verify_account_loaded?: true,
+        webauthn_enabled?: true,
+        webauthn_verify_account_enabled?: true,
+      )
+
+      result = described_class.serialize(base_view_vars)
+      expect(result['authentication']).to include(
+        'set_password_on_verify' => false,
+        'verify_with_passkey' => true,
+      )
+    end
+
+    it 'keeps password verification when the passkey subflag is set without WebAuthn' do
+      allow(mock_auth_config).to receive_messages(
+        verify_account_loaded?: true,
+        webauthn_enabled?: false,
+        webauthn_verify_account_enabled?: true,
+      )
+
+      result = described_class.serialize(base_view_vars)
+      expect(result['authentication']).to include(
+        'set_password_on_verify' => true,
+        'verify_with_passkey' => false,
+      )
     end
 
     # The web UI filters durations against the server-resolved guest ceiling.
