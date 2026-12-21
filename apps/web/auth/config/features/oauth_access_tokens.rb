@@ -50,7 +50,7 @@ module Auth::Config::Features
     # The prefix selects the verifier. Only the verified client_id can
     # authorize that format, and a failed verification is terminal.
     def decode_access_token(token = fetch_access_token)
-      return unless token
+      return unless token.is_a?(String)
 
       paseto  = token.start_with?(Onetime::Paseto::V4Public::HEADER)
       payload = if paseto

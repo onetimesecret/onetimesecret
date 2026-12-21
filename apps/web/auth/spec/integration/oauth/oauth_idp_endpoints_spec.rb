@@ -395,6 +395,16 @@ RSpec.describe 'OAuth/OIDC IdP endpoints', :sqlite_database, type: :integration 
       expect(parse_error(last_response)['error']).to eq('invalid_token')
     end
 
+    { array: ['invalid'], map: { value: 'invalid' } }.each do |shape, token|
+      it "returns 401 invalid_token for an access_token query parameter of type #{shape}", :aggregate_failures do
+        header 'Host', 'localhost:3000'
+        get '/auth/userinfo', { access_token: token }
+
+        expect(last_response.status).to eq(401), "Body: #{last_response.body}"
+        expect(parse_error(last_response)['error']).to eq('invalid_token')
+      end
+    end
+
     it 'sets WWW-Authenticate on the 401 response' do
       header 'Host', 'localhost:3000'
       get '/auth/userinfo'

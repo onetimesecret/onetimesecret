@@ -227,10 +227,13 @@ RSpec.describe 'OAuth/OIDC IdP token lifecycle', :sqlite_database, type: :integr
         expect(get_userinfo(token).status).to eq(401)
       end
 
-      it 'rejects a revoked grant even with another active grant for this account and client' do
-        original = redeem_fresh_grant(with_refresh: true)
-        second   = seed_authorization_code(account_id: original.fetch('account')[:id])
+      it 'rejects a revoked grant when another grant has the same account, client and scopes', :aggregate_failures do
+        scopes   = 'openid email profile offline_access'
+        original = redeem_fresh_grant(scopes: scopes)
+        second   = seed_authorization_code(account_id: original.fetch('account')[:id], scopes: scopes)
         current  = post_token_for_code(second.fetch(:code))
+        expect(get_userinfo(original.fetch('access_token')).status).to eq(200)
+
         header 'Authorization', basic_auth_header
         post '/auth/revoke', { token: original.fetch('refresh_token'), token_type_hint: 'refresh_token' }
         expect(last_response.status).to eq(200)
