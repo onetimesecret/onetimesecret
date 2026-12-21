@@ -22,6 +22,26 @@ describe('putIncomingConfigPayloadSchema', () => {
     recipients: [{ email: 'a@example.com', name: 'A' }],
   };
 
+  it('accepts memo copy that fits after normalizing whitespace and markup', () => {
+    const value = 'a'.repeat(19) + ' \u00a0<b>' + 'b'.repeat(20) + '</b>';
+    expect(putIncomingConfigPayloadSchema.safeParse({ memo_label: value }).success).toBe(true);
+  });
+
+  it('round-trips Unicode memo settings and supports clearing custom text', () => {
+    const settings = { memo_required: true, memo_label: '🎟'.repeat(40), memo_prompt: 'x'.repeat(80) };
+    expect(putIncomingConfigPayloadSchema.parse(settings)).toEqual(settings);
+    const record = { ...validPayload, ...settings, domain_id: 'example', max_recipients: 20 };
+    expect(customDomainIncomingConfigSchema.parse(record)).toMatchObject(settings);
+    expect(putIncomingConfigPayloadSchema.parse({ memo_label: null, memo_prompt: null }))
+      .toEqual({ memo_label: null, memo_prompt: null });
+    for (const input of [{ memo_required: 'false' }, { memo_label: 1 }, { memo_prompt: [] }]) {
+      expect(putIncomingConfigPayloadSchema.safeParse(input).success).toBe(false);
+    }
+    for (const input of [{ memo_label: 'x'.repeat(41) }, { memo_prompt: 'x'.repeat(81) }]) {
+      expect(customDomainIncomingConfigSchema.safeParse({ ...record, ...input }).success).toBe(false);
+    }
+  });
+
   describe('valid payloads', () => {
     it('accepts enabled + recipients', () => {
       const result = putIncomingConfigPayloadSchema.parse(validPayload);

@@ -399,6 +399,41 @@ record = logic.process[:record]
 [record[:enabled], record[:max_ttl], record[:passphrase_required], record[:email_disabled], record[:recipients].size]
 #=> [true, nil, true, true, 3]
 
+## PUT validates normalized memo copy by code points and returns it alongside existing settings
+strategy = create_strategy_with_domain(@test_cust, @test_domain_display)
+params = {
+  'extid' => @test_domain.extid, 'memo_label' => "<b>#{'📌' * 40}</b>",
+  'memo_prompt' => " \u00a0#{'A' * 80}  ", 'memo_required' => true,
+}
+logic = PutIncomingConfig.new(strategy, params)
+logic.raise_concerns
+logic.process[:record].values_at(:enabled, :passphrase_required, :memo_label, :memo_prompt, :memo_required)
+#=> [true, true, '📌' * 40, 'A' * 80, true]
+
+## A rejected update leaves the stored settings intact
+strategy = create_strategy_with_domain(@test_cust, @test_domain_display)
+invalid = [{ 'memo_label' => '📌' * 41 }, { 'memo_prompt' => 'A' * 81 }, { 'memo_required' => 'false' },
+           { 'memo_required' => nil }, { 'memo_label' => 123 }, { 'memo_prompt' => ['ticket'] }]
+stored = IncomingConfig.load(@test_domain.identifier).settings
+invalid.all? do |change|
+  logic = PutIncomingConfig.new(strategy, { 'extid' => @test_domain.extid }.merge(change))
+  begin
+    logic.raise_concerns
+    false
+  rescue OT::FormError => ex
+    ex.error_key == 'api.domains.errors.invalid_incoming_setting' && ex.field == change.keys.first.to_sym
+  end
+end && IncomingConfig.load(@test_domain.identifier).settings == stored
+#=> true
+
+## Blank and null copy clear overrides while the omitted requirement stays set
+strategy = create_strategy_with_domain(@test_cust, @test_domain_display)
+params = { 'extid' => @test_domain.extid, 'memo_label' => "\u00a0 <b></b>", 'memo_prompt' => nil }
+logic = PutIncomingConfig.new(strategy, params)
+logic.raise_concerns
+logic.process[:record].values_at(:memo_label, :memo_prompt, :memo_required)
+#=> [nil, nil, true]
+
 # --- TEARDOWN ---
 
 ## Cleanup test fixtures

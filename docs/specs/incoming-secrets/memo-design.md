@@ -1,232 +1,243 @@
-# docs/specs/incoming-secrets/memo-design.md
----
+# Incoming Secrets on custom domains
 
-# Incoming secrets: owner-shaped memo and request links
-
-> **Status (2026-11-30):** Proposed. Nothing here is implemented. Prompted by a
-> customer collecting secrets from their own customers who could not match
-> anonymous submissions to the sender. Phase B (request links) shares this file
-> while it is a proposal; split it into its own spec when it is scheduled.
+**Phase A** lets a domain owner ask for a short reference such as a support
+ticket number. **Phase B** proposes a link tied to one recipient and case.
+Both phases apply only to custom domains. The main site keeps its existing
+configuration and behaviour. There are no new installation settings.
 
 ## Problem
 
-Incoming secrets are anonymous by design. The only context a submitter can add
-is the memo, and today the memo is:
+A support team receiving an anonymous secret may have several open tickets.
+A blank memo gives the recipient no way to match the submission to the right
+conversation. An owner can ask for a reference without asking for a name or
+email address. A sender can mistype a ticket number. A reference does not
+verify who sent it.
 
-- optional on the frontend (`validateMemo` and `isFormValid` in
-  `src/shared/composables/useIncomingSecret.ts`) and the backend
-  (`CreateIncomingSecret#raise_concerns`);
-- capped at 50 characters. On custom domains the cap is fixed
-  (`IncomingConfig::DEFAULTS[:memo_max_length]`); the canonical domain reads
-  `features.incoming.memo_max_length` (`INCOMING_MEMO_MAX_LENGTH`);
-- labelled and prompted with fixed i18n strings (`incoming.memo_label`,
-  `incoming.memo_placeholder`). `IncomingMemoInput` accepts a `placeholder`
-  prop, but `IncomingSecretFormBody` never sets it; the label and `aria-label`
-  are hardcoded; the `incoming.memo_hint` line is commented out.
+See the [review of existing behaviour](incoming-secrets-review.md) and the
+[interactive Phase A mockups](phase-a-mockups.html). Open the HTML file
+locally to try the defaults and ticket example, switch between the direct
+form and homepage, and compare the notification and receipt. The preview
+tabs, example presets and simulated sends are design aids.
 
-Owners collecting secrets from outsiders (onboarding, support, HR, MSPs) get
-blank or unhelpful memos and cannot tell who sent what.
+## Phase A — configurable memo field
 
-The memo is plaintext. It is stored on `Receipt#memo`, echoed in the
-`CreateIncomingSecret` response, included in the receipt's `safe_dump` for
-anyone holding the receipt key, and shown in the notification email body
-(deliberately not the subject). Anything below keeps that boundary: the memo
-identifies a submission and never carries the sensitive content.
+### Domain settings
 
-## Proposal
+Use the existing **Configure Incoming Secrets** screen and permissions.
+Store three values alongside the other domain settings in
+`IncomingConfig`. Existing records with missing keys use the defaults.
 
-Two phases. Phase A answers the customer's request as asked. Phase B records
-which link a submission came from, set by the owner rather than typed by the
-submitter.
+| Setting | Default | Behaviour |
+|---|---|---|
+| `memo_label` | `null` | Plain text, up to 40 characters. Blank restores the translated label. |
+| `memo_prompt` | `null` | Plain text, up to 80 characters. Use as the placeholder only. Blank restores the translated placeholder. |
+| `memo_required` | `false` | A boolean. Turning it on requires a reference and moves the field before the secret. |
 
-```mermaid
-flowchart LR
-  WS["Workspace domain settings<br/>recipients, passphrase_required, max_ttl<br/><b>+ memo_label, memo_prompt, memo_required</b><br/><b>+ request links (B)</b>"]
-  IC["IncomingConfig settings_json<br/><b>+ memo_* keys</b>"]
-  GC["GET incoming config<br/>RecipientResolver#config_data<br/><b>+ memo_label, memo_prompt, memo_required</b>"]
-  F["Submission form<br/><b>owner copy, required check,<br/>memo first when required</b>"]
-  C["CreateIncomingSecret<br/><b>reject blank when required</b><br/><b>consume request atomically (B)</b>"]
-  M["Receipt + notification email<br/>memo in body<br/><b>+ Request: label (B)</b>"]
-  WS --> IC --> GC --> F --> C --> M
-  L["/incoming/r/&lt;id&gt; (B)"] -.-> F
-```
+Show counts, explain where the field appears and tell owners that custom
+text appears as written in every language. Keep the warning independent
+of the editable copy.
 
-Bold items are new.
+> The memo is stored in plain text on the receipt and included in the
+> notification email. Ask for a reference such as a ticket number.
+> Keep passwords and keys in the Secret field.
 
-### Phase A: per-domain memo settings
+Use the same normalization for creation and updates. Check types before
+converting values. Sanitize plain text, trim Unicode whitespace, map blank
+copy to `null`, then validate length in Unicode code points. Reject
+overlong values without clipping. Omitted keys on update keep their values.
 
-Three keys added to `IncomingConfig::SETTING_DEFAULTS`, alongside
-`passphrase_required` and `max_ttl`:
+Memo edits require an explicit save. Discard restores the saved settings.
+Changing recipients or pausing intake must neither publish nor erase draft
+edits. Keep the draft after a failed save. On success, use the normalized
+response. Account for memo-only changes when deciding if a configuration
+exists, can be deleted or needs saving.
 
-| Key | Type | Default | Notes |
-|---|---|---|---|
-| `memo_label` | string, ≤ 40 chars, plain text | `nil` | Blank uses the translated default ("Memo") |
-| `memo_prompt` | string, ≤ 80 chars, plain text | `nil` | Placeholder only. Blank uses the translated default. The hint line keeps the translated `incoming.memo_hint` so the same sentence is not shown twice |
-| `memo_required` | boolean | `false` | Enforced on the server, not only in the form |
+### Sender experience
 
-Storage and validation:
+Expose the three effective values in the custom domain's public config.
+Handle older responses with no memo settings. Render owner text literally.
+Use the same form on the branded homepage and at `/incoming`.
 
-- String keys are normalized at the model level, so `apply_settings` and
-  `create!` both get it: `sanitize_plain_text` (already included in
-  `IncomingConfig`), strip, blank to `nil`, then the length check.
-  `invalid_setting` only reports a bad key; it does not normalize.
-- `PutIncomingConfig#validate_settings` accepts the new keys.
-- Colonel needs no change: `ConfigRegistry` exposes no incoming settings and
-  `IncomingConfig::FIELD_SPECS` covers `enabled` only.
+| Mode | Order | Submission |
+|---|---|---|
+| Optional (default) | Recipient, secret, optional memo | Accept an empty memo. |
+| Required | Recipient, memo with a visible asterisk, secret | Require a nonblank reference even when no passphrase is needed. |
 
-Public config:
+Keep the limit at 50 Unicode code points for both modes. Show a counter.
+Make the visible label the accessible name. Associate the input with this
+translated notice and any validation error. Keep the notice visible while
+typing, including when the owner supplies a placeholder.
 
-- `RecipientResolver#config_data` does not spread settings today; it derives
-  fields such as `passphrase_input_required`. It gains `memo_label`,
-  `memo_prompt` and `memo_required` the same way.
-- Canonical domain: `config_data` uses `settings = {}` for canonical today, so
-  canonical support is new behaviour. Add `features.incoming.memo_required`,
-  `memo_label` and `memo_prompt` to `etc/defaults/config.defaults.yaml`, with
-  ERB coercion for the boolean (`ENV['INCOMING_MEMO_REQUIRED'] == 'true'`, per
-  the String-leak note in `lib/onetime/config.rb`) and the same caps and
-  sanitization for the operator strings.
+> This text appears in the notification email and on the receipt.
+> Put passwords and keys in the Secret field.
 
-Server enforcement:
+Use native required semantics and disable submission while invalid. Recheck
+the current domain settings on POST before creating a secret. Treat missing,
+empty, Unicode whitespace and markup that sanitizes to empty as blank.
+Reject non-string values and references over the limit with a field error
+instead of silently shortening them. A stale form cannot override the
+current requirement. Keep entered data available for correction.
 
-- In `CreateIncomingSecret`, after the memo is sanitized and re-truncated in
-  `resolve_recipient_and_config`, reject a memo that is blank after strip when
-  required. This catches whitespace-only and tag-only memos. Follow the
-  passphrase precedent:
-  `raise_form_error ..., field: :memo, error_key: 'api.incoming.errors.memo_required'`.
+### Notification and receipt
 
-Form behaviour:
+Confirm submission without promising email delivery. Include the normalized
+memo and a snapshot of the configured label in the notification job so
+subsequent settings changes cannot relabel a submission. Render the label
+and memo as text in both email bodies, escaping both in HTML. Use the
+translated default when no label was set, including for older queued jobs.
+Keep the subject unchanged. The sender receipt keeps its generic memo
+label. Omit empty memos from both surfaces. Leave the receipt schema alone.
 
-- `IncomingMemoInput` gains `label` and `required` props. The asterisk shows
-  whenever the memo is required, not only on error, and `aria-label` follows the
-  label.
-- `isFormValid` includes the memo check, mirroring `passphraseValid`, so the
-  submit button stays disabled. Changing `validateMemo` alone leaves it enabled.
-- When the memo is required it moves above the secret field, so the submitter
-  answers "who are you" before pasting the secret. This applies to `/incoming`
-  and the branded homepage (`BrandedHomepage.vue`), which embeds the same form
-  body.
-- Owner copy has one language and displays as written in every locale. The
-  defaults stay translated. The settings hint says so.
-- The notification email uses the owner's `memo_label` in place of "Memo:" when
-  set (escaped with `h()` in HTML, as the memo is).
+### Phase B: recipient-specific request links
 
-Owner settings form (`DomainIncomingConfigForm.vue`) adds the three controls
-and a fixed warning:
+**Revised proposal · 2026-12-20.** An owner can send a customer a link for
+ticket `CASE-246` addressed to Support. The recipient can match the submission
+to the ticket even if the sender leaves an optional memo blank. Someone else
+can use a forwarded link. The request identifies the case and destination.
+Sender verification is a separate choice. Owners must always have the option
+to allow anonymous submissions, including in request-only mode.
 
-> The memo is not encrypted. It is stored with the receipt and sent in the
-> notification email. Ask for a reference, never for the sensitive thing itself.
-
-```
-Today                          Phase A (required)
-┌──────────────────────────┐   ┌──────────────────────────┐
-│ Recipient  [Support ▾]   │   │ Recipient  [Onboarding ▾]│
-│ Secret     [..........]  │   │ Your company *           │
-│ Memo                     │   │ [Company name or email   │
-│ [Brief description (e.g.,│   │  domain]                 │
-│  Password reset request)]│   │ Secret     [..........]  │
-│ [Send securely]          │   │ [Send securely]          │
-└──────────────────────────┘   └──────────────────────────┘
-```
-
-### Phase B: request links
-
-A required memo gets an answer, but the submitter writes it. A request link
-carries the answer in: the owner records who the link is for before sending it.
-The label proves which link was used, not who used it. A forwarded link works
-for whoever holds it, and the generic form on the same domain stays open unless
-the owner closes it (see Open decisions).
-
-Scope: custom domains only. The canonical domain has no owning domain record to
-bind a request to.
+**Recommended first release.** Custom domains only. Each link has one fixed
+recipient, one use, an explicit expiration and an optional public note that
+starts blank. Enabling links keeps the general form available by default.
+The owner copies the link and shares it through their own channel.
 
 ```mermaid
 sequenceDiagram
   actor O as Owner
   participant S as Server
   actor C as Customer
-  participant I as Recipient inbox
-  O->>S: Create request (label, public note, recipient?, expiry, uses)
+  participant I as Recipient mailbox
+  O->>S: Create request with label, recipient, expiry and optional public note
   S-->>O: /incoming/r/<random id>
-  O->>C: Sends link by their own channel
-  C->>S: GET request (rate limited): public note, recipient display name
-  C->>S: POST secret + memo + request_id
-  S->>S: All validation, then atomic check-and-decrement, then spawn_pair
-  S->>I: Email body: "Request: Acme Corp, onboarding" + memo
+  O->>C: Share link
+  C->>S: Open request
+  S-->>C: Recipient display name, public note and effective form rules
+  C->>S: Submit secret with request_id and attempt_id
+  S->>S: Validate and reserve the single use for this attempt
+  alt Creation confirmed
+    S->>S: Consume use and record notification work
+    S-->>C: Secret submitted and receipt
+    S->>I: Notify with internal request label and sender memo if present
+  else Creation ruled out
+    S->>S: Release this reservation once
+    S-->>C: Submission failed
+  else Outcome uncertain
+    S-->>C: Submission pending
+    S->>S: Reconcile this attempt before deciding its outcome
+  end
 ```
 
-`IncomingRequest` (new model, per domain):
+#### Request details and visibility
 
-| Field | Notes |
+| Proposed `IncomingRequest` field | Use |
 |---|---|
-| `id` | From the same generator as receipt and secret identifiers. The URL carries nothing readable |
-| `domain_id` | Must match the custom domain the form is served on |
-| `label` | Internal, plain text, ≤ 80 chars. Shown to the owner and in the email, never to the submitter |
-| `public_note` | Optional, plain text, ≤ 160 chars, shown on the form |
-| `recipient_email` | Optional fixed recipient. Stored as the email, not the hash, because the hash is `SHA256(email:site_secret)` and dangles if the secret rotates. If the email is no longer a recipient on the domain, the request fails closed |
-| `expires_at` | See "Expiry and states" below |
-| `uses_left` | Default 1 |
-| `created_by` | Owner customer objid |
+| `id` | Opaque identifier from the receipt and secret identifier generator. Only this value appears in the link path. |
+| `org_id`, `domain_id` | Issuing organization and custom domain. Both must still match. |
+| `label` | Required internal reference, plain text, up to 80 characters. Visible to owners and in the recipient email body only. |
+| `public_note` | Optional instructions, plain text, up to 160 characters. Never derive these from the internal label. |
+| `recipient_email` | One normalized address chosen from the domain's current recipients. Resolve its current digest at submission. |
+| `created_by`, `created_at`, `expires_at` | Creator, creation time and required future expiration. Request expiry is independent of the secret's lifetime. |
+| `uses_left`, `last_used_at`, `revoked_at` | Start with one use. Record last use on confirmed creation and revocation separately. |
 
-Server rules:
+Sanitize owner text on write and render as text in Vue and with `h()` in HTML
+mail. Keep the label, public note and sender memo separate. Show the effective
+memo requirement in the owner's preview. Apply the domain's memo rules on the
+linked form and show the email and receipt notice whenever the memo is visible.
+Never prefill the memo from the label.
 
-- **Fixed recipient is enforced on the server.** When the request has one,
-  `CreateIncomingSecret` ignores the client-supplied `recipient`. A locked
-  dropdown alone would let any client redirect the submission.
-- **Use counting is atomic.** A Lua check-and-decrement (as in
-  `incoming_rate_limiter.rb` and `Receipt`) runs after every other validation
-  (recipient, memo, passphrase, rate limit) and immediately before
-  `spawn_pair`. Failed validation consumes nothing. If `spawn_pair` raises
-  after the decrement, the use is refunded.
-- **Lookups are throttled and uniform.** The unauthenticated GET and any POST
-  with an invalid `request_id` go through a per-IP limit; today only POST is
-  limited. Unknown, wrong-domain, expired, revoked and used-up ids all return
-  the same not-found response.
-- **Owner text is escaped everywhere.** `label` and `public_note` are sanitized
-  on write and rendered as text (Vue interpolation, `h()` in HTML email).
+#### Availability and lifecycle
 
-Receipt and owner view:
+Use one domain intake decision across the branded homepage, direct form,
+request lookup, recipient validation and submission. Recheck on POST even
+if the form loaded while the domain was enabled. Require the owning
+organization's entitlement, a ready domain configuration and `site.secret`.
+Missing prerequisites take precedence over the selected mode.
 
-- `Receipt` stores `request_id` and `request_label` (new `spawn_pair`
-  keywords). Neither is a `safe_dump` field. `safe_dump` has no viewer context
-  and goes back to the anonymous submitter and the unauthenticated batch
-  endpoint, so adding them would leak the internal label.
-- The owner sees request activity through an owner-authenticated Domains API
-  serializer that reads `IncomingRequest` (created, uses left, last used).
-  Incoming receipts have no owner of their own (`'anon'`, no `org_id`), so
-  there is no other owner-side receipt view to extend.
+| Effective mode | General form at `/incoming` and on the homepage | Request link | New submissions via API |
+|---|---|---|---|
+| Disabled or unavailable | Hidden | Unavailable | Reject all |
+| Enabled | Available where configured | Accept valid links | Accept general or valid linked submissions |
+| Request-only | Hidden | Accept valid links | Require a valid link |
 
-Expiry and states:
+Treat workspace visibility as a separate control. Keep homepage network
+rules as an additional display check. The [operations guide](../../operations/custom-domain-policies.md#L59-62)
+describes their current scope. “They do not restrict `/incoming` or
+`POST /api/incoming/secret`, which use incoming-secret configuration and
+authorization.”
 
-- The record keeps a tombstone (revoked, expired or used up) for 30 days past
-  `expires_at`, then expires. The per-domain index is pruned on read and by the
-  same expiry.
-- The submitter sees one state: "This link is no longer valid". This matches
-  the uniform not-found rule. The owner sees the precise state.
-- Deleting the domain or its incoming config deletes its requests. Deleting the
-  creating customer leaves requests in place for the domain's other owners.
+- Use the [domain management checks](../../../apps/api/domains/logic/incoming_config/base.rb#L78-93)
+  for create, list and revoke. Allow owners to revoke while paused. Prevent
+  new requests while paused. Expiry continues during a pause. On resume,
+  only otherwise valid links become available again.
+- Revoke affected links on recipient removal or organization transfer.
+  Re-adding an address or transferring the domain back cannot revive them.
+  The issuing organization retains control when the creator leaves.
+- Deleting the domain or Incoming configuration invalidates its links and
+  removes their records and index entries. Resolve any pending writes before
+  discarding the evidence needed to reconcile them. Cleanup cannot reopen a link.
+- Show owners creation, expiry, remaining uses, last use, pending submissions,
+  revocation and notification status. Keep history separate from public
+  receipts. The retention period remains open.
 
-Email:
+#### Submission and confirmation
 
-- Add the label to the enqueue payload in `CreateIncomingSecret`, the view
-  binding in `lib/onetime/mail/views/incoming_secret.rb` and
-  `lib/onetime/mail/samples/incoming_secret.yml`. Templates show a "Request:"
-  line in the body, never the subject.
+1. Rate-limit public lookups by IP. Return the fixed recipient's display
+   name, public note and effective memo, passphrase, size and lifetime rules.
+   Render the destination as read-only text. Reset clears sender input and
+   keeps the request and destination.
+2. Include `request_id` and a fresh opaque `attempt_id` inside the existing
+   `secret` object. Reuse the attempt ID for retries of the same submission.
+   Omit `recipient` for linked submissions. The general form still requires it.
+3. Apply the POST IP limit once, including invalid requests. Check for a
+   matching retry before treating a spent link as unavailable. For unknown,
+   wrong-domain, expired, revoked or spent requests, give lookups and new
+   attempts the same not-found result, *This link is no longer valid*.
+   Never fall back to the general form.
+4. For a new attempt, resolve the destination from the request and current
+   domain recipients. Ignore any client recipient on a linked submission.
+   Apply the recipient limit once to the resolved digest and use that
+   destination for the receipt, response and mail. Validate the secret,
+   memo and passphrase before reserving a use.
+5. On confirmed creation show *Secret submitted* and the receipt. Omit
+   **Send another** for a single-use link. Track notification separately.
+   Include the internal label in the email body only, outside the sender memo.
 
-Frontend:
+#### Single-use accounting
 
-- Route `/incoming/r/:id` with `sentryScrubParams: true`, like
-  `/incoming/:receiptKey`. Server routing and log redaction already cover
-  `/incoming/*`. Add any new static API action to `INCOMING_API_ACTIONS` in
-  `request_logger.rb`.
+The [current pair writer](../../../lib/onetime/models/receipt.rb#L687-703)
+distinguishes `:incomplete` and `:unconfirmed`. Its comment explains the
+latter. “Any other exception arrives without a verdict, e.g. a connection
+lost after EXEC was sent, so it stays unconfirmed.” An exception alone
+cannot justify restoring a use.
+
+- Atomically reserve the available use for one attempt. Recheck eligibility
+  at reservation. Persist the attempt, its request and the association needed
+  to determine the write outcome across restarts. Prefer a single conditional
+  write of the use and pair where supported.
+- While pending, block other attempts. Within the retry window, match the
+  original request, domain, organization and attempt. Return its pending or
+  completed result without another reservation or recipient charge. The
+  public link alone cannot retrieve a prior receipt. Reject conflicting reuse
+  of an attempt ID.
+- Confirmed creation consumes the use once. Record the notification work
+  durably so recovery can resume it. Retry a failed notification for the
+  same submission and recipient only while the destination remains eligible
+  and the secret is available. Queue acceptance alone cannot confirm delivery.
+- Release a reservation once only when creation is ruled out. For an
+  incomplete write, lost acknowledgement or interrupted process, reconcile
+  the specific attempt first. A timeout or missing expired records alone
+  cannot establish that no pair was created. If the outcome remains unknown,
+  keep it pending and surface it for review.
 
 ## Options considered
 
-| Approach | Answers "who" | Submitter can falsify | Leaks in URL | Effort | Verdict |
+| Approach | Source of context | Limitation | Reference in URL | Effort | Verdict |
 |---|---|---|---|---|---|
-| Custom memo label, prompt, required (A) | From the submitter | Yes | No | Small | Do first |
-| Opaque request links (B) | Which link was used | Only by using a forwarded link | No | Medium | Do second |
-| Prefill memo from `?memo=` | From the URL | Yes, editable | Yes | Tiny | Skip |
-| Owner-defined extra fields | From the submitter | Yes | No | Large | Skip |
+| Custom memo label, prompt, required (A) | Sender | Self-reported | No | Small | Do first |
+| Opaque request links (B) | Owner's request | Forwardable | Opaque ID only | Medium | Do second |
+| Prefill memo from `?memo=` | URL | Editable | Yes | Tiny | Skip |
+| Owner-defined extra fields | Sender | Self-reported | No | Large | Skip |
 
 `?memo=` puts the customer's name in server logs, browser history and referrer
 headers, and the submitter can edit it. Extra fields turn the form into a form
@@ -234,80 +245,98 @@ builder and add more unencrypted data next to every secret.
 
 ## Code changes
 
-Phase A:
+### Phase A implementation
 
-| File | Change |
+| Area | Change |
 |---|---|
-| `lib/onetime/models/custom_domain/incoming_config.rb` | Keys in `SETTING_DEFAULTS`; normalize and validate |
-| `apps/api/domains/logic/incoming_config/put_incoming_config.rb` | Accept keys in `validate_settings` |
-| `lib/onetime/incoming/recipient_resolver.rb` | Derive the keys in `config_data`; canonical reads `features.incoming.memo_*` |
-| `etc/defaults/config.defaults.yaml`, `lib/onetime/config.rb`, `.env.reference` | Canonical defaults and env vars |
-| `src/schemas/contracts/config/section/features.ts`, `src/schemas/shapes/config/section/features.ts` | Canonical config schema |
-| `apps/api/incoming/logic/create_incoming_secret.rb` | Reject blank memo when required |
-| `lib/onetime/mail/views/incoming_secret.rb`, `incoming_secret.*.erb` | Owner memo label in the email |
-| `src/schemas/api/incoming/responses/config.ts` | Public config fields with defaults |
-| `src/schemas/shapes/domains/incoming-config.ts` | `incomingSettings` block (PUT payload and admin response) |
-| `src/shared/stores/incomingStore.ts` | Getters |
-| `src/shared/composables/useIncomingSecret.ts` | `validateMemo` and `isFormValid` |
-| `IncomingSecretFormBody.vue`, `IncomingMemoInput.vue`, `BrandedHomepage.vue` | Props, reorder, restored hint |
-| `src/apps/workspace/components/domains/DomainIncomingConfigForm.vue` | Three controls and the plaintext warning |
-
-Locale strings, English first, other locales through the usual translation pass:
-
-| File | Keys |
-|---|---|
-| `locales/content/en/workspace-domains.json` | Owner settings (`web.domains.incoming.*`) |
-| `locales/content/en/api-incoming-errors.json` | `api.incoming.errors.memo_required` |
-| `locales/content/en/feature-incoming.json` | Submitter form strings |
-| `locales/content/en/email.json` | Phase B "Request:" label |
+| Domain settings | Extend `IncomingConfig::SETTING_DEFAULTS` and share normalization with `PutIncomingConfig` before validation. Preserve the existing GET and PUT authorization. |
+| Submission | Project custom-domain fields in `RecipientResolver#config_data`. Validate in `CreateIncomingSecret` independently of passphrase checks. Pass the label to the mail view and both templates. |
+| Workspace | Update the domain schemas, `useIncomingConfig`, `DomainIncoming` and `DomainIncomingConfigForm`. Separate immediate actions from explicit saves. |
+| Public form | Update the incoming response schema, store, `useIncomingSecret`, `IncomingSecretFormBody` and `IncomingMemoInput`. Share placement, disclosure and validation across both entry points. |
+| Translations | Add English owner guidance, sender notice, form errors and API errors. Keep the default field copy and email label translatable. |
 
 Phase B:
 
 | Area | Change |
 |---|---|
-| New `IncomingRequest` model | Fields and rules above |
-| `lib/onetime/models/receipt.rb` | `request_id`, `request_label` fields and `spawn_pair` keywords; not in `safe_dump` |
-| Incoming API | Rate-limited GET by id (public note, recipient display name); POST accepts `request_id` |
-| Domains API | Create, list, revoke; owner serializer |
-| Mail | Payload, view, sample, templates |
-| Frontend | Route, banner, locked recipient, "no longer valid" state; workspace list with copy link |
+| `IncomingRequest` and submission attempts | Track ownership, expiry, reservations, outcomes and cleanup. Reconcile interrupted writes against `Receipt.spawn_pair`. |
+| `IncomingConfig`, `RecipientResolver`, `HomepageConfig` | Share intake eligibility and mode checks. Preserve homepage display checks. |
+| Incoming API and schemas | Add rate-limited request lookup. Distinguish general and linked POST bodies. Split IP and resolved-recipient checks. |
+| Domains API and workspace | Create, list, copy and revoke links. Show owner-only activity and preview public instructions. |
+| Mail | Pass the label through the job, view, sample and both templates. Track and retry notification independently. |
+| Sender UI | Add `/incoming/r/:id` with `sentryScrubParams: true`, read-only destination, pending and unavailable states, and single-use confirmation. |
+| Request logging | Update `INCOMING_API_ACTIONS` for new static actions. Check redaction of request and attempt IDs. |
 
-The V2 receipt contract (`apps/api/v3/logic/receipt_shape.rb`) and
-`src/schemas/contracts/receipt.ts` are unchanged because the new receipt fields
-stay out of `safe_dump`.
+Keep request and attempt metadata out of receipt `safe_dump`. No change to
+the public receipt contract is proposed.
 
 ## Tests
 
-Phase A:
+### Phase A acceptance criteria
 
-- `spec/api/v3/incoming_sharing_controls_spec.rb` asserts the exact settings
-  keys; extend it to the new keys.
-- `try/features/incoming/*`: settings normalization, required enforcement
-  (blank, whitespace-only, tag-only), canonical YAML path.
-- `src/tests/schemas/api/incomingSchema.spec.ts`,
-  `src/tests/schemas/shapes/domains/incoming-config.spec.ts`,
-  `src/tests/composables/useIncomingSecret.spec.ts` (submit disabled when
-  required and blank).
-- Contract fixture `src/tests/contracts/fixtures/api-v3-http/incoming-config.json`
-  and `spec/integration/simple/api_v3_schema_capture_spec.rb`.
-- `e2e/all/incoming-secrets.spec.ts`: custom label and prompt render, required
-  memo blocks submit.
+- Read existing settings, create and update the three fields, clear copy,
+  reject wrong types, check normalized limits at 40/41 and 80/81, and prove
+  a rejected update leaves the saved settings intact. Verify domain isolation
+  and an unchanged main-site response.
+- Exercise workspace save, failed save, discard, reload and deletion.
+  Change recipients and toggle intake with an unfinished memo edit.
+- Exercise the actual input on both entry points. Check accessible labels,
+  disclosure, placement, placeholder, counter, reset and submit state.
+  Test a changed requirement after loading and a required passphrase.
+- Exercise the API independently. Check missing, whitespace, tag-only,
+  non-string and overlong input, 50/51 code points including emoji, and
+  optional blank submission. Invalid submissions create no pair or mail.
+- Check the domain and public schemas against representative responses.
+  Verify escaped HTML, text email, label changes after submission, older
+  jobs and a generic receipt. Confirm omission when the memo is blank.
 
-Phase B adds: concurrent POSTs on a single-use link create one secret; fixed
-recipient overrides the client value; uniform not-found across unknown,
-wrong-domain, expired and used-up ids; GET throttling; `request_label` absent
-from every submitter-facing response.
+### Phase B acceptance criteria
 
-## Open decisions
+#### Single-use scenarios
 
-- **Entitlement.** Phase A under `incoming_secrets`; request links under the same
-  entitlement or a higher tier?
-- **Memo length.** Allow a per-domain `memo_max_length` (the backend already
-  sanitizes to 500), or keep 50?
-- **Memo position.** Always move a required memo above the secret, or make it
-  its own setting?
-- **Request-only mode.** Add a per-domain setting that accepts only
-  request-link submissions and closes the generic form?
-- **Public note default.** Optional, or default to the internal label? Defaulting
-  saves a step but can show the customer a label written for internal use.
-- **Use limit default.** One, or a few for customers who send several items?
+Start each case with a valid, unused link. Verify the stored secret and
+receipt, available uses, attempt outcome and notification work independently.
+Exercise recovery across a process restart as well as an immediate retry.
+
+| Scenario | Expected result |
+|---|---|
+| Open or refresh the link, fail validation or hit a rate limit | No reservation, pair or notification. One use remains. A corrected submission can proceed once eligible. |
+| Two different attempts submit concurrently | At most one reserves the use. With a successful write, exactly one pair exists, one use is consumed and only the winning attempt can retrieve its receipt. |
+| The same attempt arrives twice while creation is in progress | The duplicate reports pending without another reservation, recipient charge or write. Conflicting input for the attempt is rejected. |
+| Creation definitively fails before writing | Release the reservation exactly once. No pair or notification exists. Repeated recovery leaves one use available. |
+| Process stops after reservation or the write result is unknown | Other attempts cannot proceed. A matching retry reports pending. Recovery releases the use only after proving no creation occurred. |
+| Write is incomplete or evidence remains inconclusive | Keep the attempt pending for reconciliation. No success, notification or automatic release on timeout. |
+| The pair was written but the acknowledgement was lost | Recovery confirms the original pair, consumes one use and schedules its notification once. A retry returns the original receipt. |
+| Notification fails after confirmed creation | The receipt remains valid and the link spent. Retry only the notification for the same pair and destination. Stop if the recipient is removed or the secret expires. |
+| Client loses the successful response and retries | The same attempt returns the same receipt without another pair, use or notification job. A fresh attempt gets the unavailable result. |
+| Request expires or is revoked while pending | Reconcile the existing attempt. Neither completion nor release permits a new submission on the expired or revoked link. |
+
+#### Form, API and lifecycle
+
+- Exercise all three modes on the homepage, direct form, linked form,
+  recipient validation and POST. Disable intake after loading a form and
+  confirm the next submission is refused. Verify anonymous linked submissions
+  in request-only mode and the separate homepage network check.
+- Submit with no recipient and with a conflicting recipient on a linked form.
+  Both use the fixed destination for counting, receipt and mail. The general
+  form requires a selection. Check reset and single-use confirmation.
+- Check lookup throttling, uniform unavailable responses and no general-form
+  fallback. Test pause and resume, removal and re-addition, domain transfer,
+  creator departure, configuration deletion and domain deletion.
+- Verify a blank public note stays blank. Confirm the internal label appears
+  in owner activity and both email bodies, and is absent from the subject,
+  sender form, creation response, receipt and batch response.
+
+## Open product decisions
+
+### Phase B
+
+| Decision | Recommendation pending approval |
+|---|---|
+| Entitlement | Use the existing `incoming_secrets` entitlement for both phases. Decide whether links need a higher tier. |
+| Expiry | Require an explicit expiration. Choose a suggested duration and minimum and maximum lifetimes. |
+| Request-only mode | Keep the general form open by default. Decide whether to offer request-only mode at launch. |
+| Required memo | Apply the domain rule to linked submissions. Decide whether owners may waive a duplicate reference on a link. |
+| Owner history | Decide which fields to retain, for how long and from which event. The earlier suggestion of 30 days after expiry needs justification. |
+| Recovery | Decide who can resolve pending attempts, retry failed notifications and see failure details, and how long matching retries remain available. |
+| Lifecycle | Confirm temporary pause, permanent invalidation on recipient removal or transfer, deletion with the configuration, and continuity when the creator leaves. |

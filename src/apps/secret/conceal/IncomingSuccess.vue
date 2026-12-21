@@ -1,15 +1,24 @@
 <!-- src/apps/secret/conceal/IncomingSuccess.vue -->
 
 <script setup lang="ts">
-  import { computed, ref } from 'vue';
-  import { useRoute, useRouter } from 'vue-router';
+  import { usePageTitle } from '@/shared/composables/usePageTitle';
+  import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { useNotificationsStore } from '@/shared/stores/notificationsStore';
+  import { computed, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
+  import { useRoute, useRouter } from 'vue-router';
 
   const { t } = useI18n();
   const route = useRoute();
   const router = useRouter();
   const notifications = useNotificationsStore();
+  const bootstrap = useBootstrapStore();
+  const customDomain = computed(() => bootstrap.domain_strategy === 'custom');
+  // The route title is shared with the main site. On a custom domain report
+  // submission consistently in the heading, browser tab and social metadata.
+  const title = customDomain.value
+    ? usePageTitle().useComputedTitle(() => t('incoming.submitted_title'))
+    : computed(() => t('incoming.success_title'));
 
   const receiptKey = computed(() => route.params.receiptKey as string);
   const receiptUrl = computed(() => `/receipt/${receiptKey.value}`);
@@ -71,10 +80,12 @@
 
           <!-- Success Message -->
           <h1 class="mb-3 text-center text-3xl font-bold text-gray-900 dark:text-white sm:text-4xl">
-            {{ t('incoming.success_title') }}
+            {{ title }}
           </h1>
           <p class="max-w-md text-center text-base text-gray-600 dark:text-gray-400 sm:text-lg">
-            {{ t('incoming.success_description') }}
+            {{
+              customDomain ? t('incoming.submitted_description') : t('incoming.success_description')
+            }}
           </p>
         </div>
       </div>

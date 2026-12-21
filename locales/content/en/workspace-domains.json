@@ -1267,6 +1267,54 @@
     "text": "Incoming secrets are currently disabled. External users cannot send secrets to recipients on this domain. Enable the feature below to allow incoming secrets.",
     "content_hash": "d1f8dafb"
   },
+  "web.domains.incoming.toggle_unconfirmed": {
+    "text": "The status change could not be confirmed. Save again to retry or reload to check the current status.",
+    "content_hash": "be46b541"
+  },
+  "web.domains.incoming.retry": {
+    "text": "Try again",
+    "content_hash": "d8b8392e"
+  },
+  "web.domains.incoming.memo_title": {
+    "text": "Memo field",
+    "content_hash": "ea4d74eb"
+  },
+  "web.domains.incoming.memo_guidance": {
+    "text": "Ask for a reference such as a ticket number. Custom text appears in every language. Leave either field blank to use its translated default.",
+    "content_hash": "29b6118d"
+  },
+  "web.domains.incoming.memo_label": {
+    "text": "Field label",
+    "content_hash": "8f5e3a6a"
+  },
+  "web.domains.incoming.memo_prompt": {
+    "text": "Placeholder text",
+    "content_hash": "c85c14d8"
+  },
+  "web.domains.incoming.memo_default": {
+    "text": "Use translated default",
+    "content_hash": "b6cc83ba"
+  },
+  "web.domains.incoming.memo_length_error": {
+    "text": "Use {max} characters or fewer.",
+    "content_hash": "663b0cf4"
+  },
+  "web.domains.incoming.memo_required": {
+    "text": "Require a memo",
+    "content_hash": "94669ea1"
+  },
+  "web.domains.incoming.memo_before": {
+    "text": "Senders must enter a reference before submitting. The memo appears above the secret.",
+    "content_hash": "10505bc7"
+  },
+  "web.domains.incoming.memo_after": {
+    "text": "The optional memo appears below the secret.",
+    "content_hash": "62604e32"
+  },
+  "web.domains.incoming.memo_warning": {
+    "text": "The memo is stored in plain text on the receipt and included in the notification email. Ask senders to put passwords and keys in the Secret field.",
+    "content_hash": "71478fe9"
+  },
   "web.domains.incoming.recipients_title": {
     "text": "Recipients",
     "content_hash": "1e8568a8"

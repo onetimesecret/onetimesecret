@@ -27,6 +27,7 @@ require_relative '../features/guarded_config_writes'
 class Onetime::CustomDomain::IncomingConfig < Familia::Horreum
   include Familia::Features::Autoloader
   include Onetime::Security::InputSanitizers
+  extend Onetime::Security::InputSanitizers
 
   SCHEMA = 'models/domain-incoming-config'
 
@@ -43,6 +44,8 @@ class Onetime::CustomDomain::IncomingConfig < Familia::Horreum
     default_ttl: 604_800,
   }.freeze
 
+  MEMO_COPY_LIMITS = { memo_label: 40, memo_prompt: 80 }.freeze
+
   # email_disabled is reserved and not yet wired: delivery continues by email.
   # Delivery destinations are never owner-supplied. Any future non-email
   # delivery would use predefined operator configuration.
@@ -50,6 +53,9 @@ class Onetime::CustomDomain::IncomingConfig < Familia::Horreum
     passphrase_required: false,
     max_ttl: nil,
     email_disabled: false,
+    memo_label: nil,
+    memo_prompt: nil,
+    memo_required: false,
   }.freeze
 
   prefix :custom_domain__incoming_config
@@ -120,6 +126,7 @@ class Onetime::CustomDomain::IncomingConfig < Familia::Horreum
   def apply_settings(changes)
     return if changes.empty?
 
+    changes = self.class.normalize_settings(changes)
     invalid = self.class.invalid_setting(changes)
     raise Onetime::Problem, "Invalid Incoming Secrets setting: #{invalid}" if invalid
 
@@ -327,13 +334,33 @@ class Onetime::CustomDomain::IncomingConfig < Familia::Horreum
   end
 
   class << self
+    # The shared sanitizer handles markup and ASCII whitespace. Also recognize
+    # Unicode spaces, including non-breaking spaces pasted from a ticket.
+    def normalize_memo_text(value)
+      sanitize_plain_text(value).gsub(/[[:space:]]+/, ' ').strip
+    end
+
+    def normalize_settings(changes)
+      normalized = changes.dup
+      MEMO_COPY_LIMITS.each_key do |key|
+        # Preserve absent keys for partial writes and wrong types for validation.
+        next unless changes[key].is_a?(String)
+
+        text            = normalize_memo_text(changes[key])
+        normalized[key] = text.empty? ? nil : text
+      end
+      normalized
+    end
+
     def invalid_setting(changes)
       changes.each do |key, value|
         valid = case key
                 when :max_ttl
                   value.nil? || (value.is_a?(Integer) && value.between?(60, MAX_SAFE_TTL))
-                when :passphrase_required, :email_disabled
+                when :passphrase_required, :email_disabled, :memo_required
                   [true, false].include?(value)
+                when :memo_label, :memo_prompt
+                  value.nil? || (value.is_a?(String) && value.length <= MEMO_COPY_LIMITS.fetch(key))
                 end
         return key unless valid
       end

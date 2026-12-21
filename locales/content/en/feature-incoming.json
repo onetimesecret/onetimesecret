@@ -35,6 +35,10 @@
     "text": "Help us route your message to the right person",
     "content_hash": "185a207e"
   },
+  "incoming.memo_notice": {
+    "text": "This text appears in the notification email and on the receipt. Put passwords and keys in the Secret Information field.",
+    "content_hash": "6ebe5f3d"
+  },
   "incoming.recipient_label": {
     "text": "Send to",
     "content_hash": "9bcbb3bc"
@@ -99,6 +103,14 @@
     "text": "Your secure message has been delivered.",
     "content_hash": "e1538e3e"
   },
+  "incoming.submitted_title": {
+    "text": "Secret submitted",
+    "content_hash": "5eadd476"
+  },
+  "incoming.submitted_description": {
+    "text": "You can check the status of your secret on the receipt.",
+    "content_hash": "545b47bf"
+  },
   "incoming.reference_id": {
     "text": "Reference ID",
     "content_hash": "293aba9f"
@@ -142,6 +154,14 @@
   "incoming.validation_memo_too_long": {
     "text": "Memo must be {max} characters or less",
     "content_hash": "5727f2d3"
+  },
+  "incoming.validation_reference_required": {
+    "text": "Enter a reference in this field.",
+    "content_hash": "7ca3a5f4"
+  },
+  "incoming.validation_reference_too_long": {
+    "text": "Use {max} characters or fewer.",
+    "content_hash": "663b0cf4"
   },
   "incoming.validation_secret_required": {
     "text": "Secret content is required",

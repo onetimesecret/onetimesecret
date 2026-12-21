@@ -1,11 +1,13 @@
 // src/shared/composables/useIncomingSecret.ts
 
-import { AsyncHandlerOptions, createError, useAsyncHandler } from '@/shared/composables/useAsyncHandler';
 import { IncomingSecretPayload, IncomingSecretResponse } from '@/schemas/api/incoming';
+import { AsyncHandlerOptions, createError, useAsyncHandler } from '@/shared/composables/useAsyncHandler';
 import { reportedPassphraseIssue } from '@/shared/composables/usePassphraseRules';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { useIncomingStore } from '@/shared/stores/incomingStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
+import { incomingMemoLength } from '@/shared/utils/incomingMemo';
+import axios from 'axios';
 import { ref, computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
@@ -60,7 +62,39 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
   const isSubmitting = ref(false);
 
   // Computed
+  const bootstrap = useBootstrapStore();
   const memoMaxLength = computed(() => incomingStore.memoMaxLength);
+  const customDomain = computed(() => bootstrap.domain_strategy === 'custom');
+  const memoLabel = computed(() =>
+    customDomain.value ? incomingStore.config?.memo_label : undefined
+  );
+  const memoPrompt = computed(() =>
+    customDomain.value ? incomingStore.config?.memo_prompt : undefined
+  );
+  // A domain owner can turn on the requirement after the sender opens the form.
+  const requiredByServer = ref(false);
+  const rejectedMemo = ref<{ value: string; message: string }>();
+  const memoRequired = computed(
+    () => customDomain.value && (requiredByServer.value || !!incomingStore.config?.memo_required)
+  );
+  const memoLength = computed(() =>
+    customDomain.value ? incomingMemoLength(form.value.memo) : form.value.memo.length
+  );
+  const memoIssue = computed(() => {
+    if (rejectedMemo.value?.value === form.value.memo) {
+      return rejectedMemo.value.message;
+    }
+    if (memoRequired.value && memoLength.value === 0) {
+      return t('incoming.validation_reference_required');
+    }
+    if (memoLength.value > memoMaxLength.value && form.value.memo.trim()) {
+      const max = memoMaxLength.value;
+      return customDomain.value
+        ? t('incoming.validation_reference_too_long', { max })
+        : t('incoming.validation_memo_too_long', { max });
+    }
+    return undefined;
+  });
   const secretMaxLength = computed(() => incomingStore.secretMaxLength);
   const isFeatureEnabled = computed(() => incomingStore.isFeatureEnabled);
   const recipients = computed(() => incomingStore.recipients);
@@ -71,7 +105,6 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
   // The server checks a required passphrase against the instance rules
   // (length, complexity); check the same rules here so the sender sees why
   // instead of a refused submit.
-  const bootstrap = useBootstrapStore();
   const passphraseValid = computed(
     () =>
       !passphraseRequired.value ||
@@ -81,7 +114,12 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
       })
   );
   const isFormValid = computed(() =>
-    Boolean(form.value.secret.trim() && form.value.recipientId && passphraseValid.value)
+    Boolean(
+      form.value.secret.trim() &&
+      form.value.recipientId &&
+      passphraseValid.value &&
+      (!customDomain.value || !memoIssue.value)
+    )
   );
 
   // Two separate handlers because useAsyncHandler doesn't support per-call
@@ -109,14 +147,8 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
 
   // Validation
   const validateMemo = (): boolean => {
-    // Memo is optional, only validate if provided
-    if (form.value.memo.trim() && form.value.memo.length > memoMaxLength.value) {
-      errors.value.memo = t('incoming.validation_memo_too_long', { max: memoMaxLength.value });
-      return false;
-    }
-
-    errors.value.memo = undefined;
-    return true;
+    errors.value.memo = memoIssue.value;
+    return !memoIssue.value;
   };
 
   const validateSecret = (): boolean => {
@@ -149,6 +181,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
 
   const clearValidation = () => {
     errors.value = {};
+    rejectedMemo.value = undefined;
   };
 
   /**
@@ -161,9 +194,22 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     recipient: form.value.recipientId,
   });
 
-  /**
-   * Handles form submission
-   */
+  // The server can reject text that looked valid to the browser. Keep its
+  // localized message next to that value until the sender corrects it.
+  const handleSubmissionError = (error: unknown): never => {
+    if (!customDomain.value || !axios.isAxiosError(error) || error.response?.status !== 422) {
+      throw error;
+    }
+    const data = error.response.data;
+    if (data?.field !== 'memo' || typeof data.error !== 'string') throw error;
+    if (data.error_key === 'api.incoming.errors.memo_required') {
+      requiredByServer.value = true;
+    }
+    rejectedMemo.value = { value: form.value.memo, message: data.error };
+    errors.value.memo = data.error;
+    throw createError(data.error, 'human');
+  };
+
   const submit = () =>
     wrapSubmit(async () => {
       if (!isFeatureEnabled.value) {
@@ -175,7 +221,9 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
       }
 
       const payload = createPayload();
-      const response = await incomingStore.createIncomingSecret(payload);
+      const response = await incomingStore
+        .createIncomingSecret(payload)
+        .catch(handleSubmissionError);
 
       if (options?.onSuccess) {
         await options.onSuccess(response);
@@ -219,6 +267,11 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     isSubmitting,
 
     // Computed
+    customDomain,
+    memoLabel,
+    memoPrompt,
+    memoRequired,
+    memoLength,
     memoMaxLength,
     secretMaxLength,
     isFeatureEnabled,

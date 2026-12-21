@@ -364,6 +364,22 @@ describe('incomingSecretPayloadSchema', () => {
 });
 
 describe('incomingConfigSchema', () => {
+  describe('custom domain memo fields', () => {
+    it.each([
+      { memo_label: 'Ticket number', memo_prompt: 'For example, CASE-246', memo_required: true },
+      { memo_label: null, memo_prompt: null, memo_required: false },
+    ])('preserves the domain settings %o', (fields) => {
+      expect(incomingConfigSchema.parse({ enabled: true, ...fields })).toMatchObject(fields);
+    });
+
+    it.each([{ memo_label: 1 }, { memo_prompt: false }, { memo_required: 'false' }])(
+      'rejects malformed settings %o',
+      (fields) => {
+        expect(incomingConfigSchema.safeParse({ enabled: true, ...fields }).success).toBe(false);
+      }
+    );
+  });
+
   describe('enabled field', () => {
     it('accepts config with enabled: true', () => {
       const config = { enabled: true, memo_max_length: 50, recipients: [] };

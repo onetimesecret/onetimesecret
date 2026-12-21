@@ -7,7 +7,7 @@
  * Follows the useSsoConfig lifecycle pattern:
  * - initialize: fetch current config (always returns a record; empty
  *   recipients + enabled=false means no IncomingConfig exists yet)
- * - saveConfig: PUT the full intended state (enabled + recipients)
+ * - saveConfig: persist explicit edits or just the immediate recipient/toggle action
  * - deleteConfig: DELETE the IncomingConfig record entirely
  * - addRecipient / removeRecipient: local form mutations (no server call)
  * - discardChanges: resets form state to last-saved snapshot
@@ -23,7 +23,7 @@
 
 import type { ApplicationError } from '@/schemas/errors';
 import type { PutDomainIncomingConfigRequest } from '@/schemas/api/domains/requests/incoming-config';
-import type { DomainIncomingRecipient } from '@/schemas/shapes/domains/incoming-config';
+import type { CustomDomainIncomingConfig, DomainIncomingRecipient } from '@/schemas/shapes/domains/incoming-config';
 import { IncomingConfigService } from '@/services/incomingConfig.service';
 import { useNotificationsStore } from '@/shared/stores';
 import { computed, ref, unref, type MaybeRef } from 'vue';
@@ -49,17 +49,33 @@ export interface IncomingConfigFormState {
   enabled: boolean;
   passphrase_required: boolean;
   max_ttl: number | null;
+  memo_label: string;
+  memo_prompt: string;
+  memo_required: boolean;
   /** Array of recipients (plaintext email + display name). */
   recipients: DomainIncomingRecipient[];
 }
 
-function createDefaultFormState(): IncomingConfigFormState {
+function toFormState(record: Partial<CustomDomainIncomingConfig> = {}): IncomingConfigFormState {
   return {
-    enabled: false,
-    passphrase_required: false,
-    max_ttl: null,
-    recipients: [],
+    enabled: record.enabled ?? false,
+    passphrase_required: record.passphrase_required ?? false,
+    max_ttl: record.max_ttl ?? null,
+    memo_label: record.memo_label ?? '',
+    memo_prompt: record.memo_prompt ?? '',
+    memo_required: record.memo_required ?? false,
+    recipients: (record.recipients ?? []).map((r) => ({ ...r })),
   };
+}
+
+const manualFields = [
+  'passphrase_required', 'max_ttl', 'memo_required', 'memo_label', 'memo_prompt',
+] as const;
+
+function changedSettings(current: IncomingConfigFormState, saved: IncomingConfigFormState) {
+  return Object.fromEntries(
+    manualFields.filter((key) => current[key] !== saved[key]).map((key) => [key, current[key]])
+  );
 }
 
 /** Deep clone form state so snapshots stay independent of live mutations. */
@@ -86,8 +102,32 @@ function formStatesEqual(
   a: IncomingConfigFormState,
   b: IncomingConfigFormState,
 ): boolean {
-  return a.enabled === b.enabled && a.passphrase_required === b.passphrase_required &&
-    a.max_ttl === b.max_ttl && recipientsEqual(a.recipients, b.recipients);
+  return a.enabled === b.enabled && manualFields.every((key) => a[key] === b[key]) &&
+    recipientsEqual(a.recipients, b.recipients);
+}
+
+export function hasIncomingSettings(saved: IncomingConfigFormState | null): boolean {
+  return saved !== null && !formStatesEqual(saved, toFormState());
+}
+
+type ImmediateAction = 'enabled' | 'recipients';
+
+function buildPayload(
+  current: IncomingConfigFormState,
+  saved: IncomingConfigFormState,
+  action?: ImmediateAction
+): PutDomainIncomingConfigRequest {
+  // Always send the intended action, even when undoing a failed update.
+  // An empty PUT or a recipient-only PUT would implicitly disable intake.
+  if (action === 'enabled') return { enabled: current.enabled };
+  const payload: PutDomainIncomingConfigRequest = action ? {} : changedSettings(current, saved);
+  if (action === 'recipients' || !recipientsEqual(current.recipients, saved.recipients)) {
+    payload.recipients = current.recipients.map((r) => ({ ...r }));
+    payload.enabled = current.enabled;
+  } else if (current.enabled !== saved.enabled) {
+    payload.enabled = current.enabled;
+  }
+  return payload;
 }
 
 /* eslint max-lines-per-function: off */
@@ -112,7 +152,7 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
   const error = ref<ApplicationError | null>(null);
 
   /** Current form state (editable, plaintext recipients). */
-  const formState = ref<IncomingConfigFormState>(createDefaultFormState());
+  const formState = ref<IncomingConfigFormState>(toFormState());
 
   /** Snapshot of form state at last save/load. Used for unsaved-changes detection. */
   const savedFormState = ref<IncomingConfigFormState | null>(null);
@@ -144,19 +184,7 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
   // Computed
   // ---------------------------------------------------------------------------
 
-  /**
-   * Whether the domain has any persisted incoming-config state on the
-   * server — true when saved recipients exist OR the saved enabled flag
-   * is on. Matches `canDelete` in DomainIncomingConfigForm so a user
-   * who saved `{enabled: true, recipients: []}` still sees the domain
-   * as configured (and the delete-all button stays available).
-   */
-  const isConfigured = computed(() => {
-    const saved = savedFormState.value;
-    if (!saved) return false;
-    return saved.recipients.length > 0 || saved.enabled ||
-      saved.passphrase_required || saved.max_ttl !== null;
-  });
+  const isConfigured = computed(() => hasIncomingSettings(savedFormState.value));
 
   /** Number of recipients in the form. */
   const recipientCount = computed(() => formState.value.recipients.length);
@@ -186,62 +214,52 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
    */
   const initialize = () =>
     wrap(async () => {
+      error.value = null;
       const extid = unref(domainExtId);
       const { record } = await IncomingConfigService.getConfigForDomain(extid);
 
       maxRecipients.value = record.max_recipients;
-      formState.value = {
-        enabled: record.enabled,
-        passphrase_required: record.passphrase_required ?? false,
-        max_ttl: record.max_ttl ?? null,
-        recipients: record.recipients.map((r) => ({ ...r })),
-      };
+      formState.value = toFormState(record);
       savedFormState.value = cloneFormState(formState.value);
       isInitialized.value = true;
     });
 
-  /**
-   * Save the current form state.
-   *
-   * PUTs the full intended state (enabled + recipients). After success,
-   * formState is rehydrated from the server response and snapshotted.
-   */
-  const saveConfig = async ({ silent = false }: { silent?: boolean } = {}): Promise<boolean> => {
+  // A recipient edit or pause must never publish a half-written memo or
+  // discard it when the server returns the saved settings.
+  const saveConfig = async (
+    { immediate }: { immediate?: ImmediateAction } = {}
+  ): Promise<boolean> => {
+    const saved = savedFormState.value;
+    if (!saved || isSaving.value || isDeleting.value) return false;
     isSaving.value = true;
     error.value = null;
 
     try {
-      const result = await wrapAction(async () => {
-        const extid = unref(domainExtId);
-        const payload: PutDomainIncomingConfigRequest = {
-          enabled: formState.value.enabled,
-          ...(formState.value.passphrase_required !== savedFormState.value?.passphrase_required &&
-            { passphrase_required: formState.value.passphrase_required }),
-          ...(formState.value.max_ttl !== savedFormState.value?.max_ttl &&
-            { max_ttl: formState.value.max_ttl }),
-          recipients: formState.value.recipients.map((r) => ({
-            email: r.email,
-            name: r.name,
-          })),
-        };
-        return await IncomingConfigService.putConfigForDomain(extid, payload);
-      });
+      const current = formState.value;
+      const recipientsChanged = !recipientsEqual(current.recipients, saved.recipients);
+      const draft = immediate ? changedSettings(current, saved) : {};
+      const payload = buildPayload(current, saved, immediate);
+      if (!Object.keys(payload).length) return true;
+      const result = await wrapAction(() =>
+        IncomingConfigService.putConfigForDomain(unref(domainExtId), payload)
+      );
 
-      if (result) {
-        maxRecipients.value = result.record.max_recipients;
-        formState.value = {
-          enabled: result.record.enabled,
-          passphrase_required: result.record.passphrase_required ?? false,
-          max_ttl: result.record.max_ttl ?? null,
-          recipients: result.record.recipients.map((r) => ({ ...r })),
-        };
-        savedFormState.value = cloneFormState(formState.value);
-        if (!silent) {
-          notifications.show(t('web.domains.incoming.update_success'), 'success', 'top');
-        }
-        return true;
+      if (!result) {
+        // A lost response does not tell us whether the toggle took effect.
+        // Keep the intended state dirty so a later edit cannot undo a pause.
+        return false;
       }
-      return false;
+
+      maxRecipients.value = result.record.max_recipients;
+      savedFormState.value = toFormState(result.record);
+      formState.value = { ...cloneFormState(savedFormState.value), ...draft };
+      if (immediate === 'enabled' && recipientsChanged) {
+        formState.value.recipients = current.recipients;
+      }
+      if (!immediate) {
+        notifications.show(t('web.domains.incoming.update_success'), 'success', 'top');
+      }
+      return true;
     } finally {
       isSaving.value = false;
     }
@@ -253,6 +271,7 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
    * Resets form state to the unconfigured default (disabled, no recipients).
    */
   const deleteConfig = async (): Promise<boolean> => {
+    if (!savedFormState.value || isSaving.value || isDeleting.value) return false;
     isDeleting.value = true;
     error.value = null;
 
@@ -264,7 +283,7 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
       });
 
       if (result) {
-        formState.value = createDefaultFormState();
+        formState.value = toFormState();
         savedFormState.value = cloneFormState(formState.value);
         notifications.show(t('web.domains.incoming.delete_success'), 'success', 'top');
         return true;
@@ -321,6 +340,7 @@ export function useIncomingConfig(domainExtId: MaybeRef<string>) {
   function discardChanges(): void {
     if (savedFormState.value) {
       formState.value = cloneFormState(savedFormState.value);
+      error.value = null;
     }
   }
 
