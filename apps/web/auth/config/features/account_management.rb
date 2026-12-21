@@ -28,24 +28,9 @@ module Auth::Config::Features
       if Onetime.auth_config.verify_account_loaded?
         auth.enable :verify_account
 
-        # The mailbox holder chooses the password when using the verification
-        # link. Passkey verification performs its own credential ceremony.
-        auth.verify_account_set_password? do
-          !(Onetime.auth_config.webauthn_enabled? &&
-            Onetime.auth_config.webauthn_verify_account_enabled?)
-        end
-
-        # An invitation is validated before account creation in the account
-        # hook. Its signup path immediately opens the account, so it still
-        # needs a password at creation. Recheck here as this setting controls
-        # whether a credential is written.
-        auth.create_account_set_password? do
-          token      = Auth::Config::Features::AccountManagement.invite_token_param(param_or_nil('invite_token'))
-          invitation = Onetime::OrganizationMembership.find_by_token(token) unless token.empty?
-          invitation && invitation.pending? && !invitation.expired? &&
-            OT::Utils.normalize_email(invitation.invited_email) ==
-              OT::Utils.normalize_email(param(login_param))
-        end
+        # Password is set during account creation, not during verification
+        # This prevents verify_account from requiring password fields
+        auth.verify_account_set_password? false
 
         # Redirect after email verification.
         #

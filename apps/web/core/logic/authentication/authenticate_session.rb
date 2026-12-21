@@ -187,8 +187,11 @@ module Core::Logic
             error_type: 'suspended'
         end
 
-        # A pending login gets a fresh anonymous session for the verification
-        # notice. Only a greenlit login writes identity into that session.
+        # Both paths below sign the caller in: the greenlit one writes the
+        # identity here, the pending one leaves that to the controller, which
+        # writes it into this same Rack session after #process returns. Either
+        # way the signed-in session starts under a new id, before any identity
+        # key is written. Raises when the old id cannot be ended.
         start_new_session!
 
         if cust.pending?

@@ -318,13 +318,13 @@ RSpec.describe 'delivered email links use the public host (#4221)', type: :integ
       @signup_account = auth_db[:accounts].where(email: account_email).first
       expect(@signup_account).not_to be_nil
       expect(@signup_account[:status_id]).to eq(AuthTestConstants::STATUS_UNVERIFIED)
-      expect(auth_db[:account_password_hashes].where(id: @signup_account[:id]).count).to eq(0)
+      expect(auth_db[:account_password_hashes].where(id: @signup_account[:id]).count).to eq(1)
       expect(auth_db[:account_verification_keys].where(id: @signup_account[:id]).count).to eq(1)
       expect_personal_workspace
       key = canonical_email_key('/verify-account')
 
       on_host(canonical_host)
-      csrf_json_post('/auth/verify-account', key: key, password: password)
+      csrf_json_post('/auth/verify-account', key: key)
       expect_success
       expect(last_request.env['onetime.domain_strategy']).to eq(:canonical)
       expect(auth_db[:accounts].where(id: @signup_account[:id]).get(:status_id))

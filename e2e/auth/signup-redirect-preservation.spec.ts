@@ -134,7 +134,7 @@ test.describe('Signup redirect preservation (issue #4305)', () => {
         'Without it nothing is persisted and the destination is lost.'
     ).toBe(SIMPLE_TARGET);
 
-    const verifyPage = await verifyInFreshContext(browser, email, baseURL!, SIGNUP_OPTIONS.password);
+    const verifyPage = await verifyInFreshContext(browser, email, baseURL!);
 
     try {
       // The verify-account response carried the stored destination and the SPA
@@ -167,7 +167,7 @@ test.describe('Signup redirect preservation (issue #4305)', () => {
       'POST /auth/create-account must carry the full `redirect`, query and fragment included'
     ).toBe(RICH_TARGET);
 
-    const verifyPage = await verifyInFreshContext(browser, email, baseURL!, SIGNUP_OPTIONS.password);
+    const verifyPage = await verifyInFreshContext(browser, email, baseURL!);
 
     try {
       await verifyPage.waitForURL(/\/signin\?/);
@@ -212,7 +212,7 @@ test.describe('Signup redirect preservation (issue #4305)', () => {
         SIGNUP_OPTIONS
       );
 
-      const verifyPage = await verifyInFreshContext(browser, email, baseURL!, SIGNUP_OPTIONS.password);
+      const verifyPage = await verifyInFreshContext(browser, email, baseURL!);
 
       try {
         await verifyPage.waitForURL(/\/signin/);

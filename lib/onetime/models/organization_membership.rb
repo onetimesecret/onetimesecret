@@ -45,7 +45,7 @@ module Onetime
   # API responses return organization.extid (not objid) to prevent enumeration.
   # See safe_dump_fields for serialization details.
   #
-  # rubocop:disable-next Metrics/ClassLength
+  # rubocop:disable Metrics/ClassLength
   class OrganizationMembership < Familia::Horreum
     include Familia::Features::Autoloader
 
@@ -135,6 +135,7 @@ module Onetime
       { expires_at: ->(obj) { obj.invitation_expires_at } },
       { expired: ->(obj) { obj.expired? } },
       :resend_count,
+      :token,
       :domain_scope_id,
       { domain_scoped: ->(obj) { obj.domain_scoped? } },
       :provisioning_source,
@@ -807,4 +808,5 @@ module Onetime
       end
     end
   end
+  # rubocop:enable Metrics/ClassLength
 end

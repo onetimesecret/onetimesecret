@@ -33,9 +33,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useRoute, useRouter } from 'vue-router';
 import { getRouter } from 'vue-router-mock';
 import { setupTestPinia } from '../setup';
-import { startRegistration } from '@simplewebauthn/browser';
-
-vi.mock('@simplewebauthn/browser', () => ({ startRegistration: vi.fn() }));
 
 // Mock vue-router - must be before any imports that use it
 vi.mock('vue-router');
@@ -80,7 +77,6 @@ describe('useAuth - verifyAccount redirect preservation', () => {
   afterEach(() => {
     axiosMock.restore();
     vi.clearAllMocks();
-    vi.unstubAllGlobals();
     router.reset();
   });
 
@@ -88,64 +84,6 @@ describe('useAuth - verifyAccount redirect preservation', () => {
   function replyWith(body: Record<string, unknown>) {
     axiosMock.onPost('/auth/verify-account').reply(200, body);
   }
-
-  describe('passkey verification ceremony', () => {
-    beforeEach(() => {
-      vi.stubGlobal('PublicKeyCredential', class PublicKeyCredential {});
-    });
-
-    it('sends the challenge, attestation, key and HMAC in two requests', async () => {
-      const options = { challenge: 'challenge', rp: { id: 'example.com', name: 'Example' } };
-      vi.mocked(startRegistration).mockResolvedValue({ id: 'credential' } as never);
-      axiosMock.onPost('/auth/verify-account').replyOnce(422, {
-        error: 'missing webauthn setup',
-        webauthn_setup: options,
-        webauthn_setup_challenge: 'challenge',
-        webauthn_setup_challenge_hmac: 'hmac',
-      });
-      axiosMock.onPost('/auth/verify-account').replyOnce(200, { success: 'Verified' });
-
-      const { verifyAccountWithPasskey } = useAuth();
-      expect(await verifyAccountWithPasskey('verify-key')).toBe(true);
-      expect(startRegistration).toHaveBeenCalledWith({ optionsJSON: options });
-      expect(axiosMock.history.post).toHaveLength(2);
-      expect(JSON.parse(axiosMock.history.post[0].data)).toMatchObject({ key: 'verify-key' });
-      expect(JSON.parse(axiosMock.history.post[1].data)).toMatchObject({
-        key: 'verify-key',
-        webauthn_setup: { id: 'credential' },
-        webauthn_setup_challenge: 'challenge',
-        webauthn_setup_challenge_hmac: 'hmac',
-      });
-      expect(router.push).toHaveBeenCalledWith({ path: '/signin', ...verifiedState });
-    });
-
-    it('does not start a browser ceremony for an invalid verification key', async () => {
-      axiosMock
-        .onPost('/auth/verify-account')
-        .replyOnce(422, { error: 'invalid verification key' });
-      const { verifyAccountWithPasskey, error } = useAuth();
-      expect(await verifyAccountWithPasskey('bad-key')).toBe(false);
-      expect(axiosMock.history.post).toHaveLength(1);
-      expect(startRegistration).not.toHaveBeenCalled();
-      expect(error.value).toBe('invalid verification key');
-    });
-
-    it('does not submit an attestation when the browser ceremony is cancelled', async () => {
-      axiosMock.onPost('/auth/verify-account').replyOnce(422, {
-        webauthn_setup: { challenge: 'challenge' },
-        webauthn_setup_challenge: 'challenge',
-        webauthn_setup_challenge_hmac: 'hmac',
-      });
-      vi.mocked(startRegistration).mockRejectedValue(
-        new DOMException('Cancelled', 'NotAllowedError')
-      );
-      const { verifyAccountWithPasskey, error } = useAuth();
-      expect(await verifyAccountWithPasskey('verify-key')).toBe(false);
-      expect(axiosMock.history.post).toHaveLength(1);
-      expect(router.push).not.toHaveBeenCalled();
-      expect(error.value).toBe('web.auth.webauthn.cancelled');
-    });
-  });
 
   describe('response-supplied redirect (the signup → email → verify journey)', () => {
     it('carries the response redirect into the /signin query', async () => {

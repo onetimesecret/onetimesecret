@@ -186,7 +186,6 @@ jobs:
       OCI_IMAGE_NAME: onetimesecret-e2e-test
       CONTAINER_NAME: onetimesecret-e2e
       REDIS_CONTAINER_NAME: redis-e2e
-      MAILPIT_CONTAINER_NAME: mailpit-e2e
       TEST_BASE_URL: http://localhost:3000
       CONTAINER_LOG_DIR: ${{ github.workspace }}/tmp/e2e-container-logs
       DEBUG_ENABLED: ${{ github.event.inputs.debug == 'true' }}
@@ -288,16 +287,15 @@ jobs:
           # (authentication.autoverify). The full lane sets
           # AUTH_VERIFY_ACCOUNT_ENABLED=false for that job instead (below).
           #
-          # Only the full lane reads invitations. The app sends mail inline
-          # to its test mailbox while jobs are disabled.
-          mailer='logger'
-          if [ "$LANE" = "full" ]; then
-            docker run -d --name "$MAILPIT_CONTAINER_NAME" -p 127.0.0.1::8025 \
-              axllent/mailpit:v1.31.6@sha256:23fe39e81bde596a918000b3135c0f85dc8bb4c9ea6be274b051143f3e300387
-            mailbox=$(docker port "$MAILPIT_CONTAINER_NAME" 8025/tcp)
-            echo "MAILPIT_URL=http://$mailbox" >> "$GITHUB_ENV"
-            mailer='smtp'
-          fi
+          # EMAILER_MODE=logger routes outbound email to the logging backend
+          # instead of SMTP. Without it, emailer.mode defaults to 'smtp' and
+          # emailer.host to the placeholder 'smtp.provider.com' (etc/defaults/
+          # config.defaults.yaml). With jobs disabled (default), email-sending
+          # flows fall back to *synchronous* delivery (publisher.rb), so any
+          # flow that emails — e.g. org invitations (fallback: :sync) — tries
+          # to connect to that unreachable host and the request 500s. There is
+          # no SMTP/Mailpit sidecar here and the suite never reads real emails
+          # (invite tokens come from the API), so logging delivery is correct.
           #
           # AUTHENTICATION_MODE is stated for every lane, although 'simple' is
           # the default (etc/defaults/auth.defaults.yaml), so the simple-mode
@@ -311,7 +309,7 @@ jobs:
             -e SESSION_COOKIE_SECURE=false
             -e BRAND_PRIMARY_COLOR='#3B82F6'
             -e AUTH_AUTOVERIFY=true
-            -e EMAILER_MODE="$mailer"
+            -e EMAILER_MODE=logger
             -e AUTHENTICATION_MODE="$AUTH_MODE"
           )
 
@@ -369,8 +367,6 @@ jobs:
             # useScopeSwitcherVisibility.ts) and the pages the other specs
             # load as that account render as before.
             docker_env+=(
-              --link "$MAILPIT_CONTAINER_NAME":mailpit
-              -e SMTP_HOST=mailpit -e SMTP_PORT=1025 -e SMTP_TLS=false
               -e AUTH_DATABASE_URL=sqlite://data/auth.db
               -e ACCOUNT_ID_SECRET
               -e AUTH_SECRET
@@ -578,9 +574,6 @@ jobs:
           echo "🧹 Cleaning up containers..."
           docker stop "$CONTAINER_NAME" "$REDIS_CONTAINER_NAME" || true
           docker rm "$CONTAINER_NAME" "$REDIS_CONTAINER_NAME" || true
-          if [ "$LANE" = "full" ]; then
-            docker rm -f "$MAILPIT_CONTAINER_NAME" || true
-          fi
           docker rmi "$OCI_IMAGE_NAME" || true
 
   notify-results:

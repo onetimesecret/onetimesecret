@@ -7,16 +7,14 @@
 
 import SignUpForm from '@/apps/session/components/SignUpForm.vue';
 import { createTestingPinia } from '@pinia/testing';
-import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils';
+import { mount, RouterLinkStub } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
 import { ref } from 'vue';
 import { createTestI18n } from '@tests/setup';
 
-const mockSignup = vi.hoisted(() => vi.fn());
-
 vi.mock('@/shared/composables/useAuth', () => ({
   useAuth: () => ({
-    signup: mockSignup,
+    signup: vi.fn(),
     isLoading: ref(false),
     error: ref(null),
     fieldError: ref(null),
@@ -39,11 +37,7 @@ interface LegalState {
   privacy_url?: string | null;
 }
 
-const mountComponent = (
-  legal: LegalState = {},
-  setPasswordOnVerify = false,
-  verifyWithPasskey = false
-) =>
+const mountComponent = (legal: LegalState = {}) =>
   mount(SignUpForm, {
     global: {
       plugins: [
@@ -52,10 +46,6 @@ const mountComponent = (
           createSpy: vi.fn,
           initialState: {
             bootstrap: {
-              authentication: {
-                set_password_on_verify: setPasswordOnVerify,
-                verify_with_passkey: verifyWithPasskey,
-              },
               legal: {
                 terms_url: legal.terms_url ?? null,
                 privacy_url: legal.privacy_url ?? null,
@@ -73,24 +63,6 @@ const mountComponent = (
   });
 
 describe('SignUpForm — consent links (#4278)', () => {
-  it('asks for the email and consent before password selection at verification', () => {
-    const wrapper = mountComponent({}, true);
-    expect(wrapper.find('[data-testid="signup-email-input"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="signup-password-input"]').exists()).toBe(false);
-    expect(wrapper.find('[data-testid="signup-terms-checkbox"]').exists()).toBe(true);
-  });
-
-  it('does not ask for or submit a password when verification registers a passkey', async () => {
-    mockSignup.mockClear();
-    const wrapper = mountComponent({}, false, true);
-    expect(wrapper.find('[data-testid="signup-password-input"]').exists()).toBe(false);
-    await wrapper.find('[data-testid="signup-email-input"]').setValue('passkey@example.com');
-    await wrapper.find('[data-testid="signup-terms-checkbox"]').setValue(true);
-    await wrapper.find('[data-testid="signup-form"]').trigger('submit');
-    await flushPromises();
-    expect(mockSignup).toHaveBeenCalledWith('passkey@example.com', '', true);
-  });
-
   it('links the terms and privacy names when URLs are configured (external)', () => {
     const wrapper = mountComponent({
       terms_url: 'https://example.com/terms',

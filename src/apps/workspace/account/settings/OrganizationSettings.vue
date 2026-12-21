@@ -691,15 +691,15 @@
     }
   };
 
-  const updateInvitation = async (action: 'resend' | 'revoke', id: string) => {
+  const updateInvitation = async (action: 'resend' | 'revoke', token: string) => {
     if (!canManageInvitations.value) return;
     const target = orgId.value;
     const visit = invitationVisit;
     inviteGeneralError.value = '';
     success.value = '';
     try {
-      if (action === 'resend') await organizationStore.resendInvitation(target, id);
-      else await organizationStore.revokeInvitation(target, id);
+      if (action === 'resend') await organizationStore.resendInvitation(target, token);
+      else await organizationStore.revokeInvitation(target, token);
       if (!stillViewingInvitations(target, visit)) return;
       success.value = t(`web.organizations.invitations.${action}_success`);
       await loadInvitations();
@@ -1680,17 +1680,17 @@
                     </div>
                   </div>
                   <div
-                    v-if="invitation.status === 'pending'"
+                    v-if="invitation.token"
                     class="flex gap-2">
                     <button
                       type="button"
-                      @click="updateInvitation('resend', invitation.id)"
+                      @click="updateInvitation('resend', invitation.token!)"
                       class="cursor-pointer rounded px-2 py-1 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-200 hover:text-gray-900 focus:ring-2 focus:ring-brand-500 focus:ring-offset-1 focus:outline-none dark:text-gray-400 dark:hover:bg-gray-600 dark:hover:text-gray-100 dark:focus:ring-offset-gray-800">
                       {{ t('web.organizations.invitations.resend') }}
                     </button>
                     <button
                       type="button"
-                      @click="updateInvitation('revoke', invitation.id)"
+                      @click="updateInvitation('revoke', invitation.token!)"
                       class="cursor-pointer rounded px-2 py-1 text-xs font-medium text-red-600 transition-colors hover:bg-red-100 hover:text-red-800 focus:ring-2 focus:ring-red-500 focus:ring-offset-1 focus:outline-none dark:text-red-400 dark:hover:bg-red-900/30 dark:hover:text-red-300 dark:focus:ring-offset-gray-800">
                       {{ t('web.organizations.invitations.revoke') }}
                     </button>
