@@ -10,3 +10,6 @@ Fixed
 - The recent secrets list keeps the rows it shows when a refresh returns
   a response the app cannot read. Before, the list was replaced by the
   empty state until the next good refresh.
+- The Recent page leaves its error message once a later refresh loads the
+  list. Before, one failed load kept the error on screen until the page
+  was reopened.
