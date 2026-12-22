@@ -76,6 +76,10 @@ module Onetime
 
         QUEUE_NAME = 'domain.dns.check'
 
+        # last_error of a check whose message was refused at the lease
+        # takeover limit. Shown to the user with the failed status.
+        REFUSED_CHECK_ERROR = 'The DNS record check did not finish after several attempts. Run the check again.'
+
         from_queue QUEUE_NAME,
           **QueueDeclarator.sneakers_options_for(QUEUE_NAME),
           threads: ENV.fetch('DNS_CHECK_WORKER_THREADS', 2).to_i,
@@ -186,6 +190,12 @@ module Onetime
             complete_processing_claim(envelope.message_id)
             ack!
           end
+        rescue LeaseTakeoverLimitReached
+          # Raised by the lease claim, before the config is loaded, so the
+          # rescue below has no record to mark (the refusal is already
+          # logged with the message id).
+          fail_refused_check(data[:domain_id])
+          reject! # Send to DLQ
         rescue StandardError => ex
           # Mark job as failed before sending to DLQ
           if mailer_config
@@ -199,6 +209,37 @@ module Onetime
 
           log_error 'Unexpected error checking DNS records', ex
           reject! # Send to DLQ
+        end
+
+        private
+
+        # Closes the DNS check of a message refused at the lease takeover
+        # limit. An earlier delivery of the message marked the check as
+        # processing and was never settled; this one is rejected without
+        # running, and nothing else would move the check on, so the sender
+        # config would read as pending until the next manual check.
+        #
+        # Written only while the stored check is still queued or processing:
+        # a check requested since then may have finished, and its result
+        # stays. Closing the check derives verification_status when the
+        # provider check has finished too.
+        #
+        # @param domain_id [String, nil]
+        def fail_refused_check(domain_id)
+          return if domain_id.to_s.empty?
+
+          still_active = ->(stored) { JobLifecycle.active?(stored.dns_check_status) }
+          Onetime::CustomDomain::MailerConfig.update_for_domain_if(domain_id, still_active) do |stored|
+            now                           = Familia.now.to_i
+            stored.dns_check_status       = JobLifecycle::FAILED
+            stored.dns_check_completed_at = now
+            stored.last_error             = REFUSED_CHECK_ERROR
+            stored.updated                = now
+            stored.derive_verification_status
+          end
+        rescue StandardError => ex
+          # The message is rejected either way.
+          log_error 'Could not close the DNS check of a refused message', ex, domain_id: domain_id
         end
       end
     end
