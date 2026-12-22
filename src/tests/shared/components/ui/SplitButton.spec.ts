@@ -781,7 +781,7 @@ describe('SplitButton Escape dismissal', () => {
     expect(submit).not.toHaveBeenCalled();
   });
 
-  it('lets Escape reach the parent while the menu is closed or focus is outside', async () => {
+  it('lets Escape reach the parent while the menu is closed', async () => {
     const trigger = toggle();
     const closedEvent = await escape(trigger.element);
     expect(menuIsOpen()).toBe(false);
@@ -789,18 +789,91 @@ describe('SplitButton Escape dismissal', () => {
     expect(document.activeElement).toBe(trigger.element);
     expect(parentKeydown).toHaveBeenCalledExactlyOnceWith(closedEvent);
 
-    await trigger.trigger('click');
     const outsideEvent = await escape(outside);
-    expect(menuIsOpen()).toBe(true);
     expect(outsideEvent.defaultPrevented).toBe(false);
-    expect(document.activeElement).toBe(outside);
     expect(parentKeydown).toHaveBeenLastCalledWith(outsideEvent);
+    expect(submit).not.toHaveBeenCalled();
+  });
 
-    outside.click();
+  // Safari and Firefox on macOS do not focus a button when it is clicked, so
+  // a menu opened with the mouse leaves the focus where it was: on the page,
+  // or in a field of the form.
+  it.each(['page', 'field'] as const)(
+    'dismisses a menu opened by mouse when Escape is pressed with focus on the %s',
+    async (place) => {
+      const field = document.createElement('textarea');
+      host.querySelector('form')?.prepend(field);
+      if (place === 'field') field.focus();
+      const focused = place === 'field' ? field : document.body;
+      await toggle().trigger('click');
+      expect(document.activeElement).toBe(focused);
+
+      const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      focused.dispatchEvent(event);
+      await nextTick();
+
+      expect(menuIsOpen()).toBe(false);
+      expect(toggle().attributes('aria-expanded')).toBe('false');
+      expect(event.defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(focused);
+      expect(submit).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    { init: { isComposing: true }, keyCode: undefined, consumed: false },
+    { init: { isComposing: false }, keyCode: 229, consumed: false },
+    { init: {}, keyCode: undefined, consumed: true },
+  ])(
+    'leaves Escape from a field outside the component alone when it is not ours (%j)',
+    async ({ init, keyCode, consumed }) => {
+      const field = document.createElement('textarea');
+      host.querySelector('form')?.prepend(field);
+      field.focus();
+      if (consumed) field.addEventListener('keydown', (event) => event.preventDefault());
+      await toggle().trigger('click');
+
+      const event = new KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      });
+      if (keyCode !== undefined) Object.defineProperty(event, 'keyCode', { value: keyCode });
+      field.dispatchEvent(event);
+      await nextTick();
+
+      expect(menuIsOpen()).toBe(true);
+      expect(event.defaultPrevented).toBe(consumed);
+    }
+  );
+
+  it('closes the menu when focus moves to a control outside the component', async () => {
+    const trigger = toggle();
+    trigger.element.focus();
+    await trigger.trigger('click');
+    expect(menuIsOpen()).toBe(true);
+
+    outside.focus();
     await nextTick();
+
     expect(menuIsOpen()).toBe(false);
+    expect(trigger.attributes('aria-expanded')).toBe('false');
     expect(document.activeElement).toBe(outside);
     expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('keeps the menu open while focus moves between its own buttons', async () => {
+    const trigger = toggle();
+    trigger.element.focus();
+    await trigger.trigger('click');
+
+    option().element.focus();
+    primary().element.focus();
+    trigger.element.focus();
+    await nextTick();
+
+    expect(menuIsOpen()).toBe(true);
   });
 
   it.each([

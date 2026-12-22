@@ -128,10 +128,19 @@
     }
   }
 
+  /** An Escape that is ours to act on: the menu is open and nobody else took the key. */
+  function dismissesMenu(event: KeyboardEvent): boolean {
+    return (
+      isDropdownOpen.value &&
+      !event.defaultPrevented &&
+      !event.isComposing &&
+      event.keyCode !== 229
+    );
+  }
+
+  // Escape with focus inside the component.
   function handleEscape(event: KeyboardEvent) {
-    if (!isDropdownOpen.value || event.defaultPrevented || event.isComposing || event.keyCode === 229) {
-      return;
-    }
+    if (!dismissesMenu(event)) return;
 
     event.preventDefault();
     event.stopPropagation();
@@ -143,8 +152,31 @@
     }
   }
 
+  /**
+   * Escape with focus outside the component. Safari and Firefox on macOS do
+   * not focus a button when it is clicked, so after the menu is opened with
+   * the mouse the focus is still where it was: on the page, or in a field.
+   * Presses from inside the component are stopped by handleEscape and do not
+   * arrive here.
+   */
+  function handleEscapeElsewhere(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || !dismissesMenu(event)) return;
+
+    event.preventDefault();
+    isDropdownOpen.value = false;
+  }
+
+  /** Close the menu when focus goes to a control outside the component. */
+  function handleFocusElsewhere(event: FocusEvent) {
+    if (isDropdownOpen.value && !buttonRef.value?.contains(event.target as Node)) {
+      isDropdownOpen.value = false;
+    }
+  }
+
   onMounted(() => {
     document.addEventListener('click', handleClickOutside);
+    document.addEventListener('keydown', handleEscapeElsewhere);
+    document.addEventListener('focusin', handleFocusElsewhere);
     window.addEventListener('keydown', handleShortcut);
     // Emit initial action
     emit('update:action', selectedAction.value);
@@ -152,6 +184,8 @@
 
   onBeforeUnmount(() => {
     document.removeEventListener('click', handleClickOutside);
+    document.removeEventListener('keydown', handleEscapeElsewhere);
+    document.removeEventListener('focusin', handleFocusElsewhere);
     window.removeEventListener('keydown', handleShortcut);
   });
 
