@@ -2,17 +2,21 @@
 
 <script setup lang="ts">
   import ResendVerificationForm from '@/apps/session/components/ResendVerificationForm.vue';
+  import { INVALID_VERIFY_ACCOUNT_KEY_REASON } from '@/schemas/api/auth/responses/auth';
+  import OIcon from '@/shared/components/icons/OIcon.vue';
   import { useAuth } from '@/shared/composables/useAuth';
   import { useAuthStore } from '@/shared/stores/authStore';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { isValidInternalPath } from '@/utils/redirect';
+  import { stripQueryParam } from '@/utils/url';
   import { computed, onMounted, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRoute } from 'vue-router';
 
   const route = useRoute();
   const { t } = useI18n();
-  const { verifyAccount, verifyAccountWithPasskey, isLoading, error, fieldError } = useAuth();
+  const { verifyAccount, verifyAccountWithPasskey, isLoading, error, errorReason, fieldError } =
+    useAuth();
   const authStore = useAuthStore();
   const bootstrapStore = useBootstrapStore();
   const { authentication } = bootstrapStore;
@@ -23,13 +27,15 @@
   const verificationComplete = ref(false);
   const verificationSuccess = ref(false);
   const password = ref('');
+  const showPassword = ref(false);
   const setPasswordOnVerify = computed(() => authentication?.set_password_on_verify === true);
   const verifyWithPasskey = computed(() => authentication?.verify_with_passkey === true);
-  const invalidKey = computed(() =>
-    /invalid verification key|expired verification key|already verified/.test(
-      error.value?.toLowerCase() ?? ''
-    )
-  );
+  // The server sends one message for every failure of the verification
+  // request, and names the reason only when the key matches no account
+  // awaiting verification: an unknown key, a link that was already used, an
+  // account that is gone. No retry on this page can succeed then, so the form
+  // gives way to the recovery actions.
+  const invalidKey = computed(() => errorReason.value === INVALID_VERIFY_ACCOUNT_KEY_REASON);
 
   /**
    * The return destination the user is mid-journey to, if this URL still
@@ -61,30 +67,38 @@
   // Computed property to determine if key is missing
   const isMissingKey = computed(() => !verificationKey.value && !isLoading.value);
 
+  // The password rule the server says the chosen password failed. It arrives
+  // as a field error beside the generic message, and it is the message the
+  // user needs: shown next to the field, in place of the generic one.
+  const passwordError = computed(() =>
+    fieldError.value?.[0] === 'password' ? fieldError.value[1] : null
+  );
+
   // Computed property for user-friendly error messages
   const errorMessage = computed(() => {
     if (!error.value) return null;
 
-    // Map common Rodauth errors to user-friendly messages
-    const errorMap: Record<string, string> = {
-      'invalid verification key': t('web.auth.verify.invalid_key'),
-      'expired verification key': t('web.auth.verify.expired_key'),
-      'already verified': t('web.auth.verify.already_verified'),
-      'unable to verify account': t('web.auth.verify.unable_to_verify'),
-    };
+    // The link is the problem: say so, and point at a new one.
+    if (invalidKey.value) return t('web.auth.verify.error');
 
-    const lowerError = error.value.toLowerCase();
-    for (const [key, message] of Object.entries(errorMap)) {
-      if (lowerError.includes(key)) {
-        return message;
-      }
+    // Rodauth's one message for every other failure of this request.
+    if (error.value.toLowerCase().includes('unable to verify account')) {
+      return t('web.auth.verify.unable_to_verify');
     }
 
     return error.value;
   });
 
+  // In flight from the first line of submitVerification to its last. isLoading
+  // is not enough: useAuth sets it only once the token refresh below has
+  // returned, and until then a second click or Enter would start a second
+  // request (in passkey mode, a second browser prompt).
+  const isSubmitting = ref(false);
+
   async function submitVerification() {
+    if (isSubmitting.value) return;
     if (!verificationKey.value || (setPasswordOnVerify.value && !password.value)) return;
+    isSubmitting.value = true;
     try {
       await authStore.refresh({ kind: 'ordinary', reason: 'csrf' });
       if (verifyWithPasskey.value) {
@@ -98,12 +112,19 @@
       verificationSuccess.value = false;
     } finally {
       verificationComplete.value = true;
+      isSubmitting.value = false;
     }
   }
 
   onMounted(async () => {
     // Extract key from query params (Rodauth sends ?key=...)
     verificationKey.value = route.query.key as string;
+
+    // Until it is used, the key is what sets this account's password or
+    // passkey. It is kept in memory from here on and taken out of the address
+    // bar, where it would otherwise sit for as long as the page is open.
+    // Reloading the page then needs the emailed link again.
+    stripQueryParam('key');
 
     // Password and passkey ceremonies need explicit user interaction.
     if (verificationKey.value && !setPasswordOnVerify.value && !verifyWithPasskey.value) {
@@ -190,7 +211,7 @@
         data-testid="verify-password-form"
         @submit.prevent="submitVerification">
         <p
-          v-if="errorMessage"
+          v-if="errorMessage && !passwordError"
           role="alert"
           class="text-sm text-red-700 dark:text-red-300">
           {{ errorMessage }}
@@ -203,24 +224,57 @@
           class="block text-sm font-medium text-gray-700 dark:text-gray-300">
           {{ t('web.COMMON.field_password') }}
         </label>
-        <input
-          id="verify-password"
-          v-model="password"
-          name="password"
-          type="password"
-          autocomplete="new-password"
-          required
-          minlength="8"
-          :disabled="isLoading"
-          :aria-invalid="fieldError?.[0] === 'password' ? 'true' : undefined"
-          data-testid="verify-password-input"
-          class="block w-full rounded-md border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-700 dark:text-white" />
-        <p class="text-sm text-gray-600 dark:text-gray-300">
+        <div class="relative">
+          <input
+            id="verify-password"
+            v-model="password"
+            name="password"
+            :type="showPassword ? 'text' : 'password'"
+            autocomplete="new-password"
+            required
+            minlength="8"
+            :disabled="isSubmitting || isLoading"
+            :aria-invalid="passwordError ? 'true' : undefined"
+            :aria-describedby="
+              passwordError
+                ? 'verify-password-error verify-password-requirements'
+                : 'verify-password-requirements'
+            "
+            data-testid="verify-password-input"
+            class="block w-full rounded-md border border-gray-300 px-3 py-2 pr-10 dark:border-gray-600 dark:bg-gray-700 dark:text-white" />
+          <button
+            type="button"
+            :disabled="isSubmitting || isLoading"
+            :aria-label="
+              showPassword ? t('web.COMMON.hide_password') : t('web.COMMON.show_password')
+            "
+            data-testid="verify-toggle-password"
+            class="absolute inset-y-0 right-0 z-10 flex items-center pr-3 disabled:opacity-50"
+            @click="showPassword = !showPassword">
+            <OIcon
+              collection="heroicons"
+              :name="showPassword ? 'outline-eye-off' : 'solid-eye'"
+              size="5"
+              class="text-gray-400"
+              aria-hidden="true" />
+          </button>
+        </div>
+        <p
+          v-if="passwordError"
+          id="verify-password-error"
+          role="alert"
+          data-testid="verify-password-error"
+          class="text-sm text-red-700 dark:text-red-300">
+          {{ passwordError }}
+        </p>
+        <p
+          id="verify-password-requirements"
+          class="text-sm text-gray-600 dark:text-gray-300">
           {{ t('web.COMMON.password_requirements') }}
         </p>
         <button
           type="submit"
-          :disabled="isLoading"
+          :disabled="isSubmitting || isLoading"
           data-testid="verify-password-submit"
           class="w-full rounded-md bg-brand-600 px-4 py-2 text-white disabled:opacity-50">
           {{ t('web.auth.verify.title') }}
@@ -243,7 +297,7 @@
         </p>
         <button
           type="submit"
-          :disabled="isLoading"
+          :disabled="isSubmitting || isLoading"
           data-testid="verify-passkey-submit"
           class="w-full rounded-md bg-brand-600 px-4 py-2 text-white disabled:opacity-50">
           {{ t('web.auth.passkeys.register_passkey') }}

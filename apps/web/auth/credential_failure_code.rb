@@ -49,6 +49,10 @@
 # credential-scope pair onto a 403 as well as a 401, and a session reason
 # onto a 401 only.
 #
+# ONE MORE OUTPUT, apart from the codes: BODY_REASONS lists the Rodauth
+# reasons the JSON error body also names, under `reason`. Such a response
+# stays uncoded (the "none" outcome above still applies to it).
+#
 
 require 'onetime/session/failure_code'
 
@@ -94,6 +98,24 @@ module Auth
       two_factor_need_authentication: :awaiting_mfa,
     }.freeze
 
+    # Rodauth reasons the JSON error body names under `reason`, verbatim,
+    # beside the message. For a failure the page has to tell apart from
+    # another one the same route answers with the same message. A reason
+    # belongs here only if naming it tells the client nothing the response
+    # does not already show, and never if it has a code in the tables above
+    # (those are deliberately coarser than Rodauth's reasons).
+    BODY_REASONS = [
+      # POST /auth/verify-account: the key matches no account awaiting
+      # verification. Rodauth answers a wrong key, a used key and a key for
+      # an account that is gone with this one reason (email_base.rb
+      # account_from_key), and with the message it also uses for a rejected
+      # password or passkey on that route ("Unable to verify account"). The
+      # verification page needs the difference: another password cannot
+      # help, a new link or signing in can. The status already differs (401
+      # here, 422 for the password and passkey errors).
+      :invalid_verify_account_key,
+    ].freeze
+
     class << self
       # Stash, keep, or withdraw the failure code for a Rodauth error reason.
       #
@@ -114,6 +136,18 @@ module Auth
         end
 
         env.is_a?(Hash) ? env[Onetime::Session::FailureCode::ENV_KEY] : nil
+      end
+
+      # The value of `reason` in the JSON error body for a Rodauth error
+      # reason, or nil when the body does not name it.
+      #
+      # @param reason [Symbol, String, nil] the reason Rodauth passed to
+      #   set_error_reason
+      # @return [String, nil]
+      def body_reason(reason)
+        key = reason&.to_sym
+
+        BODY_REASONS.include?(key) ? key.to_s : nil
       end
     end
   end

@@ -153,6 +153,54 @@ RSpec.describe 'Verify-account autologin starts a new session id (#4466)', type:
     expect(last_response.status).to eq(200), last_response.body
   end
 
+  # The bodies the verification page branches on (VerifyAccount.vue through
+  # useAuth.verifyAccount). Rodauth answers every failure on this route with
+  # the same message, so the page tells them apart by the rest of the body:
+  # `reason` for a key that matches no pending account, `field-error` for a
+  # password that fails the rules.
+  describe 'failure responses' do
+    let(:invalid_key_body) do
+      { 'error' => 'Unable to verify account', 'reason' => 'invalid_verify_account_key' }
+    end
+
+    it 'names the reason when the key matches no pending account', :aggregate_failures do
+      account = sign_up!
+      csrf_json_post('/auth/verify-account', key: "#{account[:id]}_not-the-emailed-key", password: password)
+      expect(last_response.status).to eq(401)
+      expect(json_body).to eq(invalid_key_body)
+      expect(auth_db[:accounts].where(id: account[:id]).get(:status_id)).to eq(AuthTestConstants::STATUS_UNVERIFIED)
+    end
+
+    it 'answers a key that was already used like any other invalid key', :aggregate_failures do
+      sign_up!
+      key = emailed_verify_key
+      csrf_json_post('/auth/verify-account', key: key, password: password)
+      expect(last_response.status).to eq(200), last_response.body
+
+      # The link opened again, in the same browser and in another one.
+      csrf_json_post('/auth/verify-account', key: key, password: password)
+      expect(last_response.status).to eq(401)
+      expect(json_body).to eq(invalid_key_body)
+
+      clear_cookies
+      csrf_json_post('/auth/verify-account', key: key, password: password)
+      expect(last_response.status).to eq(401)
+      expect(json_body).to eq(invalid_key_body)
+    end
+
+    it 'reports a password that fails the rules as a field error, without the key reason', :aggregate_failures do
+      account = sign_up!
+      csrf_json_post('/auth/verify-account', key: emailed_verify_key, password: 'short')
+      expect(last_response.status).to eq(422)
+      expect(json_body).to eq(
+        'error' => 'Unable to verify account',
+        'field-error' => ['password', 'invalid password, does not meet requirements (minimum 8 characters)'],
+      )
+      expect(auth_db[:accounts].where(id: account[:id]).get(:status_id)).to eq(AuthTestConstants::STATUS_UNVERIFIED)
+      expect(auth_db[:account_verification_keys].where(id: account[:id]).count).to eq(1)
+    end
+  end
+
   context 'when the passkey verification subflag is set but WebAuthn is disabled' do
     let(:passkey_subflag) { true }
 

@@ -8,7 +8,7 @@
 import SignUpForm from '@/apps/session/components/SignUpForm.vue';
 import { createTestingPinia } from '@pinia/testing';
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ref } from 'vue';
 import { createTestI18n } from '@tests/setup';
 
@@ -136,5 +136,48 @@ describe('SignUpForm — consent links (#4278)', () => {
 
     expect(wrapper.find('[data-testid="signup-terms-link"]').element.tagName).toBe('SPAN');
     expect(wrapper.find('[data-testid="signup-privacy-link"]').element.tagName).toBe('A');
+  });
+});
+
+// With verify_with_passkey the emailed link ends in a passkey prompt. A
+// browser without WebAuthn can sign up but cannot finish there, so the form
+// says so before the email is sent. jsdom has no PublicKeyCredential.
+describe('SignUpForm — passkey verification in a browser without passkeys', () => {
+  const NOTICE = '[data-testid="signup-passkey-unsupported"]';
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('says the verification link needs a browser with passkeys', () => {
+    const wrapper = mountComponent({}, false, true);
+
+    const notice = wrapper.find(NOTICE);
+    expect(notice.text()).toBe('web.signup.passkey_unsupported');
+    expect(notice.attributes('role')).toBe('status');
+  });
+
+  it('still accepts the sign-up: the link can be opened in another browser', async () => {
+    mockSignup.mockClear();
+    const wrapper = mountComponent({}, false, true);
+
+    expect(wrapper.find('[data-testid="signup-submit"]').attributes('disabled')).toBeUndefined();
+    await wrapper.find('[data-testid="signup-email-input"]').setValue('passkey@example.com');
+    await wrapper.find('[data-testid="signup-terms-checkbox"]').setValue(true);
+    await wrapper.find('[data-testid="signup-form"]').trigger('submit');
+    await flushPromises();
+    expect(mockSignup).toHaveBeenCalledWith('passkey@example.com', '', true);
+  });
+
+  it('shows nothing when the browser supports passkeys', () => {
+    vi.stubGlobal('PublicKeyCredential', function PublicKeyCredential() {});
+    const wrapper = mountComponent({}, false, true);
+
+    expect(wrapper.find(NOTICE).exists()).toBe(false);
+  });
+
+  it('shows nothing when verification does not register a passkey', () => {
+    expect(mountComponent({}).find(NOTICE).exists()).toBe(false);
+    expect(mountComponent({}, true).find(NOTICE).exists()).toBe(false);
   });
 });
