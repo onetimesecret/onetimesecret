@@ -70,8 +70,10 @@ module Auth
       # the records saved within ADOPTION_HORIZON, which covers every record
       # that can still carry one unless the configured period was longer
       # than that. Each later one looks at the records saved since the run
-      # before it began, less ADOPTION_OVERLAP: only a 0.27.0 process sets a
-      # key TTL, and its save moves the record's score in Customer.instances.
+      # before it began, less ADOPTION_OVERLAP: only a 0.27.0 process gives
+      # a sign-up a key TTL, and its save moves the record's score in
+      # Customer.instances. The record of an account its owner deleted
+      # carries a key TTL of its own and is not adopted.
       #
       # ## Simple auth mode by default
       #

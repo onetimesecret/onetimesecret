@@ -156,9 +156,16 @@ module Onetime::Customer::Features
       # The deadline is written before the TTL is removed, so a stop between
       # the two leaves the record with both and the next call finishes it.
       #
+      # The record of an account its owner deleted (#destroy_requested!,
+      # role user_deleted_self) is left as it is. It is unverified and
+      # carries a key TTL too, the 365 days that end its retention period,
+      # and it is not a sign-up waiting for verification.
+      #
       # @param now [Integer] epoch seconds
-      # @return [Boolean] true when the record had a key TTL
+      # @return [Boolean] true when the record had a key TTL from 0.27.0
       def adopt_key_expiration!(now: Familia.now.to_i)
+        return false if user_deleted_self?
+
         remaining = dbclient.ttl(dbkey).to_i
         return false unless remaining.positive?
 
