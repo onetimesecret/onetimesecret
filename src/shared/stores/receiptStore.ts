@@ -38,6 +38,24 @@ export const RECEIPT_STATUS = {
 
 
 /**
+ * Longest a receipt read waits for a burn of the same receipt that is still
+ * in flight. The API client sets no request timeout, so without a limit a
+ * burn that never answers would keep the receipt page loading.
+ */
+export const PENDING_BURN_WAIT_MS = 5000;
+
+/** Resolves when every request has settled or the time is up, whichever is first. */
+function settledWithin(requests: Iterable<Promise<unknown>>, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    void Promise.allSettled(requests).then(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
+/**
  * A burn request that failed after its view was left (a later fetch or a
  * reset). The store keeps the newer view's state untouched; the caller still
  * learns that the burn may not have happened. `cause` is the request's error.
@@ -158,10 +176,12 @@ export const useReceiptStore = defineStore('receipt', () => {
     const endpoint = getEndpoint(`/receipt/${key}`);
     const version = ++fetchVersion;
     // Returning to the same receipt before its burn completes could read a
-    // still-active link. Wait to issue this view's one GET, even on failure.
+    // still-active link. Wait to issue this view's one GET, even on failure,
+    // but only for PENDING_BURN_WAIT_MS: after that the read goes ahead and
+    // may show the receipt as it was before the burn.
     const pending = pendingBurns.get(key);
     if (pending) {
-      await Promise.allSettled(pending);
+      await settledWithin(pending, PENDING_BURN_WAIT_MS);
       if (version !== fetchVersion) return;
     }
 

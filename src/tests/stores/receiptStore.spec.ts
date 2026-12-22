@@ -2,7 +2,11 @@
 
 // IMPORTANT: This test uses centralized test setup pattern
 // DO NOT revert to individual axios.create() - use setupTestPinia() instead
-import { SupersededBurnError, useReceiptStore } from '@/shared/stores/receiptStore';
+import {
+  PENDING_BURN_WAIT_MS,
+  SupersededBurnError,
+  useReceiptStore,
+} from '@/shared/stores/receiptStore';
 import { flushPromises } from '@vue/test-utils';
 import { setupTestPinia } from '../setup';
 import type { AxiosInstance } from 'axios';
@@ -431,6 +435,68 @@ describe('receiptStore', () => {
         });
         expect(store.record).toBeNull();
         expect(store.details).toBeNull();
+      });
+
+      // The API client sets no timeout, so a burn that never answers would
+      // otherwise keep the receipt page on its loading state for good.
+      describe('when the burn does not settle', () => {
+        beforeEach(() => {
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        });
+
+        afterEach(() => {
+          vi.useRealTimers();
+        });
+
+        it('reads the receipt once the wait runs out', async () => {
+          const { request, finish } = startBurn();
+          axiosMock?.onGet(endpoint).reply(200, active);
+
+          const returning = store.fetch(key);
+          await vi.advanceTimersByTimeAsync(PENDING_BURN_WAIT_MS - 1);
+          expect(axiosMock?.history.get).toHaveLength(0);
+          expect(store.record).toBeNull();
+
+          await vi.advanceTimersByTimeAsync(1);
+          await returning;
+          expect(axiosMock?.history.get.map(({ url }) => url)).toEqual([endpoint]);
+          expect(store.record).toEqual(mockReceiptRecord);
+
+          // The late burn response belongs to the view that was left.
+          finish([200, burned]);
+          await expect(request).resolves.toBeUndefined();
+          expect(store.record).toEqual(mockReceiptRecord);
+          expect(axiosMock?.history.get).toHaveLength(1);
+        });
+
+        it('issues no read when the view is reset during the wait', async () => {
+          const { request, finish } = startBurn();
+          axiosMock?.onGet(endpoint).reply(200, active);
+
+          const returning = store.fetch(key);
+          await vi.advanceTimersByTimeAsync(PENDING_BURN_WAIT_MS - 1);
+          store.$reset();
+          await vi.advanceTimersByTimeAsync(1);
+          await returning;
+
+          expect(axiosMock?.history.get).toHaveLength(0);
+          expect(store.record).toBeNull();
+          finish([200, burned]);
+          await request;
+        });
+
+        it('leaves no timer behind when the burn settles first', async () => {
+          const { request, finish } = startBurn();
+          axiosMock?.onGet(endpoint).reply(200, burned);
+
+          const returning = store.fetch(key);
+          finish([200, burned]);
+          await request;
+          await returning;
+
+          expect(store.record?.is_burned).toBe(true);
+          expect(vi.getTimerCount()).toBe(0);
+        });
       });
 
       it('rejects a failed burn with the plain error while its view is current', async () => {
