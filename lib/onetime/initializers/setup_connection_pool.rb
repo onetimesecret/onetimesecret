@@ -67,14 +67,15 @@ module Onetime
 
       # Verify connectivity using pool (tests first connection + reconnection config)
       ping_result = database_pool.with { |conn| conn.ping }
-      OT.ld "[init] Connected #{Familia.members.size} models to DB 0 via connection pool " \
+      db_number   = parsed_uri.conf[:db] || 0
+      OT.ld "[init] Connected #{Familia.members.size} models to DB #{db_number} via connection pool " \
             "(size: #{pool_size}, timeout: #{pool_timeout}s) - #{ping_result}"
 
       # Display database connection milestone
       model_count = Familia.members.size
       db_host     = parsed_uri.conf[:host] || 'localhost'
       db_port     = parsed_uri.conf[:port] || 6379
-      db_info     = "#{db_host}:#{db_port}/#{parsed_uri.conf[:db] || 0}"
+      db_info     = "#{db_host}:#{db_port}/#{db_number}"
 
       OT.log_box(
         [

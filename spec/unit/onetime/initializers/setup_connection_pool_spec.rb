@@ -78,6 +78,14 @@ RSpec.describe Onetime::Initializers::SetupConnectionPool do
     allow(OT).to receive(:log_box)
   end
 
+  it 'reports the configured database in the pool connection message' do
+    allow(Familia).to receive(:uri).and_return(URI.parse('redis://127.0.0.1:6379/5'))
+
+    instance.execute(nil)
+
+    expect(OT).to have_received(:ld).with(a_string_including('models to DB 5 via connection pool'))
+  end
+
   describe 'Familia.members guard' do
     # Stubbing Familia.members keeps the test fast; a subprocess test is
     # possible but overkill for a single-line raise guard.
