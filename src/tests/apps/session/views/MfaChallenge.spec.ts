@@ -275,31 +275,202 @@ describe('MfaChallenge', () => {
       expect(routerPushMock).not.toHaveBeenCalled();
     });
 
-    it('clears a session alert on a new attempt and respects supersession', async () => {
-      wrapper = await mountChallenge();
-      vi.mocked(useAuthStore().setAuthenticated)
-        .mockResolvedValueOnce('applied')
-        .mockResolvedValueOnce('superseded');
-      const otp = wrapper.findComponent({ name: 'OtpCodeInput' });
-      otp.vm.$emit('complete', '123456');
-      await flushPromises();
-      expect(wrapper.get('[role="alert"]').text()).toContain(unavailable);
-      otp.vm.$emit('complete', '123456');
-      await flushPromises();
-      expect(wrapper.find('[role="alert"]').exists()).toBe(false);
-      expect(routerPushMock).not.toHaveBeenCalled();
-    });
+    // R7-08: an accepted factor leaves one step, the session check. The page
+    // offers that check again, and stops taking factors: a second submission
+    // would spend a code (or a lockout attempt) on a session that no longer
+    // needs it.
+    const retry = (w: VueWrapper) => byTestId(w, 'mfa-session-retry');
 
-    it('dismisses the session alert on a mode change', async () => {
-      mockMfaState.fetchMfaStatus.mockResolvedValue(bothFactors());
-      wrapper = await mountChallenge();
+    /** Accepts an OTP, then answers the session check without the status. */
+    const acceptOtpThenFailSession = async (fixture: MfaStatus = otpOnly()) => {
+      mockMfaState.fetchMfaStatus.mockResolvedValue(fixture);
+      wrapper = await mountChallenge(document.body);
       vi.mocked(useAuthStore().setAuthenticated).mockResolvedValueOnce('applied');
       wrapper.findComponent({ name: 'OtpCodeInput' }).vm.$emit('complete', '123456');
       await flushPromises();
+    };
+
+    it('repeats only the session check from the retry button', async () => {
+      await acceptOtpThenFailSession();
       expect(wrapper.get('[role="alert"]').text()).toContain(unavailable);
-      await byTestId(wrapper, 'mfa-use-webauthn').trigger('click');
-      expect(panel(wrapper, 'webauthn').exists()).toBe(true);
+      expect(routerPushMock).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(retry(wrapper).element);
+
+      await retry(wrapper).trigger('click');
+      await flushPromises();
+
+      expect(mockMfaState.verifyOtp).toHaveBeenCalledTimes(1);
+      expect(useAuthStore().setAuthenticated).toHaveBeenCalledTimes(2);
+      expect(routerPushMock).toHaveBeenCalledWith('/');
+    });
+
+    it('keeps the alert and the retry when the session check fails again', async () => {
+      await acceptOtpThenFailSession();
+      vi.mocked(useAuthStore().setAuthenticated).mockResolvedValueOnce('applied');
+
+      await retry(wrapper).trigger('click');
+      await flushPromises();
+
+      expect(wrapper.get('[role="alert"]').text()).toContain(unavailable);
+      expect(retry(wrapper).exists()).toBe(true);
+      expect(document.activeElement).toBe(retry(wrapper).element);
+      expect(mockMfaState.verifyOtp).toHaveBeenCalledTimes(1);
+      expect(routerPushMock).not.toHaveBeenCalled();
+    });
+
+    it('carries the completion body to the retry', async () => {
+      mockRoute.query = { redirect: '/dashboard' };
+      await acceptOtpThenFailSession();
+
+      await retry(wrapper).trigger('click');
+      await flushPromises();
+
+      expect(routerPushMock).toHaveBeenCalledWith('/dashboard');
+    });
+
+    it('stops taking codes once one has been accepted', async () => {
+      await acceptOtpThenFailSession(bothFactors());
+      const otp = wrapper.findComponent({ name: 'OtpCodeInput' });
+      const submit = byTestId(wrapper, 'mfa-verify-otp-submit');
+      expect(otp.props('disabled')).toBe(true);
+      expect(submit.attributes('disabled')).toBeDefined();
+
+      otp.vm.$emit('complete', '123456');
+      await submit.trigger('click');
+      await flushPromises();
+
+      expect(mockMfaState.verifyOtp).toHaveBeenCalledTimes(1);
+      expect(useAuthStore().setAuthenticated).toHaveBeenCalledTimes(1);
+      expect(wrapper.get('[role="alert"]').text()).toContain(unavailable);
+    });
+
+    it('offers no other factor once one has been accepted, and keeps cancel', async () => {
+      await acceptOtpThenFailSession(bothFactors());
+
+      expect(byTestId(wrapper, 'mfa-use-recovery-code').exists()).toBe(false);
+      expect(byTestId(wrapper, 'mfa-use-webauthn').exists()).toBe(false);
+      expect(byTestId(wrapper, 'mfa-back-to-otp').exists()).toBe(false);
+      expect(byTestId(wrapper, 'mfa-cancel').exists()).toBe(true);
+      expect(panel(wrapper, 'otp').exists()).toBe(true);
+      expect(wrapper.get('[role="alert"]').text()).toContain(unavailable);
+    });
+
+    it('stops taking a recovery code once one has been accepted', async () => {
+      wrapper = await mountChallenge();
+      vi.mocked(useAuthStore().setAuthenticated).mockResolvedValueOnce('applied');
+      await byTestId(wrapper, 'mfa-use-recovery-code').trigger('click');
+      const input = byTestId(wrapper, 'mfa-recovery-code-input');
+      await input.setValue('synthetic');
+      await panel(wrapper, 'recovery').get('form').trigger('submit');
+      await flushPromises();
+
+      expect(input.attributes('disabled')).toBeDefined();
+      expect(byTestId(wrapper, 'mfa-recovery-submit').attributes('disabled')).toBeDefined();
+      expect(byTestId(wrapper, 'mfa-back-to-otp').exists()).toBe(false);
+
+      await panel(wrapper, 'recovery').get('form').trigger('submit');
+      await flushPromises();
+      expect(mockMfaState.verifyRecoveryCode).toHaveBeenCalledTimes(1);
+
+      await retry(wrapper).trigger('click');
+      await flushPromises();
+      expect(mockMfaState.verifyRecoveryCode).toHaveBeenCalledTimes(1);
+      expect(routerPushMock).toHaveBeenCalledWith('/');
+    });
+
+    it('stops asking for the passkey once it has been accepted', async () => {
+      mockMfaState.fetchMfaStatus.mockResolvedValue(webauthnWithRecovery());
+      wrapper = await mountChallenge();
+      vi.mocked(useAuthStore().setAuthenticated).mockResolvedValueOnce('applied');
+      const submit = byTestId(wrapper, 'mfa-verify-webauthn-submit');
+      await submit.trigger('click');
+      await flushPromises();
+
+      expect(submit.attributes('disabled')).toBeDefined();
+      expect(byTestId(wrapper, 'mfa-use-recovery-code').exists()).toBe(false);
+
+      await submit.trigger('click');
+      await flushPromises();
+      expect(mockWebAuthnState.verifyWebAuthnMfa).toHaveBeenCalledTimes(1);
+
+      await retry(wrapper).trigger('click');
+      await flushPromises();
+      expect(mockWebAuthnState.verifyWebAuthnMfa).toHaveBeenCalledTimes(1);
+      expect(routerPushMock).toHaveBeenCalledWith('/');
+    });
+
+    it('respects supersession on a retry and still offers the check', async () => {
+      await acceptOtpThenFailSession();
+      vi.mocked(useAuthStore().setAuthenticated).mockResolvedValueOnce('superseded');
+
+      await retry(wrapper).trigger('click');
+      await flushPromises();
+
       expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+      expect(routerPushMock).not.toHaveBeenCalled();
+      expect(retry(wrapper).exists()).toBe(true);
+      expect(mockMfaState.verifyOtp).toHaveBeenCalledTimes(1);
+    });
+
+    it('offers the check, not another code, when the first run was superseded', async () => {
+      wrapper = await mountChallenge();
+      vi.mocked(useAuthStore().setAuthenticated).mockResolvedValueOnce('superseded');
+      const otp = wrapper.findComponent({ name: 'OtpCodeInput' });
+      otp.vm.$emit('complete', '123456');
+      await flushPromises();
+
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+      expect(routerPushMock).not.toHaveBeenCalled();
+      expect(otp.props('disabled')).toBe(true);
+
+      await retry(wrapper).trigger('click');
+      await flushPromises();
+      expect(mockMfaState.verifyOtp).toHaveBeenCalledTimes(1);
+      expect(routerPushMock).toHaveBeenCalledWith('/');
+    });
+
+    it('offers no retry while a factor is still owed', async () => {
+      mockMfaState.verifyOtp.mockImplementationOnce(async () => {
+        mockMfaState.error.value = 'web.auth.mfa.invalid_code';
+        return false;
+      });
+      wrapper = await mountChallenge();
+      const otp = wrapper.findComponent({ name: 'OtpCodeInput' });
+      expect(retry(wrapper).exists()).toBe(false);
+      otp.vm.$emit('complete', '123456');
+      await flushPromises();
+
+      expect(retry(wrapper).exists()).toBe(false);
+      expect(otp.props('disabled')).toBe(false);
+      expect(byTestId(wrapper, 'mfa-use-recovery-code').exists()).toBe(true);
+      expect(useAuthStore().setAuthenticated).not.toHaveBeenCalled();
+    });
+
+    it('offers the retry when no factor is enabled and the session check fails', async () => {
+      mockMfaState.fetchMfaStatus.mockResolvedValue(nothingEnabled());
+      wrapper = mount(MfaChallenge, {
+        global: { plugins: [i18n, createTestingPinia({ createSpy: vi.fn })] },
+      });
+      const store = useAuthStore();
+      const bootstrapStore = useBootstrapStore();
+      vi.mocked(store.setAuthenticated)
+        .mockImplementation(async () => {
+          bootstrapStore.authStatus = 'authenticated';
+          return 'applied';
+        })
+        .mockResolvedValueOnce('applied');
+      await flushPromises();
+
+      expect(wrapper.get('[role="alert"]').text()).toContain(unavailable);
+      expect(routerPushMock).not.toHaveBeenCalled();
+      expect(wrapper.findComponent({ name: 'OtpCodeInput' }).props('disabled')).toBe(true);
+
+      await retry(wrapper).trigger('click');
+      await flushPromises();
+
+      expect(mockMfaState.verifyOtp).not.toHaveBeenCalled();
+      expect(store.setAuthenticated).toHaveBeenCalledTimes(2);
+      expect(routerPushMock).toHaveBeenCalledWith('/');
     });
   });
 
@@ -327,7 +498,10 @@ describe('MfaChallenge', () => {
         },
       });
       await flushPromises();
-      vi.mocked(useAuthStore().setAuthenticated).mockResolvedValueOnce('applied');
+      // The complete code is submitted at once, and an accepted code disables
+      // the form (R7-08), so the verification is left unanswered here. The
+      // mocked composable never raises isLoading: the boxes stay editable.
+      mockMfaState.verifyOtp.mockReturnValueOnce(new Promise(() => {}));
       const digits = byTestId(wrapper, 'otp-code-group').findAll('input');
       expect(digits).toHaveLength(6);
       for (const [index, input] of digits.entries()) {
