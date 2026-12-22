@@ -29,6 +29,13 @@ RSpec.describe Onetime::Jobs::Scheduled::DemoPurgeJob, type: :integration do
     record.class.dbclient.ttl("#{record.class.prefix}:#{record.identifier}:object")
   end
 
+  # A receipt the sweep cannot read, as a damaged record would be.
+  def unreadable(pair)
+    allow(Onetime::Receipt).to receive(:load).and_call_original
+    allow(Onetime::Receipt).to receive(:load).with(pair.first.identifier).and_raise(RuntimeError, 'unreadable record')
+    pair
+  end
+
   it 'caps both records without a scheduler and preserves shorter lifetimes', :aggregate_failures do
     receipt, secret = share
     expect(ttl(receipt)).to be_between(85, 90)
@@ -61,6 +68,27 @@ RSpec.describe Onetime::Jobs::Scheduled::DemoPurgeJob, type: :integration do
     expect(Onetime::Receipt.expiration_timeline.score(live.identifier)).to be_nil
   end
 
+  # R4-03: the scan loop had no rescue, so one unreadable record ended the
+  # sweep and the receipts scanned after it were left in place.
+  it 'keeps sweeping past a receipt that cannot be removed', :aggregate_failures do
+    bad    = unreadable(share)
+    others = Array.new(4) { share }
+
+    report = described_class.perform
+
+    expect(report[:failed]).to eq(1)
+    expect(report[:removed]).to be >= 4
+    expect(others.flatten.map { |record| ttl(record) }).to all(eq(-2))
+    expect(bad.map { |record| ttl(record) }).to all(be_positive)
+  end
+
+  it 'does not treat a lost datastore connection as one receipt failing' do
+    share
+    allow(Onetime::Receipt).to receive(:load).and_raise(Redis::ConnectionError, 'offline')
+
+    expect { described_class.perform }.to raise_error(Redis::ConnectionError)
+  end
+
   context 'with the registered scheduler callback' do
     let(:scheduler) { Rufus::Scheduler.new(frequency: 0.01) }
 
@@ -79,7 +107,21 @@ RSpec.describe Onetime::Jobs::Scheduled::DemoPurgeJob, type: :integration do
       expect(status).to include(enabled: true, purge_interval: 90, mail_transport: 'disabled', billing_enabled: false)
       expect(status[:last_success_at]).to be_positive
       expect(guest.map { |record| ttl(record) }).to eq([-2, -2])
-      expect(described_class.perform).to eq(removed: 0)
+      expect(described_class.perform).to eq(removed: 0, failed: 0)
+    end
+
+    it 'records a sweep that left a receipt behind as partial, not as a success', :aggregate_failures do
+      Familia.dbclient.set(described_class::LAST_SUCCESS, 42)
+      unreadable(share)
+      good = share
+
+      scheduler.jobs.first.call
+
+      run = Onetime::Jobs::JobRun.read('demo_purge')
+      expect(run).to include('last_status' => 'partial')
+      expect(run['last_error']).to eq('1 demo receipt(s) could not be removed')
+      expect(Onetime::Operations::DemoStatus.call[:last_success_at]).to eq(42)
+      expect(good.map { |record| ttl(record) }).to eq([-2, -2])
     end
 
     it 'keeps the previous successful timestamp when a sweep fails', :aggregate_failures do

@@ -9,3 +9,7 @@ Fixed
   skipped: it is logged as blocked and the queue worker records it as
   ``skipped``. It was recorded as a permanent delivery failure and moved to
   the dead-letter queue.
+- The demo purge sweep continues past a receipt it cannot read or remove. It
+  logs that receipt, removes the rest and records the run as ``partial``.
+  One such receipt used to end every sweep, leaving later receipts to expire
+  on their own.

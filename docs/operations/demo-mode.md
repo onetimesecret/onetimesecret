@@ -28,6 +28,11 @@ immediately.** The period is also an upper bound on the initial database
 lifetimes of both records, so they expire even if the scheduler stops.
 Shorter lifetimes still apply.
 
+A receipt the sweep cannot read or remove does not stop it. The sweep logs
+the receipt's short ID, removes the rest, and the Jobs page records the run
+as `partial`. `last_success_at` advances only after a sweep that left nothing
+behind.
+
 The create form and the Incoming Secrets form offer and show no lifetime
 longer than the interval. The create form cannot offer less than 60 seconds:
 with a shorter interval it shows 60 seconds, and the share is still removed
