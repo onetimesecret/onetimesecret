@@ -35,11 +35,12 @@ Security
 - A verification link stops working when the account's unverified period
   (``AUTH_UNVERIFIED_ACCOUNT_TTL``) ends, not when the scheduled job
   removes the account. Until then the emailed key could still verify the
-  account and set its password. On an install that runs no
-  ``bin/ots scheduler`` process, an unverified account past its period can
-  no longer be verified by link and keeps its address: verify or remove it
-  with ``bin/ots customers``, run the scheduler, or set the period to
-  ``0``. (!5203)
+  account and set its password. The link stays refused while a removal
+  that did not complete waits for its next attempt. On an install that
+  runs no ``bin/ots scheduler`` process, an unverified account past its
+  period can no longer be verified by link and keeps its address: verify
+  or remove it with ``bin/ots customers``, run the scheduler, or set the
+  period to ``0``. (!5203)
 
 Documentation
 -------------
