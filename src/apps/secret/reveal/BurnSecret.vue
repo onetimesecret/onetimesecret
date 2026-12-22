@@ -12,7 +12,7 @@
   const props = defineProps<Props>();
 
   const { t } = useI18n();
-  const { record, details, isLoading, error, passphrase, fetch, burn, reset } =
+  const { record, details, isLoading, isUnavailable, passphrase, fetch, burn, reset } =
     useReceipt(props.receiptIdentifier);
 
   // A failed GET can leave an earlier receipt in the store. Capture this
@@ -22,16 +22,17 @@
     loadState.value === 'ready' && !!record.value && (record.value.is_destroyed || !!details.value)
   );
 
-  onMounted(async () => {
+  // Runs on arrival, and again when the user asks after a failed load.
+  const load = async () => {
+    loadState.value = 'pending';
     if (await fetch()) {
       loadState.value = 'ready';
       return;
     }
-    const code = error.value?.code;
-    loadState.value = code === 404 || code === '404' || code === 410 || code === '410'
-      ? 'unavailable'
-      : 'failed';
-  });
+    loadState.value = isUnavailable.value ? 'unavailable' : 'failed';
+  };
+
+  onMounted(load);
 
   onUnmounted(reset);
 </script>
@@ -99,6 +100,20 @@
           :aria-label="t('web.account.back_to_details')">
           {{ t('web.account.back_to_details') }}
         </router-link>
+        <!-- prettier-ignore-attribute class -->
+        <button
+          v-if="loadState !== 'unavailable' && !hasReceipt"
+          type="button"
+          data-testid="receipt-load-retry"
+          class="flex-1 rounded-lg
+            bg-white px-4 py-2.5 text-center font-brand font-medium
+            text-gray-700 shadow-sm transition
+            hover:bg-gray-200
+            focus:outline-none focus:ring-2 focus:ring-red-500 dark:bg-gray-700
+            dark:text-gray-200 dark:hover:bg-gray-600"
+          @click="load">
+          {{ t('web.secrets.receipt_load_retry') }}
+        </button>
         <!-- prettier-ignore-attribute class -->
         <router-link
           to="/"

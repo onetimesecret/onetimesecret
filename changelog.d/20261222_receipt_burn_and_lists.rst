@@ -13,3 +13,6 @@ Fixed
 - The Recent page leaves its error message once a later refresh loads the
   list. Before, one failed load kept the error on screen until the page
   was reopened.
+- The receipt page and the burn page offer a Try again button when their
+  data fails to load. Before, the message asked you to try again and the
+  only way was to reload the page.

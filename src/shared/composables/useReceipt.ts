@@ -25,8 +25,38 @@ interface ReceiptOptions {
   usePublicApi?: boolean;
 }
 
-export function useReceipt(receiptIdentifier: string, options?: ReceiptOptions) {
+/**
+ * Whether the server answered by saying the receipt is missing (404) or gone
+ * (410). Any other failure may pass and says nothing about the receipt, so
+ * the views offer a retry for it instead of the unavailable page.
+ */
+function isMissingOrGone(error: ApplicationError | null): boolean {
+  const code = error?.code;
+  return code === 404 || code === '404' || code === 410 || code === '410';
+}
+
+/**
+ * Reports a burn that failed after the user left the view that submitted it
+ * (SupersededBurnError). That view's loading and error state no longer matter,
+ * but the secret may still be active, so the failure is classified, logged and
+ * shown like any other, with a message that names the burn: the server's
+ * reason alone says little on another page.
+ */
+function useLateBurnFailureReport() {
   const { t } = useI18n();
+  const notifications = useNotificationsStore();
+  const { wrap } = useAsyncHandler({
+    notify: (reason, severity) =>
+      notifications.show(
+        t('web.secrets.burn_request_failed', { reason }),
+        severity as NotificationSeverity,
+        'top'
+      ),
+  });
+  return (cause: unknown) => wrap(() => Promise.reject(cause));
+}
+
+export function useReceipt(receiptIdentifier: string, options?: ReceiptOptions) {
   const router = useRouter();
   const notifications = useNotificationsStore();
   const store = useReceiptStore();
@@ -52,6 +82,8 @@ export function useReceipt(receiptIdentifier: string, options?: ReceiptOptions) 
   //   () => !details?.can_decrypt && !record?.is_received && !record?.is_destroyed
   // );
 
+  const isUnavailable = computed(() => isMissingOrGone(error.value));
+
   const defaultAsyncHandlerOptions: AsyncHandlerOptions = {
     notify: (message, severity) => notifications.show(message, severity as NotificationSeverity, 'top'),
     setLoading: (loading) => (isLoading.value = loading),
@@ -61,19 +93,7 @@ export function useReceipt(receiptIdentifier: string, options?: ReceiptOptions) 
   // Composable async handler
   const { wrap, createError } = useAsyncHandler(defaultAsyncHandlerOptions);
 
-  // A burn can fail after the user has left the view that submitted it
-  // (SupersededBurnError). That view's loading and error state no longer
-  // matter, but the secret may still be active, so the failure is classified,
-  // logged and shown like any other, with a message that names the burn: the
-  // server's reason alone says little on another page.
-  const { wrap: reportLateBurnFailure } = useAsyncHandler({
-    notify: (reason, severity) =>
-      notifications.show(
-        t('web.secrets.burn_request_failed', { reason }),
-        severity as NotificationSeverity,
-        'top'
-      ),
-  });
+  const reportLateBurnFailure = useLateBurnFailureReport();
 
   const fetch = async () =>
     wrap(async () => {
@@ -93,7 +113,7 @@ export function useReceipt(receiptIdentifier: string, options?: ReceiptOptions) 
         result = await store.burn(receiptIdentifier, passphrase.value);
       } catch (err) {
         if (!(err instanceof SupersededBurnError)) throw err;
-        await reportLateBurnFailure(() => Promise.reject(err.cause));
+        await reportLateBurnFailure(err.cause);
         return;
       }
       // While a guard is pending, keep the terminal receipt for a cancelled
@@ -126,6 +146,7 @@ export function useReceipt(receiptIdentifier: string, options?: ReceiptOptions) 
 
     // Computed
     canBurn: computed(() => store.canBurn),
+    isUnavailable,
 
     // Actions
     fetch,

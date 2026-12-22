@@ -337,6 +337,75 @@ describe('useReceipt', () => {
     });
   });
 
+  describe('isUnavailable', () => {
+    const store = {
+      fetch: vi.fn(),
+      record: ref<Receipt | null>(null),
+      details: ref<ReceiptDetails | null>(null),
+      setApiMode: vi.fn(),
+      $reset: vi.fn(),
+    };
+    const answeredWith = (status: number) =>
+      new AxiosError(`Request failed with status code ${status}`, undefined, undefined, undefined, {
+        status,
+        data: {},
+      } as any);
+
+    beforeEach(() => {
+      vi.mocked(useReceiptStore).mockReturnValue(
+        store as unknown as ReturnType<typeof useReceiptStore>
+      );
+      captureAppLogs();
+    });
+
+    it('is false before any read', () => {
+      expect(useReceipt('test-key').isUnavailable.value).toBe(false);
+    });
+
+    it.each([404, 410])('is true after the read is answered with %s', async (status) => {
+      store.fetch.mockRejectedValueOnce(answeredWith(status));
+      const { fetch, isUnavailable } = useReceipt('test-key');
+
+      await fetch();
+
+      expect(isUnavailable.value).toBe(true);
+    });
+
+    it.each([403, 500])('is false after the read is answered with %s', async (status) => {
+      store.fetch.mockRejectedValueOnce(answeredWith(status));
+      const { fetch, isUnavailable } = useReceipt('test-key');
+
+      await fetch();
+
+      expect(isUnavailable.value).toBe(false);
+    });
+
+    it('is false after a read with no response', async () => {
+      store.fetch.mockRejectedValueOnce(new Error('Network Error'));
+      const { fetch, isUnavailable } = useReceipt('test-key');
+
+      await fetch();
+
+      expect(isUnavailable.value).toBe(false);
+    });
+
+    it('is false again once a later read succeeds, and after a reset', async () => {
+      store.fetch.mockRejectedValueOnce(answeredWith(404));
+      store.fetch.mockResolvedValueOnce({ record: mockReceiptRecord });
+      store.fetch.mockRejectedValueOnce(answeredWith(410));
+      const { fetch, reset, isUnavailable } = useReceipt('test-key');
+
+      await fetch();
+      expect(isUnavailable.value).toBe(true);
+      await fetch();
+      expect(isUnavailable.value).toBe(false);
+      await fetch();
+      expect(isUnavailable.value).toBe(true);
+      reset();
+      expect(isUnavailable.value).toBe(false);
+    });
+  });
+
   describe('burning secrets', () => {
     it('should handle successful burn operation', async () => {
       const store = {

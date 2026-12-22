@@ -32,6 +32,8 @@ const ID = mockReceiptRecordRaw.key;
 // Nobody is signed in here, so the views read through the guest endpoint.
 const ENDPOINT = `/api/v3/guest/receipt/${ID}`;
 const ACTIVE = { record: mockReceiptRecordRaw, details: mockReceiptDetailsRaw };
+// Shown with the load error on both views, and with nothing else.
+const RETRY = '[data-testid="receipt-load-retry"]';
 
 /**
  * Answers with a real AxiosError. The classifier recognises the class, and an
@@ -142,6 +144,7 @@ describe('receipt views: load states', () => {
       const wrapper = await visit(ShowReceipt);
 
       expect(states(wrapper)).toEqual(only('unavailable'));
+      expect(wrapper.find(RETRY).exists()).toBe(false);
       expect(reads()).toEqual([ENDPOINT]);
     });
 
@@ -171,6 +174,49 @@ describe('receipt views: load states', () => {
       expect(states(wrapper)).toEqual(only('loadError'));
       expect(logs.error).toHaveBeenCalledWith(expect.objectContaining({ type: 'technical' }));
       expect(reads()).toEqual([ENDPOINT]);
+    });
+
+    it('reads again when the user retries after a load error', async () => {
+      captureAppLogs();
+      axiosMock.onGet(ENDPOINT).replyOnce(refuse(500));
+      const wrapper = await visit(ShowReceipt);
+      expect(states(wrapper)).toEqual(only('loadError'));
+
+      const answer = holdRead();
+      await wrapper.get(RETRY).trigger('click');
+      await flushPromises();
+      expect(states(wrapper)).toEqual(only('skeleton'));
+      answer([200, ACTIVE]);
+      await flushPromises();
+
+      expect(states(wrapper)).toEqual(only('receipt'));
+      expect(reads()).toEqual([ENDPOINT, ENDPOINT]);
+    });
+
+    it('keeps the load error and the retry when the retry fails too', async () => {
+      captureAppLogs();
+      axiosMock.onGet(ENDPOINT).reply(refuse(500));
+      const wrapper = await visit(ShowReceipt);
+
+      await wrapper.get(RETRY).trigger('click');
+      await flushPromises();
+
+      expect(states(wrapper)).toEqual(only('loadError'));
+      expect(wrapper.find(RETRY).exists()).toBe(true);
+      expect(reads()).toEqual([ENDPOINT, ENDPOINT]);
+    });
+
+    it('issues no read for the old receipt when its identifier prop changes', async () => {
+      axiosMock.onGet(ENDPOINT).reply(200, ACTIVE);
+      const wrapper = await visit(ShowReceipt);
+
+      // The router mounts a new instance for another receipt (viewKey.spec.ts).
+      // This one was created for ENDPOINT and has nothing else to load.
+      await wrapper.setProps({ receiptIdentifier: 'another-receipt' });
+      await flushPromises();
+
+      expect(reads()).toEqual([ENDPOINT]);
+      expect(states(wrapper)).toEqual(only('receipt'));
     });
   });
 
@@ -220,6 +266,7 @@ describe('receipt views: load states', () => {
         form: false,
         alert: 'web.secrets.information_no_longer_available',
       });
+      expect(wrapper.find(RETRY).exists()).toBe(false);
       expect(reads()).toEqual([ENDPOINT]);
     });
 
@@ -254,6 +301,41 @@ describe('receipt views: load states', () => {
       });
       expect(logs.error).toHaveBeenCalledWith(expect.objectContaining({ type: 'technical' }));
       expect(reads()).toEqual([ENDPOINT]);
+    });
+
+    it('reads again when the user retries after a load error', async () => {
+      captureAppLogs();
+      axiosMock.onGet(ENDPOINT).replyOnce(refuse(500));
+      const wrapper = await visit(BurnSecret);
+      expect(states(wrapper).alert).toBe('web.dashboard.fetch_error_description');
+
+      const answer = holdRead();
+      await wrapper.get(RETRY).trigger('click');
+      await flushPromises();
+      expect(states(wrapper)).toEqual({ skeleton: true, form: false, alert: null });
+      answer([200, ACTIVE]);
+      await flushPromises();
+
+      expect(states(wrapper)).toEqual({ skeleton: false, form: true, alert: null });
+      expect(reads()).toEqual([ENDPOINT, ENDPOINT]);
+    });
+
+    it('says the receipt is no longer available when the retry is answered with a 404', async () => {
+      captureAppLogs();
+      axiosMock.onGet(ENDPOINT).replyOnce(refuse(500));
+      axiosMock.onGet(ENDPOINT).reply(refuse(404, { error: 'Unknown receipt' }));
+      const wrapper = await visit(BurnSecret);
+
+      await wrapper.get(RETRY).trigger('click');
+      await flushPromises();
+
+      expect(states(wrapper)).toEqual({
+        skeleton: false,
+        form: false,
+        alert: 'web.secrets.information_no_longer_available',
+      });
+      expect(wrapper.find(RETRY).exists()).toBe(false);
+      expect(reads()).toEqual([ENDPOINT, ENDPOINT]);
     });
   });
 });
