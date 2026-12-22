@@ -357,11 +357,12 @@ module Auth::Config::Hooks
             # before_create_account already validated the token and that the
             # signup email matches the invited email, so the account opens
             # without a separate email round-trip. The token is NOT mailbox
-            # proof: the inviter holds it too, so 'invite_token' is outside
-            # Customer::MAILBOX_VERIFIED_BY and grants no authority that
-            # needs mailbox control. Otherwise anyone who can manage members
-            # could open a mailbox-verified account for an address whose
-            # mailbox they do not control.
+            # proof: a token issued by release 0.27.0 or earlier was returned
+            # to the inviter too (Customer::MAILBOX_VERIFIED_BY has the
+            # detail), so 'invite_token' is outside that set and grants no
+            # authority that needs mailbox control. Otherwise anyone who
+            # could read such a token could open a mailbox-verified account
+            # for an address whose mailbox they do not control.
             Onetime::ErrorHandler.safe_execute('auto_verify_invite_signup', external_id: customer.extid) do
               customer.verified    = true
               customer.verified_by = 'invite_token'

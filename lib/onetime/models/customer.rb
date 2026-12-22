@@ -138,10 +138,15 @@ module Onetime
     #   autoverify     - the deployment skips verification entirely.
     #   legacy         - verified before provenance was recorded; unknown how.
     #   invite_token   - the invitee followed the emailed invitation link,
-    #                    but the inviter holds the same token (the
-    #                    invitations API returns it to manage the invite),
-    #                    so anyone with manage_members could sign up as the
-    #                    invited address without its mailbox. The account
+    #                    but release 0.27.0 and earlier returned the same
+    #                    token to whoever managed the invitation, so anyone
+    #                    with manage_members could sign up as the invited
+    #                    address without its mailbox. The management API
+    #                    now takes the membership id and returns no token,
+    #                    but the stamp does not record which tokens the
+    #                    inviter could read: those issued before, and
+    #                    pending ones until `bin/ots migrations
+    #                    rotate-pending-invitations` replaces them. The account
     #                    opens verified; authority that needs mailbox proof
     #                    waits for an emailed link
     #                    (password reset, a verification secret) or an

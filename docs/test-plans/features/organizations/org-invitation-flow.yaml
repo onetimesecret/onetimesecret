@@ -393,7 +393,7 @@ tests:
     covers:
       - OrganizationSettings.vue
       - handleResendInvitation function
-      - POST /api/v2/org/:extid/invitations/:token/resend
+      - POST /api/v2/org/:extid/invitations/:id/resend
 
   - id: INV-011
     intent: Organization owner can revoke pending invitation making link invalid
@@ -426,7 +426,7 @@ tests:
     covers:
       - OrganizationSettings.vue
       - handleRevokeInvitation function
-      - DELETE /api/v2/org/:extid/invitations/:token
+      - DELETE /api/v2/org/:extid/invitations/:id
 
   # ===========================================================================
   # SECTION 6: Email Normalization (removed)
