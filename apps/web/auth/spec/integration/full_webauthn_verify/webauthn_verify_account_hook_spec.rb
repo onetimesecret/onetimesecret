@@ -123,6 +123,22 @@ RSpec.describe 'after_verify_account with verify_account loaded by webauthn_veri
     expect(diagnosis.sections.fetch(:verification)).to include(available: true, pending: false)
   end
 
+  # What the verification page reads before it starts a browser ceremony
+  # (useAuth.verifyAccountWithPasskey): a key that matches no pending account
+  # is refused on the first request, with the reason and no creation options.
+  # A valid key answers that request with 422 and the options
+  # (passkey_setup_options).
+  it 'refuses an invalid key with the reason, before offering passkey options', :aggregate_failures do
+    account = sign_up!
+
+    csrf_json_post('/auth/verify-account', key: "#{account[:id]}_not-the-emailed-key")
+
+    expect(last_response.status).to eq(401)
+    expect(json_body).to eq('error' => 'Unable to verify account', 'reason' => 'invalid_verify_account_key')
+    expect(auth_db[:accounts].where(id: account[:id]).get(:status_id)).to eq(AuthTestConstants::STATUS_UNVERIFIED)
+    expect(verification_key_rows(account[:id])).to eq(1)
+  end
+
   it 'defers the federated claim at signup, as the verify_account flag does', :aggregate_failures do
     sign_up!
 
