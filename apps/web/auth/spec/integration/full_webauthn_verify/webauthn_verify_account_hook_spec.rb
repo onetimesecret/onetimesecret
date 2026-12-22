@@ -123,6 +123,37 @@ RSpec.describe 'after_verify_account with verify_account loaded by webauthn_veri
     expect(diagnosis.sections.fetch(:verification)).to include(available: true, pending: false)
   end
 
+  # What the verification page reads before it starts a browser ceremony
+  # (useAuth.verifyAccountWithPasskey): a key that matches no pending account
+  # is refused on the first request, with the reason and no creation options.
+  # A valid key answers that request with 422 and the options
+  # (passkey_setup_options).
+  it 'refuses an invalid key with the reason, before offering passkey options', :aggregate_failures do
+    account = sign_up!
+
+    csrf_json_post('/auth/verify-account', key: "#{account[:id]}_not-the-emailed-key")
+
+    expect(last_response.status).to eq(401)
+    expect(json_body).to eq('error' => 'Unable to verify account', 'reason' => 'invalid_verify_account_key')
+    expect(auth_db[:accounts].where(id: account[:id]).get(:status_id)).to eq(AuthTestConstants::STATUS_UNVERIFIED)
+    expect(verification_key_rows(account[:id])).to eq(1)
+  end
+
+  # The other body of that first request, for a key that is valid: the same
+  # message, the field error for the attestation that is still missing, the
+  # options, and no reason.
+  it 'answers a valid key with the passkey options and names no reason', :aggregate_failures do
+    sign_up!
+
+    options = passkey_setup_options(emailed_verify_key, host: canonical_host)
+
+    expect(options.slice('error', 'field-error', 'reason')).to eq(
+      'error' => 'Unable to verify account',
+      'field-error' => ['webauthn_setup', 'Invalid registration data'],
+    )
+    expect(options.keys).to include('webauthn_setup', 'webauthn_setup_challenge', 'webauthn_setup_challenge_hmac')
+  end
+
   it 'defers the federated claim at signup, as the verify_account flag does', :aggregate_failures do
     sign_up!
 

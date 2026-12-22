@@ -26,6 +26,7 @@ vi.mock('@/shared/composables/useReceipt', () => ({
     isLoading: isLoadingRef,
     passphrase: ref(''),
     error: ref(null),
+    isUnavailable: ref(false),
     canBurn: ref(true),
     fetch: vi.fn(),
     burn: vi.fn(),

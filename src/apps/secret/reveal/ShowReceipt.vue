@@ -16,7 +16,7 @@
   import { useUnrecoverableContent } from '@/shared/composables/useUnrecoverableContent';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { storeToRefs } from 'pinia';
-  import { onMounted, onUnmounted, watch, computed, ref } from 'vue';
+  import { onMounted, onUnmounted, computed, ref } from 'vue';
 
   import UnknownReceipt from './UnknownReceipt.vue';
 
@@ -32,15 +32,13 @@
   const showWarning = ref(false);
   const warningMessage = ref<HTMLElement | null>(null);
 
-  const { record, details, isLoading, error, fetch, reset } = useReceipt(props.receiptIdentifier);
-  const started = ref(false);
-
   // A failed request can leave a previous receipt in the shared store.
-  // Only an explicit missing or gone response warrants the unavailable view.
-  const isUnavailable = computed(() => {
-    const code = error.value?.code;
-    return code === 404 || code === '404' || code === 410 || code === '410';
-  });
+  // Only an explicit missing or gone response (isUnavailable) warrants the
+  // unavailable view; any other failure shows the load error with a retry.
+  const { record, details, isLoading, error, isUnavailable, fetch, reset } = useReceipt(
+    props.receiptIdentifier
+  );
+  const started = ref(false);
 
   // A generated value is shown here once: the receipt fetch itself consumes
   // that one-time display server-side, so from the request going out until the
@@ -70,17 +68,9 @@
     window.history.back();
   };
 
-  // Watch for route parameter changes to refetch data
-  watch(
-    () => props.receiptIdentifier,
-    (newKey) => {
-      reset();
-      if (newKey) {
-        fetch();
-      }
-    }
-  );
-
+  // No watcher on the identifier: the router mounts a new instance of this
+  // view for another receipt (routeViewKey), and useReceipt is bound to the
+  // identifier it was created with.
   onMounted(() => {
     started.value = true;
     fetch();
@@ -131,13 +121,23 @@
         <UnknownReceipt />
       </div>
 
-      <p
+      <div
         v-else-if="error || !record || !details"
-        role="alert"
-        data-testid="receipt-load-error"
-        class="mx-auto my-14 max-w-3xl text-center text-gray-800 dark:text-gray-200">
-        {{ t('web.dashboard.fetch_error_description') }}
-      </p>
+        class="mx-auto my-14 max-w-3xl space-y-6 text-center">
+        <p
+          role="alert"
+          data-testid="receipt-load-error"
+          class="text-gray-800 dark:text-gray-200">
+          {{ t('web.dashboard.fetch_error_description') }}
+        </p>
+        <button
+          type="button"
+          data-testid="receipt-load-retry"
+          class="btn-secondary"
+          @click="fetch">
+          {{ t('web.secrets.receipt_load_retry') }}
+        </button>
+      </div>
 
       <div
         v-else-if="record && details"

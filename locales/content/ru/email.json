@@ -35,14 +35,22 @@
     "source_hash": "d01479b3"
   },
   "email.welcome.subject": {
-    "text": "Добро пожаловать в %{product_name} — пожалуйста, подтвердите Вашу почту",
+    "text": "Подтвердите адрес электронной почты для %{product_name}",
     "renderer": "erb",
-    "source_hash": "96008c17"
+    "source_hash": "b95d26d6",
+    "content_hash": "a4b3e666"
   },
   "email.welcome.title": {
-    "text": "Добро пожаловать в %{product_name}!",
+    "text": "Подтвердите адрес электронной почты",
     "renderer": "erb",
-    "source_hash": "77e7dda4"
+    "source_hash": "b835b7d6",
+    "content_hash": "5fe46637"
+  },
+  "email.welcome.not_you": {
+    "text": "Если Вы не регистрировались, можете проигнорировать это электронное письмо. Ничего делать не нужно.",
+    "renderer": "erb",
+    "source_hash": "43dbf397",
+    "content_hash": "e013c7bd"
   },
   "email.welcome.verify_prompt": {
     "text": "Пожалуйста, подтвердите Ваш адрес электронной почты, нажав на ссылку ниже:",
@@ -65,9 +73,10 @@
     "source_hash": "dc75bf9f"
   },
   "email.welcome.postscript": {
-    "text": "P.S. Это письмо было отправлено на %{email_address}. Если Вы не создавали аккаунт, можете спокойно проигнорировать это сообщение.",
+    "text": "P.S. Это электронное письмо отправлено на адрес %{email_address}.",
     "renderer": "erb",
-    "source_hash": "05709148"
+    "source_hash": "8ab1dbea",
+    "content_hash": "281bcb2e"
   },
   "email.password_request.subject": {
     "text": "Сброс пароля (%{display_domain})",

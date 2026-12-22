@@ -233,6 +233,10 @@
     "text": "Password",
     "content_hash": "e7cf3ef4"
   },
+  "web.signup.passkey_unsupported": {
+    "text": "Accounts here are set up with a passkey, and this browser does not support passkeys. You can still sign up: open the verification link in a browser that does.",
+    "content_hash": "5cbc1acb"
+  },
   "web.signup.email_error": {
     "text": "Email",
     "content_hash": "969ccbd3"

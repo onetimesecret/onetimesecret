@@ -35,14 +35,22 @@
     "source_hash": "d01479b3"
   },
   "email.welcome.subject": {
-    "text": "Bienvenue sur %{product_name} - Veuillez vérifier votre courriel",
+    "text": "Confirmez votre adresse courriel pour %{product_name}",
     "renderer": "erb",
-    "source_hash": "96008c17"
+    "source_hash": "b95d26d6",
+    "content_hash": "25671c7b"
   },
   "email.welcome.title": {
-    "text": "Bienvenue sur %{product_name} !",
+    "text": "Confirmez votre adresse courriel",
     "renderer": "erb",
-    "source_hash": "77e7dda4"
+    "source_hash": "b835b7d6",
+    "content_hash": "c392402d"
+  },
+  "email.welcome.not_you": {
+    "text": "Si vous n'avez pas créé de compte, vous pouvez ignorer ce courriel. Vous n'avez rien à faire.",
+    "renderer": "erb",
+    "source_hash": "43dbf397",
+    "content_hash": "bcf1f5ea"
   },
   "email.welcome.verify_prompt": {
     "text": "Veuillez vérifier votre adresse courriel en cliquant sur le lien ci-dessous :",
@@ -65,9 +73,10 @@
     "source_hash": "dc75bf9f"
   },
   "email.welcome.postscript": {
-    "text": "P.-S. Ce courriel a été envoyé à %{email_address}. Si vous n'avez pas créé de compte, vous pouvez ignorer ce message en toute sécurité.",
+    "text": "P.-S. Ce courriel a été envoyé à %{email_address}.",
     "renderer": "erb",
-    "source_hash": "05709148"
+    "source_hash": "8ab1dbea",
+    "content_hash": "2127f129"
   },
   "email.password_request.subject": {
     "text": "Réinitialiser votre mot de passe (%{display_domain})",

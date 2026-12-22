@@ -404,6 +404,57 @@ describe('receiptListStore', () => {
       consoleSpy.mockRestore();
     });
 
+    // An empty table would tell the user their receipts are gone. Only a
+    // first load has nothing better to show than the empty state.
+    it('keeps a loaded list when a later response fails validation', async () => {
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const valid = {
+        count: 1,
+        records: mockReceiptRecentRecords,
+        details: { ...mockReceiptRecentDetails, scope_label: 'Example organization' },
+      };
+      axiosMock.onGet('/api/v3/receipt/recent').replyOnce(200, valid);
+      await store.fetchList({ scope: 'org' });
+      const loaded = {
+        records: store.records,
+        details: store.details,
+        count: store.count,
+        currentScope: store.currentScope,
+        scopeLabel: store.scopeLabel,
+      };
+      expect(loaded).toMatchObject({ count: 1, currentScope: 'org' });
+      expect(loaded.records).toHaveLength(1);
+
+      // A timer refresh, as useReceiptList.refreshInBackground sends it.
+      axiosMock.onGet('/api/v3/receipt/recent').replyOnce(200, { records: [{ invalid: 'data' }] });
+      await store.refreshRecords(true, { passive: true, silent: true });
+
+      expect({
+        records: store.records,
+        details: store.details,
+        count: store.count,
+        currentScope: store.currentScope,
+        scopeLabel: store.scopeLabel,
+      }).toEqual(loaded);
+      expect(consoleSpy).toHaveBeenCalledWith(
+        expect.stringContaining('Schema validation failed'),
+        expect.any(Array)
+      );
+
+      // The same for a read the user asked for.
+      axiosMock.onGet('/api/v3/receipt/recent').replyOnce(200, { records: [{ invalid: 'data' }] });
+      await expect(store.fetchList()).resolves.toBeNull();
+      expect(store.records).toEqual(loaded.records);
+      expect(store.count).toBe(1);
+
+      // The next valid response replaces the list as usual.
+      axiosMock.onGet('/api/v3/receipt/recent').replyOnce(200, { ...valid, count: 2 });
+      await store.refreshRecords(true, { passive: true, silent: true });
+      expect(store.count).toBe(2);
+
+      consoleSpy.mockRestore();
+    });
+
     it('resets error state between requests', async () => {
       // First request fails
       axiosMock.onGet('/api/v3/receipt/recent').networkError();

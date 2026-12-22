@@ -35,14 +35,22 @@
     "source_hash": "d01479b3"
   },
   "email.welcome.subject": {
-    "text": "Bem-vindo ao %{product_name} - Por favor verifica o teu e-mail",
+    "text": "Confirma o teu endereço de e-mail para %{product_name}",
     "renderer": "erb",
-    "source_hash": "96008c17"
+    "source_hash": "b95d26d6",
+    "content_hash": "37df9a22"
   },
   "email.welcome.title": {
-    "text": "Bem-vindo ao %{product_name}!",
+    "text": "Confirma o teu endereço de e-mail",
     "renderer": "erb",
-    "source_hash": "77e7dda4"
+    "source_hash": "b835b7d6",
+    "content_hash": "c1ed147d"
+  },
+  "email.welcome.not_you": {
+    "text": "Se não te registaste, podes ignorar este e-mail. Não precisas de fazer nada.",
+    "renderer": "erb",
+    "source_hash": "43dbf397",
+    "content_hash": "f25ddaac"
   },
   "email.welcome.verify_prompt": {
     "text": "Por favor verifica o teu endereço de e-mail clicando no link abaixo:",
@@ -65,9 +73,10 @@
     "source_hash": "dc75bf9f"
   },
   "email.welcome.postscript": {
-    "text": "P.S. Este e-mail foi enviado para %{email_address}. Se não criaste uma conta, podes ignorar esta mensagem com segurança.",
+    "text": "P.S. Este e-mail foi enviado para %{email_address}.",
     "renderer": "erb",
-    "source_hash": "05709148"
+    "source_hash": "8ab1dbea",
+    "content_hash": "b6ed2b08"
   },
   "email.password_request.subject": {
     "text": "Redefine a tua palavra-passe (%{display_domain})",

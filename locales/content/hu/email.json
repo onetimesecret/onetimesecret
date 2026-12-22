@@ -35,14 +35,22 @@
     "source_hash": "d01479b3"
   },
   "email.welcome.subject": {
-    "text": "Üdvözöljük a %{product_name} szolgáltatásban - Kérjük, erősítse meg e-mail címét",
+    "text": "Erősítse meg e-mail-címét a %{product_name} szolgáltatáshoz",
     "renderer": "erb",
-    "source_hash": "96008c17"
+    "source_hash": "b95d26d6",
+    "content_hash": "b8d2d2de"
   },
   "email.welcome.title": {
-    "text": "Üdvözöljük a %{product_name} szolgáltatásban!",
+    "text": "Erősítse meg e-mail-címét",
     "renderer": "erb",
-    "source_hash": "77e7dda4"
+    "source_hash": "b835b7d6",
+    "content_hash": "880f6116"
+  },
+  "email.welcome.not_you": {
+    "text": "Ha nem Ön regisztrált, figyelmen kívül hagyhatja ezt az e-mailt. Nincs teendője.",
+    "renderer": "erb",
+    "source_hash": "43dbf397",
+    "content_hash": "d000d8d4"
   },
   "email.welcome.verify_prompt": {
     "text": "Kérjük, erősítse meg e-mail címét az alábbi hivatkozásra kattintva:",
@@ -65,9 +73,10 @@
     "source_hash": "dc75bf9f"
   },
   "email.welcome.postscript": {
-    "text": "U.i. Ezt az e-mailt a %{email_address} címre küldtük. Ha nem Ön hozta létre a fiókot, nyugodtan hagyja figyelmen kívül ezt az üzenetet.",
+    "text": "Ui.: Ezt az e-mailt a %{email_address} címre küldtük.",
     "renderer": "erb",
-    "source_hash": "05709148"
+    "source_hash": "8ab1dbea",
+    "content_hash": "86896a32"
   },
   "email.password_request.subject": {
     "text": "Jelszó visszaállítása (%{display_domain})",

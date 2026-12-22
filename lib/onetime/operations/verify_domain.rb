@@ -60,9 +60,14 @@ module Onetime
         # has a current failure (skip_tls_probe_on_failure); ssl_ready is
         # false and nothing about the certificate was stored
         :tls_probe_skipped,
+        # Boolean: another change had the name lock, so the virtual host was
+        # neither read nor stored; persisted is then about the TXT result
+        # alone (see VerifyDomain#status_and_persistence_under_name_lease)
+        :vhost_check_skipped,
       ) do
         def initialize(dns_indeterminate: false, dns_message: nil, override_held: false,
-                       confirmation_expired: false, skipped: false, tls_probe_skipped: false, **)
+                       confirmation_expired: false, skipped: false, tls_probe_skipped: false,
+                       vhost_check_skipped: false, **)
           super
         end
 
@@ -111,6 +116,7 @@ module Onetime
             error: error,
             skipped: skipped,
             tls_probe_skipped: tls_probe_skipped,
+            vhost_check_skipped: vhost_check_skipped,
           }
         end
       end
@@ -149,6 +155,10 @@ module Onetime
           }
         end
       end
+
+      # The ownership fields besides ownership_verified that a TXT result can
+      # change (see apply_ownership_result and ConfirmationWindow).
+      OWNERSHIP_STATE_FIELDS = [:verified_by_override, :verified_confirmed_at, :verified_unconfirmed_since].freeze
 
       # @param domain [Onetime::CustomDomain, nil] Single domain to verify
       # @param domains [Array<Onetime::CustomDomain>, nil] Multiple domains for bulk mode
@@ -281,6 +291,7 @@ module Onetime
           persisted: persisted,
           error: nil,
           tls_probe_skipped: status_result[:tls_probe_skipped] == true,
+          vhost_check_skipped: status_result[:name_lock_busy] == true,
         )
 
         log_notable_outcome(result, dns_result, window)
@@ -444,22 +455,38 @@ module Onetime
 
       # A provider status read can describe a host that another verification
       # is about to delete. Keep the read and the save under the same name
-      # lease as provisioning and cleanup. A busy lease skips the full save:
-      # that copy could carry a vhost blob the lease owner is clearing.
+      # lease as provisioning and cleanup. A busy lease skips the provider
+      # read and the full save: that copy could carry a vhost blob the lease
+      # owner is clearing. The TXT result is still stored
+      # (persist_ownership_result), so the outcome the caller reports matches
+      # the record. :name_lock_busy on the status marks such a run; the
+      # result carries it as vhost_check_skipped.
       def status_and_persistence_under_name_lease(domain, dns_result, window, provision:)
         lock  = Onetime::CustomDomain.vhost_lock(domain.display_domain)
         lease = SenderIdentityLease.new(lock, label: 'Domain vhost')
         unless lease.acquire
-          status = vhost_absent_result('Virtual host provisioning already in progress')
-          return [status, false]
+          status = vhost_absent_result('Virtual host provisioning already in progress').merge(name_lock_busy: true)
+          return [status, persist_ownership_result(domain, dns_result, window)]
         end
 
+        outcome = nil
         lease.protect do |guard|
-          status = check_status(domain, provision: provision, lease: guard)
+          status  = check_status(domain, provision: provision, lease: guard)
           guard.check!
-          [status, persist_changes(domain, dns_result, status, window)]
+          outcome = [status, persist_changes(domain, dns_result, status, window)]
         end
       rescue SenderIdentityLease::Lost => ex
+        # protect checks the lease once more after the block. A loss found
+        # there comes after the save: the record carries this run's result,
+        # and reporting a failed run would hide a promotion or a demotion
+        # that is stored.
+        if outcome&.last == true
+          logger.warn 'Domain vhost verification lock lost after the result was saved',
+            domain: domain.display_domain,
+            error: ex.message
+          return outcome
+        end
+
         logger.error 'Domain vhost verification lock lost', domain: domain.display_domain, error: ex.message
         raise
       end
@@ -685,23 +712,7 @@ module Onetime
         # under WATCH.
         return skip_orphaned_write(domain) unless domain.still_stored_for_org?
 
-        if (dns_result[:data] || dns_result[:mode]) && !dns_result[:validated].nil? &&
-           !override_held?(domain, dns_result)
-          domain.ownership_verified! dns_result[:validated]
-          if dns_result[:mode] == 'passthrough'
-            # Passthrough is an operator policy, not a TXT ownership result.
-            # End any stale unconfirmed run without inventing confirmation
-            # metadata or replacing an explicit operator override.
-            window.record_skipped
-          else
-            # DNS has now proven ownership itself; the operator's assertion is
-            # no longer what holds the flag, so later failures demote normally.
-            domain.verified_by_override = false if dns_result[:validated]
-            window.record_settled(dns_result[:validated], proven: strategy.proves_ownership?)
-          end
-        else
-          window.record_unsettled
-        end
+        apply_ownership_result(domain, dns_result, window)
 
         # A skipped probe leaves both the cached status and its last read
         # failure untouched. An absent vhost is a successful lookup.
@@ -724,6 +735,68 @@ module Onetime
         true
       rescue StandardError => ex
         logger.error 'Failed to persist changes',
+          domain: domain.display_domain,
+          error: ex.message
+        false
+      end
+
+      # Applies the TXT result to the domain: ownership_verified is written
+      # at once (a guarded fast writer), the other ownership fields are set
+      # in memory for the caller to save.
+      #
+      # @param domain [Onetime::CustomDomain]
+      # @param dns_result [Hash]
+      # @param window [ConfirmationWindow]
+      def apply_ownership_result(domain, dns_result, window)
+        if (dns_result[:data] || dns_result[:mode]) && !dns_result[:validated].nil? &&
+           !override_held?(domain, dns_result)
+          domain.ownership_verified! dns_result[:validated]
+          if dns_result[:mode] == 'passthrough'
+            # Passthrough is an operator policy, not a TXT ownership result.
+            # End any stale unconfirmed run without inventing confirmation
+            # metadata or replacing an explicit operator override.
+            window.record_skipped
+          else
+            # DNS has now proven ownership itself; the operator's assertion is
+            # no longer what holds the flag, so later failures demote normally.
+            domain.verified_by_override = false if dns_result[:validated]
+            window.record_settled(dns_result[:validated], proven: strategy.proves_ownership?)
+          end
+        else
+          window.record_unsettled
+        end
+      end
+
+      # Stores the TXT result alone, for a run that could not take the name
+      # lease. Whoever has the lease (another verification, a removal, a
+      # transfer, the orphaned-vhost chore) is changing the virtual host of
+      # this name, so the virtual host fields are left to it and this copy is
+      # not saved in full. Only the ownership fields this result changed are
+      # written, through partial writes that CustomDomain::IdentityGuard
+      # refuses for a removed or moved record (RecordNotFound, rescued
+      # below).
+      #
+      # A lease owner that saves its whole copy afterwards replaces these
+      # fields: Domains::Transfer writes the values it loaded, and another
+      # verification writes its own TXT result. The same happens to a check
+      # that finished just before that owner took the lease.
+      #
+      # @param domain [Onetime::CustomDomain]
+      # @param dns_result [Hash]
+      # @param window [ConfirmationWindow]
+      # @return [Boolean] Whether the result was saved
+      def persist_ownership_result(domain, dns_result, window)
+        return skip_orphaned_write(domain) unless domain.still_stored_for_org?
+
+        before         = OWNERSHIP_STATE_FIELDS.to_h { |name| [name, domain.public_send(name)] }
+        apply_ownership_result(domain, dns_result, window)
+        changed        = OWNERSHIP_STATE_FIELDS.reject { |name| domain.public_send(name) == before[name] }
+        domain.updated = OT.now.to_i
+        domain.save_fields(*changed, :updated)
+
+        true
+      rescue StandardError => ex
+        logger.error 'Failed to persist the ownership result',
           domain: domain.display_domain,
           error: ex.message
         false

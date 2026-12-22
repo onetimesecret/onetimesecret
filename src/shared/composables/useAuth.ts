@@ -112,6 +112,9 @@ export function useAuth() {
 
   const isLoading = ref(false);
   const error = ref<string | null>(null);
+  // The `reason` the server put beside the message, for the few failures it
+  // names (see authErrorSchema). Null for every other error.
+  const errorReason = ref<string | null>(null);
   const fieldError = ref<[string, string] | null>(null);
   const lockoutStatus = ref<LockoutStatus | null>(null);
 
@@ -120,6 +123,7 @@ export function useAuth() {
    */
   function clearErrors() {
     error.value = null;
+    errorReason.value = null;
     fieldError.value = null;
     lockoutStatus.value = null;
   }
@@ -132,11 +136,17 @@ export function useAuth() {
     onError: (err) => {
       // Clear all error state first to avoid stale data from previous errors
       error.value = null;
+      errorReason.value = null;
       fieldError.value = null;
       lockoutStatus.value = null;
 
       // Set new error state
       error.value = err.message;
+
+      // Reason named in the Rodauth response body
+      if (typeof err.details?.reason === 'string') {
+        errorReason.value = err.details.reason;
+      }
 
       // Field errors from Rodauth response
       if (err.details?.['field-error']) {
@@ -465,8 +475,15 @@ export function useAuth() {
         'webauthn_setup'
       );
     } catch (err: unknown) {
-      const response = (err as { response?: { data?: { error?: string } } }).response;
-      if (response?.data?.error) throw createError(response.data.error, 'human', 'error');
+      const response = (err as { response?: { data?: { error?: string; reason?: string } } })
+        .response;
+      if (response?.data?.error) {
+        // Keep the reason: it is how the page tells an invalid key from any
+        // other failure of this request.
+        throw createError(response.data.error, 'human', 'error', {
+          reason: response.data.reason,
+        });
+      }
       throw err;
     }
     if (
@@ -511,6 +528,7 @@ export function useAuth() {
       if (isAuthError(validated)) {
         throw createError(validated.error, 'human', 'error', {
           'field-error': validated['field-error'],
+          reason: validated.reason,
         });
       }
 
@@ -767,6 +785,7 @@ export function useAuth() {
     // State
     isLoading,
     error,
+    errorReason,
     fieldError,
     lockoutStatus,
 

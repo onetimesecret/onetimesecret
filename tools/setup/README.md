@@ -8,7 +8,32 @@ they source, and the opt-in hook that sets up new worktrees.
 | `setup.sh` | The lanes: dev (default), `--test`, `--init`, `--reconcile`, `--doctor` (with `--bundle`), `--console`, `--help`. |
 | `lib.sh` | Sourced by `setup.sh` and `new-worktree.sh`: output helpers, version gates, connectivity probes, dependency installs, `.envrc` generation, new-worktree helpers. Never executed. |
 | `new-worktree.sh` | post-checkout hook (`.pre-commit-config.yaml`, id `new-worktree-setup`). Runs `bin/setup --dev` or `--test` in a worktree git just created, once a clone opts in. See [New worktrees (opt-in)](../../docs/development/README.md#new-worktrees-opt-in). |
+| `guard-internal-push.sh` | Checks every outgoing ref for application changes when pushing to the internal audit repository. |
 | `tests/*-test.sh` | Shell tests, run by `bin/testsuite run` (the `shell tests` job in `static-analysis.yml`). |
+
+## Internal push guard
+
+`bin/setup` and `bin/setup --test` install a copy in the clone's shared hooks
+directory when run at the Git root. To install or update just this guard,
+run the following from the root of each independent clone, using the
+script from the application checkout.
+
+```sh
+/path/to/onetimesecret/tools/setup/guard-internal-push.sh --install
+```
+
+The guard runs as `pre-push` or as `pre-push.legacy` alongside pre-commit.
+It leaves custom hook directories and unrelated hooks alone. For a custom
+hook, forward both Git arguments and the complete ref list on stdin to
+each check and stop the push if any check fails.
+
+Fetch internal `main` or `develop` before pushing a new audit branch.
+Allowed changes are under `docs/security/` and `.github/security-review/`,
+plus `AGENTS.md` and `scripts/sync-internal-downstream.sh`. For a downstream
+sync, fetch the matching application branch first. The guard checks for
+a fast-forward or a clean merge of that exact tip into the same branch.
+This local check applies only in clones with the hook installed. GitLab
+API changes and pushes that skip hooks bypass it.
 
 ## Entry points
 

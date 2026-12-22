@@ -38,6 +38,36 @@ export const RECEIPT_STATUS = {
 
 
 /**
+ * Longest a receipt read waits for a burn of the same receipt that is still
+ * in flight. The API client sets no request timeout, so without a limit a
+ * burn that never answers would keep the receipt page loading.
+ */
+export const PENDING_BURN_WAIT_MS = 5000;
+
+/** Resolves when every request has settled or the time is up, whichever is first. */
+function settledWithin(requests: Iterable<Promise<unknown>>, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    void Promise.allSettled(requests).then(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
+/**
+ * A burn request that failed after its view was left (a later fetch or a
+ * reset). The store keeps the newer view's state untouched; the caller still
+ * learns that the burn may not have happened. `cause` is the request's error.
+ */
+export class SupersededBurnError extends Error {
+  constructor(cause: unknown) {
+    super('The burn request failed after its view was left', { cause });
+    this.name = 'SupersededBurnError';
+  }
+}
+
+/**
  * Type definition for ReceiptStore.
  */
 export type ReceiptStore = {
@@ -146,10 +176,12 @@ export const useReceiptStore = defineStore('receipt', () => {
     const endpoint = getEndpoint(`/receipt/${key}`);
     const version = ++fetchVersion;
     // Returning to the same receipt before its burn completes could read a
-    // still-active link. Wait to issue this view's one GET, even on failure.
+    // still-active link. Wait to issue this view's one GET, even on failure,
+    // but only for PENDING_BURN_WAIT_MS: after that the read goes ahead and
+    // may show the receipt as it was before the burn.
     const pending = pendingBurns.get(key);
     if (pending) {
-      await Promise.allSettled(pending);
+      await settledWithin(pending, PENDING_BURN_WAIT_MS);
       if (version !== fetchVersion) return;
     }
 
@@ -184,8 +216,11 @@ export const useReceiptStore = defineStore('receipt', () => {
    *
    * @param key - Receipt identifier
    * @param passphrase - Optional passphrase required for some secrets
-   * @returns The parsed response, or undefined after another fetch or reset.
+   * @returns The parsed response, or undefined when the burn succeeded after
+   *   another fetch or reset.
    * @throws {ApplicationError} When receipt cannot be burned
+   * @throws {SupersededBurnError} When the request fails after another fetch
+   *   or reset. Its `cause` is the request's error.
    * @throws {ZodError} When response fails schema validation (dev/test only)
    * @throws In production, throws generic error on schema failure after logging
    * @throws {AxiosError} When request fails
@@ -196,7 +231,9 @@ export const useReceiptStore = defineStore('receipt', () => {
     }
 
     // The POST may still take effect after navigation. Only the view that
-    // submitted it should receive its result or error.
+    // submitted it should receive its result. A failure is different: the
+    // secret may still be active, so it is reported as a SupersededBurnError
+    // without changing the state the newer view reads.
     const version = fetchVersion;
     const request = $api.post(getEndpoint(`/receipt/${key}/burn`), {
       passphrase,
@@ -209,7 +246,7 @@ export const useReceiptStore = defineStore('receipt', () => {
     try {
       response = await request;
     } catch (error) {
-      if (version !== fetchVersion) return;
+      if (version !== fetchVersion) throw new SupersededBurnError(error);
       throw error;
     } finally {
       pending.delete(request);

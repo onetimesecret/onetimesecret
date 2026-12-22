@@ -2,6 +2,7 @@
 #
 # frozen_string_literal: true
 
+require 'digest'
 require 'public_suffix'
 require 'simpleidn'
 
@@ -993,8 +994,20 @@ module Onetime
       # The provider keys virtual hosts by DNS name. Verification of a name
       # that was removed and verification of its next registration must use
       # the same lock, including across Unicode and A-label spellings.
+      #
+      # A name with no A-label form (blank, an over-long label, invalid
+      # bytes) is only found on a record stored before names were checked.
+      # Removing, moving and verifying such a record all start here, so it
+      # gets a key from the bytes of the name as stored instead of an error.
+      # That key is one label longer than DNS allows (63 bytes), so no name
+      # that converts can have it.
       def vhost_lock(domain_name)
-        Familia::Lock.new("domain:vhost:#{ascii_display_domain(domain_name)}")
+        name = begin
+          ascii_display_domain(domain_name)
+        rescue Onetime::DomainValidation::AsciiHostname::ConversionError
+          "unconvertible-#{Digest::SHA256.hexdigest(domain_name.to_s.b)}"
+        end
+        Familia::Lock.new("domain:vhost:#{name}")
       end
 
       # Atomically claim the ASCII form for an object identifier. This is

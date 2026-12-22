@@ -34,6 +34,14 @@
   const setPasswordOnSignup = computed(
     () => !setPasswordOnVerify.value && !verifyWithPasskey.value
   );
+  // With passkey verification the emailed link ends in a passkey prompt. A
+  // browser without WebAuthn can sign up but cannot finish there. The form
+  // still submits: the link can be opened in another browser or on a phone.
+  const passkeyUnsupported = computed(
+    () =>
+      verifyWithPasskey.value &&
+      (typeof window === 'undefined' || typeof window.PublicKeyCredential !== 'function')
+  );
   const { signup, isLoading, error, fieldError, clearErrors } = useAuth();
 
   const { t } = useI18n();
@@ -137,6 +145,15 @@
         </div>
       </div>
     </div>
+
+    <!-- Passkeys are needed at verification and this browser has none -->
+    <p
+      v-if="passkeyUnsupported"
+      role="status"
+      class="mb-4 rounded-md bg-yellow-50 p-4 text-sm text-yellow-800 dark:bg-yellow-900/20 dark:text-yellow-200"
+      data-testid="signup-passkey-unsupported">
+      {{ t('web.signup.passkey_unsupported') }}
+    </p>
 
     <div class="space-y-4">
       <!-- Email field -->

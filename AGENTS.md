@@ -23,6 +23,28 @@ For normative claims concerning security, privacy, compatibility, persistence, o
 
 ## Working
 
+### Choose the repository before editing or delegating
+
+- Use independent clones. Check `git remote get-url origin` and
+  `git remote get-url --push <remote>` before work starts. Recheck the
+  destination and MR target before pushing. Include the project and base
+  branch in each handoff. An issue's location does not decide where to fix it.
+- Implement every application bug and vulnerability fix, including tests
+  and changelog fragments, in `onetimesecret/onetimesecret`. Use a branch
+  from `develop` unless another release branch is requested. Run CI and
+  review the code in that project. For undisclosed work, keep changes
+  local until public disclosure is authorized. Draft MRs are public too.
+- In `onetimesecret/internal/onetimesecret-internal`, keep private reports,
+  audit evidence, and review tooling. Use audit branches targeting `main`.
+  Record the application MR and reviewed commit there. Keep private issue
+  links and audit details out of public commits and MRs. Downstream syncs
+  import published code. If asked to fix the application while in this
+  clone, switch to the application clone before editing.
+- Install the pre-push guard once per clone, including temporary clones.
+  From each clone run `/path/to/onetimesecret/tools/setup/guard-internal-push.sh --install`
+  using the application checkout. If blocked, check the remote and outgoing
+  commits. Never skip the hook to send a fix to the audit project.
+
 Default to executing the next obvious step instead of asking permission each
 turn; ask only when irreversible.
 

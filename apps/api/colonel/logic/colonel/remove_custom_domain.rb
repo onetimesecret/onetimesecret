@@ -16,7 +16,7 @@ module ColonelAPI
       # audited implementation of the remove verb. The op owns the teardown, the
       # display_domain_index re-assertion, and the ColonelAuditEvent; this class
       # resolves the domain and threads the `dry_run` flag, and answers the op's
-      # SenderIdentityBusy refusal with a conflict.
+      # SenderIdentityBusy refusal and a lost lock with a conflict.
       #
       # `dry_run` defaults to TRUE (dry-run default): the screen previews the
       # domain details, then re-issues with `dry_run: false` behind a
@@ -74,28 +74,48 @@ module ColonelAPI
             reason: @reason,
           ).call
 
-          # Log from result (snapshotted pre-destroy!) — on the applied path
-          # destroy! nils custom_domain.display_domain in memory. A failed
-          # sender cleanup logs at warn; DeleteSenderDomain has already logged
-          # the provider error.
-          level = result.sender_cleanup == :failed ? :warn : :info
-          app_logger.public_send(
-            level,
-            '[RemoveCustomDomain] Domain removal',
-            domain_display: result.display_domain,
-            status: result.status.to_s,
-            dry_run: dry_run,
-            org_id: result.org_id.to_s,
-            sender_cleanup: result.sender_cleanup.to_s,
-          )
+          # A failed sender cleanup logs at warn; DeleteSenderDomain has
+          # already logged the provider error.
+          log_removal(result, level: result.sender_cleanup == :failed ? :warn : :info)
 
           # NOTE: no audit here — the op owns the single ColonelAuditEvent
           # (exactly-once, applied path only). This adapter never audits.
           success_data
-        rescue Onetime::Operations::Domains::Remove::SenderIdentityBusy => ex
-          # Provisioning or another sender identity change holds the lock;
-          # nothing was torn down.
+        rescue Onetime::Operations::Domains::Remove::RemovalCommitted => ex
+          # The record is removed and the op has audited it; only the last
+          # lock check failed. Say both, like the customer-facing
+          # RemoveDomain: a retry would find no domain. Rescued before Lost,
+          # its parent class.
+          details = { removal_committed: true, lease_lost: true }
+          log_removal(ex.result, level: :warn, **details)
+          raise_form_error(
+            "Domain #{ex.result.display_domain} was removed, but #{ex.lease_error.message}",
+            field: :extid,
+            error_type: :conflict,
+            details: details,
+          )
+        rescue Onetime::Operations::Domains::Remove::SenderIdentityBusy,
+               Onetime::Operations::SenderIdentityLease::Lost => ex
+          # SenderIdentityBusy: provisioning or another sender identity change
+          # has the lock; nothing was torn down. Lost: another change took a
+          # lock of the domain before the record was removed. The op has
+          # audited the failed attempt either way.
           raise_form_error(ex.message, field: :extid, error_type: :conflict)
+        end
+
+        # Logs from the op's result (snapshotted before destroy!): on the
+        # applied path destroy! nils custom_domain.display_domain in memory.
+        def log_removal(removal, level:, **extra)
+          app_logger.public_send(
+            level,
+            '[RemoveCustomDomain] Domain removal',
+            domain_display: removal.display_domain,
+            status: removal.status.to_s,
+            dry_run: dry_run,
+            org_id: removal.org_id.to_s,
+            sender_cleanup: removal.sender_cleanup.to_s,
+            **extra,
+          )
         end
 
         def success_data
