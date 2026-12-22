@@ -94,14 +94,17 @@ module Onetime
         # without running the job.
         class LeaseTakeoverLimitReached < StandardError; end
 
-        # Keys: the claim key. ARGV: CLAIM_PROCESSING, PROCESSING_LEASE_TTL,
-        # MAX_LEASE_TAKEOVERS.
+        # Keys: the claim key, the refusal record
+        # (QueueConfig.lease_refusal_key). ARGV: CLAIM_PROCESSING,
+        # PROCESSING_LEASE_TTL, MAX_LEASE_TAKEOVERS, LEASE_REFUSAL_TTL.
         #
         # Returns 1 after taking the lease when there is no claim. Returns 2
         # after taking over a lease an unsettled delivery left behind
         # (CLAIM_PROCESSING, or CLAIM_PROCESSING:<count>), storing the
-        # takeover count in the value. Returns 3, writing nothing, when the
-        # lease was already taken over MAX_LEASE_TAKEOVERS times. Any other
+        # takeover count in the value. Returns 3 when the lease was already
+        # taken over MAX_LEASE_TAKEOVERS times: the claim is left as it is
+        # and the refusal is recorded, in the same script, so a refused
+        # message always has its record. Any other
         # value (CLAIM_DONE, a flat claim, the email worker's cooldown, a
         # count that is not a run of digits) is left as it is (returns 0).
         # The count is matched as digits, not read with tonumber, which
@@ -125,7 +128,10 @@ module Onetime
             end
           end
           if count == nil then return 0 end
-          if count >= tonumber(ARGV[3]) then return 3 end
+          if count >= tonumber(ARGV[3]) then
+            redis.call('SET', KEYS[2], '1', 'EX', ARGV[4])
+            return 3
+          end
           redis.call('SET', KEYS[1], ARGV[1] .. ':' .. (count + 1), 'EX', ARGV[2])
           return 2
         LUA
@@ -372,6 +378,11 @@ module Onetime
           # can reach the limit too, and should be replayed. A DLQ replay
           # releases the claim, so a replay starts the count again.
           #
+          # A refusal is recorded under QueueConfig.lease_refusal_key for
+          # LEASE_REFUSAL_TTL. The rejected message itself does not show
+          # that it was never run; DlqEmailConsumerJob reads the record to
+          # keep such an email in the DLQ instead of discarding it.
+          #
           # Limits of the count:
           # - Each takeover sets the PROCESSING_LEASE_TTL again, and the count
           #   goes with the lease. A message whose worker dies more than that
@@ -395,12 +406,14 @@ module Onetime
           def claim_processing_lease(msg_id, redelivered:)
             return false unless msg_id
 
-            key   = Onetime::Jobs::QueueConfig.processing_claim_key(msg_id)
-            lease = Onetime::Jobs::QueueConfig::PROCESSING_LEASE_TTL
+            config = Onetime::Jobs::QueueConfig
+            key    = config.processing_claim_key(msg_id)
+            lease  = config::PROCESSING_LEASE_TTL
             return Familia.dbclient.set(key, CLAIM_PROCESSING, nx: true, ex: lease) unless redelivered == true
 
-            argv = [CLAIM_PROCESSING, lease, MAX_LEASE_TAKEOVERS]
-            case Familia.dbclient.eval(TAKE_LEASE_ON_REDELIVERY_LUA, keys: [key], argv: argv)
+            keys = [key, config.lease_refusal_key(msg_id)]
+            argv = [CLAIM_PROCESSING, lease, MAX_LEASE_TAKEOVERS, config::LEASE_REFUSAL_TTL]
+            case Familia.dbclient.eval(TAKE_LEASE_ON_REDELIVERY_LUA, keys: keys, argv: argv)
             when 1 then true
             when 2
               log_info 'Took over the processing lease of an unsettled delivery', message_id: msg_id

@@ -453,6 +453,13 @@ Familia.dbclient.del(claim_key('claim-try-a'), claim_key('claim-try-b'))
 @claim_conn.channels.first.exchange.published.map { |p| p[:opts][:message_id] }
 #=> ["claim-try-a", "claim-try-b"]
 
+## a replay also deletes the record of a refused lease takeover, which made the email DLQ consumer keep the message
+@refusal_key = Onetime::Jobs::QueueConfig.lease_refusal_key('claim-try-refused')
+Familia.dbclient.set(@refusal_key, '1', ex: 60)
+@refused_replay = Onetime::Operations::Dlq::Replay.new(connection: FakeConnection.new(FakeQueue.new(claim_messages('claim-try-refused'))), queue: @dlq, actor: @actor).call
+[@refused_replay.replayed, Familia.dbclient.exists?(@refusal_key)]
+#=> [1, false]
+
 ## a dry run releases nothing: the claim is still held afterwards
 Familia.dbclient.del(claim_key('claim-try-dry'))
 @probe.attempt('claim-try-dry')

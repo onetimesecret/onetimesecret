@@ -11,3 +11,7 @@ Fixed
   repeated unfinished deliveries now ends as failed, with a note to run
   the check again. The check stayed in progress, and the sender config
   kept reading as pending.
+- Email rejected after repeated unfinished deliveries (a worker that was
+  killed each time) is no longer discarded by the DLQ email consumer. It
+  stays in the email DLQ, counted as ``lease_refused`` in the consumer's
+  log, until an operator replays or discards it.

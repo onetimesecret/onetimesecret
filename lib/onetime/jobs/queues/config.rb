@@ -194,6 +194,25 @@ module Onetime
         "job:processed:#{message_id}"
       end
 
+      # Seconds the record of a refused lease takeover is kept: an hour
+      # longer than a DLQ keeps a message (DLQ_MESSAGE_TTL), so the record
+      # is there for as long as the message it describes.
+      LEASE_REFUSAL_TTL = (DLQ_MESSAGE_TTL / 1000) + 3600
+
+      # Datastore key that records a message refused at the lease takeover
+      # limit (BaseWorker#claim_processing_lease). The refused delivery was
+      # rejected to the DLQ without running, which the message in the DLQ
+      # does not show: its x-death headers read like those of any rejected
+      # message. DlqEmailConsumerJob reads the record to keep such a message
+      # instead of discarding it, and the DLQ replay operation deletes it
+      # with the claim.
+      #
+      # @param message_id [String] AMQP message id
+      # @return [String]
+      def self.lease_refusal_key(message_id)
+        "job:lease_refused:#{message_id}"
+      end
+
       # Schema versioning constants
       CURRENT_SCHEMA_VERSION = 1
 

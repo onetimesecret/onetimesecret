@@ -176,9 +176,11 @@ RSpec.describe Onetime::Jobs::Workers::BaseWorker, type: :integration do
     let(:msg_id) { 'test-msg-lease-456' }
     let(:redis_key) { "job:processed:#{msg_id}" }
 
+    let(:refusal_key) { Onetime::Jobs::QueueConfig.lease_refusal_key(msg_id) }
+
     def lease_ttl = Onetime::Jobs::QueueConfig::PROCESSING_LEASE_TTL
 
-    after { Familia.dbclient.del(redis_key) }
+    after { Familia.dbclient.del(redis_key, refusal_key) }
 
     it 'takes the processing lease with the short TTL on a first delivery', :aggregate_failures do
       expect(worker.claim_processing_lease(msg_id, redelivered: false)).to be true
@@ -250,6 +252,29 @@ RSpec.describe Onetime::Jobs::Workers::BaseWorker, type: :integration do
           .to raise_error(described_class::LeaseTakeoverLimitReached)
         expect(worker).to have_received(:log_error).with(/already taken over 3 times/, message_id: msg_id)
         expect(Familia.dbclient.get(redis_key)).to eq(exhausted)
+      end
+
+      # The message in the DLQ does not show that it was refused rather than
+      # worked and failed. DlqEmailConsumerJob reads this record to keep
+      # such a message, so the record must outlast the message's stay there.
+      it 'records the refusal for longer than a DLQ keeps the message', :aggregate_failures do
+        refusal_ttl = Onetime::Jobs::QueueConfig::LEASE_REFUSAL_TTL
+        exhausted   = "#{described_class::CLAIM_PROCESSING}:#{described_class::MAX_LEASE_TAKEOVERS}"
+        Familia.dbclient.set(redis_key, exhausted, ex: lease_ttl)
+        allow(worker).to receive(:log_error)
+
+        expect { worker.claim_processing_lease(msg_id, redelivered: true) }
+          .to raise_error(described_class::LeaseTakeoverLimitReached)
+        expect(Familia.dbclient.ttl(refusal_key)).to be_between(refusal_ttl - 1, refusal_ttl)
+        expect(refusal_ttl).to be > Onetime::Jobs::QueueConfig::DLQ_MESSAGE_TTL / 1000
+      end
+
+      it 'records no refusal for a takeover within the limit', :aggregate_failures do
+        Familia.dbclient.set(redis_key, "#{described_class::CLAIM_PROCESSING}:2", ex: lease_ttl)
+        allow(worker).to receive(:log_info)
+
+        expect(worker.claim_processing_lease(msg_id, redelivered: true)).to be true
+        expect(Familia.dbclient.exists?(refusal_key)).to be false
       end
 
       # Only a run of digits after the prefix is a count. Lua's tonumber

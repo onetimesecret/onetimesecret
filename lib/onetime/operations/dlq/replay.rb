@@ -847,12 +847,18 @@ module Onetime
         # or whose claim expired or was already released by the worker, is a
         # no-op delete. Raises on a datastore error.
         #
+        # The record of a refused lease takeover goes with it
+        # (QueueConfig.lease_refusal_key). It made DlqEmailConsumerJob keep
+        # the message for this replay; left behind, it would also keep the
+        # replayed copy if that one's delivery failed and it came back.
+        #
         # @param message_id [String, nil]
         # @return [void]
         def release_processing_claim(message_id)
           return unless message_id
 
-          Familia.dbclient.del(Onetime::Jobs::QueueConfig.processing_claim_key(message_id))
+          config = Onetime::Jobs::QueueConfig
+          Familia.dbclient.del(config.processing_claim_key(message_id), config.lease_refusal_key(message_id))
         end
       end
     end

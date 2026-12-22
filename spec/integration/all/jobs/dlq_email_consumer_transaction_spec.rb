@@ -348,4 +348,29 @@ RSpec.describe Onetime::Jobs::Scheduled::DlqEmailConsumerJob, :rabbitmq, type: :
     expect(depth(queue, 0)).to eq(0)
     expect(depth(target, 2)).to eq(2)
   end
+
+  # A worker refused the first non-auth message at the lease takeover limit
+  # and recorded it (BaseWorker#claim_processing_lease). The run leaves that
+  # delivery unacked, and it returns to the DLQ when the run's channel
+  # closes. The second non-auth message has no record and is discarded.
+  it 'keeps a non-auth message refused at the lease takeover limit and discards the one beside it',
+    :aggregate_failures do
+    refused_id  = "#{message_id}-refused"
+    refusal_key = Onetime::Jobs::QueueConfig.lease_refusal_key(refused_id)
+    Familia.dbclient.set(refusal_key, '1', ex: 60)
+    non_auth = JSON.generate('template' => 'secret_link')
+    dead_letter(refused_id, non_auth)
+    dead_letter("#{message_id}-tried", non_auth)
+    await_dlq(3) # with the dead letter from the before block
+
+    run_batch
+
+    expect(depth(target, 1)).to eq(1)
+    expect(dlq_depth(1)).to eq(1)
+    _, metadata, body = queue.pop
+    expect([metadata&.message_id, body]).to eq([refused_id, non_auth])
+    expect(logger).to have_received(:info).with(/replayed=1 discarded_non_auth=1 .*held=1 unroutable=0 lease_refused=1/)
+  ensure
+    Familia.dbclient.del(refusal_key) if refusal_key
+  end
 end

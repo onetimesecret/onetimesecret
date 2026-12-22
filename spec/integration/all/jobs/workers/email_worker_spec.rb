@@ -487,6 +487,21 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
           .to eq([['failed', 'Onetime::Jobs::Workers::BaseWorker::LeaseTakeoverLimitReached']])
       end
 
+      # In the DLQ the refused message looks like any rejected one. The
+      # record is what DlqEmailConsumerJob reads to keep it there instead of
+      # discarding it as mail the worker tried and gave up on.
+      it 'records that the fourth redelivery was refused, for as long as the DLQ keeps it', :aggregate_failures do
+        refusal_key = Onetime::Jobs::QueueConfig.lease_refusal_key(message_id)
+        kill_four_deliveries
+        expect(Familia.dbclient.exists?(refusal_key)).to be_falsey
+
+        test_worker_class.new.work_with_params(message, redelivered_info, metadata)
+
+        expect(Familia.dbclient.ttl(refusal_key)).to be > Onetime::Jobs::QueueConfig::DLQ_MESSAGE_TTL / 1000
+      ensure
+        Familia.dbclient.del(refusal_key)
+      end
+
       def claim_key
         Onetime::Jobs::QueueConfig.processing_claim_key(message_id)
       end

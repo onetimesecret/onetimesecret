@@ -447,6 +447,18 @@ RSpec.describe Onetime::Operations::Dlq::Replay, 'one message by id' do
       expect(redis.get(completed_key)).to be_nil
     end
 
+    # The record made the consumer keep the message for this replay. Left
+    # behind, it would also keep the replayed copy if its delivery failed.
+    it 'deletes the record of a refused lease takeover along with the worker claim' do
+      refusal_key = Onetime::Jobs::QueueConfig.lease_refusal_key(target)
+      redis.set(refusal_key, '1', ex: 60)
+
+      expect(replay(target)).to have_attributes(status: :success, replayed: 1)
+      expect(redis.exists?(refusal_key)).to be(false)
+    ensure
+      redis.del(refusal_key)
+    end
+
     it 'releases the reservation when the publish is rolled back' do
       conn = broker.connection do |ch|
         allow(ch.default_exchange).to receive(:publish).and_raise(IOError, 'publish refused')
