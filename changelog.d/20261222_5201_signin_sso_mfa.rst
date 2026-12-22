@@ -29,8 +29,8 @@ Security
 --------
 
 - The admin pages' route guard requires ``colonel_authority`` (a colonel
-  with a verified mailbox) and no longer goes by the role alone. The server
-  already refused such an account; the admin pages no longer open for it.
-  (!5201)
+  with a verified mailbox) and no longer goes by the role alone. The admin
+  API already refused a colonel without one; the admin pages no longer open
+  for that account either. (!5201)
 - The account verification key, once taken out of the address bar, is also
   kept out of the browser history state of the page visited next. (!5201)
