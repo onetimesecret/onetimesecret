@@ -42,7 +42,7 @@ const input6 = ref<HTMLInputElement | null>(null);
 const inputRefs = [input1, input2, input3, input4, input5, input6];
 const digitValues = [digit1, digit2, digit3, digit4, digit5, digit6];
 
-// A box holds one digit, so a caret inside it has no use: select the digit,
+// A box has room for one digit, so a caret inside it has no use: select the digit,
 // and the next key replaces it. On click as well, because the click that
 // focuses a box also places the caret.
 const selectDigit = (event: Event) => {
@@ -101,7 +101,7 @@ const insertedCode = (input: HTMLInputElement, event: Event): string | null => {
   return /\d/.test(inserted) ? inserted : null;
 };
 
-// The digit a box holds after an input event. `unchanged` is true when the
+// The digit in a box after an input event. `unchanged` is true when the
 // event was a key that is not a digit, typed into a box that shows one: the
 // case refuseNonDigitText could not stop, where a browser sends no
 // `beforeinput` the page can cancel.
