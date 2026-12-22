@@ -13,11 +13,10 @@
   type ActionType = 'create-link' | 'generate-password';
 
   const props = defineProps({
-    content: { type: String, default: '' },
     withGenerate: { type: Boolean, default: false },
     isSubmitting: { type: Boolean, default: false },
+    /** The selected action cannot be submitted now. The parent decides why. */
     disabled: { type: Boolean, default: false },
-    disableGenerate: { type: Boolean, default: false },
     cornerClass: { type: String, default: '' },
     primaryColor: { type: String, default: '' },
     buttonTextLight: { type: Boolean, default: undefined },
@@ -34,31 +33,25 @@
     subtitle: { type: String, default: '' },
   });
 
-  const emit = defineEmits(['update:action']);
+  /**
+   * The selected action, owned by the parent (v-model:action). The form
+   * around the button shows different fields per action, so it is the one
+   * place that knows the action; the button only displays it and reports a
+   * choice from the menu.
+   */
+  const selectedAction = defineModel<ActionType>('action', { default: 'create-link' });
 
   const isDropdownOpen = ref(false);
   const buttonRef = ref<HTMLElement | null>(null);
   const submitButtonRef = ref<HTMLButtonElement | null>(null);
-  const selectedAction = ref<ActionType>('create-link');
   // Opens upward near the bottom so the mobile nav and footer don't cover it.
   const toggleRef = ref<HTMLButtonElement | null>(null);
   const dropdownRef = ref<HTMLElement | null>(null);
   const subtitleId = useId();
+  // Per instance, so two buttons on one page do not share an element id.
+  const menuId = useId();
   const { placement } = useMenuPlacement(toggleRef, dropdownRef);
-  const isContentEmpty = computed(() => !props.content.trim());
-  const isMainButtonDisabled = computed(() => {
-    if (props.isSubmitting) return true;
-
-    // Disable the Create Link action when no content
-    if (selectedAction.value === 'create-link') {
-      return props.disabled || (!isContentEmpty.value && !props.content);
-    }
-    // Disable Generate Password action when there IS content
-    if (selectedAction.value === 'generate-password') {
-      return props.disableGenerate;
-    }
-    return false;
-  });
+  const isMainButtonDisabled = computed(() => props.isSubmitting || props.disabled);
 
   const processCornerClass = (
     cornerClass: string | undefined
@@ -107,9 +100,9 @@
   }
 
   function setAction(action: ActionType, event: MouseEvent) {
+    // Emits update:action when the choice differs from the current action.
     selectedAction.value = action;
     isDropdownOpen.value = false;
-    emit('update:action', action);
 
     // Return keyboard focus before Vue removes the option, just as Escape
     // does. Yield if the action handler already moved focus elsewhere.
@@ -180,8 +173,6 @@
     document.addEventListener('keydown', handleEscapeElsewhere);
     document.addEventListener('focusin', handleFocusElsewhere);
     window.addEventListener('keydown', handleShortcut);
-    // Emit initial action
-    emit('update:action', selectedAction.value);
   });
 
   onBeforeUnmount(() => {
@@ -366,7 +357,7 @@ ry="2" />
       data-testid="split-button-dropdown-toggle"
       aria-label="Show more actions"
       :aria-expanded="isDropdownOpen"
-      :aria-controls="isDropdownOpen ? 'split-button-dropdown' : undefined">
+      :aria-controls="isDropdownOpen ? menuId : undefined">
       <!-- Gradient overlay for depth -->
       <span class="absolute inset-0 bg-gradient-to-br from-white/20 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" aria-hidden="true"></span>
 
@@ -386,8 +377,9 @@ ry="2" />
     <!-- prettier-ignore-attribute class -->
     <div
       v-if="props.withGenerate && isDropdownOpen"
-      id="split-button-dropdown"
+      :id="menuId"
       ref="dropdownRef"
+      data-testid="split-button-dropdown"
       :data-placement="placement"
       :class="[cornerClass, placement === 'above' ? 'bottom-full mb-2' : 'top-full mt-2']"
       class="absolute right-0 z-10 w-52
@@ -406,6 +398,7 @@ ry="2" />
           dark:text-gray-200 dark:hover:bg-gray-700/80
           group"
         @click="setAction('create-link', $event)"
+        :aria-current="selectedAction === 'create-link' ? 'true' : undefined"
         data-testid="split-button-option-create-link">
         <span class="flex items-center text-current transition-transform duration-200 group-hover:scale-110">
           <svg
@@ -428,6 +421,19 @@ ry="2" />
           </svg>
         </span>
         <span class="font-medium">{{ t('web.LABELS.create_link_short') }}</span>
+        <svg
+          v-if="selectedAction === 'create-link'"
+          xmlns="http://www.w3.org/2000/svg"
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.5"
+          class="ml-auto size-4"
+          aria-hidden="true">
+          <polyline points="20 6 9 17 4 12" />
+        </svg>
       </button>
 
       <!-- prettier-ignore-attribute class -->
@@ -439,6 +445,7 @@ ry="2" />
           dark:text-gray-200 dark:hover:bg-gray-700/80
           group"
         @click="setAction('generate-password', $event)"
+        :aria-current="selectedAction === 'generate-password' ? 'true' : undefined"
         data-testid="split-button-option-generate-password">
         <span class="flex items-center text-brand-500 dark:text-brand-400 transition-transform duration-200 group-hover:scale-110">
           <svg
@@ -455,6 +462,19 @@ ry="2" />
           </svg>
         </span>
         <span class="font-medium">{{ t('web.COMMON.button_generate_secret_short') }}</span>
+        <svg
+          v-if="selectedAction === 'generate-password'"
+          xmlns="http://www.w3.org/2000/svg"
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.5"
+          class="ml-auto size-4"
+          aria-hidden="true">
+          <polyline points="20 6 9 17 4 12" />
+        </svg>
       </button>
     </div>
   </div>

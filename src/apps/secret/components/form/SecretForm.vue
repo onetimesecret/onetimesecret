@@ -190,7 +190,14 @@
     return submit('conceal');
   };
   const secretContentInput = ref<{ clearTextarea: () => void } | null>(null);
+  // The action the submit button runs. This form owns it: the fields shown
+  // depend on it. SplitButton displays it and reports a choice from its menu.
   const selectedAction = ref<'create-link' | 'generate-password'>('create-link');
+  // Create Link needs content. Generate does not run over a typed draft,
+  // which it would replace (see handleSubmit).
+  const submitDisabled = computed(() =>
+    selectedAction.value === 'create-link' ? !hasContent.value : hasContent.value
+  );
 
   // Platform detection for keyboard hint (desktop only)
   const isDesktop = useMediaQuery('(min-width: 640px)');
@@ -608,13 +615,13 @@
               <div class="order-2 shrink-0 sm:order-2 sm:ml-auto">
                 <div class="mb-0 mt-3 sm:mt-0">
                   <SplitButton
+                    v-model:action="selectedAction"
                     :with-generate="props.withGenerate"
                     :is-submitting="isSubmitting"
                     :corner-class="cornerClass"
                     :primary-color="primaryColor"
                     :button-text-light="buttonTextLight"
-                    :disabled="selectedAction === 'create-link' && !hasContent"
-                    :disable-generate="hasContent"
+                    :disabled="submitDisabled"
                     :keyboard-shortcut-enabled="true"
                     :show-keyboard-hint="false"
                     :aria-label="
@@ -624,8 +631,7 @@
                       selectedAction === 'create-link'
                         ? 'create-link-desc'
                         : 'generate-password-desc'
-                    "
-                    @update:action="selectedAction = $event" />
+                    " />
                   <div
                     class="sr-only"
                     id="create-link-desc">

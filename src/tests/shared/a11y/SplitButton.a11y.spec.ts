@@ -50,10 +50,8 @@ describe('SplitButton a11y', () => {
   const mountComponent = (props: Record<string, unknown> = {}) =>
     mount(SplitButton, {
       props: {
-        content: 'some secret content',
         withGenerate: false,
         disabled: false,
-        disableGenerate: false,
         cornerClass: 'rounded-xl',
         primaryColor: '#3b82f6',
         buttonTextLight: true,

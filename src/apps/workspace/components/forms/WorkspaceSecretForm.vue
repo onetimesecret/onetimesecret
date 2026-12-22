@@ -226,8 +226,14 @@
   // only while there is content; never persisted to browser storage.
   useUnsavedInputGuard(hasContent);
 
-  // Track selected action from SplitButton
+  // The action the submit button runs. This form owns it: the fields shown
+  // depend on it. SplitButton displays it and reports a choice from its menu.
   const selectedAction = ref<'create-link' | 'generate-password'>('create-link');
+  // Create Link needs content. Generate does not run over a typed draft,
+  // which it would replace (see handleSubmit).
+  const submitDisabled = computed(() =>
+    selectedAction.value === 'create-link' ? !hasContent.value : hasContent.value
+  );
 
   // Recipient field shows in both modes unless ui.capabilities.recipient is
   // explicitly disabled. An unset flag is treated as enabled (config default).
@@ -546,17 +552,16 @@
               <!-- Submit Area (full-width on mobile, right-aligned on sm+) -->
               <div class="flex w-full items-center gap-2.5 sm:ml-auto sm:w-auto">
                 <SplitButton
+                  v-model:action="selectedAction"
                   :with-generate="true"
                   :is-submitting="isSubmitting"
                   :corner-class="cornerClass"
                   :primary-color="primaryColor"
                   :button-text-light="buttonTextLight"
-                  :disabled="selectedAction === 'create-link' && !hasContent"
-                  :disable-generate="hasContent"
+                  :disabled="submitDisabled"
                   :keyboard-shortcut-enabled="true"
                   :show-keyboard-hint="false"
-                  :subtitle="isContextActive ? currentContext.displayName : ''"
-                  @update:action="selectedAction = $event" />
+                  :subtitle="isContextActive ? currentContext.displayName : ''" />
               </div>
             </div>
 

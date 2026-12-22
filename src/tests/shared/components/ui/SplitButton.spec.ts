@@ -8,7 +8,7 @@
 
 import { mount, VueWrapper } from '@vue/test-utils';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { nextTick } from 'vue';
+import { h, nextTick } from 'vue';
 import SplitButton from '@/shared/components/ui/SplitButton.vue';
 
 // Mock vue-i18n
@@ -51,10 +51,8 @@ describe('SplitButton Keyboard Shortcuts', () => {
     return mount(SplitButton, {
       attachTo,
       props: {
-        content: '',
         withGenerate: false,
         disabled: false,
-        disableGenerate: false,
         cornerClass: 'rounded-xl',
         primaryColor: '#3b82f6',
         buttonTextLight: true,
@@ -383,9 +381,7 @@ describe('SplitButton Keyboard Shortcuts', () => {
 
   describe('Main Button Click Behavior', () => {
     it('main button is a submit button that triggers form submission', async () => {
-      wrapper = mountComponent({
-        content: 'some content',
-      });
+      wrapper = mountComponent();
 
       const mainButton = wrapper.find('button[type="submit"]');
       expect(mainButton.attributes('type')).toBe('submit');
@@ -410,14 +406,14 @@ describe('SplitButton Keyboard Shortcuts', () => {
       });
 
       // Dropdown should be closed initially
-      expect(wrapper.find('#split-button-dropdown').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="split-button-dropdown"]').exists()).toBe(false);
 
       // Click the dropdown toggle button (second button)
       const toggleButton = wrapper.find('button[aria-label="Show more actions"]');
       await toggleButton.trigger('click');
 
       // Dropdown should now be visible
-      expect(wrapper.find('#split-button-dropdown').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="split-button-dropdown"]').exists()).toBe(true);
     });
 
     it('emits update:action when action is selected', async () => {
@@ -431,7 +427,7 @@ describe('SplitButton Keyboard Shortcuts', () => {
       await nextTick();
 
       // Click generate password option
-      const dropdownButtons = wrapper.find('#split-button-dropdown').findAll('button');
+      const dropdownButtons = wrapper.find('[data-testid="split-button-dropdown"]').findAll('button');
       // Second button in dropdown is "Generate Password"
       const generateButton = dropdownButtons[1];
       await generateButton.trigger('click');
@@ -451,14 +447,14 @@ describe('SplitButton Keyboard Shortcuts', () => {
       const toggleButton = wrapper.find('button[aria-label="Show more actions"]');
       await toggleButton.trigger('click');
 
-      expect(wrapper.find('#split-button-dropdown').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="split-button-dropdown"]').exists()).toBe(true);
 
       // Select an action
-      const dropdownButtons = wrapper.find('#split-button-dropdown').findAll('button');
+      const dropdownButtons = wrapper.find('[data-testid="split-button-dropdown"]').findAll('button');
       await dropdownButtons[0].trigger('click');
 
       // Dropdown should close
-      expect(wrapper.find('#split-button-dropdown').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="split-button-dropdown"]').exists()).toBe(false);
     });
   });
 
@@ -473,7 +469,7 @@ describe('SplitButton Keyboard Shortcuts', () => {
       await toggleButton.trigger('click');
       await nextTick();
 
-      const dropdownButtons = wrapper.find('#split-button-dropdown').findAll('button');
+      const dropdownButtons = wrapper.find('[data-testid="split-button-dropdown"]').findAll('button');
       await dropdownButtons[1].trigger('click');
       await nextTick();
 
@@ -492,13 +488,13 @@ describe('SplitButton Keyboard Shortcuts', () => {
       // First switch to generate
       const toggleButton = wrapper.find('button[aria-label="Show more actions"]');
       await toggleButton.trigger('click');
-      const dropdownButtons = wrapper.find('#split-button-dropdown').findAll('button');
+      const dropdownButtons = wrapper.find('[data-testid="split-button-dropdown"]').findAll('button');
       await dropdownButtons[1].trigger('click');
       await nextTick();
 
       // Then switch back to create-link
       await toggleButton.trigger('click');
-      const dropdownButtons2 = wrapper.find('#split-button-dropdown').findAll('button');
+      const dropdownButtons2 = wrapper.find('[data-testid="split-button-dropdown"]').findAll('button');
       await dropdownButtons2[0].trigger('click');
       await nextTick();
 
@@ -561,7 +557,7 @@ describe('SplitButton Keyboard Shortcuts', () => {
 
       await toggleButton.trigger('click');
 
-      const dropdown = wrapper.get('#split-button-dropdown');
+      const dropdown = wrapper.get('[data-testid="split-button-dropdown"]');
       expect(toggleButton.attributes('aria-expanded')).toBe('true');
       expect(toggleButton.attributes('aria-controls')).toBe(dropdown.attributes('id'));
       expect(dropdown.attributes('role')).not.toBe('menu');
@@ -604,7 +600,9 @@ describe('SplitButton Keyboard Shortcuts', () => {
 
       // Open: points to the now-rendered dropdown.
       await toggleButton.trigger('click');
-      expect(toggleButton.attributes('aria-controls')).toBe('split-button-dropdown');
+      const menu = wrapper.get('[data-testid="split-button-dropdown"]');
+      expect(menu.attributes('id')).toBeTruthy();
+      expect(toggleButton.attributes('aria-controls')).toBe(menu.attributes('id'));
     });
 
     it('announces action change to screen readers', () => {
@@ -623,7 +621,7 @@ describe('SplitButton Keyboard Shortcuts', () => {
       const state = () => ({
         submitDisabled: submit.element.disabled,
         toggleDisabled: toggle.element.disabled,
-        menuOpen: wrapper.find('#split-button-dropdown').exists(),
+        menuOpen: wrapper.find('[data-testid="split-button-dropdown"]').exists(),
       });
 
       await toggle.trigger('click');
@@ -637,7 +635,7 @@ describe('SplitButton Keyboard Shortcuts', () => {
         settled: { submitDisabled: false, toggleDisabled: false, menuOpen: false },
       });
       await toggle.trigger('click');
-      expect(wrapper.find('#split-button-dropdown').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="split-button-dropdown"]').exists()).toBe(true);
     });
 
     it('main button is disabled when disabled prop is true', () => {
@@ -773,7 +771,7 @@ describe('SplitButton Escape dismissal', () => {
   const toggle = () => wrapper.get<HTMLButtonElement>('[data-testid="split-button-dropdown-toggle"]');
   const primary = () => wrapper.get<HTMLButtonElement>('[data-testid="split-button-submit"]');
   const option = () => wrapper.get<HTMLButtonElement>('[data-testid="split-button-option-generate-password"]');
-  const menuIsOpen = () => wrapper.find('#split-button-dropdown').exists();
+  const menuIsOpen = () => wrapper.find('[data-testid="split-button-dropdown"]').exists();
 
   async function escape(target: HTMLElement, init: KeyboardEventInit = {}, keyCode?: number) {
     target.focus();
@@ -805,7 +803,7 @@ describe('SplitButton Escape dismissal', () => {
       parentCalls: parentKeydown.mock.calls.length,
     }).toEqual({ open: false, expanded: 'false', controls: undefined, prevented: true, parentCalls: 0 });
     expect(document.activeElement).toBe(origin === 'option' ? trigger.element : target);
-    expect(wrapper.emitted('update:action')).toEqual([['create-link']]);
+    expect(wrapper.emitted('update:action')).toBeUndefined();
     expect(submit).not.toHaveBeenCalled();
   });
 
@@ -1090,7 +1088,7 @@ describe('SplitButton action selection focus', () => {
     await select(action, 0);
 
     expect(attached.emitted('update:action')).toEqual(
-      switchBack ? [['create-link'], ['generate-password'], [action]] : [['create-link'], [action]]
+      switchBack ? [['generate-password'], [action]] : [[action]]
     );
     expect(document.activeElement?.tagName).toBe('BUTTON');
     expect(document.activeElement).toBe(toggle.element);
@@ -1106,7 +1104,7 @@ describe('SplitButton action selection focus', () => {
     const { attached, toggle, select } = mountAttached();
     await select('generate-password', detail, focusedAction);
 
-    expect(attached.emitted('update:action')).toEqual([['create-link'], ['generate-password']]);
+    expect(attached.emitted('update:action')).toEqual([['generate-password']]);
     expect(document.activeElement).not.toBe(toggle.element);
   });
 
@@ -1118,7 +1116,101 @@ describe('SplitButton action selection focus', () => {
     });
     await select('generate-password', 0);
 
-    expect(attached.emitted('update:action')).toEqual([['create-link'], ['generate-password']]);
+    expect(attached.emitted('update:action')).toEqual([['generate-password']]);
     expect(document.activeElement).toBe(outside);
+  });
+});
+
+describe('SplitButton action and disabled state from the parent', () => {
+  const wrappers: VueWrapper[] = [];
+  const mountButton = (props: Record<string, unknown> = {}) => {
+    const mounted = mount(SplitButton, { props: { withGenerate: true, ...props } });
+    wrappers.push(mounted);
+    return mounted;
+  };
+  const submit = (mounted: VueWrapper) =>
+    mounted.get<HTMLButtonElement>('[data-testid="split-button-submit"]');
+  const openMenu = async (mounted: VueWrapper) => {
+    await mounted.get('[data-testid="split-button-dropdown-toggle"]').trigger('click');
+    return mounted.get('[data-testid="split-button-dropdown"]');
+  };
+
+  afterEach(() => {
+    wrappers.splice(0).forEach((mounted) => mounted.unmount());
+  });
+
+  it('shows the action its parent passes and follows a change', async () => {
+    const mounted = mountButton({ action: 'generate-password' });
+    expect(submit(mounted).attributes('aria-label')).toBe('Generate');
+
+    await mounted.setProps({ action: 'create-link' });
+    expect(submit(mounted).attributes('aria-label')).toBe('Create Link');
+  });
+
+  it('reports a choice once and leaves the action to its parent', async () => {
+    // A parent that listens (v-model) but does not accept the change.
+    const mounted = mountButton({ action: 'create-link', 'onUpdate:action': () => {} });
+    // Nothing is reported on mount: the parent already has the action.
+    expect(mounted.emitted('update:action')).toBeUndefined();
+
+    await openMenu(mounted);
+    await mounted.get('[data-testid="split-button-option-generate-password"]').trigger('click');
+
+    expect(mounted.emitted('update:action')).toEqual([['generate-password']]);
+    // The parent did not accept the change, so the button did not switch.
+    expect(submit(mounted).attributes('aria-label')).toBe('Create Link');
+  });
+
+  it('keeps its own action when no parent owns it', async () => {
+    const mounted = mountButton();
+    await openMenu(mounted);
+    await mounted.get('[data-testid="split-button-option-generate-password"]').trigger('click');
+
+    expect(submit(mounted).attributes('aria-label')).toBe('Generate');
+  });
+
+  it.each(['create-link', 'generate-password'])(
+    'takes one disabled flag whatever the action (%s)',
+    async (action) => {
+      const mounted = mountButton({ action, disabled: true });
+      expect(submit(mounted).element.disabled).toBe(true);
+
+      await mounted.setProps({ disabled: false });
+      expect(submit(mounted).element.disabled).toBe(false);
+    }
+  );
+
+  it('gives each menu on a page its own id', async () => {
+    const page = mount({
+      render: () => h('div', [1, 2].map((key) => h(SplitButton, { key, withGenerate: true }))),
+    });
+    wrappers.push(page);
+    const ids: Array<string | undefined> = [];
+    for (const toggle of page.findAll('[data-testid="split-button-dropdown-toggle"]')) {
+      await toggle.trigger('click');
+      ids.push(toggle.attributes('aria-controls'));
+      expect(page.get(`[id="${ids.at(-1)}"]`).attributes('data-testid')).toBe(
+        'split-button-dropdown'
+      );
+      await toggle.trigger('click');
+    }
+
+    expect(ids.every(Boolean)).toBe(true);
+    expect(new Set(ids).size).toBe(2);
+  });
+
+  it('marks the selected action in the menu', async () => {
+    const mounted = mountButton();
+    const current = async () => {
+      const menu = await openMenu(mounted);
+      return menu
+        .findAll('button')
+        .filter((option) => option.attributes('aria-current') === 'true')
+        .map((option) => option.attributes('data-testid'));
+    };
+
+    expect(await current()).toEqual(['split-button-option-create-link']);
+    await mounted.get('[data-testid="split-button-option-generate-password"]').trigger('click');
+    expect(await current()).toEqual(['split-button-option-generate-password']);
   });
 });
