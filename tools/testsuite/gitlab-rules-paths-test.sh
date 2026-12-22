@@ -688,6 +688,21 @@ protects "a draft runs the lint and build stages, and a ready merge request also
 assert_eq ".gitlab-ci.yml records that merge trains are off" "  MERGE_TRAINS: 'off'" \
   "$(grep -E '^  MERGE_TRAINS:' "$ROOT_CONFIG")"
 
+# The documents that say how to merge cover both states. Each sends its
+# reader to the project setting, and the two with the full procedure name the
+# variable that the rules read in its place. A document that states one
+# state as the rule is wrong each time the setting changes.
+names() { # <text> <file under the repository root>
+  if grep -qF -- "$1" "${REPO_ROOT}/$2"; then echo yes; else echo no; fi
+}
+for doc in CONTRIBUTING.md AGENTS.md .agents/skills/merge/SKILL.md .agents/skills/mr-review-round/SKILL.md; do
+  assert_eq "${doc} sends its reader to the merge trains setting" \
+    yes "$(names merge_trains_enabled "$doc")"
+done
+for doc in CONTRIBUTING.md .agents/skills/merge/SKILL.md; do
+  assert_eq "${doc} names the variable the rules read" yes "$(names MERGE_TRAINS "$doc")"
+done
+
 # What a tier entry does with a job in one pipeline: "left out" when the
 # entry matches, "kept" when it does not and the job's own rule set decides.
 tier() { # <rule set> [NAME=value...]

@@ -34,9 +34,13 @@ pipeline is not success.
 - Merge method: merge commit (project `merge_method: merge`). Never pass
   `--squash` or `--rebase`.
 - Protected/never-commit branches: `main` and `develop` (GitLab protected;
-  nobody can push to `develop`, and every merge into it goes through the
-  merge train), and `rel/*` (`no-commit-to-branch` in
+  nobody can push to `develop`), and `rel/*` (`no-commit-to-branch` in
   `.pre-commit-config.yaml`).
+- Merge trains are a project setting that can be on or off
+  (`CONTRIBUTING.md`, "Review rounds and the GitLab merge train"). While
+  they are on, every merge into `develop` goes through the train. While
+  they are off, the MR's ready pipeline is the last run before a direct
+  merge. Step 5 reads which state applies. Never change the setting.
 - Conflict preference: **pause**. Never resolve merge conflicts yourself.
 - Git rules (`AGENTS.md`, "Using git"): never amend, restore, rebase, or
   force-push. Prefix editor-capable git commands with `GIT_EDITOR=true`.
@@ -158,13 +162,30 @@ treat partial output as a complete result or an error as an empty list.
    `only_allow_merge_if_pipeline_succeeds`,
    `only_allow_merge_if_all_discussions_are_resolved`, and
    `approvals_before_merge` from the returned JSON. Check applicable
-   approval rules on the MR. Stop if trains are disabled, a request fails
-   or any required setting cannot be verified.
+   approval rules on the MR. Stop if a request fails or any required
+   setting cannot be verified.
    Satisfy anything they require (e.g. approvals). If `merge_method` is no
-   longer `merge`, stop and report it rather than guessing. Since
-   2026-12-15 `merge_train_enforcement` is `enforce_for_all_users` and
-   `max_pipelines_per_merge_train` is 2. If either reads otherwise, report
-   it, and still queue only through auto-merge.
+   longer `merge`, stop and report it rather than guessing.
+
+   `merge_trains_enabled` selects the path from here on. Say which state
+   you read. With trains on, the train pipeline runs the full set of
+   test and e2e jobs, and section 6 queues the MR through auto-merge.
+   Report `merge_train_enforcement` and `max_pipelines_per_merge_train`;
+   whatever they read, queue only through auto-merge. With trains off,
+   the ready pipeline below is the last run before the merge, and
+   section 6 merges directly.
+
+   The CI rules cannot read the setting. They read `MERGE_TRAINS` in the
+   target branch's `.gitlab-ci.yml`
+   (`git show gitlab/<target>:.gitlab-ci.yml`), which a project CI/CD
+   variable of the same name overrides. `on` goes with trains on and
+   `off` with trains off. If they disagree, report it and go by the jobs
+   that ran: with the variable `on` and trains off, no pipeline before
+   the merge runs the test and e2e jobs unless the MR has `ci:full`.
+
+   If `only_allow_merge_if_pipeline_succeeds` is false, GitLab also
+   merges an MR whose pipeline failed or is missing. **Verify the run**
+   and **Wait for success** below are then the only check on it.
 4. **Ready pipeline.** Check the latest pipeline on the target branch.
    If it failed because of a merge, the repair is a revert MR for that
    merge (`CONTRIBUTING.md`, "When `develop` fails"); do not queue this MR
@@ -173,14 +194,17 @@ treat partial output as a complete result or an error as an empty list.
    checks pass, mark the draft ready with
    `glab mr update <iid> -R onetimesecret/onetimesecret --ready`.
    A draft pipeline covers lint and build. Ready adds applicable smoke
-   checks. The train runs the full set selected by the paths. Inspect
-   the MR's pipelines for a matching run after it became ready. Reuse
-   it, including when queued or running.
+   checks. The full set of test and e2e jobs selected by the paths runs
+   in the train while trains are on, and in the ready pipeline while
+   they are off. Marking an MR ready starts no pipeline. Inspect the
+   MR's pipelines for a matching run created after it became ready.
+   Reuse it, including when queued or running.
 
-   Only request `ci:full` when earlier coverage is needed. Before starting
-   one, including by pushing to a ready MR with that label, wait for any
-   other full MR run in the batch to finish. Apply the label before
-   creation. The two train slots are separate.
+   With trains on, only request `ci:full` when earlier coverage is
+   needed. Before starting one, including by pushing to a ready MR with
+   that label, wait for any other full MR run in the batch to finish.
+   Apply the label before creation. The two train slots are separate.
+   With trains off, a ready MR needs no label for the full set.
 
    If the required run is missing on the current head, request one from
    the MR's Pipelines tab or
@@ -196,9 +220,16 @@ treat partial output as a complete result or an error as an empty list.
    this step. If the head changes, review the new changes and repeat the
    checks before queueing.
 6. **Wait for success.** Require a successful MR pipeline for the
-   verified revision before requesting auto-merge. Check lint, build and
-   applicable smoke checks, or the full suite with `ci:full`. Diagnose a
-   failed train before queueing again. Monitor existing queue
+   verified revision before merging or requesting auto-merge. With
+   trains on, check lint, build and applicable smoke checks, or the full
+   suite with `ci:full`. With trains off, check the full suite: list the
+   jobs with
+   `glab api projects/onetimesecret%2Fonetimesecret/pipelines/<pipeline-id>/jobs --paginate`
+   and confirm that the `test` and `e2e` stages have the jobs the MR's
+   paths select (`.gitlab/ci/rules.yml`) and that each passed. A
+   pipeline created while the MR was a draft has none of them, however
+   green it is: request a new one as in **Ready pipeline** above.
+   Diagnose a failed train before queueing again. Monitor existing queue
    entries and follow replacements when the target changes. Stop on
    missing, skipped or unverifiable results or a cancellation without a
    replacement. Inspect failed jobs before retrying. Compare examples
@@ -209,29 +240,42 @@ treat partial output as a complete result or an error as an empty list.
    Fix in-scope causes, run the affected lane, push related fixes
    together and repeat the checks.
 
-## 6. Queue and monitor
+## 6. Merge or queue, and monitor
 
 1. Re-read the MR. Confirm the source SHA and target still match step 5.
    If already merged, verify the outcome in step 7. If already queued,
    skip submission and monitor that entry. Before a new submission,
    recheck the latest target pipeline and apply the broken-target rule
    in step 5. A newer target alone is no reason to push a source update.
-2. Set `iid` to the MR number and `sha` to its verified source SHA. Request
-   auto-merge through the [GitLab API](https://docs.gitlab.com/api/merge_requests/#merge-a-merge-request).
+2. Set `iid` to the MR number and `sha` to its verified source SHA. Merge
+   through the [GitLab API](https://docs.gitlab.com/api/merge_requests/#merge-a-merge-request),
+   pinned to that SHA in both states.
+
+   With trains on, request auto-merge, which queues the MR in the train:
 
    ```sh
    glab api --method PUT "projects/onetimesecret%2Fonetimesecret/merge_requests/${iid}/merge" \
      -f sha="$sha" -F auto_merge=true
    ```
 
-3. Confirm queueing or merge on GitLab. Never fall back to an immediate
-   merge. If rejected, report the error. Monitor the MR and latest train
-   pipeline by ID. Recheck the source on every replacement. If the MR
-   leaves the train, inspect the reason before acting. Repeat step 5 for
-   in-scope changes. Respect an explicit cancellation.
-4. If the train fails, diagnose the failure as in step 5. If the MR
-   merges, confirm the successful train result for this revision and
-   proceed to step 7. Report any unexpected merge or missing evidence.
+   With trains off, merge directly once the pipeline verified in step 5
+   has passed:
+
+   ```sh
+   glab api --method PUT "projects/onetimesecret%2Fonetimesecret/merge_requests/${iid}/merge" \
+     -f sha="$sha"
+   ```
+
+3. Confirm queueing or merge on GitLab. If rejected, report the error.
+   With trains on, never fall back to an immediate merge. Monitor the MR
+   and latest train pipeline by ID. Recheck the source on every
+   replacement. If the MR leaves the train, inspect the reason before
+   acting. Repeat step 5 for in-scope changes. Respect an explicit
+   cancellation.
+4. With trains on: if the train fails, diagnose the failure as in step 5.
+   If the MR merges, confirm the successful train result for this
+   revision and proceed to step 7. Report any unexpected merge or
+   missing evidence. With trains off, proceed to step 7.
 
 ## 7. Confirm the result
 
@@ -239,11 +283,16 @@ treat partial output as a complete result or an error as an empty list.
    `merged`; note `merge_commit_sha`.
 2. `git fetch gitlab` and
    `git merge-base --is-ancestor <merge_commit_sha> gitlab/<target>`.
-   Verify that the successful train and merge commits have the reviewed
-   source as second parent and the same Git tree. A preceding train entry
-   can make their first parents differ. If either commit is unavailable
-   locally, compare GitLab parent IDs and all paginated root tree entries.
-   Report any missing evidence or mismatch.
+   Verify that the merge commit has the reviewed source as second
+   parent. With trains on, verify also that the successful train commit
+   has that second parent and the same Git tree as the merge commit. A
+   preceding train entry can make their first parents differ. If either
+   commit is unavailable locally, compare GitLab parent IDs and all
+   paginated root tree entries. With trains off, no pipeline tested the
+   source against a target that advanced after its ready pipeline
+   started: read the result of the target's pipeline for the merge
+   commit, and apply `CONTRIBUTING.md`, "When `develop` fails", if it
+   fails. Report any missing evidence or mismatch.
 3. If the local target branch exists, has no unique commits, and the working
    tree allows it, switch to it and `git merge --ff-only gitlab/<target>`.
    Otherwise leave local branches alone and say why.

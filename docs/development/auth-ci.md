@@ -6,10 +6,13 @@ with every Ruby change; billing's integration lane and the billing-on
 full-mode rows run on the nightly and on a release tag only. Everything else
 runs on `main`, nightly, on release tags, and in the merge queue.
 
-On GitLab, since 2026-12-15, the same list and label select these jobs in
-the merge train pipeline. A merge request's own pipeline runs them only
-when it also has the `ci:full` label (`full-suite` in
-[.gitlab/ci/rules.yml](../../.gitlab/ci/rules.yml)).
+On GitLab the same list and label select these jobs in each pipeline that
+runs the full set of test and e2e jobs (`full-suite` in
+[.gitlab/ci/rules.yml](../../.gitlab/ci/rules.yml)). While the project's
+merge trains are off, that is a ready merge request's own pipeline. While
+they are on, it is the merge train pipeline. A draft's pipeline, and while
+trains are on a ready merge request's, runs them only when it also has
+the `ci:full` label.
 
 ## What is selected
 
