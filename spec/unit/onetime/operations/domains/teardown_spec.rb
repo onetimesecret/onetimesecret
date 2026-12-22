@@ -322,6 +322,67 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
       target&.destroy! if target&.exists?
     end
 
+    # Only a record stored before names were checked can carry a name with
+    # no A-label form. Removal and transfer both start by taking the name
+    # lock, which must not raise for it.
+    context 'with a legacy record whose name has no A-label form' do
+      include LegacyCustomDomainRecords
+
+      let(:source) { Onetime::Organization.new(display_name: 'Legacy name source').tap(&:save) }
+      let(:target) { Onetime::Organization.new(display_name: 'Legacy name target').tap(&:save) }
+      let(:legacy) { [] }
+
+      before do
+        allow(Onetime::DomainValidation::Strategy).to receive(:for_config).and_return(spy('vhost strategy'))
+        sender_result = Onetime::Operations::DeleteSenderDomain::Result.new(
+          success: true, message: 'skipped', error: nil, outcome: :skipped,
+        )
+        allow(Onetime::Operations::DeleteSenderDomain).to receive(:new)
+          .and_return(double('sender cleanup', call: sender_result))
+      end
+
+      after do
+        legacy.each do |id, name|
+          Onetime::CustomDomain.find_by_identifier(id)&.destroy!
+        rescue StandardError => ex
+          warn "[teardown_spec cleanup] #{ex.class}: #{ex.message}"
+        ensure
+          remove_legacy_custom_domain(id, name)
+        end
+        [source, target].each { |org| org.destroy! if org.exists? }
+      end
+
+      def legacy_domain(name)
+        id = write_legacy_custom_domain(name, org_id: source.objid)
+        legacy << [id, name]
+        Onetime::CustomDomain.find_by_identifier(id)
+      end
+
+      {
+        'a blank name' => -> { '' },
+        'an over-long label' => -> { "#{'a' * 64}-#{SecureRandom.hex(4)}.example.com" },
+      }.each do |label, name|
+        it "removes a record with #{label}" do
+          domain = legacy_domain(name.call)
+
+          result = described_class.new(domain: domain).call
+
+          expect([result.removal_committed, domain.exists?]).to eq([true, false])
+        end
+
+        it "transfers a record with #{label}" do
+          domain = legacy_domain(name.call)
+
+          result = Onetime::Operations::Domains::Transfer.new(
+            domain: domain, to_org: target, actor: 'spec', dry_run: false,
+          ).call
+
+          expect([result.status, Onetime::CustomDomain.find_by_identifier(domain.identifier).org_id])
+            .to eq([:transferred, target.objid])
+        end
+      end
+    end
+
     context 'with the sender identity lock' do
       let(:model) { Onetime::CustomDomain::MailerConfig }
       let(:domain) { create_domain(unique_fqdn('lock'), "org-#{SecureRandom.hex(3)}") }

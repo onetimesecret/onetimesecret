@@ -1076,6 +1076,29 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
       expect(spellings.map { |name| described_class.vhost_lock(name).dbkey }.uniq)
         .to eq([described_class.vhost_lock(ascii_name).dbkey])
     end
+
+    # Only a record stored before names were checked can carry such a name.
+    # Removing, moving and verifying it all start by taking this lock.
+    it 'gives a name with no A-label form a key of its own instead of raising', :aggregate_failures do
+      names = ['', "#{'a' * 64}.example.com", "bad-\xFF.example.com"]
+      keys  = names.map { |name| described_class.vhost_lock(name).dbkey }
+
+      expect(keys.uniq.size).to eq(3)
+      expect(names.map { |name| described_class.vhost_lock(name).dbkey }).to eq(keys)
+      expect([nil, "bad-\xFF.example.com".b].map { |name| described_class.vhost_lock(name).dbkey })
+        .to eq([keys.first, keys.last])
+      expect(keys).not_to include(described_class.vhost_lock(ascii_name).dbkey)
+    end
+
+    # The key of such a name is longer than a DNS label, so no name that
+    # does convert can be given the same key.
+    it 'keeps the key of an unconvertible name apart from every convertible name' do
+      key  = described_class.vhost_lock('').dbkey
+      name = key.split('domain:vhost:', 2).last
+
+      expect { described_class.ascii_display_domain(name) }
+        .to raise_error(Onetime::DomainValidation::AsciiHostname::ConversionError)
+    end
   end
 end
 # rubocop:enable RSpec/SpecFilePathFormat

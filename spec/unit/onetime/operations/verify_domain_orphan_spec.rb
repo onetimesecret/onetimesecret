@@ -122,6 +122,26 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
     expect(result.respond_to?(:skipped) && result.skipped).to be(true)
   end
 
+  # Only a record stored before names were checked can carry a name with no
+  # A-label form. Its check still has to be stored: a failed one is what
+  # withdraws ownership_verified.
+  it 'stores the result for a legacy record whose name has no A-label form', :aggregate_failures do
+    name = "#{'a' * 64}-#{suffix}.example.com"
+    id   = write_legacy_custom_domain(
+      name, org_id: org.objid,
+            fields: { 'txt_validation_host' => '_onetime-challenge-x', 'txt_validation_value' => 'old-value',
+                      'ownership_verified' => true, 'resolving' => true }
+    )
+    legacy << [id, name]
+    allow(strategy).to receive(:validate_ownership)
+      .and_return({ validated: false, message: 'TXT record not found', data: { 'txt' => 'none' } })
+
+    result = described_class.new(domain: reload(id), strategy: strategy, persist: true).call
+
+    expect([result.error, result.persisted, result.demoted?]).to eq([nil, true, true])
+    expect(reload(id).ownership_verified).to be(false)
+  end
+
   # A verification must not bring back a domain removed while its ownership
   # check runs. Saving the copy loaded before the removal would write the
   # record back and take its name again.
