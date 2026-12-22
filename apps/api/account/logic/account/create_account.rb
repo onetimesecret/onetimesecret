@@ -164,10 +164,14 @@ module AccountAPI::Logic
 
           # Send verification email for new accounts (unless autoverify is enabled)
           unless @autoverify
-            delivered = send_verification_email
-            unless delivered
+            case send_verification_email
+            when false
               OT.lw "[signup] Verification email failed for #{cust.obscure_email} — account is unverified and cannot sign in. " \
                     'Fix emailer config (EMAILER_MODE/SMTP_HOST), set AUTH_AUTOVERIFY=true, or run: bin/ots customers verify EMAIL'
+            when :throttled
+              # Not a mail problem: the per-address window
+              # (Onetime::Security::VerificationEmailWindow) held it back.
+              OT.info "[signup] Verification email not sent for #{cust.obscure_email}: one was already sent to this address within the window"
             end
           end
         end

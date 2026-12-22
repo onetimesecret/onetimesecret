@@ -345,6 +345,33 @@ RSpec.describe AccountAPI::Logic::Account::CreateAccount do
       end
     end
 
+    # send_verification_email answers :throttled when the address already
+    # got its one verification email for the window, and false when delivery
+    # raised. Only the second is a mail problem for the operator to fix.
+    context 'when the new account gets no verification email' do
+      before { allow(OT).to receive(:lw) }
+
+      it 'warns about mail configuration when delivery failed' do
+        allow(logic).to receive(:send_verification_email).and_return(false)
+
+        logic.raise_concerns
+        logic.process
+
+        expect(OT).to have_received(:lw).with(/Verification email failed .*Fix emailer config/)
+      end
+
+      it 'does not report a mail failure when the address window held the email back' do
+        allow(logic).to receive(:send_verification_email).and_return(:throttled)
+        allow(OT).to receive(:info)
+
+        logic.raise_concerns
+        logic.process
+
+        expect(OT).not_to have_received(:lw)
+        expect(OT).to have_received(:info).with(/Verification email not sent .*already sent/)
+      end
+    end
+
     context 'when account already exists' do
       let(:existing_customer) do
         instance_double(

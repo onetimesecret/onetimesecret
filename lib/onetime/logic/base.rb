@@ -523,14 +523,16 @@ module Onetime
       #   - Core::Logic::Authentication::AuthenticateSession (implicit cust)
       #   - AccountAPI::Logic::Authentication::ResetPasswordRequest (explicit)
       #
-      # @return [Boolean] true when the email was delivered; false when the
-      #   address's verification window was already claimed or delivery
-      #   raised
+      # @return [true, false, :throttled] true when the email was delivered;
+      #   false when delivery raised; :throttled when the address already got
+      #   its verification email for the window, so nothing was attempted.
+      #   :throttled is truthy: a caller that reports a mail failure compares
+      #   with false.
       def send_verification_email(_token = nil, customer: cust)
         # One verification email per address per window, whichever path
         # asks (Onetime::Security::VerificationEmailWindow). Checked before
         # the secret is minted, so a skipped send rotates nothing.
-        return false unless Onetime::Security::VerificationEmailWindow.claim?(customer&.email)
+        return :throttled unless Onetime::Security::VerificationEmailWindow.claim?(customer&.email)
 
         msg = format("Thanks for verifying your account. We got you a secret fortune cookie!\n\n\"%s\"", OT::Utils.random_fortune)
 
