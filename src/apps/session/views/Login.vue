@@ -141,7 +141,12 @@
       // in issue #3478). Known codes get their specific localized message;
       // unrecognized codes — e.g. from a backend newer than this bundle —
       // fall back to the generic SSO failure copy instead of rendering nothing.
-      const messageKey = authErrorMessages[errorCode] ?? 'web.login.errors.sso_failed';
+      // The code comes from the URL: look up own entries only. Read through
+      // the prototype, `constructor` or `__proto__` would come back as a
+      // function or an object and go to t() in place of a key.
+      const messageKey = Object.hasOwn(authErrorMessages, errorCode)
+        ? authErrorMessages[errorCode]
+        : 'web.login.errors.sso_failed';
       authError.value = t(messageKey);
       // Clear the query param to prevent showing error on refresh (URL-bar only;
       // see stripConsumedQueryParam — a router nav here would remount and wipe it).
@@ -152,9 +157,9 @@
     if (typeof noticeCode === 'string' && noticeCode.length > 0) {
       // Unlike auth_error there is no generic fallback: an unrecognized notice is
       // not a failure to surface, so ignore it rather than guess a message.
-      const messageKey = authNoticeMessages[noticeCode];
-      if (messageKey) {
-        authNotice.value = t(messageKey);
+      // Own entries only, as for auth_error above.
+      if (Object.hasOwn(authNoticeMessages, noticeCode)) {
+        authNotice.value = t(authNoticeMessages[noticeCode]);
       }
       // Clear the query param either way so a refresh does not re-show it
       // (URL-bar only — see stripConsumedQueryParam).

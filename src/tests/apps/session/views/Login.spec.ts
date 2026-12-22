@@ -108,6 +108,11 @@ describe('Login.vue auth_error handling', () => {
   let router: Router;
   let wrapper: VueWrapper;
 
+  // The router below runs on memory history, so the address bar the view
+  // cleans up has to be put in place by hand.
+  const seedSigninAddress = (search: string) =>
+    window.history.replaceState(window.history.state, '', `/signin${search}`);
+
   const createWrapper = async (
     query: Record<string, string> = {},
     initialState: Record<string, unknown> = {},
@@ -434,6 +439,25 @@ describe('Login.vue auth_error handling', () => {
       expect(alert.text()).toContain('web.login.errors.sso_failed');
     });
 
+    // R7-11. The code is a lookup key from the URL. Names every object
+    // inherits (constructor, toString, __proto__) are not codes: read through
+    // the map they came back as a function or an object, which then went to
+    // t() in place of a message key.
+    it.each(['constructor', 'toString', 'hasOwnProperty', '__proto__'])(
+      'treats the inherited name %s as an unknown code',
+      async (code) => {
+        seedSigninAddress(`?auth_error=${code}&keep=yes`);
+        wrapper = await createWrapper({ auth_error: code, keep: 'yes' });
+        await flushPromises();
+
+        const alert = wrapper.find('[role="alert"]');
+        expect(alert.exists()).toBe(true);
+        expect(alert.text()).toBe('web.login.errors.sso_failed');
+        // The rest of the mount ran: the code is gone from the address bar.
+        expect(window.location.search).toBe('?keep=yes');
+      }
+    );
+
     it('does not display error when no auth_error param', async () => {
       wrapper = await createWrapper({});
       await flushPromises();
@@ -707,6 +731,21 @@ describe('Login.vue auth_error handling', () => {
       expect(notice.text()).toContain('web.login.notices.link_verification_sent');
       expect(window.location.search).not.toContain('auth_notice');
     });
+
+    // R7-11: see the auth_error cases. A notice has no generic fallback, so
+    // an inherited name shows nothing at all.
+    it.each(['constructor', 'toString', 'hasOwnProperty', '__proto__'])(
+      'ignores the inherited name %s as a notice code',
+      async (code) => {
+        seedSigninAddress(`?auth_notice=${code}&keep=yes`);
+        wrapper = await createWrapper({ auth_notice: code, keep: 'yes' });
+        await flushPromises();
+
+        expect(wrapper.find('[data-testid="signin-auth-notice"]').exists()).toBe(false);
+        expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+        expect(window.location.search).toBe('?keep=yes');
+      }
+    );
 
     it('ignores an unrecognized notice code', async () => {
       wrapper = await createWrapper({ auth_notice: 'not_a_real_notice' });
