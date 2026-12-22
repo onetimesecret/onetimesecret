@@ -26,14 +26,17 @@
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
+  import EncryptionBadge from '@/apps/secret/components/EncryptionBadge.vue';
   import OIcon from '@/shared/components/icons/OIcon.vue';
+  import { useShareLinkCopy } from '@/apps/secret/composables/useShareLinkCopy';
+  import { useMemoEditor } from '@/apps/secret/composables/useMemoEditor';
   import { shareLinkFor, type RecentSecretRecord } from '@/shared/composables/useRecentSecrets';
   import { formatTTL } from '@/utils/formatters';
   import { ttlPercentage } from '@/utils/ttlUrgency';
   import { formatDistanceToNow } from 'date-fns';
   import { storeToRefs } from 'pinia';
   import { useRouter } from 'vue-router';
-  import { ref, computed, nextTick, onMounted } from 'vue';
+  import { ref, computed, onMounted } from 'vue';
 
   const router = useRouter();
 
@@ -57,11 +60,8 @@
     'update:memo': [id: string, memo: string];
   }>();
 
-  // Track if this row's content was copied
-  const isCopied = ref(false);
-
-  // Layer 3: Encryption tooltip visibility
-  const showEncryptionTooltip = ref(false);
+  // Copy button: failure message, status text for screen readers, timer cleanup
+  const { isCopied, copyStatus, copyShareLink } = useShareLinkCopy();
 
   // Layer 2: Observe viewport entry for EAP pulse animation
   onMounted(() => {
@@ -80,60 +80,21 @@
     observer.observe(rowRef.value);
   });
 
-  // Memo editing state
-  const isEditingMemo = ref(false);
-  const memoInputValue = ref('');
-  const memoInputRef = ref<HTMLInputElement | null>(null);
-  const memoButtonRef = ref<HTMLButtonElement | null>(null);
-  let memoAtOpen = '';
-  const currentMemo = () => props.record.pendingMemo ?? props.record.memo ?? '';
-
-  const startEditingMemo = async () => {
-    memoInputValue.value = currentMemo();
-    memoAtOpen = memoInputValue.value.trim();
-    isEditingMemo.value = true;
-    await nextTick();
-    memoInputRef.value?.focus();
-  };
-
-  const saveMemo = () => {
-    if (!isEditingMemo.value) return;
-    isEditingMemo.value = false;
-
-    const trimmed = memoInputValue.value.trim();
-    if (trimmed !== memoAtOpen && trimmed !== currentMemo().trim()) {
-      emit('update:memo', props.record.id, trimmed);
-    }
-  };
-
-  const cancelEditingMemo = () => {
-    isEditingMemo.value = false;
-    memoInputValue.value = props.record.memo || '';
-  };
-
-  const handleMemoKeydown = async (event: KeyboardEvent) => {
-    if (event.isComposing || event.keyCode === 229) return;
-    if (event.key !== 'Enter' && event.key !== 'Escape') return;
-
-    const input = memoInputRef.value;
-    const wasFocused = input && input.ownerDocument.activeElement === input;
-
-    if (event.key === 'Enter') {
-      // Enter would otherwise activate the button when focus returns to it.
-      event.preventDefault();
-      saveMemo();
-    } else {
-      cancelEditingMemo();
-    }
-
-    if (!wasFocused) return;
-    await nextTick();
-
-    const button = memoButtonRef.value;
-    if (button?.isConnected && button.ownerDocument.activeElement === button.ownerDocument.body) {
-      button.focus();
-    }
-  };
+  // Memo editing: state and handlers shared by every row variant
+  const {
+    isEditingMemo,
+    displayedMemo,
+    isSavingMemo,
+    memoInputValue,
+    memoInputRef,
+    memoButtonRef,
+    startEditingMemo,
+    saveMemo,
+    handleMemoKeydown,
+  } = useMemoEditor(
+    () => props.record,
+    (id, memo) => emit('update:memo', id, memo)
+  );
 
   const bootstrapStore = useBootstrapStore();
   const { site_host } = storeToRefs(bootstrapStore);
@@ -145,16 +106,7 @@
 
   const handleCopy = async () => {
     if (!isActive.value || !shareLink.value) return;
-    try {
-      await navigator.clipboard.writeText(shareLink.value);
-      isCopied.value = true;
-      emit('copy');
-      setTimeout(() => {
-        isCopied.value = false;
-      }, 1500);
-    } catch (err) {
-      console.error('Failed to copy text: ', err);
-    }
+    if (await copyShareLink(shareLink.value)) emit('copy');
   };
 
   // Format creation date
@@ -305,56 +257,7 @@
         - All items show padlock (EO baseline)
         - EAP items add keyhole badge with pulse animation
       -->
-        <div
-          class="group/encrypt relative flex-shrink-0"
-          @mouseenter="showEncryptionTooltip = true"
-          @mouseleave="showEncryptionTooltip = false"
-          @focus="showEncryptionTooltip = true"
-          @blur="showEncryptionTooltip = false"
-          tabindex="0"
-          role="img"
-          :aria-label="
-            hasPassphrase
-              ? `${t('web.LABELS.encrypted')} + ${t('web.LABELS.passphrase_protected')}`
-              : t('web.LABELS.encrypted')
-          ">
-          <!-- Padlock icon (always shown, mid-gray, same saturation for EO and EAP) -->
-          <OIcon
-            v-if="hasPassphrase"
-            collection="tabler"
-            name="lock-check"
-            size="5" />
-          <OIcon
-            v-else
-            collection="tabler"
-            name="lock"
-            size="5" />
-
-          <!-- LAYER 3: Tooltip on hover/focus -->
-          <Transition
-            enter-active-class="transition duration-150 ease-out"
-            enter-from-class="opacity-0 translate-y-1"
-            enter-to-class="opacity-100 translate-y-0"
-            leave-active-class="transition duration-100 ease-in"
-            leave-from-class="opacity-100 translate-y-0"
-            leave-to-class="opacity-0 translate-y-1">
-            <div
-              v-if="showEncryptionTooltip"
-              class="absolute -top-8 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded bg-gray-800 px-2 py-1 text-xs font-medium text-white shadow-lg dark:bg-gray-700">
-              <template v-if="hasPassphrase">
-                {{ t('web.LABELS.encrypted') }}
-                <span class="text-teal-300"> + {{ t('web.LABELS.passphrase_protected') }}</span>
-              </template>
-              <template v-else>
-                {{ t('web.LABELS.encrypted') }}
-              </template>
-              <!-- Tooltip arrow -->
-              <div
-                class="absolute -bottom-1 left-1/2 size-2 -translate-x-1/2 rotate-45 bg-gray-800 dark:bg-gray-700"
-                aria-hidden="true"></div>
-            </div>
-          </Transition>
-        </div>
+        <EncryptionBadge :has-passphrase="hasPassphrase" />
 
         <!-- Status label -->
         <span :class="['font-semibold tracking-wide', statusConfig.colorClass]">
@@ -372,6 +275,7 @@
               type="text"
               maxlength="100"
               :placeholder="t('web.LABELS.add_memo')"
+              :aria-label="t('web.LABELS.edit_memo')"
               class="w-full max-w-xs rounded border border-gray-300 bg-white px-2 py-0.5 font-mono text-sm text-gray-900 placeholder-gray-400 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 dark:placeholder-gray-500"
               @keydown="handleMemoKeydown"
               @blur="saveMemo" />
@@ -384,19 +288,25 @@
               class="group/memo inline-flex max-w-full items-center gap-1 text-left transition-colors hover:text-gray-600 dark:hover:text-gray-300"
               :title="t('web.LABELS.edit_memo')">
               <span
-                v-if="record.memo"
+                v-if="displayedMemo"
                 :class="[
                   'truncate',
                   isActive
                     ? 'text-gray-900 dark:text-gray-100'
                     : 'text-gray-600 dark:text-gray-400',
                 ]">
-                {{ record.memo }}
+                {{ displayedMemo }}
               </span>
               <span
                 v-else
                 class="text-gray-400 group-hover/memo:text-gray-300 dark:text-gray-500 dark:group-hover/memo:text-gray-300">
                 {{ displayKey }}
+              </span>
+              <span
+                v-if="isSavingMemo"
+                class="flex-shrink-0 text-xs font-normal italic text-gray-500 dark:text-gray-400"
+                data-testid="memo-saving">
+                {{ t('web.LABELS.saving') }}
               </span>
               <span
                 class="text-xs text-gray-300 transition-opacity group-hover/memo:text-gray-200 dark:text-gray-600 dark:group-hover/memo:text-gray-300">
@@ -462,6 +372,9 @@
                 {{ isCopied ? '[ COPIED ]' : '[ COPY ]' }}
               </span>
             </button>
+            <span
+              class="sr-only"
+              role="status">{{ copyStatus }}</span>
 
             <!-- Open link button: icon-only on mobile, text on sm+ -->
             <a

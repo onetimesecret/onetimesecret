@@ -307,24 +307,45 @@ describe('RecentSecretsTable', () => {
       expect(mockClear).toHaveBeenCalledOnce();
     });
 
-    it('renders the child table within the polite live container', async () => {
+    // In a live region every change inside a row would be read out.
+    it('renders the child table outside any live region', async () => {
       const wrapper = await mountComponent();
       await flushPromises();
 
-      expect(wrapper.find('[aria-live="polite"] [data-testid="secret-links-table"]').exists()).toBe(true);
+      const table = wrapper.get('[data-testid="secret-links-table"]');
+      expect(table.element.closest('[aria-live], [role="status"]')).toBeNull();
+      expect(wrapper.find('[aria-live]').exists()).toBe(false);
     });
 
-    it('keeps the live container mounted without adding another landmark', async () => {
+    it('announces a changed item count from one status element', async () => {
       const wrapper = await mountComponent();
       await flushPromises();
 
-      const live = wrapper.get('[aria-live="polite"]');
-      expect(live.attributes('role')).toBeUndefined();
+      const status = wrapper.get('p.sr-only[role="status"][data-testid="recent-count-status"]');
+      expect(status.text()).toBe('');
+
+      mockRecords.value = [createMockRecord('msg-2'), createMockRecord('msg-1')];
+      await flushPromises();
+      expect(status.text()).toBe('web.LABELS.items_count {"count":2}');
 
       mockRecords.value = [];
       await flushPromises();
+      // The same element: a status element has to exist before its text changes.
+      expect(wrapper.get('[data-testid="recent-count-status"]').element).toBe(status.element);
+      expect(status.text()).toBe('web.LABELS.items_count {"count":0}');
+    });
 
-      expect(wrapper.get('[aria-live="polite"]').element).toBe(live.element);
+    it('does not announce the list that arrives with the first load', async () => {
+      mockRecords.value = [];
+      // The first load fills the list while the mount hook is still waiting.
+      mockFetch.mockImplementationOnce(async () => {
+        mockRecords.value = [createMockRecord('msg-1'), createMockRecord('msg-2')];
+      });
+      const wrapper = await mountComponent();
+      await flushPromises();
+
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(wrapper.get('[data-testid="recent-count-status"]').text()).toBe('');
     });
   });
 
@@ -346,7 +367,8 @@ describe('RecentSecretsTable', () => {
       const wrapper = await mountComponent();
       await flushPromises();
 
-      expect(wrapper.find('[aria-live="polite"]').exists()).toBe(true);
+      expect(wrapper.find('div[id^="recent-secrets-"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="secret-links-table"]').exists()).toBe(true);
     });
   });
 
@@ -376,7 +398,7 @@ describe('RecentSecretsTable', () => {
       const wrapper = await mountComponent();
       await flushPromises();
 
-      expect(wrapper.find('[aria-live="polite"] [data-testid="secret-links-table"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="secret-links-table"]').exists()).toBe(true);
     });
   });
 });

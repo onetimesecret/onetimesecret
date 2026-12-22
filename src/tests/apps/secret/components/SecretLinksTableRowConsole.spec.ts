@@ -9,11 +9,16 @@ import SecretLinksTableRowConsole from '@/apps/secret/components/SecretLinksTabl
 import SecretLinksTableRowLedger from '@/apps/secret/components/SecretLinksTableRowLedger.vue';
 import SecretLinksTableRowSlotMachine from '@/apps/secret/components/SecretLinksTableRowSlotMachine.vue';
 import SecretLinksTableRowTimeline from '@/apps/secret/components/SecretLinksTableRowTimeline.vue';
+import SecretReceiptTableItem from '@/apps/secret/components/SecretReceiptTableItem.vue';
+import { ReceiptState, type ReceiptList } from '@/schemas/shapes/v3/receipt';
 import type { RecentSecretRecord } from '@/shared/composables/useRecentSecrets';
+import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { createTestingPinia } from '@pinia/testing';
 import { createTestI18n } from '@tests/setup';
-import { mount } from '@vue/test-utils';
+import { captureConsole } from '@tests/utils/appLogs';
+import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Component } from 'vue';
 
 vi.mock('vue-router', () => ({
   useRouter: vi.fn(() => ({ push: vi.fn() })),
@@ -44,6 +49,40 @@ function createRecord(overrides: Partial<RecentSecretRecord> = {}): RecentSecret
     isDestroyed: false,
     source: 'local',
     originalRecord: {} as RecentSecretRecord['originalRecord'],
+    ...overrides,
+  };
+}
+
+/** A /recent row's receipt with the same share link as createRecord(). */
+function createReceipt(overrides: Partial<ReceiptList> = {}): ReceiptList {
+  const now = new Date();
+  return {
+    identifier: 'receipt-extid-1',
+    key: 'receipt-extid-1',
+    shortid: 'rcpt1234',
+    state: ReceiptState.NEW,
+    created: now,
+    updated: now,
+    shared: null,
+    previewed: null,
+    revealed: null,
+    burned: null,
+    secret_ttl: 3600,
+    receipt_ttl: 7200,
+    lifespan: 3600,
+    secret_shortid: 'sec12345',
+    secret_identifier: 'secret-extid-1',
+    recipients: null,
+    share_domain: null,
+    has_passphrase: false,
+    is_previewed: false,
+    is_revealed: false,
+    is_burned: false,
+    is_destroyed: false,
+    is_expired: false,
+    is_orphaned: false,
+    memo: null,
+    show_recipients: false,
     ...overrides,
   };
 }
@@ -207,6 +246,207 @@ describe('SecretLinksTableRowConsole share link (M10)', () => {
   });
 });
 
+// Every row that copies a share link (the four homepage variants and the
+// /recent row) goes through useShareLinkCopy: a refused copy is shown to the
+// user, a successful one reaches a screen reader, and the reset timer is gone
+// with the row.
+describe.each([
+  ['Console', SecretLinksTableRowConsole],
+  ['Ledger', SecretLinksTableRowLedger],
+  ['SlotMachine', SecretLinksTableRowSlotMachine],
+  ['Timeline', SecretLinksTableRowTimeline],
+  ['SecretReceiptTableItem', SecretReceiptTableItem],
+] as const)('%s copy button', (name, component) => {
+  let writeText: ReturnType<typeof vi.fn>;
+
+  function mountCopyRow() {
+    const props: Record<string, unknown> =
+      name === 'SecretReceiptTableItem'
+        ? { secretReceipt: createReceipt(), index: 1, isLast: true }
+        : { record: createRecord(), index: 1, isLast: true };
+    const wrapper = mount(component as Component, {
+      props,
+      global: {
+        plugins: [
+          createTestI18n(),
+          createTestingPinia({
+            createSpy: vi.fn,
+            initialState: { bootstrap: { site_host: 'onetimesecret.com' } },
+          }),
+        ],
+        stubs: { RouterLink: RouterLinkStub, OIcon: OIconStub, Transition: false },
+      },
+    });
+    const copy = wrapper
+      .findAll('button')
+      .find((b) => b.attributes('title') === 'web.LABELS.copy_to_clipboard')!;
+    return { wrapper, copy, notifications: useNotificationsStore() };
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    );
+    writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  });
+
+  afterEach(() => {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('announces a successful copy in a status element', async () => {
+    const { wrapper, copy, notifications } = mountCopyRow();
+    const status = wrapper.get('[role="status"]');
+    expect(status.attributes('role')).toBe('status');
+    expect(status.classes()).toContain('sr-only');
+    expect(status.text()).toBe('');
+
+    await copy.trigger('click');
+    await flushPromises();
+
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(
+      'https://onetimesecret.com/secret/secret-extid-1'
+    );
+    expect(status.text()).toBe('web.COMMON.copied_to_clipboard');
+    expect(wrapper.emitted('copy')).toHaveLength(1);
+    expect(notifications.show).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it('shows a message when the copy is refused', async () => {
+    const errors = captureConsole('error');
+    writeText.mockRejectedValueOnce(new DOMException('denied', 'NotAllowedError'));
+    const { wrapper, copy, notifications } = mountCopyRow();
+
+    await copy.trigger('click');
+    await flushPromises();
+
+    expect(notifications.show).toHaveBeenCalledExactlyOnceWith(
+      'web.receipt.copy_link_failed',
+      'error',
+      'top'
+    );
+    expect(wrapper.get('[role="status"]').text()).toBe('');
+    expect(wrapper.emitted('copy')).toBeUndefined();
+    expect(errors).toHaveBeenCalledOnce();
+    wrapper.unmount();
+  });
+
+  it('leaves no timer behind when the row is removed after a copy', async () => {
+    const { wrapper, copy } = mountCopyRow();
+    // Exclude unrelated timers from test app startup.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    await copy.trigger('click');
+    await flushPromises();
+    expect(vi.getTimerCount()).toBe(1);
+
+    wrapper.unmount();
+
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+// The padlock explanation is the one SecretReceiptTableItem shows on /recent
+// (EncryptionBadge): dismissible with Escape, placed against the row header
+// and free to wrap.
+describe('SecretLinksTableRowConsole encryption hint', () => {
+  const badgeSelector = '[role="img"][tabindex="0"]';
+  const hintSelector = `${badgeSelector} > div`;
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    );
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each(['focus', 'mouseenter'])('dismisses the hint after %s on Escape', async (event) => {
+    const wrapper = mountRow(createRecord({ hasPassphrase: true }));
+    try {
+      const badge = wrapper.get(badgeSelector);
+      await badge.trigger(event);
+      expect(wrapper.get(hintSelector).text()).toContain('web.LABELS.passphrase_protected');
+
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true }));
+      await wrapper.vm.$nextTick();
+      expect(wrapper.find(hintSelector).exists()).toBe(true);
+
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      await vi.waitFor(() => expect(wrapper.find(hintSelector).exists()).toBe(false));
+      expect(badge.attributes('aria-label')).toContain('web.LABELS.passphrase_protected');
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it('aligns the hint with the row header and lets long labels wrap', async () => {
+    const wrapper = mountRow(createRecord());
+    try {
+      await wrapper.get(badgeSelector).trigger('focus');
+      const classes = wrapper.get(hintSelector).classes();
+
+      expect(classes).toEqual(expect.arrayContaining(['start-0', 'w-max', 'max-w-full']));
+      expect(classes).not.toContain('whitespace-nowrap');
+      expect(classes).not.toContain('-top-8');
+      // The badge is not the containing block; the header line is.
+      expect(wrapper.get(badgeSelector).classes()).not.toContain('relative');
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it('hides the hint when the pointer leaves the header, unless the padlock has focus', async () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const wrapper = mount(SecretLinksTableRowConsole, {
+      attachTo: host,
+      props: { record: createRecord(), index: 1, isLast: true },
+      global: {
+        plugins: [
+          createTestI18n(),
+          createTestingPinia({
+            createSpy: vi.fn,
+            initialState: { bootstrap: { site_host: 'onetimesecret.com' } },
+          }),
+        ],
+        stubs: { RouterLink: RouterLinkStub, OIcon: OIconStub, Transition: false },
+      },
+    });
+    try {
+      const badge = wrapper.get<HTMLElement>(badgeSelector);
+      const header = badge.element.parentElement!;
+
+      await badge.trigger('mouseenter');
+      expect(wrapper.find(hintSelector).exists()).toBe(true);
+      header.dispatchEvent(new MouseEvent('mouseleave'));
+      await vi.waitFor(() => expect(wrapper.find(hintSelector).exists()).toBe(false));
+
+      badge.element.focus();
+      await wrapper.vm.$nextTick();
+      expect(wrapper.find(hintSelector).exists()).toBe(true);
+      header.dispatchEvent(new MouseEvent('mouseleave'));
+      await wrapper.vm.$nextTick();
+      expect(wrapper.find(hintSelector).exists()).toBe(true);
+    } finally {
+      wrapper.unmount();
+      host.remove();
+    }
+  });
+});
+
 describe.each([
   ['Console', SecretLinksTableRowConsole],
   ['Ledger', SecretLinksTableRowLedger],
@@ -280,7 +520,6 @@ describe.each([
   it('opens with the submitted memo and can restore the accepted value before acknowledgement', async () => {
     const record = createRecord({ memo: 'accepted memo', pendingMemo: 'submitted memo' });
     const wrapper = mountRow(record, component);
-    expect(wrapper.get(memoButton).text()).toContain('accepted memo');
     await wrapper.get(memoButton).trigger('click');
     const input = wrapper.get<HTMLInputElement>(memoInput);
     const openedWith = input.element.value;
@@ -320,5 +559,68 @@ describe.each([
       saves: undefined,
       nextValue: 'server memo',
     });
+  });
+
+  it('shows the submitted memo with a saving note until the save settles', async () => {
+    const saving = '[data-testid="memo-saving"]';
+    const wrapper = mountRow(
+      createRecord({ memo: 'accepted memo', pendingMemo: 'submitted memo' }),
+      component
+    );
+
+    const pendingText = wrapper.get(memoButton).text();
+    expect(pendingText).toContain('submitted memo');
+    expect(pendingText).not.toContain('accepted memo');
+    expect(wrapper.get(saving).text()).toBe('web.LABELS.saving');
+
+    // Saved: the store drops the pending text and the record carries the memo.
+    await wrapper.setProps({ record: createRecord({ memo: 'submitted memo' }) });
+    expect(wrapper.get(memoButton).text()).toContain('submitted memo');
+    expect(wrapper.find(saving).exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('shows the short id, not the old memo, while a cleared memo is being saved', () => {
+    const wrapper = mountRow(createRecord({ memo: 'accepted memo', pendingMemo: '' }), component);
+
+    const text = wrapper.get(memoButton).text();
+    expect(text).not.toContain('accepted memo');
+    expect(text).toContain('sec12345'.slice(0, 4));
+    expect(wrapper.find('[data-testid="memo-saving"]').exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it('shows no saving note for a memo that is not being saved', () => {
+    const wrapper = mountRow(createRecord({ memo: 'accepted memo' }), component);
+
+    expect(wrapper.get(memoButton).text()).toContain('accepted memo');
+    expect(wrapper.find('[data-testid="memo-saving"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('puts the typed text back in the memo input when its save fails', async () => {
+    const wrapper = mountRow(
+      createRecord({ memo: 'accepted memo', pendingMemo: 'typed memo' }),
+      component
+    );
+    expect(wrapper.find(memoInput).exists()).toBe(false);
+
+    // Failed: the store drops the pending text and keeps what was typed.
+    await wrapper.setProps({
+      record: createRecord({ memo: 'accepted memo', failedMemo: 'typed memo' }),
+    });
+
+    expect((wrapper.get(memoInput).element as HTMLInputElement).value).toBe('typed memo');
+    expect(wrapper.find('[data-testid="memo-saving"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('gives the memo input an accessible name', async () => {
+    const wrapper = mountRow(createRecord({ memo: 'accepted memo' }), component);
+    await wrapper.get(memoButton).trigger('click');
+
+    // The placeholder is not a name: it is gone once the input has text.
+    expect(wrapper.get(memoInput).attributes('aria-label')).toBe('web.LABELS.edit_memo');
+    wrapper.unmount();
   });
 });

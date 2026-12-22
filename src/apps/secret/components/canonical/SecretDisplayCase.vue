@@ -183,8 +183,7 @@
             focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2
             disabled:cursor-not-allowed disabled:opacity-50
             dark:bg-brand-700 dark:text-brand-100 dark:hover:bg-brand-600"
-          :aria-label="copyButtonText"
-          :aria-pressed="isCopied">
+          :aria-label="copyButtonText">
           <svg
             v-if="!isCopied"
             xmlns="http://www.w3.org/2000/svg"

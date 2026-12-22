@@ -58,50 +58,65 @@ describe.each(['canonical', 'branded'])('%s recipient copy status', layout => {
     const page = layout === 'branded'
       ? mount(Branded, { props: { ...props, domainId: 'synthetic' }, global, attachTo: document.body })
       : mount(Canonical, { props, global, attachTo: document.body });
-    const button = page.get('button[title][aria-pressed]');
+    // The copy button is the one that reports a write in progress.
+    const button = page.get('button[title][aria-busy]');
+    const label = () => button.get('span').text();
     const click = async () => {
       await button.trigger('click');
       await flushPromises();
     };
-    return { page, button, click };
+    return { page, button, label, click };
   }
 
   it('shows the copy action before the first write', () => {
-    const { button } = display();
+    const { button, label } = display();
     expect(button.attributes('title')).toBe('web.LABELS.copy_to_clipboard');
-    expect(button.attributes('aria-pressed')).toBe('false');
+    expect(label()).toBe('web.LABELS.copy_to_clipboard');
     expect(messages()).not.toContain(copied);
+  });
+
+  // Copying is an action, not a setting that stays on: the button is not a
+  // toggle, and its accessible name is the text a sighted person reads on it.
+  it('is a plain button named by its visible text', async () => {
+    const { button, label, click } = display();
+    const name = () => button.attributes('aria-label') ?? label();
+    expect(button.attributes('aria-pressed')).toBeUndefined();
+    expect(name()).toBe(label());
+    await click();
+    expect(label()).toBe('web.STATUS.copied');
+    expect(button.attributes('aria-pressed')).toBeUndefined();
+    expect(name()).toBe(label());
   });
 
   it('announces a successful write and clears that state on a denied retry', async () => {
     const errors = captureConsole('error');
-    const { button, click } = display();
+    const { button, label, click } = display();
     await click();
     expect(writeText).toHaveBeenCalledExactlyOnceWith(value);
     expect(messages()).toContain(copied);
     expect(button.attributes('title')).toBe('web.STATUS.copied');
-    expect(button.attributes('aria-pressed')).toBe('true');
+    expect(label()).toBe('web.STATUS.copied');
     writeText.mockRejectedValueOnce(new Error('Denied'));
     await click();
     expect(errors).toHaveBeenCalledOnce();
     expect(messages()).not.toContain(copied);
     expect(messages()).toContain(failed);
     expect(button.attributes('title')).toBe('web.LABELS.copy_to_clipboard');
-    expect(button.attributes('aria-pressed')).toBe('false');
+    expect(label()).toBe('web.LABELS.copy_to_clipboard');
   });
 
   it.each(['denied', 'unavailable'])('offers manual copy when %s', async mode => {
     const errors = captureConsole('error');
     if (mode === 'unavailable') vi.stubGlobal('navigator', {});
     else writeText.mockRejectedValueOnce(new Error('Denied'));
-    const { page, button, click } = display();
+    const { page, label, click } = display();
     await click();
     expect(errors).toHaveBeenCalledOnce();
     expect(writeText).toHaveBeenCalledTimes(mode === 'denied' ? 1 : 0);
     expect(messages()).not.toContain(copied);
     expect(messages()).toContain(failed);
     expect(page.get('[role="status"]').classes()).not.toContain('sr-only');
-    expect(button.attributes('aria-pressed')).toBe('false');
+    expect(label()).toBe('web.LABELS.copy_to_clipboard');
     if (mode === 'denied') {
       await click();
       expect(messages()).not.toContain(failed);

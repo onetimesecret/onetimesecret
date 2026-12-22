@@ -52,6 +52,7 @@ export type ReceiptListStore = {
   refreshOnWorkspaceEntry: (force?: boolean) => Promise<void>;
   updateMemo: (id: string, memo: string) => Promise<void>;
   pendingMemoFor: (id: string) => string | undefined;
+  failedMemoFor: (id: string) => string | undefined;
   $reset: () => void;
 } & PiniaCustomProperties;
 
@@ -110,6 +111,9 @@ export const useReceiptListStore = defineStore('receiptList', () => {
   // Keep dispatched saves ordered even when the receipt cache is reset.
   const memoSaveTails = new Map<string, Promise<unknown>>();
   const pendingMemos = shallowReactive(new Map<string, string>());
+  // What the user typed in the latest save that failed, per receipt, kept
+  // until the next save for that receipt starts.
+  const failedMemos = shallowReactive(new Map<string, string>());
 
   // State
   const _initialized = ref(false);
@@ -225,6 +229,10 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     return pendingMemos.get(id);
   }
 
+  function failedMemoFor(id: string) {
+    return failedMemos.get(id);
+  }
+
   function updateMemo(id: string, memo: string) {
     const pendingLists = pendingListMemos;
     const save = () => saveMemo(id, memo, pendingLists);
@@ -233,12 +241,26 @@ export const useReceiptListStore = defineStore('receiptList', () => {
 
     memoSaveTails.set(id, next);
     pendingMemos.set(id, memo);
-    return next.finally(() => {
-      if (memoSaveTails.get(id) === next) {
-        memoSaveTails.delete(id);
-        pendingMemos.delete(id);
+    failedMemos.delete(id);
+    // Only the last save for a receipt settles its state: newer text has
+    // already replaced an earlier save, whether that one fails or not.
+    const settle = (failed: boolean) => {
+      if (memoSaveTails.get(id) !== next) return;
+      memoSaveTails.delete(id);
+      pendingMemos.delete(id);
+      // After a reset there is no row left to hand the text back to.
+      if (failed && pendingLists === pendingListMemos) failedMemos.set(id, memo);
+    };
+    return next.then(
+      (data) => {
+        settle(false);
+        return data;
+      },
+      (error: unknown) => {
+        settle(true);
+        throw error;
       }
-    });
+    );
   }
 
   async function saveMemo(id: string, memo: string, pendingLists: typeof pendingListMemos) {
@@ -273,6 +295,7 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     pendingListMemos = new Set();
     listWriteCutoff = lastListRequestId;
     pendingMemos.clear();
+    failedMemos.clear();
     workspaceEntryRefresh = undefined;
     records.value = null;
     details.value = null;
@@ -301,6 +324,7 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     refreshOnWorkspaceEntry,
     updateMemo,
     pendingMemoFor,
+    failedMemoFor,
     $reset,
   };
 });

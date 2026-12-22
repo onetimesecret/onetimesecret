@@ -109,5 +109,35 @@ describe.each(['console', 'ledger', 'slotmachine', 'timeline'] as const)(
       expect(onUpdateMemo).toHaveBeenCalledWith(record.id, 'changed memo');
       expect(document.activeElement).toBe(outside);
     });
+
+    // A failed save puts the input back in place of the memo button. After
+    // Enter the button has focus; removing it would leave focus on the page
+    // body, and a keyboard user would have to find the row again.
+    it('moves focus into the reopened editor when the save fails with focus on the memo button', async () => {
+      const { wrapper, input } = await openMemo();
+      await input.trigger('keydown', { key: 'Enter' });
+      await wrapper.vm.$nextTick();
+      expect(document.activeElement).toBe(wrapper.get(memoButton).element);
+
+      await wrapper.setProps({ record: { ...record, failedMemo: 'changed memo' } });
+      await wrapper.vm.$nextTick();
+
+      const reopened = wrapper.get<HTMLInputElement>(memoInput);
+      expect(reopened.element.value).toBe('changed memo');
+      expect(document.activeElement).toBe(reopened.element);
+    });
+
+    it('leaves focus where it is when the save fails with focus outside the row', async () => {
+      const { wrapper } = await openMemo();
+      outside.focus();
+      await wrapper.vm.$nextTick();
+      expect(wrapper.find(memoInput).exists()).toBe(false);
+
+      await wrapper.setProps({ record: { ...record, failedMemo: 'changed memo' } });
+      await wrapper.vm.$nextTick();
+
+      expect(wrapper.get<HTMLInputElement>(memoInput).element.value).toBe('changed memo');
+      expect(document.activeElement).toBe(outside);
+    });
   }
 );

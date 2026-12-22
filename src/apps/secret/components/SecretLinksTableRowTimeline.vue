@@ -11,13 +11,15 @@
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
   import OIcon from '@/shared/components/icons/OIcon.vue';
+  import { useShareLinkCopy } from '@/apps/secret/composables/useShareLinkCopy';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
+  import { useMemoEditor } from '@/apps/secret/composables/useMemoEditor';
   import { shareLinkFor, type RecentSecretRecord } from '@/shared/composables/useRecentSecrets';
   import { formatTTL } from '@/utils/formatters';
   import { ttlPercentage } from '@/utils/ttlUrgency';
   import { formatDistanceToNow } from 'date-fns';
   import { storeToRefs } from 'pinia';
-  import { ref, computed, nextTick } from 'vue';
+  import { computed } from 'vue';
 
   const { t } = useI18n();
 
@@ -35,63 +37,24 @@
     'update:memo': [id: string, memo: string];
   }>();
 
-  // Track if this row's content was copied
-  const isCopied = ref(false);
+  // Copy button: failure message, status text for screen readers, timer cleanup
+  const { isCopied, copyStatus, copyShareLink } = useShareLinkCopy();
 
-  // Memo editing state
-  const isEditingMemo = ref(false);
-  const memoInputValue = ref('');
-  const memoInputRef = ref<HTMLInputElement | null>(null);
-  const memoButtonRef = ref<HTMLButtonElement | null>(null);
-  let memoAtOpen = '';
-  const currentMemo = () => props.record.pendingMemo ?? props.record.memo ?? '';
-
-  const startEditingMemo = async () => {
-    memoInputValue.value = currentMemo();
-    memoAtOpen = memoInputValue.value.trim();
-    isEditingMemo.value = true;
-    await nextTick();
-    memoInputRef.value?.focus();
-  };
-
-  const saveMemo = () => {
-    if (!isEditingMemo.value) return;
-    isEditingMemo.value = false;
-
-    const trimmed = memoInputValue.value.trim();
-    if (trimmed !== memoAtOpen && trimmed !== currentMemo().trim()) {
-      emit('update:memo', props.record.id, trimmed);
-    }
-  };
-
-  const cancelEditingMemo = () => {
-    isEditingMemo.value = false;
-    memoInputValue.value = props.record.memo || '';
-  };
-
-  const handleMemoKeydown = async (event: KeyboardEvent) => {
-    if (event.isComposing || event.keyCode === 229) return;
-    if (event.key !== 'Enter' && event.key !== 'Escape') return;
-
-    const input = memoInputRef.value;
-    const wasFocused = input && input.ownerDocument.activeElement === input;
-
-    if (event.key === 'Enter') {
-      // Enter would otherwise activate the button when focus returns to it.
-      event.preventDefault();
-      saveMemo();
-    } else {
-      cancelEditingMemo();
-    }
-
-    if (!wasFocused) return;
-    await nextTick();
-
-    const button = memoButtonRef.value;
-    if (button?.isConnected && button.ownerDocument.activeElement === button.ownerDocument.body) {
-      button.focus();
-    }
-  };
+  // Memo editing: state and handlers shared by every row variant
+  const {
+    isEditingMemo,
+    displayedMemo,
+    isSavingMemo,
+    memoInputValue,
+    memoInputRef,
+    memoButtonRef,
+    startEditingMemo,
+    saveMemo,
+    handleMemoKeydown,
+  } = useMemoEditor(
+    () => props.record,
+    (id, memo) => emit('update:memo', id, memo)
+  );
 
   const bootstrapStore = useBootstrapStore();
   const { site_host } = storeToRefs(bootstrapStore);
@@ -103,16 +66,7 @@
 
   const handleCopy = async () => {
     if (!isActive.value || !shareLink.value) return;
-    try {
-      await navigator.clipboard.writeText(shareLink.value);
-      isCopied.value = true;
-      emit('copy');
-      setTimeout(() => {
-        isCopied.value = false;
-      }, 1500);
-    } catch (err) {
-      console.error('Failed to copy text: ', err);
-    }
+    if (await copyShareLink(shareLink.value)) emit('copy');
   };
 
   // Format creation date
@@ -241,6 +195,7 @@
                   type="text"
                   maxlength="100"
                   :placeholder="t('web.LABELS.add_memo')"
+                  :aria-label="t('web.LABELS.edit_memo')"
                   class="w-full max-w-xs rounded border border-gray-300 bg-white px-2 py-1 text-sm text-gray-900 placeholder-gray-400 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 dark:placeholder-gray-500"
                   @keydown="handleMemoKeydown"
                   @blur="saveMemo" />
@@ -253,14 +208,14 @@
                   class="group/memo -ml-0.5 inline-flex max-w-full items-center gap-1.5 rounded px-0.5 py-0.5 text-left transition-colors hover:bg-gray-50 dark:hover:bg-gray-800/50"
                   :title="t('web.LABELS.edit_memo')">
                   <span
-                    v-if="record.memo"
+                    v-if="displayedMemo"
                     :class="[
                       'line-clamp-1 text-sm font-medium',
                       isActive
                         ? 'text-gray-900 dark:text-white'
                         : 'text-gray-700 dark:text-gray-300',
                     ]">
-                    {{ record.memo }}
+                    {{ displayedMemo }}
                     <!-- Short ID - always shown -->
                     <span
                       class="text-gray-300 dark:text-gray-600"
@@ -277,6 +232,12 @@
                     v-else
                     class="text-sm text-gray-400 dark:text-gray-500">
                     {{ displayKey }}
+                  </span>
+                  <span
+                    v-if="isSavingMemo"
+                    class="flex-shrink-0 text-xs font-normal italic text-gray-500 dark:text-gray-400"
+                    data-testid="memo-saving">
+                    {{ t('web.LABELS.saving') }}
                   </span>
                   <OIcon
                     collection="heroicons"
@@ -378,6 +339,9 @@
                     :class="['size-4', { 'text-emerald-500 dark:text-emerald-400': isCopied }]" />
                   <span class="sr-only">{{ t('web.LABELS.copy_to_clipboard') }}</span>
                 </button>
+                <span
+                  class="sr-only"
+                  role="status">{{ copyStatus }}</span>
 
                 <!-- Copy tooltip -->
                 <Transition

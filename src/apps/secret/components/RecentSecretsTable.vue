@@ -4,6 +4,7 @@
   import { useI18n } from 'vue-i18n';
   import SecretLinksTable from '@/apps/secret/components/SecretLinksTable.vue';
   import { useBackgroundRefresh } from '@/shared/composables/useBackgroundRefresh';
+  import { useListCountAnnouncement } from '@/shared/composables/useListCountAnnouncement';
   import { useRecentSecrets } from '@/shared/composables/useRecentSecrets';
   import { ref, onMounted, computed } from 'vue';
 
@@ -53,6 +54,13 @@
 
   const tableId = ref(`recent-secrets-${Math.random().toString(36).substring(2, 9)}`);
 
+  // Screen readers hear a changed item count, not every change inside a row.
+  const initialLoadDone = ref(false);
+  const countAnnouncement = useListCountAnnouncement(
+    () => records.value.length,
+    () => initialLoadDone.value
+  );
+
   // Background refresh: every 5 minutes while the tab is visible, and when the
   // tab becomes visible again (throttled against rapid tab switching).
   // Authenticated users re-fetch from the API; guests sync local statuses.
@@ -64,9 +72,13 @@
   // For guest users, also refresh statuses from server to sync with actual state
   onMounted(async () => {
     const loadInitialRecords = props.shareWorkspaceEntryRead ? fetchOnWorkspaceEntry : fetch;
-    await loadInitialRecords();
-    if (!isAuthenticated.value) {
-      await refreshStatuses();
+    try {
+      await loadInitialRecords();
+      if (!isAuthenticated.value) {
+        await refreshStatuses();
+      }
+    } finally {
+      initialLoadDone.value = true;
     }
     backgroundRefresh.start();
   });
@@ -158,9 +170,15 @@
       </div>
     </div>
 
-    <div
-      :id="tableId"
-      aria-live="polite">
+    <!-- Exists from the first render: a status element is announced when its text changes -->
+    <p
+      class="sr-only"
+      role="status"
+      data-testid="recent-count-status">
+      {{ countAnnouncement }}
+    </p>
+
+    <div :id="tableId">
       <SecretLinksTable
         :records="records"
         :aria-labelledby="'recent-secrets-heading'"

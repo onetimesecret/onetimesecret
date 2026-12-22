@@ -60,6 +60,8 @@ export interface RecentSecretRecord {
   memo?: string;
   /** Latest submitted memo for reopening the editor while a save is pending. */
   pendingMemo?: string;
+  /** What was typed in the latest memo save that failed, until the next save. */
+  failedMemo?: string;
 }
 
 /**
@@ -267,6 +269,7 @@ function useApiRecentSecrets(
       .map((record) => {
         const recent = transformApiRecord(record);
         recent.pendingMemo = store.pendingMemoFor(recent.id);
+        recent.failedMemo = store.failedMemoFor(recent.id);
         return recent;
       });
   });
