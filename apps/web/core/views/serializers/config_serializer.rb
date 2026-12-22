@@ -201,6 +201,39 @@ module Core
           if view_vars['domain_strategy'].to_s == 'custom' && domain
             options['host_sharing_policy'] = host_sharing_policy(domain, view_vars, ceiling)
           end
+          cap_for_demo(options)
+        end
+
+        # In demo mode a share is removed at the purge interval, whatever
+        # lifetime was asked for (Onetime::DemoMode#cap_lifetime, applied by
+        # Receipt.spawn_pair). Publish nothing longer, so the create form
+        # neither offers nor preselects a period the share will not get: the
+        # default, the guest ceiling and a tenant domain's limit are capped,
+        # and longer options are replaced by the interval itself.
+        #
+        # The form cannot express less than SecretSharingPolicy::MIN_TTL, and
+        # a ceiling under it makes the form refuse to submit, so a shorter
+        # interval is published as that minimum. The stored lifetime is still
+        # the interval.
+        #
+        # @param options [Hash] secret_options built for this request
+        # @return [Hash] the same hash, capped when demo mode is on
+        def cap_for_demo(options)
+          demo = Onetime.demo_mode
+          return options unless demo.enabled?
+
+          limit = [demo.purge_interval, Onetime::SecretSharingPolicy::MIN_TTL].max
+          cap   = ->(seconds) { seconds.is_a?(Numeric) ? [seconds, limit].min : seconds }
+
+          options['default_ttl']       = cap.call(options['default_ttl']) if options.key?('default_ttl')
+          options['ttl_max_anonymous'] = cap.call(options['ttl_max_anonymous'])
+          if options['ttl_options'].is_a?(Array)
+            offered = options['ttl_options'].reject { |seconds| seconds.is_a?(Numeric) && seconds > limit }
+            offered << limit if offered.size < options['ttl_options'].size && !offered.include?(limit)
+            options['ttl_options'] = offered
+          end
+          host = options['host_sharing_policy']
+          host['max_ttl'] = cap.call(host['max_ttl']) if host
           options
         end
 

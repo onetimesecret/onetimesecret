@@ -28,6 +28,12 @@ immediately.** The period is also an upper bound on the initial database
 lifetimes of both records, so they expire even if the scheduler stops.
 Shorter lifetimes still apply.
 
+The create form and the Incoming Secrets form offer and show no lifetime
+longer than the interval. The create form cannot offer less than 60 seconds:
+with a shorter interval it shows 60 seconds, and the share is still removed
+at the interval. An API request for a longer `ttl` is accepted and the share
+is stored with the interval.
+
 Only shares created in demo mode are marked for cleanup. Switching modes
 leaves pre-existing ordinary shares and account verification links alone.
 Turning demo mode off stops new sweeps after restart. It cannot undo a

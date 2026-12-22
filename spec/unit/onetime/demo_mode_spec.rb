@@ -38,6 +38,13 @@ RSpec.describe Onetime::DemoMode do
     expect(job).to have_received(:every).with(scheduler, '91s', overlap: false)
   end
 
+  # R4-01: the one limit that storage and the forms both read.
+  it 'caps a lifetime at the purge period, and only while enabled', :aggregate_failures do
+    expect(mode.cap_lifetime(604_800)).to eq(1200)
+    expect(mode.cap_lifetime(60)).to eq(60)
+    expect(described_class.from_env({}).cap_lifetime(604_800)).to eq(604_800)
+  end
+
   it 'rejects ambiguous switches, invalid periods and non-domain entries at boot', :aggregate_failures do
     expect { described_class.from_env('DEMO_MODE' => 'maybe') }.to raise_error(Onetime::ConfigError)
     ['', '0', '-1', '10m', '3.5', '999999999999'].each do |value|

@@ -237,6 +237,17 @@ RSpec.describe Core::Views::ConfigSerializer do
           )
         end
 
+        # R4-01: a demo share is removed at the purge interval whatever the
+        # tenant allows, so the host policy must not publish a longer limit.
+        it 'publishes no lifetime longer than the demo purge interval' do
+          allow(Onetime).to receive(:demo_mode).and_return(
+            Onetime::DemoMode.from_env('DEMO_MODE' => 'true', 'DEMO_PURGE_INTERVAL' => '120'),
+          )
+
+          expect(secret_options.fetch('host_sharing_policy')).to include('max_ttl' => 120)
+          expect(secret_options['ttl_max_anonymous']).to eq(120)
+        end
+
         it 'keeps the page and explicit host restrictions available when the billing plan is missing' do
           require_relative '../../../../billing/errors'
           allow(owner_org).to receive(:limit_for).and_raise(::Billing::PlanCacheMissError.new(plan_id: 'retired'))
@@ -375,6 +386,69 @@ RSpec.describe Core::Views::ConfigSerializer do
             .with('extended_default_expiration').and_return(true)
 
           expect(secret_options['ttl_max_anonymous']).to eq(2_592_000)
+        end
+      end
+
+      # R4-01: demo mode removes every share at the purge interval
+      # (Receipt.spawn_pair caps what is stored). A form that offered or
+      # preselected a longer lifetime would show a period the share never
+      # gets.
+      context 'in demo mode' do
+        let(:ttl_view_vars) do
+          base_view_vars.merge(
+            'site' => base_view_vars['site'].merge(
+              'secret_options' => { 'default_ttl' => 604_800, 'ttl_options' => [60, 300, 3600, 2_592_000] },
+            ),
+          )
+        end
+
+        def stub_demo(interval)
+          allow(Onetime).to receive(:demo_mode).and_return(
+            Onetime::DemoMode.from_env('DEMO_MODE' => 'true', 'DEMO_PURGE_INTERVAL' => interval.to_s),
+          )
+        end
+
+        before { allow(OT.billing_config).to receive(:enabled?).and_return(false) }
+
+        it 'offers and preselects nothing longer than the purge interval' do
+          stub_demo(1200)
+
+          expect(secret_options).to include(
+            'default_ttl' => 1200,
+            'ttl_options' => [60, 300, 1200],
+            'ttl_max_anonymous' => 1200,
+          )
+        end
+
+        it 'keeps the configured options when the interval is longer than all of them' do
+          stub_demo(5_000_000)
+
+          expect(secret_options).to include(
+            'default_ttl' => 604_800,
+            'ttl_options' => [60, 300, 3600, 2_592_000],
+            'ttl_max_anonymous' => default_ceiling,
+          )
+        end
+
+        # The create form cannot express less than the creation floor
+        # (SecretSharingPolicy::MIN_TTL), and a ceiling under it makes the
+        # form refuse to submit. The share is still stored with the interval.
+        it 'offers the shortest lifetime the form accepts for an interval below it' do
+          stub_demo(30)
+
+          expect(secret_options).to include(
+            'default_ttl' => 60,
+            'ttl_options' => [60],
+            'ttl_max_anonymous' => 60,
+          )
+        end
+
+        it 'does not change the site config hash' do
+          stub_demo(1200)
+          site_options = ttl_view_vars['site']['secret_options']
+          secret_options
+
+          expect(site_options).to eq('default_ttl' => 604_800, 'ttl_options' => [60, 300, 3600, 2_592_000])
         end
       end
     end
