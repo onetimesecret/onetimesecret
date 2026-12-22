@@ -90,9 +90,10 @@ module Onetime
     # the plumbing the writers above use inside their own transactions.
     # Writes to the related keys (brand, logo, icon) are not guarded either:
     # a copy of a removed or moved record can still write those keys.
-    # UpdateDomainBrand and RemoveDomainImage save the record first, so the
-    # guard refuses before they touch them. UpdateDomainImage uses
-    # save_uploaded_image so its related writes share the guarded transaction.
+    # UpdateDomainBrand (save_brand_settings), RemoveDomainImage
+    # (remove_uploaded_image) and UpdateDomainImage (save_uploaded_image)
+    # write them in the guarded transaction that stores the record's
+    # timestamp, so the stale-copy check and the related writes are one EXEC.
     # FetchDomainFavicon writes the related keys separately.
     #
     # Prepended so the fast writers Familia generates for each field can be
@@ -244,6 +245,38 @@ module Onetime
         end
       end
 
+      # Brand settings and the record's timestamp in one EXEC, under the
+      # WATCH of the record key and after the stale-copy check. A nil value
+      # removes its key.
+      #
+      # A record removed or moved since this copy read it is refused and its
+      # brand hash is left as it is. destroy! deletes the record and its
+      # related keys in one MULTI, and Domains::Transfer writes org_id to
+      # the record; either one discards this EXEC, and the check then runs
+      # again. A save in place of this would write back every scalar field
+      # as this copy loaded it (a check result stored since, for one), and
+      # brand writes after it would run with no check at all.
+      #
+      # @param settings [Hash{String => Object, nil}]
+      # @raise [Onetime::RecordNotFound] for a copy of a removed or moved record
+      # @raise [Familia::OptimisticLockError] when the record changed at
+      #   every one of ATTEMPTS tries; nothing was written
+      def save_brand_settings(settings)
+        write_related_keys do
+          settings.each { |key, value| value.nil? ? brand.remove(key) : brand[key] = value }
+        end
+      end
+
+      # Delete a stored image (the whole hash key) and store the record's
+      # timestamp, in one EXEC guarded as in save_brand_settings.
+      #
+      # @param field [Symbol] :logo or :icon
+      def remove_uploaded_image(field)
+        raise ArgumentError, 'Unknown domain image' unless [:logo, :icon].include?(field)
+
+        write_related_keys { public_send(field).delete! }
+      end
+
       def multi_field_update(**fields)
         guard_multi_field_write(fields) { super }
       end
@@ -290,6 +323,19 @@ module Onetime
         queued = yield
         values.each { |name, value| public_send(:"#{name}=", value) }
         queued
+      end
+
+      # Queue the block's writes to this record's related keys, and the
+      # record's timestamp, in one guarded transaction.
+      def write_related_keys
+        raise Onetime::RecordNotFound, 'The custom domain no longer exists' unless stored_record?
+
+        guard_partial_write do
+          transaction do
+            yield
+            hset('updated', serialize_value(OT.now.to_i))
+          end
+        end
       end
 
       def guard_partial_write(watch_key: nil, pre_check: nil)
