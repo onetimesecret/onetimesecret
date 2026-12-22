@@ -73,4 +73,20 @@ RSpec.describe MigrationTestHelpers, :postgres_database do
       drop_all_tables(db: caller_db)
     end
   end
+
+  # The two suite-level setups reset through the same helper, so they get
+  # the same connection order and the same stop on a failed reset.
+  describe 'suite setup' do
+    it 'resets the full-mode suite database through the shared helper' do
+      expect(PostgresTestReset).to receive(:reset!).with(FullModeSuiteDatabase.database)
+
+      FullModeSuiteDatabase.send(:clean_postgres_for_setup)
+    end
+
+    it 'resets the PostgreSQL suite database through the shared helper' do
+      expect(PostgresTestReset).to receive(:reset!).with(PostgresModeSuiteDatabase.database)
+
+      PostgresModeSuiteDatabase.send(:clean_database_for_setup)
+    end
+  end
 end

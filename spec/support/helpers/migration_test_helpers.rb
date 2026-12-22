@@ -9,6 +9,8 @@ require 'concurrent'
 require 'securerandom'
 require 'uri'
 
+require_relative 'postgres_test_reset'
+
 # Shared helpers for migration integration tests
 #
 # Provides utilities for:
@@ -160,7 +162,7 @@ module MigrationTestHelpers
   # @param db [Sequel::Database] Database connection
   def drop_all_tables(db:)
     if db.database_type == :postgres
-      reset_postgres_database(db)
+      PostgresTestReset.reset!(db)
     else
       # For SQLite: drop tables individually (no schema support)
       tables = %i[
@@ -201,68 +203,6 @@ module MigrationTestHelpers
   end
 
   private
-
-  def reset_postgres_database(db)
-    attempts = []
-    cleanup_role = 'caller'
-    urls = ENV.values_at('AUTH_DATABASE_URL_TEST_SUPERUSER', 'AUTH_DATABASE_URL_MIGRATIONS')
-    urls.uniq.each do |url|
-      next if url.to_s.strip.empty? || url == ENV['AUTH_DATABASE_URL']
-
-      role = url == urls.first ? 'superuser' : 'migrator'
-      begin
-        elevated_db = Sequel.connect(url)
-      rescue Sequel::Error, URI::Error, ArgumentError => e
-        attempts << "#{role} connection (#{e.class})"
-        next
-      end
-
-      # Once a drop starts, a retry could mask a partially completed reset.
-      cleanup_role = role
-      begin
-        return drop_and_recreate_postgres_schema(elevated_db)
-      ensure
-        elevated_db.disconnect
-      end
-    end
-
-    drop_and_recreate_postgres_schema(db)
-  rescue StandardError => e
-    # Driver messages and chained exceptions can include the connection URL.
-    attempts << "#{cleanup_role} cleanup (#{e.class})"
-    raise "PostgreSQL test reset failed: #{attempts.join(', ')}", cause: nil
-  end
-
-  # Drop all tables in PostgreSQL public schema
-  #
-  # Uses DROP TABLE CASCADE instead of DROP SCHEMA because onetime_migrator
-  # doesn't own the public schema in CI (postgres does). Table owners can
-  # drop their own tables, but only schema owners can drop schemas.
-  #
-  # Drops ALL tables including schema_info so migrations re-run from scratch.
-  def drop_and_recreate_postgres_schema(db)
-    # Get all tables and drop them in a single statement (including schema_info)
-    tables = db.tables
-    if tables.any?
-      table_list = tables.map { |t| db.literal(Sequel.identifier(t)) }.join(', ')
-      db.run "DROP TABLE IF EXISTS #{table_list} CASCADE"
-    end
-
-    # Drop functions that migrations will recreate (exclude system/extension functions)
-    our_functions = %w[
-      rodauth_get_salt
-      rodauth_valid_password_hash
-      cleanup_expired_tokens
-      update_last_login_time
-      cleanup_expired_tokens_extended
-      update_accounts_updated_at
-      update_session_last_use
-      cleanup_old_audit_logs
-      get_account_security_summary
-    ]
-
-    db.run "DROP FUNCTION IF EXISTS #{our_functions.join(', ')} CASCADE" if our_functions.any?
-  end
 
   # Simulate concurrent process boot by running migrations in parallel threads
   # Each thread runs migrations independently (like separate app instances)

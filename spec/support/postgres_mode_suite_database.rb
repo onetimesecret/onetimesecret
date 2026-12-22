@@ -4,6 +4,7 @@
 
 # Ensure factory is loaded before we reference it in RSpec.configure
 require_relative 'factories/auth_account_factory'
+require_relative 'helpers/postgres_test_reset'
 
 # Suite-level PostgreSQL database setup for full auth mode tests.
 #
@@ -226,68 +227,13 @@ module PostgresModeSuiteDatabase
       raise "[PostgresModeSuiteDatabase] Schema version mismatch: expected #{EXPECTED_SCHEMA_VERSION}, got #{actual}"
     end
 
-    # Clean database for initial setup
-    #
-    # Uses elevated connection if available to handle CI permission model where
-    # onetime_migrator owns tables and onetime_user has limited privileges.
-    #
-    # Strategy: Drop and recreate schema to ensure clean state, but do this
-    # with the migration connection (if available) to preserve permission model.
+    # Clean database for initial setup: drop the migration objects so
+    # migrations re-run from scratch. Uses an elevated connection when one is
+    # set, to handle the CI permission model where onetime_migrator owns the
+    # tables and onetime_user has limited privileges.
     def clean_database_for_setup
-      # Use migration connection if available (has superuser-like privileges)
-      # Otherwise fall back to regular connection
-      migration_url = ENV['AUTH_DATABASE_URL_MIGRATIONS']
-      use_elevated = migration_url && !migration_url.to_s.empty? && migration_url != ENV['AUTH_DATABASE_URL']
-
-      if use_elevated
-        # Create temporary elevated connection for schema cleanup
-        elevated_db = Sequel.connect(migration_url)
-        begin
-          clean_schema_with_connection(elevated_db)
-        ensure
-          elevated_db.disconnect
-        end
-      elsif @database
-        # Use regular connection (works when running as database owner)
-        clean_schema_with_connection(@database)
-      end
+      PostgresTestReset.reset!(@database)
     end
-
-    # Perform the actual schema cleanup with the given connection
-    #
-    # Uses DROP TABLE CASCADE instead of DROP SCHEMA because onetime_migrator
-    # doesn't own the public schema in CI (postgres does). Table owners can
-    # drop their own tables, but only schema owners can drop schemas.
-    #
-    # Drops ALL tables including schema_info so migrations re-run from scratch.
-    # Functions are also dropped since migrations recreate them.
-    def clean_schema_with_connection(db)
-      # Get all tables in public schema and drop in a single statement
-      tables = db.tables
-
-      # Drop ALL tables including schema_info — we want migrations to re-run
-      if tables.any?
-        table_list = tables.map { |t| db.literal(Sequel.identifier(t)) }.join(', ')
-        db.run "DROP TABLE IF EXISTS #{table_list} CASCADE"
-      end
-
-      # Drop functions that migrations will recreate (exclude system/extension functions)
-      # Only drop functions we created, not citext extension functions etc.
-      our_functions = %w[
-        rodauth_get_salt
-        rodauth_valid_password_hash
-        cleanup_expired_tokens
-        update_last_login_time
-        cleanup_expired_tokens_extended
-        update_accounts_updated_at
-        update_session_last_use
-        cleanup_old_audit_logs
-        get_account_security_summary
-      ]
-
-      db.run "DROP FUNCTION IF EXISTS #{our_functions.join(', ')} CASCADE" if our_functions.any?
-    end
-
 
     # Run migrations using elevated connection if available
     # Also stores migration connection for test data setup (infrastructure tests)
