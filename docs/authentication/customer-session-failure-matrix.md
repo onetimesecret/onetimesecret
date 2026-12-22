@@ -221,7 +221,12 @@ mounted once in the universal stack, annotates every surface):
   (`config/overrides/failure_code.rb`, policy in
   `Auth::CredentialFailureCode`). A rejected credential replaces the router's
   stash; `login_required` keeps it; every other Rodauth reason withdraws it.
-  `POST /auth/reauth` and `POST /auth/link-sso` stash their own.
+  `POST /auth/reauth` and `POST /auth/link-sso` stash their own. The seam
+  also names the Rodauth reason in the JSON error body, under `reason`, for
+  the reasons in `Auth::CredentialFailureCode::BODY_REASONS`: the
+  `/auth/verify-account` 401 for a key that matches no account awaiting
+  verification, or one past its unverified deadline, carries
+  `reason: invalid_verify_account_key` and no `code`.
 
 The frontend's copy is `src/schemas/contracts/session-failure.ts`;
 `spec/unit/onetime/session/failure_code_spec.rb` fails if the two tables
