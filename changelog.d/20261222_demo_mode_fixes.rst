@@ -13,3 +13,7 @@ Fixed
   logs that receipt, removes the rest and records the run as ``partial``.
   One such receipt used to end every sweep, leaving later receipts to expire
   on their own.
+- Demo mode without ``MAIL_ALLOWED_DOMAINS`` no longer changes the provider
+  that custom sender domains are set up with. A domain's sender configuration
+  with no provider of its own resolved to ``disabled``, and verifying or
+  provisioning it failed with an unknown provider error.

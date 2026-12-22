@@ -60,6 +60,10 @@ blocks the message. The delivery check also applies to custom mail providers
 and queued messages. Existing validation and suppression rules can still
 reject an address. A disabled or logging transport sends no mail.
 
+Disabling mail does not change the provider that custom sender domains are
+set up with: that stays `emailer.sender_provider`, or the configured
+transport when it is unset.
+
 A blocked message is not a delivery failure. It is logged as
 `Blocked by demo mail policy`, the queue worker records it as skipped, and it
 is neither retried nor moved to the dead-letter queue.

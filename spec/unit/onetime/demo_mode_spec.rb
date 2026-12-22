@@ -4,6 +4,7 @@
 
 require 'spec_helper'
 require 'onetime/mail'
+require 'onetime/mail/sender_strategies'
 require 'onetime/jobs/scheduled/demo_purge_job'
 
 RSpec.describe Onetime::DemoMode do
@@ -63,6 +64,32 @@ RSpec.describe Onetime::DemoMode do
     expect(Onetime.billing_config.enabled?).to be(false)
     expect(Onetime::Mail::Mailer.backend_provider).to eq('disabled')
     expect(mode.permits_mail_to?('user@example.org')).to be(false)
+  end
+
+  # R4-04: turning mail off is a delivery decision. It named 'disabled' as
+  # the provider to set custom sender domains up with as well, and no sender
+  # strategy exists for that name.
+  context 'with a mail provider configured and no allow list' do
+    before { stub_emailer_config({ 'mode' => 'ses' }) }
+
+    it 'sends no mail but keeps the provider that sender domains are set up with', :aggregate_failures do
+      mailer = Onetime::Mail::Mailer
+      expect(mailer.determine_provider).to eq('disabled')
+      expect(mailer.backend_provider).to eq('disabled')
+      expect(mailer.determine_sender_provider).to eq('ses')
+    end
+
+    it 'resolves a sender strategy for a domain record that names no provider', :aggregate_failures do
+      provider = Onetime::CustomDomain::MailerConfig.new(domain_id: 'demo-sender').effective_provider
+      expect(provider).to eq('ses')
+      expect(Onetime::Mail::SenderStrategies.for_provider(provider))
+        .to be_a(Onetime::Mail::SenderStrategies::SESSenderStrategy)
+    end
+
+    it 'still prefers an explicit sender provider' do
+      stub_emailer_config({ 'mode' => 'ses', 'sender_provider' => 'Lettermint ' })
+      expect(Onetime::Mail::Mailer.determine_sender_provider).to eq('lettermint')
+    end
   end
 
   context 'with an explicit list' do
