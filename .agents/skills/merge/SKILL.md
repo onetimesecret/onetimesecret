@@ -196,8 +196,9 @@ treat partial output as a complete result or an error as an empty list.
    When the target is `develop` and an MR from it is open (a promotion:
    `glab mr list -R onetimesecret/onetimesecret --source-branch develop`),
    a push to `develop` starts no branch pipeline: check that MR's
-   latest pipeline instead.
-   If it failed because of a merge, the repair is a revert MR for that
+   latest pipeline as well. The branch pipeline that started before the
+   promotion opened still reports on its own commit.
+   If either failed because of a merge, the repair is a revert MR for that
    merge (`CONTRIBUTING.md`, "When `develop` fails"); do not merge or
    queue this MR until the revert merges. Coordinate with other MR owners
    as described in `AGENTS.md`. When authorized to merge and the review
