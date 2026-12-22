@@ -468,6 +468,49 @@ assert_eq "the archive asked for is in the repository visual-archive.yml pushes 
 assert_contains "the registry asked is where that group pushes by default" \
   "$(sed -nE 's/^REGISTRY="\$\{REGISTRY:-https:\/\/([^}]+)\}"$/\1/p' "$SCRIPT")/onetimesecret" "$(cat "$BAKE")"
 
+# --- the job's time limit --------------------------------------------------------------------
+
+protects "the job is not stopped before the script has done all it may do"
+# With no GitLab release the script still creates the page, after its last
+# request. Each request may take its whole --max-time, so the wait alone is
+# 10 x 30 s and nine pauses of 30 s: 570 s, which with the registry requests
+# before it is more than the 10 minutes the job had. A job stopped there
+# creates no page, and the footers link to one. The limit is checked against
+# what the script's own numbers allow.
+script_text="$(cat "$SCRIPT")"
+attempts="$(sed -nE 's/^RELEASE_WAIT_ATTEMPTS="\$\{RELEASE_WAIT_ATTEMPTS:-([0-9]+)\}"$/\1/p' <<< "$script_text")"
+pause="$(sed -nE 's/^RELEASE_WAIT_SECONDS="\$\{RELEASE_WAIT_SECONDS:-([0-9]+)\}"$/\1/p' <<< "$script_text")"
+assert_matches "the script's default number of requests is read" '^[0-9]+$' "$attempts"
+assert_matches "the script's default pause is read" '^[0-9]+$' "$pause"
+# Every curl call of the script, as `<--max-time> <--retry, or 0>`. The ones
+# that retry are the registry's: registry_has makes them once per repository.
+curls="$(sed -nE 's/.*curl .*--max-time ([0-9]+)( --retry ([0-9]+))?.*/\1 \3/p' <<< "$script_text" | sed -E 's/ $/ 0/')"
+assert_eq "every curl call of the script has a time limit" \
+  "$(grep -cE '(^|[^[:alnum:]_])curl ' <<< "$(grep -vE '^[[:space:]]*#' <<< "$script_text")")" "$(grep -c . <<< "$curls")"
+wait_request=0
+registry_calls=0
+registry_one=0
+while read -r max_time retries; do
+  if [ "$retries" -eq 0 ]; then
+    wait_request=$((wait_request + max_time))
+  else
+    # curl waits 1 s before the first retry and doubles the wait each time.
+    registry_one=$((registry_one + (retries + 1) * max_time + (1 << retries) - 1))
+    registry_calls=$((registry_calls + 1))
+  fi
+done <<< "$curls"
+assert_eq "one request of the script is the GitLab release, two are the registry's" "30 2" "${wait_request} ${registry_calls}"
+# One registry_has per image, and one for the archive.
+bound=$((attempts * wait_request + (attempts - 1) * pause + (${#IMAGES[@]} + 1) * registry_one))
+limit="$(sed -nE 's/^    timeout-minutes: ([0-9]+)$/\1/p' "$WORKFLOW")"
+assert_matches "the job has one time limit" '^[0-9]+$' "$limit"
+# Two minutes more for the checkout and the gh calls, which have no limit of
+# their own in the script.
+verdict=enough
+[ "$((limit * 60))" -ge "$((bound + 120))" ] \
+  || verdict="${limit} minutes is less than the $((bound + 120)) s the script may take"
+assert_eq "the job's limit covers every request and pause of the script" enough "$verdict"
+
 # --- the image tag a release moves -----------------------------------------------------------
 
 protects "a pre-release never moves the image tag a release moves"
