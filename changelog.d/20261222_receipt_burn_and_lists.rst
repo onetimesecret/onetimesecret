@@ -7,3 +7,6 @@ Fixed
 - The receipt page waits at most five seconds for a burn request of the
   same secret that has not answered yet, then loads. Before, it stayed on
   the loading state for as long as that request was open.
+- The recent secrets list keeps the rows it shows when a refresh returns
+  a response the app cannot read. Before, the list was replaced by the
+  empty state until the next good refresh.
