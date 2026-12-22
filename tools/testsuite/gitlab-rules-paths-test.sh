@@ -1133,9 +1133,10 @@ done
 protects "two Ruby jobs with a known intermittent failure retry once after a script failure, and no other test or e2e job retries"
 # Since Dec 15 2026 these jobs run once per merge request, in the merge train,
 # where one intermittent failure drops the merge request from the train:
-# ruby-lanes for the timing tryout in
-# try/security/email_enumeration_prevention_try.rb, ruby-auth-browser for
-# "socket hang up" in tests/browser/saml_callback_spec.rb. One retry, and
+# ruby-lanes for setup failures and a spec that flips (the comment on the
+# job lists them; the timing tryout the retry was added for is gone),
+# ruby-auth-browser for "socket hang up" in
+# tests/browser/saml_callback_spec.rb. One retry, and
 # only after the script failed: a real failure still fails both attempts.
 # The container e2e and Playwright suites fix or quarantine a flaky test
 # (e2e/QUARANTINE.md), so they never retry.
