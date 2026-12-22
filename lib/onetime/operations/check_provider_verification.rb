@@ -115,7 +115,12 @@ module Onetime
         # (e.g. 'verified', 'pending_verification'). provider_dns_data is a
         # jsonkey (its own Redis key) and writes on assignment, so it follows
         # the guarded write, on the record that write returned.
-        if stored && provider_result
+        #
+        # An inconclusive result is not written. It has no provider detail
+        # (status 'error', no records), so it would replace the status and
+        # records the provider last reported with nothing; last_error
+        # already says the check was inconclusive.
+        if stored && provider_result && !provider_check_inconclusive
           current_provider_data          = stored.provider_dns_data.value || {}
           provider_records               = provider_result.dig(:details, :dns_records) || []
           stored.provider_dns_data.value = current_provider_data.merge(

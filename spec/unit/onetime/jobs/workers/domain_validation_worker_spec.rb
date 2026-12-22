@@ -120,6 +120,14 @@ RSpec.describe Onetime::Jobs::Workers::DomainValidationWorker do
           .with(Onetime::Jobs::Workers::JobLifecycle::COMPLETED)
         expect(stored).to have_received(:provider_check_completed_at=)
       end
+
+      # An inconclusive result has no provider detail: writing it would
+      # replace the provider's last reported status and records with
+      # 'error' and an empty list.
+      it 'keeps the stored provider status and records' do
+        work
+        expect(provider_dns_data_key).not_to have_received(:value=)
+      end
     end
 
     context 'when the provider answers authoritatively false (not_found)' do
@@ -133,6 +141,12 @@ RSpec.describe Onetime::Jobs::Workers::DomainValidationWorker do
         expect(work).to eq(:ack)
         expect(stored).to have_received(:provider_verified=).with(false)
         expect(stored).to have_received(:last_error=).with('Provider status: not_found')
+      end
+
+      it 'stores the provider status it reported' do
+        work
+        expect(provider_dns_data_key).to have_received(:value=)
+          .with('status' => 'not_found', 'dns_records' => [], 'raw_provider_response' => nil)
       end
     end
 
