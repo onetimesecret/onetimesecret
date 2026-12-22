@@ -2,7 +2,7 @@
 
 // IMPORTANT: This test uses centralized test setup pattern
 // DO NOT revert to individual axios.create() - use setupTestPinia() instead
-import { useReceiptStore } from '@/shared/stores/receiptStore';
+import { SupersededBurnError, useReceiptStore } from '@/shared/stores/receiptStore';
 import { flushPromises } from '@vue/test-utils';
 import { setupTestPinia } from '../setup';
 import type { AxiosInstance } from 'axios';
@@ -411,10 +411,37 @@ describe('receiptStore', () => {
         axiosMock?.onGet(endpoint).reply(200, active);
         const returning = store.fetch(key);
         finish([403, {}]);
-        await expect(request).resolves.toBeUndefined();
+        await expect(request).rejects.toBeInstanceOf(SupersededBurnError);
         await returning;
         expect(store.record).toEqual(mockReceiptRecord);
         expect(store.canBurn).toBe(true);
+      });
+
+      // The burn may not have happened, so its caller must be able to say so
+      // even though this view no longer owns the store state.
+      it('rejects a failed burn with the original error after the view is reset', async () => {
+        const { request, finish } = startBurn();
+        finish([422, { error: 'Double check that passphrase' }]);
+
+        const failure = await request.catch((error: unknown) => error);
+
+        expect(failure).toBeInstanceOf(SupersededBurnError);
+        expect((failure as SupersededBurnError).cause).toMatchObject({
+          response: { status: 422, data: { error: 'Double check that passphrase' } },
+        });
+        expect(store.record).toBeNull();
+        expect(store.details).toBeNull();
+      });
+
+      it('rejects a failed burn with the plain error while its view is current', async () => {
+        axiosMock?.onPost(`${endpoint}/burn`).reply(422, { error: 'Double check that passphrase' });
+        store.record = mockReceiptRecord;
+
+        const failure = await store.burn(key).catch((error: unknown) => error);
+
+        expect(failure).not.toBeInstanceOf(SupersededBurnError);
+        expect(failure).toMatchObject({ response: { status: 422 } });
+        expect(store.record).toEqual(mockReceiptRecord);
       });
     });
 

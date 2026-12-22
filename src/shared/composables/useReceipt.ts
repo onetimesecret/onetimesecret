@@ -3,11 +3,12 @@
 import { navigationAttempt } from '@/router/navigationAttempts';
 import { ApplicationError } from '@/schemas';
 import { useAuthStore } from '@/shared/stores/authStore';
-import { useReceiptStore } from '@/shared/stores/receiptStore';
+import { SupersededBurnError, useReceiptStore } from '@/shared/stores/receiptStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { NotificationSeverity } from '@/types/ui/notifications';
 import { storeToRefs } from 'pinia';
 import { computed, ref } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
 import { AsyncHandlerOptions, useAsyncHandler } from './useAsyncHandler';
@@ -25,6 +26,7 @@ interface ReceiptOptions {
 }
 
 export function useReceipt(receiptIdentifier: string, options?: ReceiptOptions) {
+  const { t } = useI18n();
   const router = useRouter();
   const notifications = useNotificationsStore();
   const store = useReceiptStore();
@@ -59,6 +61,20 @@ export function useReceipt(receiptIdentifier: string, options?: ReceiptOptions) 
   // Composable async handler
   const { wrap, createError } = useAsyncHandler(defaultAsyncHandlerOptions);
 
+  // A burn can fail after the user has left the view that submitted it
+  // (SupersededBurnError). That view's loading and error state no longer
+  // matter, but the secret may still be active, so the failure is classified,
+  // logged and shown like any other, with a message that names the burn: the
+  // server's reason alone says little on another page.
+  const { wrap: reportLateBurnFailure } = useAsyncHandler({
+    notify: (reason, severity) =>
+      notifications.show(
+        t('web.secrets.burn_request_failed', { reason }),
+        severity as NotificationSeverity,
+        'top'
+      ),
+  });
+
   const fetch = async () =>
     wrap(async () => {
       error.value = null;
@@ -72,7 +88,14 @@ export function useReceipt(receiptIdentifier: string, options?: ReceiptOptions) 
       }
 
       const attempt = navigationAttempt(router);
-      const result = await store.burn(receiptIdentifier, passphrase.value);
+      let result;
+      try {
+        result = await store.burn(receiptIdentifier, passphrase.value);
+      } catch (err) {
+        if (!(err instanceof SupersededBurnError)) throw err;
+        await reportLateBurnFailure(() => Promise.reject(err.cause));
+        return;
+      }
       // While a guard is pending, keep the terminal receipt for a cancelled
       // navigation without overriding the user's destination.
       if (result === undefined || attempt === null || attempt !== navigationAttempt(router)) return;
