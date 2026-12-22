@@ -133,6 +133,7 @@ module Onetime
           {
             status: 'requested',
             message: 'Virtual host created',
+            approximated_status: res.code,
             data: payload['data'],
           }
         else

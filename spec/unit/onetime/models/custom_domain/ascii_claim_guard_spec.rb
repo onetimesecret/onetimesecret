@@ -535,18 +535,59 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         end
       end
 
-      it 'refuses teardown during a failed transfer and keeps the original owner', :aggregate_failures do
-        rec   = create
-        stale = reload(rec)
-        copy  = reload(rec)
-        fail_add_during(copy) do
-          expect { Onetime::Operations::Domains::Teardown.new(domain: stale).call }
-            .to raise_error(Onetime::Operations::Domains::Teardown::Busy)
+      # The destination write is the barrier. The transfer cannot continue
+      # until a second thread using its own connection has tried teardown.
+      def competing_teardown(stale, timeout: 5)
+        worker = Thread.new do
+          Onetime::Operations::Domains::Teardown.new(domain: stale).call
+        rescue Onetime::Operations::Domains::Teardown::Busy
+          :busy
         end
+        raise 'teardown did not finish in time' unless worker.join(timeout)
 
-        expect { transfer(copy) }.to raise_error(RuntimeError, /Failed to add domain to organization collection/)
-        expect(copy).to have_received(:add_to_organization_domains).once
-        expect(stored_owner(rec)).to eq([org.objid, org.objid, false, true, nil])
+        worker.value
+      ensure
+        worker.kill.join(1) if worker&.alive?
+      end
+
+      it 'stops a stalled teardown worker on timeout' do
+        teardown = instance_double(Onetime::Operations::Domains::Teardown)
+        allow(Onetime::Operations::Domains::Teardown).to receive(:new).and_return(teardown)
+        stalled = nil
+        allow(teardown).to receive(:call) do
+          stalled = Thread.current
+          sleep 3
+        end
+        expect { competing_teardown(create, timeout: 0.2) }.to raise_error('teardown did not finish in time')
+        expect(stalled).not_to be_alive
+      end
+
+      def domain_assets(rec)
+        [rec.brand.hgetall, rec.logo.hgetall, rec.icon.hgetall, rec.favicon_fetch_status, rec.vhost]
+      end
+
+      25.times do |iteration|
+        it "refuses teardown during a failed transfer and preserves all domain assets (#{iteration + 1})", :aggregate_failures do
+          rec      = create
+          provider = instance_double(Onetime::DomainValidation::BaseStrategy, delete_vhost: { deleted: true })
+          allow(Onetime::DomainValidation::Strategy).to receive(:for).and_return(provider)
+          rec.brand.update('primary_color' => '#336699')
+          rec.logo.update('encoded' => 'logo')
+          rec.icon.update('encoded' => 'favicon')
+          rec.multi_field_update(favicon_fetch_status: 'COMPLETED', vhost: { 'id' => 741 }.to_json)
+          assets  = domain_assets(reload(rec))
+          stale   = reload(rec)
+          copy    = reload(rec)
+          outcome = nil
+          fail_add_during(copy) { outcome = competing_teardown(stale) }
+
+          expect { transfer(copy) }.to raise_error(RuntimeError, /Failed to add domain .*listing write failed/)
+          expect(copy).to have_received(:add_to_organization_domains).once
+          expect(outcome).to eq(:busy)
+          expect(stored_owner(rec)).to eq([org.objid, org.objid, false, true, nil])
+          expect(domain_assets(reload(rec))).to eq(assets)
+          expect(provider).not_to have_received(:delete_vhost)
+        end
       end
 
       it 'does not undo a successful retry after losing the lease during a failed add', :aggregate_failures do

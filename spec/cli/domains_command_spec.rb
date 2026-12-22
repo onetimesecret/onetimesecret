@@ -79,8 +79,43 @@ RSpec.describe 'Domains Command', type: :cli do
       output = run_cli_command_quietly('domains')
 
       usage_verbs = output[:stdout].scan(/^  bin\/ots domains (\S+)/).flatten
-      expect(usage_verbs).to eq(%w[list info create verify probe transfer strategy remove orphaned repair doctor backfill-ascii-index resolve-collisions])
+      expect(usage_verbs).to eq(%w[list info create verify probe transfer strategy remove orphaned repair doctor inspect-vhost backfill-ascii-index resolve-collisions])
       expect(output[:stdout]).not_to include('migrate-sso')
+    end
+  end
+
+  describe 'inspect-vhost subcommand' do
+    it 'accepts the event ID from the audit list and refuses an existing host', :datastore do
+      data = { 'incoming_address' => domain.display_domain, 'id' => 741 }
+      event = Onetime::Operations::Domains::InspectVhost.record_lease_loss(domain, approximated_status: 200, data: data)
+      list = run_cli_command_quietly('audit', 'list', '--verb', 'domain.vhost_lease_lost', '--format', 'json')
+      row = JSON.parse(list[:stdout]).find { |entry| entry['id'] == event['id'] }
+      expect(row.dig('detail', 'vhost_id')).to eq(741)
+
+      expect(Onetime::DomainValidation::ApproximatedClient).not_to receive(:get_vhost_by_incoming_address)
+      output = run_cli_command_quietly('domains', 'inspect-vhost', row['id'])
+      expect(output[:stdout]).to include('unconfirmed_creation')
+      expect(last_exit_code).to eq(1)
+    end
+
+    it 'reports a single event and leaves the decision to the operator' do
+      op = instance_double(Onetime::Operations::Domains::InspectVhost, call: :manual_review)
+      allow(Onetime::Operations::Domains::InspectVhost).to receive(:new).with(event_id: 'receipt').and_return(op)
+      allow(Onetime::ColonelAuditEvent).to receive(:record_access)
+
+      output = run_cli_command_quietly('domains', 'inspect-vhost', 'receipt')
+      expect(output[:stdout]).to include('manual_review', 'No virtual host was changed')
+      expect(Onetime::ColonelAuditEvent).to have_received(:record_access).with(hash_including(target: 'receipt'))
+    end
+
+    it 'reports an unknown event without querying the provider' do
+      # The full application loads this separate namespace too.
+      stub_const('Onetime::Operations::Chores', Module.new)
+      allow(Onetime::ColonelAuditEvent).to receive_messages(recent_security: [], record_access: nil)
+      expect(Onetime::DomainValidation::ApproximatedClient).not_to receive(:get_vhost_by_incoming_address)
+
+      output = run_cli_command_quietly('domains', 'inspect-vhost', 'unknown')
+      expect(output[:stdout]).to include('unknown_event')
     end
   end
 
