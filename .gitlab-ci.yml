@@ -10,7 +10,8 @@
 # check reads the promotion's own merge request pipeline (§4.1). That
 # pipeline is then the only one a merge into develop gets, and it runs the
 # test and e2e jobs whether the promotion is a draft or ready (full-suite in
-# .gitlab/ci/rules.yml).
+# .gitlab/ci/rules.yml). The next merge does not cancel it (`workflow:`
+# below).
 #
 # A merge request's own pipeline runs the lint and build stages and, once
 # the merge request is ready, the smoke lane. Where the other test and e2e
@@ -96,15 +97,24 @@ variables:
 # to a merge request's branch cancels the running jobs of its older pipeline
 # instead of queueing both on the runners. Nothing in this pipeline publishes
 # or deploys; image-build pushes only this pipeline's own staging tag
-# (images.yml), which the registry cleanup policy removes. Merge train, main,
-# develop, release tag and scheduled pipelines set `on_new_commit: none`, so
-# a later commit never cancels them. The project setting "Auto-cancel
-# redundant pipelines" must be on for any of this to take effect.
+# (images.yml), which the registry cleanup policy removes. Merge train,
+# promotion, main, develop, release tag and scheduled pipelines set
+# `on_new_commit: none`, so a later commit never cancels them. The project
+# setting "Auto-cancel redundant pipelines" must be on for any of this to
+# take effect.
 workflow:
   rules:
     # A train pipeline tests the merge itself; the train, not a new commit,
     # decides when it stops.
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE == "merge_train"'
+      auto_cancel:
+        on_new_commit: none
+    # A promotion (source branch develop). Its pipeline is the only one a
+    # merge into develop gets while it is open (the push rule below), and
+    # each merge creates a new one. Like a push to develop, each runs to the
+    # end: if the next merge cancelled it, a failure could not be tied to
+    # one merge.
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME == "develop"'
       auto_cancel:
         on_new_commit: none
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'

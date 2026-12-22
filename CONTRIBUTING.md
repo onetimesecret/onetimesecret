@@ -194,9 +194,10 @@ While an MR from `develop` is open (a promotion to `main`), a push to
 `develop` starts no branch pipeline. The promotion MR's latest pipeline
 is then the run that tests each new merge: read it as well wherever this
 section names a `develop` pipeline. The branch pipeline that started
-before the promotion opened still reports on its own commit. A later
-merge into `develop` cancels the promotion's run if it is still going,
-so a failure can come from any merge since the last run that finished.
+before the promotion opened still reports on its own commit. Each merge
+into `develop` starts a new pipeline for the promotion and leaves the
+earlier ones running, so each run tests `develop` as of one merge, as a
+`develop` pipeline does.
 
 ```sh
 git fetch <remote>

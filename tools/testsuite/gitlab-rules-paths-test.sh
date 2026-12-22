@@ -663,6 +663,9 @@ assert_eq "workflow rules" "\
     - if: '\$CI_PIPELINE_SOURCE == \"merge_request_event\" && \$CI_MERGE_REQUEST_EVENT_TYPE == \"merge_train\"'
       auto_cancel:
         on_new_commit: none
+    - if: '\$CI_PIPELINE_SOURCE == \"merge_request_event\" && \$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME == \"develop\"'
+      auto_cancel:
+        on_new_commit: none
     - if: '\$CI_PIPELINE_SOURCE == \"merge_request_event\"'
     - if: '\$CI_PIPELINE_SOURCE == \"push\" && \$CI_COMMIT_BRANCH == \"develop\" && \$CI_OPEN_MERGE_REQUESTS'
       when: never
@@ -797,6 +800,62 @@ for name in not-draft full-suite; do
     "$(awk -v key="  ${name}:" '$0 == key { on = 1; next } on && /^      / { print; exit }' "$RULES")"
   assert_eq "rule set ${name} has one entry" 1 "$(count "$(gitlab_block .rules "$name")")"
 done
+
+protects "each merge into develop gets a complete pipeline while a promotion is open: the next merge does not cancel the promotion's run"
+# The next merge into develop creates a new pipeline for the promotion. If
+# it cancelled the one still running, a failure could come from any merge
+# since the last run that finished, and revert-first would have no merge to
+# name. Each merge gets a complete pipeline, as a push to develop does.
+#
+# What the workflow rules do with one pipeline: "no pipeline" when the first
+# rule that matches has `when: never`, else the on_new_commit value that
+# applies to it, the rule's own or the workflow default.
+workflow_on_new_commit() { # [NAME=value...]
+  local line expression matched=no result=''
+  while IFS= read -r line; do
+    case "$line" in
+      "    - if: '"*)
+        if [ "$matched" = yes ]; then break; fi
+        expression="${line#"    - if: '"}"
+        if [ "$(rule_matches "${expression%\'}" "$@")" = yes ]; then matched=yes; fi
+        ;;
+      "    - when: never")
+        if [ "$matched" = yes ]; then break; fi
+        matched=yes
+        result="no pipeline"
+        ;;
+      "      when: never")
+        if [ "$matched" = yes ]; then result="no pipeline"; fi
+        ;;
+      "        on_new_commit: "*)
+        if [ "$matched" = yes ]; then result="${line#*on_new_commit: }"; fi
+        ;;
+    esac
+  done < <(workflow_block | awk '$0 == "  rules:" { on = 1; next } /^  [a-z]/ { on = 0 } on')
+  if [ -z "$result" ]; then
+    result="$(workflow_block | awk '$0 == "  auto_cancel:" { on = 1; next } on { sub(/^ *on_new_commit: /, ""); print; exit }')"
+  fi
+  echo "$result"
+}
+assert_eq "a later push cancels the interruptible jobs of a topic merge request's pipeline" \
+  interruptible "$(workflow_on_new_commit "${ready[@]}" CI_MERGE_REQUEST_SOURCE_BRANCH_NAME=fix/topic)"
+assert_eq "a later merge into develop does not cancel a ready promotion's pipeline" \
+  none "$(workflow_on_new_commit "${ready[@]}" "$promotion")"
+assert_eq "a later merge into develop does not cancel a draft promotion's pipeline" \
+  none "$(workflow_on_new_commit "${draft[@]}" "$promotion")"
+for branch in develop-next feature/develop redevelop; do
+  assert_eq "a merge request from ${branch} is not a promotion: a later push cancels its pipeline" \
+    interruptible "$(workflow_on_new_commit "${ready[@]}" "CI_MERGE_REQUEST_SOURCE_BRANCH_NAME=${branch}")"
+done
+assert_eq "a later commit does not cancel a train pipeline" none "$(workflow_on_new_commit "${train[@]}")"
+for branch in main develop; do
+  assert_eq "a later push does not cancel a push pipeline on ${branch}" \
+    none "$(workflow_on_new_commit CI_PIPELINE_SOURCE=push "CI_COMMIT_BRANCH=${branch}")"
+done
+assert_eq "a push to develop with an open merge request creates no pipeline" "no pipeline" \
+  "$(workflow_on_new_commit CI_PIPELINE_SOURCE=push CI_COMMIT_BRANCH=develop CI_OPEN_MERGE_REQUESTS=onetimesecret/onetimesecret!1)"
+assert_eq "a push to a topic branch creates no pipeline" "no pipeline" \
+  "$(workflow_on_new_commit CI_PIPELINE_SOURCE=push CI_COMMIT_BRANCH=fix/topic)"
 
 protects "what rules.yml says about the jobs develop's pipeline does not run again after a merge"
 # The comment on full-suite says that the migration jobs, visual and
