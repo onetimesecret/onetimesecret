@@ -64,7 +64,10 @@ module Onetime
               end
 
               name_lease.protect do
-                raise Onetime::RecordNotFound, 'The custom domain moved or was removed' unless @domain.still_stored_for_org?
+                # A failed read raises here: it does not say the domain is gone.
+                unless @domain.stored_state_for_org == :stored
+                  raise Onetime::RecordNotFound, 'The custom domain moved or was removed'
+                end
 
                 if @keep_vhost
                   OT.info "[Domains::Teardown] #{@domain.display_domain} vhost kept for the record that shares the name"
@@ -96,6 +99,11 @@ module Onetime
         private
 
         def delete_vhost
+          # A record with no name (a damaged or legacy record) has no virtual
+          # host, and a provider call with an empty name asks for nothing
+          # this record owns.
+          return if @domain.display_domain.to_s.empty?
+
           strategy = Onetime::DomainValidation::Strategy.for(@domain)
           result   = strategy.delete_vhost(@domain)
           OT.info "[Domains::Teardown.delete_vhost] #{@domain.display_domain} -> #{result && result[:message]}"

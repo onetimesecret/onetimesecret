@@ -58,10 +58,11 @@ module Onetime
         # The deletion is irreversible, but the caller must still see lease
         # loss. Carry the removed result instead of suggesting a safe retry.
         class RemovalCommitted < Onetime::Operations::SenderIdentityLease::Lost
-          attr_reader :result
+          attr_reader :result, :lease_error
 
           def initialize(result:, lease_error:)
-            @result = result
+            @result      = result
+            @lease_error = lease_error
             super("Domain removal committed for #{result.extid}, but #{lease_error.message}")
           end
         end

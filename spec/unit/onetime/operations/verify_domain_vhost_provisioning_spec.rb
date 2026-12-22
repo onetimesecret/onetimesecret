@@ -116,31 +116,83 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and the virtual host', :datas
     expect(result.persisted).to be(false)
   end
 
-  # Another verification of the same name is creating the virtual host (the
-  # refresh job and a click on Verify, or two clicks). This one neither
-  # creates it nor asks the provider again, and its answer is a known state:
-  # the other verification stores the virtual host.
-  it 'reports provisioning in progress, not a failed check, while another verification creates it',
-    :aggregate_failures do
-    rec   = create
-    lock  = Onetime::CustomDomain.vhost_lock(rec.display_domain)
-    token = lock.acquire(ttl: 60)
-    allow(strategy).to receive(:validate_ownership)
-      .and_return({ validated: true, message: 'TXT check', data: [{ 'match' => true }] })
-    allow(strategy).to receive(:check_status).and_return(not_found)
-    before = Onetime::CustomDomain.dbclient.hgetall(rec.dbkey)
+  # Another change to the same name has the name lock: a second verification
+  # creating the virtual host (the refresh job and a click on Verify, or two
+  # clicks), a removal, a transfer or the orphaned-vhost chore. This run
+  # neither creates the virtual host nor asks the provider, and stores no
+  # virtual host state: that is the lock owner's to write. The TXT result is
+  # this run's own answer and is stored, so the outcome the caller is given
+  # matches the record.
+  context 'while another change has the name lock' do
+    def verify_while_locked(rec, copy: rec, txt_validated: true)
+      lock  = Onetime::CustomDomain.vhost_lock(rec.display_domain)
+      token = lock.acquire(ttl: 60)
+      yield if block_given?
+      result = verify(copy, txt_validated: txt_validated)
+      [result, lock.held_by?(token)]
+    ensure
+      lock&.release(token) if token
+    end
 
-    result = described_class.new(domain: rec, strategy: strategy, persist: true).call
-    stored = reload(rec)
+    it 'stores a passing TXT check and no virtual host state', :aggregate_failures do
+      rec               = create
+      result, lock_kept = verify_while_locked(rec)
+      stored            = reload(rec)
 
-    expect(strategy).not_to have_received(:request_certificate)
-    expect(strategy).not_to have_received(:check_status)
-    expect(result.persisted).to be(false)
-    expect(Onetime::CustomDomain.dbclient.hgetall(rec.dbkey)).to eq(before)
-    expect([result.ssl_ready, result.is_resolving, stored.vhost, stored.vhost_fetch_failed_at])
-      .to eq([nil, nil, nil, nil])
-  ensure
-    lock&.release(token) if token
+      expect(strategy).not_to have_received(:request_certificate)
+      expect(strategy).not_to have_received(:check_status)
+      expect([result.dns_outcome, result.persisted, result.error]).to eq([:validated, true, nil])
+      expect([stored.ownership_verified, stored.verified_confirmed_at.to_i.positive?]).to eq([true, true])
+      expect([result.ssl_ready, result.is_resolving, stored.vhost, stored.resolving, stored.vhost_fetch_failed_at])
+        .to eq([nil, nil, nil, nil, nil])
+      expect(lock_kept).to be(true)
+    end
+
+    # persisted is true for the TXT result alone here. A caller that needs
+    # the stored virtual host status to be current reads this flag.
+    it 'reports that the virtual host was not checked', :aggregate_failures do
+      rec     = create
+      result, = verify_while_locked(rec)
+
+      expect([result.persisted, result.vhost_check_skipped]).to eq([true, true])
+      expect(result.to_h).to include(vhost_check_skipped: true)
+      expect(verify(reload(rec), txt_validated: true).vhost_check_skipped).to be(false)
+    end
+
+    it 'stores a failed TXT check', :aggregate_failures do
+      rec                    = create
+      rec.ownership_verified = true
+      rec.resolving          = true
+      rec.save
+
+      result, = verify_while_locked(rec, txt_validated: false)
+
+      expect(strategy).not_to have_received(:check_status)
+      expect([result.demoted?, result.persisted, reload(rec).ownership_verified]).to eq([true, true, false])
+    end
+
+    # The copy was loaded before the lock owner cleared the stored virtual
+    # host. A full save of it would put the old blob back.
+    it 'does not put back virtual host state the lock owner cleared', :aggregate_failures do
+      rec     = create_with_stale_status({ 'status' => 'ACTIVE_SSL' }.to_json)
+      copy    = reload(rec)
+      result, = verify_while_locked(rec, copy: copy) do
+        Onetime::CustomDomain.dbclient.hdel(rec.dbkey, 'vhost', 'vhost_fetch_failed_at')
+      end
+      stored  = reload(rec)
+
+      expect([result.persisted, stored.ownership_verified]).to eq([true, true])
+      expect([stored.vhost, stored.vhost_fetch_failed_at]).to eq([nil, nil])
+    end
+
+    it 'stores nothing for a record the lock owner removed', :aggregate_failures do
+      rec     = create
+      copy    = reload(rec)
+      result, = verify_while_locked(rec, copy: copy) { rec.destroy! }
+
+      expect(result.persisted).to be(false)
+      expect([copy.exists?, Onetime::CustomDomain.dbclient.hgetall(rec.dbkey)]).to eq([false, {}])
+    end
   end
 
   it 'creates it for a domain an operator override keeps verified' do

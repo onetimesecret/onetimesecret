@@ -22,7 +22,7 @@ RSpec.describe Onetime::Operations::Domains::Teardown, 'leftover Approximated vh
       identifier: 'domain123',
       display_domain: 'example.com',
       mailer_config: nil,
-      still_stored_for_org?: true,
+      stored_state_for_org: :stored,
       destroy!: true,
       vhost: vhost,
       validation_strategy: stored_strategy,
