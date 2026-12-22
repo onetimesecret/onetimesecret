@@ -66,6 +66,26 @@ module Auth::Config::Features
       # SSO providers handle email verification, so we trust them
       auth.omniauth_verify_account? true
 
+      # rodauth-omniauth opens an unverified account it signs in by calling
+      # verify_account itself, so after_verify_account (hooks/account.rb)
+      # does not run. An unverified sign-up is due for removal after a
+      # period (Customer::Features::UnverifiedExpiration); cancel that here,
+      # since the account is open from this point on. Only the deadline
+      # changes: the customer record's verified state is left as it was.
+      # A failure is logged and the sign-in goes on. The removal job keeps an
+      # account whose accounts row is Verified, so the deadline cannot
+      # remove this one.
+      # rubocop:disable-next Lint/NestedMethodDefinition -- Rodauth's auth_class_eval pattern
+      auth.auth_class_eval do
+        def omniauth_verify_account
+          super
+          Onetime::ErrorHandler.safe_execute('keep_sso_verified_customer', external_id: account[:external_id]) do
+            customer = account[:external_id] && Onetime::Customer.find_by_extid(account[:external_id])
+            customer&.clear_unverified_expiration!
+          end
+        end
+      end
+
       # Auto-create accounts for new SSO users
       #
       # NOTE: omniauth_create_account? true allows any IdP user to create accounts. If the

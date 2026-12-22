@@ -312,6 +312,35 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
         .not_to include(customer.objid)
     end
 
+    # rodauth-omniauth verifies an unverified account it signs in
+    # (omniauth_verify_account) and does not run after_verify_account, so
+    # the deadline has to be cancelled there as well. A provider trusted for
+    # email linking reaches that step for an unverified password sign-up.
+    context 'when an SSO sign-in verifies the account' do
+      before do
+        enable_platform_fallback
+        allow(Onetime.auth_config).to receive(:trust_email_for_linking?).and_return(true)
+      end
+
+      after { teardown_mock_auth }
+
+      it 'cancels the deadline' do
+        email    = signup_email('sso-verified')
+        account  = unverified_account(email)
+        customer = customer_of(account)
+        expect(customer.unverified_expiration_at).not_to be_nil
+
+        response = sso_callback(email: email, uid: "sub-#{SecureRandom.hex(8)}")
+        skip 'OmniAuth route not registered (OIDC discovery not available at boot)' if response.status == 404
+
+        expect(response.status).to eq(302), response.body
+        expect(auth_db[:accounts].where(id: account[:id]).get(:status_id))
+          .to eq(AuthTestConstants::STATUS_VERIFIED)
+        expect(Onetime::Customer.exists?(customer.objid)).to be(true)
+        expect(customer.unverified_expiration_at).to be_nil
+      end
+    end
+
     # The accounts row is the sign-in. A Verified row is never removed here,
     # even when the customer record still reads unverified.
     it 'keeps an account whose accounts row is verified' do
