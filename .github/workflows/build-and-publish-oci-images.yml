@@ -22,7 +22,7 @@ name: Build and Publish OCI Images
 # OCI image tagging strategy:
 #
 # Release tags (v1.0.0):          v{version}, latest
-# Release candidates (v1.0.0-rc1): v{version}, next
+# Pre-release tags (v1.0.0-rc1):  v{version}, next (any tag with a suffix)
 # Branch push:                    {branch-name}, edge (no trigger sends one)
 # Manual dispatch:                dev (or version_tag if provided)
 # Scheduled (nightly):            nightly
@@ -359,10 +359,14 @@ jobs:
           # Build comma-separated list of extra tags based on event context
           EXTRA_TAGS=""
 
-          # Release tag (v1.0.0 → latest; v1.0.0-rc1 → next)
+          # Release tag (v1.0.0 → latest). A tag with a suffix is a
+          # pre-release (v1.0.0-rc1, v1.0.0-beta1 → next): the same test
+          # as the release pages, which mark every such tag a pre-release
+          # (tools/ci/gitlab-release.py, .github/scripts/github-release.sh).
+          # tools/testsuite/github-release-test.sh checks the three agree.
           if [[ "$GITHUB_REF" =~ ^refs/tags/v ]]; then
             TAG_NAME="${GITHUB_REF#refs/tags/}"
-            if [[ "$TAG_NAME" == *"-rc"* ]]; then
+            if [[ "$TAG_NAME" == *-* ]]; then
               EXTRA_TAGS="next"
             else
               EXTRA_TAGS="latest"
