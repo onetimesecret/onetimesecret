@@ -324,6 +324,192 @@ RSpec.describe 'Duplicate-signup verification resend in simple mode (audit dead-
   end
 
   # ---------------------------------------------------------------------------
+  # A customer hash that is gone while customer:email_index still names it
+  # (0.27.0 gave unverified records a key TTL, and the index has none) must
+  # not hold the address: Customer.create! raised Familia::RecordExistsError
+  # for it, which no handler maps, so every later sign-up answered 500.
+  # ---------------------------------------------------------------------------
+  context 'when the email index entry outlives its customer record' do
+    before do
+      # Customer.create! leaves an entry alone while its objid is younger
+      # than this, since that is what a sign-up still being written looks
+      # like. The record here is seconds old.
+      stub_const('Onetime::Customer::STALE_EMAIL_INDEX_GRACE', 0)
+    end
+
+    it 'creates a new account and sends its verification email' do
+      email = unique_email('expired')
+      @created_emails << email
+
+      expect_signup_success(post_signup(email), 'Initial signup')
+      expired = Onetime::Customer.find_by_email(email)
+      expect(expired).not_to be_nil
+
+      # What the key TTL leaves behind: no hash, and the index entry.
+      Onetime::Customer.dbclient.del(expired.dbkey)
+      expect(Onetime::Customer.find_by_email(email)).to be_nil
+      expect(Onetime::Customer.email_exists?(email)).to be(true)
+
+      second = post_signup(email)
+      expect_signup_success(second, 'Sign-up after the record expired')
+
+      recreated = Onetime::Customer.find_by_email(email)
+      expect(recreated).not_to be_nil
+      expect(recreated.objid).not_to eq(expired.objid)
+      expect(recreated.verified?).to be(false)
+      expect(@deliveries).to eq([{ template: :welcome, email: email }] * 2)
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # The per-address window (Onetime::Security::VerificationEmailWindow): one
+  # verification email per address per window, whichever path asks. The
+  # examples above stub it open; these run it for real. A held-back send
+  # mints no verification secret and answers like any other sign-up.
+  # ---------------------------------------------------------------------------
+  context 'with the per-address window enforced' do
+    before do
+      allow(Onetime::Security::VerificationEmailWindow).to receive(:claim?).and_call_original
+    end
+
+    after do
+      Array(@created_emails).each { |email| Onetime::Security::VerificationEmailWindow.reset!(email) }
+    end
+
+    it 'sends nothing and mints no secret for a new sign-up whose address already used its window' do
+      email = unique_email('window-new')
+      @created_emails << email
+      # Another path already mailed this address inside the window.
+      expect(Onetime::Security::VerificationEmailWindow.claim?(email)).to be(true)
+      expect(Onetime::Receipt).not_to receive(:spawn_pair)
+
+      response = post_signup(email)
+
+      expect_signup_success(response, 'Sign-up inside the address window')
+      cust = Onetime::Customer.find_by_email(email)
+      expect(cust).not_to be_nil
+      expect(cust.verified?).to be(false)
+      expect(@deliveries).to be_empty
+      expect(cust.reset_secret.value).to be_nil
+    end
+
+    it 'sends no second email for a duplicate sign-up inside the window even when the resend cooldown is free' do
+      email = unique_email('window-dup')
+      @created_emails << email
+
+      first = post_signup(email)
+      expect_signup_success(first, 'Initial signup')
+      cust = Onetime::Customer.find_by_email(email)
+      secret_before = cust.reset_secret.value
+      expect(secret_before).not_to be_nil
+      expect(@deliveries).to eq([{ template: :welcome, email: email }])
+
+      # No cooldown key yet: the cooldown claim succeeds, so only the
+      # address window stands between this duplicate and a second email.
+      expect(Onetime::Customer.dbclient.exists("verification_resend:cooldown:#{cust.objid}")).to eq(0)
+      second = post_signup(email)
+
+      expect_signup_success(second, 'Duplicate signup inside the address window')
+      expect(second.body).to eq(first.body)
+      expect(@deliveries.size).to eq(1),
+        "a duplicate inside the window must not send again, deliveries: #{@deliveries.inspect}"
+      cust.refresh!
+      expect(cust.reset_secret.value).to eq(secret_before)
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # An account nobody verifies is removed once its period has passed
+  # (Customer::Features::UnverifiedExpiration, run by
+  # Auth::Operations::Customers::ExpireUnverified). The address is then free:
+  # it can sign up again, gets a new verification email, and the new link
+  # verifies the new account.
+  # ---------------------------------------------------------------------------
+  context 'after the unverified account expired' do
+    before { require 'auth/operations/customers/expire_unverified' }
+
+    # Put the account's deadline in the past and run the scheduled removal.
+    def expire(customer)
+      Onetime::Customer.schedule_unverified_expiration(customer.objid, Familia.now.to_i - 60)
+      result = Auth::Operations::Customers::ExpireUnverified.new(dry_run: false).call
+      result.results.find { |entry| entry[:objid] == customer.objid }
+    end
+
+    # Follow a verification link the way the SPA does.
+    def follow_link(secret)
+      clear_cookies
+      header 'Content-Type', nil
+      header 'Accept', 'application/json'
+      get '/'
+      token = last_response.headers['X-CSRF-Token']
+      header 'Content-Type', 'application/json'
+      header 'X-CSRF-Token', token
+      post "/api/v3/guest/secret/#{secret}/reveal", JSON.generate(continue: true)
+      expect(last_response.status).to eq(200), "reveal: #{last_response.status} #{last_response.body}"
+    end
+
+    it 'lets the address sign up again and verify with the new link' do
+      email = unique_email('expired-then-back')
+      @created_emails << email
+
+      expect_signup_success(post_signup(email), 'Initial signup')
+      first      = Onetime::Customer.find_by_email(email)
+      old_secret = first.reset_secret.value
+      expect(first.unverified_expiration_at).not_to be_nil
+
+      expect(expire(first)).to include(status: :expired)
+      expect(Onetime::Customer.find_by_email(email)).to be_nil
+      expect(Onetime::Customer.email_exists?(email)).to be(false)
+
+      second = post_signup(email)
+      expect_signup_success(second, 'Sign-up after the account expired')
+      renewed = Onetime::Customer.find_by_email(email)
+      expect(renewed).not_to be_nil
+      expect(renewed.objid).not_to eq(first.objid)
+      expect(renewed.verified?).to be(false)
+      expect(renewed.unverified_expiration_at).not_to be_nil
+      expect(@deliveries).to eq([{ template: :welcome, email: email }] * 2)
+      new_secret = renewed.reset_secret.value
+      expect(new_secret).not_to be_nil
+      expect(new_secret).not_to eq(old_secret)
+
+      follow_link(new_secret)
+
+      renewed.refresh!
+      expect(renewed.verified?).to be(true)
+      expect(renewed.unverified_expiration_at).to be_nil
+    end
+
+    # The removal reads the verified flag, then deletes the workspace and
+    # revokes sessions before it deletes the record. The owner can follow
+    # the link in between (review finding G04-V1-1), so the stored flag is
+    # read again before each of those steps.
+    it 'keeps an account whose link is followed while the removal is under way' do
+      email = unique_email('verified-mid-removal')
+      @created_emails << email
+
+      expect_signup_success(post_signup(email), 'Initial signup')
+      customer = Onetime::Customer.find_by_email(email)
+      secret   = customer.reset_secret.value
+      expect(secret).not_to be_nil
+
+      allow(Onetime::Operations::Sessions::RevokeAllForCustomer).to receive(:new).and_wrap_original do |original, **options|
+        follow_link(secret)
+        original.call(**options)
+      end
+
+      expect(expire(customer)).to include(status: :verified)
+
+      kept = Onetime::Customer.find_by_email(email)
+      expect(kept).not_to be_nil
+      expect(kept.objid).to eq(customer.objid)
+      expect(kept.verified?).to be(true)
+      expect(kept.closing?).to be(false)
+      expect(kept.unverified_expiration_at).to be_nil
+    end
+  end
+
+  # ---------------------------------------------------------------------------
   # Autoverify on: the SPA follows next_action to /signin instead of
   # /check-email, so 'sign_in' must be both true (the account is verified and
   # no email goes out) and the same for a new and an existing login. The

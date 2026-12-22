@@ -194,13 +194,22 @@ module Auth
       #   Rodauth still inserts the "Account closed" audit row after the hook,
       #   then its delete_account override removes the audit log and the row
       #   (#4819). Every other caller deletes the row and its audit log here.
+      # @param keep_status [Integer, nil] An Auth::AccountStatuses value. An
+      #   account whose row has this status is left as it is: nothing is
+      #   deleted, and the result is `success: false, kept: true`. The status
+      #   is read inside the transaction that deletes, after the row lock, so
+      #   on PostgreSQL the read waits for a status update still in flight
+      #   and returns what it committed, and an update that comes later finds
+      #   no row. Customers::ExpireUnverified passes VERIFIED, for an owner
+      #   who follows the verification link while the removal is under way.
       def initialize(extid:, db: nil, allow_missing: false, revoke_sessions: true,
-                     retain_account: false)
+                     retain_account: false, keep_status: nil)
         @extid           = extid
         @db              = db || Auth::Database.connection
         @allow_missing   = allow_missing
         @revoke_sessions = revoke_sessions
         @retain_account  = retain_account
+        @keep_status     = keep_status
       end
 
       # Executes the account closure operation
@@ -221,7 +230,7 @@ module Auth
         deleted_sessions = @revoke_sessions ? delete_redis_sessions(@extid) : 0
 
         # Delete from auth database
-        delete_account_data(account_id)
+        return kept_result(account_id) unless delete_account_data(account_id)
 
         OT.info '[close-account] Successfully deleted auth account',
           sessions_deleted: deleted_sessions,
@@ -255,8 +264,12 @@ module Auth
 
       # Deletes all account data within a transaction
       # @param account_id [Integer] The account's primary key
+      # @return [Boolean] false when the row has the status to keep and
+      #   nothing was deleted
       def delete_account_data(account_id)
         @db.transaction do
+          next false if @keep_status && locked_status(account_id) == @keep_status
+
           # In retain mode the audit log stays for Rodauth's delete_account to
           # remove together with the row; see the class comment.
           except  = @retain_account ? [:account_authentication_audit_logs] : []
@@ -271,7 +284,27 @@ module Auth
             # Finally delete the account record itself
             @db[:accounts].where(id: account_id).delete
           end
+
+          true
         end
+      end
+
+      # The row's status, read with the row lock delete_dependent_rows takes
+      # (SELECT ... FOR UPDATE). SQLite ignores the clause; a transaction
+      # there that read before another connection committed cannot write
+      # afterwards, so the deletes fail and roll back. Call inside the
+      # transaction.
+      def locked_status(account_id)
+        @db[:accounts].where(id: account_id).for_update.get(:status_id)
+      end
+
+      def kept_result(account_id)
+        OT.info '[close-account] Auth account left in place: its status is the one to keep',
+          account_id: account_id,
+          extid: @extid,
+          status_id: @keep_status
+
+        { success: false, kept: true, account_id: account_id, error: 'The account has the status to keep' }
       end
 
       # Deletes all Redis sessions associated with the given external_id, and

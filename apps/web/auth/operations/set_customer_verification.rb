@@ -355,12 +355,12 @@ module Auth
 
       private
 
-      # Remove the TTL an unverified signup gets at creation
-      # (Customer::Features::UnverifiedExpiration), so a verified record
-      # never expires. Every verification path ends here. Also runs on
-      # :no_change, so repeating a verification repairs a record that kept
-      # one. Not rescued: a verified record that still expires is data loss,
-      # and the caller's retry (a repeat verification) is the repair.
+      # Remove the deadline an unverified signup gets at creation
+      # (Customer::Features::UnverifiedExpiration), so a verified account
+      # is never due for removal. Every verification path ends here. Also
+      # runs on :no_change, so repeating a verification repairs a record
+      # that kept one. Not rescued: the caller's retry (a repeat
+      # verification) is the repair.
       def keep_verified_record!
         return unless @verified
 

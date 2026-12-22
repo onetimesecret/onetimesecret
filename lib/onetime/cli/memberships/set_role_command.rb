@@ -109,6 +109,8 @@ module Onetime
           error_exit("#{member.obscure_email} is not an active member of #{result.org_id}", json: false)
         when :last_owner
           error_exit('Cannot demote the last remaining owner of the organization', json: false)
+        when :anonymous_owner
+          error_exit('Cannot grant ownership to an anonymous customer', json: false)
         end
       end
 

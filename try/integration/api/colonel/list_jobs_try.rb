@@ -12,9 +12,10 @@
 #   the scheduler record
 # - a run record written by the scheduler shows up in its row
 #
-# The expected row count comes from the registry, not a hardcoded number:
+# The expected rows come from the registry and from the job files on disk, not
+# a hardcoded number, so a new job file needs no edit here.
 # catalog_retry_job.rb defines its class only when billing is enabled, so the
-# catalog has 16 rows with billing on and 15 without.
+# catalog has one row fewer with billing off.
 #
 # Run: tests/lanes/run --only try/integration/api/colonel/list_jobs_try.rb
 
@@ -65,6 +66,13 @@ def last_response; @test.last_response; end
 
 @json            = { 'HTTP_ACCEPT' => 'application/json' }
 @expected_ids    = Onetime::Jobs::Registry.entries.map { |entry| entry['job_id'] }.sort
+
+# One job id per job file on disk, read without the registry.
+@job_file_ids = Dir.glob(File.join(Onetime::HOME, 'lib', 'onetime', 'jobs', 'scheduled', '**', '*_job.rb'))
+  .map { |file| File.basename(file, '.rb').delete_suffix('_job') }
+  .sort
+@job_file_ids.delete('catalog_retry') unless defined?(Onetime::Jobs::Scheduled::CatalogRetryJob)
+
 @heartbeat_key   = Onetime::Jobs::JobRun.key('heartbeat')
 Familia.dbclient.del(@heartbeat_key)
 
@@ -92,9 +100,9 @@ get '/api/colonel/jobs', {}, { 'rack.session' => @colonel_session }.merge(@json)
 [last_response.status, @body['details']['jobs'].map { |row| row['job_id'] }.sort == @expected_ids]
 #=> [200, true]
 
-## The registry covers 15 or 16 job classes (billing-gated catalog_retry)
-[15, 16].include?(@expected_ids.size)
-#=> true
+## The registry has one job class per job file (catalog_retry only with billing on)
+[@expected_ids - @job_file_ids, @job_file_ids - @expected_ids, @expected_ids.empty?]
+#=> [[], [], false]
 
 ## The pagination envelope and the scheduler record are present
 [@body['details']['pagination'].keys.sort, @body['record']['scheduler'].keys.sort]

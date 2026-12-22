@@ -91,8 +91,10 @@ module Onetime
         value&.positive? ? value : WINDOW
       end
 
-      # End the address's window now. For operators (a person who lost the
-      # email and cannot wait) and for tests that send twice on purpose.
+      # End the address's window now. Called by tests that send twice on
+      # purpose. No operator command calls it: for a person who lost the
+      # email and cannot wait out the window, an operator can verify the
+      # account with `bin/ots customers verify`.
       #
       # @param address [String, nil]
       # @return [Boolean] true when a window was open

@@ -388,10 +388,10 @@ site:
       # sign-ups, duplicate sign-ups and resends (1 hour). Raise it during
       # active abuse. A value that is not a positive integer means 1 hour.
       verification_email_window: <%= ENV['AUTH_VERIFICATION_EMAIL_WINDOW'] || 3600 %>  # Since v0.27.0
-      # How long a new, unverified customer record lives in Redis/Valkey
-      # before it expires (7 days). Verifying the address removes the expiry.
-      # 0 turns expiry off. Full auth mode keeps the SQL account row, so a
-      # later attempt for an expired address errors until it is cleaned up.
+      # How long a new account may stay unverified before it is removed
+      # (7 days). Verifying the address cancels the removal. 0 turns expiry
+      # off. The scheduled job jobs.unverified_expiry does the removing, so
+      # without a running `bin/ots scheduler` process the account is kept.
       account_ttl: <%= ENV['AUTH_UNVERIFIED_ACCOUNT_TTL'] || 604800 %>  # Since v0.27.0
     # Rate limiting for reset-password requests (#3872, #3948). Applies in EVERY
     # auth mode — full mode enforces it in the Rodauth route hook, simple mode
@@ -1925,6 +1925,21 @@ jobs:
     base_days: 1  # Since v0.26.0
     # Backoff ceiling in days (the doubling never schedules further out than this)
     cap_days: 30  # Since v0.26.0
+
+  # Unverified account expiry
+  # Removes each account that was never verified once the period in
+  # site.authentication.unverified_signups.account_ttl has passed: the
+  # customer record, its default workspace and, in full auth mode, the SQL
+  # account row are removed together. Needs a running `bin/ots scheduler`
+  # process with AUTHENTICATION_MODE set to the mode the install runs. Does
+  # nothing when account_ttl is 0.
+  unverified_expiry:
+    enabled: true  # Since unreleased
+    # How often to look for accounts past their deadline (rufus-scheduler
+    # interval)
+    check_interval: '1h'  # Since unreleased
+    # Maximum accounts removed per run; the rest wait for the next run
+    batch_size: 100  # Since unreleased
 
   # Data maintenance jobs
   # Scheduled jobs for Redis data consistency checks and repairs.

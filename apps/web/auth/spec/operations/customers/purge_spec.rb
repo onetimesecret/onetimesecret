@@ -356,6 +356,90 @@ RSpec.describe Auth::Operations::Customers::Purge do
     )
   end
 
+  # Customers::ExpireUnverified uses both: an owner can follow the
+  # verification link after its own check (review finding G04-V1-1).
+  describe 'proceed_if: and keep_auth_status:' do
+    let(:org) { double('Organization', objid: 'org-obj') }
+    let(:action) do
+      Auth::Operations::Customers::PurgePreflight::Action.new(
+        type: :delete_organization, organization: org, org_id: 'on_personal', role: 'owner',
+      )
+    end
+    let(:delete_op) do
+      instance_double(Onetime::Operations::Org::Delete, call: double('OrgDeleteResult', status: :success))
+    end
+
+    before do
+      allow(Onetime::Operations::Org::Delete).to receive(:new).and_return(delete_op)
+    end
+
+    def plans(*sequence)
+      planners = sequence.map do |plan|
+        instance_double(Auth::Operations::Customers::PurgePreflight, call: plan, pending_organization_checks: [])
+      end
+      allow(Auth::Operations::Customers::PurgePreflight).to receive(:new).and_return(*planners)
+    end
+
+    it 'refuses before the first cleanup action when the condition no longer applies' do
+      ready = Auth::Operations::Customers::PurgePreflight::Plan.new(actions: [action], blockers: [])
+      plans(ready, ready)
+      asked = []
+
+      result = described_class.new(
+        customer: customer,
+        self_service: true,
+        proceed_if: lambda { |stage|
+          asked << stage
+          false
+        },
+      ).call
+
+      expect(asked).to eq([:delete_organization])
+      expect(result.status).to eq(:refused)
+      expect(result.blockers).to eq([{ code: :precondition_failed, action: :delete_organization }])
+      expect(Onetime::Operations::Org::Delete).not_to have_received(:new)
+      expect(Auth::Operations::TeardownAccount).not_to have_received(:new)
+    end
+
+    it 'asks again before each teardown stage and reports the stage it stopped at' do
+      asked = []
+      allow(Auth::Operations::TeardownAccount).to receive(:new) do |before_mutation:, **|
+        allowed = [:session_revocation, :customer_deletion].map { |stage| before_mutation.call(stage) }
+        expect(allowed).to eq([true, false])
+        instance_double(
+          Auth::Operations::TeardownAccount,
+          call: instance_double(
+            Auth::Operations::TeardownAccount::Result,
+            status: :partial,
+            completed_stages: [:session_revocation],
+            blocked_stage: :customer_deletion,
+          ),
+        )
+      end
+
+      result = described_class.new(
+        customer: customer,
+        self_service: true,
+        proceed_if: lambda { |stage|
+          asked << stage
+          stage == :session_revocation
+        },
+      ).call
+
+      expect(asked).to eq([:session_revocation, :customer_deletion])
+      expect(result.status).to eq(:partial)
+      expect(result.blockers).to eq([{ code: :precondition_failed, blocked_stage: :customer_deletion }])
+    end
+
+    it 'passes keep_auth_status on only when given' do
+      described_class.new(customer: customer, self_service: true).call
+      expect(Auth::Operations::TeardownAccount).to have_received(:new).with(hash_excluding(:keep_auth_status))
+
+      described_class.new(customer: customer, self_service: true, keep_auth_status: 2).call
+      expect(Auth::Operations::TeardownAccount).to have_received(:new).with(hash_including(keep_auth_status: 2))
+    end
+  end
+
   it 'suppresses nested operator events only with a receipt-backed bulk context' do
     org = double('Organization', objid: 'org-bulk')
     action = Auth::Operations::Customers::PurgePreflight::Action.new(

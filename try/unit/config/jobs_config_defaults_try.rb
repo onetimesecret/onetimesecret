@@ -67,6 +67,10 @@ end
 @jobs['favicon_backfill']
 #=> {"enabled"=>false, "cron"=>"0 3 * * *", "batch_size"=>500, "max_attempts"=>6, "base_days"=>1, "cap_days"=>30}
 
+## unverified_expiry block matches defaults (on by default; site.authentication.unverified_signups.account_ttl of 0 turns it off)
+@jobs['unverified_expiry']
+#=> {"enabled"=>true, "check_interval"=>"1h", "batch_size"=>100}
+
 ## maintenance master toggle is off by default
 @jobs['maintenance']['enabled']
 #=> false

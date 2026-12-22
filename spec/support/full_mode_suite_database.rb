@@ -4,6 +4,7 @@
 
 # Ensure factory is loaded before we reference it in RSpec.configure
 require_relative 'factories/auth_account_factory'
+require_relative 'helpers/postgres_test_reset'
 
 # Suite-level database setup for full auth mode tests.
 #
@@ -180,44 +181,8 @@ module FullModeSuiteDatabase
     end
 
     # Drop all tables so migrations re-run from scratch on PostgreSQL.
-    # Mirrors PostgresModeSuiteDatabase#clean_database_for_setup.
     def clean_postgres_for_setup
-      migration_url = ENV['AUTH_DATABASE_URL_MIGRATIONS']
-      use_elevated = migration_url &&
-                     !migration_url.to_s.empty? &&
-                     migration_url != ENV['AUTH_DATABASE_URL']
-
-      if use_elevated
-        elevated_db = Sequel.connect(migration_url)
-        begin
-          drop_all_tables(elevated_db)
-        ensure
-          elevated_db.disconnect
-        end
-      else
-        drop_all_tables(@database)
-      end
-    end
-
-    def drop_all_tables(db)
-      tables = db.tables
-      if tables.any?
-        table_list = tables.map { |t| db.literal(Sequel.identifier(t)) }.join(', ')
-        db.run "DROP TABLE IF EXISTS #{table_list} CASCADE"
-      end
-
-      our_functions = %w[
-        rodauth_get_salt
-        rodauth_valid_password_hash
-        cleanup_expired_tokens
-        update_last_login_time
-        cleanup_expired_tokens_extended
-        update_accounts_updated_at
-        update_session_last_use
-        cleanup_old_audit_logs
-        get_account_security_summary
-      ]
-      db.run "DROP FUNCTION IF EXISTS #{our_functions.join(', ')} CASCADE"
+      PostgresTestReset.reset!(@database)
     end
 
     def run_postgres_migrations

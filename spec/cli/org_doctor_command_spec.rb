@@ -135,6 +135,50 @@ RSpec.describe 'Org Doctor Command owner repair' do
         expect(issues).to contain_exactly(hash_including(repairable: false, message: /anonymous/))
         expect(report[:repaired]).to be_empty
       end
+
+      it 'names the transfer command when no member can take over from an anonymous owner' do
+        issue = run_owner_repair(org).first
+
+        expect(issue[:repairable]).to be(false)
+        expect(issue[:repair_action]).to include("organizations transfer-ownership #{org.extid}")
+        expect(Onetime::Organization.load(org.objid).owner_id).to eq(owner.objid)
+      end
+
+      context 'when another member is recorded as an owner' do
+        let(:eligible) do
+          track_customer(Onetime::Customer.create!(email: "doctor_anon_peer_#{suffix}@onetimesecret.com"))
+        end
+
+        before do
+          Onetime::OrganizationMembership.ensure_membership(org, eligible, role: 'owner')
+          allow(org).to receive(:members).and_return([owner.objid, eligible.objid])
+        end
+
+        it 'offers that member as the repair and writes nothing without --repair' do
+          issues = []
+          command.send(:check_owner_exists, org, issues, report, repair: false)
+
+          expect(issues).to contain_exactly(
+            hash_including(
+              repairable: true,
+              message: /anonymous/,
+              candidate: hash_including(extid: eligible.extid),
+            ),
+          )
+          expect(issues.first[:repair_action]).to include(eligible.extid)
+          expect(report[:repaired]).to be_empty
+          expect(Onetime::Organization.load(org.objid).owner_id).to eq(owner.objid)
+        end
+
+        it 'promotes that member in place of the anonymous owner with --repair' do
+          run_owner_repair(org)
+
+          expect(Onetime::Organization.load(org.objid).owner_id).to eq(eligible.objid)
+          expect(report[:repaired]).to contain_exactly(
+            hash_including(action: :owner_promoted, new_owner_extid: eligible.extid),
+          )
+        end
+      end
     end
 
     it 'migrates BOTH owner_id and created_by to objid when the promoted owner IS the creator' do

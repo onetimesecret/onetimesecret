@@ -3,41 +3,46 @@
 # frozen_string_literal: true
 
 module Onetime::Customer::Features
-  # UnverifiedExpiration - a new customer that never verifies its address
-  # expires from Redis/Valkey instead of living forever.
+  # UnverifiedExpiration - a new account that never verifies its address is
+  # removed after a configured period instead of being kept forever.
   #
   # Spam complaints on the verification email (Lettermint case, Dec 2026)
   # come from people who never signed up: someone else typed their address.
-  # Every duplicate signup for a pending account resends the verification
-  # email, so a record that never expires keeps that loop open indefinitely.
-  # With a TTL the record is gone after the configured period, and the
-  # signup paths stop sending to that address.
+  # Such an account is never verified, and nothing else removes it.
   #
-  # Lifecycle:
+  # How it works:
   #
-  #   - At creation, an unverified customer gets the TTL
-  #     (#expire_unless_verified!). Simple mode: CreateAccount. Full mode:
-  #     the after_create_account hook, after the invite branch has had its
+  #   - At creation, an unverified customer gets a deadline
+  #     (#expire_unless_verified!): an entry in the class-level sorted set
+  #     Customer.unverified_expirations, objid scored by the epoch second
+  #     it is due. Simple mode: CreateAccount. Full mode: the
+  #     after_create_account hook, after the invite branch has had its
   #     chance to verify the record.
-  #   - Any verification removes it (#clear_unverified_expiration!), from
-  #     SetCustomerVerification (Rodauth's after_verify_account, the redeemed
-  #     link in simple mode, the colonel API, `bin/ots customers verify`) and
-  #     from the invite signup that verifies in place.
+  #   - Any verification removes the deadline
+  #     (#clear_unverified_expiration!), from SetCustomerVerification
+  #     (Rodauth's after_verify_account, the redeemed link in simple mode,
+  #     the colonel API, `bin/ots customers verify`) and from the invite
+  #     signup that verifies in place.
+  #   - Auth::Operations::Customers::ExpireUnverified, run by the scheduler
+  #     (Onetime::Jobs::Scheduled::UnverifiedExpiryJob), removes each
+  #     account whose deadline has passed through Customers::Purge. The
+  #     purge deletes everything the account owns together: the customer
+  #     record and its indexes, the default workspace and membership, and
+  #     in full auth mode the SQL account row with its verification key.
   #
-  # Only the creation paths above set the TTL. A customer that becomes
+  # The deadline is a registry entry and not a key TTL. A key TTL removes
+  # the customer hash alone: the email index entry, the workspace and the
+  # SQL row stay behind and name a record that no longer exists.
+  #
+  # Without a running scheduler process (`bin/ots scheduler`) nothing is
+  # removed and an unverified account is kept.
+  #
+  # Only the creation paths above set a deadline. A customer that becomes
   # unverified later (an email change) keeps its record.
   #
-  # Known gaps, accepted for now:
-  #
-  #   - Full mode keeps the SQL accounts row (SQLite/PostgreSQL). After the
-  #     Customer expires, the account has no Customer and later attempts for
-  #     that address error. That blocks the repeat emails at the cost of an
-  #     error for a real person who comes back late; SQL-side expiry is a
-  #     follow-up.
-  #   - Class-level indexes (email_index, extid lookup, role index,
-  #     instances) are not expired with the record. Customer.create! checks
-  #     email_index, so a new signup for an expired address raises
-  #     Familia::RecordExistsError until the index entry is cleaned up.
+  # Release 0.27.0 used a key TTL. A record created by it still carries
+  # one; #adopt_key_expiration! replaces it with a deadline, and
+  # #clear_unverified_expiration! removes it on verification.
   #
   # The period comes from site.authentication.unverified_signups.account_ttl
   # (AUTH_UNVERIFIED_ACCOUNT_TTL), seven days by default. 0 turns expiry off.
@@ -51,12 +56,22 @@ module Onetime::Customer::Features
     def self.included(base)
       OT.ld "[features] #{base}: #{name}"
 
+      # objid => epoch second the unverified account is due for removal.
+      # Read and written with plain commands (see ClassMethods), so a member
+      # is always the bare objid.
+      base.class_sorted_set :unverified_expirations
+
+      # The epoch second the last completed scan for 0.27.0 key TTLs began
+      # (ExpireUnverified). Plain commands again: the value is the bare
+      # number.
+      base.class_string :unverified_adoption_scan
+
       base.extend ClassMethods
       base.include InstanceMethods
     end
 
     module ClassMethods
-      # The configured TTL in seconds for an unverified customer; 0 means
+      # The configured period in seconds for an unverified customer; 0 means
       # no expiry.
       #
       # @return [Integer]
@@ -64,31 +79,111 @@ module Onetime::Customer::Features
         value = Integer(OT.conf&.get(CONFIG_PATH, nil), exception: false)
         value.nil? || value.negative? ? DEFAULT_TTL : value
       end
+
+      # The objids whose deadline has passed, earliest first.
+      #
+      # @param now [Integer] epoch seconds
+      # @param limit [Integer] most entries to return
+      # @return [Array<String>]
+      def unverified_expirations_due(now: Familia.now.to_i, limit: 100)
+        dbclient.zrangebyscore(unverified_expirations.dbkey, '-inf', now.to_i, limit: [0, limit.to_i])
+      end
+
+      # Set the deadline for +objid+, replacing any earlier one.
+      #
+      # @param objid [String]
+      # @param due_at [Integer] epoch seconds
+      # @param only_if_missing [Boolean] leave an existing deadline as it is
+      def schedule_unverified_expiration(objid, due_at, only_if_missing: false)
+        dbclient.zadd(unverified_expirations.dbkey, due_at.to_i, objid.to_s, nx: only_if_missing)
+      end
+
+      # @return [Boolean] true when +objid+ had a deadline
+      def cancel_unverified_expiration(objid)
+        dbclient.zrem(unverified_expirations.dbkey, objid.to_s) ? true : false
+      end
+
+      # @return [Integer, nil] epoch second the last completed scan for
+      #   0.27.0 key TTLs began; nil before the first
+      def unverified_adoption_scanned_at
+        Integer(dbclient.get(unverified_adoption_scan.dbkey), exception: false)
+      end
+
+      # @param began_at [Integer] epoch second the completed scan began
+      def record_unverified_adoption_scan(began_at)
+        dbclient.set(unverified_adoption_scan.dbkey, began_at.to_i)
+      end
     end
 
     module InstanceMethods
-      # Give this customer the unverified TTL, unless it is verified or
-      # expiry is turned off. Cascades to the related keys that inherit the
-      # parent's TTL (receipts, secrets, sessions and the rest), so nothing
-      # the record owns outlives it.
+      # Give this customer the unverified deadline, unless it is verified or
+      # expiry is turned off.
       #
-      # @param ttl [Integer] seconds; defaults to the configured value
-      # @return [Boolean] true when a TTL was set
-      def expire_unless_verified!(ttl = self.class.unverified_account_ttl)
+      # @param ttl [Integer] seconds from +now+; defaults to the configured value
+      # @param now [Integer] epoch seconds
+      # @return [Boolean] true when a deadline was set
+      def expire_unless_verified!(ttl = self.class.unverified_account_ttl, now: Familia.now.to_i)
         return false if account_verified?
         return false unless ttl.to_i.positive?
 
-        update_expiration(expiration: ttl.to_i) ? true : false
+        self.class.schedule_unverified_expiration(objid, now.to_i + ttl.to_i)
+        true
       end
 
-      # Remove the unverified TTL from this customer and from the related
-      # keys that inherited it. Related keys with their own
-      # default_expiration (reset_secret, pending_email_change and the other
-      # 24-hour pointers) keep their TTL, which Familia's persist! would
-      # clear. Safe to call on a record that has no TTL.
+      # @return [Integer, nil] epoch second this customer is due for removal;
+      #   nil when it has no deadline
+      def unverified_expiration_at
+        self.class.dbclient.zscore(self.class.unverified_expirations.dbkey, objid)&.to_i
+      end
+
+      # Remove the unverified deadline from this customer, and the key TTL a
+      # record created by 0.27.0 carries. Safe to call on a record that has
+      # neither.
+      #
+      # @return [Boolean] true when a deadline or a key TTL was removed
+      def clear_unverified_expiration!
+        cancelled = self.class.cancel_unverified_expiration(objid)
+        persisted = remove_key_expiration!
+        cancelled || persisted
+      end
+
+      # Replace the key TTL a record created by 0.27.0 carries with a
+      # deadline for the same moment, so the account is removed whole
+      # instead of losing its customer hash alone. A verified record only
+      # loses the TTL: it was left on by a verification path that did not
+      # clear it, and the record must not expire.
+      #
+      # The deadline is written before the TTL is removed, so a stop between
+      # the two leaves the record with both and the next call finishes it.
+      #
+      # The record of an account its owner deleted (#destroy_requested!,
+      # role user_deleted_self) is left as it is. It is unverified and
+      # carries a key TTL too, the 365 days that end its retention period,
+      # and it is not a sign-up waiting for verification.
+      #
+      # @param now [Integer] epoch seconds
+      # @return [Boolean] true when the record had a key TTL from 0.27.0
+      def adopt_key_expiration!(now: Familia.now.to_i)
+        return false if user_deleted_self?
+
+        remaining = dbclient.ttl(dbkey).to_i
+        return false unless remaining.positive?
+
+        unless account_verified?
+          self.class.schedule_unverified_expiration(objid, now.to_i + remaining, only_if_missing: true)
+        end
+        remove_key_expiration!
+      end
+
+      private
+
+      # Remove the key TTL from the customer hash and from the related keys
+      # that inherited it. Related keys with their own default_expiration
+      # (reset_secret, pending_email_change and the other 24-hour pointers)
+      # keep their TTL, which Familia's persist! would clear.
       #
       # @return [Boolean] true when the customer hash had a TTL
-      def clear_unverified_expiration!
+      def remove_key_expiration!
         if self.class.relations?
           self.class.related_fields_snapshot.each do |name, definition|
             next if definition.opts[:no_expiration]

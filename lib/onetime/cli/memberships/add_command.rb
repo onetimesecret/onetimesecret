@@ -151,6 +151,8 @@ module Onetime
                'Use `memberships set-role` to change it.'
         when :invalid_role
           error_exit("Invalid role. Must be one of: #{Onetime::Operations::Memberships::Add::VALID_ROLES.join(', ')}", json: false)
+        when :anonymous_owner
+          error_exit('Cannot grant ownership to an anonymous customer', json: false)
         end
 
         print_default_org(result, member, default_status) unless default_status.nil?
@@ -186,7 +188,7 @@ module Onetime
         # Present only with --default: SetDefaultOrganization's status.
         payload[:default_org_status] = default_status if default_status
         puts JSON.pretty_generate(payload)
-        exit 1 if result.status == :invalid_role
+        exit 1 if Onetime::Operations::Memberships::Add::REFUSAL_STATUSES.include?(result.status)
         exit 1 if default_status && !DEFAULT_APPLIED.include?(default_status)
       end
     end

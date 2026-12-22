@@ -118,6 +118,23 @@ Onetime::Mail::Mailer.define_singleton_method(:deliver, original_deliver)
 ret
 #=> false
 
+## send_verification_email returns :throttled, and sends nothing, when the address already got its email for the window
+sess = {}
+strategy_result = MockStrategyResult.new(session: sess, user: nil)
+logic = AccountAPI::Logic::Account::CreateAccount.new strategy_result, @valid_params.call, 'en'
+logic.raise_concerns
+logic.process
+# process sent this address its one verification email for the window.
+deliveries = 0
+original_deliver = Onetime::Mail::Mailer.method(:deliver)
+Onetime::Mail::Mailer.define_singleton_method(:deliver) do |*_args, **_kwargs|
+  deliveries += 1
+end
+ret = logic.send(:send_verification_email, customer: logic.cust)
+Onetime::Mail::Mailer.define_singleton_method(:deliver, original_deliver)
+[ret, deliveries]
+#=> [:throttled, 0]
+
 ## send_verification_email returns true when mail delivery succeeds (DX-6)
 sess = {}
 strategy_result = MockStrategyResult.new(session: sess, user: nil)
