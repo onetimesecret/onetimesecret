@@ -256,4 +256,57 @@ describe.each(forms)('%s when the response arrives late', (name) => {
     expect(wrapper.emitted('created')).toHaveLength(1);
     expect(route()).not.toBe(receipt);
   });
+
+  describe('in Stay mode', () => {
+    const home = name === 'SecretForm' ? '/' : '/dashboard';
+
+    it('stays on the page without a message when the creator did not leave', async () => {
+      const { wrapper, respond, submitDraft, route, notice } = await mountForm(name, { stay: true });
+      await submitDraft();
+
+      respond();
+      await flushPromises();
+
+      expect(wrapper.emitted('created')).toHaveLength(1);
+      expect(route()).toBe(home);
+      expect(notice).not.toHaveBeenCalled();
+    });
+
+    it('tells a creator who went to another page that the secret was created', async () => {
+      const { wrapper, router, respond, submitDraft, route, notice } = await mountForm(name, {
+        stay: true,
+      });
+      await submitDraft();
+      await router.push('/elsewhere');
+
+      respond();
+      await flushPromises();
+
+      expect(wrapper.emitted('created')).toHaveLength(1);
+      expect(route()).toBe('/elsewhere');
+      // The list that shows the new entry is on the page they left.
+      expect(notice).toHaveBeenCalledExactlyOnceWith('web.receipt.created_success', 'success', 'top');
+    });
+
+    it('tells a creator who is on their way to another page', async () => {
+      const { router, respond, submitDraft, route, notice } = await mountForm(name, { stay: true });
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      router.beforeEach(async (to) => {
+        if (to.path === '/elsewhere') await held;
+      });
+      await submitDraft();
+      const leaving = router.push('/elsewhere');
+
+      respond();
+      await flushPromises();
+      release();
+      await leaving;
+
+      expect(route()).toBe('/elsewhere');
+      expect(notice).toHaveBeenCalledExactlyOnceWith('web.receipt.created_success', 'success', 'top');
+    });
+  });
 });

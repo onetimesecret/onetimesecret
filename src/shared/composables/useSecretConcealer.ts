@@ -155,18 +155,22 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
   };
 
   /**
-   * Opens the receipt page of the secret a submission created. `attempt` is
+   * Runs once a submission has created a secret: opens its receipt page, or
+   * leaves the creator on the page in Stay mode. `attempt` is
    * navigationAttempt(router) from before the request left.
    *
    * The response can arrive after the creator went to another page, or while
    * they are on their way to one. A redirect then would pull them back, so
-   * they stay where they are and are told that the secret exists.
+   * they stay where they are and are told that the secret exists. Stay mode
+   * tells them too: the list that shows the new secret is on the page they
+   * left.
    */
-  const openReceipt = async (identifier: string, attempt: number | null) => {
+  const afterCreate = async (identifier: string, type: SubmitType, attempt: number | null) => {
     if (attempt === null || attempt !== navigationAttempt(router)) {
       notifications.show(t('web.receipt.created_success'), 'success', 'top');
       return;
     }
+    if (staysOnPage(type, options?.stayOnPage?.() ?? false)) return;
     try {
       await router.push(`/receipt/${identifier}`);
     } catch {
@@ -224,9 +228,7 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
       }
 
       const receiptId = response?.record?.receipt?.identifier;
-      if (receiptId && !staysOnPage(type, options?.stayOnPage?.() ?? false)) {
-        await openReceipt(receiptId, attempt);
-      }
+      if (receiptId) await afterCreate(receiptId, type, attempt);
 
       return response;
     });
