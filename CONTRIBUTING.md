@@ -190,6 +190,13 @@ that applies it again. Other MRs wait until the revert merges: their
 pipelines, in the train or their own, would run on top of the broken
 commit.
 
+While an MR from `develop` is open (a promotion to `main`), a push to
+`develop` starts no branch pipeline. The promotion MR's latest pipeline
+is then the run that tests `develop`: read it wherever this section names
+a `develop` pipeline. A later merge into `develop` cancels that run if it
+is still going, so a failure can come from any merge since the last run
+that finished.
+
 ```sh
 git fetch <remote>
 git switch -c revert/<iid> <remote>/develop

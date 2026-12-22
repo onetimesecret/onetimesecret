@@ -193,6 +193,10 @@ treat partial output as a complete result or an error as an empty list.
    merges an MR whose pipeline failed or is missing. **Verify the run**
    and **Wait for success** below are then the only check on it.
 4. **Ready pipeline.** Check the latest pipeline on the target branch.
+   When the target is `develop` and an MR from it is open (a promotion:
+   `glab mr list -R onetimesecret/onetimesecret --source-branch develop`),
+   a push to `develop` starts no branch pipeline: check that MR's
+   latest pipeline instead.
    If it failed because of a merge, the repair is a revert MR for that
    merge (`CONTRIBUTING.md`, "When `develop` fails"); do not merge or
    queue this MR until the revert merges. Coordinate with other MR owners
@@ -297,8 +301,9 @@ treat partial output as a complete result or an error as an empty list.
    paginated root tree entries. With trains off, no pipeline tested the
    source against a target that advanced after its ready pipeline
    started: read the result of the target's pipeline for the merge
-   commit, and apply `CONTRIBUTING.md`, "When `develop` fails", if it
-   fails. Report any missing evidence or mismatch.
+   commit (the promotion MR's pipeline while one is open, as in section
+   5, **Ready pipeline**), and apply `CONTRIBUTING.md`, "When `develop`
+   fails", if it fails. Report any missing evidence or mismatch.
 3. If the local target branch exists, has no unique commits, and the working
    tree allows it, switch to it and `git merge --ff-only <remote>/<target>`.
    Otherwise leave local branches alone and say why.
