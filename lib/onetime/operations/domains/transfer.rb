@@ -189,31 +189,33 @@ module Onetime
           @adoption = AdoptionReport.for(@domain).tap { |report| report.log('Domains::Transfer') }
         end
 
-        # IdentityGuard watches the record and checks its stored owner on
-        # every attempt. Watch the lease and reverse membership index too.
-        # Queue both relationships alongside the owner writes so an interrupted
-        # transfer never needs a second transaction to undo the first.
+        # CustomDomain#move_to_organization watches the record and checks its
+        # stored owner on every attempt. Watch the lease and reverse
+        # membership index too. Queue both relationships alongside the owner
+        # writes so an interrupted transfer never needs a second transaction
+        # to undo the first.
+        #
+        # Only org_id and the timestamp are written to the record. The copy
+        # in @domain was loaded before the name lock was taken, and a check
+        # may have stored its result since (VerifyDomain, with the lock or,
+        # while this transfer has it, without): the other fields of the
+        # copy are not written back over it.
         def move_between_organizations(current_org, original_from_id, lease)
           listings = [current_org, @to_org].compact.map { |org| org.domains.dbkey }
 
-          committed = lease.with_write_guard do |key, check_token|
+          lease.with_write_guard do |key, check_token|
             keys  = [key, @domain.participations.dbkey, *listings]
-            check = -> {
-              check_token.call(@domain.dbclient)
+            check = ->(conn) {
+              check_token.call(conn)
               validate_listings!(original_from_id, listings)
             }
 
-            @domain.atomic_write(watch_keys: keys, pre_check: check) do
+            @domain.move_to_organization(@to_org.org_id, watch_keys: keys, pre_check: check) do
               @domain.remove_from_organization_domains(current_org) if current_org
               add_destination_listing
-              @domain.org_id  = @to_org.org_id
-              @domain.updated = OT.now.to_i
               Onetime::CustomDomain.record_owner(@domain, @to_org.org_id)
             end
           end
-          raise Busy, 'The domain changed during transfer. Try again.' unless committed
-        ensure
-          @domain.org_id = original_from_id unless committed
         end
 
         def validate_listings!(original_from_id, listings)
