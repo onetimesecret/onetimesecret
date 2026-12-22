@@ -63,9 +63,10 @@ revision. If another session owns the MR, coordinate a handoff first.
    - the target branch of an existing open merge request for the current branch
      (`glab mr list -R onetimesecret/onetimesecret --source-branch <branch> -F json`);
    - a branch the user named;
-   - otherwise read `default_branch` from the JSON returned by
-     `glab api projects/onetimesecret%2Fonetimesecret` (currently `main`).
-     Stop if the request fails or the field is missing or blank; do not guess.
+   - otherwise `develop`, the target for feature work. Check it against
+     `default_branch` in the JSON returned by
+     `glab api projects/onetimesecret%2Fonetimesecret`. Stop if the
+     request fails or the field names another branch; do not guess.
 
 ## 2. Prepare the branch and commits
 
