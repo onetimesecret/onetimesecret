@@ -8,6 +8,7 @@
 // link to the receipt page, which shows the share link.
 
 import SecretLinksTableRow from '@/apps/secret/components/SecretLinksTableRow.vue';
+import SecretLinksTableRowConsole from '@/apps/secret/components/SecretLinksTableRowConsole.vue';
 import SecretLinksTableRowLedger from '@/apps/secret/components/SecretLinksTableRowLedger.vue';
 import SecretLinksTableRowSlotMachine from '@/apps/secret/components/SecretLinksTableRowSlotMachine.vue';
 import SecretLinksTableRowTimeline from '@/apps/secret/components/SecretLinksTableRowTimeline.vue';
@@ -17,6 +18,7 @@ import { createTestI18n } from '@tests/setup';
 import { mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h, ref, type Component } from 'vue';
+import { useRouter } from 'vue-router';
 
 vi.mock('vue-router', () => ({
   useRouter: vi.fn(() => ({ push: vi.fn() })),
@@ -137,6 +139,77 @@ describe.each(variants)('SecretLinksTableRow%s share link (M10)', (_name, Row) =
     expect(receiptLinks).toContain('/receipt/receipt-extid-1');
   });
 });
+
+// The receipt list sends no usable identifier for another member's receipt, or
+// for any receipt while impersonating. No row may then offer a link or a memo
+// edit that cannot work.
+describe.each<[string, Component]>([...variants, ['Console', SecretLinksTableRowConsole]])(
+  'SecretLinksTableRow%s with withheld identifiers',
+  (_name, Row) => {
+    const push = vi.fn();
+
+    function mountRow(overrides: Partial<RecentSecretRecord>) {
+      return mount(Row, {
+        props: {
+          record: createRecord({ source: 'api', memo: 'a memo', ...overrides }),
+          index: 1,
+          isLast: true,
+        },
+        global: {
+          plugins: [
+            createTestI18n(),
+            createTestingPinia({
+              createSpy: vi.fn,
+              initialState: { bootstrap: { site_host: 'onetimesecret.com' } },
+            }),
+          ],
+          stubs: { RouterLink: RouterLinkStub, OIcon: OIconStub, Transition: false },
+        },
+      });
+    }
+
+    beforeEach(() => {
+      push.mockClear();
+      vi.mocked(useRouter).mockReturnValue({ push } as unknown as ReturnType<typeof useRouter>);
+      vi.stubGlobal(
+        'IntersectionObserver',
+        class {
+          observe() {}
+          disconnect() {}
+        }
+      );
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('shows the row without links, actions or a memo editor', async () => {
+      const wrapper = mountRow({ extid: undefined, secretExtid: undefined });
+
+      expect(wrapper.text()).toContain('a memo');
+      expect(wrapper.find('time').exists()).toBe(true);
+      expect(wrapper.findAll('a')).toHaveLength(0);
+
+      const buttons = wrapper.findAll('button');
+      expect(buttons).toHaveLength(1);
+      expect(buttons[0].attributes('disabled')).toBeDefined();
+      await buttons[0].trigger('click');
+      expect(wrapper.find('input').exists()).toBe(false);
+
+      await wrapper.get('li').trigger('click');
+      expect(push).not.toHaveBeenCalled();
+    });
+
+    it('keeps the receipt link and memo editor when only the secret is withheld', () => {
+      const wrapper = mountRow({ secretExtid: undefined });
+
+      expect(wrapper.find('a[href="/receipt/receipt-extid-1"]').exists()).toBe(true);
+      expect(wrapper.get('button').attributes('disabled')).toBeUndefined();
+      expect(wrapper.html()).not.toContain('/secret/');
+    });
+  }
+);
 
 describe('SecretLinksTableRow memo blur forwarding', () => {
   let host: HTMLElement;

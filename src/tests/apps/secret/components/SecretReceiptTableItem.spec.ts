@@ -332,6 +332,18 @@ describe('SecretReceiptTableItem', () => {
       expect(wrapper.text()).not.toContain('[ OPEN');
       expect(wrapper.text()).toContain('[ BURN ]');
     });
+
+    // The list sends the short id as the identifier for a receipt the viewer
+    // may not open; it resolves neither the receipt page nor the burn page.
+    it('renders no links when the receipt identifier is withheld too', () => {
+      const wrapper = mountComponent({
+        identifier: 'rcpt1234',
+        shortid: 'rcpt1234',
+        secret_identifier: null,
+      });
+      expect(wrapper.text()).toContain('#1');
+      expect(wrapper.findAll('a')).toHaveLength(0);
+    });
   });
 
   describe('encryption indicator', () => {

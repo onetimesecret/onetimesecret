@@ -73,6 +73,7 @@ vi.mock('@/shared/stores/receiptListStore', () => ({
 
 // Import the composable after mocks are set up
 import {
+  receiptRouteFor,
   shareLinkFor,
   useRecentSecrets,
   type RecentSecretRecord,
@@ -404,7 +405,7 @@ describe('useRecentSecrets', () => {
       expect(records.value[0].secretExtid).toBe('full-secret-identifier-abc123');
     });
 
-    it('falls back to secret_shortid when secret_identifier is missing', async () => {
+    it('leaves secretExtid absent when secret_identifier is withheld', async () => {
       vi.mocked(useAuthStore).mockReturnValue({
         isFullyAuthenticated: true,
       } as any);
@@ -413,7 +414,6 @@ describe('useRecentSecrets', () => {
       const apiRecord = createMockApiRecord({
         secret_shortid: 'fallback-shortid',
       });
-      // Explicitly set to null/undefined to trigger fallback
       (apiRecord as any).secret_identifier = null;
 
       mockApiRecords.value = [apiRecord];
@@ -421,7 +421,30 @@ describe('useRecentSecrets', () => {
       const { records } = useRecentSecrets();
       await nextTick();
 
-      expect(records.value[0].secretExtid).toBe('fallback-shortid');
+      // A short id does not open the secret, so no link may be built from it.
+      expect(records.value[0].secretExtid).toBeUndefined();
+      expect(records.value[0].shortid).toBe('fallback-shortid');
+      expect(shareLinkFor(records.value[0], 'onetimesecret.com')).toBeNull();
+    });
+
+    it('leaves extid absent when the server sent the short id as the identifier', async () => {
+      vi.mocked(useAuthStore).mockReturnValue({
+        isFullyAuthenticated: true,
+      } as any);
+
+      mockApiRecords.value = [
+        createMockApiRecord({ identifier: 'rcpt1234', shortid: 'rcpt1234' }),
+        createMockApiRecord({ identifier: 'rcpt5678-full', shortid: 'rcpt5678' }),
+      ];
+
+      const { records } = useRecentSecrets();
+      await nextTick();
+
+      const [withheld, own] = records.value;
+      expect(withheld.id).toBe('rcpt1234');
+      expect(withheld.extid).toBeUndefined();
+      expect(receiptRouteFor(withheld)).toBeNull();
+      expect(receiptRouteFor(own)).toBe('/receipt/rcpt5678-full');
     });
 
     it('correctly transforms API record boolean flags', async () => {

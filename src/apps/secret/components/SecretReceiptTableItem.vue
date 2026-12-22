@@ -23,11 +23,13 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
+import ReceiptRowLink from '@/apps/secret/components/ReceiptRowLink.vue';
 import EncryptionBadge from '@/apps/secret/components/EncryptionBadge.vue';
 import OIcon from '@/shared/components/icons/OIcon.vue';
 import { useShareLinkCopy } from '@/apps/secret/composables/useShareLinkCopy';
 import type { ReceiptList } from '@/schemas/shapes/v3/receipt';
 import { formatTTL } from '@/utils/formatters';
+import { usableReceiptIdentifier } from '@/utils/receiptIdentifier';
 import { ttlPercentage } from '@/utils/ttlUrgency';
 import { formatDistanceToNow } from 'date-fns';
 import { storeToRefs } from 'pinia';
@@ -65,8 +67,8 @@ const { site_host } = storeToRefs(bootstrapStore);
  * `secret_identifier` is the bearer key and is withheld by safe_dump for
  * provenance that must not expose the link (incoming secrets — see
  * Receipt#shows_share_link?), and is empty once the secret is consumed.
- * COPY/OPEN are gated on it; BURN is not, since it routes on the receipt
- * identifier, which is always present.
+ * COPY/OPEN are gated on it; BURN is gated on the receipt identifier, which
+ * it routes on.
  */
 const canShare = computed(() => !!props.secretReceipt.secret_identifier);
 
@@ -194,24 +196,33 @@ const hasDifferentDomain = computed(
   () => !!props.secretReceipt.share_domain && props.secretReceipt.share_domain !== site_host.value
 );
 
+// Null when the server withheld the receipt identifier
+const receiptParams = computed(() => {
+  const receiptIdentifier = usableReceiptIdentifier(props.secretReceipt);
+  return receiptIdentifier ? { receiptIdentifier } : null;
+});
+
 // Receipt route for this record
-const receiptRoute = computed(() => ({
-  name: 'Receipt link',
-  params: { receiptIdentifier: props.secretReceipt.identifier }
-}));
+const receiptRoute = computed(() =>
+  receiptParams.value ? { name: 'Receipt link', params: receiptParams.value } : null
+);
 
 // Navigate to receipt when clicking the row background
 const handleRowClick = () => {
-  router.push(receiptRoute.value);
+  if (receiptRoute.value) router.push(receiptRoute.value);
 };
 
-const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opacity-60']);
+const rowClasses = computed(() => [
+  'font-mono text-sm',
+  receiptRoute.value && 'cursor-pointer',
+  isTerminal.value && 'opacity-60',
+]);
 </script>
 
 <template>
   <li
     :class="rowClasses"
-    class="group/row relative cursor-pointer transition-all duration-150 hover:shadow-sm"
+    class="group/row relative transition-all duration-150 hover:shadow-sm"
     @click="handleRowClick">
     <!-- Content wrapper: contains everything except separator, for watermark positioning -->
     <div class="relative">
@@ -233,13 +244,14 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
       <!-- Header line: #N  padlock  SYMBOL STATUS  Memo/ID -->
       <div class="relative flex flex-wrap items-start gap-2">
         <!-- Index prefix (links to receipt) -->
-        <router-link
+        <ReceiptRowLink
           :to="receiptRoute"
-          :aria-label="`${t('web.receipt.view_receipt')} #${index}`"
-          class="cursor-pointer select-none px-1 py-0.5 text-gray-400 no-underline hover:underline dark:text-gray-500"
+          :label="`${t('web.receipt.view_receipt')} #${index}`"
+          :class="receiptRoute && 'cursor-pointer hover:underline'"
+          class="select-none px-1 py-0.5 text-gray-400 no-underline dark:text-gray-500"
           @click.stop>
           #{{ index }}
-        </router-link>
+        </ReceiptRowLink>
 
         <!--
           LAYER 1 & 2: Encryption iconography
@@ -331,8 +343,8 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
 
           <!-- Burn button: icon-only on mobile, text on sm+ -->
           <router-link
-            v-if="burnEnabled"
-            :to="{ name: 'Burn secret', params: { receiptIdentifier: secretReceipt.identifier } }"
+            v-if="burnEnabled && receiptParams"
+            :to="{ name: 'Burn secret', params: receiptParams }"
             class="rounded border border-red-300 bg-red-50 p-1.5 text-red-700 transition-colors hover:bg-red-100 dark:border-red-700 dark:bg-red-900/30 dark:text-red-400 dark:hover:bg-red-900/50 sm:px-2 sm:py-0.5"
             :title="t('web.COMMON.burn')"
             @click.stop>
