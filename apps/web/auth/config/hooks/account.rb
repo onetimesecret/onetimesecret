@@ -35,6 +35,18 @@ module Auth::Config::Hooks
       Onetime::Customer.find_by_email(account[:email])
     end
 
+    # Whether the Customer of this accounts row is past its unverified
+    # deadline (Onetime::Customer::Features::UnverifiedExpiration), the
+    # moment the account is due for removal. False for an account that has
+    # no deadline, and for one with no customer record.
+    def self.unverified_deadline_passed?(account, now: Familia.now.to_i)
+      extid = account[:external_id].to_s
+      return false if extid.empty?
+
+      due_at = Onetime::Customer.find_by_extid(extid)&.unverified_expiration_at
+      !due_at.nil? && due_at <= now
+    end
+
     # rubocop:disable Metrics/PerceivedComplexity, Metrics/MethodLength
     def self.configure(auth)
       #
@@ -551,6 +563,35 @@ module Auth::Config::Hooks
       # exist.
       #
       if Onetime.auth_config.verify_account_loaded?
+        # The emailed key stops working at the account's unverified deadline.
+        # The scheduled job removes the accounts row and the key with it
+        # (Auth::Operations::Customers::ExpireUnverified), but it runs hourly
+        # and an install can run without a scheduler. Until the row is gone
+        # the key would still open the account and set its password or
+        # passkey. Past the deadline it answers like any other invalid key
+        # (reason invalid_verify_account_key).
+        #
+        # An account with no deadline is not affected: expiry turned off
+        # (account_ttl 0), an account created by `bin/ots customers create`,
+        # one that became unverified after it was created.
+        #
+        # MECHANISM: method override. The verify-account route (GET and POST,
+        # and with it the passkey ceremony of webauthn_verify_account) loads
+        # the account through this private method, which answers with the
+        # accounts row once the key has matched.
+        auth.account_from_verify_account_key do |key|
+          found = super(key)
+          next found unless found && Auth::Config::Hooks::Account.unverified_deadline_passed?(found)
+
+          Auth::Logging.log_auth_event(
+            :verify_account_key_expired,
+            level: :info,
+            account_id: found[account_id_column],
+            external_id: found[:external_id],
+          )
+          nil
+        end
+
         auth.after_verify_account do
           # A verified account must not keep a verification key row: it reads
           # as a pending verification (Operations::Customers::Diagnose).
