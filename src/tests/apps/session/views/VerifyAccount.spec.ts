@@ -67,7 +67,7 @@ vi.mock('@/shared/composables/useAuth', () => ({
   }),
 }));
 
-// What useAuth holds after POST /auth/verify-account fails. The server sends
+// What useAuth exposes after POST /auth/verify-account fails. The server sends
 // one message for every failure on that route; only a key that matches no
 // pending account also carries `reason`. The bodies are asserted against the
 // server in apps/web/auth/spec/integration/full/
