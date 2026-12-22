@@ -46,6 +46,13 @@ module ColonelAPI
         end
 
         def process
+          # No skip_tls_probe_on_failure, unlike bin/ots domains verify: under
+          # caddy_on_demand the TLS handshake runs even while the domain has
+          # a certificate issuance failure on record, and while it has no
+          # certificate that handshake makes Caddy start a new ACME order.
+          # The console has no equivalent of --probe-tls, so this check is
+          # how an operator retries issuance from it. The only bound on how
+          # often is the colonel mutation bucket (Base#initialize).
           @result = Onetime::Operations::AdminVerifyDomain.new(
             domain: custom_domain,
             actor: cust.extid, # acting colonel's PUBLIC id (never an objid)

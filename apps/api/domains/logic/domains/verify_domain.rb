@@ -36,6 +36,15 @@ module DomainsAPI::Logic
 
         # Delegate to shared operations layer. Atomic persistence semantics
         # (issue #3080) live there.
+        #
+        # No skip_tls_probe_on_failure, unlike bin/ots domains verify: under
+        # caddy_on_demand the TLS handshake runs even while the domain has a
+        # certificate issuance failure on record, and while it has no
+        # certificate that handshake makes Caddy start a new ACME order. A
+        # check made after the cause was fixed therefore retries issuance; a
+        # check made while the cause remains starts an order that fails
+        # again. The only bound on those is the per-customer limit charged
+        # in raise_concerns (DomainVerifyRateLimiter, 60 an hour by default).
         @result = Onetime::Operations::VerifyDomain.new(
           domain: custom_domain,
           persist: true,
