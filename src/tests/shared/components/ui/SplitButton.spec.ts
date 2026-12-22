@@ -1,10 +1,13 @@
 // src/tests/shared/components/ui/SplitButton.spec.ts
 
 //
-// Tests for SplitButton.vue keyboard shortcut functionality:
+// Tests for SplitButton.vue. Every test mounts the component:
+// - Cmd/Ctrl+Enter: what it submits, where it applies, when it is left alone
 // - Keyboard hint visibility and platform-specific text
-// - Keyboard shortcut triggering main action
-// - Shortcut disabled states
+// - The action menu: opening, choosing, Escape, focus, ARIA
+// - One button or two halves (withGenerate), corner classes
+// - Disabled and submitting states
+// - The action as a v-model owned by the parent
 
 import { mount, VueWrapper } from '@vue/test-utils';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -677,91 +680,6 @@ describe('SplitButton Keyboard Shortcuts', () => {
   });
 });
 
-describe('SplitButton Keyboard Shortcut Logic (Unit Tests)', () => {
-  // These tests verify the keyboard shortcut logic in isolation
-  // without mounting the full component
-
-  describe('handleMainClick guard behavior', () => {
-    it('does not emit when button is disabled', () => {
-      const isMainButtonDisabled = true;
-      const emitFn = vi.fn();
-
-      const handleMainClick = () => {
-        if (isMainButtonDisabled) return;
-        emitFn();
-      };
-
-      handleMainClick();
-      expect(emitFn).not.toHaveBeenCalled();
-    });
-
-    it('emits when button is not disabled', () => {
-      const isMainButtonDisabled = false;
-      const emitFn = vi.fn();
-
-      const handleMainClick = () => {
-        if (isMainButtonDisabled) return;
-        emitFn();
-      };
-
-      handleMainClick();
-      expect(emitFn).toHaveBeenCalled();
-    });
-  });
-
-  describe('isMainButtonDisabled computed for create-link action', () => {
-    it('returns true when disabled prop is true', () => {
-      const selectedAction = 'create-link';
-      const disabled = true;
-      const content = 'some content';
-      const isContentEmpty = !content.trim();
-
-      const isMainButtonDisabled =
-        selectedAction === 'create-link'
-          ? disabled || (!isContentEmpty && !content)
-          : false;
-
-      expect(isMainButtonDisabled).toBe(true);
-    });
-
-    it('returns false when disabled is false and has content', () => {
-      const selectedAction = 'create-link';
-      const disabled = false;
-      const content = 'some content';
-      const isContentEmpty = !content.trim();
-
-      const isMainButtonDisabled =
-        selectedAction === 'create-link'
-          ? disabled || (!isContentEmpty && !content)
-          : false;
-
-      expect(isMainButtonDisabled).toBe(false);
-    });
-  });
-
-  describe('isMainButtonDisabled computed for generate-password action', () => {
-    it('returns disableGenerate value when action is generate-password', () => {
-      const selectedAction = 'generate-password';
-      const disableGenerate = true;
-
-      const isMainButtonDisabled =
-        selectedAction === 'generate-password' ? disableGenerate : false;
-
-      expect(isMainButtonDisabled).toBe(true);
-    });
-
-    it('returns false when disableGenerate is false', () => {
-      const selectedAction = 'generate-password';
-      const disableGenerate = false;
-
-      const isMainButtonDisabled =
-        selectedAction === 'generate-password' ? disableGenerate : false;
-
-      expect(isMainButtonDisabled).toBe(false);
-    });
-  });
-});
-
 describe('SplitButton Escape dismissal', () => {
   let host: HTMLElement;
   let outside: HTMLButtonElement;
@@ -945,104 +863,6 @@ describe('SplitButton Escape dismissal', () => {
     expect(document.activeElement).toBe(target);
     expect(event.defaultPrevented).toBe(true);
     expect(parentKeydown).toHaveBeenCalledExactlyOnceWith(event);
-  });
-});
-
-describe('SplitButton Platform Detection', () => {
-  const originalPlatform = navigator.platform;
-
-  afterEach(() => {
-    Object.defineProperty(navigator, 'platform', {
-      value: originalPlatform,
-      writable: true,
-      configurable: true,
-    });
-  });
-
-  it('isMac returns true for MacIntel', () => {
-    Object.defineProperty(navigator, 'platform', {
-      value: 'MacIntel',
-      writable: true,
-      configurable: true,
-    });
-
-    const isMac =
-      typeof navigator !== 'undefined' &&
-      /Mac|iPod|iPhone|iPad/.test(navigator.platform);
-
-    expect(isMac).toBe(true);
-  });
-
-  it('isMac returns true for iPad', () => {
-    Object.defineProperty(navigator, 'platform', {
-      value: 'iPad',
-      writable: true,
-      configurable: true,
-    });
-
-    const isMac =
-      typeof navigator !== 'undefined' &&
-      /Mac|iPod|iPhone|iPad/.test(navigator.platform);
-
-    expect(isMac).toBe(true);
-  });
-
-  it('isMac returns false for Win32', () => {
-    Object.defineProperty(navigator, 'platform', {
-      value: 'Win32',
-      writable: true,
-      configurable: true,
-    });
-
-    const isMac =
-      typeof navigator !== 'undefined' &&
-      /Mac|iPod|iPhone|iPad/.test(navigator.platform);
-
-    expect(isMac).toBe(false);
-  });
-
-  it('isMac returns false for Linux', () => {
-    Object.defineProperty(navigator, 'platform', {
-      value: 'Linux x86_64',
-      writable: true,
-      configurable: true,
-    });
-
-    const isMac =
-      typeof navigator !== 'undefined' &&
-      /Mac|iPod|iPhone|iPad/.test(navigator.platform);
-
-    expect(isMac).toBe(false);
-  });
-
-  it('shortcutHint returns command symbol for Mac', () => {
-    Object.defineProperty(navigator, 'platform', {
-      value: 'MacIntel',
-      writable: true,
-      configurable: true,
-    });
-
-    const isMac =
-      typeof navigator !== 'undefined' &&
-      /Mac|iPod|iPhone|iPad/.test(navigator.platform);
-    const shortcutHint = isMac ? '\u2318 Enter' : 'Ctrl Enter';
-
-    expect(shortcutHint).toBe('\u2318 Enter');
-  });
-
-  it('shortcutHint returns Ctrl Enter for Windows', () => {
-    Object.defineProperty(navigator, 'platform', {
-      value: 'Win32',
-      writable: true,
-      configurable: true,
-    });
-
-    const isMac =
-      typeof navigator !== 'undefined' &&
-      /Mac|iPod|iPhone|iPad/.test(navigator.platform);
-    const shortcutHint = isMac ? '\u2318 Enter' : 'Ctrl Enter';
-
-    expect(shortcutHint).toBe('Ctrl Enter');
   });
 });
 
