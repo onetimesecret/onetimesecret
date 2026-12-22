@@ -1,0 +1,66 @@
+// src/tests/apps/secret/components/SecretLinksTable.spec.ts
+//
+// The caller names the list with a plain aria-labelledby attribute. It is not
+// a prop: the attribute falls through to the root group, which is the one
+// element that carries the name.
+
+import SecretLinksTable from '@/apps/secret/components/SecretLinksTable.vue';
+import type { RecentSecretRecord } from '@/shared/composables/useRecentSecrets';
+import { createTestI18n } from '@tests/setup';
+import { mount } from '@vue/test-utils';
+import { describe, expect, it } from 'vitest';
+
+function createRecord(id: string): RecentSecretRecord {
+  return {
+    id,
+    extid: `receipt-${id}`,
+    shortid: 'sec12345',
+    secretExtid: `secret-${id}`,
+    hasPassphrase: false,
+    ttl: 3600,
+    createdAt: new Date(),
+    isPreviewed: false,
+    isRevealed: false,
+    isBurned: false,
+    isExpired: false,
+    isDestroyed: false,
+    source: 'local',
+    originalRecord: {} as RecentSecretRecord['originalRecord'],
+  };
+}
+
+function mountTable(records: RecentSecretRecord[]) {
+  return mount(SecretLinksTable, {
+    props: { records },
+    attrs: { 'aria-labelledby': 'recent-secrets-heading' },
+    global: {
+      plugins: [createTestI18n()],
+      stubs: {
+        SecretLinksTableRow: { template: '<li data-testid="row" />' },
+        OIcon: { template: '<span />' },
+      },
+    },
+  });
+}
+
+describe('SecretLinksTable labelling', () => {
+  it('declares no labelling prop that the attribute could miss', () => {
+    // `aria-labelledby` never matched a prop named `ariaLabelledBy` (that
+    // prop's attribute form is `aria-labelled-by`), so the prop stayed empty.
+    const declared = Object.keys((SecretLinksTable as { props?: object }).props ?? {});
+
+    expect(declared).toEqual(['records']);
+  });
+
+  it.each([
+    ['with rows', [createRecord('a'), createRecord('b')]],
+    ['when empty', []],
+  ])('names the root group from the attribute and nothing inside it, %s', (_case, records) => {
+    const wrapper = mountTable(records);
+
+    expect(wrapper.attributes('role')).toBe('group');
+    expect(wrapper.attributes('aria-labelledby')).toBe('recent-secrets-heading');
+    expect(wrapper.findAll('[aria-labelledby]')).toHaveLength(1);
+    expect(wrapper.findAll('[data-testid="row"]')).toHaveLength(records.length);
+  });
+});
