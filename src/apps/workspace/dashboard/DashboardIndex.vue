@@ -79,7 +79,7 @@
     <UpgradeBanner />
 
     <!--
-      The options bar holds controls of the form but sits outside its <form>
+      The options bar has controls of the form but sits outside its <form>
       element. data-shortcut-scope tells the form's submit button that
       Cmd/Ctrl+Enter pressed in the bar is meant for the form (SplitButton).
     -->
