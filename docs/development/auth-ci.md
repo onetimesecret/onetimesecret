@@ -14,6 +14,11 @@ they are on, it is the merge train pipeline. A draft's pipeline, and while
 trains are on a ready merge request's, runs them only when it also has
 the `ci:full` label.
 
+A merge request from `develop` (a promotion) is selected as a push to
+`develop` is: the two E2E suites always, and the lanes for every Ruby
+change. While it is open, its pipeline is the only run a merge into
+`develop` gets.
+
 ## What is selected
 
 The [auth path list](../../.github/auth-paths.yml) and the `ci:auth` label

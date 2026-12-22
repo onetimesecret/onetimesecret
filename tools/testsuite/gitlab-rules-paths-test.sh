@@ -437,7 +437,8 @@ for name in ci auth; do
 done
 assert_not_contains "no path selects the billing configurations" "changes:" "$nightly_rules"
 # The push rule is two lines. Without its second line the auth lanes would
-# run on every push to main and develop, whatever it changed.
+# run on every push to main and develop, whatever it changed. A promotion's
+# pipeline takes the same rule (below), so the line limits it there too.
 assert_eq "auth-lanes' push rule is limited to Ruby changes" \
   "      changes: !reference [.changes, ruby]" \
   "$(grep -A1 -F 'CI_PIPELINE_SOURCE == "push"' "$RULES" | tail -n 1)"
@@ -573,7 +574,7 @@ assert_eq "not-nightly keeps the job out of it" "      when: never" \
   "$(awk '$0 == "  not-nightly:" { on = 1; next } on && /^      / { print; exit }' "$RULES")"
 not_nightly_ref='!reference [.rules, not-nightly]'
 not_nightly_sets="$(while read -r name; do
-  gitlab_block .rules "$name" | grep -qxF -- "$not_nightly_ref" && printf '%s\n' "$name"
+  gitlab_block .rules "$name" | grep -xF -- "$not_nightly_ref" > /dev/null && printf '%s\n' "$name"
 done <<< "$sets")"
 assert_eq "the rule sets kept out of the nightly" "\
 config-validate
@@ -601,7 +602,7 @@ done
 while IFS=$'\t' read -r job entry; do
   set_name="$(printf '%s' "$entry" | sed -n 's/^!reference \[\.rules, \([a-z0-9-]*\)\]$/\1/p')"
   [ -n "$set_name" ] || continue
-  printf '%s\n' "$not_nightly_sets" | grep -qxF -- "$set_name" || continue
+  grep -qxF -- "$set_name" <<< "$not_nightly_sets" || continue
   assert_eq "${job}: ${set_name} is the last of its rules" "$entry" \
     "$(printf '%s\n' "$entries" | awk -F'\t' -v job="$job" '$1 == job { last = $2 } END { print last }')"
 done <<< "$entries"
@@ -623,12 +624,19 @@ assert_eq "the runner directory holds the command the job runs" "ci/typescript-p
 protects "amd64-only jobs follow their runner class and exclude ARM64 on mixed fleets"
 hosted="$(gitlab_job "$RULES" .amd64)"
 overrides="$(gitlab_job "$ROOT_CONFIG" include)"
-for class in light medium; do
+for class in light light_docker medium; do
   runner="\$RUNNER_${class^^}"
   assert_contains "hosted ${class} runners need only their class tag" "  ${class}: [$runner]" "$hosted"
   assert_contains "self-managed ${class} runners must also match the architecture" \
     "      class: ${class}
       tags: [$runner, \$RUNNER_AMD64]" "$overrides"
+done
+assert_eq "amd64.yml overrides one of those classes" "      options: [light, light_docker, medium]" \
+  "$(grep -E '^ +options:' "${REPO_ROOT}/.gitlab/ci/amd64.yml")"
+# shellcheck disable=SC2016 # GitLab CI variables, matched as .gitlab-ci.yml writes them
+for class in light light_docker medium; do
+  assert_contains "the ${class} override is read only for a self-managed class tag" \
+    "      - if: '\$RUNNER_${class^^} && \$RUNNER_${class^^} !~ /^saas-linux-.*-amd64\$/'" "$overrides"
 done
 assert_contains "acme-pebble selects amd64 in the light class" "  tags: !reference [.amd64, light]" \
   "$(gitlab_job "${REPO_ROOT}/.gitlab/ci/acme.yml" acme-pebble)"
@@ -654,6 +662,9 @@ protects "which pipelines exist, and that a later push cancels neither a release
 assert_eq "workflow rules" "\
   rules:
     - if: '\$CI_PIPELINE_SOURCE == \"merge_request_event\" && \$CI_MERGE_REQUEST_EVENT_TYPE == \"merge_train\"'
+      auto_cancel:
+        on_new_commit: none
+    - if: '\$CI_PIPELINE_SOURCE == \"merge_request_event\" && \$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME == \"develop\"'
       auto_cancel:
         on_new_commit: none
     - if: '\$CI_PIPELINE_SOURCE == \"merge_request_event\"'
@@ -791,6 +802,62 @@ for name in not-draft full-suite; do
   assert_eq "rule set ${name} has one entry" 1 "$(count "$(gitlab_block .rules "$name")")"
 done
 
+protects "each merge into develop gets a complete pipeline while a promotion is open: the next merge does not cancel the promotion's run"
+# The next merge into develop creates a new pipeline for the promotion. If
+# it cancelled the one still running, a failure could come from any merge
+# since the last run that finished, and revert-first would have no merge to
+# name. Each merge gets a complete pipeline, as a push to develop does.
+#
+# What the workflow rules do with one pipeline: "no pipeline" when the first
+# rule that matches has `when: never`, else the on_new_commit value that
+# applies to it, the rule's own or the workflow default.
+workflow_on_new_commit() { # [NAME=value...]
+  local line expression matched=no result=''
+  while IFS= read -r line; do
+    case "$line" in
+      "    - if: '"*)
+        if [ "$matched" = yes ]; then break; fi
+        expression="${line#"    - if: '"}"
+        if [ "$(rule_matches "${expression%\'}" "$@")" = yes ]; then matched=yes; fi
+        ;;
+      "    - when: never")
+        if [ "$matched" = yes ]; then break; fi
+        matched=yes
+        result="no pipeline"
+        ;;
+      "      when: never")
+        if [ "$matched" = yes ]; then result="no pipeline"; fi
+        ;;
+      "        on_new_commit: "*)
+        if [ "$matched" = yes ]; then result="${line#*on_new_commit: }"; fi
+        ;;
+    esac
+  done < <(workflow_block | awk '$0 == "  rules:" { on = 1; next } /^  [a-z]/ { on = 0 } on')
+  if [ -z "$result" ]; then
+    result="$(workflow_block | awk '$0 == "  auto_cancel:" { on = 1; next } on { sub(/^ *on_new_commit: /, ""); print; exit }')"
+  fi
+  echo "$result"
+}
+assert_eq "a later push cancels the interruptible jobs of a topic merge request's pipeline" \
+  interruptible "$(workflow_on_new_commit "${ready[@]}" CI_MERGE_REQUEST_SOURCE_BRANCH_NAME=fix/topic)"
+assert_eq "a later merge into develop does not cancel a ready promotion's pipeline" \
+  none "$(workflow_on_new_commit "${ready[@]}" "$promotion")"
+assert_eq "a later merge into develop does not cancel a draft promotion's pipeline" \
+  none "$(workflow_on_new_commit "${draft[@]}" "$promotion")"
+for branch in develop-next feature/develop redevelop; do
+  assert_eq "a merge request from ${branch} is not a promotion: a later push cancels its pipeline" \
+    interruptible "$(workflow_on_new_commit "${ready[@]}" "CI_MERGE_REQUEST_SOURCE_BRANCH_NAME=${branch}")"
+done
+assert_eq "a later commit does not cancel a train pipeline" none "$(workflow_on_new_commit "${train[@]}")"
+for branch in main develop; do
+  assert_eq "a later push does not cancel a push pipeline on ${branch}" \
+    none "$(workflow_on_new_commit CI_PIPELINE_SOURCE=push "CI_COMMIT_BRANCH=${branch}")"
+done
+assert_eq "a push to develop with an open merge request creates no pipeline" "no pipeline" \
+  "$(workflow_on_new_commit CI_PIPELINE_SOURCE=push CI_COMMIT_BRANCH=develop CI_OPEN_MERGE_REQUESTS=onetimesecret/onetimesecret!1)"
+assert_eq "a push to a topic branch creates no pipeline" "no pipeline" \
+  "$(workflow_on_new_commit CI_PIPELINE_SOURCE=push CI_COMMIT_BRANCH=fix/topic)"
+
 protects "what rules.yml says about the jobs develop's pipeline does not run again after a merge"
 # The comment on full-suite says that the migration jobs, visual and
 # acme-pebble run in no push pipeline, that the nightly pipeline runs the
@@ -843,11 +910,14 @@ for name in ruby-lanes ruby-simple auth-lanes auth-suites container-image typesc
     "$(can_select "$name" CI_PIPELINE_SOURCE=push CI_COMMIT_BRANCH=develop "$project")"
 done
 # A promotion's pipeline is a merge request pipeline, so the rule sets select
-# in it as in any merge request and not as in a push to develop. The comment
-# on full-suite says what that changes: the pipeline can have the migration
-# jobs, visual and acme-pebble, and it has the auth lanes and the auth suites
-# only through a path list or the ci:auth label. A rule that changes one of
-# these changes that comment.
+# in it as in any merge request. The comment on full-suite says what that
+# changes: the pipeline can have the migration jobs, visual and acme-pebble.
+# The auth lanes and the auth suites are the exception: while a promotion is
+# open its pipeline is the only run a merge into develop gets, so auth-lanes
+# and auth-suites select in it as in a push to develop. Selected by an auth
+# path only, a Ruby change outside those paths would merge into develop with
+# no auth job until the push pipeline of the promotion's target. A rule that
+# changes one of these changes that comment.
 #
 # Whether one of a rule set's `if:` entries is true in a pipeline. "no"
 # leaves the set's bare path lists as the only way it selects there.
@@ -878,13 +948,38 @@ for name in migrations visual-regression acme-pebble; do
   assert_eq "${name} can select its job in a promotion's pipeline" yes \
     "$(can_select "$name" "${promoted[@]}")"
 done
+# The `if:` entries of a rule set that are true in a pipeline, as written.
+conditions_true() { # <rule set> [NAME=value...]
+  local name="$1" entry
+  shift
+  while read -r entry; do
+    case "$entry" in
+      "if: "*)
+        if [ "$(rule_matches "${entry#if: \'}" "$@")" = yes ]; then printf '%s\n' "$entry"; fi
+        ;;
+    esac
+  done < <(gitlab_block .rules "$name")
+}
+pushed=(CI_PIPELINE_SOURCE=push CI_COMMIT_BRANCH=develop "$project")
+topic=("${ready[@]}" CI_MERGE_REQUEST_SOURCE_BRANCH_NAME=fix/topic CI_MERGE_REQUEST_TARGET_BRANCH_NAME=develop "$project")
 for name in auth-lanes auth-suites; do
-  assert_eq "${name} selects in a promotion's pipeline through a path list only" no \
-    "$(by_condition "$name" "${promoted[@]}")"
-  assert_eq "${name}: the ci:auth label selects in a promotion's pipeline" yes \
-    "$(by_condition "$name" "${promoted[@]}" CI_MERGE_REQUEST_LABELS=ci:auth)"
   assert_eq "${name} has a condition of its own in a push to develop" yes \
-    "$(by_condition "$name" CI_PIPELINE_SOURCE=push CI_COMMIT_BRANCH=develop "$project")"
+    "$(by_condition "$name" "${pushed[@]}")"
+  assert_eq "${name} has a condition of its own in a promotion's pipeline" yes \
+    "$(by_condition "$name" "${promoted[@]}")"
+  # One entry for both, so a promotion selects by what a push selects by:
+  # the entry's `changes:` line, or none, is the same.
+  assert_eq "${name}: the entry that selects in a promotion is the one that selects in a push to develop" \
+    "$(conditions_true "$name" "${pushed[@]}")" "$(conditions_true "$name" "${promoted[@]}")"
+  assert_eq "${name}: one entry selects in a promotion" 1 "$(count "$(conditions_true "$name" "${promoted[@]}")")"
+  assert_eq "${name} selects in a topic merge request's pipeline through a path list only" no \
+    "$(by_condition "$name" "${topic[@]}")"
+  assert_eq "${name}: the ci:auth label selects in a topic merge request's pipeline" yes \
+    "$(by_condition "$name" "${topic[@]}" CI_MERGE_REQUEST_LABELS=ci:auth)"
+  for branch in develop-next feature/develop redevelop; do
+    assert_eq "${name}: a merge request from ${branch} is not a promotion" no \
+      "$(by_condition "$name" "${ready[@]}" "CI_MERGE_REQUEST_SOURCE_BRANCH_NAME=${branch}" "$project")"
+  done
   assert_eq "${name}'s path lists are the pipeline's and the auth paths" "\
 changes: !reference [.changes, ci]
 changes: !reference [.changes, auth]" "$(gitlab_block .rules "$name" | grep '^changes:')"
@@ -1036,14 +1131,17 @@ for job in rubocop smoke-lane; do
 done
 
 protects "two Ruby jobs with a known intermittent failure retry once after a script failure, and no other test or e2e job retries"
-# Since Dec 15 2026 these jobs run once per merge request, in the merge train,
-# where one intermittent failure drops the merge request from the train:
-# ruby-lanes for the timing tryout in
-# try/security/email_enumeration_prevention_try.rb, ruby-auth-browser for
-# "socket hang up" in tests/browser/saml_callback_spec.rb. One retry, and
-# only after the script failed: a real failure still fails both attempts.
-# The container e2e and Playwright suites fix or quarantine a flaky test
-# (e2e/QUARANTINE.md), so they never retry.
+# Since Dec 15 2026 these jobs run once per merge request before it merges:
+# in the merge train while trains are on, where one intermittent failure
+# drops the merge request from the train, and in the ready merge request's
+# own pipeline while they are off, where it blocks the merge. ruby-lanes
+# retries for setup failures and a spec that flips (the comment on the job
+# lists them; the timing tryout the retry was added for is gone), and
+# ruby-auth-browser for "socket hang up" in
+# tests/browser/saml_callback_spec.rb. One retry, and only after the script
+# failed: a real failure still fails both attempts. The container e2e and
+# Playwright suites fix or quarantine a flaky test (e2e/QUARANTINE.md), so
+# they never retry.
 retry_jobs="$(while read -r file; do
   awk '
     /^[A-Za-z0-9_.][^:]*:$/ { job = $0; sub(/:$/, "", job) }

@@ -216,7 +216,7 @@ assert_runs_github_commands() { # <job> <variant> <minimum> <recorded calls>
   while IFS= read -r command; do
     [ -n "$command" ] || continue
     found=missing
-    printf '%s\n' "$recorded" | grep -Fxq -- "$command" && found=runs
+    grep -Fxq -- "$command" <<< "$recorded" && found=runs
     assert_eq "${variant} runs the workflow's: ${command}" runs "$found"
   done <<< "$commands"
 }

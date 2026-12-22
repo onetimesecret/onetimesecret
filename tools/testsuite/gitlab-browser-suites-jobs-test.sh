@@ -194,10 +194,12 @@ in_file() { # <file> <text>: yes when the file has the text
 
 # ── Selection: the auth suites ───────────────────────────────────────────
 
-protects "the auth suites run in every pipeline but a merge request's, and there by auth path, pipeline change or label"
+protects "the auth suites run in every pipeline but a topic merge request's, and there by auth path, pipeline change or label"
+# A promotion (a merge request from develop) is on the first side: its
+# pipeline is the only run a merge into develop gets while it is open.
 assert_eq "rules.yml auth-suites, as written" "\
     - !reference [.rules, not-weekly]
-    - if: '\$CI_PIPELINE_SOURCE != \"merge_request_event\"'
+    - if: '\$CI_PIPELINE_SOURCE != \"merge_request_event\" || \$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME == \"develop\"'
     - if: '\$CI_MERGE_REQUEST_LABELS =~ /(^|,)ci:auth(,|\$)/'
     - changes: !reference [.changes, ci]
     - changes: !reference [.changes, auth]" "$(rule_set auth-suites)"

@@ -237,7 +237,11 @@ treat partial output as a complete result or an error as an empty list.
    jobs with
    `glab api projects/onetimesecret%2Fonetimesecret/pipelines/<pipeline-id>/jobs --paginate`
    and confirm that the `test` and `e2e` stages have the jobs the MR's
-   paths select (`.gitlab/ci/rules.yml`) and that each passed. A
+   paths select (`.gitlab/ci/rules.yml`) and that each passed. The
+   `container-e2e` jobs in the `e2e` stage are outside this check: in a
+   merge request they are manual and allowed to fail
+   (`container-e2e-checks` in `.gitlab/ci/rules.yml`), so one with no
+   result is not a missing result and does not need to be started. A
    pipeline created while the MR was a draft has none of them, however
    green it is: request a new one as in **Ready pipeline** above.
    Diagnose a failed train before queueing again. Monitor existing queue
