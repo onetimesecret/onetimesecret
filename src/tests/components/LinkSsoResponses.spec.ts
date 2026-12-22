@@ -77,8 +77,6 @@ it.each([
   [403, '<html>Forbidden</html>', 'generic'],
   [422, { error: 'Request could not be processed' }, 'generic'],
   [500, {}, 'generic'],
-  [401, { error_code: 'invalid_password' }, 'invalid_password'],
-  [403, { error_code: 'invalid_password' }, 'invalid_password'],
   [400, { error_code: 'invalid_request' }, 'invalid_request'],
   [429, { error_code: 'link_rate_limited' }, 'link_rate_limited'],
 ] as const)('D003 · POST %i with %j → %s', async (status, data, expected) => {
@@ -95,7 +93,8 @@ it.each([
 
     expect(post).toHaveBeenCalledTimes(1);
     expect(push).not.toHaveBeenCalled();
-    const wrong = expected === 'invalid_password';
+    // None of these says the password was wrong or the token is spent: the
+    // form stays as typed.
     expect({
       message: wrapper.get('[data-testid="link-sso-error"]').text(),
       cleared: input.element.value === '',
@@ -103,10 +102,37 @@ it.each([
       invalid: input.attributes('aria-invalid') === 'true',
     }).toEqual({
       message: `web.link_sso.errors.${expected}`,
-      cleared: wrong,
-      refocused: wrong,
-      invalid: wrong,
+      cleared: false,
+      refocused: false,
+      invalid: false,
     });
+  } finally {
+    wrapper.unmount();
+    vi.restoreAllMocks();
+  }
+});
+
+// R7-02: the server deletes the token before it checks the password, so a
+// wrong password ends this challenge. The page shows the reason and the way
+// to start over, with no form to submit the spent token again.
+it.each([401, 403] as const)('R7-02 · POST %i invalid_password ends the challenge', async (status) => {
+  get.mockResolvedValueOnce({ data: { provider: 'entra', email: 'test@example.com' } });
+  post.mockRejectedValueOnce({ response: { status, data: { error_code: 'invalid_password' } } });
+  const wrapper = mountChallenge();
+  try {
+    await flushPromises();
+    await wrapper.get('[data-testid="link-sso-password-input"]').setValue('test-only');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(push).not.toHaveBeenCalled();
+    expect(wrapper.find('form').exists()).toBe(false);
+    expect(wrapper.get('#link-sso-unavailable-title').text()).toBe('web.COMMON.error');
+    expect(wrapper.get('#link-sso-unavailable-message').text()).toBe(
+      'web.link_sso.errors.invalid_password'
+    );
+    expect(document.activeElement).toBe(wrapper.get('#link-sso-unavailable-title').element);
   } finally {
     wrapper.unmount();
     vi.restoreAllMocks();

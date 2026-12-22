@@ -31,11 +31,11 @@
   const CONNECT_REDIRECT = '/account/settings/security/connections';
 
   const password = ref('');
-  const passwordInputRef = ref<HTMLInputElement | null>(null);
   // Set when the challenge context cannot be loaded, the token is spent, or the
-  // verify failed terminally (link_conflict — the account moved or the identity
-  // is bound elsewhere): there is nothing left to prove against, so render the
-  // dead-end panel, not the form. The specific reason lives in `error`.
+  // verify failed terminally (a wrong password, which spends the token; or
+  // link_conflict — the account moved or the identity is bound elsewhere):
+  // there is nothing left to prove against, so render the dead-end panel, not
+  // the form. The specific reason lives in `error`.
   const challengeUnavailable = ref(false);
 
   // Single-use challenge token from the interstitial URL (path param, scrubbed
@@ -66,9 +66,9 @@
   );
 
   // Dead-end-panel body: the specific classified reason when one was set
-  // (spent token / conflict), else the generic expired copy (e.g. the token was
-  // missing from the URL entirely, so no request ever ran). Mirrors
-  // SsoLinkConfirm.vue's unavailableMessage.
+  // (spent token / wrong password / conflict), else the generic expired copy
+  // (e.g. the token was missing from the URL entirely, so no request ever
+  // ran). Mirrors SsoLinkConfirm.vue's unavailableMessage.
   const unavailableMessage = computed(
     () => error.value ?? t('web.link_sso.unavailable_message')
   );
@@ -168,8 +168,8 @@
   };
 
   // Verify the account's EXISTING password. Success establishes the session
-  // server-side; sync client auth state and navigate. Wrong password → retry;
-  // spent/expired token → dead-end.
+  // server-side; sync client auth state and navigate. A wrong password, a
+  // spent/expired token and a conflict all dead-end.
   const handleVerify = async () => {
     if (!password.value || isLoading.value) return;
 
@@ -181,20 +181,26 @@
       return;
     }
 
-    if (errorCode.value === 'invalid_token' || errorCode.value === 'link_conflict') {
+    if (
+      errorCode.value === 'invalid_token' ||
+      errorCode.value === 'link_conflict' ||
+      errorCode.value === 'invalid_password'
+    ) {
       // Terminal: nothing left to prove against (spent token), or the account
-      // moved / the identity is bound elsewhere (conflict). A retry against this
-      // challenge can never succeed — fall through to the dead-end panel, which
-      // carries the specific reason (see unavailableMessage).
+      // moved / the identity is bound elsewhere (conflict). A wrong password is
+      // terminal too: POST /auth/link-sso deletes the single-use token before
+      // it checks the password (apps/web/auth/routes/link_sso.rb), so a second
+      // submit from this page could only come back as link_expired. A retry
+      // against this challenge can never succeed — fall through to the dead-end
+      // panel, which carries the specific reason (see unavailableMessage). The
+      // way to try again is a new SSO sign-in, which mints a new token.
       challengeUnavailable.value = true;
       return;
     }
 
-    // Keep the field intact for request failures, throttling and generic errors.
-    if (errorCode.value === 'invalid_password') {
-      password.value = '';
-      passwordInputRef.value?.focus();
-    }
+    // Request failures, throttling and generic errors keep the form as typed:
+    // none of them says the token is spent. If it is, the next submit comes
+    // back as link_expired and dead-ends above.
   };
 
   // Cancel / dead-end: an unauthenticated user is sent to sign in with their
@@ -231,9 +237,10 @@
       </div>
 
       <div class="space-y-6">
-        <!-- Dead-end: token missing / expired / spent, or the verify hit a
-             terminal conflict (account moved / identity bound elsewhere). Keep
-             the H-3 refusal and point the user at the Phase 2 settings flow.
+        <!-- Dead-end: token missing / expired / spent (a wrong password spends
+             it), or the verify hit a terminal conflict (account moved / identity
+             bound elsewhere). Keep the H-3 refusal and point the user at the
+             Phase 2 settings flow.
              Labelled + described so focusing the heading announces the
              refusal. -->
         <div
@@ -302,19 +309,19 @@
               </label>
               <input
                 id="link-sso-password"
-                ref="passwordInputRef"
                 v-model="password"
                 type="password"
                 autocomplete="current-password"
                 :disabled="isLoading"
-                :aria-invalid="errorCode === 'invalid_password' ? 'true' : undefined"
                 :aria-describedby="error ? 'link-sso-error' : 'link-sso-instructions'"
                 :placeholder="t('web.link_sso.password_placeholder')"
                 class="block w-full appearance-none rounded-md border border-gray-300 px-3 py-2 placeholder:text-gray-400 focus:border-brand-500 focus:outline-none focus:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder:text-gray-500"
                 data-testid="link-sso-password-input" />
             </div>
 
-            <!-- Error message (wrong password stays inline; token errors dead-end) -->
+            <!-- Error message for failures that leave the challenge usable
+                 (throttling, request and generic errors). A wrong password and
+                 token errors dead-end above. -->
             <div
               v-if="error"
               id="link-sso-error"
