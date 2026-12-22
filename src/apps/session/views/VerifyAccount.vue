@@ -3,6 +3,7 @@
 <script setup lang="ts">
   import ResendVerificationForm from '@/apps/session/components/ResendVerificationForm.vue';
   import { INVALID_VERIFY_ACCOUNT_KEY_REASON } from '@/schemas/api/auth/responses/auth';
+  import OIcon from '@/shared/components/icons/OIcon.vue';
   import { useAuth } from '@/shared/composables/useAuth';
   import { useAuthStore } from '@/shared/stores/authStore';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
@@ -26,6 +27,7 @@
   const verificationComplete = ref(false);
   const verificationSuccess = ref(false);
   const password = ref('');
+  const showPassword = ref(false);
   const setPasswordOnVerify = computed(() => authentication?.set_password_on_verify === true);
   const verifyWithPasskey = computed(() => authentication?.verify_with_passkey === true);
   // The server sends one message for every failure of the verification
@@ -222,19 +224,41 @@
           class="block text-sm font-medium text-gray-700 dark:text-gray-300">
           {{ t('web.COMMON.field_password') }}
         </label>
-        <input
-          id="verify-password"
-          v-model="password"
-          name="password"
-          type="password"
-          autocomplete="new-password"
-          required
-          minlength="8"
-          :disabled="isSubmitting || isLoading"
-          :aria-invalid="passwordError ? 'true' : undefined"
-          :aria-describedby="passwordError ? 'verify-password-error' : undefined"
-          data-testid="verify-password-input"
-          class="block w-full rounded-md border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-700 dark:text-white" />
+        <div class="relative">
+          <input
+            id="verify-password"
+            v-model="password"
+            name="password"
+            :type="showPassword ? 'text' : 'password'"
+            autocomplete="new-password"
+            required
+            minlength="8"
+            :disabled="isSubmitting || isLoading"
+            :aria-invalid="passwordError ? 'true' : undefined"
+            :aria-describedby="
+              passwordError
+                ? 'verify-password-error verify-password-requirements'
+                : 'verify-password-requirements'
+            "
+            data-testid="verify-password-input"
+            class="block w-full rounded-md border border-gray-300 px-3 py-2 pr-10 dark:border-gray-600 dark:bg-gray-700 dark:text-white" />
+          <button
+            type="button"
+            :disabled="isSubmitting || isLoading"
+            :aria-label="
+              showPassword ? t('web.COMMON.hide_password') : t('web.COMMON.show_password')
+            "
+            data-testid="verify-toggle-password"
+            class="absolute inset-y-0 right-0 z-10 flex items-center pr-3 disabled:opacity-50"
+            @click="showPassword = !showPassword">
+            <OIcon
+              collection="heroicons"
+              :name="showPassword ? 'outline-eye-off' : 'solid-eye'"
+              size="5"
+              class="text-gray-400"
+              aria-hidden="true" />
+          </button>
+        </div>
         <p
           v-if="passwordError"
           id="verify-password-error"
@@ -243,7 +267,9 @@
           class="text-sm text-red-700 dark:text-red-300">
           {{ passwordError }}
         </p>
-        <p class="text-sm text-gray-600 dark:text-gray-300">
+        <p
+          id="verify-password-requirements"
+          class="text-sm text-gray-600 dark:text-gray-300">
           {{ t('web.COMMON.password_requirements') }}
         </p>
         <button

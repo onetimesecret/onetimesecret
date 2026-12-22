@@ -128,6 +128,7 @@ const createWrapper = async (
 
   const mounted = mount(VerifyAccount, {
     global: {
+      stubs: { OIcon: true },
       plugins: [
         router,
         i18n,
@@ -346,6 +347,52 @@ describe('VerifyAccount.vue verification forms', () => {
 
       expect(mockVerifyAccount).toHaveBeenCalledTimes(2);
       expect(mockVerifyAccount).toHaveBeenLastCalledWith('good-key', 'NewPassword123!');
+    });
+  });
+
+  describe('the password field', () => {
+    it('is described by the password requirements', async () => {
+      wrapper = await createWrapper({ key: 'good-key' }, true);
+
+      const input = wrapper.find('[data-testid="verify-password-input"]');
+      const describedBy = input.attributes('aria-describedby');
+      expect(describedBy).toBe('verify-password-requirements');
+      expect(wrapper.find(`#${describedBy}`).text()).toBe('web.COMMON.password_requirements');
+    });
+
+    it('is described by the failed rule first, then the requirements', async () => {
+      wrapper = await createWrapper({ key: 'good-key' }, true);
+      mockVerifyAccount.mockImplementation(async () => {
+        refusePasswordForRule();
+        return false;
+      });
+      await wrapper.find('[data-testid="verify-password-input"]').setValue('short');
+      await wrapper.find('[data-testid="verify-password-form"]').trigger('submit');
+      await flushPromises();
+
+      expect(
+        wrapper.find('[data-testid="verify-password-input"]').attributes('aria-describedby')
+      ).toBe('verify-password-error verify-password-requirements');
+    });
+
+    it('shows and hides the password with the toggle, without submitting', async () => {
+      wrapper = await createWrapper({ key: 'good-key' }, true);
+      const input = wrapper.find('[data-testid="verify-password-input"]');
+      const toggle = wrapper.find('[data-testid="verify-toggle-password"]');
+      await input.setValue('NewPassword123!');
+
+      expect(input.attributes('type')).toBe('password');
+      expect(toggle.attributes('type')).toBe('button');
+      expect(toggle.attributes('aria-label')).toBe('web.COMMON.show_password');
+
+      await toggle.trigger('click');
+      expect(input.attributes('type')).toBe('text');
+      expect(toggle.attributes('aria-label')).toBe('web.COMMON.hide_password');
+
+      await toggle.trigger('click');
+      expect(input.attributes('type')).toBe('password');
+      expect((input.element as HTMLInputElement).value).toBe('NewPassword123!');
+      expect(mockVerifyAccount).not.toHaveBeenCalled();
     });
   });
 
