@@ -31,10 +31,6 @@
     "text": "Brief description (e.g., Password reset request)",
     "content_hash": "16bf83fd"
   },
-  "incoming.memo_hint": {
-    "text": "Help us route your message to the right person",
-    "content_hash": "185a207e"
-  },
   "incoming.memo_notice": {
     "text": "This text appears in the notification email and on the receipt. Put passwords and keys in the Secret Information field.",
     "content_hash": "6ebe5f3d"
@@ -95,14 +91,6 @@
     "text": "Clear Form",
     "content_hash": "f6c2bb83"
   },
-  "incoming.success_title": {
-    "text": "Sent Successfully",
-    "content_hash": "261e9a7e"
-  },
-  "incoming.success_description": {
-    "text": "Your secure message has been delivered.",
-    "content_hash": "e1538e3e"
-  },
   "incoming.submitted_title": {
     "text": "Secret submitted",
     "content_hash": "5eadd476"
@@ -162,6 +150,10 @@
   "incoming.validation_reference_too_long": {
     "text": "Use {max} characters or fewer.",
     "content_hash": "663b0cf4"
+  },
+  "incoming.validation_reference_plain_text": {
+    "text": "Use plain text. Remove angle brackets and HTML codes.",
+    "content_hash": "6b2aa7bf"
   },
   "incoming.validation_secret_required": {
     "text": "Secret content is required",

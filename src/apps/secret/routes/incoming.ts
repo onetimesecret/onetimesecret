@@ -29,7 +29,7 @@ const incomingRoutes: RouteRecordRaw[] = [
     component: () => import('@/apps/secret/conceal/IncomingSuccess.vue'),
     meta: {
       requiresAuth: false,
-      title: 'Secret Sent Successfully',
+      title: 'Secret submitted',
       layout: SecretLayout,
       layoutProps: {
         displayMasthead: true,

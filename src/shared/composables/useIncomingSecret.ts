@@ -6,9 +6,9 @@ import { reportedPassphraseIssue } from '@/shared/composables/usePassphraseRules
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { useIncomingStore } from '@/shared/stores/incomingStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
-import { incomingMemoLength } from '@/shared/utils/incomingMemo';
+import { incomingMemoHasMarkup, incomingMemoLength } from '@/shared/utils/incomingMemo';
 import axios from 'axios';
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
@@ -71,8 +71,14 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
   const memoPrompt = computed(() =>
     customDomain.value ? incomingStore.config?.memo_prompt : undefined
   );
-  // A domain owner can turn on the requirement after the sender opens the form.
+  // A domain owner can turn on the requirement after the sender opens the
+  // form. A memo_required rejection is newer than the loaded settings, so it
+  // applies until the settings are read again; they then say what is required.
   const requiredByServer = ref(false);
+  watch(
+    () => incomingStore.config,
+    () => (requiredByServer.value = false)
+  );
   const rejectedMemo = ref<{ value: string; message: string }>();
   const memoRequired = computed(
     () => customDomain.value && (requiredByServer.value || !!incomingStore.config?.memo_required)
@@ -83,6 +89,11 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
   const memoIssue = computed(() => {
     if (rejectedMemo.value?.value === form.value.memo) {
       return rejectedMemo.value.message;
+    }
+    // Checked before the blank and length checks, which count the text
+    // without its markup: `<CASE-246>` counts as empty.
+    if (customDomain.value && incomingMemoHasMarkup(form.value.memo)) {
+      return t('incoming.validation_reference_plain_text');
     }
     if (memoRequired.value && memoLength.value === 0) {
       return t('incoming.validation_reference_required');
@@ -194,9 +205,15 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     recipient: form.value.recipientId,
   });
 
+  // Reads the domain's settings again for a form that is already open. The
+  // store is called directly, without the loading and error states of
+  // loadConfig below: a failed read must not replace the form, and what the
+  // sender typed, with the config error state. The loaded settings stay in use.
+  const refreshSettings = () => incomingStore.loadConfig().catch(() => undefined);
+
   // The server can reject text that looked valid to the browser. Keep its
   // localized message next to that value until the sender corrects it.
-  const handleSubmissionError = (error: unknown): never => {
+  const handleSubmissionError = async (error: unknown): Promise<never> => {
     if (!customDomain.value || !axios.isAxiosError(error) || error.response?.status !== 422) {
       throw error;
     }
@@ -204,6 +221,10 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     if (data?.field !== 'memo' || typeof data.error !== 'string') throw error;
     if (data.error_key === 'api.incoming.errors.memo_required') {
       requiredByServer.value = true;
+      // Read the settings again so the label, the prompt and the requirement
+      // match what the server applies now. If the read fails, the rejection
+      // alone keeps the memo required.
+      await refreshSettings();
     }
     rejectedMemo.value = { value: form.value.memo, message: data.error };
     errors.value.memo = data.error;
@@ -239,7 +260,8 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     });
 
   /**
-   * Resets form to initial state
+   * Resets form to initial state. On a custom domain it also reads the
+   * domain's settings again, so a cleared form starts from the current ones.
    */
   const resetForm = () => {
     form.value = {
@@ -249,6 +271,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
       recipientId: '',
     };
     clearValidation();
+    if (customDomain.value) void refreshSettings();
   };
 
   /**
