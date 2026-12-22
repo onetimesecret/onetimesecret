@@ -290,6 +290,15 @@ module Auth
         @federation_claimed
       end
 
+      # The id of the customer's live accounts row, found the way the write
+      # finds it (#account_scope).
+      #
+      # @param db [Sequel::Database]
+      # @return [Integer, nil] nil when the customer has no live row
+      def live_account_id(db)
+        account_scope(db)&.where(status_id: AccountStatuses::LIVE)&.get(:id)
+      end
+
       # @return [Symbol] :success, :no_change, or (stamp_only: only)
       #   :not_verified or :stale when a write's status/address predicate fails
       # @raise [NoAuthDatabase] full auth mode + DB unreachable

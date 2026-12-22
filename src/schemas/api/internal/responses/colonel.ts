@@ -835,6 +835,11 @@ export const colonelUserMutationDetailsSchema = z.object({
    * or 'failed' (suspend again to retry).
    */
   oauth_grants_revoked: z.union([z.number(), z.literal('failed')]).optional(),
+  /**
+   * Verify only: the account has no password, passkey or linked SSO identity,
+   * so its owner has to choose a password through the password reset.
+   */
+  no_sign_in_method: z.boolean().optional(),
   message: z.string(),
 });
 
