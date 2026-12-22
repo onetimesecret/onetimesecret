@@ -9,6 +9,13 @@
 //
 // useLanguage is replaced with plain refs so each state can be set directly;
 // the store's side of a superseded switch is in the languageStore specs.
+//
+// The keyboard and placement suites below cover what the Playwright specs
+// e2e/i18n/footer-language-menu-keyboard.spec.ts and
+// e2e/i18n/footer-language-menu.spec.ts check in a browser. Those run in
+// container-e2e, which a merge request pipeline only offers as a manual
+// job, so these are the tests that run before a merge. The browser specs
+// keep what jsdom cannot show: Tab order and real layout.
 
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -121,5 +128,287 @@ describe('LanguageToggle while a switch loads (F20)', () => {
     await item('nl').trigger('click');
     await flushPromises();
     expect(wrapper!.emitted('localeChanged')).toEqual([['nl']]);
+  });
+});
+
+describe('LanguageToggle keyboard use', () => {
+  let wrapper: VueWrapper | undefined;
+
+  beforeEach(() => {
+    language.currentLocale = ref('en');
+    language.pendingLocale = ref(null);
+    language.updateLanguage = vi.fn(async () => undefined);
+  });
+
+  afterEach(() => {
+    wrapper?.unmount();
+    wrapper = undefined;
+  });
+
+  // Attached to the document: focus() moves document.activeElement only for
+  // an element that is in it.
+  function mountToggle() {
+    wrapper = mount(LanguageToggle, {
+      attachTo: document.body,
+      global: { plugins: [createTestI18n()] },
+    });
+    return wrapper;
+  }
+
+  const toggle = () => wrapper!.find('[data-testid="language-toggle"]');
+  const menu = () => wrapper!.find('[role="menu"]');
+  const items = () =>
+    wrapper!.findAll<HTMLButtonElement>('[role="menuitem"]').map((found) => found.element);
+  const focused = () => document.activeElement;
+
+  // A key press on whatever has focus, as a browser sends it: it bubbles to
+  // the menu's handlers and can be cancelled. Returns whether a handler
+  // called preventDefault.
+  async function press(key: string) {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+    document.activeElement!.dispatchEvent(event);
+    await flushPromises();
+    return event.defaultPrevented;
+  }
+
+  async function openWith(key: string) {
+    mountToggle();
+    (toggle().element as HTMLElement).focus();
+    return press(key);
+  }
+
+  // The toggle is a button: without preventDefault, Enter and Space would
+  // also click it, which closes the menu the key just opened, and Space and
+  // ArrowDown would scroll the page.
+  it.each([
+    ['Enter', 'Enter'],
+    ['Space', ' '],
+    ['ArrowDown', 'ArrowDown'],
+  ])('opens the menu with %s on the toggle and cancels the key', async (_name, key) => {
+    const prevented = await openWith(key);
+
+    expect(menu().exists()).toBe(true);
+    expect(toggle().attributes('aria-expanded')).toBe('true');
+    expect(prevented).toBe(true);
+  });
+
+  it('keeps the menu open when the opening key is pressed again', async () => {
+    await openWith('Enter');
+
+    await press('Enter');
+    await press(' ');
+
+    expect(menu().exists()).toBe(true);
+  });
+
+  it('leaves the menu closed for a key that does not open it', async () => {
+    const prevented = await openWith('a');
+
+    expect(menu().exists()).toBe(false);
+    expect(prevented).toBe(false);
+  });
+
+  it('moves focus down and up one language at a time', async () => {
+    await openWith('Enter');
+    const [first, second] = items();
+    first.focus();
+
+    expect(await press('ArrowDown')).toBe(true);
+    expect(focused()).toBe(second);
+
+    expect(await press('ArrowUp')).toBe(true);
+    expect(focused()).toBe(first);
+  });
+
+  it('wraps from the first language to the last and back', async () => {
+    await openWith('Enter');
+    const all = items();
+    const first = all[0];
+    const last = all[all.length - 1];
+    expect(all).toHaveLength(3);
+    first.focus();
+
+    await press('ArrowUp');
+    expect(focused()).toBe(last);
+
+    await press('ArrowDown');
+    expect(focused()).toBe(first);
+  });
+
+  // The reset button in the header is in the menu and takes focus, and is
+  // no menuitem: the arrows enter the list from it and never stop on it.
+  it('enters the list from the reset button and skips it when wrapping', async () => {
+    language.currentLocale.value = 'nl';
+    await openWith('Enter');
+    const all = items();
+    const reset = wrapper!.find('button[title="web.layout.reset_to_default_language"]')
+      .element as HTMLElement;
+
+    reset.focus();
+    await press('ArrowDown');
+    expect(focused()).toBe(all[0]);
+
+    reset.focus();
+    await press('ArrowUp');
+    expect(focused()).toBe(all[all.length - 1]);
+
+    await press('ArrowDown');
+    expect(focused()).toBe(all[0]);
+  });
+
+  it('closes the menu with Escape from a language', async () => {
+    await openWith('Enter');
+    items()[1].focus();
+
+    await press('Escape');
+
+    expect(menu().exists()).toBe(false);
+    expect(toggle().attributes('aria-expanded')).toBe('false');
+  });
+
+  it('closes the menu with Escape while focus is still on the toggle', async () => {
+    await openWith('ArrowDown');
+
+    await press('Escape');
+
+    expect(menu().exists()).toBe(false);
+  });
+
+  it('navigates again after the menu is closed and reopened', async () => {
+    await openWith('Enter');
+    items()[0].focus();
+    await press('Escape');
+
+    (toggle().element as HTMLElement).focus();
+    await press(' ');
+    const all = items();
+    all[0].focus();
+    await press('ArrowUp');
+
+    expect(focused()).toBe(all[all.length - 1]);
+  });
+
+  it('stops answering Escape once unmounted', async () => {
+    await openWith('Enter');
+    const removed = vi.spyOn(document, 'removeEventListener');
+
+    wrapper!.unmount();
+    wrapper = undefined;
+
+    expect(removed).toHaveBeenCalledWith('keydown', expect.any(Function));
+    removed.mockRestore();
+  });
+});
+
+// The menu hangs from the toggle's right edge. In a narrow window that
+// would put its left edge outside the viewport, so the component moves the
+// panel to keep 8 px on each side and follows the window as it resizes.
+// jsdom does no layout: the sizes the component reads are set here.
+describe('LanguageToggle menu placement', () => {
+  let wrapper: VueWrapper | undefined;
+  let frames: FrameRequestCallback[];
+  let viewportWidth: number;
+  let toggleRight: number;
+  const PANEL_WIDTH = 224; // w-56
+
+  beforeEach(() => {
+    language.currentLocale = ref('en');
+    language.pendingLocale = ref(null);
+    language.updateLanguage = vi.fn(async () => undefined);
+
+    frames = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
+    vi.stubGlobal('cancelAnimationFrame', (handle: number) => {
+      delete frames[handle - 1];
+    });
+    vi.spyOn(document.documentElement, 'clientWidth', 'get').mockImplementation(
+      () => viewportWidth
+    );
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(() => PANEL_WIDTH);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      () => ({ right: toggleRight }) as DOMRect
+    );
+  });
+
+  afterEach(() => {
+    wrapper?.unmount();
+    wrapper = undefined;
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  async function openAt(width: number, right: number) {
+    viewportWidth = width;
+    toggleRight = right;
+    wrapper = mount(LanguageToggle, {
+      attachTo: document.body,
+      global: { plugins: [createTestI18n()] },
+    });
+    await wrapper.find('[data-testid="language-toggle"]').trigger('click');
+    await flushPromises();
+    return wrapper.find('[role="menu"]').element as HTMLElement;
+  }
+
+  // Runs the frame the component asked for, as the browser would.
+  function nextFrame() {
+    const callback = frames[frames.length - 1];
+    expect(callback, 'a frame is requested while the menu is open').toBeTypeOf('function');
+    callback(0);
+  }
+
+  // Where the panel's edges are, from the offset the component set.
+  const edges = (panel: HTMLElement) => {
+    const right = toggleRight - parseFloat(panel.style.right);
+    return { left: right - PANEL_WIDTH, right };
+  };
+
+  it('aligns the menu with the toggle where there is room', async () => {
+    const panel = await openAt(1100, 700);
+
+    expect(panel.style.right).toBe('0px');
+    expect(panel.style.maxWidth).toBe('1084px');
+  });
+
+  it('moves the menu right when its left edge would leave a narrow window', async () => {
+    // A centred toggle at 320 px: aligned with it, the panel would start
+    // at 180 - 224 = -44.
+    const panel = await openAt(320, 180);
+
+    expect(edges(panel)).toEqual({ left: 8, right: 232 });
+    expect(panel.style.maxWidth).toBe('304px');
+  });
+
+  it('moves the menu left when the toggle is past the right edge', async () => {
+    const panel = await openAt(320, 340);
+
+    expect(edges(panel)).toEqual({ left: 88, right: 312 });
+  });
+
+  it('follows the window from 320 px to 1100 px and back', async () => {
+    const panel = await openAt(320, 180);
+    expect(edges(panel).left).toBe(8);
+
+    viewportWidth = 1100;
+    toggleRight = 700;
+    nextFrame();
+    expect(panel.style.right).toBe('0px');
+    expect(panel.style.maxWidth).toBe('1084px');
+
+    viewportWidth = 320;
+    toggleRight = 180;
+    nextFrame();
+    expect(edges(panel)).toEqual({ left: 8, right: 232 });
+    expect(panel.style.maxWidth).toBe('304px');
+  });
+
+  it('stops following the window once the menu closes', async () => {
+    await openAt(320, 180);
+    const requested = frames.length;
+
+    await wrapper!.find('[data-testid="language-toggle"]').trigger('click');
+    await flushPromises();
+
+    expect(wrapper!.find('[role="menu"]').exists()).toBe(false);
+    expect(frames[requested - 1]).toBeUndefined();
   });
 });
