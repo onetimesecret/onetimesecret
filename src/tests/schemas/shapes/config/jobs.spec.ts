@@ -19,6 +19,7 @@ import {
   jobsDlqConsumerShape,
   jobsDomainRefreshShape,
   jobsExpirationWarningsShape,
+  jobsUnverifiedExpiryShape,
   jobsMaintenanceShape,
   workerConfigShape,
 } from '@/schemas/shapes/config/section/jobs';
@@ -173,6 +174,32 @@ describe('jobsExpirationWarningsShape — defaults and bounds', () => {
     ['batch_size', 0],
   ])('rejects %s = %s on the shape', (field, value) => {
     expect(() => jobsExpirationWarningsShape.parse({ [field]: value })).toThrow();
+  });
+});
+
+describe('jobsUnverifiedExpiryShape — defaults and bounds', () => {
+  // The defaults match etc/defaults/config.defaults.yaml and the Ruby job
+  // (UnverifiedExpiryJob), which runs unless enabled is false.
+  it('fills every default on empty input', () => {
+    const result = jobsUnverifiedExpiryShape.parse({});
+    expect(result.enabled).toBe(true);
+    expect(result.check_interval).toBe('1h');
+    expect(result.batch_size).toBe(100);
+  });
+
+  it('rejects batch_size = 0 on the shape', () => {
+    expect(() => jobsUnverifiedExpiryShape.parse({ batch_size: 0 })).toThrow();
+  });
+
+  it('keeps the block through the jobs contract and shape', () => {
+    expect(jobsSchema.parse({ unverified_expiry: { enabled: false } }).unverified_expiry).toEqual({
+      enabled: false,
+    });
+    expect(jobsShape.parse({ unverified_expiry: { enabled: false } }).unverified_expiry).toEqual({
+      enabled: false,
+      check_interval: '1h',
+      batch_size: 100,
+    });
   });
 });
 
