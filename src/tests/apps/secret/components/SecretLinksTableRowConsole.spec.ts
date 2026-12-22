@@ -207,6 +207,99 @@ describe('SecretLinksTableRowConsole share link (M10)', () => {
   });
 });
 
+// The padlock explanation is the one SecretReceiptTableItem shows on /recent
+// (EncryptionBadge): dismissible with Escape, placed against the row header
+// and free to wrap.
+describe('SecretLinksTableRowConsole encryption hint', () => {
+  const badgeSelector = '[role="img"][tabindex="0"]';
+  const hintSelector = `${badgeSelector} > div`;
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    );
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each(['focus', 'mouseenter'])('dismisses the hint after %s on Escape', async (event) => {
+    const wrapper = mountRow(createRecord({ hasPassphrase: true }));
+    try {
+      const badge = wrapper.get(badgeSelector);
+      await badge.trigger(event);
+      expect(wrapper.get(hintSelector).text()).toContain('web.LABELS.passphrase_protected');
+
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true }));
+      await wrapper.vm.$nextTick();
+      expect(wrapper.find(hintSelector).exists()).toBe(true);
+
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      await vi.waitFor(() => expect(wrapper.find(hintSelector).exists()).toBe(false));
+      expect(badge.attributes('aria-label')).toContain('web.LABELS.passphrase_protected');
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it('aligns the hint with the row header and lets long labels wrap', async () => {
+    const wrapper = mountRow(createRecord());
+    try {
+      await wrapper.get(badgeSelector).trigger('focus');
+      const classes = wrapper.get(hintSelector).classes();
+
+      expect(classes).toEqual(expect.arrayContaining(['start-0', 'w-max', 'max-w-full']));
+      expect(classes).not.toContain('whitespace-nowrap');
+      expect(classes).not.toContain('-top-8');
+      // The badge is not the containing block; the header line is.
+      expect(wrapper.get(badgeSelector).classes()).not.toContain('relative');
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it('hides the hint when the pointer leaves the header, unless the padlock has focus', async () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const wrapper = mount(SecretLinksTableRowConsole, {
+      attachTo: host,
+      props: { record: createRecord(), index: 1, isLast: true },
+      global: {
+        plugins: [
+          createTestI18n(),
+          createTestingPinia({
+            createSpy: vi.fn,
+            initialState: { bootstrap: { site_host: 'onetimesecret.com' } },
+          }),
+        ],
+        stubs: { RouterLink: RouterLinkStub, OIcon: OIconStub, Transition: false },
+      },
+    });
+    try {
+      const badge = wrapper.get<HTMLElement>(badgeSelector);
+      const header = badge.element.parentElement!;
+
+      await badge.trigger('mouseenter');
+      expect(wrapper.find(hintSelector).exists()).toBe(true);
+      header.dispatchEvent(new MouseEvent('mouseleave'));
+      await vi.waitFor(() => expect(wrapper.find(hintSelector).exists()).toBe(false));
+
+      badge.element.focus();
+      await wrapper.vm.$nextTick();
+      expect(wrapper.find(hintSelector).exists()).toBe(true);
+      header.dispatchEvent(new MouseEvent('mouseleave'));
+      await wrapper.vm.$nextTick();
+      expect(wrapper.find(hintSelector).exists()).toBe(true);
+    } finally {
+      wrapper.unmount();
+      host.remove();
+    }
+  });
+});
+
 describe.each([
   ['Console', SecretLinksTableRowConsole],
   ['Ledger', SecretLinksTableRowLedger],

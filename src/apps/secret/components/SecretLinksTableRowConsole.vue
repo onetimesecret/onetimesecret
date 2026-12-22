@@ -26,6 +26,7 @@
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
+  import EncryptionBadge from '@/apps/secret/components/EncryptionBadge.vue';
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import { useMemoEditor } from '@/apps/secret/composables/useMemoEditor';
   import { shareLinkFor, type RecentSecretRecord } from '@/shared/composables/useRecentSecrets';
@@ -60,9 +61,6 @@
 
   // Track if this row's content was copied
   const isCopied = ref(false);
-
-  // Layer 3: Encryption tooltip visibility
-  const showEncryptionTooltip = ref(false);
 
   // Layer 2: Observe viewport entry for EAP pulse animation
   onMounted(() => {
@@ -265,56 +263,7 @@
         - All items show padlock (EO baseline)
         - EAP items add keyhole badge with pulse animation
       -->
-        <div
-          class="group/encrypt relative flex-shrink-0"
-          @mouseenter="showEncryptionTooltip = true"
-          @mouseleave="showEncryptionTooltip = false"
-          @focus="showEncryptionTooltip = true"
-          @blur="showEncryptionTooltip = false"
-          tabindex="0"
-          role="img"
-          :aria-label="
-            hasPassphrase
-              ? `${t('web.LABELS.encrypted')} + ${t('web.LABELS.passphrase_protected')}`
-              : t('web.LABELS.encrypted')
-          ">
-          <!-- Padlock icon (always shown, mid-gray, same saturation for EO and EAP) -->
-          <OIcon
-            v-if="hasPassphrase"
-            collection="tabler"
-            name="lock-check"
-            size="5" />
-          <OIcon
-            v-else
-            collection="tabler"
-            name="lock"
-            size="5" />
-
-          <!-- LAYER 3: Tooltip on hover/focus -->
-          <Transition
-            enter-active-class="transition duration-150 ease-out"
-            enter-from-class="opacity-0 translate-y-1"
-            enter-to-class="opacity-100 translate-y-0"
-            leave-active-class="transition duration-100 ease-in"
-            leave-from-class="opacity-100 translate-y-0"
-            leave-to-class="opacity-0 translate-y-1">
-            <div
-              v-if="showEncryptionTooltip"
-              class="absolute -top-8 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded bg-gray-800 px-2 py-1 text-xs font-medium text-white shadow-lg dark:bg-gray-700">
-              <template v-if="hasPassphrase">
-                {{ t('web.LABELS.encrypted') }}
-                <span class="text-teal-300"> + {{ t('web.LABELS.passphrase_protected') }}</span>
-              </template>
-              <template v-else>
-                {{ t('web.LABELS.encrypted') }}
-              </template>
-              <!-- Tooltip arrow -->
-              <div
-                class="absolute -bottom-1 left-1/2 size-2 -translate-x-1/2 rotate-45 bg-gray-800 dark:bg-gray-700"
-                aria-hidden="true"></div>
-            </div>
-          </Transition>
-        </div>
+        <EncryptionBadge :has-passphrase="hasPassphrase" />
 
         <!-- Status label -->
         <span :class="['font-semibold tracking-wide', statusConfig.colorClass]">

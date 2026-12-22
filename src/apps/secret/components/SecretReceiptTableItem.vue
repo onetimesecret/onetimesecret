@@ -23,6 +23,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
+import EncryptionBadge from '@/apps/secret/components/EncryptionBadge.vue';
 import OIcon from '@/shared/components/icons/OIcon.vue';
 import type { ReceiptList } from '@/schemas/shapes/v3/receipt';
 import { formatTTL } from '@/utils/formatters';
@@ -30,8 +31,7 @@ import { ttlPercentage } from '@/utils/ttlUrgency';
 import { formatDistanceToNow } from 'date-fns';
 import { storeToRefs } from 'pinia';
 import { useRouter } from 'vue-router';
-import { ref, computed, watch } from 'vue';
-import { chooseMenuPlacement, viewportBottomBoundary, type MenuPlacement } from '@/shared/composables/useMenuPlacement';
+import { ref, computed } from 'vue';
 
 const router = useRouter();
 const { t } = useI18n();
@@ -52,53 +52,6 @@ const emit = defineEmits<{
 
 // Track if this row's content was copied
 const isCopied = ref(false);
-
-// Layer 3: Encryption tooltip visibility
-const showEncryptionTooltip = ref(false);
-const encryptionBadge = ref<HTMLElement | null>(null);
-const encryptionTooltip = ref<HTMLElement | null>(null);
-const encryptionTooltipPlacement = ref<MenuPlacement>('below');
-
-const hideUnfocusedEncryptionTooltip = () => {
-  if (!encryptionBadge.value?.matches(':focus')) {
-    showEncryptionTooltip.value = false;
-  }
-};
-
-watch(encryptionTooltip, (tooltip, _, onCleanup) => {
-  if (!tooltip) return;
-
-  const header = tooltip.offsetParent;
-  const card = tooltip.closest('ul')?.parentElement;
-  const updatePlacement = () => {
-    if (!header) return;
-    const anchor = header.getBoundingClientRect();
-    const clip = card?.getBoundingClientRect();
-    const top = Math.max(0, clip?.top ?? 0);
-    const bottom = Math.min(viewportBottomBoundary(), clip?.bottom ?? Infinity);
-    encryptionTooltipPlacement.value = chooseMenuPlacement(
-      { top: anchor.top - top, bottom: anchor.bottom - top },
-      tooltip.offsetHeight,
-      bottom - top,
-      0
-    );
-  };
-  const dismiss = (event: KeyboardEvent) => {
-    if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented) {
-      showEncryptionTooltip.value = false;
-    }
-  };
-
-  updatePlacement();
-  window.addEventListener('scroll', updatePlacement, { capture: true, passive: true });
-  window.addEventListener('resize', updatePlacement);
-  window.addEventListener('keydown', dismiss);
-  onCleanup(() => {
-    window.removeEventListener('scroll', updatePlacement, true);
-    window.removeEventListener('resize', updatePlacement);
-    window.removeEventListener('keydown', dismiss);
-  });
-}, { flush: 'post' });
 
 const bootstrapStore = useBootstrapStore();
 // The Burn link follows ui.capabilities.burn, like the receipt page.
@@ -286,9 +239,7 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
       </div>
 
       <!-- Header line: #N  padlock  SYMBOL STATUS  Memo/ID -->
-      <div
-        class="relative flex flex-wrap items-start gap-2"
-        @mouseleave="hideUnfocusedEncryptionTooltip">
+      <div class="relative flex flex-wrap items-start gap-2">
         <!-- Index prefix (links to receipt) -->
         <router-link
           :to="receiptRoute"
@@ -303,54 +254,7 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
           - All items show padlock (EO baseline)
           - EAP items add lock-check icon
         -->
-        <div
-          ref="encryptionBadge"
-          class="group/encrypt flex-shrink-0"
-          @mouseenter="showEncryptionTooltip = true"
-          @focus="showEncryptionTooltip = true"
-          @blur="showEncryptionTooltip = false"
-          tabindex="0"
-          role="img"
-          :aria-label="
-            hasPassphrase
-              ? `${t('web.LABELS.encrypted')} + ${t('web.LABELS.passphrase_protected')}`
-              : t('web.LABELS.encrypted')
-          ">
-          <!-- Padlock icon (always shown, mid-gray, same saturation for EO and EAP) -->
-          <OIcon
-            v-if="hasPassphrase"
-            collection="tabler"
-            name="lock-check"
-            size="5" />
-          <OIcon
-            v-else
-            collection="tabler"
-            name="lock"
-            size="5" />
-
-          <!-- LAYER 3: Tooltip on hover/focus -->
-          <Transition
-            enter-active-class="transition duration-150 ease-out"
-            enter-from-class="opacity-0 translate-y-1"
-            enter-to-class="opacity-100 translate-y-0"
-            leave-active-class="transition duration-100 ease-in"
-            leave-from-class="opacity-100 translate-y-0"
-            leave-to-class="opacity-0 translate-y-1">
-            <div
-              v-if="showEncryptionTooltip"
-              ref="encryptionTooltip"
-              :class="encryptionTooltipPlacement === 'above' ? 'bottom-full' : 'top-full'"
-              class="absolute start-0 z-20 w-max max-w-full rounded bg-gray-800 px-2 py-1 text-xs font-medium text-white shadow-lg [overflow-wrap:anywhere] dark:bg-gray-700">
-              <template v-if="hasPassphrase">
-                {{ t('web.LABELS.encrypted') }}
-                <span class="text-teal-300"> + {{ t('web.LABELS.passphrase_protected') }}</span>
-              </template>
-              <template v-else>
-                {{ t('web.LABELS.encrypted') }}
-              </template>
-            </div>
-          </Transition>
-        </div>
+        <EncryptionBadge :has-passphrase="hasPassphrase" />
 
         <!-- Status label -->
         <span :class="['font-semibold tracking-wide', statusConfig.colorClass]">
