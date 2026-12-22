@@ -280,9 +280,11 @@ mc2.validation_errors.include?('provider must be one of: smtp, ses, sendgrid, le
 
 # --- update_from_address clears verified_at ---
 
-## Setup: mark as verified first
+## Setup: mark as verified first, with both check outcomes stored
 @config.verification_status = 'verified'
 @config.verified_at = Familia.now.to_i.to_s
+@config.dns_verified = 'true'
+@config.provider_verified = 'true'
 @config.save
 [@config.verified?, @config.verified_at.to_s.empty?]
 #=> [true, false]
@@ -312,6 +314,10 @@ mc2.validation_errors.include?('provider must be one of: smtp, ses, sendgrid, le
 ## Reloaded config has pending verification_status after address change
 @reloaded_after_update.verification_status
 #=> 'pending'
+
+## update_from_address clears both check outcomes (they were the old address's)
+[@reloaded_after_update.dns_verified, @reloaded_after_update.provider_verified].map { |value| @reloaded_after_update.parse_boolean_field(value) }
+#=> [nil, nil]
 
 # --- Class methods: find_by_domain_id, exists_for_domain? ---
 

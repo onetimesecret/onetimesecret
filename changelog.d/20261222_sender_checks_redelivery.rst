@@ -15,3 +15,6 @@ Fixed
   killed each time) is no longer discarded by the DLQ email consumer. It
   stays in the email DLQ, counted as ``lease_refused`` in the consumer's
   log, until an operator replays or discards it.
+- Changing a sender address now clears the stored DNS and provider check
+  outcomes along with the verification status. They were kept, so a check
+  that closed later could count the previous address's results.

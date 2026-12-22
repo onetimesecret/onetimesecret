@@ -268,10 +268,22 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
   # (DKIM/SPF records are bound to the sender domain), so verified_at
   # is cleared and verification_status reverts to 'pending'.
   #
+  # Both check outcomes are cleared too (nil = unknown): they are the old
+  # address's, and verification_status is derived from them whenever a
+  # check closes (computed_verification_status). The sender config PUT and
+  # PATCH endpoints make the same reset in their own guarded writes.
+  #
   # @param new_address [String] The new sender email address
   # @return [void]
   def update_from_address(new_address)
-    update_stored!(from_address: new_address, verified_at: nil, verification_status: 'pending', updated: Familia.now.to_i)
+    update_stored!(
+      from_address: new_address,
+      verified_at: nil,
+      verification_status: 'pending',
+      dns_verified: nil,
+      provider_verified: nil,
+      updated: Familia.now.to_i,
+    )
   end
 
   # Load the associated CustomDomain record.
