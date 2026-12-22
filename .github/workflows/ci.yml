@@ -414,8 +414,10 @@ jobs:
       - name: Run type checking
         run: pnpm type-check
 
+      # lint:ci is `pnpm lint` without --fix: a fixable error fails the job
+      # where --fix would rewrite it in this checkout and exit 0.
       - name: Run linting
-        run: pnpm lint
+        run: pnpm lint:ci
 
       - name: Test the OpenAPI tool
         run: bin/openapi test

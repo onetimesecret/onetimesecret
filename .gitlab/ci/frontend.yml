@@ -49,10 +49,13 @@ frontend-build:
     paths:
       - public/web/dist/
 
-# `pnpm type-check`, `pnpm lint` and `bin/openapi test`, the three steps of
-# GitHub's typescript-lint job. As in frontend-build, bin/ci toolchain
+# `pnpm type-check`, `pnpm lint:ci` and `bin/openapi test`, the three steps
+# of GitHub's typescript-lint job. As in frontend-build, bin/ci toolchain
 # installs Node in the Ruby image. The application type check exhausted
 # the default Node heap on light runners with a 3 GiB job limit.
+#
+# lint:ci is `pnpm lint` without --fix. With --fix, ESLint rewrites a
+# fixable error in the job's checkout and exits 0, so the error merges.
 #
 # Then the type check of the test code. tsconfig.json leaves src/tests out,
 # so `pnpm type-check` does not read it. typescript-pilot runs the same
@@ -79,7 +82,7 @@ typescript-lint:
     - bin/ci prepare pnpm
   script:
     - pnpm type-check
-    - pnpm lint
+    - pnpm lint:ci
     - bin/openapi test
     - pnpm run locales:sync
     - NODE_OPTIONS=--max-old-space-size=3072 pnpm type-check:tests
