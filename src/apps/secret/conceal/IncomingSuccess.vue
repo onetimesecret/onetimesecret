@@ -2,7 +2,6 @@
 
 <script setup lang="ts">
   import { usePageTitle } from '@/shared/composables/usePageTitle';
-  import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { useNotificationsStore } from '@/shared/stores/notificationsStore';
   import { computed, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
@@ -12,13 +11,10 @@
   const route = useRoute();
   const router = useRouter();
   const notifications = useNotificationsStore();
-  const bootstrap = useBootstrapStore();
-  const customDomain = computed(() => bootstrap.domain_strategy === 'custom');
-  // The route title is shared with the main site. On a custom domain report
-  // submission consistently in the heading, browser tab and social metadata.
-  const title = customDomain.value
-    ? usePageTitle().useComputedTitle(() => t('incoming.submitted_title'))
-    : computed(() => t('incoming.success_title'));
+  // Creating the secret does not show that the notification email went out,
+  // so the heading, browser tab and social metadata report submission only,
+  // on the main site and on custom domains alike.
+  const title = usePageTitle().useComputedTitle(() => t('incoming.submitted_title'));
 
   const receiptKey = computed(() => route.params.receiptKey as string);
   const receiptUrl = computed(() => `/receipt/${receiptKey.value}`);
@@ -83,9 +79,7 @@
             {{ title }}
           </h1>
           <p class="max-w-md text-center text-base text-gray-600 dark:text-gray-400 sm:text-lg">
-            {{
-              customDomain ? t('incoming.submitted_description') : t('incoming.success_description')
-            }}
+            {{ t('incoming.submitted_description') }}
           </p>
         </div>
       </div>

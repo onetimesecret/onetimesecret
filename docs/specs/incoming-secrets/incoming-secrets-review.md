@@ -6,6 +6,18 @@ Incoming Secrets suits a support team that needs a customer to send a secret to 
 
 This review describes the checked-out implementation and its defaults. Production settings, plan availability and live email delivery were outside the review.
 
+## Status
+
+This document is a record of the commit linked above. Its links and line numbers point at that commit. Compared with `develop` on 22 December 2026, the statements below describe behaviour that has changed. The rest was not rechecked. See [memo-design.md](memo-design.md) for the memo as built.
+
+| Where | This review says | Current behaviour |
+|---|---|---|
+| Introduction and step 1 | The form cannot require the memo. | A custom domain can require the memo and set its label and placeholder (`memo_required`, `memo_label`, `memo_prompt`). The main site memo is optional. |
+| Settings table, Memo, custom domain | “Optional, with a fixed prompt. Excess text is truncated by the server.” | On a custom domain a memo over 50 characters is refused with a field error. The main site truncates to its limit. |
+| Saving and pausing | “An intervening auto-save can include pending edits.” | A recipient or enable auto-save sends that change only. Passphrase, lifetime and memo edits stay in the form until **Save Changes**. |
+| Finding 1 | The English confirmation says the message was delivered. | The confirmation reads *Secret submitted* on custom domains and on the main site. The rest of the finding stands: the sender is not shown a notification failure and there is no retry. |
+| Finding 3 | The memo input gives no notice, and custom labels and required memos are proposals. | Custom domains show the notice beside the memo field and support custom labels and required memos. The main site form shows no notice. Request links are a proposal. |
+
 ## What each person sees
 
 1. **Sender** — Open `/incoming` without signing in, select one named recipient, enter text and optionally add a memo. A required passphrase appears when applicable. The form shows the effective expiry. There is no arbitrary email address, multi-select, attachment field or sender-chosen expiry. [Form](https://gitlab.com/onetimesecret/onetimesecret/-/blob/0cc1c7e3186000857dae8e2cfdfdb05a9356cc74/src/apps/secret/components/incoming/IncomingSecretFormBody.vue#L109-192) · [Submitted fields](https://gitlab.com/onetimesecret/onetimesecret/-/blob/0cc1c7e3186000857dae8e2cfdfdb05a9356cc74/src/shared/composables/useIncomingSecret.ts#L157-188)

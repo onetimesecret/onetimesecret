@@ -105,17 +105,23 @@ RSpec.describe 'Incoming Secrets creation controls', type: :integration do
       expect(public_config[:passphrase_input_required]).to be false
       expect(Onetime::Receipt).not_to receive(:spawn_pair)
       expect(Onetime::Jobs::Publisher).not_to receive(:enqueue_email)
-      [{}, { 'memo' => '' }, { 'memo' => " \t\u00a0\u3000" }, { 'memo' => '<b></b>&nbsp;' }].each do |fields|
+      [{}, { 'memo' => nil }, { 'memo' => '' }, { 'memo' => " \t\u00a0\u3000" }, { 'memo' => '<b></b>&nbsp;' }].each do |fields|
         expect { incoming_secret(nil, fields).raise_concerns }.to raise_error(Onetime::FormError) do |error|
           expect(error.to_h).to include(field: :memo, error_key: 'api.incoming.errors.memo_required')
         end
       end
     end
 
+    it 'reads a null memo as no memo when the reference is optional' do
+      logic = incoming_secret(phrase, 'memo' => nil)
+      expect { logic.raise_concerns }.not_to raise_error
+      expect(logic.memo).to eq('')
+    end
+
     it 'rejects malformed references even for an optional memo, without silently clipping them' do
       expect(Onetime::Receipt).not_to receive(:spawn_pair)
       expect(Onetime::Jobs::Publisher).not_to receive(:enqueue_email)
-      [nil, false, 3, ['case'], { 'case' => 'a' }].each do |invalid|
+      [false, 3, ['case'], { 'case' => 'a' }].each do |invalid|
         expect { incoming_secret(phrase, 'memo' => invalid).raise_concerns }.to raise_error(Onetime::FormError) do |error|
           expect(error.to_h).to include(field: :memo, error_key: 'api.incoming.errors.memo_invalid')
         end

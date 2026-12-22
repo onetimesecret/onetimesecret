@@ -13,11 +13,11 @@ conversation. An owner can ask for a reference without asking for a name or
 email address. A sender can mistype a ticket number. A reference does not
 verify who sent it.
 
-See the [review of existing behaviour](incoming-secrets-review.md) and the
-[interactive Phase A mockups](phase-a-mockups.html). Open the HTML file
-locally to try the defaults and ticket example, switch between the direct
-form and homepage, and compare the notification and receipt. The preview
-tabs, example presets and simulated sends are design aids.
+See the [review of existing behaviour](incoming-secrets-review.md). The
+interactive Phase A mockups used during design are kept out of the tree.
+They are a design aid, not a description of the shipped form, and are in
+the repository history at
+[`702fba55ad`](https://gitlab.com/onetimesecret/onetimesecret/-/blob/702fba55adaff1273a12d6eed11bc0c2c143e811/docs/specs/incoming-secrets/phase-a-mockups.html).
 
 ## Phase A — configurable memo field
 
@@ -73,10 +73,16 @@ typing, including when the owner supplies a placeholder.
 
 Use native required semantics and disable submission while invalid. Recheck
 the current domain settings on POST before creating a secret. Treat missing,
-empty, Unicode whitespace and markup that sanitizes to empty as blank.
-Reject non-string values and references over the limit with a field error
-instead of silently shortening them. A stale form cannot override the
+null, empty, Unicode whitespace and markup that sanitizes to empty as blank.
+Reject other non-string values and references over the limit with a field
+error instead of silently shortening them. A stale form cannot override the
 current requirement. Keep entered data available for correction.
+
+In the form, ask for plain text when a reference contains tags or character
+references. The server strips or decodes them, so text shaped like a tag,
+such as `<CASE-246>`, would arrive shorter than typed or empty, and the
+browser's count of text with block tags can differ from the server's. The
+API keeps stripping markup as described above.
 
 ### Notification and receipt
 
@@ -283,7 +289,7 @@ the public receipt contract is proposed.
 - Exercise the actual input on both entry points. Check accessible labels,
   disclosure, placement, placeholder, counter, reset and submit state.
   Test a changed requirement after loading and a required passphrase.
-- Exercise the API independently. Check missing, whitespace, tag-only,
+- Exercise the API independently. Check missing, null, whitespace, tag-only,
   non-string and overlong input, 50/51 code points including emoji, and
   optional blank submission. Invalid submissions create no pair or mail.
 - Check the domain and public schemas against representative responses.

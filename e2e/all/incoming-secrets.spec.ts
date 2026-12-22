@@ -672,10 +672,10 @@ test.describe('Incoming Secrets - Accessibility', () => {
     const ariaLabel = await recipientDropdown.getAttribute('aria-label');
     expect(ariaLabel).toBeTruthy();
 
-    // Memo input has aria-label
+    // Memo input is named by its visible label, with no aria-label over it
     const memoInput = page.locator('#incoming-memo');
-    const memoAriaLabel = await memoInput.getAttribute('aria-label');
-    expect(memoAriaLabel).toBeTruthy();
+    await expect(memoInput).not.toHaveAttribute('aria-label');
+    await expect(memoInput).toHaveAccessibleName('Memo');
   });
 
   test('dropdown has proper ARIA expanded state', async ({ page }) => {
