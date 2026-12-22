@@ -143,6 +143,17 @@ module Onetime
         },
       }.freeze
 
+      # ASCII index findings that keep a --repair run from exiting 0 when
+      # some other repair went through: the audit did not cover every record,
+      # a check could not run at all, or the old index key is still there,
+      # which no repair here removes (the rename migration does).
+      ASCII_INDEX_BLOCKING_CHECKS = [
+        :ascii_index_unreadable,
+        :ascii_index_audit_unavailable,
+        :ascii_index_legacy_key_present,
+        :ascii_index_legacy_check_unavailable,
+      ].freeze
+
       # Valid 32-char hex pattern for txt_validation_value
       TXT_VALIDATION_PATTERN = /\A[a-f0-9]{32}\z/i
 
@@ -1214,8 +1225,9 @@ module Onetime
         has_repairable = all_issues.any? { |i| i[:repairable] }
 
         if repair
-          # An unrelated successful repair cannot make an incomplete audit healthy.
-          exit 2 if all_issues.any? { |i| i[:check] == :ascii_index_unreadable }
+          # An unrelated successful repair cannot make an incomplete audit
+          # healthy, nor an install that still has the old index key.
+          exit 2 if all_issues.any? { |i| ASCII_INDEX_BLOCKING_CHECKS.include?(i[:check]) }
 
           if report[:repaired].empty?
             if has_repairable
