@@ -460,6 +460,17 @@ Familia.dbclient.set(@refusal_key, '1', ex: 60)
 [@refused_replay.replayed, Familia.dbclient.exists?(@refusal_key)]
 #=> [1, false]
 
+## a replay whose publish fails keeps that record: the message is back in the DLQ, where the consumer would discard it without one
+@kept_refusal_key = Onetime::Jobs::QueueConfig.lease_refusal_key('claim-try-refused-kept')
+Familia.dbclient.set(@kept_refusal_key, '1', ex: 60)
+@kept_q = FakeQueue.new(claim_messages('claim-try-refused-kept'))
+@kept_conn = FakeConnection.new(@kept_q) do |ch|
+  ch.exchange.define_singleton_method(:publish) { |_payload, **_opts| raise(Onetime::Problem, 'publish refused') }
+end
+@kept_replay = Onetime::Operations::Dlq::Replay.new(connection: @kept_conn, queue: @dlq, actor: @actor).call
+[@kept_replay.replayed, @kept_replay.failed, @kept_q.message_count, Familia.dbclient.exists?(@kept_refusal_key)]
+#=> [0, 1, 1, true]
+
 ## a dry run releases nothing: the claim is still held afterwards
 Familia.dbclient.del(claim_key('claim-try-dry'))
 @probe.attempt('claim-try-dry')
@@ -616,3 +627,4 @@ AE.events.clear
 # Cleanup
 AE.events.clear
 Familia.dbclient.del(*%w[a b dry orphan 1 stuck 3 p1 pfail p3 ackfail after c1 c2].map { |suffix| claim_key("claim-try-#{suffix}") })
+Familia.dbclient.del(@kept_refusal_key)

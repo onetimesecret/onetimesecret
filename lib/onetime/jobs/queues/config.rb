@@ -205,7 +205,7 @@ module Onetime
       # does not show: its x-death headers read like those of any rejected
       # message. DlqEmailConsumerJob reads the record to keep such a message
       # instead of discarding it, and the DLQ replay operation deletes it
-      # with the claim.
+      # once the replay is committed.
       #
       # @param message_id [String] AMQP message id
       # @return [String]

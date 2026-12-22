@@ -399,10 +399,11 @@ module Onetime
           # Closing the channel at the end of the run returns it to the DLQ,
           # where it stays until an operator replays or discards it or the
           # DLQ's message TTL removes it. An operator replay deletes the
-          # record, so a replayed copy whose delivery fails is discarded
-          # like any other. Each message is logged at debug level; the batch
-          # summary carries the count and #warn_lease_refused reports it once
-          # per run.
+          # record once it is committed, so a replayed copy whose delivery
+          # fails is discarded like any other; a replay that leaves the
+          # message in the DLQ leaves the record too. Each message is
+          # logged at debug level; the batch summary carries the count and
+          # #warn_lease_refused reports it once per run.
           def hold_lease_refused(message_id, results)
             results[:lease_refused] += 1
             results[:deferred]      += 1

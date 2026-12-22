@@ -502,6 +502,7 @@ module Onetime
           return restore_returned(channel, properties, payload, original, results) if returned
 
           results[:replayed] += 1
+          clear_lease_refusal(properties.message_id)
           :replayed
         end
 
@@ -847,18 +848,38 @@ module Onetime
         # or whose claim expired or was already released by the worker, is a
         # no-op delete. Raises on a datastore error.
         #
-        # The record of a refused lease takeover goes with it
-        # (QueueConfig.lease_refusal_key). It made DlqEmailConsumerJob keep
-        # the message for this replay; left behind, it would also keep the
-        # replayed copy if that one's delivery failed and it came back.
-        #
         # @param message_id [String, nil]
         # @return [void]
         def release_processing_claim(message_id)
           return unless message_id
 
-          config = Onetime::Jobs::QueueConfig
-          Familia.dbclient.del(config.processing_claim_key(message_id), config.lease_refusal_key(message_id))
+          Familia.dbclient.del(Onetime::Jobs::QueueConfig.processing_claim_key(message_id))
+        end
+
+        # Delete the record of a refused lease takeover
+        # (QueueConfig.lease_refusal_key) once the replay is confirmed. The
+        # record makes DlqEmailConsumerJob keep a non-auth email it would
+        # otherwise discard, so it stays for as long as the message may be
+        # in the DLQ: a replay that is rolled back, whose commit is not
+        # confirmed, or whose copy the broker returned does not reach this.
+        # Left behind after a confirmed replay, the record would also keep
+        # the replayed copy if that one's delivery failed and it came back.
+        #
+        # Best effort, since the message is already republished: a record
+        # that is not deleted expires on its own, and until then the
+        # consumer keeps the copy if it comes back.
+        #
+        # @param message_id [String, nil]
+        # @return [void]
+        def clear_lease_refusal(message_id)
+          return unless message_id
+
+          dbclient.del(Onetime::Jobs::QueueConfig.lease_refusal_key(message_id))
+        rescue StandardError => ex
+          Onetime.get_logger('Operations').warn 'DLQ replay lease refusal record not deleted; it expires on its own',
+            queue: @queue,
+            message_id: message_id,
+            error_class: ex.class.name
         end
       end
     end
