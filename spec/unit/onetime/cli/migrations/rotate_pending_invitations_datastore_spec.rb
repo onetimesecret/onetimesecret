@@ -121,4 +121,34 @@ RSpec.describe Onetime::CLI::RotatePendingInvitationsCommand, :datastore do
       expect(Onetime::Jobs::Publisher).to have_received(:enqueue_email).once
     end
   end
+
+  describe '--only' do
+    let(:second) do
+      Onetime::OrganizationMembership.create_invitation!(
+        organization: organization,
+        email: "invite-second-#{suffix}@onetimesecret.com",
+        inviter: owner,
+      )
+    end
+
+    before { second }
+
+    after { Onetime::OrganizationMembership.load(second.objid)&.destroy_with_index_cleanup! }
+
+    it 'rotates the named invitation and leaves the others with their links' do
+      kept_token       = invitation.token
+      kept_invited_at  = Onetime::OrganizationMembership.load(invitation.objid).invited_at.to_f
+      old_second_token = second.token
+
+      expect { subject.call(run: true, only: [second.objid]) }
+        .to output(/Pending invitations: 1\n.*Rotated and queued\/delivered: 1\. Failed: 0/m).to_stdout
+
+      untouched = Onetime::OrganizationMembership.load(invitation.objid)
+      expect(untouched.token).to eq(kept_token)
+      expect(untouched.invited_at.to_f).to eq(kept_invited_at)
+      expect(Onetime::OrganizationMembership.find_by_token(kept_token)&.objid).to eq(invitation.objid)
+      expect(Onetime::OrganizationMembership.find_by_token(old_second_token)).to be_nil
+      expect(Onetime::Jobs::Publisher).to have_received(:enqueue_email).once
+    end
+  end
 end

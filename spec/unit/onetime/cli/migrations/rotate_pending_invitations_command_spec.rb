@@ -66,7 +66,31 @@ RSpec.describe Onetime::CLI::RotatePendingInvitationsCommand do
       .to raise_error(Onetime::Problem, 'Invitation rotation incomplete')
     expect(subject).to have_received(:puts).with('Rotated and queued/delivered: 0. Failed: 1.')
     expect(subject).to have_received(:warn).with(/Invitation inv-123.*SMTP unreachable/)
-    expect(subject).to have_received(:warn).with(/tokens may already be rotated/)
+    expect(subject).to have_received(:warn).with(/old links may already be invalid/)
+  end
+
+  # A rerun of everything would replace the links that were just delivered
+  # and mail each of those invitees a second time.
+  it 'names the failed invitations and the command that reruns only those' do
+    allow(Onetime::Jobs::Publisher).to receive(:enqueue_email).and_return(false)
+    allow(subject).to receive(:puts)
+    allow(subject).to receive(:warn)
+
+    expect { subject.call(run: true) }.to raise_error(Onetime::Problem, 'Invitation rotation incomplete')
+    expect(subject).to have_received(:warn).with('Failed: inv-123')
+    expect(subject).to have_received(:warn)
+      .with(/migrations rotate-pending-invitations --run --only inv-123$/)
+  end
+
+  it 'reports an --only id that is not a pending invitation and rotates nothing for it' do
+    allow(subject).to receive(:puts)
+
+    subject.call(run: true, only: ['inv-999'])
+
+    expect(subject).to have_received(:puts).with('Pending invitations: 0')
+    expect(subject).to have_received(:puts).with('Not a pending invitation, left alone: inv-999')
+    expect(invitation).not_to have_received(:generate_token!)
+    expect(Onetime::Jobs::Publisher).not_to have_received(:enqueue_email)
   end
 
   it 'mails nobody when the invitation leaves the staging set while it is rotated' do

@@ -2,6 +2,10 @@
 
 # Preview first, then rotate pending links after deploying the API
 # that manages invitations by membership ID.
+#
+# A run that reports failures prints their ids. Rerun for those alone with
+# --only: a second full run would replace the links it has just delivered
+# and mail every invitee again.
 
 module Onetime
   module CLI
@@ -13,8 +17,14 @@ module Onetime
         default: false,
         desc: 'Rotate and email fresh links (default is dry run)'
 
-      def call(run: false, **)
+      option :only,
+        type: :array,
+        default: [],
+        desc: 'Limit the run to these invitation ids, comma-separated (the ids a failed run prints)'
+
+      def call(run: false, only: [], **)
         boot_application!
+        only = Array(only).map(&:to_s).reject(&:empty?).uniq
 
         pending = Onetime::Organization.instances.each_with_object([]) do |objid, list|
           org = Onetime::Organization.load(objid)
@@ -25,7 +35,13 @@ module Onetime
           end
         end
 
+        unless only.empty?
+          pending.select! { |_, invitation| only.include?(invitation.objid) }
+          unknown = only - pending.map { |_, invitation| invitation.objid }
+        end
+
         puts "Pending invitations: #{pending.size}"
+        puts "Not a pending invitation, left alone: #{unknown.join(', ')}" if unknown&.any?
         unless run
           puts 'Dry run. Use --run to rotate tokens and email fresh links.'
           return
@@ -33,7 +49,7 @@ module Onetime
 
         rotated = 0
         skipped = 0
-        failed  = 0
+        failed  = []
         pending.each do |org, listed|
           # The listing can be minutes old by now: each replacement is mailed
           # before the next invitation is touched. One that was revoked,
@@ -78,14 +94,19 @@ module Onetime
 
           rotated += 1
         rescue StandardError => ex
-          failed += 1
+          failed << listed.objid
           warn "Invitation #{listed.objid} in #{org.extid}: #{ex.class}: #{ex.message}"
         end
 
-        puts "Rotated and queued/delivered: #{rotated}. Failed: #{failed}."
+        puts "Rotated and queued/delivered: #{rotated}. Failed: #{failed.size}."
         puts "No longer pending, left alone: #{skipped}" if skipped.positive?
-        warn 'Fix failed invitations and rerun; their tokens may already be rotated.' if failed.positive?
-        raise Onetime::Problem, 'Invitation rotation incomplete' if failed.positive?
+        return if failed.empty?
+
+        warn "Failed: #{failed.join(', ')}"
+        warn 'Their old links may already be invalid. Fix the cause, then rerun for these alone:'
+        warn "  bin/ots migrations rotate-pending-invitations --run --only #{failed.join(',')}"
+        warn 'A rerun without --only replaces every pending link again and mails each invitee a second time.'
+        raise Onetime::Problem, 'Invitation rotation incomplete'
       end
 
       private
