@@ -37,6 +37,9 @@ module Onetime
       #   Lettermint: CNAME/TXT records for DKIM selectors and SPF
       #
       class BaseSenderStrategy
+        # Seconds a DNS record lookup waits for each nameserver.
+        DNS_LOOKUP_TIMEOUT = 5
+
         attr_reader :config
 
         # Initialize with provider configuration.
@@ -128,8 +131,9 @@ module Onetime
         #     - :value [String] Expected value from provisioning
         #     - :dns_exists [Boolean] Whether any DNS records exist for this name+type
         #     - :value_matches [Boolean] Whether provisioned value matches DNS
-        #     - :error [String, nil] Error message on lookup failure, or
-        #       'ambiguous_record_set' when duplicate DMARC/SPF records were found
+        #     - :error [String, nil] Error message on lookup failure ('timeout'
+        #       when no nameserver answered), or 'ambiguous_record_set' when
+        #       duplicate DMARC/SPF records were found
         #     - :expected_digest [String] SHA256 hex digest of the expected value
         #       (reporting-only; does not gate matching)
         #     - :actual_digest [String, nil] SHA256 hex digest of the sorted,
@@ -140,8 +144,16 @@ module Onetime
           provisioned = mailer_config.dns_records&.value
           return { records: [], checked_at: Time.now } if provisioned.nil? || provisioned.empty?
 
-          resolver          = Resolv::DNS.new
-          resolver.timeouts = 5
+          # Resolv reports a lookup no nameserver answered as an empty
+          # result, the same as a name with no records, unless
+          # raise_timeout_errors is set. A config hash replaces the system
+          # configuration instead of adding to it, so the option is merged
+          # into what Resolv reads from /etc/resolv.conf: without the
+          # nameservers every query would go to 0.0.0.0.
+          resolver          = Resolv::DNS.new(
+            Resolv::DNS::Config.default_config_hash.merge(raise_timeout_errors: true),
+          )
+          resolver.timeouts = DNS_LOOKUP_TIMEOUT
 
           # Skip optional/advisory records (e.g. DMARC) — they are
           # recommendations, not requirements for verification.
@@ -335,10 +347,14 @@ module Onetime
           else
             [[], nil]
           end
-        rescue Resolv::ResolvError
-          # NXDOMAIN or similar authoritative "not found" — definitive answer, not an error
+        rescue Resolv::DNS::Config::NXDomain
+          # Authoritative "no such name": a definitive answer, not an error.
+          # Resolv normally turns this into an empty result itself.
           [[], nil]
-        rescue Resolv::ResolvTimeout
+        rescue Resolv::ResolvTimeout, Resolv::ResolvError
+          # No nameserver answered. With raise_timeout_errors (see
+          # check_dns_records) Resolv raises a plain ResolvError for this,
+          # and it is the only ResolvError it lets out of a lookup.
           [[], 'timeout']
         rescue StandardError => ex
           [[], ex.message]
