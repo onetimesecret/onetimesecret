@@ -73,6 +73,12 @@ module Onetime
     #                     is DERIVED from persisted auth state, not observed.
     PROVISIONING_ORIGINS = %w[canonical_signup domain_signup invite sso_jit login_recovery].freeze
 
+    # Seconds an email_index entry with no customer record is left alone
+    # before Customer.release_stale_email_index treats it as stale. Creation
+    # writes the entry first and the record milliseconds later; this is far
+    # longer than that takes.
+    STALE_EMAIL_INDEX_GRACE = 60
+
     # Reasons and operator-facing wording for the verification_hold field: WHY
     # an sso_jit customer was deliberately left unverified at JIT provisioning,
     # even though Rodauth opened its accounts row at Verified. nil on every
@@ -530,7 +536,11 @@ module Onetime
         loggable_email = OT::Utils.obscure_email(email)
         raise Familia::Problem, 'email is required' if email.empty?
 
-        raise Familia::RecordExistsError, "Customer exists #{loggable_email}" if email_exists?(email)
+        # An entry whose record is gone does not hold the address (see
+        # release_stale_email_index); any other entry does.
+        if email_exists?(email) && !release_stale_email_index(email)
+          raise Familia::RecordExistsError, "Customer exists #{loggable_email}"
+        end
 
         Onetime.auth_logger.info 'Creating customer',
           {
@@ -573,6 +583,58 @@ module Onetime
 
       def email_exists?(email)
         Customer.email_index.key?(email)
+      end
+
+      # Remove the email_index entry for +email+ when the customer it names
+      # no longer exists, so the address can be used again.
+      #
+      # The index is a class-level hash with no TTL. A customer hash that
+      # expired by key TTL (0.27.0 gave unverified sign-ups one) or was
+      # deleted without destroy! leaves its entry behind, and create!
+      # refused that address from then on.
+      #
+      # Two checks keep this from removing an entry that is in use:
+      #
+      #   - Familia claims the index entry before it writes the hash, so a
+      #     sign-up still being written also reads as an entry with no
+      #     record. The objid is a UUIDv7 and carries its creation time; an
+      #     entry younger than STALE_EMAIL_INDEX_GRACE is left alone, and so
+      #     is one whose objid has no readable time.
+      #   - The delete is conditional on the entry still naming the objid
+      #     read here (Familia::HashKey#release_field), so an entry another
+      #     sign-up wrote in the meantime is not touched.
+      #
+      # @param email [String] normalized address
+      # @param now [Numeric] epoch seconds the entry's age is measured from
+      # @return [Boolean] true when a stale entry was removed
+      def release_stale_email_index(email, now: Familia.now.to_f)
+        objid = email_index[email].to_s
+        return false if objid.empty? || exists?(objid)
+
+        claimed_at = objid_timestamp(objid)
+        return false if claimed_at.nil? || now.to_f - claimed_at < STALE_EMAIL_INDEX_GRACE
+
+        released = email_index.release_field(email, objid).to_i == 1
+        if released
+          Onetime.auth_logger.warn 'Released a stale email index entry',
+            {
+              email: OT::Utils.obscure_email(email),
+              stale_objid: objid,
+              action: 'release_stale_email_index',
+            }
+        end
+        released
+      end
+
+      # The creation time a UUIDv7 objid carries (its first 48 bits are
+      # Unix milliseconds).
+      #
+      # @return [Float, nil] epoch seconds; nil for any other identifier form
+      def objid_timestamp(objid)
+        hex = objid.to_s.delete('-')
+        return nil unless hex.match?(/\A\h{32}\z/) && hex[12] == '7'
+
+        hex[0, 12].to_i(16) / 1000.0
       end
 
       def count

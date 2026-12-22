@@ -324,6 +324,45 @@ RSpec.describe 'Duplicate-signup verification resend in simple mode (audit dead-
   end
 
   # ---------------------------------------------------------------------------
+  # A customer hash that is gone while customer:email_index still names it
+  # (0.27.0 gave unverified records a key TTL, and the index has none) must
+  # not hold the address: Customer.create! raised Familia::RecordExistsError
+  # for it, which no handler maps, so every later sign-up answered 500
+  # (review finding R3-01).
+  # ---------------------------------------------------------------------------
+  context 'when the email index entry outlives its customer record' do
+    before do
+      # Customer.create! leaves an entry alone while its objid is younger
+      # than this, since that is what a sign-up still being written looks
+      # like. The record here is seconds old.
+      stub_const('Onetime::Customer::STALE_EMAIL_INDEX_GRACE', 0)
+    end
+
+    it 'creates a new account and sends its verification email' do
+      email = unique_email('expired')
+      @created_emails << email
+
+      expect_signup_success(post_signup(email), 'Initial signup')
+      expired = Onetime::Customer.find_by_email(email)
+      expect(expired).not_to be_nil
+
+      # What the key TTL leaves behind: no hash, and the index entry.
+      Onetime::Customer.dbclient.del(expired.dbkey)
+      expect(Onetime::Customer.find_by_email(email)).to be_nil
+      expect(Onetime::Customer.email_exists?(email)).to be(true)
+
+      second = post_signup(email)
+      expect_signup_success(second, 'Sign-up after the record expired')
+
+      recreated = Onetime::Customer.find_by_email(email)
+      expect(recreated).not_to be_nil
+      expect(recreated.objid).not_to eq(expired.objid)
+      expect(recreated.verified?).to be(false)
+      expect(@deliveries).to eq([{ template: :welcome, email: email }] * 2)
+    end
+  end
+
+  # ---------------------------------------------------------------------------
   # Autoverify on: the SPA follows next_action to /signin instead of
   # /check-email, so 'sign_in' must be both true (the account is verified and
   # no email goes out) and the same for a new and an existing login. The
