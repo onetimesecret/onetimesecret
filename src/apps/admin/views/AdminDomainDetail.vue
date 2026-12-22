@@ -303,9 +303,12 @@
 
   /**
    * The identifier the server gates every applying domain verb on (#4326): the
-   * domain's HOSTNAME, not the extid the URL already carries. The record is
-   * loaded before any apply button exists, so the fallback is only reachable if
-   * the read failed — in which case the call 403s and says what to send.
+   * domain's HOSTNAME, not the extid the URL already carries. The guarded
+   * dialog asks the operator to type this string and enables confirm on an
+   * exact match, and the apply sends the same string, so what reaches
+   * X-OTS-Confirm is what was typed. The record is loaded before any apply
+   * button exists, so the fallback is only reachable if the read failed — in
+   * which case the call 403s and says what to send.
    */
   function applyConfirmToken(): string {
     return record.value?.display_domain ?? publicId.value;
@@ -459,9 +462,10 @@
         storedOnly ? `${root}.confirmDescriptionStored` : `${root}.confirmDescription`,
         args
       ),
-      // Typed-confirmation gate: retype the domain's public id, matching the
-      // console convention (AdminCustomerDetail, Domain Toolbox).
-      confirmToken: isDanger ? publicId.value : undefined,
+      // Typed-confirmation gate: retype the domain's hostname, the string the
+      // apply sends and the server checks (applyConfirmToken). The public id
+      // is in the URL, so retyping it would confirm nothing about the name.
+      confirmToken: isDanger ? applyConfirmToken() : undefined,
       variant: isDanger ? ('danger' as const) : ('default' as const),
       confirmText: t(`${root}.button`),
       // Only REMOVE destroys (#4338). Repair and transfer rewrite ownership
