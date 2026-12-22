@@ -496,6 +496,11 @@
     "context": "Primary action on the dead-end panel of the #3840 Phase 3 sign-in interstitial; routes to /signin carrying the Connected Identities panel as the post-login destination.",
     "content_hash": "d398cd0a"
   },
+  "web.link_sso.retry": {
+    "text": "Try again",
+    "context": "Button on the sign-in interstitial that links an SSO provider to an existing account. Shown under the generic failure message when the page could not load the linking request for a reason that may pass (a dropped connection, a server error). Loads the same request again.",
+    "content_hash": "d8b8392e"
+  },
   "web.link_sso.errors.invalid_password": {
     "text": "That password doesn't match this account, and this linking request can't be used again. To try again, sign in with your SSO provider once more. You can also sign in with your existing password, then connect this provider under Security settings → Connected identities.",
     "context": "Body of the dead-end panel on the #3840 Phase 3 sign-in interstitial when the entered password fails to verify. Not retryable on this page: the server spends the single-use challenge token on the attempt, so the copy must point at a new SSO sign-in (which issues a new request) and never say 'try again' on its own. Deliberately does not confirm the account exists beyond the already-displayed claimed email.",

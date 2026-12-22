@@ -65,8 +65,61 @@ it.each([
       `web.link_sso.errors.${expected}`
     );
     expect(wrapper.find('form').exists()).toBe(false);
+    // R7-10: only a failure that does not name the token as gone can be
+    // tried again.
+    expect(wrapper.find('[data-testid="link-sso-retry"]').exists()).toBe(expected === 'generic');
     expect(post).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
+  } finally {
+    wrapper.unmount();
+  }
+});
+
+// R7-10: the generic text ends in "Please try again." The page now has the
+// means: the same GET, which reads the token and does not spend it.
+it.each([
+  ['a 500', { response: { status: 500, data: { error: 'Failed to load linking request' } } }],
+  ['no response at all', new Error('Network Error')],
+] as const)('R7-10 · GET that fails with %s can be retried into the form', async (_, failure) => {
+  get.mockRejectedValueOnce(failure);
+  const wrapper = mountChallenge();
+  get.mockResolvedValueOnce({ data: { provider: 'entra', email: 'test@example.com' } });
+  try {
+    await flushPromises();
+    expect(wrapper.get('#link-sso-unavailable-message').text()).toBe('web.link_sso.errors.generic');
+
+    await wrapper.get('[data-testid="link-sso-retry"]').trigger('click');
+    await flushPromises();
+
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(get).toHaveBeenLastCalledWith('/auth/link-sso/synthetic');
+    expect(wrapper.find('[data-testid="link-sso-unavailable"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="link-sso-error"]').exists()).toBe(false);
+    expect(document.activeElement).toBe(
+      wrapper.get('[data-testid="link-sso-password-input"]').element
+    );
+    expect(post).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+  } finally {
+    wrapper.unmount();
+  }
+});
+
+it('R7-10 · a retry that finds the token gone ends as the expired dead end', async () => {
+  get.mockRejectedValueOnce({ response: { status: 500, data: {} } });
+  const wrapper = mountChallenge();
+  get.mockRejectedValueOnce({ response: { status: 404, data: { error_code: 'link_expired' } } });
+  try {
+    await flushPromises();
+    await wrapper.get('[data-testid="link-sso-retry"]').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.get('#link-sso-unavailable-title').text()).toBe('web.link_sso.unavailable_title');
+    expect(wrapper.get('#link-sso-unavailable-message').text()).toBe(
+      'web.link_sso.errors.invalid_token'
+    );
+    expect(wrapper.find('[data-testid="link-sso-retry"]').exists()).toBe(false);
+    expect(document.activeElement).toBe(wrapper.get('#link-sso-unavailable-title').element);
   } finally {
     wrapper.unmount();
   }

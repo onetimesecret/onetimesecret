@@ -217,7 +217,9 @@ export function useLinkSso() {
   /**
    * Loads the display context for the challenge token. Returns null on any
    * failure (error/errorCode are set via setLinkError); the view then renders
-   * the dead-end state instead of the password form.
+   * the dead-end state instead of the password form. A failure that leaves
+   * errorCode null says nothing about the token, and this GET does not spend
+   * it, so the view offers the same call again.
    */
   async function fetchChallenge(token: string): Promise<LinkSsoChallenge | null> {
     clearError();

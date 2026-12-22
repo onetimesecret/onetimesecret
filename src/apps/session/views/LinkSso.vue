@@ -35,8 +35,18 @@
   // verify failed terminally (a wrong password, which spends the token; or
   // link_conflict — the account moved or the identity is bound elsewhere):
   // there is nothing left to prove against, so render the dead-end panel, not
-  // the form. The specific reason lives in `error`.
+  // the form. The specific reason lives in `error`. One case is not final:
+  // see challengeLoadRetryable.
   const challengeUnavailable = ref(false);
+
+  // Set only when loading the challenge failed without a reason (a dropped
+  // connection, a 5xx): `errorCode` is null and nothing was submitted. The GET
+  // reads the token and does not spend it, so the same load can be tried
+  // again. Never set by a failure that names the token as gone or by a missing
+  // token. The form only shows after a load that worked, which clears this, so
+  // no failure after the password was sent can offer the retry either.
+  const challengeLoadRetryable = ref(false);
+  const passwordInputRef = ref<HTMLInputElement | null>(null);
 
   // Single-use challenge token from the interstitial URL (path param, scrubbed
   // from diagnostics via the route's sentryScrubParams).
@@ -107,12 +117,32 @@
       return;
     }
 
-    const context = await fetchChallenge(token.value);
-    if (!context) {
-      // No challenge to display. Show the failure and the sign-in action.
-      challengeUnavailable.value = true;
-    }
+    await loadChallenge();
   });
+
+  // Loads the challenge context. With none to display, show the failure and
+  // the sign-in action, plus the retry when the failure gave no reason.
+  async function loadChallenge(): Promise<boolean> {
+    challengeUnavailable.value = false;
+    challengeLoadRetryable.value = false;
+
+    const context = await fetchChallenge(token.value);
+    if (context) return true;
+
+    challengeLoadRetryable.value = errorCode.value === null;
+    challengeUnavailable.value = true;
+    return false;
+  }
+
+  // The retry button leaves the page with the panel it sat in. On failure the
+  // panel comes back and its heading takes focus (see the watcher above); on
+  // success the password field does, so focus never falls to <body>.
+  const retryChallenge = async () => {
+    if (isLoading.value) return;
+    if (!(await loadChallenge())) return;
+    await nextTick();
+    passwordInputRef.value?.focus();
+  };
 
   // Handle a successful verify. The password proof succeeded server-side; for an
   // MFA account only the FIRST factor is done. Mirror the normal Login flow
@@ -267,6 +297,16 @@
             class="text-sm text-gray-600 dark:text-gray-400">
             {{ unavailableMessage }}
           </p>
+          <!-- Only after a load that failed without a reason (see
+               challengeLoadRetryable). Runs the same GET again. -->
+          <button
+            v-if="challengeLoadRetryable"
+            @click="retryChallenge"
+            type="button"
+            class="w-full cursor-pointer rounded-md border border-gray-300 bg-white px-4 py-3 text-lg font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+            data-testid="link-sso-retry">
+            {{ t('web.link_sso.retry') }}
+          </button>
           <button
             @click="goToSignInFallback"
             type="button"
@@ -309,6 +349,7 @@
               </label>
               <input
                 id="link-sso-password"
+                ref="passwordInputRef"
                 v-model="password"
                 type="password"
                 autocomplete="current-password"
