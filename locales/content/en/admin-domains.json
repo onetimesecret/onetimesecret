@@ -512,8 +512,8 @@
     "content_hash": "ef0ffae5"
   },
   "web.admin.domains.actions.repair.confirmDescription": {
-    "text": "This rewrites the organization link for {domain}. Retype the domain's public ID to continue.",
-    "content_hash": "a9f2702f"
+    "text": "This rewrites the organization link for {domain}. Retype the domain name to continue.",
+    "content_hash": "394723d2"
   },
   "web.admin.domains.actions.repair.success": {
     "text": "Repair applied.",
@@ -560,8 +560,8 @@
     "content_hash": "801eb986"
   },
   "web.admin.domains.actions.transfer.confirmDescription": {
-    "text": "This moves {domain} to organization {org}. Retype the domain's public ID to continue.",
-    "content_hash": "52c8808d"
+    "text": "This moves {domain} to organization {org}. Retype the domain name to continue.",
+    "content_hash": "c6464fac"
   },
   "web.admin.domains.actions.transfer.success": {
     "text": "Domain transferred.",
@@ -588,8 +588,8 @@
     "content_hash": "716dfac9"
   },
   "web.admin.domains.actions.remove.confirmDescription": {
-    "text": "This permanently deletes {domain} and its branding, DNS and configuration records. It cannot be undone. Retype the domain's public ID to continue.",
-    "content_hash": "d0b67b47"
+    "text": "This permanently deletes {domain} and its branding, DNS and configuration records. It cannot be undone. Retype the domain name to continue.",
+    "content_hash": "7d9d329f"
   },
   "web.admin.domains.actions.remove.success": {
     "text": "Domain removed.",
@@ -1131,12 +1131,12 @@
     "content_hash": "b806c080"
   },
   "web.admin.domains.validation.change.confirmDescription": {
-    "text": "This moves {domain} from {from} to {to}. Retype the domain's public ID to continue.",
-    "content_hash": "11f1fa33"
+    "text": "This moves {domain} from {from} to {to}. Retype the domain name to continue.",
+    "content_hash": "8bba95d6"
   },
   "web.admin.domains.validation.change.confirmDescriptionStored": {
-    "text": "This changes only the stored strategy on {domain}. It stays on {to}. Retype the domain's public ID to continue.",
-    "content_hash": "1da2fb9f"
+    "text": "This changes only the stored strategy on {domain}. It stays on {to}. Retype the domain name to continue.",
+    "content_hash": "a3821309"
   },
   "web.admin.domains.validation.change.button": {
     "text": "Change strategy",
@@ -1230,6 +1230,10 @@
     "text": "No certificate yet.",
     "content_hash": "43c85bda"
   },
+  "web.admin.domains.validation.steps.certificate.notObserved": {
+    "text": "No certificate check is on record.",
+    "content_hash": "28fbac0c"
+  },
   "web.admin.domains.validation.steps.certificate.failure": {
     "text": "The last certificate request failed. See the certificate failure details above.",
     "content_hash": "b22f1c08"
@@ -1261,6 +1265,10 @@
   "web.admin.domains.validation.status.warning": {
     "text": "Check",
     "content_hash": "9d60841e"
+  },
+  "web.admin.domains.validation.status.unknown": {
+    "text": "Unknown",
+    "content_hash": "b764cdc0"
   },
   "web.admin.domains.validation.lastCheck.title": {
     "text": "Last check",

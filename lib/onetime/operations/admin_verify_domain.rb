@@ -84,6 +84,13 @@ module Onetime
             override_held: result.override_held,
             is_resolving: result.is_resolving,
             ssl_ready: result.ssl_ready,
+            # true: no handshake was made, so ssl_ready (false) is the
+            # recorded issuance failure and not an observed result.
+            tls_probe_skipped: result.tls_probe_skipped,
+            # true: another change had the name lock, so the virtual host
+            # was neither read nor stored; is_resolving and ssl_ready are
+            # nil, and persisted is about the TXT result alone.
+            vhost_check_skipped: result.vhost_check_skipped,
             persisted: result.persisted,
           },
         )

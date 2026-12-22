@@ -76,13 +76,14 @@ import { createTestI18n } from '@tests/setup';
 const i18n = createTestI18n();
 
 const EXTID = 'cd_abc123';
+const HOSTNAME = 'secrets.example.com';
 /**
  * The hostname the server gates every applying domain verb on (#4326) — an
- * identifier the URL (an extid) does not carry. The typed-confirm dialog still
- * asks for the extid; the header is what the server checks.
+ * identifier the URL (an extid) does not carry. The typed-confirm dialog asks
+ * the operator for the same hostname, and the header carries what they typed.
  */
 const CONFIRM_HEADERS = {
-  headers: { 'X-OTS-Confirm': encodeURIComponent('secrets.example.com') },
+  headers: { 'X-OTS-Confirm': encodeURIComponent(HOSTNAME) },
 };
 const DETAIL_URL = `/api/colonel/domains/${EXTID}`;
 
@@ -230,6 +231,19 @@ function repairAck(dry_run: boolean) {
 const dialogInput = (w: VueWrapper) => w.find('#admin-confirm-input');
 const dialogSubmit = (w: VueWrapper) => w.find('[data-testid="admin-confirm-submit"]');
 
+/**
+ * Fill the typed-confirm input as an operator has to. The dialog asks for the
+ * hostname; the public id the URL already carries does not pass; the hostname
+ * does. What passes here is what the request sends in X-OTS-Confirm.
+ */
+async function typeHostname(w: VueWrapper): Promise<void> {
+  expect(dialogInput(w).attributes('placeholder')).toBe(HOSTNAME);
+  await dialogInput(w).setValue(EXTID);
+  expect(dialogSubmit(w).attributes('disabled')).toBeDefined();
+  await dialogInput(w).setValue(HOSTNAME);
+  expect(dialogSubmit(w).attributes('disabled')).toBeUndefined();
+}
+
 describe('AdminDomainDetail', () => {
   let wrapper: VueWrapper;
   let pinia: ReturnType<typeof createPinia>;
@@ -297,11 +311,11 @@ describe('AdminDomainDetail', () => {
 
       useColonelElevation().resolvePrompt(true);
       await flushPromises();
-      await dialogInput(wrapper).setValue(EXTID);
+      await dialogInput(wrapper).setValue(HOSTNAME);
       verify.element.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       await flushPromises();
       expect(dialogInput(wrapper).exists()).toBe(true);
-      expect((dialogInput(wrapper).element as HTMLInputElement).value).toBe(EXTID);
+      expect((dialogInput(wrapper).element as HTMLInputElement).value).toBe(HOSTNAME);
       expect(mockApi.post).not.toHaveBeenCalled();
     });
 
@@ -662,7 +676,7 @@ describe('AdminDomainDetail', () => {
     });
 
     // The apply must not be reachable cold: the typed-confirm dialog would ask
-    // for the extid without ever naming the org that loses the domain.
+    // for the hostname without ever naming the org that loses the domain.
     it('offers no apply button until a preview says planned', async () => {
       wrapper = mountView();
       await flushPromises();
@@ -687,7 +701,7 @@ describe('AdminDomainDetail', () => {
       expect(wrapper.find('[data-testid="remove-button"]').exists()).toBe(false);
     });
 
-    it('gates the apply on the retyped public id, then deletes and returns to the list', async () => {
+    it('gates the apply on the retyped hostname, then deletes and returns to the list', async () => {
       mockApi.delete.mockImplementation((url: string) =>
         Promise.resolve({ data: removeAck(url.includes('dry_run=true')) })
       );
@@ -702,8 +716,7 @@ describe('AdminDomainDetail', () => {
       await flushPromises();
 
       expect(dialogSubmit(wrapper).attributes('disabled')).toBeDefined();
-      await dialogInput(wrapper).setValue(EXTID);
-      expect(dialogSubmit(wrapper).attributes('disabled')).toBeUndefined();
+      await typeHostname(wrapper);
 
       await wrapper.find('form').trigger('submit');
       await flushPromises();
@@ -728,7 +741,7 @@ describe('AdminDomainDetail', () => {
       await flushPromises();
       await wrapper.find('[data-testid="remove-button"]').trigger('click');
       await flushPromises();
-      await dialogInput(wrapper).setValue(EXTID);
+      await dialogInput(wrapper).setValue(HOSTNAME);
       await wrapper.find('form').trigger('submit');
       await flushPromises();
 
@@ -765,7 +778,7 @@ describe('AdminDomainDetail', () => {
 
       await wrapper.find('[data-testid="transfer-apply"]').trigger('click');
       await flushPromises();
-      await dialogInput(wrapper).setValue(EXTID);
+      await typeHostname(wrapper);
       await wrapper.find('form').trigger('submit');
       await flushPromises();
 
@@ -803,7 +816,7 @@ describe('AdminDomainDetail', () => {
 
       await wrapper.find('[data-testid="repair-apply"]').trigger('click');
       await flushPromises();
-      await dialogInput(wrapper).setValue(EXTID);
+      await typeHostname(wrapper);
       await wrapper.find('form').trigger('submit');
       await flushPromises();
 
@@ -913,7 +926,7 @@ describe('AdminDomainDetail', () => {
       await wrapper.find('[data-testid="strategy-apply"]').trigger('click');
       await flushPromises();
       expect(dialogSubmit(wrapper).attributes('disabled')).toBeDefined();
-      await dialogInput(wrapper).setValue(EXTID);
+      await typeHostname(wrapper);
       await wrapper.find('form').trigger('submit');
       await flushPromises();
 
@@ -944,7 +957,7 @@ describe('AdminDomainDetail', () => {
       await flushPromises();
       await wrapper.find('[data-testid="strategy-apply"]').trigger('click');
       await flushPromises();
-      await dialogInput(wrapper).setValue(EXTID);
+      await dialogInput(wrapper).setValue(HOSTNAME);
       await wrapper.find('form').trigger('submit');
       await flushPromises();
 

@@ -124,7 +124,28 @@ module Onetime
       # @return [Hash] See BaseStrategy#check_status
       #
       def check_status(custom_domain)
-        result = tls_probe.probe(custom_domain.display_domain)
+        report_status(custom_domain) { tls_probe.probe(custom_domain.display_domain) }
+      end
+
+      # #check_status without the handshake: the name is looked up
+      # (TlsProbe#resolve_only) and no connection is opened, so has_ssl is
+      # unknown unless the name does not resolve. The report has the same
+      # shape and is stored the same way, which keeps `resolving` and the
+      # blob's status in step with DNS.
+      #
+      # For VerifyDomain while an initial certificate issuance failure is
+      # current: a handshake then makes Caddy start another ACME order.
+      #
+      # @param custom_domain [Onetime::CustomDomain]
+      # @return [Hash] See BaseStrategy#check_status
+      #
+      def check_resolution(custom_domain)
+        report_status(custom_domain) { tls_probe.resolve_only(custom_domain.display_domain) }
+      end
+
+      # Builds the status report from the TlsProbe::Result the block returns.
+      def report_status(custom_domain)
+        result = yield
         return { ready: false, has_ssl: nil, is_resolving: nil, message: result.message } if result.indeterminate?
 
         status          = {
@@ -154,6 +175,7 @@ module Onetime
               "#{ex.class}: #{ex.message}"
         { ready: false, has_ssl: nil, is_resolving: nil, message: "Error: #{ex.message}" }
       end
+      private :report_status
 
       # A valid certificate newer than a recorded issuance failure is the
       # recovery whose cert_obtained event may have been lost; record it

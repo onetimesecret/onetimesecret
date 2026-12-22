@@ -29,8 +29,9 @@ module Onetime
     #   - strategy: Custom validation strategy (default: the one in effect for
     #     each domain, its own override or the install's)
     #   - skip_tls_probe_on_failure: With Caddy on-demand TLS, leave out the
-    #     TLS probe for a domain whose certificate issuance has a current
-    #     failure (default: false). See #tls_probe_skipped_result.
+    #     TLS handshake for a domain whose certificate issuance has a current
+    #     failure and only look the name up (default: false). See
+    #     #tls_probe_skipped_result.
     #
     # Existing verification flow spans ownership, provider, and persistence.
     # rubocop:disable-next Metrics/ClassLength
@@ -58,7 +59,8 @@ module Onetime
         :skipped,
         # Boolean: the TLS probe was left out because certificate issuance
         # has a current failure (skip_tls_probe_on_failure); ssl_ready is
-        # false and nothing about the certificate was stored
+        # false, and is_resolving comes from a lookup that opened no
+        # connection
         :tls_probe_skipped,
         # Boolean: another change had the name lock, so the virtual host was
         # neither read nor stored; persisted is then about the TXT result
@@ -548,8 +550,15 @@ module Onetime
       # fails again for the same reason (a CAA record, DNS) and counts
       # toward the CA's failed-validation limit (Let's Encrypt: 5 per
       # hostname per hour). The failure record already says the certificate
-      # is missing and why. Like :vhost_absent, a known answer: nothing is
-      # stored and no failed read is recorded.
+      # is missing and why.
+      #
+      # The name is still looked up, with no connection
+      # (CaddyOnDemandStrategy#check_resolution), so `resolving` and the
+      # blob's status are stored as after any check that knows is_resolving.
+      # Otherwise a skipped check would leave `resolving` as an earlier run
+      # stored it, and the ACME ask endpoint requires `resolving` before
+      # Caddy may obtain a certificate. When the lookup could not tell,
+      # nothing is stored and no failed read is recorded (#persist_changes).
       #
       # A failed renewal is left to the probe: the domain still has a
       # certificate, which the handshake gets without a new order.
@@ -567,13 +576,12 @@ module Onetime
         logger.info 'TLS probe skipped: certificate issuance failure is current',
           domain: domain.display_domain,
           reason: reason
-        {
+        strategy.check_resolution(domain).merge(
           ready: false,
           has_ssl: false,
-          is_resolving: nil,
           tls_probe_skipped: true,
           message: "Certificate issuance failed (#{reason}); TLS probe skipped",
-        }
+        )
       end
 
       # No virtual host at the provider, and none created by this check: a
@@ -714,8 +722,10 @@ module Onetime
 
         apply_ownership_result(domain, dns_result, window)
 
-        # A skipped probe leaves both the cached status and its last read
-        # failure untouched. An absent vhost is a successful lookup.
+        # A skipped probe stores what its lookup learned (:mode, :data). When
+        # that lookup could not tell, both the cached status and its last
+        # read failure are left untouched. An absent vhost is a successful
+        # lookup.
         if status_result[:data] || status_result[:mode] || status_result[:vhost_absent]
           domain.vhost                 = status_result[:data].to_json if status_result[:data]
           unless status_result[:is_resolving].nil?

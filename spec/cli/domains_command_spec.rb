@@ -562,11 +562,21 @@ RSpec.describe 'Domains Command', type: :cli do
         domain: domain, success?: true, dns_validated: true, dns_indeterminate: false, dns_outcome: :validated,
         dns_message: 'TXT record validated', confirmation_expired: false, ssl_ready: ssl_ready,
         is_resolving: is_resolving, previous_state: :pending, current_state: :verified,
-        changed?: true, persisted: true, error: nil, tls_probe_skipped: false,
+        changed?: true, persisted: true, error: nil, skipped: false, tls_probe_skipped: false,
+        vhost_check_skipped: false,
         to_h: {
           current_state: :verified, dns_validated: true,
           ssl_ready: ssl_ready, is_resolving: is_resolving,
         })
+    end
+
+    # What VerifyDomain answers for a record with no organization: nothing
+    # checked, nothing written.
+    def skipped_result
+      Onetime::Operations::VerifyDomain::Result.new(
+        domain: domain, previous_state: :pending, current_state: :pending, dns_validated: false,
+        ssl_ready: nil, is_resolving: nil, persisted: false, error: nil, skipped: true
+      )
     end
 
     it 'errors without a domain or --all' do
@@ -797,6 +807,51 @@ RSpec.describe 'Domains Command', type: :cli do
           expect(payload['issue_details']['ssl_failed']).to eq([])
           expect(payload['results'].first).to include('ssl_issuance_failed' => false)
         end
+
+        # A domain with no organization is not checked, so an old failure
+        # record is no verdict on this run.
+        it 'does not count a skipped domain as ssl_failed in JSON' do
+          expect(domain).not_to receive(:certificate_issuance_failure!)
+          allow(Onetime::Operations::VerifyDomain).to receive(:new)
+            .and_return(double('Verify', call: bulk_of(skipped_result)))
+
+          payload = JSON.parse(run_cli_command_quietly('domains', 'verify', '--all', '--json')[:stdout])
+
+          expect(payload['issue_details']['ssl_failed']).to eq([])
+          expect(payload['results'].first).to include(
+            'skipped' => true,
+            'ssl_issuance_failed' => false,
+            'certificate_issuance_failure' => nil,
+          )
+        end
+
+        it 'prints no SSL line for a skipped domain' do
+          allow(Onetime::Operations::VerifyDomain).to receive(:new)
+            .and_return(double('Verify', call: bulk_of(skipped_result)))
+
+          output = run_cli_command_quietly('domains', 'verify', '--all')
+
+          expect(output[:stdout]).to match(/example\.com\s+skipped/)
+          expect(output[:stdout]).not_to include('  SSL:')
+        end
+      end
+
+      # Single mode still shows the recorded failure as detail, without the
+      # "issuance failed" verdict for a check that did not run.
+      it 'reports no SSL verdict for a skipped domain', :aggregate_failures do
+        allow(Onetime::Operations::AdminVerifyDomain).to receive(:new)
+          .and_return(double('AdminVerify', call: skipped_result))
+
+        output  = run_cli_command_quietly('domains', 'verify', 'example.com')
+        payload = JSON.parse(run_cli_command_quietly('domains', 'verify', 'example.com', '--json')[:stdout])
+
+        expect(output[:stdout]).to include(
+          'SSL Ready:        unknown',
+          'SSL Detail:       issuance failed: caa, 2 attempts',
+          "3. SSL Certificate:\n   Status: UNKNOWN (issuance failed: caa",
+        )
+        expect(payload).to include('skipped' => true, 'ssl_issuance_failed' => false)
+        expect(payload['certificate_issuance_failure']).to include('reason' => 'caa')
       end
 
       it 'reports no SSL verdict in JSON when verify errored' do
@@ -857,6 +912,111 @@ RSpec.describe 'Domains Command', type: :cli do
       expect(last_exit_code).to eq(0)
     end
 
+    # Another change had the name lock: the virtual host was neither read nor
+    # stored, and only the TXT result was saved. Without a line saying so,
+    # "Persisted: yes" beside unknown SSL and resolving reads as a full check.
+    context 'when the virtual host check was skipped under a busy name lock' do
+      def lock_busy_result
+        result = verify_result(ssl_ready: nil, is_resolving: nil)
+        allow(result).to receive(:vhost_check_skipped).and_return(true)
+        result
+      end
+
+      it 'says so in single mode' do
+        allow(Onetime::CustomDomain).to receive(:load_by_display_domain).and_return(domain)
+        allow(Onetime::Operations::AdminVerifyDomain).to receive(:new)
+          .and_return(double('AdminVerify', call: lock_busy_result))
+
+        output = run_cli_command_quietly('domains', 'verify', 'example.com')
+
+        expect(output[:stdout]).to include(
+          "Virtual Host:     not checked (another change had the name lock)\n",
+          "Persisted:        yes (TXT result only)\n",
+        )
+      end
+
+      it 'says so under the row in bulk mode' do
+        allow(Onetime::CustomDomain).to receive(:load_multi).and_return([domain])
+        bulk = Onetime::Operations::VerifyDomain::BulkResult.new(
+          total: 1, verified_count: 1, failed_count: 0, skipped_count: 0,
+          results: [lock_busy_result], duration_seconds: 0.1
+        )
+        allow(Onetime::Operations::VerifyDomain).to receive(:new).and_return(double('Verify', call: bulk))
+
+        output = run_cli_command_quietly('domains', 'verify', '--all')
+
+        expect(output[:stdout]).to include("  Virtual host not checked (another change had the name lock)\n")
+      end
+
+      it 'prints neither line for a full check' do
+        allow(Onetime::CustomDomain).to receive(:load_by_display_domain).and_return(domain)
+        allow(Onetime::Operations::AdminVerifyDomain).to receive(:new)
+          .and_return(double('AdminVerify', call: verify_result))
+
+        output = run_cli_command_quietly('domains', 'verify', 'example.com')
+
+        expect(output[:stdout]).not_to include('Virtual Host:')
+        expect(output[:stdout]).to include("Persisted:        yes\n")
+      end
+    end
+
+    # A check that raised carries the error in its result. The outputs show
+    # it; a script reads the exit status.
+    context 'when the check itself errored' do
+      def errored_result
+        result = verify_result(ssl_ready: nil, is_resolving: nil)
+        allow(result).to receive_messages(success?: false, error: 'lookup failed')
+        result
+      end
+
+      before do
+        allow(Onetime::CustomDomain).to receive(:load_by_display_domain).and_return(domain)
+        allow(Onetime::Operations::AdminVerifyDomain).to receive(:new)
+          .and_return(double('AdminVerify', call: errored_result))
+      end
+
+      it 'prints the error and exits 1' do
+        output = run_cli_command_quietly('domains', 'verify', 'example.com')
+
+        expect(output[:stdout]).to include('ERROR: lookup failed')
+        expect(last_exit_code).to eq(1)
+      end
+
+      it 'prints the JSON result and exits 1 under --json' do
+        output = run_cli_command_quietly('domains', 'verify', 'example.com', '--json')
+
+        expect(JSON.parse(output[:stdout])).to include('dry_run' => false)
+        expect(last_exit_code).to eq(1)
+      end
+    end
+
+    context 'when no domain matches the bulk filters' do
+      before do
+        allow(Onetime::CustomDomain).to receive(:load_multi).and_return([])
+      end
+
+      it 'says so in plain text' do
+        expect(Onetime::Operations::VerifyDomain).not_to receive(:new)
+
+        output = run_cli_command_quietly('domains', 'verify', '--all')
+
+        expect(output[:stdout]).to include('No domains match the specified filters')
+        expect(last_exit_code).to eq(0)
+      end
+
+      it 'emits an empty JSON result under --json', :aggregate_failures do
+        expect(Onetime::Operations::VerifyDomain).not_to receive(:new)
+
+        output  = run_cli_command_quietly('domains', 'verify', '--all', '--json', '--dry-run')
+        payload = JSON.parse(output[:stdout])
+
+        expect(payload).to include('total' => 0, 'results' => [], 'failed_count' => 0, 'dry_run' => true)
+        expect(payload['issues']).to include('ssl_failed' => 0, 'dns_failed' => 0)
+        expect(payload['issue_details']).to include('ssl_failed' => [])
+        expect(last_exit_code).to eq(0)
+      end
+    end
+
     it 'exits 1 when the domain cannot be resolved' do
       allow(Onetime::CustomDomain).to receive(:load_by_display_domain).with('notfound.com').and_return(nil)
       allow(Onetime::CustomDomain).to receive(:find_by_extid).with('notfound.com').and_return(nil)
@@ -910,7 +1070,8 @@ RSpec.describe 'Domains Command', type: :cli do
           dns_outcome: :confirmation_expired, confirmation_expired: true,
           dns_message: 'DNS lookup failed (indeterminate)', ssl_ready: true,
           is_resolving: true, previous_state: :verified, current_state: :resolving,
-          changed?: true, persisted: true, error: nil, tls_probe_skipped: false,
+          changed?: true, persisted: true, error: nil, skipped: false, tls_probe_skipped: false,
+          vhost_check_skipped: false,
           to_h: { current_state: :resolving, dns_outcome: :confirmation_expired })
       end
 

@@ -253,14 +253,51 @@ RSpec.describe ColonelAPI::Logic::Colonel::GetCustomDomain do
 
   describe 'validation.certificate' do
     it 'reports no certificate-since-probe signal outside caddy_on_demand' do
-      expect(validation[:certificate]).to eq(ready: true, certificate_obtained_since_probe: nil)
+      expect(validation[:certificate]).to eq(ready: true, has_ssl: nil, certificate_obtained_since_probe: nil)
     end
 
     context 'under caddy_on_demand' do
       let(:custom_domain) { domain(validation_strategy: 'caddy_on_demand') }
 
       it 'reports whether a certificate was issued since the last status check' do
-        expect(validation[:certificate]).to eq(ready: true, certificate_obtained_since_probe: true)
+        expect(validation[:certificate]).to eq(ready: true, has_ssl: nil, certificate_obtained_since_probe: true)
+      end
+    end
+
+    # ready is the domain's lifecycle state (ownership accepted and
+    # resolving). Whether a certificate was seen is has_ssl, from the stored
+    # edge status, and the two can differ.
+    context 'when the last check saw no certificate on a ready domain' do
+      let(:custom_domain) do
+        domain(vhost: { 'status' => 'PENDING_SSL', 'has_ssl' => false, 'source' => 'tls_probe' })
+      end
+
+      it 'reports has_ssl false beside ready true' do
+        expect(validation[:certificate]).to include(ready: true, has_ssl: false)
+      end
+    end
+
+    context 'when the last check saw a certificate' do
+      let(:custom_domain) { domain(vhost: { 'status' => 'ACTIVE_SSL', 'has_ssl' => true }) }
+
+      it 'reports has_ssl true' do
+        expect(validation[:certificate]).to include(has_ssl: true)
+      end
+    end
+
+    context 'with no edge status stored' do
+      let(:custom_domain) { domain(vhost: nil) }
+
+      it 'reports has_ssl as not observed' do
+        expect(validation[:certificate]).to include(ready: true, has_ssl: nil)
+      end
+    end
+
+    context 'with a stored has_ssl that is not a boolean' do
+      let(:custom_domain) { domain(vhost: { 'status' => 'ACTIVE_SSL', 'has_ssl' => 'true' }) }
+
+      it 'reports has_ssl as not observed' do
+        expect(validation[:certificate]).to include(has_ssl: nil)
       end
     end
   end

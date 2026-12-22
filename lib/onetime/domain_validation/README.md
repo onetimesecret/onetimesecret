@@ -134,6 +134,8 @@ How the result is stored (`VerifyDomain#persist_changes`):
 - When the probe could not tell anything, the strategy returns neither `:data` nor `:mode`. Nothing stored changes and `vhost_fetch_failed_at` is set, which the UI shows as a failed check.
 - After an `approximated` cutover, a known probe result replaces the stale UI-facing blob. The replacement carries `approximated_vhost_pending_cleanup: true`, preserving the cleanup obligation without presenting old Approximated status as current Caddy status.
 
+`bin/ots domains verify` leaves the handshake out for a domain whose first certificate issuance has a current failure, because a handshake to a name with no certificate makes Caddy start another ACME order (`--probe-tls` runs it). Step 1 still runs (`TlsProbe#resolve_only`, `CaddyOnDemandStrategy#check_resolution`): `resolving` and the blob's `status` and `is_resolving` are stored as above, with `has_ssl` unknown. When that lookup could not tell, nothing stored changes and `vhost_fetch_failed_at` is left as it was.
+
 Time budget per domain: address lookup 3s, connect plus handshake 5s, each spent only on a timeout. `DomainRefreshJob` runs the TXT check and this probe for every domain on its page; the job's header comment works out the per-page ceiling.
 
 A certificate from a private CA (for example Caddy's `tls internal`) fails verification against the system trust store and is reported as `has_ssl: false`.

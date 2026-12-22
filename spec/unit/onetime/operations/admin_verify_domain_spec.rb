@@ -35,6 +35,8 @@ RSpec.describe Onetime::Operations::AdminVerifyDomain do
       persisted: true,
       dns_outcome: success ? :validated : :failed,
       confirmation_expired: false,
+      tls_probe_skipped: false,
+      vhost_check_skipped: false,
       error: success ? nil : 'DNS lookup failed',
     }
     double('VerifyDomain::Result', **fields.merge(overrides))
@@ -105,6 +107,55 @@ RSpec.describe Onetime::Operations::AdminVerifyDomain do
           confirmation_expired: true,
         ),
       ),
+    )
+  end
+
+  # ssl_ready is false on a skipped probe without a handshake having been
+  # made; the trail has to say so, or it reads as an observed SSL result.
+  it 'records that the TLS probe was skipped' do
+    allow(inner).to receive(:call).and_return(
+      result_double(success: true, current: :resolving, ssl_ready: false, tls_probe_skipped: true),
+    )
+
+    described_class.new(domain: domain, actor: 'ur_col', skip_tls_probe_on_failure: true).call
+
+    expect(Onetime::ColonelAuditEvent).to have_received(:record).once.with(
+      hash_including(detail: hash_including(ssl_ready: false, tls_probe_skipped: true)),
+    )
+  end
+
+  it 'records that the TLS probe ran' do
+    allow(inner).to receive(:call).and_return(result_double(success: true))
+
+    described_class.new(domain: domain, actor: 'ur_col').call
+
+    expect(Onetime::ColonelAuditEvent).to have_received(:record).once.with(
+      hash_including(detail: hash_including(tls_probe_skipped: false)),
+    )
+  end
+
+  # Under a busy name lock the virtual host is neither read nor stored, and
+  # persisted is about the TXT result alone; the trail has to say so, or the
+  # run reads as a complete check.
+  it 'records that the virtual host check was skipped' do
+    allow(inner).to receive(:call).and_return(
+      result_double(success: true, is_resolving: nil, ssl_ready: nil, vhost_check_skipped: true),
+    )
+
+    described_class.new(domain: domain, actor: 'ur_col').call
+
+    expect(Onetime::ColonelAuditEvent).to have_received(:record).once.with(
+      hash_including(detail: hash_including(vhost_check_skipped: true, persisted: true)),
+    )
+  end
+
+  it 'records that the virtual host check ran' do
+    allow(inner).to receive(:call).and_return(result_double(success: true))
+
+    described_class.new(domain: domain, actor: 'ur_col').call
+
+    expect(Onetime::ColonelAuditEvent).to have_received(:record).once.with(
+      hash_including(detail: hash_including(vhost_check_skipped: false)),
     )
   end
 

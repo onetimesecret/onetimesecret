@@ -30,15 +30,20 @@
 # The bulk filters and --limit/--rate-limit are rejected without --all rather
 # than ignored (see reject_bulk_only_options!).
 #
+# Exit status, single domain: 1 when the check itself raised (the result
+# carries an error), 0 when it ran, whatever it found. Under --json every
+# answer is JSON, including a bulk run whose filters match no domain.
+#
 # With Caddy on-demand TLS, the SSL check is a TLS handshake to the domain,
 # and while the domain has no certificate that handshake makes Caddy start a
 # new ACME order. For a domain whose last issuance failed (the record Caddy's
 # cert_failed events leave, CustomDomain::CertificateIssuance), the order
 # fails again for the same reason and counts toward the CA's limit on failed
 # validations (Let's Encrypt: 5 per hostname per hour). So for such a domain
-# the handshake is left out and SSL reads as failed, with the reason.
-# --probe-tls runs it anyway, for example once the cause (a CAA record) has
-# been fixed.
+# the handshake is left out and SSL reads as failed, with the reason. The
+# name is still looked up, so Is Resolving is reported and stored as usual.
+# --probe-tls runs the handshake anyway, for example once the cause (a CAA
+# record) has been fixed.
 #
 #   bin/ots domains verify example.com --probe-tls
 #
@@ -68,6 +73,12 @@ module Onetime
       # Stands in for a certificate failure record that could not be read,
       # so the output does not say "none" when it does not know.
       FAILURE_UNREADABLE = :unreadable
+
+      # What the human output says for a check that ran while another change
+      # (a verification, removal or transfer) had the domain's name lock: the
+      # virtual host was neither read nor stored
+      # (VerifyDomain::Result#vhost_check_skipped).
+      VHOST_CHECK_SKIPPED = 'not checked (another change had the name lock)'
 
       # Which bulk-only options hold a value other than the declared default.
       #
@@ -204,6 +215,12 @@ module Onetime
         else
           output_human_single(result, dry_run: dry_run)
         end
+
+        # A check that raised carries the error in its result, and both
+        # outputs show it. The exit status says so too, for a script. A
+        # check that ran and found the TXT record or certificate missing is
+        # not an error and exits 0.
+        exit 1 unless result.success?
       end
 
       def verify_bulk(dry_run:, json:, rate_limit:, orphaned:, verified:,
@@ -217,6 +234,9 @@ module Onetime
         )
 
         if domains.empty?
+          # Under --json the answer has the same keys as any other run.
+          return output_json_bulk(empty_bulk_result, dry_run: dry_run) if json
+
           puts 'No domains match the specified filters'
           return
         end
@@ -236,6 +256,13 @@ module Onetime
         else
           output_human_bulk(result, dry_run: dry_run)
         end
+      end
+
+      # What a bulk run over no domains answers.
+      def empty_bulk_result
+        Onetime::Operations::VerifyDomain::BulkResult.new(
+          total: 0, verified_count: 0, failed_count: 0, skipped_count: 0, results: [], duration_seconds: 0.0,
+        )
       end
 
       def load_all_domains
@@ -301,6 +328,8 @@ module Onetime
           puts '  TLS Probe:        skipped (would start a new ACME order); --probe-tls runs it'
         end
         puts "  Is Resolving:     #{format_bool(result.is_resolving)}"
+        # Why SSL Ready and Is Resolving read unknown on this run.
+        puts "  Virtual Host:     #{VHOST_CHECK_SKIPPED}" if result.vhost_check_skipped
         puts
       end
 
@@ -309,8 +338,16 @@ module Onetime
         puts "  Previous:         #{result.previous_state}"
         puts "  Current:          #{result.current_state}"
         puts "  Changed:          #{result.changed? ? 'yes' : 'no'}"
-        puts "  Persisted:        #{result.persisted ? 'yes' : 'no'}"
+        puts "  Persisted:        #{format_persisted(result)}"
         puts
+      end
+
+      # Under a busy name lock the virtual host fields are left to the lock
+      # holder; what was saved is the TXT result (VerifyDomain::Result).
+      def format_persisted(result)
+        return 'no' unless result.persisted
+
+        result.vhost_check_skipped ? 'yes (TXT result only)' : 'yes'
       end
 
       def output_organization_info(domain)
@@ -436,6 +473,7 @@ module Onetime
               puts "  SSL: #{failure_detail(failure) || 'issuance failed'}"
             end
             puts '  TLS probe skipped (would start a new ACME order); --probe-tls runs it' if r.tls_probe_skipped
+            puts "  Virtual host #{VHOST_CHECK_SKIPPED}" if r.vhost_check_skipped
           end
         end
         puts
@@ -552,8 +590,11 @@ module Onetime
       end
 
       # Bulk reads the failure only where it can change the outcome: a
-      # verified certificate leaves nothing to explain.
+      # verified certificate leaves nothing to explain, and a skipped domain
+      # (no organization) was not checked, so a failure record left from
+      # earlier is not a result of this run.
       def bulk_certificate_failure(result)
+        return nil if result.skipped
         return nil unless result.success? && result.ssl_ready != true
 
         certificate_failure(result.domain)
@@ -563,8 +604,11 @@ module Onetime
       # way: the op skipped the probe for a current failure, or the record
       # shows one and the probe found no certificate. A failed renewal can
       # leave a working certificate in place, so only an initial issuance
-      # failure explains a missing or inconclusive probe.
+      # failure explains a missing or inconclusive probe. A skipped domain
+      # (no organization) had no probe at all: single mode still prints its
+      # failure record as detail, without this verdict.
       def initial_issuance_failed?(result, failure)
+        return false if result.skipped
         return true if result.tls_probe_skipped
 
         failure.is_a?(Hash) && !failure[:renewal] && result.ssl_ready != true

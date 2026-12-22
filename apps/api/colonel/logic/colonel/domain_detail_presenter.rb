@@ -135,11 +135,27 @@ module ColonelAPI
           }
         end
 
+        # has_ssl is the certificate observation in the stored edge status:
+        # true or false as the last check that learned it reported, nil when
+        # no stored status says (never checked, passthrough, or a check that
+        # could not tell and had nothing to carry). ready is the domain's
+        # lifecycle state (ownership accepted and resolving): a ready domain
+        # can still have no certificate, so the page reads has_ssl.
+        #
         # certificate_obtained_since_probe mirrors the customer GetDomain
         # read: only meaningful under caddy_on_demand, nil otherwise.
         def validation_certificate_status(domain, effective)
           obtained = effective == CADDY ? domain.certificate_obtained_since_probe? : nil
-          { ready: domain.ready?, certificate_obtained_since_probe: obtained }
+          {
+            ready: domain.ready?,
+            has_ssl: observed_has_ssl(parsed_vhost(domain)),
+            certificate_obtained_since_probe: obtained,
+          }
+        end
+
+        def observed_has_ssl(vhost)
+          value = vhost['has_ssl']
+          [true, false].include?(value) ? value : nil
         end
 
         def parsed_vhost(domain)
