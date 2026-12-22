@@ -415,6 +415,67 @@ RSpec.describe Onetime::DomainValidation::TlsProbe do
     end
   end
 
+  # The lookup half of the probe on its own. The caller wants `resolving`
+  # refreshed and must not open a connection: a handshake to a name with no
+  # certificate makes Caddy start an ACME order.
+  describe '#resolve_only' do
+    subject(:result) { probe.resolve_only(hostname) }
+
+    it 'reports resolving and leaves has_ssl unknown, without connecting' do
+      resolves_to(public_ip)
+
+      expect([result.is_resolving, result.has_ssl]).to eq([true, nil])
+      expect(result.addresses).to eq([public_ip])
+      expect(result.connected_to).to be_nil
+      expect(result.message).to eq('Resolves; certificate not checked')
+      expect(dialled).to be_empty
+      expect(resolver.closed).to eq(1)
+    end
+
+    it 'opens no socket with the default connector either' do
+      resolves_to(public_ip)
+      allow(Socket).to receive(:tcp)
+
+      described_class.new(resolver_factory: -> { resolver }).resolve_only(hostname)
+
+      expect(Socket).not_to have_received(:tcp)
+    end
+
+    it 'reports not resolving and no SSL when the name has no address record' do
+      resolver.answer = answer_class.new(rcode: rcode::NXDomain, addresses: [])
+
+      expect([result.is_resolving, result.has_ssl]).to eq([false, false])
+      expect(result.message).to eq('No A/AAAA records (NXDOMAIN)')
+    end
+
+    it 'is indeterminate on SERVFAIL' do
+      resolver.answer = answer_class.new(rcode: rcode::ServFail, addresses: [])
+
+      expect(result).to be_indeterminate
+      expect(result.message).to eq('DNS lookup failed (SERVFAIL)')
+    end
+
+    it 'is indeterminate when no nameserver replies, and still closes the resolver' do
+      resolver.error = Onetime::DomainValidation::AddressResolver::NoReplyError.new('No DNS reply')
+
+      expect(result).to be_indeterminate
+      expect(resolver.closed).to eq(1)
+    end
+
+    it 'looks up the A-label form of an internationalised name' do
+      resolves_to(public_ip)
+
+      probe.resolve_only('Bücher.example')
+
+      expect(resolver.lookups).to eq(['xn--bcher-kva.example'])
+    end
+
+    it 'is indeterminate for a name with no A-label form, without a lookup' do
+      expect(probe.resolve_only(' ')).to be_indeterminate
+      expect(resolver.lookups).to be_empty
+    end
+  end
+
   context 'with several vetted addresses' do
     let(:second_ip) { '93.184.216.35' }
 

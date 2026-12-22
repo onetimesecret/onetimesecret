@@ -67,19 +67,63 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and the virtual host', :datas
     described_class.new(domain: rec, strategy: strategy, persist: true).call
   end
 
-  it 'preserves cached status and its failed-read timestamp on a skipped probe', :aggregate_failures do
+  # A skipped probe still looks the name up (TlsProbe#resolve_only), with no
+  # connection. When that lookup could not tell, nothing about the status is
+  # stored and the time of the last failed check is left as it was.
+  def verify_with_skipped_probe(rec, lookup)
+    tls_probe = instance_double(Onetime::DomainValidation::TlsProbe, resolve_only: lookup)
+    caddy     = Onetime::DomainValidation::CaddyOnDemandStrategy.new(tls_probe: tls_probe)
+    allow(caddy).to receive(:validate_ownership).and_return({ validated: true, data: [] })
+
+    described_class.new(domain: rec, strategy: caddy, persist: true, skip_tls_probe_on_failure: true).call
+  end
+
+  def lookup_result(**)
+    Onetime::DomainValidation::TlsProbe::Result.new(message: 'lookup', **)
+  end
+
+  it 'preserves cached status and its failed-read timestamp on a skipped probe whose lookup could not tell',
+    :aggregate_failures do
     cached_status = { 'status' => 'ACTIVE_SSL' }.to_json
     rec           = create_with_stale_status(cached_status)
-    caddy         = Onetime::DomainValidation::CaddyOnDemandStrategy.new
-    allow(caddy).to receive_messages(validate_ownership: { validated: true, data: [] }, check_status: {})
 
-    result = described_class.new(domain: rec, strategy: caddy, persist: true, skip_tls_probe_on_failure: true).call
+    result = verify_with_skipped_probe(rec, lookup_result(is_resolving: nil, has_ssl: nil))
     stored = reload(rec)
 
-    expect(caddy).not_to have_received(:check_status)
-    expect(result).to have_attributes(persisted: true, tls_probe_skipped: true)
+    expect(result).to have_attributes(persisted: true, tls_probe_skipped: true, is_resolving: nil)
     expect(stored.vhost).to eq(cached_status)
     expect(stored.vhost_fetch_failed_at.to_i).to eq(1_700_000_000)
+  end
+
+  # The domain was checked before its address record existed, its first
+  # certificate order failed, and DNS has since been fixed. The skipped
+  # probe must not leave `resolving` false: the ACME ask endpoint requires
+  # it before Caddy may obtain a certificate.
+  it 'stores resolving from the lookup on a skipped probe', :aggregate_failures do
+    rec           = create_with_stale_status({ 'source' => 'tls_probe', 'status' => 'DNS_INCORRECT' }.to_json)
+    rec.resolving = false
+    rec.save
+
+    result = verify_with_skipped_probe(rec, lookup_result(is_resolving: true, has_ssl: nil, addresses: ['203.0.113.10']))
+    stored = reload(rec)
+
+    expect(result).to have_attributes(persisted: true, tls_probe_skipped: true, is_resolving: true, ssl_ready: false)
+    expect(stored.resolving).to be(true)
+    expect(stored.parse_vhost).to include('status' => 'PENDING_SSL', 'is_resolving' => true, 'ssl_inconclusive' => true)
+    expect(stored.vhost_fetch_failed_at).to be_nil
+  end
+
+  it 'stores a name that stopped resolving on a skipped probe', :aggregate_failures do
+    rec           = create_with_stale_status({ 'source' => 'tls_probe', 'status' => 'PENDING_SSL' }.to_json)
+    rec.resolving = true
+    rec.save
+
+    result = verify_with_skipped_probe(rec, lookup_result(is_resolving: false, has_ssl: false))
+    stored = reload(rec)
+
+    expect(result).to have_attributes(tls_probe_skipped: true, is_resolving: false)
+    expect(stored.resolving).to be(false)
+    expect(stored.parse_vhost).to include('status' => 'DNS_INCORRECT', 'is_resolving' => false)
   end
 
   it 'does not create it while ownership is not verified, and records no failed check' do

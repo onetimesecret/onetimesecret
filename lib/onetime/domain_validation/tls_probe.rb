@@ -17,6 +17,7 @@ module Onetime
     # answer that for us. The probe resolves the name, opens TCP:443 with
     # SNI set to the hostname, completes a TLS handshake with full
     # verification (chain + hostname) and closes. No application data is sent.
+    # #resolve_only stops after the lookup and opens no connection.
     #
     # Each answer is one of three outcomes, the same discipline as the TXT
     # check. nil means "could not tell" and must never change stored state:
@@ -109,6 +110,28 @@ module Onetime
       # @param hostname [String] the custom domain as the customer's visitors type it
       # @return [Result]
       def probe(hostname)
+        lookup(hostname) { |host, addresses| check_certificate(host, addresses) }
+      end
+
+      # The lookup alone: is_resolving as #probe reports it, and no
+      # connection. has_ssl is nil when the name resolves, because nothing
+      # was asked of the host.
+      #
+      # For a caller that must not open a handshake. Under Caddy on-demand
+      # TLS a handshake to a name with no certificate starts an ACME order
+      # (see VerifyDomain#tls_probe_skipped_result).
+      #
+      # @param hostname [String]
+      # @return [Result]
+      def resolve_only(hostname)
+        lookup(hostname) { |_host, addresses| resolving(addresses, nil, 'Resolves; certificate not checked') }
+      end
+
+      private
+
+      # Resolves the name and yields its A-label form and addresses when it
+      # has any; the block's Result is the answer for a name that resolves.
+      def lookup(hostname)
         host = ascii_hostname(hostname)
         return unknown("Hostname #{hostname.inspect} cannot be probed") if host.nil?
 
@@ -118,13 +141,11 @@ module Onetime
           return Result.new(is_resolving: false, has_ssl: false, message: "No A/AAAA records (#{answer.rcode_name})")
         end
 
-        check_certificate(host, answer.addresses)
+        yield(host, answer.addresses)
       rescue StandardError => ex
         OT.lw "[TlsProbe] Probe of #{host} failed: #{ex.class}: #{ex.message}"
         unknown("Probe failed: #{ex.class}")
       end
-
-      private
 
       def unknown(message)
         Result.new(is_resolving: nil, has_ssl: nil, message: message)
