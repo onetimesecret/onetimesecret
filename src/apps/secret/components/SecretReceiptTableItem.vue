@@ -309,8 +309,7 @@ const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opa
           <span
             v-if="canShare"
             class="sr-only"
-            role="status"
-            data-test-id="copy-status">{{ copyStatus }}</span>
+            role="status">{{ copyStatus }}</span>
 
           <!-- Open link button: icon-only on mobile, text on sm+ -->
           <a

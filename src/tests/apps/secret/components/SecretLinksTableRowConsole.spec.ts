@@ -303,7 +303,7 @@ describe.each([
 
   it('announces a successful copy in a status element', async () => {
     const { wrapper, copy, notifications } = mountCopyRow();
-    const status = wrapper.get('[data-test-id="copy-status"]');
+    const status = wrapper.get('[role="status"]');
     expect(status.attributes('role')).toBe('status');
     expect(status.classes()).toContain('sr-only');
     expect(status.text()).toBe('');
@@ -333,7 +333,7 @@ describe.each([
       'error',
       'top'
     );
-    expect(wrapper.get('[data-test-id="copy-status"]').text()).toBe('');
+    expect(wrapper.get('[role="status"]').text()).toBe('');
     expect(wrapper.emitted('copy')).toBeUndefined();
     expect(errors).toHaveBeenCalledOnce();
     wrapper.unmount();
@@ -562,7 +562,7 @@ describe.each([
   });
 
   it('shows the submitted memo with a saving note until the save settles', async () => {
-    const saving = '[data-test-id="memo-saving"]';
+    const saving = '[data-testid="memo-saving"]';
     const wrapper = mountRow(
       createRecord({ memo: 'accepted memo', pendingMemo: 'submitted memo' }),
       component
@@ -586,7 +586,7 @@ describe.each([
     const text = wrapper.get(memoButton).text();
     expect(text).not.toContain('accepted memo');
     expect(text).toContain('sec12345'.slice(0, 4));
-    expect(wrapper.find('[data-test-id="memo-saving"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="memo-saving"]').exists()).toBe(true);
     wrapper.unmount();
   });
 
@@ -594,7 +594,7 @@ describe.each([
     const wrapper = mountRow(createRecord({ memo: 'accepted memo' }), component);
 
     expect(wrapper.get(memoButton).text()).toContain('accepted memo');
-    expect(wrapper.find('[data-test-id="memo-saving"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="memo-saving"]').exists()).toBe(false);
     wrapper.unmount();
   });
 

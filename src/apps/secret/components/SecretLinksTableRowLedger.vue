@@ -257,7 +257,7 @@
               <span
                 v-if="isSavingMemo"
                 class="flex-shrink-0 text-xs font-normal italic text-gray-500 dark:text-gray-400"
-                data-test-id="memo-saving">
+                data-testid="memo-saving">
                 {{ t('web.LABELS.saving') }}
               </span>
               <OIcon
@@ -352,8 +352,7 @@
           </button>
           <span
             class="sr-only"
-            role="status"
-            data-test-id="copy-status">{{ copyStatus }}</span>
+            role="status">{{ copyStatus }}</span>
 
           <!-- Copy tooltip -->
           <Transition
