@@ -842,6 +842,53 @@ for name in ruby-lanes ruby-simple auth-lanes auth-suites container-image typesc
   assert_eq "${name} can select its jobs in a push to develop" yes \
     "$(can_select "$name" CI_PIPELINE_SOURCE=push CI_COMMIT_BRANCH=develop "$project")"
 done
+# A promotion's pipeline is a merge request pipeline, so the rule sets select
+# in it as in any merge request and not as in a push to develop. The comment
+# on full-suite says what that changes: the pipeline can have the migration
+# jobs, visual and acme-pebble, and it has the auth lanes and the auth suites
+# only through a path list or the ci:auth label. A rule that changes one of
+# these changes that comment.
+#
+# Whether one of a rule set's `if:` entries is true in a pipeline. "no"
+# leaves the set's bare path lists as the only way it selects there.
+by_condition() { # <rule set> [NAME=value...]
+  local name="$1" entry
+  shift
+  while read -r entry; do
+    case "$entry" in
+      "if: "*)
+        case "$(rule_matches "${entry#if: \'}" "$@")" in
+          yes)
+            echo yes
+            return 0
+            ;;
+          no) ;;
+          *)
+            echo "not evaluated"
+            return 0
+            ;;
+        esac
+        ;;
+    esac
+  done < <(gitlab_block .rules "$name")
+  echo no
+}
+promoted=("${ready[@]}" "$promotion" CI_MERGE_REQUEST_TARGET_BRANCH_NAME=main "$project")
+for name in migrations visual-regression acme-pebble; do
+  assert_eq "${name} can select its job in a promotion's pipeline" yes \
+    "$(can_select "$name" "${promoted[@]}")"
+done
+for name in auth-lanes auth-suites; do
+  assert_eq "${name} selects in a promotion's pipeline through a path list only" no \
+    "$(by_condition "$name" "${promoted[@]}")"
+  assert_eq "${name}: the ci:auth label selects in a promotion's pipeline" yes \
+    "$(by_condition "$name" "${promoted[@]}" CI_MERGE_REQUEST_LABELS=ci:auth)"
+  assert_eq "${name} has a condition of its own in a push to develop" yes \
+    "$(by_condition "$name" CI_PIPELINE_SOURCE=push CI_COMMIT_BRANCH=develop "$project")"
+  assert_eq "${name}'s path lists are the pipeline's and the auth paths" "\
+changes: !reference [.changes, ci]
+changes: !reference [.changes, auth]" "$(gitlab_block .rules "$name" | grep '^changes:')"
+done
 
 draft_ref='!reference [.rules, not-draft]'
 full_ref='!reference [.rules, full-suite]'

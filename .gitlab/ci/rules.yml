@@ -522,9 +522,16 @@
   # .gitlab-ci.yml create no branch pipeline for a push to develop, so the
   # promotion's merge request pipeline is the only pipeline a merge into
   # develop gets. full-suite never matches it, draft or ready: it runs the
-  # test and e2e jobs as develop's own pipeline would. not-draft still
-  # applies, so a draft promotion's pipeline has no smoke-lane, whose specs
-  # and tests are a subset of what the Ruby lanes and typescript-pilot run.
+  # test and e2e jobs its paths select. It is still a merge request
+  # pipeline, and its paths are those of everything develop has that the
+  # target branch does not, so it does not select what a push to develop
+  # selects. It can select the migration jobs, visual and acme-pebble. It
+  # selects the auth lanes and the auth e2e suites only by an auth path, a
+  # pipeline change or the ci:auth label (auth-lanes and auth-suites below),
+  # where a push to develop selects the suites always and the lanes for
+  # every Ruby change. not-draft still applies, so a draft promotion's
+  # pipeline has no smoke-lane, whose specs and tests are a subset of what
+  # the Ruby lanes and typescript-pilot run.
   #
   # The ci:full label is the way to get the full set earlier: before the
   # train, or in a draft, for a change that needs the whole suite while it
