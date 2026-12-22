@@ -18,3 +18,8 @@ Fixed
 - The memo field on the main site's Incoming Secrets form is announced by
   its visible label. Its accessible name was the placeholder text, so
   screen readers and voice control used a name that is not the one shown.
+- An Incoming Secrets form on a custom domain no longer keeps requiring a
+  memo for as long as the page stays open after one submission was refused
+  for a missing memo. The form now reads the domain's settings again when
+  that happens, which also brings the current label and example, and again
+  when the sender clears the form.

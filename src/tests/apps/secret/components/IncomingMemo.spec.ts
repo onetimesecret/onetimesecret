@@ -123,6 +123,51 @@ describe('Incoming memo on custom domains', () => {
     expect(submit.element.disabled).toBe(false);
   });
 
+  it('reads the settings again after a requirement rejection and when the form is cleared', async () => {
+    const { wrapper, api } = await openForm(IncomingForm, {});
+    const settings = (memo: Record<string, unknown>) => ({
+      config: { enabled: true, recipients: [{ digest: 'abc', display_name: 'Support' }], ...memo },
+    });
+    api.onPost('/api/incoming/secret').reply(422, {
+      field: 'memo', error_key: 'api.incoming.errors.memo_required', error: 'Enter a reference.',
+    });
+    api.onGet('/api/incoming/config').reply(200, settings(ticket));
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    const memo = wrapper.get<HTMLInputElement>('#incoming-memo');
+    expect(memo.element.required).toBe(true);
+    expect(memo.element.labels?.[0]?.textContent).toContain('Ticket number');
+    expect(memo.element.placeholder).toBe(ticket.memo_prompt);
+    expect(wrapper.get('#memo-error').text()).toBe('Enter a reference.');
+    expect(wrapper.get('textarea').element.value).toBe('example');
+
+    // The owner lifts the requirement. A cleared form starts from the
+    // current settings, not from the earlier rejection.
+    api.onGet('/api/incoming/config').reply(200, settings({}));
+    await wrapper.get('[data-testid="incoming-form-reset"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.get<HTMLInputElement>('#incoming-memo').element.required).toBe(false);
+    expect(wrapper.find('#memo-error').exists()).toBe(false);
+  });
+
+  it('keeps requiring the memo when the settings cannot be read after a rejection', async () => {
+    const { wrapper, submit, api } = await openForm(IncomingForm, {});
+    api.onPost('/api/incoming/secret').reply(422, {
+      field: 'memo', error_key: 'api.incoming.errors.memo_required', error: 'Enter a reference.',
+    });
+    api.onGet('/api/incoming/config').networkError();
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    const memo = wrapper.get<HTMLInputElement>('#incoming-memo');
+    expect(memo.element.required).toBe(true);
+    expect(wrapper.get('textarea').element.value).toBe('example');
+    await wrapper.get('[data-testid="incoming-form-reset"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="incoming-config-error"]').exists()).toBe(false);
+    expect(wrapper.get<HTMLInputElement>('#incoming-memo').element.required).toBe(true);
+    expect(submit.element.disabled).toBe(true);
+  });
+
   it('keeps the main site memo optional with the native limit and no domain copy', async () => {
     const { memo, submit, wrapper } = await openForm(IncomingForm, ticket, 'canonical');
     // The visible label names the field; the placeholder must not replace it.
