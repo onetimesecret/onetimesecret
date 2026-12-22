@@ -229,7 +229,7 @@ treat partial output as a complete result or an error as an empty list.
    `glab api projects/onetimesecret%2Fonetimesecret/repository/commits/<pipeline-sha>`.
    An unrelated branch pipeline or external review check cannot satisfy
    this step. If the head changes, review the new changes and repeat the
-   checks before queueing.
+   checks before merging or queueing.
 6. **Wait for success.** Require a successful MR pipeline for the
    verified revision before merging or requesting auto-merge. With
    trains on, check lint, build and applicable smoke checks, or the full
