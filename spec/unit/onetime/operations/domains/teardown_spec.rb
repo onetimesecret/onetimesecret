@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'delegate'
+
 require 'spec_helper'
 require 'onetime/operations/domains/teardown'
 require 'onetime/operations/domains/transfer'
@@ -11,7 +13,7 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
     let(:domain) do
       instance_double(Onetime::CustomDomain,
         identifier: 'domain123', display_domain: 'example.com',
-        mailer_config: mailer_config, still_stored_for_org?: true, destroy!: true)
+        mailer_config: mailer_config, stored_state_for_org: :stored, destroy!: true)
     end
     let(:strategy) { double('Strategy', delete_vhost: { message: 'deleted' }) }
     let(:sender_result) do
@@ -331,9 +333,10 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
       let(:source) { Onetime::Organization.new(display_name: 'Legacy name source').tap(&:save) }
       let(:target) { Onetime::Organization.new(display_name: 'Legacy name target').tap(&:save) }
       let(:legacy) { [] }
+      let(:vhost) { spy('vhost strategy') }
 
       before do
-        allow(Onetime::DomainValidation::Strategy).to receive(:for_config).and_return(spy('vhost strategy'))
+        allow(Onetime::DomainValidation::Strategy).to receive(:for_config).and_return(vhost)
         sender_result = Onetime::Operations::DeleteSenderDomain::Result.new(
           success: true, message: 'skipped', error: nil, outcome: :skipped,
         )
@@ -380,6 +383,84 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
           expect([result.status, Onetime::CustomDomain.find_by_identifier(domain.identifier).org_id])
             .to eq([:transferred, target.objid])
         end
+      end
+
+      # A hash with no display_domain field is still a stored record of its
+      # organization, and removing it is how it gets cleaned up. There is no
+      # name to delete at the provider.
+      def nameless_domain
+        name = unique_fqdn('nameless')
+        id   = write_legacy_custom_domain(name, org_id: source.objid)
+        legacy << [id, name]
+        Onetime::CustomDomain.dbclient.hdel(Onetime::CustomDomain.dbkey(id), 'display_domain')
+        Onetime::CustomDomain.find_by_identifier(id)
+      end
+
+      it 'removes a record with no display_domain field, and deletes nothing at the provider', :aggregate_failures do
+        domain = nameless_domain
+
+        result = described_class.new(domain: domain).call
+
+        expect([result.removal_committed, domain.exists?]).to eq([true, false])
+        expect(vhost).not_to have_received(:delete_vhost)
+      end
+
+      it 'deletes nothing at the provider for a record with a blank name' do
+        described_class.new(domain: legacy_domain('')).call
+
+        expect(vhost).not_to have_received(:delete_vhost)
+      end
+
+      it 'does not report a record with no display_domain field as moved to another organization' do
+        domain = nameless_domain
+
+        result = Onetime::Operations::Domains::Transfer.new(
+          domain: domain, to_org: target, actor: 'spec', dry_run: false,
+        ).call
+
+        expect([result.status, Onetime::CustomDomain.find_by_identifier(domain.identifier).org_id])
+          .to eq([:transferred, target.objid])
+      end
+    end
+
+    # Teardown and Transfer ask whether the record is still stored for its
+    # organization before they change anything. A read that fails is not an
+    # answer: reporting it as a moved or removed domain tells the caller the
+    # domain is gone while it is still there.
+    context 'when the stored record cannot be read' do
+      let(:source) { Onetime::Organization.new(display_name: 'Unreadable source').tap(&:save) }
+      let(:target) { Onetime::Organization.new(display_name: 'Unreadable target').tap(&:save) }
+      let(:vhost) { spy('vhost strategy') }
+      let(:domain) { create_domain(unique_fqdn('unreadable'), source.objid) }
+      let(:unreadable) do
+        failing = Class.new(SimpleDelegator) do
+          def hmget(*) = raise(Redis::CannotConnectError, 'connection refused')
+        end
+        Onetime::CustomDomain.find_by_identifier(domain.identifier).tap do |copy|
+          allow(copy).to receive(:dbclient).and_return(failing.new(copy.dbclient))
+        end
+      end
+
+      before { allow(Onetime::DomainValidation::Strategy).to receive(:for_config).and_return(vhost) }
+
+      after do
+        domain.destroy! if domain.exists?
+        [source, target].each { |org| org.destroy! if org.exists? }
+      end
+
+      it 'stops a removal with the read error and leaves the domain in place', :aggregate_failures do
+        expect { described_class.new(domain: unreadable).call }.to raise_error(Redis::CannotConnectError)
+        expect(vhost).not_to have_received(:delete_vhost)
+        expect(domain.exists?).to be(true)
+      end
+
+      it 'stops a transfer with the read error and leaves the domain where it is', :aggregate_failures do
+        transfer = Onetime::Operations::Domains::Transfer.new(
+          domain: unreadable, to_org: target, actor: 'spec', dry_run: false,
+        )
+
+        expect { transfer.call }.to raise_error(Redis::CannotConnectError)
+        expect(Onetime::CustomDomain.find_by_identifier(domain.identifier).org_id).to eq(source.objid)
       end
     end
 

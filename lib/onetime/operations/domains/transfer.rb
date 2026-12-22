@@ -121,10 +121,10 @@ module Onetime
           result = nil
           begin
             lease.protect do
-              unless @domain.still_stored_for_org?
-                raise Onetime::Problem, 'Custom domain not found' unless @domain.exists?
-
-                raise Onetime::RecordNotFound, 'The custom domain moved to another organization'
+              # A failed read raises here: it does not say the domain is gone.
+              case @domain.stored_state_for_org
+              when :removed then raise Onetime::Problem, 'Custom domain not found'
+              when :moved then raise Onetime::RecordNotFound, 'The custom domain moved to another organization'
               end
 
               result = perform_transfer(lease)

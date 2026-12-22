@@ -11,3 +11,8 @@ Fixed
 - A custom domain stored with a name that cannot be a DNS name (blank, or
   with an over-long label) can be removed, transferred and checked again.
   These operations raised an error for such a record.
+- Removing or transferring a custom domain no longer answers that the
+  domain is gone when the datastore read fails. The error is reported, and
+  nothing is changed.
+- A damaged custom domain record with no domain name field can be removed
+  and transferred by its organization. It was reported as moved or removed.
