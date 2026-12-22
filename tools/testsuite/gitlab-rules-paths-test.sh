@@ -736,6 +736,28 @@ for state in true ON enabled ''; do
   assert_eq "train state '${state}': a ready merge request's pipeline runs the full set" \
     "kept" "$(tier full-suite "${ready[@]}" "MERGE_TRAINS=${state}")"
 done
+# A promotion: develop is the source branch of an open merge request. The
+# workflow rules then create no branch pipeline for a push to develop, so
+# the promotion's merge request pipeline is the only pipeline a merge into
+# develop gets. It has to run the test and e2e jobs whether the promotion is
+# a draft or ready and whichever state the trains are in, or develop goes
+# untested for as long as the promotion is open.
+# shellcheck disable=SC2016 # GitLab CI variables, matched as .gitlab-ci.yml writes them
+assert_contains "the workflow creates no branch pipeline for develop while it has an open merge request" \
+  '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "develop" && $CI_OPEN_MERGE_REQUESTS' "$(workflow_block)"
+promotion=CI_MERGE_REQUEST_SOURCE_BRANCH_NAME=develop
+for state in off on; do
+  assert_eq "trains ${state}: a draft promotion's pipeline runs the full set" \
+    "kept" "$(tier full-suite "${draft[@]}" "$promotion" "MERGE_TRAINS=${state}")"
+  assert_eq "trains ${state}: a ready promotion's pipeline runs the full set" \
+    "kept" "$(tier full-suite "${ready[@]}" "$promotion" "MERGE_TRAINS=${state}")"
+done
+for branch in develop-next feature/develop redevelop; do
+  assert_eq "a draft from ${branch} is not a promotion" "left out" \
+    "$(tier full-suite "${draft[@]}" "CI_MERGE_REQUEST_SOURCE_BRANCH_NAME=${branch}" MERGE_TRAINS=off)"
+  assert_eq "trains on: a ready merge request from ${branch} is not a promotion" "left out" \
+    "$(tier full-suite "${ready[@]}" "CI_MERGE_REQUEST_SOURCE_BRANCH_NAME=${branch}" MERGE_TRAINS=on)"
+done
 assert_eq "not-draft leaves a job out of a draft's pipeline" "left out" "$(tier not-draft "${draft[@]}")"
 assert_eq "not-draft keeps a job in a ready merge request's pipeline" "kept" "$(tier not-draft "${ready[@]}")"
 assert_eq "not-draft keeps a job in the train pipeline" "kept" "$(tier not-draft "${train[@]}")"

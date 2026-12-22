@@ -508,6 +508,15 @@
   # the full set in ready merge requests: it costs runner time, not
   # coverage.
   #
+  # A promotion is the exception in both states. While develop is the
+  # source branch of an open merge request, the workflow rules in
+  # .gitlab-ci.yml create no branch pipeline for a push to develop, so the
+  # promotion's merge request pipeline is the only pipeline a merge into
+  # develop gets. full-suite never matches it, draft or ready: it runs the
+  # test and e2e jobs as develop's own pipeline would. not-draft still
+  # applies, so a draft promotion's pipeline has no smoke-lane, whose specs
+  # and tests are a subset of what the Ruby lanes and typescript-pilot run.
+  #
   # The ci:full label is the way to get the full set earlier: before the
   # train, or in a draft, for a change that needs the whole suite while it
   # is still being worked on. GitLab reads the labels when it creates a
@@ -516,7 +525,7 @@
   # test covers a merge request with no labels, where the variable may be
   # unset.
   full-suite:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train" && ($MERGE_TRAINS == "on" || $CI_MERGE_REQUEST_DRAFT == "true") && ($CI_MERGE_REQUEST_LABELS == null || $CI_MERGE_REQUEST_LABELS !~ /(^|,)ci:full(,|$)/)'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train" && $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME != "develop" && ($MERGE_TRAINS == "on" || $CI_MERGE_REQUEST_DRAFT == "true") && ($CI_MERGE_REQUEST_LABELS == null || $CI_MERGE_REQUEST_LABELS !~ /(^|,)ci:full(,|$)/)'
       when: never
   # A job with no selection of its own: every pipeline but the two scheduled
   # ones. These are the jobs of static-analysis.yml, which has no schedule.

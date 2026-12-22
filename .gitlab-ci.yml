@@ -7,7 +7,10 @@
 # and for scheduled, web and API runs. A topic branch gets its pipeline
 # through its merge request. A push to develop while develop is the source of
 # an open merge request (a promotion) creates no branch pipeline, so the merge
-# check reads the promotion's own merge request pipeline (§4.1).
+# check reads the promotion's own merge request pipeline (§4.1). That
+# pipeline is then the only one a merge into develop gets, and it runs the
+# test and e2e jobs whether the promotion is a draft or ready (full-suite in
+# .gitlab/ci/rules.yml).
 #
 # A merge request's own pipeline runs the lint and build stages and, once
 # the merge request is ready, the smoke lane. Where the other test and e2e
