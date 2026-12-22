@@ -139,6 +139,21 @@ RSpec.describe 'after_verify_account with verify_account loaded by webauthn_veri
     expect(verification_key_rows(account[:id])).to eq(1)
   end
 
+  # The other body of that first request, for a key that is valid: the same
+  # message, the field error for the attestation that is still missing, the
+  # options, and no reason.
+  it 'answers a valid key with the passkey options and names no reason', :aggregate_failures do
+    sign_up!
+
+    options = passkey_setup_options(emailed_verify_key, host: canonical_host)
+
+    expect(options.slice('error', 'field-error', 'reason')).to eq(
+      'error' => 'Unable to verify account',
+      'field-error' => ['webauthn_setup', 'Invalid registration data'],
+    )
+    expect(options.keys).to include('webauthn_setup', 'webauthn_setup_challenge', 'webauthn_setup_challenge_hmac')
+  end
+
   it 'defers the federated claim at signup, as the verify_account flag does', :aggregate_failures do
     sign_up!
 

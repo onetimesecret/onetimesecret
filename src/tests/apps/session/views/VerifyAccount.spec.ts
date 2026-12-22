@@ -8,7 +8,7 @@
  * file pins is the OTHER two states, where the user is stranded on the page and
  * the hardcoded escape links were the last place `?redirect=` got dropped:
  *
- *  - verification FAILED (expired / already-used key) → "Sign in" + "Create a
+ *  - verification FAILED (unknown / already-used key) → "Sign in" + "Create a
  *    new account" buttons,
  *  - NO key in the URL at all → the missing-key "Sign in" link.
  *
@@ -157,9 +157,9 @@ describe('VerifyAccount.vue escape links', () => {
     wrapper?.unmount();
   });
 
-  describe('after a failed verification (expired / already-used key)', () => {
+  describe('after a failed verification (unknown / already-used key)', () => {
     it('appends a validated redirect to both escape links', async () => {
-      mockError.value = 'expired verification key';
+      refuseKeyAsInvalid();
       wrapper = await createWrapper({ key: 'stale-key', redirect: '/workspace/domains' });
 
       expect(linkTarget('verify-signin-link')).toEqual({
@@ -173,7 +173,7 @@ describe('VerifyAccount.vue escape links', () => {
     });
 
     it('preserves the query string and hash of the redirect', async () => {
-      mockError.value = 'expired verification key';
+      refuseKeyAsInvalid();
       wrapper = await createWrapper({
         key: 'stale-key',
         redirect: '/secret/abc?view=raw#content',
@@ -186,7 +186,7 @@ describe('VerifyAccount.vue escape links', () => {
     });
 
     it('leaves the links bare when there is no redirect param', async () => {
-      mockError.value = 'expired verification key';
+      refuseKeyAsInvalid();
       wrapper = await createWrapper({ key: 'stale-key' });
 
       expect(linkTarget('verify-signin-link')).toBe('/signin');
@@ -200,7 +200,7 @@ describe('VerifyAccount.vue escape links', () => {
       ['encoded traversal', '/%2e%2e/admin'],
       ['CRLF injection', '/x%0D%0ASet-Cookie:%20a=b'],
     ])('drops a %s redirect rather than forwarding it', async (_label, value) => {
-      mockError.value = 'expired verification key';
+      refuseKeyAsInvalid();
       wrapper = await createWrapper({ key: 'stale-key', redirect: value });
 
       expect(linkTarget('verify-signin-link')).toBe('/signin');
