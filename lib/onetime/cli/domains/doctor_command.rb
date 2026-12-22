@@ -450,11 +450,7 @@ module Onetime
 
       # CHECK #12: Read the same source keys as the rename migration, including its backup.
       def check_ascii_index_legacy_keys(issues)
-        index   = Onetime::CustomDomain.ascii_display_domain_index
-        old_key = index.dbkey.sub('ascii_display_domain_index', 'canonical_display_domain_index')
-        raise "unexpected index key #{index.dbkey.inspect}" if old_key == index.dbkey
-
-        present = [old_key, "#{old_key}:before-backfill"].select { |key| index.dbclient.exists?(key) }
+        present = Onetime::Operations::Domains::AsciiIndexAudit.legacy_index_keys
         return if present.empty?
 
         issues << {
@@ -462,8 +458,7 @@ module Onetime
           severity: :high,
           message: "Legacy ASCII index key(s) present: #{present.join(', ')}",
           repairable: false,
-          repair_action: 'Stop the application and run bin/ots migrate ' \
-                         'migrations/2026-10-15/20261015_01_rename_ascii_display_domain_index.rb --run ' \
+          repair_action: "#{Onetime::Operations::Domains::AsciiIndexAudit::LEGACY_KEYS_ACTION} " \
                          "(see #{ASCII_INDEX_RUNBOOK})",
         }
       rescue StandardError => ex

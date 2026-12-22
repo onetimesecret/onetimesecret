@@ -22,6 +22,12 @@ is already recorded as applied, the runner refuses to apply it again. In either
 case, investigate the remaining keys before running the backfill; do not assume
 the rename completed.
 
+`bin/ots domains backfill-ascii-index` stops with exit status 1, in a dry run
+too, while either of those keys exists. It names the keys it found and the
+migration command, and reads and writes nothing else. `bin/ots domains doctor
+--all` reports the same keys as `ascii_index_legacy_key_present`, and with
+`--repair` exits 2 while it does.
+
 ## Background
 
 `custom_domain:ascii_display_domain_index` holds one entry per DNS name.

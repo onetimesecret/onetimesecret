@@ -297,6 +297,55 @@ RSpec.describe Onetime::Operations::Domains::AsciiIndexBackfill, :datastore do
     end
   end
 
+  # The rename migration (migrations/2026-10-15) moves the index from its
+  # former key and refuses to overwrite the new one. A backfill that ran first
+  # would create the new key, so it reads nothing and writes nothing while
+  # either source key of that migration exists.
+  describe 'while a key is left under the index\'s former name' do
+    let(:old_key) { 'custom_domain:canonical_display_domain_index' }
+    let(:backup_key) { "#{old_key}:before-backfill" }
+
+    after { index.dbclient.del(old_key, backup_key) }
+
+    before { legacy!(:waiting, "waiting-ü-#{sfx}.com") }
+
+    it 'has the keys the migration reads', :aggregate_failures do
+      audit_class = Onetime::Operations::Domains::AsciiIndexAudit
+
+      expect(audit_class.legacy_index_keys).to eq([])
+      index.dbclient.hset(backup_key, 'left.example', 'gone')
+      expect(audit_class.legacy_index_keys).to eq([backup_key])
+      index.dbclient.hset(old_key, 'left.example', 'gone')
+      expect(audit_class.legacy_index_keys).to eq([old_key, backup_key])
+    end
+
+    { 'the index' => :old_key, 'its backup' => :backup_key }.each do |label, key_name|
+      [false, true].each do |dry_run|
+        it "raises for #{label} and writes nothing (dry_run: #{dry_run})", :aggregate_failures do
+          key = public_send(key_name)
+          index.dbclient.hset(key, 'left.example', 'gone')
+          before_index = index.hgetall
+          expect(Onetime::Operations::Domains::AsciiIndexAudit).not_to receive(:new)
+
+          expect { described_class.new(dry_run: dry_run).call }
+            .to raise_error(described_class::LegacyIndexKeys, /#{Regexp.escape(key)}/) { |error| expect(error.keys).to eq([key]) }
+
+          expect(index.hgetall).to eq(before_index)
+          expect(index.get(ascii_name("waiting-ü-#{sfx}.com"))).to be_nil
+        end
+      end
+    end
+
+    it 'claims the entry once the keys are gone' do
+      index.dbclient.hset(old_key, 'left.example', 'gone')
+      index.dbclient.del(old_key)
+
+      described_class.new(dry_run: false).call
+
+      expect(index.get(ascii_name("waiting-ü-#{sfx}.com"))).to eq(id_of(:waiting))
+    end
+  end
+
   describe 'an apply' do
     before { build_world }
 

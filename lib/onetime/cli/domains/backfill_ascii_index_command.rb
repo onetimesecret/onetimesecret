@@ -22,10 +22,16 @@
 # audit runs again) and lists the outcome of every write. --apply writes
 # nothing while any record cannot be loaded.
 #
+# The command stops, in a dry run too, while the index is still stored
+# under its former key (custom_domain:canonical_display_domain_index, or the
+# :before-backfill copy of it). Run the rename migration first:
+# migrations/2026-10-15/20261015_01_rename_ascii_display_domain_index.rb.
+#
 # Exit status: 0 when no record needs an operator; 1 when there are
 # collisions, conflicts, unreadable records or a write that did not land,
 # when entries are still missing or stale after --apply, or on refusal
-# (declined prompt, --apply --json without --yes).
+# (declined prompt, --apply --json without --yes, a key left under the
+# index's former name).
 #
 # Why a command rather than a migration under migrations/: the result can
 # need an operator (collision groups are reported, never resolved), and the
@@ -78,6 +84,7 @@ module Onetime
           error_exit('Refusing to --apply in --json mode without --yes', json: true)
         end
 
+        refuse_legacy_keys(json: json)
         confirm_stopped if apply && !yes
 
         result = run_backfill(dry_run: !apply, json: json)
@@ -95,6 +102,23 @@ module Onetime
         Onetime::Operations::Domains::AsciiIndexBackfill.new(dry_run: dry_run).call
       rescue StandardError => ex
         error_exit("Backfill failed: #{ex.class}: #{ex.message}", json: json)
+      end
+
+      # Exits 1, before the prompt, while a key is left under the index's
+      # former name. The operation refuses too; asking here keeps the
+      # operator from being asked about a run that cannot start.
+      def refuse_legacy_keys(json:)
+        audit = Onetime::Operations::Domains::AsciiIndexAudit
+        keys  = audit.legacy_index_keys
+        return if keys.empty?
+
+        error_exit(
+          "Legacy ASCII index key(s) present: #{keys.join(', ')}. Nothing was read or written. " \
+          "#{audit::LEGACY_KEYS_ACTION}, then run this command again (see #{RUNBOOK})",
+          json: json,
+        )
+      rescue StandardError => ex
+        error_exit("Could not look for the legacy ASCII index keys: #{ex.class}: #{ex.message}", json: json)
       end
 
       # Exits 1 unless the operator answers y.
@@ -346,6 +370,12 @@ module Onetime
             outcome of every write. --apply writes nothing while any record cannot
             be loaded.
 
+            The command stops, in a dry run too, while the index is still stored
+            under its former key (custom_domain:canonical_display_domain_index, or
+            the :before-backfill copy of it). Stop the application and run the
+            rename migration first:
+              bin/ots migrate #{Onetime::Operations::Domains::AsciiIndexAudit::LEGACY_MIGRATION} --run
+
           STOP THE APPLICATION BEFORE --apply. The writes take no lock shared with
           the web, worker and scheduler processes. Snapshot the datastore first.
           Runbook: #{RUNBOOK}
@@ -360,7 +390,8 @@ module Onetime
             0  nothing needs an operator
             1  collisions, conflicts, unreadable records or a failed write; entries
                still missing or stale after --apply; or the run was refused
-               (declined prompt, --apply --json without --yes)
+               (declined prompt, --apply --json without --yes, a key left under
+               the index's former name)
 
         USAGE
         true
