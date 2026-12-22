@@ -16,7 +16,8 @@
 # 5. An entry with no record is dropped
 # 6. A record that is not due yet is left alone
 # 7. A record whose purge is refused is kept and its deadline moved ahead
-# 8. A 0.27.0 key TTL is replaced with a deadline
+# 8. A 0.27.0 key TTL is replaced with a deadline, and a later run reads
+#    only the records saved since the run before
 # 9. The limit caps the entries settled in one run
 # 10. A live run refuses while simple auth mode was resolved by default
 #
@@ -84,9 +85,11 @@ Onetime::Customer.schedule_unverified_expiration(@gone_objid, @now - 100)
 Onetime::OrganizationMembership.ensure_membership(@shared_org, @teammate, role: 'member', provisioning_source: 'invited')
 overdue!(@blocked, 50)
 
-# 8: a record 0.27.0 gave a key TTL.
+# 8: a record 0.27.0 gave a key TTL, on an install where no scan for them
+# has completed yet.
 @legacy = unverified('legacy')
 @legacy.update_expiration(expiration: 3600)
+Onetime::Customer.dbclient.del(Onetime::Customer.unverified_adoption_scan.dbkey)
 
 @operator_events = AUDIT.events.size
 @security_events = AUDIT.security_events.size
@@ -104,6 +107,10 @@ statuses(@dry).slice(@due.objid, @verified.objid, @gone_objid, @blocked.objid).v
 ## and writes nothing: records, deadlines and the 0.27.0 key TTL are as they were
 [@dry.adopted, Onetime::Customer.exists?(@due.objid), @verified.unverified_expiration_at.nil?, @legacy.ttl.positive?]
 #=> [0, true, false, true]
+
+## nor does it count as a completed scan for 0.27.0 key TTLs
+Onetime::Customer.unverified_adoption_scanned_at
+#=> nil
 
 ## a live run settles the due entries
 @live = EXPIRE.new(dry_run: false).call
@@ -157,6 +164,29 @@ deferred = @live.results.find { |entry| entry[:objid] == @blocked.objid }
 ## a 0.27.0 key TTL is replaced with a deadline for the same moment
 [@live.adopted >= 1, @legacy.ttl, (@legacy.unverified_expiration_at - (@now + 3600)).abs <= 60]
 #=> [true, -1, true]
+
+## a later live run looks only at the records saved since the run before
+# Looking at a record shows only when the record carries a key TTL, so one
+# stands in here for the reading a full scan would repeat every hour. A
+# 0.27.0 process is the only writer of a key TTL and its save moves the
+# record's score in Customer.instances, so the run before has already dealt
+# with everything saved before it began (review finding G04-V1-2).
+earlier = unverified('adopt-earlier')
+earlier.update_expiration(expiration: 3600)
+Onetime::Customer.dbclient.zadd(Onetime::Customer.instances.dbkey, @now - (2 * 86_400), earlier.objid)
+since = unverified('adopt-since')
+since.update_expiration(expiration: 3600)
+later_run = EXPIRE.new(dry_run: false).call
+looked = [later_run.adopted, earlier.ttl.positive?, since.ttl]
+earlier.destroy!
+Onetime::Customer.cancel_unverified_expiration(since.objid)
+since.destroy!
+looked
+#=> [1, true, -1]
+
+## the moment a completed scan began is kept for the next run
+(Onetime::Customer.unverified_adoption_scanned_at - Familia.now.to_i).abs <= 60
+#=> true
 
 ## the limit caps the entries settled in one run
 first  = unverified('limit-a')

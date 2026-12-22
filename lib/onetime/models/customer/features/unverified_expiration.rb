@@ -61,6 +61,11 @@ module Onetime::Customer::Features
       # is always the bare objid.
       base.class_sorted_set :unverified_expirations
 
+      # The epoch second the last completed scan for 0.27.0 key TTLs began
+      # (ExpireUnverified). Plain commands again: the value is the bare
+      # number.
+      base.class_string :unverified_adoption_scan
+
       base.extend ClassMethods
       base.include InstanceMethods
     end
@@ -96,6 +101,17 @@ module Onetime::Customer::Features
       # @return [Boolean] true when +objid+ had a deadline
       def cancel_unverified_expiration(objid)
         dbclient.zrem(unverified_expirations.dbkey, objid.to_s) ? true : false
+      end
+
+      # @return [Integer, nil] epoch second the last completed scan for
+      #   0.27.0 key TTLs began; nil before the first
+      def unverified_adoption_scanned_at
+        Integer(dbclient.get(unverified_adoption_scan.dbkey), exception: false)
+      end
+
+      # @param began_at [Integer] epoch second the completed scan began
+      def record_unverified_adoption_scan(began_at)
+        dbclient.set(unverified_adoption_scan.dbkey, began_at.to_i)
       end
     end
 

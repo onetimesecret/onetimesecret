@@ -66,9 +66,12 @@ module Auth
       #
       # 0.27.0 expired an unverified customer with a key TTL, which removes
       # the customer hash alone. A live run first replaces any such TTL with
-      # a deadline (Customer#adopt_key_expiration!). It looks at the records
-      # saved within ADOPTION_HORIZON, which covers every record that can
-      # still carry one unless the configured period was longer than that.
+      # a deadline (Customer#adopt_key_expiration!). The first one looks at
+      # the records saved within ADOPTION_HORIZON, which covers every record
+      # that can still carry one unless the configured period was longer
+      # than that. Each later one looks at the records saved since the run
+      # before it began, less ADOPTION_OVERLAP: only a 0.27.0 process sets a
+      # key TTL, and its save moves the record's score in Customer.instances.
       #
       # ## Simple auth mode by default
       #
@@ -111,8 +114,12 @@ module Auth
         RETRY_AFTER = 24 * 60 * 60
 
         # How far back in Customer.instances (scored by last save) the
-        # adoption of 0.27.0 key TTLs looks.
+        # first adoption of 0.27.0 key TTLs looks.
         ADOPTION_HORIZON = 30 * 24 * 60 * 60
+
+        # How far before the start of the run before a later adoption looks:
+        # room for a host whose clock is behind the scheduler's.
+        ADOPTION_OVERLAP = 60 * 60
 
         # Records per pipelined TTL read.
         SCAN_BATCH = 500
@@ -278,13 +285,16 @@ module Auth
         end
 
         # One pipelined TTL per SCAN_BATCH recently saved records; only the
-        # ones that carry a key TTL are loaded.
+        # ones that carry a key TTL are loaded. The start of the scan is
+        # recorded once all of it is done, so a scan that stops part way is
+        # repeated from the same point.
         #
         # @return [Integer] records adopted
         def adopt_key_expirations
-          recent = Onetime::Customer.instances.rangebyscore(@now - ADOPTION_HORIZON, '+inf')
+          began_at = Familia.now.to_i
+          recent   = Onetime::Customer.instances.rangebyscore(adoption_scan_from, '+inf')
 
-          recent.each_slice(SCAN_BATCH).sum do |objids|
+          adopted = recent.each_slice(SCAN_BATCH).sum do |objids|
             ttls     = Onetime::Customer.dbclient.pipelined do |pipe|
               objids.each { |objid| pipe.ttl(Onetime::Customer.dbkey(objid)) }
             end
@@ -294,6 +304,16 @@ module Auth
               customer.adopt_key_expiration!(now: @now)
             end
           end
+
+          Onetime::Customer.record_unverified_adoption_scan(began_at)
+          adopted
+        end
+
+        # The lowest Customer.instances score the scan reads. See "Records
+        # created by 0.27.0" in the class comment.
+        def adoption_scan_from
+          scanned_at = Onetime::Customer.unverified_adoption_scanned_at
+          scanned_at ? scanned_at - ADOPTION_OVERLAP : @now - ADOPTION_HORIZON
         end
       end
     end
