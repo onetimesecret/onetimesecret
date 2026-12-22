@@ -393,7 +393,7 @@ RSpec.describe 'Duplicate-signup verification resend in simple mode (audit dead-
       expect(cust.reset_secret.value).to be_nil
     end
 
-    it 'holds back a duplicate sign-up inside the window even when the resend cooldown is free' do
+    it 'sends no second email for a duplicate sign-up inside the window even when the resend cooldown is free' do
       email = unique_email('window-dup')
       @created_emails << email
 

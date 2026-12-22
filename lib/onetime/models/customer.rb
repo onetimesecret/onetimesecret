@@ -595,7 +595,7 @@ module Onetime
       #
       # Two checks keep this from removing an entry that is in use:
       #
-      #   - Familia claims the index entry before it writes the hash, so a
+      #   - Familia writes the index entry before it writes the hash, so a
       #     sign-up still being written also reads as an entry with no
       #     record. The objid is a UUIDv7 and carries its creation time; an
       #     entry younger than STALE_EMAIL_INDEX_GRACE is left alone, and so

@@ -55,8 +55,8 @@ module Onetime
     # which is checked after this claim. With the default window the
     # cooldown rarely decides alone. It is kept because the window is
     # configurable: set below five minutes, the cooldown is what still
-    # gives each link its minimum lifetime. A duplicate signup that claims
-    # the cooldown and is then held back by the window still uses up the
+    # gives each link its minimum lifetime. A duplicate signup that takes
+    # the cooldown slot and is then stopped by the window still uses up the
     # cooldown, so a resend can wait up to five minutes past the window's
     # end.
     #
