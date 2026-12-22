@@ -18,3 +18,6 @@ Fixed
 - Changing a sender address now clears the stored DNS and provider check
   outcomes along with the verification status. They were kept, so a check
   that closed later could count the previous address's results.
+- A sender config is derived as verified only when both its DNS check and
+  its provider check completed. A passing result stored by an earlier
+  check no longer counts beside a check that did not finish.

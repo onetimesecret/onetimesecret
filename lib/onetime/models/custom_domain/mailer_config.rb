@@ -162,10 +162,17 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
   #
   # Logic:
   #   - If either job is still active (queued/processing): 'pending'
-  #   - If both outcomes are true: 'verified'
+  #   - If both outcomes are true and both jobs completed: 'verified'
   #   - If either outcome is false: 'failed'
-  #   - If outcomes are nil but jobs completed: 'failed' (no data = failure)
+  #   - If both jobs are terminal otherwise: 'failed' (an unknown outcome,
+  #     or a failed job, is not a pass)
   #   - Default: 'pending'
+  #
+  # 'verified' needs both jobs COMPLETED, not only two true outcomes. An
+  # outcome field keeps what the last finished check stored, and a later
+  # run can end without writing one (the worker crashed, or its message
+  # was rejected), leaving that value beside a FAILED status. It is then
+  # not this check's result and does not count as a pass.
   #
   # @return [String] 'pending', 'verified', or 'failed'
   def computed_verification_status
@@ -177,11 +184,12 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
     return 'pending' if lifecycle.active?(provider_check_status)
 
     # If we have outcome data, use it
-    dns_ok      = parse_boolean_field(dns_verified)
-    provider_ok = parse_boolean_field(provider_verified)
+    dns_ok         = parse_boolean_field(dns_verified)
+    provider_ok    = parse_boolean_field(provider_verified)
+    both_completed = [dns_check_status, provider_check_status].all?(lifecycle::COMPLETED)
 
-    # Both must pass for verified status
-    if dns_ok == true && provider_ok == true
+    # Both must pass, in checks that completed, for verified status
+    if dns_ok == true && provider_ok == true && both_completed
       'verified'
     elsif dns_ok == false || provider_ok == false ||
           (lifecycle.terminal?(dns_check_status) && lifecycle.terminal?(provider_check_status))

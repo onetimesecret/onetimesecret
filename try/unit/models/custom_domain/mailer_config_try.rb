@@ -319,6 +319,66 @@ mc2.validation_errors.include?('provider must be one of: smtp, ses, sendgrid, le
 [@reloaded_after_update.dns_verified, @reloaded_after_update.provider_verified].map { |value| @reloaded_after_update.parse_boolean_field(value) }
 #=> [nil, nil]
 
+# --- computed_verification_status: verified needs two completed checks ---
+#
+# An outcome field keeps what the last finished check stored. Beside a
+# check that failed (the worker crashed, or its message was rejected) or
+# that has no status, it is not that check's result, so it does not count
+# toward 'verified'.
+
+## Setup: a builder for a config in a given check state (never saved)
+@status_for = lambda do |dns_status, dns_ok, provider_status, provider_ok|
+  Onetime::CustomDomain::MailerConfig.new(
+    domain_id: 'status-only',
+    dns_check_status: dns_status,
+    dns_verified: dns_ok,
+    provider_check_status: provider_status,
+    provider_verified: provider_ok,
+  ).computed_verification_status
+end
+@status_for.call('completed', 'true', 'completed', 'true')
+#=> 'verified'
+
+## A true DNS outcome beside a failed DNS check is not verified
+@status_for.call('failed', 'true', 'completed', 'true')
+#=> 'failed'
+
+## A true provider outcome beside a failed provider check is not verified
+@status_for.call('completed', 'true', 'failed', 'true')
+#=> 'failed'
+
+## Two true outcomes beside two failed checks are not verified
+@status_for.call('failed', 'true', 'failed', 'true')
+#=> 'failed'
+
+## Two true outcomes with a check that has no status are not verified
+[@status_for.call(nil, 'true', 'completed', 'true'), @status_for.call('completed', 'true', nil, 'true'), @status_for.call(nil, 'true', nil, 'true')]
+#=> ['pending', 'pending', 'pending']
+
+## A check that is queued or processing still reads as pending
+[@status_for.call('processing', 'true', 'completed', 'true'), @status_for.call('completed', 'true', 'queued', 'true')]
+#=> ['pending', 'pending']
+
+## A false outcome reads as failed, whatever the statuses
+[@status_for.call('completed', 'false', 'completed', 'true'), @status_for.call(nil, 'true', nil, 'false')]
+#=> ['failed', 'failed']
+
+## Two finished checks with an unknown outcome read as failed
+[@status_for.call('completed', nil, 'completed', 'true'), @status_for.call('completed', 'true', 'failed', nil)]
+#=> ['failed', 'failed']
+
+## derive_verification_status follows: a failed check beside two true outcomes derives failed
+@derived = Onetime::CustomDomain::MailerConfig.new(
+  domain_id: 'status-only',
+  dns_check_status: 'failed',
+  dns_verified: 'true',
+  provider_check_status: 'completed',
+  provider_verified: 'true',
+  verification_status: 'pending',
+)
+[@derived.derive_verification_status, @derived.verified?]
+#=> ['failed', false]
+
 # --- Class methods: find_by_domain_id, exists_for_domain? ---
 
 ## find_by_domain_id returns config for existing domain
