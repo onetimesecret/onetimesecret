@@ -5,7 +5,7 @@ import { useReceipt } from '@/shared/composables/useReceipt';
 import type { Receipt, ReceiptDetails } from '@/schemas/shapes/v3/receipt';
 import { AxiosError } from 'axios';
 import { useAuthStore } from '@/shared/stores/authStore';
-import { useReceiptStore } from '@/shared/stores/receiptStore';
+import { SupersededBurnError, useReceiptStore } from '@/shared/stores/receiptStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -20,15 +20,22 @@ import {
 } from '../fixtures/receipt.fixture';
 import { captureAppLogs } from '@/tests/utils/appLogs';
 
-// Mock vue-i18n for useAsyncHandler dependency
+// Mock vue-i18n for useAsyncHandler dependency. A message with parameters
+// renders as its key followed by them, so a test can assert on both.
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({
-    t: (key: string) => key,
+    t: (key: string, params?: Record<string, unknown>) =>
+      params ? `${key} ${JSON.stringify(params)}` : key,
   }),
 }));
 
 vi.mock('@/shared/stores/authStore');
-vi.mock('@/shared/stores/receiptStore');
+// Only the store is replaced: SupersededBurnError stays the real class, so
+// the composable's instanceof check and the error's cause behave as shipped.
+vi.mock('@/shared/stores/receiptStore', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/shared/stores/receiptStore')>()),
+  useReceiptStore: vi.fn(),
+}));
 vi.mock('@/shared/stores/notificationsStore');
 vi.mock('vue-router');
 
@@ -330,6 +337,75 @@ describe('useReceipt', () => {
     });
   });
 
+  describe('isUnavailable', () => {
+    const store = {
+      fetch: vi.fn(),
+      record: ref<Receipt | null>(null),
+      details: ref<ReceiptDetails | null>(null),
+      setApiMode: vi.fn(),
+      $reset: vi.fn(),
+    };
+    const answeredWith = (status: number) =>
+      new AxiosError(`Request failed with status code ${status}`, undefined, undefined, undefined, {
+        status,
+        data: {},
+      } as any);
+
+    beforeEach(() => {
+      vi.mocked(useReceiptStore).mockReturnValue(
+        store as unknown as ReturnType<typeof useReceiptStore>
+      );
+      captureAppLogs();
+    });
+
+    it('is false before any read', () => {
+      expect(useReceipt('test-key').isUnavailable.value).toBe(false);
+    });
+
+    it.each([404, 410])('is true after the read is answered with %s', async (status) => {
+      store.fetch.mockRejectedValueOnce(answeredWith(status));
+      const { fetch, isUnavailable } = useReceipt('test-key');
+
+      await fetch();
+
+      expect(isUnavailable.value).toBe(true);
+    });
+
+    it.each([403, 500])('is false after the read is answered with %s', async (status) => {
+      store.fetch.mockRejectedValueOnce(answeredWith(status));
+      const { fetch, isUnavailable } = useReceipt('test-key');
+
+      await fetch();
+
+      expect(isUnavailable.value).toBe(false);
+    });
+
+    it('is false after a read with no response', async () => {
+      store.fetch.mockRejectedValueOnce(new Error('Network Error'));
+      const { fetch, isUnavailable } = useReceipt('test-key');
+
+      await fetch();
+
+      expect(isUnavailable.value).toBe(false);
+    });
+
+    it('is false again once a later read succeeds, and after a reset', async () => {
+      store.fetch.mockRejectedValueOnce(answeredWith(404));
+      store.fetch.mockResolvedValueOnce({ record: mockReceiptRecord });
+      store.fetch.mockRejectedValueOnce(answeredWith(410));
+      const { fetch, reset, isUnavailable } = useReceipt('test-key');
+
+      await fetch();
+      expect(isUnavailable.value).toBe(true);
+      await fetch();
+      expect(isUnavailable.value).toBe(false);
+      await fetch();
+      expect(isUnavailable.value).toBe(true);
+      reset();
+      expect(isUnavailable.value).toBe(false);
+    });
+  });
+
   describe('burning secrets', () => {
     it('should handle successful burn operation', async () => {
       const store = {
@@ -404,6 +480,74 @@ describe('useReceipt', () => {
         severity: 'error',
       });
       expect(notifications.show).toHaveBeenCalledWith('Cannot burn this secret', 'error', 'top');
+    });
+
+    // The user left the page before the burn request came back with an
+    // error. The secret may still be active, so the failure is shown on
+    // whatever page they are on now.
+    describe('a burn that fails after its view was left', () => {
+      const failAfterLeaving = (cause: unknown) => {
+        const store = {
+          burn: vi.fn().mockRejectedValue(new SupersededBurnError(cause)),
+          fetch: vi.fn(),
+          canBurn: ref(true),
+          record: ref(mockReceiptRecord),
+          details: ref(mockReceiptDetails),
+          setApiMode: vi.fn(),
+        };
+        const notifications = { show: vi.fn() };
+        const router = { push: vi.fn() } as unknown as Router;
+
+        vi.mocked(useReceiptStore).mockReturnValue(
+          store as unknown as ReturnType<typeof useReceiptStore>
+        );
+        vi.mocked(useNotificationsStore).mockReturnValue(
+          notifications as unknown as ReturnType<typeof useNotificationsStore>
+        );
+        vi.mocked(useRouter).mockReturnValue(router);
+        return { notifications, router };
+      };
+
+      it('names the burn and gives the server reason', async () => {
+        const wrongPassphrase = new AxiosError(
+          'Request failed with status code 422',
+          'ERR_BAD_REQUEST',
+          undefined,
+          undefined,
+          { status: 422, data: { error: 'Double check that passphrase' } } as any
+        );
+        const { notifications, router } = failAfterLeaving(wrongPassphrase);
+
+        const { burn, error, isLoading } = useReceipt('test-key');
+        await burn();
+
+        expect(notifications.show).toHaveBeenCalledExactlyOnceWith(
+          'web.secrets.burn_request_failed {"reason":"Double check that passphrase"}',
+          'error',
+          'top'
+        );
+        // The view that submitted the burn is gone; its own state is left alone.
+        expect(error.value).toBeNull();
+        expect(isLoading.value).toBe(false);
+        expect(router.push).not.toHaveBeenCalled();
+      });
+
+      it('logs a technical failure and shows the generic reason', async () => {
+        const logs = captureAppLogs();
+        const { notifications, router } = failAfterLeaving(new Error('Network Error'));
+
+        await useReceipt('test-key').burn();
+
+        expect(notifications.show).toHaveBeenCalledExactlyOnceWith(
+          'web.secrets.burn_request_failed {"reason":"web.COMMON.unexpected_error"}',
+          'error',
+          'top'
+        );
+        expect(logs.error).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ message: 'Network Error', type: 'technical' })
+        );
+        expect(router.push).not.toHaveBeenCalled();
+      });
     });
   });
 

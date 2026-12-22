@@ -161,9 +161,15 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     if (requestId <= listWriteCutoff) return result.ok ? result.data : null;
 
     if (!result.ok) {
-      records.value = [];
-      details.value = {} as ReceiptListDetails;
-      count.value = 0;
+      // gracefulParse has logged and reported the validation failure. A list
+      // that is already shown stays as it is: emptying it would tell the user
+      // their receipts are gone. Only a first load degrades to the empty
+      // state, which lets the page leave its loading state.
+      if (records.value === null) {
+        records.value = [];
+        details.value = {} as ReceiptListDetails;
+        count.value = 0;
+      }
       return null;
     }
 

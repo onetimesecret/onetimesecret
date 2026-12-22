@@ -10,20 +10,25 @@
 
 import RecentSecretsTable from '@/apps/secret/components/RecentSecretsTable.vue';
 import SecretLinksTable from '@/apps/secret/components/SecretLinksTable.vue';
+import SecretReceiptTable from '@/apps/secret/components/SecretReceiptTable.vue';
 import DashboardMain from '@/apps/workspace/dashboard/DashboardMain.vue';
 import DashboardRecent from '@/apps/workspace/dashboard/DashboardRecent.vue';
 import WorkspaceLayout from '@/apps/workspace/layouts/WorkspaceLayout.vue';
 import { requestInterceptor, SESSION_ACTIVITY_HEADER } from '@/plugins/axios/interceptors';
 import { _resetForTesting } from '@/services/bootstrap.service';
+import ErrorDisplay from '@/shared/components/ui/ErrorDisplay.vue';
 import { BACKGROUND_REFRESH_INTERVAL_MS } from '@/shared/composables/useBackgroundRefresh';
+import { useReceiptList } from '@/shared/composables/useReceiptList';
 import { useAuthStore } from '@/shared/stores/authStore';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
+import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { toWire } from '@/tests/fixtures/bootstrap-wire';
 import { authenticatedBootstrap } from '@/tests/fixtures/bootstrap.fixture';
 import { mockReceiptRecent } from '@/tests/fixtures/receipt.fixture';
+import { captureAppLogs, captureConsole } from '@/tests/utils/appLogs';
 import { dropRouterMockProvides } from '@/tests/utils/routerSetup';
 import { mount, type VueWrapper } from '@vue/test-utils';
-import type { AxiosInstance } from 'axios';
+import { AxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios';
 import type AxiosMockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { h, type Component } from 'vue';
@@ -147,6 +152,7 @@ describe('dashboard receipt refreshes', () => {
   it.each([500, 200])(
     'loads the dashboard while the account receipt request is pending and later returns %s',
     async (status) => {
+      const logs = captureAppLogs();
       let replyToAccount!: (response: [number, object]) => void;
       const accountResponse = new Promise<[number, object]>((resolve) => {
         replyToAccount = resolve;
@@ -168,9 +174,40 @@ describe('dashboard receipt refreshes', () => {
       replyToAccount([status, { records: [], details: {}, count: 0 }]);
       await vi.advanceTimersByTimeAsync(0);
       expect(table.props('records')).toMatchObject([{ shortid: 'sec-short1' }]);
-      expect(layoutError).toHaveBeenCalledTimes(status === 500 ? 1 : 0);
+      // The layout handles the failure of its own read: it is classified and
+      // logged once, and nothing reaches the app-level error handler.
+      expect(layoutError).not.toHaveBeenCalled();
+      expect(logs.error.mock.calls).toEqual(
+        status === 500 ? [[expect.objectContaining({ type: 'technical' })]] : []
+      );
     }
   );
+
+  it('handles a refused layout read on a page without the list, with no message', async () => {
+    const logs = captureAppLogs();
+    axiosMock.resetHandlers();
+    // A real AxiosError: the classifier recognises the class, and an error
+    // the mock adapter builds itself is not an instance of it here.
+    axiosMock.onGet(RECENT).reply((request) => {
+      const config = request as InternalAxiosRequestConfig;
+      return Promise.reject(
+        new AxiosError('Request failed with status code 403', 'ERR_BAD_REQUEST', config, null, {
+          status: 403,
+          statusText: 'Forbidden',
+          headers: {},
+          config,
+          data: { error: 'Not available on this plan' },
+        })
+      );
+    });
+
+    await mountWorkspace('/account');
+
+    expect(declarations()).toEqual([undefined]);
+    expect(layoutError).not.toHaveBeenCalled();
+    expect(logs.error).not.toHaveBeenCalled();
+    expect(useNotificationsStore().message).toBe('');
+  });
 
   describe.each([
     ['DashboardRecent (/recent)', DashboardRecent],
@@ -218,6 +255,78 @@ describe('dashboard receipt refreshes', () => {
       await vi.advanceTimersByTimeAsync(BACKGROUND_REFRESH_INTERVAL_MS * 2);
 
       expect(declarations()).toEqual([undefined]);
+    });
+  });
+
+  // DashboardRecent shows its error panel in place of the list for as long as
+  // the composable's error is set.
+  describe('/recent after a failed first load', () => {
+    const failFirstLoad = (laterStatus: number) => {
+      axiosMock.resetHandlers();
+      axiosMock.onGet(RECENT).replyOnce(500, {});
+      axiosMock.onGet(RECENT).reply(laterStatus, { ...mockReceiptRecent, count: 1 });
+    };
+
+    it('shows the list once a background refresh succeeds', async () => {
+      captureAppLogs();
+      failFirstLoad(200);
+      await mountAuthenticated(DashboardRecent);
+      expect(wrapper!.findComponent(ErrorDisplay).exists()).toBe(true);
+      expect(wrapper!.findComponent(SecretReceiptTable).exists()).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(BACKGROUND_REFRESH_INTERVAL_MS);
+
+      expect(declarations()).toEqual([undefined, 'passive']);
+      expect(wrapper!.findComponent(ErrorDisplay).exists()).toBe(false);
+      expect(wrapper!.findComponent(SecretReceiptTable).exists()).toBe(true);
+    });
+
+    it('keeps the error panel while background refreshes fail too', async () => {
+      captureAppLogs();
+      failFirstLoad(500);
+      await mountAuthenticated(DashboardRecent);
+
+      await vi.advanceTimersByTimeAsync(BACKGROUND_REFRESH_INTERVAL_MS);
+
+      expect(declarations()).toEqual([undefined, 'passive']);
+      expect(wrapper!.findComponent(ErrorDisplay).exists()).toBe(true);
+    });
+
+    it('keeps the error panel when the background response fails validation', async () => {
+      captureAppLogs();
+      const validation = captureConsole('error');
+      axiosMock.resetHandlers();
+      axiosMock.onGet(RECENT).replyOnce(500, {});
+      axiosMock.onGet(RECENT).reply(200, { records: [{ invalid: 'data' }] });
+      await mountAuthenticated(DashboardRecent);
+
+      await vi.advanceTimersByTimeAsync(BACKGROUND_REFRESH_INTERVAL_MS);
+
+      expect(declarations()).toEqual([undefined, 'passive']);
+      expect(validation).toHaveBeenCalledWith(
+        expect.stringContaining('Schema validation failed'),
+        expect.any(Array)
+      );
+      expect(wrapper!.findComponent(ErrorDisplay).exists()).toBe(true);
+    });
+
+    it('clears the error when a refresh the user asked for succeeds', async () => {
+      captureAppLogs();
+      failFirstLoad(200);
+      let list!: ReturnType<typeof useReceiptList>;
+      await mountAuthenticated({
+        setup() {
+          list = useReceiptList();
+          return () => null;
+        },
+      });
+
+      await list.fetch();
+      expect(list.error.value).toMatchObject({ type: 'technical' });
+
+      await list.refreshRecords(true);
+      expect(list.error.value).toBeNull();
+      expect(list.recordCount.value).toBe(1);
     });
   });
 
