@@ -219,7 +219,16 @@ export const colonelDomainValidationSchema = z.object({
     vhost_fetch_failed_at: z.number().nullable(),
   }),
   certificate: z.object({
+    /**
+     * The domain's lifecycle state (ownership accepted and resolving). It does
+     * not say a certificate exists; `has_ssl` does.
+     */
     ready: z.boolean(),
+    /**
+     * Whether the last stored edge status saw a certificate. Null when no
+     * stored status says; absent on an older server.
+     */
+    has_ssl: z.boolean().nullable().optional(),
     /** caddy_on_demand only: a certificate was issued after the last status check. */
     certificate_obtained_since_probe: z.boolean().nullable().optional(),
   }),

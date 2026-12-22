@@ -1230,6 +1230,10 @@
     "text": "No certificate yet.",
     "content_hash": "43c85bda"
   },
+  "web.admin.domains.validation.steps.certificate.notObserved": {
+    "text": "No certificate check is on record.",
+    "content_hash": "28fbac0c"
+  },
   "web.admin.domains.validation.steps.certificate.failure": {
     "text": "The last certificate request failed. See the certificate failure details above.",
     "content_hash": "b22f1c08"
@@ -1261,6 +1265,10 @@
   "web.admin.domains.validation.status.warning": {
     "text": "Check",
     "content_hash": "9d60841e"
+  },
+  "web.admin.domains.validation.status.unknown": {
+    "text": "Unknown",
+    "content_hash": "b764cdc0"
   },
   "web.admin.domains.validation.lastCheck.title": {
     "text": "Last check",
