@@ -7,6 +7,7 @@
   import { useAuthStore } from '@/shared/stores/authStore';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { isValidInternalPath } from '@/utils/redirect';
+  import { stripQueryParam } from '@/utils/url';
   import { computed, onMounted, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRoute } from 'vue-router';
@@ -116,6 +117,12 @@
   onMounted(async () => {
     // Extract key from query params (Rodauth sends ?key=...)
     verificationKey.value = route.query.key as string;
+
+    // Until it is used, the key is what sets this account's password or
+    // passkey. It is kept in memory from here on and taken out of the address
+    // bar, where it would otherwise sit for as long as the page is open.
+    // Reloading the page then needs the emailed link again.
+    stripQueryParam('key');
 
     // Password and passkey ceremonies need explicit user interaction.
     if (verificationKey.value && !setPasswordOnVerify.value && !verifyWithPasskey.value) {

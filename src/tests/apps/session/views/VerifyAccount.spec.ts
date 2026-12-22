@@ -349,6 +349,57 @@ describe('VerifyAccount.vue verification forms', () => {
     });
   });
 
+  // Until it is used the key is what sets the account's password or passkey,
+  // so the page keeps it in memory and takes it out of the address bar. That
+  // is done on the address bar only (window.history.replaceState): App.vue
+  // keys <router-view> by $route.fullPath, and a router navigation would
+  // remount the view and lose the key it just read. The specs use memory
+  // history, so the address bar is seeded by hand.
+  describe('the key in the address bar', () => {
+    const seedAddressBar = (search: string) =>
+      window.history.replaceState(window.history.state, '', `/verify-account${search}`);
+
+    afterEach(() => {
+      window.history.replaceState(null, '', '/');
+    });
+
+    it('removes the key once the page has read it, and keeps the rest', async () => {
+      seedAddressBar('?key=mailbox-key&redirect=%2Forg%2Fabc');
+      wrapper = await createWrapper({ key: 'mailbox-key', redirect: '/org/abc' }, true);
+
+      const params = new URLSearchParams(window.location.search);
+      expect(window.location.pathname).toBe('/verify-account');
+      expect(params.has('key')).toBe(false);
+      expect(params.get('redirect')).toBe('/org/abc');
+      // Not a router navigation: the mounted view keeps its route.
+      expect(router.currentRoute.value.query.key).toBe('mailbox-key');
+    });
+
+    it('still submits the key it read', async () => {
+      seedAddressBar('?key=mailbox-key');
+      wrapper = await createWrapper({ key: 'mailbox-key' }, true);
+      await wrapper.find('[data-testid="verify-password-input"]').setValue('NewPassword123!');
+      await wrapper.find('[data-testid="verify-password-form"]').trigger('submit');
+      await flushPromises();
+
+      expect(window.location.search).toBe('');
+      expect(mockVerifyAccount).toHaveBeenCalledWith('mailbox-key', 'NewPassword123!');
+    });
+
+    it('removes the key before an automatic verification is sent', async () => {
+      seedAddressBar('?key=mailbox-key');
+      let searchAtRequest: string | null = null;
+      mockVerifyAccount.mockImplementation(async () => {
+        searchAtRequest = window.location.search;
+        return true;
+      });
+      wrapper = await createWrapper({ key: 'mailbox-key' });
+
+      expect(mockVerifyAccount).toHaveBeenCalledWith('mailbox-key');
+      expect(searchAtRequest).toBe('');
+    });
+  });
+
   describe('when the server refuses the submitted key as invalid', () => {
     it('replaces the password form with the recovery actions', async () => {
       wrapper = await createWrapper({ key: 'used-key' }, true);
