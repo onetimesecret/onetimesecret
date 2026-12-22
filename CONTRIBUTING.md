@@ -191,11 +191,15 @@ pipelines, in the train or their own, would run on top of the broken
 commit.
 
 ```sh
-git fetch gitlab
-git switch -c revert/<iid> gitlab/develop
+git fetch <remote>
+git switch -c revert/<iid> <remote>/develop
 GIT_EDITOR=true git revert -m 1 <merge commit sha>
-git push -u gitlab revert/<iid>
+git push -u <remote> revert/<iid>
 ```
+
+`<remote>` is the Git remote whose URL is the GitLab project
+`onetimesecret/onetimesecret`. Its name differs between clones: read it
+from `git remote -v`. It is `origin` in a clone made from GitLab.
 
 Open the revert MR with a link to the failing pipeline and merge it as
 any other MR merges: queued with auto-merge while trains are on, directly

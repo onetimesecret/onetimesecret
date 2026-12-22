@@ -21,16 +21,21 @@ merge. Stop only for the genuine blockers named below. Whenever you stop, state
 plainly that the change has **not** been merged and why.
 
 Success means the merge request is merged in GitLab and its merge commit is on
-`gitlab/<target>`. Committing, pushing, opening a merge request, or starting a
+`<remote>/<target>`. Committing, pushing, opening a merge request, or starting a
 pipeline is not success.
 
 ## Fixed facts
 
-- Forge: GitLab, project `onetimesecret/onetimesecret`. Git remote: `gitlab`.
+- Forge: GitLab, project `onetimesecret/onetimesecret`.
   Pass `-R onetimesecret/onetimesecret` to `glab mr` and `glab ci` commands.
   For `glab api`, use the explicit URL-encoded project path shown below;
-  it does not accept `-R` or `--jq`. Do not push to or open pull requests on
-  `origin` (GitHub) or other remotes.
+  it does not accept `-R` or `--jq`.
+- Git remote: the one whose URL is that GitLab project, written `<remote>`
+  below. Remote names differ between clones, so read it from
+  `git remote -v` and do not assume one: it is `origin` in a clone made
+  from GitLab, and `origin` is GitHub in a clone made from there. Stop if
+  no remote has that URL. Do not push to or open pull requests on GitHub
+  or any other remote.
 - Merge method: merge commit (project `merge_method: merge`). Never pass
   `--squash` or `--rebase`.
 - Protected/never-commit branches: `main` and `develop` (GitLab protected;
@@ -55,7 +60,7 @@ revision. If another session owns the MR, coordinate a handoff first.
 
 1. `git --no-optional-locks status --short --branch` and
    `git --no-pager log --oneline -10`.
-2. `git fetch gitlab`.
+2. `git fetch <remote>`.
 3. Identify the change to merge from the conversation and diff. Unrelated
    uncommitted edits stay untouched: do not stage, stash, reset, or discard
    them. If you cannot tell which edits belong to the change, stop and ask.
@@ -116,7 +121,7 @@ If a check fails, fix the change or stop and report it. Do not bypass hooks
 
 ## 4. Publish and open or update the merge request
 
-1. `git push -u gitlab <branch>` (never to a protected branch; never force).
+1. `git push -u <remote> <branch>` (never to a protected branch; never force).
 2. Follow `.gitlab/merge_request_templates/Default.md`. Record what changed,
    any related issues, the tested SHA, commands, results and skipped checks.
    Write the description to a temporary file.
@@ -141,9 +146,9 @@ treat partial output as a complete result or an error as an empty list.
 1. **Conflicts (pause).** If `has_conflicts` is true or
    `detailed_merge_status` reports conflicts, stop. Report "not merged", list
    the conflicting files (e.g. from a trial `git merge --no-commit --no-ff
-   gitlab/<target>` followed by `git merge --abort`), and wait for the user's
+   <remote>/<target>` followed by `git merge --abort`), and wait for the user's
    decision. If the branch is merely behind and the user's decision is to update
-   it, merge the target in (`GIT_EDITOR=true git merge gitlab/<target>`), never
+   it, merge the target in (`GIT_EDITOR=true git merge <remote>/<target>`), never
    rebase; if that merge conflicts, `git merge --abort` and pause as above.
 2. **Discussions and review.** List discussions with
    `glab api projects/onetimesecret%2Fonetimesecret/merge_requests/<iid>/discussions --paginate`.
@@ -178,7 +183,7 @@ treat partial output as a complete result or an error as an empty list.
 
    The CI rules cannot read the setting. They read `MERGE_TRAINS` in the
    target branch's `.gitlab-ci.yml`
-   (`git show gitlab/<target>:.gitlab-ci.yml`), which a project CI/CD
+   (`git show <remote>/<target>:.gitlab-ci.yml`), which a project CI/CD
    variable of the same name overrides. `on` goes with trains on and
    `off` with trains off. If they disagree, report it and go by the jobs
    that ran: with the variable `on` and trains off, no pipeline before
@@ -282,8 +287,8 @@ treat partial output as a complete result or an error as an empty list.
 
 1. `glab mr view <iid> -R onetimesecret/onetimesecret -F json`: `state` is
    `merged`; note `merge_commit_sha`.
-2. `git fetch gitlab` and
-   `git merge-base --is-ancestor <merge_commit_sha> gitlab/<target>`.
+2. `git fetch <remote>` and
+   `git merge-base --is-ancestor <merge_commit_sha> <remote>/<target>`.
    Verify that the merge commit has the reviewed source as second
    parent. With trains on, verify also that the successful train commit
    has that second parent and the same Git tree as the merge commit. A
@@ -295,8 +300,8 @@ treat partial output as a complete result or an error as an empty list.
    commit, and apply `CONTRIBUTING.md`, "When `develop` fails", if it
    fails. Report any missing evidence or mismatch.
 3. If the local target branch exists, has no unique commits, and the working
-   tree allows it, switch to it and `git merge --ff-only gitlab/<target>`.
+   tree allows it, switch to it and `git merge --ff-only <remote>/<target>`.
    Otherwise leave local branches alone and say why.
 4. Report the merge request URL, the merge commit SHA, the target branch, and
-   the checks that passed. Do not sync GitHub (`origin`); mirroring between
+   the checks that passed. Do not sync GitHub; mirroring between
    GitHub and GitLab is outside this workflow.
