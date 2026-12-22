@@ -38,6 +38,24 @@ for suite in "${TEST_DIR}"/*-test.sh "${TEST_DIR}"/lib/*.sh "${REPO_ROOT}"/tools
     "$(grep -nE -- "$quiet_grep_after_pipe" "$suite" | grep -vE '^[0-9]+:[[:space:]]*(#|"\$\(in_file )' || true)"
 done
 assert_at_least "suites and libraries read" 45 "$piped" "files"
+
+protects 'a match found by a script outside the suites is never read as no match either'
+# The same race outside the suites. These directories each had such a line
+# in a script that sets pipefail: a Caddy build that has the module was
+# refused as one without it (tools/acme-pebble), an installer failure with
+# the expected message and a refused reveal with the expected code failed
+# their lanes (tools/testsuite-installer), a locale with changes was skipped
+# as one with none (tools/locale), and a server that had started was waited
+# for until the deadline (bin/visual).
+scripts=0
+for script in "${REPO_ROOT}"/bin/* "${REPO_ROOT}"/tools/acme-pebble/*.sh \
+  "${REPO_ROOT}"/tools/testsuite-installer/*.sh "${REPO_ROOT}"/tools/locale/src/ots_locale/sh/*.sh; do
+  [ -f "$script" ] || continue
+  scripts=$((scripts + 1))
+  assert_eq "${script#"${REPO_ROOT}/"} has no pipe into a grep that stops at its first match" "" \
+    "$(grep -nE -- "$quiet_grep_after_pipe" "$script" | grep -vE '^[0-9]+:[[:space:]]*#' || true)"
+done
+assert_at_least "scripts read outside the suites" 40 "$scripts" "files"
 # The pattern finds the three ways the option is written, and passes the
 # two forms that replace it.
 while IFS= read -r line; do

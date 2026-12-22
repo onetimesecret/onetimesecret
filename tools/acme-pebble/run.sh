@@ -202,7 +202,7 @@ if [ -z "$CADDY_BIN" ] && [ -n "$OTS_CADDY_SRC" ]; then
 fi
 [ -n "$CADDY_BIN" ] || die "no Caddy: pass --caddy PATH or --caddy-src DIR (see --help)"
 [ -x "$CADDY_BIN" ] || die "${CADDY_BIN} is not executable"
-"$CADDY_BIN" list-modules 2>/dev/null | grep -qx 'events.handlers.ots_cert_report' ||
+"$CADDY_BIN" list-modules 2>/dev/null | grep -x 'events.handlers.ots_cert_report' > /dev/null ||
   die "${CADDY_BIN} has no events.handlers.ots_cert_report module: use an ots-caddy build"
 
 # The app's config files, as tools/ci/prepare.sh seeds them: only the ones
