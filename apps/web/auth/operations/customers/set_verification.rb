@@ -203,7 +203,8 @@ module Auth
         #
         # False before #call, after an unverify or a refusal, in simple auth
         # mode (the customer record carries the password there), while email
-        # sign-in links are enabled, and when the state could not be read.
+        # sign-in links are a way in (#sign_in_method_missing?), and when the
+        # state could not be read.
         #
         # @return [Boolean]
         def no_sign_in_method?
@@ -217,22 +218,33 @@ module Auth
         # customer record when the accounts row has no hash, which is the
         # state of an account made by `bin/ots customers create`.
         #
+        # On an install restricted to passwords (AuthConfig#restrict_to, an
+        # access control: the routes of every other method answer 404) a
+        # password is the one way in. Enabled email links, a passkey and a
+        # linked identity do not count there, and the password reset the
+        # adapters point to is available. The other restrictions are read as
+        # no restriction, and a restriction set on a custom domain is not
+        # read at all: the account is not tied to one host.
+        #
         # Best-effort: the verification is already written, and a failed read
         # here must not turn it into an error.
         def sign_in_method_missing?
           return false unless Auth::Operations::SetCustomerVerification.full_auth_mode?
-          return false if Onetime.auth_config.email_auth_enabled?
+
+          password_only = Onetime.auth_config.restrict_to == 'password'
+          return false if Onetime.auth_config.email_auth_enabled? && !password_only
           return false if @customer.has_passphrase?
 
           db         = @db || Auth::Database.connection
           account_id = db && @inner_op.live_account_id(db)
           return false unless account_id
 
-          [
-            db[:account_password_hashes].where(id: account_id),
-            db[:account_webauthn_keys].where(account_id: account_id),
-            db[:account_identities].where(account_id: account_id),
-          ].all?(&:empty?)
+          credentials = [db[:account_password_hashes].where(id: account_id)]
+          unless password_only
+            credentials << db[:account_webauthn_keys].where(account_id: account_id)
+            credentials << db[:account_identities].where(account_id: account_id)
+          end
+          credentials.all?(&:empty?)
         rescue StandardError => ex
           OT.le "[Customers::SetVerification] sign-in method check failed: #{ex.class}: #{ex.message}"
           false

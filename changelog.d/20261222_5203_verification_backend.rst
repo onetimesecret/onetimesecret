@@ -15,7 +15,9 @@ Fixed
   the account they verified has no way to sign in: no password, passkey,
   SSO identity or email sign-in link. A sign-up stores no password before
   verification, so an account an operator verifies needs a password reset
-  before its owner can sign in. (!5203)
+  before its owner can sign in. On an install restricted to passwords
+  (``restrict_to``), a password is the only one of these that counts.
+  (!5203)
 - ``bin/ots migrations rotate-pending-invitations`` no longer returns an
   invitation to pending, or mails it, when it was revoked or accepted
   while the command ran. (!5203)

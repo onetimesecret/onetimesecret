@@ -281,7 +281,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification, 'with a real (migrated
     before do
       allow(OT).to receive(:le)
       allow(Onetime::ColonelAuditEvent).to receive(:record)
-      allow(auth_config).to receive(:email_auth_enabled?).and_return(false)
+      allow(auth_config).to receive_messages(email_auth_enabled?: false, restrict_to: nil)
     end
 
     # The outer group empties accounts before each example; these rows
@@ -351,6 +351,48 @@ RSpec.describe Auth::Operations::SetCustomerVerification, 'with a real (migrated
     it 'is false while email sign-in links are enabled' do
       _, customer = pending_account('ur_link')
       allow(auth_config).to receive(:email_auth_enabled?).and_return(true)
+
+      expect(operator_verify(customer).no_sign_in_method?).to be(false)
+    end
+
+    # restrict_to is an access control: on an install restricted to
+    # passwords the other methods' routes answer 404, so an enabled email
+    # link, a passkey or a linked identity is not a way in.
+    describe 'on an install restricted to passwords (restrict_to)' do
+      before { allow(auth_config).to receive(:restrict_to).and_return('password') }
+
+      it 'is true while email sign-in links are enabled' do
+        _, customer = pending_account('ur_gated_link')
+        allow(auth_config).to receive(:email_auth_enabled?).and_return(true)
+
+        expect(operator_verify(customer).no_sign_in_method?).to be(true)
+      end
+
+      it 'is true when the account has a passkey and no password' do
+        id, customer = pending_account('ur_gated_passkey')
+        db[:account_webauthn_keys].insert(account_id: id, webauthn_id: 'kid', public_key: 'pk', sign_count: 0)
+
+        expect(operator_verify(customer).no_sign_in_method?).to be(true)
+      end
+
+      it 'is true when the account has a linked SSO identity and no password' do
+        id, customer = pending_account('ur_gated_sso')
+        db[:account_identities].insert(account_id: id, provider: 'oidc', uid: 'uid-2')
+
+        expect(operator_verify(customer).no_sign_in_method?).to be(true)
+      end
+
+      it 'is false when the account has a password hash' do
+        id, customer = pending_account('ur_gated_hash')
+        db[:account_password_hashes].insert(id: id, password_hash: 'x')
+
+        expect(operator_verify(customer).no_sign_in_method?).to be(false)
+      end
+    end
+
+    it 'is false while email sign-in links are the one method the install allows' do
+      _, customer = pending_account('ur_link_only')
+      allow(auth_config).to receive_messages(email_auth_enabled?: true, restrict_to: 'email_auth')
 
       expect(operator_verify(customer).no_sign_in_method?).to be(false)
     end
