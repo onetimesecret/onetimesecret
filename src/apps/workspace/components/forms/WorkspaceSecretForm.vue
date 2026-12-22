@@ -117,7 +117,7 @@
   // Secret concealer with workspace mode behavior
   const { form, validation, operations, isSubmitting, submit } =
     useSecretConcealer({
-      onSuccess: async (response) => {
+      onSuccess: async (response, { hasPassphrase }) => {
         const timestamp = Date.now();
         const action = selectedAction.value;
         const domain = currentContext.value.domain;
@@ -129,7 +129,7 @@
           receiptId: response?.record?.receipt?.identifier,
           receiptShortid: response?.record?.receipt?.shortid,
           workspaceMode: localReceiptStore.workspaceMode,
-          hasPassphrase: !!form.passphrase,
+          hasPassphrase,
           ttl: form.ttl,
         });
 
@@ -141,7 +141,7 @@
           secretExtid: response.record.secret.identifier,
           secretShortid: response.record.secret.shortid,
           shareDomain: response.record.share_domain,
-          hasPassphrase: !!form.passphrase,
+          hasPassphrase,
           ttl: response.record.secret.secret_ttl,
           createdAt: Date.now(),
         };
@@ -505,6 +505,7 @@
                 type="email"
                 name="recipient[]"
                 autocomplete="email"
+                :disabled="isSubmitting"
                 :placeholder="t('web.COMMON.email_placeholder')"
                 :class="[cornerClass]"
                 class="w-full border border-gray-200/60 bg-white/80 backdrop-blur-sm

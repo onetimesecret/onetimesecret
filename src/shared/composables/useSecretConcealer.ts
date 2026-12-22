@@ -18,14 +18,29 @@ import { ref, watch } from 'vue';
 
 import { useSecretForm } from './useSecretForm';
 
+type SubmitType = 'conceal' | 'generate';
+
+/** What one submission sent, recorded before the request left. */
+export interface SecretSubmitContext {
+  /** The kind of request that was sent. */
+  type: SubmitType;
+  /** Whether the request carried a passphrase. */
+  hasPassphrase: boolean;
+}
+
 interface SecretConcealerOptions {
-  onSuccess?: (response: ConcealDataResponse) => Promise<void> | void;
+  /**
+   * Runs after the secret is created. The form can change while the request
+   * is in flight, so read what was sent from `context`, not from the form.
+   */
+  onSuccess?: (
+    response: ConcealDataResponse,
+    context: SecretSubmitContext
+  ) => Promise<void> | void;
   /** Use public /api/v3/guest endpoints instead of authenticated /api/v3 */
   usePublicApi?: boolean;
   shareDomain?: () => string;
 }
-
-type SubmitType = 'conceal' | 'generate';
 
 /**
  * useSecretConcealer
@@ -138,6 +153,10 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
       }
 
       const payload = createPayload(type);
+      const context: SecretSubmitContext = {
+        type,
+        hasPassphrase: Boolean(payload.passphrase),
+      };
 
       const response = await (type === 'conceal'
         ? secretStore.conceal(payload as ConcealPayload)
@@ -153,7 +172,7 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
         loggingService.debug('[DEBUG:useSecretConcealer] Calling onSuccess callback', {
           timestamp,
         });
-        await options.onSuccess(response);
+        await options.onSuccess(response, context);
         loggingService.debug('[DEBUG:useSecretConcealer] onSuccess callback completed', {
           timestamp,
         });

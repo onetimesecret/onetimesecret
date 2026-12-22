@@ -112,7 +112,7 @@
 
   const { form, validation, operations, isSubmitting, submit } = useSecretConcealer({
     shareDomain: () => effectiveShareDomain.value,
-    onSuccess: async (response) => {
+    onSuccess: async (response, { hasPassphrase }) => {
       if (!response) throw 'Response is missing';
       const newMessage: LocalReceipt = {
         id: nanoid(),
@@ -121,7 +121,7 @@
         secretExtid: response.record.secret.identifier,
         secretShortid: response.record.secret.shortid,
         shareDomain: response.record.share_domain,
-        hasPassphrase: !!form.passphrase,
+        hasPassphrase,
         ttl: response.record.secret.secret_ttl,
         createdAt: Date.now(),
       };
@@ -391,6 +391,7 @@
                   :id="passphraseId"
                   name="passphrase"
                   :required="isPassphraseRequired"
+                  :disabled="isSubmitting"
                   autocomplete="off"
                   :aria-invalid="!!getError('passphrase')"
                   :aria-errormessage="getError('passphrase') ? passphraseErrorId : undefined"
@@ -438,6 +439,7 @@
                   :value="form.ttl"
                   :id="lifetimeId"
                   name="ttl"
+                  :disabled="isSubmitting"
                   :aria-invalid="!!getError('ttl')"
                   :aria-describedby="getError('ttl') ? lifetimeErrorId : undefined"
                   :class="[cornerClass, FIELD_SHELL, getError('ttl') ? FIELD_ERROR : '']"
@@ -496,6 +498,7 @@
                 type="email"
                 name="recipient[]"
                 autocomplete="email"
+                :disabled="isSubmitting"
                 :placeholder="t('web.COMMON.email_placeholder')"
                 :aria-invalid="!!getError('recipient')"
                 :aria-errormessage="getError('recipient') ? recipientErrorId : undefined"
