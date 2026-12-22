@@ -94,7 +94,7 @@ runs both). The sources are `locales/` and the Zod definitions in
 
 ## Pull requests
 
-- Target the `main` branch. Keep PRs focused — one concern per PR.
+- Target the `develop` branch. Keep PRs focused — one concern per PR.
 - `bin/setup` installs the pre-commit/pre-push hooks; let them run. They
   handle formatting, linting, and commit-message conventions.
 - Add or update tests for behavior you change; the suites above should be
