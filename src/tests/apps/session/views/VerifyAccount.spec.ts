@@ -48,6 +48,7 @@ const mockVerifyAccountWithPasskey = vi.fn();
 const mockIsLoading = ref(false);
 const mockError = ref<string | null>(null);
 const mockErrorReason = ref<string | null>(null);
+const mockFieldError = ref<[string, string] | null>(null);
 
 vi.mock('@/shared/composables/useAuth', () => ({
   useAuth: () => ({
@@ -56,6 +57,7 @@ vi.mock('@/shared/composables/useAuth', () => ({
     isLoading: mockIsLoading,
     error: mockError,
     errorReason: mockErrorReason,
+    fieldError: mockFieldError,
   }),
 }));
 
@@ -77,6 +79,15 @@ function refuseKeyAsInvalid() {
 function refuseForAnotherCause() {
   mockError.value = SERVER_ERROR;
   mockErrorReason.value = null;
+}
+
+const PASSWORD_RULE = 'invalid password, does not meet requirements (minimum 8 characters)';
+
+/** 422 { error, field-error }: the key was fine, the chosen password was not. */
+function refusePasswordForRule() {
+  mockError.value = SERVER_ERROR;
+  mockErrorReason.value = null;
+  mockFieldError.value = ['password', PASSWORD_RULE];
 }
 
 vi.mock('@/apps/session/components/ResendVerificationForm.vue', () => ({
@@ -145,6 +156,7 @@ describe('VerifyAccount.vue escape links', () => {
     mockIsLoading.value = false;
     mockError.value = null;
     mockErrorReason.value = null;
+    mockFieldError.value = null;
     // Default: the key is rejected, which is the state that renders the
     // failure-path escape links.
     mockVerifyAccount.mockReset();
@@ -309,6 +321,42 @@ describe('VerifyAccount.vue escape links', () => {
       expect(wrapper.find('[data-testid="verify-password-form"] [role="alert"]').text()).toBe(
         'web.auth.verify.unable_to_verify'
       );
+    });
+
+    it('shows the password rule that failed next to the field', async () => {
+      wrapper = await createWrapper({ key: 'good-key' }, true);
+      mockVerifyAccount.mockImplementation(async () => {
+        refusePasswordForRule();
+        return false;
+      });
+      await wrapper.find('[data-testid="verify-password-input"]').setValue('short');
+      await wrapper.find('[data-testid="verify-password-form"]').trigger('submit');
+      await flushPromises();
+
+      const input = wrapper.find('[data-testid="verify-password-input"]');
+      const rule = wrapper.find('[data-testid="verify-password-error"]');
+      expect(rule.text()).toBe(PASSWORD_RULE);
+      expect(rule.attributes('role')).toBe('alert');
+      expect(input.attributes('aria-invalid')).toBe('true');
+      expect(input.attributes('aria-describedby')?.split(' ')).toContain(rule.attributes('id'));
+      // The rule is the message: the generic one says nothing about the password.
+      expect(wrapper.text()).not.toContain('web.auth.verify.unable_to_verify');
+      expect(wrapper.findComponent('[data-testid="verify-signin-link"]').exists()).toBe(false);
+    });
+
+    it('shows no field error for a failure that is not about the password', async () => {
+      wrapper = await createWrapper({ key: 'good-key' }, true);
+      mockVerifyAccount.mockImplementation(async () => {
+        refuseForAnotherCause();
+        return false;
+      });
+      await wrapper.find('[data-testid="verify-password-input"]').setValue('NewPassword123!');
+      await wrapper.find('[data-testid="verify-password-form"]').trigger('submit');
+      await flushPromises();
+
+      const input = wrapper.find('[data-testid="verify-password-input"]');
+      expect(wrapper.find('[data-testid="verify-password-error"]').exists()).toBe(false);
+      expect(input.attributes('aria-invalid')).toBeUndefined();
     });
 
     it('keeps the passkey form, so the ceremony can be started again', async () => {

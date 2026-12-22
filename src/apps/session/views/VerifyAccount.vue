@@ -64,6 +64,13 @@
   // Computed property to determine if key is missing
   const isMissingKey = computed(() => !verificationKey.value && !isLoading.value);
 
+  // The password rule the server says the chosen password failed. It arrives
+  // as a field error beside the generic message, and it is the message the
+  // user needs: shown next to the field, in place of the generic one.
+  const passwordError = computed(() =>
+    fieldError.value?.[0] === 'password' ? fieldError.value[1] : null
+  );
+
   // Computed property for user-friendly error messages
   const errorMessage = computed(() => {
     if (!error.value) return null;
@@ -186,7 +193,7 @@
         data-testid="verify-password-form"
         @submit.prevent="submitVerification">
         <p
-          v-if="errorMessage"
+          v-if="errorMessage && !passwordError"
           role="alert"
           class="text-sm text-red-700 dark:text-red-300">
           {{ errorMessage }}
@@ -208,9 +215,18 @@
           required
           minlength="8"
           :disabled="isLoading"
-          :aria-invalid="fieldError?.[0] === 'password' ? 'true' : undefined"
+          :aria-invalid="passwordError ? 'true' : undefined"
+          :aria-describedby="passwordError ? 'verify-password-error' : undefined"
           data-testid="verify-password-input"
           class="block w-full rounded-md border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-700 dark:text-white" />
+        <p
+          v-if="passwordError"
+          id="verify-password-error"
+          role="alert"
+          data-testid="verify-password-error"
+          class="text-sm text-red-700 dark:text-red-300">
+          {{ passwordError }}
+        </p>
         <p class="text-sm text-gray-600 dark:text-gray-300">
           {{ t('web.COMMON.password_requirements') }}
         </p>
