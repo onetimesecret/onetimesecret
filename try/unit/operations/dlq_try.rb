@@ -217,7 +217,7 @@ class ClaimProbeWorker
   include Onetime::Jobs::Workers::BaseWorker
 
   def attempt(message_id)
-    claim_for_processing(message_id) ? :processed : :skipped_duplicate
+    claim_processing_lease(message_id, redelivered: false) ? :processed : :skipped_duplicate
   end
 end
 

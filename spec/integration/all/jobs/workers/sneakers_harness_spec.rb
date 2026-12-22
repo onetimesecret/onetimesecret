@@ -182,8 +182,8 @@ RSpec.describe 'Sneakers Worker Harness', type: :integration do
           expect(worker).not_to respond_to(:message_id)
         end
 
-        it 'responds to claim_for_processing' do
-          expect(worker).to respond_to(:claim_for_processing)
+        it 'responds to claim_processing_lease' do
+          expect(worker).to respond_to(:claim_processing_lease)
         end
 
         it 'responds to already_processed?' do

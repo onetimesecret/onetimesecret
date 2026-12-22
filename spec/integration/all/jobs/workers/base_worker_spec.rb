@@ -13,7 +13,6 @@
 #   - Idempotency (Integration - requires Redis):
 #       * already_processed? returns true when key exists (read-only check)
 #       * already_processed? returns false when key absent
-#       * claim_for_processing atomically claims message with SET NX EX
 #       * claim_processing_lease takes the short processing lease; on a
 #         redelivery it takes over a lease of any age, counting takeovers,
 #         refuses a fourth takeover, and skips a done or flat claim
@@ -132,42 +131,6 @@ RSpec.describe Onetime::Jobs::Workers::BaseWorker, type: :integration do
     context 'when msg_id is nil' do
       it 'returns false' do
         expect(worker.already_processed?(nil)).to be false
-      end
-    end
-  end
-
-  describe '#claim_for_processing' do
-    let(:msg_id) { 'test-msg-456' }
-    let(:redis_key) { "job:processed:#{msg_id}" }
-
-    it 'returns true and sets Redis key on first claim' do
-      result = worker.claim_for_processing(msg_id)
-
-      expect(result).to be true
-      expect(Familia.dbclient.exists?(redis_key)).to be true
-
-      # Verify TTL is set correctly (allow 1 second variance for test execution)
-      ttl = Familia.dbclient.ttl(redis_key)
-      expected_ttl = Onetime::Jobs::QueueConfig::IDEMPOTENCY_TTL
-      expect(ttl).to be_between(expected_ttl - 1, expected_ttl)
-    end
-
-    it 'returns false on second claim (already claimed)' do
-      first_claim = worker.claim_for_processing(msg_id)
-      second_claim = worker.claim_for_processing(msg_id)
-
-      expect(first_claim).to be true
-      expect(second_claim).to be false
-    end
-
-    context 'when msg_id is nil' do
-      it 'returns false without setting any Redis key' do
-        initial_keys = Familia.dbclient.keys('job:processed:*')
-        result = worker.claim_for_processing(nil)
-        final_keys = Familia.dbclient.keys('job:processed:*')
-
-        expect(result).to be false
-        expect(final_keys).to eq(initial_keys)
       end
     end
   end
@@ -301,9 +264,10 @@ RSpec.describe Onetime::Jobs::Workers::BaseWorker, type: :integration do
           .to eq([false, described_class::CLAIM_DONE])
       end
 
-      # Workers before the lease wrote '1' for the whole idempotency hour,
-      # and the workers on the flat claim still do. Skipping it keeps the
-      # behaviour a rolling deploy started with (no second run).
+      # Workers before the lease wrote '1' for the whole idempotency hour.
+      # No worker writes it now; a key left by one running an older release
+      # is skipped, which keeps the behaviour a rolling deploy started with
+      # (no second run).
       it 'treats a flat claim as done' do
         Familia.dbclient.set(redis_key, '1', ex: 3600)
 
@@ -360,7 +324,7 @@ RSpec.describe Onetime::Jobs::Workers::BaseWorker, type: :integration do
     after { Familia.dbclient.del(redis_key) }
 
     it 'deletes the claim and returns true' do
-      worker.claim_for_processing(msg_id)
+      worker.claim_processing_lease(msg_id, redelivered: false)
 
       expect(worker.release_processing_claim_safely(msg_id)).to be true
       expect(Familia.dbclient.exists?(redis_key)).to be_falsey
@@ -917,7 +881,8 @@ RSpec.describe Onetime::Jobs::Workers::BaseWorker, type: :integration do
   end
 
   describe 'race condition handling (concurrent idempotency)' do
-    # This test verifies that claim_for_processing prevents race conditions.
+    # This test verifies that a first delivery's claim_processing_lease
+    # prevents race conditions.
     #
     # The OLD two-step pattern (already_processed? + mark_processed) was vulnerable:
     #   Worker A: already_processed? → false
@@ -925,9 +890,9 @@ RSpec.describe Onetime::Jobs::Workers::BaseWorker, type: :integration do
     #   Worker A: processes, mark_processed
     #   Worker B: processes (DUPLICATE), mark_processed
     #
-    # The NEW atomic pattern (claim_for_processing with SET NX EX) is safe:
-    #   Worker A: claim_for_processing → true (SET NX succeeds)
-    #   Worker B: claim_for_processing → false (SET NX fails, key exists)
+    # The atomic pattern (claim_processing_lease with SET NX EX) is safe:
+    #   Worker A: claim_processing_lease → true (SET NX succeeds)
+    #   Worker B: claim_processing_lease → false (SET NX fails, key exists)
     #   Worker A: processes
     #   Worker B: skips
 
@@ -945,7 +910,7 @@ RSpec.describe Onetime::Jobs::Workers::BaseWorker, type: :integration do
       # Spawn 10 threads racing to claim the same message
       threads = 10.times.map do
         Thread.new do
-          value = if worker.claim_for_processing(msg_id)
+          value = if worker.claim_processing_lease(msg_id, redelivered: false)
             :claimed
           else
             :skipped

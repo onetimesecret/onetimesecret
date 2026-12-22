@@ -57,11 +57,11 @@ module Onetime
       # ## Idempotency claims
       #
       # Queue workers take a claim on each message id and skip a later message
-      # with the same id as a duplicate. The flat claim
-      # (BaseWorker#claim_for_processing) drops broker redeliveries and double
-      # publishes. The processing lease (BaseWorker#claim_processing_lease,
-      # used by the email, billing, notification and session sweep workers)
-      # drops double publishes, but lets a broker redelivery take over an
+      # with the same id as a duplicate. The claim is the processing lease
+      # (BaseWorker#claim_processing_lease), and every worker that takes a
+      # claim uses it: email, billing, notification, session revocation
+      # sweep, DNS record check, sender domain validation and favicon fetch.
+      # It drops double publishes, but lets a broker redelivery take over an
       # unsettled delivery, up to BaseWorker::MAX_LEASE_TAKEOVERS times. Most
       # workers keep the claim when they reject a message, and a replay
       # republishes under the original message id, so the worker would ack

@@ -33,19 +33,20 @@ module Onetime
       # ## Idempotency key
       #
       # A worker takes a claim on the message id before the work, under
-      # QueueConfig.processing_claim_key. There are two kinds:
+      # QueueConfig.processing_claim_key, with claim_processing_lease: a
+      # lease (CLAIM_PROCESSING, PROCESSING_LEASE_TTL), replaced by
+      # CLAIM_DONE with IDEMPOTENCY_TTL once the work returns
+      # (complete_processing_claim). A redelivery that finds a lease takes
+      # it over and works the message again: the earlier delivery was never
+      # settled, so its worker died or lost its connection. After
+      # MAX_LEASE_TAKEOVERS takeovers a redelivery is rejected to the DLQ
+      # instead. CLAIM_DONE, or any other value, is a duplicate.
       #
-      # - claim_for_processing: a compatibility flat claim ('1',
-      #   IDEMPOTENCY_TTL). A broker redelivery that finds it is acked as a
-      #   duplicate, so a worker killed mid-job cannot recover that job.
-      # - claim_processing_lease: a lease (CLAIM_PROCESSING,
-      #   PROCESSING_LEASE_TTL), replaced by CLAIM_DONE with IDEMPOTENCY_TTL
-      #   once the work returns (complete_processing_claim). A redelivery
-      #   that finds a lease takes it over and works the message again: the
-      #   earlier delivery was never settled, so its worker died or lost its
-      #   connection. After MAX_LEASE_TAKEOVERS takeovers a redelivery is
-      #   rejected to the DLQ instead. CLAIM_DONE, or any other value, is a
-      #   duplicate.
+      # One such value is the flat claim: '1', kept for IDEMPOTENCY_TTL,
+      # which workers wrote before the lease. No worker writes it now. A
+      # key left by a worker running an older release is still read as a
+      # duplicate, so a redelivery that finds one is acked without a
+      # second run, as it was then.
       #
       # Example:
       #   class MyWorker
@@ -338,19 +339,6 @@ module Onetime
             return false unless msg_id
 
             Familia.dbclient.exists?(Onetime::Jobs::QueueConfig.processing_claim_key(msg_id))
-          end
-
-          # Idempotency check: a compatibility flat claim for IDEMPOTENCY_TTL
-          # (see the module comment). Workers use claim_processing_lease so
-          # a broker redelivery can recover a job interrupted by a hard kill.
-          # Returns true if this call successfully claimed the message
-          # Returns false if already claimed by another worker
-          def claim_for_processing(msg_id)
-            return false unless msg_id
-
-            ttl = Onetime::Jobs::QueueConfig::IDEMPOTENCY_TTL
-            # Familia.dbclient.set returns true if SET NX succeeded, false if key existed
-            Familia.dbclient.set(Onetime::Jobs::QueueConfig.processing_claim_key(msg_id), '1', nx: true, ex: ttl)
           end
 
           # Idempotency check that survives a worker killed mid-job: takes the
