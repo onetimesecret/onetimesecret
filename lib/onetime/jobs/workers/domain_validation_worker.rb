@@ -299,8 +299,8 @@ module Onetime
         # The refused message produced no outcome, so provider_verified is
         # cleared (nil = unknown) in the same write, for the reason given
         # on DnsRecordCheckWorker#fail_refused_check: the field keeps what
-        # the last finished check stored, and a stored true beside a true
-        # DNS outcome would derive 'verified' from a check that never ran.
+        # the last finished check stored, and a value found here is not
+        # this check's result.
         #
         # @param domain_id [String, nil]
         def fail_refused_check(domain_id)

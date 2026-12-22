@@ -226,15 +226,14 @@ module Onetime
         #
         # The refused message produced no outcome, so dns_verified is
         # cleared (nil = unknown) in the same write. The field keeps what
-        # the last finished check stored: the processing mark does not
-        # clear it, and neither does a change of sender address. Left in
-        # place, a stored true beside a true provider outcome would derive
-        # 'verified' from a check that never ran. Cleared, the write can
-        # only derive 'failed', or leave the status as it is while the
-        # provider check is active. The record is not loaded here, so the
-        # write cannot be limited to the address the message was for
-        # (MailerConfig.record_job_result!); clearing the outcome is what
-        # keeps it safe on a record whose address has changed.
+        # the last finished check stored, and the processing mark does not
+        # clear it, so a value found here is another check's. The record
+        # is not loaded here, so the write cannot be limited to the address
+        # the message was for (MailerConfig.record_job_result!). With the
+        # outcome cleared, the record carries no pass for a check that
+        # never ran, whatever address it has now: the write can only derive
+        # 'failed', or leave the status as it is while the provider check
+        # is active.
         #
         # @param domain_id [String, nil]
         def fail_refused_check(domain_id)
