@@ -11,7 +11,7 @@ RSpec.describe Onetime::Migrations::RemoveFeedbackData, :aggregate_failures do
 
   # Seed and inspect each DB independently. The application's pool returns a
   # default-DB connection even for Familia.dbclient(11).
-  let(:db) { [0, 11].to_h { |number| [number, Redis.new(url: "#{server}/#{number}")] } }
+  let(:db) { [0, 5, 11].to_h { |number| [number, Redis.new(url: "#{server}/#{number}")] } }
   let(:prefix) { "migration:#{SecureRandom.hex(10)}" }
 
   around do |example|
@@ -67,94 +67,69 @@ RSpec.describe Onetime::Migrations::RemoveFeedbackData, :aggregate_failures do
     expect(db[0].exists?(instances)).to be(false)
   end
 
-  it 'detects and deletes legacy feedback when only DB 11 has messages' do
-    expect(migration.migration_needed?).to be(false)
-    db[11].zadd(legacy, 1, 'old')
+  it 'does not open another connection to look for historical data' do
+    db[0].zadd(legacy, 1, 'old')
+    Familia.dbclient.ping # Warm the application pool before checking for extra connections.
+    expect(Redis).not_to receive(:new)
+
     expect(migration.migration_needed?).to be(true)
-    expect(migrate).to include(would_delete_messages: 1, would_delete_message_keys: 1)
-    expect(db[11].zcard(legacy)).to eq(1)
-    expect(migrate(run: true)).to include(deleted_messages: 1, deleted_message_keys: 1)
-    expect(db[11].exists?(legacy)).to be(false)
+    expect(migrate).to include(would_delete_messages: 1)
+    expect(migrate(run: true)).to include(deleted_messages: 1)
     expect(migration.migration_needed?).to be(false)
   end
 
-  context 'with feedback in both databases' do
-    before do
-      db[0].zadd(instances, [[1, 'first'], [2, 'second']])
-      db[0].zadd(legacy, 3, 'old')
-      db[11].zadd(legacy, [[4, 'older'], [5, 'oldest']])
-      db[11].zadd(instances, [[6, 'another'], [7, 'last']])
-      db[0].setex(counter, 600, '2')
-      db[0].setex(lockout, 600, '1')
-      db[11].setex(counter, 600, '3')
-      db[0].setex(neighbor, 600, 'default')
-      db[11].setex(neighbor, 600, 'legacy')
-    end
+  { '0' => 0, '11' => 11, '5' => 5, '0?db=0' => 0 }.each do |path, selected|
+    context "with the application configured for /#{path}" do
+      let(:default_uri) { "#{server}/#{path}" }
+      let(:current) { db.fetch(selected) }
+      let(:others) { db.except(selected).values }
 
-    it 'previews both sets in each DB without deleting any keys' do
-      expect(migrate).to include(would_delete_messages: 7, would_delete_message_keys: 4, would_delete_rate_limit_keys: 2)
-      expect(db[0].zcard(instances)).to eq(2)
-      expect(db[0].zcard(legacy)).to eq(1)
-      expect(db[11].zcard(legacy)).to eq(2)
-      expect(db[11].zcard(instances)).to eq(2)
-      expect(db[0].mget(counter, lockout)).to eq(%w[2 1])
-    end
+      before do
+        others.each do |client|
+          client.zadd(instances, 1, 'other')
+          client.zadd(legacy, 2, 'older')
+          client.setex(counter, 600, '3')
+          client.setex(lockout, 600, '4')
+        end
+        current.setex(neighbor, 600, 'keep')
+      end
 
-    it 'deletes both sets in each DB and only default-DB rate limits' do
-      expect(migrate(run: true)).to include(deleted_messages: 7, deleted_message_keys: 4, deleted_rate_limit_keys: 2)
-      expect(db[0].exists(instances, legacy, counter, lockout)).to eq(0)
-      expect(db[11].exists(legacy, instances)).to eq(0)
-      expect(db[11].mget(counter, neighbor)).to eq(%w[3 legacy])
-      expect(db[0].get(neighbor)).to eq('default')
-      expect(Familia.dbclient.get(neighbor)).to eq('default')
-    end
+      def expect_others_unchanged
+        others.each do |client|
+          expect(client.zrange(instances, 0, -1)).to eq(['other'])
+          expect(client.zrange(legacy, 0, -1)).to eq(['older'])
+          expect(client.mget(counter, lockout)).to eq(%w[3 4])
+        end
+      end
 
-    it 'has nothing left to delete on a rerun' do
-      migrate(run: true)
-      expect(migration.migration_needed?).to be(false)
-      rerun = migrate(run: true)
-      expect(rerun.values_at(:deleted_messages, :deleted_message_keys, :deleted_rate_limit_keys)).to eq([0, 0, 0])
-    end
-  end
+      it 'ignores feedback and rate limits that exist only in other databases' do
+        expect(migration.migration_needed?).to be(false)
+        expect(migrate.values_at(:would_delete_messages, :would_delete_rate_limit_keys)).to eq([0, 0])
+        expect(migrate(run: true).values_at(:deleted_messages, :deleted_rate_limit_keys)).to eq([0, 0])
+        expect_others_unchanged
+      end
 
-  it 'leaves default feedback intact when DB 11 is unavailable' do
-    db[0].zadd(instances, 1, 'first')
-    unavailable = instance_double(Redis, close: nil)
-    allow(unavailable).to receive(:exists?).and_raise(Redis::CannotConnectError)
-    allow(Redis).to receive(:new).and_call_original
-    allow(Redis).to receive(:new).with(hash_including(db: 11)).and_return(unavailable)
+      it 'previews and removes feedback once in the configured database only' do
+        current.zadd(instances, [[1, 'first'], [2, 'second']])
+        current.zadd(legacy, 3, 'old')
+        current.setex(counter, 600, '2')
+        current.setex(lockout, 600, '1')
 
-    expect { migrate(run: true) }.to raise_error(Redis::CannotConnectError)
-    expect(unavailable).to have_received(:close)
-    expect(db[0].zcard(instances)).to eq(1)
-  end
+        expect(migration.migration_needed?).to be(true)
+        expect(migrate).to include(would_delete_messages: 3, would_delete_message_keys: 2, would_delete_rate_limit_keys: 2)
+        expect(current.zcard(instances)).to eq(2)
+        expect(current.zcard(legacy)).to eq(1)
+        expect(current.mget(counter, lockout)).to eq(%w[2 1])
+        expect_others_unchanged
 
-  context 'when the default URI also selects DB 0 in the query string' do
-    let(:default_uri) { "#{server}/0?db=0" }
-
-    it 'still finds and deletes legacy messages in DB 11' do
-      db[11].zadd(legacy, 1, 'old')
-      expect(migration.migration_needed?).to be(true)
-      db[0].zadd(instances, [[2, 'first'], [3, 'second']])
-      expect(migrate).to include(would_delete_messages: 3, would_delete_message_keys: 2)
-      expect(migrate(run: true)).to include(deleted_messages: 3, deleted_message_keys: 2)
-      expect(db[11].exists?(legacy)).to be(false)
-      expect(db[0].exists?(instances)).to be(false)
-      expect(Familia.uri.to_s).to eq(default_uri)
-    end
-  end
-
-  context 'when DB 11 is the default' do
-    let(:default_uri) { "#{server}/11" }
-
-    it 'counts DB 11 once and leaves DB 0 alone' do
-      db[0].zadd(instances, 1, 'other')
-      db[11].zadd(legacy, 2, 'old')
-      expect(migrate).to include(would_delete_messages: 1, would_delete_message_keys: 1)
-      expect(migrate(run: true)).to include(deleted_messages: 1, deleted_message_keys: 1)
-      expect(db[11].exists?(legacy)).to be(false)
-      expect(db[0].zcard(instances)).to eq(1)
-      expect(migration.migration_needed?).to be(false)
+        expect(migrate(run: true)).to include(deleted_messages: 3, deleted_message_keys: 2, deleted_rate_limit_keys: 2)
+        expect(current.exists(instances, legacy, counter, lockout)).to eq(0)
+        expect(Familia.dbclient.get(neighbor)).to eq('keep')
+        expect(migration.migration_needed?).to be(false)
+        rerun = migrate(run: true)
+        expect(rerun.values_at(:deleted_messages, :deleted_message_keys, :deleted_rate_limit_keys)).to eq([0, 0, 0])
+        expect_others_unchanged
+      end
     end
   end
 end
