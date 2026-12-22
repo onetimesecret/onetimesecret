@@ -4,7 +4,8 @@ Changed
 - ``bin/ots migrations rotate-pending-invitations`` accepts
   ``--only ID[,ID]`` and, after a failure, prints the failed invitation ids
   with the command that reruns only those. Running the whole rotation
-  again replaces and re-mails every pending invitation. (!5203)
+  again replaces and re-mails every pending invitation. An ``--only``
+  with no id in it is refused before anything is changed. (!5203)
 - The colonel API answer to verifying a customer adds
   ``details.no_sign_in_method``. (!5203)
 

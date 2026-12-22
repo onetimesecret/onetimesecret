@@ -93,6 +93,51 @@ RSpec.describe Onetime::CLI::RotatePendingInvitationsCommand do
     expect(Onetime::Jobs::Publisher).not_to have_received(:enqueue_email)
   end
 
+  # Through the CLI's own registry and option parser, which is where an empty
+  # list and an omitted option could come to look the same.
+  describe '--only on the command line' do
+    before do
+      allow_any_instance_of(described_class).to receive(:boot_application!) { @booted = true }
+    end
+
+    def run_cli(*args)
+      Dry::CLI.new(Onetime::CLI).call(
+        arguments: ['migrations', 'rotate-pending-invitations', *args],
+      )
+    end
+
+    {
+      'an empty string' => ['--only', ''],
+      'an empty value after =' => ['--only='],
+      'a lone separator' => ['--only', ','],
+      'several separators' => ['--only', ',,'],
+      'separators and spaces' => ['--only', ' , '],
+      'a list followed by an empty one' => ['--only', 'inv-123', '--only', ''],
+    }.each do |label, args|
+      it "refuses #{label} before boot and rotates nothing" do
+        expect { run_cli('--run', *args) }.to raise_error(Onetime::Problem, /--only was given without an invitation id/)
+
+        expect(@booted).to be_nil
+        expect(invitation).not_to have_received(:generate_token!)
+        expect(Onetime::Jobs::Publisher).not_to have_received(:enqueue_email)
+      end
+    end
+
+    it 'refuses an empty selection in a dry run too' do
+      expect { run_cli('--only', '') }.to raise_error(Onetime::Problem, /--only was given without/)
+      expect(@booted).to be_nil
+    end
+
+    it 'selects every pending invitation when the option is left out' do
+      expect { run_cli('--run') }.to output(/Pending invitations: 1\n.*delivered: 1\. Failed: 0/m).to_stdout
+    end
+
+    it 'reads the ids around spaces and empty entries' do
+      expect { run_cli('--run', '--only', ' inv-123, ,inv-999') }
+        .to output(/Pending invitations: 1\nNot a pending invitation, left alone: inv-999\n.*delivered: 1\./m).to_stdout
+    end
+  end
+
   it 'mails nobody when the invitation leaves the staging set while it is rotated' do
     lookup = double('TokenLookup', remove_field: true)
     allow(Onetime::OrganizationMembership).to receive(:token_lookup).and_return(lookup)

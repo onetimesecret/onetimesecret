@@ -12,6 +12,9 @@ module Onetime
     class RotatePendingInvitationsCommand < Command
       desc 'Rotate pending invitation links and email replacements'
 
+      EMPTY_SELECTION = '--only was given without an invitation id. Nothing was changed. ' \
+                        'Pass --only ID[,ID], or leave it out to select every pending invitation.'
+
       option :run,
         type: :boolean,
         default: false,
@@ -19,12 +22,12 @@ module Onetime
 
       option :only,
         type: :array,
-        default: [],
+        default: nil,
         desc: 'Limit the run to these invitation ids, comma-separated (the ids a failed run prints)'
 
-      def call(run: false, only: [], **)
+      def call(run: false, only: nil, **)
+        only = selected_ids(only)
         boot_application!
-        only = Array(only).map(&:to_s).reject(&:empty?).uniq
 
         pending = Onetime::Organization.instances.each_with_object([]) do |objid, list|
           org = Onetime::Organization.load(objid)
@@ -35,7 +38,7 @@ module Onetime
           end
         end
 
-        unless only.empty?
+        if only
           pending.select! { |_, invitation| only.include?(invitation.objid) }
           unknown = only - pending.map { |_, invitation| invitation.objid }
         end
@@ -110,6 +113,19 @@ module Onetime
       end
 
       private
+
+      # The ids given with --only, or nil when the option was left out, which
+      # selects the whole batch. An --only with no id in it (an unset shell
+      # variable, a lone comma) must not be read as the whole batch, so it
+      # stops the command before anything is booted.
+      def selected_ids(only)
+        return nil if only.nil?
+
+        ids = Array(only).map { |id| id.to_s.strip }.reject(&:empty?).uniq
+        return ids unless ids.empty?
+
+        raise Onetime::Problem, EMPTY_SELECTION
+      end
 
       # The invitation as stored now, or nil unless it is still a pending,
       # unexpired invitation in the organization's staging set.
