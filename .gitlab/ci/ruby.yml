@@ -3,8 +3,9 @@
 # RuboCop and the Ruby test lanes
 # (docs/planning/2026-1110-gitlab-ci-migration-plan.md, §4.2). RuboCop runs in
 # every merge request pipeline, the smoke lane in a ready merge request's own
-# pipeline. The other lanes run in its merge train pipeline (or earlier, with
-# the ci:full label), and on main and develop after the merge.
+# pipeline. The other lanes run there too while merge trains are off, and in
+# its merge train pipeline while they are on (or earlier, with the ci:full
+# label), and on main and develop after the merge.
 # .gitlab/ci/rules.yml has the rule sets that select them.
 #
 # After the lanes: the host proxy wire check, the migration jobs (GitHub's

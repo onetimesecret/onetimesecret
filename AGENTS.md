@@ -202,13 +202,17 @@ shell in the checkout runs with the test environment.
 - When authorized to post, publish the first substantive review promptly
   and save its GitLab note link. Keep private reviews private. Record
   owner evidence for exceptional full runs in the session.
-- Check the target before requesting full CI and again before queueing.
-  Use the two-slot train for routine full runs. Coordinate at most one
-  queued or running pre-train `ci:full` pipeline per batch. Continue
-  local work in parallel. Follow replacements when the target advances.
-  Leave a queued source alone unless it needs a fix.
+- Merge trains are a project setting that can be on or off. Read
+  `merge_trains_enabled` before requesting full CI and before merging
+  (`CONTRIBUTING.md`, "Review rounds and the GitLab merge train"). With
+  trains off, a ready MR's own pipeline is the full run. With trains on,
+  use the two-slot train for routine full runs and coordinate at most one
+  queued or running pre-train `ci:full` pipeline per batch.
+- Check the target before requesting full CI and again before merging or
+  queueing. Continue local work in parallel. Follow replacements when the
+  target advances. Leave a queued source alone unless it needs a fix.
 - When `develop` fails because of a merge, revert first: open a revert
-  MR for that merge and queue it before anything else
+  MR for that merge and merge it before anything else
   (`CONTRIBUTING.md`, "When `develop` fails"). Fix the change in a new MR
   after the revert merges. A runner or outside-service failure gets a job
   retry, not a revert.
@@ -219,10 +223,13 @@ shell in the checkout runs with the test environment.
   for ten-MR measurements. The coordinator collects GitLab evidence,
   including nightly jobs, retries and runner incidents. Count only
   confirmed agent runs. Keep missing evidence unknown.
-- For an authorized merge, follow the [merge skill](.agents/skills/merge/SKILL.md).
-  Use auto-merge pinned to the reviewed SHA and follow the train. GitLab
-  enforces the train for every user, so an immediate merge is refused;
-  never ask for an override. Keep unrelated changes off queued branches.
+- For an authorized merge, follow the [merge skill](.agents/skills/merge/SKILL.md)
+  and pin the merge to the reviewed SHA. With trains on, use auto-merge
+  and follow the train: never merge immediately or ask for an override,
+  whether or not GitLab refuses it. With trains off there is no train
+  run: confirm that a pipeline created after the MR became ready ran the
+  `test` and `e2e` jobs on the reviewed SHA and passed, then merge
+  directly. Keep unrelated changes off queued branches.
 
 ## Terms and phrases to avoid
 

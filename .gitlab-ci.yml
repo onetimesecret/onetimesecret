@@ -7,16 +7,21 @@
 # and for scheduled, web and API runs. A topic branch gets its pipeline
 # through its merge request. A push to develop while develop is the source of
 # an open merge request (a promotion) creates no branch pipeline, so the merge
-# check reads the promotion's own merge request pipeline (§4.1).
+# check reads the promotion's own merge request pipeline (§4.1). That
+# pipeline is then the only one a merge into develop gets, and it runs the
+# test and e2e jobs whether the promotion is a draft or ready (full-suite in
+# .gitlab/ci/rules.yml).
 #
 # A merge request's own pipeline runs the lint and build stages and, once
-# the merge request is ready, the smoke lane. The other test and e2e jobs run
-# once, in its merge train pipeline, or in its own pipeline as well when it
-# has the ci:full label. The not-draft and full-suite entries of
-# .gitlab/ci/rules.yml make these tiers and say why. The environment checks,
-# container e2e and the install and boot lanes, run in the nightly pipeline
-# and never in the train; a merge request that changes their paths offers
-# them as manual jobs.
+# the merge request is ready, the smoke lane. Where the other test and e2e
+# jobs run depends on the project's merge trains (MERGE_TRAINS below). While
+# trains are off, a ready merge request's own pipeline runs them. While
+# trains are on, they run once, in its merge train pipeline. The ci:full
+# label adds them to a merge request's own pipeline in either state. The
+# not-draft and full-suite entries of .gitlab/ci/rules.yml make these tiers
+# and say why. The environment checks, container e2e and the install and
+# boot lanes, run in the nightly pipeline and never in the train; a merge
+# request that changes their paths offers them as manual jobs.
 #
 # A pipeline schedule says which set it runs through the `schedule` input
 # (§4.1): schedule variables are pipeline variables, which this project does
@@ -41,6 +46,20 @@ variables:
   # (.gitlab/ci/rules.yml). A project or group CI/CD variable of the same
   # name would take precedence over it; none exists.
   PIPELINE_SCHEDULE: $[[ inputs.schedule ]]
+  # Whether the project's merge trains are on: 'on' or 'off'. Trains are a
+  # project setting (Settings > Merge requests), which a pipeline cannot
+  # read, so this value says it for the rules (full-suite in
+  # .gitlab/ci/rules.yml). While it is 'off', a ready merge request's own
+  # pipeline runs the test and e2e jobs, because no train pipeline will.
+  # While it is 'on', they run once, in the train. Any value but 'on' is
+  # read as off.
+  #
+  # Change it when the setting changes: here, or with a project CI/CD
+  # variable of the same name, which takes precedence. Set it to 'on' only
+  # after the setting is on, and back to 'off' before the setting goes off.
+  # In the other order no pipeline runs the test and e2e jobs before a
+  # merge.
+  MERGE_TRAINS: 'off'
   # The runner tag of each class of job. A job names its class
   # (`tags: [$RUNNER_LIGHT]`), and the value here says which runners take
   # that class: GitLab's hosted runners by default. A project CI/CD variable

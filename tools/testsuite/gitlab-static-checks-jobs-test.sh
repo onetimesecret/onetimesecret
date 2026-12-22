@@ -7,7 +7,8 @@
 # both sides as text; it starts no job.
 #
 #   GitLab job            from
-#   typescript-lint       ci.yml, typescript-lint
+#   typescript-lint       ci.yml, typescript-lint, and the test type check of
+#                         typescript-unit
 #   i18n-validate         ci.yml, i18n-validate
 #   hygiene               ci.yml, hygiene
 #   drift-guards          drift-guards.yml, drift-guards (not envref-macos),
@@ -262,8 +263,28 @@ assert_contains "bump-api-docs.yml's diff job names main and develop" \
 # --- steps --------------------------------------------------------------------
 
 protects "typescript-lint and i18n-validate run the steps of their GitHub jobs"
-assert_eq "typescript-lint script is ci.yml's three steps" \
-  "$(workflow_runs ci.yml typescript-lint)" "$(job_list "$FRONTEND_JOBS" typescript-lint script)"
+# typescript-lint also type-checks the test code. tsconfig.json leaves
+# src/tests out, so `pnpm type-check` does not read it, and the other run of
+# `pnpm type-check:tests` is in typescript-pilot, which is not in every
+# merge request pipeline (full-suite in rules.yml). The test code imports
+# generated/locales/en.json, which is not committed, so the locale files are
+# generated first, as in ci.yml's typescript-unit job. The heap size is the
+# one typescript-pilot gives the same check.
+typecheck_heap="$(jq -r '.typecheck_heap_mib' "${REPO_ROOT}/ci/typescript-pilot/toolchain.json")"
+assert_eq "typescript-lint script: ci.yml's three steps, then the locale files and the test type check" "\
+$(workflow_runs ci.yml typescript-lint)
+pnpm run locales:sync
+NODE_OPTIONS=--max-old-space-size=${typecheck_heap} pnpm type-check:tests" \
+  "$(job_list "$FRONTEND_JOBS" typescript-lint script)"
+assert_matches "the test type check's heap size is a number of MiB" '^[0-9]+$' "$typecheck_heap"
+unit_steps="$(workflow_runs ci.yml typescript-unit)"
+assert_contains "ci.yml's typescript-unit generates the locale files" "pnpm run locales:sync" "$unit_steps"
+assert_contains "ci.yml's typescript-unit type-checks the test code" "pnpm type-check:tests" "$unit_steps"
+assert_eq "package.json's type-check:tests reads the test configuration" \
+  "pnpm run type-check:base -p ./tsconfig.test.json" \
+  "$(jq -r '.scripts["type-check:tests"]' "${REPO_ROOT}/package.json")"
+assert_contains "tsconfig.json leaves the test code out of pnpm type-check" '"src/tests/**"' \
+  "$(grep -F '"exclude":' "${REPO_ROOT}/tsconfig.json")"
 assert_eq "ci.yml's typescript-lint steps" "\
 pnpm type-check
 pnpm lint
