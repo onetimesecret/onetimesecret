@@ -159,7 +159,7 @@ module Onetime
           end
 
           if original_from_id.to_s.empty?
-            adopt_orphan
+            adopt_orphan(lease)
           else
             move_between_organizations(current_org, original_from_id, lease)
           end
@@ -183,9 +183,9 @@ module Onetime
 
         # From orphaned: the adoption shared with Create and Repair (see the
         # class comment). A failed claim writes nothing, so there is nothing
-        # to roll back.
-        def adopt_orphan
-          Onetime::CustomDomain.claim_orphaned_domain(@domain, @to_org.org_id)
+        # to roll back. The claim runs under the name lock #call took.
+        def adopt_orphan(lease)
+          Onetime::CustomDomain.claim_orphaned_domain(@domain, @to_org.org_id, name_lease: lease)
           @adoption = AdoptionReport.for(@domain).tap { |report| report.log('Domains::Transfer') }
         end
 

@@ -8,6 +8,7 @@ require 'simpleidn'
 
 require_relative 'field_types'
 require_relative '../domain_validation/ascii_hostname'
+require_relative '../operations/sender_identity_lease'
 
 module Onetime
   # Custom Domain
@@ -1307,20 +1308,72 @@ module Onetime
       # is refused before anything is written (see
       # refuse_orphan_listed_elsewhere!).
       #
+      # The claim runs under the record's name lock (vhost_lock), the lock
+      # Operations::Domains::Teardown has from its check of the record
+      # through destroy!. Without it an adoption could commit between the
+      # two and be removed with the record. A caller that already has the
+      # lock passes its lease (Transfer); otherwise the lock is taken here,
+      # and a busy lock refuses the adoption.
+      #
       # Callers: the operator tools only. Operations::Domains::Create through
       # create!(..., adopt_orphan: true), and Operations::Domains::Repair and
       # Transfer directly. Not reachable from the customer API.
       #
       # @param existing [CustomDomain] The orphaned domain to claim
       # @param org_id [String] The organization ID claiming the domain
+      # @param name_lease [Onetime::Operations::SenderIdentityLease, nil] the
+      #   caller's lease on the record's name lock; nil takes the lock here
       # @return [CustomDomain, nil] The claimed domain, or nil if claim failed
       # @raise [Onetime::Problem] If domain was claimed by another org during
       #   race, another organization still lists it, another record holds its
       #   ASCII name, or the name has no A-label form
       # @raise [Onetime::RecordNotFound] If the organization no longer exists
       # @raise [Onetime::TemporarilyUnavailable] If a concurrent write to the
-      #   record discarded the claim (WATCH)
-      def claim_orphaned_domain(existing, org_id)
+      #   record discarded the claim (WATCH), or another change has the name
+      #   lock
+      # @raise [Onetime::Operations::SenderIdentityLease::Lost] If the
+      #   caller's lease was lost
+      def claim_orphaned_domain(existing, org_id, name_lease: nil)
+        if name_lease
+          name_lease.check!
+          return claim_orphan_under_name_lock(existing, org_id)
+        end
+
+        with_adoption_name_lock(existing) { claim_orphan_under_name_lock(existing, org_id) }
+      end
+
+      # Takes the record's name lock for an adoption and releases it after.
+      #
+      # @yieldreturn [CustomDomain, nil] the claimed domain
+      # @raise [Onetime::TemporarilyUnavailable] when another change has the
+      #   lock, or the lock was lost before the claim was written
+      def with_adoption_name_lock(existing)
+        busy  = -> {
+          Onetime::TemporarilyUnavailable.new(
+            "Another change to #{existing.display_domain} is in progress. Please try again shortly.",
+            reason: :concurrent_write,
+          )
+        }
+        lease = Onetime::Operations::SenderIdentityLease.new(vhost_lock(existing.display_domain), label: 'Domain ownership')
+        unless lease.acquire
+          OT.info "[CustomDomain.claim_orphaned_domain] Name lock busy for #{existing.display_domain}; adoption refused"
+          raise busy.call
+        end
+
+        claimed = nil
+        begin
+          lease.protect { claimed = yield }
+        rescue Onetime::Operations::SenderIdentityLease::Lost => ex
+          raise busy.call unless claimed
+
+          # The claim is written; the lost lock cannot undo it.
+          OT.le "[CustomDomain.claim_orphaned_domain] Name lock lost after adopting #{existing.display_domain}: #{ex.message}"
+        end
+        claimed
+      end
+
+      # The adoption itself. The caller has the record's name lock.
+      def claim_orphan_under_name_lock(existing, org_id)
         OT.info "[CustomDomain.create!] Claiming orphaned domain: #{existing.display_domain} for org_id=#{org_id}"
 
         refuse_orphan_listed_elsewhere!(existing, org_id)
