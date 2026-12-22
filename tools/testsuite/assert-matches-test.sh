@@ -25,8 +25,8 @@ protects 'a match found by a suite is never read as no match: no suite pipes int
 # match before the last line of any text can lose that race. A grep that
 # reads to the end (> /dev/null) or reads a here-string has no writer to
 # stop. Comments are not code, so they are left out, and so is this file,
-# which holds the sample lines below. A line that hands in_file a command to
-# look for in a workflow holds that command as text and runs no pipe.
+# which has the sample lines below. A line that hands in_file a command to
+# look for in a workflow has that command as text and runs no pipe.
 REPO_ROOT="$(cd "${TEST_DIR}/../.." && pwd)"
 quiet_grep_after_pipe='(^|[^|])\|[[:space:]]*grep([[:space:]]+-[A-Za-z-]+)*[[:space:]]+(-[A-Za-z]*q[A-Za-z]*|--quiet|--silent)([[:space:]]|$)'
 piped=0

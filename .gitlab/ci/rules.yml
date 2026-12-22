@@ -231,8 +231,8 @@
   # where any change selects every path-selected job.
   #
   # The Ruby version and the two gem manifests are what the Dockerfile's
-  # dependencies stage installs from, and .dockerignore decides what the
-  # build context holds. A gem or Ruby bump changes the image and touches no
+  # dependencies stage installs from, and .dockerignore decides what is in
+  # the build context. A gem or Ruby bump changes the image and touches no
   # other path here, so without them container validation first booted the
   # changed image in the nightly pipeline, after the merge.
   oci:

@@ -379,7 +379,7 @@ protects "the jobs that build or run the linux/amd64 image do not start on an AR
 # not: a fleet with ARM64 runners in a class would give them these jobs, and
 # an amd64 image neither builds nor runs there without emulation. The .amd64
 # map of rules.yml adds the architecture tag for a self-managed class
-# (gitlab-rules-paths-test.sh holds the map and its includes).
+# (gitlab-rules-paths-test.sh checks the map and its includes).
 assert_contains "bin/oci stage builds linux/amd64 unless OCI_PLATFORM says otherwise" \
   'platform="${OCI_PLATFORM:-linux/amd64}"' "$(cat "$OCI_STAGE")"
 assert_eq "the image job template selects amd64 in the medium class" "!reference [.amd64, medium]" \
