@@ -23,7 +23,7 @@ module Onetime
     # A missing client_ip FALLS BACK to the global tier only (it never builds a
     # "...:" composite key, which would collapse every anonymous caller into one
     # shared bucket and re-create the DoS). check() locks if EITHER tier is locked;
-    # record() increments BOTH tiers; clear() clears BOTH.
+    # reserve() increments BOTH tiers; clear() clears BOTH.
     # Request-bound call sites pass Onetime::Security::NoClientIp.subject_for(ip),
     # so a request with no client IP (otto 2.13) keys the shared no-client-ip
     # tight tier rather than reaching this fallback; see NoClientIp for why.
@@ -44,8 +44,11 @@ module Onetime
     #   # In raise_concerns or before passphrase check:
     #   check_passphrase_rate_limit!(secret.identifier, client_ip)
     #
-    #   # After failed passphrase attempt:
-    #   record_failed_passphrase_attempt!(secret.identifier, client_ip)
+    #   # Immediately before verifying a passphrase:
+    #   reserve_passphrase_attempt!(secret.identifier, client_ip)
+    #
+    #   # After a correct passphrase:
+    #   clear_passphrase_rate_limit!(secret.identifier, client_ip)
     #
     module PassphraseRateLimiter
       # Maximum failed attempts allowed for the tight per-secret+IP tier. This is
@@ -65,26 +68,47 @@ module Onetime
       # Lockout duration in seconds after max attempts exceeded (30 minutes)
       LOCKOUT_DURATION = 1800
 
-      # Lua script to atomically increment attempts and handle expiration/lockout
-      RECORD_ATTEMPT_SCRIPT = <<~LUA
-        local attempts_key = KEYS[1]
-        local lockout_key = KEYS[2]
+      # Lua script to reserve one attempt across every tier in one step.
+      #
+      # KEYS is a flat list of (attempts, lockout) pairs, one pair per tier,
+      # tightest first. ARGV is the window, the lockout duration, then one cap
+      # per tier. A locked tier refuses the reservation before anything is
+      # incremented, so a refused request changes no state.
+      #
+      # Returns {0, tier, lockout_ttl} when refused, {1, count...} (one count
+      # per tier) when reserved. The reservation that reaches a cap is itself
+      # allowed; the lock applies to the next one.
+      RESERVE_ATTEMPT_SCRIPT = <<~LUA
         local attempt_window = tonumber(ARGV[1])
-        local max_attempts = tonumber(ARGV[2])
-        local lockout_duration = tonumber(ARGV[3])
+        local lockout_duration = tonumber(ARGV[2])
+        local tiers = #KEYS / 2
 
-        local current_attempts = redis.call('INCR', attempts_key)
-
-        if current_attempts == 1 then
-          redis.call('EXPIRE', attempts_key, attempt_window)
+        for tier = 1, tiers do
+          local lockout_key = KEYS[tier * 2]
+          if redis.call('EXISTS', lockout_key) == 1 then
+            return {0, tier, redis.call('TTL', lockout_key)}
+          end
         end
 
-        if current_attempts >= max_attempts then
-          redis.call('SETEX', lockout_key, lockout_duration, '1')
-          redis.call('DEL', attempts_key)
+        local result = {1}
+        for tier = 1, tiers do
+          local attempts_key = KEYS[tier * 2 - 1]
+          local lockout_key = KEYS[tier * 2]
+          local current_attempts = redis.call('INCR', attempts_key)
+
+          if current_attempts == 1 then
+            redis.call('EXPIRE', attempts_key, attempt_window)
+          end
+
+          if current_attempts >= tonumber(ARGV[2 + tier]) then
+            redis.call('SETEX', lockout_key, lockout_duration, '1')
+            redis.call('DEL', attempts_key)
+          end
+
+          result[tier + 1] = current_attempts
         end
 
-        return current_attempts
+        return result
       LUA
 
       # Check if passphrase attempts are rate limited for a secret.
@@ -116,39 +140,60 @@ module Onetime
         )
       end
 
-      # Record a failed passphrase attempt for a secret, incrementing BOTH the
-      # global backstop and (when an IP is supplied) the per-secret+IP tier.
+      # Reserve one passphrase attempt, incrementing BOTH the global backstop
+      # and (when an IP is supplied) the per-secret+IP tier.
+      #
+      # Call this BEFORE verifying the passphrase, and only when it is about to
+      # be verified. Verification is slow (Argon2), so counting a failure after
+      # it let every request already past {#check_passphrase_rate_limit!} have
+      # its guess verified before the first failure was recorded. Reserving
+      # first means at most MAX_ATTEMPTS guesses per client, and
+      # GLOBAL_MAX_ATTEMPTS per secret, are ever verified, however many arrive
+      # at once. A wrong guess leaves the reservation in place as the recorded
+      # failure; a right one must call {#clear_passphrase_rate_limit!}.
       #
       # @param secret_identifier [String] The secret's unique identifier
       # @param client_ip [String, nil] The caller's (edge-masked) client IP
+      # @raise [Onetime::LimitExceeded] If either tier is locked. Nothing is
+      #   counted, and the passphrase must not be verified.
       # @return [Integer] Current attempt count for the tightest tier that
       #   applied (the per-IP count when an IP was supplied, else the global
       #   count) -- suitable for surfacing in caller logs.
-      def record_failed_passphrase_attempt!(secret_identifier, client_ip = nil)
+      def reserve_passphrase_attempt!(secret_identifier, client_ip = nil)
         return 0 if secret_identifier.to_s.empty?
 
-        # Always increment the global per-secret backstop.
-        global_count = record_passphrase_tier!(
-          passphrase_attempts_key(secret_identifier),
-          passphrase_lockout_key(secret_identifier),
-          GLOBAL_MAX_ATTEMPTS,
+        ip_keys = passphrase_ip_keys(secret_identifier, client_ip)
+        keys    = [passphrase_attempts_key(secret_identifier), passphrase_lockout_key(secret_identifier)]
+        caps    = [GLOBAL_MAX_ATTEMPTS]
+        if ip_keys
+          keys.unshift(ip_keys[:attempts], ip_keys[:lockout])
+          caps.unshift(MAX_ATTEMPTS)
+        end
+
+        reserved, *detail = redis.eval(
+          RESERVE_ATTEMPT_SCRIPT,
+          keys: keys,
+          argv: [ATTEMPT_WINDOW, LOCKOUT_DURATION, *caps],
         )
+
+        if reserved.to_i != 1
+          tier, ttl = detail
+          raise_passphrase_limit_exceeded!(ttl, caps[tier - 1])
+        end
+
+        global_count = detail.last
         if global_count >= GLOBAL_MAX_ATTEMPTS
-          OT.le "[PassphraseRateLimiter] Secret #{secret_identifier[0..7]} global backstop locked for #{LOCKOUT_DURATION}s after #{global_count} failed attempts"
+          OT.le "[PassphraseRateLimiter] Secret #{secret_identifier[0..7]} global backstop locked for #{LOCKOUT_DURATION}s at attempt #{global_count}"
         end
 
-        # Increment the per-secret+IP tier when an IP is available; its count is
-        # the one surfaced to callers since it drives the tight lockout.
-        reported_count = global_count
-        if (ip_keys    = passphrase_ip_keys(secret_identifier, client_ip))
-          ip_count       = record_passphrase_tier!(ip_keys[:attempts], ip_keys[:lockout], MAX_ATTEMPTS)
-          if ip_count >= MAX_ATTEMPTS
-            OT.le "[PassphraseRateLimiter] Secret #{secret_identifier[0..7]} locked for one client for #{LOCKOUT_DURATION}s after #{ip_count} failed attempts"
-          end
-          reported_count = ip_count
+        # The per-IP count is the one surfaced to callers since it drives the
+        # tight lockout.
+        ip_count = detail.first
+        if ip_keys && ip_count >= MAX_ATTEMPTS
+          OT.le "[PassphraseRateLimiter] Secret #{secret_identifier[0..7]} locked for one client for #{LOCKOUT_DURATION}s at attempt #{ip_count}"
         end
 
-        reported_count
+        ip_count
       end
 
       # Clear rate limit state for a secret (call on successful passphrase entry).
@@ -186,11 +231,7 @@ module Onetime
 
         # Handle different redis-rb version return types for exists?
         if [true, 1].include?(is_locked)
-          raise Onetime::LimitExceeded.new(
-            'Too many incorrect passphrase attempts. Please try again later.',
-            retry_after: ttl > 0 ? ttl : LOCKOUT_DURATION,
-            max_attempts: max_attempts,
-          )
+          raise_passphrase_limit_exceeded!(ttl, max_attempts)
         end
 
         current_attempts = current_attempts.to_i
@@ -201,13 +242,11 @@ module Onetime
         end
       end
 
-      # Atomically increment a single tier's counter and set TTLs / lockout via
-      # the Lua script. Returns the counter value after increment.
-      def record_passphrase_tier!(attempts_key, lockout_key, max_attempts)
-        redis.eval(
-          RECORD_ATTEMPT_SCRIPT,
-          keys: [attempts_key, lockout_key],
-          argv: [ATTEMPT_WINDOW, max_attempts, LOCKOUT_DURATION],
+      def raise_passphrase_limit_exceeded!(ttl, max_attempts)
+        raise Onetime::LimitExceeded.new(
+          'Too many incorrect passphrase attempts. Please try again later.',
+          retry_after: ttl > 0 ? ttl : LOCKOUT_DURATION,
+          max_attempts: max_attempts,
         )
       end
 
