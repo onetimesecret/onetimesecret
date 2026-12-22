@@ -164,8 +164,8 @@ deadline = @legacy.unverified_expiration_at
 #=> [true, -1, nil]
 
 ## an account its owner deleted keeps the key TTL that deletion gave it
-# What destroy_requested! left behind (self-service deletion wrote it until
-# 0.27.0): unverified, role user_deleted_self, and a 365-day key TTL that
+# What destroy_requested! left behind (self-service deletion called it up
+# to 0.26.11): unverified, role user_deleted_self, and a 365-day key TTL that
 # ends the retention period. It is not a sign-up waiting for verification
 # (review finding G04-V1-3).
 tombstone = Onetime::Customer.create!(email: "deleted-ttl-#{@run}@example.com")
