@@ -78,7 +78,7 @@ describe('SplitButton a11y', () => {
 
   it('has no a11y violations with the actions dropdown open', async () => {
     wrapper = mountComponent({ withGenerate: true });
-    const toggle = wrapper.find('button[aria-label="Show more actions"]');
+    const toggle = wrapper.find('[data-testid="split-button-dropdown-toggle"]');
     await toggle.trigger('click');
     await nextTick();
     await expectNoA11yViolations(wrapper);

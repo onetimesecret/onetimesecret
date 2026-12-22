@@ -103,6 +103,27 @@ describe.each(forms)('%s Generate draft guard', (_name, component, props) => {
     });
   });
 
+  it('gives the action buttons no English-only names or descriptions', async () => {
+    const { wrapper, chooseAction } = mountForm();
+    const group = wrapper.get('[data-testid="split-button-submit"]').element.parentElement!;
+    const check = () => {
+      expect(group.getAttribute('role')).toBe('group');
+      // The submit button names itself; nothing is put on the wrapper.
+      expect(group.getAttribute('aria-label')).toBeNull();
+      expect(group.getAttribute('aria-describedby')).toBeNull();
+      expect(wrapper.find('#create-link-desc').exists()).toBe(false);
+      expect(wrapper.find('#generate-password-desc').exists()).toBe(false);
+      // The test i18n renders keys, so a label that is a key came from the locale.
+      expect(
+        wrapper.get('[data-testid="split-button-dropdown-toggle"]').attributes('aria-label')
+      ).toBe('web.LABELS.show_more_actions');
+    };
+
+    check();
+    await chooseAction('generate-password');
+    check();
+  });
+
   const note = '[data-testid="generate-draft-note"]';
   const submitButton = (wrapper: ReturnType<typeof mountForm>['wrapper']) =>
     wrapper.get<HTMLButtonElement>('[data-testid="split-button-submit"]').element;

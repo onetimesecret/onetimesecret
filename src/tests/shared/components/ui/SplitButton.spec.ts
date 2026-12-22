@@ -14,12 +14,18 @@ import SplitButton from '@/shared/components/ui/SplitButton.vue';
 // Mock vue-i18n
 vi.mock('vue-i18n', () => ({
   useI18n: vi.fn(() => ({
-    t: vi.fn((key: string) => {
+    t: vi.fn((key: string, params: Record<string, string> = {}) => {
+      // The two screen reader strings differ from the English the component
+      // once had in its template, so a test can tell a translated string
+      // from a hardcoded one.
       const translations: Record<string, string> = {
         'web.LABELS.create_link_short': 'Create Link',
         'web.COMMON.button_generate_secret_short': 'Generate',
+        'web.LABELS.show_more_actions': 'Weitere Aktionen anzeigen',
+        'web.LABELS.action_mode_activated': 'Modus {action} aktiv',
       };
-      return translations[key] || key;
+      const text = translations[key] || key;
+      return text.replace(/\{(\w+)\}/g, (_match, name: string) => params[name] ?? name);
     }),
   })),
 }));
@@ -409,7 +415,7 @@ describe('SplitButton Keyboard Shortcuts', () => {
       expect(wrapper.find('[data-testid="split-button-dropdown"]').exists()).toBe(false);
 
       // Click the dropdown toggle button (second button)
-      const toggleButton = wrapper.find('button[aria-label="Show more actions"]');
+      const toggleButton = wrapper.find('[data-testid="split-button-dropdown-toggle"]');
       await toggleButton.trigger('click');
 
       // Dropdown should now be visible
@@ -422,7 +428,7 @@ describe('SplitButton Keyboard Shortcuts', () => {
       });
 
       // Open dropdown
-      const toggleButton = wrapper.find('button[aria-label="Show more actions"]');
+      const toggleButton = wrapper.find('[data-testid="split-button-dropdown-toggle"]');
       await toggleButton.trigger('click');
       await nextTick();
 
@@ -444,7 +450,7 @@ describe('SplitButton Keyboard Shortcuts', () => {
       });
 
       // Open dropdown
-      const toggleButton = wrapper.find('button[aria-label="Show more actions"]');
+      const toggleButton = wrapper.find('[data-testid="split-button-dropdown-toggle"]');
       await toggleButton.trigger('click');
 
       expect(wrapper.find('[data-testid="split-button-dropdown"]').exists()).toBe(true);
@@ -465,7 +471,7 @@ describe('SplitButton Keyboard Shortcuts', () => {
       });
 
       // Open dropdown and select generate
-      const toggleButton = wrapper.find('button[aria-label="Show more actions"]');
+      const toggleButton = wrapper.find('[data-testid="split-button-dropdown-toggle"]');
       await toggleButton.trigger('click');
       await nextTick();
 
@@ -486,7 +492,7 @@ describe('SplitButton Keyboard Shortcuts', () => {
       });
 
       // First switch to generate
-      const toggleButton = wrapper.find('button[aria-label="Show more actions"]');
+      const toggleButton = wrapper.find('[data-testid="split-button-dropdown-toggle"]');
       await toggleButton.trigger('click');
       const dropdownButtons = wrapper.find('[data-testid="split-button-dropdown"]').findAll('button');
       await dropdownButtons[1].trigger('click');
@@ -550,7 +556,7 @@ describe('SplitButton Keyboard Shortcuts', () => {
       labels,
     }) => {
       wrapper = mountComponent({ withGenerate });
-      const toggleButton = wrapper.get('button[aria-label="Show more actions"]');
+      const toggleButton = wrapper.get('[data-testid="split-button-dropdown-toggle"]');
       const collapsedHasPopup = toggleButton.attributes('aria-haspopup');
       expect(toggleButton.attributes('aria-expanded')).toBe('false');
       expect(toggleButton.attributes('aria-controls')).toBeUndefined();
@@ -574,7 +580,7 @@ describe('SplitButton Keyboard Shortcuts', () => {
         withGenerate: true,
       });
 
-      const toggleButton = wrapper.find('button[aria-label="Show more actions"]');
+      const toggleButton = wrapper.find('[data-testid="split-button-dropdown-toggle"]');
 
       // Initially closed
       expect(toggleButton.attributes('aria-expanded')).toBe('false');
@@ -593,7 +599,7 @@ describe('SplitButton Keyboard Shortcuts', () => {
         withGenerate: true,
       });
 
-      const toggleButton = wrapper.find('button[aria-label="Show more actions"]');
+      const toggleButton = wrapper.find('[data-testid="split-button-dropdown-toggle"]');
       // Closed: aria-controls is omitted so it never references a
       // non-rendered element (the dropdown is behind v-if).
       expect(toggleButton.attributes('aria-controls')).toBeUndefined();
@@ -605,11 +611,24 @@ describe('SplitButton Keyboard Shortcuts', () => {
       expect(toggleButton.attributes('aria-controls')).toBe(menu.attributes('id'));
     });
 
-    it('announces action change to screen readers', () => {
-      wrapper = mountComponent();
+    it('labels the toggle in the reader\'s language', () => {
+      wrapper = mountComponent({ withGenerate: true });
 
-      const announcement = wrapper.find('[aria-live="assertive"]');
-      expect(announcement.exists()).toBe(true);
+      const toggleButton = wrapper.get('[data-testid="split-button-dropdown-toggle"]');
+      expect(toggleButton.attributes('aria-label')).toBe('Weitere Aktionen anzeigen');
+    });
+
+    it('announces an action change politely, in the reader\'s language', async () => {
+      wrapper = mountComponent({ withGenerate: true });
+
+      // A mode change does not need to interrupt what is being read.
+      expect(wrapper.find('[aria-live="assertive"]').exists()).toBe(false);
+      const announcement = wrapper.get('[aria-live="polite"]');
+      expect(announcement.text()).toBe('Modus Create Link aktiv');
+
+      await wrapper.get('[data-testid="split-button-dropdown-toggle"]').trigger('click');
+      await wrapper.get('[data-testid="split-button-option-generate-password"]').trigger('click');
+      expect(announcement.text()).toBe('Modus Generate aktiv');
     });
   });
 

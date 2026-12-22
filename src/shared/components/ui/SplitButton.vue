@@ -238,12 +238,14 @@
     role="group"
     @keydown.esc="handleEscape"
     ref="buttonRef">
-    <!-- Visually hidden announcement for screen readers when action changes -->
+    <!--
+      Visually hidden announcement for screen readers when the action changes.
+      Polite: a mode change does not need to interrupt what is being read.
+    -->
     <div
-      v-if="selectedAction"
       class="sr-only"
-      aria-live="assertive">
-      {{ buttonLabel }} mode activated
+      aria-live="polite">
+      {{ t('web.LABELS.action_mode_activated', { action: buttonLabel }) }}
     </div>
     <button
       ref="submitButtonRef"
@@ -355,7 +357,7 @@ ry="2" />
       :disabled="props.isSubmitting"
       @click="handleDropdownToggle"
       data-testid="split-button-dropdown-toggle"
-      aria-label="Show more actions"
+      :aria-label="t('web.LABELS.show_more_actions')"
       :aria-expanded="isDropdownOpen"
       :aria-controls="isDropdownOpen ? menuId : undefined">
       <!-- Gradient overlay for depth -->

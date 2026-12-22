@@ -645,25 +645,7 @@
                     :button-text-light="buttonTextLight"
                     :disabled="submitDisabled"
                     :keyboard-shortcut-enabled="true"
-                    :show-keyboard-hint="false"
-                    :aria-label="
-                      selectedAction === 'create-link' ? 'Create Secret Link' : 'Generate Password'
-                    "
-                    :aria-describedby="
-                      selectedAction === 'create-link'
-                        ? 'create-link-desc'
-                        : 'generate-password-desc'
-                    " />
-                  <div
-                    class="sr-only"
-                    id="create-link-desc">
-                    Creates a secure link to share your secret
-                  </div>
-                  <div
-                    class="sr-only"
-                    id="generate-password-desc">
-                    Generates a secure random password
-                  </div>
+                    :show-keyboard-hint="false" />
                 </div>
               </div>
             </div>
