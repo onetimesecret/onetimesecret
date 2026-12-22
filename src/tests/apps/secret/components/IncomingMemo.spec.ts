@@ -109,7 +109,7 @@ describe('Incoming memo on custom domains', () => {
     expect(submit.element.disabled).toBe(false);
   });
 
-  it('asks for plain text when a reference holds markup the server would strip', async () => {
+  it('asks for plain text when a reference contains markup the server would strip', async () => {
     const { memo, submit, wrapper } = await openForm(IncomingForm, { memo_required: false });
     // Each of these reaches the server shorter than typed, or empty.
     for (const value of ['<CASE-246>', 'a<br>b', 'Tom &lt;tom@example.com&gt;', 'a&nbsp;b']) {

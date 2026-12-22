@@ -31,7 +31,7 @@ export function incomingMemoLength(value: string): number {
 }
 
 /**
- * Whether the memo holds tags or character references. The server removes
+ * Whether the memo contains tags or character references. The server removes
  * or decodes them, so text shaped like a tag (`<CASE-246>`) would arrive
  * shorter than typed, or empty. It also spaces out block tags (`a<br>b`)
  * where the browser does not, so a count over such text can differ from the

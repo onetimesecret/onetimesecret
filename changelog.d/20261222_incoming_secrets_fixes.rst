@@ -24,7 +24,7 @@ Fixed
   that happens, which also brings the current label and example, and again
   when the sender clears the form.
 - On custom domains the Incoming Secrets form asks for plain text when a
-  memo holds HTML tags or character codes, for example ``<CASE-246>``. Such
+  memo contains HTML tags or character codes, for example ``<CASE-246>``. Such
   text was removed on submission with no notice, so an optional memo could
   reach the recipient empty. The API strips markup from the memo as before.
   The new message is in English until the other languages are translated.
