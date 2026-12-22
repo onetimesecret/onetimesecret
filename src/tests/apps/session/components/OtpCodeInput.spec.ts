@@ -249,6 +249,56 @@ describe('OTP autofill and overtyping', () => {
     wrapper.unmount();
   });
 
+  // G18-V2-1. Seen in WebKit and Chromium, not in jsdom: releasing the mouse
+  // button on a selected digit puts a caret in its place, and the browser
+  // does that after `click` has run, so the selection made there is lost.
+  // The box cancels the release of the main button, which is what stops it.
+  it.each([1, 3, 6])(
+    'cancels the main button release on box %i, which would drop the selection',
+    async (position) => {
+      const { wrapper, box } = await mountFilledWithBoxSelected(position);
+
+      const release = new MouseEvent('mouseup', { button: 0, bubbles: true, cancelable: true });
+      box.element.dispatchEvent(release);
+
+      expect(release.defaultPrevented).toBe(true);
+      wrapper.unmount();
+    }
+  );
+
+  it('leaves the release of any other mouse button to the browser', async () => {
+    const { wrapper, box } = await mountFilledWithBoxSelected(3);
+
+    const release = new MouseEvent('mouseup', { button: 1, bubbles: true, cancelable: true });
+    box.element.dispatchEvent(release);
+
+    expect(release.defaultPrevented).toBe(false);
+    wrapper.unmount();
+  });
+
+  // G18-V2-1. WebKit only: a key typed at a caret in a box that maxlength
+  // has filled still sends `beforeinput` and `input`, with empty data and the
+  // value as it was. Chromium sends no `input` there. The box did not change,
+  // so the focus stays and the complete code is not reported a second time.
+  it.each([3, 6])(
+    'ignores a key that maxlength left no room for in box %i',
+    async (position) => {
+      const { wrapper, box } = await mountFilledWithBoxSelected(position);
+      box.element.setSelectionRange(1, 1);
+
+      if (box.element.dispatchEvent(insertTextEvent('beforeinput', ''))) {
+        box.element.dispatchEvent(insertTextEvent('input', ''));
+      }
+      await box.trigger('keyup');
+
+      expect(values(wrapper)).toEqual(['1', '2', '3', '4', '5', '6']);
+      expect(wrapper.emitted('complete')).toEqual([['123456']]);
+      expect(wrapper.emitted('input')).toHaveLength(1);
+      expect(document.activeElement).toBe(box.element);
+      wrapper.unmount();
+    }
+  );
+
   it.each(['focus', 'click'])('selects the digit of a box on %s, so a key replaces it', async (event) => {
     const wrapper = mountInput();
     await wrapper.get('[data-testid="otp-digit-1"]').trigger('paste', paste('123456'));

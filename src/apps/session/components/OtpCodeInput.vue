@@ -49,6 +49,16 @@ const selectDigit = (event: Event) => {
   (event.target as HTMLInputElement).select();
 };
 
+// Releasing the mouse button on a selected digit puts a caret in its place:
+// WebKit does that for the click that focused the box, Chromium for a click
+// on a box that already had the focus. Both do it after `click` has run, so
+// the selection made there does not last, and a caret in a full box leaves
+// the next key no room. Cancelling the release of the main button stops it;
+// the other buttons keep what the browser does with them.
+const keepDigitSelected = (event: MouseEvent) => {
+  if (event.button === 0) event.preventDefault();
+};
+
 // Focus first input on mount
 if (props.autoFocus) {
   nextTick(() => {
@@ -62,9 +72,14 @@ const isDigit = (value: string) => /^\d$/.test(value);
 // applies it: a focused box has its digit selected, so the key would replace
 // the digit and leave nothing to put back. Text that carries a digit goes on
 // to handleInput.
+//
+// Empty text is refused as well. WebKit sends it for a key typed at a caret
+// in a box that maxlength has filled: the key is cut down to nothing, yet
+// `input` follows with the value as it was, which handleInput would take for
+// a digit just entered.
 const refuseNonDigitText = (event: Event) => {
   const { inputType, data } = event as InputEvent;
-  if (inputType === 'insertText' && data && !/\d/.test(data)) event.preventDefault();
+  if (inputType === 'insertText' && data !== null && !/\d/.test(data)) event.preventDefault();
 };
 
 // The character of one key press, or null for any other input event: text
@@ -224,6 +239,7 @@ defineExpose({ clear, focus });
         @input="handleInput(0, $event)"
         @focus="selectDigit"
         @click="selectDigit"
+        @mouseup="keepDigitSelected"
         @keydown="handleKeydown(0, $event)"
         @paste="handlePaste"
         class="size-12 rounded-lg border-2 border-gray-300 text-center text-2xl font-semibold focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:focus:border-brand-500"
@@ -241,6 +257,7 @@ defineExpose({ clear, focus });
         @input="handleInput(1, $event)"
         @focus="selectDigit"
         @click="selectDigit"
+        @mouseup="keepDigitSelected"
         @keydown="handleKeydown(1, $event)"
         @paste="handlePaste"
         class="size-12 rounded-lg border-2 border-gray-300 text-center text-2xl font-semibold focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:focus:border-brand-500"
@@ -258,6 +275,7 @@ defineExpose({ clear, focus });
         @input="handleInput(2, $event)"
         @focus="selectDigit"
         @click="selectDigit"
+        @mouseup="keepDigitSelected"
         @keydown="handleKeydown(2, $event)"
         @paste="handlePaste"
         class="size-12 rounded-lg border-2 border-gray-300 text-center text-2xl font-semibold focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:focus:border-brand-500"
@@ -278,6 +296,7 @@ defineExpose({ clear, focus });
         @input="handleInput(3, $event)"
         @focus="selectDigit"
         @click="selectDigit"
+        @mouseup="keepDigitSelected"
         @keydown="handleKeydown(3, $event)"
         @paste="handlePaste"
         class="size-12 rounded-lg border-2 border-gray-300 text-center text-2xl font-semibold focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:focus:border-brand-500"
@@ -295,6 +314,7 @@ defineExpose({ clear, focus });
         @input="handleInput(4, $event)"
         @focus="selectDigit"
         @click="selectDigit"
+        @mouseup="keepDigitSelected"
         @keydown="handleKeydown(4, $event)"
         @paste="handlePaste"
         class="size-12 rounded-lg border-2 border-gray-300 text-center text-2xl font-semibold focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:focus:border-brand-500"
@@ -312,6 +332,7 @@ defineExpose({ clear, focus });
         @input="handleInput(5, $event)"
         @focus="selectDigit"
         @click="selectDigit"
+        @mouseup="keepDigitSelected"
         @keydown="handleKeydown(5, $event)"
         @paste="handlePaste"
         class="size-12 rounded-lg border-2 border-gray-300 text-center text-2xl font-semibold focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:focus:border-brand-500"
