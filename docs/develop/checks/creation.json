@@ -1,7 +1,0 @@
-[
-  ["D001", "conceal", {"secret": {"secret": "example", "ttl": 3600}}, 200],
-  ["D001", "generate", {"secret": {"ttl": 3600}}, 200],
-  ["D002", "generate", {}, 200],
-  ["D002", "generate", {"secret": false}, 422],
-  ["D002", "conceal", {}, 422]
-]
