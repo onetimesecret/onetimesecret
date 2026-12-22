@@ -30,6 +30,10 @@
 # The bulk filters and --limit/--rate-limit are rejected without --all rather
 # than ignored (see reject_bulk_only_options!).
 #
+# Exit status, single domain: 1 when the check itself raised (the result
+# carries an error), 0 when it ran, whatever it found. Under --json every
+# answer is JSON, including a bulk run whose filters match no domain.
+#
 # With Caddy on-demand TLS, the SSL check is a TLS handshake to the domain,
 # and while the domain has no certificate that handshake makes Caddy start a
 # new ACME order. For a domain whose last issuance failed (the record Caddy's
@@ -205,6 +209,12 @@ module Onetime
         else
           output_human_single(result, dry_run: dry_run)
         end
+
+        # A check that raised carries the error in its result, and both
+        # outputs show it. The exit status says so too, for a script. A
+        # check that ran and found the TXT record or certificate missing is
+        # not an error and exits 0.
+        exit 1 unless result.success?
       end
 
       def verify_bulk(dry_run:, json:, rate_limit:, orphaned:, verified:,
@@ -218,6 +228,9 @@ module Onetime
         )
 
         if domains.empty?
+          # Under --json the answer has the same keys as any other run.
+          return output_json_bulk(empty_bulk_result, dry_run: dry_run) if json
+
           puts 'No domains match the specified filters'
           return
         end
@@ -237,6 +250,13 @@ module Onetime
         else
           output_human_bulk(result, dry_run: dry_run)
         end
+      end
+
+      # What a bulk run over no domains answers.
+      def empty_bulk_result
+        Onetime::Operations::VerifyDomain::BulkResult.new(
+          total: 0, verified_count: 0, failed_count: 0, skipped_count: 0, results: [], duration_seconds: 0.0,
+        )
       end
 
       def load_all_domains

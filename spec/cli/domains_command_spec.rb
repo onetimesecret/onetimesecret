@@ -911,6 +911,63 @@ RSpec.describe 'Domains Command', type: :cli do
       expect(last_exit_code).to eq(0)
     end
 
+    # A check that raised carries the error in its result. The outputs show
+    # it; a script reads the exit status.
+    context 'when the check itself errored' do
+      def errored_result
+        result = verify_result(ssl_ready: nil, is_resolving: nil)
+        allow(result).to receive_messages(success?: false, error: 'lookup failed')
+        result
+      end
+
+      before do
+        allow(Onetime::CustomDomain).to receive(:load_by_display_domain).and_return(domain)
+        allow(Onetime::Operations::AdminVerifyDomain).to receive(:new)
+          .and_return(double('AdminVerify', call: errored_result))
+      end
+
+      it 'prints the error and exits 1' do
+        output = run_cli_command_quietly('domains', 'verify', 'example.com')
+
+        expect(output[:stdout]).to include('ERROR: lookup failed')
+        expect(last_exit_code).to eq(1)
+      end
+
+      it 'prints the JSON result and exits 1 under --json' do
+        output = run_cli_command_quietly('domains', 'verify', 'example.com', '--json')
+
+        expect(JSON.parse(output[:stdout])).to include('dry_run' => false)
+        expect(last_exit_code).to eq(1)
+      end
+    end
+
+    context 'when no domain matches the bulk filters' do
+      before do
+        allow(Onetime::CustomDomain).to receive(:load_multi).and_return([])
+      end
+
+      it 'says so in plain text' do
+        expect(Onetime::Operations::VerifyDomain).not_to receive(:new)
+
+        output = run_cli_command_quietly('domains', 'verify', '--all')
+
+        expect(output[:stdout]).to include('No domains match the specified filters')
+        expect(last_exit_code).to eq(0)
+      end
+
+      it 'emits an empty JSON result under --json', :aggregate_failures do
+        expect(Onetime::Operations::VerifyDomain).not_to receive(:new)
+
+        output  = run_cli_command_quietly('domains', 'verify', '--all', '--json', '--dry-run')
+        payload = JSON.parse(output[:stdout])
+
+        expect(payload).to include('total' => 0, 'results' => [], 'failed_count' => 0, 'dry_run' => true)
+        expect(payload['issues']).to include('ssl_failed' => 0, 'dns_failed' => 0)
+        expect(payload['issue_details']).to include('ssl_failed' => [])
+        expect(last_exit_code).to eq(0)
+      end
+    end
+
     it 'exits 1 when the domain cannot be resolved' do
       allow(Onetime::CustomDomain).to receive(:load_by_display_domain).with('notfound.com').and_return(nil)
       allow(Onetime::CustomDomain).to receive(:find_by_extid).with('notfound.com').and_return(nil)
