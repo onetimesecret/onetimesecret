@@ -15,3 +15,6 @@ Fixed
   not require a memo. A memo that is not text (a number, boolean, list or
   object) is still answered with a 422 on the ``memo`` field on custom
   domains; the main site accepts the same values as before.
+- The memo field on the main site's Incoming Secrets form is announced by
+  its visible label. Its accessible name was the placeholder text, so
+  screen readers and voice control used a name that is not the one shown.

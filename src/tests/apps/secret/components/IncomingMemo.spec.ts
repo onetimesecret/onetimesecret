@@ -125,6 +125,9 @@ describe('Incoming memo on custom domains', () => {
 
   it('keeps the main site memo optional with the native limit and no domain copy', async () => {
     const { memo, submit, wrapper } = await openForm(IncomingForm, ticket, 'canonical');
+    // The visible label names the field; the placeholder must not replace it.
+    expect(memo.attributes('aria-label')).toBeUndefined();
+    expect(memo.element.labels?.[0]?.textContent?.trim()).toBe('incoming.memo_label');
     expect(memo.element.required).toBe(false);
     expect(memo.element.maxLength).toBe(50);
     expect(memo.element.placeholder).toBe('incoming.memo_placeholder');

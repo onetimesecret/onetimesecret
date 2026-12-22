@@ -105,7 +105,6 @@
           'dark:bg-slate-800 dark:text-white',
           'dark:focus:ring-blue-400',
         ]"
-        :aria-label="customDomain ? undefined : t('incoming.memo_placeholder')"
         :aria-invalid="!!error"
         :aria-describedby="description"
         @input="handleInput"
