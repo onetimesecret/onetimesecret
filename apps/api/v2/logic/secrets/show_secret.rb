@@ -72,22 +72,19 @@ module V2::Logic
         # Folding continue in here (rather than only into show_secret) is what
         # closes the oracle: correct_passphrase is false for every
         # metadata-only request, right guess or wrong.
+        #
+        # A non-empty guess is counted BEFORE it is checked, so parallel guesses
+        # cannot all be verified ahead of the lockout. Gated on continue for the
+        # same reason: a guess that was never checked is not an attempt.
+        counted_attempt     = continue && secret.has_passphrase? && !passphrase.empty?
+        reserve_passphrase_attempt!(secret.identifier, passphrase_client_ip) if counted_attempt
         @correct_passphrase = continue && (!secret.has_passphrase? || secret.passphrase?(passphrase))
         @show_secret        = secret.viewable? && correct_passphrase
         @verification       = secret.verification.to_s == 'true'
         @secret_identifier  = @secret.identifier
 
-        # Track passphrase attempts for rate limiting. Gated on continue for
-        # the same reason: a guess that was never checked is not an attempt.
-        if continue && secret.has_passphrase? && !passphrase.empty?
-          if correct_passphrase
-            # Clear rate limit on successful passphrase
-            clear_passphrase_rate_limit!(secret.identifier, passphrase_client_ip)
-          else
-            # Record failed attempt
-            record_failed_passphrase_attempt!(secret.identifier, passphrase_client_ip)
-          end
-        end
+        # A wrong guess keeps its reservation as the recorded failure.
+        clear_passphrase_rate_limit!(secret.identifier, passphrase_client_ip) if counted_attempt && correct_passphrase
 
         if show_secret
           owner = secret.load_owner

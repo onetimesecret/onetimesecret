@@ -85,6 +85,11 @@ module V2::Logic
         # Same shape as ShowSecret: continue is folded into correct_passphrase
         # so the flag is false for every metadata-only request, right guess or
         # wrong, and the wrong-passphrase branch below cannot fire on one.
+        #
+        # The attempt is counted BEFORE the check, so parallel guesses cannot
+        # all be verified ahead of the lockout. Raises LimitExceeded when the
+        # budget is spent.
+        attempt_count       = reserve_passphrase_attempt!(secret.identifier, passphrase_client_ip) if continue && secret.has_passphrase?
         @correct_passphrase = continue && (!secret.has_passphrase? || secret.passphrase?(passphrase))
         @show_secret        = secret.viewable? && correct_passphrase
         @verification       = secret.verification.to_s == 'true'
@@ -111,15 +116,9 @@ module V2::Logic
         # raise_concerns but before the viewable? recompute above left a
         # correct passphrase verification without its clear. Gated on continue
         # for the same reason as the verdict above: a guess that was never
-        # checked is neither an attempt nor grounds for a clear.
-        attempt_count = nil
-        if continue && secret.has_passphrase?
-          if correct_passphrase
-            clear_passphrase_rate_limit!(secret.identifier, passphrase_client_ip)
-          else
-            attempt_count = record_failed_passphrase_attempt!(secret.identifier, passphrase_client_ip)
-          end
-        end
+        # checked is neither an attempt nor grounds for a clear. A wrong guess
+        # needs nothing here: its reservation above is the recorded failure.
+        clear_passphrase_rate_limit!(secret.identifier, passphrase_client_ip) if correct_passphrase && secret.has_passphrase?
 
         owner = secret.load_owner
         if show_secret
@@ -276,7 +275,7 @@ module V2::Logic
           @show_secret = false if @secret_value.nil?
 
         elsif continue && secret.has_passphrase? && !correct_passphrase
-          # The failed attempt was already recorded above; attempt_count carries
+          # The failed attempt was already counted above; attempt_count carries
           # the count. Only a committed reveal reaches this branch: without the
           # continue guard a metadata-only request with a wrong guess raised
           # while a right one did not, which leaked the verdict through the HTTP

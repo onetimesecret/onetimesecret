@@ -72,7 +72,7 @@ module V2::Logic
         check_passphrase_rate_limit!(potential_secret.identifier, passphrase_client_ip) if potential_secret&.has_passphrase?
       end
 
-      def process
+      def process # rubocop:disable Metrics/PerceivedComplexity
         return unless potential_secret
 
         # Verify the passphrase ONLY on a committed burn (continue=true): a
@@ -86,9 +86,20 @@ module V2::Logic
         # deliberate `continue=false` would burn the secret anyway. Folding it
         # into correct_passphrase also keeps the wrong-passphrase branch below
         # from firing on a request that never committed to the burn.
+        #
+        # The attempt is counted BEFORE the check, so parallel guesses cannot all
+        # be verified ahead of the lockout. Raises LimitExceeded when the budget
+        # is spent. A wrong guess keeps its reservation as the recorded failure.
+        attempt_count       = reserve_passphrase_attempt!(potential_secret.identifier, passphrase_client_ip) if continue && potential_secret.has_passphrase?
         @correct_passphrase = continue && (!potential_secret.has_passphrase? || potential_secret.passphrase?(passphrase))
-        viewable            = potential_secret.viewable?
-        @greenlighted       = viewable && correct_passphrase
+
+        # Clear any rate limit state on a correct passphrase, including when the
+        # secret is no longer viewable: the reservation above must not be left
+        # behind as a failure.
+        clear_passphrase_rate_limit!(potential_secret.identifier, passphrase_client_ip) if correct_passphrase && potential_secret.has_passphrase?
+
+        viewable      = potential_secret.viewable?
+        @greenlighted = viewable && correct_passphrase
 
         secret_logger.debug 'Secret burn initiated',
           {
@@ -106,9 +117,6 @@ module V2::Logic
 
         if greenlighted
           @secret = potential_secret
-
-          # Clear any rate limit state on successful passphrase entry
-          clear_passphrase_rate_limit!(secret.identifier, passphrase_client_ip) if secret.has_passphrase?
 
           # Attribute the burn BEFORE burned! consumes the secret: owner?(cust)
           # reads the still-in-memory owner_id, so the 'burned' audit event
@@ -165,12 +173,10 @@ module V2::Logic
           @receipt = persisted_receipt
 
         elsif continue && !correct_passphrase
-          # Record failed attempt for rate limiting. Only a committed burn
+          # Refuse the burn; the attempt is already counted. Only a committed burn
           # reaches this branch: without the continue guard a probe with a
           # wrong guess raised while a right one did not, which leaked the
           # verdict through the HTTP status alone.
-          attempt_count = record_failed_passphrase_attempt!(potential_secret.identifier, passphrase_client_ip)
-
           secret_logger.warn 'Burn failed - incorrect passphrase',
             {
               receipt_identifier: receipt.shortid,

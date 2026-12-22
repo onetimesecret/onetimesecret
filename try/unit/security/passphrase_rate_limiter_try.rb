@@ -70,7 +70,7 @@ cleanup_keys(@redis, @sid_a, @attacker_ip, @victim_ip)
 ## -- Tier 1: per-secret+IP isolation --------------------------------------
 
 ## Recording MAX_ATTEMPTS failures from the attacker IP returns the per-IP count
-counts = (1..MAX_ATTEMPTS).map { @tester.record_failed_passphrase_attempt!(@sid_a, @attacker_ip) }
+counts = (1..MAX_ATTEMPTS).map { @tester.reserve_passphrase_attempt!(@sid_a, @attacker_ip) }
 counts
 #=> [1, 2, 3, 4, 5]
 
@@ -120,12 +120,12 @@ end
 
 ## Five nil-IP failures do NOT lock (nil-IP uses GLOBAL_MAX_ATTEMPTS, not 5)
 cleanup_keys(@redis, @sid_c)
-MAX_ATTEMPTS.times { @tester.record_failed_passphrase_attempt!(@sid_c) }
+MAX_ATTEMPTS.times { @tester.reserve_passphrase_attempt!(@sid_c) }
 @raises_limit.call(@sid_c)
 #=> false
 
 ## Reaching GLOBAL_MAX_ATTEMPTS nil-IP failures DOES lock via the backstop
-(GLOBAL_MAX_ATTEMPTS - MAX_ATTEMPTS).times { @tester.record_failed_passphrase_attempt!(@sid_c) }
+(GLOBAL_MAX_ATTEMPTS - MAX_ATTEMPTS).times { @tester.reserve_passphrase_attempt!(@sid_c) }
 @raises_limit.call(@sid_c)
 #=> true
 
@@ -141,7 +141,7 @@ end
 ## -- Tier 2: the global backstop catches an IP-rotating attacker -----------
 
 ## GLOBAL_MAX_ATTEMPTS failures across distinct IPs trip the global lock
-GLOBAL_MAX_ATTEMPTS.times { |i| @tester.record_failed_passphrase_attempt!(@sid_b, "10.0.0.#{i}") }
+GLOBAL_MAX_ATTEMPTS.times { |i| @tester.reserve_passphrase_attempt!(@sid_b, "10.0.0.#{i}") }
 @redis.exists?("passphrase:locked:#{@sid_b}")
 #=> true
 
@@ -153,24 +153,52 @@ GLOBAL_MAX_ATTEMPTS.times { |i| @tester.record_failed_passphrase_attempt!(@sid_b
 @raises_limit.call(@sid_b)
 #=> true
 
+## -- Reservation: parallel callers cannot exceed the cap ------------------
+
+## Of 40 simultaneous callers behind one IP, exactly MAX_ATTEMPTS are admitted
+@sid_f = "test_secret_f_#{Familia.now.to_i}_#{rand(10_000)}"
+cleanup_keys(@redis, @sid_f, @attacker_ip)
+@admitted = Array.new(40) do
+  Thread.new do
+    @tester.reserve_passphrase_attempt!(@sid_f, @attacker_ip)
+  rescue Onetime::LimitExceeded
+    nil
+  end
+end.map(&:value).compact
+@admitted.sort
+#=> [1, 2, 3, 4, 5]
+
+## Refused callers do not count toward the global backstop
+@redis.get("passphrase:attempts:#{@sid_f}").to_i
+#=> MAX_ATTEMPTS
+
+## A refusal reports the locked tier's cap and a retry time
+begin
+  @tester.reserve_passphrase_attempt!(@sid_f, @attacker_ip)
+  nil
+rescue Onetime::LimitExceeded => e
+  [e.retry_after.positive?, e.max_attempts]
+end
+#=> [true, MAX_ATTEMPTS]
+
 ## -- Guards ---------------------------------------------------------------
 
 ## Empty identifier should not cause errors
-@tester.record_failed_passphrase_attempt!('')
+@tester.reserve_passphrase_attempt!('')
 #=> 0
 
 ## Empty identifier with an IP should not cause errors
-@tester.record_failed_passphrase_attempt!('', @attacker_ip)
+@tester.reserve_passphrase_attempt!('', @attacker_ip)
 #=> 0
 
 ## Nil identifier should not cause errors
-@tester.record_failed_passphrase_attempt!(nil)
+@tester.reserve_passphrase_attempt!(nil)
 #=> 0
 
 ## An empty-string IP falls back to the global tier (never builds a "...:" key)
 @sid_d = "test_secret_d_#{Familia.now.to_i}_#{rand(10_000)}"
 cleanup_keys(@redis, @sid_d)
-@tester.record_failed_passphrase_attempt!(@sid_d, '')
+@tester.reserve_passphrase_attempt!(@sid_d, '')
 [@redis.exists?("passphrase:attempts:#{@sid_d}"), @redis.exists?("passphrase:attempts:#{@sid_d}:")]
 #=> [true, false]
 
@@ -184,7 +212,7 @@ cleanup_keys(@redis, @sid_d)
 ## Locking the tight per-IP tier writes a per-IP lockout the exact keys can't name
 @sid_e = "test_secret_e_#{Familia.now.to_i}_#{rand(10_000)}"
 cleanup_keys(@redis, @sid_e, @attacker_ip)
-MAX_ATTEMPTS.times { @tester.record_failed_passphrase_attempt!(@sid_e, @attacker_ip) }
+MAX_ATTEMPTS.times { @tester.reserve_passphrase_attempt!(@sid_e, @attacker_ip) }
 @redis.exists?("passphrase:locked:#{@sid_e}:#{@attacker_ip}")
 #=> true
 
@@ -204,6 +232,7 @@ MAX_ATTEMPTS.times { @tester.record_failed_passphrase_attempt!(@sid_e, @attacker
 
 # Clean up test keys
 cleanup_keys(@redis, @sid_e, @attacker_ip)
+cleanup_keys(@redis, @sid_f, @attacker_ip)
 cleanup_keys(@redis, @sid_a, @attacker_ip, @victim_ip)
 cleanup_keys(@redis, @sid_c)
 cleanup_keys(@redis, @sid_d)
