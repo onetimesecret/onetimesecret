@@ -86,14 +86,44 @@ describe('OTP autofill and overtyping', () => {
   const mountInput = () =>
     mount(OtpCodeInput, { attachTo: document.body, global: { plugins: [createTestI18n()] } });
 
-  /** One key pressed in a box: the browser has already inserted the character. */
-  const typeInto = async (box: ReturnType<ReturnType<typeof mountInput>['get']>, char: string) => {
+  type Box = ReturnType<ReturnType<typeof mountInput>['get']>;
+
+  const insertTextEvent = (type: 'beforeinput' | 'input', data: string) =>
+    new InputEvent(type, {
+      inputType: 'insertText',
+      data,
+      bubbles: true,
+      cancelable: type === 'beforeinput',
+    });
+
+  /**
+   * One key pressed in a box, in the order a browser works: `beforeinput`,
+   * which the page can cancel; then the character replaces the selection (a
+   * focused box has its digit selected) or goes in at the caret, unless
+   * maxlength leaves no room for it; then `input`.
+   */
+  const typeInto = async (box: Box, char: string) => {
     const element = box.element as HTMLInputElement;
-    element.value += char;
-    element.dispatchEvent(
-      new InputEvent('input', { inputType: 'insertText', data: char, bubbles: true })
-    );
+    if (element.dispatchEvent(insertTextEvent('beforeinput', char))) {
+      const start = element.selectionStart ?? element.value.length;
+      const end = element.selectionEnd ?? start;
+      const value = element.value.slice(0, start) + char + element.value.slice(end);
+      if (element.maxLength < 0 || value.length <= element.maxLength) {
+        element.value = value;
+        element.dispatchEvent(insertTextEvent('input', char));
+      }
+    }
     await box.trigger('keyup');
+  };
+
+  /** The six boxes filled with 123456; the box at `position` focused and clicked. */
+  const mountFilledWithBoxSelected = async (position: number) => {
+    const wrapper = mountInput();
+    await wrapper.get('[data-testid="otp-digit-1"]').trigger('paste', paste('123456'));
+    const box = wrapper.get<HTMLInputElement>(`[data-testid="otp-digit-${position}"]`);
+    box.element.focus();
+    await box.trigger('click');
+    return { wrapper, box };
   };
 
   const values = (wrapper: ReturnType<typeof mountInput>) =>
@@ -129,10 +159,9 @@ describe('OTP autofill and overtyping', () => {
     await first.trigger('paste', paste('111111'));
 
     // A keyboard suggestion inserts the whole code at the caret.
+    expect(first.element.dispatchEvent(insertTextEvent('beforeinput', '654321'))).toBe(true);
     first.element.value = '1654321';
-    first.element.dispatchEvent(
-      new InputEvent('input', { inputType: 'insertText', data: '654321', bubbles: true })
-    );
+    first.element.dispatchEvent(insertTextEvent('input', '654321'));
     await first.trigger('keyup');
 
     expect(values(wrapper)).toEqual(['6', '5', '4', '3', '2', '1']);
@@ -153,17 +182,67 @@ describe('OTP autofill and overtyping', () => {
     wrapper.unmount();
   });
 
-  it('keeps the digit of a filled first box when the key typed is not a digit', async () => {
+  // G18-V1-1. A focused box has its digit selected, so a browser replaces the
+  // digit with the key typed, whatever the key is. A key that is not a digit
+  // is refused before the browser applies it.
+  it.each([1, 3, 6])(
+    'keeps the selected digit of box %i when the key typed is not a digit',
+    async (position) => {
+      const { wrapper, box } = await mountFilledWithBoxSelected(position);
+      expect([box.element.selectionStart, box.element.selectionEnd]).toEqual([0, 1]);
+
+      await typeInto(box, 'x');
+
+      expect(values(wrapper)).toEqual(['1', '2', '3', '4', '5', '6']);
+      // Nothing changed, so the complete code is not reported a second time:
+      // the challenge page verifies on every `complete`.
+      expect(wrapper.emitted('complete')).toEqual([['123456']]);
+      expect(wrapper.emitted('input')).toHaveLength(1);
+      expect(document.activeElement).toBe(box.element);
+      wrapper.unmount();
+    }
+  );
+
+  it.each([1, 3])('replaces the selected digit of box %i with the digit typed', async (position) => {
+    const { wrapper, box } = await mountFilledWithBoxSelected(position);
+
+    await typeInto(box, '9');
+
+    const expected = ['1', '2', '3', '4', '5', '6'];
+    expected[position - 1] = '9';
+    expect(values(wrapper)).toEqual(expected);
+    expect(wrapper.emitted('complete')?.at(-1)).toEqual([expected.join('')]);
+    expect(document.activeElement).toBe(
+      wrapper.get(`[data-testid="otp-digit-${position + 1}"]`).element
+    );
+    wrapper.unmount();
+  });
+
+  it('reports nothing for a key that is not a digit in an empty box', async () => {
     const wrapper = mountInput();
     const first = wrapper.get('[data-testid="otp-digit-1"]');
-    await first.trigger('paste', paste('123456'));
 
-    (first.element as HTMLInputElement).focus();
     await typeInto(first, 'x');
 
+    expect(values(wrapper)).toEqual(['', '', '', '', '', '']);
+    expect(wrapper.emitted('input')).toBeUndefined();
+    wrapper.unmount();
+  });
+
+  // Where the key cannot be refused first (a browser that sends no
+  // cancelable `beforeinput`), a letter typed at the caret arrives beside the
+  // digit in the first box, which has no maxlength to stop it.
+  it('keeps the digit of a filled first box when a letter arrives beside it', async () => {
+    const wrapper = mountInput();
+    const first = wrapper.get<HTMLInputElement>('[data-testid="otp-digit-1"]');
+    await first.trigger('paste', paste('123456'));
+
+    first.element.focus();
+    first.element.value = '1x';
+    first.element.dispatchEvent(insertTextEvent('input', 'x'));
+    await first.trigger('keyup');
+
     expect(values(wrapper)).toEqual(['1', '2', '3', '4', '5', '6']);
-    // Nothing changed, so the complete code is not reported a second time:
-    // the challenge page verifies on every `complete`.
     expect(wrapper.emitted('complete')).toEqual([['123456']]);
     expect(wrapper.emitted('input')).toHaveLength(1);
     expect(document.activeElement).toBe(first.element);

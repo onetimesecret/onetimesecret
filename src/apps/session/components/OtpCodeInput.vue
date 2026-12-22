@@ -58,6 +58,15 @@ if (props.autoFocus) {
 
 const isDigit = (value: string) => /^\d$/.test(value);
 
+// A key that is not a digit changes nothing. It is refused before the browser
+// applies it: a focused box has its digit selected, so the key would replace
+// the digit and leave nothing to put back. Text that carries a digit goes on
+// to handleInput.
+const refuseNonDigitText = (event: Event) => {
+  const { inputType, data } = event as InputEvent;
+  if (inputType === 'insertText' && data && !/\d/.test(data)) event.preventDefault();
+};
+
 // The character of one key press, or null for any other input event: text
 // put in by autofill or a keyboard suggestion, a deletion, a drop.
 const typedCharOf = (event: Event): string | null => {
@@ -78,7 +87,9 @@ const insertedCode = (input: HTMLInputElement, event: Event): string | null => {
 };
 
 // The digit a box holds after an input event. `unchanged` is true when the
-// event was a key that is not a digit, typed into a box that shows one.
+// event was a key that is not a digit, typed into a box that shows one: the
+// case refuseNonDigitText could not stop, where a browser sends no
+// `beforeinput` the page can cancel.
 const digitAfterInput = (
   input: HTMLInputElement,
   event: Event
@@ -209,6 +220,7 @@ defineExpose({ clear, focus });
         inputmode="numeric"
         autocomplete="one-time-code"
         :disabled="disabled"
+        @beforeinput="refuseNonDigitText"
         @input="handleInput(0, $event)"
         @focus="selectDigit"
         @click="selectDigit"
@@ -225,6 +237,7 @@ defineExpose({ clear, focus });
         maxlength="1"
         autocomplete="off"
         :disabled="disabled"
+        @beforeinput="refuseNonDigitText"
         @input="handleInput(1, $event)"
         @focus="selectDigit"
         @click="selectDigit"
@@ -241,6 +254,7 @@ defineExpose({ clear, focus });
         maxlength="1"
         autocomplete="off"
         :disabled="disabled"
+        @beforeinput="refuseNonDigitText"
         @input="handleInput(2, $event)"
         @focus="selectDigit"
         @click="selectDigit"
@@ -260,6 +274,7 @@ defineExpose({ clear, focus });
         maxlength="1"
         autocomplete="off"
         :disabled="disabled"
+        @beforeinput="refuseNonDigitText"
         @input="handleInput(3, $event)"
         @focus="selectDigit"
         @click="selectDigit"
@@ -276,6 +291,7 @@ defineExpose({ clear, focus });
         maxlength="1"
         autocomplete="off"
         :disabled="disabled"
+        @beforeinput="refuseNonDigitText"
         @input="handleInput(4, $event)"
         @focus="selectDigit"
         @click="selectDigit"
@@ -292,6 +308,7 @@ defineExpose({ clear, focus });
         maxlength="1"
         autocomplete="off"
         :disabled="disabled"
+        @beforeinput="refuseNonDigitText"
         @input="handleInput(5, $event)"
         @focus="selectDigit"
         @click="selectDigit"
