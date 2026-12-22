@@ -74,6 +74,12 @@ module Onetime
       # so the output does not say "none" when it does not know.
       FAILURE_UNREADABLE = :unreadable
 
+      # What the human output says for a check that ran while another change
+      # (a verification, removal or transfer) had the domain's name lock: the
+      # virtual host was neither read nor stored
+      # (VerifyDomain::Result#vhost_check_skipped).
+      VHOST_CHECK_SKIPPED = 'not checked (another change had the name lock)'
+
       # Which bulk-only options hold a value other than the declared default.
       #
       # Same technique -- and the same limitation -- as
@@ -322,6 +328,8 @@ module Onetime
           puts '  TLS Probe:        skipped (would start a new ACME order); --probe-tls runs it'
         end
         puts "  Is Resolving:     #{format_bool(result.is_resolving)}"
+        # Why SSL Ready and Is Resolving read unknown on this run.
+        puts "  Virtual Host:     #{VHOST_CHECK_SKIPPED}" if result.vhost_check_skipped
         puts
       end
 
@@ -330,8 +338,16 @@ module Onetime
         puts "  Previous:         #{result.previous_state}"
         puts "  Current:          #{result.current_state}"
         puts "  Changed:          #{result.changed? ? 'yes' : 'no'}"
-        puts "  Persisted:        #{result.persisted ? 'yes' : 'no'}"
+        puts "  Persisted:        #{format_persisted(result)}"
         puts
+      end
+
+      # Under a busy name lock the virtual host fields are left to the lock
+      # holder; what was saved is the TXT result (VerifyDomain::Result).
+      def format_persisted(result)
+        return 'no' unless result.persisted
+
+        result.vhost_check_skipped ? 'yes (TXT result only)' : 'yes'
       end
 
       def output_organization_info(domain)
@@ -457,6 +473,7 @@ module Onetime
               puts "  SSL: #{failure_detail(failure) || 'issuance failed'}"
             end
             puts '  TLS probe skipped (would start a new ACME order); --probe-tls runs it' if r.tls_probe_skipped
+            puts "  Virtual host #{VHOST_CHECK_SKIPPED}" if r.vhost_check_skipped
           end
         end
         puts

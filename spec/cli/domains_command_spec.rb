@@ -563,6 +563,7 @@ RSpec.describe 'Domains Command', type: :cli do
         dns_message: 'TXT record validated', confirmation_expired: false, ssl_ready: ssl_ready,
         is_resolving: is_resolving, previous_state: :pending, current_state: :verified,
         changed?: true, persisted: true, error: nil, skipped: false, tls_probe_skipped: false,
+        vhost_check_skipped: false,
         to_h: {
           current_state: :verified, dns_validated: true,
           ssl_ready: ssl_ready, is_resolving: is_resolving,
@@ -911,6 +912,54 @@ RSpec.describe 'Domains Command', type: :cli do
       expect(last_exit_code).to eq(0)
     end
 
+    # Another change had the name lock: the virtual host was neither read nor
+    # stored, and only the TXT result was saved. Without a line saying so,
+    # "Persisted: yes" beside unknown SSL and resolving reads as a full check.
+    context 'when the virtual host check was skipped under a busy name lock' do
+      def lock_busy_result
+        result = verify_result(ssl_ready: nil, is_resolving: nil)
+        allow(result).to receive(:vhost_check_skipped).and_return(true)
+        result
+      end
+
+      it 'says so in single mode' do
+        allow(Onetime::CustomDomain).to receive(:load_by_display_domain).and_return(domain)
+        allow(Onetime::Operations::AdminVerifyDomain).to receive(:new)
+          .and_return(double('AdminVerify', call: lock_busy_result))
+
+        output = run_cli_command_quietly('domains', 'verify', 'example.com')
+
+        expect(output[:stdout]).to include(
+          "Virtual Host:     not checked (another change had the name lock)\n",
+          "Persisted:        yes (TXT result only)\n",
+        )
+      end
+
+      it 'says so under the row in bulk mode' do
+        allow(Onetime::CustomDomain).to receive(:load_multi).and_return([domain])
+        bulk = Onetime::Operations::VerifyDomain::BulkResult.new(
+          total: 1, verified_count: 1, failed_count: 0, skipped_count: 0,
+          results: [lock_busy_result], duration_seconds: 0.1
+        )
+        allow(Onetime::Operations::VerifyDomain).to receive(:new).and_return(double('Verify', call: bulk))
+
+        output = run_cli_command_quietly('domains', 'verify', '--all')
+
+        expect(output[:stdout]).to include("  Virtual host not checked (another change had the name lock)\n")
+      end
+
+      it 'prints neither line for a full check' do
+        allow(Onetime::CustomDomain).to receive(:load_by_display_domain).and_return(domain)
+        allow(Onetime::Operations::AdminVerifyDomain).to receive(:new)
+          .and_return(double('AdminVerify', call: verify_result))
+
+        output = run_cli_command_quietly('domains', 'verify', 'example.com')
+
+        expect(output[:stdout]).not_to include('Virtual Host:')
+        expect(output[:stdout]).to include("Persisted:        yes\n")
+      end
+    end
+
     # A check that raised carries the error in its result. The outputs show
     # it; a script reads the exit status.
     context 'when the check itself errored' do
@@ -1022,6 +1071,7 @@ RSpec.describe 'Domains Command', type: :cli do
           dns_message: 'DNS lookup failed (indeterminate)', ssl_ready: true,
           is_resolving: true, previous_state: :verified, current_state: :resolving,
           changed?: true, persisted: true, error: nil, skipped: false, tls_probe_skipped: false,
+          vhost_check_skipped: false,
           to_h: { current_state: :resolving, dns_outcome: :confirmation_expired })
       end
 
