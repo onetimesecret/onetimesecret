@@ -34,6 +34,7 @@
   import PreviewModeBanner from '@/shared/components/ui/PreviewModeBanner.vue';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { useDomainsStore, useReceiptListStore } from '@/shared/stores';
+  import { useAsyncHandler } from '@/shared/composables/useAsyncHandler';
   import { usePreviewPlanMode } from '@/shared/composables/usePreviewPlanMode';
   import { useOrgPermissions } from '@/shared/composables/useOrgPermissions';
   import type { ImprovedLayoutProps } from '@/types/ui/layouts';
@@ -67,15 +68,22 @@
   // Permission check for domain management (admins/owners only)
   const { canManageDomain } = useOrgPermissions();
 
+  // The layout reads the receipt list for the header and footer on every
+  // workspace page; nobody asked for it by name. A failure is classified and
+  // reported here with no message of its own. A list view on the same page
+  // shares the request and shows its own error.
+  const { wrap: wrapListRead } = useAsyncHandler({ notify: false });
+
   // Centralize store refreshing to avoid duplicate API calls from header and footer
   onMounted(() => {
-    const receiptRefresh = receiptListStore.refreshOnWorkspaceEntry(true);
+    // Not returned: Vue passes a rejected promise returned from a hook to the
+    // app-level error handler as an error in this component.
+    void wrapListRead(() => receiptListStore.refreshOnWorkspaceEntry(true));
     // Only fetch domain list for users who can manage domains (admins/owners)
     // Members get domain context from the permissions API via useDomainContext
     if (domains_enabled.value && canManageDomain.value) {
       domainsStore.refreshRecords({ force: true });
     }
-    return receiptRefresh;
   });
 
   // Filter out sidebar-specific props for child components that don't need them

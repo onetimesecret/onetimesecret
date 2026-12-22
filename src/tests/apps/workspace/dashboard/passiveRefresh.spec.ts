@@ -21,13 +21,14 @@ import { BACKGROUND_REFRESH_INTERVAL_MS } from '@/shared/composables/useBackgrou
 import { useReceiptList } from '@/shared/composables/useReceiptList';
 import { useAuthStore } from '@/shared/stores/authStore';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
+import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { toWire } from '@/tests/fixtures/bootstrap-wire';
 import { authenticatedBootstrap } from '@/tests/fixtures/bootstrap.fixture';
 import { mockReceiptRecent } from '@/tests/fixtures/receipt.fixture';
 import { captureAppLogs, captureConsole } from '@/tests/utils/appLogs';
 import { dropRouterMockProvides } from '@/tests/utils/routerSetup';
 import { mount, type VueWrapper } from '@vue/test-utils';
-import type { AxiosInstance } from 'axios';
+import { AxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios';
 import type AxiosMockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { h, type Component } from 'vue';
@@ -151,6 +152,7 @@ describe('dashboard receipt refreshes', () => {
   it.each([500, 200])(
     'loads the dashboard while the account receipt request is pending and later returns %s',
     async (status) => {
+      const logs = captureAppLogs();
       let replyToAccount!: (response: [number, object]) => void;
       const accountResponse = new Promise<[number, object]>((resolve) => {
         replyToAccount = resolve;
@@ -172,9 +174,40 @@ describe('dashboard receipt refreshes', () => {
       replyToAccount([status, { records: [], details: {}, count: 0 }]);
       await vi.advanceTimersByTimeAsync(0);
       expect(table.props('records')).toMatchObject([{ shortid: 'sec-short1' }]);
-      expect(layoutError).toHaveBeenCalledTimes(status === 500 ? 1 : 0);
+      // The layout handles the failure of its own read: it is classified and
+      // logged once, and nothing reaches the app-level error handler.
+      expect(layoutError).not.toHaveBeenCalled();
+      expect(logs.error.mock.calls).toEqual(
+        status === 500 ? [[expect.objectContaining({ type: 'technical' })]] : []
+      );
     }
   );
+
+  it('handles a refused layout read on a page without the list, with no message', async () => {
+    const logs = captureAppLogs();
+    axiosMock.resetHandlers();
+    // A real AxiosError: the classifier recognises the class, and an error
+    // the mock adapter builds itself is not an instance of it here.
+    axiosMock.onGet(RECENT).reply((request) => {
+      const config = request as InternalAxiosRequestConfig;
+      return Promise.reject(
+        new AxiosError('Request failed with status code 403', 'ERR_BAD_REQUEST', config, null, {
+          status: 403,
+          statusText: 'Forbidden',
+          headers: {},
+          config,
+          data: { error: 'Not available on this plan' },
+        })
+      );
+    });
+
+    await mountWorkspace('/account');
+
+    expect(declarations()).toEqual([undefined]);
+    expect(layoutError).not.toHaveBeenCalled();
+    expect(logs.error).not.toHaveBeenCalled();
+    expect(useNotificationsStore().message).toBe('');
+  });
 
   describe.each([
     ['DashboardRecent (/recent)', DashboardRecent],
