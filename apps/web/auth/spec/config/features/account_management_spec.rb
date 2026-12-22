@@ -121,3 +121,77 @@ RSpec.describe Auth::Config::Features::AccountManagement, '.invite_token_param' 
     expect(described_class.invite_token_param(invalid)).to eq('')
   end
 end
+
+# Review finding R5-17: before_create_account, create_account_set_password?
+# and send_verify_account_email each decide whether a sign-up is a valid
+# invitation sign-up. They ask this one rule, and one request reads the
+# invitation once, so the three cannot disagree within it.
+RSpec.describe Auth::Config::Features::AccountManagement, 'invitation sign-up rule' do
+  let(:invited_email) { 'Invitee@Example.com' }
+
+  def invitation(pending: true, expired: false)
+    double('invitation', pending?: pending, expired?: expired, invited_email: invited_email)
+  end
+
+  before do
+    stub_const('Onetime::OrganizationMembership', Class.new) unless defined?(Onetime::OrganizationMembership)
+  end
+
+  def found(record)
+    allow(Onetime::OrganizationMembership).to receive(:find_by_token).with('tok').and_return(record)
+  end
+
+  describe '.invite_signup' do
+    it 'is valid for a pending, unexpired invitation to the same address, compared normalized', :aggregate_failures do
+      record = invitation
+      found(record)
+
+      check = described_class.invite_signup('tok', 'invitee@example.com')
+
+      expect(check.valid?).to be(true)
+      expect(check.invalid_reason).to be_nil
+      expect(check.invitation).to be(record)
+    end
+
+    it 'names why a sign-up is not one, in the order the three callers checked', :aggregate_failures do
+      found(nil)
+      expect(described_class.invite_signup('tok', 'invitee@example.com').invalid_reason).to eq('token_not_found')
+
+      found(invitation(pending: false, expired: true))
+      expect(described_class.invite_signup('tok', 'other@example.com').invalid_reason).to eq('not_pending')
+
+      found(invitation(expired: true))
+      expect(described_class.invite_signup('tok', 'other@example.com').invalid_reason).to eq('expired')
+
+      found(invitation)
+      check = described_class.invite_signup('tok', 'other@example.com')
+      expect(check.invalid_reason).to eq('email_mismatch')
+      expect(check.valid?).to be(false)
+    end
+  end
+
+  describe 'InviteSignupRule#invite_signup_for' do
+    let(:request_scope) { Class.new { include Auth::Config::Features::AccountManagement::InviteSignupRule } }
+
+    it 'reads the invitation once per token and address in a request', :aggregate_failures do
+      found(invitation)
+      rodauth = request_scope.new
+
+      first  = rodauth.invite_signup_for('tok', 'invitee@example.com')
+      second = rodauth.invite_signup_for('tok', 'INVITEE@example.com')
+
+      expect(second).to be(first)
+      expect(Onetime::OrganizationMembership).to have_received(:find_by_token).once
+    end
+
+    it 'does not carry an answer over to another request or another address', :aggregate_failures do
+      found(invitation)
+
+      expect(request_scope.new.invite_signup_for('tok', 'invitee@example.com').valid?).to be(true)
+      other = request_scope.new
+      expect(other.invite_signup_for('tok', 'other@example.com').valid?).to be(false)
+      expect(other.invite_signup_for('tok', 'invitee@example.com').valid?).to be(true)
+      expect(Onetime::OrganizationMembership).to have_received(:find_by_token).exactly(3).times
+    end
+  end
+end

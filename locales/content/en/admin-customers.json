@@ -487,6 +487,10 @@
     "text": "Customer verified.",
     "content_hash": "19e382dc"
   },
+  "web.admin.customers.actions.verify.noSignInMethod": {
+    "text": "Customer verified, but the account has no password, passkey or SSO identity. Ask the owner to choose a password with the password reset on the sign-in page.",
+    "content_hash": "8166961e"
+  },
   "web.admin.customers.actions.unverify.button": {
     "text": "Unverify",
     "content_hash": "b0dee41f"

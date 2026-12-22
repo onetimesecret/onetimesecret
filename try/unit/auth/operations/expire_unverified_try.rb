@@ -15,7 +15,8 @@
 # 4. A verified record is kept and its deadline dropped
 # 5. An entry with no record is dropped
 # 6. A record that is not due yet is left alone
-# 7. A record whose purge is refused is kept and its deadline moved ahead
+# 7. A record whose purge is refused is kept; the next attempt waits and its
+#    deadline stays where it was (review finding G05-C1)
 # 8. A 0.27.0 key TTL is replaced with a deadline, and a later run reads
 #    only the records saved since the run before
 # 9. The limit caps the entries settled in one run
@@ -152,9 +153,22 @@ Onetime::Customer.dbclient.zscore(Onetime::Customer.unverified_expirations.dbkey
 [Onetime::Customer.exists?(@blocked.objid), Onetime::Organization.load(@shared_org.objid).nil?]
 #=> [true, false]
 
-## its deadline moves ahead, so it does not hold the front of the queue
-(@blocked.unverified_expiration_at - (Familia.now.to_i + EXPIRE::RETRY_AFTER)).abs <= 60
+## its deadline stays where it was: a retry does not make an expired key work again
+@blocked.unverified_expiration_at
+#=> @now - 50
+
+## the next attempt waits RETRY_AFTER
+(Onetime::Customer.unverified_expiration_retry_at(@blocked.objid) - (Familia.now.to_i + EXPIRE::RETRY_AFTER)).abs <= 60
 #=> true
+
+## a run before then leaves it alone, so it does not hold the front of the queue
+EXPIRE.new(dry_run: true).call.results.any? { |entry| entry[:objid] == @blocked.objid }
+#=> false
+
+## a run after the wait tries again
+retried = EXPIRE.new(dry_run: true, now: Familia.now.to_i + EXPIRE::RETRY_AFTER + 120).call
+statuses(retried)[@blocked.objid]
+#=> :due
 
 ## the deferred entry names where the purge stopped
 deferred = @live.results.find { |entry| entry[:objid] == @blocked.objid }

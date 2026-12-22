@@ -2,18 +2,32 @@
 
 # Preview first, then rotate pending links after deploying the API
 # that manages invitations by membership ID.
+#
+# A run that reports failures prints their ids. Rerun for those alone with
+# --only: a second full run would replace the links it has just delivered
+# and mail every invitee again.
 
 module Onetime
   module CLI
     class RotatePendingInvitationsCommand < Command
       desc 'Rotate pending invitation links and email replacements'
 
+      EMPTY_SELECTION = '--only was given without an invitation id. Nothing was changed. ' \
+                        'Pass --only ID[,ID], or leave it out to select every pending invitation.'
+
       option :run,
         type: :boolean,
         default: false,
         desc: 'Rotate and email fresh links (default is dry run)'
 
-      def call(run: false, **)
+      option :only,
+        type: :array,
+        default: nil,
+        desc: 'Limit the run to these invitation ids, comma-separated (the ids a failed run prints)'
+
+      def call(run: false, only: nil, args: [], **)
+        refuse_unexpected(args)
+        only = selected_ids(only)
         boot_application!
 
         pending = Onetime::Organization.instances.each_with_object([]) do |objid, list|
@@ -25,15 +39,32 @@ module Onetime
           end
         end
 
+        if only
+          pending.select! { |_, invitation| only.include?(invitation.objid) }
+          unknown = only - pending.map { |_, invitation| invitation.objid }
+        end
+
         puts "Pending invitations: #{pending.size}"
+        puts "Not a pending invitation, left alone: #{unknown.join(', ')}" if unknown&.any?
         unless run
           puts 'Dry run. Use --run to rotate tokens and email fresh links.'
           return
         end
 
         rotated = 0
-        failed  = 0
-        pending.each do |org, invitation|
+        skipped = 0
+        failed  = []
+        pending.each do |org, listed|
+          # The listing can be minutes old by now: each replacement is mailed
+          # before the next invitation is touched. One that was revoked,
+          # accepted or declined since then is left alone. Saving the listed
+          # copy would write it back as pending, with a working link.
+          invitation = still_pending(org, listed.objid)
+          unless invitation
+            skipped += 1
+            next
+          end
+
           inviter       = invitation.inviter
           inviter_email = inviter&.email || org.contact_email
           raise Onetime::Problem, 'No invitation sender address' if inviter_email.to_s.empty?
@@ -43,6 +74,13 @@ module Onetime
           invitation.invited_at = Familia.now.to_f
           invitation.save
           invitation.update_in_class_token_lookup(old_token)
+
+          # A change between that reload and the save is still written back.
+          # Take the new link out of use and mail nobody.
+          unless staged?(org, invitation.objid)
+            Onetime::OrganizationMembership.token_lookup.remove_field(invitation.token)
+            raise Onetime::Problem, 'changed while it was rotated; no link was mailed'
+          end
 
           queued_or_delivered = Onetime::Jobs::Publisher.enqueue_email(
             :organization_invitation,
@@ -60,13 +98,63 @@ module Onetime
 
           rotated += 1
         rescue StandardError => ex
-          failed += 1
-          warn "Invitation #{invitation.objid} in #{org.extid}: #{ex.class}: #{ex.message}"
+          failed << listed.objid
+          warn "Invitation #{listed.objid} in #{org.extid}: #{ex.class}: #{ex.message}"
         end
 
-        puts "Rotated and queued/delivered: #{rotated}. Failed: #{failed}."
-        warn 'Fix failed invitations and rerun; their tokens may already be rotated.' if failed.positive?
-        raise Onetime::Problem, 'Invitation rotation incomplete' if failed.positive?
+        puts "Rotated and queued/delivered: #{rotated}. Failed: #{failed.size}."
+        puts "No longer pending, left alone: #{skipped}" if skipped.positive?
+        return if failed.empty?
+
+        warn "Failed: #{failed.join(', ')}"
+        warn 'Their old links may already be invalid. Fix the cause, then rerun for these alone:'
+        warn "  bin/ots migrations rotate-pending-invitations --run --only #{failed.join(',')}"
+        warn 'A rerun without --only replaces every pending link again and mails each invitee a second time.'
+        raise Onetime::Problem, 'Invitation rotation incomplete'
+      end
+
+      private
+
+      # The command takes no arguments; the parser hands over in +args+ the
+      # tokens it does not know. They are not dropped in silence: an id typed
+      # without --only would leave the whole batch selected, and an id after
+      # a space in the list (--only A, B) would be left out of the run. Like
+      # an empty --only, this stops the command before anything is booted.
+      def refuse_unexpected(args)
+        unexpected = Array(args)
+        return if unexpected.empty?
+
+        raise Onetime::Problem,
+          "Unexpected argument#{'s' if unexpected.size > 1}: #{unexpected.join(' ')}. Nothing was changed. " \
+          'Invitation ids go after --only, separated by commas with no spaces: --only ID[,ID].'
+      end
+
+      # The ids given with --only, or nil when the option was left out, which
+      # selects the whole batch. An --only with no id in it (an unset shell
+      # variable, a lone comma) must not be read as the whole batch, so it
+      # stops the command before anything is booted.
+      def selected_ids(only)
+        return nil if only.nil?
+
+        ids = Array(only).map { |id| id.to_s.strip }.reject(&:empty?).uniq
+        return ids unless ids.empty?
+
+        raise Onetime::Problem, EMPTY_SELECTION
+      end
+
+      # The invitation as stored now, or nil unless it is still a pending,
+      # unexpired invitation in the organization's staging set.
+      def still_pending(org, objid)
+        return nil unless staged?(org, objid)
+
+        invitation = Onetime::OrganizationMembership.load(objid)
+        invitation if invitation&.pending? && !invitation.expired?
+      end
+
+      # Reads the staging set the way Organization#list_pending_invitations
+      # does. revoke! and accept! take the invitation out of it.
+      def staged?(org, objid)
+        org.pending_invitations.to_a.include?(objid)
       end
     end
 

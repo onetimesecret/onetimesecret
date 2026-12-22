@@ -29,6 +29,13 @@ module Onetime::Customer::Features
   #     purge deletes everything the account owns together: the customer
   #     record and its indexes, the default workspace and membership, and
   #     in full auth mode the SQL account row with its verification key.
+  #   - A removal that does not complete is tried again later. The time of
+  #     the next attempt is kept apart from the deadline, in
+  #     Customer.unverified_expiration_retries, and the deadline stays where
+  #     it was. In full auth mode the verify-account route refuses the
+  #     emailed key from the deadline on (Auth::Config::Hooks::Account), so
+  #     a deadline that moved ahead with each retry would make the key work
+  #     again until the next attempt.
   #
   # The deadline is a registry entry and not a key TTL. A key TTL removes
   # the customer hash alone: the email index entry, the workspace and the
@@ -61,6 +68,12 @@ module Onetime::Customer::Features
       # is always the bare objid.
       base.class_sorted_set :unverified_expirations
 
+      # objid => epoch second of the next removal attempt, for an account
+      # past its deadline whose removal did not complete. Plain commands
+      # again. An entry here never outlives the one above: every method that
+      # removes or replaces a deadline removes it.
+      base.class_sorted_set :unverified_expiration_retries
+
       # The epoch second the last completed scan for 0.27.0 key TTLs began
       # (ExpireUnverified). Plain commands again: the value is the bare
       # number.
@@ -80,27 +93,84 @@ module Onetime::Customer::Features
         value.nil? || value.negative? ? DEFAULT_TTL : value
       end
 
-      # The objids whose deadline has passed, earliest first.
+      # The objids to remove now, earliest deadline first: the deadline has
+      # passed, and no later attempt is being waited for
+      # (#defer_unverified_expiration).
+      #
+      # Read in pages of +limit+, so entries that are waiting do not use up
+      # the limit and hold back the ones behind them.
       #
       # @param now [Integer] epoch seconds
       # @param limit [Integer] most entries to return
       # @return [Array<String>]
       def unverified_expirations_due(now: Familia.now.to_i, limit: 100)
-        dbclient.zrangebyscore(unverified_expirations.dbkey, '-inf', now.to_i, limit: [0, limit.to_i])
+        now    = now.to_i
+        limit  = limit.to_i
+        due    = []
+        offset = 0
+
+        while due.size < limit
+          page = dbclient.zrangebyscore(unverified_expirations.dbkey, '-inf', now, limit: [offset, limit])
+          break if page.empty?
+
+          retry_ats = dbclient.pipelined do |pipe|
+            page.each { |objid| pipe.zscore(unverified_expiration_retries.dbkey, objid) }
+          end
+          page.zip(retry_ats) { |objid, retry_at| due << objid unless retry_at.to_f > now }
+
+          break if page.size < limit
+
+          offset += page.size
+        end
+
+        due.first(limit)
       end
 
-      # Set the deadline for +objid+, replacing any earlier one.
+      # Set the deadline for +objid+, replacing any earlier one. A replaced
+      # deadline starts over: a wait for a next removal attempt goes with
+      # the old one.
       #
       # @param objid [String]
       # @param due_at [Integer] epoch seconds
       # @param only_if_missing [Boolean] leave an existing deadline as it is
       def schedule_unverified_expiration(objid, due_at, only_if_missing: false)
         dbclient.zadd(unverified_expirations.dbkey, due_at.to_i, objid.to_s, nx: only_if_missing)
+        dbclient.zrem(unverified_expiration_retries.dbkey, objid.to_s) unless only_if_missing
       end
 
+      # Wait until +retry_at+ before the next attempt to remove +objid+. The
+      # deadline is left as it is.
+      #
+      # The deadline is read after the write and the write taken back when
+      # there is none, so a deadline cancelled at the same moment (the owner
+      # verified) leaves no entry behind in either order.
+      #
+      # @param objid [String]
+      # @param retry_at [Integer] epoch seconds
+      # @return [Boolean] false when +objid+ has no deadline; nothing is kept
+      def defer_unverified_expiration(objid, retry_at)
+        dbclient.zadd(unverified_expiration_retries.dbkey, retry_at.to_i, objid.to_s)
+        return true if dbclient.zscore(unverified_expirations.dbkey, objid.to_s)
+
+        dbclient.zrem(unverified_expiration_retries.dbkey, objid.to_s)
+        false
+      end
+
+      # @return [Integer, nil] epoch second of the next removal attempt for
+      #   +objid+; nil when none is being waited for
+      def unverified_expiration_retry_at(objid)
+        dbclient.zscore(unverified_expiration_retries.dbkey, objid.to_s)&.to_i
+      end
+
+      # Remove the deadline of +objid+, and with it any wait for a next
+      # removal attempt. The deadline goes first (see
+      # #defer_unverified_expiration).
+      #
       # @return [Boolean] true when +objid+ had a deadline
       def cancel_unverified_expiration(objid)
-        dbclient.zrem(unverified_expirations.dbkey, objid.to_s) ? true : false
+        cancelled = dbclient.zrem(unverified_expirations.dbkey, objid.to_s) ? true : false
+        dbclient.zrem(unverified_expiration_retries.dbkey, objid.to_s)
+        cancelled
       end
 
       # @return [Integer, nil] epoch second the last completed scan for
@@ -131,7 +201,8 @@ module Onetime::Customer::Features
       end
 
       # @return [Integer, nil] epoch second this customer is due for removal;
-      #   nil when it has no deadline
+      #   nil when it has no deadline. A removal that was put off does not
+      #   change it.
       def unverified_expiration_at
         self.class.dbclient.zscore(self.class.unverified_expirations.dbkey, objid)&.to_i
       end

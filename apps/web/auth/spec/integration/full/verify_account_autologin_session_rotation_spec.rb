@@ -42,6 +42,7 @@
 require_relative '../../spec_helper'
 require 'rack/test'
 require 'cgi'
+require 'auth/operations/customers/expire_unverified'
 
 RSpec.describe 'Verify-account autologin starts a new session id (#4466)', type: :integration do
   include Rack::Test::Methods
@@ -198,6 +199,76 @@ RSpec.describe 'Verify-account autologin starts a new session id (#4466)', type:
       )
       expect(auth_db[:accounts].where(id: account[:id]).get(:status_id)).to eq(AuthTestConstants::STATUS_UNVERIFIED)
       expect(auth_db[:account_verification_keys].where(id: account[:id]).count).to eq(1)
+    end
+
+    # The unverified deadline (Customer::Features::UnverifiedExpiration) is
+    # the moment the account is due for removal. The emailed key stops
+    # working then, whether or not the scheduled job has removed the account
+    # yet (it runs hourly, and an install can run without a scheduler).
+    describe 'at the unverified deadline' do
+      def customer_of(account)
+        Onetime::Customer.find_by_extid(account[:external_id])
+      end
+
+      after { Onetime::Customer.cancel_unverified_expiration(@deadline_objid) if @deadline_objid }
+
+      it 'refuses the emailed key like any other invalid key', :aggregate_failures do
+        account         = sign_up!
+        key             = emailed_verify_key
+        customer        = customer_of(account)
+        @deadline_objid = customer.objid
+        expect(customer.unverified_expiration_at).to be > Familia.now.to_i
+
+        Onetime::Customer.schedule_unverified_expiration(customer.objid, Familia.now.to_i - 1)
+
+        csrf_json_post('/auth/verify-account', key: key, password: password)
+        expect(last_response.status).to eq(401)
+        expect(json_body).to eq(invalid_key_body)
+        expect(auth_db[:accounts].where(id: account[:id]).get(:status_id)).to eq(AuthTestConstants::STATUS_UNVERIFIED)
+        expect(auth_db[:account_password_hashes].where(id: account[:id]).count).to eq(0)
+        expect(customer_of(account).account_verified?).to be(false)
+      end
+
+      # A removal that does not complete is tried again RETRY_AFTER later
+      # (Auth::Operations::Customers::ExpireUnverified). The wait must not
+      # move the deadline the key is judged by: the key would work again
+      # until the next attempt, each time a removal is put off (review
+      # finding G05-C1).
+      it 'still refuses the key after the scheduled removal was put off', :aggregate_failures do
+        account         = sign_up!
+        key             = emailed_verify_key
+        customer        = customer_of(account)
+        @deadline_objid = customer.objid
+        deadline        = Familia.now.to_i - 60
+        Onetime::Customer.schedule_unverified_expiration(customer.objid, deadline)
+
+        allow(Auth::Operations::Customers::Purge).to receive(:new).and_wrap_original do |original, **options|
+          raise StandardError, 'the purge stopped' if options[:customer].objid == customer.objid
+
+          original.call(**options)
+        end
+        removal = Auth::Operations::Customers::ExpireUnverified.new(dry_run: false).call
+        expect(removal.results.find { |entry| entry[:objid] == customer.objid }).to include(status: :deferred)
+        expect(auth_db[:accounts].where(id: account[:id]).count).to eq(1)
+        expect(customer.unverified_expiration_at).to eq(deadline)
+
+        csrf_json_post('/auth/verify-account', key: key, password: password)
+        expect(last_response.status).to eq(401)
+        expect(json_body).to eq(invalid_key_body)
+        expect(auth_db[:accounts].where(id: account[:id]).get(:status_id)).to eq(AuthTestConstants::STATUS_UNVERIFIED)
+        expect(auth_db[:account_password_hashes].where(id: account[:id]).count).to eq(0)
+      end
+
+      it 'accepts the key of an account that has no deadline' do
+        account  = sign_up!
+        key      = emailed_verify_key
+        customer = customer_of(account)
+        Onetime::Customer.cancel_unverified_expiration(customer.objid)
+
+        csrf_json_post('/auth/verify-account', key: key, password: password)
+        expect(last_response.status).to eq(200), last_response.body
+        expect(auth_db[:accounts].where(id: account[:id]).get(:status_id)).to eq(AuthTestConstants::STATUS_VERIFIED)
+      end
     end
   end
 

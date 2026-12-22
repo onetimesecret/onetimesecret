@@ -115,7 +115,7 @@ RSpec.describe Core::Views::ConfigSerializer do
       email_auth_enabled?: false,
       webauthn_enabled?: false,
       verify_account_loaded?: false,
-      webauthn_verify_account_enabled?: false,
+      webauthn_verify_account_loaded?: false,
       sso_enabled?: false,
       sso_only_enabled?: false,
       restrict_to: nil,
@@ -159,8 +159,7 @@ RSpec.describe Core::Views::ConfigSerializer do
     it 'identifies passkey verification separately from password verification' do
       allow(mock_auth_config).to receive_messages(
         verify_account_loaded?: true,
-        webauthn_enabled?: true,
-        webauthn_verify_account_enabled?: true,
+        webauthn_verify_account_loaded?: true,
       )
 
       result = described_class.serialize(base_view_vars)
@@ -170,11 +169,10 @@ RSpec.describe Core::Views::ConfigSerializer do
       )
     end
 
-    it 'keeps password verification when the passkey subflag is set without WebAuthn' do
+    it 'keeps password verification when passkey verification is not loaded' do
       allow(mock_auth_config).to receive_messages(
         verify_account_loaded?: true,
-        webauthn_enabled?: false,
-        webauthn_verify_account_enabled?: true,
+        webauthn_verify_account_loaded?: false,
       )
 
       result = described_class.serialize(base_view_vars)
@@ -182,6 +180,22 @@ RSpec.describe Core::Views::ConfigSerializer do
         'set_password_on_verify' => true,
         'verify_with_passkey' => false,
       )
+    end
+
+    # The raw flags are YAML values: nil for a key with no value, a string
+    # when quoted. The bootstrap schema takes a Boolean for both fields, so
+    # the serializer reads the predicate that answers with one.
+    it 'answers with Booleans whatever the raw passkey flags are' do
+      allow(mock_auth_config).to receive_messages(
+        verify_account_loaded?: true,
+        webauthn_enabled?: true,
+        webauthn_verify_account_enabled?: nil,
+        webauthn_verify_account_loaded?: false,
+      )
+
+      authentication = described_class.serialize(base_view_vars)['authentication']
+      expect(authentication['verify_with_passkey']).to be(false)
+      expect(authentication['set_password_on_verify']).to be(true)
     end
 
     # The web UI filters durations against the server-resolved guest ceiling.

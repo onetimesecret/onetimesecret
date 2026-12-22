@@ -15,6 +15,8 @@
 # 3. It leaves a verified record, and a disabled period, alone
 # 4. Customer.unverified_expirations_due lists the records past their deadline
 # 5. clear_unverified_expiration! removes the deadline
+# 5a. A removal that is put off waits for its next attempt and leaves the
+#    deadline where it was (review finding G05-C1)
 # 6. SetCustomerVerification removes the deadline when it verifies the record
 # 7. A key TTL left by 0.27.0 is removed on verification, and
 #    adopt_key_expiration! replaces it with a deadline (reset_secret keeps
@@ -121,9 +123,55 @@ Onetime::Customer.unverified_expirations_due(now: @now + @day).include?(@pending
 Onetime::Customer.unverified_expirations_due(now: @now + @day, limit: 1).size
 #=> 1
 
+## a removal that is put off leaves the deadline where it was
+Onetime::Customer.defer_unverified_expiration(@pending.objid, @now + (2 * @day))
+[@pending.unverified_expiration_at, Onetime::Customer.unverified_expiration_retry_at(@pending.objid)]
+#=> [@now + @day, @now + (2 * @day)]
+
+## the record is past its deadline and not listed for removal while it waits
+Onetime::Customer.unverified_expirations_due(now: @now + (2 * @day) - 1).include?(@pending.objid)
+#=> false
+
+## it is listed again from the time of the next attempt
+Onetime::Customer.unverified_expirations_due(now: @now + (2 * @day)).include?(@pending.objid)
+#=> true
+
+## a waiting entry does not use up the limit: the one behind it is listed
+# Deadlines at epoch seconds 1 and 2 put these two at the front of the queue.
+front  = "front-#{@run}"
+behind = "behind-#{@run}"
+Onetime::Customer.schedule_unverified_expiration(front, 1)
+Onetime::Customer.schedule_unverified_expiration(behind, 2)
+Onetime::Customer.defer_unverified_expiration(front, @now + @day)
+listed = Onetime::Customer.unverified_expirations_due(now: @now, limit: 1)
+[front, behind].each { |objid| Onetime::Customer.cancel_unverified_expiration(objid) }
+listed == [behind]
+#=> true
+
+## a new deadline starts over, and adopting an existing one (only_if_missing) does not
+restart = "restart-#{@run}"
+Onetime::Customer.schedule_unverified_expiration(restart, 1)
+Onetime::Customer.defer_unverified_expiration(restart, @now + @day)
+Onetime::Customer.schedule_unverified_expiration(restart, 5)
+replaced = Onetime::Customer.unverified_expiration_retry_at(restart)
+Onetime::Customer.defer_unverified_expiration(restart, @now + @day)
+Onetime::Customer.schedule_unverified_expiration(restart, 9, only_if_missing: true)
+adopted = Onetime::Customer.unverified_expiration_retry_at(restart)
+Onetime::Customer.cancel_unverified_expiration(restart)
+[replaced, adopted == @now + @day, Onetime::Customer.unverified_expiration_retry_at(restart)]
+#=> [nil, true, nil]
+
 ## clear_unverified_expiration! removes the deadline
 [@pending.clear_unverified_expiration!, @pending.unverified_expiration_at]
 #=> [true, nil]
+
+## and the wait for a next attempt with it
+Onetime::Customer.unverified_expiration_retry_at(@pending.objid)
+#=> nil
+
+## no wait is kept for a record that has no deadline
+[Onetime::Customer.defer_unverified_expiration(@pending.objid, @now + @day), Onetime::Customer.unverified_expiration_retry_at(@pending.objid)]
+#=> [false, nil]
 
 ## clearing a record that has no deadline is harmless
 @pending.clear_unverified_expiration!
@@ -189,5 +237,8 @@ kept
 OT.send(:conf=, @saved_conf)
 [@pending, @verified, @via_op, @legacy, @legacy_verified].each do |c|
   Onetime::Customer.cancel_unverified_expiration(c.objid)
-  c.delete! rescue nil
+  # destroy!, not delete!: delete! leaves the customer in the instances index,
+  # and a later file in the same run that lists customers then counts five
+  # entries it cannot load (try/unit/auth/operations/customers_ops_try.rb).
+  c.destroy! rescue nil
 end

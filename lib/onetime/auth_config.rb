@@ -232,7 +232,7 @@ module Onetime
     # quoted "true" loads the feature), and config.rb compares this answer
     # with auth.features.include?.
     def verify_account_loaded?
-      !!(verify_account_enabled? || (webauthn_enabled? && webauthn_verify_account_enabled?))
+      !!(verify_account_enabled? || webauthn_verify_account_loaded?)
     end
 
     # Whether MFA is enabled (TOTP, recovery codes)
@@ -261,6 +261,20 @@ module Onetime
     # Default: false
     def webauthn_verify_account_enabled?
       feature_enabled?('webauthn_verify_account', default: false)
+    end
+
+    # Whether the Rodauth webauthn_verify_account feature is part of this
+    # deployment's auth config: its flag, and webauthn itself, because
+    # config.rb loads config/features/webauthn.rb (which enables it) only
+    # then. With it loaded a new account is verified by setting up a passkey
+    # and no password is asked for.
+    #
+    # A Boolean, for the same reason as #verify_account_loaded?: the two
+    # flags are YAML values read by truthiness, nil for a key with no value
+    # and a string when quoted. The bootstrap payload carries this answer
+    # (ConfigSerializer) and its schema accepts nothing else.
+    def webauthn_verify_account_loaded?
+      !!(webauthn_enabled? && webauthn_verify_account_enabled?)
     end
 
     # Whether passkey autofill (browser conditional UI) on the login form is

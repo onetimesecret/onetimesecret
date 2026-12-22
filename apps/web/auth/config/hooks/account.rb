@@ -12,6 +12,8 @@ require 'auth/account_email_verification'
 require 'auth/operations/customers/purge'
 require 'auth/operations/customers/purge_preflight'
 require 'auth/operations/remove_authentication_data'
+# InviteSignupRule, the invitation sign-up rule before_create_account asks.
+require_relative '../features/account_management'
 
 module Auth::Config::Hooks
   module Account
@@ -35,8 +37,24 @@ module Auth::Config::Hooks
       Onetime::Customer.find_by_email(account[:email])
     end
 
+    # Whether the Customer of this accounts row is past its unverified
+    # deadline (Onetime::Customer::Features::UnverifiedExpiration), the
+    # moment the account is due for removal. False for an account that has
+    # no deadline, and for one with no customer record.
+    def self.unverified_deadline_passed?(account, now: Familia.now.to_i)
+      extid = account[:external_id].to_s
+      return false if extid.empty?
+
+      due_at = Onetime::Customer.find_by_extid(extid)&.unverified_expiration_at
+      !due_at.nil? && due_at <= now
+    end
+
     # rubocop:disable Metrics/PerceivedComplexity, Metrics/MethodLength
     def self.configure(auth)
+      # invite_signup_for, the invitation sign-up rule before_create_account
+      # asks. Features::AccountManagement includes it too.
+      auth.auth_class_eval { include Auth::Config::Features::AccountManagement::InviteSignupRule }
+
       #
       # Hook: Before Account Creation
       #
@@ -222,19 +240,10 @@ module Auth::Config::Hooks
         # partial Redis state on email-mismatch or expired tokens.
         invite_token = param_or_nil('invite_token').to_s.strip
         unless invite_token.empty?
-          invitation = Onetime::OrganizationMembership.find_by_token(invite_token)
-
-          invalid_reason =
-            if invitation.nil?
-              'token_not_found'
-            elsif !invitation.pending?
-              'not_pending'
-            elsif invitation.expired?
-              'expired'
-            elsif OT::Utils.normalize_email(email) !=
-                  OT::Utils.normalize_email(invitation.invited_email)
-              'email_mismatch'
-            end
+          # The same answer create_account_set_password? and
+          # send_verify_account_email get later in this request
+          # (Features::AccountManagement.invite_signup).
+          invalid_reason = invite_signup_for(invite_token, email).invalid_reason
 
           if invalid_reason
             Auth::Logging.log_auth_event(
@@ -345,11 +354,12 @@ module Auth::Config::Hooks
             # before_create_account already validated the token and that the
             # signup email matches the invited email, so the account opens
             # without a separate email round-trip. The token is NOT mailbox
-            # proof: the inviter holds it too, so 'invite_token' is outside
-            # Customer::MAILBOX_VERIFIED_BY and grants no authority that
-            # needs mailbox control. Otherwise anyone who can manage members
-            # could open a mailbox-verified account for an address whose
-            # mailbox they do not control.
+            # proof: a token issued by release 0.27.0 or earlier was returned
+            # to the inviter too (Customer::MAILBOX_VERIFIED_BY has the
+            # detail), so 'invite_token' is outside that set and grants no
+            # authority that needs mailbox control. Otherwise anyone who
+            # could read such a token could open a mailbox-verified account
+            # for an address whose mailbox they do not control.
             Onetime::ErrorHandler.safe_execute('auto_verify_invite_signup', external_id: customer.extid) do
               customer.verified    = true
               customer.verified_by = 'invite_token'
@@ -405,11 +415,15 @@ module Auth::Config::Hooks
             # operator verification can apply the pending subscription later.
             require_verification = Onetime.auth_config.verify_account_loaded?
 
-            # A standard signup that must verify gets the unverified TTL, so a
-            # record nobody verifies expires instead of living forever
-            # (Customer::Features::UnverifiedExpiration). after_verify_account
-            # removes it through SetCustomerVerification. Not under
-            # autoverify: with verify_account off, nothing would remove it.
+            # A standard signup that must verify gets an unverified deadline
+            # (Customer::Features::UnverifiedExpiration), so an account nobody
+            # verifies does not live forever: once the deadline passes, the
+            # scheduled job removes the account, its accounts row and its
+            # verification key (Auth::Operations::Customers::ExpireUnverified),
+            # and the verify-account route refuses the key from that moment.
+            # after_verify_account cancels the deadline through
+            # SetCustomerVerification. Not under autoverify: with
+            # verify_account off, nothing would cancel it.
             if require_verification
               Onetime::ErrorHandler.safe_execute('expire_unverified_customer', external_id: customer.extid) do
                 customer.expire_unless_verified!
@@ -551,6 +565,35 @@ module Auth::Config::Hooks
       # exist.
       #
       if Onetime.auth_config.verify_account_loaded?
+        # The emailed key stops working at the account's unverified deadline.
+        # The scheduled job removes the accounts row and the key with it
+        # (Auth::Operations::Customers::ExpireUnverified), but it runs hourly
+        # and an install can run without a scheduler. Until the row is gone
+        # the key would still open the account and set its password or
+        # passkey. Past the deadline it answers like any other invalid key
+        # (reason invalid_verify_account_key).
+        #
+        # An account with no deadline is not affected: expiry turned off
+        # (account_ttl 0), an account created by `bin/ots customers create`,
+        # one that became unverified after it was created.
+        #
+        # MECHANISM: method override. The verify-account route (GET and POST,
+        # and with it the passkey ceremony of webauthn_verify_account) loads
+        # the account through this private method, which answers with the
+        # accounts row once the key has matched.
+        auth.account_from_verify_account_key do |key|
+          found = super(key)
+          next found unless found && Auth::Config::Hooks::Account.unverified_deadline_passed?(found)
+
+          Auth::Logging.log_auth_event(
+            :verify_account_key_expired,
+            level: :info,
+            account_id: found[account_id_column],
+            external_id: found[:external_id],
+          )
+          nil
+        end
+
         auth.after_verify_account do
           # A verified account must not keep a verification key row: it reads
           # as a pending verification (Operations::Customers::Diagnose).

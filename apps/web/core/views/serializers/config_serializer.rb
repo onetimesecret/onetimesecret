@@ -63,11 +63,9 @@ module Core
                                      authentication.merge(
                                        'set_password_on_verify' =>
                                          Onetime.auth_config.verify_account_loaded? &&
-                                         !(Onetime.auth_config.webauthn_enabled? &&
-                                           Onetime.auth_config.webauthn_verify_account_enabled?),
+                                         !Onetime.auth_config.webauthn_verify_account_loaded?,
                                        'verify_with_passkey' =>
-                                         Onetime.auth_config.webauthn_enabled? &&
-                                         Onetime.auth_config.webauthn_verify_account_enabled?,
+                                         Onetime.auth_config.webauthn_verify_account_loaded?,
                                      )
                                    end
         output['homepage_mode']  = view_vars['homepage_mode']

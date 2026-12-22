@@ -361,7 +361,13 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
     # (review finding G04-V1-1), so the state is read again at each step and,
     # for the accounts row, inside the transaction that deletes it.
     context 'when the owner verifies while the removal is under way' do
+      # The route refuses a key once the deadline has passed (review finding
+      # G06-V1-1), and these examples put the deadline in the past to run the
+      # removal. The request that can still meet the removal half way is one
+      # that loaded its account just before the deadline, so the link is
+      # followed here as that request: past the deadline check.
       def follow_link(key)
+        allow(Auth::Config::Hooks::Account).to receive(:unverified_deadline_passed?).and_return(false)
         clear_cookies
         csrf_json_post('/auth/verify-account', key: key, password: password)
         expect(last_response.status).to eq(200), last_response.body
@@ -457,6 +463,96 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
         expect(recreated.account_verified?).to be(true)
         expect(account_rows(email).first[:external_id]).to eq(recreated.extid)
         expect(recreated.unverified_expiration_at).to be_nil
+      end
+    end
+  end
+
+  # Review finding G04-Q1. auth.omniauth_verify_account? is true
+  # (config/features/omniauth.rb), so an SSO sign-in that reaches an
+  # unverified account verifies it. These examples cover what that does to
+  # an unverified password sign-up: when the sign-in reaches the account at
+  # all, and who can sign in afterwards.
+  #
+  # The sign-in reaches the account by its address only when the operator
+  # has declared the provider trusted for email linking. The account address
+  # and the provider address are then equal, so rodauth-omniauth's default
+  # for omniauth_verify_account? (which compares the two) would verify it
+  # too.
+  describe 'an SSO sign-in for the address of an unverified sign-up' do
+    # The key of the verification link in the last email sent.
+    def emailed_key
+      link = mailed.last.first[:body].to_s[%r{https?://\S+?/verify-account\?key=\S+}]
+      expect(link).not_to be_nil
+      CGI.parse(URI.parse(link).query).fetch('key').first
+    end
+
+    def status_of(account)
+      auth_db[:accounts].where(id: account[:id]).get(:status_id)
+    end
+
+    def identities_of(account)
+      auth_db[:account_identities].where(account_id: account[:id]).all
+    end
+
+    def password_hashes_of(account)
+      auth_db[:account_password_hashes].where(id: account[:id]).count
+    end
+
+    # Someone signs up with an address and a password of their choosing. The
+    # verification email goes to the address, not to them.
+    def sign_up_as_someone_else(email)
+      expect(sign_up(email)[:status]).to eq(200)
+      account = account_rows(email).first
+      expect(account[:status_id]).to eq(AuthTestConstants::STATUS_UNVERIFIED)
+      [account, emailed_key]
+    end
+
+    before { enable_platform_fallback }
+
+    after { teardown_mock_auth }
+
+    context 'when the provider is trusted for email linking' do
+      before { allow(Onetime.auth_config).to receive(:trust_email_for_linking?).and_return(true) }
+
+      it 'opens the account for the SSO identity and for nothing the sign-up supplied' do
+        email        = signup_email('sso-opens')
+        account, key = sign_up_as_someone_else(email)
+        expect(password_hashes_of(account)).to eq(0)
+
+        response = sso_callback(email: email, uid: "sub-#{SecureRandom.hex(8)}")
+        skip 'OmniAuth route not registered (OIDC discovery not available at boot)' if response.status == 404
+
+        expect(response.status).to eq(302), response.body
+        expect(status_of(account)).to eq(AuthTestConstants::STATUS_VERIFIED)
+        expect(identities_of(account).size).to eq(1)
+
+        # The password given at sign-up was never stored, so it signs nobody in.
+        expect(password_hashes_of(account)).to eq(0)
+        clear_cookies
+        csrf_json_post('/auth/login', login: email, password: password)
+        expect(last_response.status).to eq(401), last_response.body
+
+        # The emailed key went with the verification. It sets no password now.
+        expect(verification_key_row(account[:id])).to be_nil
+        clear_cookies
+        csrf_json_post('/auth/verify-account', key: key, password: 'Chosen-After-Sso1234!')
+        expect(last_response.status).to eq(401), last_response.body
+        expect(password_hashes_of(account)).to eq(0)
+      end
+    end
+
+    context 'when the provider is not trusted for email linking' do
+      it 'leaves the account unverified and binds no identity' do
+        email      = signup_email('sso-untrusted')
+        account, _ = sign_up_as_someone_else(email)
+
+        response = sso_callback(email: email, uid: "sub-#{SecureRandom.hex(8)}")
+        skip 'OmniAuth route not registered (OIDC discovery not available at boot)' if response.status == 404
+
+        expect(response.status).to eq(302), response.body
+        expect(status_of(account)).to eq(AuthTestConstants::STATUS_UNVERIFIED)
+        expect(identities_of(account)).to be_empty
+        expect(verification_key_row(account[:id])).not_to be_nil
       end
     end
   end

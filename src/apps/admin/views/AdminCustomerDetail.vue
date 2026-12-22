@@ -166,6 +166,13 @@
    * it. A new customer id remounts the view (App.vue keys it by path).
    */
   const grantRevocationFailed = ref(false);
+  /**
+   * The last verify left an account with no password, passkey or SSO
+   * identity (the ack's `no_sign_in_method`). A sign-up has no password until
+   * its owner follows the emailed link, and verifying here skips that step, so
+   * the toast says the owner must choose one through the password reset.
+   */
+  const verifiedWithoutSignIn = ref(false);
   /** REQUIRED operator reason for impersonation (the API 422s without one). */
   const impersonateReason = ref('');
   /**
@@ -218,6 +225,12 @@
   function oauthGrantRevocationFailed(data: unknown): boolean {
     const details = (data as { details?: { oauth_grants_revoked?: unknown } } | null)?.details;
     return details?.oauth_grants_revoked === 'failed';
+  }
+
+  /** Verify only: the ack says the account has nothing to sign in with. */
+  function noSignInMethod(data: unknown): boolean {
+    const details = (data as { details?: { no_sign_in_method?: unknown } } | null)?.details;
+    return details?.no_sign_in_method === true;
   }
 
   function humanizeLifecycleKey(value: string): string {
@@ -434,8 +447,11 @@
           body: { role: pendingRole.value, ...reasonBody(reason) },
           headers,
         });
-      case 'verify':
-        return callMutation('post', `${userUrl()}/verify`);
+      case 'verify': {
+        const data = await callMutation('post', `${userUrl()}/verify`);
+        verifiedWithoutSignIn.value = noSignInMethod(data);
+        return data;
+      }
       case 'unverify':
         return callMutation('post', `${userUrl()}/unverify`, { headers });
       case 'suspend': {
@@ -735,10 +751,17 @@
     await requestAction('setRole');
   }
 
-  /** The success toast, or a warning when a suspend left OAuth grants usable. */
+  /**
+   * The success toast, or a warning when a suspend left OAuth grants usable or
+   * a verify left an account with nothing to sign in with.
+   */
   function notifyDone(key: ActionKey): void {
     if (key === 'suspend' && grantRevocationFailed.value) {
       notifications.show(t('web.admin.customers.actions.suspend.oauthGrantsFailed'), 'warning');
+      return;
+    }
+    if (key === 'verify' && verifiedWithoutSignIn.value) {
+      notifications.show(t('web.admin.customers.actions.verify.noSignInMethod'), 'warning');
       return;
     }
     notifications.show(t(successMessageKey[key]), 'success');

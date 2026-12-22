@@ -21,6 +21,11 @@
 # hook, say) the stored provenance is kept: the run reports "already verified"
 # and only retries a deferred federated claim that failed (#4754 review, F2).
 #
+# In full auth mode a sign-up has no password until its owner follows the
+# emailed link and chooses one. Verifying such an account here leaves it open
+# with nothing to sign in with; the command says so, and the owner then
+# chooses a password through the password reset on the sign-in page.
+#
 # Usage:
 #   bin/ots customers verify user@example.com      # Lookup by email
 #   bin/ots customers verify ur1234567890abcdef    # Lookup by extid
@@ -98,9 +103,16 @@ module Onetime
         # retry for a stranded federated subscription claim (#4735), so a
         # :no_change run can still deliver a plan. Report it rather than leaving
         # "already verified" as the whole story.
-        return unless op.federation_claimed?
+        if op.federation_claimed?
+          puts "Applied the pending federated subscription to #{obscured}'s default workspace"
+        end
 
-        puts "Applied the pending federated subscription to #{obscured}'s default workspace"
+        return unless op.no_sign_in_method?
+
+        puts
+        puts 'This account has no password, passkey or linked SSO identity, so nobody can sign in to it yet.'
+        puts 'Its owner chooses a password through the password reset on the sign-in page.'
+        puts "The reset link is emailed to #{obscured}."
       rescue Auth::Operations::SetCustomerVerification::NoAuthDatabase => ex
         puts "Error: #{ex.message}. Check AUTH_DATABASE_URL."
         exit 1
