@@ -16,4 +16,39 @@ status=0
 
 protects 'a successful match passes under pipefail even when more input follows'
 assert_eq 'accepts an early match in a long input' 0 "$status"
+
+protects 'a match found by a suite is never read as no match: no suite pipes into a grep that stops at its first match'
+# Under pipefail, grep -q exits at its first match, and a writer with more
+# than a pipe buffer left gets SIGPIPE: the pipeline is then non-zero, and
+# the `|| continue` or `&&` after it takes the match for a miss. A grep that
+# reads to the end (> /dev/null) or reads a here-string has no writer to
+# stop. Comments are not code, so they are left out, and so is this file,
+# which holds the sample lines below.
+REPO_ROOT="$(cd "${TEST_DIR}/../.." && pwd)"
+quiet_grep_after_pipe='(^|[^|])\|[[:space:]]*grep([[:space:]]+-[A-Za-z-]+)*[[:space:]]+(-[A-Za-z]*q[A-Za-z]*|--quiet|--silent)([[:space:]]|$)'
+piped=0
+for suite in "${TEST_DIR}"/*-test.sh "${TEST_DIR}"/lib/*.sh; do
+  [ -f "$suite" ] || continue
+  [ "$suite" != "${TEST_DIR}/$(basename "${BASH_SOURCE[0]}")" ] || continue
+  piped=$((piped + 1))
+  assert_eq "${suite#"${REPO_ROOT}/"} has no pipe into a grep that stops at its first match" "" \
+    "$(grep -nE -- "$quiet_grep_after_pipe" "$suite" | grep -vE '^[0-9]+:[[:space:]]*#' || true)"
+done
+assert_at_least "suites and libraries read" 20 "$piped" "files"
+# The pattern finds the three ways the option is written, and passes the
+# two forms that replace it.
+while IFS= read -r line; do
+  assert_matches "the pattern finds: ${line}" "$quiet_grep_after_pipe" "$line"
+done << 'LINES'
+printf '%s\n' "$text" | grep -q match || continue
+gitlab_job "$file" "$job" | grep -Fxq -- "$line" && found=yes
+printf '%s\n' "$text" | grep -F --quiet -- "$line"
+LINES
+while IFS= read -r line; do
+  assert_eq "the pattern passes: ${line}" "" "$(grep -E -- "$quiet_grep_after_pipe" <<< "$line" || true)"
+done << 'LINES'
+gitlab_job "$file" "$job" | grep -Fx -- "$line" > /dev/null || continue
+grep -Fxq -- "$line" <<< "$text" || continue
+if grep -q one "$file" || grep -q two "$file"; then
+LINES
 finish

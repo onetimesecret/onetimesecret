@@ -289,7 +289,7 @@ consumers=0
 while read -r file; do
   while read -r job; do
     [ -n "$job" ] || continue
-    gitlab_job "$file" "$job" | grep -q '^    - job: image-build$' || continue
+    gitlab_job "$file" "$job" | grep '^    - job: image-build$' > /dev/null || continue
     consumers=$((consumers + 1))
     while IFS= read -r line; do
       # not-draft and full-suite only remove a consumer from a pipeline:

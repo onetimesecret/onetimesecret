@@ -574,7 +574,7 @@ assert_eq "not-nightly keeps the job out of it" "      when: never" \
   "$(awk '$0 == "  not-nightly:" { on = 1; next } on && /^      / { print; exit }' "$RULES")"
 not_nightly_ref='!reference [.rules, not-nightly]'
 not_nightly_sets="$(while read -r name; do
-  gitlab_block .rules "$name" | grep -qxF -- "$not_nightly_ref" && printf '%s\n' "$name"
+  gitlab_block .rules "$name" | grep -xF -- "$not_nightly_ref" > /dev/null && printf '%s\n' "$name"
 done <<< "$sets")"
 assert_eq "the rule sets kept out of the nightly" "\
 config-validate
@@ -602,7 +602,7 @@ done
 while IFS=$'\t' read -r job entry; do
   set_name="$(printf '%s' "$entry" | sed -n 's/^!reference \[\.rules, \([a-z0-9-]*\)\]$/\1/p')"
   [ -n "$set_name" ] || continue
-  printf '%s\n' "$not_nightly_sets" | grep -qxF -- "$set_name" || continue
+  grep -qxF -- "$set_name" <<< "$not_nightly_sets" || continue
   assert_eq "${job}: ${set_name} is the last of its rules" "$entry" \
     "$(printf '%s\n' "$entries" | awk -F'\t' -v job="$job" '$1 == job { last = $2 } END { print last }')"
 done <<< "$entries"
