@@ -553,8 +553,11 @@ module Onetime
       end
 
       # Bulk reads the failure only where it can change the outcome: a
-      # verified certificate leaves nothing to explain.
+      # verified certificate leaves nothing to explain, and a skipped domain
+      # (no organization) was not checked, so a failure record left from
+      # earlier is not a result of this run.
       def bulk_certificate_failure(result)
+        return nil if result.skipped
         return nil unless result.success? && result.ssl_ready != true
 
         certificate_failure(result.domain)
@@ -564,8 +567,11 @@ module Onetime
       # way: the op skipped the probe for a current failure, or the record
       # shows one and the probe found no certificate. A failed renewal can
       # leave a working certificate in place, so only an initial issuance
-      # failure explains a missing or inconclusive probe.
+      # failure explains a missing or inconclusive probe. A skipped domain
+      # (no organization) had no probe at all: single mode still prints its
+      # failure record as detail, without this verdict.
       def initial_issuance_failed?(result, failure)
+        return false if result.skipped
         return true if result.tls_probe_skipped
 
         failure.is_a?(Hash) && !failure[:renewal] && result.ssl_ready != true
