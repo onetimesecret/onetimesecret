@@ -4,6 +4,10 @@ Changed
 - Every process logs a warning at boot when demo mode is on, with the purge
   interval, billing off and the mail policy. Boot used to read ``DEMO_MODE``
   without a log line.
+- The Colonel overview's demo panel warns when no purge has succeeded for
+  more than two intervals, and shows whether billing is on. A purge that
+  failed on every run showed only an old time. ``bin/ots demo status``
+  reports the same condition as ``purge_overdue``.
 
 Fixed
 -----

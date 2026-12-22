@@ -124,6 +124,28 @@ RSpec.describe Onetime::Jobs::Scheduled::DemoPurgeJob, type: :integration do
       expect(good.map { |record| ttl(record) }).to eq([-2, -2])
     end
 
+    # R4-07: a job that failed every run left only an old timestamp behind.
+    it 'reports the purge as overdue once two intervals pass without a successful sweep', :aggregate_failures do
+      status = -> { Onetime::Operations::DemoStatus.call[:purge_overdue] }
+      Familia.dbclient.set(described_class::LAST_SUCCESS, Familia.now.to_i - 181)
+      expect(status.call).to be(true)
+      Familia.dbclient.set(described_class::LAST_SUCCESS, Familia.now.to_i - 170)
+      expect(status.call).to be(false)
+      Familia.dbclient.set(described_class::LAST_SUCCESS, 42)
+      scheduler.jobs.first.call
+      expect(status.call).to be(false)
+    end
+
+    it 'measures from the scheduler start while no sweep has succeeded yet', :aggregate_failures do
+      status = -> { Onetime::Operations::DemoStatus.call[:purge_overdue] }
+      allow(Onetime::Jobs::JobRun).to receive(:scheduler).and_return('alive' => true, 'started_at' => Familia.now.to_i - 181)
+      expect(status.call).to be(true)
+      allow(Onetime::Jobs::JobRun).to receive(:scheduler).and_return('alive' => true, 'started_at' => Familia.now.to_i)
+      expect(status.call).to be(false)
+      allow(Onetime::Jobs::JobRun).to receive(:scheduler).and_return('alive' => false, 'started_at' => nil)
+      expect(status.call).to be(false)
+    end
+
     it 'keeps the previous successful timestamp when a sweep fails', :aggregate_failures do
       Familia.dbclient.set(described_class::LAST_SUCCESS, 42)
       allow(Onetime::Receipt).to receive(:dbclient).and_raise(Redis::ConnectionError, 'offline')

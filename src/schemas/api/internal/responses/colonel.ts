@@ -401,6 +401,8 @@ export const colonelStatsDetailsSchema = z.object({
         scheduler_alive: z.boolean(),
         schedule: z.enum(['scheduled', 'not_scheduled', 'unknown']),
         last_success_at: z.number().nullable(),
+        /** No sweep has succeeded for two intervals (measured by the server). */
+        purge_overdue: z.boolean(),
         mail_transport: z.string(),
         mail_allowed_domains: z.array(z.string()),
         billing_enabled: z.boolean(),

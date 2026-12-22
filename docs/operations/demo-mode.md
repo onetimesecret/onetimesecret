@@ -104,8 +104,11 @@ Run `bin/ots demo status` in each service environment. Check the JSON for
 `enabled`, `purge_interval`, `billing_enabled`, `mail_transport` and
 `mail_allowed_domains`. Check that `scheduler_alive` is true and `schedule`
 is `scheduled`. After the first interval, check that `last_success_at` (Unix
-seconds) advances. The Colonel overview shows the web process's policy and
-the last successful sweep. The Jobs page shows the latest run and errors.
+seconds) advances. `purge_overdue` is true when no sweep has succeeded for
+more than two intervals, counted from the scheduler's start while none has
+succeeded yet. The Colonel overview shows the web process's policy, the last
+successful sweep and a warning when the purge is overdue. The Jobs page shows
+the latest run and errors.
 
 For an end-to-end check, create a disposable guest link without a recipient.
 After the next recorded sweep, check that both link and receipt are gone.
