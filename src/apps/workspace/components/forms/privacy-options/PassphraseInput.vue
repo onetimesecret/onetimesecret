@@ -201,7 +201,7 @@
             :placeholder="t('web.secrets.enterPassphrase')"
             @input="handleInput"
             @blur="markInteracted()"
-            @keydown.enter.prevent />
+            @keydown.enter.exact.prevent />
           <div class="absolute inset-y-0 right-0 flex items-center gap-0.5 pr-1.5">
             <button
               v-if="modelValue"
