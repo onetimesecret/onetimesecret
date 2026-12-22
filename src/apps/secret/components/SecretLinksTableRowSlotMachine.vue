@@ -18,6 +18,7 @@
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
   import OIcon from '@/shared/components/icons/OIcon.vue';
+  import { useShareLinkCopy } from '@/apps/secret/composables/useShareLinkCopy';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { useMemoEditor } from '@/apps/secret/composables/useMemoEditor';
   import { shareLinkFor, type RecentSecretRecord } from '@/shared/composables/useRecentSecrets';
@@ -25,7 +26,7 @@
   import { ttlPercentage } from '@/utils/ttlUrgency';
   import { formatDistanceToNow } from 'date-fns';
   import { storeToRefs } from 'pinia';
-  import { ref, computed } from 'vue';
+  import { computed } from 'vue';
 
   const { t } = useI18n();
 
@@ -43,8 +44,8 @@
     'update:memo': [id: string, memo: string];
   }>();
 
-  // Track if this row's content was copied
-  const isCopied = ref(false);
+  // Copy button: failure message, status text for screen readers, timer cleanup
+  const { isCopied, copyStatus, copyShareLink } = useShareLinkCopy();
 
   // Memo editing: state and handlers shared by every row variant
   const {
@@ -70,16 +71,7 @@
 
   const handleCopy = async () => {
     if (!isActive.value || !shareLink.value) return;
-    try {
-      await navigator.clipboard.writeText(shareLink.value);
-      isCopied.value = true;
-      emit('copy');
-      setTimeout(() => {
-        isCopied.value = false;
-      }, 1500);
-    } catch (err) {
-      console.error('Failed to copy text: ', err);
-    }
+    if (await copyShareLink(shareLink.value)) emit('copy');
   };
 
   // Format creation date
@@ -333,6 +325,10 @@
                       :class="['size-4', { 'text-emerald-500 dark:text-emerald-400': isCopied }]" />
                     <span class="sr-only">{{ t('web.LABELS.copy_to_clipboard') }}</span>
                   </button>
+                  <span
+                    class="sr-only"
+                    role="status"
+                    data-test-id="copy-status">{{ copyStatus }}</span>
 
                   <!-- Copy tooltip -->
                   <Transition

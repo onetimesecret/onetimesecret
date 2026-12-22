@@ -28,6 +28,7 @@
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import EncryptionBadge from '@/apps/secret/components/EncryptionBadge.vue';
   import OIcon from '@/shared/components/icons/OIcon.vue';
+  import { useShareLinkCopy } from '@/apps/secret/composables/useShareLinkCopy';
   import { useMemoEditor } from '@/apps/secret/composables/useMemoEditor';
   import { shareLinkFor, type RecentSecretRecord } from '@/shared/composables/useRecentSecrets';
   import { formatTTL } from '@/utils/formatters';
@@ -59,8 +60,8 @@
     'update:memo': [id: string, memo: string];
   }>();
 
-  // Track if this row's content was copied
-  const isCopied = ref(false);
+  // Copy button: failure message, status text for screen readers, timer cleanup
+  const { isCopied, copyStatus, copyShareLink } = useShareLinkCopy();
 
   // Layer 2: Observe viewport entry for EAP pulse animation
   onMounted(() => {
@@ -103,16 +104,7 @@
 
   const handleCopy = async () => {
     if (!isActive.value || !shareLink.value) return;
-    try {
-      await navigator.clipboard.writeText(shareLink.value);
-      isCopied.value = true;
-      emit('copy');
-      setTimeout(() => {
-        isCopied.value = false;
-      }, 1500);
-    } catch (err) {
-      console.error('Failed to copy text: ', err);
-    }
+    if (await copyShareLink(shareLink.value)) emit('copy');
   };
 
   // Format creation date
@@ -371,6 +363,10 @@
                 {{ isCopied ? '[ COPIED ]' : '[ COPY ]' }}
               </span>
             </button>
+            <span
+              class="sr-only"
+              role="status"
+              data-test-id="copy-status">{{ copyStatus }}</span>
 
             <!-- Open link button: icon-only on mobile, text on sm+ -->
             <a

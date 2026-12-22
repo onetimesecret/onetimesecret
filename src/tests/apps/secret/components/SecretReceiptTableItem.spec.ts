@@ -37,6 +37,12 @@ vi.mock('pinia', () => ({
   })),
 }));
 
+// The copy button reports a refused copy through the notifications store.
+// The pinia mock above has no defineStore, so the store module is replaced.
+vi.mock('@/shared/stores/notificationsStore', () => ({
+  useNotificationsStore: vi.fn(() => ({ show: vi.fn() })),
+}));
+
 // Mock vue-router
 vi.mock('vue-router', () => ({
   useRouter: vi.fn(() => ({
@@ -126,6 +132,10 @@ describe('SecretReceiptTableItem', () => {
       storeToRefs: vi.fn((store) => ({
         site_host: { value: store.site_host },
       })),
+    }));
+
+    vi.doMock('@/shared/stores/notificationsStore', () => ({
+      useNotificationsStore: vi.fn(() => ({ show: vi.fn() })),
     }));
 
     vi.doMock('vue-router', () => ({

@@ -9,11 +9,16 @@ import SecretLinksTableRowConsole from '@/apps/secret/components/SecretLinksTabl
 import SecretLinksTableRowLedger from '@/apps/secret/components/SecretLinksTableRowLedger.vue';
 import SecretLinksTableRowSlotMachine from '@/apps/secret/components/SecretLinksTableRowSlotMachine.vue';
 import SecretLinksTableRowTimeline from '@/apps/secret/components/SecretLinksTableRowTimeline.vue';
+import SecretReceiptTableItem from '@/apps/secret/components/SecretReceiptTableItem.vue';
+import { ReceiptState, type ReceiptList } from '@/schemas/shapes/v3/receipt';
 import type { RecentSecretRecord } from '@/shared/composables/useRecentSecrets';
+import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { createTestingPinia } from '@pinia/testing';
 import { createTestI18n } from '@tests/setup';
-import { mount } from '@vue/test-utils';
+import { captureConsole } from '@tests/utils/appLogs';
+import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Component } from 'vue';
 
 vi.mock('vue-router', () => ({
   useRouter: vi.fn(() => ({ push: vi.fn() })),
@@ -44,6 +49,40 @@ function createRecord(overrides: Partial<RecentSecretRecord> = {}): RecentSecret
     isDestroyed: false,
     source: 'local',
     originalRecord: {} as RecentSecretRecord['originalRecord'],
+    ...overrides,
+  };
+}
+
+/** A /recent row's receipt with the same share link as createRecord(). */
+function createReceipt(overrides: Partial<ReceiptList> = {}): ReceiptList {
+  const now = new Date();
+  return {
+    identifier: 'receipt-extid-1',
+    key: 'receipt-extid-1',
+    shortid: 'rcpt1234',
+    state: ReceiptState.NEW,
+    created: now,
+    updated: now,
+    shared: null,
+    previewed: null,
+    revealed: null,
+    burned: null,
+    secret_ttl: 3600,
+    receipt_ttl: 7200,
+    lifespan: 3600,
+    secret_shortid: 'sec12345',
+    secret_identifier: 'secret-extid-1',
+    recipients: null,
+    share_domain: null,
+    has_passphrase: false,
+    is_previewed: false,
+    is_revealed: false,
+    is_burned: false,
+    is_destroyed: false,
+    is_expired: false,
+    is_orphaned: false,
+    memo: null,
+    show_recipients: false,
     ...overrides,
   };
 }
@@ -204,6 +243,114 @@ describe('SecretLinksTableRowConsole share link (M10)', () => {
     expect(wrapper.find('a[target="_blank"]').exists()).toBe(false);
     expect(wrapper.html()).not.toContain('/secret/undefined');
     expect(wrapper.findAll('button').some((b) => b.text().includes('COPY'))).toBe(false);
+  });
+});
+
+// Every row that copies a share link (the four homepage variants and the
+// /recent row) goes through useShareLinkCopy: a refused copy is shown to the
+// user, a successful one reaches a screen reader, and the reset timer is gone
+// with the row.
+describe.each([
+  ['Console', SecretLinksTableRowConsole],
+  ['Ledger', SecretLinksTableRowLedger],
+  ['SlotMachine', SecretLinksTableRowSlotMachine],
+  ['Timeline', SecretLinksTableRowTimeline],
+  ['SecretReceiptTableItem', SecretReceiptTableItem],
+] as const)('%s copy button', (name, component) => {
+  let writeText: ReturnType<typeof vi.fn>;
+
+  function mountCopyRow() {
+    const props: Record<string, unknown> =
+      name === 'SecretReceiptTableItem'
+        ? { secretReceipt: createReceipt(), index: 1, isLast: true }
+        : { record: createRecord(), index: 1, isLast: true };
+    const wrapper = mount(component as Component, {
+      props,
+      global: {
+        plugins: [
+          createTestI18n(),
+          createTestingPinia({
+            createSpy: vi.fn,
+            initialState: { bootstrap: { site_host: 'onetimesecret.com' } },
+          }),
+        ],
+        stubs: { RouterLink: RouterLinkStub, OIcon: OIconStub, Transition: false },
+      },
+    });
+    const copy = wrapper
+      .findAll('button')
+      .find((b) => b.attributes('title') === 'web.LABELS.copy_to_clipboard')!;
+    return { wrapper, copy, notifications: useNotificationsStore() };
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    );
+    writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  });
+
+  afterEach(() => {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('announces a successful copy in a status element', async () => {
+    const { wrapper, copy, notifications } = mountCopyRow();
+    const status = wrapper.get('[data-test-id="copy-status"]');
+    expect(status.attributes('role')).toBe('status');
+    expect(status.classes()).toContain('sr-only');
+    expect(status.text()).toBe('');
+
+    await copy.trigger('click');
+    await flushPromises();
+
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(
+      'https://onetimesecret.com/secret/secret-extid-1'
+    );
+    expect(status.text()).toBe('web.COMMON.copied_to_clipboard');
+    expect(wrapper.emitted('copy')).toHaveLength(1);
+    expect(notifications.show).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it('shows a message when the copy is refused', async () => {
+    const errors = captureConsole('error');
+    writeText.mockRejectedValueOnce(new DOMException('denied', 'NotAllowedError'));
+    const { wrapper, copy, notifications } = mountCopyRow();
+
+    await copy.trigger('click');
+    await flushPromises();
+
+    expect(notifications.show).toHaveBeenCalledExactlyOnceWith(
+      'web.receipt.copy_link_failed',
+      'error',
+      'top'
+    );
+    expect(wrapper.get('[data-test-id="copy-status"]').text()).toBe('');
+    expect(wrapper.emitted('copy')).toBeUndefined();
+    expect(errors).toHaveBeenCalledOnce();
+    wrapper.unmount();
+  });
+
+  it('leaves no timer behind when the row is removed after a copy', async () => {
+    const { wrapper, copy } = mountCopyRow();
+    // Exclude unrelated timers from test app startup.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    await copy.trigger('click');
+    await flushPromises();
+    expect(vi.getTimerCount()).toBe(1);
+
+    wrapper.unmount();
+
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
 
