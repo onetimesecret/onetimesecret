@@ -41,6 +41,11 @@ push_check() {
 }
 
 protects "the hook is shared by worktrees, preserves existing checks and works without pre-commit"
+mkdir archive
+rc=0
+(cd archive && "$guard" --install >/dev/null 2>&1) || rc=$?
+assert_eq "nested archive installation refused" 1 "$rc"
+assert_eq "outer hooks unchanged" "" "$(find .git/hooks -name pre-push)"
 git worktree add -q --detach "$work/linked"
 (cd "$work/linked" && "$guard" --install)
 "$guard" --install
@@ -105,11 +110,22 @@ git switch -qc sync "$audit"
 git merge -q --no-ff -m sync "$fix"
 sync=$(git rev-parse HEAD)
 echo extra >>apps/server.rb
-git add .
-extra=$(git commit-tree "$(git write-tree)" -p "$audit" -p "$fix" -m extra)
+git commit -qam extra
+extra=$(git commit-tree 'HEAD^{tree}' -p "$audit" -p "$fix" -m extra)
 push_check "extra edits in a sync" block records "$extra:refs/heads/main"
 push_check "verified merge" allow records "$sync:refs/heads/main"
 push_check "force rollback of synced application code" block records "+$audit:refs/heads/main"
+
+protects "audit branches may incorporate an existing mirror sync but no private application changes"
+git switch -qc review records/audit
+git merge -q --no-ff -m catch-up records/main
+push_check "an existing audit topic can merge synced main" allow records HEAD:refs/heads/audit
+echo extra >>apps/server.rb
+git commit -qam extra
+push_check "application edits after catch-up" block records HEAD:refs/heads/audit
+printf 'before\nchange\n' >apps/server.rb
+git commit -qam undo
+push_check "a reverted edit after catch-up" block records HEAD:refs/heads/audit
 
 protects "missing internal history and unknown hooks are never silently accepted or replaced"
 git remote remove records

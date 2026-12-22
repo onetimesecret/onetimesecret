@@ -202,6 +202,7 @@ link_caddy_webroot() {
 # common git dir, so a worktree forest shares one set — re-running here is
 # idempotent.
 install_git_hooks() {
+  [[ . -ef "$(git rev-parse --show-toplevel 2>/dev/null)" ]] || return 0
   if ! has pre-commit; then
     echo "Skip: pre-commit not installed — git hooks not configured"
     return
@@ -241,7 +242,7 @@ install_git_hooks() {
 }
 
 install_push_guard() {
-  git rev-parse --git-common-dir >/dev/null 2>&1 || return 0
+  [[ . -ef "$(git rev-parse --show-toplevel 2>/dev/null)" ]] || return 0
   "$ROOT/tools/setup/guard-internal-push.sh" --install ||
     echo "Warning: internal push guard not installed. See tools/setup/README.md." >&2
 }

@@ -5,6 +5,10 @@ set -euo pipefail
 
 install_guard() {
   local common hooks target
+  if [[ ! . -ef "$(git rev-parse --show-toplevel)" ]]; then
+    echo "Internal push guard: run --install from the clone root." >&2
+    return 1
+  fi
   common=$(git rev-parse --git-common-dir)
   hooks=$(git rev-parse --git-path hooks)
   mkdir -p "$common/hooks"
@@ -105,13 +109,24 @@ while read -r _ new ref old; do
   else
     base=$(git rev-parse --verify -q "$old^{commit}") || reject "Fetch the remote branch before updating it."
     is_sync && continue
+    # An audit topic can advance over an already published mirror sync.
+    # Keep the advertised base for rewinds and for the mirrors themselves.
+    if [[ $ref == refs/heads/* && $ref != refs/heads/main && $ref != refs/heads/develop &&
+          ${#bases[@]} -gt 0 ]] && git merge-base --is-ancestor "$base" "$tip"; then
+      if mirror=$(git merge-base "$tip" "${bases[@]}") &&
+         ! git merge-base --is-ancestor "$mirror" "$base"; then
+        base=$mirror
+      fi
+    fi
   fi
 
   # Check the net change (including forced rewinds) and every introduced
   # commit, even when a later commit reverted the application change.
   git diff --quiet --no-renames "$base" "$tip" -- "${paths[@]}" ||
     reject "Only audit records, review tooling and repository instructions belong here."
-  changed=$(git rev-list --full-history -1 "$base..$tip" -- "${paths[@]}") ||
+  # Combined diffs show changes introduced by a merge itself. A clean
+  # catch-up inherits the application tree from its mirror parent.
+  changed=$(git log --format= --name-only --no-renames --full-history -c "$base..$tip" -- "${paths[@]}") ||
     reject "Cannot inspect the outgoing history."
-  [[ -z $changed ]] || reject "Commit ${changed:0:12} includes changes outside the audit paths."
+  [[ -z $changed ]] || reject "The outgoing history includes changes outside the audit paths."
 done

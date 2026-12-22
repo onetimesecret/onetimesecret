@@ -14,8 +14,9 @@ they source, and the opt-in hook that sets up new worktrees.
 ## Internal push guard
 
 `bin/setup` and `bin/setup --test` install a copy in the clone's shared hooks
-directory. To install or update just this guard, run the following from
-each independent clone, using the script from the application checkout.
+directory when run at the Git root. To install or update just this guard,
+run the following from the root of each independent clone, using the
+script from the application checkout.
 
 ```sh
 /path/to/onetimesecret/tools/setup/guard-internal-push.sh --install
