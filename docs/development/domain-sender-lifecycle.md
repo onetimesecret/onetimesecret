@@ -163,6 +163,10 @@ from contention before teardown:
   destruction committed before loss was detected. It then raises
   `RemovalCommitted`, carrying the removed result. Loss before destruction
   follows the failed-attempt audit path instead.
+- The [Colonel adapter](../../apps/api/colonel/logic/colonel/remove_custom_domain.rb)
+  returns a conflict form error on loss. If destruction already committed,
+  it logs the committed removal and includes `removal_committed: true` and
+  `lease_lost: true` in the form error's details.
 - Sender-config deletion records a deletion event whenever local config
   removal committed, even if lease loss prevents provider teardown. The
   event includes the removed sender address, provider-cleanup state, and
@@ -192,7 +196,7 @@ alone does not establish that the provider identity was deleted.
 - [Removal operation specs](../../spec/unit/onetime/operations/domains/remove_spec.rb): shared-operation delegation, preview and failure auditing, committed-outcome translation, and real datastore index repair including after committed lease loss.
 - [Lease helper specs](../../spec/unit/onetime/operations/sender_identity_lease_spec.rb): renewal beyond a shortened initial TTL, sticky ownership loss, and token-safe cleanup.
 - [Provisioning operation specs](../../spec/unit/onetime/operations/provision_sender_domain_spec.rb): rejection of a deleted config, renewal across slow provider/persistence work, and lease-loss handling.
-- [Colonel adapter specs](../../apps/api/colonel/spec/logic/colonel/remove_custom_domain_spec.rb): translation of `SenderIdentityBusy` to a conflict form error.
+- [Colonel adapter specs](../../apps/api/colonel/spec/logic/colonel/remove_custom_domain_spec.rb): translation of `SenderIdentityBusy` and of lease loss, before and after destruction, to a conflict form error.
 
 Run Ruby specs through the [test lane runner](../../tests/lanes/README.md).
 The API integration file belongs to the `simple` lane; the other files above

@@ -16,3 +16,6 @@ Fixed
   nothing is changed.
 - A damaged custom domain record with no domain name field can be removed
   and transferred by its organization. It was reported as moved or removed.
+- Removing a custom domain from the admin console answers with a conflict,
+  not a server error, when another change to the domain takes its lock
+  during the removal. The message says whether the domain was removed.

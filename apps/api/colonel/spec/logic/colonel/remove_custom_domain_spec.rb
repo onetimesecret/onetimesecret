@@ -41,6 +41,19 @@ RSpec.describe ColonelAPI::Logic::Colonel::RemoveCustomDomain do
     allow(Onetime::Operations::Domains::Remove).to receive(:new).and_return(op)
   end
 
+  def remove_result(sender_cleanup:, status: :removed, dry_run: false)
+    Onetime::Operations::Domains::Remove::Result.new(
+      status: status,
+      domain_id: 'cd_objid',
+      extid: 'cd_target',
+      display_domain: 'example.com',
+      org_id: 'org_1',
+      org_name: 'Acme',
+      dry_run: dry_run,
+      sender_cleanup: sender_cleanup,
+    )
+  end
+
   it 'answers SenderIdentityBusy with a conflict' do
     allow(op).to receive(:call).and_raise(
       Onetime::Operations::Domains::Remove::SenderIdentityBusy, 'Another change is in progress. Try again.'
@@ -55,23 +68,52 @@ RSpec.describe ColonelAPI::Logic::Colonel::RemoveCustomDomain do
       .with(hash_including(domain: custom_domain, dry_run: false))
   end
 
+  # A lost lock means another change to the same domain took over. That is
+  # a conflict for the operator to retry or check, not a server fault. The
+  # customer-facing RemoveDomain answers it the same way.
+  describe 'a lost lock' do
+    let(:app_logger) { double('AppLogger', info: nil, warn: nil) }
+    let(:lost) do
+      Onetime::Operations::SenderIdentityLease::Lost.new(
+        'Domain vhost lock lost: lock token no longer belongs to this operation. ' \
+        'Operation stopped; provider state may have changed.',
+      )
+    end
+
+    before do
+      allow(logic).to receive(:app_logger).and_return(app_logger)
+    end
+
+    it 'answers a lock lost before the record was removed with a conflict' do
+      allow(op).to receive(:call).and_raise(lost)
+
+      expect { logic.process }.to raise_error(OT::FormError) { |ex|
+        expect([ex.error_type, ex.field, ex.message, ex.details]).to eq([:conflict, :extid, lost.message, nil])
+      }
+    end
+
+    it 'answers a lock lost after the record was removed with a conflict that says so', :aggregate_failures do
+      committed = Onetime::Operations::Domains::Remove::RemovalCommitted.new(
+        result: remove_result(sender_cleanup: :deleted), lease_error: lost,
+      )
+      allow(op).to receive(:call).and_raise(committed)
+
+      expect { logic.process }.to raise_error(OT::FormError) { |ex|
+        expect([ex.error_type, ex.field]).to eq([:conflict, :extid])
+        expect(ex.message).to start_with('Domain example.com was removed, but Domain vhost lock lost')
+        expect(ex.details).to eq(removal_committed: true, lease_lost: true)
+      }
+      expect(app_logger).to have_received(:warn).with(
+        '[RemoveCustomDomain] Domain removal',
+        hash_including(domain_display: 'example.com', status: 'removed', removal_committed: true, lease_lost: true),
+      )
+    end
+  end
+
   # A failed remote cleanup does not undo the removal; the response reports
   # it and the log line is a warning.
   describe 'sender cleanup outcome' do
     let(:app_logger) { double('AppLogger', info: nil, warn: nil) }
-
-    def remove_result(sender_cleanup:, status: :removed, dry_run: false)
-      Onetime::Operations::Domains::Remove::Result.new(
-        status: status,
-        domain_id: 'cd_objid',
-        extid: 'cd_target',
-        display_domain: 'example.com',
-        org_id: 'org_1',
-        org_name: 'Acme',
-        dry_run: dry_run,
-        sender_cleanup: sender_cleanup,
-      )
-    end
 
     before do
       allow(logic).to receive(:app_logger).and_return(app_logger)
