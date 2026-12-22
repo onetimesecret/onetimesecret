@@ -53,6 +53,16 @@ frontend-build:
 # GitHub's typescript-lint job. As in frontend-build, bin/ci toolchain
 # installs Node in the Ruby image. The application type check exhausted
 # the default Node heap on light runners with a 3 GiB job limit.
+#
+# Then the type check of the test code. tsconfig.json leaves src/tests out,
+# so `pnpm type-check` does not read it. typescript-pilot runs the same
+# check, but full-suite keeps that job out of a draft's pipeline, and out of
+# every merge request pipeline outside the train while merge trains are on.
+# This job is in every pipeline that changes TypeScript, so a type error in
+# a test fails here first. The test code imports generated/locales/en.json,
+# which is not committed: `pnpm run locales:sync` writes it, as in GitHub's
+# typescript-unit job. The heap size is typecheck_heap_mib of
+# ci/typescript-pilot/toolchain.json.
 typescript-lint:
   extends: .ruby-job
   stage: lint
@@ -71,6 +81,8 @@ typescript-lint:
     - pnpm type-check
     - pnpm lint
     - bin/openapi test
+    - pnpm run locales:sync
+    - NODE_OPTIONS=--max-old-space-size=3072 pnpm type-check:tests
 
 # The locale checks of GitHub's i18n-validate job, in its order. The variable
 # audit reports and never fails the job (bin/ci i18n-audit). The other two
