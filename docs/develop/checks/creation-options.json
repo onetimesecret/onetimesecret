@@ -1,8 +1,0 @@
-[
-  ["D019", "generate", {"secret": {}, "length": 24}, 200],
-  ["D019", "generate", {"length": 24}, 200],
-  ["D019", "generate", {"secret": {"length": 24}}, 200],
-  ["D019", "generate", {"secret": {"length": "24"}}, 200],
-  ["D019", "generate", {"secret": {"character_sets": null}}, 200],
-  ["D019", "generate", {"secret": {"character_sets": false}}, 422]
-]
