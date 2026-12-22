@@ -131,6 +131,39 @@ describe('useMemoEditor', () => {
     expect(editor.memoInputValue.value).toBe('second try');
   });
 
+  // The editor was opened again while the save was pending, so it opened with
+  // the submitted text. Once that save has failed, the same text is a change
+  // against the stored memo and has to go out again.
+  it('sends unchanged text again when its save fails while the editor is open', async () => {
+    const { record, save, editor } = setup({ memo: 'accepted memo', pendingMemo: 'typed memo' });
+    await editor.startEditingMemo();
+    expect(editor.memoInputValue.value).toBe('typed memo');
+
+    record.pendingMemo = undefined;
+    record.failedMemo = 'typed memo';
+    await nextTick();
+    expect(editor.isEditingMemo.value).toBe(true);
+    expect(editor.memoInputValue.value).toBe('typed memo');
+
+    editor.saveMemo();
+
+    expect(editor.isEditingMemo.value).toBe(false);
+    expect(save.mock.calls).toEqual([['rec-1', 'typed memo']]);
+  });
+
+  it('sends nothing when the open editor has the stored memo after a failed save', async () => {
+    const { record, save, editor } = setup({ memo: 'accepted memo', pendingMemo: 'typed memo' });
+    await editor.startEditingMemo();
+    editor.memoInputValue.value = 'accepted memo';
+
+    record.pendingMemo = undefined;
+    record.failedMemo = 'typed memo';
+    await nextTick();
+    editor.saveMemo();
+
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it('drops the failed text on Escape: the next edit starts from the stored memo', async () => {
     const { record, save, editor } = setup({ memo: 'accepted memo' });
     record.failedMemo = 'typed memo';

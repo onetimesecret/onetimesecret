@@ -48,11 +48,13 @@ export function useMemoEditor(
 
   // A failed save hands the typed text back: the editor opens again with it,
   // so it can be sent again (Enter or blur) or dropped (Escape). An editor
-  // that is already open has newer text and keeps it.
+  // that is already open keeps its own text. In both cases the stored memo is
+  // what the text is compared with from here on, so text equal to the failed
+  // save is still sent again.
   onFailedSave(record, (typed) => {
+    memoAtOpen = currentMemo().trim();
     if (isEditingMemo.value) return;
     memoInputValue.value = typed;
-    memoAtOpen = currentMemo().trim();
     isEditingMemo.value = true;
   });
 
