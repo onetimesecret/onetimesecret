@@ -3,6 +3,7 @@
 import BrandedHomepage from '@/apps/secret/conceal/BrandedHomepage.vue';
 import IncomingForm from '@/apps/secret/conceal/IncomingForm.vue';
 import IncomingSuccess from '@/apps/secret/conceal/IncomingSuccess.vue';
+import incomingRoutes from '@/apps/secret/routes/incoming';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { createTestI18n, setupTestPinia } from '@tests/setup';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
@@ -148,22 +149,22 @@ describe('Incoming memo on custom domains', () => {
     expect(submit.element.disabled).toBe(false);
   });
 
-  it('confirms submission on a custom domain without promising delivery', async () => {
-    await setupTestPinia();
-    useBootstrapStore().$patch({ domain_strategy: 'custom', display_domain: 'share.example.org' });
-    document.title = 'Secret Sent Successfully - share.example.org';
-    const wrapper = mount(IncomingSuccess, { global: { plugins: [createTestI18n()] } });
-    expect(wrapper.get('h1').text()).toBe('incoming.submitted_title');
-    expect(wrapper.text()).toContain('incoming.submitted_description');
-    expect(document.title).toBe('incoming.submitted_title - share.example.org');
-  });
+  it.each(['custom', 'canonical'] as const)(
+    'confirms submission on a %s domain without promising delivery',
+    async (domain) => {
+      await setupTestPinia();
+      useBootstrapStore().$patch({ domain_strategy: domain, display_domain: 'share.example.org' });
+      document.title = 'Secret Sent Successfully - share.example.org';
+      const wrapper = mount(IncomingSuccess, { global: { plugins: [createTestI18n()] } });
+      expect(wrapper.get('h1').text()).toBe('incoming.submitted_title');
+      expect(wrapper.text()).toContain('incoming.submitted_description');
+      expect(wrapper.text()).not.toContain('incoming.success_description');
+      expect(document.title).toBe('incoming.submitted_title - share.example.org');
+    }
+  );
 
-  it('preserves the main site success title', async () => {
-    await setupTestPinia();
-    useBootstrapStore().$patch({ domain_strategy: 'canonical' });
-    document.title = 'Secret Sent Successfully - Example';
-    const wrapper = mount(IncomingSuccess, { global: { plugins: [createTestI18n()] } });
-    expect(wrapper.get('h1').text()).toBe('incoming.success_title');
-    expect(document.title).toBe('Secret Sent Successfully - Example');
+  it('titles the confirmation route without promising delivery', () => {
+    const route = incomingRoutes.find((candidate) => candidate.name === 'IncomingSuccess');
+    expect(route?.meta?.title).toBe('Secret submitted');
   });
 });

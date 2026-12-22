@@ -95,14 +95,6 @@
     "text": "Clear Form",
     "content_hash": "f6c2bb83"
   },
-  "incoming.success_title": {
-    "text": "Sent Successfully",
-    "content_hash": "261e9a7e"
-  },
-  "incoming.success_description": {
-    "text": "Your secure message has been delivered.",
-    "content_hash": "e1538e3e"
-  },
   "incoming.submitted_title": {
     "text": "Secret submitted",
     "content_hash": "5eadd476"
