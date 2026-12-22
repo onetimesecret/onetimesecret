@@ -13,7 +13,9 @@ module DomainsAPI
       #
       # @api Deletes the incoming secrets configuration for a custom domain.
       #   Removes all recipients and disables incoming secrets.
-      #   Requires the requesting user to be an organization owner with incoming_secrets.
+      #   Requires the manage_org capability in the organization that owns the
+      #   domain, access to that domain, and the incoming_secrets entitlement on
+      #   that organization.
       #
       # Response includes:
       # - deleted: Boolean indicating success
