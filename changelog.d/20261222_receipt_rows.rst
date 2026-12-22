@@ -17,3 +17,7 @@ Fixed
   grows or shrinks, on the homepage and on the Recent page. Before, the
   whole list was a live region, so any change inside a row could be read
   out, including background refreshes.
+- Screen readers no longer present the Copy to clipboard button on a
+  revealed secret as a toggle that stays pressed. On custom domain pages
+  the button's spoken name is now the text shown on it, so voice control
+  users can activate it by saying what they see.

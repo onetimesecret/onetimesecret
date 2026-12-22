@@ -148,9 +148,7 @@
           fontFamilyClass,
           cornerClass,
           productIdentity.buttonTextLight ? 'text-white' : 'text-gray-900',
-        ]"
-        :aria-label="isCopied ? t('web.COMMON.secret_copied_to_clipboard') : t('web.COMMON.copy_secret_to_clipboard')"
-        :aria-pressed="isCopied">
+        ]">
         <svg
           v-if="!isCopied"
           xmlns="http://www.w3.org/2000/svg"
