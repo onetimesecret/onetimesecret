@@ -12,6 +12,11 @@
 # same message had marked the check as processing; these cases run the real
 # workers against a stored record and a real claim key to show the check
 # ends as failed, and that a check which has finished since is left alone.
+#
+# The refused message produced no outcome. The outcome field beside the
+# check is what an earlier check stored (the worker's processing mark does
+# not clear it), so closing the check also clears that field: two stored
+# "true" outcomes beside two terminal statuses would derive 'verified'.
 
 require_relative '../../support/test_helpers'
 require 'securerandom'
@@ -111,6 +116,43 @@ end
 [@late_dns_result, @kept_dns.dns_check_status, @kept_dns.verification_status, @kept_dns.last_error.to_s]
 #=> [:reject, 'completed', 'verified', '']
 
+## A refused DNS check clears the DNS outcome another check stored
+# Both checks passed for an earlier sender address. The address changed,
+# which put verification_status back to pending and left the outcomes.
+# A redelivered message then marked the DNS check as processing and died.
+@given.call(
+  dns_check_status: @lifecycle::PROCESSING,
+  dns_verified: true,
+  provider_check_status: @lifecycle::COMPLETED,
+  provider_verified: true,
+  verification_status: 'pending',
+  last_error: nil,
+)
+@redeliver_past_the_limit.call(@workers::DnsRecordCheckWorker)
+@unvouched_dns = @stored.call
+[@unvouched_dns.dns_check_status, @unvouched_dns.parse_boolean_field(@unvouched_dns.dns_verified)]
+#=> ['failed', nil]
+
+## So the refused DNS check cannot make the sender config verified
+@unvouched_dns.verification_status
+#=> 'failed'
+
+## A config verified by a newer check reads as failed once a refused DNS check closes
+# The newer check finished first; the older message's redelivery marked
+# the DNS check as processing again before it was refused.
+@given.call(
+  dns_check_status: @lifecycle::PROCESSING,
+  dns_verified: true,
+  provider_check_status: @lifecycle::COMPLETED,
+  provider_verified: true,
+  verification_status: 'verified',
+  last_error: nil,
+)
+@redeliver_past_the_limit.call(@workers::DnsRecordCheckWorker)
+@demoted_dns = @stored.call
+[@demoted_dns.dns_check_status, @demoted_dns.parse_boolean_field(@demoted_dns.dns_verified), @demoted_dns.verification_status]
+#=> ['failed', nil, 'failed']
+
 # --- Domain validation (provider check) ---
 
 ## A refused validation message is rejected and its provider check closed as failed
@@ -148,6 +190,28 @@ end
 @kept_validation = @stored.call
 [@late_validation_result, @kept_validation.provider_check_status, @kept_validation.verification_status]
 #=> [:reject, 'completed', 'verified']
+
+## A refused provider check clears the provider outcome another check stored
+@given.call(
+  dns_check_status: @lifecycle::COMPLETED,
+  dns_verified: true,
+  provider_check_status: @lifecycle::PROCESSING,
+  provider_verified: true,
+  verification_status: 'pending',
+  last_error: nil,
+)
+@redeliver_past_the_limit.call(@workers::DomainValidationWorker)
+@unvouched_provider = @stored.call
+[@unvouched_provider.provider_check_status, @unvouched_provider.parse_boolean_field(@unvouched_provider.provider_verified)]
+#=> ['failed', nil]
+
+## So the refused provider check cannot make the sender config verified
+@unvouched_provider.verification_status
+#=> 'failed'
+
+## The DNS outcome is not the refused provider check's to clear
+@unvouched_provider.parse_boolean_field(@unvouched_provider.dns_verified)
+#=> true
 
 # Teardown
 Familia.dbclient.flushdb

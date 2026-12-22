@@ -202,6 +202,19 @@ RSpec.describe Onetime::Jobs::Workers::DnsRecordCheckWorker do
       expect(strategy).not_to have_received(:check_dns_records)
     end
 
+    # The refused message produced no outcome: the field keeps what another
+    # check stored, and two "true" outcomes beside two terminal statuses
+    # derive 'verified'. The outcome is cleared before the status is derived.
+    it 'clears the outcome another check stored, before deriving the status' do
+      order = []
+      allow(stored).to receive(:dns_verified=) { |value| order << [:dns_verified, value] }
+      allow(stored).to receive(:derive_verification_status) { order << :derive }
+
+      work
+
+      expect(order).to eq([[:dns_verified, nil], :derive])
+    end
+
     context 'when the check is still queued' do
       let(:stored_check_status) { lifecycle::QUEUED }
 

@@ -296,6 +296,12 @@ module Onetime
         # stays. Closing the check derives verification_status when the DNS
         # check has finished too.
         #
+        # The refused message produced no outcome, so provider_verified is
+        # cleared (nil = unknown) in the same write, for the reason given
+        # on DnsRecordCheckWorker#fail_refused_check: the field keeps what
+        # the last finished check stored, and a stored true beside a true
+        # DNS outcome would derive 'verified' from a check that never ran.
+        #
         # @param domain_id [String, nil]
         def fail_refused_check(domain_id)
           return if domain_id.to_s.empty?
@@ -303,6 +309,7 @@ module Onetime
           still_active = ->(stored) { JobLifecycle.active?(stored.provider_check_status) }
           Onetime::CustomDomain::MailerConfig.update_for_domain_if(domain_id, still_active) do |stored|
             now                                = Familia.now.to_i
+            stored.provider_verified           = nil
             stored.provider_check_status       = JobLifecycle::FAILED
             stored.provider_check_completed_at = now
             stored.last_error                  = REFUSED_CHECK_ERROR

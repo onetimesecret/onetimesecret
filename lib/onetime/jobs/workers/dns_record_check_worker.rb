@@ -224,6 +224,18 @@ module Onetime
         # stays. Closing the check derives verification_status when the
         # provider check has finished too.
         #
+        # The refused message produced no outcome, so dns_verified is
+        # cleared (nil = unknown) in the same write. The field keeps what
+        # the last finished check stored: the processing mark does not
+        # clear it, and neither does a change of sender address. Left in
+        # place, a stored true beside a true provider outcome would derive
+        # 'verified' from a check that never ran. Cleared, the write can
+        # only derive 'failed', or leave the status as it is while the
+        # provider check is active. The record is not loaded here, so the
+        # write cannot be limited to the address the message was for
+        # (MailerConfig.record_job_result!); clearing the outcome is what
+        # keeps it safe on a record whose address has changed.
+        #
         # @param domain_id [String, nil]
         def fail_refused_check(domain_id)
           return if domain_id.to_s.empty?
@@ -231,6 +243,7 @@ module Onetime
           still_active = ->(stored) { JobLifecycle.active?(stored.dns_check_status) }
           Onetime::CustomDomain::MailerConfig.update_for_domain_if(domain_id, still_active) do |stored|
             now                           = Familia.now.to_i
+            stored.dns_verified           = nil
             stored.dns_check_status       = JobLifecycle::FAILED
             stored.dns_check_completed_at = now
             stored.last_error             = REFUSED_CHECK_ERROR
