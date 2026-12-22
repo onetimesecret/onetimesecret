@@ -3,6 +3,7 @@
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
   import BasicFormAlerts from '@/shared/components/forms/BasicFormAlerts.vue';
+  import GenerateDraftNote from '@/shared/components/forms/GenerateDraftNote.vue';
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import SplitButton from '@/shared/components/ui/SplitButton.vue';
   import { useDomainContext } from '@/shared/composables/useDomainContext';
@@ -21,7 +22,7 @@
   import { type LocalReceipt } from '@/types/ui/local-receipt';
   import { nanoid } from 'nanoid';
   import { storeToRefs } from 'pinia';
-  import { computed, ref, watch } from 'vue';
+  import { computed, nextTick, ref, watch } from 'vue';
   import { useMediaQuery } from '@vueuse/core';
 
   const { t } = useI18n();
@@ -189,7 +190,7 @@
     }
     return submit('conceal');
   };
-  const secretContentInput = ref<{ clearTextarea: () => void } | null>(null);
+  const secretContentInput = ref<{ clearTextarea: () => void; focus: () => void } | null>(null);
   // The action the submit button runs. This form owns it: the fields shown
   // depend on it. SplitButton displays it and reports a choice from its menu.
   const selectedAction = ref<'create-link' | 'generate-password'>('create-link');
@@ -226,6 +227,21 @@
 
   // Focus management when switching between Create Link and Generate Password modes
   const generatePasswordSection = ref<HTMLElement | null>(null);
+  const generatorHeading = ref<HTMLElement | null>(null);
+
+  // Generate mode with a draft in the hidden content field: the note in the
+  // generator panel offers these two ways out. Each one removes the note, and
+  // with it the button that had focus, so focus is placed by hand.
+  const returnToDraft = async () => {
+    selectedAction.value = 'create-link';
+    await nextTick();
+    secretContentInput.value?.focus();
+  };
+  const clearDraft = async () => {
+    secretContentInput.value?.clearTextarea();
+    await nextTick();
+    generatorHeading.value?.focus();
+  };
 </script>
 
 <template>
@@ -326,6 +342,7 @@
 
               <h4
                 id="generatedPasswordHeader"
+                ref="generatorHeading"
                 class="text-lg font-medium text-gray-900 dark:text-white"
                 tabindex="-1">
                 {{ t('web.homepage.password_generation_title') }}
@@ -336,6 +353,11 @@
                 class="mx-auto max-w-md text-gray-600 dark:text-gray-300">
                 {{ t('web.homepage.password_generation_description') }}
               </p>
+
+              <GenerateDraftNote
+                v-if="hasContent && selectedAction === 'generate-password'"
+                @back="returnToDraft"
+                @clear="clearDraft" />
             </div>
           </div>
 

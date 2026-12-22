@@ -22,6 +22,7 @@
    */
   import { useI18n } from 'vue-i18n';
   import BasicFormAlerts from '@/shared/components/forms/BasicFormAlerts.vue';
+  import GenerateDraftNote from '@/shared/components/forms/GenerateDraftNote.vue';
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import MarkdownPreview from '@/shared/components/ui/MarkdownPreview.vue';
   import SplitButton from '@/shared/components/ui/SplitButton.vue';
@@ -258,6 +259,21 @@
     return submit('conceal');
   };
 
+  // Generate mode with a draft in the hidden content field: the note in the
+  // generator panel offers these two ways out. Each one removes the note, and
+  // with it the button that had focus, so focus is placed by hand.
+  const generatorHeading = ref<HTMLElement | null>(null);
+  const returnToDraft = async () => {
+    selectedAction.value = 'create-link';
+    await nextTick();
+    textareaRef.value?.focus();
+  };
+  const clearDraft = async () => {
+    clearTextarea();
+    await nextTick();
+    generatorHeading.value?.focus();
+  };
+
   // Expose form state and operations for parent component
   const currentTtl = computed(() => form.ttl as number);
   const currentPassphrase = computed(() => form.passphrase as string);
@@ -458,6 +474,7 @@
 
               <h4
                 id="generatedPasswordHeader"
+                ref="generatorHeading"
                 class="text-lg font-medium text-gray-900 dark:text-white"
                 tabindex="-1">
                 {{ t('web.homepage.password_generation_title') }}
@@ -468,6 +485,11 @@
                 class="mx-auto max-w-md text-gray-600 dark:text-gray-300">
                 {{ t('web.homepage.password_generation_description') }}
               </p>
+
+              <GenerateDraftNote
+                v-if="hasContent && selectedAction === 'generate-password'"
+                @back="returnToDraft"
+                @clear="clearDraft" />
             </div>
           </div>
 
