@@ -83,6 +83,8 @@
   // Memo editing: state and handlers shared by every row variant
   const {
     isEditingMemo,
+    displayedMemo,
+    isSavingMemo,
     memoInputValue,
     memoInputRef,
     memoButtonRef,
@@ -273,6 +275,7 @@
               type="text"
               maxlength="100"
               :placeholder="t('web.LABELS.add_memo')"
+              :aria-label="t('web.LABELS.edit_memo')"
               class="w-full max-w-xs rounded border border-gray-300 bg-white px-2 py-0.5 font-mono text-sm text-gray-900 placeholder-gray-400 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 dark:placeholder-gray-500"
               @keydown="handleMemoKeydown"
               @blur="saveMemo" />
@@ -285,19 +288,25 @@
               class="group/memo inline-flex max-w-full items-center gap-1 text-left transition-colors hover:text-gray-600 dark:hover:text-gray-300"
               :title="t('web.LABELS.edit_memo')">
               <span
-                v-if="record.memo"
+                v-if="displayedMemo"
                 :class="[
                   'truncate',
                   isActive
                     ? 'text-gray-900 dark:text-gray-100'
                     : 'text-gray-600 dark:text-gray-400',
                 ]">
-                {{ record.memo }}
+                {{ displayedMemo }}
               </span>
               <span
                 v-else
                 class="text-gray-400 group-hover/memo:text-gray-300 dark:text-gray-500 dark:group-hover/memo:text-gray-300">
                 {{ displayKey }}
+              </span>
+              <span
+                v-if="isSavingMemo"
+                class="flex-shrink-0 text-xs font-normal italic text-gray-500 dark:text-gray-400"
+                data-test-id="memo-saving">
+                {{ t('web.LABELS.saving') }}
               </span>
               <span
                 class="text-xs text-gray-300 transition-opacity group-hover/memo:text-gray-200 dark:text-gray-600 dark:group-hover/memo:text-gray-300">

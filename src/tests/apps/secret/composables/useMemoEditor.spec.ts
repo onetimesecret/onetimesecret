@@ -72,6 +72,26 @@ describe('useMemoEditor', () => {
     expect(editor.memoInputValue.value).toBe('submitted memo');
   });
 
+  it('displays the submitted memo and reports the save while it is pending', () => {
+    const { record, editor } = setup({ memo: 'accepted memo' });
+    expect(editor.displayedMemo.value).toBe('accepted memo');
+    expect(editor.isSavingMemo.value).toBe(false);
+
+    record.pendingMemo = 'submitted memo';
+    expect(editor.displayedMemo.value).toBe('submitted memo');
+    expect(editor.isSavingMemo.value).toBe(true);
+
+    // A pending clear is a save too: nothing to display, still saving.
+    record.pendingMemo = '';
+    expect(editor.displayedMemo.value).toBe('');
+    expect(editor.isSavingMemo.value).toBe(true);
+
+    record.pendingMemo = undefined;
+    record.memo = undefined;
+    expect(editor.displayedMemo.value).toBe('');
+    expect(editor.isSavingMemo.value).toBe(false);
+  });
+
   it('does not save text that is unchanged or already current', async () => {
     const { record, save, editor } = setup({ memo: 'accepted memo' });
 

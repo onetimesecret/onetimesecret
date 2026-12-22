@@ -1,7 +1,7 @@
 // src/apps/secret/composables/useMemoEditor.ts
 
 import type { RecentSecretRecord } from '@/shared/composables/useRecentSecrets';
-import { nextTick, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 
 /**
  * Inline memo editor for a recent-secret row.
@@ -9,7 +9,8 @@ import { nextTick, ref } from 'vue';
  * Every row variant (console, ledger, slotmachine, timeline) renders its own
  * markup and binds this state: `ref="memoInputRef"` on the input,
  * `ref="memoButtonRef"` on the button that opens it, `v-model="memoInputValue"`,
- * `@keydown="handleMemoKeydown"` and `@blur="saveMemo"`.
+ * `@keydown="handleMemoKeydown"` and `@blur="saveMemo"`. The row shows
+ * `displayedMemo` and, while `isSavingMemo`, a saving note.
  *
  * @param record - getter for the row's record (the prop, so it stays reactive)
  * @param save - called with the record id and the trimmed memo to store
@@ -24,6 +25,15 @@ export function useMemoEditor(
   const memoButtonRef = ref<HTMLButtonElement | null>(null);
   let memoAtOpen = '';
   const currentMemo = () => record().pendingMemo ?? record().memo ?? '';
+
+  /**
+   * The memo the row shows. While a save is waiting for the server this is
+   * the submitted text, so the row does not go back to the old memo between
+   * closing the editor and the server's answer.
+   */
+  const displayedMemo = computed(() => currentMemo());
+  /** A save of this record's memo is waiting for the server. */
+  const isSavingMemo = computed(() => record().pendingMemo !== undefined);
 
   const startEditingMemo = async () => {
     memoInputValue.value = currentMemo();
@@ -74,6 +84,8 @@ export function useMemoEditor(
 
   return {
     isEditingMemo,
+    displayedMemo,
+    isSavingMemo,
     memoInputValue,
     memoInputRef,
     memoButtonRef,

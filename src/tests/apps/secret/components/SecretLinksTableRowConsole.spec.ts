@@ -520,7 +520,6 @@ describe.each([
   it('opens with the submitted memo and can restore the accepted value before acknowledgement', async () => {
     const record = createRecord({ memo: 'accepted memo', pendingMemo: 'submitted memo' });
     const wrapper = mountRow(record, component);
-    expect(wrapper.get(memoButton).text()).toContain('accepted memo');
     await wrapper.get(memoButton).trigger('click');
     const input = wrapper.get<HTMLInputElement>(memoInput);
     const openedWith = input.element.value;
@@ -560,5 +559,51 @@ describe.each([
       saves: undefined,
       nextValue: 'server memo',
     });
+  });
+
+  it('shows the submitted memo with a saving note until the save settles', async () => {
+    const saving = '[data-test-id="memo-saving"]';
+    const wrapper = mountRow(
+      createRecord({ memo: 'accepted memo', pendingMemo: 'submitted memo' }),
+      component
+    );
+
+    const pendingText = wrapper.get(memoButton).text();
+    expect(pendingText).toContain('submitted memo');
+    expect(pendingText).not.toContain('accepted memo');
+    expect(wrapper.get(saving).text()).toBe('web.LABELS.saving');
+
+    // Saved: the store drops the pending text and the record carries the memo.
+    await wrapper.setProps({ record: createRecord({ memo: 'submitted memo' }) });
+    expect(wrapper.get(memoButton).text()).toContain('submitted memo');
+    expect(wrapper.find(saving).exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('shows the short id, not the old memo, while a cleared memo is being saved', () => {
+    const wrapper = mountRow(createRecord({ memo: 'accepted memo', pendingMemo: '' }), component);
+
+    const text = wrapper.get(memoButton).text();
+    expect(text).not.toContain('accepted memo');
+    expect(text).toContain('sec12345'.slice(0, 4));
+    expect(wrapper.find('[data-test-id="memo-saving"]').exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it('shows no saving note for a memo that is not being saved', () => {
+    const wrapper = mountRow(createRecord({ memo: 'accepted memo' }), component);
+
+    expect(wrapper.get(memoButton).text()).toContain('accepted memo');
+    expect(wrapper.find('[data-test-id="memo-saving"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('gives the memo input an accessible name', async () => {
+    const wrapper = mountRow(createRecord({ memo: 'accepted memo' }), component);
+    await wrapper.get(memoButton).trigger('click');
+
+    // The placeholder is not a name: it is gone once the input has text.
+    expect(wrapper.get(memoInput).attributes('aria-label')).toBe('web.LABELS.edit_memo');
+    wrapper.unmount();
   });
 });

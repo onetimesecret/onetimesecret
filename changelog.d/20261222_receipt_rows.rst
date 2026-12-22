@@ -9,3 +9,7 @@ Fixed
   inside the card, wraps long text and closes with Escape, as it does on
   the Recent page. Before, it was fixed above the padlock on one line and
   could run past the card or sit under the page header.
+- A memo edited on a recent secrets row shows the new text with a
+  "Saving..." note while it is being saved. Before, the row went back to
+  the old memo until the server answered. The memo text field also has a
+  name for screen readers.

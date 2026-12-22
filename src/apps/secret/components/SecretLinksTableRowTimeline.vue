@@ -43,6 +43,8 @@
   // Memo editing: state and handlers shared by every row variant
   const {
     isEditingMemo,
+    displayedMemo,
+    isSavingMemo,
     memoInputValue,
     memoInputRef,
     memoButtonRef,
@@ -193,6 +195,7 @@
                   type="text"
                   maxlength="100"
                   :placeholder="t('web.LABELS.add_memo')"
+                  :aria-label="t('web.LABELS.edit_memo')"
                   class="w-full max-w-xs rounded border border-gray-300 bg-white px-2 py-1 text-sm text-gray-900 placeholder-gray-400 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 dark:placeholder-gray-500"
                   @keydown="handleMemoKeydown"
                   @blur="saveMemo" />
@@ -205,14 +208,14 @@
                   class="group/memo -ml-0.5 inline-flex max-w-full items-center gap-1.5 rounded px-0.5 py-0.5 text-left transition-colors hover:bg-gray-50 dark:hover:bg-gray-800/50"
                   :title="t('web.LABELS.edit_memo')">
                   <span
-                    v-if="record.memo"
+                    v-if="displayedMemo"
                     :class="[
                       'line-clamp-1 text-sm font-medium',
                       isActive
                         ? 'text-gray-900 dark:text-white'
                         : 'text-gray-700 dark:text-gray-300',
                     ]">
-                    {{ record.memo }}
+                    {{ displayedMemo }}
                     <!-- Short ID - always shown -->
                     <span
                       class="text-gray-300 dark:text-gray-600"
@@ -229,6 +232,12 @@
                     v-else
                     class="text-sm text-gray-400 dark:text-gray-500">
                     {{ displayKey }}
+                  </span>
+                  <span
+                    v-if="isSavingMemo"
+                    class="flex-shrink-0 text-xs font-normal italic text-gray-500 dark:text-gray-400"
+                    data-test-id="memo-saving">
+                    {{ t('web.LABELS.saving') }}
                   </span>
                   <OIcon
                     collection="heroicons"
