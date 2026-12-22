@@ -73,13 +73,16 @@ RSpec.describe Onetime::DemoMode do
       { to: 'user+test@Example.com', from: 'sender@example.com', subject: 'Demo', text_body: 'Test' }
     end
 
+    # R4-02: a recipient the policy refuses is a message deliberately not
+    # sent, like a suppressed one. #deliver returns nil (nothing dispatched),
+    # so the queue worker acks it instead of rejecting it to the DLQ.
     it 'allows the exact domains and checks the final SMTP envelope', :aggregate_failures do
       expect(mode.permits_mail_to?(['a@example.com', 'b@EXAMPLE.DEV'])).to be(true)
       allow(backend).to receive(:deliver_with_settings)
-      backend.deliver(email)
+      expect(backend.deliver(email)).not_to be_nil
       message = Mail.new(to: email[:to], bcc: 'other@example.org')
       allow(backend).to receive(:build_mail_message).and_return(message)
-      expect { backend.deliver(email) }.to raise_error(Onetime::Mail::DeliveryError, /demo mail policy/)
+      expect(backend.deliver(email)).to be_nil
       expect(backend).to have_received(:deliver_with_settings).once
     end
 
@@ -87,22 +90,44 @@ RSpec.describe Onetime::DemoMode do
       allow(Onetime::Mail::Mailer).to receive(:delivery_backend).and_return(backend)
       allow(backend).to receive(:deliver_with_settings)
       raw = email.merge(to: ['a@example.com', 'b@example.org'])
-      expect { Onetime::Mail::Mailer.deliver_raw(raw) }
-        .to raise_error(Onetime::Mail::DeliveryError, /demo mail policy/)
+      expect(Onetime::Mail::Mailer.deliver_raw(raw)).to be_nil
       expect(backend).not_to have_received(:deliver_with_settings)
     end
 
-    it 'rejects malformed, mixed, subdomain and unrelated recipients before provider dispatch', :aggregate_failures do
+    it 'skips malformed, mixed, subdomain and unrelated recipients before provider dispatch', :aggregate_failures do
       [Onetime::Mail::Delivery::SendGrid.new(api_key: 'test'), backend].each do |transport|
         allow(transport).to receive(:perform_delivery)
         [nil, '', 'a@sub.example.com', 'a@notexample.com', 'a@example.com.invalid',
          'b@example.org, a@example.com', ['a@example.com', 'b@example.org'],
          "a@example.com\r\nBcc: b@example.org"].each do |to|
-          expect { transport.deliver(email.merge(to: to)) }
-            .to raise_error(Onetime::Mail::DeliveryError, /demo mail policy/)
+          expect(transport.deliver(email.merge(to: to))).to be_nil
         end
         expect(transport).not_to have_received(:perform_delivery)
       end
+    end
+
+    it 'logs a refused recipient on one line and does not count it as sent', :aggregate_failures do
+      allow(OT).to receive(:info)
+      allow(backend).to receive(:deliver_with_settings)
+      allow(Onetime::Customer).to receive(:emails_sent)
+
+      backend.deliver(email.merge(to: "a@example.org\r\nBcc: b@example.org"))
+
+      expect(OT).to have_received(:info)
+        .with(a_string_matching(/\A\[mail\] Blocked by demo mail policy via SMTP to [^\r\n]*\z/))
+      expect(Onetime::Customer).not_to have_received(:emails_sent)
+      expect(backend).not_to have_received(:deliver_with_settings)
+    end
+
+    # #deliver is the only caller that may turn a refusal into "not sent".
+    # Anything that reaches a backend's own send some other way still fails.
+    it 'keeps the envelope refusal an error outside #deliver', :aggregate_failures do
+      allow(backend).to receive(:deliver_with_settings)
+      allow(backend).to receive(:build_mail_message).and_return(Mail.new(to: email[:to], bcc: 'other@example.org'))
+
+      expect { backend.perform_delivery(email) }
+        .to raise_error(Onetime::Mail::DeliveryError, /demo mail policy/)
+      expect(backend).not_to have_received(:deliver_with_settings)
     end
   end
 end

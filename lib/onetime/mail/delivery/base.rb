@@ -62,9 +62,10 @@ module Onetime
         # @param email [Hash] Email parameters (to, from, subject, text_body, html_body)
         # @return [Object, NotTransmitted, nil] Provider-specific response when
         #   a provider accepted the message. nil when nothing was done with it
-        #   (suppressed recipient, or the Disabled backend, whose
-        #   perform_delivery returns nil). NotTransmitted when a backend that
-        #   does not transmit still handled it (Logger).
+        #   (suppressed recipient, a recipient the demo mail policy refuses,
+        #   or the Disabled backend, whose perform_delivery returns nil).
+        #   NotTransmitted when a backend that does not transmit still handled
+        #   it (Logger).
         def deliver(email)
           # Check before normalization, which can reduce arrays to one recipient.
           enforce_demo_policy!(email[:to]) if transmits?
@@ -84,6 +85,14 @@ module Onetime
 
           record_sent_metric
           result
+        rescue Onetime::Mail::RecipientBlocked
+          # The demo mail policy refused a recipient, here or on the final
+          # SMTP envelope. Nothing was handed to a provider and a retry would
+          # be refused again, so this is "not sent" (nil), as for a
+          # suppressed recipient. Raising made the queue worker record a
+          # permanent failure and reject the message to the DLQ.
+          log_blocked(email)
+          nil
         rescue Onetime::Mail::DeliveryError
           raise # pass-through, no double-wrap
         rescue StandardError => ex
@@ -153,7 +162,7 @@ module Onetime
         def enforce_demo_policy!(addresses)
           return if Onetime.demo_mode.permits_mail_to?(addresses)
 
-          raise Onetime::Mail::DeliveryError, 'Recipient blocked by demo mail policy'
+          raise Onetime::Mail::RecipientBlocked, 'Recipient blocked by demo mail policy'
         end
 
         # Best-effort global "emails sent" tally, surfaced on the colonel stats
@@ -279,6 +288,15 @@ module Onetime
           else
             puts message
           end
+        end
+
+        # The policy also refuses values that are not one plain mailbox (a
+        # list, a header injection), and it runs before normalization, so the
+        # recipient is reduced to one line of text before it is logged.
+        def log_blocked(email)
+          refused      = normalize_email(email)
+          refused[:to] = refused[:to].gsub(/[[:cntrl:]]+/, ' ')
+          log_delivery(refused, 'blocked by demo mail policy')
         end
 
         def log_error(email, error)

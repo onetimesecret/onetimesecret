@@ -1375,6 +1375,51 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
         end
       end
 
+      # R4-02: a recipient the demo mail policy refuses is a message
+      # deliberately not sent. It used to raise DeliveryError, which the
+      # worker recorded as failed/permanent and rejected to the DLQ.
+      context 'with a recipient outside the demo mail list' do
+        let(:backend) { Onetime::Mail::Delivery::SMTP.new(host: 'localhost') }
+        let(:message) do
+          JSON.generate(
+            raw: true,
+            correlation_id: 'notif-msg-1',
+            email: { to: 'user@example.com', from: 'noreply@example.com', subject: 'Hello', body: 'Body' },
+          )
+        end
+
+        before do
+          # Run the real mail path; only the backend's own send is stubbed.
+          allow(Onetime::Mail).to receive(:deliver_raw).and_call_original
+          allow(Onetime).to receive(:demo_mode).and_return(
+            Onetime::DemoMode.from_env('DEMO_MODE' => 'true', 'MAIL_ALLOWED_DOMAINS' => 'example.org'),
+          )
+          allow(Onetime::Mail::Mailer).to receive(:delivery_backend).and_return(backend)
+          allow(backend).to receive(:deliver_with_settings)
+        end
+
+        it 'acks and records one skipped not_dispatched event, with nothing sent' do
+          settled = worker.work_with_params(message, delivery_info, metadata)
+
+          expect(settled).to eq(:ack)
+          expect(worker.rejected?).to be_falsey
+          expect(backend).not_to have_received(:deliver_with_settings)
+          expect(recorded.size).to eq(1)
+          expect(recorded.first).to include('outcome' => 'skipped', 'reason' => 'not_dispatched')
+        end
+
+        it 'sends to a recipient on the list' do
+          allowed = JSON.generate(
+            raw: true,
+            email: { to: 'user@example.org', from: 'noreply@example.com', subject: 'Hello', body: 'Body' },
+          )
+
+          expect(worker.work_with_params(allowed, delivery_info, metadata)).to eq(:ack)
+          expect(backend).to have_received(:deliver_with_settings).once
+          expect(recorded.first).to include('outcome' => 'sent')
+        end
+      end
+
       context 'with the Mailkube backend' do
         let(:endpoint) { 'https://api.mailkube.com/mta/v1/emails' }
         let(:message) do

@@ -55,6 +55,10 @@ blocks the message. The delivery check also applies to custom mail providers
 and queued messages. Existing validation and suppression rules can still
 reject an address. A disabled or logging transport sends no mail.
 
+A blocked message is not a delivery failure. It is logged as
+`Blocked by demo mail policy`, the queue worker records it as skipped, and it
+is neither retried nor moved to the dead-letter queue.
+
 ## Verify the running configuration
 
 Run `bin/ots demo status` in each service environment. Check the JSON for
