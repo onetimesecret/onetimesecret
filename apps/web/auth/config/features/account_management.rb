@@ -31,8 +31,7 @@ module Auth::Config::Features
         # The mailbox holder chooses the password when using the verification
         # link. Passkey verification performs its own credential ceremony.
         auth.verify_account_set_password? do
-          !(Onetime.auth_config.webauthn_enabled? &&
-            Onetime.auth_config.webauthn_verify_account_enabled?)
+          !Onetime.auth_config.webauthn_verify_account_loaded?
         end
 
         # An invitation is validated before account creation in the account
