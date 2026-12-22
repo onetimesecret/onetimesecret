@@ -35,14 +35,22 @@
     "source_hash": "d01479b3"
   },
   "email.welcome.subject": {
-    "text": "ברוך הבא ל-%{product_name} - אנא אמת את הדוא״ל שלך",
+    "text": "אשר את כתובת הדוא״ל שלך עבור %{product_name}",
     "renderer": "erb",
-    "source_hash": "96008c17"
+    "source_hash": "b95d26d6",
+    "content_hash": "3fbc4854"
   },
   "email.welcome.title": {
-    "text": "ברוך הבא ל-%{product_name}!",
+    "text": "אשר את כתובת הדוא״ל שלך",
     "renderer": "erb",
-    "source_hash": "77e7dda4"
+    "source_hash": "b835b7d6",
+    "content_hash": "811d9423"
+  },
+  "email.welcome.not_you": {
+    "text": "אם לא נרשמת, אפשר להתעלם מהודעת דוא״ל זו. אין צורך לעשות דבר.",
+    "renderer": "erb",
+    "source_hash": "43dbf397",
+    "content_hash": "3313cc98"
   },
   "email.welcome.verify_prompt": {
     "text": "אנא אמת את כתובת הדוא״ל שלך על ידי לחיצה על הקישור למטה:",
@@ -65,9 +73,10 @@
     "source_hash": "dc75bf9f"
   },
   "email.welcome.postscript": {
-    "text": "נ.ב. הודעה זו נשלחה ל-%{email_address}. אם לא יצרת חשבון, ניתן להתעלם מהודעה זו בבטחה.",
+    "text": "נ.ב. הודעת דוא״ל זו נשלחה לכתובת %{email_address}.",
     "renderer": "erb",
-    "source_hash": "05709148"
+    "source_hash": "8ab1dbea",
+    "content_hash": "bf829f19"
   },
   "email.password_request.subject": {
     "text": "איפוס הסיסמה שלך (%{display_domain})",

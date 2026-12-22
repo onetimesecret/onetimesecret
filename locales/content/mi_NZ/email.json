@@ -35,14 +35,22 @@
     "source_hash": "d01479b3"
   },
   "email.welcome.subject": {
-    "text": "Nau mai ki %{product_name} - Tēnā manatoko i tō īmēra",
+    "text": "Whakaūngia tō wāhitau īmēra mō %{product_name}",
     "renderer": "erb",
-    "source_hash": "96008c17"
+    "source_hash": "b95d26d6",
+    "content_hash": "6268c100"
   },
   "email.welcome.title": {
-    "text": "Nau mai ki %{product_name}!",
+    "text": "Whakaūngia tō wāhitau īmēra",
     "renderer": "erb",
-    "source_hash": "77e7dda4"
+    "source_hash": "b835b7d6",
+    "content_hash": "e3dcc88b"
+  },
+  "email.welcome.not_you": {
+    "text": "Mēnā kāore koe i rēhita, ka taea e koe te waiho tēnei īmēra. Kāore he mahi māu.",
+    "renderer": "erb",
+    "source_hash": "43dbf397",
+    "content_hash": "7a49ef78"
   },
   "email.welcome.verify_prompt": {
     "text": "Tēnā manatoko i tō wāhitau īmēra mā te pāwhiri i te hononga i raro:",
@@ -65,9 +73,10 @@
     "source_hash": "dc75bf9f"
   },
   "email.welcome.postscript": {
-    "text": "P.S. I tukuna tēnei īmēra ki %{email_address}. Mēnā kāore koe i waihanga pūkete, ka taea e koe te waiho i tēnei karere.",
+    "text": "P.S. I tukuna tēnei īmēra ki %{email_address}.",
     "renderer": "erb",
-    "source_hash": "05709148"
+    "source_hash": "8ab1dbea",
+    "content_hash": "aa89b494"
   },
   "email.password_request.subject": {
     "text": "Tautuhi anō tō kupuhipa (%{display_domain})",

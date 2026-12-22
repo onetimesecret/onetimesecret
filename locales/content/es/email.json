@@ -35,14 +35,22 @@
     "source_hash": "d01479b3"
   },
   "email.welcome.subject": {
-    "text": "Bienvenido a %{product_name} - Por favor verifica tu correo",
+    "text": "Confirma tu dirección de correo electrónico para %{product_name}",
     "renderer": "erb",
-    "source_hash": "96008c17"
+    "source_hash": "b95d26d6",
+    "content_hash": "07cceb04"
   },
   "email.welcome.title": {
-    "text": "Bienvenido a %{product_name}",
+    "text": "Confirma tu dirección de correo electrónico",
     "renderer": "erb",
-    "source_hash": "77e7dda4"
+    "source_hash": "b835b7d6",
+    "content_hash": "26a5f2a9"
+  },
+  "email.welcome.not_you": {
+    "text": "Si no te registraste, puedes ignorar este correo electrónico. No necesitas hacer nada.",
+    "renderer": "erb",
+    "source_hash": "43dbf397",
+    "content_hash": "9f3d2c7d"
   },
   "email.welcome.verify_prompt": {
     "text": "Por favor verifica tu correo electrónico haciendo clic en el enlace de abajo:",
@@ -65,9 +73,10 @@
     "source_hash": "dc75bf9f"
   },
   "email.welcome.postscript": {
-    "text": "P.D. Este correo fue enviado a %{email_address}. Si no creaste una cuenta, puedes ignorar este mensaje.",
+    "text": "P. D. Este correo electrónico se envió a %{email_address}.",
     "renderer": "erb",
-    "source_hash": "05709148"
+    "source_hash": "8ab1dbea",
+    "content_hash": "c5825c9a"
   },
   "email.password_request.subject": {
     "text": "Restablece tu contraseña (%{display_domain})",

@@ -35,14 +35,22 @@
     "source_hash": "d01479b3"
   },
   "email.welcome.subject": {
-    "text": "Välkommen till %{product_name} - Vänligen verifiera din e-post",
+    "text": "Bekräfta din e-postadress för %{product_name}",
     "renderer": "erb",
-    "source_hash": "96008c17"
+    "source_hash": "b95d26d6",
+    "content_hash": "796cdac5"
   },
   "email.welcome.title": {
-    "text": "Välkommen till %{product_name}!",
+    "text": "Bekräfta din e-postadress",
     "renderer": "erb",
-    "source_hash": "77e7dda4"
+    "source_hash": "b835b7d6",
+    "content_hash": "fb5a7439"
+  },
+  "email.welcome.not_you": {
+    "text": "Om du inte har registrerat dig kan du ignorera det här e-postmeddelandet. Du behöver inte göra något.",
+    "renderer": "erb",
+    "source_hash": "43dbf397",
+    "content_hash": "80309eb5"
   },
   "email.welcome.verify_prompt": {
     "text": "Vänligen verifiera din e-postadress genom att klicka på länken nedan:",
@@ -65,9 +73,10 @@
     "source_hash": "dc75bf9f"
   },
   "email.welcome.postscript": {
-    "text": "P.S. Detta e-postmeddelande skickades till %{email_address}. Om du inte skapade ett konto kan du lugnt ignorera detta meddelande.",
+    "text": "P.S. Det här e-postmeddelandet skickades till %{email_address}.",
     "renderer": "erb",
-    "source_hash": "05709148"
+    "source_hash": "8ab1dbea",
+    "content_hash": "a43e84b6"
   },
   "email.password_request.subject": {
     "text": "Återställ ditt lösenord (%{display_domain})",

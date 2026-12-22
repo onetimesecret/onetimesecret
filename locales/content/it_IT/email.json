@@ -35,14 +35,22 @@
     "source_hash": "d01479b3"
   },
   "email.welcome.subject": {
-    "text": "Benvenuto su %{product_name} - Verifica la tua email",
+    "text": "Conferma il tuo indirizzo email per %{product_name}",
     "renderer": "erb",
-    "source_hash": "96008c17"
+    "source_hash": "b95d26d6",
+    "content_hash": "53c48f62"
   },
   "email.welcome.title": {
-    "text": "Benvenuto su %{product_name}",
+    "text": "Conferma il tuo indirizzo email",
     "renderer": "erb",
-    "source_hash": "77e7dda4"
+    "source_hash": "b835b7d6",
+    "content_hash": "097fe702"
+  },
+  "email.welcome.not_you": {
+    "text": "Se non hai richiesto la registrazione, puoi ignorare questa email. Non devi fare nulla.",
+    "renderer": "erb",
+    "source_hash": "43dbf397",
+    "content_hash": "11f38d70"
   },
   "email.welcome.verify_prompt": {
     "text": "Verifica il tuo indirizzo email cliccando il link qui sotto:",
@@ -65,9 +73,10 @@
     "source_hash": "dc75bf9f"
   },
   "email.welcome.postscript": {
-    "text": "P.S. Questa email è stata inviata a %{email_address}. Se non hai creato un account, puoi ignorare questo messaggio.",
+    "text": "P.S. Questa email è stata inviata a %{email_address}.",
     "renderer": "erb",
-    "source_hash": "05709148"
+    "source_hash": "8ab1dbea",
+    "content_hash": "1ddea902"
   },
   "email.password_request.subject": {
     "text": "Reimposta la tua password (%{display_domain})",

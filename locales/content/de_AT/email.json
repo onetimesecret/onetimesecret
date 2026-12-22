@@ -35,14 +35,22 @@
     "source_hash": "d01479b3"
   },
   "email.welcome.subject": {
-    "text": "Willkommen bei %{product_name} - Bitte verifizieren Sie Ihre E-Mail",
+    "text": "Bestätigen Sie Ihre E-Mail-Adresse für %{product_name}",
     "renderer": "erb",
-    "source_hash": "96008c17"
+    "source_hash": "b95d26d6",
+    "content_hash": "1c6ed962"
   },
   "email.welcome.title": {
-    "text": "Willkommen bei %{product_name}!",
+    "text": "Bestätigen Sie Ihre E-Mail-Adresse",
     "renderer": "erb",
-    "source_hash": "77e7dda4"
+    "source_hash": "b835b7d6",
+    "content_hash": "d77d58ae"
+  },
+  "email.welcome.not_you": {
+    "text": "Wenn Sie sich nicht registriert haben, können Sie diese E-Mail ignorieren. Sie brauchen nichts zu tun.",
+    "renderer": "erb",
+    "source_hash": "43dbf397",
+    "content_hash": "c370d0fe"
   },
   "email.welcome.verify_prompt": {
     "text": "Bitte verifizieren Sie Ihre E-Mail-Adresse, indem Sie auf den Link unten klicken:",
@@ -65,9 +73,10 @@
     "source_hash": "dc75bf9f"
   },
   "email.welcome.postscript": {
-    "text": "P.S. Diese E-Mail wurde an %{email_address} gesendet. Wenn Sie kein Konto erstellt haben, können Sie diese Nachricht ignorieren.",
+    "text": "P.S. Diese E-Mail wurde an %{email_address} gesendet.",
     "renderer": "erb",
-    "source_hash": "05709148"
+    "source_hash": "8ab1dbea",
+    "content_hash": "9e9defca"
   },
   "email.password_request.subject": {
     "text": "Passwort zurücksetzen (%{display_domain})",

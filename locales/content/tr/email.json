@@ -35,14 +35,22 @@
     "source_hash": "d01479b3"
   },
   "email.welcome.subject": {
-    "text": "%{product_name} hizmetine hoş geldiniz - Lütfen e-postanızı doğrulayın",
+    "text": "%{product_name} için e-posta adresinizi doğrulayın",
     "renderer": "erb",
-    "source_hash": "96008c17"
+    "source_hash": "b95d26d6",
+    "content_hash": "21b28b75"
   },
   "email.welcome.title": {
-    "text": "%{product_name} hizmetine hoş geldiniz!",
+    "text": "E-posta adresinizi doğrulayın",
     "renderer": "erb",
-    "source_hash": "77e7dda4"
+    "source_hash": "b835b7d6",
+    "content_hash": "af8f9353"
+  },
+  "email.welcome.not_you": {
+    "text": "Kayıt olmadıysanız bu e-postayı görmezden gelebilirsiniz. Herhangi bir işlem yapmanız gerekmez.",
+    "renderer": "erb",
+    "source_hash": "43dbf397",
+    "content_hash": "56453693"
   },
   "email.welcome.verify_prompt": {
     "text": "Lütfen aşağıdaki bağlantıya tıklayarak e-posta adresinizi doğrulayın:",
@@ -65,9 +73,10 @@
     "source_hash": "dc75bf9f"
   },
   "email.welcome.postscript": {
-    "text": "Not: Bu e-posta %{email_address} adresine gönderildi. Bir hesap oluşturmadıysanız, bu mesajı güvenle görmezden gelebilirsiniz.",
+    "text": "Not: Bu e-posta %{email_address} adresine gönderildi.",
     "renderer": "erb",
-    "source_hash": "05709148"
+    "source_hash": "8ab1dbea",
+    "content_hash": "c2963c04"
   },
   "email.password_request.subject": {
     "text": "Parolanızı sıfırlayın (%{display_domain})",

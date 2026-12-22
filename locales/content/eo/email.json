@@ -35,14 +35,22 @@
     "source_hash": "d01479b3"
   },
   "email.welcome.subject": {
-    "text": "Bonvenon al %{product_name} - Bonvolu konfirmi vian retpoŝton",
+    "text": "Konfirmu vian retpoŝtadreson por %{product_name}",
     "renderer": "erb",
-    "source_hash": "96008c17"
+    "source_hash": "b95d26d6",
+    "content_hash": "c2bfb01d"
   },
   "email.welcome.title": {
-    "text": "Bonvenon al %{product_name}!",
+    "text": "Konfirmu vian retpoŝtadreson",
     "renderer": "erb",
-    "source_hash": "77e7dda4"
+    "source_hash": "b835b7d6",
+    "content_hash": "92229681"
+  },
+  "email.welcome.not_you": {
+    "text": "Se vi ne registriĝis, vi povas ignori ĉi tiun retpoŝton. Vi ne bezonas fari ion ajn.",
+    "renderer": "erb",
+    "source_hash": "43dbf397",
+    "content_hash": "1f942945"
   },
   "email.welcome.verify_prompt": {
     "text": "Bonvolu konfirmi vian retpoŝtan adreson per klako sur la suba ligilo:",
@@ -65,9 +73,10 @@
     "source_hash": "dc75bf9f"
   },
   "email.welcome.postscript": {
-    "text": "P.S. Ĉi tiu retpoŝto estis sendita al %{email_address}. Se vi ne kreis konton, vi povas sekure ignori ĉi tiun mesaĝon.",
+    "text": "P.S. Ĉi tiu retpoŝto estis sendita al %{email_address}.",
     "renderer": "erb",
-    "source_hash": "05709148"
+    "source_hash": "8ab1dbea",
+    "content_hash": "6e03e260"
   },
   "email.password_request.subject": {
     "text": "Restarigi vian pasvorton (%{display_domain})",

@@ -35,14 +35,22 @@
     "source_hash": "d01479b3"
   },
   "email.welcome.subject": {
-    "text": "مرحباً بك في %{product_name} - يرجى تأكيد بريدك الإلكتروني",
+    "text": "أكّد عنوان بريدك الإلكتروني لاستخدام %{product_name}",
     "renderer": "erb",
-    "source_hash": "96008c17"
+    "source_hash": "b95d26d6",
+    "content_hash": "9f8b1695"
   },
   "email.welcome.title": {
-    "text": "مرحباً بك في %{product_name}!",
+    "text": "أكّد عنوان بريدك الإلكتروني",
     "renderer": "erb",
-    "source_hash": "77e7dda4"
+    "source_hash": "b835b7d6",
+    "content_hash": "c62c66ad"
+  },
+  "email.welcome.not_you": {
+    "text": "إذا لم تسجّل، يمكنك تجاهل رسالة البريد الإلكتروني هذه. لا يلزمك اتخاذ أي إجراء.",
+    "renderer": "erb",
+    "source_hash": "43dbf397",
+    "content_hash": "9416139c"
   },
   "email.welcome.verify_prompt": {
     "text": "يرجى تأكيد بريدك الإلكتروني بالنقر على الرابط أدناه:",
@@ -65,9 +73,10 @@
     "source_hash": "dc75bf9f"
   },
   "email.welcome.postscript": {
-    "text": "ملاحظة: أُرسل هذا البريد إلى %{email_address}. إذا لم تنشئ حساباً، يمكنك تجاهل هذه الرسالة بأمان.",
+    "text": "ملاحظة: أُرسلت رسالة البريد الإلكتروني هذه إلى %{email_address}.",
     "renderer": "erb",
-    "source_hash": "05709148"
+    "source_hash": "8ab1dbea",
+    "content_hash": "8c325264"
   },
   "email.password_request.subject": {
     "text": "إعادة تعيين كلمة المرور (%{display_domain})",
