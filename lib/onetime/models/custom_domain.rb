@@ -1315,6 +1315,12 @@ module Onetime
       # lock passes its lease (Transfer); otherwise the lock is taken here,
       # and a busy lock refuses the adoption.
       #
+      # The lock has a TTL, so an adoption that stalls for longer no longer
+      # has it, and a removal may have taken it and checked the record. The
+      # write therefore watches the lock key and checks the lease token after
+      # WATCH (watch_and_assign_orphan): a lock that expired or went to
+      # another change before EXEC discards the adoption.
+      #
       # Callers: the operator tools only. Operations::Domains::Create through
       # create!(..., adopt_orphan: true), and Operations::Domains::Repair and
       # Transfer directly. Not reachable from the customer API.
@@ -1322,28 +1328,31 @@ module Onetime
       # @param existing [CustomDomain] The orphaned domain to claim
       # @param org_id [String] The organization ID claiming the domain
       # @param name_lease [Onetime::Operations::SenderIdentityLease, nil] the
-      #   caller's lease on the record's name lock; nil takes the lock here
+      #   caller's lease on the record's name lock, passed from inside its
+      #   protect block; nil takes the lock here
       # @return [CustomDomain, nil] The claimed domain, or nil if claim failed
       # @raise [Onetime::Problem] If domain was claimed by another org during
       #   race, another organization still lists it, another record holds its
       #   ASCII name, or the name has no A-label form
       # @raise [Onetime::RecordNotFound] If the organization no longer exists
       # @raise [Onetime::TemporarilyUnavailable] If a concurrent write to the
-      #   record discarded the claim (WATCH), or another change has the name
-      #   lock
+      #   record discarded the claim (WATCH), another change has the name
+      #   lock, or the name lock taken here was lost before the write
       # @raise [Onetime::Operations::SenderIdentityLease::Lost] If the
-      #   caller's lease was lost
+      #   caller's lease was lost; nothing was written
       def claim_orphaned_domain(existing, org_id, name_lease: nil)
         if name_lease
           name_lease.check!
-          return claim_orphan_under_name_lock(existing, org_id)
+          return claim_orphan_under_name_lock(existing, org_id, name_lease)
         end
 
-        with_adoption_name_lock(existing) { claim_orphan_under_name_lock(existing, org_id) }
+        with_adoption_name_lock(existing) { |lease| claim_orphan_under_name_lock(existing, org_id, lease) }
       end
 
       # Takes the record's name lock for an adoption and releases it after.
       #
+      # @yieldparam lease [Onetime::Operations::SenderIdentityLease] the lease
+      #   on the lock
       # @yieldreturn [CustomDomain, nil] the claimed domain
       # @raise [Onetime::TemporarilyUnavailable] when another change has the
       #   lock, or the lock was lost before the claim was written
@@ -1362,7 +1371,7 @@ module Onetime
 
         claimed = nil
         begin
-          lease.protect { claimed = yield }
+          lease.protect { claimed = yield(lease) }
         rescue Onetime::Operations::SenderIdentityLease::Lost => ex
           raise busy.call unless claimed
 
@@ -1372,15 +1381,16 @@ module Onetime
         claimed
       end
 
-      # The adoption itself. The caller has the record's name lock.
-      def claim_orphan_under_name_lock(existing, org_id)
+      # The adoption itself. The caller has the record's name lock, and
+      # name_lease is its lease on it.
+      def claim_orphan_under_name_lock(existing, org_id, name_lease)
         OT.info "[CustomDomain.create!] Claiming orphaned domain: #{existing.display_domain} for org_id=#{org_id}"
 
         refuse_orphan_listed_elsewhere!(existing, org_id)
         ascii_name, created_claim = claim_ascii_for_orphan!(existing, org_id)
 
         begin
-          result = watch_and_assign_orphan(existing, org_id)
+          result = watch_and_assign_orphan(existing, org_id, name_lease)
         rescue StandardError
           release_orphan_ascii_claim(existing, ascii_name) if created_claim
           raise
@@ -1403,66 +1413,85 @@ module Onetime
 
       # The WATCH/MULTI half of claim_orphaned_domain.
       #
+      # Watches the name lock's key with the record's, and checks the lease
+      # token after WATCH: the adoption is written only while the caller
+      # still has the lock (see claim_orphaned_domain).
+      #
       # @return [CustomDomain, Boolean, nil] the record when its stored org_id
       #   already is org_id, else atomic_write's result (false when discarded)
-      def watch_and_assign_orphan(existing, org_id)
-        # Pin a single pool connection for the entire WATCH+MULTI critical
-        # section. Without the pin, each Familia.dbclient call (including
-        # the nested atomic_write's MULTI) may resolve to a different pool
-        # connection — WATCH on conn A and MULTI on conn C never pair up,
-        # so races go undetected.
-        Onetime.with_pinned_dbclient do |conn|
-          conn.watch(existing.dbkey) do
-            # Re-check org_id inside the watch - if changed, transaction will
-            # fail. Read from the datastore, decoded (stored_org_id).
-            current_org_id = stored_org_id(existing)
+      # @raise [Onetime::Operations::SenderIdentityLease::Lost] when the name
+      #   lock is no longer the caller's; nothing was written
+      def watch_and_assign_orphan(existing, org_id, name_lease)
+        # with_write_guard keeps the lease's renewal out of this section: a
+        # renewal changes the watched lock key and would discard the write.
+        name_lease.with_write_guard do |lock_key, check_lock_token|
+          # Pin a single pool connection for the entire WATCH+MULTI critical
+          # section. Without the pin, each Familia.dbclient call (including
+          # the nested atomic_write's MULTI) may resolve to a different pool
+          # connection — WATCH on conn A and MULTI on conn C never pair up,
+          # so races go undetected.
+          Onetime.with_pinned_dbclient do |conn|
+            conn.watch(existing.dbkey, lock_key) do
+              # Raises when the lock expired or another change has it. From
+              # here to EXEC the watched lock key answers for it.
+              check_lock_token.call(conn)
 
-            unless current_org_id.empty?
-              conn.unwatch
-              # We already own it (concurrent request from same org succeeded)
-              return existing if current_org_id == org_id.to_s
-
-              # Another org claimed it
-              raise Onetime::Problem, 'Domain is registered to another organization'
-            end
-
-            # Load org BEFORE multi — reads inside MULTI return QUEUED
-            org = Onetime::Organization.load(org_id)
-            unless org
-              conn.unwatch
-              # The caller resolved the organization; it is gone now. Not
-              # bad input, and its internal id stays out of the reply.
-              OT.le "[CustomDomain.claim_orphaned_domain] Organization not found while claiming #{existing.display_domain}"
-              raise Onetime::RecordNotFound, 'Organization not found'
-            end
-
-            # The outer WATCH owns this key: a discarded EXEC makes
-            # atomic_write return false, and claim_orphaned_domain refuses the
-            # adoption. Tell IdentityGuard not to watch the key itself. Familia
-            # would then retry the discarded EXEC with fresh reads, and a
-            # concurrent write would no longer stop the adoption.
-            previous_watch                       = Fiber[:custom_domain_external_watch]
-            Fiber[:custom_domain_external_watch] = existing
-            begin
-              existing.atomic_write do
-                existing.org_id  = org_id
-                existing.updated = OT.now.to_i
-                existing.reset_verification_for_adoption
-                # Certificate events recorded while the record was an orphan
-                # are not the new owner's. Queued in this MULTI, so an event
-                # recorded after the claim is kept and a failed clear fails
-                # the claim. Only here: a repeat claim by the owning
-                # organization returns above and keeps its events.
-                existing.clear_certificate_issuance!
-                existing.add_to_organization_domains(org) if org
-
-                # Update owners hash (Location E) to reflect new org ownership
-                record_owner(existing, org_id)
-              end
-            ensure
-              Fiber[:custom_domain_external_watch] = previous_watch
+              assign_watched_orphan(conn, existing, org_id)
             end
           end
+        end
+      end
+
+      # The reads and the MULTI of watch_and_assign_orphan, inside its WATCH.
+      def assign_watched_orphan(conn, existing, org_id)
+        # Re-check org_id inside the watch - if changed, transaction will
+        # fail. Read from the datastore, decoded (stored_org_id).
+        current_org_id = stored_org_id(existing)
+
+        unless current_org_id.empty?
+          conn.unwatch
+          # We already own it (concurrent request from same org succeeded)
+          return existing if current_org_id == org_id.to_s
+
+          # Another org claimed it
+          raise Onetime::Problem, 'Domain is registered to another organization'
+        end
+
+        # Load org BEFORE multi — reads inside MULTI return QUEUED
+        org = Onetime::Organization.load(org_id)
+        unless org
+          conn.unwatch
+          # The caller resolved the organization; it is gone now. Not
+          # bad input, and its internal id stays out of the reply.
+          OT.le "[CustomDomain.claim_orphaned_domain] Organization not found while claiming #{existing.display_domain}"
+          raise Onetime::RecordNotFound, 'Organization not found'
+        end
+
+        # The outer WATCH owns this key: a discarded EXEC makes
+        # atomic_write return false, and claim_orphaned_domain refuses the
+        # adoption. Tell IdentityGuard not to watch the key itself. Familia
+        # would then retry the discarded EXEC with fresh reads, and a
+        # concurrent write would no longer stop the adoption.
+        previous_watch                       = Fiber[:custom_domain_external_watch]
+        Fiber[:custom_domain_external_watch] = existing
+        begin
+          existing.atomic_write do
+            existing.org_id  = org_id
+            existing.updated = OT.now.to_i
+            existing.reset_verification_for_adoption
+            # Certificate events recorded while the record was an orphan
+            # are not the new owner's. Queued in this MULTI, so an event
+            # recorded after the claim is kept and a failed clear fails
+            # the claim. Only here: a repeat claim by the owning
+            # organization returns above and keeps its events.
+            existing.clear_certificate_issuance!
+            existing.add_to_organization_domains(org) if org
+
+            # Update owners hash (Location E) to reflect new org ownership
+            record_owner(existing, org_id)
+          end
+        ensure
+          Fiber[:custom_domain_external_watch] = previous_watch
         end
       end
 
@@ -1561,6 +1590,7 @@ module Onetime
       end
 
       private :watch_and_assign_orphan,
+        :assign_watched_orphan,
         :refuse_orphan_listed_elsewhere!,
         :claim_ascii_for_orphan!,
         :release_orphan_ascii_claim

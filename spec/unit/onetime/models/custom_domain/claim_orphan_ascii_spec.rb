@@ -244,7 +244,14 @@ RSpec.describe Onetime::CustomDomain, '.claim_orphaned_domain ASCII claim', :dat
       it 'keeps the ASCII claim after successful adoption despite a stale cleanup org_id read' do
         id       = legacy_orphan
         existing = reload(id)
-        allow(existing).to receive(:atomic_write).and_return(false)
+        # A discarded EXEC: nothing written, and the WATCH is over. The
+        # adoption watches the name lock's key too, and a WATCH left open
+        # here would discard the next transaction on this connection once
+        # that key is dropped below.
+        allow(existing).to receive(:atomic_write) do
+          Familia.dbclient.unwatch
+          false
+        end
         allow(described_class).to receive(:release_orphan_ascii_claim).and_wrap_original do |cleanup, record, key|
           # Deterministically model the baseline's split check/release: its
           # org_id read is empty, then a real adoption commits with the same ID.
