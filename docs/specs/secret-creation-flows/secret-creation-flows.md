@@ -52,8 +52,11 @@ forms.
 The receipt is not opened when the creator started another navigation while
 the create request was in flight, or had one pending when they submitted
 (`navigationAttempt` in `src/router/navigationAttempts.ts`). They stay where
-they are and a success notification is shown. The notification is shown for
-every row of the table, including the `workspaceMode` rows that stay in place.
+they are and a success notification is shown. This applies to every
+`SecretForm` and `WorkspaceSecretForm` row of the table, including the
+`workspaceMode` row that stays in place. It does not apply to the
+`IncomingForm` row: `useIncomingSecret` makes no such check before it opens
+`IncomingSuccess`.
 
 ## Incoming Flow Routes
 
