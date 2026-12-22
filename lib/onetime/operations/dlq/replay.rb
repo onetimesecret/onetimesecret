@@ -554,6 +554,10 @@ module Onetime
             )
             channel.tx_commit
           rescue StandardError => ex
+            # The broker can apply the commit while its reply is lost. The
+            # message is then back in the DLQ after all, so its record is
+            # renewed here too.
+            renew_lease_refusal(message_id)
             results[:errors] << {
               message_id: message_id,
               error: "#{unroutable_error(original, returned: true)} Putting it back in the DLQ failed " \
@@ -891,8 +895,12 @@ module Onetime
         # message with no record gets none, since EXPIRE does nothing for a
         # key that does not exist.
         #
-        # Best effort, since the message is already back in the DLQ: on an
-        # error the record keeps the seconds it had.
+        # Also called when the commit that puts the message back raised: the
+        # broker may have applied it. If the message is lost after all, the
+        # record expires with nothing to keep.
+        #
+        # Best effort, and after the put-back, which does not wait for it:
+        # on an error the record keeps the seconds it had.
         #
         # @param message_id [String, nil]
         # @return [void]

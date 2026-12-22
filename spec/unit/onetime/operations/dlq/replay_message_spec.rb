@@ -539,6 +539,24 @@ RSpec.describe Onetime::Operations::Dlq::Replay, 'one message by id' do
           expect(broker.ready_ids).to eq(['ahead', 'behind', target])
           expect(redis.ttl(refusal_key)).to be_between(1, 60)
         end
+
+        # The broker can apply the commit that puts the message back while
+        # its reply is lost. The message is then in the DLQ with a new
+        # message TTL, and the op cannot tell, so the record's TTL has to
+        # start again whether or not that commit is confirmed.
+        it 'starts the TTL of the record again when the commit that puts the message back is not confirmed',
+          :aggregate_failures do
+          conn = broker.connection do |ch|
+            allow(ch).to receive(:tx_commit).and_wrap_original do |commit|
+              commit.call
+              raise IOError, 'commit reply lost' if broker.events.count([:tx_commit]) == 2
+            end
+          end
+
+          expect(replay(target, conn: conn)).to have_attributes(status: :unconfirmed, outcome: 'unroutable_lost')
+          expect(broker.ready_ids).to eq(['ahead', 'behind', target])
+          expect(redis.ttl(refusal_key)).to be > Onetime::Jobs::QueueConfig::DLQ_MESSAGE_TTL / 1000
+        end
       end
 
       it 'counts the message as replayed when the record cannot be deleted' do
