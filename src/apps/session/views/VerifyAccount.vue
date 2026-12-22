@@ -2,6 +2,7 @@
 
 <script setup lang="ts">
   import ResendVerificationForm from '@/apps/session/components/ResendVerificationForm.vue';
+  import { INVALID_VERIFY_ACCOUNT_KEY_REASON } from '@/schemas/api/auth/responses/auth';
   import { useAuth } from '@/shared/composables/useAuth';
   import { useAuthStore } from '@/shared/stores/authStore';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
@@ -12,7 +13,8 @@
 
   const route = useRoute();
   const { t } = useI18n();
-  const { verifyAccount, verifyAccountWithPasskey, isLoading, error, fieldError } = useAuth();
+  const { verifyAccount, verifyAccountWithPasskey, isLoading, error, errorReason, fieldError } =
+    useAuth();
   const authStore = useAuthStore();
   const bootstrapStore = useBootstrapStore();
   const { authentication } = bootstrapStore;
@@ -25,11 +27,12 @@
   const password = ref('');
   const setPasswordOnVerify = computed(() => authentication?.set_password_on_verify === true);
   const verifyWithPasskey = computed(() => authentication?.verify_with_passkey === true);
-  const invalidKey = computed(() =>
-    /invalid verification key|expired verification key|already verified/.test(
-      error.value?.toLowerCase() ?? ''
-    )
-  );
+  // The server sends one message for every failure of the verification
+  // request, and names the reason only when the key matches no account
+  // awaiting verification: an unknown key, a link that was already used, an
+  // account that is gone. No retry on this page can succeed then, so the form
+  // gives way to the recovery actions.
+  const invalidKey = computed(() => errorReason.value === INVALID_VERIFY_ACCOUNT_KEY_REASON);
 
   /**
    * The return destination the user is mid-journey to, if this URL still
@@ -65,19 +68,12 @@
   const errorMessage = computed(() => {
     if (!error.value) return null;
 
-    // Map common Rodauth errors to user-friendly messages
-    const errorMap: Record<string, string> = {
-      'invalid verification key': t('web.auth.verify.invalid_key'),
-      'expired verification key': t('web.auth.verify.expired_key'),
-      'already verified': t('web.auth.verify.already_verified'),
-      'unable to verify account': t('web.auth.verify.unable_to_verify'),
-    };
+    // The link is the problem: say so, and point at a new one.
+    if (invalidKey.value) return t('web.auth.verify.error');
 
-    const lowerError = error.value.toLowerCase();
-    for (const [key, message] of Object.entries(errorMap)) {
-      if (lowerError.includes(key)) {
-        return message;
-      }
+    // Rodauth's one message for every other failure of this request.
+    if (error.value.toLowerCase().includes('unable to verify account')) {
+      return t('web.auth.verify.unable_to_verify');
     }
 
     return error.value;

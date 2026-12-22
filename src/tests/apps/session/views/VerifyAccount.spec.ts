@@ -47,6 +47,7 @@ const mockVerifyAccount = vi.fn();
 const mockVerifyAccountWithPasskey = vi.fn();
 const mockIsLoading = ref(false);
 const mockError = ref<string | null>(null);
+const mockErrorReason = ref<string | null>(null);
 
 vi.mock('@/shared/composables/useAuth', () => ({
   useAuth: () => ({
@@ -54,8 +55,29 @@ vi.mock('@/shared/composables/useAuth', () => ({
     verifyAccountWithPasskey: mockVerifyAccountWithPasskey,
     isLoading: mockIsLoading,
     error: mockError,
+    errorReason: mockErrorReason,
   }),
 }));
+
+// What useAuth holds after POST /auth/verify-account fails. The server sends
+// one message for every failure on that route; only a key that matches no
+// pending account also carries `reason`. The bodies are asserted against the
+// server in apps/web/auth/spec/integration/full/
+// verify_account_autologin_session_rotation_spec.rb ('failure responses'), and
+// useAuth.verifyAccount.spec.ts covers how they become these refs.
+const SERVER_ERROR = 'Unable to verify account';
+
+/** 401 { error, reason }: an unknown, used or removed key. */
+function refuseKeyAsInvalid() {
+  mockError.value = SERVER_ERROR;
+  mockErrorReason.value = 'invalid_verify_account_key';
+}
+
+/** The same message with no reason: the key was fine, something else was not. */
+function refuseForAnotherCause() {
+  mockError.value = SERVER_ERROR;
+  mockErrorReason.value = null;
+}
 
 vi.mock('@/apps/session/components/ResendVerificationForm.vue', () => ({
   default: defineComponent({
@@ -122,6 +144,7 @@ describe('VerifyAccount.vue escape links', () => {
   beforeEach(() => {
     mockIsLoading.value = false;
     mockError.value = null;
+    mockErrorReason.value = null;
     // Default: the key is rejected, which is the state that renders the
     // failure-path escape links.
     mockVerifyAccount.mockReset();
@@ -235,16 +258,70 @@ describe('VerifyAccount.vue escape links', () => {
     expect(mockVerifyAccountWithPasskey).toHaveBeenCalledWith('passkey-key');
   });
 
-  it('shows recovery actions when a submitted verification key is expired', async () => {
-    wrapper = await createWrapper({ key: 'stale-key' }, true);
-    mockVerifyAccount.mockImplementation(async () => {
-      mockError.value = 'expired verification key';
-      return false;
+  describe('when the server refuses the submitted key as invalid', () => {
+    it('replaces the password form with the recovery actions', async () => {
+      wrapper = await createWrapper({ key: 'used-key' }, true);
+      mockVerifyAccount.mockImplementation(async () => {
+        refuseKeyAsInvalid();
+        return false;
+      });
+      await wrapper.find('[data-testid="verify-password-input"]').setValue('NewPassword123!');
+      await wrapper.find('[data-testid="verify-password-form"]').trigger('submit');
+      await flushPromises();
+
+      expect(wrapper.find('[data-testid="verify-password-form"]').exists()).toBe(false);
+      expect(wrapper.findComponent('[data-testid="verify-signin-link"]').exists()).toBe(true);
+      expect(wrapper.findComponent('[data-testid="verify-signup-link"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="resend-stub"]').exists()).toBe(true);
+      // The link is the problem, so the message says so.
+      expect(wrapper.text()).toContain('web.auth.verify.error');
+      expect(wrapper.text()).not.toContain('web.auth.verify.unable_to_verify');
     });
-    await wrapper.find('[data-testid="verify-password-input"]').setValue('NewPassword123!');
-    await wrapper.find('[data-testid="verify-password-form"]').trigger('submit');
-    await flushPromises();
-    expect(wrapper.find('[data-testid="verify-password-form"]').exists()).toBe(false);
-    expect(wrapper.findComponent('[data-testid="verify-signin-link"]').exists()).toBe(true);
+
+    it('replaces the passkey form with the recovery actions', async () => {
+      wrapper = await createWrapper({ key: 'used-key' }, false, true);
+      mockVerifyAccountWithPasskey.mockImplementation(async () => {
+        refuseKeyAsInvalid();
+        return false;
+      });
+      await wrapper.find('[data-testid="verify-passkey-form"]').trigger('submit');
+      await flushPromises();
+
+      expect(wrapper.find('[data-testid="verify-passkey-form"]').exists()).toBe(false);
+      expect(wrapper.findComponent('[data-testid="verify-signin-link"]').exists()).toBe(true);
+      expect(wrapper.text()).toContain('web.auth.verify.error');
+    });
+  });
+
+  describe('when the server refuses the request but not the key', () => {
+    it('keeps the password form, so another password can be tried', async () => {
+      wrapper = await createWrapper({ key: 'good-key' }, true);
+      mockVerifyAccount.mockImplementation(async () => {
+        refuseForAnotherCause();
+        return false;
+      });
+      await wrapper.find('[data-testid="verify-password-input"]').setValue('short');
+      await wrapper.find('[data-testid="verify-password-form"]').trigger('submit');
+      await flushPromises();
+
+      expect(wrapper.find('[data-testid="verify-password-form"]').exists()).toBe(true);
+      expect(wrapper.findComponent('[data-testid="verify-signin-link"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="verify-password-form"] [role="alert"]').text()).toBe(
+        'web.auth.verify.unable_to_verify'
+      );
+    });
+
+    it('keeps the passkey form, so the ceremony can be started again', async () => {
+      wrapper = await createWrapper({ key: 'good-key' }, false, true);
+      mockVerifyAccountWithPasskey.mockImplementation(async () => {
+        mockError.value = 'web.auth.webauthn.cancelled';
+        return false;
+      });
+      await wrapper.find('[data-testid="verify-passkey-form"]').trigger('submit');
+      await flushPromises();
+
+      expect(wrapper.find('[data-testid="verify-passkey-form"]').exists()).toBe(true);
+      expect(wrapper.findComponent('[data-testid="verify-signin-link"]').exists()).toBe(false);
+    });
   });
 });
