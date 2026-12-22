@@ -229,12 +229,22 @@
   # ci.yml's `oci` filter, followed by the command the image jobs call
   # (plan §4.4). On GitHub that logic is an action under .github/actions/,
   # where any change selects every path-selected job.
+  #
+  # The Ruby version and the two gem manifests are what the Dockerfile's
+  # dependencies stage installs from, and .dockerignore decides what the
+  # build context holds. A gem or Ruby bump changes the image and touches no
+  # other path here, so without them container validation first booted the
+  # changed image in the nightly pipeline, after the merge.
   oci:
     - Dockerfile*
     - docker/**/*
     - scripts/entrypoint.sh
     - etc/**/*
     - config.ru
+    - .ruby-version
+    - Gemfile
+    - Gemfile.lock
+    - .dockerignore
     - tools/oci/**/*
     - bin/oci
   # The `e2e` filter of the `changes` job in .github/workflows/e2e.yml, then

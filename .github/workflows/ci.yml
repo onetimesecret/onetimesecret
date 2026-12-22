@@ -273,6 +273,14 @@ jobs:
               - 'scripts/entrypoint.sh'
               - 'etc/**'
               - 'config.ru'
+              # What the image installs its gems from (the Dockerfile's
+              # dependencies stage copies these three) and what its build
+              # context leaves out. A gem or Ruby bump changes the image
+              # and touches no path above.
+              - '.ruby-version'
+              - 'Gemfile'
+              - 'Gemfile.lock'
+              - '.dockerignore'
             # No billing filter: billing's own lane rides the ruby flag, and
             # the other two billing jobs are nightly only (the
             # billing_nightly output below), so no path selects them on a

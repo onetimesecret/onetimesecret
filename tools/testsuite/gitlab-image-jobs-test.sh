@@ -189,6 +189,26 @@ assert_eq "container-image is not-weekly, then the pipeline, oci and frontend li
     - changes: !reference [.changes, oci]
     - changes: !reference [.changes, frontend]" "$(rule_set container-image)"
 
+protects "a change to what the image installs its gems from, or to what its build context leaves out, boots the image before it merges"
+# The Dockerfile's dependencies stage copies the Ruby version and the two gem
+# manifests and installs from them, and .dockerignore decides what the other
+# COPY steps see. A gem or Ruby bump changes the image and touches no other
+# path of the oci list: without these entries the first boot of the changed
+# image was the nightly pipeline's, after the merge.
+manifests="$(sed -nE 's/^COPY (\.ruby-version Gemfile Gemfile\.lock) \.\/$/\1/p' "${REPO_ROOT}/Dockerfile" | tr ' ' '\n')"
+assert_eq "the Dockerfile's dependencies stage copies the Ruby version and the gem manifests" "\
+.ruby-version
+Gemfile
+Gemfile.lock" "$manifests"
+listed() { # <list, one pattern per line> <path>: how many entries are exactly that path
+  printf '%s\n' "$1" | grep -cxF -- "$2"
+}
+while read -r path; do
+  assert_eq "rules.yml oci lists ${path}" 1 "$(listed "$(gitlab_list oci)" "$path")"
+  assert_eq "ci.yml's oci filter lists ${path}" 1 "$(listed "$github_oci" "$path")"
+done <<< "${manifests}
+.dockerignore"
+
 protects "rules.yml container-e2e selects what e2e.yml's changes job selects"
 github_e2e="$(github_filter "$E2E_WORKFLOW" e2e)"
 assert_at_least "e2e.yml e2e filter extracted" 10 "$(count "$github_e2e")" "patterns"
