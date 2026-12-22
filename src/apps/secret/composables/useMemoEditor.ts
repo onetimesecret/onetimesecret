@@ -3,6 +3,11 @@
 import type { RecentSecretRecord } from '@/shared/composables/useRecentSecrets';
 import { computed, nextTick, ref, watch } from 'vue';
 
+/** Whether `el` is the element that has focus in its document. */
+function hasFocus(el: HTMLElement | null): boolean {
+  return !!el && el.ownerDocument.activeElement === el;
+}
+
 /** Calls `handle` with the typed text each time the record reports a failed save. */
 function onFailedSave(record: () => RecentSecretRecord, handle: (typed: string) => void) {
   watch(
@@ -54,8 +59,14 @@ export function useMemoEditor(
   onFailedSave(record, (typed) => {
     memoAtOpen = currentMemo().trim();
     if (isEditingMemo.value) return;
+
+    // The input takes the place of the memo button. Focus on the button (it
+    // is there after Enter) follows into the input, or it would drop to the
+    // page body. Focus anywhere else stays where it is.
+    const buttonHadFocus = hasFocus(memoButtonRef.value);
     memoInputValue.value = typed;
     isEditingMemo.value = true;
+    if (buttonHadFocus) void nextTick(() => memoInputRef.value?.focus());
   });
 
   const startEditingMemo = async () => {
@@ -85,8 +96,7 @@ export function useMemoEditor(
     if (event.isComposing || event.keyCode === 229) return;
     if (event.key !== 'Enter' && event.key !== 'Escape') return;
 
-    const input = memoInputRef.value;
-    const wasFocused = input && input.ownerDocument.activeElement === input;
+    const wasFocused = hasFocus(memoInputRef.value);
 
     if (event.key === 'Enter') {
       // Enter would otherwise activate the button when focus returns to it.
