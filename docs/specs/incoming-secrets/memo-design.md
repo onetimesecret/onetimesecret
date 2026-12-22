@@ -13,11 +13,11 @@ conversation. An owner can ask for a reference without asking for a name or
 email address. A sender can mistype a ticket number. A reference does not
 verify who sent it.
 
-See the [review of existing behaviour](incoming-secrets-review.md) and the
-[interactive Phase A mockups](phase-a-mockups.html). Open the HTML file
-locally to try the defaults and ticket example, switch between the direct
-form and homepage, and compare the notification and receipt. The preview
-tabs, example presets and simulated sends are design aids.
+See the [review of existing behaviour](incoming-secrets-review.md). The
+interactive Phase A mockups used during design are kept out of the tree.
+They are a design aid, not a description of the shipped form, and are in
+the repository history at
+[`702fba55ad`](https://gitlab.com/onetimesecret/onetimesecret/-/blob/702fba55adaff1273a12d6eed11bc0c2c143e811/docs/specs/incoming-secrets/phase-a-mockups.html).
 
 ## Phase A — configurable memo field
 
