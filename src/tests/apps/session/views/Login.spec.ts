@@ -176,6 +176,9 @@ describe('Login.vue auth_error handling', () => {
       await flushPromises();
       expect(window.location.search).toBe('?keep=yes');
       await router.push('/signup');
+      // G06-V2-1: nor into the next entry, where the router records the path
+      // it came from.
+      expect(window.history.state.back).toBe('/signin?keep=yes');
       const popped = new Promise<void>((resolve) => {
         window.addEventListener('popstate', () => resolve(), { once: true });
       });

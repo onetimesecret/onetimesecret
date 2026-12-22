@@ -9,13 +9,15 @@
   import { useProductIdentity } from '@/shared/stores/identityStore';
   import { useLanguageStore } from '@/shared/stores/languageStore';
   import { hasPasswordlessMethods, isPasswordSignInOffered } from '@/utils/features';
+  import { stripQueryParam } from '@/utils/url';
   import { storeToRefs } from 'pinia';
   import { ref, computed, onMounted, type ComponentPublicInstance } from 'vue';
   import { useI18n } from 'vue-i18n';
-  import { useRoute } from 'vue-router';
+  import { useRoute, useRouter } from 'vue-router';
 
   const { t } = useI18n();
   const route = useRoute();
+  const router = useRouter();
 
   const languageStore = useLanguageStore();
   const bootstrapStore = useBootstrapStore();
@@ -109,29 +111,14 @@
     link_verification_sent: 'web.login.notices.link_verification_sent',
   };
 
-  // Strip a consumed one-shot query param (auth_error / auth_notice) from the
-  // address bar so a manual refresh does not re-show the banner. Uses
-  // window.history.replaceState — NOT router.replace — deliberately: App.vue keys
-  // <router-view> by $route.fullPath and forces a fresh component instance on any
-  // route change (query-only changes included), so a router.replace() dropping the
-  // param would REMOUNT this view and discard the banner we just set — the same
-  // fullPath-remount trap the verifiedNotice handling above sidesteps. Keep the
-  // current component mounted and update the browser entry in place.
-  const stripConsumedQueryParam = (name: string) => {
-    if (typeof window === 'undefined') return;
-    const url = new URL(window.location.href);
-    if (!url.searchParams.has(name)) return;
-    url.searchParams.delete(name);
-    // Vue Router uses state.current when it saves the previous entry on push.
-    // Clean its base-relative path separately so Back cannot revive the banner.
-    let state = window.history.state;
-    if (typeof state?.current === 'string' && state.current.startsWith('/')) {
-      const current = new URL(state.current, url.origin);
-      current.searchParams.delete(name);
-      state = { ...state, current: `${current.pathname}${current.search}${current.hash}` };
-    }
-    window.history.replaceState(state, '', `${url.pathname}${url.search}${url.hash}`);
-  };
+  // A consumed one-shot query param (auth_error / auth_notice) is taken out of
+  // the history entry with stripQueryParam, so a manual refresh or Back does
+  // not show the banner again. That is NOT a router navigation, deliberately:
+  // App.vue keys <router-view> by $route.fullPath and forces a fresh component
+  // instance on any route change (query-only changes included), so a
+  // router.replace() dropping the param would REMOUNT this view and discard the
+  // banner we just set — the same fullPath-remount trap the verifiedNotice
+  // handling above sidesteps.
 
   onMounted(() => {
     const errorCode = route.query.auth_error;
@@ -148,9 +135,9 @@
         ? authErrorMessages[errorCode]
         : 'web.login.errors.sso_failed';
       authError.value = t(messageKey);
-      // Clear the query param to prevent showing error on refresh (URL-bar only;
-      // see stripConsumedQueryParam — a router nav here would remount and wipe it).
-      stripConsumedQueryParam('auth_error');
+      // Clear the query param to prevent showing error on refresh (see the note
+      // on stripQueryParam above — a router nav here would remount and wipe it).
+      stripQueryParam('auth_error', router.options.history);
     }
 
     const noticeCode = route.query.auth_notice;
@@ -162,8 +149,8 @@
         authNotice.value = t(authNoticeMessages[noticeCode]);
       }
       // Clear the query param either way so a refresh does not re-show it
-      // (URL-bar only — see stripConsumedQueryParam).
-      stripConsumedQueryParam('auth_notice');
+      // (see the note on stripQueryParam above).
+      stripQueryParam('auth_notice', router.options.history);
     }
   });
 

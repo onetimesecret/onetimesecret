@@ -11,9 +11,10 @@
   import { stripQueryParam } from '@/utils/url';
   import { computed, onMounted, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
-  import { useRoute } from 'vue-router';
+  import { useRoute, useRouter } from 'vue-router';
 
   const route = useRoute();
+  const router = useRouter();
   const { t } = useI18n();
   const { verifyAccount, verifyAccountWithPasskey, isLoading, error, errorReason, fieldError } =
     useAuth();
@@ -122,9 +123,11 @@
 
     // Until it is used, the key is what sets this account's password or
     // passkey. It is kept in memory from here on and taken out of the address
-    // bar, where it would otherwise sit for as long as the page is open.
-    // Reloading the page then needs the emailed link again.
-    stripQueryParam('key');
+    // bar, where it would otherwise sit for as long as the page is open, and
+    // out of the browser history, where the next page would otherwise record
+    // it as the path to go back to. Reloading the page then needs the emailed
+    // link again.
+    stripQueryParam('key', router.options.history);
 
     // Password and passkey ceremonies need explicit user interaction.
     if (verificationKey.value && !setPasswordOnVerify.value && !verifyWithPasskey.value) {

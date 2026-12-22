@@ -34,7 +34,14 @@ import { createTestingPinia } from '@pinia/testing';
 import { createTestI18n } from '@tests/setup';
 import { flushPromises, mount, VueWrapper } from '@vue/test-utils';
 import { defineComponent, ref } from 'vue';
-import { createMemoryHistory, createRouter, Router, RouterLink } from 'vue-router';
+import {
+  createMemoryHistory,
+  createRouter,
+  createWebHistory,
+  Router,
+  RouterLink,
+  type RouterHistory,
+} from 'vue-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useRealRouter } from '@/tests/utils/routerSetup';
 import VerifyAccount from '@/apps/session/views/VerifyAccount.vue';
@@ -112,10 +119,11 @@ let wrapper: VueWrapper;
 const createWrapper = async (
   query: Record<string, string> = {},
   setPasswordOnVerify = false,
-  verifyWithPasskey = false
+  verifyWithPasskey = false,
+  history: RouterHistory = createMemoryHistory()
 ) => {
   router = createRouter({
-    history: createMemoryHistory(),
+    history,
     routes: [
       { path: '/verify-account', name: 'verify-account', component: VerifyAccount },
       { path: '/signin', name: 'signin', component: { template: '<div />' } },
@@ -398,10 +406,10 @@ describe('VerifyAccount.vue verification forms', () => {
 
   // Until it is used the key is what sets the account's password or passkey,
   // so the page keeps it in memory and takes it out of the address bar. That
-  // is done on the address bar only (window.history.replaceState): App.vue
-  // keys <router-view> by $route.fullPath, and a router navigation would
-  // remount the view and lose the key it just read. The specs use memory
-  // history, so the address bar is seeded by hand.
+  // is done on the history entry in place, with no router navigation: App.vue
+  // keys <router-view> by $route.fullPath, and a navigation would remount the
+  // view and lose the key it just read. These specs use memory history, so the
+  // address bar is seeded by hand.
   describe('the key in the address bar', () => {
     const seedAddressBar = (search: string) =>
       window.history.replaceState(window.history.state, '', `/verify-account${search}`);
@@ -444,6 +452,51 @@ describe('VerifyAccount.vue verification forms', () => {
 
       expect(mockVerifyAccount).toHaveBeenCalledWith('mailbox-key');
       expect(searchAtRequest).toBe('');
+    });
+  });
+
+  // G06-V2-1. On a push the router writes the path it came from into the new
+  // entry's history state. While the key is unused (the page is waiting for a
+  // password or a passkey) that path must not carry it. These cases run on web
+  // history, where the router owns the address bar.
+  describe('the key in the browser history', () => {
+    let history: RouterHistory;
+
+    afterEach(() => {
+      wrapper?.unmount();
+      history.destroy();
+      window.history.replaceState(null, '', '/');
+    });
+
+    it('is not handed to the next page as the path to go back to', async () => {
+      history = createWebHistory();
+      wrapper = await createWrapper(
+        { key: 'mailbox-key', redirect: '/org/abc' },
+        true,
+        false,
+        history
+      );
+      expect(window.location.search).toBe('?redirect=%2Forg%2Fabc');
+      expect(JSON.stringify(window.history.state)).not.toContain('mailbox-key');
+
+      await router.push('/signin');
+
+      expect(window.history.state.back).toBe('/verify-account?redirect=%2Forg%2Fabc');
+      expect(JSON.stringify(window.history.state)).not.toContain('mailbox-key');
+    });
+
+    it('keeps the view and the key it read', async () => {
+      history = createWebHistory();
+      wrapper = await createWrapper({ key: 'mailbox-key' }, true, false, history);
+
+      // No router navigation happened: the route still has the key, so the
+      // view was not remounted, and the form submits what it read.
+      expect(router.currentRoute.value.query.key).toBe('mailbox-key');
+      await wrapper.find('[data-testid="verify-password-input"]').setValue('NewPassword123!');
+      await wrapper.find('[data-testid="verify-password-form"]').trigger('submit');
+      await flushPromises();
+
+      expect(mockVerifyAccount).toHaveBeenCalledWith('mailbox-key', 'NewPassword123!');
     });
   });
 
