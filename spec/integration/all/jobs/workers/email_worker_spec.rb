@@ -1499,13 +1499,23 @@ RSpec.describe Onetime::Jobs::Workers::EmailWorker, type: :integration do
           expect(retry_delays).to eq([10])
         end
 
+        # Declares one test cooldown queue, with the options of the given
+        # bucket, and routes every bucket to it.
+        #
+        # The worker picks the bucket for a redelivered message from the
+        # seconds left on its cooldown key (reschedule_mailkube_delivery),
+        # and TTL rounds to the nearest second: 3600 becomes 3599 half a
+        # second after the key is written, and the worker then picks the
+        # 600-second bucket. With only one bucket routed here, a slow run
+        # published to a queue the example never declared, and the worker
+        # requeued the message instead of acking it.
         def declare_cooldown_queue(channel, delivery_queue, ttl: nil, bucket: 3600)
           queues    = Onetime::Jobs::QueueConfig::MAILKUBE_COOLDOWN_QUEUES
           options   = Onetime::Jobs::QueueDeclarator.queue_options_for(queues.fetch(bucket))
           arguments = options.fetch(:arguments).merge('x-dead-letter-routing-key' => delivery_queue)
           arguments['x-message-ttl'] = ttl if ttl
           name = "#{delivery_queue}.cooldown"
-          stub_const('Onetime::Jobs::QueueConfig::MAILKUBE_COOLDOWN_QUEUES', queues.merge(bucket => name))
+          stub_const('Onetime::Jobs::QueueConfig::MAILKUBE_COOLDOWN_QUEUES', queues.transform_values { name })
           channel.queue(name, **options.merge(arguments: arguments))
         end
 
