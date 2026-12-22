@@ -7,23 +7,6 @@ module DomainsAPI
     module IncomingConfig
       # Serialization helpers for incoming config responses.
       module Serializers
-        # Serialize incoming config for API response.
-        #
-        # Returns public recipients (hashed emails) for security.
-        #
-        # @param config [Onetime::CustomDomain::IncomingConfig] The config to serialize
-        # @return [Hash] Serialized config
-        def serialize_incoming_config(config)
-          {
-            domain_id: config.domain_id,
-            enabled: config.enabled?,
-            recipients: config.public_recipients,
-            max_recipients: Onetime::CustomDomain::IncomingConfig::MAX_RECIPIENTS,
-            created_at: config.created.to_i,
-            updated_at: config.updated.to_i,
-          }
-        end
-
         # Serialize incoming config with raw emails (admin view).
         #
         # Only used internally or for owner operations.

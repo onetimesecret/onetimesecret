@@ -31,10 +31,6 @@
     "text": "Brief description (e.g., Password reset request)",
     "content_hash": "16bf83fd"
   },
-  "incoming.memo_hint": {
-    "text": "Help us route your message to the right person",
-    "content_hash": "185a207e"
-  },
   "incoming.memo_notice": {
     "text": "This text appears in the notification email and on the receipt. Put passwords and keys in the Secret Information field.",
     "content_hash": "6ebe5f3d"
