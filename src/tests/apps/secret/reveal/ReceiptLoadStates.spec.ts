@@ -93,7 +93,7 @@ describe('receipt views: load states', () => {
     return wrapper;
   };
 
-  /** Holds the read open until `answer` is called. */
+  /** Keeps the read open until `answer` is called. */
   const holdRead = () => {
     let answer!: (response: [number, object]) => void;
     const response = new Promise<[number, object]>((resolve) => {
