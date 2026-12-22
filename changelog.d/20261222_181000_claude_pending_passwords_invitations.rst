@@ -3,7 +3,8 @@ Changed
 
 - Pending accounts now choose their password when they verify their
   email. In full auth mode, migration 016 deletes the password hashes of
-  accounts that are still pending when 0.27.1 starts. This can't be
+  accounts that are still pending when the first 0.27.1 process boots:
+  web server, scheduler, worker or ``bin/ots`` command. This can't be
   undone. (!5188)
 - Invitations are now resent and revoked by membership ID, and API
   responses no longer include invitation tokens.
