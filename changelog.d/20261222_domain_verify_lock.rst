@@ -6,6 +6,9 @@ Fixed
   record result. Before, the result was dropped while the response still
   reported the TXT record as validated. A transfer, or another check with
   a different result, that saves the record afterwards still replaces it.
+  Such a check does not read the virtual host status; the JSON output of
+  ``bin/ots domains verify`` says so in a new ``vhost_check_skipped``
+  field.
 - A custom domain check that loses its lock just after saving now reports
   the result it stored, not a failed check. The demotion count of a bulk
   run and the favicon fetch follow the stored result.

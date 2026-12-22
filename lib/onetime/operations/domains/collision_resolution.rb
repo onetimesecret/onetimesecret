@@ -525,6 +525,9 @@ module Onetime
           result = Onetime::Operations::AdminVerifyDomain.new(domain: domain, actor: actor, persist: true).call
           errors << "verifying #{domain.extid} failed: #{result.error}" unless result.error.nil?
           errors << "verification for #{domain.extid} was not persisted" unless result.persisted == true
+          if result.vhost_check_skipped == true
+            errors << "virtual host status for #{domain.extid} was not checked: another change had the name lock"
+          end
           result.current_state
         rescue StandardError => ex
           errors << "verifying #{domain.extid} raised #{ex.class}: #{ex.message}"

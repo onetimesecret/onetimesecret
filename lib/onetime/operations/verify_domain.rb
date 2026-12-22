@@ -60,9 +60,14 @@ module Onetime
         # has a current failure (skip_tls_probe_on_failure); ssl_ready is
         # false and nothing about the certificate was stored
         :tls_probe_skipped,
+        # Boolean: another change had the name lock, so the virtual host was
+        # neither read nor stored; persisted is then about the TXT result
+        # alone (see VerifyDomain#status_and_persistence_under_name_lease)
+        :vhost_check_skipped,
       ) do
         def initialize(dns_indeterminate: false, dns_message: nil, override_held: false,
-                       confirmation_expired: false, skipped: false, tls_probe_skipped: false, **)
+                       confirmation_expired: false, skipped: false, tls_probe_skipped: false,
+                       vhost_check_skipped: false, **)
           super
         end
 
@@ -111,6 +116,7 @@ module Onetime
             error: error,
             skipped: skipped,
             tls_probe_skipped: tls_probe_skipped,
+            vhost_check_skipped: vhost_check_skipped,
           }
         end
       end
@@ -285,6 +291,7 @@ module Onetime
           persisted: persisted,
           error: nil,
           tls_probe_skipped: status_result[:tls_probe_skipped] == true,
+          vhost_check_skipped: status_result[:name_lock_busy] == true,
         )
 
         log_notable_outcome(result, dns_result, window)
@@ -452,12 +459,13 @@ module Onetime
       # read and the full save: that copy could carry a vhost blob the lease
       # owner is clearing. The TXT result is still stored
       # (persist_ownership_result), so the outcome the caller reports matches
-      # the record.
+      # the record. :name_lock_busy on the status marks such a run; the
+      # result carries it as vhost_check_skipped.
       def status_and_persistence_under_name_lease(domain, dns_result, window, provision:)
         lock  = Onetime::CustomDomain.vhost_lock(domain.display_domain)
         lease = SenderIdentityLease.new(lock, label: 'Domain vhost')
         unless lease.acquire
-          status = vhost_absent_result('Virtual host provisioning already in progress')
+          status = vhost_absent_result('Virtual host provisioning already in progress').merge(name_lock_busy: true)
           return [status, persist_ownership_result(domain, dns_result, window)]
         end
 

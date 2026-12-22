@@ -743,7 +743,7 @@ RSpec.describe Onetime::Operations::Domains::CollisionResolution do
         end
 
         it 'verifies a keeper held on approximated on a caddy_on_demand install, and skips one moved off it' do
-          verification = double(current_state: :verified, error: nil, persisted: true)
+          verification = double(current_state: :verified, error: nil, persisted: true, vhost_check_skipped: false)
           allow(Onetime::Operations::AdminVerifyDomain).to receive(:new).and_return(double(call: verification))
 
           features.configure(strategy_name: 'caddy_on_demand')
@@ -754,12 +754,18 @@ RSpec.describe Onetime::Operations::Domains::CollisionResolution do
         end
       end
 
-      [{ error: 'provider failed', persisted: true }, { error: nil, persisted: false }].each do |failure|
+      # The last one is a check that found the name lock busy: the TXT result
+      # was stored, the virtual host status was neither read nor stored.
+      [
+        { error: 'provider failed', persisted: true },
+        { error: nil, persisted: false },
+        { error: nil, persisted: true, vhost_check_skipped: true },
+      ].each do |failure|
         it "reports verification failure #{failure.inspect} as partial" do
           saved = plan
           operation = op_class.new
           allow(operation).to receive_messages(strategy_name: 'approximated', keeper_strategy_name: 'approximated')
-          verification = double(current_state: :pending, **failure)
+          verification = double(current_state: :pending, vhost_check_skipped: false, **failure)
           allow(Onetime::Operations::AdminVerifyDomain).to receive(:new).and_return(double(call: verification))
           outcome = operation.apply(saved, actor: 'cli', dry_run: false, only: name).outcomes.first
           expect(outcome.status).to eq(:partial)

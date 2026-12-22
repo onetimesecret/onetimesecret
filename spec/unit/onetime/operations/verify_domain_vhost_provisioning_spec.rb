@@ -148,6 +148,17 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and the virtual host', :datas
       expect(lock_kept).to be(true)
     end
 
+    # persisted is true for the TXT result alone here. A caller that needs
+    # the stored virtual host status to be current reads this flag.
+    it 'reports that the virtual host was not checked', :aggregate_failures do
+      rec     = create
+      result, = verify_while_locked(rec)
+
+      expect([result.persisted, result.vhost_check_skipped]).to eq([true, true])
+      expect(result.to_h).to include(vhost_check_skipped: true)
+      expect(verify(reload(rec), txt_validated: true).vhost_check_skipped).to be(false)
+    end
+
     it 'stores a failed TXT check', :aggregate_failures do
       rec                    = create
       rec.ownership_verified = true
