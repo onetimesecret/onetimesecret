@@ -19,12 +19,13 @@
   import { useI18n } from 'vue-i18n';
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
+  import { useMemoEditor } from '@/apps/secret/composables/useMemoEditor';
   import { shareLinkFor, type RecentSecretRecord } from '@/shared/composables/useRecentSecrets';
   import { formatTTL } from '@/utils/formatters';
   import { ttlPercentage } from '@/utils/ttlUrgency';
   import { formatDistanceToNow } from 'date-fns';
   import { storeToRefs } from 'pinia';
-  import { ref, computed, nextTick } from 'vue';
+  import { ref, computed } from 'vue';
 
   const { t } = useI18n();
 
@@ -45,60 +46,19 @@
   // Track if this row's content was copied
   const isCopied = ref(false);
 
-  // Memo editing state
-  const isEditingMemo = ref(false);
-  const memoInputValue = ref('');
-  const memoInputRef = ref<HTMLInputElement | null>(null);
-  const memoButtonRef = ref<HTMLButtonElement | null>(null);
-  let memoAtOpen = '';
-  const currentMemo = () => props.record.pendingMemo ?? props.record.memo ?? '';
-
-  const startEditingMemo = async () => {
-    memoInputValue.value = currentMemo();
-    memoAtOpen = memoInputValue.value.trim();
-    isEditingMemo.value = true;
-    await nextTick();
-    memoInputRef.value?.focus();
-  };
-
-  const saveMemo = () => {
-    if (!isEditingMemo.value) return;
-    isEditingMemo.value = false;
-
-    const trimmed = memoInputValue.value.trim();
-    if (trimmed !== memoAtOpen && trimmed !== currentMemo().trim()) {
-      emit('update:memo', props.record.id, trimmed);
-    }
-  };
-
-  const cancelEditingMemo = () => {
-    isEditingMemo.value = false;
-    memoInputValue.value = props.record.memo || '';
-  };
-
-  const handleMemoKeydown = async (event: KeyboardEvent) => {
-    if (event.isComposing || event.keyCode === 229) return;
-    if (event.key !== 'Enter' && event.key !== 'Escape') return;
-
-    const input = memoInputRef.value;
-    const wasFocused = input && input.ownerDocument.activeElement === input;
-
-    if (event.key === 'Enter') {
-      // Enter would otherwise activate the button when focus returns to it.
-      event.preventDefault();
-      saveMemo();
-    } else {
-      cancelEditingMemo();
-    }
-
-    if (!wasFocused) return;
-    await nextTick();
-
-    const button = memoButtonRef.value;
-    if (button?.isConnected && button.ownerDocument.activeElement === button.ownerDocument.body) {
-      button.focus();
-    }
-  };
+  // Memo editing: state and handlers shared by every row variant
+  const {
+    isEditingMemo,
+    memoInputValue,
+    memoInputRef,
+    memoButtonRef,
+    startEditingMemo,
+    saveMemo,
+    handleMemoKeydown,
+  } = useMemoEditor(
+    () => props.record,
+    (id, memo) => emit('update:memo', id, memo)
+  );
 
   const bootstrapStore = useBootstrapStore();
   const { site_host } = storeToRefs(bootstrapStore);
