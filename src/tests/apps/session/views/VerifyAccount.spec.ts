@@ -1,7 +1,8 @@
 // src/tests/apps/session/views/VerifyAccount.spec.ts
 
 /**
- * VerifyAccount View Tests — escape-link redirect preservation.
+ * VerifyAccount View Tests — escape-link redirect preservation, and the
+ * verification forms.
  *
  * The happy path (a good key) navigates away via useAuth.verifyAccount, which
  * owns the redirect and is covered by useAuth.verifyAccount.spec.ts. What this
@@ -15,6 +16,10 @@
  * In both cases the user is going to recover through signin/signup, so the
  * destination they were originally headed for has to travel with them. The
  * param is re-validated locally because a query string is user-controlled.
+ *
+ * A second group covers the password and passkey forms: when they submit,
+ * that one submission runs at a time, and what the page shows for each way
+ * the server refuses the request.
  *
  * Harness note: vue-router-mock stubs <router-link> as an empty
  * <router-link-stub>, so link labels are unassertable — assert on the `to`
@@ -33,6 +38,7 @@ import { createMemoryHistory, createRouter, Router, RouterLink } from 'vue-route
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useRealRouter } from '@/tests/utils/routerSetup';
 import VerifyAccount from '@/apps/session/views/VerifyAccount.vue';
+import { useAuthStore } from '@/shared/stores/authStore';
 
 // Mounts with a real router; see useRealRouter.
 useRealRouter();
@@ -100,75 +106,75 @@ vi.mock('@/apps/session/components/ResendVerificationForm.vue', () => ({
 
 const i18n = createTestI18n();
 
-describe('VerifyAccount.vue escape links', () => {
-  let router: Router;
-  let wrapper: VueWrapper;
+let router: Router;
+let wrapper: VueWrapper;
 
-  const createWrapper = async (
-    query: Record<string, string> = {},
-    setPasswordOnVerify = false,
-    verifyWithPasskey = false
-  ) => {
-    router = createRouter({
-      history: createMemoryHistory(),
-      routes: [
-        { path: '/verify-account', name: 'verify-account', component: VerifyAccount },
-        { path: '/signin', name: 'signin', component: { template: '<div />' } },
-        { path: '/signup', name: 'signup', component: { template: '<div />' } },
-        { path: '/', name: 'home', component: { template: '<div />' } },
-      ],
-    });
-    await router.push({ path: '/verify-account', query });
-    await router.isReady();
+const createWrapper = async (
+  query: Record<string, string> = {},
+  setPasswordOnVerify = false,
+  verifyWithPasskey = false
+) => {
+  router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/verify-account', name: 'verify-account', component: VerifyAccount },
+      { path: '/signin', name: 'signin', component: { template: '<div />' } },
+      { path: '/signup', name: 'signup', component: { template: '<div />' } },
+      { path: '/', name: 'home', component: { template: '<div />' } },
+    ],
+  });
+  await router.push({ path: '/verify-account', query });
+  await router.isReady();
 
-    const mounted = mount(VerifyAccount, {
-      global: {
-        plugins: [
-          router,
-          i18n,
-          createTestingPinia({
-            createSpy: vi.fn,
-            stubActions: true,
-            initialState: {
-              bootstrap: {
-                authentication: {
-                  enabled: true,
-                  signin: true,
-                  signup: true,
-                  set_password_on_verify: setPasswordOnVerify,
-                  verify_with_passkey: verifyWithPasskey,
-                },
+  const mounted = mount(VerifyAccount, {
+    global: {
+      plugins: [
+        router,
+        i18n,
+        createTestingPinia({
+          createSpy: vi.fn,
+          stubActions: true,
+          initialState: {
+            bootstrap: {
+              authentication: {
+                enabled: true,
+                signin: true,
+                signup: true,
+                set_password_on_verify: setPasswordOnVerify,
+                verify_with_passkey: verifyWithPasskey,
               },
             },
-          }),
-        ],
-      },
-    });
-    await flushPromises();
-    return mounted;
-  };
-
-  /** The `to` a router-link was given, without depending on its rendered label. */
-  const linkTarget = (testid: string) =>
-    wrapper.findComponent<typeof RouterLink>(`[data-testid="${testid}"]`).props('to');
-
-  beforeEach(() => {
-    mockIsLoading.value = false;
-    mockError.value = null;
-    mockErrorReason.value = null;
-    mockFieldError.value = null;
-    // Default: the key is rejected, which is the state that renders the
-    // failure-path escape links.
-    mockVerifyAccount.mockReset();
-    mockVerifyAccount.mockResolvedValue(false);
-    mockVerifyAccountWithPasskey.mockReset();
-    mockVerifyAccountWithPasskey.mockResolvedValue(false);
+          },
+        }),
+      ],
+    },
   });
+  await flushPromises();
+  return mounted;
+};
 
-  afterEach(() => {
-    wrapper?.unmount();
-  });
+/** The `to` a router-link was given, without depending on its rendered label. */
+const linkTarget = (testid: string) =>
+  wrapper.findComponent<typeof RouterLink>(`[data-testid="${testid}"]`).props('to');
 
+beforeEach(() => {
+  mockIsLoading.value = false;
+  mockError.value = null;
+  mockErrorReason.value = null;
+  mockFieldError.value = null;
+  // Default: the key is rejected, which is the state that renders the
+  // failure-path escape links.
+  mockVerifyAccount.mockReset();
+  mockVerifyAccount.mockResolvedValue(false);
+  mockVerifyAccountWithPasskey.mockReset();
+  mockVerifyAccountWithPasskey.mockResolvedValue(false);
+});
+
+afterEach(() => {
+  wrapper?.unmount();
+});
+
+describe('VerifyAccount.vue escape links', () => {
   describe('after a failed verification (unknown / already-used key)', () => {
     it('appends a validated redirect to both escape links', async () => {
       refuseKeyAsInvalid();
@@ -249,7 +255,9 @@ describe('VerifyAccount.vue escape links', () => {
       expect(wrapper.findComponent('[data-testid="verify-signin-link"]').exists()).toBe(false);
     });
   });
+});
 
+describe('VerifyAccount.vue verification forms', () => {
   it('waits for the mailbox holder to choose a password before verification', async () => {
     wrapper = await createWrapper({ key: 'good-key' }, true);
     expect(mockVerifyAccount).not.toHaveBeenCalled();
@@ -268,6 +276,77 @@ describe('VerifyAccount.vue escape links', () => {
     await wrapper.find('[data-testid="verify-passkey-form"]').trigger('submit');
     await flushPromises();
     expect(mockVerifyAccountWithPasskey).toHaveBeenCalledWith('passkey-key');
+  });
+
+  // submitVerification awaits a CSRF refresh before useAuth sets isLoading.
+  // These hold that refresh open, which is the window a second submit used to
+  // get through.
+  describe('while a submission is in flight', () => {
+    /** Makes the stubbed authStore.refresh pend until the returned function runs. */
+    function holdRefresh(): () => void {
+      let release: () => void = () => {};
+      vi.mocked(useAuthStore().refresh).mockReturnValue(
+        new Promise((resolve) => {
+          release = () => resolve(undefined as never);
+        })
+      );
+      return release;
+    }
+
+    it('sends one verification for a double submit of the password form', async () => {
+      wrapper = await createWrapper({ key: 'good-key' }, true);
+      const release = holdRefresh();
+      await wrapper.find('[data-testid="verify-password-input"]').setValue('NewPassword123!');
+
+      const form = wrapper.find('[data-testid="verify-password-form"]');
+      await form.trigger('submit');
+      expect(
+        wrapper.find('[data-testid="verify-password-submit"]').attributes('disabled')
+      ).toBeDefined();
+      await form.trigger('submit');
+      release();
+      await flushPromises();
+
+      expect(useAuthStore().refresh).toHaveBeenCalledTimes(1);
+      expect(mockVerifyAccount).toHaveBeenCalledTimes(1);
+    });
+
+    it('starts one passkey ceremony for a double click', async () => {
+      wrapper = await createWrapper({ key: 'passkey-key' }, false, true);
+      const release = holdRefresh();
+
+      const form = wrapper.find('[data-testid="verify-passkey-form"]');
+      await form.trigger('submit');
+      expect(
+        wrapper.find('[data-testid="verify-passkey-submit"]').attributes('disabled')
+      ).toBeDefined();
+      await form.trigger('submit');
+      release();
+      await flushPromises();
+
+      expect(mockVerifyAccountWithPasskey).toHaveBeenCalledTimes(1);
+    });
+
+    it('accepts another attempt once the first one has failed', async () => {
+      wrapper = await createWrapper({ key: 'good-key' }, true);
+      mockVerifyAccount.mockImplementation(async () => {
+        refuseForAnotherCause();
+        return false;
+      });
+      await wrapper.find('[data-testid="verify-password-input"]').setValue('short');
+      await wrapper.find('[data-testid="verify-password-form"]').trigger('submit');
+      await flushPromises();
+
+      expect(
+        wrapper.find('[data-testid="verify-password-submit"]').attributes('disabled')
+      ).toBeUndefined();
+      await wrapper.find('[data-testid="verify-password-input"]').setValue('NewPassword123!');
+      await wrapper.find('[data-testid="verify-password-form"]').trigger('submit');
+      await flushPromises();
+
+      expect(mockVerifyAccount).toHaveBeenCalledTimes(2);
+      expect(mockVerifyAccount).toHaveBeenLastCalledWith('good-key', 'NewPassword123!');
+    });
   });
 
   describe('when the server refuses the submitted key as invalid', () => {

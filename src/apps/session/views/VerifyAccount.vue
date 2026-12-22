@@ -86,8 +86,16 @@
     return error.value;
   });
 
+  // In flight from the first line of submitVerification to its last. isLoading
+  // is not enough: useAuth sets it only once the token refresh below has
+  // returned, and until then a second click or Enter would start a second
+  // request (in passkey mode, a second browser prompt).
+  const isSubmitting = ref(false);
+
   async function submitVerification() {
+    if (isSubmitting.value) return;
     if (!verificationKey.value || (setPasswordOnVerify.value && !password.value)) return;
+    isSubmitting.value = true;
     try {
       await authStore.refresh({ kind: 'ordinary', reason: 'csrf' });
       if (verifyWithPasskey.value) {
@@ -101,6 +109,7 @@
       verificationSuccess.value = false;
     } finally {
       verificationComplete.value = true;
+      isSubmitting.value = false;
     }
   }
 
@@ -214,7 +223,7 @@
           autocomplete="new-password"
           required
           minlength="8"
-          :disabled="isLoading"
+          :disabled="isSubmitting || isLoading"
           :aria-invalid="passwordError ? 'true' : undefined"
           :aria-describedby="passwordError ? 'verify-password-error' : undefined"
           data-testid="verify-password-input"
@@ -232,7 +241,7 @@
         </p>
         <button
           type="submit"
-          :disabled="isLoading"
+          :disabled="isSubmitting || isLoading"
           data-testid="verify-password-submit"
           class="w-full rounded-md bg-brand-600 px-4 py-2 text-white disabled:opacity-50">
           {{ t('web.auth.verify.title') }}
@@ -255,7 +264,7 @@
         </p>
         <button
           type="submit"
-          :disabled="isLoading"
+          :disabled="isSubmitting || isLoading"
           data-testid="verify-passkey-submit"
           class="w-full rounded-md bg-brand-600 px-4 py-2 text-white disabled:opacity-50">
           {{ t('web.auth.passkeys.register_passkey') }}
