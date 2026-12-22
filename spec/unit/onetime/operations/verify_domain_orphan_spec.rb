@@ -452,6 +452,51 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
       expect(log).not_to have_received(:error).with('Error creating vhost', anything)
     end
 
+    # The lock is lost once the result is saved: the lease checks it a last
+    # time after the save. The record already carries the result, so the
+    # run reports what it stored instead of a failed check.
+    it 'reports the result it saved after losing the name lock once the save is done', :aggregate_failures do
+      rec   = owned('lock-lost-after-save')
+      stale = reload(rec.identifier)
+      allow(strategy).to receive(:check_status)
+        .and_return({ ready: true, has_ssl: true, is_resolving: true, data: { 'status' => 'ACTIVE_SSL' } })
+      allow(stale).to receive(:save).and_wrap_original do |original, *args, **options|
+        original.call(*args, **options).tap { drop_name_lock(rec.display_domain) }
+      end
+      operation = described_class.new(domain: stale, strategy: strategy, persist: true)
+      log       = instance_spy(SemanticLogger::Logger)
+      allow(operation).to receive(:logger).and_return(log)
+
+      result = operation.call
+      now    = reload(rec.identifier)
+
+      expect([now.ownership_verified, now.resolving]).to eq([true, true])
+      expect([result.persisted, result.error, result.changed?, result.current_state, result.ssl_ready])
+        .to eq([true, nil, true, :verified, true])
+      expect(log).to have_received(:warn)
+        .with('Domain vhost verification lock lost after the result was saved', hash_including(:error))
+      expect(log).not_to have_received(:error)
+    end
+
+    # A save that failed stored nothing, so a lock lost by then is still
+    # reported as the failed run it is.
+    it 'still fails after losing the name lock when the save did not go through', :aggregate_failures do
+      rec   = owned('lock-lost-failed-save')
+      stale = reload(rec.identifier)
+      allow(strategy).to receive(:check_status)
+        .and_return({ ready: true, has_ssl: true, is_resolving: true, data: { 'status' => 'ACTIVE_SSL' } })
+      allow(stale).to receive(:save) do
+        drop_name_lock(rec.display_domain)
+        raise Redis::CannotConnectError, 'datastore unavailable'
+      end
+
+      result = described_class.new(domain: stale, strategy: strategy, persist: true).call
+
+      expect(result.persisted).to be(false)
+      expect(result.error).to match(/Domain vhost lock lost/)
+      expect(reload(rec.identifier).resolving).not_to be(true)
+    end
+
     it 'keeps the move, and the virtual host, of a domain moved to another organization while it was being created',
       :aggregate_failures do
       other = Onetime::Organization.new(display_name: "Verify other #{suffix}").tap(&:save)

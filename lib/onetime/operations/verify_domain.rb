@@ -461,12 +461,24 @@ module Onetime
           return [status, persist_ownership_result(domain, dns_result, window)]
         end
 
+        outcome = nil
         lease.protect do |guard|
-          status = check_status(domain, provision: provision, lease: guard)
+          status  = check_status(domain, provision: provision, lease: guard)
           guard.check!
-          [status, persist_changes(domain, dns_result, status, window)]
+          outcome = [status, persist_changes(domain, dns_result, status, window)]
         end
       rescue SenderIdentityLease::Lost => ex
+        # protect checks the lease once more after the block. A loss found
+        # there comes after the save: the record carries this run's result,
+        # and reporting a failed run would hide a promotion or a demotion
+        # that is stored.
+        if outcome&.last == true
+          logger.warn 'Domain vhost verification lock lost after the result was saved',
+            domain: domain.display_domain,
+            error: ex.message
+          return outcome
+        end
+
         logger.error 'Domain vhost verification lock lost', domain: domain.display_domain, error: ex.message
         raise
       end
