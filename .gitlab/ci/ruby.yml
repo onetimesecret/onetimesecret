@@ -137,8 +137,11 @@ smoke-lane:
 # attempt passed four jobs. Three failed while setting up (apt could not
 # reach its mirror, twice; dockerd did not start, once) and one in a spec,
 # spec/integration/all/jobs/workers/email_worker_spec.rb:1508. These lanes
-# now run once per merge request, in the merge train, where one such failure
-# drops the merge request from the train. The retry is per job, so it covers
+# run once per merge request before it merges. While merge trains are on
+# (MERGE_TRAINS in .gitlab-ci.yml) that is in the merge train, where one
+# such failure drops the merge request from the train. While they are off
+# it is in the ready merge request's own pipeline, where it blocks the
+# merge until someone retries the job. The retry is per job, so it covers
 # every lane of the matrix; a real failure fails both attempts. An
 # intermittent one passes on the second and shows only as a retried job in
 # the pipeline. Remove the retry when a setup failure can be told from a
@@ -201,12 +204,14 @@ ruby-auth-lanes:
 # tests/browser/saml_callback_spec.rb:456 failed and passed on the same
 # commit three times with "socket hang up" before e9203044 (Dec 15 2026)
 # changed how the callback is released, and once more after it, on Dec 19
-# 2026, with the same error. The lane now runs once per merge request, in
-# the merge train, where one such failure drops the merge request from the
-# train. Remove the retry after a week of runs with no flip, counted from
-# the last one. The container e2e and Playwright suites in images.yml and
-# e2e.yml get no retry: under e2e/QUARANTINE.md a flaky test there is fixed
-# or quarantined, never passed on a retry.
+# 2026, with the same error. The lane runs once per merge request before it
+# merges: in the merge train while trains are on, where one such failure
+# drops the merge request from the train, and in the ready merge request's
+# own pipeline while they are off, where it blocks the merge until someone
+# retries the job. Remove the retry after a week of runs with no flip,
+# counted from the last one. The container e2e and Playwright suites in
+# images.yml and e2e.yml get no retry: under e2e/QUARANTINE.md a flaky test
+# there is fixed or quarantined, never passed on a retry.
 ruby-auth-browser:
   extends: .lane
   retry:

@@ -1131,15 +1131,17 @@ for job in rubocop smoke-lane; do
 done
 
 protects "two Ruby jobs with a known intermittent failure retry once after a script failure, and no other test or e2e job retries"
-# Since Dec 15 2026 these jobs run once per merge request, in the merge train,
-# where one intermittent failure drops the merge request from the train:
-# ruby-lanes for setup failures and a spec that flips (the comment on the
-# job lists them; the timing tryout the retry was added for is gone),
+# Since Dec 15 2026 these jobs run once per merge request before it merges:
+# in the merge train while trains are on, where one intermittent failure
+# drops the merge request from the train, and in the ready merge request's
+# own pipeline while they are off, where it blocks the merge. ruby-lanes
+# retries for setup failures and a spec that flips (the comment on the job
+# lists them; the timing tryout the retry was added for is gone), and
 # ruby-auth-browser for "socket hang up" in
-# tests/browser/saml_callback_spec.rb. One retry, and
-# only after the script failed: a real failure still fails both attempts.
-# The container e2e and Playwright suites fix or quarantine a flaky test
-# (e2e/QUARANTINE.md), so they never retry.
+# tests/browser/saml_callback_spec.rb. One retry, and only after the script
+# failed: a real failure still fails both attempts. The container e2e and
+# Playwright suites fix or quarantine a flaky test (e2e/QUARANTINE.md), so
+# they never retry.
 retry_jobs="$(while read -r file; do
   awk '
     /^[A-Za-z0-9_.][^:]*:$/ { job = $0; sub(/:$/, "", job) }
