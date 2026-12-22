@@ -415,11 +415,15 @@ module Auth::Config::Hooks
             # operator verification can apply the pending subscription later.
             require_verification = Onetime.auth_config.verify_account_loaded?
 
-            # A standard signup that must verify gets the unverified TTL, so a
-            # record nobody verifies expires instead of living forever
-            # (Customer::Features::UnverifiedExpiration). after_verify_account
-            # removes it through SetCustomerVerification. Not under
-            # autoverify: with verify_account off, nothing would remove it.
+            # A standard signup that must verify gets an unverified deadline
+            # (Customer::Features::UnverifiedExpiration), so an account nobody
+            # verifies does not live forever: once the deadline passes, the
+            # scheduled job removes the account, its accounts row and its
+            # verification key (Auth::Operations::Customers::ExpireUnverified),
+            # and the verify-account route refuses the key from that moment.
+            # after_verify_account cancels the deadline through
+            # SetCustomerVerification. Not under autoverify: with
+            # verify_account off, nothing would cancel it.
             if require_verification
               Onetime::ErrorHandler.safe_execute('expire_unverified_customer', external_id: customer.extid) do
                 customer.expire_unless_verified!
