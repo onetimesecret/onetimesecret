@@ -5,6 +5,18 @@ import { describe, expect, it } from 'vitest';
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const tsxCli = fileURLToPath(import.meta.resolve('tsx/cli'));
 
+// Each test starts tsx, which compiles the script and every schema it
+// imports before the script runs. That takes about a second on an idle
+// machine and has taken 2 to 10 seconds in the pipeline's vitest job, where
+// the other test files run at the same time. A limit of 10 seconds failed
+// there with ETIMEDOUT although the script was only slow to start. The
+// limit is there to end a child that hangs, so it is well above the slowest
+// start seen. spawnSync blocks the test's thread: vitest's own timeout
+// cannot end the test while the child runs, and it is set above the child's
+// limit so that the error reported is the child's.
+const CHILD_TIMEOUT_MS = 60_000;
+const TEST_TIMEOUT_MS = CHILD_TIMEOUT_MS + 5_000;
+
 function organizationInput(entitlement: string) {
   return {
     objid: 'organization-test',
@@ -28,7 +40,7 @@ function runCheck(schema: string, input: unknown) {
       cwd: root,
       input: JSON.stringify(input),
       encoding: 'utf8',
-      timeout: 10000,
+      timeout: CHILD_TIMEOUT_MS,
     }
   );
   expect(result.error).toBeUndefined();
@@ -56,7 +68,7 @@ describe('schema check CLI diagnostics (F1)', () => {
       expect(result.stderr).not.toContain(privateMarker);
       expect(result.stderr).toBe('');
     },
-    15000
+    TEST_TIMEOUT_MS
   );
 
   it('does not expose unfamiliar entitlements when organization is a fallback candidate', () => {
@@ -70,5 +82,5 @@ describe('schema check CLI diagnostics (F1)', () => {
     expect(result.stdout).not.toContain(privateMarker);
     expect(result.stderr).not.toContain(privateMarker);
     expect(result.stderr).toBe('');
-  }, 15000);
+  }, TEST_TIMEOUT_MS);
 });
