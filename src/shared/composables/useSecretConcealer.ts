@@ -41,14 +41,27 @@ interface SecretConcealerOptions {
     context: SecretSubmitContext
   ) => Promise<void> | void;
   /**
-   * Whether the creator stays on the page after this submission. Asked once
-   * the secret exists and onSuccess has run. Without it, or when it returns
-   * false, the receipt page of the new secret opens.
+   * Whether the form is in Stay mode: the creator remains on the page after
+   * a secret link is created. Asked once the secret exists and onSuccess has
+   * run. Without it, or when it returns false, the receipt page opens.
+   * See staysOnPage for the rule both creation forms share.
    */
-  stayOnPage?: (context: SecretSubmitContext) => boolean;
+  stayOnPage?: () => boolean;
   /** Use public /api/v3/guest endpoints instead of authenticated /api/v3 */
   usePublicApi?: boolean;
   shareDomain?: () => string;
+}
+
+/**
+ * Whether the creator stays on the page after a submission, for every form
+ * that creates secrets through useSecretConcealer.
+ *
+ * Stay mode applies to secret links. A generated password always opens its
+ * receipt page: the creator has not seen the value yet, and the receipt page
+ * is where it is shown.
+ */
+export function staysOnPage(type: SubmitType, stayMode: boolean): boolean {
+  return stayMode && type !== 'generate';
 }
 
 /**
@@ -211,7 +224,7 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
       }
 
       const receiptId = response?.record?.receipt?.identifier;
-      if (receiptId && !options?.stayOnPage?.(context)) {
+      if (receiptId && !staysOnPage(type, options?.stayOnPage?.() ?? false)) {
         await openReceipt(receiptId, attempt);
       }
 

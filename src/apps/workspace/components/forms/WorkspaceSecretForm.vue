@@ -115,9 +115,8 @@
   // Secret concealer with workspace mode behavior
   const { form, validation, operations, isSubmitting, submit } =
     useSecretConcealer({
-      // The receipt opens when workspace mode is off, and always for a
-      // generated password, which must be viewed on the receipt page.
-      stayOnPage: ({ type }) => localReceiptStore.workspaceMode && type !== 'generate',
+      // Stay mode; useSecretConcealer decides what it covers (staysOnPage).
+      stayOnPage: () => localReceiptStore.workspaceMode,
       onSuccess: (response, { hasPassphrase }) => {
         const timestamp = Date.now();
         const action = selectedAction.value;

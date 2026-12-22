@@ -39,7 +39,11 @@
     cornerClass?: string;
     primaryColor?: string;
     buttonTextLight?: boolean;
-    /** When true, form stays on page after creation instead of navigating to receipt */
+    /**
+     * When true, the form stays on the page after a secret link is created
+     * instead of opening the receipt. A generated password opens its receipt
+     * either way.
+     */
     workspaceMode?: boolean;
   }
 
@@ -110,7 +114,7 @@
 
   const { form, validation, operations, isSubmitting, submit } = useSecretConcealer({
     shareDomain: () => effectiveShareDomain.value,
-    // In workspace mode, stay on the page; otherwise the receipt opens.
+    // Stay mode; useSecretConcealer decides what it covers (staysOnPage).
     stayOnPage: () => props.workspaceMode,
     onSuccess: (response, { hasPassphrase }) => {
       if (!response) throw 'Response is missing';
