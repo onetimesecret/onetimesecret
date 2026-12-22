@@ -361,7 +361,13 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
     # (review finding G04-V1-1), so the state is read again at each step and,
     # for the accounts row, inside the transaction that deletes it.
     context 'when the owner verifies while the removal is under way' do
+      # The route refuses a key once the deadline has passed (review finding
+      # G06-V1-1), and these examples put the deadline in the past to run the
+      # removal. The request that can still meet the removal half way is one
+      # that loaded its account just before the deadline, so the link is
+      # followed here as that request: past the deadline check.
       def follow_link(key)
+        allow(Auth::Config::Hooks::Account).to receive(:unverified_deadline_passed?).and_return(false)
         clear_cookies
         csrf_json_post('/auth/verify-account', key: key, password: password)
         expect(last_response.status).to eq(200), last_response.body
