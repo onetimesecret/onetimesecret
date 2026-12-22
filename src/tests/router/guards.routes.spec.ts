@@ -1577,13 +1577,37 @@ describe('Router Guards', () => {
       expect(assignMock).not.toHaveBeenCalled();
     });
 
-    it('allows a colonel on a requiresColonel route', () => {
+    it('allows a colonel whose role is in force on a requiresColonel route', () => {
       const bootstrapStore = useBootstrapStore();
-      bootstrapStore.$patch({ cust: { role: 'colonel' } });
+      bootstrapStore.$patch({ cust: { role: 'colonel' }, colonel_authority: true });
 
       const result = handleColonelRequirement(makeRoute({ meta: { requiresColonel: true } }));
       expect(result).toBeNull();
       expect(assignMock).not.toHaveBeenCalled();
+    });
+
+    // R3-06: the role alone is not the server's verdict. Every colonel
+    // endpoint refuses a 'colonel' without colonel_authority, so the guard
+    // must not open the admin shell on the role.
+    it.each([
+      ['the server reports the role as not in force', { colonel_authority: false }],
+      ['the server sent no colonel_authority', {}],
+    ])('hard-navigates a colonel out when %s', (_case, authority) => {
+      const bootstrapStore = useBootstrapStore();
+      bootstrapStore.$patch({ cust: { role: 'colonel' }, ...authority });
+
+      const result = handleColonelRequirement(makeRoute({ meta: { requiresColonel: true } }));
+      expect(assignMock).toHaveBeenCalledWith('/');
+      expect(result).toBe(false);
+    });
+
+    it('hard-navigates when colonel_authority comes without the colonel role', () => {
+      const bootstrapStore = useBootstrapStore();
+      bootstrapStore.$patch({ cust: { role: 'customer' }, colonel_authority: true });
+
+      const result = handleColonelRequirement(makeRoute({ meta: { requiresColonel: true } }));
+      expect(assignMock).toHaveBeenCalledWith('/');
+      expect(result).toBe(false);
     });
 
     it('hard-navigates a non-colonel out of the admin bundle and aborts the nav', () => {
