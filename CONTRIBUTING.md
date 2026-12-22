@@ -177,6 +177,13 @@ outside service (a registry timeout, `git fetch` errors, a full disk)
 gets a retry, not a revert. Compare the failing example with the last
 green `develop` pipeline before deciding.
 
+A green `develop` pipeline does not cover every job. A push to `develop`
+does not select the migration jobs, `visual` or `acme-pebble`
+([CI rules](.gitlab/ci/rules.yml)). After a merge, the migration jobs and
+`acme-pebble` next run in the nightly pipeline, and `visual` in the next
+MR that changes its paths. For a change to those paths, check that the
+jobs ran in the MR's last pipeline before the merge.
+
 If the train itself cannot run, for example during a GitLab or runner
 outage, and a change must merge, a project owner sets
 `merge_train_enforcement` to `allow_bypass`, merges, sets it back to

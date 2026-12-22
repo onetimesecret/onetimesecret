@@ -775,6 +775,59 @@ for name in not-draft full-suite; do
     "$(awk -v key="  ${name}:" '$0 == key { on = 1; next } on && /^      / { print; exit }' "$RULES")"
   assert_eq "rule set ${name} has one entry" 1 "$(count "$(gitlab_block .rules "$name")")"
 done
+
+protects "what rules.yml says about the jobs develop's pipeline does not run again after a merge"
+# The comment on full-suite says that the migration jobs, visual and
+# acme-pebble run in no push pipeline, that the nightly pipeline runs the
+# migration jobs and acme-pebble, and that no scheduled pipeline runs
+# visual. For those jobs the run before a merge is the last one for some
+# time, and CONTRIBUTING.md says so to whoever merges. A rule added to one
+# of the three sets changes that: correct both texts with it.
+#
+# Whether a rule set can select a job in a pipeline: "yes" when one of its
+# own entries has an `if:` that is true there, or no `if:` at all. The path
+# lists are not read, so "yes" means the pipeline can have the job, and "no"
+# that it never does. An entry with `when: never` would read as "yes" too:
+# give CI_PROJECT_PATH so that acme-pebble's fork entry is false.
+can_select() { # <rule set> [NAME=value...]
+  local name="$1" entry
+  shift
+  while read -r entry; do
+    case "$entry" in
+      '!reference [.rules, not-weekly]') ;;
+      "if: "*)
+        if [ "$(rule_matches "${entry#if: \'}" "$@")" != no ]; then
+          echo yes
+          return 0
+        fi
+        ;;
+      *)
+        echo yes
+        return 0
+        ;;
+    esac
+  done < <(gitlab_block .rules "$name")
+  echo no
+}
+project=CI_PROJECT_PATH=onetimesecret/onetimesecret
+for name in migrations visual-regression acme-pebble; do
+  for branch in develop main; do
+    assert_eq "${name} selects no job in a push to ${branch}" no \
+      "$(can_select "$name" CI_PIPELINE_SOURCE=push "CI_COMMIT_BRANCH=${branch}" "$project")"
+  done
+  assert_eq "${name} can select its job in a merge request pipeline" yes \
+    "$(can_select "$name" "${ready[@]}" CI_MERGE_REQUEST_TARGET_BRANCH_NAME=develop "$project")"
+done
+nightly=(CI_PIPELINE_SOURCE=schedule PIPELINE_SCHEDULE=nightly "$project")
+assert_eq "the nightly pipeline can run the migration jobs" yes "$(can_select migrations "${nightly[@]}")"
+assert_eq "the nightly pipeline can run acme-pebble" yes "$(can_select acme-pebble "${nightly[@]}")"
+assert_eq "no scheduled pipeline runs visual" no "$(can_select visual-regression "${nightly[@]}")"
+# The jobs a push to develop does run again are selected by these sets.
+for name in ruby-lanes ruby-simple auth-lanes auth-suites container-image typescript-checks; do
+  assert_eq "${name} can select its jobs in a push to develop" yes \
+    "$(can_select "$name" CI_PIPELINE_SOURCE=push CI_COMMIT_BRANCH=develop "$project")"
+done
+
 draft_ref='!reference [.rules, not-draft]'
 full_ref='!reference [.rules, full-suite]'
 # The smoke lane runs in a ready merge request's own pipeline: it is the

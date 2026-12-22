@@ -497,9 +497,7 @@
   # develop's 780, 16 of them were superseded by a later push, and the
   # 90th percentile merge request job waited 55 minutes for a runner. The
   # project runs at most two train pipelines at once (a project setting), so
-  # the train cannot take every runner as merge request pipelines did. A
-  # defect the train lets through still meets develop's pipeline after the
-  # merge, which runs the same jobs.
+  # the train cannot take every runner as merge request pipelines did.
   #
   # While trains are off, there is no train pipeline, and a ready merge
   # request's own pipeline is the last run before its merge. full-suite then
@@ -507,6 +505,17 @@
   # selects the first behaviour, so a missing or mistyped MERGE_TRAINS runs
   # the full set in ready merge requests: it costs runner time, not
   # coverage.
+  #
+  # After the merge, develop's own pipeline runs some of these jobs again,
+  # not all of them. A push selects the smoke lane, the Ruby and auth lanes,
+  # the auth e2e suites, typescript-pilot and container validation, so a
+  # defect that the run before the merge let through still meets those.
+  # The rule sets migrations, visual-regression and acme-pebble below match
+  # no push: the migration jobs, visual and acme-pebble do not run on
+  # develop after a merge. The nightly pipeline runs the migration jobs and
+  # acme-pebble, and no scheduled pipeline runs visual. For those jobs the
+  # run before the merge is the last one until the nightly pipeline, and for
+  # visual until the next merge request that changes its paths.
   #
   # A promotion is the exception in both states. While develop is the
   # source branch of an open merge request, the workflow rules in
