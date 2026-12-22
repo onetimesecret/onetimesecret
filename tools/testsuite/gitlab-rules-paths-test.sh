@@ -154,6 +154,119 @@ block_names() { # <top-level key>
 }
 rule_set_names() { block_names .rules; }
 
+# The `if:` expression of a rule set's first entry, without its quotes.
+rule_if() { # <rule set>
+  awk -v key="  $1:" '
+    $0 == key { on = 1; next }
+    on && /^    - if: / {
+      sub(/^    - if: '\''/, "")
+      sub(/'\''$/, "")
+      print
+      exit
+    }
+  ' "$RULES"
+}
+
+# Whether a GitLab rules `if:` expression is true for a set of variables:
+# prints "yes" or "no". The variables are NAME=value arguments, and a name
+# that is not given is unset (null), as in a pipeline that does not define
+# it. It reads what the tier entries of rules.yml use: ==, !=, =~, !~, &&
+# before ||, parentheses, "strings", null and /regular expressions/.
+# Anything else is an error with no output, so an entry rewritten with
+# other syntax fails its assertions here.
+rule_matches() { # <expression> [NAME=value...]
+  python3 -I - "$@" << 'PY'
+import re
+import sys
+
+text = sys.argv[1].strip()
+env = dict(arg.split("=", 1) for arg in sys.argv[2:])
+TOKEN = re.compile(r'''\s*(?:
+    \$(?P<var>[A-Za-z_][A-Za-z0-9_]*)
+  | "(?P<str>[^"]*)"
+  | /(?P<re>(?:[^/\\]|\\.)*)/
+  | (?P<null>null)\b
+  | (?P<op>==|!=|=~|!~|&&|\|\||\(|\))
+)''', re.X)
+
+toks, pos = [], 0
+while pos < len(text):
+    found = TOKEN.match(text, pos)
+    if not found:
+        sys.exit("rule_matches: cannot read: " + text[pos:])
+    toks.append((found.lastgroup, found.group(found.lastgroup)))
+    pos = found.end()
+
+
+def peek():
+    return toks[0] if toks else (None, None)
+
+
+def take():
+    if not toks:
+        sys.exit("rule_matches: the expression ends early")
+    return toks.pop(0)
+
+
+def value():
+    kind, word = take()
+    if kind == "var":
+        return env.get(word)
+    if kind == "str":
+        return word
+    if kind == "null":
+        return None
+    sys.exit("rule_matches: expected a value, not " + repr(word))
+
+
+def comparison():
+    if peek() == ("op", "("):
+        take()
+        inner = either()
+        if take() != ("op", ")"):
+            sys.exit("rule_matches: a parenthesis is not closed")
+        return inner
+    left = value()
+    kind, op = peek()
+    if kind == "op" and op in ("==", "!="):
+        take()
+        return (left == value()) == (op == "==")
+    if kind == "op" and op in ("=~", "!~"):
+        take()
+        kind, pattern = take()
+        if kind != "re":
+            sys.exit("rule_matches: expected a /pattern/ after " + op)
+        # GitLab matches an unset variable as an empty string.
+        return (re.search(pattern, left or "") is not None) == (op == "=~")
+    # A variable by itself is true when it is set and not empty.
+    return left not in (None, "")
+
+
+def both():
+    result = comparison()
+    while peek() == ("op", "&&"):
+        take()
+        right = comparison()
+        result = result and right
+    return result
+
+
+def either():
+    result = both()
+    while peek() == ("op", "||"):
+        take()
+        right = both()
+        result = result or right
+    return result
+
+
+result = either()
+if toks:
+    sys.exit("rule_matches: unexpected " + repr(toks[0][1]))
+print("yes" if result else "no")
+PY
+}
+
 # Every file GitLab reads jobs from: the root file and what it includes.
 ci_files() { printf '%s\n' "$ROOT_CONFIG" "${REPO_ROOT}"/.gitlab/ci/*.yml; }
 
@@ -560,24 +673,81 @@ assert_eq "workflow rules" "\
   auto_cancel:
     on_new_commit: interruptible" "$(workflow_block)"
 
-protects "a draft runs the lint and build stages, a ready merge request adds the smoke lane, and the rest of the test and e2e stages run in the merge train"
+protects "a draft runs the lint and build stages, and a ready merge request also gets the test and e2e jobs before it merges: in its own pipeline while merge trains are off, in the merge train while they are on"
 # The test, e2e and smoke jobs that a merge request pipeline can select list
 # not-draft or full-suite first; no lint or build job lists either. A job
 # added to those stages without one would run in every merge request's
-# pipeline and queue on the runners.
-# shellcheck disable=SC2016 # GitLab CI variables, matched as rules.yml writes them
-{
-  assert_contains "not-draft matches a draft merge request outside a merge train" \
-    '$CI_MERGE_REQUEST_DRAFT == "true" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train"' \
-    "$(gitlab_block .rules not-draft)"
-  # The whole condition: a merge request pipeline, not the train's, and no
-  # ci:full label. Without the event type test the train would run nothing
-  # but lint, build and the smoke lane; without the label test there would
-  # be no way to run the full set before the train.
-  assert_eq "full-suite matches a merge request pipeline outside a merge train without the ci:full label" \
-    '    - if: '\''$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train" && ($CI_MERGE_REQUEST_LABELS == null || $CI_MERGE_REQUEST_LABELS !~ /(^|,)ci:full(,|$)/)'\''' \
-    "$(grep -A1 '^  full-suite:$' "$RULES" | tail -n 1)"
+# pipeline, drafts included, and queue on the runners.
+#
+# Merge trains are a project setting, which a pipeline cannot read. The
+# MERGE_TRAINS variable in .gitlab-ci.yml says which state the rules are in.
+# While it is off there is no train pipeline, and a ready merge request's
+# own pipeline is the only run of the test and e2e jobs before the merge. A
+# full-suite entry that removed them there would leave lint, build and the
+# smoke lane as everything a merge is tested with.
+assert_eq ".gitlab-ci.yml records that merge trains are off" "  MERGE_TRAINS: 'off'" \
+  "$(grep -E '^  MERGE_TRAINS:' "$ROOT_CONFIG")"
+
+# What a tier entry does with a job in one pipeline: "left out" when the
+# entry matches, "kept" when it does not and the job's own rule set decides.
+tier() { # <rule set> [NAME=value...]
+  local name="$1"
+  shift
+  case "$(rule_matches "$(rule_if "$name")" "$@")" in
+    yes) echo "left out" ;;
+    no) echo "kept" ;;
+    *) echo "not evaluated" ;;
+  esac
 }
+# A merge request with no labels may leave CI_MERGE_REQUEST_LABELS unset,
+# and CI_MERGE_REQUEST_DRAFT is set only for a draft.
+ready=(CI_PIPELINE_SOURCE=merge_request_event CI_MERGE_REQUEST_EVENT_TYPE=merged_result)
+draft=("${ready[@]}" CI_MERGE_REQUEST_DRAFT=true)
+train=(CI_PIPELINE_SOURCE=merge_request_event CI_MERGE_REQUEST_EVENT_TYPE=merge_train)
+full_label=CI_MERGE_REQUEST_LABELS=bug,ci:full
+
+assert_eq "trains off: a ready merge request's pipeline runs the full set" \
+  "kept" "$(tier full-suite "${ready[@]}" MERGE_TRAINS=off)"
+assert_eq "trains off: a ready merge request with other labels runs it too" \
+  "kept" "$(tier full-suite "${ready[@]}" MERGE_TRAINS=off CI_MERGE_REQUEST_LABELS=bug)"
+assert_eq "trains off: a draft's pipeline does not run the full set" \
+  "left out" "$(tier full-suite "${draft[@]}" MERGE_TRAINS=off)"
+assert_eq "trains off: a draft with the ci:full label runs it" \
+  "kept" "$(tier full-suite "${draft[@]}" MERGE_TRAINS=off "$full_label")"
+assert_eq "trains on: a ready merge request's own pipeline leaves the full set to the train" \
+  "left out" "$(tier full-suite "${ready[@]}" MERGE_TRAINS=on)"
+assert_eq "trains on: a draft's pipeline does not run the full set" \
+  "left out" "$(tier full-suite "${draft[@]}" MERGE_TRAINS=on)"
+assert_eq "trains on: the train pipeline runs the full set" \
+  "kept" "$(tier full-suite "${train[@]}" MERGE_TRAINS=on)"
+for labels in ci:full ci:full,bug bug,ci:full bug,ci:full,docs; do
+  assert_eq "trains on: the label list ${labels} runs the full set before the train" \
+    "kept" "$(tier full-suite "${ready[@]}" MERGE_TRAINS=on "CI_MERGE_REQUEST_LABELS=${labels}")"
+done
+for labels in bug ci:fuller not-ci:full ci:auth; do
+  assert_eq "trains on: the label list ${labels} is not the ci:full label" \
+    "left out" "$(tier full-suite "${ready[@]}" MERGE_TRAINS=on "CI_MERGE_REQUEST_LABELS=${labels}")"
+done
+# Only the value "on" hands the full set to the train. A missing variable or
+# a value the entry does not know costs runner time, not coverage.
+assert_eq "no train state: a ready merge request's pipeline runs the full set" \
+  "kept" "$(tier full-suite "${ready[@]}")"
+for state in true ON enabled ''; do
+  assert_eq "train state '${state}': a ready merge request's pipeline runs the full set" \
+    "kept" "$(tier full-suite "${ready[@]}" "MERGE_TRAINS=${state}")"
+done
+assert_eq "not-draft leaves a job out of a draft's pipeline" "left out" "$(tier not-draft "${draft[@]}")"
+assert_eq "not-draft keeps a job in a ready merge request's pipeline" "kept" "$(tier not-draft "${ready[@]}")"
+assert_eq "not-draft keeps a job in the train pipeline" "kept" "$(tier not-draft "${train[@]}")"
+# Push, tag, schedule, web and API pipelines have no merge request.
+for source in push schedule web api; do
+  for name in not-draft full-suite; do
+    for state in off on; do
+      assert_eq "${name} keeps a job in a ${source} pipeline, trains ${state}" \
+        "kept" "$(tier "$name" "CI_PIPELINE_SOURCE=${source}" "MERGE_TRAINS=${state}")"
+    done
+  done
+done
 for name in not-draft full-suite; do
   assert_eq "${name} keeps the job out of it" "      when: never" \
     "$(awk -v key="  ${name}:" '$0 == key { on = 1; next } on && /^      / { print; exit }' "$RULES")"
