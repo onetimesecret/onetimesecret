@@ -7,6 +7,7 @@
   import ErrorDisplay from '@/shared/components/ui/ErrorDisplay.vue';
   import SecretReceiptTable from '@/apps/secret/components/SecretReceiptTable.vue';
   import { useBackgroundRefresh } from '@/shared/composables/useBackgroundRefresh';
+  import { useListCountAnnouncement } from '@/shared/composables/useListCountAnnouncement';
   import { useReceiptList } from '@/shared/composables/useReceiptList';
   import { onMounted, computed, ref, useId } from 'vue';
 
@@ -33,9 +34,18 @@
   // must still reach its inactivity deadline.
   const backgroundRefresh = useBackgroundRefresh(refreshInBackground);
 
+  // Screen readers hear a changed item count, not every change inside a row.
+  const initialLoadDone = ref(false);
+  const countAnnouncement = useListCountAnnouncement(
+    () => recordCount.value,
+    () => initialLoadDone.value
+  );
+
   // The load on arrival is navigation: an ordinary, active request.
   onMounted(() => {
-    refreshOnWorkspaceEntry();
+    void Promise.resolve(refreshOnWorkspaceEntry()).finally(() => {
+      initialLoadDone.value = true;
+    });
     backgroundRefresh.start();
   });
 </script>
@@ -47,6 +57,14 @@
       :aria-labelledby="hasVisibleHeading ? recentHeadingId : undefined"
       :aria-label="hasVisibleHeading ? undefined : t('web.LABELS.title_recent_secrets')"
       class="mt-6">
+      <!-- Exists from the first render: a status element is announced when its text changes -->
+      <p
+        class="sr-only"
+        role="status"
+        data-testid="recent-count-status">
+        {{ countAnnouncement }}
+      </p>
+
       <ErrorDisplay
         v-if="error"
         :error="error" />
@@ -78,7 +96,7 @@
         </div>
 
         <!-- Content area -->
-        <div aria-live="polite">
+        <div>
           <SecretReceiptTable
             v-if="recordCount > 0"
             :pending-receipts="pendingReceipts"

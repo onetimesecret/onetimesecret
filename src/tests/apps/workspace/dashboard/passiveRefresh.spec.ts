@@ -330,6 +330,59 @@ describe('dashboard receipt refreshes', () => {
     });
   });
 
+  // The list is not a live region: a screen reader would read out every
+  // change inside a row. A status element announces a changed count instead.
+  describe('/recent count announcement', () => {
+    const countStatus = () => wrapper!.get('[data-testid="recent-count-status"]');
+    const listOf = (count: number) => ({ ...mockReceiptRecent, count });
+
+    it('keeps the list out of any live region', async () => {
+      axiosMock.onGet(RECENT).reply(200, listOf(1));
+      await mountAuthenticated(DashboardRecent);
+
+      const table = wrapper!.getComponent(SecretReceiptTable);
+      expect(table.element.closest('[aria-live], [role="status"]')).toBeNull();
+      expect(wrapper!.find('[aria-live]').exists()).toBe(false);
+    });
+
+    it('announces nothing for the first load and the new count after a refresh', async () => {
+      axiosMock.resetHandlers();
+      axiosMock.onGet(RECENT).replyOnce(200, listOf(1));
+      axiosMock.onGet(RECENT).replyOnce(200, listOf(1));
+      axiosMock.onGet(RECENT).reply(200, listOf(2));
+      await mountAuthenticated(DashboardRecent);
+
+      const status = countStatus();
+      expect(status.attributes('role')).toBe('status');
+      expect(status.classes()).toContain('sr-only');
+      expect(status.text()).toBe('');
+
+      // Same count: nothing to say.
+      await vi.advanceTimersByTimeAsync(BACKGROUND_REFRESH_INTERVAL_MS);
+      expect(status.text()).toBe('');
+
+      await vi.advanceTimersByTimeAsync(BACKGROUND_REFRESH_INTERVAL_MS);
+      expect(declarations()).toEqual([undefined, 'passive', 'passive']);
+      // The same element as before the change, now with the count message.
+      expect(countStatus().element).toBe(status.element);
+      expect(status.text()).toBe('web.LABELS.items_count');
+    });
+
+    it('announces the count when the list empties', async () => {
+      axiosMock.resetHandlers();
+      axiosMock.onGet(RECENT).replyOnce(200, listOf(1));
+      axiosMock.onGet(RECENT).reply(200, { ...mockReceiptRecent, records: [], count: 0 });
+      await mountAuthenticated(DashboardRecent);
+      const status = countStatus();
+      expect(status.text()).toBe('');
+
+      await vi.advanceTimersByTimeAsync(BACKGROUND_REFRESH_INTERVAL_MS);
+
+      expect(countStatus().element).toBe(status.element);
+      expect(status.text()).toBe('web.LABELS.items_count');
+    });
+  });
+
   it('a later arrival is active again: the declaration does not stick', async () => {
     await mountAuthenticated(DashboardRecent);
     await vi.advanceTimersByTimeAsync(BACKGROUND_REFRESH_INTERVAL_MS);
