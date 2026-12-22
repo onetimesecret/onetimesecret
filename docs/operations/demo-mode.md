@@ -68,6 +68,30 @@ A blocked message is not a delivery failure. It is logged as
 `Blocked by demo mail policy`, the queue worker records it as skipped, and it
 is neither retried nor moved to the dead-letter queue.
 
+### Account mail
+
+The policy covers every message, account mail included. With no list,
+verification links, password-reset links, organization invitations,
+email-change confirmations and security notices are not sent. With a list,
+they are sent only to addresses on a listed domain.
+
+By default a new account must verify its email address before it can sign
+in. A visitor whose address gets no mail cannot complete that step, cannot
+recover a password by email and cannot confirm a change of address. Full
+authentication mode is affected most: there signup verification, password
+reset and email change each depend on a mailed link.
+
+To let testers create accounts, configure the normal mail transport and list
+a domain you control:
+
+```dotenv
+MAIL_ALLOWED_DOMAINS=demo.example.com
+```
+
+Accounts at other domains still get no mail. An operator can create a
+verified account for a tester with `bin/ots customers create`, or mark an
+existing one with `bin/ots customers verify`.
+
 ## Verify the running configuration
 
 Each process logs a warning when it boots in demo mode:
