@@ -811,6 +811,61 @@ describe('receiptListStore', () => {
       expect(dispatched).toEqual(['failing edit', 'retry edit']);
     });
 
+    it('keeps the text of a failed save until the next save for that receipt', async () => {
+      axiosMock.onPatch(`/api/v3/receipt/${receiptId}`).replyOnce(500, {});
+      expect(store.failedMemoFor(receiptId)).toBeUndefined();
+
+      await expect(store.updateMemo(receiptId, 'typed memo')).rejects.toThrow();
+      expect(store.pendingMemoFor(receiptId)).toBeUndefined();
+      expect(store.failedMemoFor(receiptId)).toBe('typed memo');
+      expect(store.failedMemoFor(otherId)).toBeUndefined();
+
+      const { dispatched, settle } = holdFirstSave();
+      const retry = store.updateMemo(receiptId, 'typed memo');
+      // A save is under way again: nothing has failed while it is pending.
+      expect(store.failedMemoFor(receiptId)).toBeUndefined();
+      await vi.waitFor(() => expect(dispatched).toEqual(['typed memo']));
+      settle([200, ack(receiptId, 'typed memo')]);
+      await retry;
+      expect(store.failedMemoFor(receiptId)).toBeUndefined();
+    });
+
+    it('does not keep the text of a failed save that a later save replaced', async () => {
+      const { dispatched, settle } = holdFirstSave();
+      const first = store.updateMemo(receiptId, 'failing edit');
+      const rejection = expect(first).rejects.toThrow();
+      await vi.waitFor(() => expect(dispatched).toEqual(['failing edit']));
+      const second = store.updateMemo(receiptId, 'retry edit');
+
+      settle([500, {}]);
+      await rejection;
+      expect(store.failedMemoFor(receiptId)).toBeUndefined();
+      await second;
+      expect(store.failedMemoFor(receiptId)).toBeUndefined();
+    });
+
+    it('forgets the text of a failed save on reset', async () => {
+      axiosMock.onPatch(`/api/v3/receipt/${receiptId}`).replyOnce(500, {});
+      await expect(store.updateMemo(receiptId, 'typed memo')).rejects.toThrow();
+
+      store.$reset();
+
+      expect(store.failedMemoFor(receiptId)).toBeUndefined();
+    });
+
+    it('keeps no text for a save that fails after a reset', async () => {
+      const { dispatched, settle } = holdFirstSave();
+      const save = store.updateMemo(receiptId, 'typed memo');
+      const rejection = expect(save).rejects.toThrow();
+      await vi.waitFor(() => expect(dispatched).toEqual(['typed memo']));
+
+      store.$reset();
+      settle([500, {}]);
+      await rejection;
+
+      expect(store.failedMemoFor(receiptId)).toBeUndefined();
+    });
+
     it('drops queued edits on reset and keeps a fresh edit behind the active save', async () => {
       const { dispatched, settle } = holdFirstSave();
       const active = store.updateMemo(receiptId, 'active before reset');

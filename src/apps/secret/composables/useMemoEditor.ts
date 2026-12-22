@@ -1,7 +1,17 @@
 // src/apps/secret/composables/useMemoEditor.ts
 
 import type { RecentSecretRecord } from '@/shared/composables/useRecentSecrets';
-import { computed, nextTick, ref } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
+
+/** Calls `handle` with the typed text each time the record reports a failed save. */
+function onFailedSave(record: () => RecentSecretRecord, handle: (typed: string) => void) {
+  watch(
+    () => record().failedMemo,
+    (failed) => {
+      if (failed !== undefined) handle(failed);
+    }
+  );
+}
 
 /**
  * Inline memo editor for a recent-secret row.
@@ -10,7 +20,8 @@ import { computed, nextTick, ref } from 'vue';
  * markup and binds this state: `ref="memoInputRef"` on the input,
  * `ref="memoButtonRef"` on the button that opens it, `v-model="memoInputValue"`,
  * `@keydown="handleMemoKeydown"` and `@blur="saveMemo"`. The row shows
- * `displayedMemo` and, while `isSavingMemo`, a saving note.
+ * `displayedMemo` and, while `isSavingMemo`, a saving note. When a save fails
+ * the editor opens again with the text that was typed.
  *
  * @param record - getter for the row's record (the prop, so it stays reactive)
  * @param save - called with the record id and the trimmed memo to store
@@ -34,6 +45,16 @@ export function useMemoEditor(
   const displayedMemo = computed(() => currentMemo());
   /** A save of this record's memo is waiting for the server. */
   const isSavingMemo = computed(() => record().pendingMemo !== undefined);
+
+  // A failed save hands the typed text back: the editor opens again with it,
+  // so it can be sent again (Enter or blur) or dropped (Escape). An editor
+  // that is already open has newer text and keeps it.
+  onFailedSave(record, (typed) => {
+    if (isEditingMemo.value) return;
+    memoInputValue.value = typed;
+    memoAtOpen = currentMemo().trim();
+    isEditingMemo.value = true;
+  });
 
   const startEditingMemo = async () => {
     memoInputValue.value = currentMemo();

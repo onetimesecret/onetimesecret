@@ -32,6 +32,7 @@ const mockWorkspaceMode = ref(false);
 const mockHasMessages = ref(false);
 const mockIsInitialized = ref(false);
 const mockPendingMemos = ref(new Map<string, string>());
+const mockFailedMemos = ref(new Map<string, string>());
 
 vi.mock('@/shared/stores/localReceiptStore', () => ({
   useLocalReceiptStore: vi.fn(() => ({
@@ -66,6 +67,7 @@ vi.mock('@/shared/stores/receiptListStore', () => ({
       mockApiRecords.value = [];
     }),
     pendingMemoFor: (id: string) => mockPendingMemos.value.get(id),
+    failedMemoFor: (id: string) => mockFailedMemos.value.get(id),
   })),
 }));
 
@@ -136,6 +138,7 @@ describe('useRecentSecrets', () => {
     mockIsInitialized.value = false;
     mockApiRecords.value = [];
     mockPendingMemos.value.clear();
+    mockFailedMemos.value.clear();
 
     // Default to unauthenticated
     vi.mocked(useAuthStore).mockReturnValue({
@@ -365,6 +368,21 @@ describe('useRecentSecrets', () => {
       mockPendingMemos.value.delete(receipt.identifier);
       expect(records.value[0].pendingMemo).toBeUndefined();
       expect(records.value[0].memo).toBe('accepted memo');
+    });
+
+    it('projects the text of a failed memo save separately from the accepted memo', () => {
+      vi.mocked(useAuthStore).mockReturnValue({
+        isFullyAuthenticated: true,
+      } as ReturnType<typeof useAuthStore>);
+      const receipt = { ...createMockApiRecord(), memo: 'accepted memo' };
+      mockApiRecords.value = [receipt];
+      const { records } = useRecentSecrets();
+      expect(records.value[0].failedMemo).toBeUndefined();
+
+      mockFailedMemos.value.set(receipt.identifier, 'typed memo');
+      expect(records.value[0]).toMatchObject({ memo: 'accepted memo', failedMemo: 'typed memo' });
+      mockFailedMemos.value.delete(receipt.identifier);
+      expect(records.value[0].failedMemo).toBeUndefined();
     });
 
     it('uses secret_identifier when available (preferred over secret_shortid)', async () => {

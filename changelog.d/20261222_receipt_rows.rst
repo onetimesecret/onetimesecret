@@ -13,6 +13,10 @@ Fixed
   "Saving..." note while it is being saved. Before, the row went back to
   the old memo until the server answered. The memo text field also has a
   name for screen readers.
+- When saving a memo fails, the row's memo field opens again with the
+  text that was typed, ready to be sent again or dropped with Escape.
+  Before, the row went back to the stored memo and the typed text was
+  gone.
 - Screen readers hear the new number of items when a recent secrets list
   grows or shrinks, on the homepage and on the Recent page. Before, the
   whole list was a live region, so any change inside a row could be read

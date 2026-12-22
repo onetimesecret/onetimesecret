@@ -92,6 +92,60 @@ describe('useMemoEditor', () => {
     expect(editor.isSavingMemo.value).toBe(false);
   });
 
+  it('reopens with the typed text when its save fails, and saves it again on request', async () => {
+    const { record, save, editor } = setup({ memo: 'accepted memo' });
+    await editor.startEditingMemo();
+    editor.memoInputValue.value = 'typed memo';
+    editor.saveMemo();
+    expect(editor.isEditingMemo.value).toBe(false);
+
+    // The store reports the save as pending, then as failed.
+    record.pendingMemo = 'typed memo';
+    await nextTick();
+    expect(editor.isEditingMemo.value).toBe(false);
+    record.pendingMemo = undefined;
+    record.failedMemo = 'typed memo';
+    await nextTick();
+
+    expect(editor.isEditingMemo.value).toBe(true);
+    expect(editor.memoInputValue.value).toBe('typed memo');
+    expect(editor.displayedMemo.value).toBe('accepted memo');
+
+    editor.saveMemo();
+    expect(save.mock.calls).toEqual([
+      ['rec-1', 'typed memo'],
+      ['rec-1', 'typed memo'],
+    ]);
+  });
+
+  it('leaves text that is being typed alone when an earlier save fails', async () => {
+    const { record, editor } = setup({ memo: 'accepted memo', pendingMemo: 'first try' });
+    await editor.startEditingMemo();
+    editor.memoInputValue.value = 'second try';
+
+    record.pendingMemo = undefined;
+    record.failedMemo = 'first try';
+    await nextTick();
+
+    expect(editor.isEditingMemo.value).toBe(true);
+    expect(editor.memoInputValue.value).toBe('second try');
+  });
+
+  it('drops the failed text on Escape: the next edit starts from the stored memo', async () => {
+    const { record, save, editor } = setup({ memo: 'accepted memo' });
+    record.failedMemo = 'typed memo';
+    await nextTick();
+    expect(editor.memoInputValue.value).toBe('typed memo');
+
+    editor.handleMemoKeydown(key('Escape'));
+    await nextTick();
+    expect(editor.isEditingMemo.value).toBe(false);
+
+    await editor.startEditingMemo();
+    expect(editor.memoInputValue.value).toBe('accepted memo');
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it('does not save text that is unchanged or already current', async () => {
     const { record, save, editor } = setup({ memo: 'accepted memo' });
 

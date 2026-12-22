@@ -598,6 +598,23 @@ describe.each([
     wrapper.unmount();
   });
 
+  it('puts the typed text back in the memo input when its save fails', async () => {
+    const wrapper = mountRow(
+      createRecord({ memo: 'accepted memo', pendingMemo: 'typed memo' }),
+      component
+    );
+    expect(wrapper.find(memoInput).exists()).toBe(false);
+
+    // Failed: the store drops the pending text and keeps what was typed.
+    await wrapper.setProps({
+      record: createRecord({ memo: 'accepted memo', failedMemo: 'typed memo' }),
+    });
+
+    expect((wrapper.get(memoInput).element as HTMLInputElement).value).toBe('typed memo');
+    expect(wrapper.find('[data-testid="memo-saving"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it('gives the memo input an accessible name', async () => {
     const wrapper = mountRow(createRecord({ memo: 'accepted memo' }), component);
     await wrapper.get(memoButton).trigger('click');
