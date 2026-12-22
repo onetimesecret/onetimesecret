@@ -95,7 +95,13 @@ module Onetime
               next
             end
 
-            case (outcome = materialize(model, domain_id))
+            # Tied to the copy this op was given: no record is created for a
+            # domain removed or moved since it was loaded (RecordNotFound).
+            outcome = Onetime::Models::Features::GuardedConfigWrites.for_domain(@domain) do
+              materialize(model, domain_id)
+            end
+
+            case outcome
             when :created then created << slug
             when :existed then existing << slug
             else

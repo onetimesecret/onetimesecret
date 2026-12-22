@@ -167,9 +167,11 @@ class Onetime::CustomDomain::ApiConfig < Familia::Horreum
       config = new(domain_id: domain_id, enabled: enabled.to_s, created: now, updated: now)
 
       begin
-        config.save_if_not_exists!
+        # Through the guarded create, so a caller inside
+        # GuardedConfigWrites.for_domain gets its domain check here too.
+        save_new_config!(config, 'API config already exists for this domain')
         [config, :created]
-      rescue Familia::RecordExistsError
+      rescue Onetime::Models::Features::GuardedConfigWrites::ConfigExistsError
         # A racing writer's record existed inside Familia's WATCH block.
         # Re-read must succeed: if it doesn't, the record vanished between
         # WATCH and re-read (concurrent destroy, TTL eviction, test teardown).

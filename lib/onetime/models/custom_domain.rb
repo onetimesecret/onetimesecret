@@ -470,7 +470,7 @@ module Onetime
       # none exist). Each sibling is wrapped individually so that a failure
       # cleaning one config does not block the others — orphaned sibling
       # records are preferable to a partial cleanup that can't be retried.
-      sibling_configs = [
+      sibling_configs        = [
         Onetime::CustomDomain::HomepageConfig,
         Onetime::CustomDomain::ApiConfig,
         Onetime::CustomDomain::SigninConfig,
@@ -485,11 +485,14 @@ module Onetime
       # to the caller — there's no value in continuing the cascade if the
       # datastore is unreachable, and the subsequent super call would fail with
       # a more accurate error anyway.
-      sibling_configs.each do |config_class|
-        config_class.delete_for_domain!(identifier)
-      rescue Familia::Problem => ex
-        OT.le "[CustomDomain.destroy!] Failed to clean up #{config_class}: #{ex.message}"
-      end
+      delete_sibling_configs = -> {
+        sibling_configs.each do |config_class|
+          config_class.delete_for_domain!(identifier)
+        rescue Familia::Problem => ex
+          OT.le "[CustomDomain.destroy!] Failed to clean up #{config_class}: #{ex.message}"
+        end
+      }
+      delete_sibling_configs.call
 
       # Remove domain-scoped memberships (SSO-provisioned users restricted to this domain)
       scoped_memberships = Onetime::OrganizationMembership.find_all_by_domain_scope(objid)
@@ -525,7 +528,20 @@ module Onetime
       # Familia handles the main object, related fields, and declared indexes
       # in one MULTI. The ASCII gate is released from inside that
       # transaction too (see #remove_from_class_indexes!).
-      super
+      result = super
+
+      # Again, now that the record is gone. A config write that watched this
+      # record (GuardedConfigWrites.for_domain) and committed after the
+      # cleanup above, while the record was still stored, is removed here;
+      # one that commits later finds no record and is refused. The record
+      # is removed by now, so a failure here is logged, not raised.
+      begin
+        delete_sibling_configs.call
+      rescue StandardError => ex
+        OT.le "[CustomDomain.destroy!] Second config cleanup failed for #{identifier}: #{ex.class}: #{ex.message}"
+      end
+
+      result
     end
 
     private

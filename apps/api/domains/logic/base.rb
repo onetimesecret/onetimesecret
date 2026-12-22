@@ -53,8 +53,13 @@ module DomainsAPI
       # concurrent writer that got there first as a conflict: the record was
       # deleted, created, or still changing after the retries. Nothing was
       # written and nothing should be logged as written.
-      def guarded_config_write
-        yield
+      #
+      # The write is tied to the domain this request loaded and authorized
+      # (GuardedConfigWrites.for_domain): for a domain removed or moved to
+      # another organization since then, the models raise
+      # Onetime::RecordNotFound, a 404, and write nothing.
+      def guarded_config_write(&)
+        Onetime::Models::Features::GuardedConfigWrites.for_domain(@custom_domain, &)
       rescue Familia::KeyNotFoundError, Familia::OptimisticLockError,
              Onetime::Models::Features::GuardedConfigWrites::ConfigExistsError
         raise_form_error(
