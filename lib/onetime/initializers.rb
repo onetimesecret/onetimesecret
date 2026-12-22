@@ -26,6 +26,7 @@ require_relative 'initializers/load_fortunes'
 require_relative 'initializers/setup_heap_dump_handler'
 
 # Dependent initializers
+require_relative 'initializers/warn_demo_mode'          # depends_on: [:logging]
 require_relative 'initializers/validate_auth_config'    # depends_on: [:logging]
 require_relative 'initializers/setup_diagnostics'       # depends_on: [:logging]
 require_relative 'initializers/setup_database_logging'  # depends_on: [:logging]

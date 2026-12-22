@@ -1,3 +1,10 @@
+Changed
+-------
+
+- Every process logs a warning at boot when demo mode is on, with the purge
+  interval, billing off and the mail policy. Boot used to read ``DEMO_MODE``
+  without a log line.
+
 Fixed
 -----
 

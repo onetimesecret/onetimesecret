@@ -70,6 +70,12 @@ is neither retried nor moved to the dead-letter queue.
 
 ## Verify the running configuration
 
+Each process logs a warning when it boots in demo mode:
+`Demo mode is on: shared secrets and receipts are removed at every purge
+interval, billing is off and mail is restricted`, with the interval and the
+mail policy. A real installation that logs this line has `DEMO_MODE` set by
+mistake: stop it and remove the variable.
+
 Run `bin/ots demo status` in each service environment. Check the JSON for
 `enabled`, `purge_interval`, `billing_enabled`, `mail_transport` and
 `mail_allowed_domains`. Check that `scheduler_alive` is true and `schedule`

@@ -436,6 +436,31 @@ RSpec.describe "Onetime::Config during Onetime.boot!", type: :integration do
       end
     end
 
+    # R4-05: boot read DEMO_MODE without saying so in the log.
+    context "regarding the demo mode warning" do
+      let(:step) do
+        Onetime.boot_registry.initializers.find { |i| i.name == :"onetime.initializers.warn_demo_mode" }
+      end
+
+      after { Onetime.instance_variable_set(:@demo_mode, nil) }
+
+      it "skips the warning when demo mode is off" do
+        Onetime.boot!(:test)
+
+        expect(step).not_to be_nil
+        expect(step.skipped?).to be true
+      end
+
+      it "warns during boot when demo mode is on" do
+        allow(Onetime::DemoMode).to receive(:from_env)
+          .and_return(Onetime::DemoMode.from_env('DEMO_MODE' => 'true'))
+
+        Onetime.boot!(:test)
+
+        expect(step.completed?).to be true
+      end
+    end
+
     context "regarding print_log_banner" do
       it "runs PrintLogBanner initializer during boot" do
         # The PrintLogBanner initializer runs in all modes (including test).
