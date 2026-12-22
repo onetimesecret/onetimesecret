@@ -189,5 +189,8 @@ kept
 OT.send(:conf=, @saved_conf)
 [@pending, @verified, @via_op, @legacy, @legacy_verified].each do |c|
   Onetime::Customer.cancel_unverified_expiration(c.objid)
-  c.delete! rescue nil
+  # destroy!, not delete!: delete! leaves the customer in the instances index,
+  # and a later file in the same run that lists customers then counts five
+  # entries it cannot load (try/unit/auth/operations/customers_ops_try.rb).
+  c.destroy! rescue nil
 end
