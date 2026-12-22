@@ -190,7 +190,7 @@ shell in the checkout runs with the test environment.
   queueing. Continue local work in parallel. Follow replacements when the
   target advances. Leave a queued source alone unless it needs a fix.
 - When `develop` fails because of a merge, revert first: open a revert
-  MR for that merge and queue it before anything else
+  MR for that merge and merge it before anything else
   (`CONTRIBUTING.md`, "When `develop` fails"). Fix the change in a new MR
   after the revert merges. A runner or outside-service failure gets a job
   retry, not a revert.
@@ -203,7 +203,7 @@ shell in the checkout runs with the test environment.
   confirmed agent runs. Keep missing evidence unknown.
 - For an authorized merge, follow the [merge skill](.agents/skills/merge/SKILL.md)
   and pin the merge to the reviewed SHA. With trains on, use auto-merge
-  and follow the train. Never merge immediately or ask for an override,
+  and follow the train: never merge immediately or ask for an override,
   whether or not GitLab refuses it. With trains off there is no train
   run: confirm that a pipeline created after the MR became ready ran the
   `test` and `e2e` jobs on the reviewed SHA and passed, then merge
