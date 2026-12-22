@@ -5,10 +5,10 @@ import {
   createError,
   useAsyncHandler,
 } from '@/shared/composables/useAsyncHandler';
+import { navigationAttempt } from '@/router/navigationAttempts';
 import { type ConcealDataResponse } from '@/schemas/api/v3/responses';
 import { ConcealPayload, GeneratePayload } from '@/schemas/api/v3/requests/content';
 import { DEFAULT_SECRET_DISPLAY_TYPE, SecretDisplayType } from '@/schemas/contracts/secret';
-import { navigationAttempt } from '@/router/navigationAttempts';
 import { loggingService } from '@/services/logging.service';
 import { useAuthStore } from '@/shared/stores/authStore';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
