@@ -35,14 +35,22 @@
     "source_hash": "d01479b3"
   },
   "email.welcome.subject": {
-    "text": "Dobrodošli v %{product_name} - Prosimo, preverite svojo e-pošto",
+    "text": "Potrdite svoj e-poštni naslov za %{product_name}",
     "renderer": "erb",
-    "source_hash": "96008c17"
+    "source_hash": "b95d26d6",
+    "content_hash": "1b91cdfd"
   },
   "email.welcome.title": {
-    "text": "Dobrodošli v %{product_name}!",
+    "text": "Potrdite svoj e-poštni naslov",
     "renderer": "erb",
-    "source_hash": "77e7dda4"
+    "source_hash": "b835b7d6",
+    "content_hash": "1f264055"
+  },
+  "email.welcome.not_you": {
+    "text": "Če se niste registrirali, lahko to e-poštno sporočilo prezrete. Ni vam treba storiti ničesar.",
+    "renderer": "erb",
+    "source_hash": "43dbf397",
+    "content_hash": "db2e64f3"
   },
   "email.welcome.verify_prompt": {
     "text": "Prosimo, preverite svoj e-poštni naslov s klikom na spodnjo povezavo:",
@@ -65,9 +73,10 @@
     "source_hash": "dc75bf9f"
   },
   "email.welcome.postscript": {
-    "text": "P.S. To e-poštno sporočilo je bilo poslano na %{email_address}. Če niste ustvarili računa, lahko to sporočilo varno prezrete.",
+    "text": "P. S. To e-poštno sporočilo je bilo poslano na naslov %{email_address}.",
     "renderer": "erb",
-    "source_hash": "05709148"
+    "source_hash": "8ab1dbea",
+    "content_hash": "bb8b0f66"
   },
   "email.password_request.subject": {
     "text": "Ponastavite svoje geslo (%{display_domain})",

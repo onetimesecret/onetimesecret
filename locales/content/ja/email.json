@@ -35,14 +35,22 @@
     "source_hash": "d01479b3"
   },
   "email.welcome.subject": {
-    "text": "%{product_name}へようこそ - メールを確認してください",
+    "text": "%{product_name} のメールアドレスを確認してください",
     "renderer": "erb",
-    "source_hash": "96008c17"
+    "source_hash": "b95d26d6",
+    "content_hash": "d65a1e52"
   },
   "email.welcome.title": {
-    "text": "%{product_name}へようこそ！",
+    "text": "メールアドレスを確認してください",
     "renderer": "erb",
-    "source_hash": "77e7dda4"
+    "source_hash": "b835b7d6",
+    "content_hash": "64689356"
+  },
+  "email.welcome.not_you": {
+    "text": "登録にお心当たりがない場合は、このメールを無視してください。特にお手続きは必要ありません。",
+    "renderer": "erb",
+    "source_hash": "43dbf397",
+    "content_hash": "07f91b48"
   },
   "email.welcome.verify_prompt": {
     "text": "下のリンクをクリックしてメールアドレスを確認してください:",
@@ -65,9 +73,10 @@
     "source_hash": "dc75bf9f"
   },
   "email.welcome.postscript": {
-    "text": "追伸: このメールは%{email_address}に送信されました。アカウントを作成していない場合は、このメッセージを無視しても問題ありません。",
+    "text": "追伸：このメールは %{email_address} に送信されました。",
     "renderer": "erb",
-    "source_hash": "05709148"
+    "source_hash": "8ab1dbea",
+    "content_hash": "3c7a6333"
   },
   "email.password_request.subject": {
     "text": "パスワードをリセット（%{display_domain}）",

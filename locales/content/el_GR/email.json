@@ -35,14 +35,22 @@
     "source_hash": "d01479b3"
   },
   "email.welcome.subject": {
-    "text": "Καλώς ήρθατε στο %{product_name} - Επαληθεύστε το email σας",
+    "text": "Επιβεβαιώστε τη διεύθυνση email σας για το %{product_name}",
     "renderer": "erb",
-    "source_hash": "96008c17"
+    "source_hash": "b95d26d6",
+    "content_hash": "114e0ca4"
   },
   "email.welcome.title": {
-    "text": "Καλώς ήρθατε στο %{product_name}!",
+    "text": "Επιβεβαιώστε τη διεύθυνση email σας",
     "renderer": "erb",
-    "source_hash": "77e7dda4"
+    "source_hash": "b835b7d6",
+    "content_hash": "5f1082ba"
+  },
+  "email.welcome.not_you": {
+    "text": "Αν δεν κάνατε εγγραφή, μπορείτε να αγνοήσετε αυτό το email. Δεν χρειάζεται να κάνετε τίποτα.",
+    "renderer": "erb",
+    "source_hash": "43dbf397",
+    "content_hash": "af1ce6a3"
   },
   "email.welcome.verify_prompt": {
     "text": "Επαληθεύστε τη διεύθυνση email σας κάνοντας κλικ στον παρακάτω σύνδεσμο:",
@@ -65,9 +73,10 @@
     "source_hash": "dc75bf9f"
   },
   "email.welcome.postscript": {
-    "text": "Υ.Γ. Αυτό το email στάλθηκε στο %{email_address}. Εάν δεν δημιουργήσατε λογαριασμό, μπορείτε να αγνοήσετε με ασφάλεια αυτό το μήνυμα.",
+    "text": "Υ.Γ. Αυτό το email στάλθηκε στη διεύθυνση %{email_address}.",
     "renderer": "erb",
-    "source_hash": "05709148"
+    "source_hash": "8ab1dbea",
+    "content_hash": "e1509782"
   },
   "email.password_request.subject": {
     "text": "Επαναφορά του κωδικού σας (%{display_domain})",

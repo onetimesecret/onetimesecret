@@ -35,14 +35,22 @@
     "source_hash": "d01479b3"
   },
   "email.welcome.subject": {
-    "text": "Добре дошли в %{product_name} - Моля, потвърдете имейла си",
+    "text": "Потвърдете имейл адреса си за %{product_name}",
     "renderer": "erb",
-    "source_hash": "96008c17"
+    "source_hash": "b95d26d6",
+    "content_hash": "df49ac51"
   },
   "email.welcome.title": {
-    "text": "Добре дошли в %{product_name}!",
+    "text": "Потвърдете имейл адреса си",
     "renderer": "erb",
-    "source_hash": "77e7dda4"
+    "source_hash": "b835b7d6",
+    "content_hash": "8b50dddf"
+  },
+  "email.welcome.not_you": {
+    "text": "Ако не сте се регистрирали, можете да пренебрегнете този имейл. Не е нужно да правите нищо.",
+    "renderer": "erb",
+    "source_hash": "43dbf397",
+    "content_hash": "5629e124"
   },
   "email.welcome.verify_prompt": {
     "text": "Моля, потвърдете имейл адреса си като натиснете връзката по-долу:",
@@ -65,9 +73,10 @@
     "source_hash": "dc75bf9f"
   },
   "email.welcome.postscript": {
-    "text": "P.S. Този имейл беше изпратен до %{email_address}. Ако не сте създали акаунт, можете спокойно да игнорирате това съобщение.",
+    "text": "П. П. Този имейл е изпратен до %{email_address}.",
     "renderer": "erb",
-    "source_hash": "05709148"
+    "source_hash": "8ab1dbea",
+    "content_hash": "29f7b48c"
   },
   "email.password_request.subject": {
     "text": "Нулирайте паролата си (%{display_domain})",

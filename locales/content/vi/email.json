@@ -35,14 +35,22 @@
     "source_hash": "d01479b3"
   },
   "email.welcome.subject": {
-    "text": "Chào mừng đến với %{product_name} - Vui lòng xác minh email của bạn",
+    "text": "Xác nhận địa chỉ email của bạn cho %{product_name}",
     "renderer": "erb",
-    "source_hash": "96008c17"
+    "source_hash": "b95d26d6",
+    "content_hash": "804420c1"
   },
   "email.welcome.title": {
-    "text": "Chào mừng đến với %{product_name}!",
+    "text": "Xác nhận địa chỉ email của bạn",
     "renderer": "erb",
-    "source_hash": "77e7dda4"
+    "source_hash": "b835b7d6",
+    "content_hash": "320bb199"
+  },
+  "email.welcome.not_you": {
+    "text": "Nếu bạn không đăng ký, bạn có thể bỏ qua email này. Bạn không cần làm gì cả.",
+    "renderer": "erb",
+    "source_hash": "43dbf397",
+    "content_hash": "3258a2f4"
   },
   "email.welcome.verify_prompt": {
     "text": "Vui lòng xác minh địa chỉ email của bạn bằng cách nhấp vào liên kết bên dưới:",
@@ -65,9 +73,10 @@
     "source_hash": "dc75bf9f"
   },
   "email.welcome.postscript": {
-    "text": "P.S. Email này được gửi đến %{email_address}. Nếu bạn không tạo tài khoản, bạn có thể bỏ qua tin nhắn này một cách an toàn.",
+    "text": "Tái bút: Email này đã được gửi đến %{email_address}.",
     "renderer": "erb",
-    "source_hash": "05709148"
+    "source_hash": "8ab1dbea",
+    "content_hash": "ab87ebd2"
   },
   "email.password_request.subject": {
     "text": "Đặt lại mật khẩu của bạn (%{display_domain})",

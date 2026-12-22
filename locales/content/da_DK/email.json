@@ -35,14 +35,22 @@
     "source_hash": "d01479b3"
   },
   "email.welcome.subject": {
-    "text": "Velkommen til %{product_name} - Bekræft venligst din e-mail",
+    "text": "Bekræft din e-mailadresse til %{product_name}",
     "renderer": "erb",
-    "source_hash": "96008c17"
+    "source_hash": "b95d26d6",
+    "content_hash": "11b54aab"
   },
   "email.welcome.title": {
-    "text": "Velkommen til %{product_name}!",
+    "text": "Bekræft din e-mailadresse",
     "renderer": "erb",
-    "source_hash": "77e7dda4"
+    "source_hash": "b835b7d6",
+    "content_hash": "1e5f47fa"
+  },
+  "email.welcome.not_you": {
+    "text": "Hvis du ikke har tilmeldt dig, kan du ignorere denne e-mail. Du behøver ikke at gøre noget.",
+    "renderer": "erb",
+    "source_hash": "43dbf397",
+    "content_hash": "93d608d4"
   },
   "email.welcome.verify_prompt": {
     "text": "Bekræft venligst din e-mailadresse ved at klikke på linket nedenfor:",
@@ -65,9 +73,10 @@
     "source_hash": "dc75bf9f"
   },
   "email.welcome.postscript": {
-    "text": "P.S. Denne e-mail blev sendt til %{email_address}. Hvis du ikke har oprettet en konto, kan du trygt ignorere denne meddelelse.",
+    "text": "P.S. Denne e-mail blev sendt til %{email_address}.",
     "renderer": "erb",
-    "source_hash": "05709148"
+    "source_hash": "8ab1dbea",
+    "content_hash": "c0741b95"
   },
   "email.password_request.subject": {
     "text": "Nulstil din adgangskode (%{display_domain})",

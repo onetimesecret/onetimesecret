@@ -35,14 +35,22 @@
     "source_hash": "d01479b3"
   },
   "email.welcome.subject": {
-    "text": "欢迎使用 %{product_name} - 请验证您的邮箱",
+    "text": "请确认您用于 %{product_name} 的邮箱地址",
     "renderer": "erb",
-    "source_hash": "96008c17"
+    "source_hash": "b95d26d6",
+    "content_hash": "93596feb"
   },
   "email.welcome.title": {
-    "text": "欢迎使用 %{product_name}",
+    "text": "请确认您的邮箱地址",
     "renderer": "erb",
-    "source_hash": "77e7dda4"
+    "source_hash": "b835b7d6",
+    "content_hash": "02f51707"
+  },
+  "email.welcome.not_you": {
+    "text": "如果您没有注册，可以忽略这封邮件。您无需采取任何操作。",
+    "renderer": "erb",
+    "source_hash": "43dbf397",
+    "content_hash": "337324b7"
   },
   "email.welcome.verify_prompt": {
     "text": "请点击下方链接验证您的邮箱地址：",
@@ -65,9 +73,10 @@
     "source_hash": "dc75bf9f"
   },
   "email.welcome.postscript": {
-    "text": "附：此邮件已发送至 %{email_address}。如果您没有创建账户，可以安全地忽略此消息。",
+    "text": "附：此邮件已发送至 %{email_address}。",
     "renderer": "erb",
-    "source_hash": "05709148"
+    "source_hash": "8ab1dbea",
+    "content_hash": "f5dbbd7b"
   },
   "email.password_request.subject": {
     "text": "重置您的密码 (%{display_domain})",

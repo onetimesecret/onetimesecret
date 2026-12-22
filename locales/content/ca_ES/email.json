@@ -35,14 +35,22 @@
     "source_hash": "d01479b3"
   },
   "email.welcome.subject": {
-    "text": "Benvingut a %{product_name} - Si us plau verifica el teu correu electrònic",
+    "text": "Confirma la teva adreça de correu electrònic per a %{product_name}",
     "renderer": "erb",
-    "source_hash": "96008c17"
+    "source_hash": "b95d26d6",
+    "content_hash": "4b891fd6"
   },
   "email.welcome.title": {
-    "text": "Benvingut a %{product_name}!",
+    "text": "Confirma la teva adreça de correu electrònic",
     "renderer": "erb",
-    "source_hash": "77e7dda4"
+    "source_hash": "b835b7d6",
+    "content_hash": "635f0e51"
+  },
+  "email.welcome.not_you": {
+    "text": "Si no t'has registrat, pots ignorar aquest correu electrònic. No cal que facis res.",
+    "renderer": "erb",
+    "source_hash": "43dbf397",
+    "content_hash": "8cd02bc6"
   },
   "email.welcome.verify_prompt": {
     "text": "Si us plau, verifica la teva adreça de correu electrònic fent clic a l'enllaç a continuació:",
@@ -65,9 +73,10 @@
     "source_hash": "dc75bf9f"
   },
   "email.welcome.postscript": {
-    "text": "P.D. Aquest correu electrònic s'ha enviat a %{email_address}. Si no has creat un compte, pots ignorar aquest missatge amb seguretat.",
+    "text": "PD: Aquest correu electrònic s'ha enviat a %{email_address}.",
     "renderer": "erb",
-    "source_hash": "05709148"
+    "source_hash": "8ab1dbea",
+    "content_hash": "fcb44250"
   },
   "email.password_request.subject": {
     "text": "Restablir la teva contrasenya (%{display_domain})",
