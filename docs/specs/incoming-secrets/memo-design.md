@@ -73,9 +73,9 @@ typing, including when the owner supplies a placeholder.
 
 Use native required semantics and disable submission while invalid. Recheck
 the current domain settings on POST before creating a secret. Treat missing,
-empty, Unicode whitespace and markup that sanitizes to empty as blank.
-Reject non-string values and references over the limit with a field error
-instead of silently shortening them. A stale form cannot override the
+null, empty, Unicode whitespace and markup that sanitizes to empty as blank.
+Reject other non-string values and references over the limit with a field
+error instead of silently shortening them. A stale form cannot override the
 current requirement. Keep entered data available for correction.
 
 ### Notification and receipt
@@ -283,7 +283,7 @@ the public receipt contract is proposed.
 - Exercise the actual input on both entry points. Check accessible labels,
   disclosure, placement, placeholder, counter, reset and submit state.
   Test a changed requirement after loading and a required passphrase.
-- Exercise the API independently. Check missing, whitespace, tag-only,
+- Exercise the API independently. Check missing, null, whitespace, tag-only,
   non-string and overlong input, 50/51 code points including emoji, and
   optional blank submission. Invalid submissions create no pair or mail.
 - Check the domain and public schemas against representative responses.

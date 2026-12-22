@@ -6,3 +6,12 @@ Changed
   said the message was delivered, but the page is shown once the secret is
   created, whether or not the notification email could be queued. The new
   wording is in English until the other languages are translated.
+
+Fixed
+-----
+
+- ``POST /api/incoming/secret`` on a custom domain reads ``"memo": null``
+  as no memo again. It was answered with a 422 even when the domain does
+  not require a memo. A memo that is not text (a number, boolean, list or
+  object) is still answered with a 422 on the ``memo`` field on custom
+  domains; the main site accepts the same values as before.

@@ -26,6 +26,14 @@ module Incoming
     #     }
     #   }
     #
+    # The memo is optional text. On the main site it is reduced to plain
+    # text and shortened to the limit. On a custom domain a missing, null
+    # or blank memo is no memo, and the request is answered with a 422 on
+    # the `memo` field when the memo is not text (a number, boolean, list
+    # or object: `memo_invalid`), is longer than the limit after it is
+    # reduced to plain text (`memo_too_long`), or is blank while the domain
+    # requires one (`memo_required`).
+    #
     # @example Response
     #   {
     #     success: true,
@@ -36,7 +44,9 @@ module Incoming
     # @api Create a secret destined for a pre-configured recipient and
     #   send them an email notification. The recipient is identified by
     #   a hash rather than a raw email address. Returns the receipt and
-    #   secret metadata on success.
+    #   secret metadata on success. On a custom domain the memo must be
+    #   text or null; other values, memos over the limit and a blank memo
+    #   on a domain that requires one are rejected with a 422.
     class CreateIncomingSecret < Incoming::Logic::Base
       include Onetime::LoggerMethods
       include Onetime::Logic::PassphraseValidation
@@ -201,7 +211,10 @@ module Incoming
           return
         end
 
-        value = @payload.fetch('memo', '')
+        # An explicit null is no memo, the same as leaving the key out. Any
+        # other non-text value is refused, not coerced.
+        value = @payload['memo']
+        value = '' if value.nil?
         unless value.is_a?(String)
           raise_form_error 'Enter the memo as text', field: :memo, error_key: 'api.incoming.errors.memo_invalid'
         end
