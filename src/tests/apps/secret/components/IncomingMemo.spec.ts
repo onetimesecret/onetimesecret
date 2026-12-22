@@ -109,6 +109,23 @@ describe('Incoming memo on custom domains', () => {
     expect(submit.element.disabled).toBe(false);
   });
 
+  it('asks for plain text when a reference holds markup the server would strip', async () => {
+    const { memo, submit, wrapper } = await openForm(IncomingForm, { memo_required: false });
+    // Each of these reaches the server shorter than typed, or empty.
+    for (const value of ['<CASE-246>', 'a<br>b', 'Tom &lt;tom@example.com&gt;', 'a&nbsp;b']) {
+      await memo.setValue(value);
+      expect(wrapper.get('#memo-error').text()).toBe('incoming.validation_reference_plain_text');
+      expect(memo.attributes('aria-invalid')).toBe('true');
+      expect(submit.element.disabled).toBe(true);
+    }
+    // Brackets and ampersands that form no tag or character reference stay.
+    for (const value of ['CASE-246', 'R&D < 5', '<3 hearts', '']) {
+      await memo.setValue(value);
+      expect(wrapper.find('#memo-error').exists()).toBe(false);
+      expect(submit.element.disabled).toBe(false);
+    }
+  });
+
   it('retains input and shows a field error when the requirement changes before submission', async () => {
     const { wrapper, submit, api } = await openForm(IncomingForm, {});
     api.onPost('/api/incoming/secret').reply(422, {
@@ -178,6 +195,10 @@ describe('Incoming memo on custom domains', () => {
     expect(memo.element.placeholder).toBe('incoming.memo_placeholder');
     expect(wrapper.find('#memo-notice').exists()).toBe(false);
     expect(wrapper.find('#memo-counter').exists()).toBe(false);
+    expect(submit.element.disabled).toBe(false);
+    await memo.setValue('<CASE-246>');
+    await memo.trigger('blur');
+    expect(wrapper.find('#memo-error').exists()).toBe(false);
     expect(submit.element.disabled).toBe(false);
   });
 

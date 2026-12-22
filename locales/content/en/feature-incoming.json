@@ -155,6 +155,10 @@
     "text": "Use {max} characters or fewer.",
     "content_hash": "663b0cf4"
   },
+  "incoming.validation_reference_plain_text": {
+    "text": "Use plain text. Remove angle brackets and HTML codes.",
+    "content_hash": "6b2aa7bf"
+  },
   "incoming.validation_secret_required": {
     "text": "Secret content is required",
     "content_hash": "699783c9"

@@ -78,6 +78,12 @@ Reject other non-string values and references over the limit with a field
 error instead of silently shortening them. A stale form cannot override the
 current requirement. Keep entered data available for correction.
 
+In the form, ask for plain text when a reference holds tags or character
+references. The server strips or decodes them, so text shaped like a tag,
+such as `<CASE-246>`, would arrive shorter than typed or empty, and the
+browser's count of text with block tags can differ from the server's. The
+API keeps stripping markup as described above.
+
 ### Notification and receipt
 
 Confirm submission without promising email delivery. Include the normalized

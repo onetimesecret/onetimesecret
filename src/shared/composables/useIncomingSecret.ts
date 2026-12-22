@@ -6,7 +6,7 @@ import { reportedPassphraseIssue } from '@/shared/composables/usePassphraseRules
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { useIncomingStore } from '@/shared/stores/incomingStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
-import { incomingMemoLength } from '@/shared/utils/incomingMemo';
+import { incomingMemoHasMarkup, incomingMemoLength } from '@/shared/utils/incomingMemo';
 import axios from 'axios';
 import { ref, computed, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -89,6 +89,11 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
   const memoIssue = computed(() => {
     if (rejectedMemo.value?.value === form.value.memo) {
       return rejectedMemo.value.message;
+    }
+    // Checked before the blank and length checks, which count the text
+    // without its markup: `<CASE-246>` counts as empty.
+    if (customDomain.value && incomingMemoHasMarkup(form.value.memo)) {
+      return t('incoming.validation_reference_plain_text');
     }
     if (memoRequired.value && memoLength.value === 0) {
       return t('incoming.validation_reference_required');
