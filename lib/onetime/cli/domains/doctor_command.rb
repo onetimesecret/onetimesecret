@@ -22,6 +22,11 @@
 #  11. ascii_display_domain_index agrees with the records (report-only):
 #      missing entries, collisions, conflicts and unreadable records (HIGH),
 #      stale entries (MEDIUM). From Operations::Domains::AsciiIndexAudit.
+#  12. no key of the former ASCII index is left (HIGH, report-only): the
+#      old index key or its backup. The rename migration removes them.
+#
+# Check #12, like #3 and #11, reads a whole index: it runs with --all or
+# --org, not for a single domain name.
 #
 # Additional checks (opt-in):
 #   --familia-audit   Run Familia's generic CustomDomain.health_check, which
@@ -225,7 +230,12 @@ module Onetime
            10. CustomDomain.owners matches the domain's org_id (MEDIUM)
            11. ASCII name index agrees with the records (report-only;
                fixed by bin/ots domains backfill-ascii-index)
+           12. No key of the former ASCII name index is left (HIGH,
+               report-only; the rename migration removes them)
             +. Familia.health_check (opt-in via --familia-audit)
+
+          Check 12, like 3 and 11, reads a whole index: it runs with
+          --all or --org, not for a single domain name.
 
           Doctor never assigns an organization. To adopt an orphaned domain:
             bin/ots domains repair DOMAIN --org-id ORG --apply
