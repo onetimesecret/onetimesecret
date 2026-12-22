@@ -194,8 +194,8 @@ treat partial output as a complete result or an error as an empty list.
    and **Wait for success** below are then the only check on it.
 4. **Ready pipeline.** Check the latest pipeline on the target branch.
    If it failed because of a merge, the repair is a revert MR for that
-   merge (`CONTRIBUTING.md`, "When `develop` fails"); do not queue this MR
-   until the revert merges. Coordinate with other MR owners
+   merge (`CONTRIBUTING.md`, "When `develop` fails"); do not merge or
+   queue this MR until the revert merges. Coordinate with other MR owners
    as described in `AGENTS.md`. When authorized to merge and the review
    checks pass, mark the draft ready with
    `glab mr update <iid> -R onetimesecret/onetimesecret --ready`.
