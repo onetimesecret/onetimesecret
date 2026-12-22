@@ -354,6 +354,24 @@ assert_contains "bin/oci stage builds from docker/bake.hcl" "bake=(docker buildx
 assert_eq "no image job changes the platform: a pipeline builds linux/amd64" "" "$(grep -n 'OCI_PLATFORM' "$IMAGES" || true)"
 assert_contains "bin/oci stage pushes the target main" '"${bake[@]}" --push main' "$(cat "$OCI_STAGE")"
 
+protects "the jobs that build or run the linux/amd64 image do not start on an ARM64 runner of a mixed fleet"
+# Hosted runner tags name the architecture. A self-managed class tag does
+# not: a fleet with ARM64 runners in a class would give them these jobs, and
+# an amd64 image neither builds nor runs there without emulation. The .amd64
+# map of rules.yml adds the architecture tag for a self-managed class
+# (gitlab-rules-paths-test.sh holds the map and its includes).
+assert_contains "bin/oci stage builds linux/amd64 unless OCI_PLATFORM says otherwise" \
+  'platform="${OCI_PLATFORM:-linux/amd64}"' "$(cat "$OCI_STAGE")"
+assert_eq "the image job template selects amd64 in the medium class" "!reference [.amd64, medium]" \
+  "$(gitlab_job "$IMAGES" .image-job | sed -n 's/^  tags: //p')"
+assert_eq "container-validation selects amd64 in the light Docker class" "!reference [.amd64, light_docker]" \
+  "$(job_value container-validation tags)"
+for job in image-build container-e2e; do
+  assert_eq "${job} takes the template's runner tags" "" "$(job_value "$job" tags)"
+done
+assert_eq "no image job names a runner class without the architecture" "" \
+  "$(grep -nE '^ +tags: \[' "$IMAGES" || true)"
+
 protects "container validation gives the container what check-oci-image gives it, for as long"
 check_job="$(github_job "$CI_WORKFLOW" check-oci-image)"
 input() { printf '%s\n' "$check_job" | only "s/^          $1: '([^']+)'\$/\\1/p"; }

@@ -623,12 +623,19 @@ assert_eq "the runner directory holds the command the job runs" "ci/typescript-p
 protects "amd64-only jobs follow their runner class and exclude ARM64 on mixed fleets"
 hosted="$(gitlab_job "$RULES" .amd64)"
 overrides="$(gitlab_job "$ROOT_CONFIG" include)"
-for class in light medium; do
+for class in light light_docker medium; do
   runner="\$RUNNER_${class^^}"
   assert_contains "hosted ${class} runners need only their class tag" "  ${class}: [$runner]" "$hosted"
   assert_contains "self-managed ${class} runners must also match the architecture" \
     "      class: ${class}
       tags: [$runner, \$RUNNER_AMD64]" "$overrides"
+done
+assert_eq "amd64.yml overrides one of those classes" "      options: [light, light_docker, medium]" \
+  "$(grep -E '^ +options:' "${REPO_ROOT}/.gitlab/ci/amd64.yml")"
+# shellcheck disable=SC2016 # GitLab CI variables, matched as .gitlab-ci.yml writes them
+for class in light light_docker medium; do
+  assert_contains "the ${class} override is read only for a self-managed class tag" \
+    "      - if: '\$RUNNER_${class^^} && \$RUNNER_${class^^} !~ /^saas-linux-.*-amd64\$/'" "$overrides"
 done
 assert_contains "acme-pebble selects amd64 in the light class" "  tags: !reference [.amd64, light]" \
   "$(gitlab_job "${REPO_ROOT}/.gitlab/ci/acme.yml" acme-pebble)"

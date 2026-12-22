@@ -76,7 +76,10 @@ variables:
   # other runners alongside the Ruby lanes. Repeat the hosted heavy tag
   # here because GitLab would treat `$RUNNER_HEAVY` as a literal tag.
   # The onetimesecret group overrides RUNNER_MEDIUM for its projects.
-  # RUNNER_AMD64: additional tag for jobs with x86-64 binaries on mixed fleets.
+  # RUNNER_AMD64: additional tag for jobs with x86-64 binaries on mixed fleets,
+  # and for the jobs that build or run the linux/amd64 image (images.yml). A
+  # self-managed light, light Docker or medium runner that takes those jobs
+  # must carry this tag as well as its class tag.
   # RUNNER_HEAVY_LONG: has no default here, on purpose. Unset, the jobs that
   # take `!reference [.heavy, long]` (ruby-auth-lanes) are heavy jobs like
   # the others. A project or group variable of that name sends them to the
@@ -148,6 +151,12 @@ include:
       tags: [$RUNNER_LIGHT, $RUNNER_AMD64]
     rules:
       - if: '$RUNNER_LIGHT && $RUNNER_LIGHT !~ /^saas-linux-.*-amd64$/'
+  - local: .gitlab/ci/amd64.yml
+    inputs:
+      class: light_docker
+      tags: [$RUNNER_LIGHT_DOCKER, $RUNNER_AMD64]
+    rules:
+      - if: '$RUNNER_LIGHT_DOCKER && $RUNNER_LIGHT_DOCKER !~ /^saas-linux-.*-amd64$/'
   - local: .gitlab/ci/amd64.yml
     inputs:
       class: medium

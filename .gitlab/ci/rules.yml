@@ -1,9 +1,12 @@
 # .gitlab/ci/rules.yml
 #
 # Hosted runner tags already select amd64. The conditional includes in
-# .gitlab-ci.yml add the architecture tag for each self-managed class.
+# .gitlab-ci.yml add the architecture tag for each self-managed class. A job
+# that downloads an x86-64 binary, or builds or runs the linux/amd64 image,
+# takes its tags from here (`tags: !reference [.amd64, <class>]`).
 .amd64:
   light: [$RUNNER_LIGHT]
+  light_docker: [$RUNNER_LIGHT_DOCKER]
   medium: [$RUNNER_MEDIUM]
 
 # The heavy jobs that need the faster heavy runners. By default they are

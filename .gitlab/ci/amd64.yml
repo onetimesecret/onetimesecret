@@ -2,7 +2,7 @@
 spec:
   inputs:
     class:
-      options: [light, medium]
+      options: [light, light_docker, medium]
     tags:
       type: array
 ---
