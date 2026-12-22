@@ -22,8 +22,11 @@ module ColonelAPI
       #
       # Params:
       #   strategy           approximated | caddy_on_demand (alias: caddy).
-      #                      Blank, null or absent clears the domain's own
-      #                      strategy, so the install's applies again.
+      #                      Required. Null or blank clears the domain's own
+      #                      strategy, so the install's applies again. A
+      #                      request without the parameter is refused: an
+      #                      omitted or misspelled name must not read as a
+      #                      clear.
       #   dry_run            defaults to TRUE, as on RepairDomain: the screen
       #                      previews the change, then re-POSTs with
       #                      `dry_run: false` behind a typed confirmation. A
@@ -59,8 +62,10 @@ module ColonelAPI
           @extid = sanitize_identifier(params['extid'])
           raise_form_error('Domain ID is required', field: :extid) if extid.to_s.empty?
 
-          raw       = params['strategy'].to_s.strip
-          @strategy = raw.empty? ? nil : raw[0, MAX_STRATEGY_LENGTH]
+          raise_form_error('Strategy is required', field: :strategy) unless params.key?('strategy')
+
+          raw                = params['strategy'].to_s.strip
+          @strategy          = raw.empty? ? nil : raw[0, MAX_STRATEGY_LENGTH]
           # Default to a safe dry-run unless the caller explicitly opts into applying.
           @dry_run           = params.key?('dry_run') ? truthy?(params['dry_run']) : true
           @allow_unconfirmed = truthy?(params['allow_unconfirmed'])
