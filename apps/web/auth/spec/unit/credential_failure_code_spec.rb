@@ -156,6 +156,13 @@ RSpec.describe Auth::CredentialFailureCode do
       expect(described_class.body_reason('invalid_verify_account_key')).to eq('invalid_verify_account_key')
     end
 
+    # Rodauth answers a locked-out authenticator code on POST /auth/otp-auth
+    # with 403 and a message of its own. The challenge page reads reasons,
+    # not message text, and the same route answers 403 for other refusals.
+    it 'names an authenticator-code lockout' do
+      expect(described_class.body_reason(:otp_locked_out)).to eq('otp_locked_out')
+    end
+
     it 'names no reason that is answered with a code, so the body never says more than the code' do
       (described_class::CREDENTIAL_REASONS.keys + described_class::SESSION_REASONS.keys).each do |reason|
         expect(described_class.body_reason(reason)).to be_nil, "#{reason} would be named in the body"

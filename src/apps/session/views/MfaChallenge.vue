@@ -14,7 +14,7 @@
   import { useAuthStore } from '@/shared/stores/authStore';
   import type { OtpVerifySuccess } from '@/schemas/api/auth/responses/auth';
   import type { MfaStatus } from '@/types/auth';
-  import { ref, onMounted, computed } from 'vue';
+  import { ref, shallowRef, onMounted, computed, nextTick } from 'vue';
   import { useRouter } from 'vue-router';
 
   const { t } = useI18n();
@@ -52,9 +52,58 @@
   const recoveryCode = ref('');
   const sessionUnavailable = ref(false);
 
-  const clearChallengeError = () => {
+  /**
+   * What is left once the second factor is settled: the session check, then
+   * this navigation. Set when a factor is accepted, and on mount when the
+   * account has no factor to ask for.
+   *
+   * From then on the page repeats the session check and nothing else. The
+   * caller contract in authCompletion.ts says to retry verification, never
+   * the auth POST: the server has already accepted the factor, so the factor
+   * controls stay disabled and the other factors are no longer offered.
+   */
+  interface PendingCompletion {
+    caller: string;
+    navigate: () => unknown;
+  }
+  const pendingCompletion = shallowRef<PendingCompletion | null>(null);
+  const secondFactorDone = computed(() => pendingCompletion.value !== null);
+  const confirmingSession = ref(false);
+  /** True once a session check ended without leaving the page. */
+  const sessionRetryOffered = ref(false);
+  const sessionRetryRef = ref<HTMLButtonElement | null>(null);
+
+  /**
+   * Runs the session check for a settled second factor and leaves the page
+   * when the tab is authenticated. Also the retry button's handler.
+   *
+   * ADR-046#auth-completion-caller-contract: navigation is gated on the
+   * RefreshOutcome. A failed check is reported above the panel, apart from
+   * factor errors. A superseded check belongs to a newer coordinator run: no
+   * alert and no navigation, but the button stays, because nothing else on
+   * this page moves the user on.
+   */
+  const confirmSession = async () => {
+    const pending = pendingCompletion.value;
+    if (!pending || confirmingSession.value) return;
+
+    confirmingSession.value = true;
     sessionUnavailable.value = false;
-    clearError();
+    try {
+      const outcome = await ensureAuthenticated(authStore, pending.caller);
+      if (outcome === 'applied') {
+        loggingService.debug('[MfaChallenge] Session confirmed - auth complete');
+        await pending.navigate();
+        return;
+      }
+      sessionUnavailable.value = outcome !== 'superseded';
+      sessionRetryOffered.value = true;
+    } finally {
+      confirmingSession.value = false;
+    }
+    // The control that had focus is disabled now; the button is what is left.
+    await nextTick();
+    sessionRetryRef.value?.focus();
   };
 
   const mode = ref<ChallengeMode>('otp');
@@ -68,6 +117,15 @@
   const initialMode = ref<ChallengeMode>('otp');
   const mfaStatus = ref<MfaStatus | null>(null);
   const otpInputRef = ref<InstanceType<typeof OtpCodeInput> | null>(null);
+
+  const otpSubmitDisabled = computed(
+    () => otpCode.value.length !== 6 || isLoading.value || secondFactorDone.value
+  );
+  /** "Try again" beside the alert; "Continue" when there is nothing to report. */
+  const sessionRetryLabel = computed(() => {
+    if (confirmingSession.value) return t('web.auth.session.retrying');
+    return sessionUnavailable.value ? t('web.auth.session.retry') : t('web.COMMON.continue');
+  });
 
   // Per-factor flags. The additive status fields are optional (older backends
   // omit them) — undefined is treated as false everywhere.
@@ -117,16 +175,11 @@
       // MFA not enabled but session has awaiting_mfa=true
       // This is an inconsistent state - clear it by completing auth
       loggingService.debug('[MfaChallenge] MFA not enabled, completing auth');
-      // ADR-046#auth-completion-caller-contract: gate navigation on the RefreshOutcome. If the
-      // follow-up snapshot does not land `authenticated`, do NOT push to Dashboard —
-      // the guard would bounce back. Report the session problem above the panel.
-      const outcome = await ensureAuthenticated(authStore, 'mfa-not-enabled');
-      if (outcome === 'superseded') return;
-      if (outcome !== 'applied') {
-        sessionUnavailable.value = true;
-        return;
-      }
-      router.push('/');
+      // No factor to ask for: only the session check is owed. If it does not
+      // end `authenticated`, do NOT push to Dashboard — the guard would bounce
+      // back. confirmSession reports the problem and offers the check again.
+      pendingCompletion.value = { caller: 'mfa-not-enabled', navigate: () => router.push('/') };
+      await confirmSession();
       return;
     }
 
@@ -170,19 +223,15 @@
    */
   const completeChallenge = async (response?: OtpVerifySuccess | null) => {
     loggingService.debug('[MfaChallenge] Setting authenticated=true');
-    // ADR-046#auth-completion-caller-contract: gate navigation on the RefreshOutcome. On a failed
-    // follow-up snapshot the /mfa-verify page previously handed off to
-    // navigateAfterAuth which pushes to a protected destination; the guard
-    // would bounce back to /signin. Report a failed refresh separately
-    // from factor errors, including when the passkey panel is active.
-    const outcome = await ensureAuthenticated(authStore, 'mfa-complete');
-    if (outcome === 'superseded') return; // Newer coordinator run owns this.
-    if (outcome !== 'applied') {
-      sessionUnavailable.value = true;
-      return;
-    }
-    loggingService.debug('[MfaChallenge] After setAuthenticated - auth complete');
-    await navigateAfterAuth(response ?? undefined);
+    // The factor is accepted. Keep the completion body with the pending
+    // navigation, so a repeated session check ends at the same destination.
+    // navigateAfterAuth pushes to a protected destination, so it runs only
+    // after the check: on a failed one the guard would bounce to /signin.
+    pendingCompletion.value = {
+      caller: 'mfa-complete',
+      navigate: () => navigateAfterAuth(response ?? undefined),
+    };
+    await confirmSession();
   };
 
   // Handle OTP code complete
@@ -193,10 +242,10 @@
 
   // Verify OTP code
   const handleVerifyOtp = async () => {
-    if (otpCode.value.length !== 6) return;
+    if (secondFactorDone.value || otpCode.value.length !== 6) return;
 
     loggingService.debug('[MfaChallenge] Verifying OTP...');
-    clearChallengeError();
+    clearError();
     const success = await verifyOtp(otpCode.value);
     loggingService.debug('[MfaChallenge] OTP verification result:', { success });
 
@@ -212,7 +261,9 @@
 
   // Verify with a passkey (webauthn second factor)
   const handleVerifyWebAuthn = async () => {
-    clearChallengeError();
+    if (secondFactorDone.value) return;
+
+    clearError();
     // verifyWebAuthnMfa clears + sets the composable's own error ref, which
     // the panel surfaces directly.
     const success = await verifyWebAuthnMfa();
@@ -225,8 +276,10 @@
 
   // Switch between challenge modes (otp / recovery / webauthn)
   const switchMode = (target: ChallengeMode) => {
+    if (secondFactorDone.value) return;
+
     mode.value = target;
-    clearChallengeError();
+    clearError();
     clearWebAuthnError();
     otpCode.value = '';
     recoveryCode.value = '';
@@ -239,9 +292,9 @@
 
   // Handle recovery code submission
   const handleRecoverySubmit = async () => {
-    if (!recoveryCode.value.trim()) return;
+    if (secondFactorDone.value || !recoveryCode.value.trim()) return;
 
-    clearChallengeError();
+    clearError();
     const success = await verifyRecoveryCode(recoveryCode.value.trim());
 
     if (success) {
@@ -275,8 +328,28 @@
           class="rounded-md bg-red-50 p-4 text-sm text-red-800 dark:bg-red-900/20 dark:text-red-200"
           role="alert"
           data-testid="mfa-session-error">
-          {{ t('web.auth.session.verification_unavailable_title') }}
+          <p class="font-medium">
+            {{ t('web.auth.session.verification_unavailable_title') }}
+          </p>
+          <p class="mt-1">
+            {{ t('web.auth.login.verification_unavailable') }}
+          </p>
         </div>
+
+        <!-- The second factor is settled and the session check did not end on
+             this page's destination: run that check again. Outside the alert,
+             so a label change is not read out as a new alert. -->
+        <button
+          v-if="sessionRetryOffered"
+          ref="sessionRetryRef"
+          type="button"
+          :disabled="confirmingSession"
+          :aria-busy="confirmingSession"
+          class="w-full rounded-md bg-brand-600 px-4 py-3 text-lg font-medium text-white hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+          data-testid="mfa-session-retry"
+          @click="confirmSession">
+          {{ sessionRetryLabel }}
+        </button>
 
         <!-- Unsupported browser (terminal): webauthn is the account's only
              completable factor and this browser cannot perform the ceremony.
@@ -314,7 +387,7 @@
           <div class="mb-5">
             <OtpCodeInput
               ref="otpInputRef"
-              :disabled="isLoading"
+              :disabled="isLoading || secondFactorDone"
               :aria-describedby="error ? 'otp-error' : 'otp-instructions'"
               @input="otpCode = $event"
               @complete="handleOtpComplete" />
@@ -342,8 +415,8 @@
           <!-- Verify button -->
           <button
             @click="handleVerifyOtp"
-            :disabled="otpCode.length !== 6 || isLoading"
-            :aria-disabled="otpCode.length !== 6 || isLoading ? 'true' : undefined"
+            :disabled="otpSubmitDisabled"
+            :aria-disabled="otpSubmitDisabled ? 'true' : undefined"
             aria-describedby="verify-button-hint"
             type="button"
             class="w-full rounded-md bg-brand-600 px-4 py-3 text-lg font-medium text-white hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
@@ -388,7 +461,7 @@
                 id="recovery-code"
                 v-model="recoveryCode"
                 type="text"
-                :disabled="isLoading"
+                :disabled="isLoading || secondFactorDone"
                 :aria-invalid="recoveryCodeInvalid ? 'true' : undefined"
                 :aria-describedby="recoveryCodeInvalid ? 'recovery-code-error' : undefined"
                 :placeholder="t('web.auth.mfa.recovery_code_placeholder')"
@@ -412,7 +485,7 @@
             <!-- Submit button -->
             <button
               type="submit"
-              :disabled="isLoading || !recoveryCode.trim()"
+              :disabled="isLoading || secondFactorDone || !recoveryCode.trim()"
               class="w-full rounded-md bg-brand-600 px-4 py-2 text-lg font-medium text-white hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
               data-testid="mfa-recovery-submit">
               <span v-if="isLoading">{{ t('web.COMMON.processing') || 'Processing...' }}</span>
@@ -458,7 +531,7 @@
           <!-- Verify button -->
           <button
             @click="handleVerifyWebAuthn"
-            :disabled="webauthnLoading"
+            :disabled="webauthnLoading || secondFactorDone"
             :aria-describedby="webauthnError ? 'webauthn-error' : 'webauthn-instructions'"
             type="button"
             class="w-full rounded-md bg-brand-600 px-4 py-3 text-lg font-medium text-white hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
@@ -490,8 +563,9 @@
         <!-- OTP mode: recovery code option (when codes remain) + passkey when
              usable. Both gated: a link to a factor with nothing behind it is a
              dead end. -->
-        <template v-if="webauthnUnsupported">
-          <!-- Terminal unsupported state: no alternatives, Cancel only. -->
+        <template v-if="webauthnUnsupported || secondFactorDone">
+          <!-- Terminal unsupported state, or a factor already accepted: no
+               alternatives, Cancel only. -->
         </template>
         <template v-else-if="mode === 'otp'">
           <template v-if="hasRecoveryCodes">

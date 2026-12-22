@@ -33,7 +33,11 @@
  *                                                       password blocks submit); classified so
  *                                                       a crafted or buggy submit never reads
  *                                                       as a wrong password
- *                               401 invalid_password  => wrong password (retryable)
+ *                               401 invalid_password  => wrong password (dead-end: the route
+ *                                                       deletes the token before it checks
+ *                                                       the password, so this token cannot
+ *                                                       be submitted again; a new SSO
+ *                                                       sign-in mints a new one)
  *                               401 link_expired      => token expired / consumed (dead-end)
  *                               409 link_conflict     => the email re-resolved to a different
  *                                                       account since mint, or the
@@ -77,8 +81,9 @@ import { useI18n } from 'vue-i18n';
 
 /**
  * Typed failure the view branches on:
- * - 'invalid_password'  — wrong password; the view keeps the user on the form
- *                         for another try.
+ * - 'invalid_password'  — wrong password. Dead-end: the token was spent on
+ *                         this attempt, so the view replaces the form and
+ *                         points at a new SSO sign-in.
  * - 'invalid_token'     — dead-end token failure (expired / spent / unknown
  *                         challenge); the view points at the settings flow.
  * - 'link_conflict'     — dead-end: the account moved or the identity is bound
@@ -212,7 +217,9 @@ export function useLinkSso() {
   /**
    * Loads the display context for the challenge token. Returns null on any
    * failure (error/errorCode are set via setLinkError); the view then renders
-   * the dead-end state instead of the password form.
+   * the dead-end state instead of the password form. A failure that leaves
+   * errorCode null says nothing about the token, and this GET does not spend
+   * it, so the view offers the same call again.
    */
   async function fetchChallenge(token: string): Promise<LinkSsoChallenge | null> {
     clearError();
@@ -256,7 +263,8 @@ export function useLinkSso() {
    * success the backend establishes the session and returns the validated
    * response (optionally carrying an internal redirect target); the caller syncs
    * client auth state and navigates. Returns null on failure; the caller reads
-   * errorCode to decide retry (invalid_password) vs dead-end (invalid_token).
+   * errorCode to decide dead-end (invalid_password, invalid_token,
+   * link_conflict) vs keeping the form (link_rate_limited, un-coded failures).
    */
   async function verifyLink(
     token: string,

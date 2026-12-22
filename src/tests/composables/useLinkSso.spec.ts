@@ -21,7 +21,7 @@ vi.mock('@/shared/stores/csrfStore', () => ({
  *
  * Verifies the GET challenge-context fetch and POST password verify, plus the
  * typed error classification the view branches on:
- * - invalid_password (retryable) vs invalid_token / link_conflict (dead-end)
+ * - invalid_password / invalid_token / link_conflict (dead-end)
  *   vs link_rate_limited (throttled; token still live — wait and retry)
  * - distinguished by an explicit backend { error_code } first, then the HTTP
  *   status family as defence (so a specific code on a shared status is never

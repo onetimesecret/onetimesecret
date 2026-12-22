@@ -109,7 +109,7 @@ const makeChallenge = (overrides: Partial<LinkSsoChallenge> = {}): LinkSsoChalle
  * redirected to when its IdP email matches an existing password account:
  * - fetches the challenge context on mount and names provider + claimed email
  * - collects the EXISTING password and completes sign-in on success
- * - keeps the user on the form for a wrong password (retry)
+ * - dead-ends on a wrong password: the server spent the token on that attempt
  * - dead-ends (settings pointer) for a missing / expired / spent token and for
  *   a terminal conflict (link_conflict — retry can never succeed)
  * - keeps the form untouched (no clear/refocus) when rate limited — the token
@@ -176,6 +176,163 @@ describe('LinkSso', () => {
       await flushPromises();
       expect(wrapper.find('[data-testid="link-sso-unavailable"]').exists()).toBe(true);
       expect(wrapper.find('[data-testid="link-sso-password-input"]').exists()).toBe(false);
+    });
+  });
+
+  // R7-10. A load that failed without saying why (a dropped connection, a
+  // 5xx) says nothing about the token: GET /auth/link-sso/:token only reads
+  // it. The panel then offers the load again. A failure that names the token
+  // as gone, a missing token and every failure after the password was
+  // submitted stay dead ends.
+  describe('Retrying a challenge that could not be loaded', () => {
+    const RETRY = '[data-testid="link-sso-retry"]';
+    const PANEL = '[data-testid="link-sso-unavailable"]';
+    const INPUT = '[data-testid="link-sso-password-input"]';
+
+    const failUnclassified = async () => {
+      mockState.challenge.value = null;
+      mockState.errorCode.value = null;
+      mockState.error.value = 'web.link_sso.errors.generic';
+      return null;
+    };
+    const failExpired = async () => {
+      mockState.challenge.value = null;
+      mockState.errorCode.value = 'invalid_token';
+      mockState.error.value = 'web.link_sso.errors.invalid_token';
+      return null;
+    };
+    const succeed = async () => {
+      mockState.errorCode.value = null;
+      mockState.error.value = null;
+      mockState.challenge.value = makeChallenge();
+      return mockState.challenge.value;
+    };
+    const mountAttached = () =>
+      mount(LinkSso, { global: { plugins: [i18n] }, attachTo: document.body });
+
+    it('offers the load again after an unclassified failure', async () => {
+      mockState.fetchChallenge.mockImplementationOnce(failUnclassified);
+      wrapper = mountComponent();
+      await flushPromises();
+
+      expect(wrapper.find(PANEL).exists()).toBe(true);
+      expect(wrapper.get(RETRY).text()).toBe('web.link_sso.retry');
+      expect(wrapper.get(RETRY).classes()).toContain('cursor-pointer');
+      // The way out to sign-in stays.
+      expect(wrapper.find('[data-testid="link-sso-unavailable-action"]').exists()).toBe(true);
+    });
+
+    it('loads the same token again and shows the form when that works', async () => {
+      mockState.fetchChallenge
+        .mockImplementationOnce(failUnclassified)
+        .mockImplementationOnce(succeed);
+      wrapper = mountAttached();
+      await flushPromises();
+
+      await wrapper.get(RETRY).trigger('click');
+      await flushPromises();
+
+      expect(mockState.fetchChallenge).toHaveBeenCalledTimes(2);
+      expect(mockState.fetchChallenge).toHaveBeenLastCalledWith('challenge-token-123');
+      expect(wrapper.find(PANEL).exists()).toBe(false);
+      expect(wrapper.find(INPUT).exists()).toBe(true);
+      expect(mockPush).not.toHaveBeenCalled();
+      // The button that held focus is gone; the field to fill in takes it.
+      expect(document.activeElement).toBe(wrapper.get(INPUT).element);
+    });
+
+    it('keeps the offer, and says so again, when the load fails the same way', async () => {
+      mockState.fetchChallenge
+        .mockImplementationOnce(failUnclassified)
+        .mockImplementationOnce(failUnclassified);
+      wrapper = mountAttached();
+      await flushPromises();
+
+      await wrapper.get(RETRY).trigger('click');
+      await flushPromises();
+
+      expect(mockState.fetchChallenge).toHaveBeenCalledTimes(2);
+      expect(wrapper.find(PANEL).exists()).toBe(true);
+      expect(wrapper.find(RETRY).exists()).toBe(true);
+      expect(document.activeElement).toBe(wrapper.get('#link-sso-unavailable-title').element);
+    });
+
+    it('withdraws the offer when the retry finds the token gone', async () => {
+      mockState.fetchChallenge
+        .mockImplementationOnce(failUnclassified)
+        .mockImplementationOnce(failExpired);
+      wrapper = mountComponent();
+      await flushPromises();
+
+      await wrapper.get(RETRY).trigger('click');
+      await flushPromises();
+
+      expect(wrapper.find(PANEL).exists()).toBe(true);
+      expect(wrapper.find(RETRY).exists()).toBe(false);
+      expect(wrapper.get('#link-sso-unavailable-title').text()).toBe(
+        'web.link_sso.unavailable_title'
+      );
+    });
+
+    it('shows the loading state, not the panel, while the retry runs', async () => {
+      let finish!: () => void;
+      mockState.fetchChallenge.mockImplementationOnce(failUnclassified).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            mockState.isLoading.value = true;
+            finish = () => {
+              mockState.isLoading.value = false;
+              resolve(succeed());
+            };
+          })
+      );
+      wrapper = mountComponent();
+      await flushPromises();
+
+      await wrapper.get(RETRY).trigger('click');
+      await flushPromises();
+
+      expect(wrapper.find(PANEL).exists()).toBe(false);
+      expect(wrapper.find('[data-testid="link-sso-loading"]').exists()).toBe(true);
+
+      finish();
+      await flushPromises();
+      expect(wrapper.find(INPUT).exists()).toBe(true);
+    });
+
+    it('offers no retry for a token the server reports gone', async () => {
+      mockState.fetchChallenge.mockImplementationOnce(failExpired);
+      wrapper = mountComponent();
+      await flushPromises();
+
+      expect(wrapper.find(PANEL).exists()).toBe(true);
+      expect(wrapper.find(RETRY).exists()).toBe(false);
+    });
+
+    it('offers no retry when the link carries no token', async () => {
+      mockRoute.params = {};
+      wrapper = mountComponent();
+      await flushPromises();
+
+      expect(wrapper.find(PANEL).exists()).toBe(true);
+      expect(wrapper.find(RETRY).exists()).toBe(false);
+    });
+
+    it('offers no retry once the password was submitted', async () => {
+      // The link went through and spent the token; only the session check
+      // failed. Loading the challenge again could only report it gone.
+      mockState.fetchChallenge.mockImplementationOnce(succeed);
+      mockSetAuthenticated.mockResolvedValue('failed');
+      mockRefresh.mockResolvedValue('failed');
+      wrapper = mountComponent();
+      await flushPromises();
+
+      await wrapper.get(INPUT).setValue('pw');
+      await wrapper.find('form').trigger('submit');
+      await vi.waitFor(() => expect(wrapper.find(PANEL).exists()).toBe(true), { timeout: 3000 });
+
+      expect(mockState.errorCode.value).toBeNull();
+      expect(wrapper.find(RETRY).exists()).toBe(false);
     });
   });
 
@@ -353,7 +510,10 @@ describe('LinkSso', () => {
       mockState.challenge.value = makeChallenge();
     });
 
-    it('keeps the user on the form and clears the password on a wrong password', async () => {
+    // R7-02: POST /auth/link-sso deletes the challenge token before it checks
+    // the password, so the token is gone after a wrong password. A second
+    // submit from this page can only come back as link_expired.
+    it('dead-ends on a wrong password instead of offering another try', async () => {
       mockState.verifyLink.mockImplementation(async () => {
         mockState.errorCode.value = 'invalid_password';
         mockState.error.value = 'web.link_sso.errors.invalid_password';
@@ -362,18 +522,32 @@ describe('LinkSso', () => {
       wrapper = mountComponent();
       await flushPromises();
 
-      const input = wrapper.find<HTMLInputElement>('[data-testid="link-sso-password-input"]');
-      await input.setValue('wrong');
+      await wrapper.find('[data-testid="link-sso-password-input"]').setValue('wrong');
       await wrapper.find('form').trigger('submit');
       await flushPromises();
 
-      // No navigation, still on the form, error surfaced, password cleared.
+      expect(mockState.verifyLink).toHaveBeenCalledTimes(1);
       expect(mockSetAuthenticated).not.toHaveBeenCalled();
       expect(mockPush).not.toHaveBeenCalled();
-      expect(wrapper.find('[data-testid="link-sso-error"]').exists()).toBe(true);
-      expect(wrapper.find('[data-testid="link-sso-unavailable"]').exists()).toBe(false);
-      expect(input.element.value).toBe('');
-      expect(input.attributes('aria-invalid')).toBe('true');
+      // No form left to submit the spent token with.
+      expect(wrapper.find('form').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="link-sso-password-input"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="link-sso-cancel"]').exists()).toBe(false);
+      // The panel names the reason and offers the way to start over.
+      expect(wrapper.find('[data-testid="link-sso-unavailable"]').exists()).toBe(true);
+      expect(wrapper.get('#link-sso-unavailable-title').text()).toBe('web.COMMON.error');
+      expect(wrapper.get('#link-sso-unavailable-message').text()).toBe(
+        'web.link_sso.errors.invalid_password'
+      );
+
+      await wrapper.get('[data-testid="link-sso-unavailable-action"]').trigger('click');
+      expect(mockPush).toHaveBeenCalledWith({
+        path: '/signin',
+        query: {
+          auth_error: 'link_sso_failed',
+          redirect: '/account/settings/security/connections',
+        },
+      });
     });
 
     it('shows a generic failure without treating the password as invalid', async () => {

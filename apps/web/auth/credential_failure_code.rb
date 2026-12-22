@@ -114,6 +114,15 @@ module Auth
       # help, a new link or signing in can. The status already differs (401
       # here, 422 for the password and passkey errors).
       :invalid_verify_account_key,
+      # POST /auth/otp-auth: the authenticator code is locked out after
+      # `otp_auth_failures_limit` wrong codes. Rodauth answers with 403
+      # (`lockout_error_status`) and a lockout message of its own, so the
+      # response already says it. The page needs the reason all the same:
+      # it reads statuses and reasons, never message text, and this route
+      # answers 403 for other refusals too (a session that already passed
+      # its second factor, an account with no authenticator). Only the
+      # lockout is helped by a recovery code, which the page then points at.
+      :otp_locked_out,
     ].freeze
 
     class << self

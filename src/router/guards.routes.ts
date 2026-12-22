@@ -700,8 +700,14 @@ async function singleOrgMeetsRole(
  * Client-side defence-in-depth: the backend already gates /colonel on
  * role=colonel and 403s the admin APIs, but without this guard an
  * authenticated non-colonel loads the full admin shell client-side before the
- * API calls fail. The role is read synchronously from the server-injected
- * bootstrap customer (no fetch).
+ * API calls fail. Both values are read synchronously from the server-injected
+ * bootstrap payload (no fetch).
+ *
+ * The role alone does not open the shell. The server reports whether the role
+ * is in force as `colonel_authority`, and the colonel endpoints refuse a
+ * 'colonel' without it, so the shell would load and then fail on every
+ * request. Same test as the masthead's Admin link. The field defaults to
+ * false: a payload without it keeps the shell closed.
  *
  * Redirect subtlety: the admin router has NO /dashboard and NO /signin route,
  * so a SPA redirect (e.g. `{ path: '/dashboard' }`) would resolve to the admin
@@ -710,18 +716,22 @@ async function singleOrgMeetsRole(
  * window.location.assign('/'); the guard returns `false` to abort the in-SPA
  * navigation while the full page load takes over.
  *
- * Returns null to allow navigation (colonel, or a route without the flag), or
- * false to abort after triggering the hard navigation.
+ * Returns null to allow navigation (a colonel whose role is in force, or a
+ * route without the flag), or false to abort after triggering the hard
+ * navigation.
  */
 export function handleColonelRequirement(to: RouteLocationNormalized): false | null {
   if (!to.meta.requiresColonel) return null;
 
-  const role = useBootstrapStore().cust?.role;
-  if (role === 'colonel') return null;
+  const bootstrapStore = useBootstrapStore();
+  const role = bootstrapStore.cust?.role;
+  const colonelAuthority = bootstrapStore.colonel_authority === true;
+  if (role === 'colonel' && colonelAuthority) return null;
 
   loggingService.debug('[RouterGuard] Non-colonel blocked from admin route:', {
     path: to.path,
     role,
+    colonelAuthority,
   });
 
   window.location.assign('/');
