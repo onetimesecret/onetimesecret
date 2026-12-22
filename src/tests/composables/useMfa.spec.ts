@@ -1,6 +1,7 @@
 // src/tests/composables/useMfa.spec.ts
 
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
+import { AxiosError, type AxiosRequestConfig, type InternalAxiosRequestConfig } from 'axios';
 import { useMfa } from '@/shared/composables/useMfa';
 import { useAuthStore, type AuthStore } from '@/shared/stores/authStore';
 import { setupTestPinia } from '../setup';
@@ -21,6 +22,28 @@ vi.mock('vue-i18n', () => ({
     t: (key: string) => key, // Return the key itself for testing
   }),
 }));
+
+/**
+ * A handler that refuses the request the way the app receives a refusal: as
+ * an AxiosError of the class the error classifier checks for. The adapter's
+ * own `.reply(4xx, body)` builds its error from another copy of axios, which
+ * the classifier does not recognise, so neither the status nor the body would
+ * reach useMfa.
+ */
+function refuseWith(status: number, data: Record<string, unknown>) {
+  return (requestConfig: AxiosRequestConfig) => {
+    const config = requestConfig as InternalAxiosRequestConfig;
+    return Promise.reject(
+      new AxiosError(
+        `Request failed with status code ${status}`,
+        AxiosError.ERR_BAD_REQUEST,
+        config,
+        undefined,
+        { status, statusText: '', headers: {}, config, data }
+      )
+    );
+  };
+}
 
 describe('useMfa', () => {
   let axiosMock: AxiosMockAdapter;
@@ -446,6 +469,73 @@ describe('useMfa', () => {
 
       expect(result).toBe(false);
       expect(error.value).toBe('web.auth.security.internal_error');
+    });
+  });
+
+  // R7-09. What POST /auth/otp-auth answers once the authenticator code is
+  // locked out (Rodauth otp.rb: reason otp_locked_out, lockout_error_status,
+  // its own lockout message), next to the other refusals of that route.
+  describe('verifyOtp - lockout', () => {
+    const lockedOutBody = {
+      error: 'TOTP authentication code use locked out due to numerous failures',
+      reason: 'otp_locked_out',
+    };
+
+    it('names the lockout and points at the other ways in', async () => {
+      axiosMock.onPost('/auth/otp-auth').reply(refuseWith(403, lockedOutBody));
+
+      const { verifyOtp, error } = useMfa();
+      const result = await verifyOtp('123456');
+
+      expect(result).toBe(false);
+      expect(error.value).toBe('web.auth.mfa.otp_locked_out');
+    });
+
+    it('goes by the reason, not the status', async () => {
+      axiosMock.onPost('/auth/otp-auth').reply(refuseWith(400, lockedOutBody));
+
+      const { verifyOtp, error } = useMfa();
+      await verifyOtp('123456');
+
+      expect(error.value).toBe('web.auth.mfa.otp_locked_out');
+    });
+
+    it('keeps the generic message for a wrong code', async () => {
+      axiosMock.onPost('/auth/otp-auth').reply(
+        refuseWith(401, {
+          error: 'Error logging in via TOTP authentication',
+          'field-error': ['otp', 'Invalid authentication code'],
+        })
+      );
+
+      const { verifyOtp, error } = useMfa();
+      await verifyOtp('123456');
+
+      expect(error.value).toBe('web.auth.security.authentication_failed');
+    });
+
+    it('keeps the generic message for another 403 from the same route', async () => {
+      // A session that already passed its second factor, for one.
+      axiosMock
+        .onPost('/auth/otp-auth')
+        .reply(refuseWith(403, { error: 'You have already been multifactor authenticated' }));
+
+      const { verifyOtp, error } = useMfa();
+      await verifyOtp('123456');
+
+      expect(error.value).toBe('web.auth.security.authentication_failed');
+    });
+
+    it('clears the lockout message on the next attempt', async () => {
+      axiosMock.onPost('/auth/otp-auth').replyOnce(refuseWith(403, lockedOutBody));
+      axiosMock.onPost('/auth/otp-auth').reply(200, { success: 'Authentication successful' });
+
+      const { verifyOtp, error } = useMfa();
+      await verifyOtp('123456');
+      expect(error.value).toBe('web.auth.mfa.otp_locked_out');
+
+      expect(await verifyOtp('123456')).toBe(true);
+      expect(error.value).toBeNull();
     });
   });
 

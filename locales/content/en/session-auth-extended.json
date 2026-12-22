@@ -755,6 +755,11 @@
     "text": "Invalid code. Codes expire every 30 seconds. Try the latest code from your authenticator app.",
     "content_hash": "94b58889"
   },
+  "web.auth.mfa.otp_locked_out": {
+    "text": "Too many incorrect codes. Codes from your authenticator app are not accepted for now. Sign in with a recovery code instead.",
+    "context": "Two-factor sign-in page, shown after repeated wrong authenticator codes have locked that method out. Every further code is refused, correct ones included, until the person signs in another way. Do not state a number of attempts or a waiting time.",
+    "content_hash": "fa5a7347"
+  },
   "web.auth.mfa.success_enabled": {
     "text": "Two-factor authentication has been enabled",
     "content_hash": "e5aff73d"

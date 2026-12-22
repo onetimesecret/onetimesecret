@@ -49,6 +49,7 @@ import {
   recoveryCodesResponseSchema,
   mfaStatusResponseSchema,
   isAuthError,
+  OTP_LOCKED_OUT_REASON,
   type OtpSetupResponse,
   type OtpEnableResponse,
   type OtpToggleResponse,
@@ -110,6 +111,14 @@ export function useMfa() {
     setLoading: (loading) => (isLoading.value = loading),
     onError: (err: ApplicationError) => {
       error.value = null;
+
+      // The authenticator code is locked out. The server names this refusal
+      // in the body; a wrong code is a 401 without it. Another code cannot
+      // help, so the message points at the recovery codes instead.
+      if (err.details?.reason === OTP_LOCKED_OUT_REASON) {
+        error.value = t('web.auth.mfa.otp_locked_out');
+        return;
+      }
 
       // If the error message is already an i18n key (starts with 'web.'),
       // use it directly (these are errors we explicitly threw with translated messages)

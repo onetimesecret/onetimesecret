@@ -140,6 +140,15 @@ const authErrorSchema = z.object({
  */
 export const INVALID_VERIFY_ACCOUNT_KEY_REASON = 'invalid_verify_account_key';
 
+/**
+ * `reason` of a POST /auth/otp-auth refusal once the authenticator code is
+ * locked out after repeated wrong codes. Every code is refused from then on,
+ * correct ones included, until the account signs in with another second
+ * factor. The route answers 403 for other refusals as well, so the status
+ * alone does not say which one it was.
+ */
+export const OTP_LOCKED_OUT_REASON = 'otp_locked_out';
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Composite Response Schemas
 // ─────────────────────────────────────────────────────────────────────────────
