@@ -435,6 +435,19 @@ RSpec.describe 'Duplicate-signup verification resend in simple mode (audit dead-
       result.results.find { |entry| entry[:objid] == customer.objid }
     end
 
+    # Follow a verification link the way the SPA does.
+    def follow_link(secret)
+      clear_cookies
+      header 'Content-Type', nil
+      header 'Accept', 'application/json'
+      get '/'
+      token = last_response.headers['X-CSRF-Token']
+      header 'Content-Type', 'application/json'
+      header 'X-CSRF-Token', token
+      post "/api/v3/guest/secret/#{secret}/reveal", JSON.generate(continue: true)
+      expect(last_response.status).to eq(200), "reveal: #{last_response.status} #{last_response.body}"
+    end
+
     it 'lets the address sign up again and verify with the new link' do
       email = unique_email('expired-then-back')
       @created_emails << email
@@ -460,20 +473,39 @@ RSpec.describe 'Duplicate-signup verification resend in simple mode (audit dead-
       expect(new_secret).not_to be_nil
       expect(new_secret).not_to eq(old_secret)
 
-      # Follow the new link the way the SPA does.
-      clear_cookies
-      header 'Content-Type', nil
-      header 'Accept', 'application/json'
-      get '/'
-      token = last_response.headers['X-CSRF-Token']
-      header 'Content-Type', 'application/json'
-      header 'X-CSRF-Token', token
-      post "/api/v3/guest/secret/#{new_secret}/reveal", JSON.generate(continue: true)
-      expect(last_response.status).to eq(200), "reveal: #{last_response.status} #{last_response.body}"
+      follow_link(new_secret)
 
       renewed.refresh!
       expect(renewed.verified?).to be(true)
       expect(renewed.unverified_expiration_at).to be_nil
+    end
+
+    # The removal reads the verified flag, then deletes the workspace and
+    # revokes sessions before it deletes the record. The owner can follow
+    # the link in between (review finding G04-V1-1), so the stored flag is
+    # read again before each of those steps.
+    it 'keeps an account whose link is followed while the removal is under way' do
+      email = unique_email('verified-mid-removal')
+      @created_emails << email
+
+      expect_signup_success(post_signup(email), 'Initial signup')
+      customer = Onetime::Customer.find_by_email(email)
+      secret   = customer.reset_secret.value
+      expect(secret).not_to be_nil
+
+      allow(Onetime::Operations::Sessions::RevokeAllForCustomer).to receive(:new).and_wrap_original do |original, **options|
+        follow_link(secret)
+        original.call(**options)
+      end
+
+      expect(expire(customer)).to include(status: :verified)
+
+      kept = Onetime::Customer.find_by_email(email)
+      expect(kept).not_to be_nil
+      expect(kept.objid).to eq(customer.objid)
+      expect(kept.verified?).to be(true)
+      expect(kept.closing?).to be(false)
+      expect(kept.unverified_expiration_at).to be_nil
     end
   end
 

@@ -6,7 +6,8 @@ Fixed
   workspace, its email index entries and, in full auth mode, the SQL
   account row and verification key. In 0.27.0 only the customer record
   expired. The rest stayed behind, and a verification link followed after
-  that opened an account with no customer record.
+  that opened an account with no customer record. An account whose owner
+  follows the link while the removal is under way is kept.
 
 Changed
 -------

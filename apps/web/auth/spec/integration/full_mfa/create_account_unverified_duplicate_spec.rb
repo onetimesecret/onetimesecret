@@ -356,6 +356,69 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
       expect(customer.unverified_expiration_at).to be_nil
     end
 
+    # The removal reads the verification state, then takes several steps
+    # before the accounts row goes. The owner can follow the link in between
+    # (review finding G04-V1-1), so the state is read again at each step and,
+    # for the accounts row, inside the transaction that deletes it.
+    context 'when the owner verifies while the removal is under way' do
+      def follow_link(key)
+        clear_cookies
+        csrf_json_post('/auth/verify-account', key: key, password: password)
+        expect(last_response.status).to eq(200), last_response.body
+      end
+
+      def new_sign_up(prefix)
+        email = signup_email(prefix)
+        expect(sign_up(email)[:status]).to eq(200)
+        account = account_rows(email).first
+        [email, account, customer_of(account), mailed_verification_key]
+      end
+
+      it 'keeps the account when the link is followed just before the accounts row would be deleted' do
+        _email, account, customer, key = new_sign_up('verified-at-delete')
+
+        allow(Auth::Operations::RemoveAuthenticationData).to receive(:call).and_wrap_original do |original, **options|
+          follow_link(key)
+          original.call(**options)
+        end
+
+        expect(expire(customer)).to include(status: :verified)
+
+        expect(auth_db[:accounts].where(id: account[:id]).get(:status_id))
+          .to eq(AuthTestConstants::STATUS_VERIFIED)
+        kept = Onetime::Customer.load(customer.objid)
+        expect(kept).not_to be_nil
+        expect(kept.account_verified?).to be(true)
+        # The removal marked the record as closing before it reached the
+        # accounts row. The account stays, so the marker goes.
+        expect(kept.closing?).to be(false)
+        expect(customer.unverified_expiration_at).to be_nil
+      end
+
+      it 'keeps the account and its workspace when the link is followed before the first removal step' do
+        email, account, customer, key = new_sign_up('verified-at-start')
+        workspace                     = Onetime::Organization.find_by_contact_email(email)
+        expect(workspace).not_to be_nil
+
+        followed = false
+        allow(Auth::Operations::Customers::PurgePreflight).to receive(:new).and_wrap_original do |original, **options|
+          unless followed
+            followed = true
+            follow_link(key)
+          end
+          original.call(**options)
+        end
+
+        expect(expire(customer)).to include(status: :verified)
+
+        expect(Onetime::Organization.load(workspace.objid)).not_to be_nil
+        expect(Onetime::Customer.load(customer.objid)&.account_verified?).to be(true)
+        expect(auth_db[:accounts].where(id: account[:id]).get(:status_id))
+          .to eq(AuthTestConstants::STATUS_VERIFIED)
+        expect(customer.unverified_expiration_at).to be_nil
+      end
+    end
+
     # Release 0.27.0 expired the customer record with a key TTL and left the
     # accounts row, its verification key and the email index entry behind.
     # The owner of such an address can still finish: Resend mails, the link

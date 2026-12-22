@@ -35,6 +35,24 @@ module Auth
       #
       # The dry run (the default) lists what is due and writes nothing.
       #
+      # ## Verification during a removal
+      #
+      # The owner can follow the verification link after the check above and
+      # before the account is gone. So the purge reads the state again
+      # immediately before each thing it removes (Purge, proceed_if:), the
+      # default workspace included, and stops when either store says
+      # verified. In full auth mode the accounts row is deleted only while
+      # it is not Verified, and that is read inside the deleting
+      # transaction after the row lock (keep_auth_status:): a verification
+      # that commits first keeps the account, and one that comes later finds
+      # no row to verify. The entry of an account kept this way is dropped
+      # like any other verified one. A removal stopped after its first step
+      # has already deleted the default workspace, which the next signed-in
+      # request creates again, and revoked the sessions.
+      #
+      # In simple auth mode the last read and the deletion of the record are
+      # separate commands, so a link followed between those two is not seen.
+      #
       # ## Audit
       #
       # Each purge runs with `self_service: true`. Nobody asked for these
@@ -166,6 +184,9 @@ module Auth
             # A record with a deadline was created after sessions were
             # tracked, so it has no untracked session to look for.
             sweep_untracked_sessions: false,
+            # See "Verification during a removal" in the class comment.
+            proceed_if: ->(stage) { removable?(customer, stage) },
+            keep_auth_status: Auth::AccountStatuses::VERIFIED,
           ).call
 
           if [:success, :not_found].include?(result.status) && !customer.exists?
@@ -174,12 +195,48 @@ module Auth
             return entry(objid, customer, :expired)
           end
 
+          verified = verified_in(customer)
+          return keep(objid, customer, verified, result) if verified
+
           defer(objid, customer, stage: result.stage, blockers: result.blockers)
         rescue Sequel::Error
           raise
         rescue StandardError => ex
           Auth::Logging.log_error(:unverified_expiry_failed, exception: ex, external_id: customer.extid)
           defer(objid, customer, stage: :error, blockers: [{ code: :exception, error_class: ex.class.name }])
+        end
+
+        # Purge's proceed_if: nothing is removed once either store says
+        # verified. The exception is the record of a full-mode account whose
+        # accounts row is already gone. That row was deleted while it was not
+        # Verified, so no sign-in is left, and the record follows it.
+        def removable?(customer, stage)
+          return true if auth_db && stage == :customer_deletion
+
+          verified_in(customer).nil?
+        end
+
+        # The store that says the account is verified, read now: :verified
+        # for the customer record, :account_verified for the accounts row
+        # (full mode), nil for neither.
+        def verified_in(customer)
+          return :verified if customer.stored_verified?
+
+          :account_verified if account_verified?(customer)
+        end
+
+        # The purge stopped because the account was verified after #settle
+        # looked. It stays, and its entry goes.
+        def keep(objid, customer, verified, result)
+          Auth::Logging.log_auth_event(
+            :unverified_expiry_stopped_for_verified_account,
+            level: :warn,
+            external_id: customer.extid,
+            stage: result.stage,
+            completed_actions: result.actions,
+            completed_stages: result.completed_stages,
+          )
+          drop(objid, customer, verified)
         end
 
         def defer(objid, customer, stage:, blockers:)
