@@ -46,13 +46,11 @@
   import { type LocalReceipt } from '@/types/ui/local-receipt';
   import { nanoid } from 'nanoid';
   import { computed, nextTick, ref, watch } from 'vue';
-  import { useRouter } from 'vue-router';
   import { useMediaQuery } from '@vueuse/core';
   import { useCharCounter } from '@/shared/composables/useCharCounter';
   import { useTextarea } from '@/shared/composables/useTextarea';
 
   const { t } = useI18n();
-  const router = useRouter();
 
   export interface Props {
     /** Corner styling class */
@@ -117,7 +115,10 @@
   // Secret concealer with workspace mode behavior
   const { form, validation, operations, isSubmitting, submit } =
     useSecretConcealer({
-      onSuccess: async (response, { hasPassphrase }) => {
+      // The receipt opens when workspace mode is off, and always for a
+      // generated password, which must be viewed on the receipt page.
+      stayOnPage: ({ type }) => localReceiptStore.workspaceMode && type !== 'generate',
+      onSuccess: (response, { hasPassphrase }) => {
         const timestamp = Date.now();
         const action = selectedAction.value;
         const domain = currentContext.value.domain;
@@ -167,23 +168,6 @@
           secretShortid: newMessage.secretShortid,
         });
         emit('created', newMessage);
-
-        // Navigate to receipt page if workspace mode is off OR if generating password
-        // (generated passwords must be viewed on receipt page since they're only shown once)
-        if (!localReceiptStore.workspaceMode || selectedAction.value === 'generate-password') {
-          try {
-            await router.push(`/receipt/${newMessage.receiptExtid}`);
-          } catch {
-            // The router reports navigation errors after the receipt has been created.
-          }
-        } else {
-          loggingService.debug('[WorkspaceSecretForm] staying on page', {
-            timestamp,
-            action,
-            domain,
-            workspaceMode: true,
-          });
-        }
       },
     });
 

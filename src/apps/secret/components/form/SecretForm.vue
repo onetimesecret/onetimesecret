@@ -22,7 +22,6 @@
   import { nanoid } from 'nanoid';
   import { storeToRefs } from 'pinia';
   import { computed, ref, watch } from 'vue';
-  import { useRouter } from 'vue-router';
   import { useMediaQuery } from '@vueuse/core';
 
   const { t } = useI18n();
@@ -61,7 +60,6 @@
     (e: 'created', response: LocalReceipt): void;
   }>();
 
-  const router = useRouter();
   const localReceiptStore = useLocalReceiptStore();
   const showProTip = ref(props.withAsterisk);
 
@@ -112,7 +110,9 @@
 
   const { form, validation, operations, isSubmitting, submit } = useSecretConcealer({
     shareDomain: () => effectiveShareDomain.value,
-    onSuccess: async (response, { hasPassphrase }) => {
+    // In workspace mode, stay on the page; otherwise the receipt opens.
+    stayOnPage: () => props.workspaceMode,
+    onSuccess: (response, { hasPassphrase }) => {
       if (!response) throw 'Response is missing';
       const newMessage: LocalReceipt = {
         id: nanoid(),
@@ -132,15 +132,6 @@
 
       // Emit event for parent components
       emit('created', newMessage);
-
-      // In workspace mode, stay on page; otherwise navigate to receipt
-      if (!props.workspaceMode) {
-        try {
-          await router.push(`/receipt/${response.record.receipt.identifier}`);
-        } catch {
-          // The router reports navigation errors after the receipt has been created.
-        }
-      }
     },
   });
 

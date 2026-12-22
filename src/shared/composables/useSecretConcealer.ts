@@ -8,6 +8,7 @@ import {
 import { type ConcealDataResponse } from '@/schemas/api/v3/responses';
 import { ConcealPayload, GeneratePayload } from '@/schemas/api/v3/requests/content';
 import { DEFAULT_SECRET_DISPLAY_TYPE, SecretDisplayType } from '@/schemas/contracts/secret';
+import { navigationAttempt } from '@/router/navigationAttempts';
 import { loggingService } from '@/services/logging.service';
 import { useAuthStore } from '@/shared/stores/authStore';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
@@ -15,6 +16,8 @@ import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { useSecretStore } from '@/shared/stores/secretStore';
 import { storeToRefs } from 'pinia';
 import { ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
+import { useRouter } from 'vue-router';
 
 import { useSecretForm } from './useSecretForm';
 
@@ -37,6 +40,12 @@ interface SecretConcealerOptions {
     response: ConcealDataResponse,
     context: SecretSubmitContext
   ) => Promise<void> | void;
+  /**
+   * Whether the creator stays on the page after this submission. Asked once
+   * the secret exists and onSuccess has run. Without it, or when it returns
+   * false, the receipt page of the new secret opens.
+   */
+  stayOnPage?: (context: SecretSubmitContext) => boolean;
   /** Use public /api/v3/guest endpoints instead of authenticated /api/v3 */
   usePublicApi?: boolean;
   shareDomain?: () => string;
@@ -63,6 +72,8 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
   const bootstrapStore = useBootstrapStore();
   const secretStore = useSecretStore();
   const notifications = useNotificationsStore();
+  const router = useRouter();
+  const { t } = useI18n();
   const { secret_options, features } = storeToRefs(bootstrapStore);
 
   // Determine API mode: explicit option takes precedence, otherwise based on auth state
@@ -131,6 +142,26 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
   };
 
   /**
+   * Opens the receipt page of the secret a submission created. `attempt` is
+   * navigationAttempt(router) from before the request left.
+   *
+   * The response can arrive after the creator went to another page, or while
+   * they are on their way to one. A redirect then would pull them back, so
+   * they stay where they are and are told that the secret exists.
+   */
+  const openReceipt = async (identifier: string, attempt: number | null) => {
+    if (attempt === null || attempt !== navigationAttempt(router)) {
+      notifications.show(t('web.receipt.created_success'), 'success', 'top');
+      return;
+    }
+    try {
+      await router.push(`/receipt/${identifier}`);
+    } catch {
+      // The router reports navigation errors after the receipt has been created.
+    }
+  };
+
+  /**
    * Handles form submission for both conceal and generate operations
    */
   const submit = async (type: SubmitType = 'conceal') => {
@@ -157,6 +188,7 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
         type,
         hasPassphrase: Boolean(payload.passphrase),
       };
+      const attempt = navigationAttempt(router);
 
       const response = await (type === 'conceal'
         ? secretStore.conceal(payload as ConcealPayload)
@@ -176,6 +208,11 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
         loggingService.debug('[DEBUG:useSecretConcealer] onSuccess callback completed', {
           timestamp,
         });
+      }
+
+      const receiptId = response?.record?.receipt?.identifier;
+      if (receiptId && !options?.stayOnPage?.(context)) {
+        await openReceipt(receiptId, attempt);
       }
 
       return response;
