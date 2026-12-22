@@ -90,10 +90,14 @@ typescript-lint:
 # tests of the locale tooling pass. Python only, on the image of the lint
 # jobs (.lint-python is in lint.yml). bin/locale starts tools/locale through
 # uv, so the job installs the uv that ci.yml installs.
+#
+# The job is selected as typescript-lint is, and also by a change to locale
+# content (locale-checks in rules.yml): the content_hash check reads
+# locales/content/en, which GitHub's `typescript` filter does not name.
 i18n-validate:
   extends: .lint-python
   rules:
-    - !reference [.rules, typescript-checks]
+    - !reference [.rules, locale-checks]
   variables:
     # Same as the uv install in ci.yml's i18n-validate job
     # (gitlab-static-checks-jobs-test.sh).

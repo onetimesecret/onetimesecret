@@ -206,6 +206,22 @@ assert_eq "typescript-checks: the typescript list, or a change to the pipeline" 
     - !reference [.rules, not-weekly]
     - changes: !reference [.changes, ci]
     - changes: !reference [.changes, typescript]" "$(rule_set typescript-checks)"
+# The locale checks take one list more. `bin/locale validate hashes` reads
+# locales/content/en, and the typescript list, like GitHub's filter, names
+# the locale tooling and not the content it checks. Without the list, a merge
+# request that edits a source string and leaves its content_hash stale runs
+# no job that reports it. The list is not added to the typescript list: a
+# translation would then start the type checks and the Vitest job.
+assert_eq "locale-checks: the typescript-checks set, and the locale content" "\
+    - !reference [.rules, not-weekly]
+    - changes: !reference [.changes, ci]
+    - changes: !reference [.changes, typescript]
+    - changes: !reference [.changes, locale-content]" "$(rule_set locale-checks)"
+assert_eq "rules.yml locale-content is every file under locales/content" \
+  'locales/content/**/*' "$(gitlab_list locale-content)"
+assert_not_contains "the typescript list names no locale content" "locales/content" "$(gitlab_list typescript)"
+assert_at_least "the English source files the hash check reads are under locales/content" 1 \
+  "$(git -C "$REPO_ROOT" ls-files -- 'locales/content/en/*.json' | grep -c '')" "files"
 # shellcheck disable=SC2016 # GitLab CI variables, matched as rules.yml writes them
 {
   assert_eq "merge-requests: merge request pipelines only" '    - !reference [.rules, not-weekly]
@@ -227,10 +243,10 @@ for name in config-validate validate-register resolved-derive-gate; do
     - changes: !reference [.changes, ${name}]" "$(rule_set "$name")"
 done
 
-protects "each job uses the rule set of its GitHub job"
+protects "each job uses the rule set of its GitHub job, and i18n-validate also runs for a change to locale content"
 for row in \
   "typescript-lint|!reference [.rules, typescript-checks]" \
-  "i18n-validate|!reference [.rules, typescript-checks]" \
+  "i18n-validate|!reference [.rules, locale-checks]" \
   "hygiene|!reference [.rules, merge-requests]" \
   "drift-guards|!reference [.rules, merge-requests-and-manual]" \
   "config-validate|!reference [.rules, config-validate]" \

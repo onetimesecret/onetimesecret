@@ -171,6 +171,12 @@
     - 'locales/content/**/*.json'
   resolved-derive-gate:
     - 'locales/content/**/*'
+  # The locale content that i18n-validate checks (.gitlab/ci/frontend.yml).
+  # `bin/locale validate hashes` reads locales/content/en, and the variable
+  # audit reads every locale. The `typescript` list above names the tooling
+  # (locales/scripts, tools/locale, bin/locale) and not this content.
+  locale-content:
+    - 'locales/content/**/*'
   # The API documentation: the `paths:` of .github/workflows/bump-api-docs.yml.
   api-docs:
     - 'src/schemas/**/*.ts'
@@ -642,6 +648,17 @@
     - !reference [.rules, not-weekly]
     - changes: !reference [.changes, ci]
     - changes: !reference [.changes, typescript]
+  # The locale checks (i18n-validate): typescript-checks, and a change to
+  # locale content. GitHub's job is selected by the `typescript` filter
+  # alone, so there a change that only edits locale content never ran the
+  # content_hash check. The content is a list of its own and not part of
+  # the `typescript` list: a translation does not need the type checks or
+  # the Vitest job.
+  locale-checks:
+    - !reference [.rules, not-weekly]
+    - changes: !reference [.changes, ci]
+    - changes: !reference [.changes, typescript]
+    - changes: !reference [.changes, locale-content]
   # Every merge request pipeline and no other pipeline: GitHub's
   # `pull_request` with no paths, for a job that reads the merge request's
   # base and head commits.
