@@ -202,6 +202,7 @@ link_caddy_webroot() {
 # common git dir, so a worktree forest shares one set — re-running here is
 # idempotent.
 install_git_hooks() {
+  [[ . -ef "$(git rev-parse --show-toplevel 2>/dev/null)" ]] || return 0
   if ! has pre-commit; then
     echo "Skip: pre-commit not installed — git hooks not configured"
     return
@@ -238,6 +239,12 @@ install_git_hooks() {
   pre-commit install --hook-type pre-push \
     --config .pre-push-config.yaml --install-hooks \
     || { echo "Warning: pre-push hook install failed"; return; }
+}
+
+install_push_guard() {
+  [[ . -ef "$(git rev-parse --show-toplevel 2>/dev/null)" ]] || return 0
+  "$ROOT/tools/setup/guard-internal-push.sh" --install ||
+    echo "Warning: internal push guard not installed. See tools/setup/README.md." >&2
 }
 
 # Closing note for the opt-in new-worktree setup (tools/setup/
@@ -311,6 +318,7 @@ cmd_dev() {
   echo "---"
   echo "Installing git hooks (pre-commit, pre-push)..."
   install_git_hooks
+  install_push_guard
 
   # Intentionally does NOT run `pnpm run build`. Production assets in
   # public/web cause confusion about which files are actually being served
@@ -387,6 +395,7 @@ port_serving() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 
 cmd_test() {
   info "Setting up test environment..."
+  install_push_guard
 
   local compose_cmd=""
   if command -v docker &>/dev/null; then
