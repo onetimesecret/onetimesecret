@@ -47,21 +47,12 @@ module Onetime
       #
       # `dry_run: true` (the safe default) returns the transfer plan (from/to org
       # names + ids) and mutates/audits NOTHING. `dry_run: false` performs the
-      # transfer (remove from old collection → update org_id + the
-      # CustomDomain.owners index → add to new collection, rolling both
-      # ownership writes back if the add fails) and records EXACTLY ONE
+      # transfer (both listings, org_id and the CustomDomain.owners index
+      # in a single transaction) and records EXACTLY ONE
       # {Onetime::ColonelAuditEvent}. A blocked run (`:mismatch`) and a transfer
       # that blows up mid-apply each record one `result: :failure` event: this is
       # the highest-blast-radius domain verb, and a half-applied transfer that
       # left no trace was the exact gap {Onetime::AuditedFailure} exists to close.
-      #
-      # ## Behavioural parity note
-      #
-      # The collection add/remove use the domain's `domainid` STRING argument
-      # (`org.add_domain(domain.domainid)` / `org.remove_domain(domain.domainid)`),
-      # exactly matching the pre-refactor CLI (`bin/ots domains transfer`). This is
-      # the single shared impl for BOTH the CLI and the colonel endpoint, so both
-      # adapters pass the identical string argument.
       class Transfer
         include Onetime::AuditedFailure
         include Onetime::Operations::AuditAttempt
@@ -75,9 +66,7 @@ module Onetime
         # refusal — a dry run attempts nothing.
         REFUSAL_STATUSES = [:mismatch].freeze
 
-        # The apply path rolls back org_id and re-raises when the destination
-        # collection add fails, and the success record sits after it. Records one
-        # `result: :failure` and re-raises.
+        # A failed apply records one `result: :failure` and re-raises.
         #
         # `dry_run` is in the detail because it defaults to TRUE and the success
         # event is applied-path-only — without it a blown-up preview is
@@ -121,7 +110,7 @@ module Onetime
 
         # @return [Result]
         def call
-          return transfer_without_name_lease if @dry_run
+          return perform_transfer if @dry_run
 
           lock  = Onetime::CustomDomain.vhost_lock(@domain.display_domain)
           lease = Onetime::Operations::SenderIdentityLease.new(lock, label: 'Domain ownership')
@@ -138,10 +127,10 @@ module Onetime
                 raise Onetime::RecordNotFound, 'The custom domain moved to another organization'
               end
 
-              result = transfer_without_name_lease
+              result = perform_transfer(lease)
             end
           rescue Onetime::Operations::SenderIdentityLease::Lost => ex
-            raise unless result&.status == :transferred
+            raise Busy, 'The domain changed during transfer. Try again.' unless result&.status == :transferred
 
             OT.le "[Domains::Transfer] Name lock lost after transfer of #{@domain.display_domain}: #{ex.message}"
           end
@@ -150,7 +139,7 @@ module Onetime
 
         private
 
-        def transfer_without_name_lease
+        def perform_transfer(lease = nil)
           # Snapshot the CURRENT owner before any mutation — this is the real "from".
           original_from_id = @domain.org_id
           current_org      = original_from_id.to_s.empty? ? nil : Onetime::Organization.load(original_from_id)
@@ -172,7 +161,7 @@ module Onetime
           if original_from_id.to_s.empty?
             adopt_orphan
           else
-            move_between_organizations(current_org, original_from_id)
+            move_between_organizations(current_org, original_from_id, lease)
           end
 
           # Exactly one audit event per successful transfer. Non-secret detail only.
@@ -200,32 +189,54 @@ module Onetime
           @adoption = AdoptionReport.for(@domain).tap { |report| report.log('Domains::Transfer') }
         end
 
-        def move_between_organizations(current_org, original_from_id)
-          # Remove from the old organization's collection, if there is one.
-          current_org&.remove_domain(@domain.domainid)
+        # IdentityGuard watches the record and checks its stored owner on
+        # every attempt. Watch the lease and reverse membership index too.
+        # Queue both relationships alongside the owner writes so an interrupted
+        # transfer never needs a second transaction to undo the first.
+        def move_between_organizations(current_org, original_from_id, lease)
+          listings = [current_org, @to_org].compact.map { |org| org.domains.dbkey }
 
-          # Update the domain's owner — BOTH places it is recorded. The
-          # `owners` class hashkey is a second, independently-maintained index
-          # (domainid => org_id) that Organization#unlisted_owned_domains reads
-          # as the org-deletion drift guard. Leaving it on the source org made
-          # that org permanently undeletable after any transfer, with no
-          # remediation, so it moves with org_id or not at all.
-          @domain.org_id  = @to_org.org_id
-          @domain.updated = OT.now.to_i
-          @domain.save
-          Onetime::CustomDomain.record_owner(@domain, @to_org.org_id)
+          committed = lease.with_write_guard do |key, check_token|
+            keys  = [key, @domain.participations.dbkey, *listings]
+            check = -> {
+              check_token.call(@domain.dbclient)
+              validate_listings!(original_from_id, listings)
+            }
 
-          # Add to the new organization's collection, rolling back org_id on failure.
-          begin
-            @to_org.add_domain(@domain.domainid)
-          rescue StandardError => ex
-            # Roll back both writes, so `owners` stays consistent with the
-            # org_id actually persisted.
-            @domain.org_id = original_from_id
-            @domain.save
-            Onetime::CustomDomain.record_owner(@domain, @domain.org_id)
-            raise "Failed to add domain to organization collection: #{ex.message}"
+            @domain.atomic_write(watch_keys: keys, pre_check: check) do
+              @domain.remove_from_organization_domains(current_org) if current_org
+              add_destination_listing
+              @domain.org_id  = @to_org.org_id
+              @domain.updated = OT.now.to_i
+              Onetime::CustomDomain.record_owner(@domain, @to_org.org_id)
+            end
           end
+          raise Busy, 'The domain changed during transfer. Try again.' unless committed
+        ensure
+          @domain.org_id = original_from_id unless committed
+        end
+
+        def validate_listings!(original_from_id, listings)
+          # Organization#add_domain reads memberships. Do that before
+          # MULTI, allowing the source listing we are about to remove.
+          other = @domain.organization_instances.find do |org|
+            org.objid != original_from_id && org.objid != @to_org.org_id
+          end
+          raise Onetime::Problem, 'Domain already belongs to another organization' if other
+
+          # A WRONGTYPE error during EXEC would leave the other commands
+          # applied. Validate both watched sorted sets before queuing.
+          listings.each do |key|
+            next if %w[none zset].include?(@domain.dbclient.type(key))
+
+            raise Onetime::Problem, 'Invalid organization domain listing'
+          end
+        end
+
+        def add_destination_listing
+          @domain.add_to_organization_domains(@to_org, Familia.now.to_f)
+        rescue StandardError => ex
+          raise "Failed to add domain to organization collection: #{ex.message}"
         end
 
         # The #4337 envelope's target hook: the domain's public id, same as the

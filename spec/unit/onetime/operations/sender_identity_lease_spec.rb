@@ -46,6 +46,34 @@ RSpec.describe Onetime::Operations::SenderIdentityLease do
     expect(lock).to have_received(:release).with('owner')
   end
 
+  it 'stops before queuing a write if the deadline passes while reading the watched token', :aggregate_failures do
+    now = 0.0
+    allow(lease).to receive(:monotonic_now) { now }
+    allow(client).to receive(:get) { now = 61.0; 'owner' }
+    lease.acquire
+
+    expect do
+      lease.protect do
+        lease.with_write_guard { |_key, check| check.call(client) }
+        raise 'write started after the lease deadline'
+      end
+    end.to raise_error(described_class::Lost, /deadline elapsed/)
+  end
+
+  it 'stops a watched write after renewal fails even if Redis recovers with the same token' do
+    lease.acquire
+    allow(client).to receive(:get).and_return('owner')
+    expect do
+      lease.protect do
+        allow(client).to receive(:eval).and_raise(IOError, 'renewal unavailable')
+        expect { lease.check! }.to raise_error(described_class::Lost)
+        allow(client).to receive(:eval).and_return(1)
+        lease.with_write_guard { |_key, check| check.call(client) }
+        raise 'write started after a failed renewal'
+      end
+    end.to raise_error(described_class::Lost, /renewal failed/)
+  end
+
   it 'joins the renewer and releases the lock without replacing a block exception' do
     lease.acquire
 
