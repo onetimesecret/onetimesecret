@@ -32,8 +32,19 @@ module Onetime
         end
 
         rotated = 0
+        skipped = 0
         failed  = 0
-        pending.each do |org, invitation|
+        pending.each do |org, listed|
+          # The listing can be minutes old by now: each replacement is mailed
+          # before the next invitation is touched. One that was revoked,
+          # accepted or declined since then is left alone. Saving the listed
+          # copy would write it back as pending, with a working link.
+          invitation = still_pending(org, listed.objid)
+          unless invitation
+            skipped += 1
+            next
+          end
+
           inviter       = invitation.inviter
           inviter_email = inviter&.email || org.contact_email
           raise Onetime::Problem, 'No invitation sender address' if inviter_email.to_s.empty?
@@ -43,6 +54,13 @@ module Onetime
           invitation.invited_at = Familia.now.to_f
           invitation.save
           invitation.update_in_class_token_lookup(old_token)
+
+          # A change between that reload and the save is still written back.
+          # Take the new link out of use and mail nobody.
+          unless staged?(org, invitation.objid)
+            Onetime::OrganizationMembership.token_lookup.remove_field(invitation.token)
+            raise Onetime::Problem, 'changed while it was rotated; no link was mailed'
+          end
 
           queued_or_delivered = Onetime::Jobs::Publisher.enqueue_email(
             :organization_invitation,
@@ -61,12 +79,30 @@ module Onetime
           rotated += 1
         rescue StandardError => ex
           failed += 1
-          warn "Invitation #{invitation.objid} in #{org.extid}: #{ex.class}: #{ex.message}"
+          warn "Invitation #{listed.objid} in #{org.extid}: #{ex.class}: #{ex.message}"
         end
 
         puts "Rotated and queued/delivered: #{rotated}. Failed: #{failed}."
+        puts "No longer pending, left alone: #{skipped}" if skipped.positive?
         warn 'Fix failed invitations and rerun; their tokens may already be rotated.' if failed.positive?
         raise Onetime::Problem, 'Invitation rotation incomplete' if failed.positive?
+      end
+
+      private
+
+      # The invitation as stored now, or nil unless it is still a pending,
+      # unexpired invitation in the organization's staging set.
+      def still_pending(org, objid)
+        return nil unless staged?(org, objid)
+
+        invitation = Onetime::OrganizationMembership.load(objid)
+        invitation if invitation&.pending? && !invitation.expired?
+      end
+
+      # Reads the staging set the way Organization#list_pending_invitations
+      # does. revoke! and accept! take the invitation out of it.
+      def staged?(org, objid)
+        org.pending_invitations.to_a.include?(objid)
       end
     end
 

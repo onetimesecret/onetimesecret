@@ -10,15 +10,18 @@ RSpec.describe Onetime::CLI::RotatePendingInvitationsCommand do
       invited_email: 'recipient@example.com', role: 'member',
       inviter: inviter, invited_at: 0)
   end
+  let(:staged_ids) { ['inv-123'] }
   let(:organization) do
     double('Organization', extid: 'on-test', display_name: 'Example',
-      contact_email: nil, list_pending_invitations: [invitation])
+      contact_email: nil, list_pending_invitations: [invitation],
+      pending_invitations: double('StagingSet', to_a: staged_ids))
   end
 
   before do
     allow(subject).to receive(:boot_application!)
     allow(Onetime::Organization).to receive(:instances).and_return(['org-123'])
     allow(Onetime::Organization).to receive(:load).with('org-123').and_return(organization)
+    allow(Onetime::OrganizationMembership).to receive(:load).with('inv-123').and_return(invitation)
     allow(invitation).to receive(:token).and_return('old-token', 'new-token')
     allow(invitation).to receive(:generate_token!)
     allow(invitation).to receive(:invited_at=)
@@ -64,6 +67,19 @@ RSpec.describe Onetime::CLI::RotatePendingInvitationsCommand do
     expect(subject).to have_received(:puts).with('Rotated and queued/delivered: 0. Failed: 1.')
     expect(subject).to have_received(:warn).with(/Invitation inv-123.*SMTP unreachable/)
     expect(subject).to have_received(:warn).with(/tokens may already be rotated/)
+  end
+
+  it 'mails nobody when the invitation leaves the staging set while it is rotated' do
+    lookup = double('TokenLookup', remove_field: true)
+    allow(Onetime::OrganizationMembership).to receive(:token_lookup).and_return(lookup)
+    allow(invitation).to receive(:save) { staged_ids.clear }
+    allow(subject).to receive(:puts)
+    allow(subject).to receive(:warn)
+
+    expect { subject.call(run: true) }.to raise_error(Onetime::Problem, 'Invitation rotation incomplete')
+    expect(lookup).to have_received(:remove_field).with('new-token')
+    expect(Onetime::Jobs::Publisher).not_to have_received(:enqueue_email)
+    expect(subject).to have_received(:warn).with(/Invitation inv-123.*no link was mailed/)
   end
 
   it 'counts a false publisher result as a failure' do
