@@ -544,13 +544,12 @@
   # test and e2e jobs its paths select. It is still a merge request
   # pipeline, and its paths are those of everything develop has that the
   # target branch does not, so it does not select what a push to develop
-  # selects. It can select the migration jobs, visual and acme-pebble. It
-  # selects the auth lanes and the auth e2e suites only by an auth path, a
-  # pipeline change or the ci:auth label (auth-lanes and auth-suites below),
-  # where a push to develop selects the suites always and the lanes for
-  # every Ruby change. not-draft still applies, so a draft promotion's
-  # pipeline has no smoke-lane, whose specs and tests are a subset of what
-  # the Ruby lanes and typescript-pilot run.
+  # selects. It can select the migration jobs, visual and acme-pebble. The
+  # auth lanes and the auth e2e suites are selected as in a push to
+  # develop, by an entry of their own (auth-lanes and auth-suites below):
+  # the suites always, and the lanes for every Ruby change. not-draft still
+  # applies, so a draft promotion's pipeline has no smoke-lane, whose specs
+  # and tests are a subset of what the Ruby lanes and typescript-pilot run.
   #
   # The ci:full label is the way to get the full set earlier: before the
   # train, or in a draft, for a change that needs the whole suite while it
@@ -619,12 +618,18 @@
   # (read when the pipeline is created, so a label added later needs a new
   # pipeline). After the merge, on main and develop: every Ruby change, so a
   # change to shared code that no auth path names still reaches these lanes.
+  #
+  # A promotion (a merge request from develop) is selected as a push is.
+  # While it is open, a push to develop creates no pipeline and the
+  # promotion's pipeline is the only run a merge into develop gets. Its
+  # paths are everything develop has that the target does not, so the Ruby
+  # list matches there whenever any Ruby path differs between the two.
   auth-lanes:
     - !reference [.rules, not-weekly]
     - if: '$CI_MERGE_REQUEST_LABELS =~ /(^|,)ci:auth(,|$)/'
     - changes: !reference [.changes, ci]
     - changes: !reference [.changes, auth]
-    - if: '$CI_PIPELINE_SOURCE == "push"'
+    - if: '$CI_PIPELINE_SOURCE == "push" || $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME == "develop"'
       changes: !reference [.changes, ruby]
   # The billing configurations: scheduled, manual (web or API) and release
   # tag pipelines. No path selects them, as on GitHub.
@@ -780,9 +785,13 @@
   # runs on a branch only when a Ruby path changed, and these suites also
   # depend on templates, locale content and configuration that no list
   # names.
+  #
+  # A promotion (a merge request from develop) counts as one of the other
+  # pipelines: while it is open, its pipeline is the only run a merge into
+  # develop gets (auth-lanes above).
   auth-suites:
     - !reference [.rules, not-weekly]
-    - if: '$CI_PIPELINE_SOURCE != "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE != "merge_request_event" || $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME == "develop"'
     - if: '$CI_MERGE_REQUEST_LABELS =~ /(^|,)ci:auth(,|$)/'
     - changes: !reference [.changes, ci]
     - changes: !reference [.changes, auth]

@@ -437,7 +437,8 @@ for name in ci auth; do
 done
 assert_not_contains "no path selects the billing configurations" "changes:" "$nightly_rules"
 # The push rule is two lines. Without its second line the auth lanes would
-# run on every push to main and develop, whatever it changed.
+# run on every push to main and develop, whatever it changed. A promotion's
+# pipeline takes the same rule (below), so the line limits it there too.
 assert_eq "auth-lanes' push rule is limited to Ruby changes" \
   "      changes: !reference [.changes, ruby]" \
   "$(grep -A1 -F 'CI_PIPELINE_SOURCE == "push"' "$RULES" | tail -n 1)"
@@ -909,11 +910,14 @@ for name in ruby-lanes ruby-simple auth-lanes auth-suites container-image typesc
     "$(can_select "$name" CI_PIPELINE_SOURCE=push CI_COMMIT_BRANCH=develop "$project")"
 done
 # A promotion's pipeline is a merge request pipeline, so the rule sets select
-# in it as in any merge request and not as in a push to develop. The comment
-# on full-suite says what that changes: the pipeline can have the migration
-# jobs, visual and acme-pebble, and it has the auth lanes and the auth suites
-# only through a path list or the ci:auth label. A rule that changes one of
-# these changes that comment.
+# in it as in any merge request. The comment on full-suite says what that
+# changes: the pipeline can have the migration jobs, visual and acme-pebble.
+# The auth lanes and the auth suites are the exception: while a promotion is
+# open its pipeline is the only run a merge into develop gets, so auth-lanes
+# and auth-suites select in it as in a push to develop. Selected by an auth
+# path only, a Ruby change outside those paths would merge into develop with
+# no auth job until the push pipeline of the promotion's target. A rule that
+# changes one of these changes that comment.
 #
 # Whether one of a rule set's `if:` entries is true in a pipeline. "no"
 # leaves the set's bare path lists as the only way it selects there.
@@ -944,13 +948,38 @@ for name in migrations visual-regression acme-pebble; do
   assert_eq "${name} can select its job in a promotion's pipeline" yes \
     "$(can_select "$name" "${promoted[@]}")"
 done
+# The `if:` entries of a rule set that are true in a pipeline, as written.
+conditions_true() { # <rule set> [NAME=value...]
+  local name="$1" entry
+  shift
+  while read -r entry; do
+    case "$entry" in
+      "if: "*)
+        if [ "$(rule_matches "${entry#if: \'}" "$@")" = yes ]; then printf '%s\n' "$entry"; fi
+        ;;
+    esac
+  done < <(gitlab_block .rules "$name")
+}
+pushed=(CI_PIPELINE_SOURCE=push CI_COMMIT_BRANCH=develop "$project")
+topic=("${ready[@]}" CI_MERGE_REQUEST_SOURCE_BRANCH_NAME=fix/topic CI_MERGE_REQUEST_TARGET_BRANCH_NAME=develop "$project")
 for name in auth-lanes auth-suites; do
-  assert_eq "${name} selects in a promotion's pipeline through a path list only" no \
-    "$(by_condition "$name" "${promoted[@]}")"
-  assert_eq "${name}: the ci:auth label selects in a promotion's pipeline" yes \
-    "$(by_condition "$name" "${promoted[@]}" CI_MERGE_REQUEST_LABELS=ci:auth)"
   assert_eq "${name} has a condition of its own in a push to develop" yes \
-    "$(by_condition "$name" CI_PIPELINE_SOURCE=push CI_COMMIT_BRANCH=develop "$project")"
+    "$(by_condition "$name" "${pushed[@]}")"
+  assert_eq "${name} has a condition of its own in a promotion's pipeline" yes \
+    "$(by_condition "$name" "${promoted[@]}")"
+  # One entry for both, so a promotion selects by what a push selects by:
+  # the entry's `changes:` line, or none, is the same.
+  assert_eq "${name}: the entry that selects in a promotion is the one that selects in a push to develop" \
+    "$(conditions_true "$name" "${pushed[@]}")" "$(conditions_true "$name" "${promoted[@]}")"
+  assert_eq "${name}: one entry selects in a promotion" 1 "$(count "$(conditions_true "$name" "${promoted[@]}")")"
+  assert_eq "${name} selects in a topic merge request's pipeline through a path list only" no \
+    "$(by_condition "$name" "${topic[@]}")"
+  assert_eq "${name}: the ci:auth label selects in a topic merge request's pipeline" yes \
+    "$(by_condition "$name" "${topic[@]}" CI_MERGE_REQUEST_LABELS=ci:auth)"
+  for branch in develop-next feature/develop redevelop; do
+    assert_eq "${name}: a merge request from ${branch} is not a promotion" no \
+      "$(by_condition "$name" "${ready[@]}" "CI_MERGE_REQUEST_SOURCE_BRANCH_NAME=${branch}" "$project")"
+  done
   assert_eq "${name}'s path lists are the pipeline's and the auth paths" "\
 changes: !reference [.changes, ci]
 changes: !reference [.changes, auth]" "$(gitlab_block .rules "$name" | grep '^changes:')"
