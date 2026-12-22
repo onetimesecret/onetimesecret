@@ -334,6 +334,8 @@ module Onetime
         # @return [Array] Tuple of [Array<String>, String|nil] — [values, error]
         #
         def lookup_dns_record(type, hostname, resolver)
+          return [[], nil] unless resolvable_name?(hostname)
+
           case type
           when 'TXT'
             resources = resolver.getresources(hostname, Resolv::DNS::Resource::IN::TXT)
@@ -353,11 +355,27 @@ module Onetime
           [[], nil]
         rescue Resolv::ResolvTimeout, Resolv::ResolvError
           # No nameserver answered. With raise_timeout_errors (see
-          # check_dns_records) Resolv raises a plain ResolvError for this,
-          # and it is the only ResolvError it lets out of a lookup.
+          # check_dns_records) Resolv raises a plain ResolvError for this.
+          # The other ResolvError it lets out of a lookup is for a name it
+          # refuses to send, which resolvable_name? has already answered.
           [[], 'timeout']
         rescue StandardError => ex
           [[], ex.message]
+        end
+
+        # False for a name over the DNS size limits (a label over 63
+        # octets, a name over 255). No such name can have a record, and
+        # Resolv raises a ResolvError for it before it asks a nameserver;
+        # the lookup would report that as a timeout.
+        #
+        # @param hostname [String]
+        # @return [Boolean]
+        #
+        def resolvable_name?(hostname)
+          Resolv::DNS::Name.create(hostname)
+          true
+        rescue Resolv::ResolvError
+          false
         end
       end
     end

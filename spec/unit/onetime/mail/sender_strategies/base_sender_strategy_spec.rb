@@ -421,6 +421,25 @@ RSpec.describe Onetime::Mail::SenderStrategies::BaseSenderStrategy do
 
       expect(record).to include('dns_exists' => false, 'value_matches' => false, 'error' => 'timeout')
     end
+
+    # Resolv refuses such a name with a ResolvError before it asks a
+    # nameserver, so no lookup was left unanswered.
+    it 'reports a name over the DNS size limits as a missing record, not as a timeout' do
+      over_long_label = "#{'a' * 64}.example.com"
+      over_long_name  = "#{Array.new(5) { 'a' * 50 }.join('.')}.example.com"
+      records_key     = instance_double(
+        'Familia::JsonKey',
+        value: [
+          { 'type' => 'TXT', 'name' => over_long_label, 'value' => 'token' },
+          { 'type' => 'CNAME', 'name' => over_long_name, 'value' => 'target.example.net' },
+        ],
+      )
+      config          = instance_double(Onetime::CustomDomain::MailerConfig, dns_records: records_key)
+
+      records = strategy.check_dns_records(config)[:records]
+
+      expect(records).to all(include('dns_exists' => false, 'value_matches' => false, 'error' => nil))
+    end
   end
 
   # Every strategy builds its delete_sender_identity result here, so an
