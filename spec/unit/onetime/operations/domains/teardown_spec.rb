@@ -398,6 +398,16 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
         lock
       end
 
+      # Runs the block inside the adoption's WATCH: the check of the lock
+      # token has passed and the MULTI has not started. From here only the
+      # watched lock key can stop the write.
+      def after_adoption_lock_check(&change)
+        allow(Onetime::CustomDomain).to receive(:assign_watched_orphan).and_wrap_original do |original, *args|
+          change.call
+          original.call(*args)
+        end
+      end
+
       it 'refuses a transfer that would adopt the record after its name lock expired' do
         before_adoption_write { expire_name_lock }
         transfer = Onetime::Operations::Domains::Transfer.new(domain: orphan, to_org: target, actor: 'spec', dry_run: false)
@@ -407,10 +417,36 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
         expect([orphan.org_id.to_s, target.domains.members]).to eq(['', []])
       end
 
+      it 'refuses a transfer that would adopt the record when its name lock expires after the lock check' do
+        after_adoption_lock_check { expire_name_lock }
+        transfer = Onetime::Operations::Domains::Transfer.new(domain: orphan, to_org: target, actor: 'spec', dry_run: false)
+
+        expect { transfer.call }.to raise_error(Onetime::TemporarilyUnavailable)
+        expect([orphan.org_id.to_s, target.domains.members]).to eq(['', []])
+      end
+
       {
         'a repair' => :repair,
         'a create' => :create,
       }.each do |label, operation|
+        it "refuses #{label} whose name lock expired after its lock check, before its write" do
+          after_adoption_lock_check { expire_name_lock }
+
+          expect { public_send(operation).call }.to raise_error(Onetime::TemporarilyUnavailable)
+          expect([orphan.org_id.to_s, target.domains.members]).to eq(['', []])
+        end
+
+        it "refuses #{label} whose name lock went to another change after its lock check, and leaves that lock" do
+          token = nil
+          after_adoption_lock_check { token = expire_name_lock.acquire(ttl: 30) }
+
+          expect { public_send(operation).call }.to raise_error(Onetime::TemporarilyUnavailable)
+          expect([orphan.org_id.to_s, target.domains.members, Onetime::CustomDomain.vhost_lock(name).locked?])
+            .to eq(['', [], true])
+        ensure
+          Onetime::CustomDomain.vhost_lock(name).release(token) if token
+        end
+
         it "refuses #{label} whose name lock expired before its write" do
           before_adoption_write { expire_name_lock }
 
