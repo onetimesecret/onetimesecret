@@ -26,6 +26,7 @@
 
 require_relative '../../spec_helper'
 require 'cgi'
+require 'auth/operations/customers/expire_unverified'
 
 RSpec.describe 'Sign-up for an address that has an unverified account',
   :aggregate_failures,
@@ -208,16 +209,163 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
     expect(mailed).to be_empty, "expected no second email in the window, got: #{mailed.inspect}"
   end
 
-  # Lettermint complaint case (Dec 2026): a customer record nobody verifies
-  # expires (Customer::Features::UnverifiedExpiration). Verification removes
-  # the TTL through SetCustomerVerification, covered in
-  # try/unit/models/customer/unverified_expiration_try.rb.
-  it 'gives the new, unverified customer record the unverified TTL' do
-    email   = signup_email('ttl')
-    account = unverified_account(email)
+  # Lettermint complaint case (Dec 2026): an account nobody verifies is
+  # removed after a period (Customer::Features::UnverifiedExpiration,
+  # Auth::Operations::Customers::ExpireUnverified). The registry and the
+  # operation's other outcomes are covered in
+  # try/unit/models/customer/unverified_expiration_try.rb and
+  # try/unit/auth/operations/expire_unverified_try.rb; these examples cover
+  # what full auth mode adds, the accounts row and its verification key.
+  describe 'expiry of an account that was never verified' do
+    def customer_of(account)
+      Onetime::Customer.find_by_extid(account[:external_id])
+    end
 
-    customer = Onetime::Customer.find_by_extid(account[:external_id])
-    expect(customer).not_to be_nil
-    expect(customer.ttl).to be_between(1, Onetime::Customer.unverified_account_ttl)
+    # The key of the verification link in the last email sent.
+    def mailed_verification_key
+      link = mailed.last.first[:body].to_s[%r{https?://\S+?/verify-account\?key=\S+}]
+      expect(link).not_to be_nil
+      CGI.parse(URI.parse(link).query).fetch('key').first
+    end
+
+    # Put the account's deadline in the past and run the scheduled removal.
+    def expire(customer)
+      Onetime::Customer.schedule_unverified_expiration(customer.objid, Familia.now.to_i - 60)
+      result = Auth::Operations::Customers::ExpireUnverified.new(dry_run: false).call
+      result.results.find { |entry| entry[:objid] == customer.objid }
+    end
+
+    it 'gives the new, unverified customer a deadline and no key TTL' do
+      account  = unverified_account(signup_email('deadline'))
+      customer = customer_of(account)
+
+      expect(customer.ttl).to eq(-1)
+      expect(customer.unverified_expiration_at)
+        .to be_within(300).of(Familia.now.to_i + Onetime::Customer.unverified_account_ttl)
+    end
+
+    it 'removes the customer, its workspace and the accounts row together' do
+      email     = signup_email('expired')
+      account   = unverified_account(email)
+      customer  = customer_of(account)
+      workspace = Onetime::Organization.find_by_contact_email(email)
+      expect(workspace).not_to be_nil
+
+      expect(expire(customer)).to include(status: :expired)
+
+      expect(Onetime::Customer.exists?(customer.objid)).to be(false)
+      expect(Onetime::Customer.email_exists?(email)).to be(false)
+      expect(Onetime::Customer.find_by_extid(account[:external_id])).to be_nil
+      expect(Onetime::Organization.load(workspace.objid)).to be_nil
+      expect(Onetime::Organization.contact_email_index.get(email)).to be_nil
+      expect(account_rows(email)).to be_empty
+      expect(verification_key_row(account[:id])).to be_nil
+      expect(customer.unverified_expiration_at).to be_nil
+    end
+
+    it 'refuses the old verification link afterwards, and the address can sign up again' do
+      email = signup_email('again')
+      expect(sign_up(email)[:status]).to eq(200)
+      old_key  = mailed_verification_key
+      account  = account_rows(email).first
+      customer = customer_of(account)
+
+      expect(expire(customer)).to include(status: :expired)
+
+      clear_cookies
+      csrf_json_post('/auth/verify-account', key: old_key, password: password)
+      expect(last_response.status).not_to eq(200)
+      expect(account_rows(email)).to be_empty
+
+      # The deadline is days after the sign-up, well past the per-address
+      # email window, which this example has not waited out.
+      Onetime::Security::VerificationEmailWindow.reset!(email)
+      mailed.clear
+
+      expect(sign_up(email)[:status]).to eq(200)
+
+      renewed = account_rows(email)
+      expect(renewed.size).to eq(1)
+      expect(renewed.first[:id]).not_to eq(account[:id])
+      expect(renewed.first[:status_id]).to eq(AuthTestConstants::STATUS_UNVERIFIED)
+      expect(mailed.size).to eq(1), "expected one verification email, got: #{mailed.inspect}"
+      expect(mailed_verification_key).not_to eq(old_key)
+
+      replacement = customer_of(renewed.first)
+      expect(replacement.objid).not_to eq(customer.objid)
+      expect(replacement.unverified_expiration_at).not_to be_nil
+    end
+
+    it 'cancels the deadline when the address is verified' do
+      email = signup_email('verified-in-time')
+      expect(sign_up(email)[:status]).to eq(200)
+      key      = mailed_verification_key
+      customer = customer_of(account_rows(email).first)
+      expect(customer.unverified_expiration_at).not_to be_nil
+
+      clear_cookies
+      csrf_json_post('/auth/verify-account', key: key, password: password)
+      expect(last_response.status).to eq(200), last_response.body
+
+      expect(customer.unverified_expiration_at).to be_nil
+      expect(Onetime::Customer.unverified_expirations_due(now: Familia.now.to_i + (365 * 86_400), limit: 10_000))
+        .not_to include(customer.objid)
+    end
+
+    # The accounts row is the sign-in. A Verified row is never removed here,
+    # even when the customer record still reads unverified.
+    it 'keeps an account whose accounts row is verified' do
+      email    = signup_email('row-verified')
+      account  = unverified_account(email)
+      customer = customer_of(account)
+      auth_db[:accounts].where(id: account[:id]).update(status_id: AuthTestConstants::STATUS_VERIFIED)
+
+      expect(expire(customer)).to include(status: :account_verified)
+
+      expect(Onetime::Customer.exists?(customer.objid)).to be(true)
+      expect(account_rows(email).map { |row| row[:id] }).to eq([account[:id]])
+      expect(customer.unverified_expiration_at).to be_nil
+    end
+
+    # Release 0.27.0 expired the customer record with a key TTL and left the
+    # accounts row, its verification key and the email index entry behind.
+    # The owner of such an address can still finish: Resend mails, the link
+    # verifies, and the first sign-in recreates the customer record
+    # (SyncSession#recreate_customer), which Customer.create! allows again
+    # because it releases the index entry of the record that is gone.
+    context 'with a 0.27.0 account whose customer record already expired by key TTL' do
+      before { stub_const('Onetime::Customer::STALE_EMAIL_INDEX_GRACE', 0) }
+
+      it 'verifies through Resend and signs in with a recreated customer record' do
+        email    = signup_email('key-ttl-gone')
+        account  = unverified_account(email)
+        customer = customer_of(account)
+        Onetime::Customer.cancel_unverified_expiration(customer.objid)
+        Onetime::Customer.dbclient.del(customer.dbkey)
+        expect(Onetime::Customer.email_exists?(email)).to be(true)
+
+        clear_cookies
+        csrf_json_post('/auth/verify-account-resend', login: email)
+        expect(last_response.status).to eq(200)
+        expect(mailed.size).to eq(1)
+
+        owner_password = 'MailboxOwner-Password123!'
+        clear_cookies
+        csrf_json_post('/auth/verify-account', key: mailed_verification_key, password: owner_password)
+        expect(last_response.status).to eq(200), last_response.body
+        expect(account_rows(email).first[:status_id]).to eq(AuthTestConstants::STATUS_VERIFIED)
+
+        clear_cookies
+        csrf_json_post('/auth/login', login: email, password: owner_password)
+        expect(last_response.status).to eq(200), last_response.body
+
+        recreated = Onetime::Customer.find_by_email(email)
+        expect(recreated).not_to be_nil
+        expect(recreated.objid).not_to eq(customer.objid)
+        expect(recreated.account_verified?).to be(true)
+        expect(account_rows(email).first[:external_id]).to eq(recreated.extid)
+        expect(recreated.unverified_expiration_at).to be_nil
+      end
+    end
   end
 end
