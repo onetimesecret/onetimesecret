@@ -371,8 +371,9 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         Onetime::Operations::Domains::Transfer.new(domain: copy, to_org: to_org, actor: 'spec', dry_run: false).call
       end
 
-      # Organization#remove_domain refuses first (the record no longer
-      # loads), before the transfer's save.
+      # Domains::Transfer refuses this itself, under the name lock and before
+      # any write: its check of the stored record finds none. The guard's
+      # own refusal of a removed copy is pinned by the save examples above.
       it 'refuses Domains::Transfer of a copy of a removed record, and moves nothing', :aggregate_failures do
         other = Onetime::Organization.new(display_name: "Guard transfer #{suffix}").tap(&:save)
         copy  = removed_copy
