@@ -112,6 +112,20 @@ RSpec.describe 'Memberships Set Role Command', type: :cli do
         expect(output[:stdout]).to include('Cannot demote the last remaining owner')
       end
     end
+
+    # The shared resolver refuses an anonymous customer first, so the op's
+    # own refusal is not reachable from the shell today. The branch keeps
+    # the command from reporting nothing and exiting 0 if that changes.
+    context 'when the op refuses an anonymous owner' do
+      let(:status) { :anonymous_owner }
+
+      it 'says so and exits 1' do
+        output = run_cli_command_quietly('memberships', 'set-role', 'on_org_ext', 'ur_member', 'owner')
+
+        expect(last_exit_code).to eq(1)
+        expect(output[:stdout]).to include('Cannot grant ownership to an anonymous customer')
+      end
+    end
   end
 
   describe 'with --apply' do

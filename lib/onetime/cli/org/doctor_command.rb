@@ -334,23 +334,15 @@ module Onetime
         end
       end
 
-      # A blank owner_id is the same defect as one naming a deleted customer —
-      # nobody owns the org — and takes the same repair (promote the member
-      # whose membership says role:'owner').
+      # A blank owner_id, one naming a deleted customer and one naming an
+      # anonymous customer are the same defect — nobody owns the org — and
+      # take the same repair (promote the member whose membership says
+      # role:'owner').
       def check_owner_exists(org, issues, report, repair:)
-        owner_id = org.owner_id.to_s
-        owner    = Onetime::Customer.load(owner_id) unless owner_id.empty?
-        if owner
-          if owner.anonymous?
-            issues << {
-              check: :owner_exists,
-              severity: :critical,
-              message: 'owner_id points to an anonymous customer',
-              repairable: false,
-            }
-          end
-          return
-        end
+        owner_id  = org.owner_id.to_s
+        owner     = Onetime::Customer.load(owner_id) unless owner_id.empty?
+        anonymous = owner&.anonymous?
+        return if owner && !anonymous
 
         # Find potential repair candidate (member with role:'owner')
         candidate = find_owner_candidate(org)
@@ -358,7 +350,7 @@ module Onetime
         issue = {
           check: :owner_exists,
           severity: :critical,
-          message: owner_id.empty? ? 'owner_id is not set' : "owner_id '#{owner_id}' points to deleted customer",
+          message: owner_problem(owner_id, anonymous: anonymous),
           repairable: !candidate.nil?,
         }
 
@@ -366,7 +358,8 @@ module Onetime
           issue[:repair_action] = "Will promote #{candidate[:extid]} (#{candidate[:email]}) as new owner"
           issue[:candidate]     = candidate
         else
-          issue[:repair_action] = 'No eligible owner candidate found'
+          issue[:repair_action] = 'No eligible owner candidate found. To hand the organization to a member: ' \
+                                  "bin/ots organizations transfer-ownership #{org.extid} NEW_OWNER"
         end
 
         issues << issue
@@ -392,6 +385,13 @@ module Onetime
         else
           OT.info "[org doctor] Could not auto-repair #{org.extid}: no eligible owner candidate"
         end
+      end
+
+      def owner_problem(owner_id, anonymous:)
+        return 'owner_id is not set' if owner_id.empty?
+        return 'owner_id points to an anonymous customer' if anonymous
+
+        "owner_id '#{owner_id}' points to deleted customer"
       end
 
       def check_owner_in_members(org, issues, report, repair:)

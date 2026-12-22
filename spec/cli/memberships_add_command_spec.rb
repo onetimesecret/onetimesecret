@@ -133,6 +133,27 @@ RSpec.describe 'Memberships Add Command', type: :cli do
       end
     end
 
+    # Not reachable from the shell today (the shared resolver refuses an
+    # anonymous customer first); see the set-role spec.
+    context 'when the add op refuses an anonymous owner' do
+      let(:status) { :anonymous_owner }
+
+      it 'says so, does not attempt the default and exits 1' do
+        output = run_cli_command_quietly('memberships', 'add', 'on_org_ext', 'ur_member', '--role', 'owner', '--default', '--yes')
+
+        expect(last_exit_code).to eq(1)
+        expect(output[:stdout]).to include('Cannot grant ownership to an anonymous customer')
+        expect(set_default).not_to have_received(:new)
+      end
+
+      it 'exits 1 with --json too' do
+        output = run_cli_command_quietly('memberships', 'add', 'on_org_ext', 'ur_member', '--role', 'owner', '--yes', '--json')
+
+        expect(last_exit_code).to eq(1)
+        expect(JSON.parse(output[:stdout])).to include('status' => 'anonymous_owner')
+      end
+    end
+
     context 'when SetDefaultOrganization refuses' do
       let(:default_status) { :not_member }
 
