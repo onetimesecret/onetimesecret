@@ -53,7 +53,7 @@ printf '%s\n' "$ASSERT_SUITE"
 #   v1.0.0-rc9  an annotated tag of the same commit, made on 2026-01-02
 #   v1.1.0-rc1  a pre-release with no section for 1.1.0 yet
 #   v1.1.0-rc2  a pre-release with the 1.1.0 section
-#   v1.1.0      the release, with a notes file
+#   v1.1.0      the release, with the 1.1.0 section
 #   v1.2.0      a release whose changelog has no section for it
 
 REPO="${WORK}/repo"
@@ -143,13 +143,6 @@ commit_and_tag v1.1.0-rc1
   section_1_0_0
 } > "${REPO}/CHANGELOG.rst"
 commit_and_tag v1.1.0-rc2
-mkdir -p "${REPO}/docs/release-notes"
-cat > "${REPO}/docs/release-notes/v1.1.0.md" << 'MD'
-## Deployment Notes
-
-> [!IMPORTANT]
-> Set `NEW_SETTING` before you start this version.
-MD
 commit_and_tag v1.1.0
 commit_and_tag v1.2.0
 
@@ -243,17 +236,12 @@ methods() { jq -r '.method' <<< "$REQUESTED" | paste -sd ' ' -; }
 
 # --- the description ------------------------------------------------------------------
 
-protects "a release's description is its notes file, then its changelog section as Markdown"
+protects "a release's description is its changelog section as Markdown"
 run 404 201 -- --tag v1.1.0 --dry-run
 assert_eq "a dry run exits 0" 0 "$RC"
 assert_eq "a dry run sends no request" "" "$REQUESTED"
 expected="$(
   cat << 'MD'
-## Deployment Notes
-
-> [!IMPORTANT]
-> Set `NEW_SETTING` before you start this version.
-
 ## Changes
 
 ### Added
@@ -292,7 +280,6 @@ run 404 201 -- --tag v1.1.0-rc2 --dry-run
 assert_eq "v1.1.0-rc2 exits 0" 0 "$RC"
 assert_eq "v1.1.0-rc2 opens with the warning" "**Release candidate.** Not for production." "$(head -n 1 <<< "$OUT")"
 assert_contains "v1.1.0-rc2 has the 1.1.0 section" "- Updated \`rack\` for GHSA-aaaa-bbbb-cccc." "$OUT"
-assert_not_contains "v1.1.0-rc2 has no notes file" "Deployment Notes" "$OUT"
 assert_contains "v1.1.0-rc2 follows v1.1.0-rc1" "/-/compare/v1.1.0-rc1...v1.1.0-rc2)" "$OUT"
 run 404 201 -- --tag v1.1.0-rc1 --dry-run
 assert_eq "a pre-release with no section exits 0" 0 "$RC"
