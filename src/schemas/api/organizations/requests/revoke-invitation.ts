@@ -4,7 +4,7 @@
 // DELETE /:extid/invitations/:id
 //
 //
-// DELETE — org extid + token in path.
+// DELETE — org extid + invitation id (the membership id, not the emailed token) in path.
 
 import { z } from 'zod';
 

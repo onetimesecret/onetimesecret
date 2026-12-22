@@ -112,9 +112,10 @@ module Auth::Config::Base
     #     after_login (Auth::Operations::SyncSession) and the SSO and MFA
     #     completions write. The verify-account autologin never fires
     #     after_login (session_recheck.rb, "Autologin sessions"), and the SPA
-    #     then sends the user to /signin to log in with the password chosen
-    #     at signup (useAuth.verifyAccount), on that cookie. An MFA-pending
-    #     session lacks the flag as well.
+    #     then sends the user to /signin to log in with the password or
+    #     passkey they have just set on the verification page
+    #     (useAuth.verifyAccount), on that cookie. An MFA-pending session
+    #     lacks the flag as well.
     #   - The reset-password request and redemption, from any session: the
     #     account settings page requests the mailbox-proof link from a
     #     signed-in one (ResetPassword.vue; set-password mode for a
