@@ -128,8 +128,32 @@ RSpec.describe Onetime::CLI::RotatePendingInvitationsCommand do
       expect(@booted).to be_nil
     end
 
+    # The parser hands the command every token it does not know. An id typed
+    # without --only would leave the whole batch selected, and an id after a
+    # space in the list would be left out, neither with a word of warning.
+    {
+      'an id given without --only' => ['inv-999'],
+      'an id after a space in the list' => ['--only', 'inv-999,', 'inv-123'],
+      'an --only after the -- that ends the options' => ['--', '--only', 'inv-999'],
+    }.each do |label, args|
+      it "refuses #{label} before boot and rotates nothing" do
+        expect { run_cli('--run', *args) }.to raise_error(Onetime::Problem, /\AUnexpected argument/)
+
+        expect(@booted).to be_nil
+        expect(invitation).not_to have_received(:generate_token!)
+        expect(Onetime::Jobs::Publisher).not_to have_received(:enqueue_email)
+      end
+    end
+
+    it 'refuses an unexpected argument in a dry run too, and names it' do
+      expect { run_cli('inv-999', 'inv-998') }
+        .to raise_error(Onetime::Problem, /\AUnexpected arguments: inv-999 inv-998\. Nothing was changed\./)
+      expect(@booted).to be_nil
+    end
+
     it 'selects every pending invitation when the option is left out' do
       expect { run_cli('--run') }.to output(/Pending invitations: 1\n.*delivered: 1\. Failed: 0/m).to_stdout
+      expect(@booted).to be(true)
     end
 
     it 'reads the ids around spaces and empty entries' do

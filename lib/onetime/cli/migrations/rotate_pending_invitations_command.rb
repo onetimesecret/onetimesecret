@@ -25,7 +25,8 @@ module Onetime
         default: nil,
         desc: 'Limit the run to these invitation ids, comma-separated (the ids a failed run prints)'
 
-      def call(run: false, only: nil, **)
+      def call(run: false, only: nil, args: [], **)
+        refuse_unexpected(args)
         only = selected_ids(only)
         boot_application!
 
@@ -113,6 +114,20 @@ module Onetime
       end
 
       private
+
+      # The command takes no arguments; the parser hands over in +args+ the
+      # tokens it does not know. They are not dropped in silence: an id typed
+      # without --only would leave the whole batch selected, and an id after
+      # a space in the list (--only A, B) would be left out of the run. Like
+      # an empty --only, this stops the command before anything is booted.
+      def refuse_unexpected(args)
+        unexpected = Array(args)
+        return if unexpected.empty?
+
+        raise Onetime::Problem,
+          "Unexpected argument#{'s' if unexpected.size > 1}: #{unexpected.join(' ')}. Nothing was changed. " \
+          'Invitation ids go after --only, separated by commas with no spaces: --only ID[,ID].'
+      end
 
       # The ids given with --only, or nil when the option was left out, which
       # selects the whole batch. An --only with no id in it (an unset shell

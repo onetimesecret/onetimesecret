@@ -5,7 +5,9 @@ Changed
   ``--only ID[,ID]`` and, after a failure, prints the failed invitation ids
   with the command that reruns only those. Running the whole rotation
   again replaces and re-mails every pending invitation. An ``--only``
-  with no id in it is refused before anything is changed. (!5203)
+  with no id in it is refused before anything is changed, and so is an
+  argument the command does not know, such as an id typed without
+  ``--only`` or after a space in the list. (!5203)
 - The colonel API answer to verifying a customer adds
   ``details.no_sign_in_method``. (!5203)
 
