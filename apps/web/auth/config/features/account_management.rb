@@ -15,6 +15,9 @@ module Auth::Config::Features
 
       configure_create_account_response(auth)
 
+      # invite_signup_for, the invitation sign-up rule the blocks below ask.
+      auth.auth_class_eval { include InviteSignupRule }
+
       # Enabled whenever this deployment verifies new accounts
       # (Onetime.auth_config.verify_account_loaded?): by the verify_account
       # flag, or because webauthn_verify_account depends on it. That
@@ -39,11 +42,8 @@ module Auth::Config::Features
         # needs a password at creation. Recheck here as this setting controls
         # whether a credential is written.
         auth.create_account_set_password? do
-          token      = Auth::Config::Features::AccountManagement.invite_token_param(param_or_nil('invite_token'))
-          invitation = Onetime::OrganizationMembership.find_by_token(token) unless token.empty?
-          invitation && invitation.pending? && !invitation.expired? &&
-            OT::Utils.normalize_email(invitation.invited_email) ==
-              OT::Utils.normalize_email(param(login_param))
+          token = Auth::Config::Features::AccountManagement.invite_token_param(param_or_nil('invite_token'))
+          !token.empty? && invite_signup_for(token, param(login_param)).valid?
         end
 
         # Redirect after email verification.
@@ -114,33 +114,23 @@ module Auth::Config::Features
           if invite_token.empty?
             super() if verification_email_window_claimed?
           else
-            invitation   = Onetime::OrganizationMembership.find_by_token(invite_token)
-            valid_invite = invitation &&
-                           invitation.pending? &&
-                           !invitation.expired? &&
-                           OT::Utils.normalize_email(invitation.invited_email) ==
-                           OT::Utils.normalize_email(param(login_param))
+            invite_signup = invite_signup_for(invite_token, param(login_param))
 
-            if valid_invite
+            if invite_signup.valid?
               Auth::Logging.log_auth_event(
                 :verify_email_suppressed,
                 level: :info,
                 email: OT::Utils.obscure_email(param(login_param)),
                 reason: 'valid_invite_token',
                 invite_token_prefix: invite_token[0..7],
-                organization_id: invitation.organization_objid,
+                organization_id: invite_signup.invitation.organization_objid,
               )
             else
-              reason = if invitation.nil? then 'token_not_found'
-                       elsif !invitation.pending? then 'not_pending'
-                       elsif invitation.expired? then 'expired'
-                       else 'email_mismatch'
-                       end
               Auth::Logging.log_auth_event(
                 :verify_email_sent_despite_token,
                 level: :warn,
                 email: OT::Utils.obscure_email(param(login_param)),
-                reason: reason,
+                reason: invite_signup.invalid_reason,
                 invite_token_prefix: invite_token[0..7].gsub(/[^a-zA-Z0-9\-_]/, '?'),
               )
               super() if verification_email_window_claimed?
@@ -282,6 +272,61 @@ module Auth::Config::Features
       return '' unless value.is_a?(String) && value.valid_encoding?
 
       value.strip
+    end
+
+    # Whether a sign-up is a valid invitation sign-up, and why not when it is
+    # not. invalid_reason is nil for a valid one, else the name the auth log
+    # uses: token_not_found, not_pending, expired or email_mismatch.
+    InviteSignup = Struct.new(:invitation, :invalid_reason) do
+      def valid?
+        invalid_reason.nil?
+      end
+    end
+
+    # The invitation sign-up rule: the token names an invitation that is
+    # still pending, has not expired and was sent to the address signing up
+    # (compared normalized).
+    #
+    # Three steps of one sign-up depend on it. before_create_account refuses
+    # the sign-up when the token is not valid (config/hooks/account.rb), and
+    # for a valid one create_account_set_password? stores the password and
+    # send_verify_account_email sends no verification email, since
+    # after_create_account opens the account. They must not disagree: a
+    # sign-up read as an invitation by one and not by another could open an
+    # account with no password, or skip verification. So the rule is written
+    # here once, and InviteSignupRule answers it once per request.
+    #
+    # @param token [String] the invite_token param, already stripped
+    # @param login [String] the address signing up
+    # @return [InviteSignup]
+    def self.invite_signup(token, login)
+      invitation = Onetime::OrganizationMembership.find_by_token(token)
+
+      invalid_reason =
+        if invitation.nil?
+          'token_not_found'
+        elsif !invitation.pending?
+          'not_pending'
+        elsif invitation.expired?
+          'expired'
+        elsif OT::Utils.normalize_email(invitation.invited_email) != OT::Utils.normalize_email(login)
+          'email_mismatch'
+        end
+
+      InviteSignup.new(invitation, invalid_reason).freeze
+    end
+
+    # Included in the Rodauth auth class by this module and by
+    # Auth::Config::Hooks::Account, so each works when configured alone.
+    module InviteSignupRule
+      # invite_signup for this request. A Rodauth instance serves one request
+      # (an internal request gets its own), so the invitation is read once
+      # per token and address and every step gets the same answer.
+      def invite_signup_for(token, login)
+        @invite_signups                                            ||= {}
+        @invite_signups[[token, OT::Utils.normalize_email(login)]] ||=
+          Auth::Config::Features::AccountManagement.invite_signup(token, login)
+      end
     end
   end
 end

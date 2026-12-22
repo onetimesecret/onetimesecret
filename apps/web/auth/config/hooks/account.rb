@@ -12,6 +12,8 @@ require 'auth/account_email_verification'
 require 'auth/operations/customers/purge'
 require 'auth/operations/customers/purge_preflight'
 require 'auth/operations/remove_authentication_data'
+# InviteSignupRule, the invitation sign-up rule before_create_account asks.
+require_relative '../features/account_management'
 
 module Auth::Config::Hooks
   module Account
@@ -49,6 +51,10 @@ module Auth::Config::Hooks
 
     # rubocop:disable Metrics/PerceivedComplexity, Metrics/MethodLength
     def self.configure(auth)
+      # invite_signup_for, the invitation sign-up rule before_create_account
+      # asks. Features::AccountManagement includes it too.
+      auth.auth_class_eval { include Auth::Config::Features::AccountManagement::InviteSignupRule }
+
       #
       # Hook: Before Account Creation
       #
@@ -234,19 +240,10 @@ module Auth::Config::Hooks
         # partial Redis state on email-mismatch or expired tokens.
         invite_token = param_or_nil('invite_token').to_s.strip
         unless invite_token.empty?
-          invitation = Onetime::OrganizationMembership.find_by_token(invite_token)
-
-          invalid_reason =
-            if invitation.nil?
-              'token_not_found'
-            elsif !invitation.pending?
-              'not_pending'
-            elsif invitation.expired?
-              'expired'
-            elsif OT::Utils.normalize_email(email) !=
-                  OT::Utils.normalize_email(invitation.invited_email)
-              'email_mismatch'
-            end
+          # The same answer create_account_set_password? and
+          # send_verify_account_email get later in this request
+          # (Features::AccountManagement.invite_signup).
+          invalid_reason = invite_signup_for(invite_token, email).invalid_reason
 
           if invalid_reason
             Auth::Logging.log_auth_event(
