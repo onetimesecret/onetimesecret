@@ -241,6 +241,42 @@ RSpec.describe 'Config writes for a domain removed or moved during the request',
     end
   end
 
+  # update_for_domain_if is the write of a caller whose input is older than
+  # the record: the SSO diagnostics run switches a config on with it after
+  # its provider calls (RunDiagnostics#activate_if_requested).
+  describe 'a conditional update tied to the copy a caller loaded' do
+    let(:guards) { Onetime::Models::Features::GuardedConfigWrites }
+    let(:loaded) { Onetime::CustomDomain.find_by_identifier(domain.identifier) }
+
+    def switch_on
+      guards.for_domain(loaded) do
+        model.update_for_domain_if(loaded.identifier, ->(_stored) { true }) { |stored| stored.enabled = true }
+      end
+    end
+
+    it 'writes for a stored domain (control)' do
+      loaded
+      switch_on
+
+      expect(stored_enabled).to be(true)
+    end
+
+    it 'refuses a domain moved to another organization since', :aggregate_failures do
+      loaded
+      transfer_to(destination)
+
+      expect { switch_on }.to raise_error(Onetime::RecordNotFound)
+      expect(stored_enabled).to be(false)
+    end
+
+    it 'refuses a domain removed since' do
+      loaded
+      remove_domain
+
+      expect { switch_on }.to raise_error(Onetime::RecordNotFound)
+    end
+  end
+
   it 'leaves no config behind when one is written while the removal is under way', :aggregate_failures do
     # The removal has deleted the domain's configs and not yet its record:
     # the write still sees a stored domain.

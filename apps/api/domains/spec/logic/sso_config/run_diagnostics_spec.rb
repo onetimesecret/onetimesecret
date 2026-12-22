@@ -368,6 +368,22 @@ RSpec.describe DomainsAPI::Logic::SsoConfig::RunDiagnostics do
         expect(writes.assoc(:updated)).not_to be_nil
       end
 
+      # The request's copy of the domain is as old as the provider calls.
+      # The write names it (GuardedConfigWrites.for_domain), and the model
+      # then refuses a domain removed or moved since: see
+      # integration/simple/domain_config_removed_spec.rb.
+      it 'ties the write to the domain the request authorized' do
+        tied = nil
+        allow(Onetime::CustomDomain::SsoConfig).to receive(:update_for_domain_if) do
+          tied = Onetime::Models::Features::GuardedConfigWrites.domain_for('domain123')
+          nil
+        end
+
+        run
+
+        expect(tied).to equal(custom_domain)
+      end
+
       # configuration_revision ties the result to the record the client
       # loaded; activated_revision lets that client follow the write.
       it 'reports the checked revision and the one the activation wrote' do
