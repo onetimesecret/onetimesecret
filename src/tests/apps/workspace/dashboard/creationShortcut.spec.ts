@@ -128,6 +128,34 @@ describe('dashboard creation shortcut', () => {
     }
   );
 
+  it.each([{ metaKey: true }, { ctrlKey: true }])(
+    'does not create a secret from %j + Enter on a link in the list below the form',
+    async (modifier) => {
+      const { wrapper, post, textarea, press } = await mountDashboard();
+      await textarea.setValue('synthetic draft');
+      const link = wrapper.get<HTMLAnchorElement>('[data-testid="recent-link"]').element;
+      link.focus();
+
+      const enter = press(link, modifier);
+      await flushPromises();
+
+      // The browser's own meaning of the key on a link is left to it.
+      expect(enter.defaultPrevented).toBe(false);
+      expect(post).not.toHaveBeenCalled();
+    }
+  );
+
+  it('creates the secret from the content field', async () => {
+    const { post, textarea, press } = await mountDashboard();
+    await textarea.setValue('synthetic draft');
+    textarea.element.focus();
+
+    press(textarea.element, { ctrlKey: true });
+    await flushPromises();
+
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps plain Enter in the passphrase chip from creating the secret', async () => {
     const { post, textarea, openPassphraseChip, press } = await mountDashboard();
     await textarea.setValue('synthetic draft');

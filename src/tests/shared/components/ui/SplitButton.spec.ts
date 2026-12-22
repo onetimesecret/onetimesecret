@@ -137,14 +137,54 @@ describe('SplitButton Keyboard Shortcuts', () => {
     });
 
     it.each(['Control', 'Meta'] as const)('honors an editor that consumes %s+Enter', async (modifier) => {
-      const { outside, submit } = mountInForm();
-      outside.focus();
-      outside.addEventListener('keydown', (event) => {
+      const { content, submit } = mountInForm();
+      content.focus();
+      content.addEventListener('keydown', (event) => {
         if (event.key === 'Enter') event.preventDefault();
       });
-      const enter = await pressShortcut(outside, modifier);
+      const enter = await pressShortcut(content, modifier);
 
       expect(enter.defaultPrevented).toBe(true);
+      expect(submit).not.toHaveBeenCalled();
+    });
+
+    it.each(['Control', 'Meta'] as const)(
+      'leaves %s+Enter alone on a control outside the form',
+      async (modifier) => {
+        const { outside, submit } = mountInForm();
+        outside.focus();
+        const enter = await pressShortcut(outside, modifier);
+
+        expect(enter.defaultPrevented).toBe(false);
+        expect(submit).not.toHaveBeenCalled();
+      }
+    );
+
+    it('submits when no control has focus', async () => {
+      const { submit } = mountInForm();
+      expect(document.activeElement).toBe(document.body);
+      const enter = await pressShortcut(document.body, 'Control');
+
+      expect(enter.defaultPrevented).toBe(true);
+      expect(submit).toHaveBeenCalledTimes(1);
+    });
+
+    it('accepts the shortcut from a control outside the form inside a marked scope', async () => {
+      const { outside, submit } = mountInForm();
+      shortcutHost?.setAttribute('data-shortcut-scope', '');
+      outside.focus();
+      const enter = await pressShortcut(outside, 'Control');
+
+      expect(enter.defaultPrevented).toBe(true);
+      expect(submit).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves the shortcut alone while the form is inert behind a modal', async () => {
+      const { submit } = mountInForm();
+      shortcutHost?.setAttribute('inert', '');
+      const enter = await pressShortcut(document.body, 'Control');
+
+      expect(enter.defaultPrevented).toBe(false);
       expect(submit).not.toHaveBeenCalled();
     });
 

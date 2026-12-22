@@ -21,7 +21,12 @@
     cornerClass: { type: String, default: '' },
     primaryColor: { type: String, default: '' },
     buttonTextLight: { type: Boolean, default: undefined },
-    /** Whether keyboard shortcuts (Cmd/Ctrl+Enter) should trigger the main action */
+    /**
+     * Whether Cmd/Ctrl+Enter triggers the main action. The shortcut applies
+     * to key presses from inside the button's form, and when no control has
+     * focus. A page that keeps controls of the form outside the form element
+     * marks their common ancestor with a data-shortcut-scope attribute.
+     */
     keyboardShortcutEnabled: { type: Boolean, default: false },
     /** Whether to display the keyboard shortcut hint in the button */
     showKeyboardHint: { type: Boolean, default: false },
@@ -156,6 +161,28 @@
   );
   const shortcutHint = computed(() => (isMac.value ? '⌘ Enter' : 'Ctrl Enter'));
 
+  /**
+   * Whether a key press is meant for this button's form. The listener is on
+   * window, so it also sees presses on controls elsewhere on the page (a link
+   * in a list, a field of another form). Those keep their own meaning.
+   */
+  function isShortcutForThisForm(event: KeyboardEvent, button: HTMLButtonElement): boolean {
+    // Behind a modal dialog the form cannot be used at all.
+    if (button.closest('[inert]')) return false;
+
+    const page = button.ownerDocument;
+    const target = event.target as Node | null;
+    const noControlHasFocus =
+      !target ||
+      target.nodeType !== Node.ELEMENT_NODE ||
+      target === page.body ||
+      target === page.documentElement;
+    if (noControlHasFocus) return true;
+
+    const scope = button.closest('[data-shortcut-scope]') ?? button.form ?? buttonRef.value;
+    return scope?.contains(target) ?? false;
+  }
+
   function handleShortcut(event: KeyboardEvent) {
     if (
       event.defaultPrevented ||
@@ -170,7 +197,7 @@
     }
 
     const button = submitButtonRef.value;
-    if (!button) return;
+    if (!button || !isShortcutForThisForm(event, button)) return;
 
     // Prevent native activation if the submit button already has focus.
     event.preventDefault();
