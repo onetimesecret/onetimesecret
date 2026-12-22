@@ -518,8 +518,36 @@ describe('SplitButton Keyboard Shortcuts', () => {
       expect(mainButton.attributes('aria-label')).toBe('Create Link');
     });
 
+    it.each(['rounded-xl', 'rounded-none', ''])(
+      'is one plain submit button when there is no second action (corner class %j)',
+      (cornerClass) => {
+        wrapper = mountComponent({ withGenerate: false, cornerClass });
+        const buttons = wrapper.findAll('button');
+        const whole = cornerClass || 'rounded-xl';
+        const size = whole.replace('rounded-', '');
+
+        expect(buttons.map((button) => button.attributes('data-testid'))).toEqual([
+          'split-button-submit',
+        ]);
+        expect(wrapper.find('[data-testid="split-button-dropdown-toggle"]').exists()).toBe(false);
+        expect(wrapper.find('[aria-expanded]').exists()).toBe(false);
+        // Both ends are rounded: there is no second half to its right.
+        expect(buttons[0].classes()).toContain(whole);
+        expect(buttons[0].classes()).not.toContain(`rounded-l-${size}`);
+      }
+    );
+
+    it('keeps the two halves when a second action is offered', () => {
+      wrapper = mountComponent({ withGenerate: true, cornerClass: 'rounded-xl' });
+      const submit = wrapper.get('[data-testid="split-button-submit"]');
+      const toggleButton = wrapper.get('[data-testid="split-button-dropdown-toggle"]');
+
+      expect(submit.classes()).toContain('rounded-l-xl');
+      expect(submit.classes()).not.toContain('rounded-xl');
+      expect(toggleButton.classes()).toContain('rounded-r-xl');
+    });
+
     it.each([
-      { withGenerate: false, labels: ['Create Link'] },
       { withGenerate: true, labels: ['Create Link', 'Generate'] },
     ])('discloses native action buttons with withGenerate=$withGenerate', async ({
       withGenerate,
@@ -1051,7 +1079,6 @@ describe('SplitButton action selection focus', () => {
   it.each([
     { action: 'generate-password', withGenerate: true },
     { action: 'create-link', withGenerate: true },
-    { action: 'create-link', withGenerate: false },
   ] as const)('returns keyboard-style selection of $action to the toggle (Generate available: $withGenerate)', async ({
     action,
     withGenerate,

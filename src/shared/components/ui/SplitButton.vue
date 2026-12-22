@@ -60,26 +60,28 @@
     return false;
   });
 
-  const processCornerClass = (cornerClass: string | undefined): { leftCorner: string, rightCorner: string } => {
-    if (!cornerClass) {
-      return { leftCorner: 'rounded-l-xl', rightCorner: 'rounded-r-xl' };
-    }
-
+  const processCornerClass = (
+    cornerClass: string | undefined
+  ): { leftCorner: string; rightCorner: string; bothCorners: string } => {
     // Extract radius size from cornerClass (e.g., 'lg', 'md', 'sm', etc.)
-    const match = cornerClass.match(/rounded-(\w+)/);
+    const match = cornerClass?.match(/rounded-(\w+)/);
     const size = match ? match[1] : 'xl';
 
     return {
       leftCorner: `rounded-l-${size}`,
       rightCorner: `rounded-r-${size}`,
+      bothCorners: `rounded-${size}`,
     };
   }
 
   // Get the correct equivalent left and right corner classes
   const corners = computed(() => processCornerClass(props.cornerClass));
   const textColorClass = computed(() => props.buttonTextLight ? 'text-white' : 'text-gray-800');
-  // Left button focus ring (respects left corner rounding)
-  const leftButtonFocusClass = computed(() => `${corners.value.leftCorner}`);
+  // Submit button rounding, which the focus ring follows. Without a second
+  // action there is no toggle to its right, so both ends are rounded.
+  const leftButtonFocusClass = computed(() =>
+    props.withGenerate ? corners.value.leftCorner : corners.value.bothCorners
+  );
 
   // Right button focus ring (respects right corner rounding)
   const rightButtonFocusClass = computed(() => `${corners.value.rightCorner}`);
@@ -257,7 +259,6 @@
       type="submit"
       data-testid="split-button-submit"
       :class="[
-        corners.leftCorner,
         textColorClass,
         leftButtonFocusClass,
         'flex flex-1 items-center justify-center gap-2.5 px-5 py-3.5 text-lg font-semibold',
@@ -333,8 +334,13 @@ ry="2" />
       </kbd>
     </button>
 
+    <!--
+      The toggle and its menu exist only when there is a second action to
+      choose. With one action the control is a plain submit button.
+    -->
     <!-- prettier-ignore-attribute class -->
     <button
+      v-if="props.withGenerate"
       type="button"
       :class="[
         corners.rightCorner,
@@ -379,7 +385,7 @@ ry="2" />
 
     <!-- prettier-ignore-attribute class -->
     <div
-      v-if="isDropdownOpen"
+      v-if="props.withGenerate && isDropdownOpen"
       id="split-button-dropdown"
       ref="dropdownRef"
       :data-placement="placement"
@@ -427,7 +433,6 @@ ry="2" />
       <!-- prettier-ignore-attribute class -->
       <button
         type="button"
-        v-if="props.withGenerate"
         class="flex w-full items-center gap-3 border-0 bg-transparent px-4 py-3
           text-left text-gray-800 transition-all duration-200
           hover:bg-gray-100/80 hover:pl-5
