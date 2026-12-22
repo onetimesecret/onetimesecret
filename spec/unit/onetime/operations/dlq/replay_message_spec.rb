@@ -495,17 +495,49 @@ RSpec.describe Onetime::Operations::Dlq::Replay, 'one message by id' do
       describe 'when the original queue is deleted during the replay' do
         let(:broker) { DlqFakeBroker.broker(ids, original_queue: 'email.message.send', name: dlq) }
 
-        it 'keeps the record with the message put back in the DLQ' do
+        before do
           commits              = 0
           broker.before_commit = lambda do
             commits += 1
             broker.missing_queues << 'email.message.send' if commits == 1
           end
+        end
 
+        it 'keeps the record with the message put back in the DLQ' do
           replay(target)
 
           expect(broker.ready_ids).to eq(['ahead', 'behind', target])
           expect(redis.exists?(refusal_key)).to be(true)
+        end
+
+        # The copy put back is a new message to the DLQ, so the DLQ's message
+        # TTL starts again for it. A record left with the seconds it had
+        # could expire first, and the consumer would then discard the email.
+        it 'starts the TTL of the record again, as the DLQ does for the message put back' do
+          replay(target)
+
+          expect(redis.ttl(refusal_key)).to be > Onetime::Jobs::QueueConfig::DLQ_MESSAGE_TTL / 1000
+        end
+
+        it 'writes no record for a message that had none' do
+          redis.del(refusal_key)
+
+          replay(target)
+
+          expect(broker.ready_ids).to eq(['ahead', 'behind', target])
+          expect(redis.exists?(refusal_key)).to be(false)
+        end
+
+        it 'still puts the message back when the TTL of the record cannot be set', :aggregate_failures do
+          failing = Class.new(SimpleDelegator) do
+            def expire(*) = raise(RedisClient::CannotConnectError, 'datastore down')
+          end.new(redis)
+          op      = described_class.new(connection: connection, queue: dlq, actor: actor, message_id: target)
+          allow(op).to receive(:dbclient).and_return(failing)
+
+          expect(op.call).to have_attributes(status: :refused, outcome: 'unroutable', replayed: 0)
+          expect(broker.ready_ids).to eq(['ahead', 'behind', target])
+          expect(redis.ttl(refusal_key)).to be_between(1, 60)
         end
       end
 

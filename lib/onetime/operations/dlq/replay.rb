@@ -562,6 +562,7 @@ module Onetime
             return :unroutable_lost
           end
 
+          renew_lease_refusal(message_id)
           results[:errors] << {
             message_id: message_id,
             error: "#{unroutable_error(original, returned: true)} It was put back at the end of the DLQ.",
@@ -877,6 +878,31 @@ module Onetime
           dbclient.del(Onetime::Jobs::QueueConfig.lease_refusal_key(message_id))
         rescue StandardError => ex
           Onetime.get_logger('Operations').warn 'DLQ replay lease refusal record not deleted; it expires on its own',
+            queue: @queue,
+            message_id: message_id,
+            error_class: ex.class.name
+        end
+
+        # Start the TTL of the record of a refused lease takeover again for
+        # a message #restore_returned put back in the DLQ. The copy put back
+        # is a new message to the DLQ, so the DLQ's message TTL starts again
+        # for it, and the record has to be there for as long as the message:
+        # once it expired, DlqEmailConsumerJob would discard the email. A
+        # message with no record gets none, since EXPIRE does nothing for a
+        # key that does not exist.
+        #
+        # Best effort, since the message is already back in the DLQ: on an
+        # error the record keeps the seconds it had.
+        #
+        # @param message_id [String, nil]
+        # @return [void]
+        def renew_lease_refusal(message_id)
+          return unless message_id
+
+          config = Onetime::Jobs::QueueConfig
+          dbclient.expire(config.lease_refusal_key(message_id), config::LEASE_REFUSAL_TTL)
+        rescue StandardError => ex
+          Onetime.get_logger('Operations').warn 'DLQ replay lease refusal record not renewed; it keeps the TTL it had',
             queue: @queue,
             message_id: message_id,
             error_class: ex.class.name

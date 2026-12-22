@@ -196,7 +196,9 @@ module Onetime
 
       # Seconds the record of a refused lease takeover is kept: an hour
       # longer than a DLQ keeps a message (DLQ_MESSAGE_TTL), so the record
-      # is there for as long as the message it describes.
+      # is there for as long as the message it describes. An operator
+      # replay that puts the message back in the DLQ starts both again
+      # (Operations::Dlq::Replay#restore_returned).
       LEASE_REFUSAL_TTL = (DLQ_MESSAGE_TTL / 1000) + 3600
 
       # Datastore key that records a message refused at the lease takeover
