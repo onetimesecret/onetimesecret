@@ -22,24 +22,20 @@ RSpec.describe Onetime::CLI::RotatePendingInvitationsCommand do
     allow(Onetime::Organization).to receive(:instances).and_return(['org-123'])
     allow(Onetime::Organization).to receive(:load).with('org-123').and_return(organization)
     allow(Onetime::OrganizationMembership).to receive(:load).with('inv-123').and_return(invitation)
-    allow(invitation).to receive(:token).and_return('old-token', 'new-token')
-    allow(invitation).to receive(:generate_token!)
-    allow(invitation).to receive(:invited_at=)
-    allow(invitation).to receive(:save)
-    allow(invitation).to receive(:update_in_class_token_lookup)
+    allow(invitation).to receive_messages(rotate_token!: true, token: 'new-token')
     allow(Onetime::Jobs::Publisher).to receive(:enqueue_email).and_return(true)
   end
 
   it 'previews without changing a token or mailing a new link' do
     expect { subject.call }.to output(/Dry run/).to_stdout
-    expect(invitation).not_to have_received(:generate_token!)
+    expect(invitation).not_to have_received(:rotate_token!)
     expect(Onetime::Jobs::Publisher).not_to have_received(:enqueue_email)
   end
 
-  it 'invalidates the old token and mails a fresh link' do
+  it 'rotates the token and mails the fresh link' do
     expect { subject.call(run: true) }.to output(/Rotated and queued\/delivered: 1/).to_stdout
 
-    expect(invitation).to have_received(:update_in_class_token_lookup).with('old-token')
+    expect(invitation).to have_received(:rotate_token!).once
     expect(Onetime::Jobs::Publisher).to have_received(:enqueue_email).with(
       :organization_invitation,
       hash_including(invite_token: 'new-token', invited_email: 'recipient@example.com'),
@@ -52,7 +48,7 @@ RSpec.describe Onetime::CLI::RotatePendingInvitationsCommand do
 
     expect { subject.call }.to output(/Pending invitations: 0/).to_stdout
     expect { subject.call(run: true) }.to output(/Rotated and queued\/delivered: 0/).to_stdout
-    expect(invitation).not_to have_received(:generate_token!)
+    expect(invitation).not_to have_received(:rotate_token!)
     expect(Onetime::Jobs::Publisher).not_to have_received(:enqueue_email)
   end
 
@@ -89,7 +85,7 @@ RSpec.describe Onetime::CLI::RotatePendingInvitationsCommand do
 
     expect(subject).to have_received(:puts).with('Pending invitations: 0')
     expect(subject).to have_received(:puts).with('Not a pending invitation, left alone: inv-999')
-    expect(invitation).not_to have_received(:generate_token!)
+    expect(invitation).not_to have_received(:rotate_token!)
     expect(Onetime::Jobs::Publisher).not_to have_received(:enqueue_email)
   end
 
@@ -118,7 +114,7 @@ RSpec.describe Onetime::CLI::RotatePendingInvitationsCommand do
         expect { run_cli('--run', *args) }.to raise_error(Onetime::Problem, /--only was given without an invitation id/)
 
         expect(@booted).to be_nil
-        expect(invitation).not_to have_received(:generate_token!)
+        expect(invitation).not_to have_received(:rotate_token!)
         expect(Onetime::Jobs::Publisher).not_to have_received(:enqueue_email)
       end
     end
@@ -140,7 +136,7 @@ RSpec.describe Onetime::CLI::RotatePendingInvitationsCommand do
         expect { run_cli('--run', *args) }.to raise_error(Onetime::Problem, /\AUnexpected argument/)
 
         expect(@booted).to be_nil
-        expect(invitation).not_to have_received(:generate_token!)
+        expect(invitation).not_to have_received(:rotate_token!)
         expect(Onetime::Jobs::Publisher).not_to have_received(:enqueue_email)
       end
     end
@@ -175,17 +171,12 @@ RSpec.describe Onetime::CLI::RotatePendingInvitationsCommand do
     end
   end
 
-  it 'mails nobody when the invitation leaves the staging set while it is rotated' do
-    lookup = double('TokenLookup', remove_field: true)
-    allow(Onetime::OrganizationMembership).to receive(:token_lookup).and_return(lookup)
-    allow(invitation).to receive(:save) { staged_ids.clear }
-    allow(subject).to receive(:puts)
-    allow(subject).to receive(:warn)
+  it 'mails nobody and reports no failure when the rotation finds the invitation no longer pending' do
+    allow(invitation).to receive(:rotate_token!).and_return(false)
 
-    expect { subject.call(run: true) }.to raise_error(Onetime::Problem, 'Invitation rotation incomplete')
-    expect(lookup).to have_received(:remove_field).with('new-token')
+    expect { subject.call(run: true) }
+      .to output(/delivered: 0\. Failed: 0\.\nNo longer pending, left alone: 1/).to_stdout
     expect(Onetime::Jobs::Publisher).not_to have_received(:enqueue_email)
-    expect(subject).to have_received(:warn).with(/Invitation inv-123.*no link was mailed/)
   end
 
   it 'counts a false publisher result as a failure' do
@@ -205,7 +196,7 @@ RSpec.describe Onetime::CLI::RotatePendingInvitationsCommand do
     allow(subject).to receive(:warn)
 
     expect { subject.call(run: true) }.to raise_error(Onetime::Problem, 'Invitation rotation incomplete')
-    expect(invitation).not_to have_received(:generate_token!)
+    expect(invitation).not_to have_received(:rotate_token!)
     expect(Onetime::Jobs::Publisher).not_to have_received(:enqueue_email)
   end
 end

@@ -47,7 +47,7 @@ module Onetime
             report = {
               expired: result.count(:expired),
               deferred: result.count(:deferred),
-              kept: result.count(:verified) + result.count(:account_verified),
+              kept: [:verified, :account_verified, :cancelled].sum { |status| result.count(status) },
               adopted: result.adopted,
             }
             scheduler_logger.info "[UnverifiedExpiryJob] #{report}" if report.values.any?(&:positive?)

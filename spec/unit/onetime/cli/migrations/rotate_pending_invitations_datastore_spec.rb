@@ -122,6 +122,63 @@ RSpec.describe Onetime::CLI::RotatePendingInvitationsCommand, :datastore do
     end
   end
 
+  # The command loads the invitation again when its turn comes. Each example
+  # changes it after that load: the inviter is read between the load and the
+  # write (review finding R5-06).
+  describe 'an invitation that changes after it was loaded again' do
+    after do
+      next unless @joined
+
+      organization.remove_members_instance(@joined)
+      @joined.destroy!
+    end
+
+    def once_it_is_loaded_again
+      objid = invitation.objid
+      allow_any_instance_of(Onetime::OrganizationMembership).to receive(:inviter).and_wrap_original do |original, *args|
+        unless @changed
+          @changed = true
+          yield Onetime::OrganizationMembership.load(objid)
+        end
+        original.call(*args)
+      end
+    end
+
+    def expect_it_left_alone
+      expect { subject.call(run: true) }
+        .to output(/Rotated and queued\/delivered: 0\. Failed: 0\.\nNo longer pending, left alone: 1/).to_stdout
+      expect(@changed).to be(true)
+      expect(Onetime::Jobs::Publisher).not_to have_received(:enqueue_email)
+      expect(organization.list_pending_invitations).to be_empty
+      expect(Onetime::OrganizationMembership.token_lookup.values).not_to include(invitation.objid)
+    end
+
+    it 'does not write back an invitation that was revoked' do
+      once_it_is_loaded_again(&:revoke!)
+
+      expect_it_left_alone
+      expect(Onetime::OrganizationMembership.load(invitation.objid)).to be_nil
+    end
+
+    it 'does not write back an invitation that was accepted' do
+      once_it_is_loaded_again do |stored|
+        @joined = Onetime::Customer.create!(email: stored.invited_email)
+        stored.accept!(@joined)
+      end
+
+      expect_it_left_alone
+      expect(Onetime::OrganizationMembership.load(invitation.objid)).to be_nil
+      expect(organization.member?(@joined)).to be(true)
+    end
+
+    it 'does not return a declined invitation to pending' do
+      once_it_is_loaded_again(&:decline!)
+
+      expect_it_left_alone
+      expect(Onetime::OrganizationMembership.load(invitation.objid).status).to eq('declined')
+    end
+  end
+
   describe '--only' do
     let(:second) do
       Onetime::OrganizationMembership.create_invitation!(

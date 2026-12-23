@@ -380,15 +380,24 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
     # Delivery skips an address on the suppression list, in the request or in
     # the job worker (Onetime::EmailSuppression). No new link arrives then, so
     # the one in the mailbox has to go on working (review finding G26-V5-3).
+    # The email is handed over all the same, with that link, so that the skip
+    # is logged and counted like every other one (review finding G26-V6-2).
     [:auth, :api].product([:sync, :queue]).each do |route, delivery|
       it "keeps the first link when the address is suppressed via #{route} (#{delivery})" do
         email, account, first_key = signed_up('suppressed')
         key_before                = verification_key_row(account[:id])
         Onetime::EmailSuppression.suppress!(address: email, reason: 'complaint', source: 'spec')
         use_sync_delivery if delivery == :sync
+        skipped                   = Onetime::EmailSuppression.sends_skipped.to_i
 
         response = resend(email, via: route)
 
+        if delivery == :sync
+          expect(Onetime::EmailSuppression.sends_skipped.to_i - skipped).to eq(1)
+        else
+          expect(mailed.size).to eq(1)
+          expect(mailed_key).to eq(first_key)
+        end
         expect(response[:status]).to eq(200)
         expect(response).to eq(resend(signup_email('nobody'), via: route))
         expect(verification_key_row(account[:id]).slice(:key, :requested_at))
@@ -827,11 +836,19 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
       Rack::Utils.parse_query(URI.parse(link).query).fetch('key')
     end
 
-    # Put the account's deadline in the past and run the scheduled removal.
+    # Put the account's deadline in the past and run the scheduled removal,
+    # for this account alone: the lane datastore can have due accounts of
+    # other examples (review finding G05-V2-3). A block runs once the run has
+    # read what is due.
     def expire(customer)
       Onetime::Customer.schedule_unverified_expiration(customer.objid, Familia.now.to_i - 60)
+      allow(Onetime::Customer).to receive(:unverified_expirations_due).and_wrap_original do |original, now:, **|
+        due = original.call(now: now, limit: 10_000) & [customer.objid]
+        yield if block_given?
+        due
+      end
       result = Auth::Operations::Customers::ExpireUnverified.new(dry_run: false).call
-      result.results.find { |entry| entry[:objid] == customer.objid }
+      result.results.first
     end
 
     it 'gives the new, unverified customer a deadline and no key TTL' do
@@ -955,6 +972,45 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
       expect(customer.unverified_expiration_at).to be_nil
     end
 
+    # The same state, un-verified by an operator before the deadline. With
+    # both stores unverified only the missing deadline tells this account, which
+    # was in use, from a sign-up nobody verified (review finding G27-V1-1).
+    it 'does not remove an account that an operator un-verified after only its accounts row was verified' do
+      email    = signup_email('row-unverified-later')
+      account  = unverified_account(email)
+      customer = customer_of(account)
+      auth_db[:accounts].where(id: account[:id]).update(status_id: AuthTestConstants::STATUS_VERIFIED)
+      expect(customer.unverified_expiration_at).not_to be_nil
+
+      result = Auth::Operations::Customers::SetVerification.new(
+        customer: customer, verified: false, actor: 'cli:spec', verified_by: nil,
+      ).call
+
+      expect(result).to eq(:success)
+      expect(account_rows(email).first[:status_id]).to eq(AuthTestConstants::STATUS_UNVERIFIED)
+      expect(customer.unverified_expiration_at).to be_nil
+    end
+
+    # A run reads what is due once and then removes one account after the
+    # other. The un-verify cancels the deadline of an account that is still
+    # to come (review finding G27-V2-1).
+    it 'does not remove an account that an operator un-verified after the run read what is due' do
+      email    = signup_email('row-unverified-during')
+      account  = unverified_account(email)
+      customer = customer_of(account)
+      auth_db[:accounts].where(id: account[:id]).update(status_id: AuthTestConstants::STATUS_VERIFIED)
+
+      result = expire(customer) do
+        Auth::Operations::Customers::SetVerification.new(
+          customer: customer, verified: false, actor: 'cli:spec', verified_by: nil,
+        ).call
+      end
+
+      expect(account_rows(email).map { |row| row[:status_id] }).to eq([AuthTestConstants::STATUS_UNVERIFIED])
+      expect(Onetime::Customer.exists?(customer.objid)).to be(true)
+      expect(result).to include(status: :cancelled)
+    end
+
     # The removal reads the verification state, then takes several steps
     # before the accounts row goes. The owner can follow the link in between
     # (review finding G04-V1-1), so the state is read again at each step and,
@@ -1024,6 +1080,28 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
       end
     end
 
+    # The deadline is read again before each step of a removal, as the
+    # verification state is (review finding G27-V2-1).
+    it 'keeps the account and its workspace when the deadline is cancelled before the first removal step' do
+      email     = signup_email('cancelled-at-start')
+      account   = unverified_account(email)
+      customer  = customer_of(account)
+      workspace = Onetime::Organization.find_by_contact_email(email)
+      expect(workspace).not_to be_nil
+
+      allow(Auth::Operations::Customers::PurgePreflight).to receive(:new).and_wrap_original do |original, **options|
+        customer.clear_unverified_expiration!
+        original.call(**options)
+      end
+
+      expect(expire(customer)).to include(status: :cancelled)
+
+      expect(Onetime::Organization.load(workspace.objid)).not_to be_nil
+      expect(Onetime::Customer.exists?(customer.objid)).to be(true)
+      expect(account_rows(email).map { |row| row[:id] }).to eq([account[:id]])
+      expect(Onetime::Customer.unverified_expiration_retry_at(customer.objid)).to be_nil
+    end
+
     # Release 0.27.0 expired the customer record with a key TTL and left the
     # accounts row, its verification key and the email index entry behind.
     # The owner of such an address can still finish: Resend creates the
@@ -1062,15 +1140,46 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
         expect(account_rows(email).first[:external_id]).to eq(recreated.extid)
         expect(recreated.unverified_expiration_at).to be_nil
       end
+
+      # Auth::Operations::Customers::PruneUnverifiedAccounts removes the row.
+      # The address then has neither the row Resend works with nor, unless its
+      # stale index entry goes too, a sign-up that creates anything.
+      it 'signs up again and verifies after the leftover row was pruned', :aggregate_failures do
+        require 'auth/operations/customers/prune_unverified_accounts'
+        email    = signup_email('pruned')
+        account  = unverified_account(email)
+        customer = customer_of(account)
+        Onetime::Customer.cancel_unverified_expiration(customer.objid)
+        Onetime::Customer.dbclient.del(customer.dbkey)
+        auth_db[:accounts].where(id: account[:id]).update(
+          created_at: Sequel.date_sub(Sequel::CURRENT_TIMESTAMP, seconds: Onetime::Customer.unverified_account_ttl + 60),
+        )
+
+        pruned = Auth::Operations::Customers::PruneUnverifiedAccounts.new(dry_run: false).call
+        expect(pruned.results).to include(include(account_id: account[:id], status: :removed))
+        expect(account_rows(email)).to be_empty
+
+        expect(sign_up(email)[:status]).to eq(200)
+        renewed = account_rows(email).first
+        expect(renewed).to include(status_id: AuthTestConstants::STATUS_UNVERIFIED)
+        expect(renewed[:id]).not_to eq(account[:id])
+        expect(mailed.size).to eq(1)
+
+        clear_cookies
+        csrf_json_post('/auth/verify-account', key: mailed_verification_key, password: password)
+        expect(last_response.status).to eq(200), last_response.body
+        expect(account_rows(email).first[:status_id]).to eq(AuthTestConstants::STATUS_VERIFIED)
+        expect(customer_of(renewed).account_verified?).to be(true)
+      end
     end
   end
 
   # Review finding G04-Q1. An SSO sign-in that reaches an unverified account
-  # verifies it when the provider sends the account's own address and nothing
-  # holds the verification back (omniauth_verify_account?,
-  # config/features/omniauth.rb). These examples cover what that does to
-  # an unverified password sign-up: when the sign-in reaches the account at
-  # all, and who can sign in afterwards.
+  # verifies it when the provider sends the account's own address, does not
+  # withhold its verification, and no verification hold is recorded with the
+  # account (omniauth_verify_account?, config/features/omniauth.rb). These
+  # examples cover what that does to an unverified password sign-up: when the
+  # sign-in reaches the account at all, and who can sign in afterwards.
   #
   # The sign-in reaches the account by its address only when the operator
   # has declared the provider trusted for email linking. The account address
@@ -1572,8 +1681,6 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
           Onetime::Customer.find_by_extid(account[:external_id])
         end
 
-        # The operator has to verify the account before un-verifying it does
-        # anything: its customer record starts out unverified.
         def account_with_recorded_reason
           expect(callback_with_claims(email_verified: false).status).to eq(302), last_response.body
           account = account_rows(email).first
@@ -1631,6 +1738,18 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
             # The provider now says that it verified the account's address.
             expect_refused(sso_callback(email: email, uid: uid), account)
           end
+        end
+
+        # Review finding G26-V1-1. The customer record of such an account reads
+        # unverified from the start, and only the accounts row says verified.
+        it 'closes the account when an operator un-verifies it without verifying it first' do
+          account = account_with_recorded_reason
+          expect(customer_of(account).account_verified?).to be(false)
+
+          unverify(account)
+
+          expect(recorded_with_the_row(account)).to eq('idp_unverified')
+          expect_refused(sso_callback(email: email, uid: uid), account)
         end
 
         it 'does not verify the account through a new identity of a provider trusted for email linking' do

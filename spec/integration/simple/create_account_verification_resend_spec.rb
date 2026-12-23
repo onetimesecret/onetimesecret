@@ -508,11 +508,16 @@ RSpec.describe 'Duplicate-signup verification resend in simple mode (audit dead-
   context 'after the unverified account expired' do
     before { require 'auth/operations/customers/expire_unverified' }
 
-    # Put the account's deadline in the past and run the scheduled removal.
+    # Put the account's deadline in the past and run the scheduled removal,
+    # for this account alone: the lane datastore can have due accounts of
+    # other examples (review finding G05-V2-3).
     def expire(customer)
       Onetime::Customer.schedule_unverified_expiration(customer.objid, Familia.now.to_i - 60)
+      allow(Onetime::Customer).to receive(:unverified_expirations_due).and_wrap_original do |original, now:, **|
+        original.call(now: now, limit: 10_000) & [customer.objid]
+      end
       result = Auth::Operations::Customers::ExpireUnverified.new(dry_run: false).call
-      result.results.find { |entry| entry[:objid] == customer.objid }
+      result.results.first
     end
 
     # Follow a verification link the way the SPA does.
@@ -586,6 +591,33 @@ RSpec.describe 'Duplicate-signup verification resend in simple mode (audit dead-
       expect(kept.verified?).to be(true)
       expect(kept.closing?).to be(false)
       expect(kept.unverified_expiration_at).to be_nil
+    end
+
+    # The record is the whole account here, so the last read of the flag and
+    # the deletion have to be one step (review finding G04-V1-4). The closure
+    # marker is written after the last separate read.
+    it 'keeps an account whose link is followed after the last check before the deletion', :aggregate_failures do
+      email = unique_email('verified-last-moment')
+      @created_emails << email
+
+      expect_signup_success(post_signup(email), 'Initial signup')
+      customer = Onetime::Customer.find_by_email(email)
+      secret   = customer.reset_secret.value
+
+      allow_any_instance_of(Onetime::Customer).to receive(:mark_closure_started!) # rubocop:disable RSpec/AnyInstance
+        .and_wrap_original do |original, *args, **options|
+          follow_link(secret)
+          original.call(*args, **options)
+        end
+
+      expect(expire(customer)).to include(status: :verified)
+
+      kept = Onetime::Customer.find_by_email(email)
+      expect(kept&.objid).to eq(customer.objid)
+      expect(kept&.verified?).to be(true)
+      expect(Onetime::Customer.find_by_extid(customer.extid)&.objid).to eq(customer.objid)
+      expect(kept&.closing?).to be(false)
+      expect(customer.unverified_expiration_at).to be_nil
     end
   end
 

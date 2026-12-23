@@ -74,10 +74,10 @@ RSpec.describe Onetime::Jobs::Scheduled::UnverifiedExpiryJob do
 
   describe '.perform' do
     it 'runs the operation live with the default batch size and reports the counts' do
-      operation = instance_double(operation_class, call: result_with(:expired, :expired, :verified, :gone, adopted: 3))
+      operation = instance_double(operation_class, call: result_with(:expired, :expired, :verified, :cancelled, :gone, adopted: 3))
       expect(operation_class).to receive(:new).with(dry_run: false, limit: 100).and_return(operation)
 
-      expect(described_class.perform).to eq(expired: 2, deferred: 0, kept: 1, adopted: 3)
+      expect(described_class.perform).to eq(expired: 2, deferred: 0, kept: 2, adopted: 3)
     end
 
     context 'with a configured batch size' do
