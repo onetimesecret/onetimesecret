@@ -50,8 +50,9 @@ module DomainsAPI::Logic
           persist: true,
         ).call
 
-        OT.info "[VerifyDomain.process] #{display_domain} -> validated=#{result.dns_validated}, indeterminate=#{result.dns_indeterminate}, resolving=#{result.is_resolving}"
+        OT.info "[VerifyDomain.process] #{display_domain} -> validated=#{result.dns_validated}, indeterminate=#{result.dns_indeterminate}, resolving=#{result.is_resolving}, persisted=#{result.persisted}"
 
+        read_stored_record unless result.persisted
         success_data
       end
 
@@ -72,15 +73,36 @@ module DomainsAPI::Logic
       # 'dns_indeterminate' is true for both indeterminate and
       # confirmation_expired: the check could not be completed.
       #
+      # 'persisted' is whether the result was saved. A result that was not
+      # saved decides nothing about the domain, so it is reported as a check
+      # that was not completed, whatever the lookup found: an answer of
+      # `validated` would say the domain is verified when it is stored as it
+      # was before. Result#dns_outcome keeps what the lookup found, for
+      # operator output.
+      #
       # Empty before the operation has run (GetDomain#process builds its own
       # success_data first).
       def verification_details
         return {} if result.nil?
 
+        saved = result.persisted == true
         {
-          'dns_outcome' => result.dns_outcome.to_s,
-          'dns_indeterminate' => result.dns_indeterminate == true,
+          'dns_outcome' => saved ? result.dns_outcome.to_s : 'indeterminate',
+          'dns_indeterminate' => !saved || result.dns_indeterminate == true,
+          'persisted' => saved,
         }
+      end
+
+      # The copy the check worked on can have values that were never stored.
+      # A record removed during the check, or moved to another organization,
+      # is no longer this customer's to read.
+      #
+      # @raise [Onetime::RecordNotFound]
+      def read_stored_record
+        stored = Onetime::CustomDomain.find_by_identifier(custom_domain.identifier)
+        raise_not_found('Domain not found') unless stored && stored.org_id.to_s == custom_domain.org_id.to_s
+
+        @custom_domain = stored
       end
     end
   end

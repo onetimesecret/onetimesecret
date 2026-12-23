@@ -10,6 +10,7 @@ const COMPLETED = {
   severity: 'success',
 };
 const INCOMPLETE = { messageKey: 'web.domains.verify_outcome.indeterminate', severity: 'warning' };
+const NOT_SAVED = { messageKey: 'web.domains.verify_outcome.not_saved', severity: 'warning' };
 const RECORD_NOT_FOUND = {
   messageKey: 'web.domains.verify_outcome.record_not_found',
   severity: 'info',
@@ -137,6 +138,21 @@ describe('domainVerifyNotice', () => {
     );
   });
 
+  // The stored domain is as it was before the check, whatever the lookup found.
+  it.each(['validated', 'indeterminate', 'failed', 'something_new'])(
+    'a result that was not saved says so, whatever the outcome (%s)',
+    (dns_outcome) => {
+      expect(domainVerifyNotice({ dns_outcome, persisted: false }, live as never)).toEqual(NOT_SAVED);
+    }
+  );
+
+  it('a saved result, and a server that does not say, read by outcome', () => {
+    expect(domainVerifyNotice({ dns_outcome: 'validated', persisted: true }, live as never)).toEqual(
+      ACTIVE
+    );
+    expect(domainVerifyNotice({ dns_outcome: 'validated' }, live as never)).toEqual(ACTIVE);
+  });
+
   it.each([null, undefined, {}])('falls back to the neutral text without an outcome (%s)', (d) => {
     expect(domainVerifyNotice(d)).toEqual(COMPLETED);
   });
@@ -181,10 +197,12 @@ describe.each([
       cluster: { type: 'caddy_on_demand', validation_strategy: 'caddy_on_demand' },
       dns_outcome: 'indeterminate',
       dns_indeterminate: true,
+      persisted: false,
     });
 
     expect(parsed.dns_outcome).toBe('indeterminate');
     expect(parsed.dns_indeterminate).toBe(true);
+    expect(parsed.persisted).toBe(false);
   });
 
   it('keeps the dns_target fields of the cluster', () => {

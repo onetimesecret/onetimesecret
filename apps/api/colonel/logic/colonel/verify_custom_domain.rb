@@ -61,8 +61,9 @@ module ColonelAPI
 
           OT.info "[VerifyCustomDomain] #{custom_domain.display_domain} -> " \
                   "state=#{result.current_state}, dns=#{result.dns_validated}, indeterminate=#{result.dns_indeterminate}, " \
-                  "resolving=#{result.is_resolving}"
+                  "resolving=#{result.is_resolving}, persisted=#{result.persisted}"
 
+          read_stored_record unless result.persisted
           success_data
         end
 
@@ -95,6 +96,9 @@ module ColonelAPI
               # and has been for longer than the confirmation window, so
               # verified was withdrawn.
               dns_outcome: result.dns_outcome.to_s,
+              # Whether the result was saved. When false, the outcome above is
+              # what the lookup found and `record` is the domain as stored.
+              persisted: result.persisted == true,
               ssl_ready: result.ssl_ready,
               is_resolving: result.is_resolving,
               # nil on success; the op's captured error message on a check failure.
@@ -102,6 +106,19 @@ module ColonelAPI
               message: 'Domain verification completed',
             },
           }
+        end
+
+        private
+
+        # The copy the check worked on can have values that were never stored.
+        #
+        # @raise [Onetime::RecordNotFound] when the record was removed during
+        #   the check
+        def read_stored_record
+          stored = Onetime::CustomDomain.find_by_identifier(custom_domain.domainid)
+          raise_not_found('Domain not found') unless stored
+
+          @custom_domain = stored
         end
       end
     end

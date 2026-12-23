@@ -57,6 +57,9 @@ export const colonelDomainVerifyDetailsSchema = z.object({
   dns_outcome: z
     .enum(['validated', 'confirmation_expired', 'indeterminate', 'override_held', 'failed'])
     .optional(),
+  // Whether the result was saved. When false, dns_outcome is what the lookup
+  // found and the record is the domain as stored. Absent on older servers.
+  persisted: z.boolean().optional(),
   ssl_ready: z.boolean().nullable(),
   is_resolving: z.boolean().nullable(),
   error: z.string().nullable(),

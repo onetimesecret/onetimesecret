@@ -41,6 +41,10 @@ export const customDomainDetailsSchema = z.object({
   // does not fail the whole parse; see domainVerifyNotice for the mapping.
   dns_outcome: z.string().optional(),
   dns_indeterminate: z.boolean().optional(),
+  // Whether the check's result was saved. When false, dns_outcome is
+  // `indeterminate` and the record is the domain as stored. Absent on servers
+  // that do not report it.
+  persisted: z.boolean().optional(),
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

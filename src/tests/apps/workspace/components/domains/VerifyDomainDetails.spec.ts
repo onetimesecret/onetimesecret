@@ -371,6 +371,19 @@ describe('VerifyDomainDetails', () => {
       expect(wrapper.text()).not.toContain('web.domains.verify_outcome.indeterminate');
     });
 
+    it('not saved: a warning that says so, and the button is there to check again', async () => {
+      const wrapper = await verifyWith(
+        { dns_outcome: 'indeterminate', dns_indeterminate: true, persisted: false },
+        live
+      );
+      const alert = wrapper.find(outcomeAlert);
+
+      expect(alert.text()).toBe('web.domains.verify_outcome.not_saved');
+      expect(alert.attributes('data-severity')).toBe('warning');
+      expect(wrapper.text()).not.toContain('web.domains.verify_outcome.active');
+      expect(wrapper.find('[data-testid="verify-domain-details-button"]').exists()).toBe(true);
+    });
+
     it('a response without an outcome keeps the neutral success text', async () => {
       const wrapper = await verifyWith(undefined);
 

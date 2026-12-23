@@ -19,6 +19,10 @@ import { ACTIVE_BLOB_STATUSES, isStatusStale } from '@/shared/utils/domainStatus
  *   - `override_held`         as `failed`, but an operator override keeps the
  *                             domain verified
  *
+ * `details.persisted: false` comes before all of them: the result was not
+ * saved, so the domain is stored as it was before the check, and the customer
+ * is asked to run it again.
+ *
  * "Could not tell" asks the customer to try again, not to change DNS that may
  * be correct. A response without a recognised outcome can only confirm that
  * the check completed.
@@ -85,6 +89,11 @@ const INCOMPLETE: DomainVerifyNotice = {
   severity: 'warning',
 };
 
+const NOT_SAVED: DomainVerifyNotice = {
+  messageKey: 'web.domains.verify_outcome.not_saved',
+  severity: 'warning',
+};
+
 const RECORD_NOT_FOUND: DomainVerifyNotice = {
   messageKey: 'web.domains.verify_outcome.record_not_found',
   severity: 'info',
@@ -138,9 +147,13 @@ function progressNotice(domain: DomainVerifyState | null | undefined): DomainVer
 }
 
 export function domainVerifyNotice(
-  details: Pick<CustomDomainDetails, 'dns_outcome' | 'dns_indeterminate'> | null | undefined,
+  details:
+    | Pick<CustomDomainDetails, 'dns_outcome' | 'dns_indeterminate' | 'persisted'>
+    | null
+    | undefined,
   domain?: DomainVerifyState | null
 ): DomainVerifyNotice {
+  if (details?.persisted === false) return NOT_SAVED;
   if (details?.dns_outcome === 'validated') return progressNotice(domain);
 
   const notice = OUTCOME_NOTICES[details?.dns_outcome ?? ''];

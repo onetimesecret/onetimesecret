@@ -69,6 +69,20 @@ describe('verifyOutcomeNotice', () => {
     });
   });
 
+  // The domain is stored as it was before the check, so neither the outcome
+  // nor the state says where it stands.
+  it.each(['validated', 'failed', 'confirmation_expired'] as const)(
+    'reports a result that was not saved before the outcome (%s)',
+    (dns_outcome) => {
+      expect(
+        verifyOutcomeNotice(details({ current_state: 'verified', dns_outcome, persisted: false }))
+      ).toEqual({
+        messageKey: 'web.admin.domains.verify.success.notSaved',
+        severity: 'warning',
+      });
+    }
+  );
+
   it('falls back to done for an unknown state, a response without dns_outcome, or null', () => {
     expect(verifyOutcomeNotice(details({ current_state: 'mystery' })).messageKey).toBe(
       'web.admin.domains.verify.success.done'

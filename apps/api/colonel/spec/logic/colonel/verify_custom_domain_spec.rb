@@ -52,8 +52,10 @@ RSpec.describe ColonelAPI::Logic::Colonel::VerifyCustomDomain do
       ssl_ready: nil,
       is_resolving: nil,
       error: nil,
+      persisted: persisted,
     )
   end
+  let(:persisted) { true }
 
   before do
     allow(OT).to receive(:info)
@@ -69,5 +71,54 @@ RSpec.describe ColonelAPI::Logic::Colonel::VerifyCustomDomain do
     data = logic.process
 
     expect(data[:details]).to include(ssl_ready: nil, is_resolving: nil)
+  end
+
+  it 'says that the result was saved' do
+    logic = described_class.new(strategy_result, 'extid' => 'cd_target')
+    logic.raise_concerns
+
+    expect(logic.process[:details]).to include(persisted: true, dns_outcome: 'validated')
+  end
+
+  context 'when the result was not saved' do
+    let(:persisted) { false }
+    let(:stored_domain) do
+      double(
+        'StoredCustomDomain',
+        domainid: 'cd_internal',
+        extid: 'cd_target',
+        display_domain: 'secrets.example.com',
+        verification_state: :resolving,
+        verified: false,
+        verified_by_override: false,
+        resolving: true,
+        ready?: false,
+        updated: 1_700_000_000,
+      )
+    end
+
+    before { allow(Onetime::CustomDomain).to receive(:find_by_identifier).with('cd_internal').and_return(stored_domain) }
+
+    it 'says so and keeps the operator outcome' do
+      logic = described_class.new(strategy_result, 'extid' => 'cd_target')
+      logic.raise_concerns
+
+      expect(logic.process[:details]).to include(persisted: false, dns_outcome: 'validated')
+    end
+
+    it 'returns the record as stored, not the copy the check changed' do
+      logic = described_class.new(strategy_result, 'extid' => 'cd_target')
+      logic.raise_concerns
+
+      expect(logic.process[:record]).to include(verified: false, verification_state: 'resolving', updated: 1_700_000_000)
+    end
+
+    it 'answers not found when the record was removed during the check' do
+      allow(Onetime::CustomDomain).to receive(:find_by_identifier).with('cd_internal').and_return(nil)
+      logic = described_class.new(strategy_result, 'extid' => 'cd_target')
+      logic.raise_concerns
+
+      expect { logic.process }.to raise_error(Onetime::RecordNotFound, 'Domain not found')
+    end
   end
 end
