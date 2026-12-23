@@ -142,6 +142,8 @@ RSpec.describe DomainsAPI::Logic::SenderConfig::ValidateSenderConfig do
         provider_check_status: lifecycle::COMPLETED,
         provider_verified: 'true',
         provider_check_completed_at: '200',
+        dns_check_request_id: 'prior-dns-request',
+        provider_check_request_id: 'prior-provider-request',
       )
     end
 
@@ -159,6 +161,8 @@ RSpec.describe DomainsAPI::Logic::SenderConfig::ValidateSenderConfig do
         provider_check_status: lifecycle::QUEUED,
         provider_verified: nil,
         provider_check_completed_at: '',
+        dns_check_request_id: 'this-request',
+        provider_check_request_id: 'this-request',
       }
       model.new(**reset, **moved_on)
     end
@@ -190,7 +194,63 @@ RSpec.describe DomainsAPI::Logic::SenderConfig::ValidateSenderConfig do
       expect { logic.process }.to raise_error(StandardError, 'broker down')
     end
 
+    # The mark written beside each check is the one its message carries, so
+    # a worker can tell this request's messages from an earlier request's.
+    describe 'the check request mark' do
+      let(:marks) { [] }
+
+      before do
+        allow(Onetime::Jobs::Publisher).to receive(:enqueue_dns_record_check) do |_domain_id, **options|
+          marks << options[:check_request_id]
+        end
+        allow(Onetime::Jobs::Publisher).to receive(:enqueue_domain_validation) do |_domain_id, **options|
+          marks << options[:check_request_id]
+          raise StandardError, 'broker down'
+        end
+      end
+
+      it 'is stored for both checks and sent with both messages' do
+        run_process
+
+        expect(marks.first).to be_a(String)
+        expect(marks.first).not_to be_empty
+        expect(marks).to eq([stored_before.dns_check_request_id, stored_before.provider_check_request_id])
+        expect(marks.uniq.size).to eq(1)
+      end
+
+      it 'is a new one for each request' do
+        2.times { run_process }
+
+        expect(marks.uniq.size).to eq(2)
+      end
+
+      it 'is the same when the guarded write runs its block again' do
+        attempts = []
+        allow(model).to receive(:update_for_domain!).with('domain123') do |&blk|
+          value = nil
+          2.times do
+            value = blk.call(stored_before)
+            attempts << stored_before.dns_check_request_id
+          end
+          [stored_before, value]
+        end
+
+        run_process
+
+        expect(attempts).to eq([marks.first, marks.first])
+      end
+    end
+
     context 'when neither job started before the second enqueue failed' do
+      # The restored checks are the earlier requests' again, and so are the
+      # marks a message of those requests is compared with.
+      it 'restores the mark of the request each check belongs to' do
+        run_process
+
+        expect(stored_at_rollback.dns_check_request_id).to eq('prior-dns-request')
+        expect(stored_at_rollback.provider_check_request_id).to eq('prior-provider-request')
+      end
+
       it 'restores every reset field, including verification_status' do
         run_process
 
@@ -227,6 +287,13 @@ RSpec.describe DomainsAPI::Logic::SenderConfig::ValidateSenderConfig do
         expect(stored_at_rollback.provider_check_completed_at).to eq('200')
         # Both terminal now: derived from the fresh DNS result and the prior provider result.
         expect(stored_at_rollback.verification_status).to eq('failed')
+      end
+
+      it 'restores the mark of the restored check only' do
+        run_process
+
+        expect(stored_at_rollback.dns_check_request_id).to eq('this-request')
+        expect(stored_at_rollback.provider_check_request_id).to eq('prior-provider-request')
       end
 
       it 'does not put the old DNS results back over the new ones' do

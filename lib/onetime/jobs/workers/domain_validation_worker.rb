@@ -4,6 +4,7 @@
 
 require_relative 'base_worker'
 require_relative 'job_lifecycle'
+require_relative 'sender_check_request'
 require_relative '../queues/config'
 require_relative '../queues/declarator'
 require_relative '../../operations/validate_sender_domain'
@@ -24,6 +25,7 @@ require 'onetime/mail/provider_registry'
 # {
 #   domain_id: 'abc123',            # CustomDomain identifier (MailerConfig key)
 #   requested_at: '2024-01-01T00:00:00Z',  # When validation was requested
+#   check_request_id: '5f0c...',    # Mark of the check request (optional, see SenderCheckRequest)
 # }
 #
 # ## Why background?
@@ -77,6 +79,7 @@ module Onetime
       class DomainValidationWorker
         include Sneakers::Worker
         include BaseWorker
+        include SenderCheckRequest
 
         # Validate that provider credentials are configured at boot time.
         # This prevents the worker from starting if it can't perform
@@ -171,8 +174,11 @@ module Onetime
             # or sends from another address than the one this job checks.
             from_address = mailer_config.from_address
 
-            # Mark job as processing
+            # Mark job as processing, unless a newer request started the
+            # stored check: its own message moves that one on.
             marked = Onetime::CustomDomain::MailerConfig.record_job_result!(domain_id, from_address) do |stored|
+              next if check_of_another_request?(data, stored, :provider_check_request_id)
+
               stored.provider_check_status = JobLifecycle::PROCESSING
             end
             unless marked
@@ -265,7 +271,7 @@ module Onetime
           # Raised by the lease claim, before the config is loaded, so the
           # rescue below has no record to mark (the refusal is already
           # logged with the message id).
-          fail_refused_check(data[:domain_id])
+          fail_refused_check(data)
           reject! # Send to DLQ
         rescue StandardError => ex
           # Mark job as failed before sending to DLQ
@@ -291,10 +297,11 @@ module Onetime
         # running, and nothing else would move the check on, so the sender
         # config would read as pending until the next manual check.
         #
-        # Written only while the stored check is still queued or processing:
-        # a check requested since then may have finished, and its result
-        # stays. Closing the check derives verification_status when the DNS
-        # check has finished too.
+        # Written only while the stored check is still queued or processing,
+        # and is not known to be a newer request's (SenderCheckRequest): a
+        # check requested since then has its own message, and may have
+        # finished. Closing the check derives verification_status when the
+        # DNS check has finished too.
         #
         # The refused message produced no outcome, so provider_verified is
         # cleared (nil = unknown) in the same write, for the reason given
@@ -302,12 +309,16 @@ module Onetime
         # the last finished check stored, and a value found here is not
         # this check's result.
         #
-        # @param domain_id [String, nil]
-        def fail_refused_check(domain_id)
+        # @param data [Hash] the message payload
+        def fail_refused_check(data)
+          domain_id = data[:domain_id]
           return if domain_id.to_s.empty?
 
-          still_active = ->(stored) { JobLifecycle.active?(stored.provider_check_status) }
-          Onetime::CustomDomain::MailerConfig.update_for_domain_if(domain_id, still_active) do |stored|
+          own_active_check = ->(stored) {
+            JobLifecycle.active?(stored.provider_check_status) &&
+              !check_of_another_request?(data, stored, :provider_check_request_id)
+          }
+          Onetime::CustomDomain::MailerConfig.update_for_domain_if(domain_id, own_active_check) do |stored|
             now                                = Familia.now.to_i
             stored.provider_verified           = nil
             stored.provider_check_status       = JobLifecycle::FAILED

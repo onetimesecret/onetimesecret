@@ -2,6 +2,7 @@
 #
 # frozen_string_literal: true
 
+require 'securerandom'
 require 'onetime/models/custom_domain/mailer_config'
 require 'onetime/jobs/publisher'
 require 'onetime/jobs/workers/job_lifecycle'
@@ -56,8 +57,8 @@ module DomainsAPI
         # The rollback restores a job's group only while its status field
         # still reads QUEUED, i.e. the job never started (see process).
         JOB_RESET_FIELDS = {
-          dns_check_status: [:dns_check_status, :dns_verified, :dns_check_completed_at],
-          provider_check_status: [:provider_check_status, :provider_verified, :provider_check_completed_at],
+          dns_check_status: [:dns_check_status, :dns_verified, :dns_check_completed_at, :dns_check_request_id],
+          provider_check_status: [:provider_check_status, :provider_verified, :provider_check_completed_at, :provider_check_request_id],
         }.freeze
 
         VERIFICATION_RESET_FIELDS = ([:verification_status] + JOB_RESET_FIELDS.values.flatten).freeze
@@ -99,6 +100,11 @@ module DomainsAPI
           model    = Onetime::CustomDomain::MailerConfig
           previous = nil
 
+          # The mark of this request, written beside each check and sent with
+          # its message. A message an earlier request left in the queue then
+          # does not close this request's check (Workers::SenderCheckRequest).
+          check_request_id = SecureRandom.uuid
+
           begin
             lifecycle = Onetime::Jobs::Workers::JobLifecycle
 
@@ -121,6 +127,8 @@ module DomainsAPI
                 stored.provider_verified           = nil
                 stored.dns_check_completed_at      = ''
                 stored.provider_check_completed_at = ''
+                stored.dns_check_request_id        = check_request_id
+                stored.provider_check_request_id   = check_request_id
                 stored.updated                     = Familia.now.to_i
                 replaced
               end
@@ -134,10 +142,14 @@ module DomainsAPI
 
             # Enqueue both background validation jobs
             # (user explicitly requested fresh verification via "Verify Now")
-            Onetime::Jobs::Publisher.enqueue_dns_record_check(@custom_domain.identifier)
+            Onetime::Jobs::Publisher.enqueue_dns_record_check(
+              @custom_domain.identifier,
+              check_request_id: check_request_id,
+            )
             Onetime::Jobs::Publisher.enqueue_domain_validation(
               @custom_domain.identifier,
               bypass_cache: true,
+              check_request_id: check_request_id,
             )
           rescue StandardError
             # Rollback so nothing stays stuck in 'pending'. Nothing to restore

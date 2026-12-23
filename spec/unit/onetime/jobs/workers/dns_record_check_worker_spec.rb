@@ -146,6 +146,30 @@ RSpec.describe Onetime::Jobs::Workers::DnsRecordCheckWorker do
     end
   end
 
+  # A redelivered message of an earlier request runs, and its result is
+  # recorded. It does not put the newer request's check back to processing.
+  describe 'a message of an earlier check request' do
+    let(:dns_records) { [{ 'value_matches' => false }] }
+    let(:msg) { { domain_id: 'domain-abc', check_request_id: 'request-1' }.to_json }
+    let(:lifecycle) { Onetime::Jobs::Workers::JobLifecycle }
+
+    it 'records its result without marking the check as processing' do
+      allow(stored).to receive(:dns_check_request_id).and_return('request-2')
+
+      expect(work).to eq(:ack)
+      expect(stored).not_to have_received(:dns_check_status=).with(lifecycle::PROCESSING)
+      expect(stored).to have_received(:dns_check_status=).with(lifecycle::COMPLETED)
+      expect(stored).to have_received(:dns_verified=).with(false)
+    end
+
+    it 'marks the check as processing when the request is the stored one' do
+      allow(stored).to receive(:dns_check_request_id).and_return('request-1')
+
+      expect(work).to eq(:ack)
+      expect(stored).to have_received(:dns_check_status=).with(lifecycle::PROCESSING)
+    end
+  end
+
   describe 'an unsettled delivery' do
     let(:dns_records) { [{ 'value_matches' => true }] }
     let(:delivery_info) do
@@ -231,6 +255,34 @@ RSpec.describe Onetime::Jobs::Workers::DnsRecordCheckWorker do
         expect(work).to eq(:reject)
         expect(stored).not_to have_received(:dns_check_status=)
         expect(stored).not_to have_received(:last_error=)
+      end
+    end
+
+    context 'when the message has the mark of a check request' do
+      let(:msg) { { domain_id: 'domain-abc', check_request_id: 'request-1' }.to_json }
+
+      it 'closes the check of the same request' do
+        allow(stored).to receive(:dns_check_request_id).and_return('request-1')
+
+        expect(work).to eq(:reject)
+        expect(stored).to have_received(:dns_check_status=).with(lifecycle::FAILED)
+      end
+
+      it 'closes a check that has no mark' do
+        allow(stored).to receive(:dns_check_request_id).and_return(nil)
+
+        expect(work).to eq(:reject)
+        expect(stored).to have_received(:dns_check_status=).with(lifecycle::FAILED)
+      end
+
+      it 'rejects the message and leaves the check of another request alone' do
+        allow(stored).to receive(:dns_check_request_id).and_return('request-2')
+
+        expect(work).to eq(:reject)
+        expect(stored).not_to have_received(:dns_check_status=)
+        expect(stored).not_to have_received(:dns_verified=)
+        expect(stored).not_to have_received(:last_error=)
+        expect(stored).not_to have_received(:derive_verification_status)
       end
     end
 

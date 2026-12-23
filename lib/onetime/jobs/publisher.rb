@@ -103,10 +103,11 @@ module Onetime
         #
         # @param domain_id [String] CustomDomain identifier (MailerConfig key)
         # @param bypass_cache [Boolean] Skip DNS cache for fresh lookup (default: false)
+        # @param check_request_id [String, nil] Mark of the check request (see the instance method)
         # @return [Boolean] true if published to queue or processed synchronously
         # @raise [Onetime::Problem] If RabbitMQ unavailable when jobs ARE enabled
-        def enqueue_domain_validation(domain_id, bypass_cache: false)
-          new.enqueue_domain_validation(domain_id, bypass_cache: bypass_cache)
+        def enqueue_domain_validation(domain_id, bypass_cache: false, check_request_id: nil)
+          new.enqueue_domain_validation(domain_id, bypass_cache: bypass_cache, check_request_id: check_request_id)
         end
 
         # Enqueue a DNS record check for async processing
@@ -115,10 +116,11 @@ module Onetime
         # DNS checks work without RabbitMQ for dev/testing.
         #
         # @param domain_id [String] CustomDomain identifier (MailerConfig key)
+        # @param check_request_id [String, nil] Mark of the check request (see the instance method)
         # @return [Boolean] true if published to queue or processed synchronously
         # @raise [Onetime::Problem] If RabbitMQ unavailable when jobs ARE enabled
-        def enqueue_dns_record_check(domain_id)
-          new.enqueue_dns_record_check(domain_id)
+        def enqueue_dns_record_check(domain_id, check_request_id: nil)
+          new.enqueue_dns_record_check(domain_id, check_request_id: check_request_id)
         end
 
         # Enqueue a custom-domain favicon fetch for async processing
@@ -238,9 +240,13 @@ module Onetime
       #
       # @param domain_id [String] CustomDomain identifier (MailerConfig key)
       # @param bypass_cache [Boolean] Skip DNS cache for fresh lookup (default: false)
+      # @param check_request_id [String, nil] Mark of the check request this
+      #   message belongs to, as stored on the MailerConfig
+      #   (Workers::SenderCheckRequest). Not used by the synchronous path,
+      #   which leaves no message behind.
       # @return [Boolean] true if published to queue or processed synchronously
       # @raise [Onetime::Problem] If RabbitMQ unavailable when jobs ARE enabled
-      def enqueue_domain_validation(domain_id, bypass_cache: false)
+      def enqueue_domain_validation(domain_id, bypass_cache: false, check_request_id: nil)
         unless jobs_enabled?
           logger.info 'Jobs disabled, validating domain synchronously',
             domain_id: domain_id,
@@ -294,7 +300,8 @@ module Onetime
           domain_id: domain_id,
           bypass_cache: bypass_cache,
           requested_at: Time.now.utc.iso8601,
-        }
+          check_request_id: check_request_id,
+        }.compact
 
         message_id = publish('domain.validation.check', message)
         logger.info 'Enqueued domain validation',
@@ -312,9 +319,11 @@ module Onetime
       # is unavailable, raises so the controller can return an error.
       #
       # @param domain_id [String] CustomDomain identifier (MailerConfig key)
+      # @param check_request_id [String, nil] Mark of the check request (see
+      #   #enqueue_domain_validation)
       # @return [Boolean] true if published to queue or processed synchronously
       # @raise [Onetime::Problem] If RabbitMQ unavailable when jobs ARE enabled
-      def enqueue_dns_record_check(domain_id)
+      def enqueue_dns_record_check(domain_id, check_request_id: nil)
         unless jobs_enabled?
           logger.info 'Jobs disabled, checking DNS records synchronously',
             domain_id: domain_id
@@ -352,7 +361,8 @@ module Onetime
         message = {
           domain_id: domain_id,
           requested_at: Time.now.utc.iso8601,
-        }
+          check_request_id: check_request_id,
+        }.compact
 
         message_id = publish('domain.dns.check', message)
         logger.info 'Enqueued DNS record check',

@@ -4,6 +4,7 @@
 
 require_relative 'base_worker'
 require_relative 'job_lifecycle'
+require_relative 'sender_check_request'
 require_relative '../queues/config'
 require_relative '../queues/declarator'
 require_relative '../../mail/sender_strategies'
@@ -20,6 +21,7 @@ require_relative '../../models/custom_domain/mailer_config'
 # {
 #   domain_id: 'abc123',                      # CustomDomain identifier (MailerConfig key)
 #   requested_at: '2024-01-01T00:00:00Z',     # When the check was requested
+#   check_request_id: '5f0c...',              # Mark of the check request (optional, see SenderCheckRequest)
 # }
 #
 # ## Why background?
@@ -73,6 +75,7 @@ module Onetime
       class DnsRecordCheckWorker
         include Sneakers::Worker
         include BaseWorker
+        include SenderCheckRequest
 
         QUEUE_NAME = 'domain.dns.check'
 
@@ -126,8 +129,11 @@ module Onetime
             # or sends from another address than the one this job checks.
             from_address = mailer_config.from_address
 
-            # Mark job as processing
+            # Mark job as processing, unless a newer request started the
+            # stored check: its own message moves that one on.
             marked = Onetime::CustomDomain::MailerConfig.record_job_result!(domain_id, from_address) do |stored|
+              next if check_of_another_request?(data, stored, :dns_check_request_id)
+
               stored.dns_check_status = JobLifecycle::PROCESSING
             end
             unless marked
@@ -194,7 +200,7 @@ module Onetime
           # Raised by the lease claim, before the config is loaded, so the
           # rescue below has no record to mark (the refusal is already
           # logged with the message id).
-          fail_refused_check(data[:domain_id])
+          fail_refused_check(data)
           reject! # Send to DLQ
         rescue StandardError => ex
           # Mark job as failed before sending to DLQ
@@ -219,9 +225,10 @@ module Onetime
         # running, and nothing else would move the check on, so the sender
         # config would read as pending until the next manual check.
         #
-        # Written only while the stored check is still queued or processing:
-        # a check requested since then may have finished, and its result
-        # stays. Closing the check derives verification_status when the
+        # Written only while the stored check is still queued or processing,
+        # and is not known to be a newer request's (SenderCheckRequest): a
+        # check requested since then has its own message, and may have
+        # finished. Closing the check derives verification_status when the
         # provider check has finished too.
         #
         # The refused message produced no outcome, so dns_verified is
@@ -235,12 +242,16 @@ module Onetime
         # 'failed', or leave the status as it is while the provider check
         # is active.
         #
-        # @param domain_id [String, nil]
-        def fail_refused_check(domain_id)
+        # @param data [Hash] the message payload
+        def fail_refused_check(data)
+          domain_id = data[:domain_id]
           return if domain_id.to_s.empty?
 
-          still_active = ->(stored) { JobLifecycle.active?(stored.dns_check_status) }
-          Onetime::CustomDomain::MailerConfig.update_for_domain_if(domain_id, still_active) do |stored|
+          own_active_check = ->(stored) {
+            JobLifecycle.active?(stored.dns_check_status) &&
+              !check_of_another_request?(data, stored, :dns_check_request_id)
+          }
+          Onetime::CustomDomain::MailerConfig.update_for_domain_if(domain_id, own_active_check) do |stored|
             now                           = Familia.now.to_i
             stored.dns_verified           = nil
             stored.dns_check_status       = JobLifecycle::FAILED
