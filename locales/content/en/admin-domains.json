@@ -974,14 +974,6 @@
     "text": "Cancel",
     "content_hash": "19766ed6"
   },
-  "web.admin.domains.override.confirmTitle": {
-    "text": "Override verification status?",
-    "content_hash": "d47c3b6c"
-  },
-  "web.admin.domains.override.confirmDescription": {
-    "text": "This sets the status flags on {domain} by hand, without a DNS check. Retype the domain name to continue.",
-    "content_hash": "ea0f6e58"
-  },
   "web.admin.domains.override.success": {
     "text": "Domain status overridden.",
     "content_hash": "42104cd0"

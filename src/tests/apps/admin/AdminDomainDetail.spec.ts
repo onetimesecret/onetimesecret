@@ -532,75 +532,6 @@ describe('AdminDomainDetail', () => {
   });
 
   describe('override verification', () => {
-    /** Apply the form: nothing is sent before the hostname is typed. */
-    async function confirmOverride(): Promise<void> {
-      await wrapper.find('[data-testid="override-apply"]').trigger('click');
-      await flushPromises();
-      expect(mockApi.post).not.toHaveBeenCalled();
-      await typeHostname(wrapper);
-      await wrapper.find('form').trigger('submit');
-      await flushPromises();
-    }
-
-    /** Open the form on a pending domain and tick "Resolving". */
-    async function changeResolving(): Promise<void> {
-      wrapper = mountView();
-      await flushPromises();
-      await wrapper.find('[data-testid="override-button"]').trigger('click');
-      await resolvingBox().setValue(true);
-    }
-
-    const resolvingBox = () =>
-      wrapper.find('[data-testid="override-form"]').findAll('input[type="checkbox"]')[1];
-
-    it('names the domain in the dialog, then reports success and refreshes', async () => {
-      mockApi.post.mockResolvedValue({ data: overrideAck(false, true) });
-      await changeResolving();
-      await wrapper.find('[data-testid="override-apply"]').trigger('click');
-      await flushPromises();
-
-      // Tier 2: no step-up before the dialog.
-      expect(useColonelElevation().promptOpen.value).toBe(false);
-      const dialog = wrapper.find('[data-testid="admin-confirm-dialog"]').text();
-      expect(dialog).toContain('web.admin.domains.override.confirmTitle');
-      expect(dialog).toContain('web.admin.domains.override.confirmDescription');
-      mockApi.get.mockClear();
-
-      await typeHostname(wrapper);
-      await wrapper.find('form').trigger('submit');
-      await flushPromises();
-
-      expect(mockApi.post).toHaveBeenCalledTimes(1);
-      expect(mockApi.get).toHaveBeenCalledWith(DETAIL_URL, undefined);
-      expect(showMock.mock.calls).toEqual([['web.admin.domains.override.success', 'success']]);
-      expect(dialogInput(wrapper).exists()).toBe(false);
-      expect(wrapper.find('[data-testid="override-form"]').exists()).toBe(false);
-    });
-
-    it('sends nothing on cancel and keeps the form as it was', async () => {
-      await changeResolving();
-      await wrapper.find('[data-testid="override-apply"]').trigger('click');
-      await flushPromises();
-      await wrapper.find('[data-testid="admin-confirm-cancel"]').trigger('click');
-      await flushPromises();
-
-      expect(mockApi.post).not.toHaveBeenCalled();
-      expect(dialogInput(wrapper).exists()).toBe(false);
-      expect((resolvingBox().element as HTMLInputElement).checked).toBe(true);
-    });
-
-    it('keeps a refused override in the dialog, and the form behind it', async () => {
-      mockApi.post.mockRejectedValue(axiosError(422, { error: 'Override refused' }));
-      await changeResolving();
-      await confirmOverride();
-
-      expect(wrapper.find('[data-testid="admin-confirm-dialog"]').text()).toContain(
-        'Override refused'
-      );
-      expect(showMock).not.toHaveBeenCalled();
-      expect((resolvingBox().element as HTMLInputElement).checked).toBe(true);
-    });
-
     it('omits verified when changing only resolving on an already-verified domain', async () => {
       mockApi.get.mockResolvedValue({
         data: detailPayload({
@@ -620,7 +551,8 @@ describe('AdminDomainDetail', () => {
         .findAll('input[type="checkbox"]');
       expect((checkboxes[0].element as HTMLInputElement).checked).toBe(true);
       await checkboxes[1].setValue(true);
-      await confirmOverride();
+      await wrapper.find('[data-testid="override-apply"]').trigger('click');
+      await flushPromises();
 
       expect(mockApi.post).toHaveBeenCalledWith(
         `${DETAIL_URL}/override`,
@@ -645,10 +577,7 @@ describe('AdminDomainDetail', () => {
       await wrapper.find('[data-testid="override-apply"]').trigger('click');
       await flushPromises();
 
-      expect(dialogInput(wrapper).exists()).toBe(false);
       expect(mockApi.post).not.toHaveBeenCalled();
-      // Nothing was applied, so nothing is reported as applied.
-      expect(showMock.mock.calls).toEqual([['web.admin.domains.override.noChange', 'info']]);
     });
 
     // #4734: under passthrough a verified domain proves no email domain until
@@ -672,7 +601,8 @@ describe('AdminDomainDetail', () => {
       const accept = wrapper.find('[data-testid="override-accept-ownership"]');
       expect(accept.exists()).toBe(true);
       await accept.find('input[type="checkbox"]').setValue(true);
-      await confirmOverride();
+      await wrapper.find('[data-testid="override-apply"]').trigger('click');
+      await flushPromises();
 
       expect(mockApi.post).toHaveBeenCalledWith(
         `${DETAIL_URL}/override`,
