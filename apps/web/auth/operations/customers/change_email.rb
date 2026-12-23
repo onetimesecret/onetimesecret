@@ -997,16 +997,17 @@ module Auth
             ).call
             return :reset if result == :success
 
-            # :no_change. SetCustomerVerification decides it on this Customer
-            # object's in-memory fields: it returns :no_change when the object
-            # reads unverified with a blank provenance, and it writes neither
-            # store. Memory is not proof of what the stores say. If either
-            # store still says Verified, nothing was reset, which is the
-            # quietest version of exactly the state this reset exists to
-            # prevent. The forced clear below reads both stores again, the same
-            # way, rather than reusing these answers: a fresh read is the one
-            # to act on, and a read that failed here (and so counted as
-            # verified) must not force a write the store no longer needs.
+            # :no_change. SetCustomerVerification returns it when this
+            # Customer object's in-memory fields read unverified with a blank
+            # provenance and no accounts row it can un-verify is Verified, and
+            # it writes neither store. Memory is not proof of what the
+            # datastore says. If either store still says Verified, nothing was
+            # reset, which is the quietest version of exactly the state this
+            # reset exists to prevent. The forced clear below reads both stores
+            # again, the same way, rather than reusing these answers: a fresh
+            # read is the one to act on, and a read that failed here (and so
+            # counted as verified) must not force a write the store no longer
+            # needs.
             return :reset unless verification_still_stored?
 
             @warnings << :verification_mirror_drift

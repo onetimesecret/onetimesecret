@@ -134,6 +134,77 @@ RSpec.describe Auth::Operations::SetCustomerVerification, 'with a real (migrated
     end
   end
 
+  # The stores can disagree: an SSO sign-in that verifies an account, or that
+  # creates one while the provider withholds verification, opens the row and
+  # leaves the Customer reading unverified (review finding G26-V1-1).
+  describe 'unverify of a Customer that already reads unverified' do
+    def unverify_row(status_id, extid: 'ur_mirror', email: 'mirror@example.com', external_id: extid)
+      id       = insert_account(email: email, status_id: status_id, external_id: external_id)
+      customer = build_customer(extid: extid, email: email)
+      result   = set_verification!(customer, verified: false)
+      [result, db[:accounts].where(id: id).get(:status_id), customer]
+    end
+
+    it 'closes a Verified row' do
+      result, status, customer = unverify_row(Auth::AccountStatuses::VERIFIED)
+
+      expect(result).to eq(:success)
+      expect(status).to eq(Auth::AccountStatuses::UNVERIFIED)
+      expect(customer).to have_received(:verified=).with(false)
+      expect(customer).to have_received(:save)
+    end
+
+    it 'closes a Verified row found by its address' do
+      result, status, = unverify_row(Auth::AccountStatuses::VERIFIED, external_id: nil)
+
+      expect([result, status]).to eq([:success, Auth::AccountStatuses::UNVERIFIED])
+    end
+
+    it "leaves another customer's row alone" do
+      result, status, = unverify_row(Auth::AccountStatuses::VERIFIED, external_id: 'ur_other')
+
+      expect([result, status]).to eq([:no_change, Auth::AccountStatuses::VERIFIED])
+    end
+
+    it 'changes nothing when the row is Unverified or Closed' do
+      [Auth::AccountStatuses::UNVERIFIED, Auth::AccountStatuses::CLOSED].each_with_index do |status_id, i|
+        result, status, customer = unverify_row(status_id, extid: "ur_same_#{i}", email: "same-#{i}@example.com")
+
+        expect([result, status]).to eq([:no_change, status_id])
+        expect(customer).not_to have_received(:save)
+      end
+    end
+
+    it 'changes nothing when there is no row' do
+      customer = build_customer(extid: 'ur_rowless', email: 'rowless@example.com')
+
+      expect(set_verification!(customer, verified: false)).to eq(:no_change)
+      expect(customer).not_to have_received(:save)
+    end
+
+    it 'leaves the row to a caller that has already synced it' do
+      id       = insert_account(email: 'synced@example.com', status_id: Auth::AccountStatuses::VERIFIED, external_id: 'ur_synced')
+      customer = build_customer(extid: 'ur_synced', email: 'synced@example.com')
+
+      result = described_class.new(
+        customer: customer, verified: false, verified_by: nil, db: db, rodauth_already_synced: true,
+      ).call
+
+      expect(result).to eq(:no_change)
+      expect(db[:accounts].where(id: id).get(:status_id)).to eq(Auth::AccountStatuses::VERIFIED)
+    end
+
+    # The other direction would open an account, so it stays as it was.
+    it 'does not make a repeated verify open an Unverified row' do
+      id       = insert_account(email: 'repeat@example.com', status_id: Auth::AccountStatuses::UNVERIFIED, external_id: 'ur_repeat')
+      customer = build_customer(extid: 'ur_repeat', email: 'repeat@example.com', verified: true)
+      allow(customer).to receive_messages(verified_by: 'cli_provision', mailbox_verified?: false)
+
+      expect(verify!(customer)).to eq(:no_change)
+      expect(db[:accounts].where(id: id).get(:status_id)).to eq(Auth::AccountStatuses::UNVERIFIED)
+    end
+  end
+
   # The self-service email change's stamp (ChangeEmail, stamp_only: true):
   # the UPDATE's own predicate is Verified, so a row an operator unverified
   # after the caller read it is never promoted.

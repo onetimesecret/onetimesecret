@@ -309,9 +309,18 @@ module Auth
         account_scope(db)&.where(status_id: AccountStatuses::LIVE)&.get(:id)
       end
 
+      # An un-verify compares the target with both stores. An SSO sign-in that
+      # verifies an account, or that creates one while the provider withholds
+      # verification, opens the accounts row and leaves the Customer reading
+      # unverified, so the Customer alone would answer :no_change for an
+      # account that is open (review finding G26-V1-1). A verify still compares
+      # with the Customer alone: a repeat that found an Unverified row would
+      # open an account.
+      #
       # @return [Symbol] :success, :no_change, or (stamp_only: only)
       #   :not_verified or :stale when a write's status/address predicate fails
-      # @raise [NoAuthDatabase] full auth mode + DB unreachable
+      # @raise [NoAuthDatabase] full auth mode + DB unreachable, on an
+      #   un-verify also when the Customer already reads unverified
       #   (not raised when rodauth_already_synced: true)
       # @raise [AccountNotFound] full auth mode + no accounts row for the
       #   customer (not raised when rodauth_already_synced: true)
@@ -319,7 +328,7 @@ module Auth
       #   is Closed; verification only moves between Unverified and Verified
       #   (not raised when rodauth_already_synced: true)
       def call
-        state_changes      = @customer.account_verified? != @verified
+        state_changes      = @customer.account_verified? != @verified || row_left_verified?
         provenance_changes = @customer.verified_by.to_s != @verified_by.to_s && !mailbox_proof_reaffirmed?
 
         unless state_changes || provenance_changes || @new_address || @stamp_only
@@ -425,6 +434,20 @@ module Auth
 
       def full_auth_mode?
         self.class.full_auth_mode?
+      end
+
+      # Is this an un-verify of an account whose accounts row says Verified?
+      # The row is found the way the write finds it. A Closed row, and a
+      # customer without a row, are nothing to un-verify.
+      #
+      # @return [Boolean]
+      def row_left_verified?
+        return false if @verified || @rodauth_already_synced || !full_auth_mode?
+
+        db = @db || Auth::Database.connection
+        raise NoAuthDatabase, 'Auth database unreachable' unless db
+
+        account_scope(db)&.where(status_id: AccountStatuses::VERIFIED)&.any? || false
       end
 
       # @return [Symbol, nil] :not_verified when stamp_only found the live

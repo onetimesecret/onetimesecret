@@ -1604,8 +1604,6 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
           Onetime::Customer.find_by_extid(account[:external_id])
         end
 
-        # The operator has to verify the account before un-verifying it does
-        # anything: its customer record starts out unverified.
         def account_with_recorded_reason
           expect(callback_with_claims(email_verified: false).status).to eq(302), last_response.body
           account = account_rows(email).first
@@ -1663,6 +1661,18 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
             # The provider now says that it verified the account's address.
             expect_refused(sso_callback(email: email, uid: uid), account)
           end
+        end
+
+        # Review finding G26-V1-1. The customer record of such an account reads
+        # unverified from the start, and only the accounts row says verified.
+        it 'closes the account when an operator un-verifies it without verifying it first' do
+          account = account_with_recorded_reason
+          expect(customer_of(account).account_verified?).to be(false)
+
+          unverify(account)
+
+          expect(recorded_with_the_row(account)).to eq('idp_unverified')
+          expect_refused(sso_callback(email: email, uid: uid), account)
         end
 
         it 'does not verify the account through a new identity of a provider trusted for email linking' do
