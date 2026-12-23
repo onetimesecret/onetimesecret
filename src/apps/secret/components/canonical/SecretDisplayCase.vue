@@ -48,7 +48,7 @@
       props.submissionStatus?.status === 'success',
   }));
 
-  const { isCopied, writing, copyButtonText, copyFailed, copyStatus, copySecretContent } =
+  const { isCopied, writing, copyButtonText, copyFailed, copyStatus, statusEl, copySecretContent } =
     useSecretCopy(isMarkdown);
 </script>
 
@@ -221,6 +221,7 @@
           <span>{{ copyButtonText }}</span>
         </button>
         <p
+          ref="statusEl"
           role="status"
           aria-live="polite"
           :class="copyFailed ? 'mt-2 text-sm text-red-700 dark:text-red-300' : 'sr-only'">

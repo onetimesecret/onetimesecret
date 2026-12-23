@@ -110,7 +110,10 @@ describe.each(['canonical', 'branded'])('%s recipient copy status', layout => {
     if (mode === 'unavailable') vi.stubGlobal('navigator', {});
     else writeText.mockRejectedValueOnce(new Error('Denied'));
     const { page, label, click } = display();
+    const scroll = vi.fn();
+    page.get('[role="status"]').element.scrollIntoView = scroll;
     await click();
+    expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'nearest', inline: 'nearest' });
     expect(errors).toHaveBeenCalledOnce();
     expect(writeText).toHaveBeenCalledTimes(mode === 'denied' ? 1 : 0);
     expect(messages()).not.toContain(copied);
@@ -121,7 +124,30 @@ describe.each(['canonical', 'branded'])('%s recipient copy status', layout => {
       await click();
       expect(messages()).not.toContain(failed);
       expect(messages()).toContain(copied);
+      expect(scroll).toHaveBeenCalledOnce();
     }
+  });
+
+  it('does not scroll back when the reader moved during the write', async () => {
+    const errors = captureConsole('error');
+    const { page, click } = display();
+    const scroll = vi.fn();
+    page.get('[role="status"]').element.scrollIntoView = scroll;
+    let deny!: () => void;
+    writeText.mockReturnValueOnce(
+      new Promise<void>((_, reject) => {
+        deny = () => reject(new Error('Denied'));
+      })
+    );
+
+    await click();
+    vi.stubGlobal('scrollY', window.scrollY + 100);
+    deny();
+    await flushPromises();
+
+    expect(errors).toHaveBeenCalledOnce();
+    expect(messages()).toContain(failed);
+    expect(scroll).not.toHaveBeenCalled();
   });
 
   it('does not announce a late success after leaving the page', async () => {
@@ -190,6 +216,8 @@ describe.each(['canonical', 'branded'])('%s recipient copy status', layout => {
     const rendered = page.get('[data-testid="secret-content-markdown"]');
     await vi.waitFor(() => expect(rendered.text()).toContain('sample'));
     expect(rendered.text()).not.toContain('**sample**');
+    const scroll = vi.fn();
+    page.get('[role="status"]').element.scrollIntoView = scroll;
     let deny!: () => void;
     writeText.mockReturnValueOnce(new Promise<void>((_, reject) => {
       deny = () => reject(new Error('Denied'));
@@ -200,6 +228,7 @@ describe.each(['canonical', 'branded'])('%s recipient copy status', layout => {
     deny();
     await flushPromises();
     expect(document.activeElement).toBe(source.element);
+    expect(scroll).not.toHaveBeenCalled();
     expect(source.attributes('aria-pressed')).toBe('false');
     const status = page.get('[role="status"]');
     expect(status.text()).toContain(source.text());
@@ -217,6 +246,7 @@ describe.each(['canonical', 'branded'])('%s recipient copy status', layout => {
     await click();
     expect(errors).toHaveBeenCalledTimes(2);
     expect(writeText).toHaveBeenNthCalledWith(2, markdown);
+    expect(scroll).toHaveBeenCalledOnce();
     expect(status.text()).toContain(source.text());
     await click();
     expect(writeText).toHaveBeenNthCalledWith(3, markdown);
