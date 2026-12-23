@@ -232,6 +232,21 @@ opened = Onetime::OrganizationMembership.find_by_token(@old_link)
 opened
 #=> nil
 
+## Rotation writes nothing for a declined invitation that is still in the staging set
+# decline! saves the record before it takes it out of the set.
+@redis.hset(@reinvite.dbkey, 'status', '"declined"')
+@old_link = @stale.token
+before    = @redis.hgetall(@reinvite.dbkey)
+refused   = [
+  @stale.rotate_token!,
+  @stale.token == @old_link,
+  @redis.hgetall(@reinvite.dbkey) == before,
+  @redis.hexists(@lookup.dbkey, @old_link),
+]
+@redis.hset(@reinvite.dbkey, 'status', '"pending"')
+refused
+#=> [false, true, true, true]
+
 ## Rotation writes nothing for an invitation that was taken out of the staging set
 # revoke! removes it from the set before it deletes the record.
 @redis.del(@org.pending_invitations.dbkey)
