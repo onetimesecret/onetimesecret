@@ -12,7 +12,7 @@ test('arrow keys move between footer languages after opening and reopening', asy
   const footer = page.locator('footer');
   const trigger = footer.getByTestId('language-toggle');
   const menu = footer.getByRole('menu');
-  const items = menu.getByRole('menuitem');
+  const items = menu.getByRole('menuitemradio');
   const first = items.first();
   const last = items.last();
   await trigger.focus();

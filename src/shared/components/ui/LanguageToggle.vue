@@ -4,6 +4,7 @@
   import { useI18n } from 'vue-i18n';
   import { useLanguage } from '@/shared/composables/useLanguage';
   import { DEFAULT_LOCALE } from '@/shared/stores/languageStore';
+  import { onClickOutside } from '@vueuse/core';
   import { computed, onMounted, onUnmounted, ref, useId, watch } from 'vue';
 
   import OIcon from '@/shared/components/icons/OIcon.vue';
@@ -36,6 +37,7 @@
   } = useLanguage();
 
   const isMenuOpen = ref(false);
+  const root = ref<HTMLDivElement | null>(null);
   const menu = ref<HTMLDivElement | null>(null);
 
   watch(menu, (panel, _previous, onCleanup) => {
@@ -109,7 +111,9 @@
 
   const moveMenuFocus = (event: KeyboardEvent, direction: -1 | 1) => {
     const panel = event.currentTarget as HTMLDivElement;
-    const items = Array.from(panel.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'));
+    const items = Array.from(
+      panel.querySelectorAll<HTMLButtonElement>('[role="menuitem"], [role="menuitemradio"]')
+    );
     if (!items.length) return;
 
     const activeItem = panel.ownerDocument.activeElement;
@@ -163,12 +167,7 @@
     }
   };
 
-  const handleClickOutside = (event: MouseEvent) => {
-    const target = event.target as HTMLElement;
-    if (!target.closest('.relative')) {
-      closeMenu();
-    }
-  };
+  onClickOutside(root, closeMenu);
 
   const handleEscapeKey = (event: KeyboardEvent) => {
     if (event.key === 'Escape') {
@@ -178,18 +177,18 @@
 
   onMounted(() => {
     initializeLanguage();
-    document.addEventListener('click', handleClickOutside);
     document.addEventListener('keydown', handleEscapeKey);
   });
 
   onUnmounted(() => {
-    document.removeEventListener('click', handleClickOutside);
     document.removeEventListener('keydown', handleEscapeKey);
   });
 </script>
 
 <template>
-  <div class="relative flex items-center">
+  <div
+    ref="root"
+    class="relative flex items-center">
     <!-- Button remains the same -->
     <button
       type="button"
@@ -250,6 +249,7 @@
 
     <div
       v-if="isMenuOpen"
+      :id="dropdownId"
       ref="menu"
       :class="[
         'absolute right-0 bottom-full z-[49] mb-2 w-56 rounded-md',
@@ -263,7 +263,6 @@
       @keydown.down.prevent="moveMenuFocus($event, 1)">
       <!-- Apply the maxHeight prop here -->
       <div
-        :id="dropdownId"
         :class="['overflow-y-auto py-1', props.maxHeight]"
         role="none">
         <!-- Header: Reset to default or show current selection -->
@@ -273,6 +272,7 @@
           <button
             v-if="canResetToDefault"
             type="button"
+            role="menuitem"
             @click="resetToDefault"
             class="flex w-full items-center justify-between rounded-md py-1 text-gray-700 transition-colors hover:text-brand-600 dark:text-gray-100 dark:hover:text-brand-400"
             :title="t('web.layout.reset_to_default_language', [defaultLocaleName])">
@@ -309,9 +309,9 @@
               ? 'bg-gray-100 font-medium text-brand-600 dark:bg-gray-800 dark:text-brand-400'
               : 'font-normal',
           ]"
-          :aria-current="locale === currentLocale ? 'true' : undefined"
-          :aria-selected="locale === currentLocale"
-          role="menuitem"
+          type="button"
+          role="menuitemradio"
+          :aria-checked="locale === currentLocale"
           :lang="locale">
           <span class="flex min-w-0 flex-1 items-baseline">
             <span

@@ -43,6 +43,7 @@ vi.mock('@/shared/components/icons/OIcon.vue', () => ({
 
 import LanguageToggle from '@/shared/components/ui/LanguageToggle.vue';
 import { createTestI18n } from '@tests/setup';
+import { expectNoA11yViolations } from '@tests/support/axe';
 
 describe('LanguageToggle while a switch loads (F20)', () => {
   let wrapper: VueWrapper | undefined;
@@ -64,7 +65,7 @@ describe('LanguageToggle while a switch loads (F20)', () => {
     return wrapper;
   }
 
-  const item = (code: string) => wrapper!.find(`[role="menuitem"][lang="${code}"]`);
+  const item = (code: string) => wrapper!.find(`[role="menuitemradio"][lang="${code}"]`);
   // With pass-through i18n the reset button's title is its key.
   const resetButton = () => wrapper!.find('button[title="web.layout.reset_to_default_language"]');
   const menuHeader = () => wrapper!.find('[role="presentation"]');
@@ -158,7 +159,7 @@ describe('LanguageToggle keyboard use', () => {
   const toggle = () => wrapper!.find('[data-testid="language-toggle"]');
   const menu = () => wrapper!.find('[role="menu"]');
   const items = () =>
-    wrapper!.findAll<HTMLButtonElement>('[role="menuitem"]').map((found) => found.element);
+    wrapper!.findAll<HTMLButtonElement>('[role="menuitemradio"]').map((found) => found.element);
   const focused = () => document.activeElement;
 
   // A key press on whatever has focus, as a browser sends it: it bubbles to
@@ -235,9 +236,8 @@ describe('LanguageToggle keyboard use', () => {
     expect(focused()).toBe(first);
   });
 
-  // The reset button in the header is in the menu and takes focus, and is
-  // no menuitem: the arrows enter the list from it and never stop on it.
-  it('enters the list from the reset button and skips it when wrapping', async () => {
+  // The reset button in the header is the first item of the menu.
+  it('includes the reset button in the arrow keys', async () => {
     language.currentLocale.value = 'nl';
     await openWith('Enter');
     const all = items();
@@ -248,12 +248,14 @@ describe('LanguageToggle keyboard use', () => {
     await press('ArrowDown');
     expect(focused()).toBe(all[0]);
 
-    reset.focus();
+    await press('ArrowUp');
+    expect(focused()).toBe(reset);
+
     await press('ArrowUp');
     expect(focused()).toBe(all[all.length - 1]);
 
     await press('ArrowDown');
-    expect(focused()).toBe(all[0]);
+    expect(focused()).toBe(reset);
   });
 
   it('closes the menu with Escape from a language', async () => {
@@ -297,6 +299,98 @@ describe('LanguageToggle keyboard use', () => {
 
     expect(removed).toHaveBeenCalledWith('keydown', expect.any(Function));
     removed.mockRestore();
+  });
+});
+
+describe('LanguageToggle menu semantics (R7-13)', () => {
+  let wrapper: VueWrapper | undefined;
+  let host: HTMLElement;
+
+  beforeEach(() => {
+    language.currentLocale = ref('nl');
+    language.pendingLocale = ref(null);
+    language.updateLanguage = vi.fn(async () => undefined);
+
+    // The page around the component. It is `relative` too, as most of the
+    // app's containers are.
+    host = document.createElement('div');
+    host.className = 'relative';
+    host.innerHTML = '<button type="button">Elsewhere</button><div data-mount></div>';
+    document.body.appendChild(host);
+  });
+
+  afterEach(() => {
+    wrapper?.unmount();
+    wrapper = undefined;
+    host.remove();
+  });
+
+  async function openMenu() {
+    wrapper = mount(LanguageToggle, {
+      attachTo: host.querySelector<HTMLElement>('[data-mount]')!,
+      global: { plugins: [createTestI18n()] },
+    });
+    await wrapper.find('[data-testid="language-toggle"]').trigger('click');
+    return wrapper;
+  }
+
+  const menu = () => wrapper!.find('[role="menu"]');
+  const checked = () =>
+    wrapper!
+      .findAll('[role="menuitemradio"]')
+      .map((item) => [item.attributes('lang'), item.attributes('aria-checked')]);
+
+  it('offers the languages as a choice of one, with the active one checked', async () => {
+    await openMenu();
+
+    expect(checked()).toEqual([
+      ['en', 'false'],
+      ['nl', 'true'],
+      ['bg', 'false'],
+    ]);
+    // aria-selected is not allowed on a menu item.
+    expect(menu().find('[aria-selected]').exists()).toBe(false);
+  });
+
+  it('makes the reset button a menu item', async () => {
+    await openMenu();
+
+    const reset = menu().find('button[title="web.layout.reset_to_default_language"]');
+    expect(reset.attributes('role')).toBe('menuitem');
+  });
+
+  it('points the toggle at the menu', async () => {
+    await openMenu();
+
+    const toggle = wrapper!.find('[data-testid="language-toggle"]');
+    expect(menu().attributes('id')).toBeTruthy();
+    expect(toggle.attributes('aria-controls')).toBe(menu().attributes('id'));
+  });
+
+  it('has no accessibility violations while open', async () => {
+    await openMenu();
+
+    await expectNoA11yViolations(wrapper!);
+  });
+
+  it('closes on a click elsewhere in a positioned container', async () => {
+    await openMenu();
+    // A second click by a visitor is a later task than the opening one, and
+    // onClickOutside handles one click per task.
+    await new Promise((resolve) => setTimeout(resolve));
+
+    host.querySelector('button')!.click();
+    await flushPromises();
+
+    expect(menu().exists()).toBe(false);
+  });
+
+  it('stays open on a click inside the menu that picks nothing', async () => {
+    await openMenu();
+
+    await menu().find('[role="presentation"]').trigger('click');
+
+    expect(menu().exists()).toBe(true);
   });
 });
 
