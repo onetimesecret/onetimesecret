@@ -31,4 +31,8 @@ Fixed
   the result of a later check.
 - The admin console's Domain Toolbox asks the operator to type the domain
   name before a repair or transfer. It asked for the domain's external ID
-  while the request sent the domain name from the preview.
+  while the request sent the domain name from the preview. The prompts in
+  all 29 translated locales now also ask for the domain name.
+- The admin console's domain detail page asks the operator to retype the
+  domain name before applying a verification status override. Previously,
+  the form sent the confirmation header without a typed confirmation.

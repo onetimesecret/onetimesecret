@@ -116,8 +116,8 @@
     "source_hash": "9429998b"
   },
   "web.admin.domaintoolbox.repair.confirmDescription": {
-    "text": "Spowoduje to zmianę stanu własności/relacji dla {domain}. Wpisz ponownie identyfikator zewnętrzny domeny, aby potwierdzić.",
-    "source_hash": "426d267b"
+    "text": "Spowoduje to zmianę stanu własności/relacji dla {domain}. Wpisz ponownie nazwę domeny, aby potwierdzić.",
+    "source_hash": "f64db7ef"
   },
   "web.admin.domaintoolbox.reverify.button": {
     "text": "Zweryfikuj ponownie",
@@ -172,7 +172,7 @@
     "source_hash": "d306a15a"
   },
   "web.admin.domaintoolbox.transfer.confirmDescription": {
-    "text": "Spowoduje to ponowne przypisanie własności {domain} do innej organizacji. Wpisz ponownie identyfikator zewnętrzny domeny, aby potwierdzić.",
-    "source_hash": "edefd97c"
+    "text": "Spowoduje to ponowne przypisanie własności {domain} do innej organizacji. Wpisz ponownie nazwę domeny, aby potwierdzić.",
+    "source_hash": "74c2d164"
   }
 }

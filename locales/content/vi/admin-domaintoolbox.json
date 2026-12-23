@@ -116,8 +116,8 @@
     "source_hash": "9429998b"
   },
   "web.admin.domaintoolbox.repair.confirmDescription": {
-    "text": "Thao tác này sẽ thay đổi trạng thái quyền sở hữu/mối quan hệ cho {domain}. Nhập lại external ID của tên miền để xác nhận.",
-    "source_hash": "426d267b"
+    "text": "Thao tác này sẽ thay đổi trạng thái quyền sở hữu/mối quan hệ cho {domain}. Nhập lại tên miền để xác nhận.",
+    "source_hash": "f64db7ef"
   },
   "web.admin.domaintoolbox.reverify.button": {
     "text": "Xác minh lại",
@@ -172,7 +172,7 @@
     "source_hash": "d306a15a"
   },
   "web.admin.domaintoolbox.transfer.confirmDescription": {
-    "text": "Thao tác này gán lại quyền sở hữu {domain} cho một tổ chức khác. Nhập lại external ID của tên miền để xác nhận.",
-    "source_hash": "edefd97c"
+    "text": "Thao tác này gán lại quyền sở hữu {domain} cho một tổ chức khác. Nhập lại tên miền để xác nhận.",
+    "source_hash": "74c2d164"
   }
 }

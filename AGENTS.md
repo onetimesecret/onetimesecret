@@ -227,9 +227,10 @@ shell in the checkout runs with the test environment.
   and pin the merge to the reviewed SHA. With trains on, use auto-merge
   and follow the train: never merge immediately or ask for an override,
   whether or not GitLab refuses it. With trains off there is no train
-  run: confirm that a pipeline created after the MR became ready ran the
-  `test` and `e2e` jobs on the reviewed SHA and passed, then merge
-  directly. Keep unrelated changes off queued branches.
+  run: once a pipeline created after the MR became ready has the `test`
+  and `e2e` jobs on the reviewed SHA, set auto-merge pinned to that SHA
+  and move on. Do not wait for CI. Keep unrelated changes off queued
+  branches.
 
 ## Terms and phrases to avoid
 
