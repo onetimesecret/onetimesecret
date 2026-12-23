@@ -142,6 +142,7 @@ module Onetime
           domain        = nil
           mailer_config = nil
           domain_id     = nil
+          check         = nil
           claim_held    = false
           with_trace_context(envelope) do
             data = decode_message(msg, envelope)
@@ -231,14 +232,13 @@ module Onetime
             # provider_verified; a raise inside completes without demoting).
             # Closes the provider check and, when the DNS worker has already
             # finished, derives verification_status in the same write.
-            stored = Onetime::Models::Features::GuardedConfigWrites.for_domain(domain) do
-              Onetime::Operations::CheckProviderVerification.new(
-                mailer_config: mailer_config,
-                dns_outcome: result.dns_outcome,
-                domain_id: domain_id,
-                logger: logger,
-              ).call
-            end
+            check  = Onetime::Operations::CheckProviderVerification.new(
+              mailer_config: mailer_config,
+              dns_outcome: result.dns_outcome,
+              domain_id: domain_id,
+              logger: logger,
+            )
+            stored = Onetime::Models::Features::GuardedConfigWrites.for_domain(domain) { check.call }
 
             if stored.nil?
               log_info "Domain validation result dropped: #{domain_id} was deleted, moved to another organization, or its sender address changed"
@@ -293,15 +293,20 @@ module Onetime
           # Mark job as failed before sending to DLQ, and derive
           # verification_status in the same write: when the DNS check has
           # finished, nothing else would settle it.
+          #
+          # A definite no the check could not write demotes a verified sender
+          # here. Like any result, it is also written to the check of a newer
+          # request.
           if mailer_config
-            record_check!(domain, mailer_config) do |stored|
-              next if newer_request_has_check?(data, stored, :provider_check_request_id)
+            unrecorded_no = check ? check.unrecorded_no? : false
+            record_check!(domain, mailer_config, refuted: unrecorded_no) do |stored|
+              next if !unrecorded_no && newer_request_has_check?(data, stored, :provider_check_request_id)
 
               stored.provider_check_status       = JobLifecycle::FAILED
               stored.provider_check_completed_at = Familia.now.to_i
               stored.last_error                  = ex.message
               stored.updated                     = Familia.now.to_i
-              stored.derive_verification_status
+              stored.derive_verification_status(refuted: unrecorded_no)
             end
           end
 

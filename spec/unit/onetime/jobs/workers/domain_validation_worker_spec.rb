@@ -350,11 +350,13 @@ RSpec.describe Onetime::Jobs::Workers::DomainValidationWorker do
     context 'when the first write of the result fails' do
       let(:provider_answer) { { verified: false, status: 'not_found', message: 'not found' } }
 
+      let(:failed_writes) { [2] }
+
       before do
         writes = 0
         allow(Onetime::CustomDomain::MailerConfig).to receive(:record_job_result!) do |*_args, **_options, &block|
           writes += 1 # the first marks the check as processing
-          raise Familia::OptimisticLockError, 'changed during 3 attempts' if writes == 2
+          raise Familia::OptimisticLockError, 'changed during 3 attempts' if failed_writes.include?(writes)
 
           [stored, block.call(stored)]
         end
@@ -373,6 +375,47 @@ RSpec.describe Onetime::Jobs::Workers::DomainValidationWorker do
           expect(work).to eq(:ack)
           expect([stored.provider_check_status, stored.verification_status]).to eq([lifecycle::COMPLETED, 'verified'])
           expect(stored.provider_verified).to be_nil
+        end
+      end
+
+      # The worker closes the check when the operation could not.
+      context 'when the second write fails too' do
+        let(:failed_writes) { [2, 3] }
+
+        it 'is failed for a verified sender when the provider said no' do
+          expect(work).to eq(:reject)
+          expect([stored.provider_check_status, stored.verification_status]).to eq([lifecycle::FAILED, 'failed'])
+        end
+
+        context 'for a message of an earlier check request' do
+          let(:msg) { { domain_id: 'domain-abc', check_request_id: 'request-1' }.to_json }
+
+          before { stored.provider_check_request_id = 'request-2' }
+
+          it 'is failed for a verified sender when the provider said no' do
+            expect(work).to eq(:reject)
+            expect(stored.verification_status).to eq('failed')
+          end
+        end
+
+        context 'when the provider said yes' do
+          let(:provider_answer) { { verified: true, status: 'verified', message: 'ok' } }
+
+          it 'stays verified for a verified sender' do
+            expect(work).to eq(:reject)
+            expect([stored.provider_check_status, stored.verification_status]).to eq([lifecycle::FAILED, 'verified'])
+          end
+        end
+      end
+
+      context 'when the provider client raised and the DNS validation found a wrong record' do
+        let(:dns_result) { validation_result(dns_records: [{ verified: false }], all_verified: false, verification_status: 'failed') }
+
+        before { allow(strategy).to receive(:check_provider_verification_status).and_raise('check broke') }
+
+        it 'is failed for a verified sender' do
+          expect(work).to eq(:reject)
+          expect([stored.provider_check_status, stored.verification_status]).to eq([lifecycle::FAILED, 'failed'])
         end
       end
     end

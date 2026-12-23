@@ -56,7 +56,14 @@ module Onetime
         @dns_outcome   = dns_outcome
         @domain_id     = domain_id
         @logger        = logger
+        @unrecorded_no = dns_outcome == false
       end
+
+      # Whether the check found a definite no and has not written it. True
+      # after #call raised: the caller's own write then has to demote.
+      #
+      # @return [Boolean]
+      def unrecorded_no? = @unrecorded_no
 
       # @return [Onetime::CustomDomain::MailerConfig, nil] the record as
       #   written, nil when it was deleted, now sends from another address, or
@@ -65,7 +72,7 @@ module Onetime
       def call
         provider_result       = nil
         provider_api_verified = nil
-        unrecorded_no         = false # a definite no whose write has not succeeded
+        outcome               = nil
 
         provider = @mailer_config.effective_provider
         if Onetime::Mail::ProviderRegistry.provisioning_provider?(provider)
@@ -96,8 +103,9 @@ module Onetime
         provider_check_inconclusive = provider_result && provider_api_verified.nil?
         outcome                     = provider_result ? provider_api_verified : @dns_outcome
 
-        unrecorded_no = outcome == false
-        stored        = close_check(refuted: unrecorded_no) do |config|
+        @unrecorded_no ||= outcome == false
+
+        stored = close_check(refuted: outcome == false) do |config|
           config.provider_verified = outcome unless provider_check_inconclusive
 
           # Record provider status when verification fails (or was
@@ -108,7 +116,6 @@ module Onetime
                                 "Provider status: #{provider_result[:status]}"
                               end
         end
-        unrecorded_no = false
 
         # The provider's current domain status, so the UI can surface it
         # (e.g. 'verified', 'pending_verification'). provider_dns_data is a
@@ -136,8 +143,9 @@ module Onetime
         # since it could not be determined. A definite no is stored when its
         # own write is what failed.
         @logger.error "Provider verification check failed for #{@domain_id}", ex
-        close_check(refuted: unrecorded_no) do |config|
-          config.provider_verified = false if unrecorded_no
+        outcome_lost = @unrecorded_no && outcome == false
+        close_check(refuted: outcome_lost) do |config|
+          config.provider_verified = false if outcome_lost
         end
       end
 
@@ -168,6 +176,7 @@ module Onetime
         # Dropped because the domain moved: the definite no of the DNS
         # validation is recorded all the same, without the provider's answer.
         record_dns_refutation if stored.nil? && dns_refuted
+        @unrecorded_no = false
         stored
       end
 
