@@ -4,6 +4,7 @@
   import { useI18n } from 'vue-i18n';
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import { useReceipt } from '@/shared/composables/useReceipt';
+  import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
   import { computed, onMounted, onUnmounted, ref } from 'vue';
 
   interface Props {
@@ -22,7 +23,7 @@
     loadState.value === 'ready' && !!record.value && (record.value.is_destroyed || !!details.value)
   );
 
-  // Runs on arrival, and again when the user asks after a failed load.
+  // Runs on arrival, and again when the user asks after a failed load (retry).
   const load = async () => {
     loadState.value = 'pending';
     if (await fetch()) {
@@ -30,6 +31,16 @@
       return;
     }
     loadState.value = isUnavailable.value ? 'unavailable' : 'failed';
+  };
+
+  // The loading state replaces the retry button, and focus with it. Once the
+  // read settles, focus goes to the button again or to what replaced it.
+  const retryButton = ref<HTMLElement | null>(null);
+  const result = ref<HTMLElement | null>(null);
+  const focusResult = useRestoreFocus(() => retryButton.value ?? result.value);
+  const retry = async () => {
+    await load();
+    await focusResult();
   };
 
   onMounted(load);
@@ -55,10 +66,12 @@
     <!-- prettier-ignore-attribute class -->
     <div
       v-else-if="!hasReceipt || record?.is_destroyed"
+      ref="result"
+      tabindex="-1"
       role="alert"
       class="space-y-4 rounded-lg
         border-l-4 border-red-500
-        bg-red-50 p-5 shadow-sm
+        bg-red-50 p-5 shadow-sm focus:outline-none
         dark:border-red-600 dark:bg-red-900/30">
       <!-- Status Message -->
       <div class="flex items-center space-x-3">
@@ -103,6 +116,7 @@
         <!-- prettier-ignore-attribute class -->
         <button
           v-if="loadState !== 'unavailable' && !hasReceipt"
+          ref="retryButton"
           type="button"
           data-testid="receipt-load-retry"
           class="flex-1 rounded-lg
@@ -111,7 +125,7 @@
             hover:bg-gray-200
             focus:outline-none focus:ring-2 focus:ring-red-500 dark:bg-gray-700
             dark:text-gray-200 dark:hover:bg-gray-600"
-          @click="load">
+          @click="retry">
           {{ t('web.secrets.receipt_load_retry') }}
         </button>
         <!-- prettier-ignore-attribute class -->
@@ -129,7 +143,11 @@
     </div>
 
     <!-- Active Secret State -->
-    <div v-else>
+    <div
+      v-else
+      ref="result"
+      tabindex="-1"
+      class="focus:outline-none">
       <div class="mb-6">
         <h1
           v-if="details?.has_passphrase"

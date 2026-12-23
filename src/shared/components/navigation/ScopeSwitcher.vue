@@ -25,8 +25,9 @@
 
 <script setup lang="ts">
 import OIcon from '@/shared/components/icons/OIcon.vue';
+import { useMenuViewportFit } from '@/shared/composables/useMenuViewportFit';
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/vue';
-import { onBeforeUnmount } from 'vue';
+import { shallowRef } from 'vue';
 
 import type { ScopeSwitcherItem } from './scopeSwitcher';
 
@@ -68,59 +69,19 @@ const emit = defineEmits<{
   (e: 'open-settings', id: string): void;
 }>();
 
-const viewportInset = 8;
-let positionedDropdown: HTMLElement | null = null;
-let stopPositioning: (() => void) | undefined;
+// MenuItems renders its element only while the menu is open, so the open
+// dropdown is taken from the transition around it.
+const openDropdown = shallowRef<HTMLElement | null>(null);
+useMenuViewportFit(openDropdown, { align: 'start', minWidth: 220, maxWidth: '20rem' });
 
-function positionDropdown(element: Element): void {
-  if (!(element instanceof HTMLElement)) return;
-  const scrollport = element.ownerDocument.documentElement;
-  const anchor = element.offsetParent;
-  if (!(anchor instanceof HTMLElement)) return;
-
-  stopPositioning?.();
-  positionedDropdown = element;
-
-  let frame = 0;
-  let previousViewportWidth = -1;
-  let previousOffset: number | undefined;
-  const updatePosition = () => {
-    const viewportWidth = scrollport.clientWidth;
-    if (viewportWidth !== previousViewportWidth) {
-      const availableWidth = Math.max(0, viewportWidth - 2 * viewportInset);
-      element.style.minWidth = `${Math.min(220, availableWidth)}px`;
-      element.style.maxWidth = `min(20rem, ${availableWidth}px)`;
-      previousViewportWidth = viewportWidth;
-    }
-
-    // offsetWidth measures the panel before its opening scale is applied.
-    const anchorLeft = anchor.getBoundingClientRect().left + anchor.clientLeft - anchor.scrollLeft;
-    const rightLimit = viewportWidth - viewportInset - element.offsetWidth;
-    const left = Math.max(viewportInset, Math.min(anchorLeft, rightLimit));
-    const offset = left - anchorLeft;
-    if (offset !== previousOffset) {
-      element.style.left = `${offset}px`;
-      previousOffset = offset;
-    }
-
-    // Reflow can move the trigger without changing its size, for example
-    // when a logo loads. Sample only while this menu is visible.
-    frame = window.requestAnimationFrame(updatePosition);
-  };
-
-  updatePosition();
-  stopPositioning = () => {
-    window.cancelAnimationFrame(frame);
-    positionedDropdown = null;
-    stopPositioning = undefined;
-  };
+function onDropdownEnter(element: Element): void {
+  openDropdown.value = element as HTMLElement;
 }
 
-function stopPositioningDropdown(element: Element) {
-  if (element === positionedDropdown) stopPositioning?.();
+function onDropdownLeft(element: Element): void {
+  // The menu may have reopened, with a new element, while this one left.
+  if (openDropdown.value === element) openDropdown.value = null;
 }
-
-onBeforeUnmount(() => stopPositioning?.());
 
 /**
  * Row click. Selecting a MenuItem already auto-closes the menu, so `close()`
@@ -193,8 +154,8 @@ const onSettings = (item: ScopeSwitcherItem, event: MouseEvent, close: () => voi
       leave-active-class="transition ease-in duration-75"
       leave-from-class="transform opacity-100 scale-100"
       leave-to-class="transform opacity-0 scale-95"
-      @enter="positionDropdown"
-      @after-leave="stopPositioningDropdown">
+      @enter="onDropdownEnter"
+      @after-leave="onDropdownLeft">
       <MenuItems
         class="absolute top-full left-0 z-50 mt-1 max-h-60 w-max max-w-xs min-w-[220px] overflow-auto rounded-lg bg-white py-1 text-sm shadow-lg ring-1 ring-black/5 focus:outline-none dark:bg-gray-800 dark:ring-gray-700"
         :data-testid="`${testid}-dropdown`">
