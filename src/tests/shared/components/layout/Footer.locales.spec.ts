@@ -65,9 +65,31 @@ describe.each([
       expect(page.get(release).text()).toBe('v1.0.0-test');
       expect(page.get(release).attributes('aria-label')).toBe(composer.t('web.layout.release_notes'));
       expect.soft(page.get(release).element.parentElement?.title, code).toBe(title);
-      expect.soft(page.get(attribution).element.parentElement?.title, code).toBe(title);
+      // The attribution links to the product's website, not to a version.
+      expect.soft(page.get(attribution).element.parentElement?.title, code).toBe(product);
       expect.soft(page.get(attribution).text(), code).toContain(product);
     }
+  });
+
+  it('opens both links in a new tab', () => {
+    const { page } = render({}, true);
+
+    for (const link of [release, attribution]) {
+      expect.soft(page.get(link).attributes('target')).toBe('_blank');
+      expect.soft(page.get(link).attributes('rel')).toBe('noopener noreferrer');
+    }
+  });
+
+  it('separates the two with a mark that screen readers skip', async () => {
+    const { page } = render({}, true);
+    const cell = page.get(release).element.parentElement!.parentElement!;
+    const between = [...cell.children].filter((child) => !child.querySelector('a'));
+
+    expect(between.map((mark) => [mark.textContent?.trim(), mark.getAttribute('aria-hidden')]))
+      .toEqual([['•', 'true']]);
+
+    await page.setProps({ displayPoweredBy: false });
+    expect(cell.children).toHaveLength(1);
   });
 
   it('updates the version-only title when the product changes', async () => {
@@ -88,7 +110,7 @@ describe.each([
       await setLocale(code);
       await flushPromises();
       expect.soft(page.get(attribution).text(), code).toContain(expected);
-      expect.soft(page.get(attribution).element.parentElement?.title, code).toContain(expected);
+      expect.soft(page.get(attribution).element.parentElement?.title, code).toBe(expected);
     }
   });
 
@@ -108,6 +130,6 @@ describe.each([
     expect(page.find(attribution).exists()).toBe(false);
     await page.setProps({ displayPoweredBy: true });
     expect(page.get(attribution).text()).toBe(`Powered by ${product}`);
-    expect(page.get(attribution).element.parentElement?.title).toBe(`${product} Version`);
+    expect(page.get(attribution).element.parentElement?.title).toBe(product);
   });
 });
