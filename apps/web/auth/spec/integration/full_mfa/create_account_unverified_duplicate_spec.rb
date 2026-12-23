@@ -1063,6 +1063,37 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
         expect(account_rows(email).first[:external_id]).to eq(recreated.extid)
         expect(recreated.unverified_expiration_at).to be_nil
       end
+
+      # Auth::Operations::Customers::PruneUnverifiedAccounts removes the row.
+      # The address then has neither the row Resend works with nor, unless its
+      # stale index entry goes too, a sign-up that creates anything.
+      it 'signs up again and verifies after the leftover row was pruned', :aggregate_failures do
+        require 'auth/operations/customers/prune_unverified_accounts'
+        email    = signup_email('pruned')
+        account  = unverified_account(email)
+        customer = customer_of(account)
+        Onetime::Customer.cancel_unverified_expiration(customer.objid)
+        Onetime::Customer.dbclient.del(customer.dbkey)
+        auth_db[:accounts].where(id: account[:id]).update(
+          created_at: Sequel.date_sub(Sequel::CURRENT_TIMESTAMP, seconds: Onetime::Customer.unverified_account_ttl + 60),
+        )
+
+        pruned = Auth::Operations::Customers::PruneUnverifiedAccounts.new(dry_run: false).call
+        expect(pruned.results).to include(include(account_id: account[:id], status: :removed))
+        expect(account_rows(email)).to be_empty
+
+        expect(sign_up(email)[:status]).to eq(200)
+        renewed = account_rows(email).first
+        expect(renewed).to include(status_id: AuthTestConstants::STATUS_UNVERIFIED)
+        expect(renewed[:id]).not_to eq(account[:id])
+        expect(mailed.size).to eq(1)
+
+        clear_cookies
+        csrf_json_post('/auth/verify-account', key: mailed_verification_key, password: password)
+        expect(last_response.status).to eq(200), last_response.body
+        expect(account_rows(email).first[:status_id]).to eq(AuthTestConstants::STATUS_VERIFIED)
+        expect(customer_of(renewed).account_verified?).to be(true)
+      end
     end
   end
 

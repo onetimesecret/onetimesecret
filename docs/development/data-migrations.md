@@ -480,7 +480,8 @@ issuer sentinel. Parameterized, operator-run repairs of auth data do
 not belong in this directory; they are `Auth::Operations` classes with a
 `bin/ots` command in front, as `sso backfill-issuer`,
 `customers role reconcile`, `customers normalize-emails`,
-`customers prune-closed-accounts` and `customers finish-closures` are. See the
+`customers prune-closed-accounts`, `customers prune-unverified-accounts` and
+`customers finish-closures` are. See the
 [auth migration guide](../../apps/web/auth/migrations/README.md).
 
 ### Mixed-case SSO account emails (`bin/ots customers normalize-emails`)
@@ -576,6 +577,37 @@ the next one. The same statements run on PostgreSQL and SQLite. Run it once
 after upgrading; re-running reports nothing to prune. Export the audit rows
 first if a compliance requirement needs them; nothing keeps them after the
 run.
+
+### Unverified accounts without a customer record (`bin/ots customers prune-unverified-accounts`)
+
+Full auth mode only. Release 0.27.0 used a Redis key TTL to expire the customer
+record of an account that was never verified. The Rodauth `accounts` row, its
+verification key and the `customer:email_index` entry stayed behind. The
+expiry of unverified accounts (`Auth::Operations::Customers::ExpireUnverified`)
+finds an account through its customer record and does not see these rows. This
+command deletes them, through
+`Auth::Operations::Customers::PruneUnverifiedAccounts`.
+
+```bash
+bin/ots customers prune-unverified-accounts              # dry run: one line per row
+bin/ots customers prune-unverified-accounts --json       # {dry_run, period, results}
+bin/ots customers prune-unverified-accounts --confirm    # delete
+```
+
+A row is deleted only when its status is 1 (Unverified), its `created_at` is
+longer ago than `AUTH_UNVERIFIED_ACCOUNT_TTL` by the database's clock, and no
+customer record exists under its `external_id` or its address. With a TTL of
+0 no row is selected. Each row goes in a transaction of its own, which ends
+with a second lookup of the customer record: a record that Resend created in
+the meantime keeps the row. A lookup that fails stops the run and keeps the
+row. A row is reported as `blocked`, and the exit code is 1, when its address
+cannot be released from the email index. Review the dry run first: a process
+that reads the wrong Redis database finds no customer record for any row.
+
+The default workspace of such an account is not touched.
+`bin/ots organizations doctor --all` lists it, and while it exists a new
+account with the same address gets no default workspace. Run the command once
+after upgrading from 0.27.0; re-running reports nothing to prune.
 
 ### Interrupted closures (`bin/ots customers finish-closures`)
 

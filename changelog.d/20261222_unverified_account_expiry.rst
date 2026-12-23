@@ -26,5 +26,8 @@ Changed
   exists until seven days after 0.27.0 was deployed; upgrading and
   starting the scheduler before then leaves none.
   ``bin/ots organizations doctor --all`` lists each leftover workspace as
-  an organization whose ``owner_id`` points to a deleted customer. This
-  release does not remove them.
+  an organization whose ``owner_id`` points to a deleted customer; this
+  release does not remove it, and a new account with the same address gets
+  no default workspace while it exists.
+  ``bin/ots customers prune-unverified-accounts`` removes the rest in full
+  auth mode. Run it once, as a dry run first.
