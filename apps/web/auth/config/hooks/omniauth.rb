@@ -253,11 +253,8 @@ module Auth::Config::Hooks
       after a move from simple to full mode,
       `bin/ots customers sync-auth-accounts --run` creates it, and the next
       sign-in is then answered as any other one that finds an existing
-      account. Read what the command prints without --run first: a
-      `Would link account` line needs the check described in
-      docs/authentication/switching-to-full-mode.md. On a custom domain that is
-      still a refusal; the ways forward are in
-      docs/runbooks/sso-provider-switch.md. A record nobody uses, such as one
+      account. On a custom domain that is still a refusal; the ways forward are
+      in docs/runbooks/sso-provider-switch.md. A record nobody uses, such as one
       left by a first SSO sign-in that failed part way, can be removed instead
       with `bin/ots customers purge`, and the next sign-in then creates the
       account. account_closed: a closure from before #4819 stopped part way;
@@ -330,9 +327,9 @@ module Auth::Config::Hooks
         Familia.now.to_f - customer.created.to_f < FIRST_SIGN_IN_WINDOW
     end
 
-    # The operator's half of the refusal below. sync-auth-accounts links the
-    # row to the record and does not look at who can sign in to the row, so
-    # that question comes first.
+    # The operator's half of the refusal below. Who can sign in to the row is a
+    # question for the operator: sync-auth-accounts leaves a row with an SSO
+    # identity alone, and --link-account links the row it is given.
     ROW_WITHOUT_CUSTOMER_HINT = <<~HINT.strip.freeze
       SSO sign-in refused and nothing was written: the accounts row it reached
       (account_id on this line) names no existing customer record, and the
@@ -342,11 +339,10 @@ module Auth::Config::Hooks
       external_identities and webauthn_credentials show how people sign in to
       the row. Everybody who can gets the customer record once the two are
       linked, so first make sure that all of it belongs to the owner of the
-      record. If it does, `bin/ots customers sync-auth-accounts` prints a
-      `Would link account` line for the row, and
-      `bin/ots customers sync-auth-accounts --run` links it, together with
-      every other row it printed. An identity that is not the owner's has to be
-      deleted from account_identities before that.
+      record. If it does,
+      `bin/ots customers sync-auth-accounts --link-account <account_id> --run`
+      links this one row. An identity that is not the owner's has to be deleted
+      from account_identities before that.
     HINT
 
     # An SSO sign-in reaches a customer record through accounts.external_id and

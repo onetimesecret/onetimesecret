@@ -286,11 +286,13 @@ module Auth
       # whether some Customer holds the row's address. With one, the current
       # binary re-links the row to it on the account's next sign-in
       # (SyncSession link-on-login), except through SSO, and
-      # `sync-auth-accounts` does the same for a live row now. With none the
-      # row is orphaned; `customers diagnose` resolves a numeric account id
-      # without a Customer and names it so, and the next sign-in recreates a
-      # Customer under the address (SyncSession#recreate_customer). Either way
-      # the row stays a candidate and the re-run links it.
+      # `sync-auth-accounts` does the same for a live row now, unless the row
+      # has an SSO identity: that one an operator looks at and links with
+      # `--link-account`. With none the row is orphaned; `customers diagnose`
+      # resolves a numeric account id without a Customer and names it so, and
+      # the next sign-in recreates a Customer under the address
+      # (SyncSession#recreate_customer). Either way the row stays a candidate
+      # and the re-run links it.
       #
       # A holder must have the row's address (#same_address?), as on the link
       # path. When the email index names only Customers at another address
@@ -315,8 +317,9 @@ module Auth
         else
           base +
             "Customer #{holders.map(&:extid).join(', ')} has this address: `bin/ots customers sync-auth-accounts " \
-            '--run` re-links a live row to it (so does the account\'s next sign-in, except through SSO). ' \
-            'Re-run afterwards'
+            '--run` re-links a live row to it (so does the account\'s next sign-in, except through SSO). It leaves ' \
+            'a row with an SSO identity for review: look at who can sign in to it, then link it with ' \
+            "`bin/ots customers sync-auth-accounts --link-account #{row[:id]} --run`. Re-run afterwards"
         end
       end
 

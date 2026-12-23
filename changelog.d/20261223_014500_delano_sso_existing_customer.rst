@@ -9,8 +9,7 @@ Security
   records, and so can an install where a first SSO sign-in failed part way.
   **Run** ``AUTHENTICATION_MODE=full bin/ots
   customers sync-auth-accounts --run`` **if you have not run it since the
-  move.** Read what it prints without ``--run`` first (see the next entry).
-  Until then install-wide SSO tells these
+  move.** Until then install-wide SSO tells these
   people to contact their administrator, and each refused sign-in is logged as
   ``omniauth_blocked_customer_without_account`` with the record's
   ``external_id``. SSO on a custom domain stays refused after the command,
@@ -22,12 +21,20 @@ Security
   whose customer record is gone, and a customer record has the address of the
   row, the sign-in is refused and logged as above, with the ``account_id`` of
   the row. A sign-in with a password, a passkey or an emailed link still
-  repairs the connection. ``sync-auth-accounts --run`` repairs it too, and
-  does not check who can sign in to the row: without ``--run`` it prints a
-  ``Would link account`` line for each, and
-  ``docs/authentication/switching-to-full-mode.md`` says what to look at
-  first. An account whose customer record is gone, and whose address no other
-  record has, gets a new record at the next sign-in, as before.
+  repairs the connection. An account whose customer record is gone, and whose
+  address no other record has, gets a new record at the next sign-in, as
+  before.
+
+- ``bin/ots customers sync-auth-accounts --run`` no longer links an existing
+  row in ``accounts`` to the customer with its address when the row has an SSO
+  identity, or when its ``external_id`` names another customer that still
+  exists. It counts these rows as ``Skipped (review)`` and prints a line for
+  each, without ``--run`` as well; the exit code stays 0. Look at such a row
+  with ``bin/ots customers diagnose``, then link it with
+  ``bin/ots customers sync-auth-accounts --link-account ID --run``, which
+  writes an audit event. Rows without an SSO identity that name no existing
+  customer are linked as before. See "Before you link an existing row" in
+  ``docs/authentication/switching-to-full-mode.md``.
 
 - An SSO provider that is trusted for email linking is no longer linked to an
   account whose address nobody has proven: one that was opened by an SSO

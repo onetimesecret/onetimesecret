@@ -1173,7 +1173,7 @@ RSpec.describe 'OmniAuth trusted-provider email linking (#3836 Phase 1)', type: 
               'AUTHENTICATION_MODE=full',
               'bin/ots customers diagnose <external_id>',
               'external_identities',
-              'bin/ots customers sync-auth-accounts --run',
+              'bin/ots customers sync-auth-accounts --link-account <account_id> --run',
             ),
           ),
         ).once
@@ -1189,7 +1189,8 @@ RSpec.describe 'OmniAuth trusted-provider email linking (#3836 Phase 1)', type: 
         expect(json_body['user_id']).to eq(customer.extid)
       end
 
-      def sync_auth_accounts_for(customer)
+      # The sweep is limited to this customer, as above.
+      def sync_auth_accounts_for(customer, printing:, **options)
         require 'onetime/cli'
         require 'onetime/cli/customers/sync_auth_accounts_command'
 
@@ -1197,7 +1198,7 @@ RSpec.describe 'OmniAuth trusted-provider email linking (#3836 Phase 1)', type: 
         allow(command).to receive(:boot_application!)
         allow(Onetime::Customer).to receive(:instances)
           .and_return(instance_double(Familia::SortedSet, all: [customer.objid]))
-        expect { command.call(run: true) }.to output(/Linked:\s+1$/).to_stdout
+        expect { command.call(run: true, **options) }.to output(printing).to_stdout
         allow(Onetime::Customer).to receive(:instances).and_call_original
       end
 
@@ -1318,14 +1319,16 @@ RSpec.describe 'OmniAuth trusted-provider email linking (#3836 Phase 1)', type: 
         expect(accounts.where(id: account_id).get(:external_id)).to eq(customer.extid)
       end
 
-      # What the operator decides with the command in the log line. It does
-      # not look at the identities on the row, so the log line asks for that
-      # first.
+      # What the operator decides with the command in the log line. The sweep
+      # leaves the row alone, because it has an SSO identity.
       it 'signs in to the record once an operator has linked the row to it' do
         sign_in_on_platform
         account_id = unlink_row(nil)
         customer   = seed_customer_without_account
-        sync_auth_accounts_for(customer)
+        sync_auth_accounts_for(customer, printing: /Skipped \(review\):\s+1\n\s+Linked:\s+0$/)
+        expect(accounts.where(id: account_id).get(:external_id)).to be_nil
+
+        sync_auth_accounts_for(customer, link_account: account_id.to_s, printing: /Linked account #{account_id} /)
         expect(accounts.where(id: account_id).get(:external_id)).to eq(customer.extid)
 
         sign_in_on_platform

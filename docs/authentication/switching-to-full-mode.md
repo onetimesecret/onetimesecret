@@ -121,7 +121,10 @@ AUTHENTICATION_MODE=full bin/ots customers sync-auth-accounts --run -v
 
 **What the sync command does:**
 - Creates account records in SQL for all Redis customers
-- Links accounts via `external_id` field (maps to customer `extid`)
+- Links accounts via `external_id` field (maps to customer `extid`). A row that
+  already exists for the address of a customer is linked too, unless it may
+  belong to somebody else (`Skipped (review)`); see
+  [Before you link an existing row](#before-you-link-an-existing-row)
 - Sets verification status based on customer state
 - Skips anonymous customers automatically
 - Skips customers whose account closure was interrupted (`Skipped (closing)`):
@@ -148,30 +151,58 @@ Synchronization Preview
 Statistics:
   Total customers:     1234
   Skipped (anonymous): 2
+  Skipped (system):    0
   Skipped (existing):  0
   Skipped (closing):   0
+  Skipped (review):    0
   Linked:              0
   Created:             1232
 ```
 
 #### Before you link an existing row
 
-The preview prints a `Would link account <account_id> → extid <external_id>`
-line for each row in `accounts` that has the address of a customer record and
-does not name it. `--run` links all of them. It does not look at who can sign in
-to the row, and everybody who can gets that customer record afterwards.
+A row in `accounts` can have the address of a customer record and not name it.
+Everybody who can sign in to the row gets the customer record it is linked to,
+so the sync does not link a row that may belong to somebody else. It leaves the
+row alone when
 
-On the first move to full mode there are no such lines. If there are some, look
-at each one before `--run`:
+- the row has an SSO identity (a row in `account_identities`), or
+- its `external_id` names another customer that still exists.
+
+Such rows are counted as `Skipped (review)`, and the preview and `--run` both
+print a line for each: the account id, the customer's `external_id`, the masked
+address, the SSO providers and the reason. The exit code stays 0. On the first
+move to full mode there are none. All other rows of this kind, with an empty
+`external_id` or that of a customer that is gone, are linked: the preview prints
+`Would link account <account_id> → extid <external_id>`. The next sign-in with a
+password, a passkey or an emailed link does the same.
+
+Look at each row that was left for review:
 
 ```bash
 AUTHENTICATION_MODE=full bin/ots customers diagnose <external_id>
 ```
 
 `has_password` and `external_identities` in the `auth_account` section, and
-`webauthn_credentials` in the `mfa` section, show how people sign in to the row. Link it when all of it belongs to the owner of the customer
-record. An SSO identity that belongs to somebody else has to be deleted from
-`account_identities` first.
+`webauthn_credentials` in the `mfa` section, show how people sign in to the row.
+An SSO identity that belongs to somebody else has to be deleted from
+`account_identities` first. When all of it belongs to the owner of the customer
+record, link that one row:
+
+```bash
+# Shows the row and the customer, and writes nothing
+AUTHENTICATION_MODE=full bin/ots customers sync-auth-accounts --link-account <account_id>
+
+# Links it
+AUTHENTICATION_MODE=full bin/ots customers sync-auth-accounts --link-account <account_id> --run
+
+# Gives the account the internal login of the customer (preview without --confirm)
+AUTHENTICATION_MODE=full bin/ots customers backfill-logins --confirm
+```
+
+The link is recorded in the audit trail as `customer.link_auth_account`. It is
+refused for a closed account, for an address no customer has, for a customer
+whose closure did not finish, and for a customer that another row names.
 
 ### 4. Verify Account Migration
 
@@ -302,7 +333,8 @@ If issues occur, revert to simple mode:
 **Cause:** Accounts not synced or external_id mismatch
 **Solution:**
 ```bash
-# Re-run sync to fix links
+# Re-run sync to fix links. A row counted as "Skipped (review)" is not linked:
+# see "Before you link an existing row"
 AUTHENTICATION_MODE=full bin/ots customers sync-auth-accounts --run
 
 # Check specific account
@@ -319,7 +351,8 @@ customer, run
 `AUTHENTICATION_MODE=full bin/ots customers diagnose <external_id>`.
 
 A line with an `account_id` is about a row that exists and does not name the
-customer record. Do not run the sync for it before the check in
+customer record. The sync does not link it when it has an SSO identity: look at
+it and link it as described in
 [Before you link an existing row](#before-you-link-an-existing-row).
 
 On a custom domain the page says instead that the identity is not connected to
