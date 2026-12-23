@@ -2,6 +2,7 @@
 #
 # frozen_string_literal: true
 
+require 'securerandom'
 require 'onetime/models/custom_domain/mailer_config'
 require 'onetime/jobs/publisher'
 require 'onetime/jobs/workers/job_lifecycle'
@@ -60,7 +61,18 @@ module DomainsAPI
           provider_check_status: [:provider_check_status, :provider_verified, :provider_check_completed_at],
         }.freeze
 
+        # The request mark beside each job's status. The reset writes it; the
+        # rollback clears it instead of restoring it (see rollback_reset).
+        REQUEST_MARK_FIELDS = {
+          dns_check_status: :dns_check_request_id,
+          provider_check_status: :provider_check_request_id,
+        }.freeze
+
         VERIFICATION_RESET_FIELDS = ([:verification_status] + JOB_RESET_FIELDS.values.flatten).freeze
+
+        # The reset fields that say what a check found for the sender address.
+        # Not restored once the address has changed (see rollback_reset).
+        OUTCOME_FIELDS = [:dns_verified, :provider_verified].freeze
 
         def process_params
           @domain_id = sanitize_identifier(params['extid'])
@@ -99,6 +111,12 @@ module DomainsAPI
           model    = Onetime::CustomDomain::MailerConfig
           previous = nil
 
+          # The mark of this request, written beside each check and sent with
+          # its message. Once both checks have passed, a message an earlier
+          # request left in the queue then leaves them as they are
+          # (Workers::SenderCheckRequest).
+          check_request_id = SecureRandom.uuid
+
           begin
             lifecycle = Onetime::Jobs::Workers::JobLifecycle
 
@@ -112,7 +130,9 @@ module DomainsAPI
             # Clear completion timestamps so the UI reflects immediately
             @mailer_config, previous = guarded_config_write do
               model.update_for_domain!(@custom_domain.identifier) do |stored|
-                replaced = VERIFICATION_RESET_FIELDS.to_h { |name| [name, stored.public_send(name)] }
+                # from_address is not reset. It says which address the
+                # replaced outcomes belong to.
+                replaced = [:from_address, *VERIFICATION_RESET_FIELDS].to_h { |name| [name, stored.public_send(name)] }
 
                 stored.verification_status         = VERIFICATION_STATUS_PENDING
                 stored.dns_check_status            = lifecycle::QUEUED
@@ -121,6 +141,8 @@ module DomainsAPI
                 stored.provider_verified           = nil
                 stored.dns_check_completed_at      = ''
                 stored.provider_check_completed_at = ''
+                stored.dns_check_request_id        = check_request_id
+                stored.provider_check_request_id   = check_request_id
                 stored.updated                     = Familia.now.to_i
                 replaced
               end
@@ -134,10 +156,14 @@ module DomainsAPI
 
             # Enqueue both background validation jobs
             # (user explicitly requested fresh verification via "Verify Now")
-            Onetime::Jobs::Publisher.enqueue_dns_record_check(@custom_domain.identifier)
+            Onetime::Jobs::Publisher.enqueue_dns_record_check(
+              @custom_domain.identifier,
+              check_request_id: check_request_id,
+            )
             Onetime::Jobs::Publisher.enqueue_domain_validation(
               @custom_domain.identifier,
               bypass_cache: true,
+              check_request_id: check_request_id,
             )
           rescue StandardError
             # Rollback so nothing stays stuck in 'pending'. Nothing to restore
@@ -187,6 +213,19 @@ module DomainsAPI
 
         # Restores, per job, the fields the reset replaced (see process).
         #
+        # The request mark is cleared, not restored: a message of this
+        # request may still be queued. Beside the earlier request's mark it
+        # would read as another request's, and leave a restored verified
+        # config as it is even when its own run does not finish. Without a
+        # mark, any message puts its check to processing
+        # (Workers::SenderCheckRequest).
+        #
+        # The sender address can change between the reset and the rollback:
+        # PUT and PATCH do not take the revalidation lock, and they clear both
+        # outcomes. The replaced outcomes, and the status derived from them,
+        # are then the old address's and are not restored. The other fields
+        # are, so the record is as the address change alone would leave it.
+        #
         # @param model [Class] MailerConfig
         # @param previous [Hash{Symbol => Object}] the replaced values
         # @param previous_dns_check_results [Object, nil] the replaced jsonkey value
@@ -197,13 +236,17 @@ module DomainsAPI
           any_queued  = ->(stored) { JOB_RESET_FIELDS.keys.any? { |status_field| not_started.call(stored, status_field) } }
 
           stored, untouched = model.update_for_domain_if(@custom_domain.identifier, any_queued) do |stored|
-            untouched = JOB_RESET_FIELDS.keys.select { |status_field| not_started.call(stored, status_field) }
+            same_address = stored.from_address.to_s == previous[:from_address].to_s
+            untouched    = JOB_RESET_FIELDS.keys.select { |status_field| not_started.call(stored, status_field) }
             untouched.each do |status_field|
-              JOB_RESET_FIELDS[status_field].each { |name| stored.public_send(:"#{name}=", previous[name]) }
+              restored  = JOB_RESET_FIELDS[status_field]
+              restored -= OUTCOME_FIELDS unless same_address
+              restored.each { |name| stored.public_send(:"#{name}=", previous[name]) }
+              stored.public_send(:"#{REQUEST_MARK_FIELDS[status_field]}=", '')
             end
 
             if untouched.size == JOB_RESET_FIELDS.size
-              stored.verification_status = previous[:verification_status]
+              stored.verification_status = previous[:verification_status] if same_address
             else
               stored.derive_verification_status
             end

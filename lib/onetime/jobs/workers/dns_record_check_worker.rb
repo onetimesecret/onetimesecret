@@ -4,6 +4,7 @@
 
 require_relative 'base_worker'
 require_relative 'job_lifecycle'
+require_relative 'sender_check_request'
 require_relative '../queues/config'
 require_relative '../queues/declarator'
 require_relative '../../mail/sender_strategies'
@@ -20,6 +21,7 @@ require_relative '../../models/custom_domain/mailer_config'
 # {
 #   domain_id: 'abc123',                      # CustomDomain identifier (MailerConfig key)
 #   requested_at: '2024-01-01T00:00:00Z',     # When the check was requested
+#   check_request_id: '5f0c...',              # Mark of the check request (optional, see SenderCheckRequest)
 # }
 #
 # ## Why background?
@@ -73,6 +75,7 @@ module Onetime
       class DnsRecordCheckWorker
         include Sneakers::Worker
         include BaseWorker
+        include SenderCheckRequest
 
         QUEUE_NAME = 'domain.dns.check'
 
@@ -126,8 +129,11 @@ module Onetime
             # or sends from another address than the one this job checks.
             from_address = mailer_config.from_address
 
-            # Mark job as processing
+            # Mark job as processing, unless a newer request has verified
+            # the config: its check has finished and stays as it is.
             marked = Onetime::CustomDomain::MailerConfig.record_job_result!(domain_id, from_address) do |stored|
+              next if verified_by_another_request?(data, stored, :dns_check_request_id)
+
               stored.dns_check_status = JobLifecycle::PROCESSING
             end
             unless marked

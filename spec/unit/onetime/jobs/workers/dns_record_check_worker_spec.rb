@@ -146,6 +146,47 @@ RSpec.describe Onetime::Jobs::Workers::DnsRecordCheckWorker do
     end
   end
 
+  # A redelivered message of an earlier request runs, and its result is
+  # recorded. It puts the check back to processing like any other message,
+  # unless the newer request has verified the config.
+  describe 'a message of an earlier check request' do
+    let(:dns_records) { [{ 'value_matches' => false }] }
+    let(:msg) { { domain_id: 'domain-abc', check_request_id: 'request-1' }.to_json }
+    let(:lifecycle) { Onetime::Jobs::Workers::JobLifecycle }
+
+    it 'records its result without marking the check of a verified config as processing' do
+      allow(stored).to receive_messages(dns_check_request_id: 'request-2', computed_verification_status: 'verified')
+
+      expect(work).to eq(:ack)
+      expect(stored).not_to have_received(:dns_check_status=).with(lifecycle::PROCESSING)
+      expect(stored).to have_received(:dns_check_status=).with(lifecycle::COMPLETED)
+      expect(stored).to have_received(:dns_verified=).with(false)
+    end
+
+    %w[pending failed].each do |status|
+      it "marks the check as processing when the two checks read #{status}" do
+        allow(stored).to receive_messages(dns_check_request_id: 'request-2', computed_verification_status: status)
+
+        expect(work).to eq(:ack)
+        expect(stored).to have_received(:dns_check_status=).with(lifecycle::PROCESSING)
+      end
+    end
+
+    it 'marks the check of a verified config as processing when the request is the stored one' do
+      allow(stored).to receive_messages(dns_check_request_id: 'request-1', computed_verification_status: 'verified')
+
+      expect(work).to eq(:ack)
+      expect(stored).to have_received(:dns_check_status=).with(lifecycle::PROCESSING)
+    end
+
+    it 'marks the check of a verified config as processing when the config has no mark' do
+      allow(stored).to receive_messages(dns_check_request_id: '', computed_verification_status: 'verified')
+
+      expect(work).to eq(:ack)
+      expect(stored).to have_received(:dns_check_status=).with(lifecycle::PROCESSING)
+    end
+  end
+
   describe 'an unsettled delivery' do
     let(:dns_records) { [{ 'value_matches' => true }] }
     let(:delivery_info) do
@@ -231,6 +272,21 @@ RSpec.describe Onetime::Jobs::Workers::DnsRecordCheckWorker do
         expect(work).to eq(:reject)
         expect(stored).not_to have_received(:dns_check_status=)
         expect(stored).not_to have_received(:last_error=)
+      end
+    end
+
+    # The mark is not looked at here: a check of a verified config is not
+    # active, and any other check is closed as if the message were its own.
+    context 'when the message is of an earlier check request' do
+      let(:msg) { { domain_id: 'domain-abc', check_request_id: 'request-1' }.to_json }
+
+      it 'closes the active check' do
+        allow(stored).to receive(:dns_check_request_id).and_return('request-2')
+
+        expect(work).to eq(:reject)
+        expect(stored).to have_received(:dns_check_status=).with(lifecycle::FAILED)
+        expect(stored).to have_received(:dns_verified=).with(nil)
+        expect(stored).to have_received(:derive_verification_status)
       end
     end
 

@@ -75,6 +75,16 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
   field :dns_check_status       # DnsRecordCheckWorker lifecycle
   field :provider_check_status  # DomainValidationWorker lifecycle
 
+  # Mark of the check request each status belongs to. ValidateSenderConfig
+  # writes a new one with every request and puts it in the queue messages,
+  # so a worker can tell a message of an earlier request from the current
+  # one (Jobs::Workers::SenderCheckRequest). One per check: the rollback of
+  # a request whose messages could not both be queued clears the mark of
+  # each check it restores. Also empty on a record last checked by a
+  # release that wrote no mark.
+  field :dns_check_request_id
+  field :provider_check_request_id
+
   # Verification outcome fields (track WHAT the result was)
   # nil = pending/unknown, true = passed, false = failed
   # These are set by workers after check completes

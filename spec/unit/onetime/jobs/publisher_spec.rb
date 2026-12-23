@@ -1155,6 +1155,47 @@ RSpec.describe Onetime::Jobs::Publisher do
     end
   end
 
+  # The mark a sender check message of an earlier request is told apart by
+  # (Jobs::Workers::SenderCheckRequest).
+  describe 'the check request mark of a sender check message' do
+    subject(:publisher) { described_class.new }
+
+    let(:exchange) { instance_double(Bunny::Exchange) }
+    let(:published) { [] }
+
+    before do
+      channel = instance_double(Bunny::Channel, default_exchange: exchange)
+      pool    = instance_double(ConnectionPool)
+      allow(pool).to receive(:with).and_yield(channel)
+      allow(exchange).to receive(:publish) { |json, options| published << [JSON.parse(json), options] }
+      $rmq_channel_pool = pool
+    end
+
+    after { $rmq_channel_pool = nil }
+
+    it 'is in the payload of both checks when given' do
+      publisher.enqueue_dns_record_check('dom_123', check_request_id: 'request-1')
+      publisher.enqueue_domain_validation('dom_123', check_request_id: 'request-1')
+
+      expect(published.map { |payload, _| payload['check_request_id'] }).to eq(%w[request-1 request-1])
+    end
+
+    it 'is left out of the payload when not given' do
+      publisher.enqueue_dns_record_check('dom_123')
+      publisher.enqueue_domain_validation('dom_123')
+
+      expect(published.map(&:first)).to all(satisfy { |payload| !payload.key?('check_request_id') })
+    end
+
+    # A worker of an older release rejects a schema version it does not know.
+    it 'does not change the schema version' do
+      publisher.enqueue_dns_record_check('dom_123', check_request_id: 'request-1')
+
+      headers = published.first.last[:headers]
+      expect(headers['x-schema-version']).to eq(1)
+    end
+  end
+
   # ==========================================================================
   # Domain Validation bypass_cache Tests
   # ==========================================================================

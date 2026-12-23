@@ -142,6 +142,8 @@ RSpec.describe DomainsAPI::Logic::SenderConfig::ValidateSenderConfig do
         provider_check_status: lifecycle::COMPLETED,
         provider_verified: 'true',
         provider_check_completed_at: '200',
+        dns_check_request_id: 'prior-dns-request',
+        provider_check_request_id: 'prior-provider-request',
       )
     end
 
@@ -159,6 +161,8 @@ RSpec.describe DomainsAPI::Logic::SenderConfig::ValidateSenderConfig do
         provider_check_status: lifecycle::QUEUED,
         provider_verified: nil,
         provider_check_completed_at: '',
+        dns_check_request_id: 'this-request',
+        provider_check_request_id: 'this-request',
       }
       model.new(**reset, **moved_on)
     end
@@ -190,7 +194,64 @@ RSpec.describe DomainsAPI::Logic::SenderConfig::ValidateSenderConfig do
       expect { logic.process }.to raise_error(StandardError, 'broker down')
     end
 
+    # The mark written beside each check is the one its message carries, so
+    # a worker can tell this request's messages from an earlier request's.
+    describe 'the check request mark' do
+      let(:marks) { [] }
+
+      before do
+        allow(Onetime::Jobs::Publisher).to receive(:enqueue_dns_record_check) do |_domain_id, **options|
+          marks << options[:check_request_id]
+        end
+        allow(Onetime::Jobs::Publisher).to receive(:enqueue_domain_validation) do |_domain_id, **options|
+          marks << options[:check_request_id]
+          raise StandardError, 'broker down'
+        end
+      end
+
+      it 'is stored for both checks and sent with both messages' do
+        run_process
+
+        expect(marks.first).to be_a(String)
+        expect(marks.first).not_to be_empty
+        expect(marks).to eq([stored_before.dns_check_request_id, stored_before.provider_check_request_id])
+        expect(marks.uniq.size).to eq(1)
+      end
+
+      it 'is a new one for each request' do
+        2.times { run_process }
+
+        expect(marks.uniq.size).to eq(2)
+      end
+
+      it 'is the same when the guarded write runs its block again' do
+        attempts = []
+        allow(model).to receive(:update_for_domain!).with('domain123') do |&blk|
+          value = nil
+          2.times do
+            value = blk.call(stored_before)
+            attempts << stored_before.dns_check_request_id
+          end
+          [stored_before, value]
+        end
+
+        run_process
+
+        expect(attempts).to eq([marks.first, marks.first])
+      end
+    end
+
     context 'when neither job started before the second enqueue failed' do
+      # The DNS message of this request is still queued. Beside the earlier
+      # request's mark it would read as another request's and leave the
+      # restored verified config alone, so the restored checks have no mark.
+      it 'clears the mark of both checks' do
+        run_process
+
+        expect(stored_at_rollback.dns_check_request_id).to eq('')
+        expect(stored_at_rollback.provider_check_request_id).to eq('')
+      end
+
       it 'restores every reset field, including verification_status' do
         run_process
 
@@ -211,6 +272,49 @@ RSpec.describe DomainsAPI::Logic::SenderConfig::ValidateSenderConfig do
       end
     end
 
+    # PUT and PATCH do not take the revalidation lock, so the address can
+    # change between the reset and the rollback. That write clears both
+    # outcomes, and the replaced ones are the old address's.
+    context 'when the sender address changed before the rollback' do
+      let(:moved_on) { { from_address: 'second@example.com' } }
+
+      it 'does not restore the outcomes of the old address' do
+        run_process
+
+        expect(stored_at_rollback.dns_verified).to be_nil
+        expect(stored_at_rollback.provider_verified).to be_nil
+        expect(stored_at_rollback.verification_status).to eq('pending')
+      end
+
+      it 'still restores the lifecycle fields, so no check stays queued without a message' do
+        run_process
+
+        expect(stored_at_rollback.dns_check_status).to eq(lifecycle::COMPLETED)
+        expect(stored_at_rollback.dns_check_completed_at).to eq('100')
+        expect(stored_at_rollback.provider_check_status).to eq(lifecycle::COMPLETED)
+        expect(stored_at_rollback.provider_check_completed_at).to eq('200')
+      end
+
+      context 'and the DNS job passed for the new address' do
+        let(:moved_on) do
+          {
+            from_address: 'second@example.com',
+            dns_check_status: lifecycle::COMPLETED,
+            dns_verified: 'true',
+            dns_check_completed_at: '300',
+          }
+        end
+
+        it 'does not count the provider result of the old address' do
+          run_process
+
+          expect(stored_at_rollback.dns_verified).to eq('true')
+          expect(stored_at_rollback.provider_verified).to be_nil
+          expect(stored_at_rollback.verification_status).to eq('failed')
+        end
+      end
+    end
+
     context 'when the DNS job already completed (inline, or a fast worker)' do
       let(:moved_on) do
         { dns_check_status: lifecycle::COMPLETED, dns_verified: 'false', dns_check_completed_at: '300' }
@@ -227,6 +331,13 @@ RSpec.describe DomainsAPI::Logic::SenderConfig::ValidateSenderConfig do
         expect(stored_at_rollback.provider_check_completed_at).to eq('200')
         # Both terminal now: derived from the fresh DNS result and the prior provider result.
         expect(stored_at_rollback.verification_status).to eq('failed')
+      end
+
+      it 'clears the mark of the restored check only' do
+        run_process
+
+        expect(stored_at_rollback.dns_check_request_id).to eq('this-request')
+        expect(stored_at_rollback.provider_check_request_id).to eq('')
       end
 
       it 'does not put the old DNS results back over the new ones' do

@@ -4,6 +4,7 @@
 
 require_relative 'base_worker'
 require_relative 'job_lifecycle'
+require_relative 'sender_check_request'
 require_relative '../queues/config'
 require_relative '../queues/declarator'
 require_relative '../../operations/validate_sender_domain'
@@ -24,13 +25,14 @@ require 'onetime/mail/provider_registry'
 # {
 #   domain_id: 'abc123',            # CustomDomain identifier (MailerConfig key)
 #   requested_at: '2024-01-01T00:00:00Z',  # When validation was requested
+#   check_request_id: '5f0c...',    # Mark of the check request (optional, see SenderCheckRequest)
 # }
 #
 # ## Why background?
 #
-# ValidateSenderDomain performs sequential DNS lookups (up to 5 for SES).
-# Under degraded DNS conditions, each lookup can block for up to 5 seconds
-# (Resolv::DNS default timeout), compounding to 25s worst case. Moving
+# ValidateSenderDomain looks up every record in parallel. Under degraded
+# DNS conditions a lookup is tried three times and waits up to 5 seconds
+# for each nameserver each time (BaseStrategy::DNS_LOOKUP_TIMEOUT). Moving
 # this to a worker makes the user-facing response instant.
 #
 # The operation's existing design (immutable Result, persist: true,
@@ -77,6 +79,7 @@ module Onetime
       class DomainValidationWorker
         include Sneakers::Worker
         include BaseWorker
+        include SenderCheckRequest
 
         # Validate that provider credentials are configured at boot time.
         # This prevents the worker from starting if it can't perform
@@ -171,8 +174,11 @@ module Onetime
             # or sends from another address than the one this job checks.
             from_address = mailer_config.from_address
 
-            # Mark job as processing
+            # Mark job as processing, unless a newer request has verified
+            # the config: its check has finished and stays as it is.
             marked = Onetime::CustomDomain::MailerConfig.record_job_result!(domain_id, from_address) do |stored|
+              next if verified_by_another_request?(data, stored, :provider_check_request_id)
+
               stored.provider_check_status = JobLifecycle::PROCESSING
             end
             unless marked
