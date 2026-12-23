@@ -229,6 +229,21 @@ describe('useSsoLinkConfirm', () => {
       expect(error.value).toBe('web.sso_link_confirm.errors.link_invalidated');
     });
 
+    // The link was spent, but a fresh one would be refused too, so the text must
+    // not send the person back for one.
+    it('classifies an account that is not verified (403 account_unverified)', async () => {
+      axiosMock
+        .onPost('/auth/sso-link-confirm')
+        .reply(403, { error: 'Unable to authenticate account', error_code: 'account_unverified' });
+
+      const { confirmLink, error, errorCode } = useSsoLinkConfirm();
+      const result = await confirmLink('tok123');
+
+      expect(result).toBeNull();
+      expect(errorCode.value).toBe('account_unverified');
+      expect(error.value).toBe('web.sso_link_confirm.errors.account_unverified');
+    });
+
     // A backend that could not READ the watermark shares the 409 with a real
     // credential change; only the error_code separates them. Mis-mapping this to
     // link_invalidated would tell an outage victim their credentials changed.

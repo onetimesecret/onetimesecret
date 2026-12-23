@@ -299,6 +299,12 @@ sqlite3 data/auth.db "SELECT * FROM accounts WHERE email='user@example.com';"
 customer, run
 `AUTHENTICATION_MODE=full bin/ots customers diagnose <external_id>`.
 
+On a custom domain the page says instead that the identity is not connected to
+an account on this domain. The auth log has the same line. The sync creates the
+row, but SSO on a custom domain never links an existing account by its address,
+so the sign-in there is still refused. The ways forward are in the
+[provider switch runbook](../runbooks/sso-provider-switch.md).
+
 ### Session Not Persisting
 
 **Cause:** Session store mismatch between modes

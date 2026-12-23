@@ -2,14 +2,36 @@ Security
 --------
 
 - In full authentication mode, an SSO sign-in now treats a customer record
-  that has no account in the auth database as an existing account. A
-  matching email address alone no longer signs a person in to such a
-  record: SSO on a custom domain refuses it, and install-wide SSO refuses
-  it unless the provider is trusted for email linking and does not report
-  the address as unverified. Installs that moved from simple to full mode
-  can have such records. **Run** ``AUTHENTICATION_MODE=full bin/ots
+  that has no account in the auth database as an existing account. SSO on a
+  custom domain refuses the sign-in, and install-wide SSO refuses it unless
+  the provider is trusted for email linking and does not report the address
+  as unverified. Installs that moved from simple to full mode can have such
+  records, and so can an install where a first SSO sign-in failed part way.
+  **Run** ``AUTHENTICATION_MODE=full bin/ots
   customers sync-auth-accounts --run`` **if you have not run it since the
   move.** It is safe to repeat. Until then install-wide SSO tells these
   people to contact their administrator, and each refused sign-in is logged as
   ``omniauth_blocked_customer_without_account`` with the record's
-  ``external_id``. See ``docs/authentication/switching-to-full-mode.md``.
+  ``external_id``. SSO on a custom domain stays refused after the command,
+  as for every existing account that is not connected to the identity. See
+  ``docs/authentication/switching-to-full-mode.md``.
+
+- Confirming an emailed SSO link no longer signs a person in to an account
+  whose email address is not verified, and no longer links the sign-in
+  method to it. The answer is the one a password sign-in gets for such an
+  account, and no link is emailed for it. The account opens with the
+  verification link from its sign-up, or when an operator verifies it.
+
+Fixed
+-----
+
+- A first SSO sign-in that fails while the account is being written no
+  longer leaves an account or a customer record behind, so trying again
+  works. This includes a sign-in on a custom domain that ends with
+  ``org_join_failed``. The record, its workspace and its memberships are
+  removed, and an invitation that the sign-in had used is put back, unless
+  it was withdrawn, declined, resent or replaced in the meantime. If the
+  record cannot be removed, the auth log has an error
+  ``omniauth_created_customer_not_removed`` with the ``external_id`` and
+  the commands to run. A sign-in that cannot write its customer record is
+  now sent back to the sign-in page with ``sso_failed``.

@@ -595,6 +595,19 @@ RSpec.describe 'OmniAuth trusted-provider email linking (#3836 Phase 1)', type: 
         .with(:omniauth_blocked_customer_without_account, anything)
     end
 
+    def expect_new_customer
+      expect(last_response.status).to eq(302)
+      expect(last_response.location.to_s).not_to include('auth_error=')
+      customer = Onetime::Customer.find_by_email(email)
+      expect(accounts.where(email: email).select_map(:external_id)).to eq([customer.extid])
+      expect(identities.where(uid: uid).count).to eq(1)
+      expect(account_api_response(last_request.host).status).to eq(200)
+      expect(json_body['user_id']).to eq(customer.extid)
+      expect(Auth::Logging).not_to have_received(:log_auth_event)
+        .with(:omniauth_blocked_customer_without_account, anything)
+      customer
+    end
+
     context 'on the platform surface' do
       [false, :absent, true].each do |claim|
         it "refuses with trust off and email_verified #{claim}" do
@@ -628,6 +641,17 @@ RSpec.describe 'OmniAuth trusted-provider email linking (#3836 Phase 1)', type: 
         customer = seed_customer_without_account
         sign_in_on_platform(claimed_email: email.sub('no-row', 'No-Row'))
         expect_refused_on_platform(customer)
+      end
+
+      context 'when the address has an accented letter' do
+        let(:email) { unique_test_email("no-row-\u00e9") }
+
+        # One character in the record, a letter and an accent in the claim.
+        it 'refuses when it arrives in the other Unicode form' do
+          customer = seed_customer_without_account
+          sign_in_on_platform(claimed_email: email.unicode_normalize(:nfd))
+          expect_refused_on_platform(customer)
+        end
       end
 
       it 'refuses for a colonel' do
@@ -780,19 +804,6 @@ RSpec.describe 'OmniAuth trusted-provider email linking (#3836 Phase 1)', type: 
 
     # The neighbours of the rule: none of these is a record without a row.
     context 'when it does not apply' do
-      def expect_new_customer
-        expect(last_response.status).to eq(302)
-        expect(last_response.location.to_s).not_to include('auth_error=')
-        customer = Onetime::Customer.find_by_email(email)
-        expect(accounts.where(email: email).select_map(:external_id)).to eq([customer.extid])
-        expect(identities.where(uid: uid).count).to eq(1)
-        expect(account_api_response(last_request.host).status).to eq(200)
-        expect(json_body['user_id']).to eq(customer.extid)
-        expect(Auth::Logging).not_to have_received(:log_auth_event)
-          .with(:omniauth_blocked_customer_without_account, anything)
-        customer
-      end
-
       it 'creates an account on the platform when no customer has the address' do
         sign_in_on_platform
         expect_new_customer
@@ -863,6 +874,624 @@ RSpec.describe 'OmniAuth trusted-provider email linking (#3836 Phase 1)', type: 
         sign_in_on_platform
         expect(last_response.location.to_s).to match(%r{/link-sso/[^/]+\z})
         expect(identities.where(uid: uid).count).to eq(0)
+      end
+    end
+
+    # before_omniauth_create_account found no record, and there is one by the
+    # time the new account is linked: another request wrote it in between.
+    context 'when the record is written after the check' do
+      # Seeds the customer just before the sign-in looks for its record.
+      def seed_during_sign_in
+        customer = nil
+        allow_any_instance_of(Auth::Operations::EnsureCustomerForAccount).to receive(:call).and_wrap_original do |original|
+          customer ||= seed_customer_without_account(role: 'colonel')
+          original.call
+        end
+        yield
+        customer
+      end
+
+      it 'refuses on the platform' do
+        customer = seed_during_sign_in { sign_in_on_platform }
+        expect_refused_on_platform(customer)
+      end
+
+      it 'refuses on a tenant' do
+        tenant   = setup_oauth_test_domain(tenant_host)
+        customer = seed_during_sign_in { sign_in_on_tenant }
+        expect_refused_on_tenant(customer, tenant)
+      end
+
+      it 'refuses with trust on when the IdP asserts email_verified: false' do
+        stub_trust_for('oidc', true)
+        customer = seed_during_sign_in { sign_in_on_platform(claim: false) }
+        expect_refused_on_platform(customer)
+      end
+
+      it 'adopts the record with trust on' do
+        stub_trust_for('oidc', true)
+        customer = seed_during_sign_in { sign_in_on_platform }
+        expect_adopted(customer)
+      end
+    end
+
+    # A new account is kept only together with its customer record.
+    context 'when the sign-in ends up with no customer record' do
+      def expect_rolled_back
+        expect_auth_error_redirect('sso_failed')
+        expect(accounts.where(email: email).count).to eq(0)
+        expect(identities.where(uid: uid).count).to eq(0)
+      end
+
+      # The block runs once, just before the record is created.
+      def before_first_create
+        done = false
+        allow(Onetime::Customer).to receive(:create!).and_wrap_original do |original, *args, **kwargs, &block|
+          unless done
+            done = true
+            yield
+          end
+          original.call(*args, **kwargs, &block)
+        end
+      end
+
+      it 'creates nothing on the platform, and the retry signs the person in' do
+        before_first_create { raise Redis::CannotConnectError, 'redis down' }
+
+        sign_in_on_platform
+        expect_rolled_back
+        expect(account_api_response(canonical_host).status).to eq(401)
+
+        clear_cookies
+        sign_in_on_platform
+        expect_new_customer
+      end
+
+      it 'creates nothing on a tenant, records the failure, and the retry signs the person in' do
+        tenant = setup_oauth_test_domain(tenant_host)
+        before_first_create { raise Redis::CannotConnectError, 'redis down' }
+
+        sign_in_on_tenant
+        expect_rolled_back
+        outcome = Onetime::CustomDomain::SsoSigninOutcome.find_by_domain_id(tenant[:domain].identifier)
+        expect(outcome.to_api_h).to include(result: 'failed', failure_stage: 'account', failure_code: 'sso_failed')
+
+        clear_cookies
+        sign_in_on_tenant
+        expect(tenant[:org].member?(expect_new_customer)).to be(true)
+      end
+
+      it 'does not sign in to a record that took the address first' do
+        customer = nil
+        before_first_create { customer = seed_customer_without_account }
+
+        sign_in_on_platform
+
+        expect_rolled_back
+        expect(accounts.where(external_id: customer.extid).count).to eq(0)
+        expect(account_api_response(canonical_host).status).to eq(401)
+      end
+
+      it 'does not sign in to a record that is being closed by then' do
+        customer = nil
+        allow_any_instance_of(Auth::Operations::EnsureCustomerForAccount).to receive(:call).and_wrap_original do |original|
+          customer ||= seed_customer_without_account.tap(&:mark_closure_started!)
+          original.call
+        end
+
+        sign_in_on_platform
+
+        expect_rolled_back
+        expect(accounts.where(external_id: customer.extid).count).to eq(0)
+        expect(account_api_response(canonical_host).status).to eq(401)
+      end
+    end
+
+    # The accounts row, the customer record and the identity are written in
+    # that order, and only the two SQL rows are undone by a rollback. A record
+    # left behind would be one with no accounts row, and the next sign-in would
+    # be refused. So the sign-in that created it removes it
+    # (Auth::Operations::UndoCustomerCreation).
+    context 'when the first sign-in is rolled back' do
+      let(:created) { [] }
+
+      before do
+        allow(Onetime::Customer).to receive(:create!).and_wrap_original do |original, *args, **kwargs, &block|
+          original.call(*args, **kwargs, &block).tap { |customer| created << customer }
+        end
+      end
+
+      steps = {
+        'the identity insert' => ['Auth::Config', :create_omniauth_identity],
+        'the link to the accounts row' => ['Auth::Operations::EnsureCustomerForAccount', :link_to_rodauth_account],
+      }
+
+      # Fails the next run of a step with a statement the database rejects. On
+      # PostgreSQL that also ends the transaction, which a plain Ruby error
+      # would not. The block runs just before.
+      def fail_once(step)
+        owner, method = step
+        failed        = false
+        allow_any_instance_of(Object.const_get(owner)).to receive(method).and_wrap_original do |original, *args|
+          unless failed
+            failed = true
+            yield if block_given?
+            auth_db[:no_such_table].insert(id: 1)
+          end
+          original.call(*args)
+        end
+      end
+
+      # An error in the callback is a server error. A customer record that could
+      # not be linked is answered by the hook, which sends the person back.
+      def expect_failed(label)
+        if label == 'the identity insert'
+          expect(last_response.status).to eq(500)
+        else
+          expect_auth_error_redirect('sso_failed')
+        end
+      end
+
+      def expect_nothing_left(customer)
+        expect(accounts.where(email: email).count).to eq(0)
+        expect(identities.where(uid: uid).count).to eq(0)
+        expect(Onetime::Customer.load(customer.objid)).to be_nil
+        expect(Onetime::Customer.email_exists?(email)).to be(false)
+        expect(Onetime::Customer.instances.member?(customer.objid)).to be(false)
+        expect(customer.unverified_expiration_at).to be_nil
+      end
+
+      # What makes a customer who they are.
+      def kept_of(customer)
+        [customer.extid, customer.passphrase, customer.apitoken, customer.role, customer.default_org_id,
+         customer.participations.to_a.sort]
+      end
+
+      # Customers::Purge is audited through a prepended module, which
+      # any_instance cannot stub.
+      def around_purge
+        allow(Auth::Operations::Customers::Purge).to receive(:new).and_wrap_original do |original, **options|
+          original.call(**options).tap do |purge|
+            allow(purge).to receive(:call).and_wrap_original { |call| yield call }
+          end
+        end
+      end
+
+      def expect_not_removed_event(customer, **fields)
+        expect(Auth::Logging).to have_received(:log_auth_event).with(
+          :omniauth_created_customer_not_removed,
+          hash_including(
+            level: :error,
+            external_id: customer.extid,
+            diagnostic_hint: a_string_including('bin/ots customers sync-auth-accounts --run'),
+            **fields,
+          ),
+        )
+      end
+
+      steps.each do |label, step|
+        it "leaves nothing on the platform when #{label} fails, and the retry signs the person in" do
+          workspaces = []
+          allow(Onetime::Organization).to receive(:create!).and_wrap_original do |original, *args, **kwargs|
+            original.call(*args, **kwargs).tap { |org| workspaces << org }
+          end
+          fail_once(step) do
+            Onetime::Customer.schedule_unverified_expiration(
+              Onetime::Customer.find_by_email(email).objid, Familia.now.to_i + 3600
+            )
+          end
+
+          sign_in_on_platform
+
+          expect_failed(label)
+          expect_nothing_left(created.first)
+          expect(workspaces.select { |org| Onetime::Organization.load(org.objid) }).to be_empty
+          expect(account_api_response(canonical_host).status).to eq(401)
+
+          clear_cookies
+          sign_in_on_platform
+          expect(expect_new_customer.extid).not_to eq(created.first.extid)
+        end
+
+        it "leaves nothing on a tenant when #{label} fails, and the retry signs the person in" do
+          tenant = setup_oauth_test_domain(tenant_host)
+          fail_once(step)
+
+          sign_in_on_tenant
+
+          expect_failed(label)
+          expect_nothing_left(created.first)
+          expect(tenant[:org].member?(created.first)).to be(false)
+          expect(Onetime::OrganizationMembership.find_by_org_customer(tenant[:org].objid, created.first.objid)).to be_nil
+          expect(account_api_response(tenant_host).status).to eq(401)
+
+          clear_cookies
+          sign_in_on_tenant
+          expect(tenant[:org].member?(expect_new_customer)).to be(true)
+        end
+
+        it "keeps a customer that was there before when #{label} fails" do
+          stub_trust_for('oidc', true)
+          customer = seed_customer_without_account
+          fail_once(step)
+
+          sign_in_on_platform
+
+          expect_failed(label)
+          expect(accounts.where(email: email).count).to eq(0)
+          expect(created).to eq([customer])
+          expect(kept_of(Onetime::Customer.find_by_email(email))).to eq(kept_of(customer))
+          expect(Onetime::Organization.load(customer.default_org_id).member?(customer)).to be(true)
+        end
+      end
+
+      # The hook redirects when the customer is in no organization after the
+      # join. A redirect commits, unless the hook asks for the rollback.
+      it 'leaves nothing on a tenant when the customer could not join, and the retry signs the person in' do
+        tenant = setup_oauth_test_domain(tenant_host)
+        failed = false
+        allow(Onetime::OrganizationMembership).to receive(:ensure_membership).and_wrap_original do |original, *args, **options|
+          unless failed
+            failed = true
+            raise Redis::CannotConnectError, 'redis down'
+          end
+          original.call(*args, **options)
+        end
+
+        sign_in_on_tenant
+
+        expect_auth_error_redirect('org_join_failed')
+        expect_nothing_left(created.first)
+        expect(tenant[:org].member?(created.first)).to be(false)
+        expect(account_api_response(tenant_host).status).to eq(401)
+        outcome = Onetime::CustomDomain::SsoSigninOutcome.find_by_domain_id(tenant[:domain].identifier)
+        expect(outcome.to_api_h).to include(result: 'failed', failure_stage: 'account', failure_code: 'org_join_failed')
+        expect(Auth::Logging).to have_received(:log_auth_event)
+          .with(:omniauth_created_customer_removed, hash_including(external_id: created.first.extid))
+
+        clear_cookies
+        sign_in_on_tenant
+        expect(tenant[:org].member?(expect_new_customer)).to be(true)
+      end
+
+      # Joining the organization uses up a pending invitation, which was there
+      # before the sign-in and says which role the person gets.
+      it 'puts back the invitation the sign-in used, and the retry joins with its role' do
+        org        = setup_oauth_test_domain(tenant_host)[:org]
+        inviter    = Onetime::Customer.load(org.owner_id)
+        invitation = Onetime::OrganizationMembership.load(
+          Onetime::OrganizationMembership.create_invitation!(
+            organization: org, email: email, inviter: inviter, role: 'admin',
+          ).objid,
+        )
+        terms      = ->(record) { [record.role, record.invited_by, record.invited_at, record.invited_email, record.resend_count] }
+        fail_once(steps.fetch('the identity insert')) do
+          expect(Onetime::OrganizationMembership.find_by_token(invitation.token)).to be_nil
+        end
+
+        sign_in_on_tenant
+
+        expect_nothing_left(created.first)
+        put_back = Onetime::OrganizationMembership.find_by_token(invitation.token)
+        expect(put_back&.pending?).to be(true)
+        expect(terms.call(put_back)).to eq(terms.call(invitation))
+        expect(org.list_pending_invitations.map(&:objid)).to eq([invitation.objid])
+
+        clear_cookies
+        sign_in_on_tenant
+        membership = Onetime::OrganizationMembership.find_by_org_customer(org.objid, expect_new_customer.objid)
+        expect([membership.role, membership.invited_by]).to eq(['admin', inviter.objid])
+        expect(org.list_pending_invitations).to be_empty
+      end
+
+      # The invitation belongs to the organization and to the person invited.
+      # What they do about it while the sign-in runs stays as it is.
+      context 'when the invitation changes while the sign-in runs' do
+        let(:org) { setup_oauth_test_domain(tenant_host)[:org] }
+        let(:inviter) { Onetime::Customer.load(org.owner_id) }
+        let!(:invitation) { invite(role: 'admin') }
+
+        def invite(role:)
+          Onetime::OrganizationMembership.create_invitation!(
+            organization: org, email: email, inviter: inviter, role: role,
+          )
+        end
+
+        # Another request's copy of the invitation.
+        def loaded_again
+          Onetime::OrganizationMembership.load(invitation.objid)
+        end
+
+        def expect_not_put_back(pending: [])
+          expect_nothing_left(created.first)
+          expect(Onetime::OrganizationMembership.find_by_token(invitation.token)).to be_nil
+          expect(Onetime::OrganizationMembership.token_lookup[invitation.token]).to be_nil
+          expect(org.list_pending_invitations.map(&:objid)).to eq(pending.map(&:objid))
+          expect(Auth::Logging).to have_received(:log_auth_event).with(
+            :omniauth_created_customer_removed,
+            hash_including(external_id: created.first.extid, invitation: 'not_put_back', organization_id: org.extid),
+          )
+        end
+
+        {
+          'withdrawn' => :revoke!.to_proc,
+          'declined' => :decline!.to_proc,
+          'found to be expired' => lambda { |record|
+            record.invited_at = Familia.now.to_f - (Onetime::OrganizationMembership::INVITATION_TTL_SECONDS + 60)
+            record.save
+          },
+        }.each do |label, change|
+          it "does not put back an invitation that is #{label} before the join" do
+            allow_any_instance_of(Auth::Operations::UndoCustomerCreation)
+              .to receive(:keep_invitation).and_wrap_original do |original, kept|
+                original.call(kept)
+                change.call(loaded_again)
+              end
+            fail_once(steps.fetch('the identity insert'))
+
+            sign_in_on_tenant
+
+            expect_not_put_back
+          end
+        end
+
+        it 'does not put back an invitation that is declined by a request that read it before the join' do
+          declining = loaded_again
+          fail_once(steps.fetch('the identity insert')) { declining.decline! }
+
+          sign_in_on_tenant
+
+          expect_not_put_back
+          expect(loaded_again.status).to eq('declined')
+        end
+
+        it 'does not put back an invitation when there is a new one for the address' do
+          newer = nil
+          fail_once(steps.fetch('the identity insert')) { newer = invite(role: 'member') }
+
+          sign_in_on_tenant
+
+          expect_not_put_back(pending: [newer])
+        end
+
+        # The new one is written between the last look for one and the write.
+        it 'does not put back an invitation when a new one for the address comes in at that moment' do
+          request = Thread.current
+          looks   = 0
+          moment  = Queue.new
+          other   = nil
+          allow(Onetime::OrganizationMembership).to receive(:find_pending_by_email).and_wrap_original do |original, *args|
+            original.call(*args).tap do
+              next unless other && Thread.current == request
+
+              looks += 1
+              next unless looks == 2
+
+              moment << true
+              other.join
+            end
+          end
+          fail_once(steps.fetch('the identity insert')) do
+            # Another connection has to write it. A thread started later would
+            # inherit the one the undo works with (Onetime.with_pinned_dbclient).
+            # rubocop:disable-next ThreadSafety/NewThread -- see above
+            other = Thread.new { moment.pop(timeout: 15) && invite(role: 'member') }
+          end
+
+          sign_in_on_tenant
+
+          expect_not_put_back(pending: [other.value])
+          expect(looks).to be > 2
+        end
+      end
+
+      it 'keeps a record that another request changed after it was created, and logs it' do
+        fail_once(steps.fetch('the identity insert')) do
+          other      = Onetime::Customer.find_by_email(email)
+          other.role = 'support'
+          other.save
+        end
+
+        sign_in_on_platform
+
+        expect(last_response.status).to eq(500)
+        expect(Onetime::Customer.load(created.first.objid).role).to eq('support')
+        expect_not_removed_event(created.first, reason: 'record_changed')
+      end
+
+      it 'keeps a record that joined an organization after it was created' do
+        owner = Onetime::Customer.create!(email: unique_test_email('owner'))
+        org   = Onetime::Organization.create!("Other #{SecureRandom.hex(4)}", owner)
+        fail_once(steps.fetch('the identity insert')) do
+          org.add_members_instance(Onetime::Customer.find_by_email(email), through_attrs: { role: 'member' })
+        end
+
+        sign_in_on_platform
+
+        record = created.find { |customer| customer.email == email }
+        expect(org.member?(Onetime::Customer.load(record.objid))).to be(true)
+        expect_not_removed_event(record, reason: 'record_changed')
+      end
+
+      it 'keeps a record when its address leads to another record by then' do
+        other = Onetime::Customer.create!(email: unique_test_email('other'))
+        fail_once(steps.fetch('the identity insert')) { Onetime::Customer.email_index[email] = other.objid }
+
+        sign_in_on_platform
+
+        record = created.find { |customer| customer.email == email }
+        expect(Onetime::Customer.load(record.objid)).not_to be_nil
+        expect(Onetime::Customer.email_index[email]).to eq(other.objid)
+        expect_not_removed_event(record, reason: 'record_changed')
+      end
+
+      it 'logs the record when it is still there after the removal' do
+        fail_once(steps.fetch('the identity insert'))
+        around_purge { instance_double(Auth::Operations::Customers::Purge::Result, status: :success, stage: nil, blockers: []) }
+
+        sign_in_on_platform
+
+        expect_not_removed_event(created.first, reason: 'purge_incomplete')
+      end
+
+      # Customer.create! writes the record and then saves it once more.
+      it 'removes a record whose creation fails after it was written, and the retry signs the person in' do
+        written = nil
+        allow(Onetime::Customer).to receive(:create!).and_wrap_original do |original, *args, **kwargs, &block|
+          next original.call(*args, **kwargs, &block) if written
+
+          original.call(*args, **kwargs) do |record|
+            block&.call(record)
+            written = record
+            raise Redis::CannotConnectError, 'redis down'
+          end
+        end
+
+        sign_in_on_platform
+
+        expect_auth_error_redirect('sso_failed')
+        expect_nothing_left(written)
+
+        clear_cookies
+        sign_in_on_platform
+        expect(expect_new_customer.extid).not_to eq(written.extid)
+      end
+
+      # Between the rollback and the undo the address is free in SQL. A row at
+      # another address counts too: the purge would delete it with the record.
+      { 'with the same address' => nil, 'with another address' => 'drift' }.each do |label, other_prefix|
+        it "keeps a record that an accounts row #{label} names by then" do
+          row_email = other_prefix ? unique_test_email(other_prefix) : email
+          fail_once(steps.fetch('the identity insert'))
+          allow_any_instance_of(Auth::Operations::UndoCustomerCreation).to receive(:call).and_wrap_original do |original|
+            accounts.insert(
+              email: row_email, status_id: AuthTestConstants::STATUS_VERIFIED, external_id: created.first.extid,
+            )
+            original.call
+          end
+
+          sign_in_on_platform
+
+          expect(last_response.status).to eq(500)
+          expect(Onetime::Customer.load(created.first.objid)).not_to be_nil
+          expect(accounts.where(email: row_email).select_map(:external_id)).to eq([created.first.extid])
+          expect(Auth::Logging).to have_received(:log_auth_event)
+            .with(:omniauth_created_customer_linked_elsewhere, hash_including(external_id: created.first.extid))
+        end
+      end
+
+      it 'logs the record when it cannot be removed, and answers as before' do
+        fail_once(steps.fetch('the identity insert'))
+        around_purge { raise Redis::CannotConnectError, 'redis down' }
+
+        sign_in_on_platform
+
+        expect(last_response.status).to eq(500)
+        expect(accounts.where(email: email).count).to eq(0)
+        expect(Onetime::Customer.load(created.first.objid)).not_to be_nil
+        expect_not_removed_event(created.first, error_class: 'Redis::CannotConnectError')
+      end
+
+      # Two first sign-ins for one address. The second one waits for the first
+      # one's accounts row and goes on when that is rolled back. SQLite has one
+      # writer at a time, so its second sign-in starts after the undo or before
+      # the record exists.
+      context 'with a second sign-in for the same address under way' do
+        before { skip 'needs two concurrent writers' unless auth_db.database_type == :postgres }
+
+        # The second person's callback, from a browser of its own.
+        def start_second_sign_in(second_uid)
+          mock_auth_with_claim(email: email, uid: second_uid, claim: true)
+          browser = Rack::Test::Session.new(Rack::MockSession.new(app))
+          browser.header 'Host', canonical_host
+          # rubocop:disable-next ThreadSafety/NewThread -- the second connection is the subject
+          Thread.new do
+            browser.post '/auth/sso/oidc/callback'
+            browser.last_response
+          end
+        end
+
+        # Returns once another connection waits for a lock this one has.
+        def wait_until_another_connection_waits
+          waiting = 'SELECT count(*) FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))'
+          Timeout.timeout(15) { sleep 0.02 until auth_db.fetch(waiting).single_value.positive? }
+        end
+
+        def expect_second_signed_in(response, second_uid)
+          expect(response.status).to eq(302)
+          expect(response.location.to_s).not_to include('auth_error=')
+          row = accounts.where(email: email).first
+          expect(identities.where(uid: second_uid).select_map(:account_id)).to eq([row[:id]])
+          customer = Onetime::Customer.find_by_email(email)
+          expect(customer&.extid).to eq(row[:external_id])
+          expect(customer.organization_instances.count).to eq(1)
+          customer
+        end
+
+        # It is past its check when the first one creates the record, and finds
+        # that record once the first one is rolled back and before it is removed.
+        # The record can already be a member of the first one's organization, so
+        # the second one is refused, and its retry gets a record of its own.
+        it 'refuses the second one when it finds the record of the first one, and its retry works' do
+          second_uid = "sub-#{SecureRandom.hex(8)}"
+          second     = nil
+          found      = Queue.new
+          allow_any_instance_of(Auth::Operations::EnsureCustomerForAccount).to receive(:call).and_wrap_original do |original|
+            if second.nil?
+              second = start_second_sign_in(second_uid)
+              wait_until_another_connection_waits
+              original.call
+            elsif Thread.current == second
+              original.call.tap do |customer|
+                found << customer.extid
+                wait_until_another_connection_waits
+              end
+            else
+              original.call
+            end
+          end
+          # The first one starts to remove its record when the second one has it.
+          allow_any_instance_of(Auth::Operations::UndoCustomerCreation).to receive(:call).and_wrap_original do |original|
+            expect(found.pop(timeout: 15)).to eq(created.first.extid) unless Thread.current == second
+            original.call
+          end
+          fail_once(steps.fetch('the identity insert'))
+
+          sign_in_on_platform
+
+          expect(last_response.status).to eq(500)
+          expect(second.value.location.to_s).to include('auth_error=account_needs_administrator')
+          expect(accounts.where(email: email).count).to eq(0)
+          expect(identities.where(uid: [uid, second_uid]).count).to eq(0)
+          expect(Onetime::Customer.load(created.first.objid)).to be_nil
+          expect(Auth::Logging).to have_received(:log_auth_event)
+            .with(:omniauth_created_customer_removed, hash_including(external_id: created.first.extid))
+
+          expect_second_signed_in(start_second_sign_in(second_uid).value, second_uid)
+        end
+
+        # It comes while the record is being removed: it waits, and gets one of
+        # its own.
+        it 'gives the second one its own record when the first one is already removed' do
+          second_uid = "sub-#{SecureRandom.hex(8)}"
+          second     = nil
+          fail_once(steps.fetch('the identity insert'))
+          around_purge do |purge|
+            purge.call.tap do
+              second = start_second_sign_in(second_uid)
+              wait_until_another_connection_waits
+            end
+          end
+
+          sign_in_on_platform
+
+          expect(last_response.status).to eq(500)
+          customer = expect_second_signed_in(second.value, second_uid)
+          expect(customer.extid).not_to eq(created.first.extid)
+          expect(Onetime::Customer.load(created.first.objid)).to be_nil
+          expect(Auth::Logging).to have_received(:log_auth_event)
+            .with(:omniauth_created_customer_removed, hash_including(external_id: created.first.extid))
+        end
       end
     end
   end
