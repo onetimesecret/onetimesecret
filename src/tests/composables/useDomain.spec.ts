@@ -59,6 +59,23 @@ describe('useDomain background refresh', () => {
     vi.clearAllMocks();
   });
 
+  // RISK-2026-09-19-04: the poll is a timer, not a person. The first load is
+  // navigation and stays an ordinary request.
+  it('declares a refresh passive and the first load ordinary', async () => {
+    const { api } = mountWithDomain();
+    mockGetDomain.mockResolvedValue({ record, details: {} });
+
+    await api().initialize();
+    await api().refresh();
+    await api().initialize();
+
+    expect(mockGetDomain.mock.calls).toEqual([
+      ['dm-test-extid', undefined],
+      ['dm-test-extid', { passive: true }],
+      ['dm-test-extid', undefined],
+    ]);
+  });
+
   it.each([404, 403, 422])('leaves the page when the domain is unavailable (%s)', async (status) => {
     const { api } = mountWithDomain();
     mockGetDomain.mockResolvedValueOnce({ record, details: {} });

@@ -1737,6 +1737,25 @@ describe('useDomainContext', () => {
         expect(availableDomains.value).toContain('widgets.example.com');
         expect(currentContext.value.domain).toBe('widgets.example.com');
       });
+
+      // RISK-2026-09-19-04: the verify page's status poll re-reads the
+      // snapshot on a timer. That read must not count as session activity;
+      // every other caller asks on a person's behalf.
+      it('declares the permissions read passive only for a caller that says so', async () => {
+        setupBootstrapStore({ domains_enabled: true, site_host: 'onetimesecret.com' });
+        setMockServedDomains(['acme.example.com'], []);
+
+        const { useDomainContext } = await import('@/shared/composables/useDomainContext');
+        const { refreshDomains } = useDomainContext();
+        await waitForInit();
+        mockFetchAllPermissions.mockClear();
+
+        await expect(refreshDomains({ passive: true })).resolves.toBe(true);
+        await expect(refreshDomains()).resolves.toBe(true);
+        await expect(refreshDomains({ passive: false })).resolves.toBe(true);
+
+        expect(mockFetchAllPermissions.mock.calls).toEqual([[{ passive: true }], [], []]);
+      });
     });
   });
 

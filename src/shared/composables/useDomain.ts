@@ -2,6 +2,7 @@
 
 import { ApplicationError } from '@/schemas/errors';
 import { useDomainsStore, useNotificationsStore } from '@/shared/stores';
+import type { GetDomainOptions } from '@/shared/stores/domainsStore';
 import { domainVerifyNotice } from '@/shared/utils/domainVerifyNotice';
 import { computed, getCurrentScope, ref, type EffectScope } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -85,10 +86,10 @@ export function useDomain(domainId?: string) {
   // the newer request's result and discard reads that outlive the page.
   let loadRevision = 0;
 
-  const load = async () => {
+  const load = async (options?: GetDomainOptions) => {
     if (!domainId) return false;
     const revision = ++loadRevision;
-    const data = await store.getDomain(domainId);
+    const data = await store.getDomain(domainId, options);
     if (scope?.active === false || revision !== loadRevision) return false;
     domain.value = data.record;
     details.value = data.details;
@@ -100,7 +101,7 @@ export function useDomain(domainId?: string) {
   // `undefined` (and surfaces an error notification) when getDomain throws,
   // so callers can gate success feedback on a real refresh instead of
   // assuming one happened.
-  const initialize = () => wrap(load);
+  const initialize = () => wrap(() => load());
 
   const verify = () =>
     wrap(async () => {
@@ -127,7 +128,10 @@ export function useDomain(domainId?: string) {
     details,
     canVerify,
     initialize,
-    refresh: () => wrapBackground(load),
+    // The background read: a timer asks, not a person, so the request is
+    // declared passive and does not count as session activity. A page left
+    // open on its poll then still reaches the session's inactivity timeout.
+    refresh: () => wrapBackground(() => load({ passive: true })),
     verify,
     remove,
   };

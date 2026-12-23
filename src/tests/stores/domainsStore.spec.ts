@@ -1,6 +1,8 @@
 // src/tests/stores/domainsStore.spec.ts
 
+import { requestInterceptor, SESSION_ACTIVITY_HEADER } from '@/plugins/axios/interceptors';
 import { useDomainsStore } from '@/shared/stores/domainsStore';
+import type { AxiosInstance } from 'axios';
 import AxiosMockAdapter from 'axios-mock-adapter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -14,11 +16,13 @@ import {
 import { setupTestPinia } from '../setup';
 
 describe('domainsStore', () => {
+  let api: AxiosInstance;
   let axiosMock: AxiosMockAdapter;
   let store: ReturnType<typeof useDomainsStore>;
 
   beforeEach(async () => {
-    const { axiosMock: mock } = await setupTestPinia();
+    const { api: instance, axiosMock: mock } = await setupTestPinia();
+    api = instance;
     axiosMock = mock!;
     store = useDomainsStore();
   });
@@ -106,6 +110,44 @@ describe('domainsStore', () => {
 
       // After parse, timestamps are Dates
       expect(store.domains[0].created).toBeInstanceOf(Date);
+    });
+
+    // RISK-2026-09-19-04: a read no person asked for (the verify page's
+    // status poll) must not count as session activity. The app's request
+    // interceptor writes the header from the per-request `passive` option.
+    describe('getDomain session activity', () => {
+      const domainRaw = mockDomainsRaw['domain-1'];
+      const url = `/api/domains/${domainRaw.extid}`;
+      let interceptorId: number;
+
+      const declarations = () =>
+        axiosMock.history.get.map(
+          (request) =>
+            (request.headers as Record<string, unknown> | undefined)?.[SESSION_ACTIVITY_HEADER]
+        );
+
+      beforeEach(() => {
+        interceptorId = api.interceptors.request.use(requestInterceptor);
+        axiosMock.onGet(url).reply(200, { record: domainRaw, details: {} });
+      });
+
+      afterEach(() => {
+        api.interceptors.request.eject(interceptorId);
+      });
+
+      it('reads a domain with an ordinary request by default', async () => {
+        const result = await store.getDomain(domainRaw.extid as string);
+
+        expect(result.record.extid).toBe(domainRaw.extid);
+        expect(declarations()).toEqual([undefined]);
+      });
+
+      it('declares a background read passive, for that request only', async () => {
+        await store.getDomain(domainRaw.extid as string, { passive: true });
+        await store.getDomain(domainRaw.extid as string);
+
+        expect(declarations()).toEqual(['passive', undefined]);
+      });
     });
 
     it('should update domain branding', async () => {

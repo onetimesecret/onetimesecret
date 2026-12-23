@@ -114,6 +114,11 @@
   // of this page. Read it while the page is visible and setup is still pending.
   // A TLS check that could not tell keeps the last known certificate fields
   // (ssl_inconclusive), so that status still counts as pending.
+  //
+  // Nobody asks for these reads, so both are declared passive and do not count
+  // as session activity: refreshDomain (useDomain.refresh) declares its own,
+  // and the picker re-read is declared below. An open verify page then still
+  // reaches the session's inactivity timeout.
   const firstCheckComplete = ref(false);
   const pickerRefreshPending = ref(false);
   const visibility = useDocumentVisibility();
@@ -145,7 +150,7 @@
       if (!landed) return;
       if ((domain.value?.verified === true) !== wasVerified) pickerRefreshPending.value = true;
       if (pickerRefreshPending.value) {
-        pickerRefreshPending.value = !(await refreshDomains());
+        pickerRefreshPending.value = !(await refreshDomains({ passive: true }));
       }
     } finally {
       pollInProgress = false;

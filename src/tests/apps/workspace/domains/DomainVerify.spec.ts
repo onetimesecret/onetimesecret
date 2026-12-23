@@ -415,6 +415,32 @@ describe('DomainVerify', () => {
       wrapper.unmount();
     });
 
+    // RISK-2026-09-19-04: nobody asked for the timer's reads, so they must
+    // not count as session activity. useDomain.refresh declares its own read
+    // passive; the picker re-read is declared here.
+    it('reads on the timer with passive requests only', async () => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      const wrapper = await mountComponent();
+      expect(mockInitialize).toHaveBeenCalledTimes(1);
+      mockRefreshDomains.mockClear();
+      mockRefresh.mockImplementationOnce(async () => {
+        mockDomain.value = createMockDomain({
+          verified: true,
+          resolving: true,
+          vhost: { last_monitored_unix: 1704067201, status: 'PENDING_SSL' },
+        });
+        return true;
+      });
+
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(mockRefresh).toHaveBeenCalledTimes(1);
+      expect(mockRefreshDomains.mock.calls).toEqual([[{ passive: true }]]);
+      // The foreground load ran once, on arrival, and not again from the timer.
+      expect(mockInitialize).toHaveBeenCalledTimes(1);
+      wrapper.unmount();
+    });
+
     it('retries a failed picker refresh even after the domain has active TLS', async () => {
       vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
       const wrapper = await mountComponent();

@@ -14,7 +14,10 @@
  */
 
 import { loggingService } from '@/services/logging.service';
-import { useResourcePermissions } from '@/shared/composables/useResourcePermissions';
+import {
+  useResourcePermissions,
+  type FetchPermissionsOptions,
+} from '@/shared/composables/useResourcePermissions';
 import { useAuthStore } from '@/shared/stores/authStore';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { useOrganizationStore } from '@/shared/stores/organizationStore';
@@ -352,7 +355,7 @@ async function resetDomainContext($api: AxiosInstance | undefined): Promise<void
 function createPermissionsFetcher(
   organizationStore: ReturnType<typeof useOrganizationStore>,
 ) {
-  return async (): Promise<boolean> => {
+  return async (options: FetchPermissionsOptions = {}): Promise<boolean> => {
     const generation = ++fetchGeneration;
     const orgExtid = organizationStore.currentOrganization?.extid;
     if (domainsOrganization !== orgExtid) {
@@ -370,7 +373,11 @@ function createPermissionsFetcher(
 
     isLoadingDomains.value = true;
     try {
-      const result = await permissionsInstance!.fetchAllPermissions();
+      // Only a caller that says so (the verify page's status poll) is passive.
+      const result =
+        options.passive === true
+          ? await permissionsInstance!.fetchAllPermissions({ passive: true })
+          : await permissionsInstance!.fetchAllPermissions();
       if (generation !== fetchGeneration) return false;
       // useResourcePermissions swallows its own fetch error and resolves null.
       // That is a fetch that did not land, not an org with no domains: keep
@@ -502,6 +509,9 @@ export function useDomainContext() {
    * check (useDomainsManager.verifyDomain) call this afterwards. Resolves false
    * when the fetch did not land (no organization yet, superseded by a newer
    * fetch, or failed); the selection is then left untouched.
+   *
+   * A caller on a timer passes `{ passive: true }` so the read does not count
+   * as session activity.
    */
   const refreshDomains = fetchDomainsForOrganization;
   const initPromise = initializeDomainContext(refreshDomains);

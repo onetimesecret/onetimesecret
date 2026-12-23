@@ -27,10 +27,23 @@ import {
 
 export type ResourceType = 'domain' | 'organization';
 
+const PERMISSIONS = '/api/account/permissions';
+
+export interface FetchPermissionsOptions {
+  /**
+   * Set by a caller no person asked, such as a status poll on a timer. The
+   * request is sent with `X-Session-Activity: passive` so it does not count
+   * as session activity.
+   */
+  passive?: boolean;
+}
+
 export interface UseResourcePermissionsReturn {
   isLoading: Ref<boolean>;
   error: Ref<string | null>;
-  fetchAllPermissions: () => Promise<BulkPermissionsResponse | null>;
+  fetchAllPermissions: (
+    options?: FetchPermissionsOptions
+  ) => Promise<BulkPermissionsResponse | null>;
   fetchResourcePermissions: (
     resourceType: ResourceType,
     resourceId: string
@@ -82,11 +95,16 @@ export function useResourcePermissions(): UseResourcePermissionsReturn {
   const error = ref<string | null>(null);
   const allPermissions = ref<BulkPermissionsResponse | null>(null);
 
-  async function fetchAllPermissions(): Promise<BulkPermissionsResponse | null> {
+  async function fetchAllPermissions(
+    options: FetchPermissionsOptions = {}
+  ): Promise<BulkPermissionsResponse | null> {
     isLoading.value = true;
     error.value = null;
     try {
-      const response = await $api.get('/api/account/permissions');
+      // `passive` is a per-request option; it is never set as a default.
+      const passive = options.passive === true;
+      const request = passive ? $api.get(PERMISSIONS, { passive }) : $api.get(PERMISSIONS);
+      const response = await request;
       const validated = bulkPermissionsResponseSchema.parse(response.data);
       allPermissions.value = validated;
       return validated;
