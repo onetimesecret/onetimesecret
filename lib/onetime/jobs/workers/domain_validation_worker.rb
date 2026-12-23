@@ -28,9 +28,9 @@ require 'onetime/mail/provider_registry'
 #
 # ## Why background?
 #
-# ValidateSenderDomain performs sequential DNS lookups (up to 5 for SES).
-# Under degraded DNS conditions, each lookup can block for up to 5 seconds
-# (Resolv::DNS default timeout), compounding to 25s worst case. Moving
+# ValidateSenderDomain looks up every record in parallel. Under degraded
+# DNS conditions a lookup is tried three times and waits up to 5 seconds
+# for each nameserver each time (BaseStrategy::DNS_LOOKUP_TIMEOUT). Moving
 # this to a worker makes the user-facing response instant.
 #
 # The operation's existing design (immutable Result, persist: true,

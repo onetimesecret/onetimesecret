@@ -42,6 +42,15 @@ module Onetime
         DNS_RETRY_MAX        = 2
         DNS_RETRY_BASE_DELAY = 0.5
 
+        # Seconds one attempt of a DNS lookup waits for each nameserver.
+        # Resolv's own schedule waits 75 seconds with one nameserver before
+        # it gives up, and a lookup that gives up is retried.
+        DNS_LOOKUP_TIMEOUT = 5
+
+        # error_type values of a lookup that got no answer. The record may
+        # well exist, so such a result is not cached.
+        INCONCLUSIVE_DNS_ERRORS = %w[timeout network_error].freeze
+
         # Predicate for retriable DNS errors (timeouts only, not NXDOMAIN)
         DNS_RETRIABLE = ->(ex) { ex.is_a?(Resolv::ResolvTimeout) }
 
@@ -178,8 +187,9 @@ module Onetime
         # lookups for non-existent records.
         #
         # Retry behavior:
-        # - Retries on Resolv::ResolvTimeout (transient network issues)
-        # - Does NOT retry on Resolv::ResolvError (authoritative "not found")
+        # - Retries when no nameserver answered (Resolv::ResolvTimeout, see
+        #   #query_dns). A lookup that still gets no answer is not cached.
+        # - Does NOT retry an authoritative "not found"
         #
         # @param hostname [String] Fully qualified hostname
         # @param resolver [Resolv::DNS] Optional resolver instance
@@ -192,7 +202,7 @@ module Onetime
             return [cached, nil] if cached
           end
 
-          dns = resolver || Resolv::DNS.new
+          dns = resolver || build_resolver
 
           values = with_retry(
             max_retries: DNS_RETRY_MAX,
@@ -201,7 +211,7 @@ module Onetime
             logger: logger,
             context: "TXT lookup #{hostname}",
           ) do
-            resources = dns.getresources(hostname, Resolv::DNS::Resource::IN::TXT)
+            resources = query_dns(dns, hostname, Resolv::DNS::Resource::IN::TXT)
             resources.map { |r| r.strings.join }
           end
 
@@ -222,8 +232,9 @@ module Onetime
         # lookups for non-existent records.
         #
         # Retry behavior:
-        # - Retries on Resolv::ResolvTimeout (transient network issues)
-        # - Does NOT retry on Resolv::ResolvError (authoritative "not found")
+        # - Retries when no nameserver answered (Resolv::ResolvTimeout, see
+        #   #query_dns). A lookup that still gets no answer is not cached.
+        # - Does NOT retry an authoritative "not found"
         #
         # @param hostname [String] Fully qualified hostname
         # @param resolver [Resolv::DNS] Optional resolver instance
@@ -236,7 +247,7 @@ module Onetime
             return [cached, nil] if cached
           end
 
-          dns = resolver || Resolv::DNS.new
+          dns = resolver || build_resolver
 
           values = with_retry(
             max_retries: DNS_RETRY_MAX,
@@ -245,7 +256,7 @@ module Onetime
             logger: logger,
             context: "CNAME lookup #{hostname}",
           ) do
-            resources = dns.getresources(hostname, Resolv::DNS::Resource::IN::CNAME)
+            resources = query_dns(dns, hostname, Resolv::DNS::Resource::IN::CNAME)
             resources.map { |r| r.name.to_s }
           end
 
@@ -266,8 +277,9 @@ module Onetime
         # lookups for non-existent records.
         #
         # Retry behavior:
-        # - Retries on Resolv::ResolvTimeout (transient network issues)
-        # - Does NOT retry on Resolv::ResolvError (authoritative "not found")
+        # - Retries when no nameserver answered (Resolv::ResolvTimeout, see
+        #   #query_dns). A lookup that still gets no answer is not cached.
+        # - Does NOT retry an authoritative "not found"
         #
         # @param hostname [String] Fully qualified hostname
         # @param resolver [Resolv::DNS] Optional resolver instance
@@ -280,7 +292,7 @@ module Onetime
             return [cached, nil] if cached
           end
 
-          dns = resolver || Resolv::DNS.new
+          dns = resolver || build_resolver
 
           values = with_retry(
             max_retries: DNS_RETRY_MAX,
@@ -289,7 +301,7 @@ module Onetime
             logger: logger,
             context: "MX lookup #{hostname}",
           ) do
-            resources = dns.getresources(hostname, Resolv::DNS::Resource::IN::MX)
+            resources = query_dns(dns, hostname, Resolv::DNS::Resource::IN::MX)
             resources.map { |r| r.exchange.to_s }
           end
 
@@ -300,6 +312,66 @@ module Onetime
           [[], classify_dns_error(ex)]
         ensure
           dns&.close unless resolver
+        end
+
+        # Build the resolver for live lookups.
+        #
+        # Resolv reports a lookup no nameserver answered as an empty result,
+        # the same as a name with no records, unless raise_timeout_errors is
+        # set. A config hash replaces the system configuration instead of
+        # adding to it, so the option is merged into what Resolv reads from
+        # /etc/resolv.conf: without the nameservers every query would go to
+        # 0.0.0.0. Mail::SenderStrategies::BaseSenderStrategy#check_dns_records
+        # builds its resolver the same way.
+        #
+        # @return [Resolv::DNS] The caller closes it
+        #
+        def build_resolver
+          resolver          = Resolv::DNS.new(
+            Resolv::DNS::Config.default_config_hash.merge(raise_timeout_errors: true),
+          )
+          resolver.timeouts = DNS_LOOKUP_TIMEOUT
+          resolver
+        end
+
+        # Run one query and tell apart the errors Resolv raises for it.
+        #
+        # With raise_timeout_errors (see #build_resolver) Resolv raises a
+        # plain ResolvError once no nameserver has answered, the class it also
+        # uses for a name it refuses to send. The first is raised here as a
+        # ResolvTimeout, which is what DNS_RETRIABLE and #classify_dns_error
+        # read as a timeout.
+        #
+        # @param dns [Resolv::DNS] Resolver instance
+        # @param hostname [String] Fully qualified hostname
+        # @param typeclass [Class] Resolv::DNS::Resource::IN class to look up
+        # @return [Array<Resolv::DNS::Resource>]
+        # @raise [Resolv::DNS::Config::NXDomain] No such name, or a name over
+        #   the DNS size limits, which can have no record
+        # @raise [Resolv::ResolvTimeout] No nameserver answered
+        #
+        def query_dns(dns, hostname, typeclass)
+          raise Resolv::DNS::Config::NXDomain, hostname unless resolvable_name?(hostname)
+
+          dns.getresources(hostname, typeclass)
+        rescue Resolv::DNS::Config::NXDomain
+          raise
+        rescue Resolv::ResolvError => ex
+          raise Resolv::ResolvTimeout, ex.message
+        end
+
+        # False for a name over the DNS size limits (a label over 63 octets, a
+        # name over 255). Resolv raises a ResolvError for it before it asks a
+        # nameserver.
+        #
+        # @param hostname [String]
+        # @return [Boolean]
+        #
+        def resolvable_name?(hostname)
+          Resolv::DNS::Name.create(hostname)
+          true
+        rescue Resolv::ResolvError
+          false
         end
 
         # Check whether the expected value appears in the actual DNS results.
@@ -376,7 +448,7 @@ module Onetime
             cached    = cached_values[cache_key]
 
             Concurrent::Promises.future do
-              local_resolver = Resolv::DNS.new
+              local_resolver = build_resolver
               verify_record_with_cache(
                 record,
                 resolver: local_resolver,
@@ -404,9 +476,13 @@ module Onetime
           # Collect results preserving input order
           results = futures.map(&:value!)
 
-          # Batch-store results that required DNS lookups (not from cache)
+          # Batch-store the answers DNS gave to this call. A lookup that got no
+          # answer has an empty :actual too; cached, it would read as a missing
+          # record for DNS_CACHE_TTL.
           unless bypass_cache
-            store_results = results.reject { |r| r[:from_cache] }
+            store_results = results.reject do |r|
+              r[:from_cache] || INCONCLUSIVE_DNS_ERRORS.include?(r[:error_type])
+            end
             store_cache_bulk(store_results) unless store_results.empty?
           end
 
