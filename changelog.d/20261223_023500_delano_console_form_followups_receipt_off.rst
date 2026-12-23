@@ -6,3 +6,4 @@ Fixed
   the list of recent secrets below the form has the link to share. The
   branded homepage of a custom domain shows that list too in this case.
   Before, the form went to a "not found" page and the link was not shown.
+  (!5234)
