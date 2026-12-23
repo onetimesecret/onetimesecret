@@ -6,6 +6,7 @@
   import { useBackgroundRefresh } from '@/shared/composables/useBackgroundRefresh';
   import { useListCountAnnouncement } from '@/shared/composables/useListCountAnnouncement';
   import { useRecentSecrets } from '@/shared/composables/useRecentSecrets';
+  import { receiptPageEnabled } from '@/shared/utils/receiptPage';
   import { ref, onMounted, computed } from 'vue';
 
   export interface Props {
@@ -51,6 +52,10 @@
     const key = keyMap[currentScope.value];
     return key ? t(key, { name: scopeLabel.value }) : '';
   });
+
+  // Without the receipt page creators always stay on the page (staysOnPage),
+  // so there is no choice to offer.
+  const showStayToggle = computed(() => props.showWorkspaceModeToggle && receiptPageEnabled());
 
   const tableId = ref(`recent-secrets-${Math.random().toString(36).substring(2, 9)}`);
 
@@ -119,7 +124,7 @@
 
       <div class="flex items-center gap-3">
         <!-- Workspace mode toggle (hideable via prop for dashboard chip control) -->
-        <template v-if="props.showWorkspaceModeToggle">
+        <template v-if="showStayToggle">
           <label
             class="flex cursor-pointer items-center gap-2"
             :title="t('web.secrets.workspace_mode_description')">

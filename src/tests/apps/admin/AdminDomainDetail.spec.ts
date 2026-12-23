@@ -662,6 +662,72 @@ describe('AdminDomainDetail', () => {
       );
     });
 
+    // The checkboxes show the flags from when the form was opened. After a
+    // verify the untouched "verified" box would count as a change back to false.
+    it('starts again from the refreshed flags after a verify', async () => {
+      wrapper = mountView();
+      await flushPromises();
+      const overrideForm = () => wrapper.find('[data-testid="override-form"]');
+      await wrapper.find('[data-testid="override-button"]').trigger('click');
+      expect(overrideForm().exists()).toBe(true);
+
+      mockApi.post.mockResolvedValueOnce({ data: verifyAck('verified') });
+      mockApi.get.mockResolvedValue({
+        data: detailPayload({ verification_state: 'verified', verified: true, resolving: false }),
+      });
+      await wrapper.find('[data-testid="verify-button"]').trigger('click');
+      await flushPromises();
+      await wrapper.find('form').trigger('submit');
+      await flushPromises();
+
+      const closedByRefresh = !overrideForm().exists();
+      if (closedByRefresh) {
+        await wrapper.find('[data-testid="override-button"]').trigger('click');
+      }
+      mockApi.post.mockClear();
+      mockApi.post.mockResolvedValueOnce({ data: overrideAck(true, true) });
+      await overrideForm().findAll('input[type="checkbox"]')[1].setValue(true);
+      await wrapper.find('[data-testid="override-apply"]').trigger('click');
+      await flushPromises();
+      await typeHostname(wrapper);
+      await wrapper.find('form').trigger('submit');
+      await flushPromises();
+
+      expect(mockApi.post).toHaveBeenCalledExactlyOnceWith(
+        `${DETAIL_URL}/override`,
+        { resolving: true },
+        CONFIRM_HEADERS
+      );
+      expect(closedByRefresh).toBe(true);
+    });
+
+    it('cannot be applied while the record is being read again', async () => {
+      wrapper = mountView();
+      await flushPromises();
+      await wrapper.find('[data-testid="override-button"]').trigger('click');
+      await wrapper.find('[data-testid="override-form"] input[type="checkbox"]').setValue(true);
+
+      mockApi.post.mockResolvedValueOnce({ data: verifyAck('pending') });
+      let respond!: (response: unknown) => void;
+      mockApi.get.mockReturnValueOnce(new Promise((resolve) => (respond = resolve)));
+      await wrapper.find('[data-testid="verify-button"]').trigger('click');
+      await flushPromises();
+      await wrapper.find('form').trigger('submit');
+      await flushPromises();
+
+      const apply = wrapper.find<HTMLButtonElement>('[data-testid="override-apply"]').element;
+      expect(apply.disabled).toBe(true);
+      // The handler refuses as well, for a click that got there first.
+      apply.disabled = false;
+      apply.click();
+      await flushPromises();
+      expect(dialogInput(wrapper).exists()).toBe(false);
+
+      respond({ data: detailPayload() });
+      await flushPromises();
+      expect(wrapper.find('[data-testid="override-form"]').exists()).toBe(false);
+    });
+
     it('does not submit an unchanged verified domain', async () => {
       mockApi.get.mockResolvedValue({
         data: detailPayload({

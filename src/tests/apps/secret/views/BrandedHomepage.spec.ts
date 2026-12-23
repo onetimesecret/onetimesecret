@@ -42,6 +42,13 @@ vi.mock('@/apps/secret/components/incoming/IncomingSecretFormBody.vue', () => ({
   },
 }));
 
+vi.mock('@/apps/secret/components/RecentSecretsTable.vue', () => ({
+  default: {
+    name: 'RecentSecretsTable',
+    template: '<div data-testid="stub-recent-secrets" />',
+  },
+}));
+
 vi.mock('@/apps/secret/views/DisabledHomepage.vue', () => ({
   default: {
     name: 'DisabledHomepage',
@@ -144,6 +151,35 @@ describe('BrandedHomepage render switch', () => {
     expect(wrapper.find('[data-testid="stub-disabled-homepage"]').exists()).toBe(false);
     expect(wrapper.text()).toContain('web.homepage.create_a_secure_link');
     expect(loadConfigMock).not.toHaveBeenCalled();
+  });
+
+  it('lists no recent secrets while the receipt page shows the link', async () => {
+    const wrapper = await mountHomepage(homepageConfig());
+
+    expect(wrapper.find('[data-testid="stub-recent-secrets"]').exists()).toBe(false);
+  });
+
+  describe('with the receipt page turned off (ui.capabilities.receipt)', () => {
+    beforeEach(() => {
+      useBootstrapStore().$patch({ ui: { enabled: true, capabilities: { receipt: false } } });
+    });
+
+    // The creator stays on this page after a create, so the link has to be here.
+    it('lists the recent secrets below the creation form', async () => {
+      const wrapper = await mountHomepage(homepageConfig());
+
+      expect(wrapper.find('[data-testid="stub-secret-form"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="stub-recent-secrets"]').exists()).toBe(true);
+    });
+
+    it.each([
+      ['incoming mode', { secrets_mode: 'incoming' as const }],
+      ['a private homepage', { enabled: false }],
+    ])('does not list them in %s', async (_name, config) => {
+      const wrapper = await mountHomepage(homepageConfig(config));
+
+      expect(wrapper.find('[data-testid="stub-recent-secrets"]').exists()).toBe(false);
+    });
   });
 
   it('renders the incoming form in incoming mode once config confirms availability', async () => {

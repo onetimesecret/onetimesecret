@@ -70,7 +70,7 @@
   // page shows the link then.
   const shareLink = computed(() => shareLinkFor(props.record, site_host.value));
 
-  // Receipt page for this record. Null when the server withheld the identifier.
+  // Receipt page for this record. Null when there is none to open (receiptRouteFor).
   const receiptRoute = computed(() => receiptRouteFor(props.record));
 
   const handleCopy = async () => {

@@ -91,8 +91,12 @@ dialog and runs its close handler before the action is confirmed. When the same
 dialog is also opened from outside the drawer (a table-row button), render it
 twice: once in the slot and once as a sibling guarded with `v-if="!drawerOpen"`,
 binding the shared props from one computed. See `AdminSessions.vue` and
-`JobsDlqSection.vue`. (The global `ElevationPrompt` in `AdminLayout` has the
-same sibling relationship and is a separate follow-up.)
+`JobsDlqSection.vue`. The step-up prompt follows the same rule: the drawer and
+`AdminConfirmDialog` each keep an `ElevationPrompt` mounted while they are open,
+and only the one in the top-most dialog can open (`useElevationPromptHost`).
+
+When a dialog over the drawer closes, the focus goes back to the control used
+last in the drawer, normally the button that opened the dialog.
 
 ### `JsonViewer`
 Pretty, collapsible, syntax-coloured JSON inspector for raw record inspection.

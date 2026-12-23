@@ -273,6 +273,18 @@ describe('SecretReceiptTableItem', () => {
       expect(wrapper.text()).not.toContain('[ BURN ]');
     });
 
+    // The burn page has the receipt page's guard, so both are Not Found then.
+    it('offers no way to the receipt or burn page when ui.capabilities.receipt is false', async () => {
+      uiCapabilities = { receipt: false };
+      const wrapper = mountComponent({ is_revealed: false, is_burned: false });
+      expect(wrapper.text()).toContain('[ COPY ]');
+      expect(wrapper.text()).not.toContain('[ BURN ]');
+      expect(wrapper.findAll('a')).toHaveLength(1);
+      expect(wrapper.get('a').attributes('target')).toBe('_blank');
+      await wrapper.get('li').trigger('click');
+      expect(push).not.toHaveBeenCalled();
+    });
+
     it('shows action buttons for previewed secrets', () => {
       const wrapper = mountComponent({ is_previewed: true });
       expect(wrapper.text()).toContain('[ COPY ]');

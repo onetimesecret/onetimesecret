@@ -27,6 +27,7 @@ import ReceiptRowLink from '@/apps/secret/components/ReceiptRowLink.vue';
 import EncryptionBadge from '@/apps/secret/components/EncryptionBadge.vue';
 import OIcon from '@/shared/components/icons/OIcon.vue';
 import { useShareLinkCopy } from '@/apps/secret/composables/useShareLinkCopy';
+import { receiptPageEnabled } from '@/shared/utils/receiptPage';
 import type { ReceiptList } from '@/schemas/shapes/v3/receipt';
 import { formatTTL } from '@/utils/formatters';
 import { usableReceiptIdentifier } from '@/utils/receiptIdentifier';
@@ -196,8 +197,10 @@ const hasDifferentDomain = computed(
   () => !!props.secretReceipt.share_domain && props.secretReceipt.share_domain !== site_host.value
 );
 
-// Null when the server withheld the receipt identifier
+// Null when the server withheld the receipt identifier, or the receipt page is
+// turned off: the burn page has the same guard (routes/receipt.ts)
 const receiptParams = computed(() => {
+  if (!receiptPageEnabled()) return null;
   const receiptIdentifier = usableReceiptIdentifier(props.secretReceipt);
   return receiptIdentifier ? { receiptIdentifier } : null;
 });

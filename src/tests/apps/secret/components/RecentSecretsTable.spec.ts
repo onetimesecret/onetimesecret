@@ -121,7 +121,7 @@ describe('RecentSecretsTable', () => {
     vi.clearAllMocks();
   });
 
-  async function mountComponent(props = {}) {
+  async function mountComponent(props = {}, bootstrap = {}) {
     vi.resetModules();
 
     // Re-mock with current state
@@ -152,7 +152,7 @@ describe('RecentSecretsTable', () => {
         ...props,
       },
       global: {
-        plugins: [createTestingPinia({ createSpy: vi.fn })],
+        plugins: [createTestingPinia({ createSpy: vi.fn, initialState: { bootstrap } })],
         stubs: {
           SecretLinksTable: SecretLinksTableStub,
         },
@@ -216,6 +216,18 @@ describe('RecentSecretsTable', () => {
       expect(label.exists()).toBe(true);
       expect(label.text()).toContain('web.secrets.workspace_mode');
     });
+  });
+
+  // Creators then stay on the page either way, so the choice does nothing.
+  it('hides the workspace mode toggle while the receipt page is turned off', async () => {
+    const wrapper = await mountComponent(
+      { showWorkspaceModeToggle: true },
+      { ui: { enabled: true, capabilities: { receipt: false } } }
+    );
+    await flushPromises();
+
+    expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="secret-links-table"]').exists()).toBe(true);
   });
 
   describe('checkbox functionality', () => {

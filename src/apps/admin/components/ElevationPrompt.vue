@@ -11,12 +11,13 @@
   /**
    * The step-up (sudo) prompt (#4327).
    *
-   * ONE instance is mounted at a time, driven by the module-level state in
+   * ONE instance is open at a time, driven by the module-level state in
    * {@link useColonelElevation}: a destructive mutation anywhere in the console
    * calls `requestElevation()`, this opens, and the promise resolves when the
    * operator finishes or dismisses. AdminLayout mounts it while no admin kit
-   * dialog is open; otherwise the top-most open kit dialog does, nested inside
-   * its headlessui Dialog (useElevationPromptHost explains why).
+   * dialog is open; otherwise each open kit dialog does, nested inside its
+   * headlessui Dialog, and the top-most one is `active` (useElevationPromptHost
+   * explains why).
    *
    * Every fork renders through a headlessui Dialog, so it is portaled out of
    * #app (which an open dialog makes inert) and nests under its host.
@@ -40,9 +41,18 @@
    * the admin entry loads, which the bundle-isolation guard forbids
    * (admin-isolation.spec.ts, CONTRACT 6).
    */
+  const props = withDefaults(
+    defineProps<{
+      /** False in a dialog that another one covers: that one shows the prompt. */
+      active?: boolean;
+    }>(),
+    { active: true }
+  );
+
   const { t } = useI18n();
 
   const elevation = useColonelElevation();
+  const open = computed(() => props.active && elevation.promptOpen.value);
 
   const usePasswordFork = computed(
     () => elevation.passwordAvailable.value && elevation.factors.value.includes('password')
@@ -55,13 +65,17 @@
 
   // Refresh the per-account capability the moment the prompt opens, so the fork
   // below is decided on current server state rather than whatever was last seen.
-  watch(
-    () => elevation.promptOpen.value,
-    (open) => {
-      if (open) void elevation.refresh();
-      else elevation.error.value = null;
+  watch(open, (isOpen) => {
+    if (isOpen) {
+      void elevation.refresh();
+      return;
     }
-  );
+    elevation.error.value = null;
+    // The caller's confirm dialog can open while this one is still in its
+    // leave transition, and until that ends headlessui pulls the focus back
+    // when it moves from here to another dialog. So give it up first.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  });
 
   // Each completion settles the prompt cycle it was started in. If this cycle
   // is cancelled while the request is in flight and a newer one opens, the late
@@ -86,7 +100,7 @@
        input, visibility toggle, focus management and the confirm/cancel emits. -->
   <PasswordConfirmModal
     v-if="usePasswordFork"
-    :open="elevation.promptOpen.value"
+    :open="open"
     :title="t('web.admin.elevation.prompt.title')"
     :description="t('web.admin.elevation.prompt.description', { minutes: windowMinutes })"
     :confirm-text="t('web.admin.elevation.prompt.confirm')"
@@ -102,7 +116,7 @@
        and the shared password modal cannot render without its input. -->
   <AdminModal
     v-else
-    :open="elevation.promptOpen.value"
+    :open="open"
     :title="t('web.admin.elevation.prompt.title')"
     width-class="max-w-md"
     testid="elevation-prompt-alt"

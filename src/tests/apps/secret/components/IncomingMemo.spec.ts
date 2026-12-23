@@ -278,6 +278,34 @@ describe('Incoming memo', () => {
     }
   );
 
+  it.each([
+    [undefined, true],
+    [false, false],
+  ])(
+    'offers the receipt on the confirmation page with ui.capabilities.receipt %s: %s',
+    async (receipt, offered) => {
+      await setupTestPinia();
+      useBootstrapStore().$patch({ ui: { enabled: true, capabilities: { receipt } } });
+      // The tip needs its message: without one, the link inside it is not rendered.
+      const i18n = createTestI18n();
+      const messages = i18n.global as unknown as {
+        setLocaleMessage: (locale: string, message: unknown) => void;
+      };
+      messages.setLocaleMessage('en', {
+        incoming: { end_of_experience_suggestion: 'Save your {receipt}.' },
+      });
+      const wrapper = mount(IncomingSuccess, { global: { plugins: [i18n] } });
+
+      expect(wrapper.find('button[title="Open receipt in new window"]').exists()).toBe(offered);
+      expect(wrapper.find('a[href="/receipt/example"]').exists()).toBe(offered);
+      expect(wrapper.text().includes('Save your')).toBe(offered);
+      // This line sends the sender to the receipt for the status of the secret.
+      expect(wrapper.text().includes('incoming.submitted_description')).toBe(offered);
+      expect(wrapper.get('[data-testid="incoming-reference-id"]').text()).toBe('example');
+      expect(wrapper.find('[data-testid="incoming-copy-reference-btn"]').exists()).toBe(true);
+    }
+  );
+
   it('titles the confirmation route without promising delivery', () => {
     const route = incomingRoutes.find((candidate) => candidate.name === 'IncomingSuccess');
     expect(route?.meta?.title).toBe('Secret submitted');

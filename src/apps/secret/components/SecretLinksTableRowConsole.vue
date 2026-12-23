@@ -212,7 +212,7 @@
     () => !!props.record.shareDomain && props.record.shareDomain !== site_host.value
   );
 
-  // Receipt page for this record. Null when the server withheld the identifier.
+  // Receipt page for this record. Null when there is none to open (receiptRouteFor).
   const receiptRoute = computed(() => receiptRouteFor(props.record));
 
   // Navigate to receipt when clicking the row background
@@ -338,7 +338,7 @@
           class="flex flex-shrink-0 items-center gap-1 sm:gap-2"
           @click.stop>
           <!-- No share link (restored after a reload, or withheld): offer the
-               receipt page, unless its identifier was withheld too -->
+               receipt page, when there is one to open -->
           <router-link
             v-if="!shareLink && receiptRoute"
             :to="receiptRoute"

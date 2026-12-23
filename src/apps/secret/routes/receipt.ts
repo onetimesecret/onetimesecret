@@ -4,6 +4,7 @@ import SecretLayout from '@/apps/secret/layouts/SecretLayout.vue';
 import BurnSecret from '@/apps/secret/reveal/BurnSecret.vue';
 import ShowReceipt from '@/apps/secret/reveal/ShowReceipt.vue';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
+import { receiptPageEnabled } from '@/shared/utils/receiptPage';
 import { SCOPE_PRESETS } from '@/types/router';
 import type { RouteLocationNormalized, RouteRecordRaw } from 'vue-router';
 
@@ -14,17 +15,6 @@ import type { RouteLocationNormalized, RouteRecordRaw } from 'vue-router';
  */
 const validateReceiptKey = (key: string | string[]): key is string =>
   typeof key === 'string' && /^[a-zA-Z0-9]+$/.test(key);
-
-/**
- * Checks if the receipt capability is enabled.
- * The receipt page is gated unless ui.capabilities.receipt is explicitly
- * disabled. An unset flag (undefined) is treated as enabled, matching
- * the config default of true.
- */
-const isReceiptCapabilityEnabled = (): boolean => {
-  const bootstrapStore = useBootstrapStore();
-  return bootstrapStore.uiCapabilities?.receipt !== false;
-};
 
 /**
  * Checks if the burn capability is enabled (ui.capabilities.burn). Unset
@@ -52,7 +42,7 @@ const withValidatedReceiptKey = {
       return { name: 'NotFound' };
     }
 
-    if (!isReceiptCapabilityEnabled()) {
+    if (!receiptPageEnabled()) {
       return { name: 'NotFound' };
     }
   },

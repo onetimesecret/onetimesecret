@@ -27,7 +27,7 @@
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import { useNotificationsStore } from '@/shared/stores/notificationsStore';
   import { formatDisplayDateTime } from '@/utils/format';
-  import { computed, onMounted, ref } from 'vue';
+  import { computed, onMounted, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRouter } from 'vue-router';
 
@@ -645,9 +645,19 @@
     pendingOverride.value = null;
   }
 
+  // The form shows the flags of the record it was opened for. After a refresh
+  // a flag nobody touched could differ from the new record and be sent as a
+  // change: a domain just verified would be set back to unverified.
+  watch(record, closeOverride);
+
+  /** While the record is read again, the flags to compare with are on their way. */
+  const overrideBlocked = computed(
+    () => mutationLoading.value || dialogOpen.value || domainLoading.value
+  );
+
   function applyOverride(): void {
     const r = record.value;
-    if (!r || !overrideOpen.value || dialogOpen.value || mutationLoading.value) return;
+    if (!r || !overrideOpen.value || overrideBlocked.value) return;
 
     const options: { verified?: boolean; resolving?: boolean } = {};
     if (overrideVerified.value !== null && overrideVerified.value !== r.verified) {
@@ -910,7 +920,7 @@
           <button
             type="button"
             data-testid="override-apply"
-            :disabled="mutationLoading || dialogOpen"
+            :disabled="overrideBlocked"
             class="inline-flex items-center gap-1 rounded-md bg-amber-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-amber-700 focus:ring-2 focus:ring-amber-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
             @click="applyOverride">
             <OIcon

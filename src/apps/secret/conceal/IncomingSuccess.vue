@@ -3,6 +3,7 @@
 <script setup lang="ts">
   import { usePageTitle } from '@/shared/composables/usePageTitle';
   import { useNotificationsStore } from '@/shared/stores/notificationsStore';
+  import { receiptPageEnabled } from '@/shared/utils/receiptPage';
   import { computed, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRoute, useRouter } from 'vue-router';
@@ -78,7 +79,10 @@
           <h1 class="mb-3 text-center text-3xl font-bold text-gray-900 dark:text-white sm:text-4xl">
             {{ title }}
           </h1>
-          <p class="max-w-md text-center text-base text-gray-600 dark:text-gray-400 sm:text-lg">
+          <!-- Sends the sender to the receipt, so not shown while its page is off -->
+          <p
+            v-if="receiptPageEnabled()"
+            class="max-w-md text-center text-base text-gray-600 dark:text-gray-400 sm:text-lg">
             {{ t('incoming.submitted_description') }}
           </p>
         </div>
@@ -139,6 +143,7 @@
                   </svg>
                 </button>
                 <button
+                  v-if="receiptPageEnabled()"
                   type="button"
                   class="rounded-lg bg-gray-200 p-2.5 text-gray-600 transition-all duration-200 hover:bg-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600"
                   @click="openReceipt"
@@ -215,8 +220,10 @@
       </div>
     </div>
 
-    <!-- Helpful Tips -->
-    <div class="mt-8 text-center">
+    <!-- Helpful Tips: about the receipt only, so not shown while its page is off -->
+    <div
+      v-if="receiptPageEnabled()"
+      class="mt-8 text-center">
       <i18n-t
         keypath="incoming.end_of_experience_suggestion"
         tag="p"
