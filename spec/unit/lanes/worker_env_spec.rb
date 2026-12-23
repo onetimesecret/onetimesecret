@@ -130,6 +130,50 @@ RSpec.describe 'tests/lanes/support/worker-env' do
       expect(env['REDIS_URL']).to eq('redis://example.test:6379/0')
     end
 
+    # Two workers on one auth database would migrate and truncate it under
+    # each other, so each gets the database of its own index.
+    describe 'the auth database on the test Postgres' do
+      let(:names) do
+        %w[AUTH_DATABASE_URL AUTH_DATABASE_URL_MIGRATIONS AUTH_DATABASE_URL_PG AUTH_DATABASE_URL_MIGRATIONS_PG]
+      end
+
+      def url(database)
+        "postgresql://user:pass@127.0.0.1:2154/#{database}"
+      end
+
+      def databases(worker, env)
+        probe.worker_env(worker, env).values_at(*names).map { |value| value[%r{\A.*:2154/(.*)\z}, 1] }.uniq
+      end
+
+      it 'is the one of the worker index, under all four names' do
+        env = base_env.merge(names.to_h { |name| [name, url('onetime_auth_test_w100')] })
+        expect((1..3).map { |k| databases(k, env) })
+          .to eq([%w[onetime_auth_test_w100], %w[onetime_auth_test_w101], %w[onetime_auth_test_w102]])
+      end
+
+      it 'is the unsuffixed one for worker 1 in CI (base 0), and one of its own for the rest' do
+        env = base_env.merge('LANES_DATASTORE_DB' => '0').merge(names.to_h { |name| [name, url('onetime_auth_test')] })
+        expect((1..3).map { |k| databases(k, env) })
+          .to eq([%w[onetime_auth_test], %w[onetime_auth_test_w1], %w[onetime_auth_test_w2]])
+      end
+
+      it 'keeps the query string' do
+        env = base_env.merge('AUTH_DATABASE_URL' => url('onetime_auth_test_w100?sslmode=disable'))
+        expect(probe.worker_env(2, env)['AUTH_DATABASE_URL']).to eq(url('onetime_auth_test_w101?sslmode=disable'))
+      end
+
+      it 'leaves SQLite and any other server alone' do
+        ['sqlite::memory:', 'postgresql://user:pass@localhost:5432/onetime_auth_test'].each do |value|
+          expect(probe.worker_env(2, base_env.merge('AUTH_DATABASE_URL' => value))['AUTH_DATABASE_URL']).to eq(value)
+        end
+      end
+
+      it 'is untouched in a serial run' do
+        env = { 'LANES_DATASTORE_DB' => '100', 'AUTH_DATABASE_URL' => url('onetime_auth_test_w100') }
+        expect(probe.worker_env(1, env)['AUTH_DATABASE_URL']).to eq(url('onetime_auth_test_w100'))
+      end
+    end
+
     it 'points the rspec status file at a per-worker file beside the lane\'s' do
       expect(probe.worker_env(2, base_env)['LANES_RSPEC_STATUS_FILE']).to eq('/x/y/rspec-status.w2.txt')
       expect(probe.worker_env(1, base_env)['LANES_RSPEC_STATUS_FILE']).to eq('/x/y/rspec-status.w1.txt')
@@ -204,6 +248,16 @@ RSpec.describe 'tests/lanes/support/worker-env' do
       expect(status.exitstatus).to eq(64), output
       expect(output).to include('usage: tests/lanes/support/worker-env')
     end
+  end
+
+  it 'gives worker 1 the auth database tests/lanes/run derived for the lane' do
+    fields = probe.print_key('full-pg-agnostic', '--workers', '3')
+    env    = { 'LANES_WORKERS' => '3', 'LANES_DATASTORE_DB' => fields['db'], 'AUTH_DATABASE_URL' => fields['auth_db'] }
+    lane   = fields['auth_db'].delete_suffix("_w#{fields['db']}")
+    urls   = (1..3).map { |k| probe.worker_env(k, env)['AUTH_DATABASE_URL'] }
+
+    expect(urls).to eq(fields['worker_dbs'].split(',').map { |index| "#{lane}_w#{index}" })
+    expect(urls.first).to eq(fields['auth_db'])
   end
 
   it 'derives the indexes tests/lanes/run claimed for the same run' do
