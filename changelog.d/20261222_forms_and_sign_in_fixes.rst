@@ -2,12 +2,13 @@ Changed
 -------
 
 - The admin console page (``/colonel``) answers 403 for a colonel account
-  without mailbox proof: one whose address was confirmed neither by an emailed
-  link nor by an operator. Accounts that only an identity provider verified,
-  and accounts created before 0.27 that carry ``verified_by: legacy``, are in
-  this group. The console's API already refused them, so the page opened but
-  none of its requests worked. The answer names the command that confirms the
-  address, ``bin/ots customers verify``.
+  without mailbox proof: one whose ``verified_by`` is not ``email``,
+  ``cli_provision`` or ``colonel_admin``. Accounts verified by an identity
+  provider or by an invitation signup are in this group, and so are accounts
+  created before 0.27 that carry ``verified_by: legacy``. The console's API
+  already refused them, so the page opened but none of its requests worked.
+  The answer names the command that confirms the address,
+  ``bin/ots customers verify``.
 
 Fixed
 -----
