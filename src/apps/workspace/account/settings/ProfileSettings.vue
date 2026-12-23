@@ -85,9 +85,10 @@
   // auto-created workspace (is_default). Empty when none is recorded, e.g.
   // an invitee who has not chosen one: the select then shows "Not set"
   // instead of implying the first organization.
-  const currentDefaultObjid = computed(
-    () => organizations.value.find((org) => org.is_current_user_default)?.objid ?? ''
+  const savedDefaultOrg = computed(() =>
+    organizations.value.find((org) => org.is_current_user_default)
   );
+  const currentDefaultObjid = computed(() => savedDefaultOrg.value?.objid ?? '');
   // What the select shows. Choosing saves nothing: the Save button does
   // (WCAG 3.2.2; arrow keys on a closed select fire `change` in some
   // browsers).
@@ -219,10 +220,8 @@
         </div>
 
         <div class="px-6 py-4">
-          <div
-            class="flex items-center
-              justify-between">
-            <div class="flex items-center gap-3">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="min-w-0 wrap-anywhere">
               <div>
                 <p
                   class="font-medium text-gray-900
@@ -416,8 +415,8 @@
             v-if="showDefaultWorkspace"
             class="px-6 py-4"
             data-testid="default-workspace-setting">
-            <div class="flex items-center justify-between gap-4">
-              <div class="flex items-center gap-3">
+            <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div class="flex min-w-0 items-center gap-3 wrap-anywhere">
                 <OIcon
                   collection="heroicons"
                   name="building-office"
@@ -434,17 +433,28 @@
                     :id="defaultWorkspaceDescriptionId"
                     class="text-sm text-gray-500 dark:text-gray-400">
                     {{ t('web.settings.default_workspace.description') }}
+                    <span
+                      v-if="unsavedDefaultOrg"
+                      class="mt-1 flex flex-wrap items-center gap-1.5">
+                      <span
+                        class="rounded-full bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700 dark:bg-blue-900/20 dark:text-blue-400">
+                        {{ t('web.organizations.default') }}
+                      </span>
+                      <bdi>{{
+                        savedDefaultOrg?.display_name ?? t('web.settings.default_workspace.not_set')
+                      }}</bdi>
+                    </span>
                   </p>
                 </div>
               </div>
-              <div class="flex shrink-0 items-center gap-2">
+              <div class="flex items-center gap-2 sm:shrink-0">
                 <select
                   :id="defaultWorkspaceId"
                   v-model="selectedDefaultObjid"
                   :aria-describedby="defaultWorkspaceDescriptionId"
                   data-testid="default-workspace-select"
-                  class="block w-36 rounded-md border-gray-300 shadow-sm
-                    focus:border-brand-500 focus:ring-brand-500 sm:w-56 sm:text-sm
+                  class="block min-w-0 flex-1 rounded-md border-gray-300 shadow-sm
+                    focus:border-brand-500 focus:ring-brand-500 sm:w-56 sm:flex-none sm:text-sm
                     dark:border-gray-600 dark:bg-gray-700 dark:text-white">
                   <option
                     v-if="!currentDefaultObjid"
