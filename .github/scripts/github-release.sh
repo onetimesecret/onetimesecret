@@ -7,6 +7,14 @@
 # same tag: GitLab's tag pipeline creates that one (.gitlab/ci/release.yml),
 # and the image workflow that starts this one waits for that pipeline.
 #
+# One thing in the copy differs. The description is written for GitLab,
+# where !N is a merge request, and GitHub does not link !N. The copy spells
+# each one out as a link to the merge request. Code and text that is
+# already a link are left as written, and so is every #N: GitHub links it to
+# its own issue or pull request of that number, and for a number above 4956,
+# the last the two hosts share, the changelog has both issues filed on
+# GitHub and issues filed on GitLab. The number does not say which is meant.
+#
 # When GitLab has no release after the wait, the page is created without
 # one: it links to the tag's changelog, and the run warns. The tag's images
 # are published by then and the product's footers link to this page. Such a
@@ -205,7 +213,27 @@ done
 # changelog at the tag, which every tag has.
 if [ "$found" = true ]; then
   notes_from="$page"
-  jq -r '.description' "${work}/release.json" > "${work}/notes.md"
+  # A !N is rewritten only where GitLab reads it as a merge request: after
+  # a space, `(`, `,` or `;` and before a space, `)`, `,`, `.`, `;` or `:`.
+  # A code span or an existing link is matched first and returned as it is,
+  # and so are the lines of a fenced or indented code block. Each line gets
+  # a space at both ends for the match, taken off again after.
+  jq -r --arg gitlab "$GITLAB_URL" '
+    def merge_request_links:
+      (" " + . + " ")
+      | gsub("(?<code>`+[^`]*`+)|(?<link>\\[[^\\]]*\\]\\([^)]*\\))|(?<before>[\\s(,;])!(?<n>[0-9]+)(?=[\\s),.;:])";
+          if .code then .code
+          elif .link then .link
+          else "\(.before)[!\(.n)](\($gitlab)/-/merge_requests/\(.n))"
+          end)
+      | .[1:-1];
+    reduce (.description | split("\n")[]) as $line ({fenced: false, lines: []};
+      if ($line | test("^ {0,3}(```|~~~)")) then .fenced = (.fenced | not) | .lines += [$line]
+      elif .fenced or ($line | test("^( {4}|\\t)")) then .lines += [$line]
+      else .lines += [$line | merge_request_links]
+      end)
+    | .lines | join("\n")
+  ' "${work}/release.json" > "${work}/notes.md"
   cat >> "${work}/notes.md" << EOF
 
 ---

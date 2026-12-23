@@ -241,6 +241,68 @@ run v1.2.3-rc0
 assert_eq "a pre-release exits 0" 0 "$RC"
 assert_contains "it is created as a pre-release" "--prerelease --latest=false" "$GH"
 
+protects "a reference to a GitLab merge request leads to it from GitHub too"
+# The description is written for GitLab, where !N is a merge request. GitHub
+# does not link !N, so a reader of the GitHub page had a number and nowhere
+# to look it up. The copy spells each one out as a link. Text that is code,
+# or already a link, must stay as written. So must #N: GitHub links it to
+# its own issue or pull request of that number, which is the item meant for
+# an issue filed on GitHub and for every number the two hosts share.
+gitlab=https://gitlab.com/onetimesecret/onetimesecret
+scenario v1.2.3
+description="$(
+  cat << 'MD'
+## Changes
+
+- One fix. (!5012)
+- Another. (#4970, !5166)
+- Two of them, !5161 and !5162; see !12.
+- Issues stay: #4976 and (#12).
+- Code stays: `!5012` and ``!5012``.
+- A [link to !5012](https://example.com/a!5012) stays, and so does https://example.com/b!5012.
+- Another project's stays: group/project!5012.
+
+```
+!5012 in a fence stays
+```
+
+    !5012 in an indented block stays
+
+> [!IMPORTANT]
+> Read !5013 first.
+MD
+)"
+jq -n --arg description "$description" '{tag_name: "v1.2.3", description: $description}' > "$WORK/run/release.json"
+run v1.2.3
+assert_eq "a description with references exits 0" 0 "$RC"
+with_links="$(
+  cat << MD
+## Changes
+
+- One fix. ([!5012](${gitlab}/-/merge_requests/5012))
+- Another. (#4970, [!5166](${gitlab}/-/merge_requests/5166))
+- Two of them, [!5161](${gitlab}/-/merge_requests/5161) and [!5162](${gitlab}/-/merge_requests/5162); see [!12](${gitlab}/-/merge_requests/12).
+- Issues stay: #4976 and (#12).
+- Code stays: \`!5012\` and \`\`!5012\`\`.
+- A [link to !5012](https://example.com/a!5012) stays, and so does https://example.com/b!5012.
+- Another project's stays: group/project!5012.
+
+\`\`\`
+!5012 in a fence stays
+\`\`\`
+
+    !5012 in an indented block stays
+
+> [!IMPORTANT]
+> Read [!5013](${gitlab}/-/merge_requests/5013) first.
+
+---
+
+This page is a copy of the [GitLab release](${gitlab}/-/releases/v1.2.3). Development, issues and merge requests are on [GitLab](${gitlab}); this repository is a read-only mirror.
+MD
+)"
+assert_eq "each merge request is a link to GitLab, and nothing else changes" "$with_links" "$NOTES"
+
 # --- no published images ---------------------------------------------------------------
 
 protects "no page is created for a tag whose images were not published"
