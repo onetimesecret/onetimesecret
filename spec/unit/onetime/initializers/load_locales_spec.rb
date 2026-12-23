@@ -11,8 +11,11 @@ RSpec.describe Onetime::Initializers::LoadLocales do
   let(:locales_path) { File.join(Onetime::HOME, 'generated', 'locales') }
 
   before do
-    # Reset runtime state before each test
-    Onetime::Runtime.reset!
+    # Start from the default i18n state, which spec_helper restores after each
+    # example. Not Runtime.reset!: that also drops the process's connection
+    # pool, nothing puts the pool back, and every later spec that writes a
+    # custom domain is then refused.
+    Onetime::Runtime.internationalization = Onetime::Runtime::Internationalization.default
     allow(OT).to receive(:conf).and_return(OT::Config.wrap(config))
     # Stub logging to keep test output clean
     allow(OT).to receive(:ld)
