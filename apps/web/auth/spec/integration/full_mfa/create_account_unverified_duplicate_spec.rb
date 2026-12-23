@@ -723,14 +723,13 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
 
     # Release 0.27.0 expired the customer record with a key TTL and left the
     # accounts row, its verification key and the email index entry behind.
-    # The owner of such an address can still finish: Resend mails, the link
-    # verifies, and the first sign-in recreates the customer record
-    # (SyncSession#recreate_customer), which Customer.create! allows again
-    # because it releases the index entry of the record that is gone.
+    # The owner of such an address can still finish: Resend creates the
+    # customer record again, which Customer.create! allows because it releases
+    # the index entry of the record that is gone, and its link verifies.
     context 'with a 0.27.0 account whose customer record already expired by key TTL' do
       before { stub_const('Onetime::Customer::STALE_EMAIL_INDEX_GRACE', 0) }
 
-      it 'verifies through Resend and signs in with a recreated customer record' do
+      it 'verifies through Resend and signs in with the customer record Resend created' do
         email    = signup_email('key-ttl-gone')
         account  = unverified_account(email)
         customer = customer_of(account)
