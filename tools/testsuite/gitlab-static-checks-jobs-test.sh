@@ -228,12 +228,14 @@ assert_at_least "the English source files the hash check reads are under locales
     - if: '\''$CI_PIPELINE_SOURCE == "merge_request_event"'\''' "$(rule_set merge-requests)"
   assert_eq "merge-requests-and-manual: merge request, web and API pipelines" '    - !reference [.rules, not-weekly]
     - if: '\''$CI_PIPELINE_SOURCE =~ /^(merge_request_event|web|api)$/'\''' "$(rule_set merge-requests-and-manual)"
-  assert_eq "api-docs-diff: merge requests into main or develop, on the api-docs list or a pipeline change" \
+  assert_eq "api-docs-diff: merge requests into main or develop, on the api-docs list, a pipeline change or release.yml" \
     '    - !reference [.rules, not-weekly]
     - if: '\''$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^(main|develop)$/'\''
       changes: !reference [.changes, ci]
     - if: '\''$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^(main|develop)$/'\''
-      changes: !reference [.changes, api-docs]' "$(rule_set api-docs-diff)"
+      changes: !reference [.changes, api-docs]
+    - if: '\''$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^(main|develop)$/'\''
+      changes: !reference [.changes, release-jobs]' "$(rule_set api-docs-diff)"
 }
 for name in config-validate validate-register resolved-derive-gate; do
   assert_eq "${name}: its own list, or a change to the pipeline, outside the scheduled pipelines" "\

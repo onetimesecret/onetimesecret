@@ -183,11 +183,12 @@ for name in oci frontend; do
 done
 assert_eq "check-oci-image runs on those two filters and no other" 2 \
   "$(printf '%s' "$check_if" | grep -o 'needs\.changes\.outputs\.' | grep -c '')"
-assert_eq "container-image is not-weekly, then the pipeline, oci and frontend lists" "\
+assert_eq "container-image is not-weekly, then the pipeline, oci, frontend and image-jobs lists" "\
     - !reference [.rules, not-weekly]
     - changes: !reference [.changes, ci]
     - changes: !reference [.changes, oci]
-    - changes: !reference [.changes, frontend]" "$(rule_set container-image)"
+    - changes: !reference [.changes, frontend]
+    - changes: !reference [.changes, image-jobs]" "$(rule_set container-image)"
 
 protects "a change to what the image installs its gems from, or to what its build context leaves out, boots the image before it merges"
 # The Dockerfile's dependencies stage copies the Ruby version and the two gem
@@ -247,7 +248,7 @@ protects "container e2e is an environment check: automatic in the nightly, tag a
 # the train up, so the merge request rules leave the train out. A push to a
 # branch matches no rule: the lanes run in the nightly after a merge.
 mr_outside_train="    - if: '\$CI_PIPELINE_SOURCE == \"merge_request_event\" && \$CI_MERGE_REQUEST_EVENT_TYPE != \"merge_train\"'"
-assert_eq "container-e2e-checks: not-weekly, the nightly, tags, web and API runs, then manual merge request rules for the pipeline and container-e2e lists" "\
+assert_eq "container-e2e-checks: not-weekly, the nightly, tags, web and API runs, then manual merge request rules for the pipeline, container-e2e and image-jobs lists" "\
     - !reference [.rules, not-weekly]
     - if: '\$PIPELINE_SCHEDULE == \"nightly\"'
     - if: '\$CI_COMMIT_TAG'
@@ -259,6 +260,10 @@ ${mr_outside_train}
 ${mr_outside_train}
       changes: !reference [.changes, container-e2e]
       when: manual
+      allow_failure: true
+${mr_outside_train}
+      changes: !reference [.changes, image-jobs]
+      when: manual
       allow_failure: true" "$(rule_set container-e2e-checks)"
 # image-build cannot list container-e2e-checks: its `when: manual` would make
 # the build wait for a click too. container-playwright is the same merge
@@ -268,7 +273,7 @@ assert_eq "container-playwright is container-e2e-checks' merge request rules, au
   "$(rule_set container-playwright | sed -n '/merge_request_event/,$p')"
 assert_eq "container-playwright starts with not-weekly, then its merge request rules" \
   "    - !reference [.rules, not-weekly]" "$(rule_set container-playwright | head -n 1)"
-assert_eq "container-playwright has no other rule" 5 "$(rule_set container-playwright | wc -l | tr -d ' ')"
+assert_eq "container-playwright has no other rule" 7 "$(rule_set container-playwright | wc -l | tr -d ' ')"
 # In the nightly, tag, web and API pipelines rules:changes is always true, so
 # a container-image rule with `changes` and no `if` creates image-build there.
 assert_contains "container-image selects on changes alone, which the nightly, tag, web and API pipelines always match" \

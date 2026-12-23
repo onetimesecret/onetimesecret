@@ -584,7 +584,7 @@ jobs (§4.12).
 | `billing_nightly` | `NIGHTLY`, set for schedule, tag and manual `run_all` |
 | `[ci-all]` commit flag | label `ci:all` |
 | `[ci-skip]` commit flag, which must not produce a passing verdict | GitLab's skip: `[skip ci]` in a commit message for push pipelines, in the merge request title for merge request pipelines. A skipped pipeline does not satisfy the gate (§4.5). |
-| A change under `.github/workflows/**` or `.github/actions/**` forces every path-selected job; billing stays on the nightly, tags and a manual `run_all` | A change to `.gitlab-ci.yml`, `.gitlab/ci/**`, `docker/ci/**`, `tools/ci/**` or `bin/ci` does the same |
+| A change under `.github/workflows/**` or `.github/actions/**` forces every path-selected job; billing stays on the nightly, tags and a manual `run_all` | A change to `.gitlab-ci.yml`, `.gitlab/ci/**`, `docker/ci/**`, `tools/ci/**` or `bin/ci` does the same. Since Dec 23 2026 a file in `.gitlab/ci/` that no other file uses selects its own jobs only (`rules.yml`, the `ci` list) |
 | The `oci` filter (`ci.yml:230-235`): `Dockerfile*`, `docker/**`, `scripts/entrypoint.sh`, `etc/**`, `config.ru` | the same list plus `tools/oci/**` and `bin/oci`; the container e2e fragment gets `tools/oci/**` (its list already has `bin/**`, `e2e.yml:126`) |
 
 - In a merge request pipeline `rules:changes` compares against the target
