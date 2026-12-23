@@ -323,7 +323,7 @@ RSpec.describe 'Duplicate-signup verification resend in simple mode (audit dead-
       expect(mail[:options][:locale]).to eq('en')
 
       # The link in the email carries the secret of this sign-up. The message
-      # can travel as JSON through the queue, so it holds the identifier.
+      # can travel as JSON through the queue, so it has the identifier.
       secret_id = Onetime::Customer.find_by_email(email).reset_secret.value
       queued    = JSON.parse(mail[:data].to_json, symbolize_names: true)
       expect(Onetime::Mail::Templates::Welcome.new(queued).verification_url).to end_with("/secret/#{secret_id}")
