@@ -6,4 +6,4 @@ Security
   can choose a new password through the password reset. This also applies
   after an upgrade to an unverified account created earlier, including one an
   operator created with a password, once it is verified by an SSO sign-in. An
-  account verified by an operator keeps its password.
+  account verified by an operator keeps its password. (!5228)

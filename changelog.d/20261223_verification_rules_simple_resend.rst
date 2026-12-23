@@ -6,4 +6,4 @@ Fixed
   unverified account. It answered ``{"sent": true}`` and sent nothing. At most
   one verification email goes to an address per
   ``AUTH_VERIFICATION_EMAIL_WINDOW``, whether by sign-up, sign-in or resend.
-  The page shown after sign-up has its Resend button in this mode too.
+  The page shown after sign-up has its Resend button in this mode too. (!5228)

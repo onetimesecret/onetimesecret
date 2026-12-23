@@ -8,4 +8,4 @@ Security
   link. After an upgrade this applies to every unverified account that an SSO
   sign-in verifies, including one an operator un-verified: the person makes a
   new key in the account settings. Passkeys, authenticator codes, recovery
-  codes and other linked identities are kept.
+  codes and other linked identities are kept. (!5228)

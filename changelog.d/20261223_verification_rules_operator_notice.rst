@@ -11,4 +11,4 @@ Fixed
   provider is trusted for email linking, because the first sign-in links the
   identity. A restriction set on a custom domain is not part of the notice. The
   admin console and ``bin/ots customers verify`` both say it. The admin API
-  names what is missing in ``missing_sign_in_method``.
+  names what is missing in ``missing_sign_in_method``. (!5228)

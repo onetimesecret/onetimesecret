@@ -8,10 +8,10 @@ Security
   Such a sign-in is now refused with a message on the sign-in page. A
   verified account is not affected. After an upgrade, an unverified account
   whose provider sends another address has to be verified by an operator
-  (``bin/ots customers verify``).
+  (``bin/ots customers verify``). (!5228)
 
 Documentation
 -------------
 
 - The colonel admin guide says that un-verifying an account does not keep
-  the person out, and that suspending it does.
+  the person out, and that suspending it does. (!5228)

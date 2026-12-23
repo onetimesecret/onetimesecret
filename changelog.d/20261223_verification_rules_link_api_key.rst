@@ -10,4 +10,4 @@ Security
   verified by its link. The person makes a new key in the account settings. An
   operator who gives an unverified customer a key can verify the customer
   first (``bin/ots customers verify``); a verification by an operator keeps
-  the key.
+  the key. (!5228)
