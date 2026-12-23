@@ -34,8 +34,10 @@ module Core
       #
       # role=colonel on the route reads the role alone. The role is in force
       # only with mailbox proof (has_system_role?), which is what every
-      # /api/colonel endpoint checks, so the page asks for the same: without it
-      # the console would open and each of its requests would be refused.
+      # /api/colonel endpoint checks, so the page asks for the same. A console
+      # served without it cannot work: the API refuses its requests, and its
+      # route guard (handleColonelRequirement) sends the person to the home
+      # page with no reason. The 403 names the command that fixes the account.
       #
       # @raise [Onetime::Forbidden] (403) for a colonel without mailbox proof
       def colonel
