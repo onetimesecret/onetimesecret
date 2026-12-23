@@ -46,6 +46,17 @@ def call_middleware(env)
   [headers['O-Domain-Strategy'], headers['O-Display-Domain']]
 end
 
+# Rack::DetectHost in front of the strategy, as the application mounts them.
+# REMOTE_ADDR is loopback unless the case says otherwise, so the peer counts
+# as a trusted proxy and X-Forwarded-Host is read.
+def call_stack(env)
+  strategy    = @strategy_class.new(create_app)
+  configure_with(**@current)
+  stack       = Rack::DetectHost.new(strategy, logger: Logger.new(IO::NULL))
+  _, headers, = stack.call({ 'REMOTE_ADDR' => '127.0.0.1' }.merge(env))
+  [headers['O-Domain-Strategy'], headers['O-Display-Domain']]
+end
+
 # -- Parser.parse_configured --
 
 ## A PSL name parses to a PublicSuffix::Domain, as Parser.parse does
@@ -211,6 +222,68 @@ call_middleware({ 'HTTP_HOST' => 'localhost:3000, localhost:3000', Rack::DetectH
 @current = { site_host: 'localhost:3000' }
 call_middleware({ 'HTTP_HOST' => 'localhost:3000', Rack::DetectHost.result_field_name => 'other.example.com' })
 #=> ['invalid', 'other.example.com']
+
+# -- A forwarded host that Rack::DetectHost refused --
+#
+# A single X-Forwarded-Host from a trusted proxy with userinfo ('@') in it
+# detects no host, and Rack::DetectHost does not continue with Host. The
+# Host header is not read for that request here either.
+
+## A refused X-Forwarded-Host is not replaced by a Host that names the configured host
+@current = { site_host: '127.0.0.1:3000' }
+call_stack({ 'HTTP_HOST' => '127.0.0.1:3000', 'HTTP_X_FORWARDED_HOST' => 'user@tenant.example.com' })
+#=> ['invalid', '127.0.0.1:3000']
+
+## The same for a configured localhost
+@current = { site_host: 'localhost:3000' }
+call_stack({ 'HTTP_HOST' => 'localhost:3000', 'HTTP_X_FORWARDED_HOST' => 'user:pw@localhost:3000' })
+#=> ['invalid', 'localhost:3000']
+
+## The strategy reads the refusal from the env, whoever ran DetectHost
+@current = { site_host: '127.0.0.1:3000' }
+call_middleware({
+  'HTTP_HOST' => '127.0.0.1:3000',
+  Rack::DetectHost.result_field_name => nil,
+  Rack::DetectHost.forwarded_host_refused_field_name => true,
+})
+#=> ['invalid', '127.0.0.1:3000']
+
+## Without X-Forwarded-Host the configured host is still read from Host
+@current = { site_host: '127.0.0.1:3000' }
+call_stack({ 'HTTP_HOST' => '127.0.0.1:3000' })
+#=> ['canonical', '127.0.0.1']
+
+## An X-Forwarded-Host that repeats the configured IP literal still continues with Host
+@current = { site_host: '127.0.0.1:3000' }
+call_stack({ 'HTTP_HOST' => '127.0.0.1:3000', 'HTTP_X_FORWARDED_HOST' => '127.0.0.1:3000' })
+#=> ['canonical', '127.0.0.1']
+
+## An X-Forwarded-Host of localhost still continues with Host
+@current = { site_host: 'localhost:3000' }
+call_stack({ 'HTTP_HOST' => 'localhost:3000', 'HTTP_X_FORWARDED_HOST' => 'localhost' })
+#=> ['canonical', 'localhost']
+
+## A proxy that forwards the public host is classified by that host
+@current = { site_host: 'secrets.example.com' }
+call_stack({ 'HTTP_HOST' => '127.0.0.1:3000', 'HTTP_X_FORWARDED_HOST' => 'secrets.example.com' })
+#=> ['canonical', 'secrets.example.com']
+
+## A peer that is not a trusted proxy has its X-Forwarded-Host discarded, userinfo or not
+@current = { site_host: '127.0.0.1:3000' }
+call_stack({
+  'HTTP_HOST' => '127.0.0.1:3000',
+  'HTTP_X_FORWARDED_HOST' => 'user@tenant.example.com',
+  'REMOTE_ADDR' => '203.0.113.9',
+})
+#=> ['canonical', '127.0.0.1']
+
+## A multi-valued X-Forwarded-Host is skipped, not refused, and Host is still read
+@current = { site_host: '127.0.0.1:3000' }
+call_stack({
+  'HTTP_HOST' => '127.0.0.1:3000',
+  'HTTP_X_FORWARDED_HOST' => 'user@tenant.example.com, tenant.example.com',
+})
+#=> ['canonical', '127.0.0.1']
 
 # Teardown
 Onetime::Runtime.features = Onetime::Runtime.features.with(domains_enabled: false)

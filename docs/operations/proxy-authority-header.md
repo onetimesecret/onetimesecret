@@ -54,9 +54,11 @@ in `Host`. A request authority has no userinfo.
 
 When a trusted proxy sends such a value as the single `X-Forwarded-Host`, no
 host is detected for the request and the application does not fall back to
-`Host`. The request is handled like one with an IP-literal `Host`: it does not
-classify as a served host, and both admin surfaces return 404. The application
-logs:
+`Host`. With the custom-domains feature on, the request does not classify as a
+served host, and that is so even when `Host` names a configured `localhost` or
+IP-literal host, which is otherwise read from `Host`
+([ADR-054](../adr/adr-054-configured-hosts-are-matched-by-name.md)). Both
+admin surfaces return 404. The application logs:
 
 ```text
 [DetectHost] Refusing X-Forwarded-Host with userinfo ('@') in it; no host is detected for this request. The proxy must send a bare host or host:port

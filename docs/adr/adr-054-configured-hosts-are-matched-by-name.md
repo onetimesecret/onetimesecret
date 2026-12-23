@@ -74,7 +74,13 @@ deployment does not own.
    and uses it only when it is a single value that names a configured host
    exactly; a doubled `Host` (#4517) is not read. That request
    classifies `:canonical`, and the detected host stays empty for the admin
-   host gate, origin checks and the other consumers.
+   host gate, origin checks and the other consumers. One request with no
+   detected host is left out: when `Rack::DetectHost` refuses a trusted
+   `X-Forwarded-Host` because it has userinfo in it, it does not continue
+   with `Host`
+   ([ADR-050](adr-050-request-host-authority.md#organization-scope-on-a-host-that-detection-rejects)),
+   and `DomainStrategy` does not read `Host` for that request either. It
+   classifies `:invalid`.
 7. **No custom-domain read** for a `ConfiguredHost` match. `CustomDomain.valid?`
    requires a PSL name, so no record can carry one of these names.
 
