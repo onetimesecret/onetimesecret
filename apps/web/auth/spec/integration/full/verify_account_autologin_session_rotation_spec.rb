@@ -242,13 +242,14 @@ RSpec.describe 'Verify-account autologin starts a new session id (#4466)', type:
         deadline        = Familia.now.to_i - 60
         Onetime::Customer.schedule_unverified_expiration(customer.objid, deadline)
 
-        allow(Auth::Operations::Customers::Purge).to receive(:new).and_wrap_original do |original, **options|
-          raise StandardError, 'the purge stopped' if options[:customer].objid == customer.objid
-
-          original.call(**options)
+        # The run is for this account alone: the lane datastore can have due
+        # accounts of other examples (review finding G05-V2-3).
+        allow(Onetime::Customer).to receive(:unverified_expirations_due).and_wrap_original do |original, now:, **|
+          original.call(now: now, limit: 10_000) & [customer.objid]
         end
+        allow(Auth::Operations::Customers::Purge).to receive(:new).and_raise(StandardError, 'the purge stopped')
         removal = Auth::Operations::Customers::ExpireUnverified.new(dry_run: false).call
-        expect(removal.results.find { |entry| entry[:objid] == customer.objid }).to include(status: :deferred)
+        expect(removal.results).to contain_exactly(include(objid: customer.objid, status: :deferred))
         expect(auth_db[:accounts].where(id: account[:id]).count).to eq(1)
         expect(customer.unverified_expiration_at).to eq(deadline)
 

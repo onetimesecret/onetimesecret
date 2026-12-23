@@ -508,11 +508,16 @@ RSpec.describe 'Duplicate-signup verification resend in simple mode (audit dead-
   context 'after the unverified account expired' do
     before { require 'auth/operations/customers/expire_unverified' }
 
-    # Put the account's deadline in the past and run the scheduled removal.
+    # Put the account's deadline in the past and run the scheduled removal,
+    # for this account alone: the lane datastore can have due accounts of
+    # other examples (review finding G05-V2-3).
     def expire(customer)
       Onetime::Customer.schedule_unverified_expiration(customer.objid, Familia.now.to_i - 60)
+      allow(Onetime::Customer).to receive(:unverified_expirations_due).and_wrap_original do |original, now:, **|
+        original.call(now: now, limit: 10_000) & [customer.objid]
+      end
       result = Auth::Operations::Customers::ExpireUnverified.new(dry_run: false).call
-      result.results.find { |entry| entry[:objid] == customer.objid }
+      result.results.first
     end
 
     # Follow a verification link the way the SPA does.

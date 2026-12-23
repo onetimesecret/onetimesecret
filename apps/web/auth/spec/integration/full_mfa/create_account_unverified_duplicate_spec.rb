@@ -828,11 +828,16 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
       CGI.parse(URI.parse(link).query).fetch('key').first
     end
 
-    # Put the account's deadline in the past and run the scheduled removal.
+    # Put the account's deadline in the past and run the scheduled removal,
+    # for this account alone: the lane datastore can have due accounts of
+    # other examples (review finding G05-V2-3).
     def expire(customer)
       Onetime::Customer.schedule_unverified_expiration(customer.objid, Familia.now.to_i - 60)
+      allow(Onetime::Customer).to receive(:unverified_expirations_due).and_wrap_original do |original, now:, **|
+        original.call(now: now, limit: 10_000) & [customer.objid]
+      end
       result = Auth::Operations::Customers::ExpireUnverified.new(dry_run: false).call
-      result.results.find { |entry| entry[:objid] == customer.objid }
+      result.results.first
     end
 
     it 'gives the new, unverified customer a deadline and no key TTL' do
