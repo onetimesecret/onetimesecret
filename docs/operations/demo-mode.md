@@ -66,7 +66,9 @@ transport when it is unset.
 
 A blocked message is not a delivery failure. It is logged as
 `Blocked by demo mail policy`, the queue worker records it as skipped, and it
-is neither retried nor moved to the dead-letter queue.
+is neither retried nor moved to the dead-letter queue. A test send
+(`bin/ots email test`, the Colonel email tools, a sender domain's test email)
+to a blocked recipient reports the failure and the reason.
 
 ### Account mail
 

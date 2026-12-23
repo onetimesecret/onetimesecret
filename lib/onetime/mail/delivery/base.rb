@@ -62,10 +62,12 @@ module Onetime
         # @param email [Hash] Email parameters (to, from, subject, text_body, html_body)
         # @return [Object, NotTransmitted, nil] Provider-specific response when
         #   a provider accepted the message. nil when nothing was done with it
-        #   (suppressed recipient, a recipient the demo mail policy refuses,
-        #   or the Disabled backend, whose perform_delivery returns nil).
-        #   NotTransmitted when a backend that does not transmit still handled
-        #   it (Logger).
+        #   (suppressed recipient, or the Disabled backend, whose
+        #   perform_delivery returns nil). NotTransmitted when a backend that
+        #   does not transmit still handled it (Logger).
+        # @raise [RecipientBlocked] when the demo mail policy refuses a
+        #   recipient. Mailer turns it into nil for every send that goes
+        #   through it (Mailer.dispatch).
         def deliver(email)
           # Check before normalization, which can reduce arrays to one recipient.
           enforce_demo_policy!(email[:to]) if transmits?
@@ -87,12 +89,9 @@ module Onetime
           result
         rescue Onetime::Mail::RecipientBlocked
           # The demo mail policy refused a recipient, here or on the final
-          # SMTP envelope. Nothing was handed to a provider and a retry would
-          # be refused again, so this is "not sent" (nil), as for a
-          # suppressed recipient. Raising made the queue worker record a
-          # permanent failure and reject the message to the DLQ.
+          # SMTP envelope. An expected outcome: one log line, no error log.
           log_blocked(email)
-          nil
+          raise
         rescue Onetime::Mail::DeliveryError
           raise # pass-through, no double-wrap
         rescue StandardError => ex

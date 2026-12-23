@@ -89,7 +89,7 @@ module Onetime
             from: use_sender ? sender_config.from_address : from_address,
             reply_to: use_sender && sender_config.reply_to ? sender_config.reply_to : reply_to_address(template),
           )
-          backend.deliver(email)
+          dispatch(backend, email)
         end
 
         # Deliver a raw email hash (for Rodauth integration)
@@ -109,7 +109,7 @@ module Onetime
             text_body: email[:body]&.to_s,
             html_body: email[:html_body]&.to_s,
           }
-          backend.deliver(normalized)
+          dispatch(backend, normalized)
         end
 
         # Get the configured delivery backend
@@ -251,6 +251,20 @@ module Onetime
           :subscription_changed,
         ].freeze
         private_constant :BILLING_TEMPLATE_NAMES
+
+        # Hands a message to a backend. A recipient the demo mail policy
+        # refuses is not sent and is not an error on this path: nil, as for
+        # a suppressed recipient (the backend logged it as blocked). Nothing
+        # was handed to a provider and a retry would be refused again;
+        # raising made the queue worker record a permanent failure and
+        # reject the message to the DLQ.
+        #
+        # @return [Object, Delivery::NotTransmitted, nil] see Delivery::Base#deliver
+        def dispatch(backend, email)
+          backend.deliver(email)
+        rescue Onetime::Mail::RecipientBlocked
+          nil
+        end
 
         # The transport the emailer config names: the explicit `mode`, else
         # auto-detection from the credentials present. Demo mode is not
