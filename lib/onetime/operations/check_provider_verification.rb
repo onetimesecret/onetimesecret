@@ -42,7 +42,8 @@ module Onetime
     # records, both passed (MailerConfig#derive_verification_status, refuted:).
     #
     # Any raise inside the check completes the job without touching
-    # provider_verified, so the caller's own flow carries on.
+    # provider_verified, so the caller's own flow carries on. When the write of
+    # a definite no is what raised, that no is stored with the completion.
     class CheckProviderVerification
       # @param mailer_config [Onetime::CustomDomain::MailerConfig]
       # @param dns_outcome [Boolean, nil] ValidateSenderDomain's answer
@@ -64,6 +65,7 @@ module Onetime
       def call
         provider_result       = nil
         provider_api_verified = nil
+        unrecorded_no         = false # a definite no whose write has not succeeded
 
         provider = @mailer_config.effective_provider
         if Onetime::Mail::ProviderRegistry.provisioning_provider?(provider)
@@ -94,7 +96,8 @@ module Onetime
         provider_check_inconclusive = provider_result && provider_api_verified.nil?
         outcome                     = provider_result ? provider_api_verified : @dns_outcome
 
-        stored = close_check(refuted: outcome == false) do |config|
+        unrecorded_no = outcome == false
+        stored        = close_check(refuted: unrecorded_no) do |config|
           config.provider_verified = outcome unless provider_check_inconclusive
 
           # Record provider status when verification fails (or was
@@ -105,6 +108,7 @@ module Onetime
                                 "Provider status: #{provider_result[:status]}"
                               end
         end
+        unrecorded_no = false
 
         # The provider's current domain status, so the UI can surface it
         # (e.g. 'verified', 'pending_verification'). provider_dns_data is a
@@ -129,9 +133,12 @@ module Onetime
       rescue StandardError => ex
         # The check failing must not fail the caller. Complete the job (the
         # caller itself did not crash) without setting provider_verified,
-        # since it could not be determined.
+        # since it could not be determined. A definite no is stored when its
+        # own write is what failed.
         @logger.error "Provider verification check failed for #{@domain_id}", ex
-        close_check
+        close_check(refuted: unrecorded_no) do |config|
+          config.provider_verified = false if unrecorded_no
+        end
       end
 
       private
@@ -145,12 +152,12 @@ module Onetime
       # @param refuted [Boolean] whether the outcome in the write is false
       # @yield [config] the stored record; assign the outcome
       # @return [Onetime::CustomDomain::MailerConfig, nil] the record as written
-      def close_check(refuted: false)
+      def close_check(refuted:)
         dns_refuted = @dns_outcome == false
         stored,     = Onetime::CustomDomain::MailerConfig.record_job_result!(
           @mailer_config.domain_id, @mailer_config.from_address, refuted: refuted
         ) do |config|
-          yield config if block_given?
+          yield config
 
           config.provider_check_status       = Onetime::Jobs::Workers::JobLifecycle::COMPLETED
           config.provider_check_completed_at = Familia.now.to_i

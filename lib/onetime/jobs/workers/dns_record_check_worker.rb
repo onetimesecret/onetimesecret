@@ -99,6 +99,7 @@ module Onetime
           data          = nil
           domain        = nil
           mailer_config = nil
+          unrecorded_no = false # a definite no whose write has not succeeded
           with_trace_context(envelope) do
             data = decode_message(msg, envelope)
             return reject! unless data # not a JSON object or unknown schema (logged): send to DLQ
@@ -162,13 +163,15 @@ module Onetime
             # Mark job as completed, and derive verification_status in the
             # same write: the job that completes second sees the other's
             # outcome, and a definite no demotes a verified sender at once.
-            stored, final_status = record_check!(domain, mailer_config, refuted: dns_verified == false) do |config|
+            unrecorded_no        = dns_verified == false
+            stored, final_status = record_check!(domain, mailer_config, refuted: unrecorded_no) do |config|
               config.dns_verified           = dns_verified
               config.dns_check_status       = JobLifecycle::COMPLETED
               config.dns_check_completed_at = Familia.now.to_i
               config.updated                = Familia.now.to_i
               config.derive_verification_status
             end
+            unrecorded_no        = false
             unless stored
               log_info "DNS record check result dropped: #{domain_id} was deleted, moved to another organization, or its sender address changed"
               complete_processing_claim(envelope.message_id)
@@ -205,10 +208,14 @@ module Onetime
           # Mark job as failed before sending to DLQ, and derive
           # verification_status in the same write: when the provider check
           # has finished, nothing else would settle it.
+          #
+          # A definite no whose own write failed is stored here. Like any
+          # result, it is also written to the check of a newer request.
           if mailer_config
-            record_check!(domain, mailer_config) do |stored|
-              next if newer_request_has_check?(data, stored, :dns_check_request_id)
+            record_check!(domain, mailer_config, refuted: unrecorded_no) do |stored|
+              next if !unrecorded_no && newer_request_has_check?(data, stored, :dns_check_request_id)
 
+              stored.dns_verified           = false if unrecorded_no
               stored.dns_check_status       = JobLifecycle::FAILED
               stored.dns_check_completed_at = Familia.now.to_i
               stored.last_error             = ex.message

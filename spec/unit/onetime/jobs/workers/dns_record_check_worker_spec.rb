@@ -217,6 +217,50 @@ RSpec.describe Onetime::Jobs::Workers::DnsRecordCheckWorker do
       end
     end
 
+    # DNS has answered; only the write of the outcome failed.
+    context 'when the write of the outcome fails' do
+      before do
+        writes = 0
+        allow(Onetime::CustomDomain::MailerConfig).to receive(:record_job_result!) do |*_args, **_options, &block|
+          writes += 1 # the first marks the check as processing
+          raise Familia::OptimisticLockError, 'changed during 3 attempts' if writes == 2
+
+          [stored, block.call(stored)]
+        end
+      end
+
+      context 'when a record is missing' do
+        let(:dns_records) { [{ 'value_matches' => false, 'error' => nil }] }
+
+        it 'is failed for a verified sender' do
+          expect(work).to eq(:reject)
+          expect([stored.dns_check_status, stored.verification_status]).to eq([lifecycle::FAILED, 'failed'])
+          expect(stored.parse_boolean_field(stored.dns_verified)).to be(false)
+        end
+
+        context 'for a message of an earlier check request' do
+          let(:msg) { { domain_id: 'domain-abc', check_request_id: 'request-1' }.to_json }
+
+          before { stored.dns_check_request_id = 'request-2' }
+
+          it 'is failed for a verified sender' do
+            expect(work).to eq(:reject)
+            expect(stored.verification_status).to eq('failed')
+          end
+        end
+      end
+
+      context 'when every record matched' do
+        let(:dns_records) { [{ 'value_matches' => true, 'error' => nil }] }
+
+        it 'stays verified for a verified sender, with an unknown outcome' do
+          expect(work).to eq(:reject)
+          expect([stored.dns_check_status, stored.verification_status]).to eq([lifecycle::FAILED, 'verified'])
+          expect(stored.dns_verified).to be_nil
+        end
+      end
+    end
+
     # The provider check has finished: no later write settles the status.
     context 'when the check crashes' do
       let(:dns_records) { [] }

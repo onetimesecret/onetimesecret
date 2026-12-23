@@ -346,6 +346,37 @@ RSpec.describe Onetime::Jobs::Workers::DomainValidationWorker do
       end
     end
 
+    # The provider has answered; only the write of its answer failed.
+    context 'when the first write of the result fails' do
+      let(:provider_answer) { { verified: false, status: 'not_found', message: 'not found' } }
+
+      before do
+        writes = 0
+        allow(Onetime::CustomDomain::MailerConfig).to receive(:record_job_result!) do |*_args, **_options, &block|
+          writes += 1 # the first marks the check as processing
+          raise Familia::OptimisticLockError, 'changed during 3 attempts' if writes == 2
+
+          [stored, block.call(stored)]
+        end
+      end
+
+      it 'is failed for a verified sender when the provider said no' do
+        expect(work).to eq(:ack)
+        expect([stored.provider_check_status, stored.verification_status]).to eq([lifecycle::COMPLETED, 'failed'])
+        expect(stored.parse_boolean_field(stored.provider_verified)).to be(false)
+      end
+
+      context 'when the provider said yes' do
+        let(:provider_answer) { { verified: true, status: 'verified', message: 'ok' } }
+
+        it 'stays verified for a verified sender, with an unknown outcome' do
+          expect(work).to eq(:ack)
+          expect([stored.provider_check_status, stored.verification_status]).to eq([lifecycle::COMPLETED, 'verified'])
+          expect(stored.provider_verified).to be_nil
+        end
+      end
+    end
+
     # The DNS check has finished: no later write settles the status.
     context 'when the check crashes' do
       let(:provider_answer) { nil }
