@@ -59,7 +59,6 @@
 require_relative '../../spec_helper'
 require_relative '../../support/domains_enabled_context'
 require 'rack/test'
-require 'cgi'
 require 'webauthn'
 require 'webauthn/fake_client'
 
@@ -154,7 +153,7 @@ RSpec.describe 'Passkey verify-account with recovery codes auto-added', :full_au
     expect(mails.size).to eq(1), "expected one email to #{email}, got #{mails.size}"
     link  = mails.first[:body].to_s[%r{https?://\S+?/verify-account\?key=\S+}]
     expect(link).not_to be_nil, 'missing /verify-account link in the delivered email'
-    CGI.parse(URI.parse(link).query).fetch('key').first
+    Rack::Utils.parse_query(URI.parse(link).query).fetch('key')
   end
 
   # Signs up +email+ in the current browser session and returns the account row.

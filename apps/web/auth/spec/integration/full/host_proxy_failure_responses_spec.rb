@@ -114,8 +114,8 @@ RSpec.describe 'Tenant host lookup failure responses', :shared_db_state, type: :
             healthy_location = URI.parse(last_response.headers.fetch('Location'))
             expect(healthy_location.host).to eq('login.microsoftonline.com')
             expect(healthy_location.path).to eq("/#{test_sso_config.tenant_id}/oauth2/v2.0/authorize")
-            expect(CGI.parse(healthy_location.query).fetch('redirect_uri')).to eq(
-              ["https://#{tenant_domain}/auth/sso/entra/callback"],
+            expect(Rack::Utils.parse_query(healthy_location.query).fetch('redirect_uri')).to eq(
+              "https://#{tenant_domain}/auth/sso/entra/callback",
             )
             expect_healthy_tenant_request
 

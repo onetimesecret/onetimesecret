@@ -224,7 +224,7 @@ RSpec.describe 'Tenant SSO behind a Host-rewriting proxy', :shared_db_state, typ
 
         location = last_response.headers['Location'].to_s
         expect(location).to start_with("https://login.microsoftonline.com/#{test_sso_config.tenant_id}/")
-        state = CGI.parse(URI.parse(location).query.to_s)['state'].first
+        state = Rack::Utils.parse_query(URI.parse(location).query.to_s)['state']
         expect(last_request.env['rack.session'].to_h.keys.map(&:to_s))
           .to include('omniauth_tenant_domain_id', 'omniauth_tenant_host', 'omniauth.state')
 
@@ -261,7 +261,7 @@ RSpec.describe 'Tenant SSO behind a Host-rewriting proxy', :shared_db_state, typ
         expect_proxied_request
 
         location     = last_response.headers['Location'].to_s
-        redirect_uri = CGI.parse(URI.parse(location).query.to_s)['redirect_uri'].first.to_s
+        redirect_uri = Rack::Utils.parse_query(URI.parse(location).query.to_s)['redirect_uri'].to_s
 
         expect(URI.parse(redirect_uri).host).to eq(tenant_domain)
         expect(redirect_uri).to end_with('/auth/sso/entra/callback')

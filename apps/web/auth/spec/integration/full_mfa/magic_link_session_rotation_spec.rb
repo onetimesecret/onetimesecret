@@ -37,7 +37,6 @@ ENV['AUTH_EMAIL_AUTH_ENABLED'] = 'true'
 
 require_relative '../../spec_helper'
 require_relative '../../support/mfa_flow_helper'
-require 'cgi'
 
 RSpec.describe 'Magic-link sign-in starts a new session id (#4466)', :full_auth_mode, type: :integration do
   include MfaFlowHelper
@@ -76,7 +75,7 @@ RSpec.describe 'Magic-link sign-in starts a new session id (#4466)', :full_auth_
     body = delivered.first[:body].to_s
     link = body[%r{https?://\S+?/email-login\?key=[^\s"<]+}]
     expect(link).not_to be_nil, "no /email-login link in the delivered body:\n#{body[0, 600]}"
-    CGI.parse(URI.parse(link).query).fetch('key').first
+    Rack::Utils.parse_query(URI.parse(link).query).fetch('key')
   end
 
   it 'signs in under a new id and ends the old one', :aggregate_failures do
