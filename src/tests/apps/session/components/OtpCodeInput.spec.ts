@@ -185,7 +185,7 @@ describe('OTP autofill and overtyping', () => {
   // G18-V1-1. A focused box has its digit selected, so a browser replaces the
   // digit with the key typed, whatever the key is. A key that is not a digit
   // is refused before the browser applies it.
-  it.each([1, 3, 6])(
+  it.each([1, 2, 3, 4, 5, 6])(
     'keeps the selected digit of box %i when the key typed is not a digit',
     async (position) => {
       const { wrapper, box } = await mountFilledWithBoxSelected(position);
@@ -203,20 +203,23 @@ describe('OTP autofill and overtyping', () => {
     }
   );
 
-  it.each([1, 3])('replaces the selected digit of box %i with the digit typed', async (position) => {
-    const { wrapper, box } = await mountFilledWithBoxSelected(position);
+  it.each([1, 2, 3, 4, 5])(
+    'replaces the selected digit of box %i with the digit typed',
+    async (position) => {
+      const { wrapper, box } = await mountFilledWithBoxSelected(position);
 
-    await typeInto(box, '9');
+      await typeInto(box, '9');
 
-    const expected = ['1', '2', '3', '4', '5', '6'];
-    expected[position - 1] = '9';
-    expect(values(wrapper)).toEqual(expected);
-    expect(wrapper.emitted('complete')?.at(-1)).toEqual([expected.join('')]);
-    expect(document.activeElement).toBe(
-      wrapper.get(`[data-testid="otp-digit-${position + 1}"]`).element
-    );
-    wrapper.unmount();
-  });
+      const expected = ['1', '2', '3', '4', '5', '6'];
+      expected[position - 1] = '9';
+      expect(values(wrapper)).toEqual(expected);
+      expect(wrapper.emitted('complete')?.at(-1)).toEqual([expected.join('')]);
+      expect(document.activeElement).toBe(
+        wrapper.get(`[data-testid="otp-digit-${position + 1}"]`).element
+      );
+      wrapper.unmount();
+    }
+  );
 
   it('reports nothing for a key that is not a digit in an empty box', async () => {
     const wrapper = mountInput();
@@ -253,7 +256,7 @@ describe('OTP autofill and overtyping', () => {
   // button on a selected digit puts a caret in its place, and the browser
   // does that after `click` has run, so the selection made there is lost.
   // The box cancels the release of the main button, which is what stops it.
-  it.each([1, 3, 6])(
+  it.each([1, 2, 3, 4, 5, 6])(
     'cancels the main button release on box %i, which would drop the selection',
     async (position) => {
       const { wrapper, box } = await mountFilledWithBoxSelected(position);
@@ -280,7 +283,7 @@ describe('OTP autofill and overtyping', () => {
   // has filled still sends `beforeinput` and `input`, with empty data and the
   // value as it was. Chromium sends no `input` there. The box did not change,
   // so the focus stays and the complete code is not reported a second time.
-  it.each([3, 6])(
+  it.each([2, 3, 4, 5, 6])(
     'ignores a key that maxlength left no room for in box %i',
     async (position) => {
       const { wrapper, box } = await mountFilledWithBoxSelected(position);
