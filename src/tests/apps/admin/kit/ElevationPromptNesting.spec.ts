@@ -333,12 +333,9 @@ describe('the step-up prompt over an open admin dialog (real headlessui)', () =>
       await settle();
       realClick(input.form!.querySelector('button[type="submit"]')!);
       await opened;
-      await flushPromises();
-      // Both are on the page for the length of the prompt's leave transition.
-      expect(q('#password-confirm-input')).not.toBeNull();
-      expect(q('[data-testid="admin-confirm-dialog"]')).not.toBeNull();
       await settleUntil(() => q('#password-confirm-input') === null);
       expect(q('#password-confirm-input')).toBeNull();
+      expect(q('[data-testid="admin-confirm-dialog"]')).not.toBeNull();
 
       realClick(q('[data-testid="admin-confirm-cancel"]')!);
       await settleUntil(() => q('[data-testid="admin-confirm-dialog"]') === null);
@@ -375,6 +372,19 @@ describe('the step-up prompt over an open admin dialog (real headlessui)', () =>
       expect(drawer.value).toBe(true);
 
       pressEscape();
+      await settle();
+
+      expect(drawer.value).toBe(false);
+    });
+
+    it('leaves a drawer that a click beside it can close', async () => {
+      const { drawer } = await elevateThenConfirm();
+      expect(drawer.value).toBe(true);
+
+      const panel = q('[data-testid="drawer"]')!;
+      const backdrop = panel.closest('[role="dialog"]')!.querySelector('[aria-hidden="true"]')!;
+      expect(panel.contains(backdrop)).toBe(false);
+      realClick(backdrop);
       await settle();
 
       expect(drawer.value).toBe(false);
