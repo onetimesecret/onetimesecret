@@ -4,7 +4,7 @@ import { mount } from '@vue/test-utils';
 import { createTestingPinia } from '@pinia/testing';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import SecretForm from '@/apps/secret/components/form/SecretForm.vue';
-import { nextTick, reactive, ref } from 'vue';
+import { computed, nextTick, reactive, ref } from 'vue';
 
 const INDICATOR = '[data-testid="secret-domain-context-indicator"]';
 
@@ -333,6 +333,8 @@ describe('SecretForm - Domain Context Integration', () => {
         },
         isSubmitting: ref(false),
         submit: vi.fn(),
+        generatedPassword: computed(() => null),
+        dismissGeneratedPassword: vi.fn(),
       });
 
       mount(SecretForm, {
@@ -364,6 +366,8 @@ describe('SecretForm - Domain Context Integration', () => {
         },
         isSubmitting: ref(false),
         submit: vi.fn(),
+        generatedPassword: computed(() => null),
+        dismissGeneratedPassword: vi.fn(),
       });
 
       mount(SecretForm, {

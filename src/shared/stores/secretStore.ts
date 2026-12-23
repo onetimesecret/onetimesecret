@@ -4,6 +4,7 @@ import { ConcealPayload, GeneratePayload } from '@/schemas/api/v3/requests/conte
 import {
   responseSchemas,
   type ConcealDataResponse,
+  type ReceiptResponse,
   type SecretResponse,
 } from '@/schemas/api/v3/responses';
 import type { SecretState } from '@/schemas/contracts';
@@ -156,6 +157,35 @@ export const useSecretStore = defineStore('secrets', () => {
   }
 
   /**
+   * Reads the receipt of a secret that was just created, with the same API
+   * mode as the create request. The response is returned and not kept: the
+   * first read of a generated password's receipt carries the password.
+   * @param receiptIdentifier - Unique identifier for the receipt
+   * @param options.timeout - Milliseconds to wait for the answer. The API
+   *   client itself waits without a limit.
+   * @throws Will throw an error if the API call fails (dev/test: also throws on schema errors)
+   * @throws In production, throws generic error on schema failure after logging
+   * @returns Validated receipt response
+   */
+  async function fetchReceipt(
+    receiptIdentifier: string,
+    options: { timeout?: number } = {}
+  ): Promise<ReceiptResponse> {
+    const response = await $api.get(getEndpoint(`/receipt/${receiptIdentifier}`), options);
+    const result = gracefulParse(
+      responseSchemas.receipt,
+      response.data,
+      'ReceiptResponse'
+    );
+
+    if (!result.ok) {
+      throw new Error('Unable to load receipt. Please try again.');
+    }
+
+    return result.data;
+  }
+
+  /**
    * Reveals a secret's contents using an optional passphrase
    * @param secretIdentifier - Unique identifier for the secret
    * @param passphrase - Optional passphrase to decrypt the secret
@@ -231,6 +261,7 @@ export const useSecretStore = defineStore('secrets', () => {
     fetch,
     conceal,
     generate,
+    fetchReceipt,
     reveal,
     $reset,
   };

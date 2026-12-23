@@ -22,6 +22,7 @@ import { ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
+import { useGeneratedPassword } from './useGeneratedPassword';
 import { useSecretForm } from './useSecretForm';
 
 type SubmitType = 'conceal' | 'generate';
@@ -64,8 +65,8 @@ interface SecretConcealerOptions {
  * is where it is shown.
  *
  * While the receipt page is turned off (ui.capabilities.receipt) every
- * creator stays. The list beside the form is then the only place that has the
- * new link, for a generated password as well.
+ * creator stays, and the list beside the form has the new link. A generated
+ * password is then shown below the form (generatedPassword).
  */
 export function staysOnPage(type: SubmitType, stayMode: boolean): boolean {
   return !receiptPageEnabled() || (stayMode && type !== 'generate');
@@ -103,6 +104,7 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
   const isSubmitting = ref(false);
 
   const { form, validation, operations } = useSecretForm(options?.shareDomain);
+  const generatedPassword = useGeneratedPassword();
 
   // A bootstrap refresh can turn Markdown off while a form holds it. The
   // control goes away with the flag, so put the field back to text here;
@@ -162,6 +164,16 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
   };
 
   /**
+   * The secret exists by now, so a password that could not be shown is
+   * reported here and does not make the submission a failed one: the creator
+   * would generate another.
+   */
+  const showGeneratedPassword = async (identifier: string) => {
+    if (await generatedPassword.load(identifier)) return;
+    notifications.show(t('web.secrets.generated_password_not_shown'), 'warning', 'top');
+  };
+
+  /**
    * Runs once a submission has created a secret: opens its receipt page, or
    * leaves the creator on the page in Stay mode. `attempt` is
    * navigationAttempt(router) from before the request left.
@@ -171,11 +183,26 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
    * they stay where they are and are told that the secret exists. Stay mode
    * tells them too: the list that shows the new secret is on the page they
    * left. They are told the same when the receipt page does not open.
+   *
+   * Only a creator who stayed gets a generated password read for them. The
+   * server gives it out once, and nobody would see it on another page. One
+   * with a passphrase is not read: its receipt does not show it either.
    */
-  const afterCreate = async (identifier: string, type: SubmitType, attempt: number | null) => {
+  const afterCreate = async (
+    identifier: string,
+    { type, hasPassphrase }: SecretSubmitContext,
+    attempt: number | null
+  ) => {
+    // Whatever comes next, the password on screen would pass for the new one.
+    if (type === 'generate') generatedPassword.dismiss();
+
     const stayed = attempt !== null && attempt === navigationAttempt(router);
     if (stayed) {
-      if (staysOnPage(type, options?.stayOnPage?.() ?? false)) return;
+      if (staysOnPage(type, options?.stayOnPage?.() ?? false)) {
+        // Stays for a generated password only while the receipt page is off.
+        if (type === 'generate' && !hasPassphrase) await showGeneratedPassword(identifier);
+        return;
+      }
       if (await openConfirmationPage(router, `/receipt/${identifier}`)) return;
     }
     notifications.show(t('web.receipt.created_success'), 'success', 'top');
@@ -233,7 +260,7 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
       }
 
       const receiptId = response?.record?.receipt?.identifier;
-      if (receiptId) await afterCreate(receiptId, type, attempt);
+      if (receiptId) await afterCreate(receiptId, context, attempt);
 
       return response;
     });
@@ -249,5 +276,8 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
     operations,
     isSubmitting,
     submit,
+    /** A generated password to show below the form, or null (GeneratedPasswordPanel). */
+    generatedPassword: generatedPassword.password,
+    dismissGeneratedPassword: generatedPassword.dismiss,
   };
 }

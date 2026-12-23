@@ -83,6 +83,7 @@
 <template>
   <div class="relative inline-block">
     <button
+      type="button"
       @click="copyToClipboard"
       @mouseenter="showTooltip = true"
       @mouseleave="showTooltip = false"

@@ -4,6 +4,7 @@
   import { useI18n } from 'vue-i18n';
   import BasicFormAlerts from '@/shared/components/forms/BasicFormAlerts.vue';
   import GenerateDraftNote from '@/shared/components/forms/GenerateDraftNote.vue';
+  import GeneratedPasswordPanel from '@/shared/components/forms/GeneratedPasswordPanel.vue';
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import SplitButton from '@/shared/components/ui/SplitButton.vue';
   import { useDomainContext } from '@/shared/composables/useDomainContext';
@@ -43,7 +44,7 @@
     /**
      * When true, the form stays on the page after a secret link is created
      * instead of opening the receipt. A generated password opens its receipt
-     * either way.
+     * either way. While the receipt page is turned off the form always stays.
      */
     workspaceMode?: boolean;
   }
@@ -113,7 +114,15 @@
   const recipientErrorId = computed(() => `recipient-error-${uniqueId.value}`);
   const advancedOptionsId = computed(() => `advanced-options-${uniqueId.value}`);
 
-  const { form, validation, operations, isSubmitting, submit } = useSecretConcealer({
+  const {
+    form,
+    validation,
+    operations,
+    isSubmitting,
+    submit,
+    generatedPassword,
+    dismissGeneratedPassword,
+  } = useSecretConcealer({
     shareDomain: () => effectiveShareDomain.value,
     // Stay mode; useSecretConcealer decides what it covers (staysOnPage).
     stayOnPage: () => props.workspaceMode,
@@ -241,6 +250,14 @@
     secretContentInput.value?.clearTextarea();
     await nextTick();
     generatorHeading.value?.focus();
+  };
+
+  // The panel goes away with the button that was pressed: back to the form.
+  const closeGeneratedPassword = async () => {
+    dismissGeneratedPassword();
+    await nextTick();
+    if (selectedAction.value === 'create-link') secretContentInput.value?.focus();
+    else generatorHeading.value?.focus();
   };
 </script>
 
@@ -662,5 +679,10 @@
         </div>
       </div>
     </form>
+
+    <GeneratedPasswordPanel
+      v-if="generatedPassword"
+      :password="generatedPassword"
+      @dismiss="closeGeneratedPassword" />
   </div>
 </template>

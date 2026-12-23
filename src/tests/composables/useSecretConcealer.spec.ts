@@ -1,14 +1,14 @@
 // src/tests/composables/useSecretConcealer.spec.ts
 
-import { useSecretConcealer } from '@/shared/composables/useSecretConcealer';
+import { useSecretConcealer as useSecretConcealerInSetup } from '@/shared/composables/useSecretConcealer';
 import { useOrganizationStore } from '@/shared/stores/organizationStore';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { useSecretStore, type ApiMode } from '@/shared/stores/secretStore';
 import { Router, useRouter } from 'vue-router';
 import { createPinia, setActivePinia } from 'pinia';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { nextTick } from 'vue';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { effectScope, nextTick } from 'vue';
 import { captureAppLogs } from '../utils/appLogs';
 
 // Mock vue-i18n for useAsyncHandler dependency
@@ -41,7 +41,18 @@ vi.mock('@/shared/stores/authStore', () => ({
   readCoordinatorDisposition: () => null,
 }));
 
+// The composable runs in a component's setup, which gives it a scope that ends
+// with the component. Each test has one here.
+let scope = effectScope();
+const useSecretConcealer: typeof useSecretConcealerInSetup = (options) =>
+  scope.run(() => useSecretConcealerInSetup(options))!;
+
 describe('useSecretConcealer', () => {
+  afterEach(() => {
+    scope.stop();
+    scope = effectScope();
+  });
+
   beforeEach(() => {
     setActivePinia(createPinia());
     vi.clearAllMocks();
