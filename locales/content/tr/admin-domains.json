@@ -219,10 +219,6 @@
     "text": "Alan adı kaldırılsın mı?",
     "source_hash": "716dfac9"
   },
-  "web.admin.domains.actions.remove.confirmDescription": {
-    "text": "Bu işlem {domain} alan adını ve markalaştırma, DNS ve yapılandırma kayıtlarını kalıcı olarak siler. Geri alınamaz. Devam etmek için alan adının genel kimliğini yeniden yazın.",
-    "source_hash": "d0b67b47"
-  },
   "web.admin.domains.actions.remove.success": {
     "text": "Alan adı kaldırıldı.",
     "source_hash": "2ccaa6d3"
@@ -262,10 +258,6 @@
   "web.admin.domains.actions.repair.confirmTitle": {
     "text": "Onarım uygulansın mı?",
     "source_hash": "ef0ffae5"
-  },
-  "web.admin.domains.actions.repair.confirmDescription": {
-    "text": "Bu işlem {domain} için organizasyon bağlantısını yeniden yazar. Devam etmek için alan adının genel kimliğini yeniden yazın.",
-    "source_hash": "a9f2702f"
   },
   "web.admin.domains.actions.repair.success": {
     "text": "Onarım uygulandı.",
@@ -310,10 +302,6 @@
   "web.admin.domains.actions.transfer.confirmTitle": {
     "text": "Alan adı aktarılsın mı?",
     "source_hash": "801eb986"
-  },
-  "web.admin.domains.actions.transfer.confirmDescription": {
-    "text": "Bu işlem {domain} alan adını {org} organizasyonuna taşır. Devam etmek için alan adının genel kimliğini yeniden yazın.",
-    "source_hash": "52c8808d"
   },
   "web.admin.domains.actions.transfer.success": {
     "text": "Alan adı aktarıldı.",

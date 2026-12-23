@@ -851,10 +851,6 @@
     "text": "继续登录",
     "source_hash": "d398cd0a"
   },
-  "web.link_sso.errors.invalid_password": {
-    "text": "该密码与此账户不匹配。请重试。",
-    "source_hash": "3259b4f5"
-  },
   "web.link_sso.errors.invalid_token": {
     "text": "此关联请求已过期或已被使用。请使用您的现有密码登录，然后在账户设置中关联此提供商。",
     "source_hash": "541f9127"

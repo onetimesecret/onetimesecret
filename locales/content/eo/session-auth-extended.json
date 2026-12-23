@@ -853,10 +853,6 @@
     "text": "Daŭrigi al ensaluto",
     "source_hash": "d398cd0a"
   },
-  "web.link_sso.errors.invalid_password": {
-    "text": "Tiu pasvorto ne kongruas kun ĉi tiu konto. Bonvolu reprovi.",
-    "source_hash": "3259b4f5"
-  },
   "web.link_sso.errors.invalid_token": {
     "text": "Ĉi tiu ligo-peto eksvalidiĝis aŭ jam estis uzita. Ensalutu per via ekzistanta pasvorto, poste konektu ĉi tiun provizanton el viaj konto-agordoj.",
     "source_hash": "541f9127"

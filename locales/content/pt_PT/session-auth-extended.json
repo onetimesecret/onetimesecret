@@ -851,10 +851,6 @@
     "text": "Continuar para início de sessão",
     "source_hash": "d398cd0a"
   },
-  "web.link_sso.errors.invalid_password": {
-    "text": "Essa palavra-passe não corresponde a esta conta. Por favor, tenta novamente.",
-    "source_hash": "3259b4f5"
-  },
   "web.link_sso.errors.invalid_token": {
     "text": "Este pedido de ligação expirou ou já foi usado. Inicia sessão com a tua palavra-passe existente e depois liga este fornecedor nas definições da tua conta.",
     "source_hash": "541f9127"

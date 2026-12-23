@@ -219,10 +219,6 @@
     "text": "Domein verwijderen?",
     "source_hash": "716dfac9"
   },
-  "web.admin.domains.actions.remove.confirmDescription": {
-    "text": "Hiermee worden {domain} en de bijbehorende branding-, DNS- en configuratierecords permanent verwijderd. Dit kan niet ongedaan worden gemaakt. Typ de openbare ID van het domein opnieuw om door te gaan.",
-    "source_hash": "d0b67b47"
-  },
   "web.admin.domains.actions.remove.success": {
     "text": "Domein verwijderd.",
     "source_hash": "2ccaa6d3"
@@ -262,10 +258,6 @@
   "web.admin.domains.actions.repair.confirmTitle": {
     "text": "Herstel toepassen?",
     "source_hash": "ef0ffae5"
-  },
-  "web.admin.domains.actions.repair.confirmDescription": {
-    "text": "Hiermee wordt de organisatiekoppeling voor {domain} herschreven. Typ de openbare ID van het domein opnieuw om door te gaan.",
-    "source_hash": "a9f2702f"
   },
   "web.admin.domains.actions.repair.success": {
     "text": "Herstel toegepast.",
@@ -310,10 +302,6 @@
   "web.admin.domains.actions.transfer.confirmTitle": {
     "text": "Domein overdragen?",
     "source_hash": "801eb986"
-  },
-  "web.admin.domains.actions.transfer.confirmDescription": {
-    "text": "Hiermee wordt {domain} verplaatst naar organisatie {org}. Typ de openbare ID van het domein opnieuw om door te gaan.",
-    "source_hash": "52c8808d"
   },
   "web.admin.domains.actions.transfer.success": {
     "text": "Domein overgedragen.",

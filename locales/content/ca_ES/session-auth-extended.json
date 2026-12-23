@@ -853,10 +853,6 @@
     "text": "Continua per iniciar sessió",
     "source_hash": "d398cd0a"
   },
-  "web.link_sso.errors.invalid_password": {
-    "text": "Aquesta contrasenya no coincideix amb aquest compte. Torna-ho a intentar.",
-    "source_hash": "3259b4f5"
-  },
   "web.link_sso.errors.invalid_token": {
     "text": "Aquesta sol·licitud de vinculació ha caducat o ja s'ha utilitzat. Inicia sessió amb la teva contrasenya existent, després connecta aquest proveïdor des de la configuració del teu compte.",
     "source_hash": "541f9127"

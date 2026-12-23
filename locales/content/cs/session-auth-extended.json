@@ -853,10 +853,6 @@
     "text": "Pokračovat k přihlášení",
     "source_hash": "d398cd0a"
   },
-  "web.link_sso.errors.invalid_password": {
-    "text": "Toto heslo neodpovídá tomuto účtu. Zkus to znovu.",
-    "source_hash": "3259b4f5"
-  },
   "web.link_sso.errors.invalid_token": {
     "text": "Tento požadavek na propojení vypršel nebo již byl použit. Přihlas se svým existujícím heslem a pak připoj tohoto poskytovatele z nastavení účtu.",
     "source_hash": "541f9127"

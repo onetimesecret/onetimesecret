@@ -853,10 +853,6 @@
     "text": "Fortsätt till inloggning",
     "source_hash": "d398cd0a"
   },
-  "web.link_sso.errors.invalid_password": {
-    "text": "Det lösenordet matchar inte detta konto. Försök igen.",
-    "source_hash": "3259b4f5"
-  },
   "web.link_sso.errors.invalid_token": {
     "text": "Denna länkningsbegäran har gått ut eller har redan använts. Logga in med ditt befintliga lösenord och anslut sedan denna leverantör från dina kontoinställningar.",
     "source_hash": "541f9127"

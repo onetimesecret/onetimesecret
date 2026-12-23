@@ -219,10 +219,6 @@
     "text": "Xóa tên miền?",
     "source_hash": "716dfac9"
   },
-  "web.admin.domains.actions.remove.confirmDescription": {
-    "text": "Thao tác này xóa vĩnh viễn {domain} cùng với thương hiệu, DNS và các bản ghi cấu hình của nó. Không thể hoàn tác. Nhập lại ID công khai của tên miền để tiếp tục.",
-    "source_hash": "d0b67b47"
-  },
   "web.admin.domains.actions.remove.success": {
     "text": "Đã xóa tên miền.",
     "source_hash": "2ccaa6d3"
@@ -262,10 +258,6 @@
   "web.admin.domains.actions.repair.confirmTitle": {
     "text": "Áp dụng sửa chữa?",
     "source_hash": "ef0ffae5"
-  },
-  "web.admin.domains.actions.repair.confirmDescription": {
-    "text": "Thao tác này ghi lại liên kết tổ chức cho {domain}. Nhập lại ID công khai của tên miền để tiếp tục.",
-    "source_hash": "a9f2702f"
   },
   "web.admin.domains.actions.repair.success": {
     "text": "Đã áp dụng sửa chữa.",
@@ -310,10 +302,6 @@
   "web.admin.domains.actions.transfer.confirmTitle": {
     "text": "Chuyển tên miền?",
     "source_hash": "801eb986"
-  },
-  "web.admin.domains.actions.transfer.confirmDescription": {
-    "text": "Thao tác này di chuyển {domain} sang tổ chức {org}. Nhập lại ID công khai của tên miền để tiếp tục.",
-    "source_hash": "52c8808d"
   },
   "web.admin.domains.actions.transfer.success": {
     "text": "Đã chuyển tên miền.",

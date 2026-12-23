@@ -853,10 +853,6 @@
     "text": "Continuar para entrar",
     "source_hash": "d398cd0a"
   },
-  "web.link_sso.errors.invalid_password": {
-    "text": "Essa senha não corresponde a esta conta. Tente novamente.",
-    "source_hash": "3259b4f5"
-  },
   "web.link_sso.errors.invalid_token": {
     "text": "Esta solicitação de vinculação expirou ou já foi usada. Entre com sua senha existente e depois conecte este provedor nas configurações da sua conta.",
     "source_hash": "541f9127"
