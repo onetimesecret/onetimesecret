@@ -1155,7 +1155,7 @@ RSpec.describe Onetime::Jobs::Publisher do
     end
   end
 
-  # The mark a refused sender check message is told apart by
+  # The mark a sender check message of an earlier request is told apart by
   # (Jobs::Workers::SenderCheckRequest).
   describe 'the check request mark of a sender check message' do
     subject(:publisher) { described_class.new }

@@ -147,14 +147,15 @@ RSpec.describe Onetime::Jobs::Workers::DnsRecordCheckWorker do
   end
 
   # A redelivered message of an earlier request runs, and its result is
-  # recorded. It does not put the newer request's check back to processing.
+  # recorded. It puts the check back to processing like any other message,
+  # unless the newer request has verified the config.
   describe 'a message of an earlier check request' do
     let(:dns_records) { [{ 'value_matches' => false }] }
     let(:msg) { { domain_id: 'domain-abc', check_request_id: 'request-1' }.to_json }
     let(:lifecycle) { Onetime::Jobs::Workers::JobLifecycle }
 
-    it 'records its result without marking the check as processing' do
-      allow(stored).to receive(:dns_check_request_id).and_return('request-2')
+    it 'records its result without marking the check of a verified config as processing' do
+      allow(stored).to receive_messages(dns_check_request_id: 'request-2', computed_verification_status: 'verified')
 
       expect(work).to eq(:ack)
       expect(stored).not_to have_received(:dns_check_status=).with(lifecycle::PROCESSING)
@@ -162,8 +163,24 @@ RSpec.describe Onetime::Jobs::Workers::DnsRecordCheckWorker do
       expect(stored).to have_received(:dns_verified=).with(false)
     end
 
-    it 'marks the check as processing when the request is the stored one' do
-      allow(stored).to receive(:dns_check_request_id).and_return('request-1')
+    %w[pending failed].each do |status|
+      it "marks the check as processing when the two checks read #{status}" do
+        allow(stored).to receive_messages(dns_check_request_id: 'request-2', computed_verification_status: status)
+
+        expect(work).to eq(:ack)
+        expect(stored).to have_received(:dns_check_status=).with(lifecycle::PROCESSING)
+      end
+    end
+
+    it 'marks the check of a verified config as processing when the request is the stored one' do
+      allow(stored).to receive_messages(dns_check_request_id: 'request-1', computed_verification_status: 'verified')
+
+      expect(work).to eq(:ack)
+      expect(stored).to have_received(:dns_check_status=).with(lifecycle::PROCESSING)
+    end
+
+    it 'marks the check of a verified config as processing when the config has no mark' do
+      allow(stored).to receive_messages(dns_check_request_id: '', computed_verification_status: 'verified')
 
       expect(work).to eq(:ack)
       expect(stored).to have_received(:dns_check_status=).with(lifecycle::PROCESSING)
@@ -258,31 +275,18 @@ RSpec.describe Onetime::Jobs::Workers::DnsRecordCheckWorker do
       end
     end
 
-    context 'when the message has the mark of a check request' do
+    # The mark is not looked at here: a check of a verified config is not
+    # active, and any other check is closed as if the message were its own.
+    context 'when the message is of an earlier check request' do
       let(:msg) { { domain_id: 'domain-abc', check_request_id: 'request-1' }.to_json }
 
-      it 'closes the check of the same request' do
-        allow(stored).to receive(:dns_check_request_id).and_return('request-1')
-
-        expect(work).to eq(:reject)
-        expect(stored).to have_received(:dns_check_status=).with(lifecycle::FAILED)
-      end
-
-      it 'closes a check that has no mark' do
-        allow(stored).to receive(:dns_check_request_id).and_return(nil)
-
-        expect(work).to eq(:reject)
-        expect(stored).to have_received(:dns_check_status=).with(lifecycle::FAILED)
-      end
-
-      it 'rejects the message and leaves the check of another request alone' do
+      it 'closes the active check' do
         allow(stored).to receive(:dns_check_request_id).and_return('request-2')
 
         expect(work).to eq(:reject)
-        expect(stored).not_to have_received(:dns_check_status=)
-        expect(stored).not_to have_received(:dns_verified=)
-        expect(stored).not_to have_received(:last_error=)
-        expect(stored).not_to have_received(:derive_verification_status)
+        expect(stored).to have_received(:dns_check_status=).with(lifecycle::FAILED)
+        expect(stored).to have_received(:dns_verified=).with(nil)
+        expect(stored).to have_received(:derive_verification_status)
       end
     end
 

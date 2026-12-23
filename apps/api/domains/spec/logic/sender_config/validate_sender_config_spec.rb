@@ -243,8 +243,8 @@ RSpec.describe DomainsAPI::Logic::SenderConfig::ValidateSenderConfig do
 
     context 'when neither job started before the second enqueue failed' do
       # The DNS message of this request is still queued. Beside the earlier
-      # request's mark it would read as another request's and could not
-      # close the check it runs, so the restored checks have no mark.
+      # request's mark it would read as another request's and leave the
+      # restored verified config alone, so the restored checks have no mark.
       it 'clears the mark of both checks' do
         run_process
 

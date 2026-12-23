@@ -19,10 +19,12 @@
 # "true" outcomes beside two terminal statuses would derive 'verified'.
 #
 # A message carries the mark of the check request that queued it. The last
-# section covers a refused message of an earlier request: it leaves the
-# newer request's check alone, and it did not put that check back to
-# processing when it ran. A message without a mark, and a record without
-# one, behave as in the sections before it.
+# two sections cover a message of an earlier request, delivered again after
+# a newer one. While the config reads verified from the newer request's two
+# checks, that message does not put its check back to processing, so its
+# refusal finds a finished check and the config stays verified. In every
+# other state, and without a mark on the message or on the record, it does
+# what the sections before it show.
 
 require_relative '../../support/test_logic'
 require 'securerandom'
@@ -93,11 +95,15 @@ end
 @killed = Class.new(Exception)
 
 # Delivers the message to a worker that is killed once it has started the
-# check (with_retry wraps the lookups of both workers).
-@die_during = lambda do |worker_class, payload|
+# check (with_retry wraps the lookups of both workers). +meanwhile+ runs
+# first: what happens while this worker is still busy.
+@die_during = lambda do |worker_class, payload, meanwhile = nil|
   killed = @killed
   worker = worker_class.new
-  worker.define_singleton_method(:with_retry) { |**| raise killed }
+  worker.define_singleton_method(:with_retry) do |**|
+    meanwhile&.call
+    raise killed
+  end
   worker.work_with_params(
     payload,
     @delivery.new(1, worker_class::QUEUE_NAME, true),
@@ -108,8 +114,7 @@ rescue @killed
 end
 
 # Delivers the message to a worker whose check ends with an unexpected
-# error. +meanwhile+ runs first: what another worker writes while this one
-# is still busy.
+# error. +meanwhile+ as above.
 @fail_during = lambda do |worker_class, payload, meanwhile = nil|
   worker = worker_class.new
   worker.define_singleton_method(:with_retry) do |**|
@@ -155,18 +160,27 @@ end
   logic.send(:rollback_reset, Onetime::CustomDomain::MailerConfig, previous, nil)
 end
 
-# Each check's message finishing with a pass, in the workers' own write.
-@finish_dns = lambda do
+# A check request that is rolled back, with what happens between its reset
+# and its rollback.
+@request_rolled_back_after = lambda do |meanwhile|
+  previous = @replaced_by_request.call(@stored.call)
+  @request_check.call('rolled back')
+  meanwhile.call
+  @roll_back_to.call(previous)
+end
+
+# Each check's message finishing, in the workers' own write.
+@finish_dns = lambda do |passed = true|
   Onetime::CustomDomain::MailerConfig.record_job_result!(@domain.identifier, @stored.call.from_address) do |config|
-    config.dns_verified           = true
+    config.dns_verified           = passed
     config.dns_check_status       = @lifecycle::COMPLETED
     config.dns_check_completed_at = Familia.now.to_i
     config.derive_verification_status
   end
 end
-@finish_provider = lambda do
+@finish_provider = lambda do |passed = true|
   Onetime::CustomDomain::MailerConfig.record_job_result!(@domain.identifier, @stored.call.from_address) do |config|
-    config.provider_verified           = true
+    config.provider_verified           = passed
     config.provider_check_status       = @lifecycle::COMPLETED
     config.provider_check_completed_at = Familia.now.to_i
     config.derive_verification_status
@@ -180,6 +194,16 @@ end
 @provider_state = lambda do
   config = @stored.call
   [config.provider_check_status, config.parse_boolean_field(config.provider_verified), config.verification_status, config.last_error.to_s]
+end
+
+# Runs a case once with an older DNS message and once with an older provider
+# message: the worker, its check finishing, the other check finishing, and
+# the state of the worker's check.
+@for_each_check = lambda do |&scenario|
+  [
+    scenario.call(@workers::DnsRecordCheckWorker, @finish_dns, @finish_provider, @dns_state),
+    scenario.call(@workers::DomainValidationWorker, @finish_provider, @finish_dns, @provider_state),
+  ]
 end
 
 # --- DNS record check ---
@@ -322,50 +346,21 @@ end
 
 # --- A message of an earlier check request ---
 
-## DNS: a refused older message leaves the newer request's queued check alone
+## DNS: a refused older message closes the newer request's queued check, as before
 @request_check.call('newer')
 @older_result = @redeliver_past_the_limit.call(@workers::DnsRecordCheckWorker, @payload_of.call('older'))
 [@older_result, @dns_state.call]
-#=> [:reject, ['queued', nil, 'pending', '']]
+#=> [:reject, ['failed', nil, 'pending', 'The DNS record check did not finish after several attempts. Run the check again.']]
 
-## DNS: and leaves it alone while the newer message is being worked
+## DNS: and closes a running one, which its own message then settles
+@request_check.call('newer')
+@finish_provider.call
 @given.call(dns_check_status: @lifecycle::PROCESSING)
 @redeliver_past_the_limit.call(@workers::DnsRecordCheckWorker, @payload_of.call('older'))
-@dns_state.call
-#=> ['processing', nil, 'pending', '']
-
-## DNS: an older message that dies does not put the newer request's finished check back to processing
-@request_check.call('newer')
+@closed_while_running = @dns_state.call.first(3)
 @finish_dns.call
-@finish_provider.call
-@older_run = @die_during.call(@workers::DnsRecordCheckWorker, @payload_of.call('older'))
-[@older_run, @dns_state.call]
-#=> [:killed, ['completed', true, 'verified', '']]
-
-## DNS: so the config the newer request verified stays verified when the older message is refused
-@redeliver_past_the_limit.call(@workers::DnsRecordCheckWorker, @payload_of.call('older'))
-@dns_state.call
-#=> ['completed', true, 'verified', '']
-
-## DNS: the newer request's provider check still settles the status after an older message died
-# With the DNS check back in processing, the provider check could not
-# derive the status and nothing would do so later.
-@request_check.call('newer')
-@finish_dns.call
-@die_during.call(@workers::DnsRecordCheckWorker, @payload_of.call('older'))
-@finish_provider.call
-@redeliver_past_the_limit.call(@workers::DnsRecordCheckWorker, @payload_of.call('older'))
-@dns_state.call
-#=> ['completed', true, 'verified', '']
-
-## DNS: an older message that ends with an error after the newer request settled leaves the status
-# The error marks the check failed and does not derive the status. The
-# newer request's two checks had passed by then.
-@request_check.call('newer')
-@finish_dns.call
-@older_error = @fail_during.call(@workers::DnsRecordCheckWorker, @payload_of.call('older'), @finish_provider)
-[@older_error, @dns_state.call]
-#=> [:reject, ['failed', true, 'verified', 'check broke']]
+[@closed_while_running, @dns_state.call.first(3)]
+#=> [['failed', nil, 'failed'], ['completed', true, 'verified']]
 
 ## DNS: with the error before the newer provider check finishes, the config reads failed, as before
 @request_check.call('newer')
@@ -432,40 +427,11 @@ end
 [@restored, @rolled_back_started, @dns_state.call.first(3)]
 #=> [['completed', true, 'verified'], 'processing', ['failed', nil, 'failed']]
 
-## Provider: a refused older message leaves the newer request's queued check alone
+## Provider: a refused older message closes the newer request's queued check, as before
 @request_check.call('newer')
 @older_result = @redeliver_past_the_limit.call(@workers::DomainValidationWorker, @payload_of.call('older'))
 [@older_result, @provider_state.call]
-#=> [:reject, ['queued', nil, 'pending', '']]
-
-## Provider: an older message that dies does not put the newer request's finished check back to processing
-@request_check.call('newer')
-@finish_dns.call
-@finish_provider.call
-@older_run = @die_during.call(@workers::DomainValidationWorker, @payload_of.call('older'))
-[@older_run, @provider_state.call]
-#=> [:killed, ['completed', true, 'verified', '']]
-
-## Provider: so the config the newer request verified stays verified when the older message is refused
-@redeliver_past_the_limit.call(@workers::DomainValidationWorker, @payload_of.call('older'))
-@provider_state.call
-#=> ['completed', true, 'verified', '']
-
-## Provider: the newer request's DNS check still settles the status after an older message died
-@request_check.call('newer')
-@finish_provider.call
-@die_during.call(@workers::DomainValidationWorker, @payload_of.call('older'))
-@finish_dns.call
-@redeliver_past_the_limit.call(@workers::DomainValidationWorker, @payload_of.call('older'))
-@provider_state.call
-#=> ['completed', true, 'verified', '']
-
-## Provider: an older message that ends with an error after the newer request settled leaves the status
-@request_check.call('newer')
-@finish_provider.call
-@older_error = @fail_during.call(@workers::DomainValidationWorker, @payload_of.call('older'), @finish_dns)
-[@older_error, @provider_state.call]
-#=> [:reject, ['failed', true, 'verified', 'check broke']]
+#=> [:reject, ['failed', nil, 'pending', 'The provider check did not finish after several attempts. Run the check again.']]
 
 ## Provider: with the error before the newer DNS check finishes, the config reads failed, as before
 @request_check.call('newer')
@@ -503,21 +469,21 @@ end
 @dns_state.call.first(3)
 #=> ['failed', nil, 'failed']
 
-## A sender address changed and checked again: the older messages leave the new request's checks alone
+## A sender address changed and checked again: the older messages close the new request's checks, as before
 @request_check.call('older')
 @stored.call.update_from_address("third@lease-refusal-#{@timestamp}.example.com")
 @request_check.call('newer')
 @redeliver_past_the_limit.call(@workers::DnsRecordCheckWorker, @payload_of.call('older'))
 @redeliver_past_the_limit.call(@workers::DomainValidationWorker, @payload_of.call('older'))
-[@dns_state.call, @provider_state.call]
-#=> [['queued', nil, 'pending', ''], ['queued', nil, 'pending', '']]
+[@dns_state.call.first(3), @provider_state.call.first(3)]
+#=> [['failed', nil, 'failed'], ['failed', nil, 'failed']]
 
 ## And the new address reads verified only once both of its own checks passed
 @finish_dns.call
 @after_dns_only = @stored.call.verification_status
 @finish_provider.call
 [@after_dns_only, @stored.call.verification_status]
-#=> ['pending', 'verified']
+#=> ['failed', 'verified']
 
 ## A sender address changed while a request is queued: its rollback does not verify the new address
 # The request resets a verified config, the address changes, and the
@@ -532,6 +498,213 @@ end
 @roll_back_to.call(@replaced_by_request.call(@verified_before))
 [@verified_before.verification_status, @dns_state.call.first(3), @provider_state.call.first(3)]
 #=> ['verified', ['completed', nil, 'pending'], ['completed', nil, 'pending']]
+
+# --- A message of an earlier check request: what the config reads ---
+#
+# Each case runs for an older DNS message and an older provider message.
+# "Before" is what develop read when messages had no mark, "now" is what
+# this code reads. Only row a, a config the newer request has verified,
+# reads differently: a case that starts to differ in another row lets mail
+# go out from a sender address in a state where it did not before.
+
+## Row a: the newer request verified the config; the older message dies and is refused
+# Before: failed. Now: verified.
+@for_each_check.call do |worker, finish, finish_other, state|
+  @request_check.call('newer')
+  finish.call
+  finish_other.call
+  died    = @die_during.call(worker, @payload_of.call('older'))
+  started = state.call
+  refused = @redeliver_past_the_limit.call(worker, @payload_of.call('older'))
+  [died, started, refused, state.call]
+end
+#=> [[:killed, ['completed', true, 'verified', ''], :reject, ['completed', true, 'verified', '']]] * 2
+
+## Row a, with the sender address changed between the two requests
+# Before: failed. Now: verified, by the new address's own two checks.
+@for_each_check.call do |worker, finish, finish_other, state|
+  @request_check.call('older')
+  @stored.call.update_from_address("#{SecureRandom.hex(4)}@lease-refusal-#{@timestamp}.example.com")
+  @request_check.call('newer')
+  finish.call
+  finish_other.call
+  @die_during.call(worker, @payload_of.call('older'))
+  @redeliver_past_the_limit.call(worker, @payload_of.call('older'))
+  state.call.first(3)
+end
+#=> [['completed', true, 'verified']] * 2
+
+## Row a, with a later request rolled back before the refusal
+# Before: verified with the check in processing, then failed. Now: verified.
+@for_each_check.call do |worker, finish, finish_other, state|
+  @request_check.call('newer')
+  finish.call
+  finish_other.call
+  @die_during.call(worker, @payload_of.call('older'))
+  @request_rolled_back_after.call(-> {})
+  restored = state.call.first(3)
+  @redeliver_past_the_limit.call(worker, @payload_of.call('older'))
+  [restored, state.call.first(3)]
+end
+#=> [[['completed', true, 'verified'], ['completed', true, 'verified']]] * 2
+
+## Row a, with the DNS check of that later request passed before its rollback
+# Only for an older provider message: the DNS message is queued first.
+# Before: pending, then failed. Now: verified, as without the older message.
+@request_check.call('newer')
+@finish_dns.call
+@finish_provider.call
+@die_during.call(@workers::DomainValidationWorker, @payload_of.call('older'))
+@request_rolled_back_after.call(@finish_dns)
+@restored = @provider_state.call.first(3)
+@redeliver_past_the_limit.call(@workers::DomainValidationWorker, @payload_of.call('older'))
+[@restored, @provider_state.call.first(3)]
+#=> [['completed', true, 'verified'], ['completed', true, 'verified']]
+
+## Not row a: the older message starts after a later request was rolled back
+# The rollback cleared the marks, so the restored checks are treated as the
+# message's own. Before and now: failed.
+@for_each_check.call do |worker, finish, finish_other, state|
+  @request_check.call('newer')
+  finish.call
+  finish_other.call
+  @request_rolled_back_after.call(-> {})
+  @die_during.call(worker, @payload_of.call('older'))
+  started = state.call.first(3)
+  @redeliver_past_the_limit.call(worker, @payload_of.call('older'))
+  [started, state.call.first(3)]
+end
+#=> [[['processing', true, 'verified'], ['failed', nil, 'failed']]] * 2
+
+## Row a, with an error in place of the refusal: the status stays, as before
+# Before and now: verified, with the check failed.
+@for_each_check.call do |worker, finish, finish_other, state|
+  @request_check.call('newer')
+  finish.call
+  finish_other.call
+  [@fail_during.call(worker, @payload_of.call('older')), state.call]
+end
+#=> [[:reject, ['failed', true, 'verified', 'check broke']]] * 2
+
+## Row b: one newer check passed; the older message for it dies; the other one passes; the older is refused
+# Before and now: pending, then failed.
+@for_each_check.call do |worker, finish, finish_other, state|
+  @request_check.call('newer')
+  finish.call
+  @die_during.call(worker, @payload_of.call('older'))
+  finish_other.call
+  waiting = state.call.first(3)
+  @redeliver_past_the_limit.call(worker, @payload_of.call('older'))
+  [waiting, state.call.first(3)]
+end
+#=> [[['processing', true, 'pending'], ['failed', nil, 'failed']]] * 2
+
+## Row c: one newer check passed; the other passes while the older message runs, which then ends with an error
+# Before and now: pending. The error marks the check failed and does not
+# derive the status.
+@for_each_check.call do |worker, finish, finish_other, state|
+  @request_check.call('newer')
+  finish.call
+  [@fail_during.call(worker, @payload_of.call('older'), finish_other), state.call]
+end
+#=> [[:reject, ['failed', true, 'pending', 'check broke']]] * 2
+
+## Row d: as row b, while the older message still runs; its own result then does not pass
+# Before and now: pending, then failed.
+@for_each_check.call do |worker, finish, finish_other, state|
+  @request_check.call('newer')
+  finish.call
+  running = nil
+  meanwhile = lambda do
+    finish_other.call
+    running = state.call.first(3)
+  end
+  @die_during.call(worker, @payload_of.call('older'), meanwhile)
+  finish.call(false)
+  [running, state.call.first(3)]
+end
+#=> [[['processing', true, 'pending'], ['completed', false, 'failed']]] * 2
+
+## Row e: verified; the older message starts and dies while a later request is rolled back, and is refused
+# Before and now: pending, then failed.
+@for_each_check.call do |worker, finish, finish_other, state|
+  @request_check.call('newer')
+  finish.call
+  finish_other.call
+  @request_rolled_back_after.call(-> { @die_during.call(worker, @payload_of.call('older')) })
+  restored = state.call.first(3)
+  @redeliver_past_the_limit.call(worker, @payload_of.call('older'))
+  [restored, state.call.first(3)]
+end
+#=> [[['processing', nil, 'pending'], ['failed', nil, 'failed']]] * 2
+
+## Row f: as row e, and the DNS check of the rolled back request has passed
+# Only for an older provider message. The config read failed before that
+# request. Before and now: pending, then failed.
+@request_check.call('newer')
+@finish_dns.call(false)
+@finish_provider.call
+@read_before = @stored.call.verification_status
+@request_rolled_back_after.call(
+  -> {
+    @finish_dns.call
+    @die_during.call(@workers::DomainValidationWorker, @payload_of.call('older'))
+  },
+)
+@restored = @provider_state.call.first(3)
+@redeliver_past_the_limit.call(@workers::DomainValidationWorker, @payload_of.call('older'))
+[@read_before, @restored, @provider_state.call.first(3)]
+#=> ['failed', ['processing', nil, 'pending'], ['failed', nil, 'failed']]
+
+## Row g: verified; the older message is refused while a later request is rolled back
+# Before and now: failed.
+@for_each_check.call do |worker, finish, finish_other, state|
+  @request_check.call('newer')
+  finish.call
+  finish_other.call
+  @request_rolled_back_after.call(-> { @redeliver_past_the_limit.call(worker, @payload_of.call('older')) })
+  state.call.first(3)
+end
+#=> [['failed', nil, 'failed']] * 2
+
+## Row g, for a message of the request that verified the config, delivered again and dead before the later request
+# Before and now: failed. The check is not left in processing.
+@for_each_check.call do |worker, finish, finish_other, state|
+  @request_check.call('newer')
+  finish.call
+  finish_other.call
+  @die_during.call(worker, @payload_of.call('newer'))
+  @request_rolled_back_after.call(-> { @redeliver_past_the_limit.call(worker, @payload_of.call('newer')) })
+  state.call.first(3)
+end
+#=> [['failed', nil, 'failed']] * 2
+
+## Row g, for a check that was still running when the later request came
+# Before and now: closed as failed, so the other check settles the status.
+@for_each_check.call do |worker, _finish, finish_other, state|
+  @request_check.call('newer')
+  @die_during.call(worker, @payload_of.call('newer'))
+  @request_rolled_back_after.call(-> { @redeliver_past_the_limit.call(worker, @payload_of.call('newer')) })
+  closed = state.call.first(3)
+  finish_other.call
+  [closed, state.call.first(3)]
+end
+#=> [[['failed', nil, 'pending'], ['failed', nil, 'failed']]] * 2
+
+## Row h: verified; a worker of a release without marks starts the older message and dies; it is refused here
+# That release puts the check back to processing whatever the message
+# carries, as this one does for a message without a mark.
+# Before and now: failed.
+@for_each_check.call do |worker, finish, finish_other, state|
+  @request_check.call('newer')
+  finish.call
+  finish_other.call
+  @die_during.call(worker, @payload)
+  started = state.call.first(3)
+  @redeliver_past_the_limit.call(worker, @payload_of.call('older'))
+  [started, state.call.first(3)]
+end
+#=> [[['processing', true, 'verified'], ['failed', nil, 'failed']]] * 2
 
 # Teardown
 Familia.dbclient.flushdb

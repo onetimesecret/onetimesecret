@@ -112,8 +112,8 @@ module DomainsAPI
           previous = nil
 
           # The mark of this request, written beside each check and sent with
-          # its message. A refused message an earlier request left in the
-          # queue then does not close this request's check
+          # its message. Once both checks have passed, a message an earlier
+          # request left in the queue then leaves them as they are
           # (Workers::SenderCheckRequest).
           check_request_id = SecureRandom.uuid
 
@@ -214,9 +214,11 @@ module DomainsAPI
         # Restores, per job, the fields the reset replaced (see process).
         #
         # The request mark is cleared, not restored: a message of this
-        # request may still be queued, and beside the earlier request's mark
-        # it would read as another request's and could not close the check
-        # it runs. Without a mark, any message can (Workers::SenderCheckRequest).
+        # request may still be queued. Beside the earlier request's mark it
+        # would read as another request's, and leave a restored verified
+        # config as it is even when its own run does not finish. Without a
+        # mark, any message puts its check to processing
+        # (Workers::SenderCheckRequest).
         #
         # The sender address can change between the reset and the rollback:
         # PUT and PATCH do not take the revalidation lock, and they clear both
