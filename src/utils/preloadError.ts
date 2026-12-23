@@ -19,6 +19,12 @@
 // shows "viewed or expired". There the view's own fallback (MarkdownRenderer
 // shows the source as plain text) is the final state.
 //
+// One navigation never reloads the page: the one that opens the confirmation
+// page of a submission (withoutChunkReload, called by
+// src/shared/utils/confirmationPage.ts). The form is empty by then, so a
+// reload would leave the sender at an empty form with no word that the secret
+// was sent. The page stays, and the form says it.
+//
 // A locale chunk is a chunk like any other: a language switch whose messages
 // fail to load reloads the page under the same bound. The language store
 // keeps the language the visitor chose for the reloaded page (reloadingFor),
@@ -66,6 +72,28 @@ const chunkErrors = new WeakSet<object>();
 // Those of them the page called reload() for. See reloadingFor.
 const reloadsStarted = new WeakSet<object>();
 
+// How many withoutChunkReload operations are running.
+let withoutReload = 0;
+
+/**
+ * Runs `operation` with the reload for a failed chunk turned off: the import
+ * fails and its caller handles it. That goes for every chunk, not only the
+ * operation's own: a reload for the file of another page the sender opens
+ * meanwhile would take the page away before the operation's outcome is on
+ * screen. RouteLoadNotice offers a manual reload for that page. The
+ * one-minute marker is not spent, so the next chunk that fails afterwards can
+ * reload the page. The forced page load of an ended or replaced session still
+ * runs; markUnrecoverableContent would refuse that one as well.
+ */
+export async function withoutChunkReload<T>(operation: () => Promise<T>): Promise<T> {
+  withoutReload += 1;
+  try {
+    return await operation();
+  } finally {
+    withoutReload -= 1;
+  }
+}
+
 /**
  * Handles one `vite:preloadError` event: records the failure, then reloads
  * the page when nothing on it would be lost and the forced page load bound
@@ -78,7 +106,8 @@ export function handlePreloadError(
   const cause = (event as { payload?: unknown }).payload;
   if (typeof cause === 'object' && cause !== null) chunkErrors.add(cause);
 
-  const result = attemptForcedPageLoad(deps);
+  const turnedOff = withoutReload > 0;
+  const result = turnedOff ? 'refused' : attemptForcedPageLoad(deps);
   if (result === 'reloading') {
     reloading = true;
     if (typeof cause === 'object' && cause !== null) reloadsStarted.add(cause);
@@ -86,7 +115,9 @@ export function handlePreloadError(
   }
 
   const why = {
-    refused: 'the page shows content a reload would destroy',
+    refused: turnedOff
+      ? 'the page is about to confirm a submission'
+      : 'the page shows content a reload would destroy',
     bounded: 'the forced page load was refused (one per tab per minute, ADR-046)',
   }[result];
   const message =

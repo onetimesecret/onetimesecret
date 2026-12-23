@@ -24,8 +24,8 @@ module Onetime
     #     create-account, POST /auth/verify-account-resend and the uniform
     #     POST /api/account/resend-verification-email
     #   - simple mode: Logic::Base#send_verification_email, which covers
-    #     signup, duplicate signup, unverified sign-in and password reset
-    #     for a pending account
+    #     signup, duplicate signup, unverified sign-in, password reset for a
+    #     pending account and POST /api/account/resend-verification-email
     #
     # It is a Familia::Lock that is never released: the first send in a
     # window acquires it, and Redis expiry ends the window. While the lock

@@ -7,6 +7,7 @@
   import { useDomainDnsRecord } from '@/shared/composables/useDomainDnsRecord';
   import { useDomainsManager } from '@/shared/composables/useDomainsManager';
   import {
+    certificateFailureChanged,
     domainVerifyNotice,
     isProgressNotice,
     noticeOutdatedBy,
@@ -124,18 +125,18 @@
   // above then says more than the notice does. A later TXT confirmation does not
   // retire it, since routing may still be wrong.
   //
-  // A failed certificate issuance counts as newer on its own. It is stored
-  // apart from the domain record, so neither timestamp that checkedAt reads
-  // moves when Caddy reports it, and "certificate pending, nothing more to do"
-  // would stay beside the "certificate failed" badge.
+  // A failed certificate issuance, or the end of one, counts as newer on its
+  // own. It is stored apart from the domain record, so neither timestamp that
+  // checkedAt reads moves when Caddy reports it, and "certificate pending,
+  // nothing more to do" would stay beside the "certificate failed" badge, or
+  // "the last request failed" beside "certificate issued".
   watch([() => props.domain, () => props.txtOwnershipConfirmedAt], ([domain, confirmedAt]) => {
     if (!outcomeAlert.value || !domain) return;
 
     const hasNewerStoredCheck = checkedAt(domain) > checkedAt(noticeDomain);
-    const issuanceFailureReported =
-      !!domain.certificate_issuance_failure && !noticeDomain?.certificate_issuance_failure;
     const outdated = isProgressNotice(notice.value)
-      ? (hasNewerStoredCheck || issuanceFailureReported) && noticeOutdatedBy(notice.value, domain)
+      ? (hasNewerStoredCheck || certificateFailureChanged(domain, noticeDomain)) &&
+        noticeOutdatedBy(notice.value, domain, noticeDomain)
       : txtAlertOutdated(domain, confirmedAt, hasNewerStoredCheck);
     if (outdated) notice.value = null;
   });
@@ -205,7 +206,7 @@
         class="mt-0.5 mr-3 size-5 shrink-0"
         aria-hidden="true" />
       <p class="text-sm">
-        {{ t(outcomeAlert.messageKey) }}
+        {{ t(outcomeAlert.messageKey, outcomeAlert.params ?? {}) }}
       </p>
     </div>
 

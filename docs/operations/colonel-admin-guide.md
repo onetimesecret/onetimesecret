@@ -92,6 +92,28 @@ Two session verbs carry the same self-target rule:
   except-current variant: every other session dies and the one you are working
   in survives.
 
+### Un-verifying is not a block, suspending is
+
+Un-verifying an account records that its email address is not proven. It does
+not keep the person out for good. The next proof of the address verifies the
+account again, without an operator:
+
+- An SSO sign-in verifies the account when the identity provider sends the
+  account's own address and does not say that it left it unverified
+  (`email_verified: false`, for example). Any other sign-in is refused with a
+  message until the account is verified. An account that is verified is not
+  affected: it signs in whatever address the provider sends.
+- An account that an SSO sign-in created while the provider said it had not
+  verified the address is the exception. Once it is un-verified, no SSO sign-in
+  verifies it, and an operator has to (**Verify**, or
+  `bin/ots customers verify`).
+- In simple auth mode, signing in with the password emails a new verification
+  link, and following it verifies the account.
+
+To keep someone out, **suspend** the account. Every session of a suspended
+account is refused, whichever way the person signed in, and only an operator
+can lift it.
+
 ## 2. What the console can do
 
 Every capability is enforced by the two-layer authorization invariant (router

@@ -1116,10 +1116,9 @@ RSpec.describe Core::Logic::Authentication::AuthenticateSession do
     end
   end
 
-  # Regression for #3812: the synchronous verification-email path bypasses the
-  # EmailWorker locale-normalization chokepoint. A blank @locale ("") is truthy,
-  # so it would slip past the delivery site's `||` into an invalid I18n lookup
-  # (:"") and raise I18n::InvalidLocale, silently failing the email.
+  # Regression for #3812: a blank @locale ("") is truthy, so it would slip
+  # past a bare `||` into an invalid I18n lookup (:"") and raise
+  # I18n::InvalidLocale, silently failing the email.
   describe '#send_verification_email locale normalization' do
     subject(:blank_locale_logic) { described_class.new(strategy_result, params, '') }
 
@@ -1138,7 +1137,7 @@ RSpec.describe Core::Logic::Authentication::AuthenticateSession do
       # writer, not reset_secret= (#4735).
       allow(customer).to receive(:record_verification_pointer!).and_return(true)
       allow(Onetime::Receipt).to receive(:spawn_pair).and_return([double('Receipt'), secret])
-      allow(Onetime::Mail::Mailer).to receive(:deliver)
+      allow(Onetime::Jobs::Publisher).to receive(:enqueue_email).and_return(true)
       # Both groups mail test_email; keep the per-address window
       # (VerificationEmailWindow) from skipping whichever runs second.
       allow(Onetime::Security::VerificationEmailWindow).to receive(:claim?).and_return(true)
@@ -1151,10 +1150,10 @@ RSpec.describe Core::Logic::Authentication::AuthenticateSession do
     it 'delivers the welcome email with the default locale when @locale is blank' do
       blank_locale_logic.send(:send_verification_email, nil, customer: customer)
 
-      expect(Onetime::Mail::Mailer).to have_received(:deliver).with(
+      expect(Onetime::Jobs::Publisher).to have_received(:enqueue_email).with(
         :welcome,
-        hash_including(email_address: test_email),
-        locale: OT.default_locale,
+        { email_address: test_email, secret: 'sec_abc123', locale: OT.default_locale },
+        fallback: :async_thread,
       )
     end
   end
@@ -1177,7 +1176,7 @@ RSpec.describe Core::Logic::Authentication::AuthenticateSession do
     before do
       allow(customer).to receive(:record_verification_pointer!).and_return(true)
       allow(Onetime::Receipt).to receive(:spawn_pair).and_return([double('Receipt'), secret])
-      allow(Onetime::Mail::Mailer).to receive(:deliver)
+      allow(Onetime::Jobs::Publisher).to receive(:enqueue_email).and_return(true)
       # Both groups mail test_email; keep the per-address window
       # (VerificationEmailWindow) from skipping whichever runs second.
       allow(Onetime::Security::VerificationEmailWindow).to receive(:claim?).and_return(true)
@@ -1189,8 +1188,8 @@ RSpec.describe Core::Logic::Authentication::AuthenticateSession do
       expect(secret).to have_received(:delivery_digest=)
         .with(Onetime::Secret.delivery_digest_for(test_email)).ordered
       expect(secret).to have_received(:save).ordered
-      expect(Onetime::Mail::Mailer).to have_received(:deliver)
-        .with(:welcome, hash_including(email_address: test_email), locale: anything)
+      expect(Onetime::Jobs::Publisher).to have_received(:enqueue_email)
+        .with(:welcome, hash_including(email_address: test_email), fallback: :async_thread)
     end
   end
 end

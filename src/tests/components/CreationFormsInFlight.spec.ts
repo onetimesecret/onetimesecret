@@ -12,6 +12,7 @@ import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { createTestingPinia } from '@pinia/testing';
 import { createTestI18n } from '@tests/setup';
 import { captureAppLogs } from '@tests/utils/appLogs';
+import { dropFocus } from '@tests/utils/dropFocus';
 import { useRealRouter } from '@tests/utils/routerSetup';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -187,17 +188,6 @@ describe.each(forms)('%s while the create request is in flight', (name) => {
 });
 
 describe.each(forms)('%s when the create request fails', (name) => {
-  // A browser takes the focus away from a control that becomes disabled.
-  // jsdom leaves it there and ignores blur() on such a control, so the tests
-  // move it to an element that is then removed.
-  const dropFocus = () => {
-    expect(document.activeElement?.matches(':disabled')).toBe(true);
-    const passing = document.body.appendChild(document.createElement('button'));
-    passing.focus();
-    passing.remove();
-    expect(document.activeElement).toBe(document.body);
-  };
-
   it.each(['textarea', 'input:not([type="checkbox"])', '[data-testid="split-button-submit"]'])(
     'puts the focus back on %s',
     async (selector) => {
@@ -308,6 +298,57 @@ describe.each(forms)('%s when the response arrives late', (name) => {
 
     expect(wrapper.emitted('created')).toHaveLength(1);
     expect(route()).not.toBe(receipt);
+  });
+
+  it('says the secret was created when the receipt page cannot open', async () => {
+    const { router, respond, submitDraft, route, notice, textarea } = await mountForm(name);
+    router.beforeEach((to) => {
+      if (to.path === receipt) throw new Error('Synthetic guard failure');
+    });
+    await submitDraft();
+
+    respond();
+    await flushPromises();
+
+    expect(route()).not.toBe(receipt);
+    // The form is empty by then, so nothing else says what happened.
+    expect(textarea.element.value).toBe('');
+    expect(notice).toHaveBeenCalledExactlyOnceWith('web.receipt.created_success', 'success', 'top');
+  });
+
+  // The receipt route does this when ui.capabilities.receipt is off.
+  it('says the secret was created when a guard redirects from the receipt page', async () => {
+    const { router, respond, submitDraft, route, notice } = await mountForm(name);
+    router.beforeEach((to) => (to.path === receipt ? '/elsewhere' : true));
+    await submitDraft();
+
+    respond();
+    await flushPromises();
+
+    expect(route()).toBe('/elsewhere');
+    expect(notice).toHaveBeenCalledExactlyOnceWith('web.receipt.created_success', 'success', 'top');
+  });
+
+  it('says the secret was created when the creator leaves while the receipt page opens', async () => {
+    const { router, respond, submitDraft, route, notice } = await mountForm(name);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    router.beforeEach(async (to) => {
+      if (to.path === receipt) await held;
+    });
+    await submitDraft();
+    respond();
+    await flushPromises();
+    await router.push('/elsewhere');
+    expect(notice).not.toHaveBeenCalled();
+
+    release();
+    await flushPromises();
+
+    expect(route()).toBe('/elsewhere');
+    expect(notice).toHaveBeenCalledExactlyOnceWith('web.receipt.created_success', 'success', 'top');
   });
 
   describe('in Stay mode', () => {

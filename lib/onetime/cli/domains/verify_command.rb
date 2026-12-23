@@ -41,7 +41,7 @@
 # new ACME order. For a domain whose last issuance failed (the record Caddy's
 # cert_failed events leave, CustomDomain::CertificateIssuance), the order
 # fails again for the same reason and counts toward the CA's limit on failed
-# validations (Let's Encrypt: 5 per hostname per hour). So for such a domain
+# validations (see VerifyDomain::TLS_PROBE_COOLDOWN). So for such a domain
 # the handshake is left out and SSL reads as failed, with the reason. The
 # name is still looked up, so Is Resolving is reported and stored as usual.
 # --probe-tls runs the handshake anyway, for example once the cause (a CAA

@@ -57,13 +57,11 @@ vi.mock('@/apps/session/components/ResendVerificationForm.vue', () => ({
   }),
 }));
 
-// The resend endpoint sends only in full auth mode. Cases switch the mode.
-const { mockIsFullAuthMode } = vi.hoisted(() => ({
-  mockIsFullAuthMode: vi.fn(() => true),
-}));
-
+// Simple auth mode for the whole file. The page offered no resend there while the
+// endpoint sent nothing (review finding R5-09); it is the same page in both
+// modes now, so the resend examples below fail if a mode check comes back.
 vi.mock('@/utils/features', () => ({
-  isFullAuthMode: mockIsFullAuthMode,
+  isFullAuthMode: () => false,
 }));
 
 const i18n = createTestI18n();
@@ -108,7 +106,6 @@ describe('CheckEmail.vue', () => {
   };
 
   afterEach(() => {
-    mockIsFullAuthMode.mockReturnValue(true);
     wrapper?.unmount();
     // window.history is shared across tests in the jsdom environment; reset the
     // handed-over state so it never bleeds into the next case (or spec file).
@@ -191,50 +188,6 @@ describe('CheckEmail.vue', () => {
     const resend = wrapper.find('[data-testid="resend-stub"]');
     expect(resend.exists()).toBe(true);
     expect(resend.attributes('data-compact')).toBe('false');
-  });
-
-  // In simple auth mode POST /api/account/resend-verification-email answers
-  // 200 and sends nothing. A new verification email goes out when the person
-  // signs in again, so the page says that and offers no Resend button.
-  describe('in simple auth mode', () => {
-    it('offers no resend and points to sign-in', async () => {
-      mockIsFullAuthMode.mockReturnValue(false);
-      wrapper = await createWrapper({ email: 'tom@myspace.com' });
-
-      expect(wrapper.find('[data-testid="resend-stub"]').exists()).toBe(false);
-      expect(wrapper.find('[data-testid="check-email-signin-hint"]').text()).toContain(
-        'web.auth.check_email.resend_by_signin'
-      );
-      expect(
-        wrapper
-          .findComponent<typeof RouterLink>('[data-testid="check-email-signin-link"]')
-          .props('to')
-      ).toBe('/signin');
-    });
-
-    it('carries the redirect and billing params to sign-in', async () => {
-      mockIsFullAuthMode.mockReturnValue(false);
-      wrapper = await createWrapper({
-        email: 'tom@myspace.com',
-        query: { redirect: '/secret/abc', product: 'identity', interval: 'month' },
-      });
-
-      expect(
-        wrapper
-          .findComponent<typeof RouterLink>('[data-testid="check-email-signin-link"]')
-          .props('to')
-      ).toEqual({
-        path: '/signin',
-        query: { redirect: '/secret/abc', product: 'identity', interval: 'month' },
-      });
-    });
-  });
-
-  it('offers no sign-in hint in full auth mode, where resend sends', async () => {
-    wrapper = await createWrapper({ email: 'tom@myspace.com' });
-
-    expect(wrapper.find('[data-testid="resend-stub"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="check-email-signin-hint"]').exists()).toBe(false);
   });
 
   it('points "start over" back to signup preserving billing params but NOT the email', async () => {

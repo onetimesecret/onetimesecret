@@ -6,6 +6,7 @@ import IncomingSuccess from '@/apps/secret/conceal/IncomingSuccess.vue';
 import incomingRoutes from '@/apps/secret/routes/incoming';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { createTestI18n, setupTestPinia } from '@tests/setup';
+import { dropFocus } from '@tests/utils/dropFocus';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -44,7 +45,10 @@ async function openForm(
       ...settings,
     },
   });
-  const wrapper = mount(page, { global: { plugins: [pinia, createTestI18n()], provide: { api } } });
+  const wrapper = mount(page, {
+    attachTo: document.body,
+    global: { plugins: [pinia, createTestI18n()], provide: { api } },
+  });
   await flushPromises();
   await wrapper.get('#incoming-recipient').trigger('click');
   await wrapper.get('[role="option"]').trigger('click');
@@ -149,6 +153,42 @@ describe('Incoming memo', () => {
     await wrapper.get('#incoming-memo').setValue('CASE-246');
     expect(submit.element.disabled).toBe(false);
   });
+
+  // The control the sender used cannot take the focus back in these cases: the
+  // submit button stays disabled until the memo is corrected, and a memo that
+  // became required is another input, first in the form.
+  it.each([
+    { from: 'button[type="submit"]', settings: ticket, error_key: 'memo_invalid' },
+    { from: 'button[type="submit"]', settings: {}, error_key: 'memo_required' },
+    { from: '#incoming-memo', settings: {}, error_key: 'memo_required' },
+  ])(
+    'moves the focus from $from to the memo the server refused ($error_key)',
+    async ({ from, settings, error_key }) => {
+      const { wrapper, memo, api } = await openForm(IncomingForm, settings);
+      let refuse!: () => void;
+      api.onPost('/api/incoming/secret').reply(
+        () =>
+          new Promise((resolve) => {
+            refuse = () =>
+              resolve([
+                422,
+                { field: 'memo', error_key: `api.incoming.errors.${error_key}`, error: 'Refused.' },
+              ]);
+          })
+      );
+      await memo.setValue('Example case');
+      wrapper.get<HTMLElement>(from).element.focus();
+      await wrapper.get('form').trigger('submit');
+      await vi.waitFor(() => expect(api.history.post).toHaveLength(1));
+      dropFocus();
+
+      refuse();
+      await flushPromises();
+
+      expect(wrapper.get('#memo-error').text()).toBe('Refused.');
+      expect(document.activeElement).toBe(wrapper.get('#incoming-memo').element);
+    }
+  );
 
   it('reads the settings again after a requirement rejection and when the form is cleared', async () => {
     const { wrapper, api } = await openForm(IncomingForm, {});

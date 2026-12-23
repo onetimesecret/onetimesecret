@@ -33,6 +33,9 @@ module Onetime
     #     TLS handshake for a domain whose certificate issuance has a current
     #     failure and only look the name up (default: false). See
     #     #tls_probe_skipped_result.
+    #   - tls_probe_cooldown: The same, but only until the last recorded
+    #     failure is this many seconds old (default: nil, no cooldown). The
+    #     verify endpoints pass TLS_PROBE_COOLDOWN.
     #
     # Existing verification flow spans ownership, provider, and persistence.
     # rubocop:disable-next Metrics/ClassLength
@@ -59,10 +62,13 @@ module Onetime
         # (see VerifyDomain#verify_single); nothing was written
         :skipped,
         # Boolean: the TLS probe was left out because certificate issuance
-        # has a current failure (skip_tls_probe_on_failure); ssl_ready is
-        # false, and is_resolving comes from a lookup that opened no
-        # connection
+        # has a current failure (skip_tls_probe_on_failure,
+        # tls_probe_cooldown); ssl_ready is false, and is_resolving comes
+        # from a lookup that opened no connection
         :tls_probe_skipped,
+        # Integer or nil: epoch seconds from which a check with
+        # tls_probe_cooldown runs the skipped probe again
+        :tls_probe_retry_at,
         # Boolean: another change had the name lock, so the virtual host was
         # neither read nor stored; persisted is then about the TXT result
         # alone (see VerifyDomain#status_and_persistence_under_name_lease)
@@ -70,7 +76,7 @@ module Onetime
       ) do
         def initialize(dns_indeterminate: false, dns_message: nil, override_held: false,
                        confirmation_expired: false, skipped: false, tls_probe_skipped: false,
-                       vhost_check_skipped: false, **)
+                       tls_probe_retry_at: nil, vhost_check_skipped: false, **)
           super
         end
 
@@ -119,6 +125,7 @@ module Onetime
             error: error,
             skipped: skipped,
             tls_probe_skipped: tls_probe_skipped,
+            tls_probe_retry_at: tls_probe_retry_at,
             vhost_check_skipped: vhost_check_skipped,
           }
         end
@@ -163,6 +170,20 @@ module Onetime
       # change (see apply_ownership_result and ConfirmationWindow).
       OWNERSHIP_STATE_FIELDS = [:verified_by_override, :verified_confirmed_at, :verified_unconfirmed_since].freeze
 
+      # Seconds a verify endpoint leaves the TLS probe out after a failed
+      # first certificate issuance. The probe's handshake makes Caddy start
+      # another ACME order, and a click repeats it at once.
+      #
+      # Let's Encrypt allows up to 5 authorization failures per identifier
+      # per account every hour and gives one back every 12 minutes. Past the
+      # limit it refuses new orders for the identifier
+      # (https://letsencrypt.org/docs/rate-limits/, "Authorization Failures
+      # per Identifier per Account"). This is that 12 minute interval. It
+      # spaces out the orders the endpoints start; it does not by itself keep
+      # a domain under the limit, since the scheduled refresh and visitors
+      # start orders too, and one order can fail more than one authorization.
+      TLS_PROBE_COOLDOWN = 12 * 60
+
       # @param domain [Onetime::CustomDomain, nil] Single domain to verify
       # @param domains [Array<Onetime::CustomDomain>, nil] Multiple domains for bulk mode
       # @param strategy [Onetime::DomainValidation::BaseStrategy, nil] Validation strategy
@@ -171,14 +192,16 @@ module Onetime
       #   mode). nil defers to the strategy's bulk_rate_limit; any number,
       #   including 0, overrides it.
       # @param skip_tls_probe_on_failure [Boolean] see the Options above
+      # @param tls_probe_cooldown [Integer, nil] seconds; see the Options above
       def initialize(domain: nil, domains: nil, strategy: nil, persist: true, rate_limit: nil,
-                     skip_tls_probe_on_failure: false)
+                     skip_tls_probe_on_failure: false, tls_probe_cooldown: nil)
         @domain                    = domain
         @domains                   = domains
         @strategy                  = strategy
         @persist                   = persist
         @rate_limit                = rate_limit
         @skip_tls_probe_on_failure = skip_tls_probe_on_failure
+        @tls_probe_cooldown        = tls_probe_cooldown
 
         validate_arguments!
       end
@@ -294,6 +317,7 @@ module Onetime
           persisted: persisted,
           error: nil,
           tls_probe_skipped: status_result[:tls_probe_skipped] == true,
+          tls_probe_retry_at: status_result[:tls_probe_retry_at],
           vhost_check_skipped: status_result[:name_lock_busy] == true,
         )
 
@@ -542,15 +566,15 @@ module Onetime
         { ready: false, has_ssl: nil, is_resolving: nil, message: ex.message }
       end
 
-      # With skip_tls_probe_on_failure, the status for a Caddy on-demand
-      # domain whose certificate issuance has a current failure, in place of
-      # the probe; else nil.
+      # With skip_tls_probe_on_failure or within tls_probe_cooldown, the
+      # status for a Caddy on-demand domain whose certificate issuance has a
+      # current failure, in place of the probe; else nil.
       #
       # The probe opens a TLS handshake to the domain. While no certificate
       # exists, that handshake makes Caddy start a new ACME order, which
       # fails again for the same reason (a CAA record, DNS) and counts
-      # toward the CA's failed-validation limit (Let's Encrypt: 5 per
-      # hostname per hour). The failure record already says the certificate
+      # toward the CA's limit on failed validations (see
+      # TLS_PROBE_COOLDOWN). The failure record already says the certificate
       # is missing and why.
       #
       # The name is still looked up, with no connection
@@ -567,22 +591,42 @@ module Onetime
       # @param domain [Onetime::CustomDomain]
       # @return [Hash, nil]
       def tls_probe_skipped_result(domain)
-        return nil unless @skip_tls_probe_on_failure
+        return nil unless @skip_tls_probe_on_failure || @tls_probe_cooldown
         return nil unless defined?(Onetime::DomainValidation::CaddyOnDemandStrategy) &&
                           strategy.is_a?(Onetime::DomainValidation::CaddyOnDemandStrategy)
 
-        reason = domain.initial_certificate_failure_reason
-        return nil unless reason
+        failure = domain.initial_certificate_failure
+        return nil unless failure
 
+        retry_at = @skip_tls_probe_on_failure ? nil : cooldown_end(failure[:failed_at])
+        return nil unless @skip_tls_probe_on_failure || retry_at
+
+        reason = failure[:reason]
         logger.info 'TLS probe skipped: certificate issuance failure is current',
           domain: domain.display_domain,
-          reason: reason
+          reason: reason,
+          retry_at: retry_at
         strategy.check_resolution(domain).merge(
           ready: false,
           has_ssl: false,
           tls_probe_skipped: true,
+          tls_probe_retry_at: retry_at,
           message: "Certificate issuance failed (#{reason}); TLS probe skipped",
         )
+      end
+
+      # When the cooldown that began with a failure ends, or nil when none is
+      # running. The failure has the time of Caddy's event, from another
+      # host's clock: one dated ahead of ours counts as just now, and one
+      # ahead by the whole cooldown or more starts none.
+      #
+      # @param failed_at [Integer] epoch seconds
+      # @return [Integer, nil] epoch seconds
+      def cooldown_end(failed_at)
+        now = OT.now.to_i
+        return nil if (now - failed_at).abs >= @tls_probe_cooldown
+
+        [failed_at, now].min + @tls_probe_cooldown
       end
 
       # No virtual host at the provider, and none created by this check: a

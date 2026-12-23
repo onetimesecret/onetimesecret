@@ -2,6 +2,7 @@
 
 import { createPinia, setActivePinia } from 'pinia';
 import { flushPromises, mount, VueWrapper } from '@vue/test-utils';
+import { AxiosError } from 'axios';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockApi = {
@@ -574,21 +575,245 @@ describe('AdminDomains — attach domain to organization', () => {
     expect(showMock).toHaveBeenCalled();
   });
 
-  // ---- Override: accept ownership (#4734) -----------------------------------
-  // Under passthrough a verified domain proves no email domain until a Colonel
-  // override. The verified checkbox is already ticked for such a domain, so
-  // the drawer's form offers a separate control that sends verified: true.
-  describe('override: accept ownership by override (#4734)', () => {
+  // ---- Override from the drawer ---------------------------------------------
+  // An override bypasses DNS proof of ownership, so the operator retypes the
+  // hostname in the confirm dialog before anything is sent, as on the domain's
+  // own page (AdminDomainDetail.spec.ts).
+  describe('override from the drawer', () => {
+    const HOSTNAME = 'secrets.example.com';
+    const OVERRIDE_URL = '/api/colonel/domains/cd_abc123/override';
+    const CONFIRM_HEADERS = { headers: { 'X-OTS-Confirm': encodeURIComponent(HOSTNAME) } };
+
+    const overrideForm = () => wrapper.find('[data-testid="override-form"]');
+    const typedInput = () => wrapper.find<HTMLInputElement>('#admin-confirm-input');
+    const confirmButton = () =>
+      wrapper.find<HTMLButtonElement>('[data-testid="admin-confirm-submit"]');
+
+    async function click(testid: string) {
+      await wrapper.find(`[data-testid="${testid}"]`).trigger('click');
+      await flushPromises();
+    }
+
+    async function openDrawer(index = 0) {
+      await wrapper.findAll('[data-testid="domains-table"] tbody tr')[index].trigger('click');
+      await flushPromises();
+    }
+
     async function openDrawerOverride(row: Record<string, unknown>) {
       mockApi.get.mockResolvedValue({ data: domainsPayload(row) });
       wrapper = mountView();
       await flushPromises();
-      await wrapper.find('[data-testid="domains-table"] tbody tr').trigger('click');
-      await flushPromises();
-      await wrapper.find('[data-testid="domain-drawer-override"]').trigger('click');
+      await openDrawer();
+      await click('domain-drawer-override');
+    }
+
+    async function confirmAs(hostname: string) {
+      await typedInput().setValue(hostname);
+      await wrapper.find('form').trigger('submit');
       await flushPromises();
     }
 
+    function overrideAck(verified: boolean, resolving: boolean) {
+      return {
+        shrimp: '',
+        record: {
+          domain_id: 'cd1',
+          extid: 'cd_abc123',
+          display_domain: HOSTNAME,
+          verification_state: verified ? 'verified' : 'pending',
+          verified,
+          verified_by_override: verified,
+          resolving,
+          ready: verified && resolving,
+          updated: 1700009999,
+        },
+        details: {
+          previous_verified: !verified,
+          previous_resolving: resolving,
+          current_verified: verified,
+          current_resolving: resolving,
+          verified_changed: true,
+          resolving_changed: false,
+          message: 'Domain verification flags overridden',
+        },
+      };
+    }
+
+    const pending = { verification_state: 'pending', verified: false, resolving: false };
+
+    it('sends nothing until the operator has retyped the hostname', async () => {
+      await openDrawerOverride(pending);
+      mockApi.post.mockResolvedValue({ data: overrideAck(true, false) });
+      await overrideForm().find('input[type="checkbox"]').setValue(true);
+
+      await click('override-apply');
+
+      expect(mockApi.post).not.toHaveBeenCalled();
+      expect(confirmButton().element.disabled).toBe(true);
+      // The public id is on screen in the drawer, so it confirms nothing.
+      await confirmAs('cd_abc123');
+      expect(mockApi.post).not.toHaveBeenCalled();
+
+      await confirmAs(HOSTNAME);
+
+      expect(mockApi.post).toHaveBeenCalledExactlyOnceWith(
+        OVERRIDE_URL,
+        { verified: true },
+        CONFIRM_HEADERS
+      );
+      expect(showMock).toHaveBeenCalledExactlyOnceWith(
+        'web.admin.domains.override.success',
+        'success'
+      );
+      expect(overrideForm().exists()).toBe(false);
+      expect(typedInput().exists()).toBe(false);
+    });
+
+    it('sends nothing when the operator cancels, and asks again on the next attempt', async () => {
+      await openDrawerOverride(pending);
+      await overrideForm().find('input[type="checkbox"]').setValue(true);
+      await click('override-apply');
+      await typedInput().setValue(HOSTNAME);
+
+      await click('admin-confirm-cancel');
+
+      expect(mockApi.post).not.toHaveBeenCalled();
+      expect(typedInput().exists()).toBe(false);
+      // The choices are kept.
+      expect(
+        overrideForm().find<HTMLInputElement>('input[type="checkbox"]').element.checked
+      ).toBe(true);
+
+      await click('override-apply');
+      expect(typedInput().element.value).toBe('');
+      expect(confirmButton().element.disabled).toBe(true);
+    });
+
+    it('keeps a refused override in the dialog, with its reason, for a retry', async () => {
+      await openDrawerOverride(pending);
+      mockApi.post.mockRejectedValueOnce(
+        Object.assign(new AxiosError('Request failed'), {
+          response: {
+            status: 422,
+            data: { error: 'Override refused' },
+            statusText: '',
+            headers: {},
+            config: {},
+          },
+        })
+      );
+      await overrideForm().find('input[type="checkbox"]').setValue(true);
+      await click('override-apply');
+
+      await confirmAs(HOSTNAME);
+
+      expect(wrapper.find('[data-testid="admin-confirm-dialog"]').text()).toContain(
+        'Override refused'
+      );
+      expect(overrideForm().text()).not.toContain('Override refused');
+      expect(showMock).not.toHaveBeenCalled();
+
+      mockApi.post.mockResolvedValueOnce({ data: overrideAck(true, false) });
+      await wrapper.find('form').trigger('submit');
+      await flushPromises();
+      expect(mockApi.post).toHaveBeenCalledTimes(2);
+      expect(overrideForm().exists()).toBe(false);
+    });
+
+    // headlessui: a dialog outside the drawer's subtree closes the drawer on
+    // the first click into it (#4732).
+    it('renders the confirm dialog inside the drawer', async () => {
+      await openDrawerOverride(pending);
+      await overrideForm().find('input[type="checkbox"]').setValue(true);
+
+      await click('override-apply');
+
+      expect(wrapper.findAll('[data-testid="admin-confirm-dialog"]')).toHaveLength(1);
+      expect(
+        wrapper
+          .find('[data-testid="domains-drawer"] [data-testid="admin-confirm-dialog"]')
+          .exists()
+      ).toBe(true);
+    });
+
+    it('does not carry the choices made for one domain over to the next', async () => {
+      const payload = domainsPayload(pending);
+      payload.details.domains.push(
+        domainRow({
+          ...pending,
+          domain_id: 'cd2',
+          extid: 'cd_other',
+          display_domain: 'other.example.com',
+        })
+      );
+      mockApi.get.mockResolvedValue({ data: payload });
+      wrapper = mountView();
+      await flushPromises();
+      await openDrawer();
+      await click('domain-drawer-override');
+      await overrideForm().find('input[type="checkbox"]').setValue(true);
+
+      await wrapper.find('[aria-label="web.LABELS.close"]').trigger('click');
+      await flushPromises();
+      await openDrawer(1);
+
+      expect(wrapper.find('[data-testid="domains-drawer"]').text()).toContain('other.example.com');
+      expect(overrideForm().exists()).toBe(false);
+      await click('domain-drawer-override');
+      expect(
+        overrideForm().find<HTMLInputElement>('input[type="checkbox"]').element.checked
+      ).toBe(false);
+    });
+
+    // The checkboxes show the flags from when the form was opened. After a
+    // verify the untouched "verified" box would count as a change back to false.
+    it('starts again from the refreshed flags after a verify from the drawer', async () => {
+      await openDrawerOverride(pending);
+      mockApi.post.mockResolvedValueOnce({ data: verifyAck('verified') });
+      mockApi.get.mockResolvedValue({
+        data: domainsPayload({ verification_state: 'verified', verified: true, resolving: false }),
+      });
+      await click('domain-drawer-verify');
+      await wrapper.find('form').trigger('submit');
+      await flushPromises();
+
+      expect(overrideForm().exists()).toBe(false);
+
+      await click('domain-drawer-override');
+      mockApi.post.mockClear();
+      mockApi.post.mockResolvedValueOnce({ data: overrideAck(true, true) });
+      await overrideForm().findAll('input[type="checkbox"]')[1].setValue(true);
+      await click('override-apply');
+      await confirmAs(HOSTNAME);
+
+      expect(mockApi.post).toHaveBeenCalledExactlyOnceWith(
+        OVERRIDE_URL,
+        { resolving: true },
+        CONFIRM_HEADERS
+      );
+    });
+
+    it('cannot be applied while the list is loading', async () => {
+      await openDrawerOverride(pending);
+      mockApi.post.mockResolvedValueOnce({ data: verifyAck('pending') });
+      let respond!: (response: unknown) => void;
+      mockApi.get.mockReturnValueOnce(new Promise((resolve) => (respond = resolve)));
+      await click('domain-drawer-verify');
+      await wrapper.find('form').trigger('submit');
+      await flushPromises();
+
+      const apply = wrapper.find<HTMLButtonElement>('[data-testid="override-apply"]').element;
+      expect(apply.disabled).toBe(true);
+
+      respond({ data: domainsPayload(pending) });
+      await flushPromises();
+      expect(overrideForm().exists()).toBe(false);
+    });
+
+    // Accept ownership (#4734): under passthrough a verified domain proves no
+    // email domain until a Colonel override. The verified checkbox is already
+    // ticked for such a domain, so the form offers a separate control that
+    // sends verified: true.
     it('sends verified for a domain verified but not by override', async () => {
       await openDrawerOverride({
         verification_state: 'verified',
@@ -596,46 +821,23 @@ describe('AdminDomains — attach domain to organization', () => {
         verified_by_override: false,
         resolving: true,
       });
-      mockApi.post.mockResolvedValue({
-        data: {
-          shrimp: '',
-          record: {
-            domain_id: 'cd1',
-            extid: 'cd_abc123',
-            display_domain: 'secrets.example.com',
-            verification_state: 'verified',
-            verified: true,
-            verified_by_override: true,
-            resolving: true,
-            ready: true,
-            updated: 1700009999,
-          },
-          details: {
-            previous_verified: true,
-            previous_resolving: true,
-            current_verified: true,
-            current_resolving: true,
-            verified_changed: false,
-            resolving_changed: false,
-            message: 'Domain verification flags overridden',
-          },
-        },
-      });
+      mockApi.post.mockResolvedValue({ data: overrideAck(true, true) });
 
       const accept = wrapper.find('[data-testid="override-accept-ownership"]');
       expect(accept.exists()).toBe(true);
       await accept.find('input[type="checkbox"]').setValue(true);
-      await wrapper.find('[data-testid="override-apply"]').trigger('click');
-      await flushPromises();
+      await click('override-apply');
+      expect(mockApi.post).not.toHaveBeenCalled();
+      await confirmAs(HOSTNAME);
 
-      expect(mockApi.post).toHaveBeenCalledWith(
-        '/api/colonel/domains/cd_abc123/override',
+      expect(mockApi.post).toHaveBeenCalledExactlyOnceWith(
+        OVERRIDE_URL,
         { verified: true },
-        { headers: { 'X-OTS-Confirm': encodeURIComponent('secrets.example.com') } }
+        CONFIRM_HEADERS
       );
     });
 
-    it('sends nothing when the accept control is left unticked', async () => {
+    it('asks for nothing and reports no success when no flag was changed', async () => {
       await openDrawerOverride({
         verification_state: 'verified',
         verified: true,
@@ -643,10 +845,14 @@ describe('AdminDomains — attach domain to organization', () => {
         resolving: true,
       });
 
-      await wrapper.find('[data-testid="override-apply"]').trigger('click');
-      await flushPromises();
+      await click('override-apply');
 
       expect(mockApi.post).not.toHaveBeenCalled();
+      expect(typedInput().exists()).toBe(false);
+      expect(showMock).toHaveBeenCalledExactlyOnceWith(
+        'web.admin.domains.override.noChange',
+        'info'
+      );
     });
 
     it('does not offer the accept control once the domain is verified by override', async () => {

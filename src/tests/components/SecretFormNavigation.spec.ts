@@ -164,7 +164,8 @@ describe('SecretForm receipt navigation', () => {
     expect(wrapper.emitted('created')).toHaveLength(1);
     expect(route()).toBe('/');
     expect(busy()).toBe(false);
-    expect(notice).not.toHaveBeenCalled();
+    // Not an error: the secret exists, and no receipt page says so.
+    expect(notice).toHaveBeenCalledExactlyOnceWith('web.receipt.created_success', 'success', 'top');
   });
 
   it('allows a deliberate Generate retry after a request error', async () => {

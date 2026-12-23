@@ -26,6 +26,10 @@
 # removal, but it exits 1: the record is gone, the provider identity may
 # remain, and a rerun cannot retry the cleanup.
 #
+# VIRTUAL HOST: the provider keys it by name. While another record has the
+# name, the removal leaves it in place, and the plan and the apply both say so
+# (Remove::Result#vhost_kept).
+#
 # Lives under lib/onetime/cli (not apps/api/domains/cli) so the require of the
 # op is unambiguous at load time; registration is identical either way.
 
@@ -102,7 +106,12 @@ module Onetime
         else
           puts "  Organization:         #{plan.org_name || 'N/A'} (#{plan.org_id})"
         end
+        print_kept_vhost(plan)
         puts
+      end
+
+      def print_kept_vhost(result)
+        puts '  Virtual host:         kept, another record has this name' if result.vhost_kept
       end
 
       def output_text(result)
@@ -114,6 +123,7 @@ module Onetime
         when :removed
           puts "Removed #{result.display_domain} (#{result.extid})"
           puts "  Sender identity:      #{result.sender_cleanup}"
+          print_kept_vhost(result)
           puts
           if sender_cleanup_failed?(result)
             puts 'Removal incomplete: the domain record was removed, but the provider sender identity may remain.'
@@ -135,6 +145,7 @@ module Onetime
           org_name: result.org_name,
           dry_run: result.dry_run,
           sender_cleanup: result.sender_cleanup,
+          vhost_kept: result.vhost_kept,
         )
         exit 1 unless OK_STATUSES.include?(result.status)
         exit 1 if sender_cleanup_failed?(result)

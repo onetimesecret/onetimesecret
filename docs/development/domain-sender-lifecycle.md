@@ -133,15 +133,25 @@ name lock. A process that stops in between leaves it: `bin/ots domains doctor`
 reports the record as `removal_unfinished` and prints the
 `bin/ots domains remove` command that finishes the removal. The command names
 the record by its `objid`: when two records share a name, the name finds only
-the one its index entry names, which can be the other record. When the other
-record has an organization, use `bin/ots domains resolve-collisions`, which
-leaves the virtual host of the name, and set `keep` to the other record in the
-plan. Its rule does not read the mark and can propose to keep the marked
-record; `--apply` skips the group then. When the other record has no
-organization, `resolve-collisions` keeps neither, and the command the doctor
-prints finishes the removal. Use the CLI and not the HTTP endpoints: the
-`extid` lookup is deleted just before the record, so the endpoints may no
-longer find the domain.
+the one its index entry names, which can be the other record. Use the CLI and
+not the HTTP endpoints: the `extid` lookup is deleted just before the record,
+so the endpoints may no longer find the domain.
+
+### The virtual host of a shared name
+
+The provider keys a virtual host by name. A removal leaves it in place while an
+index entry of the name (`display_domain_index`, `ascii_display_domain_index`)
+leads to another stored record of that name, with or without an organization,
+and deletes it with the last one (`CustomDomain.other_record_for_name`, read
+under the name lock). `bin/ots domains remove` says so in the plan and in the
+result (`vhost_kept` with `--json`), and the audit detail has `vhost_kept`.
+
+A record that no index entry names is not found this way, and removing the other
+one deletes the virtual host. `bin/ots domains resolve-collisions` reads every
+record: it leaves the virtual host and enters the kept record in the index. Set
+`keep` to a record that has an organization and no removal mark. The rule does
+not read the mark and can propose to keep the marked record; `--apply` skips the
+group then.
 
 ## Configs loaded before removal
 

@@ -53,6 +53,13 @@ module Onetime
       # Default fallback - async thread is non-blocking for Puma
       DEFAULT_FALLBACK = :async_thread
 
+      # What an operator can do about an email that a fallback failed to
+      # deliver, for a template whose recipient is stuck without it.
+      DELIVERY_FAILURE_HINTS = {
+        welcome: 'The account is unverified and cannot sign in. Fix emailer config (EMAILER_MODE/SMTP_HOST), ' \
+                 'set AUTH_AUTOVERIFY=true, or run: bin/ots customers verify EMAIL',
+      }.freeze
+
       class << self
         # Enqueue an email for immediate delivery
         # @param template [Symbol] Email template name
@@ -713,7 +720,7 @@ module Onetime
           # Fire-and-forget: catch broadly here (unlike :sync) because an
           # uncaught error would die with the thread and lose the report —
           # and there is no caller to surface a programming fault to anyway.
-          report_delivery_failure(ex, email_type, :async_thread)
+          report_delivery_failure(ex, email_type, :async_thread, template: template, data: data)
         end
         # rubocop:enable ThreadSafety/NewThread
         logger.info 'Spawned thread for email delivery', email_type: email_type
@@ -766,12 +773,21 @@ module Onetime
       # @param ex [Exception] The delivery error
       # @param email_type [Symbol] :templated or :raw
       # @param mode [Symbol] The fallback strategy that was in effect
-      def report_delivery_failure(ex, email_type, mode)
+      # @param template [Symbol, nil] Template name for templated emails
+      # @param data [Hash, nil] Template data for templated emails
+      def report_delivery_failure(ex, email_type, mode, template: nil, data: nil)
+        details = {
+          template: template,
+          recipient: data && OT::Utils.obscure_email(data[:email_address].to_s),
+          hint: DELIVERY_FAILURE_HINTS[template],
+        }.compact
+
         logger.error 'Fallback email delivery failed',
           mode: mode,
           email_type: email_type,
           error: ex.message,
-          backtrace: ex.backtrace&.first(5)
+          backtrace: ex.backtrace&.first(5),
+          **details
 
         return unless defined?(Sentry) && Sentry.initialized?
 

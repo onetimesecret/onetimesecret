@@ -172,7 +172,7 @@ module Auth
             return build(:last_colonel)
           end
 
-          @no_sign_in_method = sign_in_method_missing? if @verified
+          @missing_sign_in_method = find_missing_sign_in_method if @verified
 
           # ONE event whether the state changed or not — a :no_change is
           # recorded with `outcome: 'no_change'` (#4337), see the method.
@@ -192,62 +192,99 @@ module Auth
           @inner_op&.federation_claimed? || false
         end
 
-        # Did this verification leave an account that nobody can sign in to?
+        # Did this verification leave an account without a way to sign in?
+        # Adapters report it, so the operator can pass that on to the owner.
+        #
+        # @return [Boolean]
+        def no_sign_in_method?
+          !missing_sign_in_method.nil?
+        end
+
+        # What the account would need for a sign-in, when it has nothing the
+        # install accepts.
         #
         # In full auth mode a sign-up stores no password until its address is
         # verified through the emailed link, where the owner chooses one (or
         # registers a passkey). A verification by an operator skips that step,
-        # so the account can be open with no password, no passkey and no
-        # linked SSO identity. Adapters report it, so the operator can tell
-        # the owner to choose a password through the password reset.
+        # so the account can be open with nothing to sign in with. The notice
+        # differs by what the install accepts (AuthConfig#restrict_to):
         #
-        # False before #call, after an unverify or a refusal, in simple auth
+        #   :any      - no restriction, and no password, passkey or linked SSO
+        #               identity. The password reset is the way in.
+        #   :password - passwords only, and the account has none, whatever else
+        #               it has. The password reset is the way in.
+        #   :webauthn - passkeys only, and the account has none. The password
+        #               reset is not served there.
+        #   :sso      - SSO only, no linked identity, and no provider trusted
+        #               for email linking, whose first sign-in would link one.
+        #               The password reset is not served there.
+        #
+        # nil before #call, after an unverify or a refusal, in simple auth
         # mode (the customer record carries the password there), while email
-        # sign-in links are a way in (#sign_in_method_missing?), and when the
-        # state could not be read.
+        # sign-in links are a way in, and when the state could not be read.
         #
-        # @return [Boolean]
-        def no_sign_in_method?
-          @no_sign_in_method == true
-        end
+        # A restriction set on a custom domain is not read: the account is not
+        # tied to one host, and its owner can use the install's own pages.
+        #
+        # @return [Symbol, nil]
+        attr_reader :missing_sign_in_method
 
         private
+
+        # restrict_to is an access control: the routes of every other method
+        # answer 404, so only a credential of the accepted kind counts.
+        #
+        # Best-effort: the verification is already written, and a failed read
+        # here must not turn it into an error.
+        def find_missing_sign_in_method
+          return nil unless Auth::Operations::SetCustomerVerification.full_auth_mode?
+
+          restriction = Onetime.auth_config.restrict_to
+          return nil if email_link_accepted?(restriction)
+
+          db         = @db || Auth::Database.connection
+          account_id = db && @inner_op.live_account_id(db)
+          return nil unless account_id
+
+          case restriction
+          when 'password' then :password unless password?(db, account_id)
+          when 'webauthn' then :webauthn unless passkey?(db, account_id)
+          when 'sso'      then :sso unless sso_identity?(db, account_id) || sso_links_by_email?
+          else
+            :any unless password?(db, account_id) || passkey?(db, account_id) || sso_identity?(db, account_id)
+          end
+        rescue StandardError => ex
+          OT.le "[Customers::SetVerification] sign-in method check failed: #{ex.class}: #{ex.message}"
+          nil
+        end
+
+        # An email link needs no credential on the account.
+        def email_link_accepted?(restriction)
+          return true if restriction == 'email_auth'
+
+          restriction.nil? && Onetime.auth_config.email_auth_enabled?
+        end
 
         # A password counts in either store: the login-time migration
         # (config/overrides/password_migration.rb) accepts the one on the
         # customer record when the accounts row has no hash, which is the
         # state of an account made by `bin/ots customers create`.
-        #
-        # On an install restricted to passwords (AuthConfig#restrict_to, an
-        # access control: the routes of every other method answer 404) a
-        # password is the one way in. Enabled email links, a passkey and a
-        # linked identity do not count there, and the password reset the
-        # adapters point to is available. The other restrictions are read as
-        # no restriction, and a restriction set on a custom domain is not
-        # read at all: the account is not tied to one host.
-        #
-        # Best-effort: the verification is already written, and a failed read
-        # here must not turn it into an error.
-        def sign_in_method_missing?
-          return false unless Auth::Operations::SetCustomerVerification.full_auth_mode?
+        def password?(db, account_id)
+          @customer.has_passphrase? || !db[:account_password_hashes].where(id: account_id).empty?
+        end
 
-          password_only = Onetime.auth_config.restrict_to == 'password'
-          return false if Onetime.auth_config.email_auth_enabled? && !password_only
-          return false if @customer.has_passphrase?
+        def passkey?(db, account_id)
+          !db[:account_webauthn_keys].where(account_id: account_id).empty?
+        end
 
-          db         = @db || Auth::Database.connection
-          account_id = db && @inner_op.live_account_id(db)
-          return false unless account_id
+        def sso_identity?(db, account_id)
+          !db[:account_identities].where(account_id: account_id).empty?
+        end
 
-          credentials = [db[:account_password_hashes].where(id: account_id)]
-          unless password_only
-            credentials << db[:account_webauthn_keys].where(account_id: account_id)
-            credentials << db[:account_identities].where(account_id: account_id)
+        def sso_links_by_email?
+          Onetime.auth_config.sso_providers.any? do |provider|
+            Onetime.auth_config.trust_email_for_linking?(provider['route_name'])
           end
-          credentials.all?(&:empty?)
-        rescue StandardError => ex
-          OT.le "[Customers::SetVerification] sign-in method check failed: #{ex.class}: #{ex.message}"
-          false
         end
 
         # The #4337 envelope's target hook: the customer's PUBLIC extid, the

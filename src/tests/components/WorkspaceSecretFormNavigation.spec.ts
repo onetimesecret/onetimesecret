@@ -159,7 +159,8 @@ describe('WorkspaceSecretForm receipt navigation', () => {
     expect(wrapper.emitted('created')).toHaveLength(1);
     expect(router.currentRoute.value.path).toBe('/dashboard');
     expect(busy()).toBe(false);
-    expect(notice).not.toHaveBeenCalled();
+    // Not an error: the secret exists, and no receipt page says so.
+    expect(notice).toHaveBeenCalledExactlyOnceWith('web.receipt.created_success', 'success', 'top');
   });
 
   it('stays in workspace mode after a successful Create Link', async () => {

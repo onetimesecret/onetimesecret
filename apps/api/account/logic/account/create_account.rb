@@ -166,6 +166,8 @@ module AccountAPI::Logic
           unless @autoverify
             case send_verification_email
             when false
+              # The email could not be handed over. A delivery that fails later
+              # is logged where it happens (Logic::Base#send_verification_email).
               OT.lw "[signup] Verification email failed for #{cust.obscure_email} — account is unverified and cannot sign in. " \
                     'Fix emailer config (EMAILER_MODE/SMTP_HOST), set AUTH_AUTOVERIFY=true, or run: bin/ots customers verify EMAIL'
             when :throttled

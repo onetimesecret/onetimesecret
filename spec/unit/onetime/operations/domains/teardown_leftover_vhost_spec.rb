@@ -49,6 +49,7 @@ RSpec.describe Onetime::Operations::Domains::Teardown, 'leftover Approximated vh
   before do
     allow(Onetime::CustomDomain::MailerConfig).to receive(:sender_identity_lock).and_return(lock)
     allow(Onetime::CustomDomain).to receive(:vhost_lock).and_return(name_lock)
+    allow(Onetime::CustomDomain).to receive(:other_record_for_name).and_return(nil)
     allow(Onetime::Operations::DeleteSenderDomain).to receive(:new).and_return(double('DeleteSenderDomain', call: sender_result))
     allow(serving_approximated).to receive(:is_a?) { |klass| klass == Onetime::DomainValidation::ApproximatedStrategy }
     allow(Onetime::DomainValidation::Strategy).to receive(:build) do |name|
@@ -110,6 +111,15 @@ RSpec.describe Onetime::Operations::Domains::Teardown, 'leftover Approximated vh
     it 'leaves both vhosts with keep_vhost' do
       teardown(install: 'approximated', keep_vhost: true)
 
+      expect(serving_caddy).not_to have_received(:delete_vhost)
+      expect(leftover).not_to have_received(:delete_vhost)
+    end
+
+    it 'leaves both vhosts while another record has the name' do
+      allow(Onetime::CustomDomain).to receive(:other_record_for_name).with(domain)
+        .and_return(instance_double(Onetime::CustomDomain, extid: 'cd_other'))
+
+      expect(teardown(install: 'approximated').vhost_kept).to be(true)
       expect(serving_caddy).not_to have_received(:delete_vhost)
       expect(leftover).not_to have_received(:delete_vhost)
     end

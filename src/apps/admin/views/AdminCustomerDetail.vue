@@ -167,12 +167,13 @@
    */
   const grantRevocationFailed = ref(false);
   /**
-   * The last verify left an account with no password, passkey or SSO
-   * identity (the ack's `no_sign_in_method`). A sign-up has no password until
-   * its owner follows the emailed link, and verifying here skips that step, so
-   * the toast says the owner must choose one through the password reset.
+   * The message for a verify that left an account with nothing to sign in with
+   * (the ack's `no_sign_in_method`), null otherwise. A sign-up has no password
+   * until its owner follows the emailed link, and verifying here skips that
+   * step. What is missing, and whether the password reset helps, depends on the
+   * methods the install accepts (`missing_sign_in_method`).
    */
-  const verifiedWithoutSignIn = ref(false);
+  const verifiedWithoutSignIn = ref<string | null>(null);
   /** REQUIRED operator reason for impersonation (the API 422s without one). */
   const impersonateReason = ref('');
   /**
@@ -227,10 +228,25 @@
     return details?.oauth_grants_revoked === 'failed';
   }
 
-  /** Verify only: the ack says the account has nothing to sign in with. */
-  function noSignInMethod(data: unknown): boolean {
-    const details = (data as { details?: { no_sign_in_method?: unknown } } | null)?.details;
-    return details?.no_sign_in_method === true;
+  /** Verify only: the message when the account has nothing to sign in with. */
+  function noSignInMethodMessage(data: unknown): string | null {
+    const details = (
+      data as {
+        details?: { no_sign_in_method?: unknown; missing_sign_in_method?: unknown };
+      } | null
+    )?.details;
+    if (details?.no_sign_in_method !== true) return null;
+
+    switch (details.missing_sign_in_method) {
+      case 'password':
+        return t('web.admin.customers.actions.verify.noPassword');
+      case 'webauthn':
+        return t('web.admin.customers.actions.verify.noPasskey');
+      case 'sso':
+        return t('web.admin.customers.actions.verify.noSsoIdentity');
+      default:
+        return t('web.admin.customers.actions.verify.noSignInMethod');
+    }
   }
 
   function humanizeLifecycleKey(value: string): string {
@@ -449,7 +465,7 @@
         });
       case 'verify': {
         const data = await callMutation('post', `${userUrl()}/verify`);
-        verifiedWithoutSignIn.value = noSignInMethod(data);
+        verifiedWithoutSignIn.value = noSignInMethodMessage(data);
         return data;
       }
       case 'unverify':
@@ -761,7 +777,7 @@
       return;
     }
     if (key === 'verify' && verifiedWithoutSignIn.value) {
-      notifications.show(t('web.admin.customers.actions.verify.noSignInMethod'), 'warning');
+      notifications.show(verifiedWithoutSignIn.value, 'warning');
       return;
     }
     notifications.show(t(successMessageKey[key]), 'success');

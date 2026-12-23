@@ -694,6 +694,24 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
       allow(described_class).to receive(:new).and_call_original
       # A spy, never consulted in simple mode (no SQL there).
       allow(Auth::Database).to receive(:connection).and_return(db)
+      # A seam here; it runs against real records in
+      # spec/integration/simple/verify_account_from_email_link_spec.rb.
+      allow(Auth::Operations::DiscardUnprovenApiKey).to receive(:call)
+    end
+
+    # Review finding G26-C4.
+    it 'removes the API key of an unverified customer before it stamps' do
+      described_class.record_mailbox_proof(customer, link)
+
+      expect(Auth::Operations::DiscardUnprovenApiKey).to have_received(:call).with(customer: customer).ordered
+      expect(customer).to have_received(:save).ordered
+    end
+
+    it 'leaves the API key of a verified customer alone' do
+      allow(customer).to receive_messages(account_verified?: true, verified_by: 'stripe_payment', mailbox_verified?: false)
+
+      expect(described_class.record_mailbox_proof(customer, link)).to eq(:success)
+      expect(Auth::Operations::DiscardUnprovenApiKey).not_to have_received(:call)
     end
 
     it 'stamps verified with the email provenance and runs the own-address claim, touching no SQL' do

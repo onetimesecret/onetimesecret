@@ -47,6 +47,14 @@
     "text": "The DNS check for {domain} has returned no result for more than 7 days. It is no longer verified.",
     "content_hash": "a6901cb5"
   },
+  "web.admin.domains.verify.success.notSaved": {
+    "text": "{domain} was checked, but the result was not saved. Run the check again.",
+    "content_hash": "63574888"
+  },
+  "web.admin.domains.verify.success.skipped": {
+    "text": "{domain} was not checked, because it has no organization. Assign one, then verify it.",
+    "content_hash": "5be6e5cf"
+  },
   "web.admin.domains.verify.success.done": {
     "text": "Verification complete for {domain}.",
     "content_hash": "ed67e22d"
@@ -1297,6 +1305,14 @@
   "web.admin.domains.validation.lastCheck.ssl": {
     "text": "Certificate ready",
     "content_hash": "606d418c"
+  },
+  "web.admin.domains.validation.lastCheck.tls": {
+    "text": "TLS check",
+    "content_hash": "cc1a027b"
+  },
+  "web.admin.domains.validation.lastCheck.tlsSkipped": {
+    "text": "Left out, because the last certificate request failed a short time ago. A check after {time} runs it again.",
+    "content_hash": "e3955c0b"
   },
   "web.admin.domains.validation.lastCheck.resolving": {
     "text": "Resolving",

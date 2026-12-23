@@ -7,7 +7,8 @@
 # no certificate exists that handshake makes Caddy start a new ACME order.
 # The CLI asks to leave the probe out while an issuance failure is current.
 # The name is still looked up, with no connection, so `resolving` follows
-# DNS while the handshake is left out.
+# DNS while the handshake is left out. The verify endpoints ask for the same
+# with tls_probe_cooldown, for a while after the last recorded failure only.
 #
 # Unsaved records with DNS, TLS and issuance reads stubbed.
 
@@ -145,6 +146,66 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'TLS probe on a current issuan
     described_class.new(domain: domain, strategy: other, persist: false, skip_tls_probe_on_failure: true).call
 
     expect(other).to have_received(:check_status).with(domain)
+  end
+
+  # What the customer and Colonel endpoints pass: the handshake waits until
+  # the last failure is older than the cooldown.
+  context 'with tls_probe_cooldown' do
+    let(:cooldown) { described_class::TLS_PROBE_COOLDOWN }
+    let(:now)      { Time.at(1_800_000_000) }
+
+    before { allow(OT).to receive(:now).and_return(now) }
+
+    def failed_ago(seconds, **extra)
+      at_ms = (now.to_i - seconds) * 1000
+      allow(domain).to receive(:certificate_issuance_data)
+        .and_return(failure.merge('failed_at' => at_ms.to_s, **extra.transform_keys(&:to_s)))
+    end
+
+    it 'leaves the probe out while the failure is recent, and says when it runs again', :aggregate_failures do
+      failed_ago(60)
+
+      result = verify(tls_probe_cooldown: cooldown)
+
+      expect(tls_probe).not_to have_received(:probe)
+      expect(tls_probe).to have_received(:resolve_only).with('caa.example.com')
+      expect(result).to have_attributes(
+        tls_probe_skipped: true, ssl_ready: false, is_resolving: true, tls_probe_retry_at: now.to_i - 60 + cooldown,
+      )
+      expect(result.to_h).to include(tls_probe_retry_at: now.to_i - 60 + cooldown)
+    end
+
+    it 'probes once the cooldown has passed', :aggregate_failures do
+      failed_ago(cooldown)
+
+      result = verify(tls_probe_cooldown: cooldown)
+
+      expect(tls_probe).to have_received(:probe).with('caa.example.com')
+      expect(result).to have_attributes(tls_probe_skipped: false, tls_probe_retry_at: nil)
+    end
+
+    # The event carries Caddy's time, and the clocks of two hosts differ. A
+    # time ahead of ours by more than the cooldown would leave the probe out
+    # for longer than the cooldown.
+    it 'does not wait longer than the cooldown for a failure dated in the future', :aggregate_failures do
+      failed_ago(-30)
+      expect(verify(tls_probe_cooldown: cooldown).tls_probe_retry_at).to eq(now.to_i + cooldown)
+
+      failed_ago(-cooldown)
+      expect(verify(tls_probe_cooldown: cooldown).tls_probe_skipped).to be(false)
+    end
+
+    it 'probes when the failure is a renewal' do
+      failed_ago(60, renewal: 'true')
+
+      expect(verify(tls_probe_cooldown: cooldown).tls_probe_skipped).to be(false)
+    end
+
+    it 'gives no time to a caller that leaves the probe out for as long as the failure is current' do
+      failed_ago(60)
+
+      expect(verify(skip_tls_probe_on_failure: true)).to have_attributes(tls_probe_skipped: true, tls_probe_retry_at: nil)
+    end
   end
 end
 # rubocop:enable RSpec/SpecFilePathFormat

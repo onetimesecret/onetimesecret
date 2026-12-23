@@ -1031,9 +1031,26 @@ RSpec.describe 'Domains Doctor Command collection checks (real datastore)', :dat
       expect(flagged.first[:issues].find { |issue| issue[:check] == :removal_unfinished }).to include(
         severity: :high, repairable: false,
         message: a_string_including('2023-11-14T22:13:20Z'),
-        repair_action: a_string_including("bin/ots domains remove #{marked.objid} --apply")
+        repair_action: a_string_including(
+          "bin/ots domains remove #{marked.objid} --apply. That deletes the virtual host too.", 'bin/ots domains resolve-collisions'
+        )
       )
       expect(Onetime::CustomDomain.dbclient.hget(marked.dbkey, 'removal_started_at')).to eq('1700000000')
+    end
+
+    # The other checks report an index they cannot read and go on. This one
+    # reads it for each marked record.
+    it 'reports the removal when the other records of the name cannot be read', :aggregate_failures do
+      org    = create_org('unfinished-removal-unread')
+      marked = create_domain(org, 'unread')
+      Onetime::CustomDomain.dbclient.hset(marked.dbkey, 'removal_started_at', '1700000000')
+      allow(Onetime::CustomDomain).to receive(:other_record_for_name).and_raise(Redis::CommandError, 'WRONGTYPE')
+
+      command.send(:check_domain, Onetime::CustomDomain.find_by_identifier(marked.identifier), report, repair: false)
+
+      action = report[:issues].first[:issues].find { |issue| issue[:check] == :removal_unfinished }[:repair_action]
+      expect(action).to include("bin/ots domains remove #{marked.objid} --apply", 'could not be read (Redis::CommandError: WRONGTYPE)')
+      expect(action).not_to include('That deletes the virtual host too', 'The virtual host stays')
     end
 
     # Two records can be stored under one name (a collision). The name then
@@ -1050,9 +1067,8 @@ RSpec.describe 'Domains Doctor Command collection checks (real datastore)', :dat
       action   = report[:issues].first[:issues].find { |issue| issue[:check] == :removal_unfinished }[:repair_action]
       argument = action[/domains remove (\S+) --apply/, 1]
       expect(Onetime::CLI::DomainsRemoveCommand.allocate.resolve_domain(argument, json: false).objid).to eq(marked)
-      expect(action).to include(
-        'If another record with an organization has the same name', 'bin/ots domains resolve-collisions', 'set keep to the other record'
-      )
+      expect(action).to include("The virtual host stays for #{kept.objid}, which has the same name")
+      expect(action).not_to include('That deletes the virtual host too')
     ensure
       remove_legacy_custom_domain(marked, kept.display_domain) if marked
     end

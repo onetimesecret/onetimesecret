@@ -62,14 +62,69 @@ module Auth::Config::Features
       auth.omniauth_identities_provider_column :provider
       auth.omniauth_identities_uid_column :uid
 
-      # Auto-verify accounts authenticated via SSO
-      # SSO providers handle email verification, so we trust them
-      auth.omniauth_verify_account? true
+      # An SSO sign-in that reaches an unverified account verifies it only
+      # when the provider sends the account's own address (review finding
+      # G04-Q1). The sign-in can reach the account through an identity bound
+      # earlier, and the account's address may have been changed or
+      # un-verified since. The provider's word for another address, or for
+      # none, says nothing about the mailbox the account now names. A verified
+      # account never gets here, so its sign-in does not depend on this.
+      #
+      # Nor when the provider says it did not verify the address, or what it
+      # says cannot be read (review finding G26-C1): the same
+      # email_verification_hold the JIT and trusted-link paths ask
+      # (hooks/omniauth.rb). A provider that does not say either way is not a
+      # hold on any of the three.
+      #
+      # Nor when the account carries such a reason from the sign-in that
+      # created it (review finding G26-C5). The account was open from then on,
+      # so a passkey, a second factor or another identity on it can be older
+      # than any proof of the address, and nothing tells those apart from the
+      # owner's own. An operator has to have un-verified it, or changed its
+      # address, for it to get here, and an operator verifies it again. It has
+      # no verification key, so Resend sends it nothing. A customer lookup that
+      # fails raises, and the account stays unverified.
+      #
+      # `features.include?` is the gem's own condition: without
+      # verify_account there is no verify_account method to call.
+      auth.omniauth_verify_account? do
+        next false unless features.include?(:verify_account)
+        next false unless OT::Utils.same_mailbox?(account[login_column], omniauth_email)
+
+        hold          = Auth::Config::Hooks::OmniAuth.email_verification_hold(
+          info: omniauth_info,
+          extra: omniauth_extra,
+          strategy: omniauth_strategy,
+        )
+        recorded_hold = Auth::Config::Hooks::OmniAuth.recorded_verification_hold(account)
+        next true if hold.nil? && recorded_hold.nil?
+
+        Auth::Logging.log_auth_event(
+          :omniauth_verify_account_held,
+          level: :warn,
+          account_id: account_id,
+          provider: omniauth_provider,
+          verification_hold: hold,
+          recorded_hold: recorded_hold,
+        )
+        false
+      end
+
+      # Where the gem sends a sign-in it refuses for an account that is still
+      # unverified. Its default is Rodauth's own login route, which shows
+      # nothing here.
+      auth.omniauth_login_failure_redirect '/signin?auth_error=account_unverified'
 
       # rodauth-omniauth opens an unverified account it signs in by calling
       # verify_account itself, so after_verify_account (hooks/account.rb)
-      # does not run. An unverified sign-up is due for removal after a
-      # period (Customer::Features::UnverifiedExpiration); cancel that here,
+      # does not run. Two things have to happen here instead.
+      #
+      # A password and an API key the account had before its address was proven
+      # stop working, and the account's other sessions end (DiscardUnprovenCredentials). This is
+      # part of the verification: when it fails, the account stays unverified.
+      #
+      # An unverified sign-up is due for removal after a period
+      # (Customer::Features::UnverifiedExpiration), and that is cancelled,
       # since the account is open from this point on. Only the deadline
       # changes: the customer record's verified state is left as it was.
       # A failure is logged and the sign-in goes on. The removal job keeps an
@@ -78,9 +133,14 @@ module Auth::Config::Features
       # rubocop:disable-next Lint/NestedMethodDefinition -- Rodauth's auth_class_eval pattern
       auth.auth_class_eval do
         def omniauth_verify_account
-          super
+          customer = Auth::Config::Hooks::Account.resolve_customer(account)
+          transaction do
+            super
+            Auth::Operations::DiscardUnprovenCredentials.call(
+              db: db, account: account, customer: customer, except_session_id: session.id&.public_id,
+            )
+          end
           Onetime::ErrorHandler.safe_execute('keep_sso_verified_customer', external_id: account[:external_id]) do
-            customer = account[:external_id] && Onetime::Customer.find_by_extid(account[:external_id])
             customer&.clear_unverified_expiration!
           end
         end

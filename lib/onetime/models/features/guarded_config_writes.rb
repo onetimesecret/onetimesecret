@@ -20,9 +20,9 @@ module Onetime
       # WATCH, the read and MULTI/EXEC must share one connection, so they run
       # inside Onetime.with_pinned_dbclient. These methods end with UNWATCH,
       # so they must not be called while the caller holds its own WATCH on
-      # the pinned connection. Without a pool (partial boots only) Familia
-      # may resolve each command to a new client, and the guard does not
-      # hold; the write then behaves like a plain commit_fields.
+      # the pinned connection. Without a pool (the boot stopped before it was
+      # set up) Familia may resolve each command to a new client, so the pin
+      # raises Onetime::Problem and nothing is written.
       #
       # The config record and its CustomDomain are separate keys. A caller
       # that loaded the domain, and decided from that copy that the write is
@@ -284,8 +284,6 @@ module Onetime
           end
 
           def with_guarded_connection
-            return yield(dbclient) unless Onetime::Runtime.infrastructure.database_pool
-
             Onetime.with_pinned_dbclient { yield dbclient }
           end
         end

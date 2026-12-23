@@ -26,8 +26,8 @@ module Auth::Config::Email
                          email.body.to_s
                        end
 
-        # Critical auth flow (verification, password reset): use sync fallback
-        # Rodauth emails must be delivered - user is waiting for auth action
+        # Resends replace a live key inside a transaction. Propagate a
+        # synchronous delivery failure so that replacement rolls back.
         Onetime::Jobs::Publisher.enqueue_email_raw(
           {
             to: email.to,
@@ -35,7 +35,7 @@ module Auth::Config::Email
             subject: email.subject,
             body: body_content,
           },
-          fallback: :sync,
+          fallback: @resending_verify_account_email ? :sync_raise : :sync,
         )
       end
     end

@@ -23,10 +23,11 @@
 #
 # In full auth mode a sign-up has no password until its owner follows the
 # emailed link and chooses one. Verifying such an account here leaves it open
-# with nothing to sign in with; the command says so, and the owner then
-# chooses a password through the password reset on the sign-in page. In demo
-# mode that link reaches only an address the mail policy permits, and the
-# command says when this one is not.
+# with nothing to sign in with; the command says so, and what is missing given
+# the methods the install accepts (full.restrict_to in auth.yaml). Where passwords are
+# accepted the owner then chooses one through the password reset on the sign-in
+# page. In demo mode that link reaches only an address the mail policy permits,
+# and the command says when this one is not.
 #
 # Usage:
 #   bin/ots customers verify user@example.com      # Lookup by email
@@ -57,6 +58,14 @@ module Onetime
   module CLI
     class CustomersVerifyCommand < Command
       include Customers::Shared
+
+      # By Customers::SetVerification#missing_sign_in_method.
+      NO_SIGN_IN_METHOD = {
+        any: 'This account has no password, passkey or linked SSO identity yet.',
+        password: 'This account has no password, and this install accepts only passwords.',
+        webauthn: 'This account has no passkey, and this install accepts only passkeys. Its owner cannot sign in yet.',
+        sso: 'This account has no linked SSO identity, and this install accepts only SSO. Its owner cannot sign in yet.',
+      }.freeze
 
       desc 'Mark an existing customer account as verified'
 
@@ -112,7 +121,10 @@ module Onetime
         return unless op.no_sign_in_method?
 
         puts
-        puts 'This account has no password, passkey or linked SSO identity, so nobody can sign in to it yet.'
+        puts NO_SIGN_IN_METHOD.fetch(op.missing_sign_in_method)
+        # The password reset is not served where passwords are not accepted.
+        return unless [:any, :password].include?(op.missing_sign_in_method)
+
         puts 'Its owner chooses a password through the password reset on the sign-in page.'
         if Onetime.demo_mode.permits_mail_to?(customer.email)
           puts "The reset link is emailed to #{obscured}."

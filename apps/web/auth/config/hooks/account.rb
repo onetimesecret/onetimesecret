@@ -9,6 +9,7 @@
 require 'onetime/operations/sessions/revoke_all_for_customer_except_current'
 require 'auth/account_statuses'
 require 'auth/account_email_verification'
+require 'auth/operations/discard_unproven_api_key'
 require 'auth/operations/customers/purge'
 require 'auth/operations/customers/purge_preflight'
 require 'auth/operations/remove_authentication_data'
@@ -35,6 +36,20 @@ module Auth::Config::Hooks
       return Onetime::Customer.find_by_extid(extid) unless extid.empty?
 
       Onetime::Customer.find_by_email(account[:email])
+    end
+
+    # The record of a sign-up that failed between the two writes of
+    # Customer.create! and could not be undone (after_create_account below).
+    # The second write makes the lookup by external_id, so the record is found
+    # by address only. The save of the verification completes it.
+    #
+    # nil for a linked account and for a complete record: the account does not
+    # say that the record is its own, so its link does not verify it.
+    def self.half_written_customer(account)
+      return unless account[:external_id].to_s.empty?
+
+      customer = Onetime::Customer.find_by_email(account[:email])
+      customer if customer && Onetime::Customer.find_by_extid(customer.extid).nil?
     end
 
     # Whether the Customer of this accounts row is past its unverified
@@ -331,13 +346,63 @@ module Auth::Config::Hooks
         # there is no extid to attribute a failure to. Accepted attribution
         # loss: the event is still captured and grouped, but actor cardinality
         # is unanswerable for the create-customer class.
-        customer = Onetime::ErrorHandler.safe_execute('create_customer', account_id: account_id) do
-          Auth::Operations::EnsureCustomerForAccount.new(
+        ensure_customer = Auth::Operations::EnsureCustomerForAccount.new(
+          account_id: account_id,
+          account: account,
+          db: Auth::Database.connection,
+          provisioning_origin: provisioning_origin,
+        )
+        customer        = Onetime::ErrorHandler.safe_execute('create_customer', account_id: account_id) do
+          ensure_customer.call
+        end
+
+        # An account that has to be verified is of no use without its customer
+        # record: the verify-account route refuses its link (review finding
+        # G05-V3-1). So the sign-up is undone and the person is told, and can
+        # try again at once. The rollback takes the accounts row and the key;
+        # the email is sent after the commit, so none went out. A record this
+        # sign-up did create is removed as well, or the next attempt would
+        # find the address taken. With no verification step the account is
+        # open, and its first sign-in creates the record (SyncSession).
+        #
+        # The address can still be taken after that (Redis went away): by a
+        # record that cannot be removed, or by an email index entry alone,
+        # which Familia writes before the record. Without its accounts row
+        # every later sign-up would be answered as a duplicate, and Resend
+        # would find no account. So the account stays, also when the index
+        # cannot be read. It is not linked to a record: the lookup by
+        # external_id is written by the save that failed. The link, Resend and
+        # the first sign-in find the record by address, and the sign-in links
+        # it (SyncSession). Where there is no record the link is refused, and
+        # Resend creates one (Features::VerificationKey).
+        if !customer.is_a?(Onetime::Customer) && Onetime.auth_config.verify_account_loaded?
+          leftover     = ensure_customer.created_customer
+          address_free = Onetime::ErrorHandler.safe_execute(
+            'discard_customer_of_undone_signup', account_id: account_id
+          ) do
+            leftover&.destroy!
+            !Onetime::Customer.email_exists?(OT::Utils.normalize_email(account[:email]))
+          end
+
+          if address_free
+            Auth::Logging.log_auth_event(
+              :registration_undone_without_customer_record,
+              level: :error,
+              email: OT::Utils.obscure_email(account[:email]),
+            )
+
+            db.rollback_on_exit
+            set_error_flash(create_account_error_flash)
+            request.env['rodauth.error_flash'] = create_account_error_flash
+            throw_rodauth_error
+          end
+
+          Auth::Logging.log_auth_event(
+            :registration_kept_with_leftover_customer_record,
+            level: :error,
             account_id: account_id,
-            account: account,
-            db: Auth::Database.connection,
-            provisioning_origin: provisioning_origin,
-          ).call
+            customer_extid: leftover&.extid,
+          )
         end
 
         if customer.is_a?(Onetime::Customer)
@@ -573,9 +638,11 @@ module Auth::Config::Hooks
         # passkey. Past the deadline it answers like any other invalid key
         # (reason invalid_verify_account_key).
         #
-        # An account with no deadline is not affected: expiry turned off
-        # (account_ttl 0), an account created by `bin/ots customers create`,
-        # one that became unverified after it was created.
+        # The key has a deadline of its own as well
+        # (Features::VerificationKey), which also ends it for an account with
+        # no unverified deadline: expiry turned off (account_ttl 0), an
+        # account created by `bin/ots customers create`, one that became
+        # unverified after it was created.
         #
         # MECHANISM: method override. The verify-account route (GET and POST,
         # and with it the passkey ceremony of webauthn_verify_account) loads
@@ -583,13 +650,27 @@ module Auth::Config::Hooks
         # accounts row once the key has matched.
         auth.account_from_verify_account_key do |key|
           found = super(key)
-          next found unless found && Auth::Config::Hooks::Account.unverified_deadline_passed?(found)
+          next found unless found
+
+          # No customer record, no unverified deadline: refused, whatever the
+          # age of the key. Resend creates the record and sends a new link
+          # (Features::VerificationKey). A lookup that fails raises here, and
+          # is an error, not a bad link.
+          reason = if Auth::Config::Hooks::Account.resolve_customer(found).nil?
+                     'no_customer_record'
+                   elsif Auth::Config::Hooks::Account.unverified_deadline_passed?(found)
+                     'account_deadline'
+                   elsif verify_account_key_expired?(found[account_id_column])
+                     'key_deadline'
+                   end
+          next found unless reason
 
           Auth::Logging.log_auth_event(
-            :verify_account_key_expired,
+            :verify_account_key_refused,
             level: :info,
             account_id: found[account_id_column],
             external_id: found[:external_id],
+            reason: reason,
           )
           nil
         end
@@ -614,6 +695,17 @@ module Auth::Config::Hooks
             update_account(Auth::AccountEmailVerification.values(verified: true, verified_by: 'email'))
           end
 
+          # An API key made before the address was proven stops working
+          # (review finding G26-C4). Outside safe_execute for the same reason:
+          # when it cannot be removed, the account stays unverified and the
+          # link keeps working. The password is not touched: the owner has
+          # just chosen it. Before the customer record is stamped below, so
+          # that the stamp loads and saves a record without the key.
+          Auth::Operations::DiscardUnprovenApiKey.call(
+            customer: Auth::Config::Hooks::Account.resolve_customer(account),
+            email: account[:email],
+          )
+
           Auth::Logging.log_auth_event(
             :account_verified,
             level: :info,
@@ -623,9 +715,11 @@ module Auth::Config::Hooks
           )
 
           Onetime::ErrorHandler.safe_execute('verify_customer', external_id: account[:external_id]) do
-            next unless account[:external_id]
-
-            customer = Onetime::Customer.find_by_extid(account[:external_id])
+            customer = if account[:external_id]
+                         Onetime::Customer.find_by_extid(account[:external_id])
+                       else
+                         Auth::Config::Hooks::Account.half_written_customer(account)
+                       end
             next unless customer
 
             Auth::Operations::SetCustomerVerification.new(

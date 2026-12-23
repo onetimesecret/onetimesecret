@@ -8,7 +8,11 @@
 import IncomingForm from '@/apps/secret/conceal/IncomingForm.vue';
 import { watchNavigationAttempts } from '@/router/navigationAttempts';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
+import { FORCED_RELOAD_MARKER } from '@/utils/forcedPageLoad';
 import { createTestI18n, setupTestPinia } from '@tests/setup';
+import { captureAppLogs } from '@tests/utils/appLogs';
+import { dropFocus } from '@tests/utils/dropFocus';
+import { failedChunk } from '@tests/utils/failedChunk';
 import { useRealRouter } from '@tests/utils/routerSetup';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -26,9 +30,11 @@ async function openForm({ confirmation = blank as RouteComponent } = {}) {
     config: { enabled: true, recipients: [{ digest: 'abc', display_name: 'Support' }] },
   });
   let respond!: () => void;
+  let fail!: () => void;
   axiosMock!.onPost('/api/incoming/secret').reply(
     () =>
       new Promise((resolve) => {
+        fail = () => resolve([500, {}]);
         respond = () =>
           resolve([
             200,
@@ -57,6 +63,7 @@ async function openForm({ confirmation = blank as RouteComponent } = {}) {
   await router.push('/incoming');
 
   const wrapper = mount(IncomingForm, {
+    attachTo: document.body,
     global: { plugins: [pinia, createTestI18n(), router], provide: { api } },
   });
   const notice = vi.spyOn(useNotificationsStore(), 'show');
@@ -66,6 +73,7 @@ async function openForm({ confirmation = blank as RouteComponent } = {}) {
   await wrapper.get('textarea').setValue('synthetic draft');
 
   return {
+    wrapper,
     router,
     notice,
     route: () => router.currentRoute.value.path,
@@ -80,6 +88,10 @@ async function openForm({ confirmation = blank as RouteComponent } = {}) {
       respond();
       await flushPromises();
     },
+    fail: async () => {
+      fail();
+      await flushPromises();
+    },
   };
 }
 
@@ -92,6 +104,42 @@ function holdNavigation(router: Awaited<ReturnType<typeof openForm>>['router']) 
   router.beforeEach((to) => (to.path === '/elsewhere' ? held : true));
   return release;
 }
+
+// The two creation forms have the same tests.
+describe('IncomingForm when the request fails', () => {
+  it.each(['textarea', '#incoming-memo', '[data-testid="incoming-form-submit"]'])(
+    'puts the focus back on %s',
+    async (selector) => {
+      captureAppLogs();
+      const { wrapper, submit, fail, draft } = await openForm();
+      const control = wrapper.get<HTMLElement>(selector).element;
+      control.focus();
+      expect(document.activeElement).toBe(control);
+      await submit();
+      dropFocus();
+
+      await fail();
+
+      expect(draft()).toBe('synthetic draft');
+      expect(document.activeElement).toBe(control);
+    }
+  );
+
+  it('leaves the focus where the sender moved it meanwhile', async () => {
+    captureAppLogs();
+    const { wrapper, submit, fail } = await openForm();
+    const elsewhere = document.body.appendChild(document.createElement('button'));
+    wrapper.get('textarea').element.focus();
+    await submit();
+    dropFocus();
+    elsewhere.focus();
+
+    await fail();
+
+    expect(document.activeElement).toBe(elsewhere);
+    elsewhere.remove();
+  });
+});
 
 describe('IncomingForm when the response arrives', () => {
   it('opens the confirmation page when the sender stayed on the form', async () => {
@@ -191,5 +239,52 @@ describe('IncomingForm when the response arrives', () => {
     expect(route()).toBe('/incoming');
     expect(notice).toHaveBeenCalledExactlyOnceWith('incoming.submitted_title', 'success', 'top');
     expect(draft()).toBe('');
+  });
+
+  // A missing file reloads the page elsewhere in the app. Here the reload
+  // would come before the message could be read, at a form that is empty.
+  it('does not reload the form when the file of the confirmation page is missing', async () => {
+    captureAppLogs();
+    sessionStorage.removeItem(FORCED_RELOAD_MARKER);
+    const reload = vi.fn();
+    const { router, submit, respond, route, notice } = await openForm({
+      confirmation: failedChunk(reload),
+    });
+    router.addRoute({ path: '/other', component: failedChunk(reload) });
+    await submit();
+
+    await respond();
+
+    expect(reload).not.toHaveBeenCalled();
+    expect(route()).toBe('/incoming');
+    expect(notice).toHaveBeenCalledExactlyOnceWith('incoming.submitted_title', 'success', 'top');
+
+    // The next page the sender opens gets the reload that updates the app.
+    await expect(router.push('/other')).rejects.toThrow('Failed to fetch');
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  // The sender has not been told yet, and the form is empty: a reload for the
+  // other page's file would take the message with it.
+  it('does not reload for another page while the confirmation page is still loading', async () => {
+    captureAppLogs();
+    sessionStorage.removeItem(FORCED_RELOAD_MARKER);
+    const reload = vi.fn();
+    let load!: (page: RouteComponent) => void;
+    const { router, submit, respond, route, notice } = await openForm({
+      confirmation: () => new Promise((resolve) => (load = resolve)),
+    });
+    router.addRoute({ path: '/other', component: failedChunk(reload) });
+    await submit();
+    await respond();
+
+    await expect(router.push('/other')).rejects.toThrow('Failed to fetch');
+    expect(reload).not.toHaveBeenCalled();
+    expect(notice).not.toHaveBeenCalled();
+
+    load(blank);
+    await flushPromises();
+    expect(route()).toBe('/incoming');
+    expect(notice).toHaveBeenCalledExactlyOnceWith('incoming.submitted_title', 'success', 'top');
   });
 });

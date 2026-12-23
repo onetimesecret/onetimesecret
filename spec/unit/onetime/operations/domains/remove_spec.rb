@@ -63,6 +63,7 @@ RSpec.describe Onetime::Operations::Domains::Remove do
       allow(Onetime::ColonelAuditEvent).to receive(:record)
       allow(Onetime::Operations::Domains::Teardown).to receive(:new).with(domain: domain, keep_vhost: false, keep_sender_identity: false).and_return(teardown)
       allow(Onetime::Organization).to receive(:load).with('org-1').and_return(org)
+      allow(Onetime::CustomDomain).to receive(:other_record_for_name).and_return(nil)
     end
 
     # 1. dry-run (default) previews everything, mutates and audits nothing.
@@ -83,6 +84,40 @@ RSpec.describe Onetime::Operations::Domains::Remove do
         expect(Onetime::Operations::Domains::Teardown).not_to have_received(:new)
         expect(teardown).not_to have_received(:call)
       end
+    end
+
+    describe 'when another record has the name' do
+      let(:teardown_result) do
+        Onetime::Operations::Domains::Teardown::Result.new(
+          removal_committed: true, lease_error: nil, sender_cleanup: :deleted, vhost_kept: true,
+        )
+      end
+
+      before do
+        allow(Onetime::CustomDomain).to receive(:other_record_for_name).with(domain)
+          .and_return(instance_double(Onetime::CustomDomain, extid: 'cd_other'))
+      end
+
+      it 'says in the preview that the virtual host stays, and records it' do
+        operation = described_class.new(domain: domain, actor: actor)
+        expect(operation).to receive(:record_preview_observation).with(hash_including(vhost_kept: true))
+
+        expect(operation.call.vhost_kept).to be(true)
+      end
+
+      it 'reports what the teardown did, and records it' do
+        expect(described_class.new(domain: domain, actor: actor, dry_run: false).call.vhost_kept).to be(true)
+        expect(Onetime::ColonelAuditEvent).to have_received(:record)
+          .with(hash_including(result: :success, detail: hash_including(vhost_kept: true)))
+      end
+    end
+
+    it 'says that the virtual host does not stay, without another record' do
+      results = [true, false].map { |dry_run| described_class.new(domain: domain, actor: actor, dry_run: dry_run).call }
+
+      expect(results.map(&:vhost_kept)).to eq([false, false])
+      expect(Onetime::ColonelAuditEvent).to have_received(:record)
+        .with(hash_including(detail: hash_excluding(:vhost_kept)))
     end
 
     it 'audits sender preservation on the preview without tearing anything down' do
@@ -115,6 +150,7 @@ RSpec.describe Onetime::Operations::Domains::Remove do
       it 'forwards keep_vhost to the teardown and records it in the audit detail' do
         allow(Onetime::Operations::Domains::Teardown).to receive(:new)
           .with(domain: domain, keep_vhost: true, keep_sender_identity: false).and_return(teardown)
+        allow(teardown).to receive(:call).and_return(teardown_result.with(vhost_kept: true))
 
         described_class.new(domain: domain, actor: actor, dry_run: false, keep_vhost: true).call
 
