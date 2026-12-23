@@ -1081,10 +1081,8 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
       end
     end
 
-    # An address change that clears the verification itself writes both stores
-    # first and cancels the deadline after that
-    # (ChangeEmail#force_clear_verification!). A run that read the stores and
-    # the deadline in between has begun the removal (review finding G27-V2-1).
+    # The deadline is read again before each step of a removal, as the
+    # verification state is (review finding G27-V2-1).
     it 'keeps the account and its workspace when the deadline is cancelled before the first removal step' do
       email     = signup_email('cancelled-at-start')
       account   = unverified_account(email)

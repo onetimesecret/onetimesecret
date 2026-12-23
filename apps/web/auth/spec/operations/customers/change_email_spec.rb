@@ -1260,6 +1260,15 @@ RSpec.describe Auth::Operations::Customers::ChangeEmail do
 
       let(:reset_result) { op(allow_closed_account_reuse: true).call }
 
+      # A run of the expiry that reads the stores after the clear must not
+      # find the deadline any more (review finding G27-V2-1).
+      it 'is cancelled before either store is cleared' do
+        expect(reset_result.status).to eq(:success)
+        expect(trace.last(4)).to eq(
+          [[:deadline_cancelled], [:sql_status_update, 1], [:customer_verified_assigned, false], [:customer_save]],
+        )
+      end
+
       it 'is cancelled when only the accounts row said verified' do
         allow(customer).to receive(:stored_verified?).and_return(false)
 
@@ -1268,6 +1277,7 @@ RSpec.describe Auth::Operations::Customers::ChangeEmail do
       end
 
       it 'is cancelled when only the Customer record said verified' do
+        account_status.replace(status_id: 1)
         allow(by_id_verified).to receive(:update).and_return(0)
 
         expect(reset_result.status).to eq(:success)
@@ -1281,7 +1291,17 @@ RSpec.describe Auth::Operations::Customers::ChangeEmail do
         expect(trace).to include([:sql_status_update, 1], [:deadline_cancelled])
       end
 
+      # The account may have been in use, and it is only kept by this.
+      it 'is cancelled when the state cannot be read' do
+        allow(by_id).to receive(:first).and_raise(StandardError, 'db down')
+        allow(customer).to receive(:stored_verified?).and_return(false)
+
+        expect(reset_result.status).to eq(:success)
+        expect(trace).to include([:deadline_cancelled], [:sql_status_update, 1])
+      end
+
       it 'stays when neither store said verified' do
+        account_status.replace(status_id: 1)
         allow(customer).to receive(:stored_verified?).and_return(false)
         allow(by_id_verified).to receive(:update).and_return(0)
 
