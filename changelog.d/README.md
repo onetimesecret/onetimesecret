@@ -17,7 +17,7 @@ git add changelog.d/*.rst
 git commit
 ```
 
-Keep the file name that `scriv create` gives: `<YYYYMMDD>_<HHMMSS>_<user>_<branch>.rst`, for example `20261222_230225_delano_cli_ci_leftovers.rst`. It drops the part of the branch name before the last `/`. For a second fragment on the same branch, add a suffix, such as `_ai` for the AI Assistance one. Fragments that already have another name keep it.
+Keep the file name that `scriv create` gives: `<YYYYMMDD>_<HHMMSS>_<user>_<branch>.rst`, for example `20261222_230225_octocat_fix_login_link.rst`. It drops the part of the branch name before the last `/`. For a second fragment on the same branch, add a suffix, such as `_ai` for the AI Assistance one. Fragments that already have another name keep it.
 
 Optionally add a migrating guide in `docs/migrating/` — use existing guides there as a reference.
 
