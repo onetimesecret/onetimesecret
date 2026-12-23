@@ -38,6 +38,20 @@ module Auth::Config::Hooks
       Onetime::Customer.find_by_email(account[:email])
     end
 
+    # The record of a sign-up that failed between the two writes of
+    # Customer.create! and could not be undone (after_create_account below).
+    # The second write makes the lookup by external_id, so the record is found
+    # by address only. The save of the verification completes it.
+    #
+    # nil for a linked account and for a complete record: the account does not
+    # say that the record is its own, so its link does not verify it.
+    def self.half_written_customer(account)
+      return unless account[:external_id].to_s.empty?
+
+      customer = Onetime::Customer.find_by_email(account[:email])
+      customer if customer && Onetime::Customer.find_by_extid(customer.extid).nil?
+    end
+
     # Whether the Customer of this accounts row is past its unverified
     # deadline (Onetime::Customer::Features::UnverifiedExpiration), the
     # moment the account is due for removal. False for an account that has
@@ -697,9 +711,11 @@ module Auth::Config::Hooks
           )
 
           Onetime::ErrorHandler.safe_execute('verify_customer', external_id: account[:external_id]) do
-            # The record the route accepted the link for. An account a sign-up
-            # left unlinked has it by address, and the save completes it.
-            customer = Auth::Config::Hooks::Account.resolve_customer(account)
+            customer = if account[:external_id]
+                         Onetime::Customer.find_by_extid(account[:external_id])
+                       else
+                         Auth::Config::Hooks::Account.half_written_customer(account)
+                       end
             next unless customer
 
             Auth::Operations::SetCustomerVerification.new(

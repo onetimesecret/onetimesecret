@@ -529,6 +529,21 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
       expect(account_rows(email).first[:external_id]).to eq(record.extid)
       expect(Onetime::Customer.find_by_extid(record.extid)&.account_verified?).to be(true)
     end
+
+    # Only the half-written record of such a sign-up is found by address. The
+    # stamp is mailbox proof (Customer::MAILBOX_VERIFIED_BY), so any other
+    # account that is not linked to a record leaves the record as it is.
+    it 'does not mark a complete record verified through an account that is not linked to it' do
+      email = signup_email('unlinked')
+      expect(sign_up(email)[:status]).to eq(200)
+      record = Onetime::Customer.find_by_email(email)
+      auth_db[:accounts].where(email: email).update(external_id: nil)
+
+      expect(follow_mailed_link).to eq(200), last_response.body
+
+      expect(account_rows(email).first[:status_id]).to eq(AuthTestConstants::STATUS_VERIFIED)
+      expect(Onetime::Customer.load(record.objid).account_verified?).to be(false)
+    end
   end
 
   # Review finding G26-C4. Basic auth accepts an API key whether or not the
