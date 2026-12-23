@@ -388,9 +388,10 @@ GEM
       prism (>= 1.6.0)
       tsort
     rbtree (0.4.7)
-    rdoc (7.2.0)
+    rdoc (8.2.0)
       erb
-      psych (>= 4.0.0)
+      prism (>= 1.6.0)
+      rbs (>= 4.0.0)
       tsort
     redis (5.4.1)
       redis-client (>= 0.22.0)
@@ -510,7 +511,7 @@ GEM
     snaky_hash (2.0.9)
       hashie (>= 0.1.0, < 6)
       version_gem (~> 1.1, >= 1.1.16)
-    solargraph (0.60.4)
+    solargraph (0.60.1)
       ast (~> 2.4.3)
       backport (~> 1.2)
       benchmark (~> 0.4)
@@ -526,7 +527,6 @@ GEM
       parser (~> 3.0)
       prism (~> 1.4)
       rbs (>= 3.10.0)
-      rdoc (~> 7.0)
       reverse_markdown (~> 3.0)
       rubocop (~> 1.76)
       sord (~> 7.0)
@@ -693,7 +693,7 @@ DEPENDENCIES
   rack-utf8_sanitizer (~> 1.11)
   rackup
   rbnacl (~> 7.1, >= 7.1.1)
-  rdoc
+  rdoc (>= 8.2.0)
   redis (~> 5.4.0)
   reline
   rerun (~> 0.14)

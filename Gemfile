@@ -305,7 +305,10 @@ gem 'base64'
 gem 'irb'
 gem 'logger'
 gem 'psych', '~> 5.5', '>= 5.5.4'
-gem 'rdoc'
+# >= 8.2.0: GHSA-r7hm-9qmr-qfh4. It keeps solargraph at 0.60.1: 0.60.2 to
+# 0.62.1 require rdoc 7, and later ones prism 2, which ruby-lsp and tryouts
+# do not allow yet.
+gem 'rdoc', '>= 8.2.0'
 gem 'reline'
 gem 'stringio', '~> 3.1.6'
 # Needed by the OPTIONAL audit syslog appender (#4334,
