@@ -71,10 +71,18 @@ module Internal
     #
     # Caddy asks on every TLS handshake for a name it has no certificate
     # for, so a scan of random names (or one busy unverified domain) is a
-    # burst of refusals. At most LIMIT lines are written per WINDOW seconds
-    # in each process; the rest are counted, and the count is written in one
-    # line with the first refusal after the window closes (none is written
-    # if no refusal follows). Refusals over the limit are still logged at
+    # burst of refusals. In each process and WINDOW seconds:
+    #
+    # - a name is written once for each reason it is refused with, so one
+    #   busy name takes one line;
+    # - at most LIMIT lines are written for names that are no custom domain
+    #   (reason "unknown", which is all a scan of random names produces),
+    #   and at most LIMIT more for every other reason, so a scan leaves the
+    #   lines for refused custom domains alone.
+    #
+    # The rest are counted, and the count is written in one line with the
+    # first refusal after the window closes (none is written if no refusal
+    # follows). Refusals that are not written at warn are still logged at
     # debug.
     module RefusalLog
       LIMIT  = 20
@@ -83,9 +91,14 @@ module Internal
       # Longest name logged; DNS names are at most 253 characters.
       MAX_NAME_LENGTH = 253
 
+      # The reason for a name that is no custom domain (see
+      # Application.refusal_reason). It has its own LIMIT.
+      UNKNOWN = 'unknown'
+
       @mutex        = Mutex.new
       @window_start = 0
-      @logged       = 0
+      @logged       = Hash.new(0) # lines written this window, by budget
+      @written      = Set.new     # [name, reason] written this window
       @suppressed   = 0
 
       class << self
@@ -93,8 +106,9 @@ module Internal
         # @param reason [String] see Application.refusal_reason
         # @return [void]
         def record(domain, reason)
-          line           = "[Internal::ACME] Refused certificate permission for #{loggable(domain)}: #{reason}"
-          summary, write = admit
+          name           = loggable(domain)
+          line           = "[Internal::ACME] Refused certificate permission for #{name}: #{reason}"
+          summary, write = admit(name, reason)
           OT.lw summary if summary
           write ? OT.lw(line) : OT.ld(line)
         end
@@ -111,18 +125,27 @@ module Internal
         def reset!
           @mutex.synchronize do
             @window_start = 0
-            @logged       = 0
+            @logged.clear
+            @written.clear
             @suppressed   = 0
           end
         end
 
         private
 
+        # @written only takes a pair that is being written, so it never
+        # has more entries than the two budgets allow (2 * LIMIT), each a
+        # name of at most MAX_NAME_LENGTH characters.
+        #
+        # @param name [String] the name as logged (see loggable)
+        # @param reason [String]
         # @return [Array(String, nil), Boolean] a summary of the refusals
         #   suppressed in the window that just closed, if any; whether this
         #   refusal may be written
-        def admit
-          now = Familia.now.to_i
+        def admit(name, reason)
+          now    = Familia.now.to_i
+          budget = reason == UNKNOWN ? :unknown : :other
+          pair   = [name.downcase, reason]
           @mutex.synchronize do
             summary = nil
             if now - @window_start >= WINDOW
@@ -131,12 +154,14 @@ module Internal
                           "refusal(s) not logged in the previous #{WINDOW}s"
               end
               @window_start = now
-              @logged       = 0
+              @logged.clear
+              @written.clear
               @suppressed   = 0
             end
 
-            if @logged < LIMIT
-              @logged += 1
+            if !@written.include?(pair) && @logged[budget] < LIMIT
+              @logged[budget] += 1
+              @written << pair
               [summary, true]
             else
               @suppressed += 1

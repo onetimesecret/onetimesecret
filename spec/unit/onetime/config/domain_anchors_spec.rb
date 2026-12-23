@@ -84,6 +84,18 @@ RSpec.describe Onetime::Config, 'domain anchor validation (ADR-054)' do
           .to raise_error(Onetime::ConfigError, /HOST \(site\.host\) "ots\.lan"/)
       end
 
+      # Values an upgrade is likely to carry in HOST beside a public
+      # DEFAULT_DOMAIN: a bare service name, a .lan name and
+      # localhost.localdomain. Releases before 0.27.0 skipped such a host
+      # with an error in the log and served the primary; the changelog
+      # names these three as values to change before upgrading.
+      %w[app:3000 ots.lan:3000 localhost.localdomain:3000].each do |host|
+        it "raises for site.host #{host} beside a good features.domains.default" do
+          expect { validate(default_host: 'secrets.example.com', site_host: host) }
+            .to raise_error(Onetime::ConfigError, /HOST \(site\.host\) #{Regexp.escape(host.inspect)} is not a usable host/)
+        end
+      end
+
       it 'names both settings when both are bad' do
         expect { validate(default_host: 'go.acme.cmo', site_host: 'ots.lan') }
           .to raise_error(Onetime::ConfigError, /DEFAULT_DOMAIN.*and HOST/)

@@ -10,11 +10,6 @@
 #
 # Key responsibilities:
 # - Serve Vue entry point for most errors (let Vue handle error display)
-# - Handle redirects from OT::Redirect exceptions raised by middleware below
-#   this one. Route handlers cannot use it: Otto's router rescues handler
-#   exceptions first and answers an unregistered one (OT::Redirect included)
-#   with a 500, so controllers write the redirect onto the response instead
-#   (Core::Controllers::Base#closed_auth_gate_response).
 # - Log errors appropriately
 # - Track errors in Sentry when diagnostics are enabled
 
@@ -29,8 +24,6 @@ module Core
 
       def call(env)
         @app.call(env)
-      rescue OT::Redirect => ex
-        handle_redirect(env, ex)
       rescue OT::Unauthorized => ex
         handle_unauthorized(env, ex)
       rescue StandardError => ex
@@ -38,28 +31,6 @@ module Core
       end
 
       private
-
-      def handle_redirect(env, ex)
-        req = Rack::Request.new(env)
-
-        # Prevent infinite redirect loops
-        if req.get? && ex.location.to_s == req.path
-          http_logger.error 'Redirect loop detected',
-            {
-              exception: ex,
-              path: req.path,
-              target: ex.location,
-            }
-          ex.instance_variable_set(:@location, '/500')
-        end
-
-        http_logger.info 'Redirecting',
-          {
-            location: ex.location,
-            status: ex.status,
-          }
-        [ex.status, { 'location' => ex.location }, []]
-      end
 
       def handle_unauthorized(env, ex)
         req = Rack::Request.new(env)

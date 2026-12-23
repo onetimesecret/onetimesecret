@@ -18,3 +18,13 @@ Changed
   ``bin/ots scheduler`` process with ``AUTHENTICATION_MODE`` set. Without
   one, unverified accounts are kept. An account created on 0.27.0 keeps
   its remaining time: the first run moves it onto the job's schedule.
+- Upgrading from 0.27.0: the job does not find a sign-up whose customer
+  record 0.27.0 had already expired before the scheduler's first run, so
+  what 0.27.0 left behind for it stays: its default workspace, its email
+  index entries and, in full auth mode, the SQL account row and
+  verification key. With the default seven-day period no such record
+  exists until seven days after 0.27.0 was deployed; upgrading and
+  starting the scheduler before then leaves none.
+  ``bin/ots organizations doctor --all`` lists each leftover workspace as
+  an organization whose ``owner_id`` points to a deleted customer. This
+  release does not remove them.

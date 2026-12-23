@@ -268,6 +268,21 @@ RSpec.describe 'OAuth/OIDC IdP token lifecycle', :sqlite_database, type: :integr
       end
     end
 
+    # The upgrade case in the changelog: release 0.27.0 issued JWT access
+    # tokens with a scope claim and no grant_id. Such a token is refused
+    # until its client refreshes, and the refresh returns a bound token.
+    it 'rejects a JWT access token with no grant_id until the client refreshes', :aggregate_failures do
+      original            = redeem_fresh_grant(with_refresh: true)
+      payload, jwt_header = JWT.decode(original.fetch('access_token'), rsa_public, true, algorithm: 'RS256')
+      unbound             = JWT.encode(payload.except('grant_id'), rsa_private, 'RS256', jwt_header)
+
+      expect(payload).to include('scope', 'grant_id')
+      expect(get_userinfo(unbound).status).to eq(401)
+
+      renewed = post_token_for_refresh(original.fetch('refresh_token'))
+      expect(get_userinfo(renewed.fetch('access_token')).status).to eq(200)
+    end
+
     context 'with a registered PASETO client' do
       let(:client_id) { 'ots-paseto-spec' }
       let(:applications) { auth_db[:oauth_applications] }
