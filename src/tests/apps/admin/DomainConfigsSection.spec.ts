@@ -139,6 +139,7 @@ function ssoConfig() {
     allowed_domains: ['example.com'],
     enforce_sso_only: false,
     grant_org_scope: false,
+    require_verified_email_domain: false,
     created: 1700000000,
     updated: null,
   };

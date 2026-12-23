@@ -535,6 +535,10 @@
     "text": "Tildel org-scope",
     "source_hash": "698ea5de"
   },
+  "web.admin.domains.configs.fields.require_verified_email_domain": {
+    "text": "Kræv e-maildomæner med bevist ejerskab",
+    "source_hash": "b0d0b22b"
+  },
   "web.admin.domains.configs.fields.provider": {
     "text": "Udbyder",
     "source_hash": "472590ae"

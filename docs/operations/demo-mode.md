@@ -73,7 +73,9 @@ is neither retried nor moved to the dead-letter queue. A test send
 and `bin/ots email send` to a blocked recipient report the failure and the
 reason. They do the same when mail is disabled or the recipient is on the
 suppression list. A test send through the worker queue is reported as queued:
-the worker log shows whether the message was sent.
+the worker log shows whether the message was sent. With the logging transport,
+a send that does not use the queue is reported as written to the log and not
+mailed.
 
 ### Account mail
 

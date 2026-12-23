@@ -62,6 +62,7 @@ module ColonelAPI
               to: diagnostic.to,
               status: result.status.to_s,
               # A queued message is not sent yet: the worker can skip or fail it.
+              # A logged one went to no mail provider.
               sent: result.status == :sent,
             },
             details: {

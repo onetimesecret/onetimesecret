@@ -36,7 +36,8 @@
 #   HomepageConfig enabled :string
 #   ApiConfig      enabled :string
 #   IncomingConfig enabled :string
-#   SsoConfig      enabled, enforce_sso_only, grant_org_scope :string
+#   SsoConfig      enabled, enforce_sso_only, grant_org_scope,
+#                  require_verified_email_domain :string
 #   MailerConfig   enabled :string (tri-state dns_verified/provider_verified
 #                  are deliberately NOT spec'd and NOT covered here)
 #
@@ -183,19 +184,19 @@ boolean_matrix(@incoming, %w[enabled], FALSY_INPUTS)
 nil_passthrough(@incoming, %w[enabled])
 #=> [[true, false]]
 
-# --- SsoConfig: three :string boolean fields ---
+# --- SsoConfig: four :string boolean fields ---
 
 ## SsoConfig truthy matrix: real boolean or 1/'1' assignments normalize to the
 ## string encoding — 'cfg.enabled = true' persists '"true"', not raw 'true'
-boolean_matrix(@sso, %w[enabled enforce_sso_only grant_org_scope], TRUTHY_INPUTS)
+boolean_matrix(@sso, %w[enabled enforce_sso_only grant_org_scope require_verified_email_domain], TRUTHY_INPUTS)
 #=> [[true, '"true"']]
 
 ## SsoConfig falsy matrix: stores '"false"'
-boolean_matrix(@sso, %w[enabled enforce_sso_only grant_org_scope], FALSY_INPUTS)
+boolean_matrix(@sso, %w[enabled enforce_sso_only grant_org_scope require_verified_email_domain], FALSY_INPUTS)
 #=> [[false, '"false"']]
 
 ## SsoConfig nil passthrough
-nil_passthrough(@sso, %w[enabled enforce_sso_only grant_org_scope])
+nil_passthrough(@sso, %w[enabled enforce_sso_only grant_org_scope require_verified_email_domain])
 #=> [[true, false]]
 
 # --- MailerConfig: enabled :string (tri-state fields NOT covered — see header) ---

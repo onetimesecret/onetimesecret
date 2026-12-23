@@ -656,8 +656,20 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Nur Benutzer mit E-Mail-Adressen aus diesen Domains können sich anmelden. Leer lassen, um alle Domains zuzulassen. Neue Konten werden nur für Adressen aus Domains angelegt, deren Besitz deine Organisation nachgewiesen hat.",
-    "source_hash": "fcf7c6d9"
+    "text": "Nur Benutzer mit E-Mail-Adressen dieser Domains können sich anmelden. Leer lassen, um alle Domains zu erlauben.",
+    "source_hash": "1775e874"
+  },
+  "web.organizations.sso.require_verified_email_domain": {
+    "text": "E-Mail-Domains mit Besitznachweis verlangen",
+    "source_hash": "b0d0b22b"
+  },
+  "web.organizations.sso.require_verified_email_domain_hint": {
+    "text": "Neue Konten nur für E-Mail-Adressen aus Domains anlegen, deren Besitz deine Organisation nachgewiesen hat. Wenn deaktiviert (Standard), wird für jede Adresse ein neues Konto angelegt, die dein Identitätsanbieter sendet und die von der obigen Liste zugelassen wird.",
+    "source_hash": "49df742f"
+  },
+  "web.organizations.sso.require_verified_email_domain_install_hint": {
+    "text": "Für jede Domain dieser Installation vorgeschrieben. Neue Konten werden nur für E-Mail-Adressen aus Domains angelegt, deren Besitz deine Organisation nachgewiesen hat.",
+    "source_hash": "83d57002"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "z.B. acme.de",

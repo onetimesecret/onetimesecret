@@ -910,6 +910,10 @@
     "text": "Grant org scope",
     "content_hash": "698ea5de"
   },
+  "web.admin.domains.configs.fields.require_verified_email_domain": {
+    "text": "Require proven email domains",
+    "content_hash": "b0d0b22b"
+  },
   "web.admin.domains.configs.fields.provider": {
     "text": "Provider",
     "content_hash": "472590ae"

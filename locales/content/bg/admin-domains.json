@@ -535,6 +535,10 @@
     "text": "Предоставяне на обхват на организация",
     "source_hash": "698ea5de"
   },
+  "web.admin.domains.configs.fields.require_verified_email_domain": {
+    "text": "Изискване на имейл домейни с доказана собственост",
+    "source_hash": "b0d0b22b"
+  },
   "web.admin.domains.configs.fields.provider": {
     "text": "Доставчик",
     "source_hash": "472590ae"

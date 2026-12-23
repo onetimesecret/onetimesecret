@@ -94,11 +94,12 @@ module Onetime
       result
     end
 
-    # Values that mean "not configured" wherever a Stripe credential is read:
-    # the fallbacks older copies of etc/examples/billing.example.yaml evaluated
-    # to when STRIPE_API_KEY or STRIPE_WEBHOOK_SIGNING_SECRET was unset, and the
-    # generic placeholder the other example files use. They are public, so a
-    # signature made with one proves nothing. Shared by stripe_key, the
+    # Values that mean "not configured" wherever a Stripe credential is read.
+    # 'nostripekey' is what etc/examples/billing.example.yaml evaluates to when
+    # STRIPE_API_KEY is unset, 'nosigningsecret' is what older copies of it
+    # evaluated to when STRIPE_WEBHOOK_SIGNING_SECRET was unset, and 'CHANGEME'
+    # is the generic placeholder the other example files use. They are public,
+    # so a signature made with one proves nothing. Shared by stripe_key, the
     # accessor below, the boot check, Billing::WebhookValidator and the
     # billing config CLI.
     PLACEHOLDER_VALUES = %w[CHANGEME nosigningsecret nostripekey].freeze

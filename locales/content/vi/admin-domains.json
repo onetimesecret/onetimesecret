@@ -535,6 +535,10 @@
     "text": "Cấp phạm vi tổ chức",
     "source_hash": "698ea5de"
   },
+  "web.admin.domains.configs.fields.require_verified_email_domain": {
+    "text": "Yêu cầu tên miền email đã chứng minh quyền sở hữu",
+    "source_hash": "b0d0b22b"
+  },
   "web.admin.domains.configs.fields.provider": {
     "text": "Nhà cung cấp",
     "source_hash": "472590ae"

@@ -535,6 +535,10 @@
     "text": "Dodeli obseg organizacije",
     "source_hash": "698ea5de"
   },
+  "web.admin.domains.configs.fields.require_verified_email_domain": {
+    "text": "Zahtevaj e-poštne domene z dokazanim lastništvom",
+    "source_hash": "b0d0b22b"
+  },
   "web.admin.domains.configs.fields.provider": {
     "text": "Ponudnik",
     "source_hash": "472590ae"

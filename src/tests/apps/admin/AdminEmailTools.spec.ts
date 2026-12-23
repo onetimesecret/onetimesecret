@@ -108,7 +108,7 @@ function previewPayload(format: 'text' | 'html' = 'text', body = 'Hello preview 
   };
 }
 
-function testPayload(status: 'dry_run' | 'sent' | 'enqueued') {
+function testPayload(status: 'dry_run' | 'sent' | 'enqueued' | 'logged') {
   return {
     shrimp: '',
     record: { to: 'ops@example.com', status, sent: status === 'sent' },
@@ -466,6 +466,22 @@ describe('AdminEmailTools (email tools — ticket #44)', () => {
     });
     expect(showMock).toHaveBeenCalledTimes(1);
     expect(showMock).toHaveBeenCalledWith('web.admin.emailtools.test.queued', 'info');
+  });
+
+  // G24-Q1: a log-only transport hands the message to no provider.
+  it('says that a test email was only written to the log, not sent', async () => {
+    primeMountGets();
+    wrapper = mountView(pinia);
+    await flushPromises();
+
+    await wrapper.find('[data-testid="test-to-input"]').setValue('ops@example.com');
+    await wrapper.find('[data-testid="test-send"]').trigger('click');
+    mockApi.post.mockResolvedValueOnce({ data: testPayload('logged') });
+    await wrapper.find('form').trigger('submit');
+    await flushPromises();
+
+    expect(showMock).toHaveBeenCalledTimes(1);
+    expect(showMock).toHaveBeenCalledWith('web.admin.emailtools.test.logged', 'warning');
   });
 
   it('surfaces a 4xx from the send in the dialog and does not notify', async () => {

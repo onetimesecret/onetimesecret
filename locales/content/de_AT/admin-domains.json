@@ -535,6 +535,10 @@
     "text": "Org-Bereich gewähren",
     "source_hash": "698ea5de"
   },
+  "web.admin.domains.configs.fields.require_verified_email_domain": {
+    "text": "E-Mail-Domains mit Inhaberschaftsnachweis verlangen",
+    "source_hash": "b0d0b22b"
+  },
   "web.admin.domains.configs.fields.provider": {
     "text": "Anbieter",
     "source_hash": "472590ae"

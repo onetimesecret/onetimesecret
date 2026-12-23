@@ -423,6 +423,40 @@ describe('customDomainSsoConfigCanonical schema', () => {
       updated_at: 1700000000,
     };
 
+    // #4734: the verified-email-domain rule is opt-in. The record carries
+    // the domain's own setting and which setting, if any, has the rule on.
+    describe('verified-email-domain rule fields', () => {
+      it('accepts a payload from an API that predates the fields', () => {
+        const result = customDomainSsoConfigCanonical.safeParse(validPayload);
+        expect(result.success).toBe(true);
+      });
+
+      it.each([
+        [false, null],
+        [true, 'domain'],
+        [false, 'install'],
+      ] as const)('accepts require=%s with requirement=%s', (required, requirement) => {
+        const result = customDomainSsoConfigCanonical.safeParse({
+          ...validPayload,
+          require_verified_email_domain: required,
+          verified_email_domain_requirement: requirement,
+        });
+        expect(result.success).toBe(true);
+        if (result.success) {
+          expect(result.data.require_verified_email_domain).toBe(required);
+          expect(result.data.verified_email_domain_requirement).toBe(requirement);
+        }
+      });
+
+      it('rejects a requirement source it does not know', () => {
+        const result = customDomainSsoConfigCanonical.safeParse({
+          ...validPayload,
+          verified_email_domain_requirement: 'organization',
+        });
+        expect(result.success).toBe(false);
+      });
+    });
+
     it('parses payload with Entra ID metadata values', () => {
       const result = customDomainSsoConfigCanonical.safeParse(validPayload);
       expect(result.success).toBe(true);
