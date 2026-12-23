@@ -146,9 +146,9 @@
   // does not keep asking at the starting rate: every 10 seconds for the first
   // two minutes, every 30 seconds until ten minutes, then once a minute. It
   // returns to the starting rate each time it starts (the tab became visible
-  // again, or setup became pending again) and after a check made from this
-  // page. It has no last poll: a session that expires ends it (the reads are
-  // passive, see above).
+  // again, or setup became pending again) and after a check from the Verify
+  // Domain button. It has no last poll: a session that expires ends it (the
+  // reads are passive, see above).
   let pollInProgress = false;
   let pollsSinceStart = 0;
   const pollIntervalMs = (): number => {
@@ -186,8 +186,10 @@
     if (shouldPoll) startPolling();
     else pause();
   });
-  // A check made from this page: the person is working on setup now, so the
-  // next read comes at the starting rate, timed from the check.
+  // A check from the Verify Domain button: the person is working on setup now,
+  // so the next read comes at the starting rate, timed from the check. The
+  // checks in triggerVerification do not need this: the first check comes
+  // before the poll starts, and the DNS widget's page does not poll.
   const restartPolling = () => {
     if (!shouldPollStatus.value) return;
     pause();
@@ -231,7 +233,6 @@
         lastVerifyResult.value = result;
         await fetchDomain();
       }
-      restartPolling();
     } finally {
       verificationInProgress.value = false;
     }
