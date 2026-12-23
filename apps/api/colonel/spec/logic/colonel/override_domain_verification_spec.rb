@@ -288,6 +288,20 @@ RSpec.describe ColonelAPI::Logic::Colonel::OverrideDomainVerification do
         .with(hash_including(detail: hash_including(new_verified: '(unchanged)', current_state: 'resolving')))
     end
 
+    # The override is stored by then: it must not go without its audit event.
+    it 'is audited and answered when the record cannot be read again after the write', :aggregate_failures do
+      copy = stored
+      allow(copy).to receive(:refresh!).and_raise(Redis::CannotConnectError)
+      allow(Onetime::CustomDomain).to receive(:find_by_extid).and_return(copy)
+      logic = logic_for('verified' => 'true')
+      logic.raise_concerns
+
+      expect(logic.process[:record]).to include(verified: true, verified_by_override: true)
+      expect(flags).to eq([true, true, false])
+      expect(Onetime::ColonelAuditEvent).to have_received(:record)
+        .with(hash_including(result: :success, detail: hash_including(new_verified: true)))
+    end
+
     it 'keeps a passed lookup when only resolving is overridden', :aggregate_failures do
       override({ 'resolving' => 'false' }, during: true)
 

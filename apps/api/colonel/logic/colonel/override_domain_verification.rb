@@ -137,7 +137,17 @@ module ColonelAPI
           end
           custom_domain.updated = OT.now.to_i
           custom_domain.save_fields(*fields, :updated)
+          read_stored_flags
+        end
+
+        # The override is stored by now. When the record cannot be read again,
+        # the audit event and the answer give this copy, which has the flags
+        # the operator named.
+        def read_stored_flags
           custom_domain.refresh!
+        rescue StandardError => ex
+          OT.le "[OverrideDomainVerification] #{custom_domain.display_domain} overridden, " \
+                "but not read again: #{ex.class}: #{ex.message}"
         end
 
         def record_audit_event
