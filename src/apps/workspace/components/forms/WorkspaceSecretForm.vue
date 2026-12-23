@@ -23,6 +23,7 @@
   import { useI18n } from 'vue-i18n';
   import BasicFormAlerts from '@/shared/components/forms/BasicFormAlerts.vue';
   import GenerateDraftNote from '@/shared/components/forms/GenerateDraftNote.vue';
+  import GeneratedPasswordPanel from '@/shared/components/forms/GeneratedPasswordPanel.vue';
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import MarkdownPreview from '@/shared/components/ui/MarkdownPreview.vue';
   import SplitButton from '@/shared/components/ui/SplitButton.vue';
@@ -114,8 +115,15 @@
   });
 
   // Secret concealer with workspace mode behavior
-  const { form, validation, operations, isSubmitting, submit } =
-    useSecretConcealer({
+  const {
+    form,
+    validation,
+    operations,
+    isSubmitting,
+    submit,
+    generatedPassword,
+    dismissGeneratedPassword,
+  } = useSecretConcealer({
       // Stay mode; useSecretConcealer decides what it covers (staysOnPage).
       stayOnPage: () => localReceiptStore.workspaceMode,
       onSuccess: (response, { hasPassphrase }) => {
@@ -272,6 +280,14 @@
     clearTextarea();
     await nextTick();
     generatorHeading.value?.focus();
+  };
+
+  // The panel goes away with the button that was pressed: back to the form.
+  const closeGeneratedPassword = async () => {
+    dismissGeneratedPassword();
+    await nextTick();
+    if (selectedAction.value === 'create-link') textareaRef.value?.focus();
+    else generatorHeading.value?.focus();
   };
 
   // Expose form state and operations for parent component
@@ -599,5 +615,10 @@
         </div>
       </div>
     </form>
+
+    <GeneratedPasswordPanel
+      v-if="generatedPassword"
+      :password="generatedPassword"
+      @dismiss="closeGeneratedPassword" />
   </div>
 </template>

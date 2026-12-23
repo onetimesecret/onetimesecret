@@ -7,6 +7,10 @@ import { App, ComponentPublicInstance } from 'vue';
 
 import { AxiosInstance } from 'axios';
 import {
+  mockReceiptDetails,
+  mockReceiptDetailsRaw,
+  mockReceiptRecord,
+  mockReceiptRecordRaw,
   mockSecretRecord,
   mockSecretRecordRaw,
   mockSecretResponse,
@@ -50,6 +54,31 @@ describe('secretStore', () => {
     it('initializes correctly', () => {
       expect(store.record).toBeNull();
       expect(store.details).toBeNull();
+    });
+  });
+
+  describe('fetchReceipt', () => {
+    const response = { record: mockReceiptRecordRaw, details: mockReceiptDetailsRaw };
+
+    it.each([
+      { mode: 'authenticated', endpoint: '/api/v3/receipt/abc123' },
+      { mode: 'public', endpoint: '/api/v3/guest/receipt/abc123' },
+    ] as const)('reads from the $mode endpoint', async ({ mode, endpoint }) => {
+      axiosMock?.onGet(endpoint).reply(200, response);
+      store.setApiMode(mode);
+
+      const result = await store.fetchReceipt('abc123');
+
+      expect(result.record).toMatchObject(mockReceiptRecord);
+      expect(result.details).toMatchObject(mockReceiptDetails);
+    });
+
+    it('returns the receipt and keeps nothing of it', async () => {
+      axiosMock?.onGet('/api/v3/receipt/abc123').reply(200, response);
+
+      await store.fetchReceipt('abc123');
+
+      expect(JSON.stringify(store.$state)).not.toContain(mockReceiptDetailsRaw.secret_value);
     });
   });
 
