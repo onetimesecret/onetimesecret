@@ -1,10 +1,11 @@
 Security
 --------
 
-- In simple auth mode a sign-up no longer waits for the mail server, so the
-  time it takes to answer no longer tells whether the address is registered.
-  The verification email goes to the job queue, or to a background thread when
-  jobs are off.
+- In simple auth mode a sign-up no longer waits for the mail server. Only a
+  sign-up for a new address waited, so the time it took to answer told whether
+  an address was registered. The verification email now goes to the job queue,
+  or to a background thread when jobs are off. What is left is the time it
+  takes to store a new account, a few milliseconds.
 
 Changed
 -------
