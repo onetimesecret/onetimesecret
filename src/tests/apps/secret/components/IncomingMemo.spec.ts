@@ -286,9 +286,19 @@ describe('Incoming memo', () => {
     async (receipt, offered) => {
       await setupTestPinia();
       useBootstrapStore().$patch({ ui: { enabled: true, capabilities: { receipt } } });
-      const wrapper = mount(IncomingSuccess, { global: { plugins: [createTestI18n()] } });
+      // The tip needs its message: without one, the link inside it is not rendered.
+      const i18n = createTestI18n();
+      const messages = i18n.global as unknown as {
+        setLocaleMessage: (locale: string, message: unknown) => void;
+      };
+      messages.setLocaleMessage('en', {
+        incoming: { end_of_experience_suggestion: 'Save your {receipt}.' },
+      });
+      const wrapper = mount(IncomingSuccess, { global: { plugins: [i18n] } });
 
       expect(wrapper.find('button[title="Open receipt in new window"]').exists()).toBe(offered);
+      expect(wrapper.find('a[href="/receipt/example"]').exists()).toBe(offered);
+      expect(wrapper.text().includes('Save your')).toBe(offered);
       expect(wrapper.get('[data-testid="incoming-reference-id"]').text()).toBe('example');
       expect(wrapper.find('[data-testid="incoming-copy-reference-btn"]').exists()).toBe(true);
     }

@@ -217,8 +217,10 @@
       </div>
     </div>
 
-    <!-- Helpful Tips -->
-    <div class="mt-8 text-center">
+    <!-- Helpful Tips: about the receipt only, so not shown while its page is off -->
+    <div
+      v-if="receiptPageEnabled()"
+      class="mt-8 text-center">
       <i18n-t
         keypath="incoming.end_of_experience_suggestion"
         tag="p"
