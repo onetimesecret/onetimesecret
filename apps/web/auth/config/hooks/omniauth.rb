@@ -620,7 +620,7 @@ module Auth::Config::Hooks
                 level: :error,
                 email: OT::Utils.obscure_email(on_file_email),
                 provider: provider,
-                error: delivery_error || 'not dispatched (suppressed, delivery disabled, or nothing sent)',
+                error: delivery_error || 'not dispatched (suppressed, delivery disabled, blocked by the demo mail policy, or nothing sent)',
               )
 
               # Delivery failed → do not leave an un-notified token live; fall through.
@@ -1404,15 +1404,16 @@ module Auth::Config::Hooks
     # false when the fallback ran, and execute_fallback DISCARDS
     # send_synchronously's boolean (lib/onetime/jobs/publisher.rb:551-553), which
     # itself swallows Onetime::Mail::DeliveryError by contract (publisher.rb:595-600,
-    # 621-623) — so a REJECTED send is indistinguishable from a queued one. Two
+    # 621-623) — so a REJECTED send is indistinguishable from a queued one. Three
     # further paths are silent successes at the MAIL layer, on the QUEUED route
-    # too: a suppressed recipient and EMAILER_MODE=disabled (Delivery::Disabled).
-    # Delivery::Base#deliver returns nil for both. The Logger backend returns
+    # too: a suppressed recipient, EMAILER_MODE=disabled (Delivery::Disabled) and,
+    # in demo mode, a recipient outside MAIL_ALLOWED_DOMAINS. Onetime::Mail.deliver
+    # returns nil for all three. The Logger backend returns
     # a Delivery::NotTransmitted, which is not nil: a log-only install still
     # hands the link to whoever reads the log.
     #
     # So this auth-critical call site does the send itself:
-    #   1. probe the two silent-drop conditions BEFORE claiming anything;
+    #   1. probe the three silent-drop conditions BEFORE claiming anything;
     #   2. hand the message to RabbitMQ with fallback: :none, so a true return
     #      means genuinely QUEUED and never "fell back to something I cannot
     #      see" — the queued happy path stays non-blocking for the callback;
@@ -1451,6 +1452,10 @@ module Auth::Config::Hooks
         false
       end
       return false if suppressed
+
+      # Silent-drop probe 3: the demo mail policy blocks the recipient, and the
+      # worker records a blocked message as skipped. Always true outside demo mode.
+      return false unless Onetime.demo_mode.permits_mail_to?(recipient)
 
       # Queued delivery is the happy path: non-blocking for the callback, and the
       # worker owns retry/DLQ from there.
