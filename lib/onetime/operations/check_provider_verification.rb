@@ -33,13 +33,21 @@ module Onetime
     #   a blip would otherwise flip a verified domain to failed on the next
     #   scheduled check. Only an authoritative provider "no" may demote.
     #
+    # ## The DNS validation beside a provider answer
+    #
+    # The caller has looked up the DNS records too (dns_outcome). A provider
+    # answer takes the outcome field, so a record found missing or wrong is
+    # not stored there. It still demotes a verified sender, unless the
+    # provider check and the DNS record check, which looks up the same
+    # records, both passed (MailerConfig#derive_verification_status, refuted:).
+    #
     # Any raise inside the check completes the job without touching
     # provider_verified, so the caller's own flow carries on.
     class CheckProviderVerification
       # @param mailer_config [Onetime::CustomDomain::MailerConfig]
       # @param dns_outcome [Boolean, nil] ValidateSenderDomain's answer
-      #   (Result#dns_outcome), the degraded-mode fallback when the provider
-      #   check never runs
+      #   (Result#dns_outcome): the degraded-mode fallback when the provider
+      #   check never runs, and a definite no beside a provider answer
       # @param domain_id [String] for log lines
       # @param logger [#info, #error]
       def initialize(mailer_config:, dns_outcome:, domain_id:, logger: Onetime.get_logger('Operations'))
@@ -54,7 +62,6 @@ module Onetime
       #   (inside GuardedConfigWrites.for_domain) its domain was removed, or
       #   moved and the answer was not a definite no
       def call
-        lifecycle             = Onetime::Jobs::Workers::JobLifecycle
         provider_result       = nil
         provider_api_verified = nil
 
@@ -87,14 +94,7 @@ module Onetime
         provider_check_inconclusive = provider_result && provider_api_verified.nil?
         outcome                     = provider_result ? provider_api_verified : @dns_outcome
 
-        # Written through record_job_result!: the outcome lands on the record
-        # as stored now (other fields keep their values) and is dropped once
-        # the record is gone or sends from another address than the one
-        # checked. The same write derives verification_status, so the job
-        # that completes second sees the other's outcome.
-        stored, = Onetime::CustomDomain::MailerConfig.record_job_result!(
-          @mailer_config.domain_id, @mailer_config.from_address, refuted: outcome == false
-        ) do |config|
+        stored = close_check(refuted: outcome == false) do |config|
           config.provider_verified = outcome unless provider_check_inconclusive
 
           # Record provider status when verification fails (or was
@@ -104,11 +104,6 @@ module Onetime
                               elsif provider_api_verified == false && provider_result
                                 "Provider status: #{provider_result[:status]}"
                               end
-
-          config.provider_check_status       = lifecycle::COMPLETED
-          config.provider_check_completed_at = Familia.now.to_i
-          config.updated                     = Familia.now.to_i
-          config.derive_verification_status
         end
 
         # The provider's current domain status, so the UI can surface it
@@ -136,15 +131,50 @@ module Onetime
         # caller itself did not crash) without setting provider_verified,
         # since it could not be determined.
         @logger.error "Provider verification check failed for #{@domain_id}", ex
-        stored, = Onetime::CustomDomain::MailerConfig.record_job_result!(
-          @mailer_config.domain_id, @mailer_config.from_address
+        close_check
+      end
+
+      private
+
+      # Written through record_job_result!: the outcome lands on the record
+      # as stored now (other fields keep their values) and is dropped once
+      # the record is gone or sends from another address than the one
+      # checked. The same write derives verification_status, so the job
+      # that completes second sees the other's outcome.
+      #
+      # @param refuted [Boolean] whether the outcome in the write is false
+      # @yield [config] the stored record; assign the outcome
+      # @return [Onetime::CustomDomain::MailerConfig, nil] the record as written
+      def close_check(refuted: false)
+        dns_refuted = @dns_outcome == false
+        stored,     = Onetime::CustomDomain::MailerConfig.record_job_result!(
+          @mailer_config.domain_id, @mailer_config.from_address, refuted: refuted
         ) do |config|
-          config.provider_check_status       = lifecycle::COMPLETED
+          yield config if block_given?
+
+          config.provider_check_status       = Onetime::Jobs::Workers::JobLifecycle::COMPLETED
           config.provider_check_completed_at = Familia.now.to_i
           config.updated                     = Familia.now.to_i
-          config.derive_verification_status
+          config.derive_verification_status(refuted: dns_refuted)
         end
+
+        # Dropped because the domain moved: the definite no of the DNS
+        # validation is recorded all the same, without the provider's answer.
+        record_dns_refutation if stored.nil? && dns_refuted
         stored
+      end
+
+      # Demotes a verified sender and changes nothing else. Nothing is
+      # written for a config that was deleted or has another address.
+      def record_dns_refutation
+        Onetime::CustomDomain::MailerConfig.record_job_result!(
+          @mailer_config.domain_id, @mailer_config.from_address, refuted: true
+        ) do |config|
+          next unless config.verified?
+
+          config.derive_verification_status(refuted: true)
+          config.updated = Familia.now.to_i
+        end
       end
     end
   end

@@ -304,25 +304,37 @@ RSpec.describe 'Sender checks for a domain moved or removed while they run', typ
     end
   end
 
-  # With jobs disabled and no DNS record check, the status is settled from
-  # the DNS validation too, also when the provider says verified.
-  it 'demotes a verified sender inline when only the DNS validation found a definite no after the move' do
-    model.update_for_domain!(domain.identifier) { |config| config.verification_status = 'verified' }
-    allow(Onetime::Mail::ProviderRegistry).to receive(:missing_required_credentials).and_return([])
-    strategy = double('SenderStrategy', check_provider_verification_status: { verified: true, status: 'verified', message: 'ok' })
-    allow(Onetime::Mail::SenderStrategies).to receive(:for_provider).and_return(strategy)
-    validation = Onetime::Operations::ValidateSenderDomain.new(mailer_config: stored)
-    allow(validation).to receive(:call) do
-      move_domain
-      Onetime::Operations::ValidateSenderDomain::Result.new(
-        domain: 'example.com', provider: 'lettermint', dns_records: [], all_verified: false,
-        verification_status: 'failed', verified_at: nil, persisted: false, error: nil, rate_limit: nil,
+  # The DNS validation is part of the provider check. Its definite no counts
+  # after a move too, also when the provider says verified.
+  describe 'when only the DNS validation found a definite no after the move' do
+    let(:meanwhile) { -> { move_domain } }
+    let(:records_match) { false }
+
+    before do
+      model.update_for_domain!(domain.identifier) do |config|
+        config.verification_status = 'verified'
+        config.dns_check_status    = lifecycle::COMPLETED
+      end
+      allow(Onetime::Mail::ProviderRegistry).to receive(:missing_required_credentials).and_return([])
+      allow(Onetime::Mail::SenderStrategies).to receive(:for_provider).and_return(
+        double('SenderStrategy', check_provider_verification_status: { verified: true, status: 'verified', message: 'ok' }),
       )
     end
 
-    Onetime::Jobs::Publisher.enqueue_domain_validation(domain.identifier)
+    it 'demotes a verified sender inline, with no DNS record check alongside' do
+      model.update_for_domain!(domain.identifier) { |config| config.dns_check_status = nil }
 
-    expect(stored.verification_status).to eq('failed')
+      Onetime::Jobs::Publisher.enqueue_domain_validation(domain.identifier)
+
+      expect(stored.verification_status).to eq('failed')
+    end
+
+    it 'demotes a verified sender in the worker, and does not store the pass of the provider', :aggregate_failures do
+      deliver(Onetime::Jobs::Workers::DomainValidationWorker)
+
+      expect(stored.verification_status).not_to eq('verified')
+      expect(stored.parse_boolean_field(stored.provider_verified)).to be_nil
+    end
   end
 
   # The refused message has no copy of the domain from an earlier read, so

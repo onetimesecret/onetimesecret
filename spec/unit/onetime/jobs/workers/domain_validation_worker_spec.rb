@@ -286,6 +286,57 @@ RSpec.describe Onetime::Jobs::Workers::DomainValidationWorker do
       end
     end
 
+    context 'when the provider check breaks and the DNS validation found a wrong record' do
+      let(:provider_answer) { nil }
+      let(:dns_result) { validation_result(dns_records: [{ verified: false }], all_verified: false, verification_status: 'failed') }
+
+      it 'is failed for a verified sender' do
+        allow(strategy).to receive(:check_provider_verification_status).and_raise('check broke')
+        work
+        expect(stored.verification_status).to eq('failed')
+      end
+    end
+
+    # The DNS validation looks up the same records as the DNS record check.
+    # Its definite no is used when that check has no answer of its own.
+    context 'when the DNS validation found a wrong record and the provider says verified' do
+      let(:provider_answer) { { verified: true, status: 'verified', message: 'ok' } }
+      let(:dns_result) { validation_result(dns_records: [{ verified: false }], all_verified: false, verification_status: 'failed') }
+
+      it 'is failed for a verified sender when the DNS record check got no answer' do
+        stored.dns_verified = nil
+        work
+        expect(stored.verification_status).to eq('failed')
+      end
+
+      it 'is failed for a verified sender when the DNS record check did not finish' do
+        stored.dns_check_status = lifecycle::FAILED
+        work
+        expect(stored.verification_status).to eq('failed')
+      end
+
+      it 'is no longer verified while the DNS record check still runs' do
+        stored.dns_check_status = lifecycle::PROCESSING
+        stored.dns_verified     = nil
+        work
+        expect(stored.verification_status).to eq('pending')
+      end
+
+      it 'stays verified when the DNS record check passed' do
+        work
+        expect(stored.verification_status).to eq('verified')
+      end
+
+      context 'when the sender was never verified' do
+        let(:status_before) { 'pending' }
+
+        it 'is verified when the DNS record check passed' do
+          work
+          expect(stored.verification_status).to eq('verified')
+        end
+      end
+    end
+
     context 'when the provider says the sender is not verified' do
       let(:provider_answer) { { verified: false, status: 'pending', message: 'pending' } }
 

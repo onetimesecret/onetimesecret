@@ -731,6 +731,12 @@ RSpec.describe Onetime::Jobs::Publisher do
 
         it('stays verified for a verified sender') { expect(request).to eq('verified') }
 
+        context 'when the DNS validation found a mismatch' do
+          let(:validated_records) { [{ verified: false }] }
+
+          it('is failed for a verified sender') { expect(request).to eq('failed') }
+        end
+
         context 'when the sender was never verified' do
           let(:status_before) { 'pending' }
 

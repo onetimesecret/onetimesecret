@@ -259,10 +259,14 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
   # Any other config gets the status the two checks give, once both jobs
   # are terminal. An unknown outcome does not verify it.
   #
+  # @param refuted [Boolean] whether the check found a definite no that
+  #   neither outcome carries (CheckProviderVerification). A verified config
+  #   then gets the status the two checks give: it stays verified only when
+  #   both passed.
   # @return [String, nil] the status, nil while a job is active
-  def derive_verification_status
+  def derive_verification_status(refuted: false)
     completed = jobs_completed?
-    refuted   = [dns_verified, provider_verified].any? { |outcome| parse_boolean_field(outcome) == false }
+    refuted ||= [dns_verified, provider_verified].any? { |outcome| parse_boolean_field(outcome) == false }
 
     self.verification_status = computed_verification_status if verified? ? refuted : completed
     verification_status if completed
