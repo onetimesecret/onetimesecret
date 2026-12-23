@@ -24,6 +24,10 @@ module Auth
       #   - The record is verified, or in full auth mode its accounts row is:
       #     the entry is dropped and the account is kept. A verified account
       #     is never removed here, whichever store says so.
+      #   - The deadline was cancelled after the entries were read: the
+      #     account is kept. An un-verify does that for an account that was in
+      #     use (SetCustomerVerification#release_from_expiry!), and then both
+      #     stores say unverified.
       #   - Otherwise the account is removed through Customers::Purge, the
       #     lifecycle `bin/ots customers purge` runs, with the same
       #     preflight: the customer record and its indexes, the default
@@ -95,7 +99,7 @@ module Auth
         #   @return [Array<Hash>] {objid:, extid:, status:} per due entry,
         #     with :stage and :blockers on a deferred one. Statuses: :due
         #     (dry run), :expired, :gone, :verified, :account_verified,
-        #     :deferred
+        #     :cancelled, :deferred
         Result = Data.define(:dry_run, :adopted, :results) do
           def count(status)
             results.count { |result| result[:status] == status }
@@ -184,6 +188,11 @@ module Auth
             )
             return drop(objid, customer, :account_verified)
           end
+
+          # Read after both stores. An un-verify cancels the deadline before
+          # it writes them, so with its result read above, the deadline is
+          # gone here (review finding G27-V2-1).
+          return entry(objid, customer, :cancelled) unless customer.unverified_expiration_at
 
           return entry(objid, customer, :due) if @dry_run
 

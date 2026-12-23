@@ -839,11 +839,14 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
 
     # Put the account's deadline in the past and run the scheduled removal,
     # for this account alone: the lane datastore can have due accounts of
-    # other examples (review finding G05-V2-3).
+    # other examples (review finding G05-V2-3). A block runs once the run has
+    # read what is due.
     def expire(customer)
       Onetime::Customer.schedule_unverified_expiration(customer.objid, Familia.now.to_i - 60)
       allow(Onetime::Customer).to receive(:unverified_expirations_due).and_wrap_original do |original, now:, **|
-        original.call(now: now, limit: 10_000) & [customer.objid]
+        due = original.call(now: now, limit: 10_000) & [customer.objid]
+        yield if block_given?
+        due
       end
       result = Auth::Operations::Customers::ExpireUnverified.new(dry_run: false).call
       result.results.first
@@ -987,6 +990,26 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
       expect(result).to eq(:success)
       expect(account_rows(email).first[:status_id]).to eq(AuthTestConstants::STATUS_UNVERIFIED)
       expect(customer.unverified_expiration_at).to be_nil
+    end
+
+    # A run reads what is due once and then removes one account after the
+    # other. The un-verify cancels the deadline of an account that is still
+    # to come (review finding G27-V2-1).
+    it 'does not remove an account that an operator un-verified after the run read what is due' do
+      email    = signup_email('row-unverified-during')
+      account  = unverified_account(email)
+      customer = customer_of(account)
+      auth_db[:accounts].where(id: account[:id]).update(status_id: AuthTestConstants::STATUS_VERIFIED)
+
+      result = expire(customer) do
+        Auth::Operations::Customers::SetVerification.new(
+          customer: customer, verified: false, actor: 'cli:spec', verified_by: nil,
+        ).call
+      end
+
+      expect(account_rows(email).map { |row| row[:status_id] }).to eq([AuthTestConstants::STATUS_UNVERIFIED])
+      expect(Onetime::Customer.exists?(customer.objid)).to be(true)
+      expect(result).to include(status: :cancelled)
     end
 
     # The removal reads the verification state, then takes several steps
