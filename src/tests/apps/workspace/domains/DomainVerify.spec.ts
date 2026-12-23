@@ -4,7 +4,7 @@ import { mount, flushPromises, type VueWrapper } from '@vue/test-utils';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import DomainVerify from '@/apps/workspace/domains/DomainVerify.vue';
-import { ref, computed } from 'vue';
+import { ref } from 'vue';
 import { createTestI18n } from '@tests/setup';
 import { setDomainValidationStrategy } from '@tests/support/domainValidationStrategy';
 
@@ -80,7 +80,6 @@ vi.mock('@/shared/composables/useDomain', () => ({
     isLoading: mockUseDomainIsLoading,
     isInitialized: ref(true),
     error: ref(null),
-    canVerify: computed(() => true),
   }),
 }));
 

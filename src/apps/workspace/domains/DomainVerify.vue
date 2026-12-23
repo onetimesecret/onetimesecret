@@ -67,8 +67,6 @@
 
   const fetchDomain = async (): Promise<void> => {
     await initializeDomain();
-    // allowVerifyCTA is computed from canVerify in useDomain, but we keep a local ref
-    // for compatibility with existing template bindings
   };
 
   const handleDomainVerify = async (data: CustomDomainResponse) => {
