@@ -853,8 +853,8 @@
     "content_hash": "96d2098c"
   },
   "web.LABELS.items_count": {
-    "text": "{count} Items",
-    "content_hash": "63e0dea7"
+    "text": "{count} Item | {count} Items",
+    "content_hash": "23d3c9ed"
   },
   "web.LABELS.recipients_count": {
     "text": "{count} Recipients",
