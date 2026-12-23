@@ -270,6 +270,75 @@ RSpec.describe 'Verify-account autologin starts a new session id (#4466)', type:
         expect(auth_db[:accounts].where(id: account[:id]).get(:status_id)).to eq(AuthTestConstants::STATUS_VERIFIED)
       end
     end
+
+    # The key has a deadline of its own (review finding G06-V1-1), so the
+    # emailed link of an account with no unverified deadline stops working
+    # too: expiry turned off, or an account un-verified later. It runs from
+    # requested_at and is compared by the database, so these examples run on
+    # both SQLite and PostgreSQL.
+    describe 'at the deadline of the key' do
+      def age_key(account, seconds)
+        auth_db[:account_verification_keys].where(id: account[:id])
+          .update(requested_at: Sequel.date_sub(Sequel::CURRENT_TIMESTAMP, seconds: seconds))
+      end
+
+      def sign_up_without_account_deadline(ttl)
+        allow(Onetime::Customer).to receive(:unverified_account_ttl).and_return(ttl)
+        sign_up!.tap do |account|
+          customer = Onetime::Customer.find_by_extid(account[:external_id])
+          Onetime::Customer.cancel_unverified_expiration(customer.objid)
+        end
+      end
+
+      def expect_key_refused(account)
+        csrf_json_post('/auth/verify-account', key: emailed_verify_key, password: password)
+        expect(last_response.status).to eq(401)
+        expect(json_body).to eq(invalid_key_body)
+        expect(auth_db[:accounts].where(id: account[:id]).get(:status_id)).to eq(AuthTestConstants::STATUS_UNVERIFIED)
+        expect(auth_db[:account_password_hashes].where(id: account[:id]).count).to eq(0)
+      end
+
+      it 'refuses the key seven days after it was issued when unverified accounts do not expire', :aggregate_failures do
+        account = sign_up_without_account_deadline(0)
+        age_key(account, (7 * 86_400) + 60)
+
+        expect_key_refused(account)
+      end
+
+      it 'accepts the key until then' do
+        account = sign_up_without_account_deadline(0)
+        age_key(account, (7 * 86_400) - 60)
+
+        csrf_json_post('/auth/verify-account', key: emailed_verify_key, password: password)
+        expect(last_response.status).to eq(200), last_response.body
+        expect(auth_db[:accounts].where(id: account[:id]).get(:status_id)).to eq(AuthTestConstants::STATUS_VERIFIED)
+      end
+
+      it 'uses the configured account period when there is one', :aggregate_failures do
+        account = sign_up_without_account_deadline(3600)
+        age_key(account, 3660)
+
+        expect_key_refused(account)
+      end
+
+      it 'gives a resent key a deadline of its own', :aggregate_failures do
+        account = sign_up_without_account_deadline(0)
+        first   = emailed_verify_key
+        age_key(account, (7 * 86_400) + 60)
+        auth_db[:account_verification_keys].where(id: account[:id]).update(email_last_sent: Time.now - 3600)
+        Onetime::Security::VerificationEmailWindow.reset!(account_email)
+        @delivered.clear
+
+        clear_cookies
+        csrf_json_post('/auth/verify-account-resend', login: account_email)
+        expect(last_response.status).to eq(200), last_response.body
+
+        csrf_json_post('/auth/verify-account', key: first, password: password)
+        expect(last_response.status).to eq(401)
+        csrf_json_post('/auth/verify-account', key: emailed_verify_key, password: password)
+        expect(last_response.status).to eq(200), last_response.body
+      end
+    end
   end
 
   context 'when the passkey verification subflag is set but WebAuthn is disabled' do

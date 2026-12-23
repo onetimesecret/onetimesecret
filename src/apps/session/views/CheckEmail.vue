@@ -4,7 +4,6 @@
   import AuthView from '@/apps/session/components/AuthView.vue';
   import ResendVerificationForm from '@/apps/session/components/ResendVerificationForm.vue';
   import { CHECK_EMAIL_STATE_KEY } from '@/shared/constants/checkEmail';
-  import { isFullAuthMode } from '@/utils/features';
   import { sanitizeDisplayEmail } from '@/utils/pii';
   import { computed } from 'vue';
   import { useI18n } from 'vue-i18n';
@@ -43,12 +42,6 @@
    * a typed URL), where we degrade to the generic copy. Billing/redirect params
    * are non-PII and ride in the query, so they survive both and are preserved on
    * the "start over" link.
-   *
-   * Resend is offered in full auth mode only. In simple mode the resend
-   * endpoint answers 200 and sends nothing (it resends through Rodauth, which
-   * is not loaded), and a new verification email goes out when the person
-   * signs in again. The page says so there, with a link to sign-in, and shows
-   * no button that would report an email that was never sent.
    */
 
   const { t } = useI18n();
@@ -84,9 +77,6 @@
   }
 
   const signupLink = computed(() => linkWith('/signup'));
-  const signinLink = computed(() => linkWith('/signin'));
-
-  const canResend = computed(() => isFullAuthMode());
 </script>
 
 <template>
@@ -145,27 +135,12 @@
           </p>
         </div>
 
-        <!-- Recovery paths, deliberately de-emphasised: one-click resend (or,
-             in simple auth mode, the way to sign-in, which sends a new email)
-             and a spam nudge. The "wrong address" escape lives in the footer. -->
+        <!-- Recovery paths, deliberately de-emphasised: one-click resend and a
+             spam nudge. The "wrong address" escape lives in the footer. -->
         <div class="space-y-2">
           <ResendVerificationForm
-            v-if="canResend"
             :email="email"
             :compact="!!email" />
-          <p
-            v-else
-            class="text-center text-sm text-gray-600 dark:text-gray-400"
-            data-testid="check-email-signin-hint">
-            {{ t('web.auth.check_email.resend_by_signin') }}
-            {{ ' ' }}
-            <router-link
-              :to="signinLink"
-              class="font-medium text-brand-600 underline transition-colors duration-200 hover:text-brand-500 dark:text-brand-400 dark:hover:text-brand-300"
-              data-testid="check-email-signin-link">
-              {{ t('web.login.button_sign_in') }}
-            </router-link>
-          </p>
           <p class="text-center text-xs text-gray-500 dark:text-gray-400">
             {{ t('web.auth.check_email.spam_hint') }}
           </p>

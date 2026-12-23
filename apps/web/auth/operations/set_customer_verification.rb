@@ -82,6 +82,9 @@ require 'auth/account_email_verification'
 # cannot show that gap: spec/spec_helper.rb requires onetime/logic, which
 # loads the v2 logic.)
 require 'auth/operations/ensure_default_workspace'
+# Required here for the same reason: .record_mailbox_proof runs in a process
+# that loads only the v1 API.
+require 'auth/operations/discard_unproven_api_key'
 
 module Auth
   module Operations
@@ -194,6 +197,13 @@ module Auth
                            "account's current address; stamping without the federation claim",
             { customer: customer.extid, delivery_recorded: !secret.delivery_digest.to_s.empty? }
         end
+
+        # An API key made before the address was proven stops working (review
+        # finding G26-C4). Before the stamp, so a failure leaves the account
+        # unverified and the link unused. Only for an unverified customer: an
+        # anonymous visitor can follow another open link of a verified one,
+        # and by then the key is its owner's.
+        DiscardUnprovenApiKey.call(customer: customer) unless customer.account_verified?
 
         new(
           customer: customer,

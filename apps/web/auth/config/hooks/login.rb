@@ -429,13 +429,30 @@ module Auth::Config::Hooks
             account_id: account_id,
             external_id: account[:external_id],
           ) do
-            Auth::Operations::SyncSession.call(
+            signed_in = Auth::Operations::SyncSession.call(
               account: account,
               account_id: account_id,
               session: session,
               request: request,
               correlation_id: correlation_id,
             )
+
+            # An SSO sign-in that verifies an account ends every session up to
+            # and including its own second (DiscardUnprovenCredentials). The
+            # session check (<=) would refuse this one too, and one of an SSO
+            # sign-in that follows within the second. The customer record read
+            # here has the cutoff already, so both came after it: stamp them
+            # later than it.
+            #
+            # Only for an account without a password, which is what that
+            # verification leaves. The other writer of the cutoff is a password
+            # change or reset. It leaves a password, and it goes on refusing
+            # every sign-in of its second.
+            cutoff = signed_in&.last_password_update.to_i
+            if via_omniauth && session['authenticated'] && session['authenticated_at'].to_i <= cutoff &&
+               db[:account_password_hashes].where(id: account_id).empty?
+              session['authenticated_at'] = cutoff + 1
+            end
           end
 
           # Recent full re-authentication (#4410). A login that reaches

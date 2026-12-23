@@ -118,7 +118,7 @@ module Auth::Config::Hooks
           #      (see the constant).
           #
           # The row status alone is not enough. Every SSO-created account
-          # opens Verified (omniauth_verify_account? true) because the
+          # opens Verified (rodauth-omniauth inserts it open) because the
           # upstream IdP vouched for the address, and #4754 holds some of
           # those Customers unverified on purpose. An IdP assertion is not
           # proof that the person controls the mailbox (#4735), so we must

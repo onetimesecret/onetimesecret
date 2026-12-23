@@ -77,6 +77,9 @@
 #                       limiting per client IP + per submitted login, #3872,
 #                       then required allowlisted origin, H-05; both before
 #                       account lookup, even when the limiter is disabled)
+#   verify_account_resend.rb  before_verify_account_resend_route (rate limiting
+#                       per client IP + per submitted login, before account
+#                       lookup; registered only when verify_account is enabled)
 #   restrict_to.rb      before_rodauth (restrict_to enforcement — 404s a sign-in
 #                       method the request host restricts away; fires for
 #                       EVERY route, so it is the one hook that must stay cheap
@@ -141,5 +144,6 @@ module Auth::Config::Hooks
   require_relative 'hooks/restrict_to'
   require_relative 'hooks/email_auth'
   require_relative 'hooks/two_factor'
+  require_relative 'hooks/verify_account_resend'
   require_relative 'hooks/webauthn'
 end

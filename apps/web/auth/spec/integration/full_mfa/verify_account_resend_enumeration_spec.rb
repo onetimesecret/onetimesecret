@@ -231,4 +231,102 @@ RSpec.describe 'Verify-account-resend enumeration safety (RISK-2026-08-14-M03)',
       end
     end
   end
+
+  # Review finding G26-C3. Two doors lead to a resend in full mode: the uniform
+  # API endpoint the SPA uses, and the Rodauth route. They spend one allowance,
+  # before the account lookup. Simple mode:
+  # spec/integration/simple/resend_verification_email_spec.rb.
+  describe 'the limit on requests' do
+    let(:limiter_redis) { Onetime::Customer.dbclient }
+
+    before { @saved_conf = YAML.load(YAML.dump(OT.conf)) }
+
+    after do
+      OT.send(:conf=, @saved_conf)
+      clear_limiter_keys
+    end
+
+    def clear_limiter_keys
+      stale = limiter_redis.keys('verification_resend:*')
+      limiter_redis.del(*stale) unless stale.empty?
+    end
+
+    def enable_limiter(max_per_ip:, max_per_email:)
+      clear_limiter_keys
+      conf = YAML.load(YAML.dump(OT.conf))
+
+      conf['site']['authentication']['verification_resend_rate_limit'] = {
+        'enabled' => true, 'max_per_ip' => max_per_ip, 'max_per_email' => max_per_email,
+        'window' => 900, 'lockout' => 900,
+      }
+      OT.send(:conf=, conf)
+    end
+
+    def api_probe(login)
+      clear_cookies
+      clear_body_headers
+      header 'Accept', 'application/json'
+      header 'Content-Type', 'application/json'
+      post '/api/account/resend-verification-email', JSON.generate(login: login)
+      [last_response.status, json_body]
+    end
+
+    def limited_answer(answer)
+      status, body = answer
+      [status, body.slice('error', 'error_type', 'max_attempts')]
+    end
+
+    def unverified_account_with_old_key
+      email      = unique_test_email('limited')
+      account_id = seed_account(email, status_id: AuthTestConstants::STATUS_UNVERIFIED)
+      seed_verification_key(account_id, email_last_sent: Time.now - 3600)
+      email
+    end
+
+    limited = [429, {
+      'error' => 'Too many verification email requests. Please try again later.',
+      'error_type' => 'LimitExceeded',
+      'max_attempts' => 2,
+    }]
+
+    { 'the Rodauth route' => :probe, 'the API endpoint' => :api_probe }.each do |door, request|
+      it "refuses a client on #{door} after its limit, before any lookup or mail" do
+        unverified = unverified_account_with_old_key
+        enable_limiter(max_per_ip: 2, max_per_email: 100)
+
+        2.times { expect(send(request, unique_test_email('nobody')).first).to eq(200) }
+        expect(Auth::Logging).to have_received(:log_auth_event)
+          .with(/\Averify_account_resend_(no_account|blocked)\z/, any_args).twice
+
+        expect(limited_answer(send(request, unverified))).to eq(limited)
+        expect(limited_answer(send(request, unique_test_email('nobody')))).to eq(limited)
+
+        # No outcome of a lookup was recorded for the two refused requests.
+        expect(Auth::Logging).to have_received(:log_auth_event)
+          .with(/\Averify_account_resend_/, any_args).twice
+        expect_not_mailed
+      end
+
+      it "counts a real resend once on #{door}" do
+        unverified = unverified_account_with_old_key
+        enable_limiter(max_per_ip: 100, max_per_email: 100)
+
+        expect(send(request, unverified).first).to eq(200)
+
+        expect(Onetime::Jobs::Publisher).to have_received(:enqueue_email_raw).once
+        attempts = limiter_redis.keys('verification_resend:attempts:*')
+        expect(attempts.map { |key| limiter_redis.get(key) }).to eq(%w[1 1])
+      end
+    end
+
+    it 'spends one allowance on both' do
+      enable_limiter(max_per_ip: 2, max_per_email: 100)
+
+      expect(probe(unique_test_email('nobody')).first).to eq(200)
+      expect(api_probe(unique_test_email('nobody')).first).to eq(200)
+
+      expect(limited_answer(probe(unique_test_email('nobody')))).to eq(limited)
+      expect(limited_answer(api_probe(unique_test_email('nobody')))).to eq(limited)
+    end
+  end
 end

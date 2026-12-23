@@ -311,6 +311,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification, 'with a real (migrated
 
       expect(db[:accounts].where(id: id).get(:status_id)).to eq(Auth::AccountStatuses::VERIFIED)
       expect(op.no_sign_in_method?).to be(true)
+      expect(op.missing_sign_in_method).to eq(:any)
     end
 
     it 'is true for an unlinked row found by its address' do
@@ -368,11 +369,14 @@ RSpec.describe Auth::Operations::SetCustomerVerification, 'with a real (migrated
         expect(operator_verify(customer).no_sign_in_method?).to be(true)
       end
 
-      it 'is true when the account has a passkey and no password' do
+      it 'is true when the account has a passkey and no password, and names the password' do
         id, customer = pending_account('ur_gated_passkey')
         db[:account_webauthn_keys].insert(account_id: id, webauthn_id: 'kid', public_key: 'pk', sign_count: 0)
 
-        expect(operator_verify(customer).no_sign_in_method?).to be(true)
+        op = operator_verify(customer)
+
+        expect(op.no_sign_in_method?).to be(true)
+        expect(op.missing_sign_in_method).to eq(:password)
       end
 
       it 'is true when the account has a linked SSO identity and no password' do
@@ -388,6 +392,70 @@ RSpec.describe Auth::Operations::SetCustomerVerification, 'with a real (migrated
 
         expect(operator_verify(customer).no_sign_in_method?).to be(false)
       end
+    end
+
+    # Review finding G05-V1-2: a password, or an email link, is no way in
+    # where only passkeys or only SSO sign-ins are accepted.
+    describe 'on an install restricted to passkeys' do
+      before { allow(auth_config).to receive_messages(restrict_to: 'webauthn', email_auth_enabled?: true) }
+
+      it 'names the passkey when the account has a password and an SSO identity but no passkey' do
+        id, customer = pending_account('ur_pk_only', passphrase: true)
+        db[:account_password_hashes].insert(id: id, password_hash: 'x')
+        db[:account_identities].insert(account_id: id, provider: 'oidc', uid: 'uid-3')
+
+        expect(operator_verify(customer).missing_sign_in_method).to eq(:webauthn)
+      end
+
+      it 'is false when the account has a passkey' do
+        id, customer = pending_account('ur_pk_only_ok')
+        db[:account_webauthn_keys].insert(account_id: id, webauthn_id: 'kid', public_key: 'pk', sign_count: 0)
+
+        expect(operator_verify(customer).no_sign_in_method?).to be(false)
+      end
+    end
+
+    describe 'on an install restricted to SSO' do
+      before do
+        allow(auth_config).to receive_messages(
+          restrict_to: 'sso', email_auth_enabled?: true,
+          sso_providers: [{ 'route_name' => 'oidc' }, { 'route_name' => 'entra' }]
+        )
+        allow(auth_config).to receive(:trust_email_for_linking?).and_return(false)
+      end
+
+      it 'names the SSO identity when the account has a password but no identity' do
+        id, customer = pending_account('ur_sso_only', passphrase: true)
+        db[:account_password_hashes].insert(id: id, password_hash: 'x')
+
+        expect(operator_verify(customer).missing_sign_in_method).to eq(:sso)
+      end
+
+      it 'is false when the account has a linked identity' do
+        id, customer = pending_account('ur_sso_only_ok')
+        db[:account_identities].insert(account_id: id, provider: 'oidc', uid: 'uid-4')
+
+        expect(operator_verify(customer).no_sign_in_method?).to be(false)
+      end
+
+      # Its first sign-in links the identity by the address.
+      it 'is false when a provider is trusted for email linking' do
+        _, customer = pending_account('ur_sso_only_trusted')
+        allow(auth_config).to receive(:trust_email_for_linking?).with('entra').and_return(true)
+
+        expect(operator_verify(customer).no_sign_in_method?).to be(false)
+      end
+    end
+
+    # Not everyone has an account with the trusted provider, and the password
+    # reset the notice points to works for all of them.
+    it 'is true without a restriction even when a provider is trusted for email linking' do
+      _, customer = pending_account('ur_trusted')
+      allow(auth_config).to receive_messages(
+        sso_providers: [{ 'route_name' => 'oidc' }], trust_email_for_linking?: true
+      )
+
+      expect(operator_verify(customer).missing_sign_in_method).to eq(:any)
     end
 
     it 'is false while email sign-in links are the one method the install allows' do

@@ -503,6 +503,36 @@ describe('AdminCustomerDetail (ticket #22)', () => {
       );
     });
 
+    // Review finding G05-V1-2: what is missing depends on the methods the
+    // install accepts, and the password reset is no help under two of them.
+    it.each([
+      ['any', 'noSignInMethod'],
+      ['password', 'noPassword'],
+      ['webauthn', 'noPasskey'],
+      ['sso', 'noSsoIdentity'],
+      ['something-newer', 'noSignInMethod'],
+    ])('names what is missing when the server says %s', async (missing, key) => {
+      mockApi.get.mockResolvedValue({ data: detailPayload({ verified: false }) });
+      mockApi.post.mockResolvedValue({
+        data: {
+          ...mutationAck(),
+          details: { message: 'ok', no_sign_in_method: true, missing_sign_in_method: missing },
+        },
+      });
+      wrapper = mountView();
+      await flushPromises();
+
+      await wrapper.find('[data-testid="verify-button"]').trigger('click');
+      await flushPromises();
+      await wrapper.find('form').trigger('submit');
+      await flushPromises();
+
+      expect(showMock).toHaveBeenCalledWith(
+        `web.admin.customers.actions.verify.${key}`,
+        'warning'
+      );
+    });
+
     // Unverify joined DANGER_ACTIONS with #4326: it STRIPS colonel eligibility
     // (system roles require a verified email), so it is typed-confirmation
     // gated here and confirmation-gated on the server.
