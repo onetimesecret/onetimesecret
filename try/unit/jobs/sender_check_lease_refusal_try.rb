@@ -107,6 +107,22 @@ rescue @killed
   :killed
 end
 
+# Delivers the message to a worker whose check ends with an unexpected
+# error. +meanwhile+ runs first: what another worker writes while this one
+# is still busy.
+@fail_during = lambda do |worker_class, payload, meanwhile = nil|
+  worker = worker_class.new
+  worker.define_singleton_method(:with_retry) do |**|
+    meanwhile&.call
+    raise 'check broke'
+  end
+  worker.work_with_params(
+    payload,
+    @delivery.new(1, worker_class::QUEUE_NAME, true),
+    @properties.new(SecureRandom.uuid, nil),
+  )
+end
+
 # What a check request writes before its messages are queued
 # (ValidateSenderConfig#process).
 @request_check = lambda do |request_id|
@@ -336,6 +352,23 @@ end
 @dns_state.call
 #=> ['completed', true, 'verified', '']
 
+## DNS: an older message that ends with an error after the newer request settled leaves the status
+# The error marks the check failed and does not derive the status. The
+# newer request's two checks had passed by then.
+@request_check.call('newer')
+@finish_dns.call
+@older_error = @fail_during.call(@workers::DnsRecordCheckWorker, @payload_of.call('older'), @finish_provider)
+[@older_error, @dns_state.call]
+#=> [:reject, ['failed', true, 'verified', 'check broke']]
+
+## DNS: with the error before the newer provider check finishes, the config reads failed, as before
+@request_check.call('newer')
+@finish_dns.call
+@fail_during.call(@workers::DnsRecordCheckWorker, @payload_of.call('older'))
+@finish_provider.call
+@dns_state.call
+#=> ['failed', true, 'failed', 'check broke']
+
 ## DNS: an older message that finishes records its result, as before
 # This config has no provisioned records, so the real check does not pass.
 @request_check.call('newer')
@@ -422,6 +455,21 @@ end
 @redeliver_past_the_limit.call(@workers::DomainValidationWorker, @payload_of.call('older'))
 @provider_state.call
 #=> ['completed', true, 'verified', '']
+
+## Provider: an older message that ends with an error after the newer request settled leaves the status
+@request_check.call('newer')
+@finish_provider.call
+@older_error = @fail_during.call(@workers::DomainValidationWorker, @payload_of.call('older'), @finish_dns)
+[@older_error, @provider_state.call]
+#=> [:reject, ['failed', true, 'verified', 'check broke']]
+
+## Provider: with the error before the newer DNS check finishes, the config reads failed, as before
+@request_check.call('newer')
+@finish_provider.call
+@fail_during.call(@workers::DomainValidationWorker, @payload_of.call('older'))
+@finish_dns.call
+@provider_state.call
+#=> ['failed', true, 'failed', 'check broke']
 
 ## Provider: a refused message still closes the check of its own request
 @request_check.call('newer')
