@@ -32,5 +32,8 @@ Fixed
   another organization while the check ran, and neither does the rollback
   of a check request that could not be queued. The organization that has
   the domain now can check it again.
+- An unexpected error in a sender check left over from an earlier request
+  no longer marks the check of the newer request as failed when the sender
+  is verified.
 - A sender config no longer stays pending for good when the second of its
   two checks ends with an unexpected error.

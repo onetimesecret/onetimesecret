@@ -121,9 +121,9 @@ module DomainsAPI
           previous = nil
 
           # The mark of this request, written beside each check and sent with
-          # its message. Once both checks have passed, a message an earlier
-          # request left in the queue then leaves them as they are
-          # (Workers::SenderCheckRequest).
+          # its message. While the sender is verified, a message an earlier
+          # request left in the queue then leaves the checks as they are until
+          # it has a result (Workers::SenderCheckRequest).
           check_request_id = SecureRandom.uuid
 
           begin
@@ -229,9 +229,9 @@ module DomainsAPI
         #
         # The request mark is cleared, not restored: a message of this
         # request may still be queued. Beside the earlier request's mark it
-        # would read as another request's, and leave a restored verified
-        # config as it is even when its own run does not finish. Without a
-        # mark, any message puts its check to processing
+        # would read as another request's, and leave the restored check of a
+        # verified config as it is even when its own run does not finish.
+        # Without a mark, any message puts its check to processing
         # (Workers::SenderCheckRequest).
         #
         # The sender address can change between the reset and the rollback:
@@ -239,6 +239,12 @@ module DomainsAPI
         # outcomes. The replaced outcomes, and the status derived from them,
         # are then the old address's and are not restored. The other fields
         # are, so the record is as the address change alone would leave it.
+        #
+        # A check that had not finished when the request came is closed as
+        # failed for a verified sender. Its message may have ended without a
+        # result since, and left the check to this request
+        # (Workers::SenderCheckRequest); nothing would finish it. If the
+        # message still runs, its result is recorded as usual.
         #
         # Nothing is written once the domain was removed or moved to another
         # organization. The caller still gets the error of the failed enqueue.
@@ -248,8 +254,8 @@ module DomainsAPI
         # @param previous_dns_check_results [Object, nil] the replaced jsonkey value
         # @return [void]
         def rollback_reset(model, previous, previous_dns_check_results)
-          queued      = Onetime::Jobs::Workers::JobLifecycle::QUEUED
-          not_started = ->(stored, status_field) { stored.public_send(status_field) == queued }
+          lifecycle   = Onetime::Jobs::Workers::JobLifecycle
+          not_started = ->(stored, status_field) { stored.public_send(status_field) == lifecycle::QUEUED }
           any_queued  = ->(stored) { JOB_RESET_FIELDS.keys.any? { |status_field| not_started.call(stored, status_field) } }
 
           stored, untouched = Onetime::Models::Features::GuardedConfigWrites.for_domain(@custom_domain) do
@@ -257,9 +263,13 @@ module DomainsAPI
               same_address = stored.from_address.to_s == previous[:from_address].to_s
               untouched    = JOB_RESET_FIELDS.keys.select { |status_field| not_started.call(stored, status_field) }
               untouched.each do |status_field|
-                restored  = JOB_RESET_FIELDS[status_field]
-                restored -= OUTCOME_FIELDS unless same_address
-                restored.each { |name| stored.public_send(:"#{name}=", previous[name]) }
+                fields = JOB_RESET_FIELDS[status_field]
+                values = previous.slice(*fields)
+                if stored.verified? && lifecycle.active?(previous[status_field])
+                  values = fields.zip([lifecycle::FAILED, nil, Familia.now.to_i]).to_h
+                end
+                values = values.except(*OUTCOME_FIELDS) unless same_address
+                values.each { |name, value| stored.public_send(:"#{name}=", value) }
                 stored.public_send(:"#{REQUEST_MARK_FIELDS[status_field]}=", '')
               end
 

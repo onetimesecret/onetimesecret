@@ -178,10 +178,10 @@ module Onetime
             # sends from another address than the one this job checks, or
             # belongs to a domain that moved to another organization.
 
-            # Mark job as processing, unless a newer request has verified
-            # the config: its check has finished and stays as it is.
+            # Mark job as processing, unless the check is a newer request's
+            # and the config is verified (SenderCheckRequest).
             marked = record_check!(domain, mailer_config) do |stored|
-              next if verified_by_another_request?(data, stored, :provider_check_request_id)
+              next if newer_request_has_check?(data, stored, :provider_check_request_id)
 
               stored.provider_check_status = JobLifecycle::PROCESSING
             end
@@ -264,6 +264,8 @@ module Onetime
           # and beside a completed check it would count as this one's pass.
           if mailer_config
             record_check!(domain, mailer_config) do |stored|
+              next if newer_request_has_check?(data, stored, :provider_check_request_id)
+
               stored.provider_verified           = nil
               stored.provider_check_status       = JobLifecycle::COMPLETED
               stored.provider_check_completed_at = Familia.now.to_i
@@ -284,7 +286,7 @@ module Onetime
           # Raised by the lease claim, before the config is loaded, so the
           # rescue below has no record to mark (the refusal is already
           # logged with the message id).
-          fail_refused_check(data[:domain_id])
+          fail_refused_check(data)
           reject! # Send to DLQ
         rescue StandardError => ex
           # Mark job as failed before sending to DLQ, and derive
@@ -292,6 +294,8 @@ module Onetime
           # finished, nothing else would settle it.
           if mailer_config
             record_check!(domain, mailer_config) do |stored|
+              next if newer_request_has_check?(data, stored, :provider_check_request_id)
+
               stored.provider_check_status       = JobLifecycle::FAILED
               stored.provider_check_completed_at = Familia.now.to_i
               stored.last_error                  = ex.message
@@ -324,14 +328,20 @@ module Onetime
         # the last finished check stored, and a value found here is not
         # this check's result.
         #
-        # @param domain_id [String, nil]
-        def fail_refused_check(domain_id)
+        # Not written while the config is verified and the check is a newer
+        # request's (SenderCheckRequest).
+        #
+        # @param data [Hash] the message payload
+        def fail_refused_check(data)
+          domain_id = data[:domain_id]
           return if domain_id.to_s.empty?
 
           domain = Onetime::CustomDomain.find_by_identifier(domain_id)
           return unless domain
 
-          still_active = ->(stored) { JobLifecycle.active?(stored.provider_check_status) }
+          still_active = ->(stored) {
+            JobLifecycle.active?(stored.provider_check_status) && !newer_request_has_check?(data, stored, :provider_check_request_id)
+          }
           Onetime::Models::Features::GuardedConfigWrites.for_domain(domain) do
             Onetime::CustomDomain::MailerConfig.update_for_domain_if(domain_id, still_active) do |stored|
               now                                = Familia.now.to_i
