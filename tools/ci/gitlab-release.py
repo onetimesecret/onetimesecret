@@ -366,7 +366,8 @@ def describe(tag: str, project_url: str) -> str:
 
 
 def request(method: str, url: str, token_header: tuple[str, str] | None, body: dict | None = None):
-    """(status, parsed JSON or text). Raises GitLabError when nothing answers."""
+    """(status, parsed JSON or text). Raises GitLabError when nothing answers
+    or an answer is cut short."""
     headers = {"Accept": "application/json"}
     if token_header:
         headers[token_header[0]] = token_header[1]
@@ -379,7 +380,16 @@ def request(method: str, url: str, token_header: tuple[str, str] | None, body: d
         with urllib.request.urlopen(req, timeout=30) as response:
             status, raw = response.status, response.read()
     except urllib.error.HTTPError as error:
-        status, raw = error.code, error.read()
+        status = error.code
+        try:
+            raw = error.read()
+        except (OSError, http.client.HTTPException) as cut:
+            # The status of an error arrived and the connection closed before
+            # its body did. A failure raised in this handler is not caught by
+            # the clause below, so it is turned into the same error here.
+            raise GitLabError(
+                f"{method} {url}: HTTP {status}, and its body was cut short: {cut!r}"
+            ) from cut
     except (OSError, http.client.HTTPException) as error:
         # No answer, or one cut short: a refused connection, a timeout, a
         # connection closed part-way.

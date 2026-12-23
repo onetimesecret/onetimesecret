@@ -413,7 +413,7 @@ if [[ "$MODE" != "seed-only" ]]; then
   # e2e workflow uses — .github/workflows/e2e.yml greps __BOOTSTRAP_ME__).
   printf 'Waiting for readiness (SPA bootstrap marker)'
   deadline=$((SECONDS + READY_TIMEOUT))
-  until curl -fsS "http://127.0.0.1:$PORT/" 2>/dev/null | grep -q '__BOOTSTRAP_ME__'; do
+  until curl -fsS "http://127.0.0.1:$PORT/" 2>/dev/null | grep '__BOOTSTRAP_ME__' > /dev/null; do
     if ! kill -0 "$SERVER_PID" 2>/dev/null; then
       printf '\n'
       echo "Error: server exited during boot. Last 40 log lines ($SERVER_LOG):" >&2

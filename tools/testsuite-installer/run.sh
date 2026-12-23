@@ -136,7 +136,7 @@ lane_ruby_old() {
     echo "FAIL: bin/install succeeded on old Ruby — the version gate did not fire"
     exit 1
   fi
-  if echo "$out" | grep -qiE 'need exactly 3\.4\.13|version mismatch|too old'; then
+  if grep -qiE 'need exactly 3\.4\.13|version mismatch|too old' <<< "$out"; then
     echo "OK: bin/install failed with a clear Ruby-version message (exit $status)"
   else
     echo "FAIL: bin/install failed (exit $status) but not with the expected version message"

@@ -157,7 +157,7 @@ reveal_code="${reveal##*$'\n'}"
 reveal_body="${reveal%$'\n'*}"
 [[ "$reveal_code" == "503" ]] \
   || die "reveal under wrong SECRET returned $reveal_code (want 503): $reveal_body"
-printf '%s' "$reveal_body" | grep -q 'secret_undecryptable' \
+grep -q 'secret_undecryptable' <<< "$reveal_body" \
   || die "503 body carries no secret_undecryptable code: $reveal_body"
 pass "reveal refused with 503 secret_undecryptable"
 

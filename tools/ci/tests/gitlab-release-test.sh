@@ -158,6 +158,8 @@ commit_and_tag v1.2.0
 # Answers GET .../releases/<tag> with STUB_GET (a status; 200 carries the
 # tag's release) and POST .../releases with STUB_POST, and logs each request
 # as one JSON line. The status `drop` closes the connection with no answer.
+# `cut<status>` answers with that status and closes the connection before the
+# body it announced is complete.
 
 REQUESTS="${WORK}/requests.jsonl"
 PORT_FILE="${WORK}/port"
@@ -185,6 +187,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             get_status, post_status = handle.read().split()
         status = get_status if self.command == "GET" else post_status
         if status == "drop":
+            return
+        if status.startswith("cut"):
+            self.send_response(int(status[3:]))
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", "4096")
+            self.end_headers()
+            self.wfile.write(b'{"message": "st')
             return
         status = int(status)
         tag = self.path.rsplit("/", 1)[-1]
@@ -381,6 +390,19 @@ run 404 drop CI_JOB_TOKEN=job-token -- --tag v1.1.0
 assert_eq "a create with no answer exits with it" "$exit_gitlab GET POST" "${RC} $(methods)"
 assert_not_contains "no answer is not a crash" "Traceback" "$OUT"
 assert_not_contains "the token is not printed" "job-token" "$OUT"
+# A proxy or load balancer in front of GitLab can send the status line of an
+# error and close the connection before the body is complete. The status
+# shows that GitLab's side failed, so the tag's images must not be held back.
+run cut502 201 CI_JOB_TOKEN=job-token -- --tag v1.1.0
+assert_eq "a failed lookup whose body is cut short exits with it" "$exit_gitlab GET" "${RC} $(methods)"
+assert_contains "the error has the status of the answer" "HTTP 502" "$OUT"
+assert_contains "the log says the tag is in order" "v1.1.0 can be released" "$OUT"
+assert_not_contains "a body cut short is not a crash" "Traceback" "$OUT"
+run 404 cut500 CI_JOB_TOKEN=job-token -- --tag v1.1.0
+assert_eq "a refused create whose body is cut short exits with it" "$exit_gitlab GET POST" "${RC} $(methods)"
+assert_contains "the error has the status of that answer" "HTTP 500" "$OUT"
+assert_not_contains "nor is that one a crash" "Traceback" "$OUT"
+assert_not_contains "the token is still not printed" "job-token" "$OUT"
 
 protects "a tag that cannot be released fails as one, whatever GitLab answers"
 # The lookup comes before the tag is read. If its failure decided the exit

@@ -72,7 +72,7 @@ for locale in "${LOCALES[@]}"; do
   branch="i18n/update-${locale}"
 
   # Skip if no changes for this locale
-  if ! git status --short "$locale_dir" | grep -q .; then
+  if ! git status --short "$locale_dir" | grep . > /dev/null; then
     echo "[$locale] no changes, skipping"
     continue
   fi

@@ -131,11 +131,14 @@ Event                 IMAGE_TAG         EXTRA_TAGS            Registries
 ────────────────────  ────────────────  ────────────────────  ──────────────────────────────
 v1.0.0 tag push       v1.0.0            latest                GHCR + DockerHub (or custom)
 v1.0.0-rc1 tag push   v1.0.0-rc1        next                  "
+v1.0.0-beta1 tag push v1.0.0-beta1      next                  "
 Branch push           (empty)           {branch-name},edge    "
 develop push          (empty)           next                  "
 Manual dispatch       (empty)           dev or custom         "
 Nightly schedule      (empty)           nightly               "
 ```
+
+A tag with any suffix after the version (`-rc1`, `-beta1`, `-alpha.2`) is a pre-release and moves `next`; only a tag without one moves `latest`. The release pages use the same test.
 
 `REGISTRY_MODE=custom` routes all tags to a single private registry instead of GHCR+DockerHub.
 

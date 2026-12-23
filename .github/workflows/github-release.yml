@@ -71,7 +71,14 @@ jobs:
        (github.event.workflow_run.event == 'push' &&
         github.event.workflow_run.conclusion == 'success'))
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # Longer than the script can take when nothing answers in time: about
+    # 17 minutes for the registry (eight requests of 30 s, each retried three
+    # times), 9.5 for the GitLab release (ten requests of 30 s and nine
+    # pauses of 30 s) and 6.5 for the lookup of imported merge requests (three
+    # requests of 30 s, each retried three times), after which it still
+    # creates the page. tools/testsuite/github-release-test.sh checks this
+    # number against the script's.
+    timeout-minutes: 35
     steps:
       - name: Checkout the release script
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
