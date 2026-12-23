@@ -93,7 +93,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     }
     // Checked before the blank and length checks, which count the text
     // without its markup: `<CASE-246>` counts as empty.
-    if (customDomain.value && incomingMemoHasMarkup(form.value.memo)) {
+    if (incomingMemoHasMarkup(form.value.memo)) {
       return t('incoming.validation_reference_plain_text');
     }
     if (memoRequired.value && memoLength.value === 0) {
@@ -130,7 +130,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
       form.value.secret.trim() &&
       form.value.recipientId &&
       passphraseValid.value &&
-      (!customDomain.value || !memoIssue.value)
+      !memoIssue.value
     )
   );
 

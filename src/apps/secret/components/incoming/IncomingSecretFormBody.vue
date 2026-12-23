@@ -95,7 +95,7 @@
 
   const handleMemoUpdate = (value: string) => {
     form.value.memo = value;
-    if (customDomain.value) validateMemo();
+    validateMemo();
   };
 
   const handleRecipientBlur = () => {
