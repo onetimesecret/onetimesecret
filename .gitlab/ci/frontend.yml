@@ -50,9 +50,10 @@ frontend-build:
       - public/web/dist/
 
 # `pnpm type-check`, `pnpm lint:ci`, `pnpm lint:tests` and `bin/openapi
-# test`, the four steps of GitHub's typescript-lint job. As in frontend-build, bin/ci toolchain
-# installs Node in the Ruby image. The application type check exhausted
-# the default Node heap on light runners with a 3 GiB job limit.
+# test`, the four steps of GitHub's typescript-lint job. As in
+# frontend-build, bin/ci toolchain installs Node in the Ruby image. The
+# application type check exhausted the default Node heap on light runners
+# with a 3 GiB job limit.
 #
 # lint:ci is `pnpm lint` without --fix. With --fix, ESLint rewrites a
 # fixable error in the job's checkout and exits 0, so the error merges.
