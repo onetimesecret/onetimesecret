@@ -72,6 +72,17 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
   const errors = ref<ValidationErrors>({});
   const isSubmitting = ref(false);
 
+  // The last secret was submitted and its confirmation page did not open. The
+  // form says so until the sender starts a new secret: the corner notice hides
+  // after a few seconds, and an empty form would invite them to send it again.
+  const justSubmitted = ref(false);
+  watch(
+    () => Object.values(form.value).some(Boolean),
+    (started) => {
+      if (started) justSubmitted.value = false;
+    }
+  );
+
   // Computed
   const bootstrap = useBootstrapStore();
   const memoMaxLength = computed(() => incomingStore.memoMaxLength);
@@ -257,12 +268,14 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
    * navigationAttempt(router) from before the request left. A sender who went
    * to another page meanwhile, or is on the way to one, stays there: the rule
    * useSecretConcealer applies. Without the confirmation page, for this reason
-   * or because it did not open, a message says that the secret was submitted.
+   * or because it did not open, a corner notice says that the secret was
+   * submitted, and so does the form while the sender is still on it.
    */
   const openConfirmation = async (receiptKey: string, attempt: number | null) => {
     const stayed = attempt !== null && attempt === navigationAttempt(router);
     const page = { name: 'IncomingSuccess', params: { receiptKey } };
     if (stayed && (await openConfirmationPage(router, page))) return;
+    justSubmitted.value = true;
     notifications.show(t('incoming.submitted_title'), 'success', 'top');
   };
 
@@ -326,6 +339,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     form,
     errors,
     isSubmitting,
+    justSubmitted,
 
     // Computed
     customDomain,

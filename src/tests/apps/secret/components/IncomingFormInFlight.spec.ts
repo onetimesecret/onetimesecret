@@ -68,8 +68,11 @@ async function openForm({ confirmation = blank as RouteComponent } = {}) {
   });
   const notice = vi.spyOn(useNotificationsStore(), 'show');
   await flushPromises();
-  await wrapper.get('#incoming-recipient').trigger('click');
-  await wrapper.get('[role="option"]').trigger('click');
+  const chooseRecipient = async () => {
+    await wrapper.get('#incoming-recipient').trigger('click');
+    await wrapper.get('[role="option"]').trigger('click');
+  };
+  await chooseRecipient();
   await wrapper.get('textarea').setValue('synthetic draft');
 
   return {
@@ -78,6 +81,9 @@ async function openForm({ confirmation = blank as RouteComponent } = {}) {
     notice,
     route: () => router.currentRoute.value.path,
     draft: () => wrapper.get('textarea').element.value,
+    /** The status region of the form, which stays when the corner notice hides. */
+    status: () => wrapper.get('[data-testid="incoming-submitted-status"]'),
+    chooseRecipient,
     canSubmit: () =>
       !wrapper.get<HTMLButtonElement>('[data-testid="incoming-form-submit"]').element.disabled,
     submit: async () => {
@@ -239,6 +245,75 @@ describe('IncomingForm when the response arrives', () => {
     expect(route()).toBe('/incoming');
     expect(notice).toHaveBeenCalledExactlyOnceWith('incoming.submitted_title', 'success', 'top');
     expect(draft()).toBe('');
+  });
+
+  // The corner notice hides after a few seconds. A sender who missed it would
+  // see an empty form and could send the secret again.
+  describe('and the confirmation page cannot open', () => {
+    async function submitWithoutPage() {
+      const form = await openForm({
+        confirmation: () => Promise.reject(new Error('Synthetic load failure')),
+      });
+      // A status region is announced when its text changes, so it has to be
+      // on the page before it says something.
+      const region = form.status();
+      expect(region.attributes('role')).toBe('status');
+      expect(region.text()).toBe('');
+      await form.submit();
+      await form.respond();
+      expect(form.status().element).toBe(region.element);
+      return form;
+    }
+
+    it('keeps the message on the form', async () => {
+      const { status } = await submitWithoutPage();
+
+      expect(status().text()).toBe('incoming.submitted_title');
+      expect(status().isVisible()).toBe(true);
+    });
+
+    it.each(['the text', 'the reference', 'the recipient'])(
+      'removes the message when the sender starts a new secret with %s',
+      async (first) => {
+        const { wrapper, status, chooseRecipient } = await submitWithoutPage();
+
+        if (first === 'the text') await wrapper.get('textarea').setValue('another draft');
+        if (first === 'the reference') await wrapper.get('#incoming-memo').setValue('CASE-1');
+        if (first === 'the recipient') await chooseRecipient();
+
+        expect(status().text()).toBe('');
+      }
+    );
+
+    it('keeps the message when the sender clears the empty form', async () => {
+      const { wrapper, status } = await submitWithoutPage();
+
+      await wrapper.get('[data-testid="incoming-form-reset"]').trigger('click');
+
+      expect(status().text()).toBe('incoming.submitted_title');
+    });
+  });
+
+  it('says it on the form too when the sender did not leave after all', async () => {
+    const { router, submit, respond, status } = await openForm();
+    const release = holdNavigation(router);
+    await submit();
+    const leaving = router.push('/elsewhere');
+    release(false);
+    await leaving;
+
+    await respond();
+
+    expect(status().text()).toBe('incoming.submitted_title');
+  });
+
+  it('says nothing on the form when the confirmation page opens', async () => {
+    const { submit, respond, status } = await openForm();
+    await submit();
+
+    await respond();
+
+    expect(status().text()).toBe('');
   });
 
   // A missing file reloads the page elsewhere in the app. Here the reload

@@ -48,6 +48,7 @@
     form,
     errors,
     isSubmitting,
+    justSubmitted,
     customDomain,
     memoLabel,
     memoPrompt,
@@ -127,6 +128,17 @@
 
 <template>
   <div class="overflow-hidden rounded-2xl bg-white shadow-lg dark:bg-slate-800">
+    <!-- Exists from the first render: a status element is announced when its text changes -->
+    <div
+      role="status"
+      data-testid="incoming-submitted-status">
+      <p
+        v-if="justSubmitted"
+        class="border-b border-green-200 bg-green-50 px-8 py-4 text-sm font-medium text-green-800 sm:px-10 dark:border-green-800 dark:bg-green-900 dark:text-green-100">
+        {{ t('incoming.submitted_title') }}
+      </p>
+    </div>
+
     <form
       ref="formRef"
       @submit.prevent="handleSubmit"
