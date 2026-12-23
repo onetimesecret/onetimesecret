@@ -1,0 +1,4 @@
+AI Assistance
+-------------
+
+- Claude assisted with the port 465 diagnosis, the fix, its tests and docs.
