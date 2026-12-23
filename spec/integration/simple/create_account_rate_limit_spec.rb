@@ -71,10 +71,10 @@ RSpec.describe 'Account-creation rate limiting — simple mode (#3948 finding #4
     # would be exercising the wrong code path entirely.
     skip 'requires simple auth mode' if Onetime.auth_config.full_enabled?
 
-    # Intercept delivery at the Mailer seam: send_verification_email delivers
-    # synchronously (lib/onetime/logic/base.rb), so without this every allowed
-    # signup would attempt real SMTP. Everything upstream still runs for real.
-    allow(Onetime::Mail::Mailer).to receive(:deliver).and_return(true)
+    # Intercept the email where send_verification_email hands it over
+    # (lib/onetime/logic/base.rb), since otherwise every allowed signup would
+    # attempt real SMTP. Everything upstream still runs for real.
+    allow(Onetime::Jobs::Publisher).to receive(:enqueue_email).and_return(true)
 
     @saved_conf     = YAML.load(YAML.dump(OT.conf))
     @created_emails = []

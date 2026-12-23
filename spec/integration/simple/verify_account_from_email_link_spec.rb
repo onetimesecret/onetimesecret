@@ -65,10 +65,10 @@ RSpec.describe 'Verify a simple-mode account from the emailed link without a cus
     autoverify = OT.conf.get('site.authentication.autoverify')
     raise "Test precondition broken: autoverify must be false in spec/config.test.yaml, got #{autoverify.inspect}" if autoverify.to_s == 'true'
 
-    # send_verification_email delivers synchronously through the Mailer; stub
-    # the seam so no SMTP is attempted. The secret it would carry is still
+    # send_verification_email hands the email to the publisher; stub that
+    # seam so no SMTP is attempted. The secret it would carry is still
     # created and bound to the customer as reset_secret.
-    allow(Onetime::Mail::Mailer).to receive(:deliver).and_return(true)
+    allow(Onetime::Jobs::Publisher).to receive(:enqueue_email).and_return(true)
 
     @created_emails = []
   end
