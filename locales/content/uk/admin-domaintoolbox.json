@@ -116,8 +116,8 @@
     "source_hash": "9429998b"
   },
   "web.admin.domaintoolbox.repair.confirmDescription": {
-    "text": "Це змінить стан володіння/зв'язку для {domain}. Введіть зовнішній ID домену повторно для підтвердження.",
-    "source_hash": "426d267b"
+    "text": "Це змінить стан володіння/зв'язку для {domain}. Введіть доменне ім’я повторно для підтвердження.",
+    "source_hash": "f64db7ef"
   },
   "web.admin.domaintoolbox.reverify.button": {
     "text": "Підтвердити повторно",
@@ -172,7 +172,7 @@
     "source_hash": "d306a15a"
   },
   "web.admin.domaintoolbox.transfer.confirmDescription": {
-    "text": "Це перепризначає право володіння {domain} іншій організації. Введіть зовнішній ID домену повторно для підтвердження.",
-    "source_hash": "edefd97c"
+    "text": "Це перепризначає право володіння {domain} іншій організації. Введіть доменне ім’я повторно для підтвердження.",
+    "source_hash": "74c2d164"
   }
 }

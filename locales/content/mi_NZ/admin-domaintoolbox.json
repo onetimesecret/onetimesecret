@@ -116,8 +116,8 @@
     "source_hash": "9429998b"
   },
   "web.admin.domaintoolbox.repair.confirmDescription": {
-    "text": "Ka whakarerekē tēnei i te tūnga rangatiratanga/hononga mō {domain}. Patohia anō te ID ā-waho rohe hei whakaū.",
-    "source_hash": "426d267b"
+    "text": "Ka whakarerekē tēnei i te tūnga rangatiratanga/hononga mō {domain}. Patohia anō te ingoa rohe hei whakaū.",
+    "source_hash": "f64db7ef"
   },
   "web.admin.domaintoolbox.reverify.button": {
     "text": "Manatoko anō",
@@ -172,7 +172,7 @@
     "source_hash": "d306a15a"
   },
   "web.admin.domaintoolbox.transfer.confirmDescription": {
-    "text": "Ka tautuhia anō te rangatiratanga o {domain} ki tētahi whakahaere kē. Patohia anō te ID ā-waho rohe hei whakaū.",
-    "source_hash": "edefd97c"
+    "text": "Ka tautuhia anō te rangatiratanga o {domain} ki tētahi whakahaere kē. Patohia anō te ingoa rohe hei whakaū.",
+    "source_hash": "74c2d164"
   }
 }

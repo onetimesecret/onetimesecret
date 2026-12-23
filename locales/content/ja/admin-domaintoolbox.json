@@ -116,8 +116,8 @@
     "source_hash": "9429998b"
   },
   "web.admin.domaintoolbox.repair.confirmDescription": {
-    "text": "{domain}の所有権および関連付けの状態を変更します。確認のためドメインの外部IDを入力してください。",
-    "source_hash": "426d267b"
+    "text": "{domain}の所有権および関連付けの状態を変更します。確認のためドメイン名を入力してください。",
+    "source_hash": "f64db7ef"
   },
   "web.admin.domaintoolbox.reverify.button": {
     "text": "再検証",
@@ -172,7 +172,7 @@
     "source_hash": "d306a15a"
   },
   "web.admin.domaintoolbox.transfer.confirmDescription": {
-    "text": "{domain}の所有権を別の組織に再割り当てします。確認のためドメインの外部IDを入力してください。",
-    "source_hash": "edefd97c"
+    "text": "{domain}の所有権を別の組織に再割り当てします。確認のためドメイン名を入力してください。",
+    "source_hash": "74c2d164"
   }
 }
