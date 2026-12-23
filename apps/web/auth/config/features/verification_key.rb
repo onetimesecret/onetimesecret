@@ -85,7 +85,9 @@ module Auth::Config::Features
     # address's email for the window.
     #
     # A resend sends it inside its own transaction, so that an email that
-    # cannot be handed over leaves the old key in place.
+    # cannot be handed over leaves the old key in place. For a suppressed
+    # address the old key stays as well: delivery skips the email, and a new
+    # link would reach nobody (review finding G26-V5-3).
     def deliver_verification_email
       unless @resending_verify_account_email
         db.after_commit { yield if verification_email_window_claimed? }
@@ -94,7 +96,7 @@ module Auth::Config::Features
 
       return unless verification_email_window_claimed? && customer_record_for_resend?
 
-      renew_verify_account_key
+      renew_verify_account_key unless recipient_suppressed?
       yield
     end
 
@@ -141,6 +143,18 @@ module Auth::Config::Features
         external_id: customer.extid,
       )
       true
+    end
+
+    # Whether delivery is going to skip the email, in this request or in the
+    # job worker, because the address is on the suppression list. The email is
+    # handed over all the same, so that the skip is logged and counted where
+    # every other one is. A list that cannot be read stops no email there, so
+    # here it reads as no.
+    def recipient_suppressed?
+      suppressed = Onetime::ErrorHandler.safe_execute('resend_suppression_check', account_id: account_id) do
+        Onetime::EmailSuppression.suppressed?(account[:email])
+      end
+      suppressed == true
     end
 
     # Replaces the stored key, once per request.

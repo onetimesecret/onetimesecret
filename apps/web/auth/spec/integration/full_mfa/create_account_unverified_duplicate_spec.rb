@@ -378,6 +378,39 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
       expect(Onetime::Mail).to have_received(:deliver_raw).twice
     end
 
+    # Delivery skips an address on the suppression list, in the request or in
+    # the job worker (Onetime::EmailSuppression). No new link arrives then, so
+    # the one in the mailbox has to go on working (review finding G26-V5-3).
+    [:auth, :api].product([:sync, :queue]).each do |route, delivery|
+      it "keeps the first link when the address is suppressed via #{route} (#{delivery})" do
+        email, account, first_key = signed_up('suppressed')
+        key_before                = verification_key_row(account[:id])
+        Onetime::EmailSuppression.suppress!(address: email, reason: 'complaint', source: 'spec')
+        use_sync_delivery if delivery == :sync
+
+        response = resend(email, via: route)
+
+        expect(response[:status]).to eq(200)
+        expect(response).to eq(resend(signup_email('nobody'), via: route))
+        expect(verification_key_row(account[:id]).slice(:key, :requested_at))
+          .to eq(key_before.slice(:key, :requested_at))
+        expect(follow(first_key)).to eq(200)
+      ensure
+        Onetime::EmailSuppression.remove!(email) if email
+      end
+    end
+
+    it 'is a new one when the suppression list cannot be read' do
+      email, _account, first_key = signed_up('suppression-down')
+      allow(Onetime::EmailSuppression).to receive(:suppressed?).and_raise(Redis::CannotConnectError)
+
+      expect(resend(email)[:status]).to eq(200)
+
+      expect(Onetime::EmailSuppression).to have_received(:suppressed?).with(email)
+      expect(mailed_key).not_to eq(first_key)
+      expect(follow(mailed_key)).to eq(200)
+    end
+
     it 'commits a successfully delivered synchronous resend through the account API' do
       email, _account, first_key = signed_up('mail-up')
       use_sync_delivery
