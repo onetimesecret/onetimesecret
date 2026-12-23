@@ -144,6 +144,84 @@ RSpec.describe Onetime::CLI::OptionTypes, type: :cli do
     end
   end
 
+  # Dry::CLI::Parser stores one value per option, so the last of several used
+  # to be the only one the command saw.
+  describe 'list options' do
+    let(:list_command) do
+      Class.new(Onetime::CLI::Command) do
+        class << self; attr_accessor :received; end
+
+        argument :names, type: :array, required: false
+
+        option :only, type: :array, default: nil, aliases: ['o'], desc: 'Ids'
+        option :skip, type: :array, default: ['none']
+        option :label, type: :string
+
+        def call(**args)
+          self.class.received = args
+        end
+      end
+    end
+
+    let(:registry) do
+      reg = Module.new { extend Dry::CLI::Registry }
+      reg.register 'list', list_command
+      reg
+    end
+
+    def received(*args)
+      list_command.received = nil
+      expect(run(registry, 'list', *args)[:exit_code]).to eq(0)
+      list_command.received
+    end
+
+    {
+      'one list' => [['--only', 'a,b'], %w[a b]],
+      'a repeated option' => [['--only', 'a', '--only', 'b'], %w[a b]],
+      'repeated lists' => [['--only', 'a,b', '--only', 'c,d'], %w[a b c d]],
+      'the = form' => [['--only=a', '--only=b,c'], %w[a b c]],
+      'the alias and the long form together' => [['-o', 'a', '--only', 'b', '-oc'], %w[a b c]],
+      'empty entries' => [['--only', 'a,,b,', '--only', ''], %w[a b]],
+      'an empty value' => [['--only', ''], []],
+      'an empty value after =' => [['--only='], []],
+    }.each do |label, (args, expected)|
+      it "reads #{label} as #{expected.inspect}" do
+        expect(received(*args)[:only]).to eq(expected)
+      end
+    end
+
+    # A command can tell "no list given" from "an empty list given", and
+    # rotate-pending-invitations depends on it.
+    it 'leaves an omitted option at its declared default' do
+      expect(received[:only]).to be_nil
+      expect(received[:skip]).to eq(%w[none])
+    end
+
+    it 'replaces the declared default instead of adding to it' do
+      expect(received('--skip', 'a', '--skip', 'b')[:skip]).to eq(%w[a b])
+    end
+
+    it 'keeps two list options apart' do
+      expect(received('--only', 'a', '--skip', 'b', '--only', 'c')).to include(only: %w[a c], skip: %w[b])
+    end
+
+    it 'starts each command line with an empty list' do
+      expect(received('--only', 'a')[:only]).to eq(%w[a])
+      expect(received('--only', 'b')[:only]).to eq(%w[b])
+    end
+
+    it 'leaves a list argument and a repeated plain option as they were' do
+      expect(received('x', 'y', '--label', 'first,1', '--label', 'second,2'))
+        .to include(names: %w[x y], label: 'second,2')
+    end
+
+    it 'refuses the option without a value' do
+      list_command.received = nil
+      expect(run(registry, 'list', '--only')[:exit_code]).to eq(1)
+      expect(list_command.received).to be_nil
+    end
+  end
+
   describe 'a leaf command whose option is declared on an intermediate base' do
     it 'still coerces' do
       run(registry, 'leaf', '--count', '9')
@@ -247,6 +325,17 @@ RSpec.describe Onetime::CLI::OptionTypes, type: :cli do
 
       expect(overridden.owner).to eq(Dry::CLI)
       expect(overridden.parameters).to eq([[:req, :command], [:req, :arguments], [:req, :names]])
+    end
+
+    # Option#parser_options is @api private too. A list option adds up only
+    # while the Array it puts in its result is there to be replaced.
+    it 'finds the Array that a list option hands to OptionParser' do
+      original = Dry::CLI::Option.instance_method(:parser_options).super_method
+      expect(original.owner).to eq(Dry::CLI::Option)
+
+      option = Dry::CLI::Option.new(:only, type: :array)
+      expect(original.bind_call(option)).to include(Array)
+      expect(option.parser_options).not_to include(Array)
     end
 
     it 'is reached from both dispatch entry points' do

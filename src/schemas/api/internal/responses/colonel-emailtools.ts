@@ -65,8 +65,9 @@ export const colonelEmailPreviewDetailsSchema = z.object({
 // ============================================================================
 
 /**
- * SendTestEmail `record`: the send outcome. `status` is dry_run / sent / enqueued.
- * `sent` is true only for `sent`: the worker can still skip a queued message.
+ * SendTestEmail `record`: the send outcome. `status` is dry_run / sent / enqueued
+ * / logged. `sent` is true only for `sent`: the worker can still skip a queued
+ * message, and a logged one went to no mail provider.
  */
 export const colonelEmailTestRecordSchema = z.object({
   to: z.string(),

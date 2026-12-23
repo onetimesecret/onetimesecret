@@ -199,7 +199,7 @@ runs:
         )
         ACTUAL_JOBS=$(echo "$JOBS_JSON" | jq -r '.[].name')
         for job in "${EXPECTED_JOBS[@]}"; do
-          if ! echo "$ACTUAL_JOBS" | grep -qF "$job"; then
+          if ! grep -qF -- "$job" <<< "$ACTUAL_JOBS"; then
             echo "::debug::Expected job '$job' not found in workflow. Job names may have changed."
           fi
         done

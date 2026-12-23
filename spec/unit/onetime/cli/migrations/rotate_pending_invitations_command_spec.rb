@@ -112,7 +112,7 @@ RSpec.describe Onetime::CLI::RotatePendingInvitationsCommand do
       'a lone separator' => ['--only', ','],
       'several separators' => ['--only', ',,'],
       'separators and spaces' => ['--only', ' , '],
-      'a list followed by an empty one' => ['--only', 'inv-123', '--only', ''],
+      'a repeated empty value' => ['--only', '', '--only', ' , '],
     }.each do |label, args|
       it "refuses #{label} before boot and rotates nothing" do
         expect { run_cli('--run', *args) }.to raise_error(Onetime::Problem, /--only was given without an invitation id/)
@@ -154,6 +154,19 @@ RSpec.describe Onetime::CLI::RotatePendingInvitationsCommand do
     it 'selects every pending invitation when the option is left out' do
       expect { run_cli('--run') }.to output(/Pending invitations: 1\n.*delivered: 1\. Failed: 0/m).to_stdout
       expect(@booted).to be(true)
+    end
+
+    # Every id named is in the run, whichever --only named it.
+    {
+      'a repeated --only' => ['--only', 'inv-123', '--only', 'inv-998', '--only', 'inv-999'],
+      'repeated lists' => ['--only', 'inv-123,inv-998', '--only=inv-999'],
+      'an empty value after the ids, as an empty list entry would be' =>
+        ['--only', 'inv-123,inv-998', '--only', 'inv-999', '--only', ''],
+    }.each do |label, args|
+      it "adds up #{label}" do
+        expect { run_cli('--run', *args) }
+          .to output(/Pending invitations: 1\nNot a pending invitation, left alone: inv-998, inv-999\n.*delivered: 1\./m).to_stdout
+      end
     end
 
     it 'reads the ids around spaces and empty entries' do

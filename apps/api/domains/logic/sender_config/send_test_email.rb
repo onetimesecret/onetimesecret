@@ -122,7 +122,8 @@ module DomainsAPI
                      else
                        @mailer_config.effective_provider || 'default'
                      end
-          backend.deliver_or_raise(email)
+          outcome  = backend.deliver_or_raise(email)
+          return log_only_result if outcome.is_a?(Onetime::Mail::Delivery::NotTransmitted)
 
           {
             success: true,
@@ -180,6 +181,25 @@ module DomainsAPI
             details: {
               error_code: 'unexpected_error',
               description: 'An unexpected error occurred while sending the test email. Please try again.',
+            },
+          }
+        end
+
+        # The backend wrote the message to the log and gave it to no provider.
+        # Not a success: the test says whether mail from this sender arrives,
+        # and none was sent.
+        #
+        # @return [Hash] see #send_test_email
+        def log_only_result
+          OT.info "[SendTestEmail] Logged, not mailed, for domain #{@domain_id}"
+
+          {
+            success: false,
+            message: 'Test email was not mailed',
+            details: {
+              error_code: 'log_only',
+              description: 'The message was written to the server log. ' \
+                           'Mail delivery is set to log only on this server.',
             },
           }
         end

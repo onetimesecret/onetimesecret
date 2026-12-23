@@ -287,7 +287,7 @@ protects "typescript-lint and i18n-validate run the steps of their GitHub jobs"
 # generated first, as in ci.yml's typescript-unit job. The heap size is the
 # one typescript-pilot gives the same check.
 typecheck_heap="$(jq -r '.typecheck_heap_mib' "${REPO_ROOT}/ci/typescript-pilot/toolchain.json")"
-assert_eq "typescript-lint script: ci.yml's three steps, then the locale files and the test type check" "\
+assert_eq "typescript-lint script: ci.yml's four steps, then the locale files and the test type check" "\
 $(workflow_runs ci.yml typescript-lint)
 pnpm run locales:sync
 NODE_OPTIONS=--max-old-space-size=${typecheck_heap} pnpm type-check:tests" \
@@ -304,6 +304,7 @@ assert_contains "tsconfig.json leaves the test code out of pnpm type-check" '"sr
 assert_eq "ci.yml's typescript-lint steps" "\
 pnpm type-check
 pnpm lint:ci
+pnpm lint:tests
 bin/openapi test" "$(workflow_runs ci.yml typescript-lint)"
 assert_eq "typescript-lint installs Node and the node modules first" "\
 bin/ci toolchain
@@ -334,6 +335,10 @@ assert_eq "package.json's lint:ci is lint:base over the files pnpm lint covers" 
 assert_eq "pnpm lint covers those files, with --fix and a cache" \
   "pnpm run lint:base --fix --cache-location ./node_modules/.cache/eslint --cache ${lint_files}" "$(package_script lint)"
 assert_not_contains "lint:base itself fixes nothing" "--fix" "$(package_script lint:base)"
+# lint:base leaves src/tests out, so the test code has a command of its own.
+assert_contains "lint:base leaves the test code out" "--ignore-pattern 'src/tests/**'" "$(package_script lint:base)"
+assert_eq "package.json's lint:tests lints the test code and fixes nothing" \
+  "eslint --quiet 'src/tests/**/*.{mjs,ts,vue}'" "$(package_script lint:tests)"
 assert_eq "no GitLab job runs a lint script that fixes" "" \
   "$(grep -nE '^ +- pnpm (run )?lint(:[a-z:]*fix)?( |$)' "$ROOT_CONFIG" "${REPO_ROOT}"/.gitlab/ci/*.yml || true)"
 assert_eq "no GitHub job runs a lint script that fixes" "" \
