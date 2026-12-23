@@ -15,6 +15,9 @@ Fixed
 - Verifying a custom domain no longer reports the domain as verified when
   the result could not be saved. The answer shows the domain as it is
   stored and asks for another check.
+- In the admin console, verifying a domain that has no organization now says
+  that it was not checked. Before, the message said that the verification was
+  complete.
 - With Caddy on-demand TLS, repeated clicks on Verify no longer start a new
   certificate order each time while the domain's first certificate fails.
   The certificate check is left out for 12 minutes after the last recorded

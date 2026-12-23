@@ -15,8 +15,10 @@ import type { ColonelDomainVerifyDetails } from '@/schemas/api/internal/response
  *   - `override_held`         the TXT check failed but an operator override holds
  *   - `confirmation_expired`  no answer for longer than the confirmation window
  *
- * `persisted: false` comes first: the result was not saved, so neither the
- * outcome nor the state says where the domain stands.
+ * `skipped` comes before those: a domain without an organization is not
+ * checked, and running the check again does not change that. Next is
+ * `persisted: false`: the result was not saved, so neither the outcome nor the
+ * state says where the domain stands.
  *
  * Everything else maps from the post-verify state; unknown states fall back to
  * `done`.
@@ -42,6 +44,10 @@ export interface VerifyOutcomeNotice {
 export function verifyOutcomeNotice(
   details: ColonelDomainVerifyDetails | null | undefined
 ): VerifyOutcomeNotice {
+  if (details?.dns_outcome === 'skipped') {
+    return { messageKey: 'web.admin.domains.verify.success.skipped', severity: 'warning' };
+  }
+
   if (details?.persisted === false) {
     return { messageKey: 'web.admin.domains.verify.success.notSaved', severity: 'warning' };
   }

@@ -94,7 +94,8 @@ module ColonelAPI
               # failed — drives the operator notification when the state alone
               # would mislead. confirmation_expired: the check was indeterminate
               # and has been for longer than the confirmation window, so
-              # verified was withdrawn.
+              # verified was withdrawn. Or skipped: the domain has no
+              # organization, so nothing was looked up or saved.
               dns_outcome: result.dns_outcome.to_s,
               # Whether the result was saved. When false, the outcome above is
               # what the lookup found and `record` is the domain as stored.

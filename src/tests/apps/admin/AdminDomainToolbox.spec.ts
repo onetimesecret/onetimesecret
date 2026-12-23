@@ -293,6 +293,18 @@ describe('AdminDomainToolbox (orphaned + probe + repair + transfer — ticket #4
       expect(showMock.mock.calls[0][1]).toBe('warning');
     });
 
+    // This page lists the domains without an organization, and a check of one
+    // looks nothing up and saves nothing.
+    it('says that a domain without an organization was not checked', async () => {
+      await reverify(
+        verifyAck('verified', { dns_outcome: 'skipped', dns_validated: false, persisted: false, ssl_ready: null })
+      );
+
+      expect(showMock).toHaveBeenCalledTimes(1);
+      expect(showMock.mock.calls[0][0]).toContain('web.admin.domains.verify.success.skipped');
+      expect(showMock.mock.calls[0][1]).toBe('warning');
+    });
+
     it('does not claim success for a domain that could not be verified', async () => {
       await reverify(verifyAck('unverified', { dns_outcome: 'failed', is_resolving: false }));
 

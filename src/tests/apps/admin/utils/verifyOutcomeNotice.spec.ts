@@ -82,6 +82,14 @@ describe('verifyOutcomeNotice', () => {
     }
   );
 
+  // Running the check again, as the text for an unsaved result says, would not
+  // help: the domain needs an organization first.
+  it('says that a skipped domain was not checked, before it says that nothing was saved', () => {
+    expect(
+      verifyOutcomeNotice(details({ current_state: 'verified', dns_outcome: 'skipped', persisted: false }))
+    ).toEqual({ messageKey: 'web.admin.domains.verify.success.skipped', severity: 'warning' });
+  });
+
   it('falls back to done for an unknown state, a response without dns_outcome, or null', () => {
     expect(verifyOutcomeNotice(details({ current_state: 'mystery' })).messageKey).toBe(
       'web.admin.domains.verify.success.done'

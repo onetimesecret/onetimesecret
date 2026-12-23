@@ -51,6 +51,10 @@
     "text": "{domain} was checked, but the result was not saved. Run the check again.",
     "content_hash": "63574888"
   },
+  "web.admin.domains.verify.success.skipped": {
+    "text": "{domain} was not checked, because it has no organization. Assign one, then verify it.",
+    "content_hash": "5be6e5cf"
+  },
   "web.admin.domains.verify.success.done": {
     "text": "Verification complete for {domain}.",
     "content_hash": "ed67e22d"
