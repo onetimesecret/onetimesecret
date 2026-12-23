@@ -365,22 +365,26 @@ module Auth::Config::Hooks
         # find the address taken. With no verification step the account is
         # open, and its first sign-in creates the record (SyncSession).
         #
-        # A record that cannot be removed either (Redis went away) still has
-        # the address. Without its accounts row every later sign-up would be
-        # answered as a duplicate, and Resend would find no account. So the
-        # account stays. It is not linked to the record: the lookup by
+        # The address can still be taken after that (Redis went away): by a
+        # record that cannot be removed, or by an email index entry alone,
+        # which Familia writes before the record. Without its accounts row
+        # every later sign-up would be answered as a duplicate, and Resend
+        # would find no account. So the account stays, also when the index
+        # cannot be read. It is not linked to a record: the lookup by
         # external_id is written by the save that failed. The link, Resend and
         # the first sign-in find the record by address, and the sign-in links
-        # it (SyncSession).
+        # it (SyncSession). Where there is no record the link is refused, and
+        # Resend creates one (Features::VerificationKey).
         if !customer.is_a?(Onetime::Customer) && Onetime.auth_config.verify_account_loaded?
-          leftover = ensure_customer.created_customer
-          removed  = leftover.nil? ||
-                     Onetime::ErrorHandler.safe_execute('discard_customer_of_undone_signup', account_id: account_id) do
-                       leftover.destroy!
-                       true
-                     end
+          leftover     = ensure_customer.created_customer
+          address_free = Onetime::ErrorHandler.safe_execute(
+            'discard_customer_of_undone_signup', account_id: account_id
+          ) do
+            leftover&.destroy!
+            !Onetime::Customer.email_exists?(OT::Utils.normalize_email(account[:email]))
+          end
 
-          if removed
+          if address_free
             Auth::Logging.log_auth_event(
               :registration_undone_without_customer_record,
               level: :error,
@@ -397,7 +401,7 @@ module Auth::Config::Hooks
             :registration_kept_with_leftover_customer_record,
             level: :error,
             account_id: account_id,
-            customer_extid: leftover.extid,
+            customer_extid: leftover&.extid,
           )
         end
 

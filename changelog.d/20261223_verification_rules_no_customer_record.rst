@@ -13,10 +13,10 @@ Fixed
 
 - A sign-up whose customer record could not be written used to look
   successful. It is now undone, answered with "Unable to create account", and
-  can be tried again at once. No verification email is sent for it. If a
-  half-written record cannot be removed either, the account is kept, and its
-  verification link and the resend work. This applies where new accounts have
-  to verify their address.
+  can be tried again at once. No verification email is sent for it. If what was
+  written cannot be removed either, the account is kept and
+  "Resend verification email" sends a link that works. This applies where new
+  accounts have to verify their address.
 
 Changed
 -------

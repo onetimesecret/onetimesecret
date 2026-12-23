@@ -530,6 +530,31 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
       expect(Onetime::Customer.find_by_extid(record.extid)&.account_verified?).to be(true)
     end
 
+    # Familia takes the address in the email index first and writes the record
+    # after that. When the record is not written and the entry cannot be
+    # removed, there is no record to delete, and the address is taken.
+    it 'keeps the account, and Resend works, when only the address was taken' do
+      stub_const('Onetime::Customer::STALE_EMAIL_INDEX_GRACE', 0)
+      email  = signup_email('address-stays')
+      broken = true
+      break_new_customers(:persist_to_storage, :release_unique_email_index!) { broken }
+
+      sign_up(email)
+      broken = false
+
+      expect(Onetime::Customer.email_exists?(email)).to be(true)
+      expect(Onetime::Customer.find_by_email(email)).to be_nil
+      expect(account_rows(email).size).to eq(1)
+
+      auth_db[:account_verification_keys].update(email_last_sent: Time.now - 86_400)
+      Onetime::Security::VerificationEmailWindow.reset!(email)
+      expect { csrf_json_post('/auth/verify-account-resend', login: email) }.to change(mailed, :size).by(1)
+
+      expect(follow_mailed_link).to eq(200), last_response.body
+      expect(account_rows(email).first[:status_id]).to eq(AuthTestConstants::STATUS_VERIFIED)
+      expect(Onetime::Customer.find_by_email(email)&.account_verified?).to be(true)
+    end
+
     # Only the half-written record of such a sign-up is found by address. The
     # stamp is mailbox proof (Customer::MAILBOX_VERIFIED_BY), so any other
     # account that is not linked to a record leaves the record as it is.
