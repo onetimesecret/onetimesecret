@@ -323,19 +323,21 @@ module Onetime
     # Auto-generated: org.domains (SortedSet)
     # Auto-generated: org.add_domains_instance(domain) / org.remove_domains_instance(domain)
 
+    # Lists a stored domain in this organization, unless it is being removed
+    # or is gone (CustomDomain#list_in_organization, which names the errors).
     def add_domain(domain)
       # Accept either a CustomDomain object or its identifier string — the CLI/
       # toolbox transfer path passes the domainid string, while model callers pass
       # the object (see Operations::Domains::Transfer). Resolve to an object first.
       domain = resolve_domain(domain)
 
-      # Prevent domains from belonging to multiple organizations
-      existing_org = domain.organization_instances.first
-      if existing_org && existing_org.objid != org_id
-        raise Onetime::Problem, "Domain #{domain.display_domain} already belongs to organization #{existing_org.display_name}"
+      domain.list_in_organization(self) do
+        # Prevent domains from belonging to multiple organizations
+        existing_org = domain.organization_instances.first
+        if existing_org && existing_org.objid != org_id
+          raise Onetime::Problem, "Domain #{domain.display_domain} already belongs to organization #{existing_org.display_name}"
+        end
       end
-
-      domain.add_to_organization_domains(self, Familia.now.to_f)
     end
 
     def remove_domain(domain)

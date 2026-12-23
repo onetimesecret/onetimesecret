@@ -88,8 +88,9 @@ module Onetime
     # (mark_removal_started), in a write that needs the lock, and from then
     # on every write that would give the record an organization is refused:
     # move_to_organization, an adoption (CustomDomain.claim_orphaned_domain),
-    # and a full write or atomic_write that changes org_id. Each reads the
-    # mark after WATCH on the record key. Without this, a removal that
+    # and a full write or atomic_write that changes org_id. So is a write
+    # that lists the record in an organization (list_in_organization). Each
+    # reads the mark after WATCH on the record key. Without this, a removal that
     # stalled past the lock's TTL could delete a record another organization
     # had just been given. Other writes are not affected by the mark.
     #
@@ -110,6 +111,7 @@ module Onetime
     #
     # Prepended so the fast writers Familia generates for each field can be
     # wrapped, and so the guard runs before CustomDomain#save's own checks.
+    # rubocop:disable-next Metrics/ModuleLength
     module IdentityGuard
       # The fields derived from, or equal to, the domain name.
       IDENTITY_FIELDS = [:display_domain, :base_domain, :subdomain, :trd, :tld, :sld].freeze
@@ -334,6 +336,33 @@ module Onetime
         clear_dirty!(:org_id, :updated)
         mark_synced!
         result
+      end
+
+      # Adds the record to an organization's domains collection
+      # (Organization#add_domain, which Domains::Repair uses to list a record
+      # in its own organization again). The listing is another key than the
+      # record, so it is written in the guarded transaction: a record that a
+      # removal has marked, or deleted since this copy was read, is not
+      # listed. No field of the record is written.
+      #
+      # @param org [Onetime::Organization]
+      # @yield reads that decide whether to list the record, made after WATCH
+      #   on every attempt; raising refuses the write
+      # @raise [Onetime::RecordNotFound] for a copy of a removed or moved
+      #   record, and for a record that was never stored
+      # @raise [Onetime::Problem] when a removal of the record has started
+      # @raise [Familia::OptimisticLockError] when a watched key changed at
+      #   every one of ATTEMPTS tries; nothing was written
+      def list_in_organization(org)
+        raise Onetime::RecordNotFound, 'The custom domain no longer exists' unless stored_record?
+
+        check = ->(_conn) {
+          refuse_new_owner_during_removal!
+          yield if block_given?
+        }
+        guard_partial_write(watch_keys: [participations.dbkey], pre_check: check) do
+          transaction { add_to_organization_domains(org, Familia.now.to_f) }
+        end
       end
 
       # The first write of a removal (Domains::Teardown), made before

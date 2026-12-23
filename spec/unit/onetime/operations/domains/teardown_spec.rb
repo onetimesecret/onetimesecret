@@ -405,6 +405,73 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
       target&.destroy! if target&.exists?
     end
 
+    # Domains::Repair lists a record in the organization it belongs to when
+    # the listing is missing. The listing is another key than the record, so
+    # one added while a removal deletes the record would name a domain that
+    # is gone.
+    context 'with a record its own organization does not list' do
+      include ConcurrentConfigWriterHelpers
+
+      let(:owner) { Onetime::Organization.new(display_name: 'Teardown relist').tap(&:save) }
+      let(:name) { unique_fqdn('relist') }
+      let(:domain) { create_domain(name, owner.objid) }
+      let(:domain_id) { domain.identifier }
+
+      before { owner.remove_domain(domain) }
+
+      after do
+        owner.domains.delete!
+        Onetime::CustomDomain.find_by_identifier(domain_id)&.destroy!
+        owner.destroy!
+      end
+
+      def relist(copy)
+        Onetime::Operations::Domains::Repair.new(domain: copy, actor: 'spec', dry_run: false).call.status
+      end
+
+      it 'lists the record again', :aggregate_failures do
+        expect(relist(Onetime::CustomDomain.find_by_identifier(domain_id))).to eq(:repaired)
+        expect(owner.domains.members).to eq([domain_id])
+        expect(domain.organization_instances.map(&:objid)).to eq([owner.objid])
+      end
+
+      it 'does not list it once its removal has started', :aggregate_failures do
+        copy = Onetime::CustomDomain.find_by_identifier(domain_id)
+        Onetime::CustomDomain.dbclient.hset(domain.dbkey, 'removal_started_at', '1700000000')
+
+        expect { relist(copy) }.to raise_error(Onetime::Problem, being_removed(name, domain_id))
+        expect(owner.domains.members).to eq([])
+      end
+
+      # organization_instances is the read the repair makes just before its
+      # write.
+      it 'does not list it when the record is deleted just before the write', :aggregate_failures do
+        copy    = Onetime::CustomDomain.find_by_identifier(domain_id)
+        removed = false
+        allow(copy).to receive(:organization_instances).and_wrap_original do |original|
+          original.call.tap do
+            as_concurrent_writer { Onetime::CustomDomain.find_by_identifier(domain_id).destroy! } unless removed
+            removed = true
+          end
+        end
+
+        expect { relist(copy) }.to raise_error(Onetime::RecordNotFound)
+        expect(owner.domains.members).to eq([])
+      end
+
+      it 'asks to try again when the record keeps changing', :aggregate_failures do
+        copy = Onetime::CustomDomain.find_by_identifier(domain_id)
+        allow(copy).to receive(:organization_instances).and_wrap_original do |original|
+          original.call.tap do
+            as_concurrent_writer { Onetime::CustomDomain.dbclient.hset(domain.dbkey, 'updated', SecureRandom.random_number(10**9)) }
+          end
+        end
+
+        expect { relist(copy) }.to raise_error(Onetime::TemporarilyUnavailable)
+        expect(owner.domains.members).to eq([])
+      end
+    end
+
     # Any other save goes through and leaves the mark as it is: a check that
     # stores its result does not end the removal. A copy loaded while the
     # mark was there does not store it again: the removal may have taken it
