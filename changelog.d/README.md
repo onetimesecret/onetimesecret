@@ -47,4 +47,4 @@ scriv collect    # merges fragments into CHANGELOG.rst
 
 Version is read from `lib/onetime/version.rb` via `scriv.ini`.
 
-Commit the collected `CHANGELOG.rst` before tagging. The tag pipeline's last job turns the version's section into the GitLab release, and fails for a tag with no suffix when the section is missing. Notes that belong on the release page and not in the changelog, such as Deployment Notes, go in [`docs/release-notes/<tag>.md`](../docs/release-notes/README.md).
+Commit the collected `CHANGELOG.rst` before tagging. The tag pipeline's last job turns the version's section into the GitLab release, and fails for a tag with no suffix when the section is missing. Upgrade steps go in the fragment of the change that needs them. See [Release pages](../tools/ci/README.md#release-pages).
