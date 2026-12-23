@@ -3,7 +3,9 @@
 # frozen_string_literal: true
 
 require_relative File.join(Onetime::HOME, 'spec', 'spec_helper')
+require 'securerandom'
 require 'colonel/logic'
+require 'onetime/operations/verify_domain'
 
 RSpec.describe ColonelAPI::Logic::Colonel::OverrideDomainVerification do
   let(:colonel) do
@@ -23,10 +25,12 @@ RSpec.describe ColonelAPI::Logic::Colonel::OverrideDomainVerification do
   let(:strategy_result) { strategy_result_for }
 
   # Mutable stand-in for Onetime::CustomDomain so mutation (or the absence
-  # of mutation) is directly observable without a datastore.
+  # of mutation) is directly observable without a datastore. The stored
+  # fields are covered at the end of this file, with real records.
   let(:domain_class) do
     Class.new do
       attr_accessor :verified, :resolving, :updated, :verified_by_override
+      attr_reader :saved_fields
 
       def initialize(verified:, resolving:)
         @verified  = verified
@@ -34,9 +38,9 @@ RSpec.describe ColonelAPI::Logic::Colonel::OverrideDomainVerification do
         @updated   = 0
       end
 
-      def atomic_write(**)
-        yield
-        true
+      def save_fields(*names)
+        @saved_fields = names
+        self
       end
 
       def domainid = 'cd_internal'
@@ -111,6 +115,20 @@ RSpec.describe ColonelAPI::Logic::Colonel::OverrideDomainVerification do
       run('resolving' => 'true')
 
       expect(custom_domain.verified_by_override).to be_nil
+    end
+  end
+
+  describe 'the fields written' do
+    {
+      { 'verified' => 'true' } => [:verified, :verified_by_override, :updated],
+      { 'resolving' => 'false' } => [:resolving, :updated],
+      { 'verified' => 'false', 'resolving' => 'true' } => [:verified, :verified_by_override, :resolving, :updated],
+    }.each do |params, fields|
+      it "are #{fields.join(', ')} for #{params}" do
+        run(params)
+
+        expect(custom_domain.saved_fields).to eq(fields)
+      end
     end
   end
 
@@ -201,6 +219,90 @@ RSpec.describe ColonelAPI::Logic::Colonel::OverrideDomainVerification do
     it 'requires at least one flag when both params are absent or blank' do
       expect { logic_for('verified' => '', 'resolving' => nil) }
         .to raise_error(Onetime::FormError, /At least one of verified or resolving/)
+    end
+  end
+
+  # A domain check (Operations::VerifyDomain) that stores its result between
+  # this request's read of the record and its write. Only the flags the
+  # operator named are written, so the rest of that result stays.
+  describe 'a check that finishes during the request', :datastore do
+    let(:suffix) { SecureRandom.hex(4) }
+    let(:org) { Onetime::Organization.new(display_name: "Override #{suffix}").tap(&:save) }
+    let(:custom_domain) { Onetime::CustomDomain.create!("override-#{suffix}.com", org.objid) }
+    let(:strategy_result) { strategy_result_for(custom_domain.display_domain) }
+
+    after do
+      stored&.destroy!
+      org.destroy! if org.exists?
+    end
+
+    def stored
+      Onetime::CustomDomain.find_by_identifier(custom_domain.identifier)
+    end
+
+    def store(**fields)
+      stored.tap { |copy| fields.each { |name, value| copy.public_send(:"#{name}=", value) } }.save
+    end
+
+    def check(validated)
+      strategy = instance_double(
+        Onetime::DomainValidation::BaseStrategy,
+        validate_ownership: { validated: validated, message: 'TXT lookup', data: { 'txt' => validated } },
+        check_status: { ready: true, has_ssl: true, is_resolving: true, data: { 'status' => 'ACTIVE_SSL' } },
+        proves_ownership?: true,
+      )
+      Onetime::Operations::VerifyDomain.new(domain: stored, strategy: strategy).call
+    end
+
+    def override(params, during:)
+      allow(Onetime::CustomDomain).to receive(:find_by_extid).and_return(stored)
+      logic = logic_for(params)
+      logic.raise_concerns
+      check(during)
+      logic.process
+    end
+
+    def flags
+      record = stored
+      [record.ownership_verified == true, record.verified_by_override == true, record.resolving == true]
+    end
+
+    it 'keeps a failed lookup when only resolving is overridden' do
+      store(ownership_verified: true, resolving: true)
+      override({ 'resolving' => 'false' }, during: false)
+
+      expect(flags).to eq([false, false, false])
+    end
+
+    it 'keeps a passed lookup when only resolving is overridden', :aggregate_failures do
+      override({ 'resolving' => 'false' }, during: true)
+
+      expect(flags).to eq([true, false, false])
+      expect(stored.verified_confirmed_at.to_i).to be_positive
+    end
+
+    it 'keeps the virtual host and the confirmation when verified is overridden to true', :aggregate_failures do
+      override({ 'verified' => 'true' }, during: true)
+
+      expect(flags).to eq([true, true, true])
+      expect([stored.parse_vhost['status'], stored.verified_confirmed_at.to_i.positive?]).to eq(['ACTIVE_SSL', true])
+    end
+
+    it 'withdraws the verification of a check that passed when verified is overridden to false' do
+      override({ 'verified' => 'false' }, during: true)
+
+      expect(flags).to eq([false, false, true])
+    end
+
+    it 'answers as not found, and stores nothing, for a domain removed during the request', :aggregate_failures do
+      logic = logic_for('verified' => 'true')
+      allow(Onetime::CustomDomain).to receive(:find_by_extid).and_return(stored)
+      logic.raise_concerns
+      stored.destroy!
+
+      expect { logic.process }.to raise_error(Onetime::RecordNotFound)
+      expect([stored, Onetime::CustomDomain.dbclient.exists(custom_domain.dbkey)]).to eq([nil, 0])
+      expect(Onetime::ColonelAuditEvent).not_to have_received(:record)
     end
   end
 end

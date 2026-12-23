@@ -17,3 +17,6 @@ Fixed
   a result that another check stored while it ran.
 - A domain check that lost its lock before it saved stores nothing and
   reports an error. The next check decides.
+- In the admin console, an override of a domain's verified or resolving flag
+  writes only the flags it names. It no longer puts back the result, status
+  and virtual host of a check that finished while the override was saved.
