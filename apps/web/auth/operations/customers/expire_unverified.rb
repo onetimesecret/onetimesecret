@@ -48,7 +48,7 @@ module Auth
       # before the account is gone. So the purge reads the state again
       # immediately before each thing it removes (Purge, proceed_if:), the
       # default workspace included, and stops when either store says
-      # verified. The account itself is deleted only while it is not
+      # verified or the deadline is gone. The account itself is deleted only while it is not
       # verified, and that is read in the same atomic step as the deletion
       # (keep_auth_status:): in full auth mode inside the deleting
       # transaction, after the lock on the accounts row; in simple mode, where
@@ -218,8 +218,8 @@ module Auth
             return entry(objid, customer, :expired)
           end
 
-          verified = verified_in(customer)
-          return keep(objid, customer, verified, result) if verified
+          kept = reason_to_keep(customer)
+          return keep(objid, customer, kept, result) if kept
 
           defer(objid, customer, stage: result.stage, blockers: result.blockers)
         rescue Sequel::Error
@@ -229,37 +229,40 @@ module Auth
           defer(objid, customer, stage: :error, blockers: [{ code: :exception, error_class: ex.class.name }])
         end
 
-        # Purge's proceed_if: nothing is removed once either store says
-        # verified. The exception is the record of a full-mode account whose
-        # accounts row is already gone. That row was deleted while it was not
-        # Verified, so no sign-in is left, and the record follows it.
+        # Purge's proceed_if: nothing is removed once there is a reason to
+        # keep the account. The exception is the record of a full-mode account
+        # whose accounts row is already gone. That row was deleted while it was
+        # not Verified, so no sign-in is left, and the record follows it.
         def removable?(customer, stage)
           return true if auth_db && stage == :customer_deletion
 
-          verified_in(customer).nil?
+          reason_to_keep(customer).nil?
         end
 
-        # The store that says the account is verified, read now: :verified
-        # for the customer record, :account_verified for the accounts row
-        # (full mode), nil for neither.
-        def verified_in(customer)
+        # Read now: :verified when the customer record says so,
+        # :account_verified when the accounts row does (full mode), :cancelled
+        # when the deadline is gone, nil for none of these. The deadline is
+        # read last, as in #settle.
+        def reason_to_keep(customer)
           return :verified if customer.stored_verified?
+          return :account_verified if account_verified?(customer)
 
-          :account_verified if account_verified?(customer)
+          :cancelled unless customer.unverified_expiration_at
         end
 
-        # The purge stopped because the account was verified after #settle
-        # looked. It stays, and its entry goes.
-        def keep(objid, customer, verified, result)
+        # The purge stopped because the account was verified, or its deadline
+        # cancelled, after #settle looked. It stays, and its entry goes.
+        def keep(objid, customer, reason, result)
           Auth::Logging.log_auth_event(
-            :unverified_expiry_stopped_for_verified_account,
+            :unverified_expiry_stopped,
             level: :warn,
             external_id: customer.extid,
+            reason: reason,
             stage: result.stage,
             completed_actions: result.actions,
             completed_stages: result.completed_stages,
           )
-          drop(objid, customer, verified)
+          drop(objid, customer, reason)
         end
 
         # The next attempt waits RETRY_AFTER; the deadline is not moved (see

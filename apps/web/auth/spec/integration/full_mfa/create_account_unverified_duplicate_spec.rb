@@ -1081,6 +1081,30 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
       end
     end
 
+    # An address change that clears the verification itself writes both stores
+    # first and cancels the deadline after that
+    # (ChangeEmail#force_clear_verification!). A run that read the stores and
+    # the deadline in between has begun the removal (review finding G27-V2-1).
+    it 'keeps the account and its workspace when the deadline is cancelled before the first removal step' do
+      email     = signup_email('cancelled-at-start')
+      account   = unverified_account(email)
+      customer  = customer_of(account)
+      workspace = Onetime::Organization.find_by_contact_email(email)
+      expect(workspace).not_to be_nil
+
+      allow(Auth::Operations::Customers::PurgePreflight).to receive(:new).and_wrap_original do |original, **options|
+        customer.clear_unverified_expiration!
+        original.call(**options)
+      end
+
+      expect(expire(customer)).to include(status: :cancelled)
+
+      expect(Onetime::Organization.load(workspace.objid)).not_to be_nil
+      expect(Onetime::Customer.exists?(customer.objid)).to be(true)
+      expect(account_rows(email).map { |row| row[:id] }).to eq([account[:id]])
+      expect(Onetime::Customer.unverified_expiration_retry_at(customer.objid)).to be_nil
+    end
+
     # Release 0.27.0 expired the customer record with a key TTL and left the
     # accounts row, its verification key and the email index entry behind.
     # The owner of such an address can still finish: Resend creates the
