@@ -226,9 +226,11 @@ shell in the checkout runs with the test environment.
   [CI reuse procedure](.agents/skills/merge/SKILL.md#ci-reuse-when-the-target-advances).
 - When `develop` fails because of a merge, revert first: open a revert
   MR for that merge and merge it before anything else
-  (`CONTRIBUTING.md`, "When `develop` fails"). Fix the change in a new MR
-  after the revert merges. A runner or outside-service failure gets a job
-  retry, not a revert.
+  (`CONTRIBUTING.md`, "When `develop` fails"). A newer merge cancels an
+  older `develop` run, so first find the merge at fault among those since
+  the failed job last passed there. Fix the change in a new MR after the
+  revert merges. A runner or outside-service failure gets a job retry, not
+  a revert.
 - Compare the failing example and log with the target at the revision
   tested. Distinguish inherited failures, new failures, runner problems
   and unknowns. A matching job name alone is insufficient.

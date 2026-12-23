@@ -565,7 +565,10 @@ groups. Schedule and tag pipelines set `auto_cancel` to `none` through
 the same concurrency group (inferred), and the nightly is the only scheduled
 run with billing coverage. GitLab's docs do not say whether a schedule
 pipeline is cancelled by a later push; its source code indicates it is unless
-the pipeline opts out.
+the pipeline opts out. A push to `develop` is `conservative` (since
+2026-12-23): the next merge cancels its pipeline until an auth browser suite,
+which is `interruptible: false` there, has started. `main`, merge train and
+promotion pipelines are `none`.
 
 **Runner tags** come from variables, so the fleet can change without editing
 jobs (§4.12).

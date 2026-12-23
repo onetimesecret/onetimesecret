@@ -128,11 +128,11 @@ workflow:
     # A merge into develop. The test and e2e jobs ran before the merge, in
     # the merge request's ready pipeline or in the train, so this is their
     # second run. While merges arrive faster than runs finish, these runs
-    # hold back the merge requests that wait for a runner. `conservative` lets the next merge
-    # cancel this pipeline until a job with `interruptible: false` has
-    # started in it. That job is an auth browser suite (keep-develop-run in
-    # .gitlab/ci/rules.yml): from then on the run finishes, so develop still
-    # gets finished runs while merges keep coming.
+    # hold back the merge requests that wait for a runner. `conservative`
+    # lets the next merge cancel this pipeline until a job with
+    # `interruptible: false` has started in it. That job is an auth browser
+    # suite (keep-develop-run in .gitlab/ci/rules.yml): from then on the run
+    # finishes, so develop still gets finished runs while merges keep coming.
     #
     # A run that finishes therefore reports on several merges, and on the
     # jobs that its own merge's paths selected, not on those of a cancelled
