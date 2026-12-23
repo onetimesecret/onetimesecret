@@ -211,6 +211,71 @@ describe.each<[string, Component]>([...variants, ['Console', SecretLinksTableRow
   }
 );
 
+// ui.capabilities.receipt off: the receipt route redirects to Not Found, and
+// this list is where the creator gets the link. A click that misses the copy
+// button must not take them away from it.
+describe.each<[string, Component]>([...variants, ['Console', SecretLinksTableRowConsole]])(
+  'SecretLinksTableRow%s with the receipt page turned off',
+  (_name, Row) => {
+    const push = vi.fn();
+
+    function mountRow(overrides: Partial<RecentSecretRecord> = {}) {
+      return mount(Row, {
+        props: { record: createRecord({ memo: 'a memo', ...overrides }), index: 1, isLast: true },
+        global: {
+          plugins: [
+            createTestI18n(),
+            createTestingPinia({
+              createSpy: vi.fn,
+              initialState: {
+                bootstrap: {
+                  site_host: 'onetimesecret.com',
+                  ui: { enabled: true, capabilities: { receipt: false } },
+                },
+              },
+            }),
+          ],
+          stubs: { RouterLink: RouterLinkStub, OIcon: OIconStub, Transition: false },
+        },
+      });
+    }
+
+    beforeEach(() => {
+      push.mockClear();
+      vi.mocked(useRouter).mockReturnValue({ push } as unknown as ReturnType<typeof useRouter>);
+      vi.stubGlobal(
+        'IntersectionObserver',
+        class {
+          observe() {}
+          disconnect() {}
+        }
+      );
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('offers the secret link and nothing that opens the receipt', async () => {
+      const wrapper = mountRow();
+
+      expect(wrapper.findAll('a').map((link) => link.attributes('href'))).toEqual([
+        'https://onetimesecret.com/secret/secret-extid-1',
+      ]);
+      expect(wrapper.find('button[title="web.LABELS.copy_to_clipboard"]').exists()).toBe(true);
+      await wrapper.get('li').trigger('click');
+      expect(push).not.toHaveBeenCalled();
+    });
+
+    it('shows a record restored after a reload without a link', () => {
+      const wrapper = mountRow({ secretExtid: undefined });
+
+      expect(wrapper.findAll('a')).toHaveLength(0);
+      expect(wrapper.text()).toContain('a memo');
+    });
+  }
+);
+
 describe('SecretLinksTableRow memo blur forwarding', () => {
   let host: HTMLElement;
 

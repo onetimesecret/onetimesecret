@@ -278,6 +278,22 @@ describe('Incoming memo', () => {
     }
   );
 
+  it.each([
+    [undefined, true],
+    [false, false],
+  ])(
+    'offers the receipt on the confirmation page with ui.capabilities.receipt %s: %s',
+    async (receipt, offered) => {
+      await setupTestPinia();
+      useBootstrapStore().$patch({ ui: { enabled: true, capabilities: { receipt } } });
+      const wrapper = mount(IncomingSuccess, { global: { plugins: [createTestI18n()] } });
+
+      expect(wrapper.find('button[title="Open receipt in new window"]').exists()).toBe(offered);
+      expect(wrapper.get('[data-testid="incoming-reference-id"]').text()).toBe('example');
+      expect(wrapper.find('[data-testid="incoming-copy-reference-btn"]').exists()).toBe(true);
+    }
+  );
+
   it('titles the confirmation route without promising delivery', () => {
     const route = incomingRoutes.find((candidate) => candidate.name === 'IncomingSuccess');
     expect(route?.meta?.title).toBe('Secret submitted');

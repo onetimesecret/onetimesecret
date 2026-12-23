@@ -6,6 +6,7 @@ import { useAuthStore } from '@/shared/stores/authStore';
 import { useLocalReceiptStore } from '@/shared/stores/localReceiptStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { useReceiptListStore, type FetchListOptions } from '@/shared/stores/receiptListStore';
+import { receiptPageEnabled } from '@/shared/utils/receiptPage';
 import type { LocalReceipt } from '@/types/ui/local-receipt';
 import { usableReceiptIdentifier } from '@/utils/receiptIdentifier';
 import { storeToRefs } from 'pinia';
@@ -124,9 +125,12 @@ export function shareLinkFor(
   return `https://${shareDomain}/secret/${record.secretExtid}`;
 }
 
-/** The receipt page for a record, or null when its identifier was withheld. */
+/**
+ * The receipt page for a record, or null when its identifier was withheld or
+ * the receipt page is turned off (ui.capabilities.receipt).
+ */
 export function receiptRouteFor(record: Pick<RecentSecretRecord, 'extid'>): string | null {
-  return record.extid ? `/receipt/${record.extid}` : null;
+  return record.extid && receiptPageEnabled() ? `/receipt/${record.extid}` : null;
 }
 
 /**

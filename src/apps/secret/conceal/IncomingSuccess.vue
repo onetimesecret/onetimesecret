@@ -3,6 +3,7 @@
 <script setup lang="ts">
   import { usePageTitle } from '@/shared/composables/usePageTitle';
   import { useNotificationsStore } from '@/shared/stores/notificationsStore';
+  import { receiptPageEnabled } from '@/shared/utils/receiptPage';
   import { computed, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRoute, useRouter } from 'vue-router';
@@ -139,6 +140,7 @@
                   </svg>
                 </button>
                 <button
+                  v-if="receiptPageEnabled()"
                   type="button"
                   class="rounded-lg bg-gray-200 p-2.5 text-gray-600 transition-all duration-200 hover:bg-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600"
                   @click="openReceipt"
