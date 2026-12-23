@@ -1165,6 +1165,27 @@ RSpec.describe 'Domains Doctor Command collection checks (real datastore)', :dat
         .to eq([false, org_b.objid])
     end
 
+    # The scan reads the record before the transfer and the repair runs after
+    # it. The entry is then the domain's own listing.
+    it 'keeps the entry of a domain that moved to the organization after the scan', :aggregate_failures do
+      org_a  = create_org('target')
+      domain = create_domain(create_org('source'), 'moving')
+      domain.add_to_organization_domains(org_a)
+      moved  = false
+      allow(Onetime::CustomDomain).to receive(:load).and_wrap_original do |original, objid|
+        original.call(objid).tap do
+          domain.move_to_organization(org_a.objid) { nil } unless moved
+          moved = true
+        end
+      end
+
+      expect { command.send(:check_stale_org_domains, org_a, report, repair: true) }.not_to raise_error
+
+      expect(org_a.domains.to_a).to include(domain.objid)
+      expect(Onetime::CustomDomain.find_by_identifier(domain.identifier).org_id).to eq(org_a.objid)
+      expect(report[:repaired]).to be_empty
+    end
+
     it 'counts only the entries it removed' do
       org   = create_org('raced')
       ghost = Onetime::CustomDomain.new(objid: "ghost#{suffix}")

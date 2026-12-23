@@ -20,3 +20,6 @@ Fixed
 - In the admin console, an override of a domain's verified or resolving flag
   writes only the flags it names. It no longer puts back the result, status
   and virtual host of a check that finished while the override was saved.
+- ``bin/ots domains doctor --repair`` no longer stops with an error, after
+  removing a valid entry from an organization's list, when a domain moves to
+  that organization during the run.
