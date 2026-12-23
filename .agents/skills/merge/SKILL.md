@@ -254,8 +254,9 @@ treat partial output as a complete result or an error as an empty list.
    merge request they are manual and allowed to fail
    (`container-e2e-checks` in `.gitlab/ci/rules.yml`), so one with no
    result is not a missing result and does not need to be started. A
-   pipeline created while the MR was a draft has none of them, however
-   green it is: request a new one as in **Ready pipeline** above.
+   pipeline created while the MR was a draft has none of them. While
+   trains are off it also stays blocked on its `draft-gate` job. Do not
+   start that job: request a new pipeline as in **Ready pipeline** above.
    With trains off, GitLab drops auto-merge when that pipeline fails;
    coming back to the MR and finding it open starts the diagnosis below.
    Diagnose a failed train before queueing again. With trains on, monitor

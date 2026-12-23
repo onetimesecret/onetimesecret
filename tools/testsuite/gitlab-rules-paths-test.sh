@@ -465,7 +465,7 @@ assert_contains "jobs read the input through PIPELINE_SCHEDULE" \
 
 protects "the weekly pipeline runs the weekly set and nothing else"
 sets="$(rule_set_names)"
-for name in not-weekly not-nightly not-draft full-suite unscheduled ruby-lanes auth-lanes nightly-lanes nightly-only weekly container-e2e-checks; do
+for name in not-weekly not-nightly not-draft full-suite draft-gate unscheduled ruby-lanes auth-lanes nightly-lanes nightly-only weekly container-e2e-checks; do
   assert_contains "rules.yml has the rule set ${name}" "$name" "$sets"
 done
 # shellcheck disable=SC2016 # GitLab CI variables, matched as rules.yml writes them
@@ -804,6 +804,51 @@ for name in not-draft full-suite; do
   assert_eq "${name} keeps the job out of it" "      when: never" \
     "$(awk -v key="  ${name}:" '$0 == key { on = 1; next } on && /^      / { print; exit }' "$RULES")"
   assert_eq "rule set ${name} has one entry" 1 "$(count "$(gitlab_block .rules "$name")")"
+done
+
+protects "a merge request cannot merge on the partial pipeline of its draft: that pipeline is blocked, never passed"
+# Marking a merge request ready starts no pipeline, so its latest pipeline
+# is still the draft's. The project requires a successful one to merge. The
+# draft-gate job is manual and may not fail, which leaves the pipeline
+# blocked. It belongs in exactly the draft pipelines that full-suite takes
+# the test and e2e jobs out of while trains are off: in one more it blocks a
+# pipeline that ran everything, in one less lint and build are enough.
+gate() { rule_matches "$(rule_if draft-gate)" "$@"; }
+for labels in '' CI_MERGE_REQUEST_LABELS=bug CI_MERGE_REQUEST_LABELS=ci:auth "$full_label"; do
+  for branch in fix/topic develop-next develop; do
+    vars=(MERGE_TRAINS=off "CI_MERGE_REQUEST_SOURCE_BRANCH_NAME=${branch}")
+    if [ -n "$labels" ]; then vars+=("$labels"); fi
+    expected=no
+    if [ "$(tier full-suite "${draft[@]}" "${vars[@]}")" = "left out" ]; then expected=yes; fi
+    assert_eq "a draft from ${branch} (${labels:-no labels}) is blocked when it lacks the full set" \
+      "$expected" "$(gate "${draft[@]}" "${vars[@]}")"
+    assert_eq "a ready merge request from ${branch} (${labels:-no labels}) is not blocked" \
+      no "$(gate "${ready[@]}" "${vars[@]}")"
+  done
+done
+# The loop compares two rules. These say what the answers have to be.
+assert_eq "trains off: a draft's pipeline is blocked" yes "$(gate "${draft[@]}" MERGE_TRAINS=off)"
+assert_eq "no train state: a draft's pipeline is blocked" yes "$(gate "${draft[@]}")"
+assert_eq "a draft with the ci:full label is not blocked" no "$(gate "${draft[@]}" MERGE_TRAINS=off "$full_label")"
+assert_eq "a draft promotion is not blocked" no "$(gate "${draft[@]}" MERGE_TRAINS=off "$promotion")"
+assert_eq "trains on: a draft's pipeline is not blocked, the train runs the full set" no \
+  "$(gate "${draft[@]}" MERGE_TRAINS=on)"
+assert_eq "a train pipeline is not blocked" no "$(gate "${train[@]}" MERGE_TRAINS=off)"
+for source in push schedule web api; do
+  assert_eq "a ${source} pipeline is not blocked" no "$(gate "CI_PIPELINE_SOURCE=${source}" MERGE_TRAINS=off)"
+done
+assert_eq "draft-gate is manual and blocks: allow_failure is false" "\
+      when: manual
+      allow_failure: false" \
+  "$(awk '$0 == "  draft-gate:" { on = 1; next } on && /^ {0,2}[^ ]/ { exit } on && /^      /' "$RULES")"
+gate_job="$(gitlab_job "$ROOT_CONFIG" draft-gate)"
+assert_eq "the draft-gate job uses that set and nothing else" "!reference [.rules, draft-gate]" \
+  "$(printf '%s\n' "$entries" | awk -F'\t' '$1 == "draft-gate" { print $2 }')"
+assert_contains "draft-gate is in a stage a draft's pipeline has" "  stage: build" "$gate_job"
+assert_not_contains "the job does not allow its own failure" "allow_failure" "$gate_job"
+assert_eq "started by hand, draft-gate fails" "    - exit 1" "$(printf '%s\n' "$gate_job" | grep '^    - ' | tail -n 1)"
+for doc in CONTRIBUTING.md .agents/skills/merge/SKILL.md; do
+  assert_eq "${doc} names the draft-gate job" yes "$(names draft-gate "$doc")"
 done
 
 protects "each merge into develop gets a complete pipeline while a promotion is open: the next merge does not cancel the promotion's run"

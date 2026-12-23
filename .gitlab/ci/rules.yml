@@ -465,7 +465,8 @@
       when: never
   # What a merge request's pipelines run, in tiers:
   #
-  #   - A draft runs the lint and build stages.
+  #   - A draft runs the lint and build stages. While merge trains are off
+  #     its pipeline also has draft-gate, so it never counts as passed.
   #   - A ready merge request runs lint, build and smoke-lane. The
   #     environment checks, container-e2e and the install and boot lanes
   #     (smoke stage), are manual jobs there when it changes their paths.
@@ -500,7 +501,8 @@
   # pipeline is still the draft's partial one until the next push, or until
   # someone selects Run pipeline on the merge request's Pipelines tab. While
   # merge trains are off, that next pipeline is the one that runs the test
-  # and e2e jobs, so start it before merging.
+  # and e2e jobs, so start it before merging. GitLab refuses the merge until
+  # then (draft-gate below).
   not-draft:
     - if: '$CI_MERGE_REQUEST_DRAFT == "true" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train"'
       when: never
@@ -562,6 +564,25 @@
   full-suite:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train" && $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME != "develop" && ($MERGE_TRAINS == "on" || $CI_MERGE_REQUEST_DRAFT == "true") && ($CI_MERGE_REQUEST_LABELS == null || $CI_MERGE_REQUEST_LABELS !~ /(^|,)ci:full(,|$)/)'
       when: never
+  # The draft pipelines that must not satisfy "Pipelines must succeed": the
+  # ones full-suite takes the test and e2e jobs out of, while no train runs
+  # them later. The project requires a successful pipeline to merge, and a
+  # merge request marked ready keeps its draft's pipeline as the latest one,
+  # so lint and build alone would be enough to merge it.
+  #
+  # `when: manual` with `allow_failure: false` leaves such a pipeline
+  # blocked, which GitLab does not count as a success. It takes no runner,
+  # and it is not reported as a failure on every push to a draft.
+  #
+  # The condition is full-suite's for a draft while trains are off. A draft
+  # with the ci:full label and a draft promotion run the full set, so their
+  # pipelines may count. While trains are on, the train runs the full set
+  # before the merge.
+  draft-gate:
+    - !reference [.rules, not-weekly]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train" && $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME != "develop" && $MERGE_TRAINS != "on" && $CI_MERGE_REQUEST_DRAFT == "true" && ($CI_MERGE_REQUEST_LABELS == null || $CI_MERGE_REQUEST_LABELS !~ /(^|,)ci:full(,|$)/)'
+      when: manual
+      allow_failure: false
   # A job with no selection of its own: every pipeline but the two scheduled
   # ones. These are the jobs of static-analysis.yml, which has no schedule.
   unscheduled:

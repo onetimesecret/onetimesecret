@@ -18,7 +18,9 @@
 # jobs run depends on the project's merge trains (MERGE_TRAINS below). While
 # trains are off, a ready merge request's own pipeline runs them. While
 # trains are on, they run once, in its merge train pipeline. The ci:full
-# label adds them to a merge request's own pipeline in either state. The
+# label adds them to a merge request's own pipeline in either state. A
+# draft's partial pipeline stays blocked while trains are off (draft-gate
+# below), so a merge request cannot merge on it. The
 # not-draft and full-suite entries of .gitlab/ci/rules.yml make these tiers
 # and say why. The environment checks, container e2e and the install and
 # boot lanes, run in the nightly pipeline and never in the train; a merge
@@ -201,6 +203,26 @@ include:
   - local: .gitlab/ci/e2e.yml
   - local: .gitlab/ci/smoke.yml
   - local: .gitlab/ci/acme.yml
+
+# Keeps a draft's partial pipeline from counting as passed, so that a merge
+# request marked ready cannot merge on it (draft-gate in
+# .gitlab/ci/rules.yml). It is not meant to be started: the pipeline stays
+# blocked, and a new pipeline, created once the merge request is ready, takes
+# its place. Started by hand, it fails and says so.
+draft-gate:
+  stage: build
+  image: python:3.14.7-trixie@sha256:0876e54cf728d89fd9d0fdaf5837b9ee879ea5fbbd6fd0cddbe5eb0cce3f5f9e
+  tags: [$RUNNER_LIGHT]
+  needs: []
+  timeout: 5m
+  variables:
+    GIT_STRATEGY: none
+  rules:
+    - !reference [.rules, draft-gate]
+  script:
+    - echo "This pipeline was created for a draft and ran lint and build only."
+    - echo "Mark the merge request ready, then select Run pipeline on its Pipelines tab."
+    - exit 1
 
 # TypeScript unit tests and test type checking, from the pilot
 # (ci/typescript-pilot/). Its replacement is frontend.yml (plan Phase 2).
