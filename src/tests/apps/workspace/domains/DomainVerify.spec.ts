@@ -525,6 +525,74 @@ describe('DomainVerify', () => {
       wrapper.unmount();
     });
 
+    // A page left open should not keep asking at the starting rate.
+    describe('poll rate', () => {
+      it('slows down the longer setup stays pending', async () => {
+        vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+        const wrapper = await mountComponent();
+
+        // Every 10 seconds for the first two minutes.
+        await vi.advanceTimersByTimeAsync(120_000);
+        expect(mockRefresh).toHaveBeenCalledTimes(12);
+
+        // Then every 30 seconds until ten minutes.
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect(mockRefresh).toHaveBeenCalledTimes(12);
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(mockRefresh).toHaveBeenCalledTimes(13);
+        await vi.advanceTimersByTimeAsync(450_000);
+        expect(mockRefresh).toHaveBeenCalledTimes(28);
+
+        // Then once a minute.
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(mockRefresh).toHaveBeenCalledTimes(28);
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(mockRefresh).toHaveBeenCalledTimes(29);
+        await vi.advanceTimersByTimeAsync(3_600_000);
+        expect(mockRefresh).toHaveBeenCalledTimes(89);
+        wrapper.unmount();
+      });
+
+      it('returns to the starting rate when the tab becomes visible again', async () => {
+        const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+        const wrapper = await mountComponent();
+        await vi.advanceTimersByTimeAsync(120_000);
+        expect(mockRefresh).toHaveBeenCalledTimes(12);
+
+        visibility.mockReturnValue('hidden');
+        document.dispatchEvent(new Event('visibilitychange'));
+        await flushPromises();
+        visibility.mockReturnValue('visible');
+        document.dispatchEvent(new Event('visibilitychange'));
+        await flushPromises();
+
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(mockRefresh).toHaveBeenCalledTimes(13);
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(mockRefresh).toHaveBeenCalledTimes(14);
+        wrapper.unmount();
+      });
+
+      it('returns to the starting rate after a check made from this page', async () => {
+        vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+        const wrapper = await mountComponent();
+        await vi.advanceTimersByTimeAsync(125_000);
+        expect(mockRefresh).toHaveBeenCalledTimes(12);
+
+        await wrapper.findComponent({ name: 'VerifyDomainDetails' }).vm.$emit('domain-verify', {});
+        await flushPromises();
+
+        // Ten seconds after the check, not at the next 30-second mark.
+        await vi.advanceTimersByTimeAsync(9_000);
+        expect(mockRefresh).toHaveBeenCalledTimes(12);
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(mockRefresh).toHaveBeenCalledTimes(13);
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(mockRefresh).toHaveBeenCalledTimes(14);
+        wrapper.unmount();
+      });
+    });
+
     it('pauses reads in a hidden tab and cancels them on unmount', async () => {
       const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
       const wrapper = await mountComponent();

@@ -70,6 +70,7 @@
   const handleDomainVerify = async (data: CustomDomainResponse) => {
     loggingService.debug('Domain verified: refreshing domain info', { data });
     await fetchDomain();
+    restartPolling();
   };
 
   // Where the address record points, and whether that is Approximated's proxy.
@@ -138,12 +139,27 @@
   // domain, or a later check demoted it) changes whether the domain is served.
   // Re-read the picker snapshot as the manual verify path does, so the
   // link-domain picker offers the domain without another refresh.
+  //
+  // The poll slows down the longer setup stays pending, so a page left open
+  // does not keep asking at the starting rate: every 10 seconds for the first
+  // two minutes, every 30 seconds until ten minutes, then once a minute. It
+  // returns to the starting rate each time it starts (the tab became visible
+  // again, or setup became pending again) and after a check made from this
+  // page. It has no last poll: a session that expires ends it (the reads are
+  // passive, see above).
   let pollInProgress = false;
+  let pollsSinceStart = 0;
+  const pollIntervalMs = (): number => {
+    if (pollsSinceStart < 12) return 10_000;
+    if (pollsSinceStart < 28) return 30_000;
+    return 60_000;
+  };
   const { pause, resume } = useTimeoutPoll(async () => {
     // A visibility or status change can resume the timer during a slow read.
     if (pollInProgress) return;
 
     pollInProgress = true;
+    pollsSinceStart += 1;
     try {
       const wasVerified = domain.value?.verified === true;
       const landed = await refreshDomain();
@@ -155,11 +171,22 @@
     } finally {
       pollInProgress = false;
     }
-  }, 10_000, { immediate: false });
+  }, pollIntervalMs, { immediate: false });
+  const startPolling = () => {
+    pollsSinceStart = 0;
+    resume();
+  };
   watch(shouldPollStatus, (shouldPoll) => {
-    if (shouldPoll) resume();
+    if (shouldPoll) startPolling();
     else pause();
   });
+  // A check made from this page: the person is working on setup now, so the
+  // next read comes at the starting rate, timed from the check.
+  const restartPolling = () => {
+    if (!shouldPollStatus.value) return;
+    pause();
+    startPolling();
+  };
 
   // Run the first check from this page. A domain that has never been checked
   // (no last_monitored_unix) gets one on mount under every strategy that
@@ -194,6 +221,7 @@
     try {
       const result = await verifyDomain(domain.value.extid);
       if (result) await fetchDomain();
+      restartPolling();
     } finally {
       verificationInProgress.value = false;
     }
