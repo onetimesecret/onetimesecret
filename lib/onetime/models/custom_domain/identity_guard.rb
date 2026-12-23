@@ -388,6 +388,26 @@ module Onetime
         end
       end
 
+      # Takes the record out of the domains collection of an organization it
+      # does not belong to (the repair of bin/ots domains doctor). Written in
+      # the guarded transaction: a move that gives the record to +org+ after
+      # this copy was read makes the listing its own, and is refused here.
+      #
+      # @param org [Onetime::Organization]
+      # @return [Boolean] whether the collection had the record
+      # @raise [Onetime::RecordNotFound] for a copy of a removed or moved
+      #   record, and for a record that was never stored
+      # @raise [Familia::OptimisticLockError] when a watched key changed at
+      #   every one of ATTEMPTS tries; nothing was written
+      def unlist_from_organization(org)
+        raise Onetime::RecordNotFound, 'The custom domain no longer exists' unless stored_record?
+
+        result = guard_partial_write(watch_keys: [participations.dbkey]) do
+          transaction { remove_from_organization_domains(org) }
+        end
+        [true, 1].include?(result.results.first)
+      end
+
       # Stores what a check of the domain found (Operations::VerifyDomain), in
       # one EXEC: the fields in +status+ as given, and the ownership fields
       # its TXT result changes. No other field of this copy is written, so

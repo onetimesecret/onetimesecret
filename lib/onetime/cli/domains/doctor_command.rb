@@ -587,20 +587,26 @@ module Onetime
 
         removed = 0
         stale_domains.each do |entry|
+          domain = Onetime::CustomDomain.load(entry[:objid])
+
           # Moved to this organization since the scan read it: the entry is
           # now the domain's own listing.
-          if Onetime::CustomDomain.load(entry[:objid])&.org_id == organization.objid
+          if domain && domain.org_id == organization.objid
             OT.info "[domains doctor] Kept org.domains entry #{entry[:objid]}: the domain now belongs to #{organization.extid}"
             next
           end
 
-          unless remove_org_domain_entry(organization, entry[:objid])
+          entry_removed = domain ? domain.unlist_from_organization(organization) : remove_org_domain_entry(organization, entry[:objid])
+          unless entry_removed
             OT.info "[domains doctor] org.domains entry #{entry[:objid]} was already gone from #{organization.extid}"
             next
           end
 
           removed += 1
           OT.info "[domains doctor] Removed stale org.domains entry #{entry[:objid]} from #{organization.extid}"
+        rescue Onetime::RecordNotFound, Familia::OptimisticLockError
+          # Moved or removed since the read above. The next run decides.
+          OT.info "[domains doctor] Kept org.domains entry #{entry[:objid]}: the domain changed during the repair"
         end
 
         return if removed.zero?
@@ -612,8 +618,9 @@ module Onetime
         }
       end
 
-      # Remove one entry from org.domains, whether or not its domain record
-      # still exists.
+      # Remove one entry from org.domains whose domain record no longer
+      # exists. A record that does is taken out by
+      # CustomDomain#unlist_from_organization, which checks its owner.
       #
       # org.domains is a participation collection that stores raw identifiers,
       # and Familia JSON-quotes a String argument, so a bare objid never matches.

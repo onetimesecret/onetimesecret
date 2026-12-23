@@ -1017,6 +1017,21 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         end
       end
 
+      # The repair of `domains doctor` takes a record out of the listing of an
+      # organization it does not belong to.
+      it 'keeps a listing that a move on another connection makes the record\'s own', :aggregate_failures do
+        rec      = create
+        lister   = Onetime::Organization.new(display_name: "Guard lister #{suffix}").tap(&:save)
+        rec.add_to_organization_domains(lister)
+        attempts = between_partial_check_and_write(rec) { other.hset(rec.dbkey, 'org_id', lister.objid.to_json) }
+
+        expect { rec.unlist_from_organization(lister) }.to raise_error(Onetime::RecordNotFound)
+        expect([attempts.call, lister.domains.members]).to eq([1, [rec.identifier]])
+      ensure
+        rec&.remove_from_organization_domains(lister) if lister
+        lister&.destroy!
+      end
+
       it 'writes again when another writer changed the record in between' do
         rec   = create
         reads = between_read_and_write(rec) { other.hset(rec.dbkey, 'updated', '1') }

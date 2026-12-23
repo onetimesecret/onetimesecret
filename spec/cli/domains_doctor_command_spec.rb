@@ -1186,6 +1186,24 @@ RSpec.describe 'Domains Doctor Command collection checks (real datastore)', :dat
       expect(report[:repaired]).to be_empty
     end
 
+    # The second read still finds the domain in the other organization. The
+    # removal reads the record once more, under WATCH.
+    it 'keeps the entry of a domain that moves to the organization after the second read', :aggregate_failures do
+      org_a  = create_org('target')
+      domain = create_domain(create_org('source'), 'moving')
+      domain.add_to_organization_domains(org_a)
+      reads  = 0
+      allow(Onetime::CustomDomain).to receive(:load).and_wrap_original do |original, objid|
+        original.call(objid).tap { domain.move_to_organization(org_a.objid) { nil } if (reads += 1) == 2 }
+      end
+
+      command.send(:check_stale_org_domains, org_a, report, repair: true)
+
+      expect([reads, org_a.domains.to_a, domain.organization_instances.map(&:objid)])
+        .to match([2, [domain.objid], array_including(org_a.objid)])
+      expect(report[:repaired]).to be_empty
+    end
+
     it 'counts only the entries it removed' do
       org   = create_org('raced')
       ghost = Onetime::CustomDomain.new(objid: "ghost#{suffix}")
