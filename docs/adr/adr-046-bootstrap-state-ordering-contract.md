@@ -325,6 +325,13 @@ documented behaviour and guidance instead of a project-specific mechanism:
   lose the value. The refusal does not spend the one-minute marker. The same
   path serves a lazy chunk that fails to load (`src/utils/preloadError.ts`),
   which otherwise reloads once per minute at most.
+- The navigation that opens the confirmation page of a submission does not
+  demand a forced page load when a chunk fails to load during it
+  (`withoutChunkReload` in `src/utils/preloadError.ts`). The form is already
+  cleared, so a reload would show it empty before the message that the secret
+  was submitted can be read. The page stays and shows that message, and the
+  one-minute marker is not spent. A session transition during that navigation
+  still takes this path.
 - `beforeunload` is not reliable on mobile platforms and is not a persistence
   mechanism. The platform's recommendation for preserving state is to save it
   on `visibilitychange`. This contract will not do that for secret content,

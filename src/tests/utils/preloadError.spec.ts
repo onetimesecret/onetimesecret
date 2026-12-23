@@ -5,12 +5,17 @@
 // the tab in a loop.
 
 import { loggingService } from '@/services/logging.service';
-import { FORCED_RELOAD_MARKER, FORCED_RELOAD_WINDOW_MS } from '@/utils/forcedPageLoad';
+import {
+  attemptForcedPageLoad,
+  FORCED_RELOAD_MARKER,
+  FORCED_RELOAD_WINDOW_MS,
+} from '@/utils/forcedPageLoad';
 import {
   handlePreloadError,
   installPreloadErrorHandler,
   isChunkLoadError,
   reloadingFor,
+  withoutChunkReload,
 } from '@/utils/preloadError';
 import { markUnrecoverableContent } from '@/utils/unrecoverableContent';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -123,6 +128,61 @@ describe('handlePreloadError', () => {
 
     expect(result).toBe('reloading');
     expect(reload).toHaveBeenCalledTimes(2);
+  });
+});
+
+// The navigation to the confirmation page of a submission
+// (src/shared/utils/confirmationPage.ts).
+describe('withoutChunkReload', () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+    vi.mocked(loggingService.warn).mockClear();
+  });
+
+  it('leaves the import to fail without a reload until the operation ends', async () => {
+    const reload = vi.fn();
+    const event = preloadErrorEvent('chunk 404');
+    const failing = withoutChunkReload(async () => {
+      expect(handlePreloadError(event, { now: NOW, reload })).toBe('refused');
+      throw new Error('chunk 404');
+    });
+    await expect(failing).rejects.toThrow('chunk 404');
+
+    expect(reload).not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(false);
+    // RouteLoadNotice still names the page that did not open.
+    expect(isChunkLoadError((event as Event & { payload: Error }).payload)).toBe(true);
+    expect(vi.mocked(loggingService.warn).mock.calls).toEqual([
+      [expect.stringContaining('confirm a submission')],
+    ]);
+
+    // The bound was not spent, so the next failure reloads.
+    expect(sessionStorage.getItem(FORCED_RELOAD_MARKER)).toBeNull();
+    expect(handlePreloadError(preloadErrorEvent(), { now: NOW, reload })).toBe('reloading');
+  });
+
+  it('stays off until the last of two overlapping operations ends', async () => {
+    const reload = vi.fn();
+    let endFirst!: () => void;
+    let endSecond!: () => void;
+    const first = withoutChunkReload(() => new Promise<void>((resolve) => (endFirst = resolve)));
+    const second = withoutChunkReload(() => new Promise<void>((resolve) => (endSecond = resolve)));
+
+    endFirst();
+    await first;
+    expect(handlePreloadError(preloadErrorEvent(), { now: NOW, reload })).toBe('refused');
+
+    endSecond();
+    await second;
+    expect(handlePreloadError(preloadErrorEvent(), { now: NOW, reload })).toBe('reloading');
+  });
+
+  it('does not refuse the forced page load of an ended or replaced session', async () => {
+    const reload = vi.fn();
+    await withoutChunkReload(async () => {
+      expect(attemptForcedPageLoad({ now: NOW, reload })).toBe('reloading');
+    });
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 });
 

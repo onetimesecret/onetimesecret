@@ -39,7 +39,7 @@
   import { formatDisplayDateTime } from '@/utils/format';
   import { gracefulParse } from '@/utils/schemaValidation';
   import { storeToRefs } from 'pinia';
-  import { computed, onMounted, ref } from 'vue';
+  import { computed, onMounted, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
 
   /**
@@ -290,16 +290,53 @@
     () => selectedDomain.value?.verified === true && selectedDomain.value?.verified_by_override !== true
   );
 
+  /**
+   * The override awaiting confirmation. It names its own domain, so the
+   * hostname the dialog asks for and the domain the request changes are the
+   * same whatever the drawer shows by then.
+   */
+  interface PendingOverride {
+    extid: string;
+    hostname: string;
+    options: { verified?: boolean; resolving?: boolean };
+  }
+  const overrideDialogOpen = ref(false);
+  const pendingOverride = ref<PendingOverride | null>(null);
+
   const {
     loading: overrideLoading,
     error: overrideError,
     run: runOverride,
     reset: resetOverride,
-  } = useAdminMutation(async () => {
+  } = useAdminMutation(({ extid, hostname, options }: PendingOverride) =>
+    // The server requires the domain's HOSTNAME in X-OTS-Confirm (#4326):
+    // overriding verification bypasses DNS proof of ownership. The dialog
+    // enables its confirm button on an exact match, so this is what was typed.
+    store.override(extid, { ...options, confirm: hostname })
+  );
+
+  function openOverride(): void {
+    if (!selectedDomain.value) return;
+    overrideVerified.value = selectedDomain.value.verified;
+    overrideResolving.value = selectedDomain.value.resolving;
+    overrideAcceptOwnership.value = false;
+    overrideOpen.value = true;
+  }
+
+  function closeOverride(): void {
+    overrideOpen.value = false;
+    overrideVerified.value = null;
+    overrideResolving.value = null;
+    overrideAcceptOwnership.value = false;
+    overrideDialogOpen.value = false;
+  }
+
+  /** Ask the operator to retype the hostname; nothing is sent from here. */
+  function applyOverride(): void {
     const domain = selectedDomain.value;
     if (!domain) return;
 
-    const options: { verified?: boolean; resolving?: boolean } = {};
+    const options: PendingOverride['options'] = {};
     if (overrideVerified.value !== null && overrideVerified.value !== domain.verified) {
       options.verified = overrideVerified.value;
     }
@@ -315,41 +352,23 @@
       return;
     }
 
-    // The server requires the domain's HOSTNAME in X-OTS-Confirm (#4326) —
-    // overriding verification bypasses DNS proof of ownership.
-    await store.override(domain.extid, { ...options, confirm: domain.display_domain });
-  });
-
-  function openOverride(): void {
-    if (!selectedDomain.value) return;
-    overrideVerified.value = selectedDomain.value.verified;
-    overrideResolving.value = selectedDomain.value.resolving;
-    overrideAcceptOwnership.value = false;
+    pendingOverride.value = { extid: domain.extid, hostname: domain.display_domain, options };
     resetOverride();
-    overrideOpen.value = true;
+    overrideDialogOpen.value = true;
   }
 
-  function closeOverride(): void {
-    overrideOpen.value = false;
-    overrideVerified.value = null;
-    overrideResolving.value = null;
-    overrideAcceptOwnership.value = false;
-  }
+  async function onOverrideConfirm(): Promise<void> {
+    const pending = pendingOverride.value;
+    if (!pending) return;
 
-  async function applyOverride(): Promise<void> {
-    const domain = selectedDomain.value;
-    if (!domain) return;
-
-    const ok = await runOverride();
-    if (!ok) return;
+    if (!(await runOverride(pending))) return; // The reason stays in the dialog.
 
     closeOverride();
     notifications.show(t('web.admin.domains.override.success'), 'success');
 
-    const openExtid = domain.extid;
     await fetchPage(pagination.value?.page ?? 1);
 
-    const refreshed = domains.value.find((row) => row.extid === openExtid) ?? null;
+    const refreshed = domains.value.find((row) => row.extid === pending.extid) ?? null;
     selectedDomain.value = refreshed;
     if (!refreshed) drawerOpen.value = false;
   }
@@ -358,6 +377,12 @@
 
   const drawerOpen = ref(false);
   const selectedDomain = ref<ColonelCustomDomain | null>(null);
+
+  // The override form belongs to the row it was opened for. Without this the
+  // next domain would open with the choices made for the previous one, and
+  // after a refetch a flag nobody touched could differ from the new row and be
+  // sent as a change: a domain just verified would be set back to unverified.
+  watch(() => (drawerOpen.value ? selectedDomain.value : null), closeOverride);
 
   /** Read-only summary rows for the drawer's field grid. */
   const drawerFields = computed(() => {
@@ -1112,31 +1137,19 @@
                 {{ t('web.admin.domains.override.acceptOwnershipHint') }}
               </p>
             </div>
-            <p
-              v-if="overrideError"
-              class="mt-2 text-sm text-red-700 dark:text-red-300"
-              role="alert">
-              {{ overrideError }}
-            </p>
             <div class="mt-4 flex gap-2">
               <button
                 type="button"
                 data-testid="override-apply"
-                :disabled="overrideLoading"
+                :disabled="overrideDialogOpen || loading"
                 class="inline-flex items-center gap-1 rounded-md bg-amber-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-amber-700 focus:ring-2 focus:ring-amber-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                 @click="applyOverride">
-                <OIcon
-                  v-if="overrideLoading"
-                  collection="heroicons"
-                  name="arrow-path"
-                  size="4"
-                  class="animate-spin" />
                 {{ t('web.admin.domains.override.apply') }}
               </button>
               <button
                 type="button"
                 data-testid="override-cancel"
-                :disabled="overrideLoading"
+                :disabled="overrideDialogOpen"
                 class="rounded-md border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 focus:ring-2 focus:ring-brand-500 focus:outline-none dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-800"
                 @click="closeOverride">
                 {{ t('web.admin.domains.override.cancel') }}
@@ -1214,6 +1227,23 @@
         v-bind="verifyDialogProps"
         @confirm="onConfirm"
         @cancel="onCancel" />
+
+      <!-- Override gate, nested for the same reason. The form that opens it is
+           in the drawer only, so it has no page-level twin. -->
+      <AdminConfirmDialog
+        v-model:open="overrideDialogOpen"
+        variant="danger"
+        :title="t('web.admin.domains.override.confirmTitle')"
+        :description="
+          t('web.admin.domains.override.confirmDescription', {
+            domain: pendingOverride?.hostname ?? '',
+          })
+        "
+        :confirm-token="pendingOverride?.hostname"
+        :confirm-text="t('web.admin.domains.override.apply')"
+        :loading="overrideLoading"
+        :error="overrideError"
+        @confirm="onOverrideConfirm" />
     </DetailDrawer>
 
     <!-- The same verify gate for the table-row button while no drawer is open.
