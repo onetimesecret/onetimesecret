@@ -167,8 +167,13 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
    * The secret exists by now, so a password that could not be shown is
    * reported here and does not make the submission a failed one: the creator
    * would generate another.
+   *
+   * One with a passphrase is not read, because its receipt does not show it
+   * either. The password before it still leaves the screen: it would pass for
+   * the new one.
    */
-  const showGeneratedPassword = async (identifier: string) => {
+  const showGeneratedPassword = async (identifier: string, hasPassphrase: boolean) => {
+    if (hasPassphrase) return generatedPassword.dismiss();
     if (await generatedPassword.load(identifier)) return;
     notifications.show(t('web.secrets.generated_password_not_shown'), 'warning', 'top');
   };
@@ -185,8 +190,7 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
    * left. They are told the same when the receipt page does not open.
    *
    * Only a creator who stayed gets a generated password read for them. The
-   * server gives it out once, and nobody would see it on another page. One
-   * with a passphrase is not read: its receipt does not show it either.
+   * server gives it out once, and nobody would see it on another page.
    */
   const afterCreate = async (
     identifier: string,
@@ -197,7 +201,7 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
     if (stayed) {
       if (staysOnPage(type, options?.stayOnPage?.() ?? false)) {
         // Stays for a generated password only while the receipt page is off.
-        if (type === 'generate' && !hasPassphrase) await showGeneratedPassword(identifier);
+        if (type === 'generate') await showGeneratedPassword(identifier, hasPassphrase);
         return;
       }
       if (await openConfirmationPage(router, `/receipt/${identifier}`)) return;

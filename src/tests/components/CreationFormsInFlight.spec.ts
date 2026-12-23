@@ -756,6 +756,29 @@ describe.each(forms)('%s after a password was generated', (name) => {
     expect(document.activeElement).toBe(form.wrapper.get(panel).element);
   });
 
+  it('does not leave an older password on screen for one with a passphrase', async () => {
+    const form = await generate();
+    form.setPassphrase('synthetic-passphrase');
+
+    await submitAgain(form);
+
+    expect(form.wrapper.emitted('created')).toHaveLength(2);
+    expect(form.get).toHaveBeenCalledTimes(1);
+    expect(form.wrapper.find(panel).exists()).toBe(false);
+  });
+
+  it('keeps the only display of a password when the next request fails', async () => {
+    captureAppLogs();
+    const form = await generate();
+    form.wrapper.get<HTMLButtonElement>('[data-testid="split-button-submit"]').element.click();
+    await vi.waitFor(() => expect(form.post).toHaveBeenCalledTimes(2));
+
+    form.fail();
+    await flushPromises();
+
+    expect(field(form.wrapper, 'password').element.value).toBe(password);
+  });
+
   it('takes the older password off the screen before the next one is there', async () => {
     const form = await generate();
     const answer = holdRead(form);
