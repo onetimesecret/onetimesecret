@@ -55,17 +55,16 @@ module Auth
         @except_session_id = except_session_id
       end
 
-      # @return [Integer, nil] the session cutoff for the verifying sign-in
       def call
         @db[:account_password_hashes].where(id: @account[:id]).delete
         clear_customer_passwords
         DiscardUnprovenApiKey.call(customer: @customer, email: @account[:email])
-        cutoff = end_other_sessions
+        end_other_sessions
 
         auth_logger.info '[discard-unproven-credentials] Password, API key and other sessions removed',
           account_id: @account[:id],
           customer_id: @customer&.extid
-        cutoff
+        nil
       end
 
       private
@@ -92,11 +91,11 @@ module Auth
         @db[:account_remember_keys].where(id: @account[:id]).delete
         return unless @customer
 
-        # Include this second so even an untracked session created just
-        # before verification is refused. The login hook stamps the new
-        # SSO session strictly after this cutoff.
-        cutoff = Familia.now.to_i
-        @customer.last_password_update!(cutoff)
+        # Sessions up to and including this second are refused from now on,
+        # wherever they are stored, so also one from just before that is not
+        # tracked. This sign-in, and an SSO sign-in that follows within the
+        # second, is stamped later than this (hooks/login.rb).
+        @customer.last_password_update!(Familia.now.to_i)
 
         Onetime::Operations::Sessions::RevokeAllForCustomerExceptCurrent.new(
           customer: @customer,
@@ -105,7 +104,6 @@ module Auth
         ).call
 
         @db.after_commit { enqueue_sweep }
-        cutoff
       end
 
       # Deletes the sessions that are stored without being tracked. The cut-off

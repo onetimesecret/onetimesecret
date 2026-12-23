@@ -134,8 +134,7 @@ module Auth::Config::Features
       auth.auth_class_eval do
         def omniauth_verify_account
           customer = Auth::Config::Hooks::Account.resolve_customer(account)
-
-          @sso_verification_cutoff = transaction do
+          transaction do
             super
             Auth::Operations::DiscardUnprovenCredentials.call(
               db: db, account: account, customer: customer, except_session_id: session.id&.public_id,

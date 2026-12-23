@@ -1079,9 +1079,9 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
         Onetime::Customer.find_by_extid(account[:external_id])
       end
 
-      def sso_sign_in
+      def sso_sign_in(uid: "sub-#{SecureRandom.hex(8)}")
         clear_cookies
-        response = sso_callback(email: email, uid: "sub-#{SecureRandom.hex(8)}")
+        response = sso_callback(email: email, uid: uid)
         skip 'OmniAuth route not registered (OIDC discovery not available at boot)' if response.status == 404
 
         expect(response.status).to eq(302), response.body
@@ -1175,10 +1175,15 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
         expect(session_stored?(other_browser)).to be(false)
       end
 
-      def untracked_login_in_verification_second
+      # Everything that follows happens in one second.
+      def stop_the_clock
         now = Time.now
         allow(Time).to receive(:now).and_return(now)
         allow(Familia).to receive(:now).and_return(now.to_f)
+      end
+
+      def untracked_login_in_verification_second
+        stop_the_clock
         allow(Onetime.auth_config).to receive(:active_sessions_enabled?).and_return(false)
 
         tracking = Onetime::Operations::Sessions::TrackMetadata
@@ -1213,6 +1218,48 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
 
         clear_cookies
         set_cookie("onetime.session=#{other_browser}")
+        expect(session_live?).to be(false)
+      end
+
+      # Review finding G26-V4-1. The sign-in that verified the account ended
+      # the sessions of its own second. One that follows in that second, from
+      # another device, is not one of them.
+      it 'keeps an SSO sign-in that follows in the same second' do
+        account = unverified_account(email)
+        uid     = "sub-#{SecureRandom.hex(8)}"
+        stop_the_clock
+
+        sso_sign_in(uid: uid)
+        verifying_browser = rack_mock_session.cookie_jar['onetime.session']
+        expect(status_of(account)).to eq(AuthTestConstants::STATUS_VERIFIED)
+
+        sso_sign_in(uid: uid)
+        expect(session_live?).to be(true)
+
+        # What the session sweep worker does, which may run after both.
+        Onetime::Operations::Sessions::RevokeAllForCustomerExceptCurrent.new(
+          customer: customer_of(account), honor_credential_watermark: true,
+        ).call
+        expect(session_live?).to be(true)
+
+        clear_cookies
+        set_cookie("onetime.session=#{verifying_browser}")
+        expect(session_live?).to be(true)
+      end
+
+      # A password change ends the sessions of its second as well, and there
+      # the order of the two is not known, so the sign-in is refused.
+      it 'does not keep an SSO sign-in in the second of a password change' do
+        account = unverified_account(email)
+        uid     = "sub-#{SecureRandom.hex(8)}"
+        sso_sign_in(uid: uid)
+        hash    = Argon2::Password.new(t_cost: 1, m_cost: 5, p_cost: 1).create(password)
+        auth_db[:account_password_hashes].insert(id: account[:id], password_hash: hash)
+
+        stop_the_clock
+        expect(Auth::Operations::UpdatePasswordMetadata.new(account: account).call).to be(true)
+
+        sso_sign_in(uid: uid)
         expect(session_live?).to be(false)
       end
 
