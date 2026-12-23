@@ -77,10 +77,13 @@ let withoutReload = 0;
 
 /**
  * Runs `operation` with the reload for a failed chunk turned off: the import
- * fails and its caller handles it. The one-minute marker is not spent, so the
- * next chunk that fails afterwards can reload the page. The forced page load
- * of an ended or replaced session still runs; markUnrecoverableContent would
- * refuse that one as well.
+ * fails and its caller handles it. That goes for every chunk, not only the
+ * operation's own: a reload for the file of another page the sender opens
+ * meanwhile would take the page away before the operation's outcome is on
+ * screen. RouteLoadNotice offers a manual reload for that page. The
+ * one-minute marker is not spent, so the next chunk that fails afterwards can
+ * reload the page. The forced page load of an ended or replaced session still
+ * runs; markUnrecoverableContent would refuse that one as well.
  */
 export async function withoutChunkReload<T>(operation: () => Promise<T>): Promise<T> {
   withoutReload += 1;

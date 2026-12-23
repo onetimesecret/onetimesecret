@@ -263,4 +263,28 @@ describe('IncomingForm when the response arrives', () => {
     await expect(router.push('/other')).rejects.toThrow('Failed to fetch');
     expect(reload).toHaveBeenCalledTimes(1);
   });
+
+  // The sender has not been told yet, and the form is empty: a reload for the
+  // other page's file would take the message with it.
+  it('does not reload for another page while the confirmation page is still loading', async () => {
+    captureAppLogs();
+    sessionStorage.removeItem(FORCED_RELOAD_MARKER);
+    const reload = vi.fn();
+    let load!: (page: RouteComponent) => void;
+    const { router, submit, respond, route, notice } = await openForm({
+      confirmation: () => new Promise((resolve) => (load = resolve)),
+    });
+    router.addRoute({ path: '/other', component: failedChunk(reload) });
+    await submit();
+    await respond();
+
+    await expect(router.push('/other')).rejects.toThrow('Failed to fetch');
+    expect(reload).not.toHaveBeenCalled();
+    expect(notice).not.toHaveBeenCalled();
+
+    load(blank);
+    await flushPromises();
+    expect(route()).toBe('/incoming');
+    expect(notice).toHaveBeenCalledExactlyOnceWith('incoming.submitted_title', 'success', 'top');
+  });
 });
