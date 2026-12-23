@@ -113,6 +113,10 @@ module Onetime
 
         QUEUE_NAME = 'domain.validation.check'
 
+        # last_error of a check whose message was refused at the lease
+        # takeover limit. Shown to the user with the failed status.
+        REFUSED_CHECK_ERROR = 'The provider check did not finish after several attempts. Run the check again.'
+
         # Conservative defaults for initial rollout. DNS-bound workers spend
         # most time in I/O wait, so 8-16 threads would be safe here. Tune
         # via env vars once production telemetry shows DNS response distributions.
@@ -257,6 +261,12 @@ module Onetime
             max_attempts: ex.max_attempts
           complete_processing_claim(envelope.message_id) if claim_held
           ack!
+        rescue LeaseTakeoverLimitReached
+          # Raised by the lease claim, before the config is loaded, so the
+          # rescue below has no record to mark (the refusal is already
+          # logged with the message id).
+          fail_refused_check(data[:domain_id])
+          reject! # Send to DLQ
         rescue StandardError => ex
           # Mark job as failed before sending to DLQ
           if mailer_config
@@ -272,6 +282,44 @@ module Onetime
           reject! # Send to DLQ
         end
         # rubocop:enable Metrics/PerceivedComplexity
+
+        private
+
+        # Closes the provider check of a message refused at the lease
+        # takeover limit. An earlier delivery of the message marked the check
+        # as processing and was never settled; this one is rejected without
+        # running, and nothing else would move the check on, so the sender
+        # config would read as pending until the next manual check.
+        #
+        # Written only while the stored check is still queued or processing:
+        # a check requested since then may have finished, and its result
+        # stays. Closing the check derives verification_status when the DNS
+        # check has finished too.
+        #
+        # The refused message produced no outcome, so provider_verified is
+        # cleared (nil = unknown) in the same write, for the reason given
+        # on DnsRecordCheckWorker#fail_refused_check: the field keeps what
+        # the last finished check stored, and a value found here is not
+        # this check's result.
+        #
+        # @param domain_id [String, nil]
+        def fail_refused_check(domain_id)
+          return if domain_id.to_s.empty?
+
+          still_active = ->(stored) { JobLifecycle.active?(stored.provider_check_status) }
+          Onetime::CustomDomain::MailerConfig.update_for_domain_if(domain_id, still_active) do |stored|
+            now                                = Familia.now.to_i
+            stored.provider_verified           = nil
+            stored.provider_check_status       = JobLifecycle::FAILED
+            stored.provider_check_completed_at = now
+            stored.last_error                  = REFUSED_CHECK_ERROR
+            stored.updated                     = now
+            stored.derive_verification_status
+          end
+        rescue StandardError => ex
+          # The message is rejected either way.
+          log_error 'Could not close the provider check of a refused message', ex, domain_id: domain_id
+        end
       end
     end
   end

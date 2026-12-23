@@ -220,11 +220,16 @@ end
               config.reply_to  = @reply_to if @reply_to_provided
               config.enabled   = @enabled.to_s if @enabled_provided
 
-              # Handle from_address change: resets verification state
+              # Handle from_address change: resets verification state. The
+              # two check outcomes are the old address's; a check that
+              # closes later derives verification_status from them, so
+              # they go back to unknown (as MailerConfig#update_from_address).
               if @from_address_provided && !@from_address.to_s.empty? && @from_address != config.from_address
                 config.from_address        = @from_address
                 config.verified_at         = nil
                 config.verification_status = VERIFICATION_STATUS_PENDING
+                config.dns_verified        = nil
+                config.provider_verified   = nil
               end
 
               # Update timestamp for partial update

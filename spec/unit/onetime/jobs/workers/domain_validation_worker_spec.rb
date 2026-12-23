@@ -120,6 +120,14 @@ RSpec.describe Onetime::Jobs::Workers::DomainValidationWorker do
           .with(Onetime::Jobs::Workers::JobLifecycle::COMPLETED)
         expect(stored).to have_received(:provider_check_completed_at=)
       end
+
+      # An inconclusive result has no provider detail: writing it would
+      # replace the provider's last reported status and records with
+      # 'error' and an empty list.
+      it 'keeps the stored provider status and records' do
+        work
+        expect(provider_dns_data_key).not_to have_received(:value=)
+      end
     end
 
     context 'when the provider answers authoritatively false (not_found)' do
@@ -133,6 +141,12 @@ RSpec.describe Onetime::Jobs::Workers::DomainValidationWorker do
         expect(work).to eq(:ack)
         expect(stored).to have_received(:provider_verified=).with(false)
         expect(stored).to have_received(:last_error=).with('Provider status: not_found')
+      end
+
+      it 'stores the provider status it reported' do
+        work
+        expect(provider_dns_data_key).to have_received(:value=)
+          .with('status' => 'not_found', 'dns_records' => [], 'raw_provider_response' => nil)
       end
     end
 
@@ -233,6 +247,75 @@ RSpec.describe Onetime::Jobs::Workers::DomainValidationWorker do
       expect(work).to eq(:ack)
       expect(Onetime::Operations::ValidateSenderDomain).not_to have_received(:new)
       expect(worker).to have_received(:complete_processing_claim).with('msg-provider-tristate')
+    end
+  end
+
+  # The refusal is raised by the lease claim, before the worker loads the
+  # config: without a write of its own the check an earlier delivery marked
+  # as processing would stay that way.
+  describe 'a redelivery refused at the lease takeover limit' do
+    let(:lifecycle) { Onetime::Jobs::Workers::JobLifecycle }
+    let(:stored_check_status) { lifecycle::PROCESSING }
+
+    before do
+      allow(worker).to receive(:claim_processing_lease).and_raise(
+        Onetime::Jobs::Workers::BaseWorker::LeaseTakeoverLimitReached, 'Processing lease already taken over 3 times'
+      )
+      allow(stored).to receive(:provider_check_status).and_return(stored_check_status)
+      # The guarded write: the block runs only while the condition is true
+      # for the stored record.
+      allow(Onetime::CustomDomain::MailerConfig).to receive(:update_for_domain_if)
+        .with('domain-abc', anything) do |_domain_id, condition, &block|
+          [stored, block.call(stored)] if condition.call(stored)
+        end
+    end
+
+    it 'closes the provider check as failed and rejects the message' do
+      expect(work).to eq(:reject)
+      expect(stored).to have_received(:provider_check_status=).with(lifecycle::FAILED)
+      expect(stored).to have_received(:provider_check_completed_at=)
+      expect(stored).to have_received(:last_error=).with(/did not finish/)
+      expect(stored).to have_received(:derive_verification_status)
+      expect(Onetime::Operations::ValidateSenderDomain).not_to have_received(:new)
+    end
+
+    # The refused message produced no outcome: the field keeps what another
+    # check stored, and two "true" outcomes beside two terminal statuses
+    # derive 'verified'. The outcome is cleared before the status is derived.
+    it 'clears the outcome another check stored, before deriving the status' do
+      order = []
+      allow(stored).to receive(:provider_verified=) { |value| order << [:provider_verified, value] }
+      allow(stored).to receive(:derive_verification_status) { order << :derive }
+
+      work
+
+      expect(order).to eq([[:provider_verified, nil], :derive])
+    end
+
+    context 'when the check is still queued' do
+      let(:stored_check_status) { lifecycle::QUEUED }
+
+      it 'closes it as failed too' do
+        expect(work).to eq(:reject)
+        expect(stored).to have_received(:provider_check_status=).with(lifecycle::FAILED)
+      end
+    end
+
+    context 'when a later check already completed' do
+      let(:stored_check_status) { lifecycle::COMPLETED }
+
+      it 'rejects the message and leaves that result alone' do
+        expect(work).to eq(:reject)
+        expect(stored).not_to have_received(:provider_check_status=)
+        expect(stored).not_to have_received(:last_error=)
+      end
+    end
+
+    it 'still rejects the message when the write fails' do
+      allow(Onetime::CustomDomain::MailerConfig).to receive(:update_for_domain_if)
+        .and_raise(Familia::OptimisticLockError, 'still changing')
+
+      expect(work).to eq(:reject)
     end
   end
 

@@ -271,21 +271,21 @@ Onetime::Jobs::Publisher.enqueue_domain_validation(@domain.identifier)
 
 # --- Idempotency claim behavior ---
 
-## claim_for_processing succeeds on first call for a new message_id
+## claim_processing_lease succeeds on first call for a new message_id
 @idempotency_helper = Class.new do
   include Onetime::Jobs::Workers::BaseWorker::InstanceMethods
   def self.worker_name; 'IdempotencyTestWorker'; end
 end.new
 @test_msg_id = "test-idem-#{SecureRandom.uuid}"
-@idempotency_helper.claim_for_processing(@test_msg_id)
+@idempotency_helper.claim_processing_lease(@test_msg_id, redelivered: false)
 #=> true
 
-## claim_for_processing returns false on second call (duplicate)
-@idempotency_helper.claim_for_processing(@test_msg_id)
+## claim_processing_lease returns false on second call (duplicate)
+@idempotency_helper.claim_processing_lease(@test_msg_id, redelivered: false)
 #=> false
 
-## claim_for_processing returns false for nil message_id
-@idempotency_helper.claim_for_processing(nil)
+## claim_processing_lease returns false for nil message_id
+@idempotency_helper.claim_processing_lease(nil, redelivered: false)
 #=> false
 
 # Teardown
