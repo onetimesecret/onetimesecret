@@ -62,9 +62,25 @@ module Auth::Config::Features
       auth.omniauth_identities_provider_column :provider
       auth.omniauth_identities_uid_column :uid
 
-      # Auto-verify accounts authenticated via SSO
-      # SSO providers handle email verification, so we trust them
-      auth.omniauth_verify_account? true
+      # An SSO sign-in that reaches an unverified account verifies it only
+      # when the provider sends the account's own address (review finding
+      # G04-Q1). The sign-in can reach the account through an identity bound
+      # earlier, and the account's address may have been changed or
+      # un-verified since. The provider's word for another address, or for
+      # none, says nothing about the mailbox the account now names. A verified
+      # account never gets here, so its sign-in does not depend on this.
+      #
+      # `features.include?` is the gem's own condition: without
+      # verify_account there is no verify_account method to call.
+      auth.omniauth_verify_account? do
+        features.include?(:verify_account) &&
+          OT::Utils.same_mailbox?(account[login_column], omniauth_email)
+      end
+
+      # Where the gem sends a sign-in it refuses for an account that is still
+      # unverified. Its default is Rodauth's own login route, which shows
+      # nothing here.
+      auth.omniauth_login_failure_redirect '/signin?auth_error=account_unverified'
 
       # rodauth-omniauth opens an unverified account it signs in by calling
       # verify_account itself, so after_verify_account (hooks/account.rb)

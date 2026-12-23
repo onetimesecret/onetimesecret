@@ -27,6 +27,7 @@
 require_relative '../../spec_helper'
 require 'cgi'
 require 'auth/operations/customers/expire_unverified'
+require 'auth/operations/customers/set_verification'
 
 RSpec.describe 'Sign-up for an address that has an unverified account',
   :aggregate_failures,
@@ -538,6 +539,93 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
         csrf_json_post('/auth/verify-account', key: key, password: 'Chosen-After-Sso1234!')
         expect(last_response.status).to eq(401), last_response.body
         expect(password_hashes_of(account)).to eq(0)
+      end
+    end
+
+    # Review finding G04-Q1. An SSO sign-in also reaches an account through
+    # an identity bound to it earlier, whatever address the provider sends.
+    # An account an operator un-verified, or whose address an operator
+    # changed, is Unverified and still has that identity. Only the provider's
+    # word for the account's own address says anything about that mailbox.
+    context 'when the identity is already bound to an account that was un-verified later' do
+      let(:email) { signup_email('sso-bound') }
+      let(:uid) { "sub-#{SecureRandom.hex(8)}" }
+
+      # A first SSO sign-in creates the account, open, with its identity.
+      def account_with_identity
+        response = sso_callback(email: email, uid: uid)
+        skip 'OmniAuth route not registered (OIDC discovery not available at boot)' if response.status == 404
+
+        account = account_rows(email).first
+        expect(account).not_to be_nil, "SSO sign-up created no account: #{response.location}"
+        expect(status_of(account)).to eq(AuthTestConstants::STATUS_VERIFIED)
+        expect(identities_of(account).size).to eq(1)
+
+        clear_cookies
+        account
+      end
+
+      def unverify(account)
+        customer = Onetime::Customer.find_by_extid(account[:external_id])
+        expect(
+          Auth::Operations::Customers::SetVerification.new(
+            customer: customer, verified: false, actor: 'spec', verified_by: nil,
+          ).call,
+        ).to eq(:success)
+        expect(status_of(account)).to eq(AuthTestConstants::STATUS_UNVERIFIED)
+      end
+
+      def signed_in?
+        clear_body_headers
+        get '/auth/account'
+        last_response.status == 200
+      end
+
+      it 'does not verify the account on another address, and signs nobody in' do
+        account = account_with_identity
+        unverify(account)
+
+        response = sso_callback(email: signup_email('sso-other-address'), uid: uid)
+
+        expect(response.status).to eq(302), response.body
+        expect(response.location).to include('/signin?auth_error=account_unverified')
+        expect(status_of(account)).to eq(AuthTestConstants::STATUS_UNVERIFIED)
+        expect(signed_in?).to be(false)
+      end
+
+      it 'does not verify the account when the provider sends no address' do
+        account = account_with_identity
+        unverify(account)
+
+        response = sso_callback(email: nil, uid: uid)
+
+        expect(response.status).to eq(302), response.body
+        expect(status_of(account)).to eq(AuthTestConstants::STATUS_UNVERIFIED)
+        expect(signed_in?).to be(false)
+      end
+
+      # Un-verifying is not a block: the provider's word for this address
+      # verifies it again. Suspending the account is the block.
+      it 'verifies the account again when the provider sends its address in another letter case' do
+        account = account_with_identity
+        unverify(account)
+
+        response = sso_callback(email: email.upcase, uid: uid)
+
+        expect(response.status).to eq(302), response.body
+        expect(status_of(account)).to eq(AuthTestConstants::STATUS_VERIFIED)
+        expect(signed_in?).to be(true)
+      end
+
+      it 'keeps signing in a verified account whose provider sends another address' do
+        account = account_with_identity
+
+        response = sso_callback(email: signup_email('sso-renamed'), uid: uid)
+
+        expect(response.status).to eq(302), response.body
+        expect(response.location).not_to include('auth_error')
+        expect(status_of(account)).to eq(AuthTestConstants::STATUS_VERIFIED)
+        expect(signed_in?).to be(true)
       end
     end
 
