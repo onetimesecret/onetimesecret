@@ -853,10 +853,6 @@
     "text": "Doorgaan naar inloggen",
     "source_hash": "d398cd0a"
   },
-  "web.link_sso.errors.invalid_password": {
-    "text": "Dat wachtwoord komt niet overeen met dit account. Probeer het opnieuw.",
-    "source_hash": "3259b4f5"
-  },
   "web.link_sso.errors.invalid_token": {
     "text": "Dit koppelingsverzoek is verlopen of al gebruikt. Log in met je bestaande wachtwoord en koppel deze provider via je accountinstellingen.",
     "source_hash": "541f9127"

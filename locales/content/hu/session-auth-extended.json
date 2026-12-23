@@ -853,10 +853,6 @@
     "text": "Tovább a bejelentkezéshez",
     "source_hash": "d398cd0a"
   },
-  "web.link_sso.errors.invalid_password": {
-    "text": "Ez a jelszó nem egyezik ezzel a fiókkal. Próbálja újra.",
-    "source_hash": "3259b4f5"
-  },
   "web.link_sso.errors.invalid_token": {
     "text": "Ez az összekapcsolási kérelem lejárt vagy már felhasználták. Jelentkezzen be meglévő jelszavával, majd csatlakoztassa ezt a szolgáltatót a fiókbeállításokból.",
     "source_hash": "541f9127"

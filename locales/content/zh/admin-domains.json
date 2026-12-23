@@ -219,10 +219,6 @@
     "text": "确定移除域名？",
     "source_hash": "716dfac9"
   },
-  "web.admin.domains.actions.remove.confirmDescription": {
-    "text": "此操作将永久删除 {domain} 及其品牌、DNS 和配置记录，且无法撤销。请重新输入该域名的公开 ID 以继续。",
-    "source_hash": "d0b67b47"
-  },
   "web.admin.domains.actions.remove.success": {
     "text": "域名已移除。",
     "source_hash": "2ccaa6d3"
@@ -262,10 +258,6 @@
   "web.admin.domains.actions.repair.confirmTitle": {
     "text": "确定执行修复？",
     "source_hash": "ef0ffae5"
-  },
-  "web.admin.domains.actions.repair.confirmDescription": {
-    "text": "此操作将重写 {domain} 的组织关联。请重新输入该域名的公开 ID 以继续。",
-    "source_hash": "a9f2702f"
   },
   "web.admin.domains.actions.repair.success": {
     "text": "修复已执行。",
@@ -310,10 +302,6 @@
   "web.admin.domains.actions.transfer.confirmTitle": {
     "text": "确定转移域名？",
     "source_hash": "801eb986"
-  },
-  "web.admin.domains.actions.transfer.confirmDescription": {
-    "text": "此操作会将 {domain} 迁移到组织 {org}。请重新输入该域名的公开 ID 以继续。",
-    "source_hash": "52c8808d"
   },
   "web.admin.domains.actions.transfer.success": {
     "text": "域名已转移。",

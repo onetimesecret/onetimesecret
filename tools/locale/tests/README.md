@@ -28,6 +28,8 @@ uv run --locked --project tools/locale --extra test pytest tools/locale/tests
 ## Isolation
 
 Every test runs against a fresh `tempfile.mkdtemp()` tree, never the real repo.
+The exception is `test_stale_warnings.py`, which reads `locales/content`: it
+fails when one of four warnings has a translation of an older English text.
 The four `I18N_*` overrides relocate each filesystem surface:
 
 | Override | Surface |

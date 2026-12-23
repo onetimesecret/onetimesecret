@@ -219,10 +219,6 @@
     "text": "Видалити домен?",
     "source_hash": "716dfac9"
   },
-  "web.admin.domains.actions.remove.confirmDescription": {
-    "text": "Це остаточно видаляє {domain} та його налаштування брендингу, DNS і конфігурації. Цю дію не можна скасувати. Повторно введіть публічний ID домену, щоб продовжити.",
-    "source_hash": "d0b67b47"
-  },
   "web.admin.domains.actions.remove.success": {
     "text": "Домен видалено.",
     "source_hash": "2ccaa6d3"
@@ -262,10 +258,6 @@
   "web.admin.domains.actions.repair.confirmTitle": {
     "text": "Застосувати відновлення?",
     "source_hash": "ef0ffae5"
-  },
-  "web.admin.domains.actions.repair.confirmDescription": {
-    "text": "Це перезаписує зв'язок з організацією для {domain}. Повторно введіть публічний ID домену, щоб продовжити.",
-    "source_hash": "a9f2702f"
   },
   "web.admin.domains.actions.repair.success": {
     "text": "Відновлення застосовано.",
@@ -310,10 +302,6 @@
   "web.admin.domains.actions.transfer.confirmTitle": {
     "text": "Перенести домен?",
     "source_hash": "801eb986"
-  },
-  "web.admin.domains.actions.transfer.confirmDescription": {
-    "text": "Це переносить {domain} до організації {org}. Повторно введіть публічний ID домену, щоб продовжити.",
-    "source_hash": "52c8808d"
   },
   "web.admin.domains.actions.transfer.success": {
     "text": "Домен перенесено.",

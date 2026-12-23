@@ -853,10 +853,6 @@
     "text": "Fortsæt til login",
     "source_hash": "d398cd0a"
   },
-  "web.link_sso.errors.invalid_password": {
-    "text": "Adgangskoden matcher ikke denne konto. Prøv venligst igen.",
-    "source_hash": "3259b4f5"
-  },
   "web.link_sso.errors.invalid_token": {
     "text": "Denne linkanmodning er udløbet eller allerede brugt. Log ind med din eksisterende adgangskode, og tilslut derefter denne udbyder fra dine kontoindstillinger.",
     "source_hash": "541f9127"

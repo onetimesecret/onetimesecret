@@ -219,10 +219,6 @@
     "text": "도메인을 제거하시겠습니까?",
     "source_hash": "716dfac9"
   },
-  "web.admin.domains.actions.remove.confirmDescription": {
-    "text": "{domain} 및 브랜딩, DNS, 구성 레코드를 영구적으로 삭제합니다. 되돌릴 수 없습니다. 계속하려면 도메인의 공개 ID를 다시 입력하세요.",
-    "source_hash": "d0b67b47"
-  },
   "web.admin.domains.actions.remove.success": {
     "text": "도메인이 제거되었습니다.",
     "source_hash": "2ccaa6d3"
@@ -262,10 +258,6 @@
   "web.admin.domains.actions.repair.confirmTitle": {
     "text": "복구를 적용하시겠습니까?",
     "source_hash": "ef0ffae5"
-  },
-  "web.admin.domains.actions.repair.confirmDescription": {
-    "text": "{domain}의 조직 연결을 다시 작성합니다. 계속하려면 도메인의 공개 ID를 다시 입력하세요.",
-    "source_hash": "a9f2702f"
   },
   "web.admin.domains.actions.repair.success": {
     "text": "복구가 적용되었습니다.",
@@ -310,10 +302,6 @@
   "web.admin.domains.actions.transfer.confirmTitle": {
     "text": "도메인을 이전하시겠습니까?",
     "source_hash": "801eb986"
-  },
-  "web.admin.domains.actions.transfer.confirmDescription": {
-    "text": "{domain}을(를) 조직 {org}(으)로 이동합니다. 계속하려면 도메인의 공개 ID를 다시 입력하세요.",
-    "source_hash": "52c8808d"
   },
   "web.admin.domains.actions.transfer.success": {
     "text": "도메인이 이전되었습니다.",

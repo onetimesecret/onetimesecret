@@ -219,10 +219,6 @@
     "text": "Remover domínio?",
     "source_hash": "716dfac9"
   },
-  "web.admin.domains.actions.remove.confirmDescription": {
-    "text": "Isso exclui permanentemente {domain} e seus registros de marca, DNS e configuração. Não pode ser desfeito. Redigite o ID público do domínio para continuar.",
-    "source_hash": "d0b67b47"
-  },
   "web.admin.domains.actions.remove.success": {
     "text": "Domínio removido.",
     "source_hash": "2ccaa6d3"
@@ -262,10 +258,6 @@
   "web.admin.domains.actions.repair.confirmTitle": {
     "text": "Aplicar reparo?",
     "source_hash": "ef0ffae5"
-  },
-  "web.admin.domains.actions.repair.confirmDescription": {
-    "text": "Isso reescreve o vínculo com a organização de {domain}. Redigite o ID público do domínio para continuar.",
-    "source_hash": "a9f2702f"
   },
   "web.admin.domains.actions.repair.success": {
     "text": "Reparo aplicado.",
@@ -310,10 +302,6 @@
   "web.admin.domains.actions.transfer.confirmTitle": {
     "text": "Transferir domínio?",
     "source_hash": "801eb986"
-  },
-  "web.admin.domains.actions.transfer.confirmDescription": {
-    "text": "Isso move {domain} para a organização {org}. Redigite o ID público do domínio para continuar.",
-    "source_hash": "52c8808d"
   },
   "web.admin.domains.actions.transfer.success": {
     "text": "Domínio transferido.",

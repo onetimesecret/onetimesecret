@@ -219,10 +219,6 @@
     "text": "إزالة النطاق؟",
     "source_hash": "716dfac9"
   },
-  "web.admin.domains.actions.remove.confirmDescription": {
-    "text": "هذا يحذف {domain} نهائياً مع سجلات العلامة التجارية وDNS والإعدادات. لا يمكن التراجع عن هذا. أعد كتابة المعرف العام للنطاق للمتابعة.",
-    "source_hash": "d0b67b47"
-  },
   "web.admin.domains.actions.remove.success": {
     "text": "تمت إزالة النطاق.",
     "source_hash": "2ccaa6d3"
@@ -262,10 +258,6 @@
   "web.admin.domains.actions.repair.confirmTitle": {
     "text": "تطبيق الإصلاح؟",
     "source_hash": "ef0ffae5"
-  },
-  "web.admin.domains.actions.repair.confirmDescription": {
-    "text": "هذا يعيد كتابة ارتباط المؤسسة لـ {domain}. أعد كتابة المعرف العام للنطاق للمتابعة.",
-    "source_hash": "a9f2702f"
   },
   "web.admin.domains.actions.repair.success": {
     "text": "تم تطبيق الإصلاح.",
@@ -310,10 +302,6 @@
   "web.admin.domains.actions.transfer.confirmTitle": {
     "text": "نقل النطاق؟",
     "source_hash": "801eb986"
-  },
-  "web.admin.domains.actions.transfer.confirmDescription": {
-    "text": "هذا ينقل {domain} إلى المؤسسة {org}. أعد كتابة المعرف العام للنطاق للمتابعة.",
-    "source_hash": "52c8808d"
   },
   "web.admin.domains.actions.transfer.success": {
     "text": "تم نقل النطاق.",

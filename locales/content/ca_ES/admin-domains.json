@@ -219,10 +219,6 @@
     "text": "Eliminar el domini?",
     "source_hash": "716dfac9"
   },
-  "web.admin.domains.actions.remove.confirmDescription": {
-    "text": "Això elimina permanentment {domain} i els seus registres de marca, DNS i configuració. No es pot desfer. Torna a escriure l'identificador públic del domini per continuar.",
-    "source_hash": "d0b67b47"
-  },
   "web.admin.domains.actions.remove.success": {
     "text": "Domini eliminat.",
     "source_hash": "2ccaa6d3"
@@ -262,10 +258,6 @@
   "web.admin.domains.actions.repair.confirmTitle": {
     "text": "Aplicar la reparació?",
     "source_hash": "ef0ffae5"
-  },
-  "web.admin.domains.actions.repair.confirmDescription": {
-    "text": "Això reescriu l'enllaç d'organització per a {domain}. Torna a escriure l'identificador públic del domini per continuar.",
-    "source_hash": "a9f2702f"
   },
   "web.admin.domains.actions.repair.success": {
     "text": "Reparació aplicada.",
@@ -310,10 +302,6 @@
   "web.admin.domains.actions.transfer.confirmTitle": {
     "text": "Transferir el domini?",
     "source_hash": "801eb986"
-  },
-  "web.admin.domains.actions.transfer.confirmDescription": {
-    "text": "Això mou {domain} a l'organització {org}. Torna a escriure l'identificador públic del domini per continuar.",
-    "source_hash": "52c8808d"
   },
   "web.admin.domains.actions.transfer.success": {
     "text": "Domini transferit.",

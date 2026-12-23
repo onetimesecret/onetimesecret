@@ -219,10 +219,6 @@
     "text": "Domain entfernen?",
     "source_hash": "716dfac9"
   },
-  "web.admin.domains.actions.remove.confirmDescription": {
-    "text": "Dies löscht {domain} dauerhaft mit allen Branding-, DNS- und Konfigurationseinträgen. Dies kann nicht rückgängig gemacht werden. Geben Sie die öffentliche ID der Domain erneut ein, um fortzufahren.",
-    "source_hash": "d0b67b47"
-  },
   "web.admin.domains.actions.remove.success": {
     "text": "Domain entfernt.",
     "source_hash": "2ccaa6d3"
@@ -262,10 +258,6 @@
   "web.admin.domains.actions.repair.confirmTitle": {
     "text": "Reparatur anwenden?",
     "source_hash": "ef0ffae5"
-  },
-  "web.admin.domains.actions.repair.confirmDescription": {
-    "text": "Dies schreibt die Organisationsverknüpfung für {domain} neu. Geben Sie die öffentliche ID der Domain erneut ein, um fortzufahren.",
-    "source_hash": "a9f2702f"
   },
   "web.admin.domains.actions.repair.success": {
     "text": "Reparatur angewendet.",
@@ -310,10 +302,6 @@
   "web.admin.domains.actions.transfer.confirmTitle": {
     "text": "Domain übertragen?",
     "source_hash": "801eb986"
-  },
-  "web.admin.domains.actions.transfer.confirmDescription": {
-    "text": "Dies verschiebt {domain} zur Organisation {org}. Geben Sie die öffentliche ID der Domain erneut ein, um fortzufahren.",
-    "source_hash": "52c8808d"
   },
   "web.admin.domains.actions.transfer.success": {
     "text": "Domain übertragen.",

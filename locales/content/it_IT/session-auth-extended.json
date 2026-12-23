@@ -853,10 +853,6 @@
     "text": "Continua per accedere",
     "source_hash": "d398cd0a"
   },
-  "web.link_sso.errors.invalid_password": {
-    "text": "Quella password non corrisponde a questo account. Riprova.",
-    "source_hash": "3259b4f5"
-  },
   "web.link_sso.errors.invalid_token": {
     "text": "Questa richiesta di collegamento è scaduta o è già stata usata. Accedi con la tua password esistente, poi collega questo provider dalle impostazioni del tuo account.",
     "source_hash": "541f9127"

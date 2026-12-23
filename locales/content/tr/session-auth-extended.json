@@ -851,10 +851,6 @@
     "text": "Oturum açmaya devam et",
     "source_hash": "d398cd0a"
   },
-  "web.link_sso.errors.invalid_password": {
-    "text": "Bu parola bu hesapla eşleşmiyor. Lütfen tekrar deneyin.",
-    "source_hash": "3259b4f5"
-  },
   "web.link_sso.errors.invalid_token": {
     "text": "Bu bağlama isteğinin süresi doldu veya zaten kullanıldı. Mevcut parolanızla oturum açın, ardından bu sağlayıcıyı hesap ayarlarınızdan bağlayın.",
     "source_hash": "541f9127"

@@ -219,10 +219,6 @@
     "text": "ドメインを削除しますか?",
     "source_hash": "716dfac9"
   },
-  "web.admin.domains.actions.remove.confirmDescription": {
-    "text": "{domain}とそのブランディング、DNS、構成の各レコードを完全に削除します。この操作は元に戻せません。続行するにはドメインの公開IDを入力してください。",
-    "source_hash": "d0b67b47"
-  },
   "web.admin.domains.actions.remove.success": {
     "text": "ドメインを削除しました。",
     "source_hash": "2ccaa6d3"
@@ -262,10 +258,6 @@
   "web.admin.domains.actions.repair.confirmTitle": {
     "text": "修復を適用しますか?",
     "source_hash": "ef0ffae5"
-  },
-  "web.admin.domains.actions.repair.confirmDescription": {
-    "text": "{domain}の組織との紐付けを書き換えます。続行するにはドメインの公開IDを入力してください。",
-    "source_hash": "a9f2702f"
   },
   "web.admin.domains.actions.repair.success": {
     "text": "修復を適用しました。",
@@ -310,10 +302,6 @@
   "web.admin.domains.actions.transfer.confirmTitle": {
     "text": "ドメインを移管しますか?",
     "source_hash": "801eb986"
-  },
-  "web.admin.domains.actions.transfer.confirmDescription": {
-    "text": "{domain}を組織{org}に移動します。続行するにはドメインの公開IDを入力してください。",
-    "source_hash": "52c8808d"
   },
   "web.admin.domains.actions.transfer.success": {
     "text": "ドメインを移管しました。",
