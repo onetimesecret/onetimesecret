@@ -442,6 +442,44 @@ RSpec.describe Onetime::Mail::SenderStrategies::BaseSenderStrategy do
     end
   end
 
+  # A server failure is a nameserver's own trouble, not an answer about the
+  # name. It is reported as the timeout above is.
+  describe '#check_dns_records when a nameserver answers with a response code' do
+    include_context 'with a loopback DNS server'
+
+    rcode = Resolv::DNS::RCode
+
+    before { stub_const("#{described_class}::DNS_LOOKUP_TIMEOUT", 0.2) }
+
+    def check_against(server)
+      allow(Resolv::DNS::Config).to receive(:default_config_hash).and_return(
+        nameserver_port: [['127.0.0.1', server.port]], search: [], ndots: 1,
+      )
+      records_key = instance_double(
+        'Familia::JsonKey',
+        value: [{ 'type' => 'TXT', 'name' => '_dmarc.example.com', 'value' => 'v=DMARC1; p=none;' }],
+      )
+      config      = instance_double(Onetime::CustomDomain::MailerConfig, dns_records: records_key)
+      strategy.check_dns_records(config)[:records].first
+    end
+
+    { 'SERVFAIL' => rcode::ServFail, 'REFUSED' => rcode::Refused }.each do |name, code|
+      it "reports #{name} as a lookup without an answer" do
+        server = start_server { |s, q, _| s.reply_to(q, rcode: code) }
+
+        expect(check_against(server)).to include('dns_exists' => false, 'value_matches' => false, 'error' => 'timeout')
+      end
+    end
+
+    { 'NXDOMAIN' => rcode::NXDomain, 'an empty answer' => rcode::NoError }.each do |name, code|
+      it "reports #{name} as a missing record" do
+        server = start_server { |s, q, _| s.reply_to(q, rcode: code) }
+
+        expect(check_against(server)).to include('dns_exists' => false, 'value_matches' => false, 'error' => nil)
+      end
+    end
+  end
+
   # Every strategy builds its delete_sender_identity result here, so an
   # illegal combination raises at the source instead of reaching
   # DeleteSenderDomain's own validation.

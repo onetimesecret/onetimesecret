@@ -24,5 +24,9 @@ Fixed
   tried three times, marked as failed and sent to the dead letter queue.
   It ends without a result, and the domain email settings say when to try
   again.
+- A nameserver that answers a sender DNS check with a server failure
+  (SERVFAIL or REFUSED) is reported as a lookup without an answer. It was
+  reported as a missing record, and that result was cached for ten
+  minutes.
 - A sender config no longer stays pending for good when the second of its
   two checks ends with an unexpected error.

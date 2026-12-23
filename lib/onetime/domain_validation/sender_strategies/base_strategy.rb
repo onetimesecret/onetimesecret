@@ -7,6 +7,7 @@ require 'concurrent'
 require 'json'
 require_relative '../../utils/retry_helper'
 require_relative '../record_matcher'
+require_relative '../record_resolver'
 
 module Onetime
   module DomainValidation
@@ -51,7 +52,8 @@ module Onetime
         # well exist, so such a result is not cached.
         INCONCLUSIVE_DNS_ERRORS = %w[timeout network_error].freeze
 
-        # Predicate for retriable DNS errors (timeouts only, not NXDOMAIN)
+        # Predicate for retriable DNS errors (timeouts only, not NXDOMAIN and
+        # not a server failure)
         DNS_RETRIABLE = ->(ex) { ex.is_a?(Resolv::ResolvTimeout) }
 
         # Returns the keyword arguments accepted by this strategy's constructor.
@@ -188,8 +190,10 @@ module Onetime
         #
         # Retry behavior:
         # - Retries when no nameserver answered (Resolv::ResolvTimeout, see
-        #   #query_dns). A lookup that still gets no answer is not cached.
-        # - Does NOT retry an authoritative "not found"
+        #   #query_dns)
+        # - Does NOT retry an authoritative "not found" or a server failure
+        #
+        # A lookup that gets no answer is not cached.
         #
         # @param hostname [String] Fully qualified hostname
         # @param resolver [Resolv::DNS] Optional resolver instance
@@ -233,8 +237,10 @@ module Onetime
         #
         # Retry behavior:
         # - Retries when no nameserver answered (Resolv::ResolvTimeout, see
-        #   #query_dns). A lookup that still gets no answer is not cached.
-        # - Does NOT retry an authoritative "not found"
+        #   #query_dns)
+        # - Does NOT retry an authoritative "not found" or a server failure
+        #
+        # A lookup that gets no answer is not cached.
         #
         # @param hostname [String] Fully qualified hostname
         # @param resolver [Resolv::DNS] Optional resolver instance
@@ -278,8 +284,10 @@ module Onetime
         #
         # Retry behavior:
         # - Retries when no nameserver answered (Resolv::ResolvTimeout, see
-        #   #query_dns). A lookup that still gets no answer is not cached.
-        # - Does NOT retry an authoritative "not found"
+        #   #query_dns)
+        # - Does NOT retry an authoritative "not found" or a server failure
+        #
+        # A lookup that gets no answer is not cached.
         #
         # @param hostname [String] Fully qualified hostname
         # @param resolver [Resolv::DNS] Optional resolver instance
@@ -316,31 +324,21 @@ module Onetime
 
         # Build the resolver for live lookups.
         #
-        # Resolv reports a lookup no nameserver answered as an empty result,
-        # the same as a name with no records, unless raise_timeout_errors is
-        # set. A config hash replaces the system configuration instead of
-        # adding to it, so the option is merged into what Resolv reads from
-        # /etc/resolv.conf: without the nameservers every query would go to
-        # 0.0.0.0. Mail::SenderStrategies::BaseSenderStrategy#check_dns_records
-        # builds its resolver the same way.
+        # Mail::SenderStrategies::BaseSenderStrategy#check_dns_records uses the
+        # same resolver.
         #
-        # @return [Resolv::DNS] The caller closes it
+        # @return [RecordResolver] The caller closes it
         #
         def build_resolver
-          resolver          = Resolv::DNS.new(
-            Resolv::DNS::Config.default_config_hash.merge(raise_timeout_errors: true),
-          )
-          resolver.timeouts = DNS_LOOKUP_TIMEOUT
-          resolver
+          RecordResolver.build(timeout: DNS_LOOKUP_TIMEOUT)
         end
 
         # Run one query and tell apart the errors Resolv raises for it.
         #
-        # With raise_timeout_errors (see #build_resolver) Resolv raises a
-        # plain ResolvError once no nameserver has answered, the class it also
-        # uses for a name it refuses to send. The first is raised here as a
-        # ResolvTimeout, which is what DNS_RETRIABLE and #classify_dns_error
-        # read as a timeout.
+        # The resolver (see RecordResolver) raises a plain ResolvError once no
+        # nameserver has answered, the class Resolv also uses for a name it
+        # refuses to send. The first is raised here as a ResolvTimeout, which
+        # is what DNS_RETRIABLE and #classify_dns_error read as a timeout.
         #
         # @param dns [Resolv::DNS] Resolver instance
         # @param hostname [String] Fully qualified hostname
@@ -348,13 +346,15 @@ module Onetime
         # @return [Array<Resolv::DNS::Resource>]
         # @raise [Resolv::DNS::Config::NXDomain] No such name, or a name over
         #   the DNS size limits, which can have no record
+        # @raise [Resolv::DNS::Config::OtherResolvError] A nameserver reported a
+        #   server failure
         # @raise [Resolv::ResolvTimeout] No nameserver answered
         #
         def query_dns(dns, hostname, typeclass)
           raise Resolv::DNS::Config::NXDomain, hostname unless resolvable_name?(hostname)
 
           dns.getresources(hostname, typeclass)
-        rescue Resolv::DNS::Config::NXDomain
+        rescue Resolv::DNS::Config::NXDomain, Resolv::DNS::Config::OtherResolvError
           raise
         rescue Resolv::ResolvError => ex
           raise Resolv::ResolvTimeout, ex.message
@@ -715,14 +715,15 @@ module Onetime
         #
         # Used to provide structured error information in verification results,
         # allowing consumers to distinguish between transient failures (timeouts)
-        # and authoritative failures (not found).
+        # and authoritative failures (not found). A server failure is reported
+        # as a timeout: neither is an answer about the name.
         #
         # @param exception [StandardError] The caught exception
         # @return [String] One of 'timeout', 'not_found', or 'network_error'
         #
         def classify_dns_error(exception)
           case exception
-          when Resolv::ResolvTimeout then 'timeout'
+          when Resolv::ResolvTimeout, Resolv::DNS::Config::OtherResolvError then 'timeout'
           when Resolv::ResolvError then 'not_found'
           else 'network_error'
           end

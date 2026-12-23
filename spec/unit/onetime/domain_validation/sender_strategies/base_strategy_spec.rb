@@ -670,6 +670,57 @@ RSpec.describe Onetime::DomainValidation::SenderStrategies::BaseStrategy do
     end
   end
 
+  # A server failure is a nameserver's own trouble, not an answer about the
+  # name. It is reported as the timeout above is, but the lookup is not retried.
+  describe 'lookups a nameserver answers with a response code' do
+    include_context 'with a loopback DNS server'
+
+    rcode = Resolv::DNS::RCode
+
+    let(:cache_writes) { [] }
+    let(:record) { { type: 'TXT', host: '_dmarc.example.com', value: 'v=DMARC1;p=none', purpose: 'DMARC' } }
+
+    before do
+      stub_const("#{described_class}::DNS_LOOKUP_TIMEOUT", 0.2)
+      allow(strategy).to receive(:sleep) # Skip retry delays
+      allow(strategy).to receive(:required_dns_records).and_return([record])
+      allow(mock_redis).to receive(:get).and_return(nil)
+      allow(mock_redis).to receive(:setex) { |key, _ttl, value| cache_writes << [key, value] }
+      allow(mock_redis).to receive(:pipelined) do |&block|
+        block.call(mock_redis)
+        []
+      end
+    end
+
+    def ask(server)
+      allow(Resolv::DNS::Config).to receive(:default_config_hash).and_return(
+        nameserver_port: [['127.0.0.1', server.port]], search: [], ndots: 1,
+      )
+      strategy.verify_all_records(nil).first
+    end
+
+    { 'SERVFAIL' => rcode::ServFail, 'REFUSED' => rcode::Refused }.each do |name, code|
+      it "reports #{name} as a lookup without an answer, and does not cache it" do
+        server = start_server { |s, q, _| s.reply_to(q, rcode: code) }
+
+        expect(ask(server)).to include(verified: false, actual: [], error_type: 'timeout')
+        expect(server.queries.size).to eq(1)
+        expect(cache_writes).to be_empty
+      end
+    end
+
+    { 'NXDOMAIN' => rcode::NXDomain, 'an empty answer' => rcode::NoError }.each do |name, code|
+      it "reports #{name} as a missing record, and caches it" do
+        server = start_server { |s, q, _| s.reply_to(q, rcode: code) }
+        result = ask(server)
+
+        expect(result).to include(verified: false, actual: [])
+        expect(described_class::INCONCLUSIVE_DNS_ERRORS).not_to include(result[:error_type])
+        expect(cache_writes).to eq([['dns:cache:_dmarc.example.com:txt', '[]']])
+      end
+    end
+  end
+
   describe 'the cache after a verification' do
     let(:cache_writes) { [] }
     let(:records) do

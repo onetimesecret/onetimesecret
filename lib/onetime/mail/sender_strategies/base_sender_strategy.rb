@@ -6,6 +6,7 @@ require 'resolv'
 require 'digest'
 
 require_relative '../../domain_validation/record_matcher'
+require_relative '../../domain_validation/record_resolver'
 
 module Onetime
   module Mail
@@ -132,7 +133,8 @@ module Onetime
         #     - :dns_exists [Boolean] Whether any DNS records exist for this name+type
         #     - :value_matches [Boolean] Whether provisioned value matches DNS
         #     - :error [String, nil] Error message on lookup failure ('timeout'
-        #       when no nameserver answered), or 'ambiguous_record_set' when
+        #       when no nameserver answered or one reported a server failure),
+        #       or 'ambiguous_record_set' when
         #       duplicate DMARC/SPF records were found
         #     - :expected_digest [String] SHA256 hex digest of the expected value
         #       (reporting-only; does not gate matching)
@@ -144,16 +146,7 @@ module Onetime
           provisioned = mailer_config.dns_records&.value
           return { records: [], checked_at: Time.now } if provisioned.nil? || provisioned.empty?
 
-          # Resolv reports a lookup no nameserver answered as an empty
-          # result, the same as a name with no records, unless
-          # raise_timeout_errors is set. A config hash replaces the system
-          # configuration instead of adding to it, so the option is merged
-          # into what Resolv reads from /etc/resolv.conf: without the
-          # nameservers every query would go to 0.0.0.0.
-          resolver          = Resolv::DNS.new(
-            Resolv::DNS::Config.default_config_hash.merge(raise_timeout_errors: true),
-          )
-          resolver.timeouts = DNS_LOOKUP_TIMEOUT
+          resolver = Onetime::DomainValidation::RecordResolver.build(timeout: DNS_LOOKUP_TIMEOUT)
 
           # Skip optional/advisory records (e.g. DMARC) — they are
           # recommendations, not requirements for verification.
@@ -354,10 +347,10 @@ module Onetime
           # Resolv normally turns this into an empty result itself.
           [[], nil]
         rescue Resolv::ResolvTimeout, Resolv::ResolvError
-          # No nameserver answered. With raise_timeout_errors (see
-          # check_dns_records) Resolv raises a plain ResolvError for this.
-          # The other ResolvError it lets out of a lookup is for a name it
-          # refuses to send, which resolvable_name? has already answered.
+          # No answer about the name: no nameserver answered, or one reported
+          # a server failure (see RecordResolver). The other ResolvError Resolv
+          # lets out of a lookup is for a name it refuses to send, which
+          # resolvable_name? has already answered.
           [[], 'timeout']
         rescue StandardError => ex
           [[], ex.message]
