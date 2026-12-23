@@ -25,12 +25,25 @@
     cluster?: CustomDomainProxy | null;
     withVerifyCTA?: boolean;
     txtOwnershipConfirmedAt?: number | null;
+    /**
+     * The result of a check the page made itself (the first check, on
+     * arrival). Its outcome is shown as the outcome of this component's own
+     * check is.
+     */
+    verifyResult?: CustomDomainResponse | null;
+    /**
+     * The page's own check is running. The button waits for it: of two checks
+     * at once, the older could finish last and replace the newer one's outcome.
+     */
+    checkInProgress?: boolean;
   }
 
   const props = withDefaults(defineProps<Props>(), {
     domain: () => ({}) as CustomDomain,
     cluster: null,
     withVerifyCTA: false,
+    verifyResult: null,
+    checkInProgress: false,
   });
 
   // Define the emit function with the type
@@ -75,6 +88,21 @@
     domain?.vhost?.last_monitored_unix?.getTime?.() ?? domain?.updated?.getTime?.() ?? 0;
   let noticeDomain: CustomDomain | null | undefined;
 
+  const showOutcome = (result: CustomDomainResponse) => {
+    notice.value = domainVerifyNotice(result.details, result.record);
+    noticeDomain = result.record;
+  };
+
+  // A check the page made. Registered before the watcher below, so a result
+  // and the refetched domain arriving together are read in that order.
+  watch(
+    () => props.verifyResult,
+    (result) => {
+      if (result) showOutcome(result);
+    },
+    { immediate: true }
+  );
+
   // A later passing TXT check retires an alert that was about the TXT record
   // ("could not tell", "record not found").
   const txtAlertOutdated = (
@@ -95,12 +123,19 @@
   // that shows the domain resolving or live (or no longer verified): the badge
   // above then says more than the notice does. A later TXT confirmation does not
   // retire it, since routing may still be wrong.
+  //
+  // A failed certificate issuance counts as newer on its own. It is stored
+  // apart from the domain record, so neither timestamp that checkedAt reads
+  // moves when Caddy reports it, and "certificate pending, nothing more to do"
+  // would stay beside the "certificate failed" badge.
   watch([() => props.domain, () => props.txtOwnershipConfirmedAt], ([domain, confirmedAt]) => {
     if (!outcomeAlert.value || !domain) return;
 
     const hasNewerStoredCheck = checkedAt(domain) > checkedAt(noticeDomain);
+    const issuanceFailureReported =
+      !!domain.certificate_issuance_failure && !noticeDomain?.certificate_issuance_failure;
     const outdated = isProgressNotice(notice.value)
-      ? hasNewerStoredCheck && noticeOutdatedBy(notice.value, domain)
+      ? (hasNewerStoredCheck || issuanceFailureReported) && noticeOutdatedBy(notice.value, domain)
       : txtAlertOutdated(domain, confirmedAt, hasNewerStoredCheck);
     if (outdated) notice.value = null;
   });
@@ -108,19 +143,24 @@
     notice.value?.severity === 'success' ? t(notice.value.messageKey) : undefined
   );
   const buttonDisabledDelay = ref(false);
-  const isButtonDisabled = computed(() => isLoading.value || buttonDisabledDelay.value);
+  const isChecking = computed(() => isLoading.value || props.checkInProgress);
+  const isButtonDisabled = computed(() => isChecking.value || buttonDisabledDelay.value);
   const buttonText = computed(() =>
-    isLoading.value ? t('web.COMMON.processing') : t('web.domains.verify_domain')
+    isChecking.value ? t('web.COMMON.processing') : t('web.domains.verify_domain')
   );
 
   const verify = async () => {
     loggingService.info('Refreshing DNS verification details...');
 
+    // The outcome on screen belongs to the check before this one. A check
+    // that fails returns nothing, and would leave it beside the new error.
+    notice.value = null;
+    noticeDomain = undefined;
+
     try {
       const result = await verifyDomain(props.domain.extid);
       if (result) {
-        notice.value = domainVerifyNotice(result.details, result.record);
-        noticeDomain = result.record;
+        showOutcome(result);
         emit('domainVerify', result);
 
         buttonDisabledDelay.value = true;
@@ -174,16 +214,16 @@
         v-if="withVerifyCTA"
         type="button"
         data-testid="verify-domain-details-button"
-        :aria-busy="isLoading"
+        :aria-busy="isChecking"
         @click="verify"
         :disabled="isButtonDisabled"
         class="flex items-center gap-2 rounded-lg bg-brand-500 px-6 py-3 text-lg font-semibold text-white transition duration-100 ease-in-out hover:bg-brand-600 disabled:cursor-not-allowed disabled:bg-gray-400">
         <span>{{ buttonText }}</span>
         <OIcon
           collection="mdi"
-          :name="isLoading ? 'loading' : 'check-circle'"
+          :name="isChecking ? 'loading' : 'check-circle'"
           class="size-5"
-          :class="{ 'animate-spin motion-reduce:animate-none': isLoading }"
+          :class="{ 'animate-spin motion-reduce:animate-none': isChecking }"
           aria-hidden="true" />
       </button>
     </div>

@@ -53,8 +53,9 @@
    * - RE-VERIFY (reuse): reuses the Slice-4 `/api/colonel/domains/:extid/verify`
    *   endpoint + op — NOT duplicated.
    * - REPAIR + TRANSFER (guarded, D4): dry-run PREVIEW first, then APPLY behind an
-   *   {@link AdminConfirmDialog} typed-confirmation (retype the domain extid). The
-   *   mutations are audited SERVER-SIDE by the ops (CONTRACT 4).
+   *   {@link AdminConfirmDialog} typed-confirmation (type the domain's hostname,
+   *   the string the apply sends in X-OTS-Confirm). The mutations are audited
+   *   SERVER-SIDE by the ops (CONTRACT 4).
    */
   const { t } = useI18n();
   const $api = useApi();
@@ -204,6 +205,15 @@
    * `planned` preview, so this is always populated by the time it is read.
    */
   const repairDomainName = ref('');
+  /**
+   * What the repair dialog asks the operator to type, and what the apply sends
+   * in X-OTS-Confirm: one string, so the header carries what was typed. The
+   * extid the operator entered in the form would confirm nothing about the
+   * name. It is the fallback only for a preview that carried no hostname, so
+   * the dialog never degrades to an untyped confirm; the server then refuses
+   * the call and says what to send.
+   */
+  const repairConfirmToken = computed(() => repairDomainName.value || repairExtid.value.trim());
 
   /** Build the repair request body; org_id only when supplied. */
   function repairBody(dryRun: boolean): Record<string, unknown> {
@@ -244,7 +254,7 @@
     const response = await $api.post(
       `/api/colonel/domains/${encodeURIComponent(extid)}/repair`,
       repairBody(false),
-      { headers: confirmHeaders(repairDomainName.value) }
+      { headers: confirmHeaders(repairConfirmToken.value) }
     );
     gracefulParse(
       colonelDomainRepairResponseSchema,
@@ -303,6 +313,10 @@
   const transferDialogOpen = ref(false);
   /** As {@link repairDomainName}: the hostname X-OTS-Confirm needs on the apply. */
   const transferDomainName = ref('');
+  /** As {@link repairConfirmToken}: typed in the dialog, sent on the apply. */
+  const transferConfirmToken = computed(
+    () => transferDomainName.value || transferExtid.value.trim()
+  );
 
   function transferBody(dryRun: boolean): Record<string, unknown> {
     const body: Record<string, unknown> = {
@@ -346,7 +360,7 @@
     const response = await $api.post(
       `/api/colonel/domains/${encodeURIComponent(extid)}/transfer`,
       transferBody(false),
-      { headers: confirmHeaders(transferDomainName.value) }
+      { headers: confirmHeaders(transferConfirmToken.value) }
     );
     gracefulParse(
       colonelDomainTransferResponseSchema,
@@ -778,8 +792,8 @@
     <AdminConfirmDialog
       v-model:open="repairDialogOpen"
       :title="t('web.admin.domaintoolbox.repair.confirmTitle')"
-      :description="t('web.admin.domaintoolbox.repair.confirmDescription', { domain: repairExtid.trim() })"
-      :confirm-token="repairExtid.trim()"
+      :description="t('web.admin.domaintoolbox.repair.confirmDescription', { domain: repairConfirmToken })"
+      :confirm-token="repairConfirmToken"
       variant="danger"
       :confirm-text="t('web.admin.domaintoolbox.repair.applyButton')"
       :loading="repairApplyLoading"
@@ -790,8 +804,8 @@
     <AdminConfirmDialog
       v-model:open="transferDialogOpen"
       :title="t('web.admin.domaintoolbox.transfer.confirmTitle')"
-      :description="t('web.admin.domaintoolbox.transfer.confirmDescription', { domain: transferExtid.trim() })"
-      :confirm-token="transferExtid.trim()"
+      :description="t('web.admin.domaintoolbox.transfer.confirmDescription', { domain: transferConfirmToken })"
+      :confirm-token="transferConfirmToken"
       variant="danger"
       :confirm-text="t('web.admin.domaintoolbox.transfer.applyButton')"
       :loading="transferApplyLoading"

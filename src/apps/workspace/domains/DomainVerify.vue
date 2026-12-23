@@ -18,7 +18,7 @@
   import { CustomDomainProxy, type CustomDomainResponse } from '@/schemas/api/v3/responses/domains';
   import { storeToRefs } from 'pinia';
   import { useDocumentVisibility, useTimeoutPoll } from '@vueuse/core';
-  import { computed, onMounted, ref, watch } from 'vue';
+  import { computed, getCurrentScope, onMounted, ref, shallowRef, watch } from 'vue';
   import { useRouter } from 'vue-router';
 
   const { t } = useI18n(); // auto-import
@@ -57,19 +57,22 @@
   const allowVerifyCTA = ref(true);
   const verificationInProgress = ref(false);
   const lastVerificationTime = ref<number>(0);
+  // What the last check made from this page learned. The written steps show
+  // it inline (VerifyDomainDetails), as they do for a check from their button;
+  // the toast from useDomainsManager only carries the short text.
+  const lastVerifyResult = shallowRef<CustomDomainResponse | null>(null);
 
   // Rate limit: minimum 10 seconds between verification attempts
   const VERIFICATION_COOLDOWN_MS = 10000;
 
   const fetchDomain = async (): Promise<void> => {
     await initializeDomain();
-    // allowVerifyCTA is computed from canVerify in useDomain, but we keep a local ref
-    // for compatibility with existing template bindings
   };
 
   const handleDomainVerify = async (data: CustomDomainResponse) => {
     loggingService.debug('Domain verified: refreshing domain info', { data });
     await fetchDomain();
+    restartPolling();
   };
 
   // Where the address record points, and whether that is Approximated's proxy.
@@ -114,6 +117,11 @@
   // of this page. Read it while the page is visible and setup is still pending.
   // A TLS check that could not tell keeps the last known certificate fields
   // (ssl_inconclusive), so that status still counts as pending.
+  //
+  // Nobody asks for these reads, so both are declared passive and do not count
+  // as session activity: refreshDomain (useDomain.refresh) declares its own,
+  // and the picker re-read is declared below. An open verify page then still
+  // reaches the session's inactivity timeout.
   const firstCheckComplete = ref(false);
   const pickerRefreshPending = ref(false);
   const visibility = useDocumentVisibility();
@@ -133,28 +141,60 @@
   // domain, or a later check demoted it) changes whether the domain is served.
   // Re-read the picker snapshot as the manual verify path does, so the
   // link-domain picker offers the domain without another refresh.
+  //
+  // The poll slows down the longer setup stays pending, so a page left open
+  // does not keep asking at the starting rate: every 10 seconds for the first
+  // two minutes, every 30 seconds until ten minutes, then once a minute. It
+  // returns to the starting rate each time it starts (the tab became visible
+  // again, or setup became pending again) and after a check from the Verify
+  // Domain button. It has no last poll: a session that expires ends it (the
+  // reads are passive, see above).
   let pollInProgress = false;
+  let pollsSinceStart = 0;
+  const pollIntervalMs = (): number => {
+    if (pollsSinceStart < 12) return 10_000;
+    if (pollsSinceStart < 28) return 30_000;
+    return 60_000;
+  };
   const { pause, resume } = useTimeoutPoll(async () => {
     // A visibility or status change can resume the timer during a slow read.
     if (pollInProgress) return;
 
     pollInProgress = true;
+    pollsSinceStart += 1;
     try {
       const wasVerified = domain.value?.verified === true;
       const landed = await refreshDomain();
       if (!landed) return;
       if ((domain.value?.verified === true) !== wasVerified) pickerRefreshPending.value = true;
       if (pickerRefreshPending.value) {
-        pickerRefreshPending.value = !(await refreshDomains());
+        pickerRefreshPending.value = !(await refreshDomains({ passive: true }));
       }
     } finally {
       pollInProgress = false;
     }
-  }, 10_000, { immediate: false });
+  }, pollIntervalMs, { immediate: false });
+  // Leaving the page stops the timer, once. restartPolling runs after an awaited
+  // refetch, so it can come later than that, and nothing would stop it again.
+  const pageScope = getCurrentScope();
+  const startPolling = () => {
+    if (pageScope?.active === false) return;
+    pollsSinceStart = 0;
+    resume();
+  };
   watch(shouldPollStatus, (shouldPoll) => {
-    if (shouldPoll) resume();
+    if (shouldPoll) startPolling();
     else pause();
   });
+  // A check from the Verify Domain button: the person is working on setup now,
+  // so the next read comes at the starting rate, timed from the check. The
+  // checks in triggerVerification do not need this: the first check comes
+  // before the poll starts, and the DNS widget's page does not poll.
+  const restartPolling = () => {
+    if (!shouldPollStatus.value) return;
+    pause();
+    startPolling();
+  };
 
   // Run the first check from this page. A domain that has never been checked
   // (no last_monitored_unix) gets one on mount under every strategy that
@@ -176,7 +216,8 @@
   // Errors are handled via global notifications by useDomainsManager.wrap().
   // The toast for a completed call is chosen there too, from the TXT outcome
   // in the response (see domainVerifyNotice): "could not tell" and "record not
-  // found" do not read as a success.
+  // found" do not read as a success. The result also goes to the written
+  // steps (lastVerifyResult), which show the full text inline.
   const triggerVerification = async () => {
     // Guard: no domain, already in progress, or rate limited
     if (!domain.value || verificationInProgress.value || !canVerify()) {
@@ -188,7 +229,10 @@
 
     try {
       const result = await verifyDomain(domain.value.extid);
-      if (result) await fetchDomain();
+      if (result) {
+        lastVerifyResult.value = result;
+        await fetchDomain();
+      }
     } finally {
       verificationInProgress.value = false;
     }
@@ -361,6 +405,8 @@
       :domain="domain"
       :cluster="cluster"
       :txt-ownership-confirmed-at="details?.txt_ownership_confirmed_at"
+      :verify-result="lastVerifyResult"
+      :check-in-progress="verificationInProgress"
       :with-verify-c-t-a="allowVerifyCTA"
       @domain-verify="handleDomainVerify" />
     <p

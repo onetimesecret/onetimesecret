@@ -90,25 +90,18 @@ export function useDomainsManager() {
   const getDomain = async (extid: string) =>
     wrap(async () => {
       const domainData = await store.getDomain(extid);
-      const domain = domainData.record;
-      const currentTime = Math.floor(Date.now() / 1000);
-      const lastMonitored = domain?.vhost?.last_monitored_unix ?? 0;
-      const domainUpdated = Math.floor(domain.updated.getTime() / 1000);
-      const lastUpdatedDistance = currentTime - domainUpdated;
-      // Approximated hasn't checked this domain yet or it's been more than N
-      // seconds since this domain record was updated. Typically this will be
-      // the amount of time since last clicking the "refresh" button.
-      const canVerify = !lastMonitored || lastUpdatedDistance >= 10;
 
       return {
-        domain,
+        domain: domainData.record,
         cluster: (domainData?.details as any)?.cluster,
-        canVerify,
       };
     });
 
-  const verifyDomain = async (extid: string) =>
-    wrap(async () => {
+  const verifyDomain = async (extid: string) => {
+    // `error` is shown inline beside the outcome of a check. One left from an
+    // earlier attempt would sit next to the outcome of this one.
+    error.value = null;
+    return wrap(async () => {
       const result = await store.verifyDomain(extid);
       // A check that could not be completed, or found no record, does not
       // read as a success. See domainVerifyNotice.
@@ -122,6 +115,7 @@ export function useDomainsManager() {
       await refreshDomainContext();
       return result;
     });
+  };
 
   const handleDomainExistsError = async (domain: string, errorMessage: string) => {
     if (errorMessage.includes('already registered in your organization')) {
