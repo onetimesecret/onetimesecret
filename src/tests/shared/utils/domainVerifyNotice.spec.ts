@@ -144,10 +144,18 @@ describe('domainVerifyNotice', () => {
       expect(domainVerifyNotice(ran, certificateFailed as never)).toEqual(OWNERSHIP_VERIFIED);
     });
 
-    it('goes out of date once the domain is live', () => {
+    // The badge's signals do not know about the skipped handshake: a newer check
+    // that finds the same failed certificate changes nothing the notice says.
+    it.each([
+      ['the same failed certificate', certificateFailed, false],
+      ['a certificate on its way', pendingSsl, true],
+      ['a domain that does not point at us', dnsIncorrect, true],
+      ['a live domain', live, true],
+      ['a domain no longer verified', { ...certificateFailed, verified: false }, true],
+    ])('against a newer read with %s', (_label, domain, expected) => {
       const notice = domainVerifyNotice(skipped, certificateFailed as never);
 
-      expect(noticeOutdatedBy(notice, live as never)).toBe(true);
+      expect(noticeOutdatedBy(notice, domain as never)).toBe(expected);
     });
   });
 

@@ -697,6 +697,36 @@ describe('VerifyDomainDetails', () => {
       expect(wrapper.find(outcomeAlert).text()).toBe('web.domains.verify_outcome.routing_pending');
     });
 
+    // The scheduled checks go on during the wait. One that finds the same failed
+    // certificate must not take away the time to check again.
+    it('keeps "certificate check skipped" while a later check finds the same failed certificate', async () => {
+      const waiting = (last_monitored_unix: Date) =>
+        createDomain({
+          verified: true,
+          resolving: true,
+          vhost: { last_monitored_unix, status: 'PENDING_SSL', has_ssl: false },
+          certificate_issuance_failure: { reason: 'caa', failed_at: 1_800_000_000 },
+        });
+      mockVerifyDomain.mockResolvedValueOnce({
+        record: waiting(manualCheck),
+        details: {
+          dns_outcome: 'validated',
+          tls_probe_skipped: true,
+          tls_probe_retry_at: 1_800_000_720,
+        },
+      });
+      const wrapper = mountComponent();
+      await wrapper.find('[data-testid="verify-domain-details-button"]').trigger('click');
+      await flushPromises();
+
+      await wrapper.setProps({ domain: waiting(laterCheck) } as never);
+
+      expect(wrapper.find(outcomeAlert).exists()).toBe(true);
+      expect(wrapper.find(outcomeAlert).text()).toContain(
+        'web.domains.verify_outcome.certificate_check_skipped'
+      );
+    });
+
     it('clears "ownership verified" once a later check shows the domain live', async () => {
       mockVerifyDomain.mockResolvedValueOnce({
         record: createDomain({ verified: true, vhost: null }),

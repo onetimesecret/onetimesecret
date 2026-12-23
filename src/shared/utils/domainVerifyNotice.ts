@@ -215,5 +215,11 @@ export function noticeOutdatedBy(
 ): boolean {
   if (!notice || !domain || !isProgressNotice(notice)) return false;
   if (domain.verified !== true) return true;
-  return progressNotice(domain).messageKey !== notice.messageKey;
+  // The signals pick "ownership verified" where this notice was shown: only the
+  // response of the check says that the handshake was left out.
+  const shown =
+    notice.messageKey === CERTIFICATE_CHECK_SKIPPED.messageKey
+      ? OWNERSHIP_VERIFIED.messageKey
+      : notice.messageKey;
+  return progressNotice(domain).messageKey !== shown;
 }
