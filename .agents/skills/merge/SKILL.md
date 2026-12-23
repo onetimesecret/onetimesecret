@@ -182,7 +182,8 @@ treat partial output as a complete result or an error as an empty list.
    Report `merge_train_enforcement` and `max_pipelines_per_merge_train`;
    whatever they read, queue only through auto-merge. With trains off,
    the ready pipeline below is the last run before the merge, and
-   section 6 merges directly.
+   section 6 sets auto-merge on it as soon as it has started. In both
+   states nobody waits for CI: GitLab does.
 
    The CI rules cannot read the setting. They read `MERGE_TRAINS` in the
    target branch's `.gitlab-ci.yml`
@@ -192,9 +193,10 @@ treat partial output as a complete result or an error as an empty list.
    that ran: with the variable `on` and trains off, no pipeline before
    the merge runs the test and e2e jobs unless the MR has `ci:full`.
 
-   If `only_allow_merge_if_pipeline_succeeds` is false, GitLab also
-   merges an MR whose pipeline failed or is missing. **Verify the run**
-   and **Wait for success** below are then the only check on it.
+   `only_allow_merge_if_pipeline_succeeds` ("Pipelines must succeed")
+   should be true. If it is false, report it: auto-merge still waits for
+   the pipeline, but anyone can then merge an MR whose pipeline failed or
+   is missing, so **Verify the run** below is the only other check.
 
 4. **Ready pipeline.** Check the latest pipeline on the target branch.
    When the target is `develop` and an MR from it is open (a promotion:
@@ -228,8 +230,8 @@ treat partial output as a complete result or an error as an empty list.
    in the owner session and verify the actual jobs.
 
 5. **Verify the run.** Identify an applicable MR pipeline for the reviewed
-   source SHA and reuse its successful full result under **CI reuse when
-   the target advances** below. For a detached MR pipeline, match its SHA
+   source SHA. Reuse successful full results under **CI reuse when the
+   target advances** below. For a detached MR pipeline, match its SHA
    to the reviewed source SHA. For merged results and trains, verify this
    MR's ref and check the pipeline
    commit's `parent_ids` for the exact source SHA with
@@ -237,20 +239,23 @@ treat partial output as a complete result or an error as an empty list.
    An unrelated branch pipeline or external review check cannot satisfy
    this step. If the head changes, review the new changes and repeat the
    checks before merging or queueing.
-6. **Wait for success.** Require a successful MR pipeline for the
-   verified revision before merging or requesting auto-merge. With
-   trains on, check lint, build and applicable smoke checks, or the full
-   suite with `ci:full`. With trains off, check the full suite: list the
-   jobs with
+6. **Let GitLab wait.** With trains on, require a successful MR
+   pipeline for the verified revision before requesting auto-merge:
+   check lint, build and applicable smoke checks, or the full suite with
+   `ci:full`. With trains off, do not wait for the result. Confirm only
+   that the ready pipeline will run the full suite, then go on to
+   section 6, where auto-merge waits for it. List the jobs with
    `glab api projects/onetimesecret%2Fonetimesecret/pipelines/<pipeline-id>/jobs --paginate`
    and confirm that the `test` and `e2e` stages have the jobs the MR's
-   paths select (`.gitlab/ci/rules.yml`) and that each passed. The
+   paths select (`.gitlab/ci/rules.yml`), whatever their status. The
    `container-e2e` jobs in the `e2e` stage are outside this check: in a
    merge request they are manual and allowed to fail
    (`container-e2e-checks` in `.gitlab/ci/rules.yml`), so one with no
    result is not a missing result and does not need to be started. A
    pipeline created while the MR was a draft has none of them, however
    green it is: request a new one as in **Ready pipeline** above.
+   With trains off, GitLab drops auto-merge when that pipeline fails;
+   coming back to the MR and finding it open starts the diagnosis below.
    Diagnose a failed train before queueing again. With trains on, monitor
    existing queue entries and follow GitLab's replacement train pipelines.
    Stop on missing, skipped or unverifiable required results or a
@@ -319,13 +324,11 @@ Never bypass project-required checks or change the merge-train setting.
      -f sha="$sha" -F auto_merge=true
    ```
 
-   With trains off, merge directly once the pipeline verified in step 5
-   has passed:
-
-   ```sh
-   glab api --method PUT "projects/onetimesecret%2Fonetimesecret/merge_requests/${iid}/merge" \
-     -f sha="$sha"
-   ```
+   With trains off, request auto-merge on the ready pipeline verified in
+   step 5 as soon as it has started, with the same command, and move on
+   to other work. GitLab merges when that pipeline passes, and drops the
+   request if it fails or if the head moves from `$sha`. Never merge
+   directly to save time.
 
 3. Confirm queueing or merge on GitLab. If rejected, report the error.
    With trains on, never fall back to an immediate merge. Monitor the MR
@@ -336,7 +339,10 @@ Never bypass project-required checks or change the merge-train setting.
 4. With trains on: if the train fails, diagnose the failure as in step 5.
    If the MR merges, confirm the successful train result for this
    revision and proceed to step 7. Report any unexpected merge or
-   missing evidence. With trains off, proceed to step 7.
+   missing evidence. With trains off, come back to the MR once its
+   pipeline has ended. If it merged, proceed to step 7. If it is still
+   open, auto-merge was dropped: read why (a failed job, a new push) and
+   return to section 5.
 
 ## 7. Confirm the result
 
