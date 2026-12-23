@@ -191,14 +191,49 @@ that applies it again. Other MRs wait until the revert merges: their
 pipelines, in the train or their own, would run on top of the broken
 commit.
 
+The failing pipeline's own merge may not be the one at fault. The next
+merge into `develop` cancels the older `develop` pipeline unless its
+browser suites (`e2e-full-auth`, `e2e-tenant-connect`) have started, so a
+failure can come from any merge since the failed job last passed on
+`develop`. Find the merge before you revert:
+
+1. In the project's pipeline list, filtered to `develop`, go back to the
+   last pipeline in which the same job passed, and take its commit. The
+   nightly pipeline counts. A green pipeline without that job does not: a
+   push runs only the jobs its own paths select.
+2. List the merges after that commit:
+
+   ```sh
+   git fetch <remote>
+   git log --first-parent --oneline <last passing sha>..<failing sha>
+   ```
+
+3. If there is one, revert it. If there are several, look for the one that
+   changed what the failing example tests. If that does not settle it, run
+   the example at each merge, halving the list:
+
+   ```sh
+   git bisect start --first-parent <failing sha> <last passing sha>
+   git bisect run tests/lanes/run --only <path>:<line>
+   git bisect reset
+   ```
+
+   For a job that does not run locally, open the cancelled `develop`
+   pipeline of a merge in the middle of the list and select **Retry**. It
+   runs the cancelled jobs again on that commit.
+
+A canceled `develop` pipeline is not a failure and needs no action. If a
+job failed before the cancellation, the pipeline shows as failed: treat it
+as any other failure. The nightly pipeline runs every `test` and `e2e` job
+that a push can select, on the head of `develop`.
+
 While an MR from `develop` is open (a promotion to `main`), a push to
 `develop` starts no branch pipeline. The promotion MR's latest pipeline
 is then the run that tests each new merge: read it as well wherever this
 section names a `develop` pipeline. The branch pipeline that started
 before the promotion opened still reports on its own commit. Each merge
 into `develop` starts a new pipeline for the promotion and leaves the
-earlier ones running, so each run tests `develop` as of one merge, as a
-`develop` pipeline does.
+earlier ones running, so each run tests `develop` as of one merge.
 
 ```sh
 git fetch <remote>
@@ -219,8 +254,8 @@ and ask the MR's author.
 
 First rule out the environment. A job that failed on a runner or an
 outside service (a registry timeout, `git fetch` errors, a full disk)
-gets a retry, not a revert. Compare the failing example with the last
-green `develop` pipeline before deciding.
+gets a retry, not a revert. Compare the failing example with the job's
+last passing run on `develop` before deciding.
 
 A green `develop` pipeline does not cover every job. A push to `develop`
 does not select the migration jobs, `visual` or `acme-pebble`

@@ -526,7 +526,8 @@
   # coverage.
   #
   # After the merge, develop's own pipeline runs some of these jobs again,
-  # not all of them. A push selects the smoke lane, the Ruby and auth lanes,
+  # not all of them, unless a newer merge cancels it first (the push rule in
+  # .gitlab-ci.yml). A push selects the smoke lane, the Ruby and auth lanes,
   # the auth e2e suites, typescript-pilot and container validation, so a
   # defect that the run before the merge let through still meets those.
   # The rule sets migrations, visual-regression and acme-pebble below match
@@ -795,6 +796,25 @@
     - if: '$CI_MERGE_REQUEST_LABELS =~ /(^|,)ci:auth(,|$)/'
     - changes: !reference [.changes, ci]
     - changes: !reference [.changes, auth]
+  # The point from which a push to develop runs to its end. The workflow
+  # rule for that push (.gitlab-ci.yml) is `on_new_commit: conservative`:
+  # the next merge cancels the pipeline unless a job with
+  # `interruptible: false` has started in it. The auth browser suites list
+  # this set before auth-suites, because GitLab takes the first entry that
+  # matches. They mark that point because they are in every push to develop,
+  # and they wait for frontend-build and then for a medium runner. When the
+  # runners are free they start within minutes and the run finishes. When
+  # jobs are queued they start late, and a run that a newer merge has
+  # overtaken is cancelled.
+  #
+  # Only that push: in a merge request's pipeline the suites stay
+  # interruptible, so a new push to its branch cancels them. The set selects
+  # nothing that auth-suites does not. No other job may list it. On
+  # frontend-build, which starts first, it would keep nearly every run.
+  keep-develop-run:
+    - !reference [.rules, not-weekly]
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "develop"'
+      interruptible: false
   # Visual regression: a merge request that changes its paths or the
   # pipeline, and a manual run. The GitHub workflow has those two triggers
   # and no other, so the `if` keeps each path rule out of branch, tag and

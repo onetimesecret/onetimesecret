@@ -441,7 +441,8 @@ assert_not_contains "no path selects the billing configurations" "changes:" "$ni
 # pipeline takes the same rule (below), so the line limits it there too.
 assert_eq "auth-lanes' push rule is limited to Ruby changes" \
   "      changes: !reference [.changes, ruby]" \
-  "$(grep -A1 -F 'CI_PIPELINE_SOURCE == "push"' "$RULES" | tail -n 1)"
+  "$(awk '$0 == "  auth-lanes:" { on = 1; next } on && /^ {0,2}[^ ]/ { exit } on' "$RULES" |
+    grep -A1 -F 'CI_PIPELINE_SOURCE == "push"' | tail -n 1)"
 # shellcheck disable=SC2016 # GitLab CI variables, matched as rules.yml writes them
 {
   assert_contains "auth-lanes reads the ci:auth label" \
@@ -670,9 +671,12 @@ assert_eq "workflow rules" "\
     - if: '\$CI_PIPELINE_SOURCE == \"merge_request_event\"'
     - if: '\$CI_PIPELINE_SOURCE == \"push\" && \$CI_COMMIT_BRANCH == \"develop\" && \$CI_OPEN_MERGE_REQUESTS'
       when: never
-    - if: '\$CI_PIPELINE_SOURCE == \"push\" && (\$CI_COMMIT_BRANCH == \"main\" || \$CI_COMMIT_BRANCH == \"develop\")'
+    - if: '\$CI_PIPELINE_SOURCE == \"push\" && \$CI_COMMIT_BRANCH == \"main\"'
       auto_cancel:
         on_new_commit: none
+    - if: '\$CI_PIPELINE_SOURCE == \"push\" && \$CI_COMMIT_BRANCH == \"develop\"'
+      auto_cancel:
+        on_new_commit: conservative
     - if: '\$CI_PIPELINE_SOURCE == \"push\" && \$CI_COMMIT_TAG =~ /^v/'
       auto_cancel:
         on_new_commit: none
@@ -805,8 +809,8 @@ done
 protects "each merge into develop gets a complete pipeline while a promotion is open: the next merge does not cancel the promotion's run"
 # The next merge into develop creates a new pipeline for the promotion. If
 # it cancelled the one still running, a failure could come from any merge
-# since the last run that finished, and revert-first would have no merge to
-# name. Each merge gets a complete pipeline, as a push to develop does.
+# since the last run that finished. A push to develop is different: its
+# pipeline can be cancelled until its browser suites start (below).
 #
 # What the workflow rules do with one pipeline: "no pipeline" when the first
 # rule that matches has `when: never`, else the on_new_commit value that
@@ -849,14 +853,50 @@ for branch in develop-next feature/develop redevelop; do
     interruptible "$(workflow_on_new_commit "${ready[@]}" "CI_MERGE_REQUEST_SOURCE_BRANCH_NAME=${branch}")"
 done
 assert_eq "a later commit does not cancel a train pipeline" none "$(workflow_on_new_commit "${train[@]}")"
-for branch in main develop; do
-  assert_eq "a later push does not cancel a push pipeline on ${branch}" \
-    none "$(workflow_on_new_commit CI_PIPELINE_SOURCE=push "CI_COMMIT_BRANCH=${branch}")"
-done
+assert_eq "a later push does not cancel a push pipeline on main" \
+  none "$(workflow_on_new_commit CI_PIPELINE_SOURCE=push CI_COMMIT_BRANCH=main)"
+assert_eq "a later push does not cancel a release tag's pipeline" \
+  none "$(workflow_on_new_commit CI_PIPELINE_SOURCE=push CI_COMMIT_TAG=v1.2.3)"
+assert_eq "a later push does not cancel a scheduled pipeline on develop" \
+  none "$(workflow_on_new_commit CI_PIPELINE_SOURCE=schedule CI_COMMIT_BRANCH=develop)"
 assert_eq "a push to develop with an open merge request creates no pipeline" "no pipeline" \
   "$(workflow_on_new_commit CI_PIPELINE_SOURCE=push CI_COMMIT_BRANCH=develop CI_OPEN_MERGE_REQUESTS=onetimesecret/onetimesecret!1)"
 assert_eq "a push to a topic branch creates no pipeline" "no pipeline" \
   "$(workflow_on_new_commit CI_PIPELINE_SOURCE=push CI_COMMIT_BRANCH=fix/topic)"
+
+protects "a newer merge cancels develop's older push pipeline until that pipeline's browser suites start"
+# The ready merge request ran the same jobs before the merge, so develop's
+# run is the second one. With `conservative`, GitLab cancels the older
+# pipeline only while no job with `interruptible: false` has started in it.
+# The auth browser suites are that job on develop. If they were
+# interruptible there, a run minutes from its end would be cancelled too,
+# and steady merges would leave develop with few finished runs. If another
+# job were uninterruptible, runs would stop being cancelled as soon as that
+# job started.
+assert_eq "a later push cancels a push pipeline on develop that has started no uninterruptible job" \
+  conservative "$(workflow_on_new_commit CI_PIPELINE_SOURCE=push CI_COMMIT_BRANCH=develop)"
+assert_eq "rule set keep-develop-run, as written" "\
+    - !reference [.rules, not-weekly]
+    - if: '\$CI_PIPELINE_SOURCE == \"push\" && \$CI_COMMIT_BRANCH == \"develop\"'
+      interruptible: false" \
+  "$(awk '$0 == "  keep-develop-run:" { on = 1; next } on && /^ {0,2}[^ ]/ { exit } on' "$RULES")"
+keeps_run() { rule_matches "$(rule_if keep-develop-run)" "$@"; }
+assert_eq "keep-develop-run matches a push to develop" yes \
+  "$(keeps_run CI_PIPELINE_SOURCE=push CI_COMMIT_BRANCH=develop)"
+assert_eq "keep-develop-run leaves a push to main alone" no \
+  "$(keeps_run CI_PIPELINE_SOURCE=push CI_COMMIT_BRANCH=main)"
+# A new push to a merge request's branch still cancels its running suites.
+assert_eq "keep-develop-run leaves a topic merge request alone" no \
+  "$(keeps_run "${ready[@]}" CI_MERGE_REQUEST_SOURCE_BRANCH_NAME=fix/topic)"
+assert_eq "every job is interruptible unless it says otherwise" "  interruptible: true" \
+  "$(awk '/^[^ #]/ { on = ($0 == "default:"); next } on && /interruptible/' "$ROOT_CONFIG")"
+assert_eq "the only other uninterruptible job is a release tag's" "\
+.gitlab/ci/release.yml:  interruptible: false
+.gitlab/ci/rules.yml:      interruptible: false" \
+  "$(cd "$REPO_ROOT" && grep -E '^ *interruptible: false' .gitlab-ci.yml .gitlab/ci/*.yml)"
+assert_eq "only the auth suites' template lists keep-develop-run" "\
+.gitlab/ci/e2e.yml:    - !reference [.rules, keep-develop-run]" \
+  "$(cd "$REPO_ROOT" && grep -E '^ *- !reference \[\.rules, keep-develop-run\]' .gitlab-ci.yml .gitlab/ci/*.yml)"
 
 protects "what rules.yml says about the jobs develop's pipeline does not run again after a merge"
 # The comment on full-suite says that the migration jobs, visual and

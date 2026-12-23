@@ -204,6 +204,8 @@ treat partial output as a complete result or an error as an empty list.
    a push to `develop` starts no branch pipeline: check that MR's
    latest pipeline as well. The branch pipeline that started before the
    promotion opened still reports on its own commit.
+   A canceled `develop` pipeline was overtaken by a newer merge. It is
+   not a failure: read the newest one that finished or is running.
    If either failed because of a merge, the repair is a revert MR for that
    merge (`CONTRIBUTING.md`, "When `develop` fails"); do not merge or
    queue this MR until the revert merges. Coordinate with other MR owners
@@ -363,9 +365,10 @@ Never bypass project-required checks or change the merge-train setting.
    the compatibility review. Read the result of the target's pipeline for the merge
    commit (the promotion MR's pipeline while one is open, as in section
    5, **Ready pipeline**), and apply `CONTRIBUTING.md`, "When `develop`
-   fails", if it fails. Report a pending post-merge run separately from
-   the successful MR run; it is not a pre-merge gate. Report any missing
-   evidence or mismatch.
+   fails", if it fails. If a newer merge canceled that pipeline, say so
+   and do not restart it or wait for the next one. Report a pending
+   post-merge run separately from the successful MR run; it is not a
+   pre-merge gate. Report any missing evidence or mismatch.
 3. If the local target branch exists, has no unique commits, and the working
    tree allows it, switch to it and `git merge --ff-only <remote>/<target>`.
    Otherwise leave local branches alone and say why.

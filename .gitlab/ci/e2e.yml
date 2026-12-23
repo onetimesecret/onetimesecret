@@ -60,6 +60,7 @@
   timeout: 50m
   rules:
     - !reference [.rules, full-suite]
+    - !reference [.rules, keep-develop-run]
     - !reference [.rules, auth-suites]
   variables:
     # A JUnit report next to the reporters of e2e/playwright.config.ts, which

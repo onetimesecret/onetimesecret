@@ -97,11 +97,12 @@ variables:
 # to a merge request's branch cancels the running jobs of its older pipeline
 # instead of queueing both on the runners. Nothing in this pipeline publishes
 # or deploys; image-build pushes only this pipeline's own staging tag
-# (images.yml), which the registry cleanup policy removes. Merge train,
-# promotion, main, develop, release tag and scheduled pipelines set
-# `on_new_commit: none`, so a later commit never cancels them. The project
-# setting "Auto-cancel redundant pipelines" must be on for any of this to
-# take effect.
+# (images.yml), which the registry cleanup policy removes. A push to develop
+# is cancelled by the next merge only until its browser suites start (its
+# rule below). Merge train, promotion, main, release tag and scheduled
+# pipelines set `on_new_commit: none`, so a later commit never cancels them.
+# The project setting "Auto-cancel redundant pipelines" must be on for any
+# of this to take effect.
 workflow:
   rules:
     # A train pipeline tests the merge itself; the train, not a new commit,
@@ -111,19 +112,35 @@ workflow:
         on_new_commit: none
     # A promotion (source branch develop). Its pipeline is the only one a
     # merge into develop gets while it is open (the push rule below), and
-    # each merge creates a new one. Like a push to develop, each runs to the
-    # end: if the next merge cancelled it, a failure could not be tied to
-    # one merge.
+    # each merge creates a new one. Each runs to the end: if the next merge
+    # cancelled it, a failure could not be tied to one merge. A push to
+    # develop gives that up to free the runners (below).
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME == "develop"'
       auto_cancel:
         on_new_commit: none
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "develop" && $CI_OPEN_MERGE_REQUESTS'
       when: never
-    # Each merge to main or develop gets a complete pipeline.
-    - if: '$CI_PIPELINE_SOURCE == "push" && ($CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "develop")'
+    # Each merge to main gets a complete pipeline.
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
       auto_cancel:
         on_new_commit: none
+    # A merge into develop. The test and e2e jobs ran before the merge, in
+    # the merge request's ready pipeline or in the train, so this is their
+    # second run. While merges arrive faster than runs finish, these runs
+    # hold back the merge requests that wait for a runner. `conservative`
+    # lets the next merge cancel this pipeline until a job with
+    # `interruptible: false` has started in it. That job is an auth browser
+    # suite (keep-develop-run in .gitlab/ci/rules.yml): from then on the run
+    # finishes, so develop still gets finished runs while merges keep coming.
+    #
+    # A run that finishes therefore reports on several merges, and on the
+    # jobs that its own merge's paths selected, not on those of a cancelled
+    # one. CONTRIBUTING.md, "When `develop` fails", says how to find the
+    # merge at fault. The nightly pipeline runs all the test and e2e jobs.
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "develop"'
+      auto_cancel:
+        on_new_commit: conservative
     # A later push to the same ref does not cancel a release tag's pipeline
     # or a scheduled one: the nightly is the only run of the billing
     # configurations on a branch.
