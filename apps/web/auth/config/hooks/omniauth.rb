@@ -277,7 +277,9 @@ module Auth::Config::Hooks
     #
     # The platform answer is not account_exists_link_required: without a row
     # the person has no other way to sign in, and /link-sso has no account to
-    # prove a password against. An operator has to create the row.
+    # prove a password against. An operator has to create the row. A record that
+    # another first SSO sign-in created moments ago is refused too, with the
+    # answer that says to try again (first_sign_in_under_way?).
     #
     # find_by_email loads the record, so an email index entry left by a
     # deleted customer refuses nobody.
@@ -296,9 +298,36 @@ module Auth::Config::Hooks
       return false if customer.nil?
       return true if trusted_email_link?(rodauth, normalized_email, customer: customer)
 
+      if platform_surface?(rodauth) && first_sign_in_under_way?(customer)
+        Auth::Logging.log_auth_event(
+          :omniauth_blocked_concurrent_first_sign_in,
+          level: :info,
+          external_id: customer.extid,
+          provider: rodauth.omniauth_provider,
+        )
+        yield if block_given?
+        rodauth.send(:redirect, '/signin?auth_error=sso_failed')
+      end
+
       log_customer_without_account(rodauth, customer, normalized_email, hint: CUSTOMER_WITHOUT_ACCOUNT_HINT)
       yield if block_given?
       redirect_customer_without_account!(rodauth)
+    end
+
+    # How long a record without an accounts row can belong to a first SSO
+    # sign-in that is still being written, or was rolled back and is about to
+    # remove it. Both take well under a second.
+    FIRST_SIGN_IN_WINDOW = 60
+
+    # Whether the record is that of another first SSO sign-in, moments ago. It
+    # decides on the wording of a refusal and on nothing else: the person is told
+    # to try again, and not to call an administrator who would find nothing.
+    #
+    # @param customer [Onetime::Customer]
+    # @return [Boolean]
+    def self.first_sign_in_under_way?(customer)
+      customer.provisioning_origin.to_s == 'sso_jit' &&
+        Familia.now.to_f - customer.created.to_f < FIRST_SIGN_IN_WINDOW
     end
 
     # The operator's half of the refusal below. sync-auth-accounts links the
@@ -1378,96 +1407,94 @@ module Auth::Config::Hooks
         #
         # Consuming domain_id here ensures after_login sees nil and skips for
         # new accounts — preventing a redundant idempotent call.
-        if customer.is_a?(Onetime::Customer)
-          domain_id = consume_validated_omniauth_domain_id
+        domain_id = consume_validated_omniauth_domain_id
 
-          if domain_id
-            # Tenant domain SSO → join the domain's organization only
-            Onetime::ErrorHandler.safe_execute(
-              'join_domain_organization_omniauth',
-              external_id: customer.extid,
+        if domain_id
+          # Tenant domain SSO → join the domain's organization only
+          Onetime::ErrorHandler.safe_execute(
+            'join_domain_organization_omniauth',
+            external_id: customer.extid,
+            domain_id: domain_id,
+          ) do
+            # The join uses up a pending invitation for the address.
+            organization = Onetime::CustomDomain.find_by_identifier(domain_id)&.primary_organization
+            undo_creation.keep_invitation(
+              Onetime::OrganizationMembership.find_pending_by_email(organization, customer.email),
+            )
+
+            Auth::Operations::JoinDomainOrganization.new(
+              customer: customer,
               domain_id: domain_id,
-            ) do
-              # The join uses up a pending invitation for the address.
-              organization = Onetime::CustomDomain.find_by_identifier(domain_id)&.primary_organization
-              undo_creation.keep_invitation(
-                Onetime::OrganizationMembership.find_pending_by_email(organization, customer.email),
-              )
+            ).call
+          end
 
-              Auth::Operations::JoinDomainOrganization.new(
-                customer: customer,
-                domain_id: domain_id,
-              ).call
-            end
-
-            # IMPORTANT: Do NOT create a fallback workspace here.
-            #
-            # If JoinDomainOrganization failed, the user authenticated via
-            # tenant-domain SSO to join a *specific* organization. Creating
-            # an unrelated personal workspace would:
-            #   1. Leave them outside the org they intended to join
-            #   2. Give them a full account with no org affiliation
-            #   3. Bury the join failure — no one investigates
-            #
-            # The correct response is to fail visibly so the org admin
-            # and ops can diagnose why the join didn't stick.
-            #
-            # The account is not kept: without an identity and a membership
-            # the next sign-in would find it by its address and be refused.
-            # The redirect alone would commit it. The rollback removes the
-            # customer as well (undo_creation above), so a retry starts over.
-            if customer.organization_instances.to_a.empty?
-              OT.le '[omniauth] CRITICAL: Tenant SSO join produced no org membership ' \
-                    "for #{customer.external_identifier} (domain_id=#{domain_id}). " \
-                    'The new account is rolled back — admin must investigate why the join failed.'
-              db.rollback_on_exit
-              Onetime::CustomDomain::SsoSigninOutcome.record_failure!(
-                domain_id,
-                stage: 'account',
-                code: 'org_join_failed',
-                config: request.env['onetime.tenant_sso_config'],
-                provider_type: request.env['onetime.tenant_sso_config']&.provider_type,
-              )
-              redirect '/signin?auth_error=org_join_failed'
-            end
-          else
-            # Canonical domain SSO → create default workspace.
-            #
-            # require_verification: true (#4735): the IdP asserted this address
-            # but nobody proved mailbox control, so a matching pending federated
-            # subscription is NOT claimed here — the pending record stays intact
-            # until an operator verifies the address (colonel admin or
-            # `bin/ots customers verify`), when SetCustomerVerification
-            # re-invokes the claim. EnsureDefaultWorkspace also defers for an
-            # sso_jit record on every other path (lazy creation, billing), so
-            # this flag states the intent rather than carrying it alone.
-            Onetime::ErrorHandler.safe_execute(
-              'ensure_default_workspace_omniauth',
+          # IMPORTANT: Do NOT create a fallback workspace here.
+          #
+          # If JoinDomainOrganization failed, the user authenticated via
+          # tenant-domain SSO to join a *specific* organization. Creating
+          # an unrelated personal workspace would:
+          #   1. Leave them outside the org they intended to join
+          #   2. Give them a full account with no org affiliation
+          #   3. Bury the join failure — no one investigates
+          #
+          # The correct response is to fail visibly so the org admin
+          # and ops can diagnose why the join didn't stick.
+          #
+          # The account is not kept: without an identity and a membership
+          # the next sign-in would find it by its address and be refused.
+          # The redirect alone would commit it. The rollback removes the
+          # customer as well (undo_creation above), so a retry starts over.
+          if customer.organization_instances.to_a.empty?
+            OT.le '[omniauth] CRITICAL: Tenant SSO join produced no org membership ' \
+                  "for #{customer.external_identifier} (domain_id=#{domain_id}). " \
+                  'The new account is rolled back — admin must investigate why the join failed.'
+            db.rollback_on_exit
+            Onetime::CustomDomain::SsoSigninOutcome.record_failure!(
+              domain_id,
+              stage: 'account',
+              code: 'org_join_failed',
+              config: request.env['onetime.tenant_sso_config'],
+              provider_type: request.env['onetime.tenant_sso_config']&.provider_type,
+            )
+            redirect '/signin?auth_error=org_join_failed'
+          end
+        else
+          # Canonical domain SSO → create default workspace.
+          #
+          # require_verification: true (#4735): the IdP asserted this address
+          # but nobody proved mailbox control, so a matching pending federated
+          # subscription is NOT claimed here — the pending record stays intact
+          # until an operator verifies the address (colonel admin or
+          # `bin/ots customers verify`), when SetCustomerVerification
+          # re-invokes the claim. EnsureDefaultWorkspace also defers for an
+          # sso_jit record on every other path (lazy creation, billing), so
+          # this flag states the intent rather than carrying it alone.
+          Onetime::ErrorHandler.safe_execute(
+            'ensure_default_workspace_omniauth',
+            external_id: customer.extid,
+          ) do
+            Auth::Operations::EnsureDefaultWorkspace.new(customer: customer, require_verification: true).call
+          # Only the collision is rescued. Onetime::AccountProvisioningUnavailable
+          # deliberately is NOT (same reasoning as hooks/account.rb): it
+          # persists nothing, and at JIT-create time no other request can hold
+          # the creation lock, so it means the datastore failed mid-scan.
+          # safe_execute's error log + tracking is the right visibility for
+          # that; the SSO login completes and OrganizationContext#auth_org
+          # re-runs provisioning on the first authenticated request.
+          rescue Auth::Operations::WorkspaceCollision::ProvisioningCollision => ex
+            # The account remains persisted and diagnosable. Organization and
+            # entitlement access now maps this state to AccountProvisioningFailed
+            # instead of retrying the same collision on every request.
+            Auth::Logging.log_auth_event(
+              :account_provisioning_failed,
+              level: :error,
+              account_id: account_id,
               external_id: customer.extid,
-            ) do
-              Auth::Operations::EnsureDefaultWorkspace.new(customer: customer, require_verification: true).call
-            # Only the collision is rescued. Onetime::AccountProvisioningUnavailable
-            # deliberately is NOT (same reasoning as hooks/account.rb): it
-            # persists nothing, and at JIT-create time no other request can hold
-            # the creation lock, so it means the datastore failed mid-scan.
-            # safe_execute's error log + tracking is the right visibility for
-            # that; the SSO login completes and OrganizationContext#auth_org
-            # re-runs provisioning on the first authenticated request.
-            rescue Auth::Operations::WorkspaceCollision::ProvisioningCollision => ex
-              # The account remains persisted and diagnosable. Organization and
-              # entitlement access now maps this state to AccountProvisioningFailed
-              # instead of retrying the same collision on every request.
-              Auth::Logging.log_auth_event(
-                :account_provisioning_failed,
-                level: :error,
-                account_id: account_id,
-                external_id: customer.extid,
-                provider: omniauth_provider,
-                code: customer.provisioning_failure_code,
-                classification: ex.collision.classification,
-              )
-              nil
-            end
+              provider: omniauth_provider,
+              code: customer.provisioning_failure_code,
+              classification: ex.collision.classification,
+            )
+            nil
           end
         end
       ensure

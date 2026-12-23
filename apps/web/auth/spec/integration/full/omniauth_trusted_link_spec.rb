@@ -988,6 +988,65 @@ RSpec.describe 'OmniAuth trusted-provider email linking (#3836 Phase 1)', type: 
       end
     end
 
+    # Another first SSO sign-in with the address has written the record and not
+    # its accounts row yet, or was rolled back and is about to remove it. A
+    # retry finds the account or an unused address, so nobody has to call an
+    # administrator. The refusal is the same: nothing is linked or written.
+    context 'when the record was created by an SSO sign-in moments ago' do
+      def seed_first_sign_in(age: 1, origin: 'sso_jit')
+        customer                     = seed_customer_without_account
+        customer.provisioning_origin = origin
+        customer.created             = Familia.now.to_f - age
+        customer.save
+        customer
+      end
+
+      def expect_try_again(customer)
+        expect_auth_error_redirect('sso_failed')
+        expect(accounts.where(email: email).count).to eq(0)
+        expect(identities.where(uid: uid).count).to eq(0)
+        expect(account_api_response(canonical_host).status).to eq(401)
+        expect(Auth::Logging).to have_received(:log_auth_event).with(
+          :omniauth_blocked_concurrent_first_sign_in,
+          hash_including(level: :info, external_id: customer.extid, provider: 'oidc'),
+        )
+        expect(Auth::Logging).not_to have_received(:log_auth_event)
+          .with(:omniauth_blocked_customer_without_account, anything)
+      end
+
+      it 'refuses on the platform and says to try again' do
+        customer = seed_first_sign_in
+        sign_in_on_platform
+        expect_try_again(customer)
+      end
+
+      it 'refuses the same way when the provider is trusted and withholds verification' do
+        stub_trust_for('oidc', true)
+        customer = seed_first_sign_in
+        sign_in_on_platform(claim: false)
+        expect_try_again(customer)
+      end
+
+      it 'needs the administrator when the record is older than that' do
+        customer = seed_first_sign_in(age: 61)
+        sign_in_on_platform
+        expect_refused_on_platform(customer)
+      end
+
+      it 'needs the administrator when the record comes from a sign-up of another kind' do
+        customer = seed_first_sign_in(origin: 'canonical_signup')
+        sign_in_on_platform
+        expect_refused_on_platform(customer)
+      end
+
+      it 'keeps the answer on a tenant' do
+        tenant   = setup_oauth_test_domain(tenant_host)
+        customer = seed_first_sign_in
+        sign_in_on_tenant
+        expect_refused_on_tenant(customer, tenant)
+      end
+    end
+
     # The neighbours of the rule: none of these is a record without a row.
     context 'when it does not apply' do
       it 'creates an account on the platform when no customer has the address' do
@@ -1883,7 +1942,7 @@ RSpec.describe 'OmniAuth trusted-provider email linking (#3836 Phase 1)', type: 
           sign_in_on_platform
 
           expect(last_response.status).to eq(500)
-          expect(second.value.location.to_s).to include('auth_error=account_needs_administrator')
+          expect(second.value.location.to_s).to include('auth_error=sso_failed')
           expect(accounts.where(email: email).count).to eq(0)
           expect(identities.where(uid: [uid, second_uid]).count).to eq(0)
           expect(Onetime::Customer.load(created.first.objid)).to be_nil
