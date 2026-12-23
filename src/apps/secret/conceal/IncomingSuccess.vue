@@ -79,7 +79,10 @@
           <h1 class="mb-3 text-center text-3xl font-bold text-gray-900 dark:text-white sm:text-4xl">
             {{ title }}
           </h1>
-          <p class="max-w-md text-center text-base text-gray-600 dark:text-gray-400 sm:text-lg">
+          <!-- Sends the sender to the receipt, so not shown while its page is off -->
+          <p
+            v-if="receiptPageEnabled()"
+            class="max-w-md text-center text-base text-gray-600 dark:text-gray-400 sm:text-lg">
             {{ t('incoming.submitted_description') }}
           </p>
         </div>

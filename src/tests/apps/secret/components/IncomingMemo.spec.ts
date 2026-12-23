@@ -299,6 +299,8 @@ describe('Incoming memo', () => {
       expect(wrapper.find('button[title="Open receipt in new window"]').exists()).toBe(offered);
       expect(wrapper.find('a[href="/receipt/example"]').exists()).toBe(offered);
       expect(wrapper.text().includes('Save your')).toBe(offered);
+      // This line sends the sender to the receipt for the status of the secret.
+      expect(wrapper.text().includes('incoming.submitted_description')).toBe(offered);
       expect(wrapper.get('[data-testid="incoming-reference-id"]').text()).toBe('example');
       expect(wrapper.find('[data-testid="incoming-copy-reference-btn"]').exists()).toBe(true);
     }
