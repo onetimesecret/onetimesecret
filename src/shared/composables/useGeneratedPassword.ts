@@ -4,7 +4,7 @@ import { loggingService } from '@/services/logging.service';
 import { useUnrecoverableContent } from '@/shared/composables/useUnrecoverableContent';
 import { useSecretStore } from '@/shared/stores/secretStore';
 import { isAxiosError } from 'axios';
-import { computed, readonly, ref, shallowRef } from 'vue';
+import { computed, onScopeDispose, ref, shallowRef } from 'vue';
 
 /** A generated password on screen, with the link that was made for it. */
 export interface GeneratedPassword {
@@ -32,31 +32,39 @@ export function useGeneratedPassword() {
   const secretStore = useSecretStore();
   const password = shallowRef<GeneratedPassword | null>(null);
   const isReading = ref(false);
+  let onPage = true;
+  onScopeDispose(() => {
+    onPage = false;
+  });
 
   // From the request going out until the password leaves the screen, an
   // automatic page reload must stand down: this is the only display.
   useUnrecoverableContent(() => isReading.value || password.value !== null);
 
   /**
-   * Reads the password of a new receipt and shows it. It replaces the one on
-   * screen, also when there is nothing to show: an older password must not
-   * stand beside the newer link.
+   * Reads the password of a new receipt and shows it. The one on screen goes
+   * away first, also when there is nothing to replace it: an older password
+   * must not stand beside the newer link.
    *
-   * @returns false when the read failed, so the creator can be told. True
-   *   when the server answered, with the password or without it. A guest whose
-   *   receipt requests are turned off (403) counts as an answer.
+   * @returns false when there is a password that the creator does not get to
+   *   see, so they can be told: the read failed, or they left the page during
+   *   the read and the one display is used up. True when it is shown, and when
+   *   the server does not give it out. A guest whose receipt requests are
+   *   turned off (403) is in the second group.
    */
   async function load(receiptIdentifier: string): Promise<boolean> {
     isReading.value = true;
+    password.value = null;
     try {
       const { record, details } = await secretStore.fetchReceipt(receiptIdentifier);
       // The same condition as on the receipt page.
       const value = details?.show_secret ? details.secret_value : null;
       const shareUrl = details?.show_recipients ? null : (record.share_url ?? null);
-      password.value = value ? { value, shareUrl } : null;
+      if (!value) return true;
+      if (!onPage) return false;
+      password.value = { value, shareUrl };
       return true;
     } catch (error) {
-      password.value = null;
       if (isAxiosError(error) && error.response?.status === 403) return true;
 
       const reason = error instanceof Error ? error.message : String(error);
@@ -74,7 +82,6 @@ export function useGeneratedPassword() {
 
   return {
     password: computed(() => password.value),
-    isReading: readonly(isReading),
     load,
     dismiss,
   };

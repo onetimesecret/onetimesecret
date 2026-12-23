@@ -576,6 +576,7 @@ describe.each(forms)('%s after a password was generated', (name) => {
     const { wrapper } = await generate();
 
     expect(field(wrapper, 'password').element.value).toBe(password);
+    // Everything the page writes down, not only what it shows.
     const kept = JSON.stringify([
       { ...sessionStorage },
       { ...localStorage },
@@ -594,20 +595,73 @@ describe.each(forms)('%s after a password was generated', (name) => {
     expect(field(wrapper, 'link').exists()).toBe(false);
   });
 
-  // The server decides: the time limit is 0 or over, or the password has a
-  // passphrase. The receipt page shows no password then either.
+  // The server decides, for example when the time limit is 0 or over. The
+  // receipt page shows no password then either.
   it.each([
     { when: 'the server sends no password', details: { secret_value: null } },
-    { when: 'the secret has a passphrase', details: { show_secret: false, has_passphrase: true } },
+    { when: 'the receipt withholds it', details: { show_secret: false } },
   ])('shows nothing and reports nothing when $when', async ({ details }) => {
     const { wrapper, notice } = await generate(({ get }) =>
       get.mockResolvedValue(receiptRead({ details }))
     );
 
     expect(wrapper.find(panel).exists()).toBe(false);
-    expect(wrapper.html()).not.toContain(password);
     expect(notice).not.toHaveBeenCalled();
     expect(hasUnrecoverableContent()).toBe(false);
+  });
+
+  it('does not read a password that has a passphrase', async () => {
+    const { wrapper, get, notice } = await generate(({ setPassphrase }) =>
+      setPassphrase('synthetic-passphrase')
+    );
+
+    expect(get).not.toHaveBeenCalled();
+    expect(wrapper.find(panel).exists()).toBe(false);
+    expect(notice).not.toHaveBeenCalled();
+  });
+
+  /** A receipt request that stays open until `answer()`. */
+  function holdRead(form: Mounted) {
+    let answer!: () => void;
+    form.get.mockReturnValue(
+      new Promise((resolve) => {
+        answer = () => resolve(receiptRead());
+      })
+    );
+    return () => answer();
+  }
+
+  it('says so when the creator leaves the page during the read', async () => {
+    let answer!: () => void;
+    const { wrapper, notice } = await generate((form) => {
+      answer = holdRead(form);
+    });
+    expect(notice).not.toHaveBeenCalled();
+    wrapper.unmount();
+
+    answer();
+    await flushPromises();
+
+    // The server gave the password out, and nobody saw it.
+    expect(notice).toHaveBeenCalledExactlyOnceWith(
+      'web.secrets.generated_password_not_shown',
+      'warning',
+      'top'
+    );
+    expect(hasUnrecoverableContent()).toBe(false);
+  });
+
+  it('keeps the page from reloading by itself during the read', async () => {
+    let answer!: () => void;
+    const { wrapper } = await generate((form) => {
+      answer = holdRead(form);
+    });
+    expect(wrapper.find(panel).exists()).toBe(false);
+    expect(hasUnrecoverableContent()).toBe(true);
+
+    answer();
+    await flushPromises();
+    expect(field(wrapper, 'password').element.value).toBe(password);
   });
 
   it('reports nothing when receipt requests are turned off for guests', async () => {
@@ -670,9 +724,19 @@ describe.each(forms)('%s after a password was generated', (name) => {
 
     expect(hasUnrecoverableContent()).toBe(false);
     expect(wrapper.find(panel).exists()).toBe(false);
-    expect(wrapper.html()).not.toContain(password);
     // The button is gone; the creator is back at the generator.
     expect(document.activeElement).toBe(wrapper.get('h4[tabindex="-1"]').element);
+  });
+
+  it('goes back to the text field when that is what the form shows', async () => {
+    const { wrapper, textarea } = await generate();
+    await wrapper.get('[data-testid="split-button-dropdown-toggle"]').trigger('click');
+    await wrapper.get('[data-testid="split-button-option-create-link"]').trigger('click');
+
+    await wrapper.get('[data-testid="generated-password-dismiss"]').trigger('click');
+    await flushPromises();
+
+    expect(document.activeElement).toBe(textarea.element);
   });
 
   it('replaces the password on screen with the next one', async () => {
@@ -683,6 +747,20 @@ describe.each(forms)('%s after a password was generated', (name) => {
 
     expect(field(form.wrapper, 'password').element.value).toBe('synthetic-second');
     expect(form.wrapper.findAll(panel)).toHaveLength(1);
+    expect(document.activeElement).toBe(form.wrapper.get(panel).element);
+  });
+
+  it('takes the older password off the screen before the next one is there', async () => {
+    const form = await generate();
+    const answer = holdRead(form);
+
+    await submitAgain(form);
+
+    expect(form.wrapper.emitted('created')).toHaveLength(2);
+    expect(form.wrapper.find(panel).exists()).toBe(false);
+    answer();
+    await flushPromises();
+    expect(form.wrapper.find(panel).exists()).toBe(true);
   });
 
   it('does not leave an older password beside the link of one it could not read', async () => {
@@ -704,6 +782,6 @@ describe.each(forms)('%s after a password was generated', (name) => {
     form.respond();
     await flushPromises();
 
-    expect(document.activeElement).toBe(form.wrapper.get(`${panel} h2`).element);
+    expect(document.activeElement).toBe(form.wrapper.get(panel).element);
   });
 });

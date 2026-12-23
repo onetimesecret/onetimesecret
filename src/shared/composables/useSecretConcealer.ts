@@ -164,8 +164,9 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
   };
 
   /**
-   * The secret exists by now, so a failed read is reported here and does not
-   * make the submission a failed one: the creator would generate another.
+   * The secret exists by now, so a password that could not be shown is
+   * reported here and does not make the submission a failed one: the creator
+   * would generate another.
    */
   const showGeneratedPassword = async (identifier: string) => {
     if (await generatedPassword.load(identifier)) return;
@@ -184,14 +185,19 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
    * left. They are told the same when the receipt page does not open.
    *
    * Only a creator who stayed gets a generated password read for them. The
-   * server gives it out once, and nobody would see it on another page.
+   * server gives it out once, and nobody would see it on another page. One
+   * with a passphrase is not read: its receipt does not show it either.
    */
-  const afterCreate = async (identifier: string, type: SubmitType, attempt: number | null) => {
+  const afterCreate = async (
+    identifier: string,
+    { type, hasPassphrase }: SecretSubmitContext,
+    attempt: number | null
+  ) => {
     const stayed = attempt !== null && attempt === navigationAttempt(router);
     if (stayed) {
       if (staysOnPage(type, options?.stayOnPage?.() ?? false)) {
         // Stays for a generated password only while the receipt page is off.
-        if (type === 'generate') await showGeneratedPassword(identifier);
+        if (type === 'generate' && !hasPassphrase) await showGeneratedPassword(identifier);
         return;
       }
       if (await openConfirmationPage(router, `/receipt/${identifier}`)) return;
@@ -251,7 +257,7 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
       }
 
       const receiptId = response?.record?.receipt?.identifier;
-      if (receiptId) await afterCreate(receiptId, type, attempt);
+      if (receiptId) await afterCreate(receiptId, context, attempt);
 
       return response;
     });

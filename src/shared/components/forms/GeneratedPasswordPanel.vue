@@ -10,15 +10,17 @@
    * Cmd/Ctrl+Enter in here must not generate another password.
    *
    * The panel takes the keyboard focus when it appears. The form disables its
-   * fields during the request, so nothing else has the focus then, and a
-   * screen reader starts at the heading. The form places the focus after
+   * fields during the request, so nothing else has the focus then. A screen
+   * reader reads the heading and the note. A click on text in the panel
+   * focuses the panel too: without that the focus goes to the page, where
+   * Cmd/Ctrl+Enter belongs to the form. The form places the focus after
    * `dismiss`, because the button that was pressed goes away with the panel.
    */
   import type { GeneratedPassword } from '@/shared/composables/useGeneratedPassword';
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import CopyButton from '@/shared/components/ui/CopyButton.vue';
   import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
-  import { computed, onMounted, ref, useId, watch } from 'vue';
+  import { computed, onMounted, ref, useId } from 'vue';
   import { useI18n } from 'vue-i18n';
 
   const props = defineProps<{ password: GeneratedPassword }>();
@@ -43,19 +45,15 @@
   ]);
 
   const panel = ref<HTMLElement | null>(null);
-  const heading = ref<HTMLElement | null>(null);
   const inputs = ref<HTMLInputElement[]>([]);
   const manualCopy = ref<string | null>(null);
 
-  const focusHeading = useRestoreFocus(heading);
-  const present = async () => {
-    manualCopy.value = null;
-    await focusHeading();
+  const focusPanel = useRestoreFocus(panel);
+  onMounted(async () => {
+    await focusPanel();
     // Below a tall form the panel can be out of view. jsdom has no scrollIntoView.
     panel.value?.scrollIntoView?.({ block: 'nearest' });
-  };
-  onMounted(present);
-  watch(() => props.password, present);
+  });
 
   /** The clipboard refused the text: select it for the keyboard instead. */
   const offerManualCopy = (name: string, focusUnchanged: boolean) => {
@@ -71,6 +69,7 @@
   <!-- prettier-ignore-attribute class -->
   <section
     ref="panel"
+    tabindex="-1"
     :aria-labelledby="`${id}-heading`"
     :aria-describedby="`${id}-note`"
     data-testid="generated-password-panel"
@@ -79,9 +78,7 @@
     @keydown.enter.stop>
     <h2
       :id="`${id}-heading`"
-      ref="heading"
-      tabindex="-1"
-      class="w-fit text-base font-medium text-gray-900 dark:text-white">
+      class="text-base font-medium text-gray-900 dark:text-white">
       {{ t('web.secrets.generated_password_title') }}
     </h2>
 
