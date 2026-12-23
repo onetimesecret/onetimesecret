@@ -244,12 +244,23 @@ RSpec.describe Onetime::CustomDomain, '.claim_orphaned_domain ASCII claim', :dat
       it 'keeps the ASCII claim after successful adoption despite a stale cleanup org_id read' do
         id       = legacy_orphan
         existing = reload(id)
-        allow(existing).to receive(:atomic_write).and_return(false)
+        # A discarded EXEC: nothing written, and the WATCH is over. The
+        # adoption watches the name lock's key too, and a WATCH left open
+        # here would discard the next transaction on this connection once
+        # that key is dropped below.
+        allow(existing).to receive(:atomic_write) do
+          Familia.dbclient.unwatch
+          false
+        end
         allow(described_class).to receive(:release_orphan_ascii_claim).and_wrap_original do |cleanup, record, key|
           # Deterministically model the baseline's split check/release: its
           # org_id read is empty, then a real adoption commits with the same ID.
           # Only the losing request's cleanup sees that stale org_id snapshot.
           stale_org_id = record.hget(:org_id)
+          # The losing request has the name lock, so the other adoption can
+          # start only once that lock has expired. Drop it here.
+          lock = described_class.vhost_lock(orphan_name)
+          lock.dbclient.del(lock.dbkey)
           winner = register(orphan_name, org_a)
           expect(winner.identifier).to eq(id)
           allow(record).to receive(:hget).with(:org_id).and_return(stale_org_id)
@@ -257,7 +268,7 @@ RSpec.describe Onetime::CustomDomain, '.claim_orphaned_domain ASCII claim', :dat
         end
 
         expect { described_class.claim_orphaned_domain(existing, org_b.objid) }
-          .to raise_error(Onetime::TemporarilyUnavailable)
+          .to raise_error(Onetime::TemporarilyUnavailable, /could not be added right now/)
         expect([reload(id).org_id, index.get(ascii_name)]).to eq([org_a.objid, id])
         expect { register(ascii_name, org_b) }
           .to raise_error(Onetime::Problem, 'Domain is registered to another organization')

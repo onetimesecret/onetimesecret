@@ -15,10 +15,15 @@ module Onetime
       #
       # Non-auth emails (secret_link, expiration_warning, etc.) are discarded
       # because they are time-sensitive and stale by the time they reach the
-      # DLQ: a non-auth template arrives here only after EmailWorker's
-      # retries on email.message.send failed. (Until #4844, expiration
+      # DLQ: a non-auth template arrives here after EmailWorker's retries on
+      # email.message.send failed. (Until #4844, expiration
       # warnings also arrived unsent, by TTL from email.message.schedule, a
-      # queue nothing consumed; that queue is retired.) Auth emails
+      # queue nothing consumed; that queue is retired.) One kind is kept: a
+      # non-auth email the worker refused at the lease takeover limit
+      # (BaseWorker#claim_processing_lease) was rejected without a delivery
+      # attempt on that pass, often only because it shared a process with a
+      # message that kept killing it. It stays in the DLQ for an operator to
+      # replay or discard (see #hold_lease_refused). Auth emails
       # (password reset, verification, email change) are replayed if the
       # underlying token hasn't expired, because the user is actively
       # waiting for that email.
@@ -212,6 +217,7 @@ module Onetime
             end
 
             scheduler_logger.info "[DlqEmailConsumerJob] Batch complete: #{batch_counts(results)}"
+            warn_lease_refused(results)
           rescue BatchStopped => ex
             # Messages not popped yet stay in the DLQ for the next run.
             scheduler_logger.error "[DlqEmailConsumerJob] #{ex.message}; counts before the stop: #{batch_counts(results)}",
@@ -272,7 +278,9 @@ module Onetime
           # Counters for one run, plus the queue names the broker returned a
           # replay from as unroutable during the run (see #replay_message).
           def new_results
-            counters = [:replayed, :discarded_non_auth, :discarded_expired, :errors, :deferred, :held, :unroutable]
+            counters = [
+              :replayed, :discarded_non_auth, :discarded_expired, :errors, :deferred, :held, :unroutable, :lease_refused
+            ]
             counters.to_h { |name| [name, 0] }.merge(missing_queues: Set.new)
           end
 
@@ -299,6 +307,8 @@ module Onetime
             template = data['template']
 
             unless template && AUTH_TEMPLATES.key?(template)
+              return if keep_lease_refused(properties.message_id, results)
+
               discard_message(channel, delivery_info, properties.message_id)
               results[:discarded_non_auth] += 1
               return
@@ -339,6 +349,79 @@ module Onetime
             results[:errors]   += 1
             results[:deferred] += 1
             results[:held]     += 1
+          end
+
+          # Decides whether a non-auth message stays in the DLQ instead of
+          # being discarded, and counts it when it does.
+          #
+          # A message refused at the lease takeover limit stays (see
+          # #hold_lease_refused). So does one whose record could not be read:
+          # discarding is the one step here that cannot be taken back, so it
+          # waits for a run that can tell. That deferral counts against the
+          # batch, like the other deferrals after a datastore error
+          # (RUN_BUDGET).
+          #
+          # @return [Boolean] true when the message is left in the DLQ
+          def keep_lease_refused(message_id, results)
+            return false unless lease_refused?(message_id)
+
+            hold_lease_refused(message_id, results)
+            true
+          rescue Bunny::NetworkFailure
+            raise # stops the batch (see #process_message)
+          rescue StandardError => ex
+            results[:deferred] += 1
+            scheduler_logger.warn "[DlqEmailConsumerJob] Discard deferred: lease refusal record unreadable (#{ex.class})",
+              message_id: message_id
+            true
+          end
+
+          # Whether a worker refused this message at the lease takeover limit.
+          # BaseWorker#claim_processing_lease writes the record in the script
+          # that refuses the redelivery; a message without an id has no
+          # lease and no record.
+          #
+          # @raise [StandardError] on a datastore error
+          def lease_refused?(message_id)
+            return false unless message_id
+
+            dbclient.exists?(QueueConfig.lease_refusal_key(message_id))
+          end
+
+          # Leave a delivery unacked and held because a worker refused it at
+          # the lease takeover limit. The message was dead-lettered without
+          # being run on that delivery, so it is not the mail the discard is
+          # for: mail the worker tried until its retries ran out. It is not
+          # replayed here either. A message that kills its worker would do
+          # so four more times, and the mail sent now may be days late;
+          # whether to send it is the operator's call.
+          #
+          # Closing the channel at the end of the run returns it to the DLQ,
+          # where it stays until an operator replays or discards it or the
+          # DLQ's message TTL removes it. An operator replay deletes the
+          # record once it is committed, so a replayed copy whose delivery
+          # fails is discarded like any other; a replay that leaves the
+          # message in the DLQ leaves the record too. Each message is
+          # logged at debug level; the batch summary carries the count and
+          # #warn_lease_refused reports it once per run.
+          def hold_lease_refused(message_id, results)
+            results[:lease_refused] += 1
+            results[:deferred]      += 1
+            results[:held]          += 1
+
+            scheduler_logger.debug '[DlqEmailConsumerJob] Refused at the lease takeover limit; left in the DLQ',
+              message_id: message_id
+          end
+
+          # One line per run for the messages #hold_lease_refused kept: they
+          # leave the DLQ only when an operator acts, or when they expire.
+          def warn_lease_refused(results)
+            kept = results[:lease_refused]
+            return unless kept.positive?
+
+            scheduler_logger.warn "[DlqEmailConsumerJob] #{kept} message(s) refused at the lease takeover limit " \
+                                  "kept in #{DLQ_NAME}: not sent, and not discarded. Replay or discard them " \
+                                  '(bin/ots queue dlq).'
           end
 
           # Check whether the auth token has expired by querying the deadline table.

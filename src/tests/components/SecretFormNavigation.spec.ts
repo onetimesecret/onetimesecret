@@ -189,19 +189,32 @@ describe('SecretForm receipt navigation', () => {
     expect(route()).toBe(receiptPath);
   });
 
-  it('keeps canonical Stay enabled for Generate', async () => {
-    const { wrapper, router, post, submit, busy, route, chooseGenerate } = await mountCanonicalForm(true);
-    const navigate = vi.spyOn(router, 'push');
+  it('opens the receipt after Generate in Stay mode, as the workspace form does', async () => {
+    const { wrapper, post, submit, busy, route, chooseGenerate } = await mountCanonicalForm(true);
     await chooseGenerate();
     submit.click();
     await flushPromises();
 
     expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/secret\/generate$/), expect.anything());
+    expect(wrapper.emitted('created')).toHaveLength(1);
+    expect(route()).toBe(receiptPath);
+    expect(busy()).toBe(false);
+  });
+
+  it('stays on the page after Create Link in Stay mode', async () => {
+    const { wrapper, router, post, submit, busy, route } = await mountCanonicalForm(true);
+    const navigate = vi.spyOn(router, 'push');
+    await wrapper.get<HTMLTextAreaElement>('textarea').setValue('synthetic draft');
+    submit.click();
+    await flushPromises();
+
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/secret\/conceal$/), expect.anything());
     expect(wrapper.emitted('created')).toHaveLength(1);
     expect(navigate).not.toHaveBeenCalled();
     expect(route()).toBe('/');
     expect(busy()).toBe(false);
-    expect(submit.disabled).toBe(false);
   });
 
   it('clears the Create Link draft and opens its receipt', async () => {

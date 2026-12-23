@@ -12,10 +12,11 @@
 # Base#signup_enabled? is false, they return a JSON error to the SPA or
 # redirect HTML requests to the app root.
 #
-# They used to `raise OT::Redirect.new('/')`. Otto's router rescues every
-# exception a handler raises before Core::Middleware::ErrorHandling (outside
-# the router) can see it, and Onetime::Redirect has no Otto error handler, so
-# every closed gate answered an unhandled 500. Two reports, one cause:
+# They used to `raise OT::Redirect.new('/')`, an exception class that has
+# since been removed. Otto's router rescues every exception a handler raises
+# before Core::Middleware::ErrorHandling (outside the router) can see it, and
+# that class had no Otto error handler, so every closed gate answered an
+# unhandled 500. Two reports, one cause:
 #
 #   1. Sign-in or sign-up switched off globally (AUTH_SIGNIN / AUTH_SIGNUP)
 #      on the canonical host.

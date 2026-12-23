@@ -8,6 +8,13 @@ function hasFocus(el: HTMLElement | null): boolean {
   return !!el && el.ownerDocument.activeElement === el;
 }
 
+/** Focuses `button` if closing the editor left the page with no focused element. */
+function returnFocusTo(button: HTMLButtonElement | null) {
+  if (button?.isConnected && button.ownerDocument.activeElement === button.ownerDocument.body) {
+    button.focus();
+  }
+}
+
 /** Calls `handle` with the typed text each time the record reports a failed save. */
 function onFailedSave(record: () => RecentSecretRecord, handle: (typed: string) => void) {
   watch(
@@ -26,7 +33,8 @@ function onFailedSave(record: () => RecentSecretRecord, handle: (typed: string) 
  * `ref="memoButtonRef"` on the button that opens it, `v-model="memoInputValue"`,
  * `@keydown="handleMemoKeydown"` and `@blur="saveMemo"`. The row shows
  * `displayedMemo` and, while `isSavingMemo`, a saving note. When a save fails
- * the editor opens again with the text that was typed.
+ * the editor opens again with the text that was typed. The button is disabled
+ * unless `canEditMemo`.
  *
  * @param record - getter for the row's record (the prop, so it stays reactive)
  * @param save - called with the record id and the trimmed memo to store
@@ -50,6 +58,8 @@ export function useMemoEditor(
   const displayedMemo = computed(() => currentMemo());
   /** A save of this record's memo is waiting for the server. */
   const isSavingMemo = computed(() => record().pendingMemo !== undefined);
+  /** Saving needs the receipt identifier, which the server can withhold. */
+  const canEditMemo = computed(() => !!record().extid);
 
   // A failed save hands the typed text back: the editor opens again with it,
   // so it can be sent again (Enter or blur) or dropped (Escape). An editor
@@ -70,6 +80,7 @@ export function useMemoEditor(
   });
 
   const startEditingMemo = async () => {
+    if (!canEditMemo.value) return;
     memoInputValue.value = currentMemo();
     memoAtOpen = memoInputValue.value.trim();
     isEditingMemo.value = true;
@@ -109,16 +120,14 @@ export function useMemoEditor(
     if (!wasFocused) return;
     await nextTick();
 
-    const button = memoButtonRef.value;
-    if (button?.isConnected && button.ownerDocument.activeElement === button.ownerDocument.body) {
-      button.focus();
-    }
+    returnFocusTo(memoButtonRef.value);
   };
 
   return {
     isEditingMemo,
     displayedMemo,
     isSavingMemo,
+    canEditMemo,
     memoInputValue,
     memoInputRef,
     memoButtonRef,

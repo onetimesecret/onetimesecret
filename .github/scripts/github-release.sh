@@ -33,6 +33,24 @@
 #     for again: the page exists because they did. When GitLab has no
 #     release, the page is left as it is and the run warns.
 #
+# The notes are the GitLab release's description with its references to
+# issues and merge requests written as links to GitLab: `!N` to merge request
+# N and `#N` to issue N. Left as they are, GitHub shows `!N` as text and links
+# `#N` to its own issue or pull request N. Up to the move to GitLab that is
+# the same item. A number given since then is another item on each site:
+# #4970 in the notes of v0.27.0 is a GitLab issue, and on GitHub a pull
+# request that updates a dependency.
+#
+# A `#N` whose number is a merge request that GitLab imported from GitHub
+# links to that merge request. GitHub numbers issues and pull requests in one
+# series, so there it was pull request #N, and GitLab has no issue N. GitLab
+# is asked which of the notes' numbers those are. When it cannot be asked,
+# every `#N` links to issue N and the run warns.
+#
+# No reference is looked for in a code span, a fenced code block, a Markdown
+# link or image, an HTML tag or a URL. Another project's reference
+# (`owner/repo#N`) is left as it is.
+#
 # Environment:
 #   GH_TOKEN, GH_REPO       for the gh CLI (required)
 #   TAG                     the release tag (required)
@@ -51,7 +69,8 @@
 #   RELEASE_WAIT_ATTEMPTS   requests for the GitLab release before giving up (10)
 #   RELEASE_WAIT_SECONDS    pause between them (30)
 #
-# The project is public, so the Releases API needs no token and none is sent.
+# The project is public, so the Releases API and the list of merge requests
+# need no token and none is sent.
 # The images are public too: the registry gives a pull token to anyone.
 #
 # Output (GITHUB_OUTPUT): dispatch_archive, whether the workflow dispatches
@@ -145,6 +164,90 @@ registry_has() {
   return 2
 }
 
+# jq definitions that find the references in a GitLab description and write
+# them as links (the header has the rule).
+REFERENCES_JQ="$(
+  cat << 'JQ'
+# What no reference is looked for in: a code span, a Markdown link or image
+# with its text and its target, an HTML tag or <autolink>, and a URL.
+def passed:
+  "(?<passed>"
+  + "(?<!`)(?<ticks>`+)(?!`).*?(?<!`)\\k<ticks>(?!`)"
+  + "|!?\\[(?:[^\\[\\]\\\\]|\\\\.|\\[[^\\[\\]]*\\])*\\]"
+  + "(?:\\((?:[^()\\\\]|\\\\.|\\([^()]*\\))*\\)|\\[[^\\[\\]]*\\])"
+  + "|<[A-Za-z/!?][^<>]*>"
+  + "|\\b[A-Za-z][A-Za-z0-9+.-]*://[^\\s<>]*"
+  + ")";
+# `#` or `!` and a number, with no letter or digit on either side. After one
+# it is another project's (`owner/repo#12`); after one of the other
+# characters it is a URL fragment, an HTML entity or escaped.
+def reference: "(?<![\\p{L}\\p{N}/&#!=?\\\\])(?<sigil>[#!])(?<n>[1-9][0-9]*)(?![\\p{L}\\p{N}])";
+def tokens: passed + "|" + reference;
+
+# The text's lines, each with whether it is in a fenced code block or is one
+# of its fences.
+def lines:
+  foreach split("\n")[] as $line ({fence: null};
+    if .fence then
+      .code = true
+      | "^[ \\t>]*\(.fence.mark){\(.fence.length),}[ \\t\\r]*$" as $close
+      | if ($line | test($close)) then .fence = null else . end
+    else
+      ([$line | match("^[ \\t>]*(?<fence>`{3,}(?!.*`)|~{3,})").captures[0].string][0]) as $open
+      | if $open then .code = true | .fence = {mark: $open[0:1], length: ($open | length)}
+        else .code = false end
+    end;
+    {text: $line, code});
+
+def group($name): .captures[] | select(.name == $name) | .string;
+
+# The numbers of the text's `#N` references.
+def numbers:
+  [lines | select(.code | not) | .text | match(tokens; "g")
+   | select(group("sigil") == "#") | group("n")] | unique[];
+
+# The text with each reference as a link to $url: `!N`, and a `#N` whose
+# number is in $pulls, to merge request N, and any other `#N` to issue N.
+def linked($pulls; $url):
+  [lines | if .code then .text else .text | gsub(tokens;
+     if .passed != null then .passed
+     elif .sigil == "!" or (.n as $n | $pulls | index($n)) != null
+     then "[\(.sigil)\(.n)](\($url)/-/merge_requests/\(.n))"
+     else "[\(.sigil)\(.n)](\($url)/-/issues/\(.n))" end) end]
+  | join("\n");
+JQ
+)"
+
+# imported_pulls: sets pulls to the numbers, among those of the `#N`
+# references in the GitLab release's description, of the merge requests that
+# GitLab imported from GitHub: a JSON array of strings. GitLab is asked for
+# 50 numbers a request. 1 when it could not be asked, with the reason in
+# lookup_error and pulls empty.
+pulls='[]'
+lookup_error=''
+imported_pulls() {
+  local queries query status found_pulls
+  pulls='[]'
+  # shellcheck disable=SC2016 # $i is jq's
+  queries="$(jq -r "${REFERENCES_JQ}"' .description | [numbers] | range(0; length; 50) as $i
+    | .[$i:$i + 50] | map("&iids%5B%5D=" + .) | join("")' "${work}/release.json")"
+  [ -n "$queries" ] || return 0
+  while IFS= read -r query; do
+    status="$(curl --silent --show-error --max-time 30 --retry 3 --output "${work}/merge_requests.json" \
+      --write-out '%{http_code}' \
+      "${GITLAB_API}/projects/${GITLAB_PROJECT_ID}/merge_requests?per_page=100${query}")" || status=''
+    # shellcheck disable=SC2016 # $pulls is jq's
+    if [ "$status" != 200 ] || ! found_pulls="$(jq -c --argjson pulls "$pulls" \
+      'if type == "array" then $pulls + map(select(.imported_from == "github") | .iid | tostring)
+       else error("not a list") end' "${work}/merge_requests.json" 2> /dev/null)"; then
+      pulls='[]'
+      lookup_error="could not ask GitLab which merge requests it imported from GitHub (HTTP ${status:-none})"
+      return 1
+    fi
+    pulls="$found_pulls"
+  done <<< "$queries"
+}
+
 # The tag must exist here, and for a workflow_run it must still point at the
 # commit the images were built from.
 tag_sha="$(gh api "repos/${GH_REPO}/commits/${TAG}" --jq .sha)"
@@ -201,11 +304,17 @@ for attempt in $(seq 1 "$RELEASE_WAIT_ATTEMPTS"); do
   [ "$attempt" -eq "$RELEASE_WAIT_ATTEMPTS" ] || sleep "$RELEASE_WAIT_SECONDS"
 done
 
-# The notes: the GitLab release's description, or without one a link to the
-# changelog at the tag, which every tag has.
+# The notes: the GitLab release's description with its references as links
+# to GitLab, or without a release a link to the changelog at the tag, which
+# every tag has.
 if [ "$found" = true ]; then
   notes_from="$page"
-  jq -r '.description' "${work}/release.json" > "${work}/notes.md"
+  if ! imported_pulls; then
+    echo "::warning::${lookup_error}. Each #N in the notes of ${TAG} links to GitLab issue N, and for a pull request from before the move to GitLab that link answers 404. Run this workflow by hand with tag ${TAG} to write the notes again."
+  fi
+  # shellcheck disable=SC2016 # $pulls and $url are jq's
+  jq -r --argjson pulls "$pulls" --arg url "$GITLAB_URL" \
+    "${REFERENCES_JQ}"' .description | linked($pulls; $url)' "${work}/release.json" > "${work}/notes.md"
   cat >> "${work}/notes.md" << EOF
 
 ---

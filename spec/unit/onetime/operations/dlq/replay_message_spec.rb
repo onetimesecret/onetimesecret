@@ -447,6 +447,135 @@ RSpec.describe Onetime::Operations::Dlq::Replay, 'one message by id' do
       expect(redis.get(completed_key)).to be_nil
     end
 
+    # The record makes the consumer keep a non-auth email instead of
+    # discarding it, so it has to outlast every replay that leaves the
+    # message in the DLQ.
+    describe 'a message with the record of a refused lease takeover' do
+      let(:refusal_key) { Onetime::Jobs::QueueConfig.lease_refusal_key(target) }
+
+      before { redis.set(refusal_key, '1', ex: 60) }
+      after { redis.del(refusal_key) }
+
+      # Left behind, the record would also keep the replayed copy if its
+      # delivery failed and it came back.
+      it 'deletes the record once the replay is committed' do
+        expect(replay(target)).to have_attributes(status: :success, replayed: 1)
+        expect(redis.exists?(refusal_key)).to be(false)
+      end
+
+      it 'still has the record when the commit is sent' do
+        seen               = nil
+        broker.before_commit = -> { seen = redis.exists?(refusal_key) }
+
+        replay(target)
+
+        expect(seen).to be(true)
+      end
+
+      it 'keeps the record when the publish is rolled back and the message stays in the DLQ' do
+        conn = broker.connection do |ch|
+          allow(ch.default_exchange).to receive(:publish).and_raise(IOError, 'publish refused')
+        end
+
+        expect(replay(target, conn: conn)).to have_attributes(replayed: 0, failed: 1)
+        expect(broker.ready_ids).to eq(ids)
+        expect(redis.exists?(refusal_key)).to be(true)
+      end
+
+      it 'keeps the record when the commit outcome is unknown' do
+        conn = broker.connection do |ch|
+          allow(ch).to receive(:tx_commit).and_raise(IOError, 'commit reply lost')
+        end
+
+        replay(target, conn: conn)
+
+        expect(redis.exists?(refusal_key)).to be(true)
+      end
+
+      describe 'when the original queue is deleted during the replay' do
+        let(:broker) { DlqFakeBroker.broker(ids, original_queue: 'email.message.send', name: dlq) }
+
+        before do
+          commits              = 0
+          broker.before_commit = lambda do
+            commits += 1
+            broker.missing_queues << 'email.message.send' if commits == 1
+          end
+        end
+
+        it 'keeps the record with the message put back in the DLQ' do
+          replay(target)
+
+          expect(broker.ready_ids).to eq(['ahead', 'behind', target])
+          expect(redis.exists?(refusal_key)).to be(true)
+        end
+
+        # The copy put back is a new message to the DLQ, so the DLQ's message
+        # TTL starts again for it. A record left with the seconds it had
+        # could expire first, and the consumer would then discard the email.
+        it 'starts the TTL of the record again, as the DLQ does for the message put back' do
+          replay(target)
+
+          expect(redis.ttl(refusal_key)).to be > Onetime::Jobs::QueueConfig::DLQ_MESSAGE_TTL / 1000
+        end
+
+        it 'writes no record for a message that had none' do
+          redis.del(refusal_key)
+
+          replay(target)
+
+          expect(broker.ready_ids).to eq(['ahead', 'behind', target])
+          expect(redis.exists?(refusal_key)).to be(false)
+        end
+
+        it 'still puts the message back when the TTL of the record cannot be set', :aggregate_failures do
+          failing = Class.new(SimpleDelegator) do
+            def expire(*) = raise(RedisClient::CannotConnectError, 'datastore down')
+          end.new(redis)
+          op      = described_class.new(connection: connection, queue: dlq, actor: actor, message_id: target)
+          allow(op).to receive(:dbclient).and_return(failing)
+
+          expect(op.call).to have_attributes(status: :refused, outcome: 'unroutable', replayed: 0)
+          expect(broker.ready_ids).to eq(['ahead', 'behind', target])
+          expect(redis.ttl(refusal_key)).to be_between(1, 60)
+        end
+
+        # The broker can apply the commit that puts the message back while
+        # its reply is lost. The message is then in the DLQ with a new
+        # message TTL, and the op cannot tell, so the record's TTL has to
+        # start again whether or not that commit is confirmed.
+        it 'starts the TTL of the record again when the commit that puts the message back is not confirmed',
+          :aggregate_failures do
+          conn = broker.connection do |ch|
+            allow(ch).to receive(:tx_commit).and_wrap_original do |commit|
+              commit.call
+              raise IOError, 'commit reply lost' if broker.events.count([:tx_commit]) == 2
+            end
+          end
+
+          expect(replay(target, conn: conn)).to have_attributes(status: :unconfirmed, outcome: 'unroutable_lost')
+          expect(broker.ready_ids).to eq(['ahead', 'behind', target])
+          expect(redis.ttl(refusal_key)).to be > Onetime::Jobs::QueueConfig::DLQ_MESSAGE_TTL / 1000
+        end
+      end
+
+      it 'counts the message as replayed when the record cannot be deleted' do
+        failing = Class.new(SimpleDelegator) do
+          def del(*keys)
+            raise RedisClient::CannotConnectError, 'datastore down' if keys.flatten.any? { |key| key.start_with?('job:lease_refused:') }
+
+            super
+          end
+        end.new(redis)
+        op      = described_class.new(connection: connection, queue: dlq, actor: actor, message_id: target)
+        allow(op).to receive(:dbclient).and_return(failing)
+
+        expect(op.call).to have_attributes(status: :success, replayed: 1, failed: 0, errors: [])
+        expect(published_ids).to eq([target])
+        expect(redis.exists?(refusal_key)).to be(true)
+      end
+    end
+
     it 'releases the reservation when the publish is rolled back' do
       conn = broker.connection do |ch|
         allow(ch.default_exchange).to receive(:publish).and_raise(IOError, 'publish refused')

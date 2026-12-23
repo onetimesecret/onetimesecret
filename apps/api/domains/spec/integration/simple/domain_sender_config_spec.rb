@@ -341,6 +341,40 @@ RSpec.describe 'Domain Sender Config API', type: :integration do
           expect(record['verified']).to be false
         end
 
+        # The outcome fields are what verification_status is derived from
+        # when a check closes. Left as the old address's checks stored
+        # them, a later derivation could read the new address as verified.
+        it 'clears both check outcomes when from_address changes' do
+          existing = Onetime::CustomDomain::MailerConfig.load(test_custom_domain.identifier)
+          existing.verification_status   = 'verified'
+          existing.dns_verified          = 'true'
+          existing.provider_verified     = 'true'
+          existing.dns_check_status      = 'completed'
+          existing.provider_check_status = 'completed'
+          existing.save
+
+          csrf_put api_path(test_custom_domain.extid), valid_ses_params.merge(from_address: 'changed@acme-corp.example.com')
+
+          expect(last_response.status).to eq(200)
+          stored = Onetime::CustomDomain::MailerConfig.find_by_domain_id(test_custom_domain.identifier)
+          outcomes = [stored.dns_verified, stored.provider_verified].map { |value| stored.parse_boolean_field(value) }
+          expect(outcomes).to eq([nil, nil])
+          expect(stored.computed_verification_status).not_to eq('verified')
+        end
+
+        it 'keeps both check outcomes when from_address is unchanged' do
+          existing = Onetime::CustomDomain::MailerConfig.load(test_custom_domain.identifier)
+          existing.dns_verified      = 'true'
+          existing.provider_verified = 'true'
+          existing.save
+
+          csrf_put api_path(test_custom_domain.extid), valid_ses_params.merge(from_address: 'old@smtp.example.com')
+
+          expect(last_response.status).to eq(200)
+          stored = Onetime::CustomDomain::MailerConfig.find_by_domain_id(test_custom_domain.identifier)
+          expect([stored.dns_verified, stored.provider_verified]).to eq(%w[true true])
+        end
+
         it 'preserves verification status when from_address is unchanged' do
           # Mark the existing config as verified
           existing = Onetime::CustomDomain::MailerConfig.load(test_custom_domain.identifier)
@@ -818,6 +852,36 @@ RSpec.describe 'Domain Sender Config API', type: :integration do
         expect(record['from_address']).to eq('changed@acme-corp.example.com')
         expect(record['verification_status']).to eq('pending')
         expect(record['verified']).to be false
+      end
+
+      # See the PUT example of the same name.
+      it 'clears both check outcomes when from_address changes' do
+        existing_config.verification_status   = 'verified'
+        existing_config.dns_verified          = 'true'
+        existing_config.provider_verified     = 'true'
+        existing_config.dns_check_status      = 'completed'
+        existing_config.provider_check_status = 'completed'
+        existing_config.save
+
+        csrf_patch api_path(test_custom_domain.extid), { from_address: 'changed@acme-corp.example.com' }
+
+        expect(last_response.status).to eq(200)
+        stored = Onetime::CustomDomain::MailerConfig.find_by_domain_id(test_custom_domain.identifier)
+        outcomes = [stored.dns_verified, stored.provider_verified].map { |value| stored.parse_boolean_field(value) }
+        expect(outcomes).to eq([nil, nil])
+        expect(stored.computed_verification_status).not_to eq('verified')
+      end
+
+      it 'keeps both check outcomes when from_address is not changed' do
+        existing_config.dns_verified      = 'true'
+        existing_config.provider_verified = 'true'
+        existing_config.save
+
+        csrf_patch api_path(test_custom_domain.extid), { from_name: 'New Name Only' }
+
+        expect(last_response.status).to eq(200)
+        stored = Onetime::CustomDomain::MailerConfig.find_by_domain_id(test_custom_domain.identifier)
+        expect([stored.dns_verified, stored.provider_verified]).to eq(%w[true true])
       end
 
       it 'preserves verification status when from_address is not changed' do

@@ -24,12 +24,62 @@ module Onetime
       # may resolve each command to a new client, and the guard does not
       # hold; the write then behaves like a plain commit_fields.
       #
+      # The config record and its CustomDomain are separate keys. A caller
+      # that loaded the domain, and decided from that copy that the write is
+      # allowed, runs the write inside GuardedConfigWrites.for_domain. The
+      # methods here then WATCH the domain's record as well, and write only
+      # while it is still stored under the organization the copy names: a
+      # domain removed or moved in between gets Onetime::RecordNotFound and
+      # no write. CustomDomain#destroy! deletes the configs before the record
+      # and again after it, so a config written in between is removed too.
+      #
       # Enable with +feature :guarded_config_writes+. The model's identifier
       # must be its domain_id.
       module GuardedConfigWrites
         Familia::Base.add_feature self, :guarded_config_writes
 
         ATTEMPTS = 3
+
+        # Fiber storage key of the domain copy for_domain was given.
+        DOMAIN_KEY = :guarded_config_writes_domain
+
+        # Ties the config writes in the block to the record of +domain+, the
+        # copy the caller loaded and checked. Applies to the configs of that
+        # domain only; a write for another domain_id is not checked.
+        #
+        # @param domain [Onetime::CustomDomain, nil] nil changes nothing
+        # @raise [Onetime::RecordNotFound] from a write in the block, when
+        #   the domain was removed or moved to another organization after
+        #   +domain+ was loaded; nothing was written
+        def self.for_domain(domain)
+          previous          = Fiber[DOMAIN_KEY]
+          Fiber[DOMAIN_KEY] = domain
+          yield
+        ensure
+          Fiber[DOMAIN_KEY] = previous
+        end
+
+        # @return [Onetime::CustomDomain, nil] the copy for_domain was given,
+        #   when it is the domain this config belongs to
+        def self.domain_for(domain_id)
+          domain = Fiber[DOMAIN_KEY]
+          domain if domain && domain.identifier.to_s == domain_id.to_s
+        end
+
+        # Called after WATCH on the domain's key, so a removal or a move
+        # that commits after this read discards the write's EXEC.
+        #
+        # @raise [Onetime::RecordNotFound] the same answer the domain's own
+        #   writes give for a removed or moved record
+        #   (CustomDomain::IdentityGuard)
+        def self.refuse_removed_or_moved!(domain)
+          state = domain.stored_state_for_org
+          return if state == :stored
+
+          reason = state == :removed ? 'was removed' : 'moved to another organization'
+          OT.lw "[GuardedConfigWrites] Refused a config write for #{domain.extid}: the domain #{reason}"
+          raise Onetime::RecordNotFound, 'The custom domain no longer exists'
+        end
 
         # A create lost to a concurrent create of the same domain's record.
         # Subclasses Onetime::Problem, which create! raised for an existing
@@ -169,6 +219,9 @@ module Onetime
           # @return [Familia::Horreum] config
           # @raise [ConfigExistsError] a record exists for the domain_id
           def save_new_config!(config, message)
+            domain = GuardedConfigWrites.domain_for(config.identifier)
+            return save_new_config_for_domain!(config, message, domain) if domain
+
             with_guarded_connection { config.save_if_not_exists! }
             config
           rescue Familia::RecordExistsError
@@ -181,11 +234,14 @@ module Onetime
           # @yieldreturn [Array(Object, Object)] the MULTI/EXEC result (nil
           #   when the block wrote nothing) and the value to return
           def guarded_attempts(domain_id)
-            key = dbkey(domain_id)
+            key    = dbkey(domain_id)
+            domain = GuardedConfigWrites.domain_for(domain_id)
+            keys   = domain ? [key, domain.dbkey] : [key]
             with_guarded_connection do |conn|
               ATTEMPTS.times do
-                conn.watch(key)
+                conn.watch(*keys)
                 begin
+                  GuardedConfigWrites.refuse_removed_or_moved!(domain) if domain
                   result, value = yield load(domain_id)
                 ensure
                   # No-op after EXEC; otherwise clears a WATCH that would
@@ -198,6 +254,30 @@ module Onetime
                 end
 
                 return value
+              end
+              raise Familia::OptimisticLockError, "#{key} changed during #{ATTEMPTS} attempts"
+            end
+          end
+
+          # save_new_config! inside GuardedConfigWrites.for_domain. Familia's
+          # save_if_not_exists! retries an aborted EXEC by itself and watches
+          # only the config key then, so the create is written here: WATCH
+          # on both keys, the domain check, the existence check, then a save
+          # whose EXEC Redis discards when either key changed.
+          def save_new_config_for_domain!(config, message, domain)
+            key = config.dbkey
+            with_guarded_connection do |conn|
+              ATTEMPTS.times do
+                conn.watch(key, domain.dbkey)
+                begin
+                  GuardedConfigWrites.refuse_removed_or_moved!(domain)
+                  raise ConfigExistsError, message if config.exists?
+
+                  written = config.save
+                ensure
+                  conn.unwatch
+                end
+                return config if written
               end
               raise Familia::OptimisticLockError, "#{key} changed during #{ATTEMPTS} attempts"
             end

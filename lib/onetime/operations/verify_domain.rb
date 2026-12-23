@@ -4,6 +4,7 @@
 
 require_relative 'verify_domain/confirmation_window'
 require_relative 'sender_identity_lease'
+require_relative 'domains/inspect_vhost'
 
 module Onetime
   module Operations
@@ -644,6 +645,19 @@ module Onetime
         end
 
         result = vhost_strategy.request_certificate(domain)
+        finish_vhost_request(domain, vhost_strategy, lease, result)
+      rescue SenderIdentityLease::Lost
+        # Never resume under a new lease. The name may already have another
+        # owner. Preserve the provider receipt separately from the domain.
+        Domains::InspectVhost.record_lease_loss(domain, result)
+        raise
+      rescue StandardError => ex
+        logger.error 'Error creating vhost',
+          domain: domain.display_domain,
+          error: ex.message
+      end
+
+      def finish_vhost_request(domain, vhost_strategy, lease, result)
         lease.check!
 
         if %w[requested success].include?(result[:status])
@@ -667,15 +681,6 @@ module Onetime
         # removed after the last read, and the virtual host just created
         # belongs to no record, or it moved, and the virtual host is kept.
         discard_vhost_of_removed_record(domain, vhost_strategy, lease)
-      rescue SenderIdentityLease::Lost
-        # Not a failed creation: ensure_vhost_exists logs the lost lock. A
-        # virtual host created before the loss is neither stored nor
-        # deleted.
-        raise
-      rescue StandardError => ex
-        logger.error 'Error creating vhost',
-          domain: domain.display_domain,
-          error: ex.message
       end
 
       # Persist verification changes to the domain.
@@ -786,10 +791,11 @@ module Onetime
       # refuses for a removed or moved record (RecordNotFound, rescued
       # below).
       #
-      # A lease owner that saves its whole copy afterwards replaces these
-      # fields: Domains::Transfer writes the values it loaded, and another
-      # verification writes its own TXT result. The same happens to a check
-      # that finished just before that owner took the lease.
+      # Another verification that has the lease saves its whole copy
+      # afterwards and replaces these fields with its own TXT result. The
+      # same happens to a check that finished just before that verification
+      # took the lease. Domains::Transfer writes org_id and the timestamp
+      # alone, so these fields stay as stored when it has the lease.
       #
       # @param domain [Onetime::CustomDomain]
       # @param dns_result [Hash]

@@ -155,8 +155,12 @@ Changed
   changes in that domain's own ``atomic_write`` block.
 - With the custom domains feature on, the app refuses to start when
   ``DEFAULT_DOMAIN`` or ``HOST`` is not a usable host, such as the typo
-  ``go.acme.cmo``, and the error names the setting. Before, it started and
-  then refused sign-in and sign-up on every host. A usable host is a public
+  ``go.acme.cmo``, and the error names the setting. Before, an unusable
+  primary host (``DEFAULT_DOMAIN``, or ``HOST`` when ``DEFAULT_DOMAIN`` is
+  not set) let the app start and then refuse sign-in and sign-up on every
+  host. An unusable ``HOST`` beside a good ``DEFAULT_DOMAIN`` was skipped
+  with an error in the log, and the app kept serving the ``DEFAULT_DOMAIN``
+  host; that configuration now stops the boot too. A usable host is a public
   domain, ``localhost``, an IP address, or a name under ``.localhost``,
   ``.test``, ``.example``, ``.local``, ``.home.arpa`` or ``.internal``. See
   ADR-054.

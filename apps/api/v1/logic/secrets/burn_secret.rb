@@ -51,15 +51,23 @@ module V1::Logic
           # a deliberate `continue=false` would burn the secret anyway. Folding
           # it into correct_passphrase also keeps the wrong-passphrase branch
           # below from firing on a request that never committed to the burn.
+          #
+          # The attempt is counted BEFORE the check, so parallel guesses cannot all
+          # be verified ahead of the lockout. Raises LimitExceeded when the budget
+          # is spent. A wrong guess keeps its reservation as the recorded failure.
+          reserve_passphrase_attempt!(potential_secret.identifier, passphrase_client_ip) if continue && potential_secret.has_passphrase?
           @correct_passphrase = continue && (!potential_secret.has_passphrase? || potential_secret.passphrase?(passphrase))
+
+          # Clear any rate limit state on a correct passphrase, including when the
+          # secret is no longer viewable: the reservation above must not be left
+          # behind as a failure.
+          clear_passphrase_rate_limit!(potential_secret.identifier, passphrase_client_ip) if correct_passphrase && potential_secret.has_passphrase?
+
           viewable = potential_secret.viewable?
           @greenlighted = viewable && correct_passphrase
 
           if greenlighted
             @secret = potential_secret
-
-            # Clear any rate limit state on successful passphrase entry
-            clear_passphrase_rate_limit!(secret.identifier, passphrase_client_ip) if secret.has_passphrase?
 
             owner = secret.load_owner
             # Gate on winning the atomic burn claim: when a concurrent reveal
@@ -84,12 +92,10 @@ module V1::Logic
             @receipt = persisted_receipt
 
           elsif continue && !correct_passphrase
-            # Record failed attempt for rate limiting. Only a committed burn
+            # Refuse the burn; the attempt is already counted. Only a committed burn
             # reaches this branch: without the continue guard a probe with a
             # wrong guess raised while a right one did not, which leaked the
             # verdict through the HTTP status alone.
-            record_failed_passphrase_attempt!(potential_secret.identifier, passphrase_client_ip)
-
             message = I18n.t('web.COMMON.error_passphrase', locale: locale, default: 'Incorrect passphrase')
             raise_form_error message
 

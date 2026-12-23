@@ -17,6 +17,8 @@ require 'spec_helper'
 require 'securerandom'
 require 'onetime/operations/verify_domain'
 require 'onetime/operations/domains/transfer'
+require 'onetime/domain_validation/approximated_strategy'
+require 'onetime/models/colonel_audit_event'
 
 RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organization', :datastore do
   include LegacyCustomDomainRecords
@@ -424,6 +426,69 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
 
     def drop_name_lock(name)
       model.dbclient.del(model.vhost_lock(name).dbkey)
+    end
+
+    context 'when Approximated returns a host after the name lease expires' do
+      let(:client) { class_double(Onetime::DomainValidation::ApproximatedClient) }
+      let(:strategy) { Onetime::DomainValidation::ApproximatedStrategy.new(client: client) }
+      let(:rec) { owned('lost-receipt') }
+      let(:data) { { 'id' => 741, 'incoming_address' => rec.display_domain, 'extra' => 'omitted' } }
+      let(:response_code) { 201 }
+      let(:audit) { Onetime::ColonelAuditEvent }
+
+      before do
+        allow(Onetime::DomainValidation::Features).to receive_messages(api_key: 'spec', vhost_target: 'origin.example.com')
+        allow(strategy).to receive(:validate_ownership).and_return(passing_check)
+        allow(client).to receive(:get_vhost_by_incoming_address)
+          .and_raise(HTTParty::ResponseError, 'Could not find Virtual Host: example')
+        allow(client).to receive(:create_vhost) do
+          reload(rec.identifier).destroy!
+          drop_name_lock(rec.display_domain)
+          double(code: response_code, parsed_response: { 'data' => data })
+        end
+        allow(client).to receive(:delete_vhost)
+        allow(audit).to receive(:record_security).and_call_original
+      end
+
+      def verify_after_removal
+        described_class.new(domain: reload(rec.identifier), strategy: strategy, persist: true).call
+      end
+
+      it 'retains a targeted audit receipt even after removal without deleting or storing the host', :aggregate_failures do
+        result = verify_after_removal
+
+        expect(result.error).to include('Domain vhost lock lost')
+        expect(client).to have_received(:create_vhost).once
+        expect(client).not_to have_received(:delete_vhost)
+        expect(reload(rec.identifier)).to be_nil
+        event = audit.recent_security.find { |e| e['target'] == rec.extid }
+        expect(event).to include(
+          'verb' => 'domain.vhost_lease_lost',
+          'detail' => { 'hostname' => rec.display_domain, 'vhost_id' => 741, 'create_status' => 201 }
+        )
+      end
+
+      it 'retains the lease error even when the audit path fails', :aggregate_failures do
+        allow(audit).to receive(:record_security).and_raise(Redis::CannotConnectError)
+        expect(verify_after_removal.error).to include('Domain vhost lock lost')
+        expect(client).not_to have_received(:delete_vhost)
+      end
+
+      it 'records a pre-existing host separately from a newly created one' do
+        allow(self).to receive(:response_code).and_return(200)
+        verify_after_removal
+        expect(audit).to have_received(:record_security).with(hash_including(
+          detail: hash_including(create_status: 200, vhost_id: 741)
+        ))
+      end
+
+      it 'omits the provider ID if the reply names another host' do
+        data['incoming_address'] = 'other.example.com'
+        verify_after_removal
+        expect(audit).to have_received(:record_security).with(hash_including(
+          detail: hash_including(vhost_id: nil)
+        ))
+      end
     end
 
     # The name lock's key is gone (a failover that dropped it, or it ran

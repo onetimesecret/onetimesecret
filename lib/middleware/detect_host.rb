@@ -74,7 +74,9 @@ module Rack
   #   `Host`; this one stops because the value was read as the host `user`
   #   before, which is no served host and no admin-allowlisted host, and
   #   continuing with `Host` would serve and admit requests that were
-  #   refused.
+  #   refused. `env[forwarded_host_refused_field_name]` is set to true, so
+  #   code that reads `Host` itself when no host was detected
+  #   (Onetime::Middleware::DomainStrategy) can leave this request alone.
   # - In an observed carrier (`Apx-Incoming-Host`, `X-Original-Host`, the
   #   first value of a multi-valued `X-Forwarded-Host`, the first `host=` of
   #   `Forwarded`): no host is observed, and the header's name is published
@@ -220,6 +222,20 @@ module Rack
         "#{result_field_name}.forwarded_authority"
       end
 
+      # Env key set to true when a single-valued X-Forwarded-Host from a
+      # trusted proxy was refused because it has userinfo in it (see "Userinfo
+      # in an authority" in the class doc) — a sidecar of result_field_name.
+      # Absent otherwise. The detected host is nil for that request, as it
+      # is when no header named a usable host; this key tells the two apart.
+      # Onetime::Middleware::DomainStrategy reads `Host` for a configured
+      # host when none was detected (ADR-054), and does not while this is
+      # set.
+      #
+      # @return [String]
+      def forwarded_host_refused_field_name
+        "#{result_field_name}.forwarded_host_refused"
+      end
+
       # Env key under which the observed RFC 7239 `host=` is published — a
       # sidecar of result_field_name, so a renamed result field carries its
       # observation with it. Absent when the request has no readable, valid
@@ -294,6 +310,7 @@ module Rack
       result_field_name = self.class.result_field_name
       detected_host     = nil
       env.delete(self.class.forwarded_authority_field_name)
+      env.delete(self.class.forwarded_host_refused_field_name)
 
       # Determine which headers to check based on whether request comes from
       # a trusted proxy. Forwarded headers can be spoofed by clients, so they
@@ -355,12 +372,14 @@ module Rack
         end
 
         # See "Userinfo in an authority" in the class doc: no host, and no
-        # fall back to Host.
+        # fall back to Host. The refusal is published so DomainStrategy
+        # does not read Host for this request either.
         if header != 'Host' && self.class.userinfo?(env[header_key])
           logger.warn(
             "[DetectHost] Refusing #{header} with userinfo ('@') in it; no host is detected for " \
             'this request. The proxy must send a bare host or host:port',
           )
+          env[self.class.forwarded_host_refused_field_name] = true
           break
         end
 

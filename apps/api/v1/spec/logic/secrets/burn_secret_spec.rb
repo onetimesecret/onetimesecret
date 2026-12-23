@@ -221,6 +221,17 @@ RSpec.describe V1::Logic::Secrets::BurnSecret do
         end
       end
 
+      it 'counts the attempt before checking the guess' do
+        counted = nil
+        allow(secret).to receive(:passphrase?) do
+          counted = Onetime::Secret.dbclient.get("passphrase:attempts:#{secret_identifier}").to_i
+          false
+        end
+
+        expect { subject.process }.to raise_error(OT::FormError)
+        expect(counted).to eq(1)
+      end
+
       it 'rejects further attempts once locked out, before checking the passphrase' do
         Onetime::Secret.dbclient.setex("passphrase:locked:#{secret_identifier}", 60, '1')
 

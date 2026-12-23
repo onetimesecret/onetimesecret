@@ -211,6 +211,62 @@ RSpec.describe Onetime::Jobs::Scheduled::DlqEmailConsumerJob do
       end
     end
 
+    # A worker refused the message on a redelivery (BaseWorker's lease
+    # takeover limit) and rejected it without running it. The discard is for
+    # mail the worker tried and gave up on, so this one stays for an operator.
+    describe 'a message refused at the lease takeover limit' do
+      let(:non_auth) { JSON.generate('template' => 'secret_link') }
+      let(:refusal_key) { Onetime::Jobs::QueueConfig.lease_refusal_key('dlq-message-1') }
+
+      before do
+        Familia.dbclient.set(refusal_key, '1', ex: 60)
+        allow(queue).to receive(:message_count).and_return(1)
+        allow(queue).to receive(:pop).with(manual_ack: true).and_return([delivery, properties, non_auth])
+      end
+
+      after { Familia.dbclient.del(refusal_key) }
+
+      it 'leaves a non-auth message in the DLQ instead of discarding it' do
+        expect(channel).not_to receive(:nack)
+        expect(channel).not_to receive(:ack)
+        expect(exchange).not_to receive(:publish)
+        expect(logger).to receive(:info)
+          .with(/discarded_non_auth=0 .*deferred=1 held=1 unroutable=0 lease_refused=1/)
+        run_batch
+      end
+
+      it 'warns once per run that the DLQ has messages for an operator to replay' do
+        expect(logger).to receive(:warn)
+          .with(/1 message\(s\) refused at the lease takeover limit kept in dlq\.email\.message/).once
+        run_batch
+      end
+
+      it 'still discards a non-auth message with no refusal on record' do
+        Familia.dbclient.del(refusal_key)
+        expect(channel).to receive(:nack).with(1, false, false)
+        expect(logger).not_to receive(:warn)
+        expect(logger).to receive(:info).with(/discarded_non_auth=1 .*held=0 unroutable=0 lease_refused=0/)
+        run_batch
+      end
+
+      it 'still replays a raw auth email' do
+        allow(queue).to receive(:pop).with(manual_ack: true).and_return([delivery, properties, payload])
+        expect(exchange).to receive(:publish).once
+        expect(channel).to receive(:ack).with(1)
+        expect(logger).to receive(:info).with(/replayed=1 .*held=0 unroutable=0 lease_refused=0/)
+        run_batch
+      end
+
+      it 'defers the discard, counted against the batch, when the record cannot be read' do
+        allow(described_class).to receive(:dbclient).and_raise(Redis::TimeoutError, 'datastore unavailable')
+        expect(channel).not_to receive(:nack)
+        expect(logger).to receive(:warn)
+          .with(/Discard deferred: lease refusal record unreadable \(Redis::TimeoutError\)/, message_id: 'dlq-message-1')
+        expect(logger).to receive(:info).with(/discarded_non_auth=0 .*deferred=1 held=0/)
+        run_batch
+      end
+    end
+
     {
       'no headers' => nil,
       'no x-death header' => { 'x-schema-version' => 1 },
@@ -291,6 +347,24 @@ RSpec.describe Onetime::Jobs::Scheduled::DlqEmailConsumerJob do
         expect(exchange).to have_received(:publish).with(payload, hash_including(routing_key: 'email.message.schedule')).once
         expect(described_class).to have_received(:reserve_replay).with('dlq-message-1', anything).once
         expect(described_class).to have_received(:reserve_replay).with('dlq-message-2', anything).once
+      end
+
+      it 'passes over messages refused at the lease takeover limit without counting them against the batch' do
+        refusal_key = Onetime::Jobs::QueueConfig.lease_refusal_key('dlq-message-1')
+        Familia.dbclient.set(refusal_key, '1', ex: 60)
+        non_auth = JSON.generate('template' => 'secret_link')
+        allow(queue).to receive(:pop).with(manual_ack: true).and_return(
+          [double('kept1', delivery_tag: 1), properties, non_auth],
+          [double('kept2', delivery_tag: 2), properties, non_auth],
+          [double('live', delivery_tag: 3), other_properties, payload],
+        )
+        expect(queue).to receive(:pop).exactly(3).times
+        expect(channel).to receive(:ack).with(3).once
+        expect(channel).not_to receive(:nack)
+        expect(logger).to receive(:info).with(/replayed=1 .*deferred=2 held=2 unroutable=0 lease_refused=2/)
+        run_batch
+      ensure
+        Familia.dbclient.del(refusal_key)
       end
 
       it 'reaches a replayable message behind more unroutable messages than the old held limit' do

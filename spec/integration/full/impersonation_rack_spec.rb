@@ -278,6 +278,68 @@ RSpec.describe 'Colonel impersonation through the rack stack', type: :integratio
     end
   end
 
+  # ADR-041#withheld-credentials: reads stay open, but nothing they return may
+  # work outside the impersonated session.
+  describe 'credentials that outlive the session' do
+    let!(:api_key) { target.regenerate_apitoken }
+    let!(:generated) do
+      receipt, _secret = Onetime::Receipt.spawn_pair(target.objid, 3600, 'generated-value', kind: :generate)
+      target.add_receipt(receipt)
+      receipt
+    end
+
+    # The same reads as the customer, on a client of their own.
+    def as_target
+      browser = Rack::Test::Session.new(Rack::MockSession.new(app))
+      browser.env 'rack.session', seed_session.merge('external_id' => target.extid, 'role' => 'customer')
+      yield browser
+      JSON.parse(browser.last_response.body)
+    end
+
+    it 'withholds the API key, and still returns it to the customer' do
+      start_impersonation
+      get '/api/account/'
+
+      expect(last_response.status).to eq(200)
+      expect(body_json['user_id']).to eq(target.extid)
+      expect(body_json['record']).to have_key('apitoken')
+      expect(body_json['record']['apitoken']).to be_nil
+      expect(last_response.body).not_to include(api_key)
+
+      own = as_target { |browser| browser.get '/api/account/' }
+      expect(own['record']['apitoken']).to eq(api_key)
+    end
+
+    it 'lists receipts without identifiers that work elsewhere' do
+      start_impersonation
+      get '/api/v3/receipt/recent'
+
+      expect(last_response.status).to eq(200)
+      expect(body_json['count']).to eq(1)
+      expect(body_json['records'].first['shortid']).to eq(generated.shortid)
+      expect(last_response.body).not_to include(generated.identifier)
+      expect(last_response.body).not_to include(generated.secret_identifier)
+
+      own = as_target { |browser| browser.get '/api/v3/receipt/recent' }
+      expect(own['records'].first['secret_identifier']).to eq(generated.secret_identifier)
+    end
+
+    it 'shows a receipt without its link or value, leaving the one display to the customer' do
+      start_impersonation
+      get "/api/v3/receipt/#{generated.identifier}"
+
+      expect(last_response.status).to eq(200)
+      expect(body_json['record']['share_url']).to be_nil
+      expect(body_json['details']['secret_value']).to be_nil
+      expect(last_response.body).not_to include(generated.secret_identifier)
+      expect(last_response.body).not_to include('generated-value')
+
+      own = as_target { |browser| browser.get "/api/v3/receipt/#{generated.identifier}" }
+      expect(own['details']['secret_value']).to eq('generated-value')
+      expect(own['record']['share_url']).to include(generated.secret_identifier)
+    end
+  end
+
   describe 'refusals at the start endpoint' do
     it 'refuses to start without the confirmation header and writes no marker' do
       start_impersonation(confirm: nil)

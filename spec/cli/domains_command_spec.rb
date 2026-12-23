@@ -79,8 +79,43 @@ RSpec.describe 'Domains Command', type: :cli do
       output = run_cli_command_quietly('domains')
 
       usage_verbs = output[:stdout].scan(/^  bin\/ots domains (\S+)/).flatten
-      expect(usage_verbs).to eq(%w[list info create verify probe transfer strategy remove orphaned repair doctor backfill-ascii-index resolve-collisions])
+      expect(usage_verbs).to eq(%w[list info create verify probe transfer strategy remove orphaned repair doctor inspect-vhost backfill-ascii-index resolve-collisions])
       expect(output[:stdout]).not_to include('migrate-sso')
+    end
+  end
+
+  describe 'inspect-vhost subcommand' do
+    it 'accepts the event ID from the audit list and refuses an existing host', :datastore do
+      data = { 'incoming_address' => domain.display_domain, 'id' => 741 }
+      event = Onetime::Operations::Domains::InspectVhost.record_lease_loss(domain, approximated_status: 200, data: data)
+      list = run_cli_command_quietly('audit', 'list', '--verb', 'domain.vhost_lease_lost', '--format', 'json')
+      row = JSON.parse(list[:stdout]).find { |entry| entry['id'] == event['id'] }
+      expect(row.dig('detail', 'vhost_id')).to eq(741)
+
+      expect(Onetime::DomainValidation::ApproximatedClient).not_to receive(:get_vhost_by_incoming_address)
+      output = run_cli_command_quietly('domains', 'inspect-vhost', row['id'])
+      expect(output[:stdout]).to include('unconfirmed_creation')
+      expect(last_exit_code).to eq(1)
+    end
+
+    it 'reports a single event and leaves the decision to the operator' do
+      op = instance_double(Onetime::Operations::Domains::InspectVhost, call: :manual_review)
+      allow(Onetime::Operations::Domains::InspectVhost).to receive(:new).with(event_id: 'receipt').and_return(op)
+      allow(Onetime::ColonelAuditEvent).to receive(:record_access)
+
+      output = run_cli_command_quietly('domains', 'inspect-vhost', 'receipt')
+      expect(output[:stdout]).to include('manual_review', 'No virtual host was changed')
+      expect(Onetime::ColonelAuditEvent).to have_received(:record_access).with(hash_including(target: 'receipt'))
+    end
+
+    it 'reports an unknown event without querying the provider' do
+      # The full application loads this separate namespace too.
+      stub_const('Onetime::Operations::Chores', Module.new)
+      allow(Onetime::ColonelAuditEvent).to receive_messages(recent_security: [], record_access: nil)
+      expect(Onetime::DomainValidation::ApproximatedClient).not_to receive(:get_vhost_by_incoming_address)
+
+      output = run_cli_command_quietly('domains', 'inspect-vhost', 'unknown')
+      expect(output[:stdout]).to include('unknown_event')
     end
   end
 
@@ -987,6 +1022,53 @@ RSpec.describe 'Domains Command', type: :cli do
 
         expect(JSON.parse(output[:stdout])).to include('dry_run' => false)
         expect(last_exit_code).to eq(1)
+      end
+
+      # A bulk run checks every domain and prints all of them. Its exit
+      # status says whether a check raised for at least one.
+      context 'in bulk mode' do
+        def bulk_with(*results)
+          Onetime::Operations::VerifyDomain::BulkResult.new(
+            total: results.size, verified_count: results.count(&:dns_validated),
+            failed_count: results.count { |r| !r.success? }, skipped_count: 0,
+            results: results, duration_seconds: 0.1
+          )
+        end
+
+        def run_bulk(*results, args: [])
+          allow(Onetime::CustomDomain).to receive(:load_multi).and_return([domain])
+          allow(Onetime::Operations::VerifyDomain).to receive(:new)
+            .and_return(double('Verify', call: bulk_with(*results)))
+
+          run_cli_command_quietly('domains', 'verify', '--all', *args)
+        end
+
+        it 'prints every result and exits 1', :aggregate_failures do
+          output = run_bulk(verify_result, errored_result)
+
+          expect(output[:stdout]).to include('Failed:           1')
+          expect(output[:stdout]).to include('  Error: lookup failed')
+          expect(output[:stdout].scan('example.com').size).to eq(2)
+          expect(last_exit_code).to eq(1)
+        end
+
+        it 'prints the JSON result and exits 1 under --json', :aggregate_failures do
+          output  = run_bulk(verify_result, errored_result, args: ['--json'])
+          payload = JSON.parse(output[:stdout])
+
+          expect(payload).to include('total' => 2, 'failed_count' => 1, 'dry_run' => false)
+          expect(payload['results'].size).to eq(2)
+          expect(last_exit_code).to eq(1)
+        end
+
+        it 'exits 0 when a domain is unverified and no check raised' do
+          unverified = verify_result
+          allow(unverified).to receive_messages(dns_validated: false, dns_outcome: :failed, current_state: :pending)
+
+          run_bulk(unverified)
+
+          expect(last_exit_code).to eq(0)
+        end
       end
     end
 

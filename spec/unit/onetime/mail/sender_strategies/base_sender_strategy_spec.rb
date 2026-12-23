@@ -290,8 +290,8 @@ RSpec.describe Onetime::Mail::SenderStrategies::BaseSenderStrategy do
       expect(error).to be_nil
     end
 
-    it 'treats ResolvError as an authoritative not-found, not an error' do
-      allow(resolver).to receive(:getresources).and_raise(Resolv::ResolvError)
+    it 'treats NXDOMAIN as an authoritative not-found, not an error' do
+      allow(resolver).to receive(:getresources).and_raise(Resolv::DNS::Config::NXDomain, 'missing.example.com')
 
       values, error = strategy.lookup_dns_record('TXT', 'missing.example.com', resolver)
 
@@ -301,6 +301,17 @@ RSpec.describe Onetime::Mail::SenderStrategies::BaseSenderStrategy do
 
     it 'reports timeouts as a preserved error string' do
       allow(resolver).to receive(:getresources).and_raise(Resolv::ResolvTimeout)
+
+      values, error = strategy.lookup_dns_record('TXT', 'slow.example.com', resolver)
+
+      expect(values).to eq([])
+      expect(error).to eq('timeout')
+    end
+
+    it 'reports the error the resolver raises once no nameserver has answered as a timeout' do
+      # What Resolv::DNS::Config#resolv raises under raise_timeout_errors.
+      allow(resolver).to receive(:getresources)
+        .and_raise(Resolv::ResolvError, 'DNS resolv timeout: slow.example.com')
 
       values, error = strategy.lookup_dns_record('TXT', 'slow.example.com', resolver)
 
@@ -368,6 +379,66 @@ RSpec.describe Onetime::Mail::SenderStrategies::BaseSenderStrategy do
       )
 
       expect(mock_resolver).to have_received(:close)
+    end
+
+    it 'asks the system nameservers and has the resolver raise on a timeout' do
+      # A config hash without the system's nameservers would send every
+      # query to 0.0.0.0.
+      system_config = { nameserver: ['192.0.2.53'], search: nil, ndots: 1 }.freeze
+      allow(Resolv::DNS::Config).to receive(:default_config_hash).and_return(system_config)
+      allow(strategy).to receive(:check_single_dns_record).and_return({})
+
+      strategy.check_dns_records(
+        mailer_config_with([{ 'type' => 'TXT', 'name' => 'x.example.com', 'value' => 'token' }]),
+      )
+
+      expect(Resolv::DNS).to have_received(:new).with(system_config.merge(raise_timeout_errors: true))
+    end
+  end
+
+  # No stubbed resolver here: the lookup runs through Resolv against a local
+  # UDP socket that takes the query and never replies.
+  describe '#check_dns_records when no nameserver answers' do
+    let(:silent_nameserver) { UDPSocket.new.tap { |socket| socket.bind('127.0.0.1', 0) } }
+
+    before do
+      allow(Resolv::DNS::Config).to receive(:default_config_hash).and_return(
+        nameserver_port: [['127.0.0.1', silent_nameserver.addr[1]]], search: [], ndots: 1,
+      )
+      stub_const("#{described_class}::DNS_LOOKUP_TIMEOUT", 0.1)
+    end
+
+    after { silent_nameserver.close }
+
+    it 'reports the lookup as a timeout, not as a missing record' do
+      records_key = instance_double(
+        'Familia::JsonKey',
+        value: [{ 'type' => 'TXT', 'name' => '_dmarc.example.com', 'value' => 'v=DMARC1; p=none;' }],
+      )
+      config      = instance_double(Onetime::CustomDomain::MailerConfig, dns_records: records_key)
+
+      record = strategy.check_dns_records(config)[:records].first
+
+      expect(record).to include('dns_exists' => false, 'value_matches' => false, 'error' => 'timeout')
+    end
+
+    # Resolv refuses such a name with a ResolvError before it asks a
+    # nameserver, so no lookup was left unanswered.
+    it 'reports a name over the DNS size limits as a missing record, not as a timeout' do
+      over_long_label = "#{'a' * 64}.example.com"
+      over_long_name  = "#{Array.new(5) { 'a' * 50 }.join('.')}.example.com"
+      records_key     = instance_double(
+        'Familia::JsonKey',
+        value: [
+          { 'type' => 'TXT', 'name' => over_long_label, 'value' => 'token' },
+          { 'type' => 'CNAME', 'name' => over_long_name, 'value' => 'target.example.net' },
+        ],
+      )
+      config          = instance_double(Onetime::CustomDomain::MailerConfig, dns_records: records_key)
+
+      records = strategy.check_dns_records(config)[:records]
+
+      expect(records).to all(include('dns_exists' => false, 'value_matches' => false, 'error' => nil))
     end
   end
 

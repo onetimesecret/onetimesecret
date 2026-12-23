@@ -43,7 +43,9 @@ module Onetime
       #   |---------|-----------|---------------------|-----------------------------------|
       #   | ack     | `sent`    |                     | a mail provider accepted it       |
       #   | ack     | `skipped` | `log_only`          | the logger backend printed it     |
-      #   | ack     | `skipped` | `not_dispatched`    | suppressed recipient, or disabled |
+      #   | ack     | `skipped` | `not_dispatched`    | suppressed recipient, recipient   |
+      #   |         |           |                     | outside the demo mail list, or    |
+      #   |         |           |                     | disabled                          |
       #   | reject  | `failed`  | `invalid_message`   | not JSON, unknown schema, wrong   |
       #   |         |           |                     | payload shape, no message id, or  |
       #   |         |           |                     | the mailer refused the input      |

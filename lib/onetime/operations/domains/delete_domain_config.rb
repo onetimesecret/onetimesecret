@@ -57,7 +57,12 @@ module Onetime
         # @return [Result]
         def call
           model   = Onetime::CustomDomain::ConfigRegistry.model_for(@kind)
-          deleted = model.delete_for_domain!(@domain.identifier)
+          # Tied to the copy this op was given: for a domain removed or moved
+          # to another organization since it was loaded, the model raises
+          # Onetime::RecordNotFound and deletes nothing.
+          deleted = Onetime::Models::Features::GuardedConfigWrites.for_domain(@domain) do
+            model.delete_for_domain!(@domain.identifier)
+          end
 
           unless deleted
             record_refusal(:not_found)

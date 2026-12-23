@@ -91,6 +91,9 @@ RSpec.describe 'Domains backfill-ascii-index command', type: :cli do
     allow(op_class).to receive(:new).and_return(*ops)
   end
 
+  # No key is left under the index's former name unless an example says so.
+  before { allow(audit_class).to receive(:legacy_index_keys).and_return([]) }
+
   it 'runs a dry run by default and exits 0 when nothing needs an operator' do
     stub_op(missing_only)
 
@@ -283,6 +286,63 @@ RSpec.describe 'Domains backfill-ascii-index command', type: :cli do
     )
     expect(output[:stdout]).not_to include('With the application stopped, apply with:', 'Nothing was written.')
     expect(last_exit_code).to eq(1)
+  end
+
+  # The rename migration refuses to overwrite the new key, so a backfill that
+  # creates it first leaves the two keys to be reconciled by hand.
+  describe 'while a key is left under the index\'s former name' do
+    let(:old_key) { 'custom_domain:canonical_display_domain_index' }
+    let(:backup_key) { "#{old_key}:before-backfill" }
+    let(:instruction) do
+      ['Stop the application', 'bin/ots migrate',
+       'migrations/2026-10-15/20261015_01_rename_ascii_display_domain_index.rb --run',
+       'custom-domain-ascii-index-backfill.md']
+    end
+
+    before do
+      stub_op(missing_only)
+      allow($stdin).to receive(:gets)
+    end
+
+    [['--apply', '--yes'], ['--apply'], []].each do |args|
+      it "stops with the migration instruction (#{args.empty? ? 'dry run' : args.join(' ')})", :aggregate_failures do
+        allow(audit_class).to receive(:legacy_index_keys).and_return([old_key, backup_key])
+
+        output = run_cli_command_quietly('domains', 'backfill-ascii-index', *args)
+
+        expect(output[:stdout]).to include(old_key, backup_key, *instruction)
+        expect(output[:stdout]).not_to include('Is the application stopped?')
+        expect($stdin).not_to have_received(:gets)
+        expect(op_class).not_to have_received(:new)
+        expect(last_exit_code).to eq(1)
+      end
+    end
+
+    it 'reports it as a JSON error', :aggregate_failures do
+      allow(audit_class).to receive(:legacy_index_keys).and_return([backup_key])
+
+      output = run_cli_command_quietly('domains', 'backfill-ascii-index', '--apply', '--yes', '--json')
+
+      expect(JSON.parse(output[:stdout])['error']).to include(backup_key, *instruction)
+      expect(op_class).not_to have_received(:new)
+      expect(last_exit_code).to eq(1)
+    end
+
+    it 'stops when the keys cannot be looked for', :aggregate_failures do
+      allow(audit_class).to receive(:legacy_index_keys).and_raise(Redis::CannotConnectError, 'down')
+
+      output = run_cli_command_quietly('domains', 'backfill-ascii-index', '--apply', '--yes')
+
+      expect(output[:stdout] + output[:stderr].to_s).to include('Redis::CannotConnectError')
+      expect(op_class).not_to have_received(:new)
+      expect(last_exit_code).to eq(1)
+    end
+  end
+
+  it 'says in its help that the old index key stops the command' do
+    output = run_cli_command_quietly('domains', 'backfill-ascii-index', '--help')
+
+    expect(output[:stdout]).to include('canonical_display_domain_index', '20261015_01_rename_ascii_display_domain_index.rb')
   end
 
   it 'says in its help that --apply writes nothing while a record cannot be loaded' do

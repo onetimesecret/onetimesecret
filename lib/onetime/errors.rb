@@ -546,15 +546,6 @@ module Onetime
     end
   end
 
-  class Redirect < RuntimeError
-    attr_reader :location, :status
-
-    def initialize(l, s = 302)
-      @location = l
-      @status   = s
-    end
-  end
-
   # Raised when guest API routes are disabled or a specific guest operation is disabled.
   # Contains an error code for the API response.
   #

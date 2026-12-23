@@ -89,7 +89,7 @@ module Onetime
             from: use_sender ? sender_config.from_address : from_address,
             reply_to: use_sender && sender_config.reply_to ? sender_config.reply_to : reply_to_address(template),
           )
-          backend.deliver(email)
+          dispatch(backend, email)
         end
 
         # Deliver a raw email hash (for Rodauth integration)
@@ -109,7 +109,7 @@ module Onetime
             text_body: email[:body]&.to_s,
             html_body: email[:html_body]&.to_s,
           }
-          backend.deliver(normalized)
+          dispatch(backend, normalized)
         end
 
         # Get the configured delivery backend
@@ -187,7 +187,11 @@ module Onetime
         # Returns the provider for custom mail sender domain provisioning.
         #
         # Resolves, in order: the explicit `sender_provider` emailer config,
-        # then the sending transport (determine_provider, e.g. EMAILER_MODE).
+        # then the transport the emailer config names (configured_provider,
+        # e.g. EMAILER_MODE). Not determine_provider: demo mode turns the
+        # transport off there, which decides whether mail is sent and names
+        # no provider to set sender domains up with ('disabled' has no
+        # sender strategy).
         # Public because per-domain sender configs fall back to it when they
         # carry no explicit provider (see MailerConfig#effective_provider).
         #
@@ -196,11 +200,12 @@ module Onetime
           sp = OT.conf&.get('emailer.sender_provider', nil)
           return sp.to_s.downcase.strip if sp.is_a?(String) && !sp.strip.empty?
 
-          determine_provider
+          configured_provider
         end
 
-        # Resolves the active delivery transport from emailer config: the
-        # explicit `mode`, else auto-detection from the credentials present.
+        # Resolves the active delivery transport: 'disabled' in demo mode
+        # without a mail allow list, else the one the emailer config names
+        # (configured_provider).
         # Public because it is a plain config query with legitimate callers
         # outside the mailer (e.g. the deliverability feedback sync choosing
         # which provider list to pull).
@@ -210,18 +215,7 @@ module Onetime
         def determine_provider
           return 'disabled' if Onetime.demo_mode.mail_disabled?
 
-          mode = OT.conf&.get('emailer.mode', nil).to_s.strip.downcase
-
-          return mode if mode && !mode.empty?
-
-          # Test environment always uses logger
-          return 'logger' if ENV['RACK_ENV'] == 'test'
-
-          # Auto-detect provider from config keys. Each ProviderRegistry
-          # descriptor declares its detect_keys; the registry order is the
-          # precedence order (e.g. region+user -> ses is tested before
-          # host -> smtp). No match -> logger (safe fallback).
-          ProviderRegistry.detect_provider || 'logger'
+          configured_provider
         end
 
         # Transports that are not in the ProviderRegistry: disabled/none
@@ -257,6 +251,40 @@ module Onetime
           :subscription_changed,
         ].freeze
         private_constant :BILLING_TEMPLATE_NAMES
+
+        # Hands a message to a backend. A recipient the demo mail policy
+        # refuses is not sent and is not an error on this path: nil, as for
+        # a suppressed recipient (the backend logged it as blocked). Nothing
+        # was handed to a provider and a retry would be refused again;
+        # raising made the queue worker record a permanent failure and
+        # reject the message to the DLQ.
+        #
+        # @return [Object, Delivery::NotTransmitted, nil] see Delivery::Base#deliver
+        def dispatch(backend, email)
+          backend.deliver(email)
+        rescue Onetime::Mail::RecipientBlocked
+          nil
+        end
+
+        # The transport the emailer config names: the explicit `mode`, else
+        # auto-detection from the credentials present. Demo mode is not
+        # consulted (see determine_provider).
+        #
+        # @return [String] provider name, as for determine_provider
+        def configured_provider
+          mode = OT.conf&.get('emailer.mode', nil).to_s.strip.downcase
+
+          return mode if mode && !mode.empty?
+
+          # Test environment always uses logger
+          return 'logger' if ENV['RACK_ENV'] == 'test'
+
+          # Auto-detect provider from config keys. Each ProviderRegistry
+          # descriptor declares its detect_keys; the registry order is the
+          # precedence order (e.g. region+user -> ses is tested before
+          # host -> smtp). No match -> logger (safe fallback).
+          ProviderRegistry.detect_provider || 'logger'
+        end
 
         def template_class_for(name)
           sym = name.to_sym

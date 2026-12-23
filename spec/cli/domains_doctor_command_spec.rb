@@ -476,6 +476,43 @@ RSpec.describe 'Domains Doctor Command', type: :cli do
         issues = ascii_issues(json_report('domains', 'doctor', '--all', '--json'))
         expect(issues.map { |issue| issue['check'] }).to include('ascii_index_legacy_check_unavailable', 'ascii_index_missing')
       end
+
+      # A repair of something else that goes through must not turn the run
+      # into a success: the legacy key is still there, or was not looked for.
+      context 'when an unrelated index repair succeeds' do
+        let(:display_index) do
+          double('DisplayDomainIndex', hgetall: { 'stale.example.com' => 'gone999' }, release_field: 1)
+        end
+
+        before do
+          allow(Onetime::CustomDomain).to receive(:display_domain_index).and_return(display_index)
+          allow(Onetime::CustomDomain).to receive(:load).with('gone999').and_return(nil)
+        end
+
+        def repaired_report
+          json_report('domains', 'doctor', '--all', '--repair', '--json').tap do |report|
+            expect(report['repaired']).to eq([{ 'action' => 'display_domain_index_cleaned', 'count' => 1 }])
+          end
+        end
+
+        it 'exits 2 while a legacy key is present', :aggregate_failures do
+          allow(legacy_client).to receive(:exists?).with(old_key).and_return(true)
+
+          checks = ascii_issues(repaired_report).map { |issue| issue['check'] }
+
+          expect(checks).to include('ascii_index_legacy_key_present')
+          expect(last_exit_code).to eq(2)
+        end
+
+        it 'exits 2 when the legacy check could not run', :aggregate_failures do
+          allow(legacy_client).to receive(:exists?).and_raise(Redis::CannotConnectError, 'down')
+
+          checks = ascii_issues(repaired_report).map { |issue| issue['check'] }
+
+          expect(checks).to include('ascii_index_legacy_check_unavailable')
+          expect(last_exit_code).to eq(2)
+        end
+      end
     end
 
     it 'points at the backfill command and the runbook' do
@@ -600,6 +637,19 @@ RSpec.describe 'Domains Doctor Command', type: :cli do
         .find { |group| group['type'] == 'indexes' }['issues']
 
       expect(issues.map { |i| [i['check'], i['severity']] }).to eq([%w[ascii_index_audit_unavailable warning]])
+    end
+
+    it 'exits 2 with --repair when the audit cannot run and an unrelated index repair succeeds', :aggregate_failures do
+      allow(audit_class).to receive(:new).and_raise(Redis::CannotConnectError, 'down')
+      display_index = double('DisplayDomainIndex', hgetall: { 'stale.example.com' => 'gone999' }, release_field: 1)
+      allow(Onetime::CustomDomain).to receive(:display_domain_index).and_return(display_index)
+      allow(Onetime::CustomDomain).to receive(:load).with('gone999').and_return(nil)
+
+      report = json_report('domains', 'doctor', '--all', '--repair', '--json')
+
+      expect(report['repaired']).to eq([{ 'action' => 'display_domain_index_cleaned', 'count' => 1 }])
+      expect(ascii_issues(report).map { |issue| issue['check'] }).to include('ascii_index_audit_unavailable')
+      expect(last_exit_code).to eq(2)
     end
   end
 

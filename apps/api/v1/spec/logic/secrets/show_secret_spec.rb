@@ -291,6 +291,16 @@ RSpec.describe V1::Logic::Secrets::ShowSecret do
       allow(rl_secret).to receive(:owner?).with(customer).and_return(false)
     end
 
+    # The attempt is counted before the slow check, so a parallel guess that
+    # already passed raise_concerns is refused instead of verified.
+    it 'refuses a guess without checking it when the lockout began after raise_concerns' do
+      subject.raise_concerns
+      Onetime::Secret.dbclient.setex("passphrase:locked:#{secret_identifier}", 60, '1')
+
+      expect { subject.process }.to raise_error(Onetime::LimitExceeded)
+      expect(rl_secret).not_to have_received(:passphrase?)
+    end
+
     it 'records failed non-empty passphrase attempts' do
       subject.process
 

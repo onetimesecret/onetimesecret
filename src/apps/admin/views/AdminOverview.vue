@@ -168,6 +168,11 @@
         role="alert">
         {{ t('web.admin.overview.demo.checkScheduler') }}
       </p>
+      <p
+        v-else-if="demo.purge_overdue"
+        role="alert">
+        {{ t('web.admin.overview.demo.overdue') }}
+      </p>
       <p>
         {{ t('web.admin.overview.demo.lastPurge') }}
         {{ demo.last_success_at ? new Date(demo.last_success_at * 1000).toLocaleString() : '—' }}
@@ -176,6 +181,10 @@
       <p>
         {{ t('web.admin.overview.demo.domains') }}
         {{ demo.mail_allowed_domains.join(', ') || t('web.admin.overview.demo.none') }}
+      </p>
+      <p data-testid="demo-billing">
+        {{ t('web.admin.overview.demo.billing') }}
+        {{ demo.billing_enabled ? t('web.COMMON.enabled') : t('web.COMMON.disabled') }}
       </p>
     </section>
 

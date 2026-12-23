@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'time'
+require 'onetime/session/impersonation'
 
 module V2::Logic
   module Secrets
@@ -168,9 +169,7 @@ module V2::Logic
       # preserve the required identifier/key shape without granting access.
       def safe_dump_for(receipt)
         record = receipt.safe_dump
-        # The personal scope contains only the caller's own receipts.
-        return record if OWN_INDEX_SCOPES.include?(scope)
-        return record if receipt.owner?(cust)
+        return record if capabilities_visible?(receipt)
 
         shortid = record[:shortid]
         record.merge(
@@ -178,6 +177,17 @@ module V2::Logic
           key: shortid,
           secret_identifier: nil,
         )
+      end
+
+      # A colonel impersonating the owner is not the owner. Both identifiers
+      # work without a session: secret_identifier reveals the secret, and the
+      # receipt identifier burns it or fetches the share link (ADR-041).
+      def capabilities_visible?(receipt)
+        return false if Onetime::Session::Impersonation.active_context?
+        # The personal scope contains only the caller's own receipts.
+        return true if OWN_INDEX_SCOPES.include?(scope)
+
+        receipt.owner?(cust)
       end
 
       def query_customer_receipts

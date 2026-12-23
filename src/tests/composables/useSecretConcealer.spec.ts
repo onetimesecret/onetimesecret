@@ -144,7 +144,10 @@ describe('useSecretConcealer', () => {
           notices: 0,
         });
         expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ kind: mode, ttl: 3600 }));
-        expect(onSuccess).toHaveBeenCalledExactlyOnceWith(mockResponse);
+        expect(onSuccess).toHaveBeenCalledExactlyOnceWith(mockResponse, {
+          type: mode,
+          hasPassphrase: false,
+        });
         expect(instance.isSubmitting.value).toBe(false);
       });
 
@@ -163,7 +166,10 @@ describe('useSecretConcealer', () => {
         expect(duplicate).toBeUndefined();
         expect(busyDuringCallback).toBe(true);
         expect(dispatch).toHaveBeenCalledTimes(1);
-        expect(onSuccess).toHaveBeenCalledExactlyOnceWith(mockResponse);
+        expect(onSuccess).toHaveBeenCalledExactlyOnceWith(mockResponse, {
+          type: mode,
+          hasPassphrase: false,
+        });
         expect(instance.isSubmitting.value).toBe(false);
       });
 
@@ -182,10 +188,36 @@ describe('useSecretConcealer', () => {
 
         await expect(instance.submit(mode)).resolves.toEqual(mockResponse);
         expect(dispatch).toHaveBeenCalledTimes(2);
-        expect(onSuccess).toHaveBeenCalledExactlyOnceWith(mockResponse);
+        expect(onSuccess).toHaveBeenCalledExactlyOnceWith(mockResponse, {
+          type: mode,
+          hasPassphrase: false,
+        });
         expect(instance.isSubmitting.value).toBe(false);
       });
     });
+
+    it.each(['conceal', 'generate'] as const)(
+      'tells onSuccess what the %s request carried, not what the form says later',
+      async (mode) => {
+        const request = deferred<typeof mockResponse>();
+        const { instance, dispatch, onSuccess } = prepareSubmission(mode);
+        dispatch.mockReturnValueOnce(request.promise);
+        instance.operations.updateField('passphrase', 'synthetic-passphrase');
+
+        const pending = instance.submit(mode);
+        instance.operations.updateField('passphrase', '');
+        request.resolve(mockResponse);
+        await pending;
+
+        expect(dispatch).toHaveBeenCalledWith(
+          expect.objectContaining({ passphrase: 'synthetic-passphrase' })
+        );
+        expect(onSuccess).toHaveBeenCalledExactlyOnceWith(mockResponse, {
+          type: mode,
+          hasPassphrase: true,
+        });
+      }
+    );
 
     it('does not block an independent form instance', async () => {
       const request = deferred<typeof mockResponse>();

@@ -467,8 +467,9 @@ module Onetime
         lifespan = lifespan.to_i
         # Apply the cap in the initial atomic write. Even a standalone web
         # process without a scheduler must not issue long-lived demo links.
-        period   = Onetime.demo_mode.purge_interval unless account_mechanics
-        lifespan = [lifespan, period].min if period
+        demo     = Onetime.demo_mode
+        period   = demo.purge_interval unless account_mechanics
+        lifespan = demo.cap_lifetime(lifespan) if period
 
         begin
           secret  = Onetime::Secret.new(owner_id: owner_id)
@@ -476,7 +477,7 @@ module Onetime
 
           # Link the pair (objids exist at new-time, no save needed)
           receipt.secret_identifier  = secret.objid
-          receipt.demo_ttl           = [lifespan * 2, period].min if period
+          receipt.demo_ttl           = demo.cap_lifetime(lifespan * 2) if period
           receipt.default_expiration = receipt.demo_ttl || (lifespan * 2)
 
           secret.default_expiration = lifespan

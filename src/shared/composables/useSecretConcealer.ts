@@ -5,6 +5,7 @@ import {
   createError,
   useAsyncHandler,
 } from '@/shared/composables/useAsyncHandler';
+import { navigationAttempt } from '@/router/navigationAttempts';
 import { type ConcealDataResponse } from '@/schemas/api/v3/responses';
 import { ConcealPayload, GeneratePayload } from '@/schemas/api/v3/requests/content';
 import { DEFAULT_SECRET_DISPLAY_TYPE, SecretDisplayType } from '@/schemas/contracts/secret';
@@ -15,17 +16,53 @@ import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { useSecretStore } from '@/shared/stores/secretStore';
 import { storeToRefs } from 'pinia';
 import { ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
+import { useRouter } from 'vue-router';
 
 import { useSecretForm } from './useSecretForm';
 
+type SubmitType = 'conceal' | 'generate';
+
+/** What one submission sent, recorded before the request left. */
+export interface SecretSubmitContext {
+  /** The kind of request that was sent. */
+  type: SubmitType;
+  /** Whether the request carried a passphrase. */
+  hasPassphrase: boolean;
+}
+
 interface SecretConcealerOptions {
-  onSuccess?: (response: ConcealDataResponse) => Promise<void> | void;
+  /**
+   * Runs after the secret is created. The form can change while the request
+   * is in flight, so read what was sent from `context`, not from the form.
+   */
+  onSuccess?: (
+    response: ConcealDataResponse,
+    context: SecretSubmitContext
+  ) => Promise<void> | void;
+  /**
+   * Whether the form is in Stay mode: the creator remains on the page after
+   * a secret link is created. Asked once the secret exists and onSuccess has
+   * run. Without it, or when it returns false, the receipt page opens.
+   * See staysOnPage for the rule both creation forms share.
+   */
+  stayOnPage?: () => boolean;
   /** Use public /api/v3/guest endpoints instead of authenticated /api/v3 */
   usePublicApi?: boolean;
   shareDomain?: () => string;
 }
 
-type SubmitType = 'conceal' | 'generate';
+/**
+ * Whether the creator stays on the page after a submission, for every form
+ * that creates secrets through useSecretConcealer.
+ *
+ * Stay mode applies to secret links. A generated password always opens its
+ * receipt page: the creator has not seen the value yet, and the receipt page
+ * is where it is shown.
+ */
+export function staysOnPage(type: SubmitType, stayMode: boolean): boolean {
+  return stayMode && type !== 'generate';
+}
 
 /**
  * useSecretConcealer
@@ -48,6 +85,8 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
   const bootstrapStore = useBootstrapStore();
   const secretStore = useSecretStore();
   const notifications = useNotificationsStore();
+  const router = useRouter();
+  const { t } = useI18n();
   const { secret_options, features } = storeToRefs(bootstrapStore);
 
   // Determine API mode: explicit option takes precedence, otherwise based on auth state
@@ -116,6 +155,30 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
   };
 
   /**
+   * Runs once a submission has created a secret: opens its receipt page, or
+   * leaves the creator on the page in Stay mode. `attempt` is
+   * navigationAttempt(router) from before the request left.
+   *
+   * The response can arrive after the creator went to another page, or while
+   * they are on their way to one. A redirect then would pull them back, so
+   * they stay where they are and are told that the secret exists. Stay mode
+   * tells them too: the list that shows the new secret is on the page they
+   * left.
+   */
+  const afterCreate = async (identifier: string, type: SubmitType, attempt: number | null) => {
+    if (attempt === null || attempt !== navigationAttempt(router)) {
+      notifications.show(t('web.receipt.created_success'), 'success', 'top');
+      return;
+    }
+    if (staysOnPage(type, options?.stayOnPage?.() ?? false)) return;
+    try {
+      await router.push(`/receipt/${identifier}`);
+    } catch {
+      // The router reports navigation errors after the receipt has been created.
+    }
+  };
+
+  /**
    * Handles form submission for both conceal and generate operations
    */
   const submit = async (type: SubmitType = 'conceal') => {
@@ -138,6 +201,11 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
       }
 
       const payload = createPayload(type);
+      const context: SecretSubmitContext = {
+        type,
+        hasPassphrase: Boolean(payload.passphrase),
+      };
+      const attempt = navigationAttempt(router);
 
       const response = await (type === 'conceal'
         ? secretStore.conceal(payload as ConcealPayload)
@@ -153,11 +221,14 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
         loggingService.debug('[DEBUG:useSecretConcealer] Calling onSuccess callback', {
           timestamp,
         });
-        await options.onSuccess(response);
+        await options.onSuccess(response, context);
         loggingService.debug('[DEBUG:useSecretConcealer] onSuccess callback completed', {
           timestamp,
         });
       }
+
+      const receiptId = response?.record?.receipt?.identifier;
+      if (receiptId) await afterCreate(receiptId, type, attempt);
 
       return response;
     });

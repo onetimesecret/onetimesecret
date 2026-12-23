@@ -97,26 +97,19 @@ module DomainsAPI::Logic
       # Update the brand settings for the custom domain
       # Familia v2 hashkeys auto-serialize via serialize_value, so pass raw values
       #
-      # The record is saved before the brand hash is written. The brand hash
-      # is a key of its own that CustomDomain::IdentityGuard does not see;
-      # the save is guarded, and raises RecordNotFound (404) when the domain
-      # was removed or moved to another organization since raise_concerns
-      # loaded it. Nothing is written to the brand hash then.
+      # The brand hash is a key of its own. CustomDomain#save_brand_settings
+      # writes it and the record's timestamp in one guarded transaction: it
+      # raises RecordNotFound (404) when the domain was removed or moved to
+      # another organization since raise_concerns loaded it, and nothing is
+      # written to the brand hash then. No other field of the record is
+      # written.
       def update_brand_settings
-        custom_domain.updated = OT.now.to_i
-        custom_domain.save
-
-        brand_settings.each do |key, value|
-          if value.nil?
-            OT.ld "[UpdateDomainBrand] Removing brand setting: #{key}"
-            custom_domain.brand.remove(key)
-          else
-            OT.ld "[UpdateDomainBrand] Updating brand setting: #{key} => #{value} (#{value.class})"
-            custom_domain.brand[key] = value
-          end
-        end
+        OT.ld "[UpdateDomainBrand] Writing brand settings: #{brand_settings.keys}"
+        custom_domain.save_brand_settings(brand_settings)
 
         success_data
+      rescue Familia::OptimisticLockError
+        raise_form_error('The domain changed during the update. Please try again.', field: :extid, error_type: :conflict)
       end
 
       # Validate URL format
