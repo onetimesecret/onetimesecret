@@ -7,5 +7,5 @@ Fixed
   admin console showed the customer as unverified. The provider's word is no
   proof of the mailbox, so this gives no admin role. A customer whose account
   was verified this way before the upgrade stays unverified until an operator
-  runs ``bin/ots customers verify <email>``, after confirming the address with
-  its owner. (!5241)
+  verifies it, after confirming the address with its owner: ``bin/ots customers
+  verify <email>`` or **Verify** in the admin console. (!5241)
