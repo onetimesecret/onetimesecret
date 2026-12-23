@@ -116,7 +116,8 @@ module ColonelAPI
         # guarded write (CustomDomain::IdentityGuard#save_fields). A domain
         # check can finish after this request read the record: a write of the
         # whole copy would put the earlier ownership result, status and
-        # virtual host back.
+        # virtual host back. The record is read again after the write, so the
+        # audit event and the answer give the flags as stored.
         #
         # @raise [Onetime::RecordNotFound] when the domain was removed or
         #   moved to another organization since it was read
@@ -136,6 +137,7 @@ module ColonelAPI
           end
           custom_domain.updated = OT.now.to_i
           custom_domain.save_fields(*fields, :updated)
+          custom_domain.refresh!
         end
 
         def record_audit_event

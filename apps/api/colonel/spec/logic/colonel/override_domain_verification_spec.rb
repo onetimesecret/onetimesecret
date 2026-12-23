@@ -43,6 +43,8 @@ RSpec.describe ColonelAPI::Logic::Colonel::OverrideDomainVerification do
         self
       end
 
+      def refresh! = self
+
       def domainid = 'cd_internal'
       def extid = 'cd_target'
       def display_domain = 'secrets.example.com'
@@ -272,6 +274,18 @@ RSpec.describe ColonelAPI::Logic::Colonel::OverrideDomainVerification do
       override({ 'resolving' => 'false' }, during: false)
 
       expect(flags).to eq([false, false, false])
+    end
+
+    # The answer and the audit log give the state as it is stored after the
+    # write, not as the request read it.
+    it 'answers and audits the result of that check', :aggregate_failures do
+      store(ownership_verified: true, resolving: true)
+      data = override({ 'resolving' => 'true' }, during: false)
+
+      expect(data[:record]).to include(verified: false, resolving: true, verification_state: 'resolving')
+      expect(data[:details]).to include(previous_verified: true, current_verified: false)
+      expect(Onetime::ColonelAuditEvent).to have_received(:record)
+        .with(hash_including(detail: hash_including(new_verified: '(unchanged)', current_state: 'resolving')))
     end
 
     it 'keeps a passed lookup when only resolving is overridden', :aggregate_failures do
