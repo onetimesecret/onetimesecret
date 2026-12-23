@@ -83,6 +83,11 @@ check that fails or could not tell stays set or removed. The passthrough strateg
 so its answer is stored without a comparison and clears the time. Adoption of a
 record by another organization clears the time too.
 
+A check that could not tell can start the confirmation window
+(`verified_unconfirmed_since`). `unconfirmed_lookup_at` is the time of its
+lookup, taken like `ownership_lookup_at`. A pass, also one of the passthrough
+strategy, does not end a window that a later lookup started.
+
 The status (`vhost`, `resolving`, `vhost_fetch_failed_at`) is not a TXT result.
 The check that has the name lock stores what it read, also when its TXT result
 was not stored. A check that finds the lock busy reads and stores no status. A

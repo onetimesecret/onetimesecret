@@ -512,6 +512,53 @@ RSpec.describe Onetime::Operations::VerifyDomain, :datastore do
       end
     end
 
+    # The newer check got no answer and started the window. An older pass
+    # says nothing about the time since.
+    context 'when a newer check started it' do
+      let(:lock) { model.vhost_lock(rec.display_domain) }
+
+      before { given(ownership_verified: true, resolving: true) }
+      after { model.dbclient.del(lock.dbkey) }
+
+      [:pass, :passthrough].each do |outcome|
+        it "keeps it through an older check with the result #{outcome}, with the name lock or without" do
+          left = [false, true].map do |busy|
+            given(verified_unconfirmed_since: nil)
+            check(outcome) do
+              check(:unknown)
+              model.dbclient.set(lock.dbkey, 'another change') if busy
+            end
+            window
+          end
+
+          expect(left).to all(match([true, a_value_within(5).of(now)]))
+        end
+
+        # The copy was loaded before the window started, and looked up after.
+        it "ends it with a later check with the result #{outcome}, whatever its copy says" do
+          copy = reload
+          check(:unknown)
+          expect { described_class.new(domain: copy, strategy: strategy(outcome)).call }
+            .to change { [window, reload.unconfirmed_lookup_at] }
+            .from(match([[true, a_value_within(5).of(now)], Integer])).to([[true, nil], nil])
+        end
+      end
+
+      it 'ends it with an older fail, which leaves nothing to withdraw' do
+        overlap(older: :fail, newer: :unknown)
+
+        expect([window, reload.unconfirmed_lookup_at]).to eq([[false, nil], nil])
+      end
+
+      it 'ends it with a pass when its lookup time is ahead of the datastore clock' do
+        check(:unknown)
+        given(unconfirmed_lookup_at: model.datastore_microseconds + (day * 1_000_000))
+        check(:pass)
+
+        expect(window).to eq([true, nil])
+      end
+    end
+
     # An indeterminate lookup decides nothing about the TXT record, so it
     # does not outrank a result that does.
     it 'does not keep an older result from being stored after an indeterminate one', :aggregate_failures do
@@ -695,11 +742,11 @@ RSpec.describe Onetime::Operations::VerifyDomain, :datastore do
   end
 
   it 'forgets the times of the earlier owner when an orphaned record is adopted' do
-    check(:pass)
-    times = ->(record) { [record.ownership_lookup_at, record.resolving_read_at] }
+    [:pass, :unknown].each { |outcome| check(outcome) }
+    times = ->(record) { [record.ownership_lookup_at, record.unconfirmed_lookup_at, record.resolving_read_at] }
     copy  = reload.tap(&:reset_verification_for_adoption)
 
-    expect([times.call(reload), times.call(copy)]).to match([[Integer, Integer], [nil, nil]])
+    expect([times.call(reload), times.call(copy)]).to match([[Integer, Integer, Integer], [nil, nil, nil]])
   end
 
   # The other check stores its result after this one compared the times and
@@ -768,20 +815,5 @@ RSpec.describe Onetime::Operations::VerifyDomain, :datastore do
 
     expect([result.persisted, result.current_state, result.changed?]).to eq([false, :pending, false])
     expect([copy.ownership_verified == true, copy.resolving == true, copy.vhost]).to eq([false, false, nil])
-  end
-
-  # As when it has the lock. The newer check started the window; the pass
-  # answers what that check could not.
-  it 'ends the confirmation window with an older pass that finds the name lock busy' do
-    given(ownership_verified: true)
-    lock = model.vhost_lock(rec.display_domain)
-    check(:pass) do
-      check(:unknown)
-      model.dbclient.set(lock.dbkey, 'another change')
-    end
-
-    expect([reload.ownership_verified, reload.verified_unconfirmed_since]).to eq([true, nil])
-  ensure
-    model.dbclient.del(lock.dbkey) if lock
   end
 end

@@ -14,7 +14,10 @@ Fixed
   removes while a check runs now stays set or removed, unless the check
   finds the TXT record, which verifies the domain as before. (!5235)
 - A domain check that got no answer about the TXT record no longer replaces
-  a result that another check stored while it ran. (!5235)
+  a result that another check stored while it ran. When such a check starts
+  the seven days after which a domain without an answer loses its
+  verification, an older check that is saved later no longer ends them.
+  (!5235)
 - A domain check that lost its lock before it saved no longer verifies a
   domain: it reports an error, and the next check decides. When it did not
   find the TXT record, it still withdraws the verification. In both cases

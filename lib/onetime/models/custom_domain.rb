@@ -149,6 +149,10 @@ module Onetime
     # nil until the first pass or fail that carries one, and after an answer
     # that no lookup is behind (passthrough).
     integer_field :ownership_lookup_at
+    # When the lookup of the check that set verified_unconfirmed_since started,
+    # by the same clock; nil when that is. A pass from an earlier lookup does
+    # not end that window.
+    integer_field :unconfirmed_lookup_at
     # When the status read behind the stored `resolving` started, by the same
     # clock. A check that lost its lock does not replace a later read with its
     # own. An operator's change of `resolving` leaves it as it is.
@@ -891,6 +895,7 @@ module Onetime
       self.verified_confirmed_at      = nil
       self.verified_unconfirmed_since = nil
       self.ownership_lookup_at        = nil
+      self.unconfirmed_lookup_at      = nil
       self.resolving_read_at          = nil
       self.vhost                      = nil
       self.vhost_fetch_failed_at      = nil

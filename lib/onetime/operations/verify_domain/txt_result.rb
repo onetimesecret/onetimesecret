@@ -14,7 +14,9 @@ module Onetime
       # not be the one that looked up last. The lookup's time goes with the
       # result, and CustomDomain::IdentityGuard#store_check_result compares it
       # with the time stored with the current result: of two results, the one
-      # from the later lookup is kept, a pass as well as a fail.
+      # from the later lookup is kept, a pass as well as a fail. A pass does
+      # not end a confirmation window that a later lookup started
+      # (ConfirmationWindow).
       #
       # The time is taken before the lookup starts, from the datastore's
       # clock, so checks on different hosts can be compared.
@@ -61,7 +63,7 @@ module Onetime
 
         # @param domain [Onetime::CustomDomain] the copy the window is read from
         # @return [ConfirmationWindow]
-        def window(domain) = ConfirmationWindow.new(domain, dns_result, now: @now)
+        def window(domain) = ConfirmationWindow.new(domain, dns_result, now: @now, looked_up_at: looked_up_at)
 
         # The ownership fields this result changes on +stored+.
         #

@@ -119,7 +119,8 @@ module Onetime
       # The fields the TXT result of a domain check decides
       # (store_check_result).
       OWNERSHIP_FIELDS = [
-        :ownership_verified, :verified_by_override, :verified_confirmed_at, :verified_unconfirmed_since, :ownership_lookup_at
+        :ownership_verified, :verified_by_override, :verified_confirmed_at, :verified_unconfirmed_since,
+        :ownership_lookup_at, :unconfirmed_lookup_at
       ].freeze
 
       # `resolving` as a status read found it, and when that read started.
