@@ -18,7 +18,7 @@
   import { CustomDomainProxy, type CustomDomainResponse } from '@/schemas/api/v3/responses/domains';
   import { storeToRefs } from 'pinia';
   import { useDocumentVisibility, useTimeoutPoll } from '@vueuse/core';
-  import { computed, onMounted, ref, shallowRef, watch } from 'vue';
+  import { computed, getCurrentScope, onMounted, ref, shallowRef, watch } from 'vue';
   import { useRouter } from 'vue-router';
 
   const { t } = useI18n(); // auto-import
@@ -174,7 +174,11 @@
       pollInProgress = false;
     }
   }, pollIntervalMs, { immediate: false });
+  // Leaving the page stops the timer, once. restartPolling runs after an awaited
+  // refetch, so it can come later than that, and nothing would stop it again.
+  const pageScope = getCurrentScope();
   const startPolling = () => {
+    if (pageScope?.active === false) return;
     pollsSinceStart = 0;
     resume();
   };

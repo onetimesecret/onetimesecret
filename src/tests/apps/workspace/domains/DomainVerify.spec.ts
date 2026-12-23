@@ -634,6 +634,23 @@ describe('DomainVerify', () => {
         expect(mockRefresh).toHaveBeenCalledTimes(14);
         wrapper.unmount();
       });
+
+      // The restart follows an awaited refetch. Leaving the page during it
+      // must not start a timer that nothing stops any more.
+      it('does not start again when the page is left during the refetch after a check', async () => {
+        vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+        const wrapper = await mountComponent();
+        let finishRefetch!: () => void;
+        mockInitialize.mockReturnValueOnce(new Promise<void>((r) => (finishRefetch = r)));
+        await wrapper.findComponent({ name: 'VerifyDomainDetails' }).vm.$emit('domain-verify', {});
+
+        wrapper.unmount();
+        finishRefetch();
+        await flushPromises();
+
+        await vi.advanceTimersByTimeAsync(600_000);
+        expect(mockRefresh).not.toHaveBeenCalled();
+      });
     });
 
     it('pauses reads in a hidden tab and cancels them on unmount', async () => {
