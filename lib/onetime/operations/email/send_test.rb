@@ -36,9 +36,11 @@ module Onetime
       # A real send that succeeds records EXACTLY ONE audit event (verb
       # `email.test_send`, actor = PUBLIC id, target = recipient). A dry-run sends
       # nothing and records none. A send that RAISES records one
-      # `result: :failure` event via {Onetime::AuditedFailure} — the raise happens
-      # after the provider has been handed the message, so a trail with no entry
-      # left "did the operator's test send go out?" unanswerable. Delivery
+      # `result: :failure` event via {Onetime::AuditedFailure} — the raise can
+      # happen after the provider has been handed the message, so a trail with no
+      # entry left "did the operator's test send go out?" unanswerable. A message
+      # the backend does nothing with (delivery turned off, a suppressed
+      # recipient) raises too, so it is never reported as sent. Delivery
       # exceptions are still NOT swallowed: they propagate to the caller so the
       # CLI's existing rescue blocks (and the colonel logic's form-error handling)
       # behave exactly as before.
@@ -50,7 +52,7 @@ module Onetime
         AUDIT_VERB = 'email.test_send'
 
         # This op has NO refusal STATUS — a delivery or enqueue failure RAISES
-        # (documented on #call), and it raises AFTER the provider has been
+        # (documented on #call), and it can raise AFTER the provider has been
         # handed the message, so "did the operator's test send actually go out?"
         # was unanswerable from the trail. Records one `result: :failure` and
         # re-raises, leaving the CLI/colonel rescue blocks untouched.
@@ -141,6 +143,8 @@ module Onetime
         end
 
         # @return [Result]
+        # @raise [Onetime::Mail::NotDispatched] when the backend did nothing with
+        #   the message; its message says why.
         # @raise [StandardError] delivery/enqueue failures propagate unchanged.
         def call
           diagnostic = self.class.build(to: @to)
@@ -185,11 +189,11 @@ module Onetime
           record_preview_observation({ provider: diagnostic.provider, enqueue: @enqueue })
         end
 
-        # Direct delivery via the configured backend. Raises on failure (caller's
-        # rescue owns the FAILED output). Mirrors the pre-extraction CLI call.
+        # Direct delivery via the configured backend. Raises on failure, and
+        # when nothing was sent (caller's rescue owns the FAILED output).
         # @return [Symbol] :sent
         def deliver!(diagnostic)
-          Onetime::Mail::Mailer.delivery_backend.deliver(email_hash(diagnostic))
+          Onetime::Mail::Mailer.delivery_backend.deliver_or_raise(email_hash(diagnostic))
           :sent
         end
 

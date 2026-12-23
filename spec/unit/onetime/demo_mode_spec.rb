@@ -126,6 +126,18 @@ RSpec.describe Onetime::DemoMode do
     end
   end
 
+  # G12-Q1: with no list the transport is off and the backend returns nil. A
+  # test send read that as sent and recorded a successful send.
+  it 'tells a test send that delivery is turned off', :aggregate_failures do
+    allow(Onetime::Mail::Mailer).to receive(:delivery_backend).and_return(Onetime::Mail::Delivery::Disabled.new)
+    allow(Onetime::ColonelAuditEvent).to receive(:record)
+    send_test = Onetime::Operations::Email::SendTest.new(to: 'user@example.org', actor: 'ur_operator')
+
+    expect { send_test.call }.to raise_error(Onetime::Mail::DeliveryError, /turned off/)
+    expect(Onetime::ColonelAuditEvent).to have_received(:record)
+      .with(hash_including(verb: 'email.test_send', target: 'user@example.org', result: :failure)).once
+  end
+
   context 'with an explicit list' do
     let(:settings) { super().merge('MAIL_ALLOWED_DOMAINS' => 'EXAMPLE.com, example.dev') }
     let(:backend) { Onetime::Mail::Delivery::SMTP.new(host: 'localhost') }

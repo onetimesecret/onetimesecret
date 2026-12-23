@@ -122,7 +122,7 @@ module DomainsAPI
                      else
                        @mailer_config.effective_provider || 'default'
                      end
-          backend.deliver(email)
+          backend.deliver_or_raise(email)
 
           {
             success: true,
@@ -133,6 +133,19 @@ module DomainsAPI
               from_name: from_name.empty? ? nil : from_name,
               provider: provider,
               sent_at: sent_at.iso8601,
+            },
+          }
+        rescue Onetime::Mail::NotDispatched => ex
+          # No provider was involved: delivery is turned off, or the user's own
+          # address is on the suppression list.
+          OT.info "[SendTestEmail] Nothing sent for domain #{@domain_id}: #{ex.message}"
+
+          {
+            success: false,
+            message: 'Failed to send test email',
+            details: {
+              error_code: 'not_dispatched',
+              description: ex.message,
             },
           }
         rescue Onetime::Mail::DeliveryError => ex
