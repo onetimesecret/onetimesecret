@@ -2,7 +2,8 @@
 #
 # frozen_string_literal: true
 
-# Numeric coercion for Dry::CLI options, which Dry::CLI itself does not do.
+# Two things Dry::CLI options do not do by themselves: numeric coercion, and
+# adding up a list option that is given more than once (last section).
 #
 # THE DEFECT
 #
@@ -72,6 +73,21 @@
 # its return shape disables coercion silently. spec/cli/option_types_spec.rb
 # pins the method's owner, arity and return contract so that upgrade fails a
 # test instead of shipping.
+#
+# REPEATED LIST OPTIONS
+#
+# Dry::CLI::Parser stores one value per option, so of `--only A --only B` the
+# command was given B alone, with no sign that A was there. OptionParser takes
+# an object with `match` and `convert` in place of the Array class, and
+# Dry::CLI builds a new parser for each command line, so ListOption hands it
+# one that remembers the entries it has read. Every `type: :array` option gets
+# this. A command that reads a comma-separated list declares it that way and
+# does not split a string itself.
+#
+# An omitted option keeps its declared default. An option given with no entry
+# in it is [], never nil: rotate-pending-invitations reads nil as "all".
+#
+# `parser_options` is `@api private` as well, and pinned in the same spec.
 
 require 'dry/cli'
 require 'json'
@@ -102,6 +118,29 @@ module Onetime
         def parse(command, arguments, names)
           built, args = super
           [built, OptionTypes.coerce(OptionTypes.params_for(built), args)]
+        end
+      end
+
+      # The entries of one list option, across its uses on a command line.
+      class ListValue
+        def initialize
+          @entries = []
+        end
+
+        # OptionParser's check of the raw value: any string is a list.
+        def match(raw)
+          raw
+        end
+
+        def convert(raw)
+          @entries += raw.split(',').reject(&:empty?)
+        end
+      end
+
+      # Prepended to Dry::CLI::Option (below).
+      module ListOption
+        def parser_options
+          super.map { |part| part.equal?(Array) ? ListValue.new : part }
         end
       end
 
@@ -149,6 +188,7 @@ module Onetime
   end
 end
 
-# Install the hook at load time: the module and its single installation site
+# Install the hooks at load time: each module and its single installation site
 # belong together, and Ruby makes a repeated prepend a no-op.
 Dry::CLI.prepend(Onetime::CLI::OptionTypes::Dispatch)
+Dry::CLI::Option.prepend(Onetime::CLI::OptionTypes::ListOption)
