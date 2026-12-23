@@ -429,11 +429,13 @@ RSpec.describe Onetime::Operations::VerifyDomain, :datastore do
       expect(window).to match([true, a_value_within(5).of(now)])
     end
 
-    it 'leaves a newer fail as it is' do
-      unconfirmed_for(8)
-      overlap(older: :unknown, newer: :fail)
+    it 'leaves a newer fail as it is, with the window open and once it ran out', :aggregate_failures do
+      [1, 8].each do |days|
+        unconfirmed_for(days)
+        overlap(older: :unknown, newer: :fail)
 
-      expect(window).to eq([false, nil])
+        expect(window).to eq([false, nil])
+      end
     end
 
     # An indeterminate lookup decides nothing about the TXT record, so it
