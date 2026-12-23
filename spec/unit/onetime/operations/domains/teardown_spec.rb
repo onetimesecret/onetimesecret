@@ -353,8 +353,11 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
       Onetime::CustomDomain.dbclient.hget(Onetime::CustomDomain.dbkey(domain_id), 'removal_started_at')
     end
 
-    def being_removed(name)
-      "#{name} is being removed. If the removal stopped, remove the domain again to finish it."
+    # Names the record as well as the domain: two records can be stored under
+    # one name, and a command given the name may find the other one.
+    def being_removed(name, domain_id)
+      "#{name} is being removed (record #{domain_id}). If the removal stopped, " \
+        'bin/ots domains doctor --all prints the command that finishes it.'
     end
 
     # Teardown checks its name lock a last time and then removes the record
@@ -370,6 +373,7 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
       name   = unique_fqdn('moved-after-lock-loss')
       domain = create_domain(name, source.objid)
       moved  = nil
+      domain_id = domain.identifier
       allow(Onetime::DomainValidation::Strategy).to receive(:for_config).and_return(double('vhost strategy', delete_vhost: { deleted: true }))
       sender_result = Onetime::Operations::DeleteSenderDomain::Result.new(
         success: true, message: 'skipped', error: nil, outcome: :skipped,
@@ -393,8 +397,8 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
       result = described_class.new(domain: domain).call
 
       expect([result.removal_committed, moved])
-        .to eq([true, being_removed(name)])
-      expect([Onetime::CustomDomain.find_by_identifier(domain.identifier), target.domains.members]).to eq([nil, []])
+        .to eq([true, being_removed(name, domain_id)])
+      expect([Onetime::CustomDomain.find_by_identifier(domain_id), target.domains.members]).to eq([nil, []])
     ensure
       Onetime::CustomDomain.find_by_identifier(domain.identifier)&.destroy! if domain
       source&.destroy! if source&.exists?
@@ -645,7 +649,7 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
           result = described_class.new(domain: removing).call
 
           expect([result.removal_committed, adoption[:status], adoption[:refused], orphan, target.domains.members])
-            .to eq([true, nil, being_removed(name), nil, []])
+            .to eq([true, nil, being_removed(name, orphan_id), nil, []])
         end
       end
 
@@ -733,7 +737,7 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
 
         expect { described_class.new(domain: removing).call }.to raise_error(Redis::CannotConnectError)
         expect(removal_mark(orphan_id)).to match(/\A\d+\z/)
-        expect { repair.call }.to raise_error(Onetime::Problem, being_removed(name))
+        expect { repair.call }.to raise_error(Onetime::Problem, being_removed(name, orphan_id))
       end
 
       def leave_mark
@@ -745,7 +749,7 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
       it 'removes a record an earlier removal marked and left', :aggregate_failures do
         leave_mark
 
-        expect { repair.call }.to raise_error(Onetime::Problem, being_removed(name))
+        expect { repair.call }.to raise_error(Onetime::Problem, being_removed(name, orphan_id))
         expect(described_class.new(domain: orphan).call.removal_committed).to be(true)
         expect([orphan, removal_mark(orphan_id)]).to eq([nil, nil])
       end
@@ -753,7 +757,7 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
       # The process stops at the last point where the record is still stored:
       # the configs, listings and owners entry are gone, the transaction that
       # deletes the record is not executed. `domains remove` finds the record
-      # by name and `domains doctor --all` through `instances`. The extid
+      # by objid or name and `domains doctor --all` through `instances`. The extid
       # lookup is gone by then, so the HTTP endpoints do not find it.
       it 'finishes a removal whose process stopped just before the record was deleted', :aggregate_failures do
         removing = orphan
@@ -762,7 +766,7 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
 
         found = Onetime::CustomDomain.load_by_display_domain(name)
         expect([found.identifier, removal_mark(orphan_id)]).to match([orphan_id, /\A\d+\z/])
-        expect(Onetime::CustomDomain.instances.member?(orphan_id)).to be(true)
+        expect([orphan.identifier, Onetime::CustomDomain.instances.member?(orphan_id)]).to eq([orphan_id, true])
 
         expect(described_class.new(domain: found).call.removal_committed).to be(true)
         expect([orphan, removal_mark(orphan_id), Onetime::CustomDomain.load_by_display_domain(name)]).to eq([nil, nil, nil])
@@ -788,7 +792,7 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
         repair.call
         leave_mark
 
-        expect { adopting.call }.to raise_error(Onetime::Problem, being_removed(name))
+        expect { adopting.call }.to raise_error(Onetime::Problem, being_removed(name, orphan_id))
       end
 
       # A save of a copy that was given an organization in memory
@@ -801,11 +805,10 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
           copy = orphan
           leave_mark
 
-          expect { write.call(copy, target.objid) }.to raise_error(Onetime::Problem, being_removed(name))
+          expect { write.call(copy, target.objid) }.to raise_error(Onetime::Problem, being_removed(name, orphan_id))
           expect(orphan.org_id.to_s).to eq('')
         end
       end
-
     end
 
     # Only a record stored before names were checked can carry a name with

@@ -372,7 +372,10 @@ module Onetime
       # removal that marks the record in between then discards the write.
       #
       # A bare Onetime::Problem: the message is written for the operator, and
-      # the operator endpoints answer it as a form error.
+      # the operator endpoints answer it as a form error. It names the record
+      # and does not say to remove the domain: when two records have this
+      # name, `domains remove NAME` can find, and delete, the other one. Only
+      # `domains doctor --all` is sure to read this record.
       #
       # @param mark [String, nil] removal_started_at as stored; read here
       #   when not given
@@ -382,7 +385,8 @@ module Onetime
 
         OT.lw "[CustomDomain] Refused to give #{extid} an organization: its removal started at #{mark}"
         raise Onetime::Problem,
-          "#{display_domain} is being removed. If the removal stopped, remove the domain again to finish it."
+          "#{display_domain} is being removed (record #{objid}). If the removal stopped, " \
+          'bin/ots domains doctor --all prints the command that finishes it.'
       end
 
       def multi_field_update(**fields)

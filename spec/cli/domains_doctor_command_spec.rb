@@ -1054,6 +1054,33 @@ RSpec.describe 'Domains Doctor Command collection checks (real datastore)', :dat
     ensure
       remove_legacy_custom_domain(marked, kept.display_domain) if marked
     end
+
+    # Every write that would give a marked record an organization is refused.
+    # `domains remove NAME` would delete the other record of the pair, and
+    # `domains doctor NAME` would check it, so the refusal sends the operator
+    # to the run that reads every record.
+    it 'is what a refused transfer of one of two records with one name points to', :aggregate_failures do
+      org    = create_org('refused-transfer-shared-name')
+      kept   = create_domain(org, 'refused')
+      marked = write_legacy_custom_domain(kept.display_domain, org_id: org.objid, fields: { removal_started_at: 1_700_000_000 })
+      Onetime::CustomDomain.dbclient.hset(Onetime::CustomDomain.display_domain_index.dbkey, kept.display_domain, kept.objid)
+
+      transfer = Onetime::Operations::Domains::Transfer.new(
+        domain: Onetime::CustomDomain.find_by_identifier(marked), to_org: create_org('refused-transfer-target'),
+        actor: 'spec', dry_run: false,
+      )
+      expect { transfer.call }.to raise_error(Onetime::Problem) { |ex|
+        expect(ex.message).to include("record #{marked}", 'bin/ots domains doctor --all')
+        expect(ex.message).not_to match(/remove (the domain|#{Regexp.escape(kept.display_domain)})/)
+      }
+      expect(Onetime::CLI::DomainsRemoveCommand.allocate.resolve_domain(kept.display_domain, json: false).objid).to eq(kept.objid)
+
+      command.send(:scan_all_domains, report, repair: false)
+      expect(all_issues.map { |issue| issue[:repair_action] })
+        .to include(a_string_including("bin/ots domains remove #{marked} --apply"))
+    ensure
+      remove_legacy_custom_domain(marked, kept.display_domain) if marked
+    end
   end
 
   describe 'check #4 (domain is in org.domains)' do

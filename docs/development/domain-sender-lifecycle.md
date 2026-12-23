@@ -123,8 +123,9 @@ nothing.
 From then on every write that would give the record an organization
 (`Domains::Transfer`, an adoption by `Domains::Repair`, `Domains::Create` or
 `Domains::Transfer`, a save of a copy with another `org_id`) reads the mark
-under its own `WATCH` and is refused. Other writes are not affected, and a
-save neither stores nor removes the mark.
+under its own `WATCH` and is refused. The refusal names the record's `objid`
+and sends the operator to `bin/ots domains doctor --all`. Other writes are not
+affected, and a save neither stores nor removes the mark.
 
 The mark is a field of the record and is deleted with it. When `destroy!`
 raises, the removal that wrote the mark takes it back while it still has the
