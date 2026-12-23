@@ -23,6 +23,6 @@ Fixed
   domain. It shows the same message as any other link that cannot be sent.
 
 - In demo mode, ``bin/ots customers verify`` no longer says that a password
-  reset link is emailed to an address outside ``MAIL_ALLOWED_DOMAINS``. It
-  says that no mail is sent there and what to change. The demo mode guide
-  lists the steps.
+  reset link is emailed to an address the mail policy refuses, such as one
+  outside ``MAIL_ALLOWED_DOMAINS``. It says that no mail is sent there and
+  what to change. The demo mode guide lists the steps.

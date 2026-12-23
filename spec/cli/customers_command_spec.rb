@@ -235,6 +235,20 @@ RSpec.describe 'Customers Command', type: :cli do
         end
       end
 
+      # Sign-up accepts characters before the @ that the mail policy does not.
+      # Listing the domain, which is listed already, would change nothing.
+      it 'does not blame the list when the policy refuses the address itself', :aggregate_failures do
+        address = 'jörg@example.com'
+        expect(Truemail.validate(address, with: :regex).result).to be_valid
+        allow(target_customer).to receive(:email).and_return(address)
+
+        output = verify_output('example.com')
+
+        expect(output).to include('In demo mode no mail is sent to')
+        expect(output).to include('plain ASCII addresses')
+        expect(output).to include('If the domain is not listed, add it')
+      end
+
       it 'says that the link is emailed to an address on the list', :aggregate_failures do
         output = verify_output('example.com')
 

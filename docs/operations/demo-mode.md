@@ -56,9 +56,11 @@ MAIL_ALLOWED_DOMAINS=example.com,example.dev
 
 Use bare mailbox addresses. Matching ignores domain case and requires an
 exact match. List subdomains separately. A mixed list or ambiguous address
-blocks the message. The delivery check also applies to custom mail providers
-and queued messages. Existing validation and suppression rules can still
-reject an address. A disabled or logging transport sends no mail.
+blocks the message. So does any character before the `@` other than an ASCII
+letter, a digit or one of `_ + . ' % -`, even on a listed domain. The delivery
+check also applies to custom mail providers and queued messages. Existing
+validation and suppression rules can still reject an address. A disabled or
+logging transport sends no mail.
 
 Disabling mail does not change the provider that custom sender domains are
 set up with: that stays `emailer.sender_provider`, or the configured
