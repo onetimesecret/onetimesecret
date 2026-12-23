@@ -247,9 +247,10 @@ module DomainsAPI
         # message still runs, its result is recorded as usual.
         #
         # A sender that was verified when the request came and no longer is was
-        # demoted by a definite no, which can leave both checks queued
-        # (Operations::CheckProviderVerification, after a move). Its status is
-        # derived from the restored checks, not put back.
+        # demoted by a definite no. Its status is derived, not put back. When
+        # neither stored outcome is that no (Operations::CheckProviderVerification
+        # can write the status only), the replaced outcomes are not restored
+        # either: they are older, and two passes would verify the sender again.
         #
         # Nothing is written once the domain was removed or moved to another
         # organization. The caller still gets the error of the failed enqueue.
@@ -267,6 +268,7 @@ module DomainsAPI
             model.update_for_domain_if(@custom_domain.identifier, any_queued) do |stored|
               same_address = stored.from_address.to_s == previous[:from_address].to_s
               demoted      = same_address && previous[:verification_status] == 'verified' && !stored.verified?
+              outdated     = !same_address || (demoted && !outcome_refutes?(stored))
               untouched    = JOB_RESET_FIELDS.keys.select { |status_field| not_started.call(stored, status_field) }
               untouched.each do |status_field|
                 fields = JOB_RESET_FIELDS[status_field]
@@ -274,7 +276,7 @@ module DomainsAPI
                 if (stored.verified? || demoted) && lifecycle.active?(previous[status_field])
                   values = fields.zip([lifecycle::FAILED, nil, Familia.now.to_i]).to_h
                 end
-                values = values.except(*OUTCOME_FIELDS) unless same_address
+                values = values.except(*OUTCOME_FIELDS) if outdated
                 values.each { |name, value| stored.public_send(:"#{name}=", value) }
                 stored.public_send(:"#{REQUEST_MARK_FIELDS[status_field]}=", '')
               end
@@ -294,6 +296,11 @@ module DomainsAPI
           @mailer_config.dns_check_results.value = previous_dns_check_results if untouched.include?(:dns_check_status)
         rescue Onetime::RecordNotFound
           nil # logged by the guard
+        end
+
+        # @return [Boolean] whether a stored check outcome is a definite no
+        def outcome_refutes?(stored)
+          OUTCOME_FIELDS.any? { |name| stored.parse_boolean_field(stored.public_send(name)) == false }
         end
       end
     end

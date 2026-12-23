@@ -316,8 +316,17 @@ RSpec.describe DomainsAPI::Logic::SenderConfig::ValidateSenderConfig do
     context 'when the sender was demoted before the rollback, with both checks still queued' do
       let(:moved_on) { { verification_status: 'pending' } }
 
-      it 'is failed when the replaced checks had not both passed' do
-        stored_before.dns_verified = nil
+      # The passes are older than the no.
+      it 'is failed when the replaced checks had both passed, and does not put the passes back' do
+        run_process
+
+        expect(stored_at_rollback.verification_status).to eq('failed')
+        expect([stored_at_rollback.dns_verified, stored_at_rollback.provider_verified]).to eq([nil, nil])
+        expect([stored_at_rollback.dns_check_status, stored_at_rollback.provider_check_status]).to eq([lifecycle::COMPLETED] * 2)
+      end
+
+      it 'is failed when only the DNS job of this request ran, and passed' do
+        moved_on.merge!(dns_check_status: lifecycle::COMPLETED, dns_verified: 'true')
         run_process
 
         expect(stored_at_rollback.verification_status).to eq('failed')
