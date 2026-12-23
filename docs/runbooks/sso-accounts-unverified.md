@@ -92,6 +92,11 @@ cannot use a system role. Once you have confirmed the address, run
   above. For an account created on v0.27.0 it can find no customer at all: that
   release let the customer record expire seven days after the sign-up. The next
   sign-in creates the record again.
+- **An SSO sign-in verified an existing account, and the customer record could
+  not be written.** The sign-in goes on and is not repeated, so the customer
+  stays unverified. The log has an error for `verify_sso_customer` with the
+  `external_id`. Verify by hand as above, once the owner has confirmed the
+  address.
 - **The IdP withheld verification at sign-in.** When the identity provider
   asserted `email_verified: false` (or the claim could not be read), the JIT
   hook leaves the customer unverified on purpose and records the reason in
