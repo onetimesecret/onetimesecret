@@ -439,15 +439,27 @@ module Onetime
           end
           return 'an empty keeper requires freshly confirmed all-orphans' if group.keep.nil? && !fresh.all?(&:orphan?)
 
+          keeper_refusal(group, fresh)
+        rescue StandardError => ex
+          "could not recheck organization billing: #{ex.class}: #{ex.message}; nothing removed"
+        end
+
+        # Whether the record to keep is one nobody should keep.
+        def keeper_refusal(group, fresh)
+          keeper = group.keep_record && fresh.find { |candidate| candidate.domain_id == group.keep_record.domain_id }
+          return nil unless keeper
+
           # The rule never keeps an orphan; only an edited keep can name one.
           # Nothing owns a kept orphan, and the owned records would be removed
           # for it, without approval when their billing does not protect them.
-          keeper = group.keep_record && fresh.find { |candidate| candidate.domain_id == group.keep_record.domain_id }
-          return "keep #{group.keep} names an orphan (organization #{keeper.org_state}); keep an owned record or skip the group" if keeper&.orphan?
+          return "keep #{group.keep} names an orphan (organization #{keeper.org_state}); keep an owned record or skip the group" if keeper.orphan?
 
-          nil
-        rescue StandardError => ex
-          "could not recheck organization billing: #{ex.class}: #{ex.message}; nothing removed"
+          # The rule does not read the removal mark (Domains::Teardown). Parts
+          # of a marked record may be gone; keeping it would delete the others.
+          return nil if model.find_by_identifier(keeper.domain_id)&.removal_started_at.nil?
+
+          "keep #{group.keep} names a record whose removal has started; keep another owned record, " \
+            'or skip the group and finish the removal (bin/ots domains doctor --all)'
         end
 
         # Shadows first; the record that answers for the name last, so the

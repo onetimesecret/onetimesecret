@@ -24,6 +24,8 @@
 #      stale entries (MEDIUM). From Operations::Domains::AsciiIndexAudit.
 #  12. no key of the former ASCII index is left (HIGH, report-only): the
 #      old index key or its backup. The rename migration removes them.
+#  13. a removal of the domain started and did not finish (HIGH,
+#      report-only)
 #
 # Check #12, like #3 and #11, reads a whole index: it runs with --all or
 # --org, not for a single domain name.
@@ -78,6 +80,7 @@
 #   bin/ots domains doctor --all --familia-audit    # Include Familia audit
 
 require 'json'
+require 'time'
 require 'onetime/operations/domains/repair'
 require 'onetime/operations/domains/ascii_index_audit'
 
@@ -232,6 +235,8 @@ module Onetime
                fixed by bin/ots domains backfill-ascii-index)
            12. No key of the former ASCII name index is left (HIGH,
                report-only; the rename migration removes them)
+           13. No removal of the domain started and stopped before it
+               was finished (HIGH, report-only)
             +. Familia.health_check (opt-in via --familia-audit)
 
           Check 12, like 3 and 11, reads a whole index: it runs with
@@ -340,6 +345,9 @@ module Onetime
 
         # CHECK: domain has an org at all (report-only)
         check_orphaned_domain(domain, issues)
+
+        # CHECK: a removal that started was finished (report-only)
+        check_unfinished_removal(domain, issues)
 
         # CHECK: display_domain is not empty
         check_display_domain_missing(domain, issues)
@@ -701,6 +709,38 @@ module Onetime
           message: 'domain has no org_id (orphaned)',
           repairable: false,
           repair_action: "Assign an organization: bin/ots domains repair #{domain.display_domain} --org-id <ORG> --apply",
+        }
+      end
+
+      # CHECK: a removal that started was finished
+      #
+      # Domains::Teardown marks the record before it deletes anything, and a
+      # marked record cannot be moved or given an organization. The mark goes
+      # with the record, so one that is still there belongs to a removal that
+      # is running or whose process stopped. Report-only: parts of the domain
+      # may be gone already, and removing it again is what finishes it.
+      #
+      # The command names the record by objid. Another record can be stored
+      # under the same name (a collision), and the name finds only the one
+      # its index entry names, which may be the other. For such a pair the
+      # removal also deletes the virtual host both use. resolve-collisions
+      # leaves it, but its rule can propose to keep the marked record, so the
+      # text says which one to keep (apply refuses the marked one). It keeps
+      # no orphan either: when the other record has no organization, it is
+      # not served, and the command given here is the way to finish.
+      def check_unfinished_removal(domain, issues)
+        started_at = domain.removal_started_at
+        return if started_at.nil?
+
+        issues << {
+          check: :removal_unfinished,
+          severity: :high,
+          message: "a removal started at #{Time.at(started_at).utc.iso8601} and did not finish",
+          repairable: false,
+          repair_action: 'Unless the removal is still running, finish it: ' \
+                         "bin/ots domains remove #{domain.objid} --apply. If another record with an organization " \
+                         'has the same name, that also deletes the virtual host both use: use ' \
+                         'bin/ots domains resolve-collisions instead, and set keep to the other record in the plan',
         }
       end
 

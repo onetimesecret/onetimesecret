@@ -216,6 +216,11 @@ module Onetime
               Onetime::CustomDomain.record_owner(@domain, @to_org.org_id)
             end
           end
+        rescue Familia::OptimisticLockError => ex
+          # Another writer changed a watched key at every attempt. Nothing
+          # was written, so the caller gets the answer a busy lock gives.
+          OT.lw "[Domains::Transfer] #{@domain.display_domain}: #{ex.message}"
+          raise Busy, "#{@domain.display_domain} kept changing during the transfer. Try again."
         end
 
         def validate_listings!(original_from_id, listings)

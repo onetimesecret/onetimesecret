@@ -53,6 +53,10 @@ module Onetime
         # that ran in between would register the identity again after the
         # teardown, and destroy! would then delete the only record of it.
         # audit_failures records the refused attempt like any other raise.
+        #
+        # Raised too when the domain record kept changing while the removal
+        # was marking it (Teardown#remove_record). The provider vhost and
+        # sender identity may be gone by then; the record is still stored.
         class SenderIdentityBusy < StandardError; end
 
         # The deletion is irreversible, but the caller must still see lease

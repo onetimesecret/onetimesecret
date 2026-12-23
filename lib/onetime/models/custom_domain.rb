@@ -116,11 +116,21 @@ module Onetime
     class LegacyOwnershipField < Onetime::Models::FieldTypes::BooleanFieldType
       def persistent? = false
     end
-    private_constant :LegacyOwnershipField
 
-    register_field_type LegacyOwnershipField.new(
-      :verified, as: :legacy_verified, storage: :native, fast_method: false
-    )
+    # Loaded, and left as stored by every save (see removal_started_at).
+    class RemovalMarkField < Onetime::Models::FieldTypes::IntegerFieldType
+      def persistent? = false
+    end
+    private_constant :LegacyOwnershipField, :RemovalMarkField
+
+    register_field_type LegacyOwnershipField.new(:verified, as: :legacy_verified, storage: :native, fast_method: false)
+
+    # Epoch seconds at which a removal (Operations::Domains::Teardown) started
+    # on this record; nil when none did. The mark is a field of the record, so
+    # it is deleted with it. Only IdentityGuard writes it
+    # (mark_removal_started, clear_removal_mark): a save neither stores nor
+    # removes it, whatever the saved copy was loaded with.
+    register_field_type RemovalMarkField.new(:removal_started_at, fast_method: false)
     boolean_field :ownership_verified, storage: :native # ownership accepted by the validation strategy or operator
     boolean_field :resolving, storage: :native # the strategy reports the domain as resolving
     # An operator asserted ownership via the Colonel override. While set, a
@@ -1333,7 +1343,8 @@ module Onetime
       # @return [CustomDomain, nil] The claimed domain, or nil if claim failed
       # @raise [Onetime::Problem] If domain was claimed by another org during
       #   race, another organization still lists it, another record holds its
-      #   ASCII name, or the name has no A-label form
+      #   ASCII name, the name has no A-label form, or a removal of the
+      #   record has started
       # @raise [Onetime::RecordNotFound] If the organization no longer exists
       # @raise [Onetime::TemporarilyUnavailable] If a concurrent write to the
       #   record discarded the claim (WATCH), another change has the name
@@ -1444,6 +1455,17 @@ module Onetime
 
       # The reads and the MULTI of watch_and_assign_orphan, inside its WATCH.
       def assign_watched_orphan(conn, existing, org_id)
+        # Before the org_id check: a record that is being removed is not
+        # reported as added, to its own organization either. The record key
+        # is watched, so a removal that marks it from here on discards the
+        # adoption.
+        begin
+          existing.refuse_new_owner_during_removal!
+        rescue Onetime::Problem
+          conn.unwatch
+          raise
+        end
+
         # Re-check org_id inside the watch - if changed, transaction will
         # fail. Read from the datastore, decoded (stored_org_id).
         current_org_id = stored_org_id(existing)

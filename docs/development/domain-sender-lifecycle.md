@@ -84,7 +84,8 @@ Its `call` contract separates contention, interrupted work, and committed work:
 | Outcome | Contract | Caller handling |
 | --- | --- | --- |
 | Lock unavailable | Raises `Teardown::Busy` before provider teardown. | Translate to the caller's existing refusal contract. |
-| Lease lost before `destroy!` returns | Raises `SenderIdentityLease::Lost`. Earlier provider calls may have changed remote state. | Report failure without claiming local destruction completed or that retry is safe. |
+| Lease lost before the first local write | Raises `SenderIdentityLease::Lost`, also when the change that took the lock has moved or removed the record. This removal wrote nothing to the record; earlier provider calls may have changed remote state. | Report failure without claiming local destruction completed or that retry is safe. |
+| Record kept changing at the first local write | Raises `Teardown::Busy`. The local record is unchanged; earlier provider calls may have changed remote state. | Translate to the caller's existing refusal contract. |
 | `destroy!` returns and lease exit completes normally or raises `SenderIdentityLease::Lost` | Returns `Result` with `removal_committed: true` and an optional `lease_error` from the final ownership check. | Finalize committed work before surfacing `lease_error`. |
 | Unexpected exception | Propagates unchanged. | Use the caller's existing exception handling; do not interpret the exception as proof of rollback. |
 
@@ -109,6 +110,39 @@ and caller policy without adopting this lease or result type. Broader shared
 infrastructure should follow demonstrated common behavior in another operation,
 not anticipated extension points here.
 
+### The removal mark
+
+`CustomDomain#destroy!` is a cascade of several transactions and checks no lock
+in between, while the domain's name lock expires after 60 seconds without
+renewal. The first local write of a removal is therefore
+`CustomDomain#mark_removal_started`. It stores `removal_started_at` on the
+record, under `WATCH` of the name lock's key and the record's key, with the
+lease token checked after `WATCH`. A removal that lost the name lock writes
+nothing.
+
+From then on every write that would give the record an organization
+(`Domains::Transfer`, an adoption by `Domains::Repair`, `Domains::Create` or
+`Domains::Transfer`, a save of a copy with another `org_id`) reads the mark
+under its own `WATCH` and is refused. The refusal names the record's `objid`
+and sends the operator to `bin/ots domains doctor --all`. Other writes are not
+affected, and a save neither stores nor removes the mark.
+
+The mark is a field of the record and is deleted with it. When `destroy!`
+raises, the removal that wrote the mark takes it back while it still has the
+name lock. A process that stops in between leaves it: `bin/ots domains doctor`
+reports the record as `removal_unfinished` and prints the
+`bin/ots domains remove` command that finishes the removal. The command names
+the record by its `objid`: when two records share a name, the name finds only
+the one its index entry names, which can be the other record. When the other
+record has an organization, use `bin/ots domains resolve-collisions`, which
+leaves the virtual host of the name, and set `keep` to the other record in the
+plan. Its rule does not read the mark and can propose to keep the marked
+record; `--apply` skips the group then. When the other record has no
+organization, `resolve-collisions` keeps neither, and the command the doctor
+prints finishes the removal. Use the CLI and not the HTTP endpoints: the
+`extid` lookup is deleted just before the record, so the endpoints may no
+longer find the domain.
+
 ## Configs loaded before removal
 
 A caller can load a config before removal, then acquire the lock only after
@@ -128,8 +162,10 @@ Lock acquisition does not wait for the current holder to finish:
 - Customer domain removal and sender-config deletion raise a form error with
   `error_type: :conflict`. The current customer API responds with HTTP **422**,
   not 409.
-- `Operations::Domains::Remove` raises `SenderIdentityBusy` before teardown.
-  The refused apply is recorded as a failed audit attempt.
+- `Operations::Domains::Remove` raises `SenderIdentityBusy`, before teardown
+  when a lock is taken and after the provider calls when the record kept
+  changing at the first local write. The refused apply is recorded as a failed
+  audit attempt.
 - The [Colonel adapter](../../apps/api/colonel/logic/colonel/remove_custom_domain.rb)
   translates `SenderIdentityBusy` into a form error with
   `error_type: :conflict`.
