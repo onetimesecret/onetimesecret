@@ -27,6 +27,7 @@ import {
   mockReceiptRecord,
   mockReceiptRecordRaw,
 } from '../fixtures/receipt.fixture';
+import { captureAppLogs } from '../utils/appLogs';
 
 function _isZodInvalidTypeIssue(
   issue: ZodIssue
@@ -448,7 +449,19 @@ describe('receiptStore', () => {
           vi.useRealTimers();
         });
 
-        it('reads the receipt once the wait runs out', async () => {
+        // The view read the receipt after the wait, while the burn was still open.
+        async function readAfterTheWait() {
+          const { request, finish } = startBurn();
+          axiosMock?.onGet(endpoint).reply(200, active);
+          const returning = store.fetch(key);
+          await vi.advanceTimersByTimeAsync(PENDING_BURN_WAIT_MS);
+          await returning;
+          expect(axiosMock?.history.get.map(({ url }) => url)).toEqual([endpoint]);
+          expect(store.record).toEqual(mockReceiptRecord);
+          return { request, finish };
+        }
+
+        it('reads the receipt when the wait runs out and once more when the burn ends', async () => {
           const { request, finish } = startBurn();
           axiosMock?.onGet(endpoint).reply(200, active);
 
@@ -457,16 +470,88 @@ describe('receiptStore', () => {
           expect(axiosMock?.history.get).toHaveLength(0);
           expect(store.record).toBeNull();
 
+          // The first read ends the loading state; it does not wait for the burn.
           await vi.advanceTimersByTimeAsync(1);
           await returning;
           expect(axiosMock?.history.get.map(({ url }) => url)).toEqual([endpoint]);
           expect(store.record).toEqual(mockReceiptRecord);
 
-          // The late burn response belongs to the view that was left.
+          // The late burn response belongs to the view that was left, so this
+          // view asks the server what became of the receipt.
+          axiosMock?.onGet(endpoint).reply(200, burned);
           finish([200, burned]);
           await expect(request).resolves.toBeUndefined();
+          await flushPromises();
+          expect(store.record?.is_burned).toBe(true);
+          expect(store.canBurn).toBe(false);
+          expect(axiosMock?.history.get.map(({ url }) => url)).toEqual([endpoint, endpoint]);
+        });
+
+        // A burn that failed on the way back may still have taken effect.
+        it('reads the receipt again when the late burn fails', async () => {
+          const { request, finish } = await readAfterTheWait();
+          axiosMock?.onGet(endpoint).reply(200, burned);
+
+          finish([502, {}]);
+          await expect(request).rejects.toBeInstanceOf(SupersededBurnError);
+          await flushPromises();
+
+          expect(store.record?.is_burned).toBe(true);
+          expect(axiosMock?.history.get).toHaveLength(2);
+        });
+
+        it('does not read again once the view that waited was left', async () => {
+          const { request, finish } = await readAfterTheWait();
+          let answerOther!: (response: [number, unknown]) => void;
+          axiosMock?.onGet('/api/v3/receipt/other').reply(
+            () => new Promise((resolve) => { answerOther = resolve; })
+          );
+          const next = store.fetch('other');
+
+          finish([200, burned]);
+          await request;
+          await flushPromises();
+          answerOther([200, other]);
+          await next;
+
+          expect(store.record?.key).toBe('other');
+          expect(axiosMock?.history.get.map(({ url }) => url)).toEqual([
+            endpoint,
+            '/api/v3/receipt/other',
+          ]);
+        });
+
+        it('keeps the receipt on screen when the second read fails', async () => {
+          const logs = captureAppLogs();
+          const { request, finish } = await readAfterTheWait();
+          axiosMock?.onGet(endpoint).reply(500, {});
+
+          finish([200, burned]);
+          await request;
+          await flushPromises();
+
+          expect(axiosMock?.history.get).toHaveLength(2);
           expect(store.record).toEqual(mockReceiptRecord);
-          expect(axiosMock?.history.get).toHaveLength(1);
+          expect(logs.warn).toHaveBeenCalledTimes(1);
+        });
+
+        it('does not replace the result of a newer burn with an older read', async () => {
+          const { request, finish } = await readAfterTheWait();
+          let answerRead!: (response: [number, unknown]) => void;
+          axiosMock?.onGet(endpoint).reply(
+            () => new Promise((resolve) => { answerRead = resolve; })
+          );
+          finish([502, {}]);
+          await expect(request).rejects.toBeInstanceOf(SupersededBurnError);
+          await flushPromises();
+          expect(axiosMock?.history.get).toHaveLength(2);
+
+          axiosMock?.onPost(`${endpoint}/burn`).reply(200, burned);
+          await store.burn(key);
+          answerRead([200, active]);
+          await flushPromises();
+
+          expect(store.record?.is_burned).toBe(true);
         });
 
         it('issues no read when the view is reset during the wait', async () => {
