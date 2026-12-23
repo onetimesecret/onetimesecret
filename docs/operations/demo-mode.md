@@ -74,7 +74,8 @@ and `bin/ots email send` to a blocked recipient report the failure and the
 reason. They do the same when mail is disabled or the recipient is on the
 suppression list. A test send through the worker queue is reported as queued:
 the worker log shows whether the message was sent. With the logging transport,
-each of them says that the message was written to the log and not mailed.
+a send that does not use the queue is reported as written to the log and not
+mailed.
 
 ### Account mail
 
