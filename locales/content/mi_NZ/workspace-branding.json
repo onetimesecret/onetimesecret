@@ -87,10 +87,6 @@
     "text": "Ngā whakahaere moko",
     "source_hash": "43e9a2d7"
   },
-  "web.branding.click_to_upload_a_logo_with_recommendation": {
-    "text": "Pāwhiri hei whakahaere i tō tohu. Rahi tūtohua: 128x128 pika. Rahi kōnae mōrahi: 1MB. Ngā hōputu tautoko: PNG, JPG, SVG",
-    "source_hash": "7bb92395"
-  },
   "web.branding.upload_logo": {
     "text": "Tukuake moko",
     "source_hash": "c3330082"

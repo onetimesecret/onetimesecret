@@ -87,10 +87,6 @@
     "text": "ロゴコントロール",
     "source_hash": "43e9a2d7"
   },
-  "web.branding.click_to_upload_a_logo_with_recommendation": {
-    "text": "クリックしてロゴを管理します。推奨サイズ:128x128ピクセル。最大ファイルサイズ:1MB。対応形式:PNG、JPG、SVG",
-    "source_hash": "7bb92395"
-  },
   "web.branding.upload_logo": {
     "text": "ロゴをアップロード",
     "source_hash": "c3330082"

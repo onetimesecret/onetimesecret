@@ -87,10 +87,6 @@
     "text": "Kontrolki logo",
     "source_hash": "43e9a2d7"
   },
-  "web.branding.click_to_upload_a_logo_with_recommendation": {
-    "text": "Kliknij, aby zarządzać logo. Zalecany rozmiar: 128x128 pikseli. Maksymalny rozmiar pliku: 1MB. Obsługiwane formaty: PNG, JPG, SVG",
-    "source_hash": "7bb92395"
-  },
   "web.branding.upload_logo": {
     "text": "Prześlij logo",
     "source_hash": "c3330082"
