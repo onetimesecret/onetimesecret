@@ -396,5 +396,41 @@ RSpec.describe 'Sender checks for a domain moved or removed while they run', typ
         expect(response.status).to eq(500)
       end
     end
+
+    # A check requested by the organization that had the domain before ends
+    # after this request's reset. The provider said verified, but the DNS
+    # validation found a record missing, and only the status is written for
+    # that.
+    context 'when a check from before a move found a definite no meanwhile' do
+      let(:meanwhile) do
+        -> {
+          earlier_copy        = Onetime::CustomDomain.find_by_identifier(domain.identifier)
+          earlier_copy.org_id = destination.objid
+          Onetime::Models::Features::GuardedConfigWrites.for_domain(earlier_copy) do
+            Onetime::Operations::CheckProviderVerification.new(
+              mailer_config: stored, dns_outcome: false, domain_id: domain.identifier,
+            ).call
+          end
+        }
+      end
+
+      before do
+        allow(Onetime::Mail::ProviderRegistry).to receive(:missing_required_credentials).and_return([])
+        allow(Onetime::Mail::SenderStrategies).to receive(:for_provider).and_return(
+          double('SenderStrategy', check_provider_verification_status: { verified: true, status: 'verified', message: 'ok' }),
+        )
+        model.update_for_domain!(domain.identifier) do |config|
+          config.dns_verified          = true
+          config.provider_check_status = lifecycle::PROCESSING
+          config.verification_status   = 'verified'
+        end
+      end
+
+      it 'does not put the verified status back' do
+        request_check
+
+        expect(statuses).to eq([lifecycle::COMPLETED, lifecycle::FAILED, 'failed'])
+      end
+    end
   end
 end

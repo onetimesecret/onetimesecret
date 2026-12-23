@@ -241,10 +241,15 @@ module DomainsAPI
         # are, so the record is as the address change alone would leave it.
         #
         # A check that had not finished when the request came is closed as
-        # failed for a verified sender. Its message may have ended without a
-        # result since, and left the check to this request
+        # failed for a sender that is, or was then, verified. Its message may
+        # have ended without a result since, and left the check to this request
         # (Workers::SenderCheckRequest); nothing would finish it. If the
         # message still runs, its result is recorded as usual.
+        #
+        # A sender that was verified when the request came and no longer is was
+        # demoted by a definite no, which can leave both checks queued
+        # (Operations::CheckProviderVerification, after a move). Its status is
+        # derived from the restored checks, not put back.
         #
         # Nothing is written once the domain was removed or moved to another
         # organization. The caller still gets the error of the failed enqueue.
@@ -261,11 +266,12 @@ module DomainsAPI
           stored, untouched = Onetime::Models::Features::GuardedConfigWrites.for_domain(@custom_domain) do
             model.update_for_domain_if(@custom_domain.identifier, any_queued) do |stored|
               same_address = stored.from_address.to_s == previous[:from_address].to_s
+              demoted      = same_address && previous[:verification_status] == 'verified' && !stored.verified?
               untouched    = JOB_RESET_FIELDS.keys.select { |status_field| not_started.call(stored, status_field) }
               untouched.each do |status_field|
                 fields = JOB_RESET_FIELDS[status_field]
                 values = previous.slice(*fields)
-                if stored.verified? && lifecycle.active?(previous[status_field])
+                if (stored.verified? || demoted) && lifecycle.active?(previous[status_field])
                   values = fields.zip([lifecycle::FAILED, nil, Familia.now.to_i]).to_h
                 end
                 values = values.except(*OUTCOME_FIELDS) unless same_address
@@ -273,7 +279,7 @@ module DomainsAPI
                 stored.public_send(:"#{REQUEST_MARK_FIELDS[status_field]}=", '')
               end
 
-              if untouched.size == JOB_RESET_FIELDS.size
+              if untouched.size == JOB_RESET_FIELDS.size && !demoted
                 stored.verification_status = previous[:verification_status] if same_address
               else
                 stored.derive_verification_status

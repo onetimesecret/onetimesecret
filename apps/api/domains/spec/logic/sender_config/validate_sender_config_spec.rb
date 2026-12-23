@@ -310,6 +310,29 @@ RSpec.describe DomainsAPI::Logic::SenderConfig::ValidateSenderConfig do
       end
     end
 
+    # A check from before a domain move can demote the sender without
+    # closing a check (CheckProviderVerification#record_dns_refutation). Both
+    # checks then still read queued.
+    context 'when the sender was demoted before the rollback, with both checks still queued' do
+      let(:moved_on) { { verification_status: 'pending' } }
+
+      it 'is failed when the replaced checks had not both passed' do
+        stored_before.dns_verified = nil
+        run_process
+
+        expect(stored_at_rollback.verification_status).to eq('failed')
+      end
+
+      it 'is failed when a replaced check was still running, and leaves no check in progress' do
+        stored_before.provider_check_status = lifecycle::PROCESSING
+        stored_before.provider_verified     = nil
+        run_process
+
+        expect(stored_at_rollback.provider_check_status).to eq(lifecycle::FAILED)
+        expect(stored_at_rollback.verification_status).to eq('failed')
+      end
+    end
+
     # PUT and PATCH do not take the revalidation lock, so the address can
     # change between the reset and the rollback. That write clears both
     # outcomes, and the replaced ones are the old address's.
