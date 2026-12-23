@@ -549,6 +549,10 @@ the install lanes.
 - Bundler cache keyed on `Gemfile.lock` and the Ruby version, so the preview
   toolchain does not share gems with the default one. pnpm store keyed on
   `pnpm-lock.yaml`. Pre-commit environments. Consumers use `policy: pull`.
+  The self-hosted runners start every job on a new VM and have no shared cache
+  store, so the Bundler cache is never restored there. Since 2026-12-23 the
+  lanes and browser suites take the gems from the `ruby-bundle` job as an
+  artifact instead.
 - Today the Bundler cache is on for lane jobs and off in the lint jobs; the
   pnpm store cache is off in the test workflows (`bump-api-docs.yml:95-101`
   still caches it). Both have the comment "disabled to rule

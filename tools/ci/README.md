@@ -12,8 +12,11 @@ $ bin/ci prepare                # checkout modes, etc/ from etc/defaults, bundle
 $ bin/ci lane full-pg billing   # tests/lanes/run full-pg --overlay billing, CI log profile
 ```
 
-Two jobs use part of it. `rubocop` needs only the gems, and
-`frontend-build` (`.gitlab/ci/frontend.yml`) only the node modules:
+Three jobs use part of it. `ruby-bundle` and `rubocop` need only the gems,
+and `frontend-build` (`.gitlab/ci/frontend.yml`) only the node modules. The
+lanes and the browser suites take `ruby-bundle`'s `vendor/bundle/` as an
+artifact, so the gems are installed once per pipeline and `bin/ci prepare`
+finds them in place there:
 
 ```console
 $ bin/ci prepare bundle         # one or more of: checkout, etc, bundle, pnpm

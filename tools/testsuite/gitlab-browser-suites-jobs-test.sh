@@ -273,8 +273,10 @@ build_rules="$(gitlab_job "$FRONTEND_JOBS" frontend-build)"
 for name in auth-suites visual-regression; do
   assert_contains "frontend-build uses ${name}" "    - !reference [.rules, ${name}]" "$build_rules"
 done
-assert_eq "every browser suite waits for frontend-build and takes its artifact" "\
+assert_eq "every browser suite waits for frontend-build and ruby-bundle and takes their artifacts" "\
     - job: frontend-build
+      artifacts: true
+    - job: ruby-bundle
       artifacts: true" "$(gitlab_job "$E2E_JOBS" .browser-suite | awk '$0 == "  needs:" { on = 1; next } on && /^    / { print; next } on { exit }')"
 for job in .auth-suite e2e-full-auth e2e-tenant-connect visual; do
   assert_not_contains "${job} keeps the template's needs" "needs:" "$(gitlab_job "$E2E_JOBS" "$job")"
