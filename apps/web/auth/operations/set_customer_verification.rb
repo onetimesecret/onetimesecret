@@ -16,6 +16,10 @@
 #     migration 015 verification columns there too, so the caller
 #     passes `rodauth_already_synced: true` and the op skips its own
 #     SQL update. Only the Redis mirror runs.
+#   - An SSO sign-in that verifies an unverified account
+#     (config/features/omniauth.rb): the same contract, with 'sso'. It
+#     calls this op only for a customer that reads unverified, so it
+#     never replaces mailbox proof.
 #   - The self-service email change (ChangeEmail, self_service: true):
 #     the redeemed link proved the new address, so it stamps 'email'
 #     with `new_address: true` once the swap has landed, and
@@ -311,11 +315,12 @@ module Auth
         account_scope(db)&.where(status_id: AccountStatuses::LIVE)&.get(:id)
       end
 
-      # An un-verify compares the target with both stores. An SSO sign-in that
-      # verifies an account, or that creates one while the provider withholds
-      # verification, opens the accounts row and leaves the Customer reading
-      # unverified, so the Customer alone would answer :no_change for an
-      # account that is open (review finding G26-V1-1). A verify still compares
+      # An un-verify compares the target with both stores. The accounts row can
+      # be open while the Customer reads unverified: an SSO sign-in created the
+      # account while the provider withheld verification, or verified it and
+      # did not mark the Customer (0.27.0 and earlier never did, and the write
+      # can fail). The Customer alone would answer :no_change for an account
+      # that is open (review finding G26-V1-1). A verify still compares
       # with the Customer alone: a repeat that found an Unverified row would
       # open an account.
       #

@@ -109,6 +109,8 @@ module Onetime
     #   autoverify     - autoverify-mode account creation
     #                    (apps/api/account/logic/account/create_account.rb)
     #   sso            - OmniAuth JIT provisioning (apps/web/auth/config/hooks/
+    #                    omniauth.rb), an SSO sign-in that verifies an
+    #                    unverified account (apps/web/auth/config/features/
     #                    omniauth.rb), the doctor's :sso_customer_unverified
     #                    repair, and the login-recovery path for accounts
     #                    with an account_identities row

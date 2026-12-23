@@ -123,13 +123,20 @@ module Auth::Config::Features
       # stop working, and the account's other sessions end (DiscardUnprovenCredentials). This is
       # part of the verification: when it fails, the account stays unverified.
       #
+      # The customer record is marked verified as well, by 'sso', as it is for
+      # an account an SSO sign-in creates (review finding R3-03). That is the
+      # provider's word and no proof of the mailbox
+      # (Customer::MAILBOX_VERIFIED_BY), so it gives no system role. A record
+      # that already reads verified keeps how that was proven: the two stores
+      # disagreed, and 'sso' says less than a followed link does.
+      #
       # An unverified sign-up is due for removal after a period
-      # (Customer::Features::UnverifiedExpiration), and that is cancelled,
-      # since the account is open from this point on. Only the deadline
-      # changes: the customer record's verified state is left as it was.
-      # A failure is logged and the sign-in goes on. The removal job keeps an
-      # account whose accounts row is Verified, so the deadline cannot
-      # remove this one.
+      # (Customer::Features::UnverifiedExpiration). That is cancelled in both
+      # cases, since the account is open from this point on.
+      #
+      # A failure to write the customer record is logged and the sign-in goes
+      # on. The removal job keeps an account whose accounts row is Verified, so
+      # the deadline cannot remove this one.
       # rubocop:disable-next Lint/NestedMethodDefinition -- Rodauth's auth_class_eval pattern
       auth.auth_class_eval do
         def omniauth_verify_account
@@ -140,8 +147,16 @@ module Auth::Config::Features
               db: db, account: account, customer: customer, except_session_id: session.id&.public_id,
             )
           end
-          Onetime::ErrorHandler.safe_execute('keep_sso_verified_customer', external_id: account[:external_id]) do
-            customer&.clear_unverified_expiration!
+          Onetime::ErrorHandler.safe_execute('verify_sso_customer', external_id: account[:external_id]) do
+            next unless customer
+            next customer.clear_unverified_expiration! if customer.account_verified?
+
+            Auth::Operations::SetCustomerVerification.new(
+              customer: customer,
+              verified: true,
+              verified_by: 'sso',
+              rodauth_already_synced: true,
+            ).call
           end
         end
       end

@@ -955,6 +955,63 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
         expect(Onetime::Customer.exists?(customer.objid)).to be(true)
         expect(customer.unverified_expiration_at).to be_nil
       end
+
+      # Review finding R3-03. The customer record used to stay unverified, so
+      # the owner of an open account got no reveal notice and no expiration
+      # warning.
+      it 'marks the customer record verified by SSO, which is no proof of the mailbox', :aggregate_failures do
+        email    = signup_email('sso-customer')
+        account  = unverified_account(email)
+        customer = customer_of(account)
+        expect(customer.notifiable?).to be(false)
+
+        response = sso_callback(email: email, uid: "sub-#{SecureRandom.hex(8)}")
+        skip 'OmniAuth route not registered (OIDC discovery not available at boot)' if response.status == 404
+
+        expect(response.status).to eq(302), response.body
+        stored = customer_of(account)
+        expect(stored.account_verified?).to be(true)
+        expect(stored.verified_by).to eq('sso')
+        expect(stored.notifiable?).to be(true)
+        expect(stored.mailbox_verified?).to be(false)
+        expect(account_rows(email).first).to include(email_verified_at: nil, email_verified_by: nil)
+      end
+
+      # The two stores can disagree: an un-verify writes the accounts row first,
+      # and the write of the customer record can fail.
+      it 'keeps how the address was proven when the customer record still reads verified', :aggregate_failures do
+        email                = signup_email('sso-keeps-proof')
+        account              = unverified_account(email)
+        customer             = customer_of(account)
+        customer.verified    = true
+        customer.verified_by = 'email'
+        customer.save
+
+        response = sso_callback(email: email, uid: "sub-#{SecureRandom.hex(8)}")
+        skip 'OmniAuth route not registered (OIDC discovery not available at boot)' if response.status == 404
+
+        expect(response.status).to eq(302), response.body
+        expect(account_rows(email).first[:status_id]).to eq(AuthTestConstants::STATUS_VERIFIED)
+        stored = customer_of(account)
+        expect(stored.account_verified?).to be(true)
+        expect(stored.verified_by).to eq('email')
+        expect(stored.unverified_expiration_at).to be_nil
+      end
+
+      it 'signs in when the customer record cannot be marked', :aggregate_failures do
+        email    = signup_email('sso-stamp-fails')
+        account  = unverified_account(email)
+        allow(Auth::Operations::SetCustomerVerification).to receive(:new).and_raise(Redis::ConnectionError, 'down')
+
+        response = sso_callback(email: email, uid: "sub-#{SecureRandom.hex(8)}")
+        skip 'OmniAuth route not registered (OIDC discovery not available at boot)' if response.status == 404
+
+        expect(Auth::Operations::SetCustomerVerification).to have_received(:new)
+        expect(response.status).to eq(302), response.body
+        expect(response.headers['Location'].to_s).not_to include('auth_error')
+        expect(account_rows(email).first[:status_id]).to eq(AuthTestConstants::STATUS_VERIFIED)
+        expect(customer_of(account).account_verified?).to be(false)
+      end
     end
 
     # The accounts row is the sign-in. A Verified row is never removed here,
