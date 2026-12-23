@@ -59,7 +59,7 @@ module Auth
 
         customer.remove_field(:apitoken)
         customer.apitoken             = nil
-        customer.last_apitoken_update = Familia.now.to_i
+        customer.last_apitoken_update = customer.next_apitoken_update
         customer.save_fields(:last_apitoken_update, update_expiration: false)
         return unless had_key
 

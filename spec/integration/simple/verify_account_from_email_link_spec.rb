@@ -220,6 +220,32 @@ RSpec.describe 'Verify a simple-mode account from the emailed link without a cus
       cust.reset_secret.value.tap { |second| expect(second).not_to eq(first) }
     end
 
+    def bearer_from_new_key(cust)
+      api_key = cust.regenerate_apitoken
+      expect(request_as(:post, '/api/v3/token', basic(cust, api_key))).to eq(200), last_response.body
+
+      record = JSON.parse(last_response.body).fetch('record')
+      expect(record.fetch('issued_at')).to eq(cust.bearer_token_watermark + 1)
+      bearer = "Bearer #{record.fetch('token')}"
+      expect(request_as(:get, '/api/v3/receipt/recent', bearer)).to eq(200)
+      bearer
+    end
+
+    it 'retires a same-second token even after a replacement key is issued', :aggregate_failures do
+      cust, secret_id = sign_up
+      now             = Time.now
+      allow(Time).to receive(:now).and_return(now)
+      allow(Familia).to receive(:now).and_return(now.to_f)
+
+      bearer = bearer_from_new_key(cust)
+
+      expect(follow_link(secret_id)).to eq(200), last_response.body
+      expect(request_as(:get, '/api/v3/receipt/recent', bearer)).to eq(401)
+
+      bearer_from_new_key(Onetime::Customer.load(cust.objid))
+      expect(request_as(:get, '/api/v3/receipt/recent', bearer)).to eq(401)
+    end
+
     it 'stops working once the link is followed, and so do the tokens minted with it' do
       cust, secret_id = sign_up
       api_key         = cust.regenerate_apitoken

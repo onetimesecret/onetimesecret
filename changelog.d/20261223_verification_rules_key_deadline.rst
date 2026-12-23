@@ -9,11 +9,10 @@ Security
 Changed
 -------
 
-- A resend of the verification email sends a new link, and the link sent before
-  stops working. A resend held back because the address already got its email
-  for the period leaves the earlier link working. A resend does not extend the
-  period after which an unverified account is removed, and sends nothing for an
-  account that is past it. (!5228)
+- A resend replaces the previous verification link when the new email is
+  queued or sent. The previous link keeps working until its deadline if a
+  resend is rate limited or synchronous delivery fails. Resending does not
+  extend the account's lifetime. Expired accounts receive no email. (!5228)
 - After an upgrade, a verification link that is older than the period above no
   longer works, and a person who follows it is offered a resend. Newer links
   keep working. No migration is needed. (!5228)

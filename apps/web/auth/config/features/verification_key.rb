@@ -64,7 +64,20 @@ module Auth::Config::Features
       end
 
       @resending_verify_account_email = true
-      transaction { super }
+      transaction(savepoint: true) { super }
+    rescue Onetime::Mail::DeliveryError
+      # The account API handles internal request errors itself. Give the
+      # public route its usual response after rolling back the key change.
+      raise unless current_route == :verify_account_resend
+
+      Auth::Logging.log_auth_event(
+        :verify_account_resend_delivery_failed,
+        level: :error,
+        account_id: account_id,
+      )
+      true
+    ensure
+      @resending_verify_account_email = false
     end
 
     # Sends the verification email through the given block, at most once per

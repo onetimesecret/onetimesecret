@@ -62,6 +62,13 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
     "#{prefix}-#{SecureRandom.hex(8)}@example.com"
   end
 
+  # Exercise the real publisher's inline fallback without a broker.
+  def disable_background_jobs
+    publisher = Onetime::Jobs::Publisher.new
+    allow(publisher).to receive(:jobs_enabled?).and_return(false)
+    allow(Onetime::Jobs::Publisher).to receive(:new).and_return(publisher)
+  end
+
   # One sign-up from a fresh browser: new session, new CSRF token.
   def sign_up(email)
     clear_cookies
@@ -193,9 +200,13 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
   # Review finding G06-V1-1: the emailed key had no deadline of its own, and a
   # resend mailed the same key again.
   describe 'the link a resend sends' do
-    def resend(email)
+    def resend(email, via: :auth)
       clear_cookies
-      csrf_json_post('/auth/verify-account-resend', login: email)
+      if via == :api
+        json_post('/api/account/resend-verification-email', login: email)
+      else
+        csrf_json_post('/auth/verify-account-resend', login: email)
+      end
       answer(last_response)
     end
 
@@ -304,29 +315,41 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
       Onetime::Customer.cancel_unverified_expiration(customer.objid) if customer
     end
 
-    it 'keeps the first link when the new one cannot be sent' do
-      email, account, first_key = signed_up('mail-down')
-      key_before                = verification_key_row(account[:id])
-      allow(Onetime::Jobs::Publisher).to receive(:enqueue_email_raw).and_raise(Onetime::Mail::DeliveryError.new('down'))
+    def use_sync_delivery
+      allow(Onetime::Jobs::Publisher).to receive(:enqueue_email_raw).and_call_original
+      disable_background_jobs
+    end
 
-      clear_cookies
-      begin
-        csrf_json_post('/auth/verify-account-resend', login: email)
-      rescue Onetime::Mail::DeliveryError
-        nil
+    [:auth, :api].each do |route|
+      it "keeps the first link and uniform response when synchronous resend fails via #{route}" do
+        email, account, first_key = signed_up('mail-down')
+        key_before                = verification_key_row(account[:id])
+        use_sync_delivery
+        allow(Onetime::Mail).to receive(:deliver_raw).and_raise(Onetime::Mail::DeliveryError.new('down'))
+
+        response = resend(email, via: route)
+        expect(Onetime::Mail).to have_received(:deliver_raw).once
+        expect(response[:status]).to eq(200)
+        expect(response).to eq(resend(signup_email('nobody'), via: route))
+        expect(verification_key_row(account[:id])).to eq(key_before)
+        expect(follow(first_key)).to eq(200)
       end
+    end
 
-      expect(verification_key_row(account[:id])).to eq(key_before)
-      expect(follow(first_key)).to eq(200)
+    it 'commits a successfully delivered synchronous resend through the account API' do
+      email, _account, first_key = signed_up('mail-up')
+      use_sync_delivery
+      allow(Onetime::Mail).to receive(:deliver_raw) { |message, **| mailed << [message] }
+
+      expect(resend(email, via: :api)[:status]).to eq(200)
+      expect(follow(first_key)).to eq(401)
+      expect(follow(mailed_key)).to eq(200)
     end
 
     it 'comes from the account API too' do
       email, _account, first_key = signed_up('api')
 
-      clear_cookies
-      json_post('/api/account/resend-verification-email', login: email)
-
-      expect(last_response.status).to eq(200)
+      expect(resend(email, via: :api)[:status]).to eq(200)
       expect(mailed.size).to eq(1)
       expect(mailed_key).not_to eq(first_key)
       expect(follow(mailed_key)).to eq(200)
@@ -1119,12 +1142,13 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
         expect(password_hashes_of(account)).to eq(0)
       end
 
-      it 'ends the other sessions of the account and keeps the new one' do
+      def unverify_signed_in_account
         account_id = seed_account_with_password(email, password: password)
         account    = auth_db[:accounts].where(id: account_id).first
         clear_cookies
         csrf_json_post('/auth/login', login: email, password: password)
         expect(last_response.status).to eq(200), last_response.body
+
         other_browser = rack_mock_session.cookie_jar['onetime.session']
 
         Auth::Operations::Customers::SetVerification.new(
@@ -1135,15 +1159,61 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
         ).call
         expect(status_of(account)).to eq(AuthTestConstants::STATUS_UNVERIFIED)
         expect(session_stored?(other_browser)).to be(true)
+        [account, other_browser]
+      end
+
+      it 'ends the other sessions of the account and keeps the new one' do
+        account, other_browser = unverify_signed_in_account
 
         sso_sign_in
         expect(session_live?).to be(true)
-        expect(auth_db[:account_active_session_keys].where(account_id: account_id).count).to eq(1)
+        expect(auth_db[:account_active_session_keys].where(account_id: account[:id]).count).to eq(1)
 
         clear_cookies
         set_cookie("onetime.session=#{other_browser}")
         expect(session_live?).to be(false)
         expect(session_stored?(other_browser)).to be(false)
+      end
+
+      def untracked_login_in_verification_second
+        now = Time.now
+        allow(Time).to receive(:now).and_return(now)
+        allow(Familia).to receive(:now).and_return(now.to_f)
+        allow(Onetime.auth_config).to receive(:active_sessions_enabled?).and_return(false)
+
+        tracking = Onetime::Operations::Sessions::TrackMetadata
+        allow(tracking).to receive(:new).and_return(instance_double(tracking, call: nil))
+
+        account, other_browser = unverify_signed_in_account
+        expect(customer_of(account).active_sessions.revrange(0, -1)).to be_empty
+        other_browser
+      end
+
+      it 'refuses an untracked same-second login before the session sweep runs' do
+        other_browser = untracked_login_in_verification_second
+        allow(Onetime::Jobs::Publisher).to receive(:enqueue_session_revocation_sweep).and_return(true)
+
+        sso_sign_in
+        expect(Onetime::Jobs::Publisher).to have_received(:enqueue_session_revocation_sweep)
+        expect(session_live?).to be(true)
+        expect(session_stored?(other_browser)).to be(true)
+
+        clear_cookies
+        set_cookie("onetime.session=#{other_browser}")
+        expect(session_live?).to be(false)
+      end
+
+      it 'sweeps the untracked same-second login and keeps the verifying SSO session' do
+        other_browser = untracked_login_in_verification_second
+        disable_background_jobs
+
+        sso_sign_in
+        expect(session_live?).to be(true)
+        expect(session_stored?(other_browser)).to be(false)
+
+        clear_cookies
+        set_cookie("onetime.session=#{other_browser}")
+        expect(session_live?).to be(false)
       end
 
       # Review finding G26-C2. An API key acts for its customer whether or not

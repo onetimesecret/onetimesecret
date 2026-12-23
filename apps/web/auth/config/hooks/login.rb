@@ -436,6 +436,11 @@ module Auth::Config::Hooks
               request: request,
               correlation_id: correlation_id,
             )
+            # Only this callback verified the account. Its new session must
+            # be newer than the inclusive cutoff for pre-verification logins.
+            if via_omniauth && @sso_verification_cutoff && session['authenticated']
+              session['authenticated_at'] = [session['authenticated_at'].to_i, @sso_verification_cutoff + 1].max
+            end
           end
 
           # Recent full re-authentication (#4410). A login that reaches
