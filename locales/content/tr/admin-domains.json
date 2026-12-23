@@ -535,6 +535,10 @@
     "text": "Organizasyon kapsamı ver",
     "source_hash": "698ea5de"
   },
+  "web.admin.domains.configs.fields.require_verified_email_domain": {
+    "text": "Sahipliği kanıtlanmış e-posta alan adlarını zorunlu tut",
+    "source_hash": "b0d0b22b"
+  },
   "web.admin.domains.configs.fields.provider": {
     "text": "Sağlayıcı",
     "source_hash": "472590ae"

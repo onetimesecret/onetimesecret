@@ -23,8 +23,8 @@ module Onetime
       option :tier, type: :string, desc: 'Tier (e.g., single_team)'
       option :region, type: :string, desc: 'Region (e.g., EU)'
       option :tenancy, type: :string, desc: 'Tenancy (e.g., single, multi)'
-      option :entitlements, type: :string, desc: 'Entitlements (comma-separated)'
-      option :marketing_features, type: :string, desc: 'Marketing features (comma-separated)'
+      option :entitlements, type: :array, desc: 'Entitlements (comma-separated)'
+      option :marketing_features, type: :array, desc: 'Marketing features (comma-separated)'
       option :display_order, type: :string, desc: 'Display order (higher = earlier, default: 0)'
       option :show_on_plans_page,
         type: :boolean,
@@ -78,7 +78,7 @@ module Onetime
             'tier' => options[:tier] || '',
             'region' => Billing::RegionNormalizer.normalize(options[:region]) || '',
             'tenancy' => options[:tenancy] || '',
-            'entitlements' => options[:entitlements] || '',
+            'entitlements' => (options[:entitlements] || []).join(','),
             'created' => Time.now.utc.iso8601,
             'display_order' => options[:display_order] || '0',
             'show_on_plans_page' => options[:show_on_plans_page].to_s,
@@ -108,7 +108,7 @@ module Onetime
         metadata.each { |k, v| puts "  #{k}: #{v}" }
 
         if options[:marketing_features]
-          features = options[:marketing_features].split(',').map(&:strip)
+          features = options[:marketing_features].map(&:strip)
           puts "\nMarketing features:"
           features.each { |f| puts "  - #{f}" }
         end
@@ -207,7 +207,7 @@ module Onetime
 
         # Add marketing features if provided
         if options[:marketing_features]
-          features                           = options[:marketing_features].split(',').map(&:strip)
+          features                           = options[:marketing_features].map(&:strip)
           update_params[:marketing_features] = features.map { |f| { name: f } }
         end
 
@@ -232,7 +232,7 @@ module Onetime
         }
 
         if options[:marketing_features]
-          features                            = options[:marketing_features].split(',').map(&:strip)
+          features                            = options[:marketing_features].map(&:strip)
           product_params[:marketing_features] = features.map { |f| { name: f } }
         end
 

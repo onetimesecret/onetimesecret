@@ -94,6 +94,12 @@ module Auth
 
       attr_reader :domain, :organization, :provider, :issuer, :dry_run, :unlink, :sso_enabled
 
+      # Which setting requires a verified email domain for new accounts on
+      # this domain (SsoConfig#verified_email_domain_requirement): :install,
+      # :domain, or nil when the rule is off. With the rule off, rows
+      # reported outside are not refused at sign-in and more can be created.
+      attr_reader :requirement
+
       def sso_enabled?
         @sso_enabled
       end
@@ -127,6 +133,7 @@ module Auth
         @provider    = resolve_provider(sso_config)
         @issuer      = resolve_issuer(sso_config, issuer_override)
         @sso_enabled = sso_config.enabled?
+        @requirement = sso_config.verified_email_domain_requirement
       end
 
       # The identity rows this tenant's callback would match: provider route +

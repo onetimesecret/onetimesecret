@@ -856,8 +856,20 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Ko ngā kaiwhakamahi anake he wāhitau īmēra nō ēnei rohe ka taea te takiuru. Waiho wātea kia whakaaetia ai ngā rohe katoa. Ka waihangatia ngā pūkete hou mō ngā wāhitau anake nō ngā rohe kua manatokohia e tō whakahaere nōna ēnā rohe.",
-    "source_hash": "fcf7c6d9"
+    "text": "Ko ngā kaiwhakamahi anake he wāhitau īmēra nō ēnei rohe ka taea te takiuru. Waiho wātea kia whakaaetia ai ngā rohe katoa.",
+    "source_hash": "1775e874"
+  },
+  "web.organizations.sso.require_verified_email_domain": {
+    "text": "Me taunaki te mana pupuri o ngā rohe īmēra",
+    "source_hash": "b0d0b22b"
+  },
+  "web.organizations.sso.require_verified_email_domain_hint": {
+    "text": "Waihangatia ngā pūkete hou mō ngā wāhitau īmēra anake nō ngā rohe kua taunakitia e tō whakahaere nōna ēnā rohe. Ina whakawetohia (taunoa), ka waihangatia he pūkete hou mō ngā wāhitau katoa e tukuna ana e tō kaiwhakarato tuakiri, e whakaaetia ana hoki e te rārangi o runga.",
+    "source_hash": "49df742f"
+  },
+  "web.organizations.sso.require_verified_email_domain_install_hint": {
+    "text": "E hiahiatia ana mō ia rohe i tēnei tāutanga. Ka waihangatia ngā pūkete hou mō ngā wāhitau īmēra anake nō ngā rohe kua taunakitia e tō whakahaere nōna ēnā rohe.",
+    "source_hash": "83d57002"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "hei tauira acme.com",

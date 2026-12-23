@@ -93,13 +93,18 @@ module Onetime
         # unchanged behaviourally.
         def deliver!(to)
           start   = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-          Onetime::Operations::Email::SendTest.new(
-            to: to, actor: CLI_ACTOR, dry_run: false, enqueue: false
+          result  = Onetime::Operations::Email::SendTest.new(
+            to: to, actor: CLI_ACTOR, dry_run: false, enqueue: false,
           ).call
           elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - start
 
           puts
-          puts format('Status:    SENT (%.2fs)', elapsed)
+          if result.status == :logged
+            puts format('Status:    LOGGED (%.2fs)', elapsed)
+            puts 'The message was written to the log, not mailed.'
+          else
+            puts format('Status:    SENT (%.2fs)', elapsed)
+          end
         rescue StandardError => ex
           elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - start
           $stderr.puts
@@ -111,7 +116,7 @@ module Onetime
         def enqueue!(to)
           start   = Process.clock_gettime(Process::CLOCK_MONOTONIC)
           result  = Onetime::Operations::Email::SendTest.new(
-            to: to, actor: CLI_ACTOR, dry_run: false, enqueue: true
+            to: to, actor: CLI_ACTOR, dry_run: false, enqueue: true,
           ).call
           elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - start
 

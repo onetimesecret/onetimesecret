@@ -535,6 +535,10 @@
     "text": "Χορήγηση εύρους οργανισμού",
     "source_hash": "698ea5de"
   },
+  "web.admin.domains.configs.fields.require_verified_email_domain": {
+    "text": "Απαίτηση τομέων email με αποδεδειγμένη κυριότητα",
+    "source_hash": "b0d0b22b"
+  },
   "web.admin.domains.configs.fields.provider": {
     "text": "Πάροχος",
     "source_hash": "472590ae"

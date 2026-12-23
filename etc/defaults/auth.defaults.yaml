@@ -190,6 +190,25 @@ full:
     # authenticated linking from account settings)
     trust_email_for_linking: <%= ENV['SSO_TRUST_EMAIL_FOR_LINKING'] == 'true' %>  # Since v0.26.2
 
+    # Tenant SSO: require a verified email domain for new accounts
+    #
+    # When true, SSO on every custom domain creates an account only for an
+    # address inside a domain the organization has proven it owns (a passing
+    # TXT check or a Colonel override; see docs/authentication/per-domain-sso.md
+    # "Verified email domains"). The setting applies to every custom domain
+    # and a domain cannot turn it off.
+    #
+    # When false, each custom domain decides: the rule applies on a domain
+    # whose SSO settings turn on "Require proven email domains", and nowhere
+    # else. Without the rule a tenant's identity provider can create an
+    # account for any address that has no account yet (RISK-2026-10-10-01).
+    #
+    # v0.27.0 applied the rule to every custom domain. Set this to true to
+    # keep that behaviour.
+    #
+    # Default: false (each custom domain opts in)
+    require_verified_email_domain: <%= ENV['SSO_REQUIRE_VERIFIED_EMAIL_DOMAIN'] == 'true' %>  # Since unreleased
+
   # Argon2 secret key (pepper) for password hashing defense-in-depth.
   # Folded into password hashes — if the hash database is compromised,
   # passwords remain protected unless this secret is also leaked.

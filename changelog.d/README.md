@@ -17,13 +17,15 @@ git add changelog.d/*.rst
 git commit
 ```
 
+Keep the file name that `scriv create` gives: `<YYYYMMDD>_<HHMMSS>_<user>_<branch>.rst`, for example `20261222_230225_octocat_fix_login_link.rst`. It drops the part of the branch name before the last `/`. For a second fragment on the same branch, add a suffix, such as `_ai` for the AI Assistance one. Fragments that already have another name keep it.
+
 Optionally add a migrating guide in `docs/migrating/` — use existing guides there as a reference.
 
 ## Fragment Guidelines
 
 - One fragment per change.
 - Describe the _impact_, not the implementation. ("Fixed password reset for SSO users" not "Refactored `AuthManager`.")
-- Reference issue/PR numbers — scriv auto-links them.
+- End every entry with its GitLab reference: `(!123)` for a merge request or `(#123)` for an issue. GitLab links it on the release page, and without one an entry cannot be traced to its change. The merge request has a number once the draft is open, so add the reference then. GitHub numbers its issues separately: write the full URL for one of those.
 - AI assistance goes in its own fragment under the `AI Assistance` category.
 
 ### Categories
@@ -45,4 +47,4 @@ scriv collect    # merges fragments into CHANGELOG.rst
 
 Version is read from `lib/onetime/version.rb` via `scriv.ini`.
 
-Commit the collected `CHANGELOG.rst` before tagging. The tag pipeline's last job turns the version's section into the GitLab release, and fails for a tag with no suffix when the section is missing. Notes that belong on the release page and not in the changelog, such as Deployment Notes, go in [`docs/release-notes/<tag>.md`](../docs/release-notes/README.md).
+Commit the collected `CHANGELOG.rst` before tagging. The tag pipeline's last job turns the version's section into the GitLab release, and fails for a tag with no suffix when the section is missing. Upgrade steps go in the fragment of the change that needs them. See [Release pages](../tools/ci/README.md#release-pages).

@@ -406,14 +406,13 @@ test.describe('Incoming Secrets - Custom domain memo', () => {
         );
         await route.fulfill({ response, body });
       });
-      await mockIncomingConfig(page, {
-        config: {
-          ...MOCK_CONFIG_ENABLED.config,
-          memo_required: required,
-          memo_label: 'Ticket number',
-          memo_prompt: 'For example, CASE-246',
-        },
-      });
+      const settings = {
+        ...MOCK_CONFIG_ENABLED.config,
+        memo_required: required,
+        memo_label: 'Ticket number',
+        memo_prompt: 'For example, CASE-246',
+      };
+      await mockIncomingConfig(page, { config: settings });
       await page.goto(path);
       await expectFormReady(page);
       const form = page.getByTestId('incoming-form');
@@ -432,7 +431,9 @@ test.describe('Incoming Secrets - Custom domain memo', () => {
         await expect(submit).toBeDisabled();
       } else {
         await expect(submit).toBeEnabled();
-        // The owner makes the memo mandatory while the form is open.
+        // The owner makes the memo mandatory while the form is open. After the
+        // refusal the form reads the settings again and gets the new ones.
+        await mockIncomingConfig(page, { config: { ...settings, memo_required: true } });
         await mockIncomingSecretCreate(page, {
           field: 'memo',
           error_key: 'api.incoming.errors.memo_required',

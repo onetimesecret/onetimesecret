@@ -129,9 +129,10 @@ RSpec.describe DomainsAPI::Logic::SsoConfig::Serializers do
     end
   end
 
-  # #4734 (RISK-2026-10-10-01): tenant SSO creates an account only for an
-  # address inside a domain the organization has proven, so the record names
-  # the proven set and the allowlist entries that admit no one. Judged by
+  # #4734 (RISK-2026-10-10-01): where the verified-email-domain rule is on,
+  # tenant SSO creates an account only for an address inside a domain the
+  # organization has proven, so the record names the proven set and the
+  # allowlist entries that admit no one. Judged by
   # Organization#verified_domains, #owns_email_domain? and
   # CustomDomain#ownership_proven? (all real), over unsaved domain records
   # whose organization lookup is stubbed.
@@ -179,6 +180,35 @@ RSpec.describe DomainsAPI::Logic::SsoConfig::Serializers do
       expect(payload[:verified_email_domains]).to eq(
         %w[beispiel.org secrets.acme.com xn--bcher-kva.org],
       )
+    end
+
+    # The rule is opt-in. The proof arrays are served whatever its state
+    # (they show what turning it on would admit); the record says which
+    # setting, if any, has it on.
+    describe 'the verified-email-domain rule' do
+      it 'is off by default, with the proven set still served' do
+        expect(payload).to include(
+          require_verified_email_domain: false,
+          verified_email_domain_requirement: nil,
+          verified_email_domains: %w[beispiel.org secrets.acme.com xn--bcher-kva.org],
+        )
+      end
+
+      it "names the domain's own setting" do
+        config.require_verified_email_domain = 'true'
+
+        expect(payload).to include(
+          require_verified_email_domain: true, verified_email_domain_requirement: 'domain',
+        )
+      end
+
+      it 'names the install setting over a domain that has the rule off' do
+        allow(Onetime.auth_config).to receive(:sso_require_verified_email_domain?).and_return(true)
+
+        expect(payload).to include(
+          require_verified_email_domain: false, verified_email_domain_requirement: 'install',
+        )
+      end
     end
 
     context 'with allowlist entries of every kind' do

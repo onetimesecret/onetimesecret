@@ -128,11 +128,11 @@ AE.count
 
 # ---- Email::SendTest live (logger backend, one audit) -----------------
 
-## a real send returns :sent (test env uses the logger delivery backend)
+## a send through the logger backend of the test env is :logged, not :sent
 AE.events.clear
 @sent = Onetime::Operations::Email::SendTest.new(to: 'ops@example.com', actor: @actor, dry_run: false).call
 @sent.status
-#=> :sent
+#=> :logged
 
 ## exactly ONE audit event was recorded for the send
 AE.count
@@ -142,6 +142,10 @@ AE.count
 @ev = AE.recent(1).first
 [@ev['verb'], @ev['target'], @ev['actor']]
 #=> ["email.test_send", "ops@example.com", "ur1colonelpub"]
+
+## and its detail says that the message was only logged
+@ev['detail'].values_at('provider', 'mode')
+#=> ["logger", "logged"]
 
 # ---- RateLimit::Registry (CLI golden-master key derivation) -----------
 

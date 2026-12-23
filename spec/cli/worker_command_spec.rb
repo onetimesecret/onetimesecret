@@ -455,6 +455,36 @@ RSpec.describe Onetime::CLI::WorkerCommand, type: :cli do
         expect(result).to eq([])
       end
     end
+
+    # Through the CLI's own option parser, which is where a list is read.
+    context 'with --queues on the command line' do
+      before do
+        allow_any_instance_of(described_class).to receive_messages( # rubocop:disable RSpec/AnyInstance
+          boot_application!: nil, preflight_check!: nil, configure_sneakers: nil, declare_infrastructure: nil,
+        )
+      end
+
+      def workers_for(*args)
+        output = run_cli_command_quietly('worker', '--check', '--skip-checks', *args)
+        output[:stdout][/^Workers: (.*)$/, 1].to_s.split(', ').map { |name| name[/\w+\z/] }
+      end
+
+      {
+        'one list' => ['--queues', 'domain.validation.check, notifications.alert.push'],
+        'a repeated option' => ['--queues', 'domain.validation.check', '--queues', 'notifications.alert.push'],
+        'the alias, repeated' => ['-q', 'domain.validation.check', '-q', 'notifications.alert.push'],
+      }.each do |label, args|
+        it "runs the workers of #{label}" do
+          expect(workers_for(*args)).to contain_exactly('DomainValidationWorker', 'NotificationWorker')
+        end
+      end
+
+      it 'runs every worker when the option is left out, and none for an empty list' do
+        expect(workers_for).to include('DomainValidationWorker', 'EmailWorker', 'NotificationWorker')
+        expect(workers_for('--queues', '')).to be_empty
+        expect(last_exit_code).to eq(described_class::EXIT_GENERAL_ERROR)
+      end
+    end
   end
 
   describe 'log level validation' do

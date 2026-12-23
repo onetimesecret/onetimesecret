@@ -209,6 +209,17 @@ module AuthModeHelpers
       false
     end
 
+    # #4734: the install-wide switch for the verified-email-domain rule on
+    # tenant SSO account creation. Mirrors
+    # Onetime::AuthConfig#sso_require_verified_email_domain?. Default OFF in
+    # tests (matches the real default). The tenant create-account and login
+    # hooks and the SSO config serializer all read it, so without it every
+    # tenant SSO flow and every SSO config response raises NoMethodError.
+    # Specs that need the install setting ON stub it per example.
+    def sso_require_verified_email_domain?
+      false
+    end
+
     def restrict_to
       return nil unless full_enabled?
 

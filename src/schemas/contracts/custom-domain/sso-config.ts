@@ -381,18 +381,36 @@ export const customDomainSsoConfigCanonical = z.object({
   allowed_domains: z.array(z.string()),
 
   /**
+   * This domain's own opt-in to the verified-email-domain rule (#4734): when
+   * true, SSO on this domain creates an account only for an address inside a
+   * domain the organization has proven it owns. Defaults to false. The
+   * install can require the rule for every domain, whatever is stored here
+   * (see verified_email_domain_requirement). Optional for rolling deploys.
+   */
+  require_verified_email_domain: z.boolean().optional(),
+
+  /**
+   * Which setting has the verified-email-domain rule on for this domain:
+   * "install" (the operator requires it for every domain; the domain cannot
+   * turn it off), "domain" (require_verified_email_domain above), or null
+   * when the rule is off. Read-only; optional for rolling deploys.
+   */
+  verified_email_domain_requirement: z.enum(['install', 'domain']).nullable().optional(),
+
+  /**
    * The organization's proven email namespaces (#4734): display_domain of
    * every custom domain whose ownership is proven (TXT check, or Colonel
-   * override; under passthrough only an override counts), sorted. Tenant SSO
-   * creates an account only for an address inside one of them. Read-only;
-   * optional for rolling deploys.
+   * override; under passthrough only an override counts), sorted. Where the
+   * verified-email-domain rule is on, tenant SSO creates an account only for
+   * an address inside one of them; with the rule off the list decides
+   * nothing. Read-only; optional for rolling deploys.
    */
   verified_email_domains: z.array(z.string()).optional(),
 
   /**
    * Saved allowlist entries that lie outside every proven domain, as stored
-   * (#4734). Sign-in creates no new accounts for such an entry until the
-   * domain is proven.
+   * (#4734). Where the verified-email-domain rule is on, sign-in creates no
+   * new accounts for such an entry until the domain is proven.
    * Read-only; optional for rolling deploys.
    */
   unverified_allowed_domains: z.array(z.string()).optional(),
@@ -604,6 +622,12 @@ export const patchSsoConfigPayloadSchema = z.object({
 
   /** Whether SSO users on this domain receive org-wide access. */
   grant_org_scope: z.boolean().optional(),
+
+  /**
+   * Whether new accounts are limited to proven email domains (#4734). An
+   * absent key keeps the stored setting.
+   */
+  require_verified_email_domain: z.boolean().optional(),
 });
 
 export type PatchSsoConfigPayload = z.infer<typeof patchSsoConfigPayloadSchema>;
@@ -673,6 +697,9 @@ export const putSsoConfigPayloadSchema = z.object({
 
   /** Whether SSO users on this domain receive org-wide access. Defaults to false. */
   grant_org_scope: z.boolean().optional(),
+
+  /** Whether new accounts are limited to proven email domains (#4734). Defaults to false. */
+  require_verified_email_domain: z.boolean().optional(),
 });
 
 /**

@@ -535,6 +535,10 @@
     "text": "授予组织范围",
     "source_hash": "698ea5de"
   },
+  "web.admin.domains.configs.fields.require_verified_email_domain": {
+    "text": "要求使用已证明所有权的邮箱域名",
+    "source_hash": "b0d0b22b"
+  },
   "web.admin.domains.configs.fields.provider": {
     "text": "提供商",
     "source_hash": "472590ae"

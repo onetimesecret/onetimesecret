@@ -171,7 +171,7 @@ RSpec.describe 'Billing Products CLI Commands', :billing_cli, :integration, :vcr
         allow($stdin).to receive(:gets).and_return("y\n")
 
         output = capture_stdout do
-          command.call(name: 'Test Product', entitlements: 'api,teams')
+          command.call(name: 'Test Product', entitlements: %w[api teams])
         end
 
         expect(output).to include('entitlements: api,teams')
@@ -181,7 +181,7 @@ RSpec.describe 'Billing Products CLI Commands', :billing_cli, :integration, :vcr
         allow($stdin).to receive(:gets).and_return("y\n")
 
         output = capture_stdout do
-          command.call(name: 'Test Product', marketing_features: 'Feature 1,Feature 2')
+          command.call(name: 'Test Product', marketing_features: ['Feature 1', 'Feature 2'])
         end
 
         expect(output).to include('Marketing features:')
@@ -598,7 +598,7 @@ RSpec.describe 'Billing Products CLI Commands', :billing_cli, :integration, :vcr
         allow($stdin).to receive(:gets).and_return("y\n")
 
         output = capture_stdout do
-          command.call(product_id: product.id, entitlements: 'api,webhooks')
+          command.call(product_id: product.id, entitlements: %w[api webhooks])
         end
 
         expect(output).to include('entitlements: api,webhooks')

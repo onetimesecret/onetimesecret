@@ -3,10 +3,16 @@
 # RISK-2026-10-10-01 (#4734): a tenant's identity provider could mint a
 # verified canonical-pool account for any address with no OTS account yet.
 # The tenant allowlist did not help (it is the tenant's own choice, and an
-# empty list is allow-all). Tenant SSO now creates an account only for an
-# address inside a custom domain the organization has proven; the allowlist
-# selects among those domains. An identity already bound to an account keeps
-# signing in and is recorded.
+# empty list is allow-all). Where the verified-email-domain rule is on,
+# tenant SSO creates an account only for an address inside a custom domain
+# the organization has proven; the allowlist selects among those domains. An
+# identity already bound to an account keeps signing in and is recorded.
+#
+# The rule is opt-in: the domain's own SSO setting
+# (require_verified_email_domain) or the install's
+# (full.sso.require_verified_email_domain) turns it on. Both default to off,
+# where the address is not judged and such a creation is logged. The examples
+# run with the domain's setting on unless a describe block says otherwise.
 #
 # Proven means ownership that rests on evidence
 # (CustomDomain#ownership_proven?): a Colonel override, or, under a
@@ -43,6 +49,7 @@ RSpec.describe 'Tenant SSO verified email domains (#4734)', type: :integration d
   before do
     configure_allowed_domains(nil)
     allow(Auth::Logging).to receive(:log_auth_event).and_call_original
+    require_verified_email_domain!(true)
     @extra_domains = []
     @minted_emails = []
   end
@@ -115,6 +122,12 @@ RSpec.describe 'Tenant SSO verified email domains (#4734)', type: :integration d
     domain.save
   end
 
+  # The tenant domain's own opt-in to the rule.
+  def require_verified_email_domain!(value)
+    tenant[:sso_config].require_verified_email_domain = value.to_s
+    tenant[:sso_config].save
+  end
+
   def tenant_callback(email)
     @minted_emails << email
     enable_omniauth_test_mode
@@ -168,6 +181,7 @@ RSpec.describe 'Tenant SSO verified email domains (#4734)', type: :integration d
             domain_id: tenant[:domain].identifier,
             org_id: tenant[:org].objid,
             asserted_domain: 'unrelated.example.org',
+            required_by: :domain,
           ))
       end
     end
@@ -350,6 +364,83 @@ RSpec.describe 'Tenant SSO verified email domains (#4734)', type: :integration d
       tenant_callback(email)
 
       expect_nothing_minted(email)
+    end
+  end
+
+  # The default: neither the install nor the domain asks for the rule. This is
+  # the state RISK-2026-10-10-01 describes, chosen per install and per domain.
+  describe 'with the rule off (the default)' do
+    before { require_verified_email_domain!(false) }
+
+    it 'creates an account for an address outside every proven domain, and records it' do
+      tenant_callback(outside_email)
+
+      expect_minted_verified_account(outside_email)
+      expect(Auth::Logging).to have_received(:log_auth_event)
+        .with(:omniauth_tenant_email_domain_unverified, hash_including(
+          level: :info,
+          outcome: :allowed,
+          reason: :email_domain_unverified,
+          domain_id: tenant[:domain].identifier,
+          org_id: tenant[:org].objid,
+          asserted_domain: 'unrelated.example.org',
+        ))
+    end
+
+    it 'records nothing for an address inside a proven domain' do
+      tenant_callback(inside_email)
+
+      expect_minted_verified_account(inside_email)
+      expect(Auth::Logging).not_to have_received(:log_auth_event)
+        .with(:omniauth_tenant_email_domain_unverified, anything)
+    end
+
+    it 'still applies the tenant allowlist' do
+      tenant[:sso_config].allowed_domains = ['elsewhere.example.net']
+      tenant[:sso_config].save
+
+      tenant_callback(outside_email)
+
+      expect_nothing_minted(outside_email)
+      expect(Auth::Logging).not_to have_received(:log_auth_event)
+        .with(:omniauth_tenant_email_domain_unverified, anything)
+    end
+
+    it 'does not record a returning identity' do
+      tenant_callback(outside_email)
+      account = expect_minted_verified_account(outside_email)
+      clear_cookies
+
+      tenant_callback(outside_email)
+
+      expect(last_request.env['rack.session'].to_h).to include('authenticated' => true, 'account_id' => account[:id])
+      expect(Auth::Logging).not_to have_received(:log_auth_event)
+        .with(:omniauth_tenant_email_domain_unverified, hash_including(outcome: :signed_in))
+    end
+  end
+
+  describe 'with the install setting on (full.sso.require_verified_email_domain)' do
+    before do
+      require_verified_email_domain!(false)
+      allow(Onetime.auth_config).to receive(:sso_require_verified_email_domain?).and_return(true)
+    end
+
+    it 'refuses an address outside every proven domain on a domain that has the rule off' do
+      tenant_callback(outside_email)
+
+      expect_nothing_minted(outside_email)
+      expect(Auth::Logging).to have_received(:log_auth_event)
+        .with(:omniauth_tenant_email_domain_unverified, hash_including(
+          outcome: :refused,
+          reason: :email_domain_unverified,
+          required_by: :install,
+        ))
+    end
+
+    it 'creates an account for an address inside a proven domain' do
+      tenant_callback(inside_email)
+
+      expect_minted_verified_account(inside_email)
     end
   end
 

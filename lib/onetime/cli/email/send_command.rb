@@ -100,9 +100,14 @@ module Onetime
         end
 
         def deliver!(email)
-          Onetime::Mail::Mailer.delivery_backend.deliver_or_raise(email)
+          outcome = Onetime::Mail::Mailer.delivery_backend.deliver_or_raise(email)
           puts
-          puts 'Delivery: SENT'
+          if outcome.is_a?(Onetime::Mail::Delivery::NotTransmitted)
+            puts 'Delivery: LOGGED'
+            puts 'The message was written to the log, not mailed.'
+          else
+            puts 'Delivery: SENT'
+          end
         rescue StandardError => ex
           $stderr.puts
           warn "Delivery FAILED: #{ex.message}"
