@@ -74,8 +74,8 @@ module Onetime
         # tls_probe_cooldown runs the skipped probe again
         :tls_probe_retry_at,
         # Boolean: another change had the name lock, or this run lost it
-        # before the save, so no status of the virtual host was stored;
-        # persisted is then about the TXT result alone (see
+        # before the save, so no virtual host was stored; persisted is then
+        # about the TXT result alone (see
         # VerifyDomain#status_and_persistence_under_name_lease)
         :vhost_check_skipped,
       ) do
@@ -514,10 +514,12 @@ module Onetime
       # reports matches the record. :name_lock_busy on the status marks such a
       # run; the result carries it as vhost_check_skipped.
       #
-      # A run that loses the lease before its save stores no status either,
-      # and stores its TXT result in the same way: a lost lease must not keep
-      # a failed check from withdrawing a verification. A pass is not stored,
-      # unless it replaces an override, and that run fails.
+      # A run that loses the lease before its save stores no virtual host
+      # either, and stores its TXT result in the same way: a lost lease must
+      # not keep a failed check from withdrawing a verification. A pass is not
+      # stored, unless it replaces an override, and that run fails. Of the
+      # status, a read that the domain does not resolve is stored, unless a
+      # later read is: the ACME permission endpoint reads `resolving`.
       #
       # @return [Array(Hash, Saved)] the status and what was saved
       def status_and_persistence_under_name_lease(domain, txt_result, provision:)
@@ -528,11 +530,13 @@ module Onetime
           return [status, persist_changes(domain, {}, txt_result)]
         end
 
-        outcome = nil
+        outcome = changes = nil
         lease.protect do |guard|
+          read_at = Onetime::CustomDomain.datastore_microseconds
           status  = check_status(domain, provision: provision, lease: guard)
+          changes = status_changes(status, read_at: read_at)
           guard.check!
-          outcome = [status, persist_changes(domain, status_changes(status), txt_result, lease: guard)]
+          outcome = [status, persist_changes(domain, changes, txt_result, lease: guard)]
         end
       rescue SenderIdentityLease::Lost => ex
         # protect checks the lease once more after the block. A loss found
@@ -547,13 +551,16 @@ module Onetime
         end
 
         logger.error 'Domain vhost verification lock lost', domain: domain.display_domain, error: ex.message
-        saved = persist_changes(domain, {}, txt_result, lost: ex)
+        not_resolving = changes.to_h[:resolving] == false ? changes.slice(:resolving, :resolving_read_at) : {}
+        saved         = persist_changes(domain, not_resolving, txt_result, lost: ex)
         raise unless saved.persisted
 
         logger.warn 'Domain vhost verification lock lost; the TXT result was saved without it',
           domain: domain.display_domain,
           validated: txt_result.dns_result[:validated]
-        [vhost_absent_result('Virtual host status not saved: the name lock was lost').merge(name_lock_busy: true), saved]
+        status = vhost_absent_result('Virtual host status not saved: the name lock was lost').merge(name_lock_busy: true)
+        status = status.merge(is_resolving: false) if not_resolving.any? && domain.resolving == false
+        [status, saved]
       end
 
       # Check SSL and resolution status
@@ -770,13 +777,14 @@ module Onetime
       # after WATCH and refuses it (RecordNotFound).
       #
       # A run that could not take the name lease, or lost it, passes no
-      # status and no lease. Whoever has the lease (another verification, a
-      # removal, a transfer, the orphaned-vhost chore) is changing the virtual
-      # host of this name, so the virtual host fields are left to it.
+      # virtual host and no lease. Whoever has the lease (another
+      # verification, a removal, a transfer, the orphaned-vhost chore) is
+      # changing the virtual host of this name, so those fields are left to
+      # it.
       #
       # Whichever of two overlapping checks saves last, the ownership fields
       # are those of the one that looked the TXT record up last. The status is
-      # this run's own either way.
+      # this run's own while it has the lease.
       #
       # @param domain [Onetime::CustomDomain]
       # @param status [Hash{Symbol => Object}]
@@ -785,7 +793,8 @@ module Onetime
       # @param lost [SenderIdentityLease::Lost, nil] how this run lost its lease
       # @return [Saved]
       # @raise [SenderIdentityLease::Lost] when the lease was lost before the
-      #   write, or +lost+ for a pass; nothing was stored
+      #   write: nothing was stored. +lost+ for a pass: nothing was stored but
+      #   +status+
       def persist_changes(domain, status, txt_result, lease: nil, lost: nil)
         unsaved = Saved.new(persisted: false, window: txt_result.window(domain), expired: false)
         write   = domain.store_check_result(status, txt_result: txt_result, lease: lease, lost: lost)
@@ -833,16 +842,19 @@ module Onetime
       # failure are left untouched. An absent vhost is a successful lookup.
       #
       # @param status_result [Hash]
+      # @param read_at [Integer] CustomDomain.datastore_microseconds before
+      #   the read; stored with `resolving`
       # @return [Hash{Symbol => Object}]
-      def status_changes(status_result)
+      def status_changes(status_result, read_at:)
         unless status_result[:data] || status_result[:mode] || status_result[:vhost_absent]
           return status_result[:tls_probe_skipped] ? {} : { vhost_fetch_failed_at: OT.now.to_i }
         end
 
-        changes             = { vhost_fetch_failed_at: nil }
-        changes[:vhost]     = status_result[:data].to_json if status_result[:data]
-        changes[:resolving] = status_result[:is_resolving] unless status_result[:is_resolving].nil?
-        changes
+        changes         = { vhost_fetch_failed_at: nil }
+        changes[:vhost] = status_result[:data].to_json if status_result[:data]
+        return changes if status_result[:is_resolving].nil?
+
+        changes.merge(resolving: status_result[:is_resolving], resolving_read_at: read_at)
       end
 
       # @return [false]

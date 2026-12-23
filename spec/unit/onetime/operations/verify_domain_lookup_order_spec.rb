@@ -308,13 +308,15 @@ RSpec.describe Onetime::Operations::VerifyDomain, :datastore do
           expect([ownership, result.persisted, result.error]).to eq([verified, true, nil])
         end
 
-        # The ownership fields alone, as by a check that finds the lock busy.
-        it 'withdraws the verification with a fail, and stores no status', :aggregate_failures do
+        # The ownership fields, as by a check that finds the lock busy, and that
+        # the domain does not resolve.
+        it 'withdraws the verification with a fail, and stores no virtual host', :aggregate_failures do
           after_last_lease_check { change_lock(token) }
 
           result = check_status_unlike_stored(:fail)
 
-          expect([ownership, reload.resolving, reload.vhost]).to eq([not_verified, true, nil])
+          expect([ownership, reload.resolving, reload.vhost]).to eq([not_verified, false, nil])
+          expect(result.is_resolving).to be(false)
           expect(result).to have_attributes(persisted: true, error: nil, dns_outcome: :failed, demoted?: true, vhost_check_skipped: true)
           expect(model.dbclient.get(lock.dbkey)).to eq(token)
         end
@@ -325,9 +327,81 @@ RSpec.describe Onetime::Operations::VerifyDomain, :datastore do
 
           result = check_status_unlike_stored(:unknown)
 
-          expect([ownership, reload.resolving, reload.vhost]).to eq([not_verified, true, nil])
+          expect([ownership, reload.resolving, reload.vhost]).to eq([not_verified, false, nil])
           expect(result).to have_attributes(persisted: true, error: nil, dns_outcome: :confirmation_expired, demoted?: true)
         end
+
+        # The ACME permission endpoint reads `resolving`. The pass itself is
+        # still not stored.
+        [:pass, :passthrough].each do |outcome|
+          it "stores that the domain does not resolve, and nothing else, for a check with the result #{outcome}", :aggregate_failures do
+            before = stored_fields.except('resolving', 'resolving_read_at', 'updated')
+            after_last_lease_check { change_lock(token) }
+
+            result = check_status_unlike_stored(outcome)
+
+            expect(reload.resolving).to be(false)
+            expect(stored_fields.except('resolving', 'resolving_read_at', 'updated')).to eq(before)
+            expect([result.persisted, result.error]).to match([false, /lock lost/])
+          end
+        end
+      end
+    end
+
+    # Of two reads of the status, the later one says whether the domain
+    # resolves.
+    context 'when the check read that the domain does not resolve' do
+      before { given(ownership_verified: true, resolving: true) }
+
+      def lose_lock_before_save
+        lost = false
+        after_last_lease_check do
+          next if lost
+
+          lost = true
+          model.dbclient.del(lock.dbkey)
+          yield if block_given?
+        end
+      end
+
+      it 'stores that over what an earlier read or an operator stored during the lookup' do
+        stored = [-> { check(:unknown) }, -> { given(resolving: true) }].map do |change|
+          given(resolving: false)
+          lose_lock_before_save
+          check_status_unlike_stored(:unknown, &change)
+          reload.resolving
+        end
+
+        expect(stored).to eq([false, false])
+      end
+
+      it 'leaves what a later read found, stored before the save', :aggregate_failures do
+        lose_lock_before_save { check(:unknown) }
+        result = check_status_unlike_stored(:fail)
+
+        expect([reload.resolving, reload.parse_vhost['status'], ownership]).to eq([true, 'ACTIVE_SSL', not_verified])
+        expect([result.persisted, result.is_resolving]).to eq([true, nil])
+      end
+
+      it 'leaves what a later read found, stored during its own' do
+        provider = strategy(:fail)
+        allow(provider).to receive(:check_status) do
+          model.dbclient.del(lock.dbkey)
+          check(:unknown)
+          { ready: false, has_ssl: false, is_resolving: false, data: { 'status' => 'DNS_INCORRECT' } }
+        end
+        described_class.new(domain: reload, strategy: provider).call
+
+        expect([reload.resolving, ownership]).to eq([true, not_verified])
+      end
+
+      # As for a lookup time (see below).
+      it 'ignores a stored read time that is ahead of the datastore clock' do
+        given(resolving_read_at: model.datastore_microseconds + (day * 1_000_000))
+        lose_lock_before_save
+        check_status_unlike_stored(:fail)
+
+        expect(reload.resolving).to be(false)
       end
     end
 
@@ -358,7 +432,7 @@ RSpec.describe Onetime::Operations::VerifyDomain, :datastore do
     end
 
     # The copy was loaded before the revocation, so it still says verified.
-    %i[pass passthrough].each do |outcome|
+    [:pass, :passthrough].each do |outcome|
       it "leaves a verification that an operator removed during a check with the result #{outcome}", :aggregate_failures do
         given(ownership_verified: true, resolving: true)
         result = check_losing_lock_in_status_read(outcome) { given(ownership_verified: false, verified_by_override: false) }
@@ -620,11 +694,12 @@ RSpec.describe Onetime::Operations::VerifyDomain, :datastore do
     expect([check(:fail).persisted, ownership]).to eq([true, not_verified])
   end
 
-  it 'forgets the lookup time of the earlier owner when an orphaned record is adopted' do
+  it 'forgets the times of the earlier owner when an orphaned record is adopted' do
     check(:pass)
-    copy = reload.tap(&:reset_verification_for_adoption)
+    times = ->(record) { [record.ownership_lookup_at, record.resolving_read_at] }
+    copy  = reload.tap(&:reset_verification_for_adoption)
 
-    expect([reload.ownership_lookup_at.nil?, copy.ownership_lookup_at]).to eq([false, nil])
+    expect([times.call(reload), times.call(copy)]).to match([[Integer, Integer], [nil, nil]])
   end
 
   # The other check stores its result after this one compared the times and

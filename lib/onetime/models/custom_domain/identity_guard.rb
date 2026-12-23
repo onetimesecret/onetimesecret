@@ -122,6 +122,9 @@ module Onetime
         :ownership_verified, :verified_by_override, :verified_confirmed_at, :verified_unconfirmed_since, :ownership_lookup_at
       ].freeze
 
+      # `resolving` as a status read found it, and when that read started.
+      STATUS_READ_FIELDS = [:resolving, :resolving_read_at].freeze
+
       # What store_check_result found stored when it wrote.
       #
       # before [CustomDomain, nil] the record as stored before the write; nil
@@ -148,6 +151,19 @@ module Onetime
         def datastore_microseconds
           seconds, microseconds = dbclient.time
           (seconds * 1_000_000) + microseconds
+        end
+
+        # Whether a stored time is +time+ or later. A stored time ahead of the
+        # datastore's clock (the clock was set back, or the data comes from
+        # another server) orders nothing: what is stored with it would
+        # otherwise stay until the clock caught up.
+        #
+        # @param stored [Integer, nil] datastore_microseconds
+        # @param time [Integer, nil] datastore_microseconds
+        def stored_since?(stored, time)
+          return false if stored.nil? || time.nil? || stored < time
+
+          stored <= datastore_microseconds
         end
       end
 
@@ -442,14 +458,15 @@ module Onetime
       #   caller's lease on the name lock
       # @param lost [Onetime::Operations::SenderIdentityLease::Lost, nil] for
       #   a check that lost its lease: a pass is then stored only when it
-      #   replaces an override. The record decides that, not this copy: an
+      #   replaces an override, and +status+ only when no later read of the
+      #   status is stored. The record decides both, not this copy: an
       #   operator can have removed the verification since it was loaded.
       # @return [CheckWrite]
       # @raise [Onetime::RecordNotFound] for a copy of a removed or moved
       #   record, and for a record that was never stored
       # @raise [Onetime::Operations::SenderIdentityLease::Lost] when the lock
-      #   expired or another change has it, and +lost+ for a pass that is not
-      #   stored; nothing was written
+      #   expired or another change has it: nothing was written. +lost+ for a
+      #   pass that is not stored: nothing was written but +status+
       # @raise [Familia::RecordExistsError] when the index gives the name to
       #   another record
       # @raise [Familia::OptimisticLockError] when a watched key changed at
@@ -585,17 +602,16 @@ module Onetime
       # The compare-and-write of store_check_result.
       def write_check_result(status, txt_result, watch_keys: nil, pre_check: nil, lost: nil)
         index  = self.class.display_domain_index
-        before = superseded = fields = named = nil
+        before = superseded = withheld = fields = named = nil
         decide = ->(conn) {
           pre_check&.call(conn)
-          before     = stored_for_comparison if txt_result
-          raise lost if lost && txt_result&.passed? && !txt_result.replaces_override?(before)
+          before = stored_for_comparison if txt_result
 
-          superseded = !txt_result.nil? && later_lookup_stored?(before, txt_result)
-          fields     = txt_result.nil? || superseded ? status : status.merge(txt_result.changes(before))
-          fields     = fields.to_h { |name, value| [name, coerce_field(name, value)] }
-          named      = index.get(display_domain) || identifier
-          fields     = fields.slice(:ownership_verified, :ownership_lookup_at) unless named == identifier
+          fields, superseded, withheld = check_fields(before, status, txt_result, lost)
+
+          fields = fields.to_h { |name, value| [name, coerce_field(name, value)] }
+          named  = index.get(display_domain) || identifier
+          fields = fields.slice(:ownership_verified, :ownership_lookup_at) unless named == identifier
         }
         guard_partial_write(watch_keys: watch_keys, pre_check: decide, attempts: CHECK_ATTEMPTS) do
           transaction do
@@ -607,13 +623,32 @@ module Onetime
 
         # What the check does not write can have changed since this copy was
         # loaded, and the copy is what the caller answers with.
-        current = before ? [*OWNERSHIP_FIELDS, :resolving, :vhost].to_h { |name| [name, before.public_send(name)] } : {}
+        current = before ? [*OWNERSHIP_FIELDS, *STATUS_READ_FIELDS, :vhost].to_h { |name| [name, before.public_send(name)] } : {}
         current = current.merge(fields)
         current.each { |name, value| public_send(:"#{name}=", value) }
         clear_dirty!(*current.keys)
         raise Familia::RecordExistsError, dbkey unless named == identifier
+        raise lost if withheld
 
         CheckWrite.new(before: before, superseded: superseded)
+      end
+
+      # What a check changes on the record as stored (see store_check_result).
+      #
+      # @return [Array(Hash, Boolean, Boolean)] the fields, whether a later
+      #   lookup's result is stored, and whether a pass is left out because
+      #   the check lost its lease
+      # @raise [Onetime::Operations::SenderIdentityLease::Lost] when a pass is
+      #   left out and nothing else is to be stored
+      def check_fields(before, status, txt_result, lost)
+        return [status, false, false] unless txt_result
+
+        status     = status.except(*STATUS_READ_FIELDS) if lost && later_read_stored?(before, status)
+        withheld   = !lost.nil? && txt_result.passed? && !txt_result.replaces_override?(before)
+        superseded = later_lookup_stored?(before, txt_result)
+        raise lost if withheld && !status.key?(:resolving)
+
+        [withheld || superseded ? status : status.merge(txt_result.changes(before)), superseded, withheld]
       end
 
       # Read after WATCH, so a change made since discards the EXEC.
@@ -624,16 +659,19 @@ module Onetime
 
       # Whether the stored result came from a later lookup than +txt_result+.
       #
-      # Of two lookups with the same time a fail is kept. A stored time ahead
-      # of the datastore's clock (the clock was set back, or the data comes
-      # from another server) orders nothing: it would keep a domain verified
-      # through every failed check until the clock caught up.
+      # Of two lookups with the same time a fail is kept.
       def later_lookup_stored?(stored, txt_result)
         time = stored.ownership_lookup_at
-        return false if time.nil? || !txt_result.ordered?
-        return false if time < txt_result.looked_up_at || time > self.class.datastore_microseconds
+        return false unless txt_result.ordered? && self.class.stored_since?(time, txt_result.looked_up_at)
 
         time > txt_result.looked_up_at || !txt_result.failed?
+      end
+
+      # Whether the stored `resolving` came from a later read of the status
+      # than the one in +status+.
+      def later_read_stored?(stored, status)
+        read_at = status[:resolving_read_at]
+        stored.resolving_read_at != read_at && self.class.stored_since?(stored.resolving_read_at, read_at)
       end
 
       # The conversion a field's setter makes (see guard_fast_writers).

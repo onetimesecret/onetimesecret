@@ -73,8 +73,8 @@ lock.
 | Could not tell, earlier than the stored time | Ownership as it is |
 | Could not tell, otherwise | What the confirmation window decides; no time |
 | Any, for a record removed or moved since it was loaded | Nothing |
-| Pass, when the check lost the name lock before it saved | Nothing, unless an override is in place: the pass replaces it, as above |
-| Any other, when the check lost the name lock before it saved | Ownership as above; no status |
+| Pass, when the check lost the name lock before it saved | Ownership as it is, unless an override is in place: the pass replaces it, as above |
+| Any other, when the check lost the name lock before it saved | Ownership as above |
 
 An operator override has no lookup time and is not ordered against one: a later
 pass clears it, as does the operator. A check applies its result to the record
@@ -85,8 +85,11 @@ record by another organization clears the time too.
 
 The status (`vhost`, `resolving`, `vhost_fetch_failed_at`) is not a TXT result.
 The check that has the name lock stores what it read, also when its TXT result
-was not stored. A check that finds the lock busy, or loses it before it saves,
-stores no status.
+was not stored. A check that finds the lock busy reads and stores no status. A
+check that loses it before it saves stores only that the domain does not
+resolve, and not when a later read is stored: `resolving_read_at` is the time of
+the read behind the stored `resolving`, taken like `ownership_lookup_at`. An
+operator's change of `resolving` is not a read and does not count as one.
 
 ## Operator rollout and backfill
 
