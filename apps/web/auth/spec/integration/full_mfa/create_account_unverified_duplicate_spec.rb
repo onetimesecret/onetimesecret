@@ -1066,9 +1066,10 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
     end
   end
 
-  # Review finding G04-Q1. auth.omniauth_verify_account? is true
-  # (config/features/omniauth.rb), so an SSO sign-in that reaches an
-  # unverified account verifies it. These examples cover what that does to
+  # Review finding G04-Q1. An SSO sign-in that reaches an unverified account
+  # verifies it when the provider sends the account's own address and nothing
+  # holds the verification back (omniauth_verify_account?,
+  # config/features/omniauth.rb). These examples cover what that does to
   # an unverified password sign-up: when the sign-in reaches the account at
   # all, and who can sign in afterwards.
   #
