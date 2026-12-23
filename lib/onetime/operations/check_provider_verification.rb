@@ -50,7 +50,8 @@ module Onetime
       end
 
       # @return [Onetime::CustomDomain::MailerConfig, nil] the record as
-      #   written, nil when it was deleted or now sends from another address
+      #   written, nil when it was deleted, now sends from another address, or
+      #   (inside GuardedConfigWrites.for_domain) its domain was removed or moved
       def call
         lifecycle             = Onetime::Jobs::Workers::JobLifecycle
         provider_result       = nil

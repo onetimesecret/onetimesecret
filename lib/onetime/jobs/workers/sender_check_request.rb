@@ -33,6 +33,22 @@ module Onetime
       module SenderCheckRequest
         private
 
+        # Writes the worker's own check to the stored record
+        # (MailerConfig.record_job_result!), while the domain is still stored
+        # for the organization it had when the check started. The config
+        # handlers of the API write under the same condition.
+        #
+        # @param domain [Onetime::CustomDomain] as loaded when the check started
+        # @param mailer_config [Onetime::CustomDomain::MailerConfig] likewise
+        # @yield [stored] the stored record; assign the check's fields
+        # @return [Array(Onetime::CustomDomain::MailerConfig, Object), nil] nil
+        #   when nothing was written
+        def record_check!(domain, mailer_config, &)
+          Onetime::Models::Features::GuardedConfigWrites.for_domain(domain) do
+            Onetime::CustomDomain::MailerConfig.record_job_result!(mailer_config.domain_id, mailer_config.from_address, &)
+          end
+        end
+
         # Whether both stored checks have completed and passed, and the
         # worker's own was requested by another request than the message.
         #

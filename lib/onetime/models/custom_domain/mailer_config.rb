@@ -612,6 +612,9 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
     # job's fields land on the record as stored now and the rest keep their
     # values; a deleted record is never recreated.
     #
+    # Inside GuardedConfigWrites.for_domain the domain counts too: once it
+    # was removed or moved to another organization, nothing is written.
+    #
     # @param domain_id [String]
     # @param from_address [String] the address the job checked
     # @yield [stored] the stored record; assign the job's fields
@@ -619,6 +622,8 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
     #   the block's value, or nil when nothing was written
     def record_job_result!(domain_id, from_address, &)
       update_for_domain_if(domain_id, ->(stored) { stored.from_address.to_s == from_address.to_s }, &)
+    rescue Onetime::RecordNotFound
+      nil # logged by the guard
     end
 
     # The outcome of a DNS record check (dns_verified) from its per-record

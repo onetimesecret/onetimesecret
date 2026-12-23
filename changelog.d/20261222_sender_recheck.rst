@@ -28,5 +28,9 @@ Fixed
   (SERVFAIL or REFUSED) is reported as a lookup without an answer. It was
   reported as a missing record, and that result was cached for ten
   minutes.
+- A sender check no longer writes its result to a domain that was moved to
+  another organization while the check ran, and neither does the rollback
+  of a check request that could not be queued. The organization that has
+  the domain now can check it again.
 - A sender config no longer stays pending for good when the second of its
   two checks ends with an unexpected error.

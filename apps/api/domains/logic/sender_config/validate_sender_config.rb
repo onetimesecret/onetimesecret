@@ -240,6 +240,9 @@ module DomainsAPI
         # are then the old address's and are not restored. The other fields
         # are, so the record is as the address change alone would leave it.
         #
+        # Nothing is written once the domain was removed or moved to another
+        # organization. The caller still gets the error of the failed enqueue.
+        #
         # @param model [Class] MailerConfig
         # @param previous [Hash{Symbol => Object}] the replaced values
         # @param previous_dns_check_results [Object, nil] the replaced jsonkey value
@@ -249,28 +252,32 @@ module DomainsAPI
           not_started = ->(stored, status_field) { stored.public_send(status_field) == queued }
           any_queued  = ->(stored) { JOB_RESET_FIELDS.keys.any? { |status_field| not_started.call(stored, status_field) } }
 
-          stored, untouched = model.update_for_domain_if(@custom_domain.identifier, any_queued) do |stored|
-            same_address = stored.from_address.to_s == previous[:from_address].to_s
-            untouched    = JOB_RESET_FIELDS.keys.select { |status_field| not_started.call(stored, status_field) }
-            untouched.each do |status_field|
-              restored  = JOB_RESET_FIELDS[status_field]
-              restored -= OUTCOME_FIELDS unless same_address
-              restored.each { |name| stored.public_send(:"#{name}=", previous[name]) }
-              stored.public_send(:"#{REQUEST_MARK_FIELDS[status_field]}=", '')
-            end
+          stored, untouched = Onetime::Models::Features::GuardedConfigWrites.for_domain(@custom_domain) do
+            model.update_for_domain_if(@custom_domain.identifier, any_queued) do |stored|
+              same_address = stored.from_address.to_s == previous[:from_address].to_s
+              untouched    = JOB_RESET_FIELDS.keys.select { |status_field| not_started.call(stored, status_field) }
+              untouched.each do |status_field|
+                restored  = JOB_RESET_FIELDS[status_field]
+                restored -= OUTCOME_FIELDS unless same_address
+                restored.each { |name| stored.public_send(:"#{name}=", previous[name]) }
+                stored.public_send(:"#{REQUEST_MARK_FIELDS[status_field]}=", '')
+              end
 
-            if untouched.size == JOB_RESET_FIELDS.size
-              stored.verification_status = previous[:verification_status] if same_address
-            else
-              stored.derive_verification_status
+              if untouched.size == JOB_RESET_FIELDS.size
+                stored.verification_status = previous[:verification_status] if same_address
+              else
+                stored.derive_verification_status
+              end
+              stored.updated = Familia.now.to_i
+              untouched
             end
-            stored.updated = Familia.now.to_i
-            untouched
           end
           return unless stored
 
           # The jsonkey (its own Redis key) belongs to the DNS job's group.
           @mailer_config.dns_check_results.value = previous_dns_check_results if untouched.include?(:dns_check_status)
+        rescue Onetime::RecordNotFound
+          nil # logged by the guard
         end
       end
     end

@@ -257,8 +257,7 @@ module Onetime
           require 'onetime/models/custom_domain/mailer_config'
           require 'onetime/jobs/workers/job_lifecycle'
 
-          mailer_config = Onetime::CustomDomain::MailerConfig.find_by_domain_id(domain_id)
-          if mailer_config
+          with_sender_config(domain_id) do |mailer_config|
             # Same steps as DomainValidationWorker, inline. persist: false for
             # the same reason the worker passes it: verification_status is
             # derived once BOTH checks are terminal, never written from DNS
@@ -331,8 +330,7 @@ module Onetime
           require 'onetime/mail/sender_strategies'
           require 'onetime/models/custom_domain/mailer_config'
 
-          mailer_config = Onetime::CustomDomain::MailerConfig.find_by_domain_id(domain_id)
-          if mailer_config
+          with_sender_config(domain_id) do |mailer_config|
             strategy = Onetime::Mail::SenderStrategies.for_provider(mailer_config.effective_provider)
             result   = strategy.check_dns_records(mailer_config, credentials: {})
 
@@ -527,6 +525,22 @@ module Onetime
       # @return [Boolean] true if RabbitMQ channel pool is available
       def jobs_enabled?
         !$rmq_channel_pool.nil?
+      end
+
+      # Yields the domain's sender config to an inline sender check, whose
+      # writes are then made only while the domain is still stored for the
+      # organization it has now, as in the workers
+      # (Workers::SenderCheckRequest#record_check!). Does nothing when the
+      # domain or its config is not stored.
+      #
+      # @param domain_id [String] CustomDomain identifier
+      # @yield [mailer_config]
+      def with_sender_config(domain_id)
+        domain        = Onetime::CustomDomain.find_by_identifier(domain_id)
+        mailer_config = Onetime::CustomDomain::MailerConfig.find_by_domain_id(domain_id) if domain
+        return unless mailer_config
+
+        Onetime::Models::Features::GuardedConfigWrites.for_domain(domain) { yield mailer_config }
       end
 
       # Process a billing webhook event inline when the job system is disabled.

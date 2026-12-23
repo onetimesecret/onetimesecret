@@ -629,6 +629,8 @@ RSpec.describe Onetime::Jobs::Publisher do
       require 'onetime/models/custom_domain/mailer_config'
       require 'onetime/mail/sender_strategies'
       require 'onetime/operations/validate_sender_domain'
+      allow(Onetime::CustomDomain).to receive(:find_by_identifier)
+        .with('dom_inline').and_return(instance_double(Onetime::CustomDomain, identifier: 'dom_inline'))
       allow(Onetime::CustomDomain::MailerConfig).to receive(:find_by_domain_id).with('dom_inline').and_return(mailer_config)
       allow(Onetime::CustomDomain::MailerConfig).to receive(:record_job_result!)
         .with('dom_inline', 'sender@example.com') { |*_args, &block| [mailer_config, block.call(mailer_config)] }
@@ -1391,6 +1393,8 @@ RSpec.describe Onetime::Jobs::Publisher do
       before do
         $rmq_channel_pool = nil
         require 'onetime/operations/check_provider_verification'
+        allow(Onetime::CustomDomain).to receive(:find_by_identifier)
+          .and_return(instance_double(Onetime::CustomDomain, identifier: 'dom_sync'))
         allow(Onetime::CustomDomain::MailerConfig).to receive(:find_by_domain_id).and_return(mock_config)
         # The inline path runs the provider check and settles the final
         # status afterwards, as the worker does; that write is not under test.

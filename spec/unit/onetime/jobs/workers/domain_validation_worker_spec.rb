@@ -84,6 +84,8 @@ RSpec.describe Onetime::Jobs::Workers::DomainValidationWorker do
     allow(worker).to receive(:with_trace_context).and_yield
     allow(worker).to receive(:claim_processing_lease).and_return(true)
     allow(worker).to receive(:complete_processing_claim).and_return(true)
+    allow(Onetime::CustomDomain).to receive(:find_by_identifier)
+      .with('domain-abc').and_return(instance_double(Onetime::CustomDomain, identifier: 'domain-abc'))
     allow(Onetime::CustomDomain::MailerConfig).to receive(:find_by_domain_id)
       .with('domain-abc').and_return(mailer_config)
     allow(Onetime::Operations::ValidateSenderDomain).to receive(:new)
