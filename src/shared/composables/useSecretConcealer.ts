@@ -202,7 +202,7 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
       const isValid =
         type === 'conceal' ? validation.validate() : validation.validateGenerate();
       if (!isValid) {
-        throw createError('Please check the form for errors', 'human');
+        throw createError(t('incoming.validation_form_errors'), 'human');
       }
 
       const payload = createPayload(type);

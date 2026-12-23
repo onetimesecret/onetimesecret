@@ -1,14 +1,17 @@
 import { createTestingPinia } from '@pinia/testing';
 import { createTestI18n } from '@tests/setup';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
+import { readFileSync } from 'node:fs';
 import { setActivePinia } from 'pinia';
-import { nextTick } from 'vue';
+import { nextTick, type Plugin } from 'vue';
+import { createI18n } from 'vue-i18n';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SecretForm from '@/apps/secret/components/form/SecretForm.vue';
 import type { SharingPolicy } from '@/schemas/contracts/sharing-policy';
 import { __resetDomainContextForTesting, useDomainContext } from '@/shared/composables/useDomainContext';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
+import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { useOrganizationStore } from '@/shared/stores/organizationStore';
 import { useSecretStore } from '@/shared/stores/secretStore';
 import type { Organization } from '@/types/organization';
@@ -44,7 +47,7 @@ const recipient = '[data-testid="secret-recipient-input"]';
 const ttl = '[data-testid="secret-ttl-select"]';
 let wrapper: VueWrapper;
 
-function setup(org: Organization) {
+function setup(org: Organization, i18n: Plugin = createTestI18n()) {
   const pinia = createTestingPinia({ createSpy: vi.fn });
   setActivePinia(pinia);
   const bootstrap = useBootstrapStore();
@@ -57,7 +60,7 @@ function setup(org: Organization) {
   const render = (props: Record<string, unknown> = {}) => {
     wrapper = mount(SecretForm, {
       props: { enabled: true, withRecipient: true, ...props },
-      global: { plugins: [pinia, createTestI18n()], provide: { api: {} } },
+      global: { plugins: [pinia, i18n], provide: { api: {} } },
     });
   };
   return { bootstrap, organizations, render };
@@ -124,6 +127,44 @@ describe('sharing controls in the creation form', () => {
     expect(hint()).toBe('web.secrets.passphraseMinimumLengthRequired');
     expect(useSecretStore().conceal).not.toHaveBeenCalled();
   });
+
+  it.each(['fr_FR', 'fr_CA'])(
+    'shows the length error, hint and notification in %s for a short passphrase',
+    async (locale) => {
+      const bundle = (code: string) =>
+        JSON.parse(readFileSync(`generated/locales/${code}.json`, 'utf-8'));
+      const i18n = createI18n({
+        legacy: false,
+        locale,
+        fallbackLocale: 'en',
+        missingWarn: false,
+        fallbackWarn: false,
+        messages: { en: bundle('en'), [locale]: bundle(locale) },
+      });
+      const { bootstrap, render } = setup(organization('org'), i18n);
+      bootstrap.$patch({ secret_options: { passphrase: { minimum_length: 8 } } });
+      render();
+      await flushPromises();
+
+      await wrapper.get('textarea').setValue('draft');
+      await wrapper.get(passphrase).setValue('short');
+      await wrapper.get('form').trigger('submit');
+      await flushPromises();
+
+      expect(wrapper.get('[data-testid="secret-form-alerts"]').text()).toContain(
+        'La phrase secrète doit contenir au moins 8 caractères'
+      );
+      expect(wrapper.get('[data-testid="secret-passphrase-minimum-hint"]').text()).toBe(
+        'Minimum 8 caractères'
+      );
+      expect(useNotificationsStore().show).toHaveBeenCalledWith(
+        expect.stringContaining('formulaire'),
+        'error',
+        'top'
+      );
+      expect(useSecretStore().conceal).not.toHaveBeenCalled();
+    }
+  );
 
   it('labels the required marker and the passphrase toggle from locale keys', async () => {
     const { render } = setup(organization('org', { ...unrestricted, passphrase_required: true }));
