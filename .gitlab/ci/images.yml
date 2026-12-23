@@ -83,7 +83,7 @@ image-build:
   # Only the report, and only from a job that pushed. It is kept as long as
   # the registry keeps the image (tools/oci/README.md, "Registry cleanup").
   artifacts:
-    expire_in: 7 days
+    expire_in: 1 day
     reports:
       dotenv: tmp/ci/oci-image.env
 

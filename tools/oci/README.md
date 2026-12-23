@@ -58,21 +58,22 @@ from a GitHub checkout of the same commit does not.
 
 Every pipeline that builds leaves one tag, and nothing in this repository
 removes it. Removing them is the work of the project's cleanup policy
-(Settings, Packages and registries, Container registry), a project setting
-that a maintainer enables with the values below; until then the tags
-accumulate. The `pipeline-` prefix exists so that the policy's pattern
+(Settings, Packages and registries, Container registry), a project setting.
+It has been on since Dec 23 2026 with the values below; while it is off, the
+tags accumulate. The `pipeline-` prefix exists so that the policy's pattern
 matches these tags and no other image the project keeps in its registry:
 
 | Setting | Value |
 |---|---|
 | Remove tags matching | `pipeline-\d+` |
-| Remove tags older than | 7 days |
+| Remove tags older than | 1 day |
 | Keep the most recent | 1 tag per image name |
 | Keep tags matching | empty |
 | Run cleanup | every day |
 
-A job retried after its image is gone fails in `bin/oci pull`. Running the
-pipeline's build job again pushes the image again.
+A job that starts after its image is gone cannot run: a retry, or the manual
+`container-e2e` job of a merge request, more than a day after the build.
+Running the pipeline's build job again pushes the image again.
 
 ## The container jobs
 
