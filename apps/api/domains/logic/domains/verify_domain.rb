@@ -73,12 +73,13 @@ module DomainsAPI::Logic
       # 'dns_indeterminate' is true for both indeterminate and
       # confirmation_expired: the check could not be completed.
       #
-      # 'persisted' is whether the result was saved. When it was not, what
-      # the lookup found does not say how the domain is stored, so the check
-      # is reported as not completed: an answer of `validated` could name a
-      # domain verified that is not stored as verified. (A save that fails
-      # after ownership_verified was written leaves that one field stored.)
-      # The record in the answer is read again (read_stored_record).
+      # 'persisted' is whether the record carries this result. It does not
+      # when the save failed, or when the result of a later TXT lookup was
+      # stored first and says something else. What the lookup found then does
+      # not say how the domain is stored, so the check is reported as not
+      # completed: an answer of `validated` could name a domain verified that
+      # is not stored as verified. The record in the answer is read again
+      # (read_stored_record).
       # Result#dns_outcome keeps what the lookup found, for operator output.
       #
       # 'tls_probe_skipped' is whether the check left the TLS handshake out

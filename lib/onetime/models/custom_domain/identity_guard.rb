@@ -63,8 +63,8 @@ module Onetime
     # A partial write of such a copy is refused too: Familia writes the
     # named fields and lists the record in instances again whether or not
     # its key exists, which would leave a hash of those fields alone
-    # (FetchDomainFavicon's outcome, SetValidationStrategy, the fast
-    # writers VerifyDomain uses). The read and transactional write share
+    # (FetchDomainFavicon's outcome, SetValidationStrategy, VerifyDomain's
+    # result). The read and transactional write share
     # a pinned connection and WATCH; fast writers on loaded copies use the
     # same transactional path instead of a bare HSET. Like Familia's
     # fast writers, they return true for both inserts and overwrites,
@@ -116,6 +116,24 @@ module Onetime
       # The fields derived from, or equal to, the domain name.
       IDENTITY_FIELDS = [:display_domain, :base_domain, :subdomain, :trd, :tld, :sld].freeze
 
+      # The fields the TXT result of a domain check decides
+      # (store_check_result).
+      OWNERSHIP_FIELDS = [
+        :ownership_verified, :verified_by_override, :verified_confirmed_at, :verified_unconfirmed_since,
+        :ownership_lookup_at, :unconfirmed_lookup_at
+      ].freeze
+
+      # `resolving` as a status read found it, and when that read started.
+      STATUS_READ_FIELDS = [:resolving, :resolving_read_at].freeze
+
+      # What store_check_result found stored when it wrote.
+      #
+      # before [CustomDomain, nil] the record as stored before the write; nil
+      #   when no TXT result was given
+      # superseded [Boolean] a later lookup's result was stored, so this
+      #   one's was not
+      CheckWrite = Data.define(:before, :superseded)
+
       # Fields a partial write may not name.
       FULL_WRITE_ONLY_FIELDS = (IDENTITY_FIELDS + [:org_id]).freeze
 
@@ -125,6 +143,28 @@ module Onetime
       module ClassMethods
         def instantiate_from_hash(...)
           super.tap { |instance| instance.send(:mark_synced!) }
+        end
+
+        # The time by the datastore's clock, which all hosts that check
+        # domains share.
+        #
+        # @return [Integer] microseconds since the epoch
+        def datastore_microseconds
+          seconds, microseconds = dbclient.time
+          (seconds * 1_000_000) + microseconds
+        end
+
+        # Whether a stored time is +time+ or later. A stored time ahead of the
+        # datastore's clock (the clock was set back, or the data comes from
+        # another server) orders nothing: what is stored with it would
+        # otherwise stay until the clock caught up.
+        #
+        # @param stored [Integer, nil] datastore_microseconds
+        # @param time [Integer, nil] datastore_microseconds
+        def stored_since?(stored, time)
+          return false if stored.nil? || time.nil? || stored < time
+
+          stored <= datastore_microseconds
         end
       end
 
@@ -365,6 +405,84 @@ module Onetime
         end
       end
 
+      # Takes the record out of the domains collection of an organization it
+      # does not belong to (the repair of bin/ots domains doctor). Written in
+      # the guarded transaction: a move that gives the record to +org+ after
+      # this copy was read makes the listing its own, and is refused here.
+      #
+      # @param org [Onetime::Organization]
+      # @return [Boolean] whether the collection had the record
+      # @raise [Onetime::RecordNotFound] for a copy of a removed or moved
+      #   record, and for a record that was never stored
+      # @raise [Familia::OptimisticLockError] when a watched key changed at
+      #   every one of ATTEMPTS tries; nothing was written
+      def unlist_from_organization(org)
+        raise Onetime::RecordNotFound, 'The custom domain no longer exists' unless stored_record?
+
+        result = guard_partial_write(watch_keys: [participations.dbkey]) do
+          transaction { remove_from_organization_domains(org) }
+        end
+        [true, 1].include?(result.results.first)
+      end
+
+      # Stores what a check of the domain found (Operations::VerifyDomain), in
+      # one EXEC: the fields in +status+ as given, and the ownership fields
+      # its TXT result changes. No other field of this copy is written, so
+      # what another writer stored since the copy was read stays.
+      #
+      # Of two TXT lookups, the later one decides ownership. Two checks can
+      # overlap, and each looks up before it can take the name lock, so the
+      # one that saves last may have looked up first. The comparison is made
+      # after WATCH on every attempt, against the record as stored, and so
+      # are the decisions that depend on what is stored (an operator
+      # override, the confirmation window). A superseded result changes no
+      # ownership field.
+      #
+      # It makes CHECK_ATTEMPTS tries, more than other writes: a failed
+      # check withdraws ownership_verified, and writers that change other
+      # fields of the record must not be able to prevent that.
+      #
+      # With +lease+ the write is made only while the lock is still the
+      # caller's, as in mark_removal_started. In memory, the written fields
+      # change once the EXEC went through, and with +txt_result+ the
+      # ownership fields then read as stored.
+      #
+      # display_domain_index is treated as in a save: a missing entry for the
+      # name is added, and a record whose name the index gives to another
+      # record is refused. Such a record gets no status and no confirmation
+      # (both would count for its organization), but ownership_verified is
+      # stored before the refusal, so a failed check still withdraws it.
+      #
+      # @param status [Hash{Symbol => Object}] fields to write; nil removes one
+      # @param txt_result [Operations::VerifyDomain::TxtResult, nil]
+      # @param lease [Onetime::Operations::SenderIdentityLease, nil] the
+      #   caller's lease on the name lock
+      # @param lost [Onetime::Operations::SenderIdentityLease::Lost, nil] for
+      #   a check that lost its lease: a pass is then stored only when it
+      #   replaces an override, and +status+ only when no later read of the
+      #   status is stored. The record decides both, not this copy: an
+      #   operator can have removed the verification since it was loaded.
+      # @return [CheckWrite]
+      # @raise [Onetime::RecordNotFound] for a copy of a removed or moved
+      #   record, and for a record that was never stored
+      # @raise [Onetime::Operations::SenderIdentityLease::Lost] when the lock
+      #   expired or another change has it: nothing was written. +lost+ for a
+      #   pass that is not stored: nothing was written but +status+
+      # @raise [Familia::RecordExistsError] when the index gives the name to
+      #   another record
+      # @raise [Familia::OptimisticLockError] when a watched key changed at
+      #   every one of CHECK_ATTEMPTS tries; nothing was written
+      def store_check_result(status, txt_result: nil, lease: nil, lost: nil)
+        raise Onetime::RecordNotFound, 'The custom domain no longer exists' unless stored_record?
+
+        status = status.merge(updated: OT.now.to_i)
+        return write_check_result(status, txt_result, lost: lost) unless lease
+
+        lease.with_write_guard do |lock_key, check_token|
+          write_check_result(status, txt_result, watch_keys: [lock_key], pre_check: check_token)
+        end
+      end
+
       # The first write of a removal (Domains::Teardown), made before
       # anything is deleted: stores the time in removal_started_at. From then
       # on the record is not given another organization (see the module
@@ -448,6 +566,9 @@ module Onetime
       # key that keeps changing under it.
       ATTEMPTS = 3
 
+      # The same for store_check_result. One try takes a few milliseconds.
+      CHECK_ATTEMPTS = 50
+
       private
 
       def guard_multi_field_write(fields, &)
@@ -479,6 +600,88 @@ module Onetime
         end
       end
 
+      # The compare-and-write of store_check_result.
+      def write_check_result(status, txt_result, watch_keys: nil, pre_check: nil, lost: nil)
+        index  = self.class.display_domain_index
+        before = superseded = withheld = fields = named = nil
+        decide = ->(conn) {
+          pre_check&.call(conn)
+          before = stored_for_comparison if txt_result
+
+          fields, superseded, withheld = check_fields(before, status, txt_result, lost)
+
+          fields = fields.to_h { |name, value| [name, coerce_field(name, value)] }
+          named  = index.get(display_domain) || identifier
+          fields = fields.slice(:ownership_verified, :ownership_lookup_at) unless named == identifier
+        }
+        guard_partial_write(watch_keys: watch_keys, pre_check: decide, attempts: CHECK_ATTEMPTS) do
+          transaction do
+            fields.each { |name, value| value.nil? ? remove_field(name) : hset(name, serialize_value(value)) }
+            index.hsetnx(display_domain, identifier)
+            touch_instances!
+          end
+        end
+
+        # What the check does not write can have changed since this copy was
+        # loaded, and the copy is what the caller answers with.
+        synced  = [*OWNERSHIP_FIELDS, *STATUS_READ_FIELDS, :vhost, :vhost_fetch_failed_at]
+        current = before ? synced.to_h { |name| [name, before.public_send(name)] } : {}
+        current = current.merge(fields)
+        current.each { |name, value| public_send(:"#{name}=", value) }
+        clear_dirty!(*current.keys)
+        raise Familia::RecordExistsError, dbkey unless named == identifier
+        raise lost if withheld
+
+        CheckWrite.new(before: before, superseded: superseded)
+      end
+
+      # What a check changes on the record as stored (see store_check_result).
+      #
+      # @return [Array(Hash, Boolean, Boolean)] the fields, whether a later
+      #   lookup's result is stored, and whether a pass is left out because
+      #   the check lost its lease
+      # @raise [Onetime::Operations::SenderIdentityLease::Lost] when a pass is
+      #   left out and nothing else is to be stored
+      def check_fields(before, status, txt_result, lost)
+        return [status, false, false] unless txt_result
+
+        status     = status.except(*STATUS_READ_FIELDS) if lost && later_read_stored?(before, status)
+        withheld   = !lost.nil? && txt_result.passed? && !txt_result.replaces_override?(before)
+        superseded = later_lookup_stored?(before, txt_result)
+        raise lost if withheld && !status.key?(:resolving)
+
+        [withheld || superseded ? status : status.merge(txt_result.changes(before)), superseded, withheld]
+      end
+
+      # Read after WATCH, so a change made since discards the EXEC.
+      def stored_for_comparison
+        self.class.find_by_identifier(identifier) ||
+          raise(Onetime::RecordNotFound, 'The custom domain no longer exists')
+      end
+
+      # Whether the stored result came from a later lookup than +txt_result+.
+      #
+      # Of two lookups with the same time a fail is kept.
+      def later_lookup_stored?(stored, txt_result)
+        time = stored.ownership_lookup_at
+        return false unless txt_result.ordered? && self.class.stored_since?(time, txt_result.looked_up_at)
+
+        time > txt_result.looked_up_at || !txt_result.failed?
+      end
+
+      # Whether the stored `resolving` came from a later read of the status
+      # than the one in +status+.
+      def later_read_stored?(stored, status)
+        read_at = status[:resolving_read_at]
+        stored.resolving_read_at != read_at && self.class.stored_since?(stored.resolving_read_at, read_at)
+      end
+
+      # The conversion a field's setter makes (see guard_fast_writers).
+      def coerce_field(name, value)
+        type = self.class.field_types.fetch(name)
+        type.respond_to?(:coerce) ? type.coerce(value) : value
+      end
+
       # One command on the removal mark, written while the lease's lock is
       # still the caller's (see mark_removal_started).
       #
@@ -497,7 +700,8 @@ module Onetime
       #   record key
       # @param pre_check [#call, nil] called with the connection after WATCH
       #   and the stale-copy check, on every attempt
-      def guard_partial_write(watch_keys: nil, pre_check: nil)
+      # @param attempts [Integer]
+      def guard_partial_write(watch_keys: nil, pre_check: nil, attempts: ATTEMPTS)
         return yield unless stored_record?
 
         if Fiber[:familia_transaction] || Fiber[:familia_pipeline]
@@ -510,7 +714,7 @@ module Onetime
 
         keys = [dbkey, *Array(watch_keys)].uniq
         with_guarded_connection do |conn|
-          ATTEMPTS.times do
+          attempts.times do
             conn.watch(*keys)
             capture  = { record: self, result: nil }
             previous = Fiber[:custom_domain_partial_transaction]
@@ -532,7 +736,7 @@ module Onetime
             raise Familia::Problem, 'The partial custom domain write did not complete'
           end
 
-          raise Familia::OptimisticLockError, "#{dbkey} changed during #{ATTEMPTS} attempts"
+          raise Familia::OptimisticLockError, "#{dbkey} changed during #{attempts} attempts"
         end
       end
 

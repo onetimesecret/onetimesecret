@@ -327,8 +327,8 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         end
       end
 
-      # The colonel verification override writes with atomic_write and
-      # answers 404 through this RecordNotFound.
+      # An adoption (CustomDomain.claim_orphaned_domain) writes with
+      # atomic_write.
       it 'refuses atomic_write on a copy of a removed record, and stores nothing', :aggregate_failures do
         copy = removed_copy
 
@@ -546,7 +546,7 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
       end
 
       # The check finds the name lock taken and stores its TXT result alone
-      # (VerifyDomain#persist_ownership_result), before the transfer writes.
+      # (VerifyDomain#persist_changes), before the transfer writes.
       it 'keeps a TXT result stored while the transfer has the name lock', :aggregate_failures do
         rec   = create
         copy  = reload(rec)
@@ -886,8 +886,8 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         end
       end
 
-      # The transfer's write checks the stored record as a partial write
-      # does, once per attempt, after WATCH.
+      # The writes of a transfer and of a domain check read the stored record
+      # as a partial write does, once per attempt, after WATCH.
       def conflict_after_every_partial_check(rec)
         checks = 0
 
@@ -997,7 +997,7 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
       # rubocop:disable-next RSpec/ExampleLength -- Exercise the real caller and compare its persistence result with stored fields.
       it 'reports verification as not persisted when its save exhausts its WATCH retries' do
         rec                = create
-        reads              = conflict_after_every_read(rec)
+        reads              = conflict_after_every_partial_check(rec)
         previous_resolving = rec.resolving
         strategy           = instance_double(
           Onetime::DomainValidation::BaseStrategy,
@@ -1013,8 +1013,23 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         aggregate_failures do
           expect(result.persisted).to be(false)
           expect([reads.call, reload(rec).resolving, reload(rec).verified_confirmed_at])
-            .to eq([3, previous_resolving, nil])
+            .to eq([described_class::IdentityGuard::CHECK_ATTEMPTS, previous_resolving, nil])
         end
+      end
+
+      # The repair of `domains doctor` takes a record out of the listing of an
+      # organization it does not belong to.
+      it 'keeps a listing that a move on another connection makes the record\'s own', :aggregate_failures do
+        rec      = create
+        lister   = Onetime::Organization.new(display_name: "Guard lister #{suffix}").tap(&:save)
+        rec.add_to_organization_domains(lister)
+        attempts = between_partial_check_and_write(rec) { other.hset(rec.dbkey, 'org_id', lister.objid.to_json) }
+
+        expect { rec.unlist_from_organization(lister) }.to raise_error(Onetime::RecordNotFound)
+        expect([attempts.call, lister.domains.members]).to eq([1, [rec.identifier]])
+      ensure
+        rec&.remove_from_organization_domains(lister) if lister
+        lister&.destroy!
       end
 
       it 'writes again when another writer changed the record in between' do

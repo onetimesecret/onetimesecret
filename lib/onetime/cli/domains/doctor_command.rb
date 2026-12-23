@@ -587,25 +587,26 @@ module Onetime
 
         removed = 0
         stale_domains.each do |entry|
-          unless remove_org_domain_entry(organization, entry[:objid])
+          domain = Onetime::CustomDomain.load(entry[:objid])
+
+          # Moved to this organization since the scan read it: the entry is
+          # now the domain's own listing.
+          if domain && domain.org_id == organization.objid
+            OT.info "[domains doctor] Kept org.domains entry #{entry[:objid]}: the domain now belongs to #{organization.extid}"
+            next
+          end
+
+          entry_removed = domain ? domain.unlist_from_organization(organization) : remove_org_domain_entry(organization, entry[:objid])
+          unless entry_removed
             OT.info "[domains doctor] org.domains entry #{entry[:objid]} was already gone from #{organization.extid}"
             next
           end
 
           removed += 1
-
-          # Clear the domain's own org_id if it pointed to this org,
-          # so loading the domain independently won't yield stale data.
-          if entry[:reason] =~ /org_id mismatch/
-            domain = Onetime::CustomDomain.load(entry[:objid])
-            if domain && domain.org_id == organization.objid
-              domain.org_id = nil
-              domain.save
-              OT.info "[domains doctor] Cleared org_id on domain #{entry[:objid]}"
-            end
-          end
-
           OT.info "[domains doctor] Removed stale org.domains entry #{entry[:objid]} from #{organization.extid}"
+        rescue Onetime::RecordNotFound, Familia::OptimisticLockError
+          # Moved or removed since the read above. The next run decides.
+          OT.info "[domains doctor] Kept org.domains entry #{entry[:objid]}: the domain changed during the repair"
         end
 
         return if removed.zero?
@@ -617,8 +618,9 @@ module Onetime
         }
       end
 
-      # Remove one entry from org.domains, whether or not its domain record
-      # still exists.
+      # Remove one entry from org.domains whose domain record no longer
+      # exists. A record that does is taken out by
+      # CustomDomain#unlist_from_organization, which checks its owner.
       #
       # org.domains is a participation collection that stores raw identifiers,
       # and Familia JSON-quotes a String argument, so a bare objid never matches.

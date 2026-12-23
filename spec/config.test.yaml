@@ -251,6 +251,12 @@ jobs:
   fallback_to_sync: true
   dlq_consumer:
     enabled: false
+  # On by default. A check that verifies a domain fetches its favicon, and
+  # with jobs disabled does so inline: a real DNS lookup of the test domain,
+  # which takes 75 seconds when the resolver does not answer. Tests of the
+  # fetch turn it on for themselves.
+  favicon_fetch:
+    enabled: false
   maintenance:
     housekeeping:
       enabled: false

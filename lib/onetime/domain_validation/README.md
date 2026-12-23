@@ -64,10 +64,11 @@ A matching native answer confirms ownership. A native definitive negative keeps 
 
 ### Confirmation window
 
-An indeterminate check may not hold `verified` indefinitely. `VerifyDomain::ConfirmationWindow` (`lib/onetime/operations/verify_domain/confirmation_window.rb`) keeps two timestamps on `CustomDomain`:
+An indeterminate check may not hold `verified` indefinitely. `VerifyDomain::ConfirmationWindow` (`lib/onetime/operations/verify_domain/confirmation_window.rb`) keeps three timestamps on `CustomDomain`:
 
 - `verified_confirmed_at`: the last passing TXT check in the current verified lineage. Not written for a pass from a strategy that does not check the record (`passthrough`). If passthrough promotes a domain after a definitive check demoted it, the older confirmation is cleared; if the domain stayed verified across the strategy change, its confirmation remains current and is preserved.
-- `verified_unconfirmed_since`: the first indeterminate check of a verified domain since then. A definitive outcome clears it when stored. While an explicit override holds, the timestamp is retained and the domain is exempt from expiry.
+- `verified_unconfirmed_since`: the first indeterminate check of a verified domain since then. A definitive outcome clears it when stored, except a pass whose lookup started before that of the indeterminate check. While an explicit override holds, the timestamp is retained and the domain is exempt from expiry.
+- `unconfirmed_lookup_at`: when the lookup of that indeterminate check started, in microseconds by the datastore's clock. Of two checks that overlap, the pass that is saved last can come from the earlier lookup; it leaves the window as it is.
 
 When a check is indeterminate and `verified_unconfirmed_since` is more than 7 days old (`ConfirmationWindow::MAX_AGE`), `verified` is withdrawn. The result reports `dns_outcome: confirmation_expired`, bulk results count it in `confirmation_expired_count`, and VerifyDomain logs a warning.
 
