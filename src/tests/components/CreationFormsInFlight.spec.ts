@@ -9,6 +9,7 @@ import SecretForm from '@/apps/secret/components/form/SecretForm.vue';
 import receiptRoutes from '@/apps/secret/routes/receipt';
 import WorkspaceSecretForm from '@/apps/workspace/components/forms/WorkspaceSecretForm.vue';
 import { watchNavigationAttempts } from '@/router/navigationAttempts';
+import { PASSWORD_READ_TIMEOUT_MS } from '@/shared/composables/useGeneratedPassword';
 import { useLocalReceiptStore } from '@/shared/stores/localReceiptStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { createTestingPinia } from '@pinia/testing';
@@ -106,7 +107,9 @@ async function mountForm(
       })
   );
 
-  const get = vi.fn((_path: string) => Promise.resolve(receiptRead()));
+  const get = vi.fn((_path: string, _options?: { timeout?: number }) =>
+    Promise.resolve(receiptRead())
+  );
 
   const ui = { enabled: true, capabilities: { receipt: receiptPage } };
   const pinia = createTestingPinia({
@@ -531,7 +534,10 @@ describe.each(forms)('%s after a password was generated', (name) => {
     expect(field(wrapper, 'password').element.value).toBe(password);
     expect(field(wrapper, 'link').element.value).toBe(shareUrl);
     const prefix = name === 'SecretForm' ? '/api/v3/guest' : '/api/v3';
-    expect(get).toHaveBeenCalledExactlyOnceWith(`${prefix}/receipt/syntheticReceipt1`);
+    // With a time limit: the form is disabled until this read ends.
+    expect(get).toHaveBeenCalledExactlyOnceWith(`${prefix}/receipt/syntheticReceipt1`, {
+      timeout: PASSWORD_READ_TIMEOUT_MS,
+    });
     expect(notice).not.toHaveBeenCalled();
   });
 

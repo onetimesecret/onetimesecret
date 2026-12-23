@@ -6,6 +6,13 @@ import { useSecretStore } from '@/shared/stores/secretStore';
 import { isAxiosError } from 'axios';
 import { computed, onScopeDispose, ref, shallowRef } from 'vue';
 
+/**
+ * Longest the form waits for the password. It stays disabled that long, and
+ * the create request before this one was answered, so a longer wait would
+ * rarely help.
+ */
+export const PASSWORD_READ_TIMEOUT_MS = 10_000;
+
 /** A generated password on screen, with the link that was made for it. */
 export interface GeneratedPassword {
   value: string;
@@ -47,8 +54,8 @@ export function useGeneratedPassword() {
    * must not stand beside the newer link.
    *
    * @returns false when there is a password that the creator does not get to
-   *   see, so they can be told: the read failed, or they left the page during
-   *   the read and the one display is used up. True when it is shown, and when
+   *   see, so they can be told: the read failed or took too long, or they left
+   *   the page during the read and the one display is used up. True when it is shown, and when
    *   the server does not give it out. A guest whose receipt requests are
    *   turned off (403) is in the second group.
    */
@@ -56,7 +63,9 @@ export function useGeneratedPassword() {
     isReading.value = true;
     password.value = null;
     try {
-      const { record, details } = await secretStore.fetchReceipt(receiptIdentifier);
+      const { record, details } = await secretStore.fetchReceipt(receiptIdentifier, {
+        timeout: PASSWORD_READ_TIMEOUT_MS,
+      });
       // The same condition as on the receipt page.
       const value = details?.show_secret ? details.secret_value : null;
       const shareUrl = details?.show_recipients ? null : (record.share_url ?? null);

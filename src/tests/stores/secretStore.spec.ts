@@ -73,6 +73,13 @@ describe('secretStore', () => {
       expect(result.details).toMatchObject(mockReceiptDetails);
     });
 
+    it('gives up after the time limit it is given', async () => {
+      axiosMock?.onGet('/api/v3/receipt/abc123').timeout();
+
+      await expect(store.fetchReceipt('abc123', { timeout: 25 })).rejects.toThrow(/timeout of 25ms/);
+      expect(axiosMock?.history.get[0].timeout).toBe(25);
+    });
+
     it('returns the receipt and keeps nothing of it', async () => {
       axiosMock?.onGet('/api/v3/receipt/abc123').reply(200, response);
 

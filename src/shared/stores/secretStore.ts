@@ -161,12 +161,17 @@ export const useSecretStore = defineStore('secrets', () => {
    * mode as the create request. The response is returned and not kept: the
    * first read of a generated password's receipt carries the password.
    * @param receiptIdentifier - Unique identifier for the receipt
+   * @param options.timeout - Milliseconds to wait for the answer. The API
+   *   client itself waits without a limit.
    * @throws Will throw an error if the API call fails (dev/test: also throws on schema errors)
    * @throws In production, throws generic error on schema failure after logging
    * @returns Validated receipt response
    */
-  async function fetchReceipt(receiptIdentifier: string): Promise<ReceiptResponse> {
-    const response = await $api.get(getEndpoint(`/receipt/${receiptIdentifier}`));
+  async function fetchReceipt(
+    receiptIdentifier: string,
+    options: { timeout?: number } = {}
+  ): Promise<ReceiptResponse> {
+    const response = await $api.get(getEndpoint(`/receipt/${receiptIdentifier}`), options);
     const result = gracefulParse(
       responseSchemas.receipt,
       response.data,
