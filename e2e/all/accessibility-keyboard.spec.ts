@@ -3,20 +3,27 @@
 import { expect, test, type Locator } from '@playwright/test';
 import { waitForAppReady } from '../support/auth-journey';
 
-async function expectKeyboardFocus(control: Locator) {
+function boxShadow(control: Locator) {
+  return control.evaluate((el) => getComputedStyle(el).boxShadow);
+}
+
+async function expectKeyboardFocus(control: Locator, restingShadow: string) {
   await expect(control).toBeFocused();
   await expect(control).toBeVisible();
+  // A keyboard indicator can be an outline or a ring added on focus.
   await expect
-    .poll(() =>
-      control.evaluate((el) => {
-        const style = getComputedStyle(el);
-        return (
-          el.matches(':focus-visible') &&
-          parseFloat(style.outlineWidth) > 0 &&
-          style.outlineStyle !== 'none' &&
-          style.outlineColor !== 'rgba(0, 0, 0, 0)'
-        );
-      })
+    .poll(
+      () =>
+        control.evaluate((el, resting) => {
+          const style = getComputedStyle(el);
+          const outline =
+            parseFloat(style.outlineWidth) > 0 &&
+            style.outlineStyle !== 'none' &&
+            style.outlineColor !== 'rgba(0, 0, 0, 0)';
+          const ring = style.boxShadow !== 'none' && style.boxShadow !== resting;
+          return el.matches(':focus-visible') && (outline || ring);
+        }, restingShadow),
+      { message: 'Expected a visible keyboard focus indicator' }
     )
     .toBe(true);
 }
@@ -44,6 +51,7 @@ test('Escape returns focus from the Create Link menu without submitting the draf
   await expect(input).toBeFocused();
   await expect(submit).toBeEnabled();
 
+  const toggleShadow = await boxShadow(toggle);
   const stops = [
     page.getByTestId('secret-passphrase-input'),
     page.getByTestId('secret-toggle-passphrase'),
@@ -58,19 +66,21 @@ test('Escape returns focus from the Create Link menu without submitting the draf
     await expect(stop).toBeFocused();
   }
   await page.keyboard.press('Tab');
-  await expectKeyboardFocus(toggle);
+  await expectKeyboardFocus(toggle, toggleShadow);
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 
   await page.keyboard.press('Enter');
   await expect(menu).toBeVisible();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  const option = page.getByTestId('split-button-option-create-link');
+  const optionShadow = await boxShadow(option);
   await page.keyboard.press('Tab');
-  await expectKeyboardFocus(page.getByTestId('split-button-option-create-link'));
+  await expectKeyboardFocus(option, optionShadow);
 
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  await expectKeyboardFocus(toggle);
+  await expectKeyboardFocus(toggle, toggleShadow);
 
   for (const stop of stops.reverse()) {
     await page.keyboard.press('Shift+Tab');
