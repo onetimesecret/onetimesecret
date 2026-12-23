@@ -442,11 +442,6 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
     provider_data          = provider_dns_data&.value || {}
     provider_records       = provider_data['dns_records'] || []
     domain_provider_status = provider_data['status']
-    current_status         = verification_status || 'pending'
-    # A verified sender stays verified while it is checked again, or when
-    # that check got no answer. It does not say what the check found for a
-    # record.
-    current_status         = 'pending' if verified? && (jobs_in_progress? || last_check_inconclusive?)
 
     # SES provisions an MX and an SPF TXT record at the same name.
     # Match the facts to the exact input the worker checked.
@@ -467,7 +462,7 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
                           elsif is_optional || dns_checks.any?
                             'pending'
                           else
-                            current_status
+                            unchecked_record_status
                           end
 
       result             = {
@@ -487,6 +482,15 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
 
       result.compact
     end
+  end
+
+  # The status of a DNS record while no record has a check result. A verified
+  # sender stays verified while it is checked again, or when that check got no
+  # answer; its status does not say what the check found for a record.
+  def unchecked_record_status
+    return 'pending' if verified? && (jobs_in_progress? || last_check_inconclusive?)
+
+    verification_status || 'pending'
   end
 
   def ses_verification_details?(details, provider_records)
