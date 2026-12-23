@@ -540,10 +540,10 @@ done <<< "$(printf '%s\n' "$entries" | awk -F'\t' -v ref="$always_ref" '$2 == re
 protects "the jobs with no selection of their own run in every pipeline but the two scheduled ones, and the path-selected ones are kept out of the weekly one"
 first_entry_of() { printf '%s\n' "$first_entries" | awk -F'\t' -v job="$1" '$1 == job { print $2 }'; }
 assert_eq ".lint-python uses unscheduled" '!reference [.rules, unscheduled]' "$(first_entry_of .lint-python)"
-# Three static-analysis jobs read one part of the tree. In a merge request
+# Two static-analysis jobs read one part of the tree. In a merge request
 # they run on their own list or the ci list; in every other unscheduled
-# pipeline they run whatever changed.
-for pair in shell-lint:lint-shell:shell-lint logship:lint-logship:logship bundler-audit:lint-gems:gems; do
+# pipeline they run whatever changed. bundler-audit is below.
+for pair in shell-lint:lint-shell:shell-lint logship:lint-logship:logship; do
   IFS=: read -r job set list <<< "$pair"
   assert_eq "${job} uses ${set} and nothing else" "!reference [.rules, ${set}]" \
     "$(printf '%s\n' "$entries" | awk -F'\t' -v job="$job" '$1 == job { print $2 }')"
@@ -555,6 +555,52 @@ if: '\$CI_PIPELINE_SOURCE != \"merge_request_event\"
 changes: !reference [.changes, ci]
 changes: !reference [.changes, ${list}]" "$(gitlab_block .rules "$set")"
 done
+
+protects "a gem advisory fails the pipelines that can act on it, and is a warning in the ones that only met it"
+assert_eq "bundler-audit uses lint-gems and nothing else" "!reference [.rules, lint-gems]" \
+  "$(printf '%s\n' "$entries" | awk -F'\t' '$1 == "bundler-audit" { print $2 }')"
+assert_eq "rule set lint-gems, as written" "\
+    - !reference [.rules, not-weekly]
+    - if: '\$PIPELINE_SCHEDULE == \"nightly\"'
+    - if: '\$CI_COMMIT_BRANCH == \"develop\"'
+      allow_failure: true
+    - if: '\$CI_PIPELINE_SOURCE != \"merge_request_event\"'
+    - changes: !reference [.changes, gems]
+    - changes: !reference [.changes, ci]
+      allow_failure: true" \
+  "$(awk '$0 == "  lint-gems:" { on = 1; next } on && /^ {0,2}[^ ]/ { exit } on' "$RULES")"
+# What a failed audit does in one pipeline: the first `if:` that matches
+# decides, and then whether the line after it is `allow_failure: true`. A
+# merge request pipeline matches none of the conditions, only path lists.
+audit_failure() { # [NAME=value...]
+  local line condition=""
+  while IFS= read -r line; do
+    case "$line" in
+      "    - if: "*)
+        [ -n "$condition" ] && echo fails && return
+        condition="${line#"    - if: '"}"
+        [ "$(rule_matches "${condition%"'"}" "$@")" = yes ] || condition=""
+        ;;
+      "      allow_failure: true") [ -n "$condition" ] && echo warns && return ;;
+      *) [ -n "$condition" ] && echo fails && return ;;
+    esac
+  done < <(awk '$0 == "  lint-gems:" { on = 1; next } on && /^ {0,2}[^ ]/ { exit } on' "$RULES")
+  echo "by path"
+}
+assert_eq "a push to develop: a warning" warns \
+  "$(audit_failure CI_PIPELINE_SOURCE=push CI_COMMIT_BRANCH=develop PIPELINE_SCHEDULE=none)"
+assert_eq "a manual pipeline on develop: a warning" warns \
+  "$(audit_failure CI_PIPELINE_SOURCE=web CI_COMMIT_BRANCH=develop PIPELINE_SCHEDULE=none)"
+assert_eq "the nightly pipeline, which runs on develop: a failure" fails \
+  "$(audit_failure CI_PIPELINE_SOURCE=schedule CI_COMMIT_BRANCH=develop PIPELINE_SCHEDULE=nightly)"
+assert_eq "a push to main: a failure" fails \
+  "$(audit_failure CI_PIPELINE_SOURCE=push CI_COMMIT_BRANCH=main PIPELINE_SCHEDULE=none)"
+assert_eq "a release tag: a failure" fails \
+  "$(audit_failure CI_PIPELINE_SOURCE=push CI_COMMIT_TAG=v1.2.3 PIPELINE_SCHEDULE=none)"
+assert_eq "a merge request: decided by what it changes" "by path" \
+  "$(audit_failure CI_PIPELINE_SOURCE=merge_request_event CI_MERGE_REQUEST_SOURCE_BRANCH_NAME=fix/topic PIPELINE_SCHEDULE=none)"
+assert_not_contains "the job itself does not allow its failure, which would cover every pipeline" "allow_failure" \
+  "$(gitlab_job "${REPO_ROOT}/.gitlab/ci/lint.yml" bundler-audit)"
 assert_eq "compose-quick-start starts with not-weekly" '!reference [.rules, not-weekly]' "$(first_entry_of compose-quick-start)"
 # smoke-lane is in the test stage, so not-draft comes first (see below).
 assert_eq "smoke-lane starts with not-draft, then not-weekly" "\
@@ -564,7 +610,8 @@ assert_eq "smoke-lane starts with not-draft, then not-weekly" "\
 protects "the nightly pipeline runs what GitHub's scheduled workflows run and the environment checks, and no other job from a workflow that has no schedule"
 # rules:changes is true in a scheduled pipeline, so without this entry the
 # nightly ran jobs that no GitHub schedule runs: the static-analysis jobs,
-# the quick-start check and the config and derive gates. The environment
+# the quick-start check and the config and derive gates. bundler-audit runs
+# there on purpose since Dec 23 2026 (above). The environment
 # checks run there on purpose since Dec 15 2026: container e2e (its own
 # set, in images.yml), the install and boot lanes and the register scan (the
 # weekly set).
@@ -579,7 +626,6 @@ not_nightly_sets="$(while read -r name; do
 done <<< "$sets")"
 assert_eq "the rule sets kept out of the nightly" "\
 config-validate
-lint-gems
 lint-logship
 lint-shell
 resolved-derive-gate

@@ -888,7 +888,7 @@ add diff annotations; it is optional and not part of parity.
 
 | Area | Today | Proposal |
 |---|---|---|
-| Ruby dependencies | bundler-audit on every PR, with no ignore list by policy | keep as is |
+| Ruby dependencies | bundler-audit on every PR, with no ignore list by policy | keep, with no ignore list. Since 2026-12-23 it fails a merge request that changes the gems, `main`, a release tag and the nightly, and warns elsewhere (`lint-gems` in `.gitlab/ci/rules.yml`) |
 | JavaScript dependencies | no audit in CI | add `osv-scanner` on `pnpm-lock.yaml`; re-record the advisories accepted in `pnpm-workspace.yaml` |
 | SAST | CodeQL through GitHub's default setup, which has no workflow file: `Analyze` checks for Ruby, JavaScript and TypeScript, Python and Actions on pull requests | GitLab SAST. CodeQL's pull request checks stop with the pull requests on GitHub; whether its default setup keeps scanning mirrored pushes was not checked. Compare the two sets of findings while both run |
 | Secrets | `detect-private-key` hook only | GitLab pipeline secret detection |
