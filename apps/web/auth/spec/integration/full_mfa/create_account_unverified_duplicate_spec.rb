@@ -28,6 +28,7 @@ require_relative '../../spec_helper'
 require 'cgi'
 require 'auth/operations/customers/expire_unverified'
 require 'auth/operations/customers/set_verification'
+require 'onetime/operations/sessions/store'
 
 RSpec.describe 'Sign-up for an address that has an unverified account',
   :aggregate_failures,
@@ -539,6 +540,114 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
         csrf_json_post('/auth/verify-account', key: key, password: 'Chosen-After-Sso1234!')
         expect(last_response.status).to eq(401), last_response.body
         expect(password_hashes_of(account)).to eq(0)
+      end
+    end
+
+    # Review finding G05-V1-5. A sign-up stores no password before its
+    # address is verified, but an unverified account can have one: an operator
+    # created it with a password, an earlier release stored it, or the account
+    # was un-verified later. Nothing says who chose it, so when an SSO sign-in
+    # is what verifies the address, that password stops working.
+    context 'when the unverified account already has a password' do
+      before { allow(Onetime.auth_config).to receive(:trust_email_for_linking?).and_return(true) }
+
+      let(:email) { signup_email('sso-old-password') }
+
+      def customer_of(account)
+        Onetime::Customer.find_by_extid(account[:external_id])
+      end
+
+      def sso_sign_in
+        clear_cookies
+        response = sso_callback(email: email, uid: "sub-#{SecureRandom.hex(8)}")
+        skip 'OmniAuth route not registered (OIDC discovery not available at boot)' if response.status == 404
+
+        expect(response.status).to eq(302), response.body
+        expect(response.location).not_to include('auth_error')
+      end
+
+      def session_live?
+        clear_body_headers
+        get '/auth/account'
+        last_response.status == 200
+      end
+
+      def session_stored?(sid)
+        !Onetime::Operations::Sessions::Store.find_key(Familia.dbclient, sid).nil?
+      end
+
+      def expect_password_refused
+        clear_cookies
+        csrf_json_post('/auth/login', login: email, password: password)
+        expect(last_response.status).to eq(401), last_response.body
+      end
+
+      it 'stops accepting a password stored with the accounts row' do
+        account = unverified_account(email)
+        hash    = Argon2::Password.new(t_cost: 1, m_cost: 5, p_cost: 1).create(password)
+        auth_db[:account_password_hashes].insert(id: account[:id], password_hash: hash)
+
+        sso_sign_in
+
+        expect(status_of(account)).to eq(AuthTestConstants::STATUS_VERIFIED)
+        expect(session_live?).to be(true)
+        expect(password_hashes_of(account)).to eq(0)
+        expect_password_refused
+      end
+
+      # The login route accepts the password on the customer record when the
+      # accounts row has none (config/overrides/password_migration.rb).
+      it 'stops accepting a password stored on the customer record' do
+        account = unverified_account(email)
+        customer_of(account).update_passphrase!(password)
+
+        sso_sign_in
+
+        expect(status_of(account)).to eq(AuthTestConstants::STATUS_VERIFIED)
+        expect(session_live?).to be(true)
+        expect(customer_of(account).has_passphrase?).to be(false)
+        expect_password_refused
+        expect(password_hashes_of(account)).to eq(0)
+      end
+
+      it 'ends the other sessions of the account and keeps the new one' do
+        account_id = seed_account_with_password(email, password: password)
+        account    = auth_db[:accounts].where(id: account_id).first
+        clear_cookies
+        csrf_json_post('/auth/login', login: email, password: password)
+        expect(last_response.status).to eq(200), last_response.body
+        other_browser = rack_mock_session.cookie_jar['onetime.session']
+
+        Auth::Operations::Customers::SetVerification.new(
+          customer: customer_of(account), verified: true, actor: 'spec', verified_by: 'cli_provision',
+        ).call
+        Auth::Operations::Customers::SetVerification.new(
+          customer: customer_of(account), verified: false, actor: 'spec', verified_by: nil,
+        ).call
+        expect(status_of(account)).to eq(AuthTestConstants::STATUS_UNVERIFIED)
+        expect(session_stored?(other_browser)).to be(true)
+
+        sso_sign_in
+        expect(session_live?).to be(true)
+        expect(auth_db[:account_active_session_keys].where(account_id: account_id).count).to eq(1)
+
+        clear_cookies
+        set_cookie("onetime.session=#{other_browser}")
+        expect(session_live?).to be(false)
+        expect(session_stored?(other_browser)).to be(false)
+      end
+
+      # Fail closed: the account opens and the password goes, or neither.
+      it 'leaves the account unverified when the password cannot be cleared' do
+        account = unverified_account(email)
+        customer_of(account).update_passphrase!(password)
+        allow_any_instance_of(Onetime::Customer).to receive(:remove_field).and_raise(Redis::CannotConnectError)
+
+        clear_cookies
+        sso_callback(email: email, uid: "sub-#{SecureRandom.hex(8)}")
+
+        expect(status_of(account)).to eq(AuthTestConstants::STATUS_UNVERIFIED)
+        expect(identities_of(account)).to be_empty
       end
     end
 

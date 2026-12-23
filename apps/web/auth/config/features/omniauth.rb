@@ -84,8 +84,14 @@ module Auth::Config::Features
 
       # rodauth-omniauth opens an unverified account it signs in by calling
       # verify_account itself, so after_verify_account (hooks/account.rb)
-      # does not run. An unverified sign-up is due for removal after a
-      # period (Customer::Features::UnverifiedExpiration); cancel that here,
+      # does not run. Two things have to happen here instead.
+      #
+      # A password the account had before its address was proven stops working,
+      # and the account's other sessions end (DiscardUnprovenPassword). This is
+      # part of the verification: when it fails, the account stays unverified.
+      #
+      # An unverified sign-up is due for removal after a period
+      # (Customer::Features::UnverifiedExpiration), and that is cancelled,
       # since the account is open from this point on. Only the deadline
       # changes: the customer record's verified state is left as it was.
       # A failure is logged and the sign-in goes on. The removal job keeps an
@@ -94,9 +100,14 @@ module Auth::Config::Features
       # rubocop:disable-next Lint/NestedMethodDefinition -- Rodauth's auth_class_eval pattern
       auth.auth_class_eval do
         def omniauth_verify_account
-          super
+          customer = Auth::Config::Hooks::Account.resolve_customer(account)
+          transaction do
+            super
+            Auth::Operations::DiscardUnprovenPassword.call(
+              db: db, account: account, customer: customer, except_session_id: session.id&.public_id,
+            )
+          end
           Onetime::ErrorHandler.safe_execute('keep_sso_verified_customer', external_id: account[:external_id]) do
-            customer = account[:external_id] && Onetime::Customer.find_by_extid(account[:external_id])
             customer&.clear_unverified_expiration!
           end
         end
