@@ -722,15 +722,24 @@ module Onetime
       #
       # The command names the record by objid. Another record can be stored
       # under the same name (a collision), and the name finds only the one
-      # its index entry names, which may be the other. For such a pair the
-      # removal also deletes the virtual host both use. resolve-collisions
-      # leaves it, but its rule can propose to keep the marked record, so the
-      # text says which one to keep (apply refuses the marked one). It keeps
-      # no orphan either: when the other record has no organization, it is
-      # not served, and the command given here is the way to finish.
+      # its index entry names, which may be the other. The removal leaves the
+      # virtual host when an index entry leads to the other record
+      # (Domains::Teardown). A record that no entry names is only found by
+      # resolve-collisions, which reads them all and leaves the virtual host.
+      # Its rule can propose to keep the marked record, so the text says which
+      # one to keep (apply refuses the marked one). It keeps no orphan, so it
+      # is no way to finish when the other record has no organization.
       def check_unfinished_removal(domain, issues)
         started_at = domain.removal_started_at
         return if started_at.nil?
+
+        other = Onetime::CustomDomain.other_record_for_name(domain)
+        vhost = if other
+                  "The virtual host stays for #{other.objid}, which has the same name"
+                else
+                  'That deletes the virtual host too. If bin/ots domains resolve-collisions lists another record ' \
+                    'of this name that has an organization, use that command instead, and set keep to that record'
+                end
 
         issues << {
           check: :removal_unfinished,
@@ -738,9 +747,7 @@ module Onetime
           message: "a removal started at #{Time.at(started_at).utc.iso8601} and did not finish",
           repairable: false,
           repair_action: 'Unless the removal is still running, finish it: ' \
-                         "bin/ots domains remove #{domain.objid} --apply. If another record with an organization " \
-                         'has the same name, that also deletes the virtual host both use: use ' \
-                         'bin/ots domains resolve-collisions instead, and set keep to the other record in the plan',
+                         "bin/ots domains remove #{domain.objid} --apply. #{vhost}",
         }
       end
 

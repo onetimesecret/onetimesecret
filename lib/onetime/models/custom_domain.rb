@@ -956,6 +956,35 @@ module Onetime
         nil
       end
 
+      # Another stored record of the same DNS name, or nil. Two records can
+      # share a name when they were registered before the ASCII index
+      # existed, under one spelling or under the Unicode and the A-label
+      # spellings.
+      #
+      # Asks every index entry of the name, where a lookup by name stops at
+      # the first. A record that no entry names is not found, and no lookup by
+      # name finds it either: only a run over all records does
+      # (Domains::AsciiIndexAudit).
+      #
+      # @param domain [CustomDomain]
+      # @return [CustomDomain, nil]
+      # @raise [Redis::BaseError] if reading an index or a record fails
+      def other_record_for_name(domain)
+        name = domain.display_domain
+        ids  = display_domain_lookup_keys(name).map { |key| display_domain_index.get(key) }
+        begin
+          ids << ascii_display_domain_index.get(ascii_display_domain(name))
+        rescue Onetime::DomainValidation::AsciiHostname::ConversionError
+          nil # A name with no A-label form has no entry there.
+        end
+
+        (ids.compact.uniq - [domain.identifier]).each do |id|
+          record = find_by_identifier(id)
+          return record if record && display_domain_names_record?(name, record.display_domain)
+        end
+        nil
+      end
+
       # Whether a record stored as +stored_name+ is the one a lookup of
       # +domain_name+ asks for: stored under one of the lookup's keys, or
       # under a name with the same ASCII form (the fallback that finds

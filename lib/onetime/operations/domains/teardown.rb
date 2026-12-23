@@ -34,15 +34,24 @@ module Onetime
         # Commitment describes local destruction, not successful remote cleanup.
         # sender_cleanup is :kept when keep_sender_identity skipped the remote
         # deletion, otherwise the DeleteSenderDomain outcome (:deleted,
-        # :absent, :skipped, or :failed).
-        Result = Data.define(:removal_committed, :lease_error, :sender_cleanup)
+        # :absent, :skipped, or :failed). vhost_kept is true when the vhost
+        # was left in place for another record of the name.
+        Result = Data.define(:removal_committed, :lease_error, :sender_cleanup, :vhost_kept) do
+          def initialize(vhost_kept: false, **)
+            super
+          end
+        end
 
+        # The provider vhost is keyed by the domain's name, not by the record.
+        # It is left in place while an index entry of the name leads to
+        # another record (CustomDomain.other_record_for_name), and deleted
+        # otherwise.
+        #
         # @param domain [Onetime::CustomDomain]
-        # @param keep_vhost [Boolean] leave the provider vhost in place. The
-        #   vhost is keyed by the domain's name, not by the record, so a
-        #   caller removing one of several records that share a name passes
-        #   true to keep it for the record that stays
-        #   (Domains::CollisionResolution). The default deletes it.
+        # @param keep_vhost [Boolean] leave the provider vhost in place without
+        #   that lookup. Domains::CollisionResolution reads every record and
+        #   passes true for a group that keeps one: the kept record may have no
+        #   index entry yet.
         # @param keep_sender_identity [Boolean] skip remote sender deletion only;
         #   destroy! still removes the local domain and its mailer config.
         def initialize(domain:, keep_vhost: false, keep_sender_identity: false)
@@ -62,6 +71,7 @@ module Onetime
           removal_committed = false
           lease_error       = nil
           sender_cleanup    = :kept
+          vhost_kept        = false
           begin
             lease.protect do
               name_lock  = Onetime::CustomDomain.vhost_lock(@domain.display_domain)
@@ -76,11 +86,8 @@ module Onetime
                   raise Onetime::RecordNotFound, 'The custom domain moved or was removed'
                 end
 
-                if @keep_vhost
-                  OT.info "[Domains::Teardown] #{@domain.display_domain} vhost kept for the record that shares the name"
-                else
-                  delete_vhost
-                end
+                vhost_kept        = keep_vhost?
+                delete_vhost unless vhost_kept
                 lease.check!
                 name_lease.check!
                 unless @keep_sender_identity
@@ -100,10 +107,26 @@ module Onetime
             lease_error = ex
           end
 
-          Result.new(removal_committed: removal_committed, lease_error: lease_error, sender_cleanup: sender_cleanup)
+          Result.new(
+            removal_committed: removal_committed,
+            lease_error: lease_error,
+            sender_cleanup: sender_cleanup,
+            vhost_kept: vhost_kept,
+          )
         end
 
         private
+
+        # A failed lookup raises, before anything is deleted: it does not say
+        # that no other record has the name.
+        def keep_vhost?
+          other = Onetime::CustomDomain.other_record_for_name(@domain) unless @keep_vhost
+          return false unless @keep_vhost || other
+
+          OT.info "[Domains::Teardown] #{@domain.display_domain} vhost kept for " \
+                  "#{other ? other.extid : 'the record that shares the name'}"
+          true
+        end
 
         # destroy! is a cascade of several transactions, none of which checks
         # the name lock, and the lock can expire at any point of it. The

@@ -357,7 +357,8 @@ apply step described below.
    The provider vhost is keyed by the name, which the kept record shares. The
    removals leave it in place (`keep_vhost`, recorded in each removal's audit
    detail as `vhost_kept`), so the name keeps serving throughout. Only a group
-   with no kept record, all orphans, deletes it.
+   with no kept record, all orphans, deletes it, at the latest with the last of
+   its records.
 
    Sender preflight compares remote identities across all audited records,
    including records outside the selected groups. SES and SMTP2GO identities

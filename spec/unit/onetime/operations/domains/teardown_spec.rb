@@ -38,6 +38,7 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
       allow(Onetime::CustomDomain).to receive(:vhost_lock).with('example.com').and_return(name_lock)
       allow(Onetime::DomainValidation::Strategy).to receive(:for_config).and_return(strategy)
       allow(Onetime::Operations::DeleteSenderDomain).to receive(:new).and_return(sender_op)
+      allow(Onetime::CustomDomain).to receive(:other_record_for_name).with(domain).and_return(nil)
     end
 
     it 'holds the lease across vhost, sender, and destroy, checking ownership between steps' do
@@ -69,7 +70,7 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
     it 'leaves the provider vhost in place with keep_vhost and still tears down the rest' do
       result = described_class.new(domain: domain, keep_vhost: true).call
 
-      expect(result).to eq(described_class::Result.new(removal_committed: true, lease_error: nil, sender_cleanup: :deleted))
+      expect(result).to eq(described_class::Result.new(removal_committed: true, lease_error: nil, sender_cleanup: :deleted, vhost_kept: true))
       expect(strategy).not_to have_received(:delete_vhost)
       expect(sender_op).to have_received(:call)
       expect(domain).to have_received(:destroy!)
@@ -403,6 +404,85 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
       Onetime::CustomDomain.find_by_identifier(domain.identifier)&.destroy! if domain
       source&.destroy! if source&.exists?
       target&.destroy! if target&.exists?
+    end
+
+    # The provider keys a virtual host by name. Two records can be stored
+    # under one name, or under its Unicode and A-label spellings, and the
+    # virtual host then serves the one that stays.
+    context 'with another record of the same name' do
+      include LegacyCustomDomainRecords
+
+      let(:suffix) { SecureRandom.hex(4) }
+      let(:name) { "bücher-#{suffix}.com" }
+      let(:other_name) { name }
+      let(:vhost) { double('vhost strategy', delete_vhost: { deleted: true }) }
+      let(:index) { Onetime::CustomDomain.display_domain_index }
+      # Written last, so the index entry of a shared spelling names it.
+      let!(:removed_id) { write_legacy_custom_domain(name, org_id: "org-a-#{suffix}") }
+      let!(:other_id) { write_legacy_custom_domain(other_name, org_id: "org-b-#{suffix}") }
+
+      before { allow(Onetime::DomainValidation::Strategy).to receive(:for_config).and_return(vhost) }
+
+      after do
+        remove_legacy_custom_domain(removed_id, name)
+        remove_legacy_custom_domain(other_id, other_name)
+      end
+
+      def remove(domain_id)
+        described_class.new(domain: Onetime::CustomDomain.find_by_identifier(domain_id)).call
+      end
+
+      def stored?(domain_id)
+        !Onetime::CustomDomain.find_by_identifier(domain_id).nil?
+      end
+
+      it 'leaves the virtual host and says so', :aggregate_failures do
+        expect(remove(removed_id)).to have_attributes(removal_committed: true, vhost_kept: true)
+        expect(vhost).not_to have_received(:delete_vhost)
+        expect([stored?(removed_id), stored?(other_id)]).to eq([false, true])
+      end
+
+      it 'deletes it with the last of them', :aggregate_failures do
+        remove(removed_id)
+
+        expect(remove(other_id).vhost_kept).to be(false)
+        expect(vhost).to have_received(:delete_vhost).once
+      end
+
+      # The entry of a record that is gone, or that is stored under another
+      # name, does not say that the name is in use.
+      it 'deletes it when the index entry names a record that is gone', :aggregate_failures do
+        Onetime::CustomDomain.dbclient.del(Onetime::CustomDomain.dbkey(other_id))
+
+        expect(remove(removed_id).vhost_kept).to be(false)
+        expect(vhost).to have_received(:delete_vhost).once
+      end
+
+      it 'deletes it when the index entry names a record of another name', :aggregate_failures do
+        Onetime::CustomDomain.dbclient.hset(Onetime::CustomDomain.dbkey(other_id), 'display_domain', %("other-#{suffix}.com"))
+
+        expect(remove(removed_id).vhost_kept).to be(false)
+        expect(vhost).to have_received(:delete_vhost).once
+      end
+
+      it 'removes nothing when the name cannot be looked up', :aggregate_failures do
+        domain = Onetime::CustomDomain.find_by_identifier(removed_id)
+        allow(Onetime::CustomDomain).to receive(:other_record_for_name).and_raise(Redis::CannotConnectError)
+
+        expect { described_class.new(domain: domain).call }.to raise_error(Redis::CannotConnectError)
+        expect(vhost).not_to have_received(:delete_vhost)
+        expect(stored?(removed_id)).to be(true)
+      end
+
+      context 'when it is stored under the A-label spelling' do
+        let(:other_name) { Onetime::CustomDomain.ascii_display_domain(name) }
+
+        it 'leaves the virtual host, whichever of the two is removed', :aggregate_failures do
+          expect(Onetime::CustomDomain.other_record_for_name(Onetime::CustomDomain.find_by_identifier(other_id)).identifier).to eq(removed_id)
+          expect(remove(removed_id).vhost_kept).to be(true)
+          expect(vhost).not_to have_received(:delete_vhost)
+        end
+      end
     end
 
     # Domains::Repair lists a record in the organization it belongs to when
