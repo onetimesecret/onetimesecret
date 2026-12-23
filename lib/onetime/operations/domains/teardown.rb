@@ -19,6 +19,12 @@ module Onetime
       # does not confirm cleanup. This shares teardown sequencing and
       # commitment-aware lease-loss handling; it does not guarantee provider
       # cleanup or recoverable deletion.
+      #
+      # The local deletion starts with a write that needs the name lock
+      # (#remove_record). A removal that lost the lock by then raises Lost and
+      # deletes nothing locally. One that loses it later still finishes: the
+      # record was marked, and a marked record is not given another
+      # organization.
       class Teardown
         class Busy < StandardError; end
 
@@ -81,7 +87,7 @@ module Onetime
                 end
                 lease.check!
                 name_lease.check!
-                @domain.destroy!
+                remove_record(name_lease)
                 removal_committed = true
               end
             end
@@ -97,6 +103,44 @@ module Onetime
         end
 
         private
+
+        # destroy! is a cascade of several transactions, none of which checks
+        # the name lock, and the lock can expire at any point of it. The
+        # record is therefore marked first, in one write that is discarded
+        # when the lock is no longer this removal's
+        # (CustomDomain#mark_removal_started). A repair, create or transfer
+        # that takes the lock later finds the mark and is refused, so the
+        # record deleted here is still the one that was checked.
+        #
+        # A failed destroy! takes the mark back when this call wrote it. A
+        # process that stops in between leaves it; removing the domain again
+        # finishes the removal, and `domains doctor` reports such a record.
+        def remove_record(name_lease)
+          marked = mark_removal_started(name_lease)
+          begin
+            @domain.destroy!
+          rescue StandardError
+            clear_removal_mark(name_lease) if marked
+            raise
+          end
+        end
+
+        def mark_removal_started(name_lease)
+          @domain.mark_removal_started(lease: name_lease)
+        rescue Familia::OptimisticLockError => ex
+          OT.lw "[Domains::Teardown] #{@domain.display_domain}: #{ex.message}"
+          raise Busy, "#{@domain.display_domain} kept changing while its removal started. Try again."
+        end
+
+        # Runs while destroy!'s own error is raised, which the caller must
+        # get, so nothing is raised from here. Without the lock the mark
+        # stays (Lost). RecordNotFound: the record is gone after all.
+        def clear_removal_mark(name_lease)
+          @domain.clear_removal_mark(lease: name_lease)
+        rescue StandardError => ex
+          OT.le "[Domains::Teardown] Could not take the removal mark back from #{@domain.display_domain} " \
+                "after a failed delete: #{ex.class}: #{ex.message}"
+        end
 
         def delete_vhost
           # A record with no name (a damaged or legacy record) has no virtual

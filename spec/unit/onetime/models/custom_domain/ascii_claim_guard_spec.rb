@@ -928,6 +928,72 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         destination&.destroy!
       end
 
+      # The first write of a removal (Domains::Teardown). The competing
+      # change is made on a second connection, after the reads under WATCH
+      # and before the MULTI.
+      describe 'the removal mark' do
+        let(:lock) { described_class.vhost_lock(unicode_name) }
+        let(:lease) do
+          Onetime::Operations::SenderIdentityLease.new(lock, label: 'Domain vhost').tap(&:acquire)
+        end
+        let(:destination) { Onetime::Organization.new(display_name: "Destination #{suffix}").tap(&:save) }
+
+        after do
+          other.del(lock.dbkey)
+          destination.destroy! if destination.exists?
+        end
+
+        def mark(rec)
+          other.hget(rec.dbkey, 'removal_started_at')
+        end
+
+        it 'is written under the name lock and taken back under it', :aggregate_failures do
+          rec = create
+
+          lease.protect do
+            expect([rec.mark_removal_started(lease: lease), mark(rec)]).to match([true, /\A\d+\z/])
+            expect(rec.mark_removal_started(lease: lease)).to be(false)
+            rec.clear_removal_mark(lease: lease)
+            expect(mark(rec)).to be_nil
+          end
+        end
+
+        it 'is not written when another connection takes the name lock after the token check', :aggregate_failures do
+          rec      = create
+          attempts = between_partial_check_and_write(rec) { other.set(lock.dbkey, 'successor', ex: 60) }
+
+          expect { lease.protect { rec.mark_removal_started(lease: lease) } }
+            .to raise_error(Onetime::Operations::SenderIdentityLease::Lost)
+          expect([attempts.call, mark(rec), other.get(lock.dbkey)]).to eq([1, nil, 'successor'])
+        end
+
+        it 'is not written to a record another connection moved after the stale-copy check', :aggregate_failures do
+          rec      = create
+          new_org  = destination.objid # saved here: an EXEC of its own would end the WATCH
+          lease.protect do
+            between_partial_check_and_write(rec) { other.hset(rec.dbkey, 'org_id', new_org.to_json) }
+
+            expect { rec.mark_removal_started(lease: lease) }.to raise_error(Onetime::RecordNotFound)
+            expect([mark(rec), reload(rec).org_id]).to eq([nil, new_org])
+          end
+        end
+
+        # A removal marks the record on another connection after the transfer
+        # read that it has no mark. The transfer's EXEC is discarded and its
+        # next attempt finds the mark.
+        it 'stops a transfer when another connection writes it after the transfer looked for it', :aggregate_failures do
+          rec      = create
+          attempts = between_partial_check_and_write(rec) { other.hset(rec.dbkey, 'removal_started_at', '1700000000') }
+
+          expect do
+            Onetime::Operations::Domains::Transfer.new(
+              domain: rec, to_org: destination, actor: 'guard-spec', dry_run: false,
+            ).call
+          end.to raise_error(Onetime::Problem, /is being removed/)
+          expect([attempts.call, reload(rec).org_id, destination.domains.members]).to eq([1, org.objid, []])
+        end
+      end
+
       # rubocop:disable-next RSpec/ExampleLength -- Exercise the real caller and compare its persistence result with stored fields.
       it 'reports verification as not persisted when its save exhausts its WATCH retries' do
         rec                = create

@@ -51,6 +51,7 @@ RSpec.describe 'Domains Doctor Command', type: :cli do
       txt_validation_value: 'a' * 32,
       created: Time.now.to_i,
       updated: Time.now.to_i,
+      removal_started_at: nil,
       save: true,
     )
   end
@@ -68,6 +69,7 @@ RSpec.describe 'Domains Doctor Command', type: :cli do
       txt_validation_value: 'b' * 32,
       created: Time.now.to_i,
       updated: Time.now.to_i,
+      removal_started_at: nil,
       save: true,
     )
   end
@@ -184,6 +186,7 @@ RSpec.describe 'Domains Doctor Command', type: :cli do
         txt_validation_value: 'c' * 32,
         created: Time.now.to_i,
         updated: Time.now.to_i,
+        removal_started_at: nil,
         save: true,
       )
     end
@@ -1005,6 +1008,30 @@ RSpec.describe 'Domains Doctor Command collection checks (real datastore)', :dat
 
     it 'prints nothing when no domain was checked' do
       expect { command.send(:output_strategies, command.send(:new_strategy_report)) }.not_to output.to_stdout
+    end
+  end
+
+  # Domains::Teardown marks a record before it deletes it. A mark that stays
+  # means the process stopped in between: no organization can be given the
+  # record until its removal is finished.
+  describe 'check #13 (unfinished removal)' do
+    it 'reports a record whose removal started and did not finish, and only that', :aggregate_failures do
+      org    = create_org('unfinished-removal')
+      marked = create_domain(org, 'marked')
+      Onetime::CustomDomain.dbclient.hset(marked.dbkey, 'removal_started_at', '1700000000')
+
+      [Onetime::CustomDomain.find_by_identifier(marked.identifier), create_domain(org, 'plain')].each do |domain|
+        command.send(:check_domain, domain, report, repair: true)
+      end
+
+      flagged = report[:issues].select { |group| group[:issues].any? { |issue| issue[:check] == :removal_unfinished } }
+      expect(flagged.map { |group| group[:domain_fqdn] }).to eq([marked.display_domain])
+      expect(flagged.first[:issues].find { |issue| issue[:check] == :removal_unfinished }).to include(
+        severity: :high, repairable: false,
+        message: a_string_including('2023-11-14T22:13:20Z'),
+        repair_action: a_string_including("bin/ots domains remove #{marked.display_domain} --apply")
+      )
+      expect(Onetime::CustomDomain.dbclient.hget(marked.dbkey, 'removal_started_at')).to eq('1700000000')
     end
   end
 

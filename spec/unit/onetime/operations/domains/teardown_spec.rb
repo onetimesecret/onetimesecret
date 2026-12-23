@@ -15,7 +15,8 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
     let(:domain) do
       instance_double(Onetime::CustomDomain,
         identifier: 'domain123', display_domain: 'example.com',
-        mailer_config: mailer_config, stored_state_for_org: :stored, destroy!: true)
+        mailer_config: mailer_config, stored_state_for_org: :stored,
+        mark_removal_started: true, clear_removal_mark: nil, destroy!: true)
     end
     let(:strategy) { double('Strategy', delete_vhost: { message: 'deleted' }) }
     let(:sender_result) do
@@ -47,6 +48,7 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
       allow(name_lock.dbclient).to receive(:eval) { calls << :name_check; 1 }
       allow(strategy).to receive(:delete_vhost) { calls << :vhost; { message: 'deleted' } }
       allow(sender_op).to receive(:call) { calls << :sender; sender_result }
+      allow(domain).to receive(:mark_removal_started) { calls << :mark; true }
       allow(domain).to receive(:destroy!) { calls << :destroy }
       allow(lock).to receive(:release) { calls << :release }
       allow(name_lock).to receive(:release) { calls << :name_release }
@@ -60,7 +62,8 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
       expect(lock).to have_received(:release).with('lock-token')
       expect(calls).to eq([:acquire, :check, :name_acquire, :name_check,
                            :vhost, :check, :name_check, :sender, :check, :name_check,
-                           :destroy, :name_check, :name_release, :check, :release])
+                           :mark, :destroy, :name_check, :name_release, :check, :release])
+      expect(domain).not_to have_received(:clear_removal_mark)
     end
 
     it 'leaves the provider vhost in place with keep_vhost and still tears down the rest' do
@@ -222,6 +225,24 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
       end
     end
 
+    # The mark is the removal's first write to the record. When it does not
+    # go through, nothing is deleted.
+    it 'raises Busy without deleting when the record kept changing while it was marked', :aggregate_failures do
+      allow(domain).to receive(:mark_removal_started).and_raise(Familia::OptimisticLockError, 'changed during 3 attempts')
+
+      expect { described_class.new(domain: domain).call }.to raise_error(described_class::Busy, /example\.com .*Try again/)
+      expect(domain).not_to have_received(:destroy!)
+      expect(name_lock).to have_received(:release).with('name-token')
+    end
+
+    it 'raises the delete error when taking the mark back fails too' do
+      error = Redis::CannotConnectError.new('delete failed')
+      allow(domain).to receive(:destroy!).and_raise(error)
+      allow(domain).to receive(:clear_removal_mark).and_raise(Redis::CannotConnectError, 'mark not taken back')
+
+      expect { described_class.new(domain: domain).call }.to raise_error { |ex| expect(ex).to equal(error) }
+    end
+
     it 'returns the final lease loss only after destroy has returned' do
       error = Onetime::Operations::SenderIdentityLease::Lost.new('lock lost after destroy')
       lease = instance_double(Onetime::Operations::SenderIdentityLease, acquire: true, check!: nil)
@@ -326,6 +347,80 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
       target&.destroy! if target&.exists?
     end
 
+    # The hash field the removal writes on the record before it deletes
+    # anything (CustomDomain#mark_removal_started), as stored.
+    def removal_mark(domain_id)
+      Onetime::CustomDomain.dbclient.hget(Onetime::CustomDomain.dbkey(domain_id), 'removal_started_at')
+    end
+
+    def being_removed(name)
+      "#{name} is being removed. If the removal stopped, remove the domain again to finish it."
+    end
+
+    # Teardown checks its name lock a last time and then removes the record
+    # (CustomDomain#destroy!, several transactions, none of which checks the
+    # lock). The lock lasts 60 seconds: a removal that stalls for longer
+    # between the two no longer has it, and another change can take it and
+    # move the record the removal then deletes. The removal marks the record
+    # first, in a write that needs the lock (mark_removal_started), and a
+    # marked record does not change organization.
+    it 'refuses a transfer of a record whose removal has started and lost its name lock', :aggregate_failures do
+      source = Onetime::Organization.new(display_name: 'Teardown source').tap(&:save)
+      target = Onetime::Organization.new(display_name: 'Teardown target').tap(&:save)
+      name   = unique_fqdn('moved-after-lock-loss')
+      domain = create_domain(name, source.objid)
+      moved  = nil
+      allow(Onetime::DomainValidation::Strategy).to receive(:for_config).and_return(double('vhost strategy', delete_vhost: { deleted: true }))
+      sender_result = Onetime::Operations::DeleteSenderDomain::Result.new(
+        success: true, message: 'skipped', error: nil, outcome: :skipped,
+      )
+      allow(Onetime::Operations::DeleteSenderDomain).to receive(:new)
+        .and_return(double('sender cleanup', call: sender_result))
+      allow(domain).to receive(:destroy!).and_wrap_original do |original|
+        lock  = Onetime::CustomDomain.vhost_lock(name)
+        lock.dbclient.del(lock.dbkey)
+        moved = begin
+          Onetime::Operations::Domains::Transfer.new(
+            domain: Onetime::CustomDomain.find_by_identifier(domain.identifier),
+            to_org: target, actor: 'spec', dry_run: false,
+          ).call.status
+        rescue Onetime::Problem => ex
+          ex.message
+        end
+        original.call
+      end
+
+      result = described_class.new(domain: domain).call
+
+      expect([result.removal_committed, moved])
+        .to eq([true, being_removed(name)])
+      expect([Onetime::CustomDomain.find_by_identifier(domain.identifier), target.domains.members]).to eq([nil, []])
+    ensure
+      Onetime::CustomDomain.find_by_identifier(domain.identifier)&.destroy! if domain
+      source&.destroy! if source&.exists?
+      target&.destroy! if target&.exists?
+    end
+
+    # Any other save goes through and leaves the mark as it is: a check that
+    # stores its result does not end the removal. A copy loaded while the
+    # mark was there does not store it again: the removal may have taken it
+    # back since.
+    it 'neither removes nor restores the removal mark when a copy is saved', :aggregate_failures do
+      source = Onetime::Organization.new(display_name: 'Teardown source').tap(&:save)
+      before = create_domain(unique_fqdn('saved-while-marked'), source.objid)
+      client = Onetime::CustomDomain.dbclient
+      client.hset(before.dbkey, 'removal_started_at', '1700000000')
+      after  = Onetime::CustomDomain.find_by_identifier(before.identifier)
+
+      expect([before.save, removal_mark(before.identifier)]).to eq([true, '1700000000'])
+      expect(after.removal_started_at).to eq(1_700_000_000)
+      client.hdel(before.dbkey, 'removal_started_at')
+      expect([after.save, removal_mark(before.identifier)]).to eq([true, nil])
+    ensure
+      before&.destroy!
+      source&.destroy!
+    end
+
     # An adoption writes an organization onto a record that has none
     # (CustomDomain.claim_orphaned_domain, reached from Domains::Repair and
     # Domains::Create). Teardown checks the record once under the name lock
@@ -337,7 +432,7 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
       let(:target) { Onetime::Organization.new(display_name: 'Orphan target').tap(&:save) }
       let(:name) { unique_fqdn('orphan-remove') }
       let!(:orphan_id) { write_legacy_custom_domain(name, org_id: nil) }
-      let(:vhost) { double('vhost strategy') }
+      let(:vhost) { double('vhost strategy', delete_vhost: { deleted: true }) }
       let(:adoption) { {} }
 
       before do
@@ -518,6 +613,143 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
             .to eq([operation == :repair ? :repaired : :created, target.objid, false])
         end
       end
+
+      def transfer
+        Onetime::Operations::Domains::Transfer.new(domain: orphan, to_org: target, actor: 'spec', dry_run: false)
+      end
+
+      # The removal has passed its last lock check and stalls for longer
+      # than the name lock lasts. The adoption runs then, with the lock,
+      # just before the removal deletes the record.
+      def adopt_after_removal_lost_its_lock(removing, operation)
+        allow(removing).to receive(:destroy!).and_wrap_original do |original|
+          expire_name_lock
+          begin
+            adoption[:status] = operation.call.status
+          rescue Onetime::Problem => ex
+            adoption[:refused] = ex.message
+          end
+          original.call
+        end
+      end
+
+      {
+        'a repair' => :repair,
+        'a create' => :create,
+        'a transfer' => :transfer,
+      }.each do |label, operation|
+        it "refuses #{label} that would adopt a record whose removal has started and lost its name lock" do
+          removing = orphan
+          adopt_after_removal_lost_its_lock(removing, public_send(operation))
+
+          result = described_class.new(domain: removing).call
+
+          expect([result.removal_committed, adoption[:status], adoption[:refused], orphan, target.domains.members])
+            .to eq([true, nil, being_removed(name), nil, []])
+        end
+      end
+
+      # The name lock is gone, or another change has it, when the removal
+      # reaches its first write. Nothing is written: the record stays, is
+      # not marked, and can still be adopted.
+      {
+        'expired' => ->(lock) { lock },
+        'went to another change' => ->(lock) { lock.tap { |free| free.acquire(ttl: 30) } },
+      }.each do |label, change|
+        it "removes nothing when its name lock #{label} before its first write", :aggregate_failures do
+          removing = orphan
+          allow(removing).to receive(:mark_removal_started).and_wrap_original do |original, **options|
+            change.call(expire_name_lock)
+            original.call(**options)
+          end
+
+          expect { described_class.new(domain: removing).call }
+            .to raise_error(Onetime::Operations::SenderIdentityLease::Lost)
+          expect([orphan.nil?, removal_mark(orphan_id)]).to eq([false, nil])
+
+          expire_name_lock
+          expect([repair.call.status, orphan.org_id]).to eq([:repaired, target.objid])
+        end
+      end
+
+      # A removal that fails after its first write takes the mark back while
+      # it still has the lock, so the record is left as a failed removal
+      # leaves it today.
+      it 'takes the mark back when the delete fails', :aggregate_failures do
+        removing = orphan
+        allow(removing).to receive(:destroy!).and_raise(Redis::CannotConnectError, 'datastore unavailable')
+
+        expect { described_class.new(domain: removing).call }.to raise_error(Redis::CannotConnectError)
+        expect([orphan.nil?, removal_mark(orphan_id)]).to eq([false, nil])
+        expect(repair.call.status).to eq(:repaired)
+      end
+
+      # Without the lock the mark is not this removal's to take back:
+      # another change may have acted on it. The failure the caller gets is
+      # the delete's, not the lost lock.
+      it 'leaves the mark and raises the delete error when the delete fails after the lock is lost', :aggregate_failures do
+        removing = orphan
+        allow(removing).to receive(:destroy!) do
+          expire_name_lock
+          raise Redis::CannotConnectError, 'datastore unavailable'
+        end
+
+        expect { described_class.new(domain: removing).call }.to raise_error(Redis::CannotConnectError)
+        expect(removal_mark(orphan_id)).to match(/\A\d+\z/)
+        expect { repair.call }.to raise_error(Onetime::Problem, being_removed(name))
+      end
+
+      def leave_mark
+        Onetime::CustomDomain.dbclient.hset(Onetime::CustomDomain.dbkey(orphan_id), 'removal_started_at', '1700000000')
+      end
+
+      # The process that marked the record stopped before it deleted it.
+      # The record stays marked; removing it again finishes the removal.
+      it 'removes a record an earlier removal marked and left', :aggregate_failures do
+        leave_mark
+
+        expect { repair.call }.to raise_error(Onetime::Problem, being_removed(name))
+        expect(described_class.new(domain: orphan).call.removal_committed).to be(true)
+        expect([orphan, removal_mark(orphan_id)]).to eq([nil, nil])
+      end
+
+      # The earlier removal may still be running, so a second one that fails
+      # does not take its mark back.
+      it 'keeps the mark of an earlier removal when its own delete fails', :aggregate_failures do
+        leave_mark
+        removing = orphan
+        allow(removing).to receive(:destroy!).and_raise(Redis::CannotConnectError, 'datastore unavailable')
+
+        expect { described_class.new(domain: removing).call }.to raise_error(Redis::CannotConnectError)
+        expect(removal_mark(orphan_id)).to eq('1700000000')
+      end
+
+      # The same organization adopted the record first and a removal of it
+      # has started since: the second adoption finds the record already in
+      # its organization and must not report it as added.
+      it 'refuses an adoption by the organization that already has a record being removed' do
+        adopting = repair
+        repair.call
+        leave_mark
+
+        expect { adopting.call }.to raise_error(Onetime::Problem, being_removed(name))
+      end
+
+      # A save of a copy that was given an organization in memory
+      # (CustomDomain#migrate_to_org!).
+      {
+        'a full save' => ->(copy, org_id) { copy.tap { copy.org_id = org_id }.save },
+        'an atomic_write' => ->(copy, org_id) { copy.atomic_write { copy.org_id = org_id } },
+      }.each do |label, write|
+        it "refuses #{label} that gives the record an organization once its removal has started", :aggregate_failures do
+          copy = orphan
+          leave_mark
+
+          expect { write.call(copy, target.objid) }.to raise_error(Onetime::Problem, being_removed(name))
+          expect(orphan.org_id.to_s).to eq('')
+        end
+      end
+
     end
 
     # Only a record stored before names were checked can carry a name with

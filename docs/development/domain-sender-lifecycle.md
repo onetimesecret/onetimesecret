@@ -84,7 +84,8 @@ Its `call` contract separates contention, interrupted work, and committed work:
 | Outcome | Contract | Caller handling |
 | --- | --- | --- |
 | Lock unavailable | Raises `Teardown::Busy` before provider teardown. | Translate to the caller's existing refusal contract. |
-| Lease lost before `destroy!` returns | Raises `SenderIdentityLease::Lost`. Earlier provider calls may have changed remote state. | Report failure without claiming local destruction completed or that retry is safe. |
+| Lease lost before the first local write | Raises `SenderIdentityLease::Lost`. The local record is unchanged; earlier provider calls may have changed remote state. | Report failure without claiming local destruction completed or that retry is safe. |
+| Record kept changing at the first local write | Raises `Teardown::Busy`. The local record is unchanged; earlier provider calls may have changed remote state. | Translate to the caller's existing refusal contract. |
 | `destroy!` returns and lease exit completes normally or raises `SenderIdentityLease::Lost` | Returns `Result` with `removal_committed: true` and an optional `lease_error` from the final ownership check. | Finalize committed work before surfacing `lease_error`. |
 | Unexpected exception | Propagates unchanged. | Use the caller's existing exception handling; do not interpret the exception as proof of rollback. |
 
@@ -108,6 +109,28 @@ Future operations can use the same separation of execution, explicit outcomes,
 and caller policy without adopting this lease or result type. Broader shared
 infrastructure should follow demonstrated common behavior in another operation,
 not anticipated extension points here.
+
+### The removal mark
+
+`CustomDomain#destroy!` is a cascade of several transactions and checks no lock
+in between, while the domain's name lock expires after 60 seconds without
+renewal. The first local write of a removal is therefore
+`CustomDomain#mark_removal_started`. It stores `removal_started_at` on the
+record, under `WATCH` of the name lock's key and the record's key, with the
+lease token checked after `WATCH`. A removal that lost the name lock writes
+nothing.
+
+From then on every write that would give the record an organization
+(`Domains::Transfer`, an adoption by `Domains::Repair`, `Domains::Create` or
+`Domains::Transfer`, a save of a copy with another `org_id`) reads the mark
+under its own `WATCH` and is refused. Other writes are not affected, and a
+save neither stores nor removes the mark.
+
+The mark is a field of the record and is deleted with it. When `destroy!`
+raises, the removal that wrote the mark takes it back while it still has the
+name lock. A process that stops in between leaves it: `bin/ots domains doctor`
+reports the record as `removal_unfinished`, and removing the domain again
+finishes the removal.
 
 ## Configs loaded before removal
 

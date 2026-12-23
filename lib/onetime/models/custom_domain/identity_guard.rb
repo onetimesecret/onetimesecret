@@ -82,6 +82,16 @@ module Onetime
     # which record the value they wrote; a partial write that names it is
     # refused.
     #
+    # A removal (Domains::Teardown) deletes a record in several transactions
+    # and cannot check its name lock in each. It first marks the record
+    # (mark_removal_started), in a write that needs the lock, and from then
+    # on every write that would give the record an organization is refused:
+    # move_to_organization, an adoption (CustomDomain.claim_orphaned_domain),
+    # and a full write or atomic_write that changes org_id. Each reads the
+    # mark after WATCH on the record key. Without this, a removal that
+    # stalled past the lock's TTL could delete a record another organization
+    # had just been given. Other writes are not affected by the mark.
+    #
     # A stale copy raises Onetime::RecordNotFound, so a request that loaded
     # the record before the removal or the move answers 404. An unrelated
     # transaction or pipeline raises Familia::OperationModeError before
@@ -214,6 +224,7 @@ module Onetime
             block_result                             = yield
             # Inside the MULTI: compares with the values read above, no reads here.
             refuse_identity_change!(stored)
+            refuse_stored_owner_change_during_removal!(stored)
             block_result
           ensure
             Fiber[:custom_domain_atomic_write_guard] = previous
@@ -298,14 +309,19 @@ module Onetime
       # @param pre_check [#call, nil] called with the connection after WATCH
       # @yield queues the related writes inside the MULTI
       # @raise [Onetime::RecordNotFound] for a copy of a removed or moved record
+      # @raise [Onetime::Problem] when a removal of the record has started
       # @raise [Familia::OptimisticLockError] when a watched key changed at
       #   every one of ATTEMPTS tries; nothing was written
       def move_to_organization(new_org_id, watch_keys: [], pre_check: nil)
         raise ArgumentError, 'An organization is required' if new_org_id.to_s.empty?
         raise Onetime::RecordNotFound, 'The custom domain no longer exists' unless stored_record?
 
+        check        = ->(conn) {
+          refuse_new_owner_during_removal!
+          pre_check&.call(conn)
+        }
         now          = OT.now.to_i
-        result       = guard_partial_write(watch_keys: watch_keys, pre_check: pre_check, require_pool: false) do
+        result       = guard_partial_write(watch_keys: watch_keys, pre_check: check, require_pool: false) do
           transaction do
             yield
             hset('org_id', serialize_value(new_org_id))
@@ -318,6 +334,55 @@ module Onetime
         clear_dirty!(:org_id, :updated)
         mark_synced!
         result
+      end
+
+      # The first write of a removal (Domains::Teardown), made before
+      # anything is deleted: stores the time in removal_started_at. From then
+      # on the record is not given another organization (see the module
+      # comment).
+      #
+      # Written only while the removal has the name lock: the lock key is
+      # watched with the record key and the lease token is checked after
+      # WATCH. A mark an earlier removal left is kept as it is.
+      #
+      # @param lease [Onetime::Operations::SenderIdentityLease] the removal's
+      #   lease on the name lock
+      # @return [Boolean] whether this call wrote the mark; false when the
+      #   record had one
+      # @raise [Onetime::Operations::SenderIdentityLease::Lost] when the lock
+      #   expired or another change has it; nothing was written
+      # @raise [Onetime::RecordNotFound] for a copy of a removed or moved record
+      # @raise [Familia::OptimisticLockError] when a watched key changed at
+      #   every one of ATTEMPTS tries; nothing was written
+      def mark_removal_started(lease:)
+        result = write_removal_mark(lease) { hsetnx('removal_started_at', serialize_value(OT.now.to_i)) }
+        [true, 1].include?(result.results.first)
+      end
+
+      # Takes the mark back after a removal that failed, under the same
+      # guards as mark_removal_started. The record can then be moved or
+      # adopted again.
+      def clear_removal_mark(lease:)
+        write_removal_mark(lease) { remove_field('removal_started_at') }
+        nil
+      end
+
+      # Refuses to give this record an organization once a removal has marked
+      # it. Call it after WATCH on the record key and before the MULTI: a
+      # removal that marks the record in between then discards the write.
+      #
+      # A bare Onetime::Problem: the message is written for the operator, and
+      # the operator endpoints answer it as a form error.
+      #
+      # @param mark [String, nil] removal_started_at as stored; read here
+      #   when not given
+      # @raise [Onetime::Problem] when the record has a mark
+      def refuse_new_owner_during_removal!(mark = hget('removal_started_at'))
+        return if mark.nil?
+
+        OT.lw "[CustomDomain] Refused to give #{extid} an organization: its removal started at #{mark}"
+        raise Onetime::Problem,
+          "#{display_domain} is being removed. If the removal stopped, remove the domain again to finish it."
       end
 
       def multi_field_update(**fields)
@@ -377,6 +442,20 @@ module Onetime
           transaction do
             yield
             hset('updated', serialize_value(OT.now.to_i))
+          end
+        end
+      end
+
+      # One command on the removal mark, written while the lease's lock is
+      # still the caller's (see mark_removal_started).
+      #
+      # @return [Familia::MultiResult]
+      def write_removal_mark(lease, &)
+        raise Onetime::RecordNotFound, 'The custom domain no longer exists' unless stored_record?
+
+        lease.with_write_guard do |lock_key, check_token|
+          guard_partial_write(watch_keys: [lock_key], pre_check: check_token, require_pool: false) do
+            transaction(&)
           end
         end
       end
@@ -463,6 +542,7 @@ module Onetime
               raise Familia::RecordExistsError, dbkey if create_only
 
               refuse_identity_change!(stored)
+              refuse_stored_owner_change_during_removal!(stored)
               result = yield
             ensure
               # No-op after EXEC; otherwise clears a WATCH that would follow
@@ -550,13 +630,23 @@ module Onetime
         OT.le "[CustomDomain] Kept the ASCII claim for #{extid}: #{ex.class}: #{ex.message}"
       end
 
-      # @return [Hash{Symbol => String, nil}, nil] raw stored identity values
-      #   and org_id, or nil when the record is not stored
+      # @return [Hash{Symbol => String, nil}, nil] raw stored identity values,
+      #   org_id and the removal mark, or nil when the record is not stored
       def stored_identity
-        raw = dbclient.hmget(dbkey, *FULL_WRITE_ONLY_FIELDS.map(&:to_s))
+        names = [*FULL_WRITE_ONLY_FIELDS, :removal_started_at]
+        raw   = dbclient.hmget(dbkey, *names.map(&:to_s))
         return nil if raw.all?(&:nil?) && !exists?
 
-        FULL_WRITE_ONLY_FIELDS.zip(raw).to_h
+        names.zip(raw).to_h
+      end
+
+      # For a full write or atomic_write that would store an organization
+      # other than the stored one.
+      def refuse_stored_owner_change_during_removal!(stored)
+        return if stored[:removal_started_at].nil? || org_id.to_s.empty?
+        return if stored_value_matches?(stored[:org_id], org_id, :org_id)
+
+        refuse_new_owner_during_removal!(stored[:removal_started_at])
       end
 
       def refuse_identity_change!(stored)
