@@ -49,9 +49,8 @@ export function useGeneratedPassword() {
   useUnrecoverableContent(() => isReading.value || password.value !== null);
 
   /**
-   * Reads the password of a new receipt and shows it. The one on screen goes
-   * away first, also when there is nothing to replace it: an older password
-   * must not stand beside the newer link.
+   * Reads the password of a new receipt and shows it. Call dismiss() first:
+   * an older password must not stay on screen when this one is not shown.
    *
    * @returns false when there is a password that the creator does not get to
    *   see, so they can be told: the read failed or took too long, or they left
@@ -61,7 +60,6 @@ export function useGeneratedPassword() {
    */
   async function load(receiptIdentifier: string): Promise<boolean> {
     isReading.value = true;
-    password.value = null;
     try {
       const { record, details } = await secretStore.fetchReceipt(receiptIdentifier, {
         timeout: PASSWORD_READ_TIMEOUT_MS,

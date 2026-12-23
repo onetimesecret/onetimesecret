@@ -767,6 +767,38 @@ describe.each(forms)('%s after a password was generated', (name) => {
     expect(form.wrapper.find(panel).exists()).toBe(false);
   });
 
+  it('stays when the creator makes a link for a text of their own next', async () => {
+    const form = await generate();
+    await form.wrapper.get('[data-testid="split-button-dropdown-toggle"]').trigger('click');
+    await form.wrapper.get('[data-testid="split-button-option-create-link"]').trigger('click');
+    await form.textarea.setValue('synthetic draft');
+
+    await submitAgain(form);
+
+    expect(form.wrapper.emitted('created')).toHaveLength(2);
+    expect(field(form.wrapper, 'password').element.value).toBe(password);
+  });
+
+  it('does not leave an older password on screen when leaving was cancelled', async () => {
+    const form = await generate();
+    form.router.beforeEach((to) => to.path !== '/elsewhere');
+    form.wrapper.get<HTMLButtonElement>('[data-testid="split-button-submit"]').element.click();
+    await vi.waitFor(() => expect(form.post).toHaveBeenCalledTimes(2));
+    await form.router.push('/elsewhere');
+
+    form.respond();
+    await flushPromises();
+
+    // The attempt to leave counts, so the new password is not read.
+    expect(form.get).toHaveBeenCalledTimes(1);
+    expect(form.wrapper.find(panel).exists()).toBe(false);
+    expect(form.notice).toHaveBeenCalledExactlyOnceWith(
+      'web.receipt.created_success',
+      'success',
+      'top'
+    );
+  });
+
   it('keeps the only display of a password when the next request fails', async () => {
     captureAppLogs();
     const form = await generate();
