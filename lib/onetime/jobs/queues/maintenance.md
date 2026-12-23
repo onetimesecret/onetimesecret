@@ -17,6 +17,13 @@ rabbitmqctl set_policy dlq-ttl "^dlq\." '{"message-ttl": 259200000}' --apply-to 
 
 Or update `DLQ_MESSAGE_TTL` in `lib/onetime/jobs/queues/config.rb` and re-run `bin/ots queue init`.
 
+To keep DLQ messages longer than `DLQ_MESSAGE_TTL` (7 days), raise `QueueConfig::LEASE_REFUSAL_TTL` with the policy. It is how long the record of a message refused at the lease takeover limit is kept, and it is computed from `DLQ_MESSAGE_TTL` (an hour more), not read from the broker:
+
+- With `DLQ_MESSAGE_TTL` changed in code, it follows.
+- With the policy raised by `rabbitmqctl`, or never applied (the DLQs then have no TTL), it stays at 7 days and 1 hour until the constant is changed and deployed.
+
+`DlqEmailConsumerJob` keeps a refused non-auth email in `dlq.email.message` only while its record exists. Once the record expires, the next run discards the email. A record gets its TTL when it is written, so change the constant before the policy; records written earlier keep their old expiry.
+
 Reserve queue arguments for structural properties that define the queue's identity (e.g. `x-dead-letter-exchange`). Move operational tunables (TTL, max-length, overflow behavior) to policies.
 
 ## 2. Versioned Queues (when a structural argument must change)
