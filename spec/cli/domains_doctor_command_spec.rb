@@ -1015,6 +1015,8 @@ RSpec.describe 'Domains Doctor Command collection checks (real datastore)', :dat
   # means the process stopped in between: no organization can be given the
   # record until its removal is finished.
   describe 'check #13 (unfinished removal)' do
+    include LegacyCustomDomainRecords
+
     it 'reports a record whose removal started and did not finish, and only that', :aggregate_failures do
       org    = create_org('unfinished-removal')
       marked = create_domain(org, 'marked')
@@ -1029,9 +1031,28 @@ RSpec.describe 'Domains Doctor Command collection checks (real datastore)', :dat
       expect(flagged.first[:issues].find { |issue| issue[:check] == :removal_unfinished }).to include(
         severity: :high, repairable: false,
         message: a_string_including('2023-11-14T22:13:20Z'),
-        repair_action: a_string_including("bin/ots domains remove #{marked.display_domain} --apply")
+        repair_action: a_string_including("bin/ots domains remove #{marked.objid} --apply")
       )
       expect(Onetime::CustomDomain.dbclient.hget(marked.dbkey, 'removal_started_at')).to eq('1700000000')
+    end
+
+    # Two records can be stored under one name (a collision). The name then
+    # finds only the one its index entry names, so a command that gave the
+    # name would delete the other record.
+    it 'names the marked record in the command, not another record stored under the same name', :aggregate_failures do
+      org    = create_org('unfinished-removal-shared-name')
+      kept   = create_domain(org, 'shared')
+      marked = write_legacy_custom_domain(kept.display_domain, org_id: org.objid, fields: { removal_started_at: 1_700_000_000 })
+      Onetime::CustomDomain.dbclient.hset(Onetime::CustomDomain.display_domain_index.dbkey, kept.display_domain, kept.objid)
+
+      command.send(:check_domain, Onetime::CustomDomain.find_by_identifier(marked), report, repair: false)
+
+      action   = report[:issues].first[:issues].find { |issue| issue[:check] == :removal_unfinished }[:repair_action]
+      argument = action[/domains remove (\S+) --apply/, 1]
+      expect(Onetime::CLI::DomainsRemoveCommand.allocate.resolve_domain(argument, json: false).objid).to eq(marked)
+      expect(action).to include('bin/ots domains resolve-collisions')
+    ensure
+      remove_legacy_custom_domain(marked, kept.display_domain) if marked
     end
   end
 

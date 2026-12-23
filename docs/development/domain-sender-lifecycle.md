@@ -129,11 +129,13 @@ save neither stores nor removes the mark.
 The mark is a field of the record and is deleted with it. When `destroy!`
 raises, the removal that wrote the mark takes it back while it still has the
 name lock. A process that stops in between leaves it: `bin/ots domains doctor`
-reports the record as `removal_unfinished`, and
-`bin/ots domains remove DOMAIN --apply` finishes the removal. Use the CLI for
-this: it finds the record by name, and the name index entry is deleted in the
-same transaction as the record. The `extid` lookup is deleted just before that
-transaction, so the HTTP endpoints may no longer find the domain.
+reports the record as `removal_unfinished` and prints the
+`bin/ots domains remove` command that finishes the removal. The command names
+the record by its `objid`: when two records share a name, the name finds only
+the one its index entry names, which can be the other record. For such a pair
+use `bin/ots domains resolve-collisions`, which keeps the virtual host of the
+name. Use the CLI and not the HTTP endpoints: the `extid` lookup is deleted
+just before the record, so the endpoints may no longer find the domain.
 
 ## Configs loaded before removal
 

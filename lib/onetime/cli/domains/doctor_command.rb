@@ -719,6 +719,10 @@ module Onetime
       # with the record, so one that is still there belongs to a removal that
       # is running or whose process stopped. Report-only: parts of the domain
       # may be gone already, and removing it again is what finishes it.
+      #
+      # The command names the record by objid. Another record can be stored
+      # under the same name (a collision), and the name finds only the one
+      # its index entry names, which may be the other.
       def check_unfinished_removal(domain, issues)
         started_at = domain.removal_started_at
         return if started_at.nil?
@@ -729,7 +733,8 @@ module Onetime
           message: "a removal started at #{Time.at(started_at).utc.iso8601} and did not finish",
           repairable: false,
           repair_action: 'Unless the removal is still running, finish it: ' \
-                         "bin/ots domains remove #{domain.display_domain} --apply",
+                         "bin/ots domains remove #{domain.objid} --apply. If another record has the same name, " \
+                         'use bin/ots domains resolve-collisions instead: it keeps the virtual host of the name',
         }
       end
 
