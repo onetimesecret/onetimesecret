@@ -836,14 +836,17 @@ RSpec.describe 'OmniAuth trusted-provider email linking (#3836 Phase 1)', type: 
         expect_refused_on_platform(customer)
       end
 
-      # Trust links the record without vouching for it: the customer stays
-      # unverified, as EnsureCustomerForAccount leaves an existing record.
-      it 'adopts an unverified customer with trust on, and leaves it unverified' do
+      # As an SSO sign-in that verifies an existing accounts row does. 'sso' is
+      # the provider's word and no proof of the mailbox.
+      it 'adopts an unverified customer with trust on, and marks it verified by sso', :aggregate_failures do
         stub_trust_for('oidc', true)
         customer = seed_customer_without_account(verified: false)
+        Onetime::Customer.schedule_unverified_expiration(customer.objid, Familia.now.to_i + 3600)
         sign_in_on_platform
         expect_adopted(customer)
-        expect(Onetime::Customer.load(customer.objid).account_verified?).to be(false)
+        expect(Onetime::Customer.load(customer.objid)).to have_attributes(
+          account_verified?: true, mailbox_verified?: false, verified_by: 'sso', unverified_expiration_at: nil,
+        )
       end
 
       # The new row is written verified, so no later sign-in opens it. The rule
@@ -1738,6 +1741,19 @@ RSpec.describe 'OmniAuth trusted-provider email linking (#3836 Phase 1)', type: 
           expect(created).to eq([customer])
           expect(kept_of(Onetime::Customer.find_by_email(email))).to eq(kept_of(customer))
           expect(Onetime::Organization.load(customer.default_org_id).member?(customer)).to be(true)
+        end
+
+        # A rollback does not undo a write to Redis.
+        it "leaves an unverified customer that was there before unverified when #{label} fails", :aggregate_failures do
+          stub_trust_for('oidc', true)
+          customer = seed_customer_without_account(verified: false)
+          fail_once(step)
+
+          sign_in_on_platform
+
+          expect_failed(label)
+          expect(accounts.where(email: email).count).to eq(0)
+          expect(Onetime::Customer.load(customer.objid)).to have_attributes(account_verified?: false)
         end
       end
 

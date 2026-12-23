@@ -1410,6 +1410,20 @@ module Auth::Config::Hooks
           Auth::Operations::DiscardUnprovenCredentials.call(
             db: db, account: account, customer: customer, except_session_id: session.id&.public_id,
           )
+
+          # The record is marked verified by 'sso' as well, as there. Here it is
+          # after the commit, since a rollback further down would not undo it in
+          # Redis. An un-verify by an operator between the commit and this write
+          # would leave the row unverified and the record verified. The next SSO
+          # sign-in is refused or verifies the row, so that gives no access.
+          if sso_verified
+            db.after_commit do
+              Onetime::ErrorHandler.safe_execute('verify_sso_customer', account_id: account_id) do
+                customer.clear_unverified_expiration!
+                Auth::Operations::SetCustomerVerification.record_sso_verification(customer, account[:email])
+              end
+            end
+          end
         end
 
         # Organization assignment for new SSO accounts.

@@ -68,6 +68,7 @@ Security
   the API key it had stop working and its other sessions end. This is the rule
   for an unverified account that an SSO sign-in opens. The person sets a new
   password with a password reset and makes a new key in the account settings.
+  The record is then marked as verified by ``sso``, which gives no admin role.
   A verified record keeps both, also one verified by ``autoverify``.
 
 - When a person verifies an account with the emailed link or an SSO sign-in
