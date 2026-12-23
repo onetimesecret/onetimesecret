@@ -218,6 +218,21 @@ RSpec.describe Onetime::Mail::SenderStrategies::SendGridSenderStrategy do
       end
     end
 
+    # The contract: false is SendGrid's no, nil is no answer.
+    context 'when the response has no per-record results' do
+      before { allow(strategy).to receive(:find_domain_id).and_return(123) }
+
+      { false => false, true => true, nil => nil }.each do |valid, verified|
+        it "returns verified: #{verified.inspect} for valid: #{valid.inspect}" do
+          allow(strategy).to receive(:post_request).and_return({ success: true, data: { 'valid' => valid } })
+
+          result = strategy.check_provider_verification_status(mailer_config, credentials: credentials)
+
+          expect(result[:verified]).to be(verified)
+        end
+      end
+    end
+
     context 'when domain_id is provided in credentials' do
       let(:credentials_with_id) { { 'api_key' => 'SG.test-key', 'domain_id' => 456 } }
 

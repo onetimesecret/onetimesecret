@@ -185,8 +185,13 @@ module Onetime
 
           if response[:success]
             data      = response[:data]
-            all_valid = data['valid'] == true ||
-                        (data['validation_results'] && all_records_valid?(data['validation_results']))
+            # false when SendGrid says so, also without per-record results;
+            # nil only when the response has neither.
+            all_valid = if data['validation_results']
+                          data['valid'] == true || all_records_valid?(data['validation_results'])
+                        else
+                          data['valid']
+                        end
 
             {
               verified: all_valid,
