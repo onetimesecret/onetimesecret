@@ -415,9 +415,66 @@ done <<< "$lists"
 
 protects "a change to the pipeline or the commands its jobs call selects the lane jobs (plan §4.4)"
 ci_list="$(gitlab_list ci)"
-for path in .gitlab-ci.yml '.gitlab/ci/**/*' 'tools/ci/**/*' bin/ci; do
+for path in .gitlab-ci.yml .gitlab/ci/rules.yml .gitlab/ci/ruby.yml 'tools/ci/**/*' bin/ci; do
   assert_contains "rules.yml ci lists ${path}" "$path" "$ci_list"
 done
+
+protects "each job file selects either every path-selected job or, when no other file uses it, all of its own"
+# A file in no list would select nothing: a change to it would merge without
+# one run of the jobs it changes.
+assert_not_contains "the ci list has no pattern for the whole directory" '.gitlab/ci/*' "$ci_list"
+ci_files="$(cd "$REPO_ROOT" && git ls-files -- '.gitlab/ci/*')"
+assert_at_least "files under .gitlab/ci" 10 "$(count "$ci_files")" "files"
+own_files=''
+while read -r file; do
+  in_lists=''
+  while read -r name; do
+    grep -qxF -- "$file" <<< "$(gitlab_list "$name")" && in_lists="${in_lists:+${in_lists} }${name}"
+  done <<< "$lists"
+  assert_eq "${file} is in one path list (${in_lists:-none})" 1 "$(printf '%s' "$in_lists" | wc -w | tr -d ' ')"
+  [ "$in_lists" = ci ] || own_files="${own_files}${file} ${in_lists}"$'\n'
+done <<< "$ci_files"
+assert_eq "the files with a list of their own" "\
+.gitlab/ci/acme.yml acme-jobs
+.gitlab/ci/e2e.yml browser-jobs
+.gitlab/ci/images.yml image-jobs
+.gitlab/ci/release.yml release-jobs
+.gitlab/ci/smoke.yml install-lanes" "$(printf '%s' "$own_files" | sort)"
+
+# The text of a config file without its comments.
+uncommented() { sed -E '/^ *#/d; s/ #.*$//' "$@"; }
+while read -r file list; do
+  # What the file defines: jobs and templates.
+  defined="$(grep -oE '^\.?[a-z][a-z0-9-]*:' "${REPO_ROOT}/${file}" | tr -d ':')"
+  assert_at_least "${file} defines jobs" 1 "$(count "$defined")" "keys"
+  others=()
+  while read -r other; do
+    [ "$other" = "$file" ] || others+=("${REPO_ROOT}/${other}")
+  done <<< ".gitlab-ci.yml
+${ci_files}"
+  # In a variable, not a pipe: `grep -q` stops at the first match, and under
+  # pipefail the writer's SIGPIPE would turn that match into a failure.
+  others_text="$(uncommented "${others[@]}")"
+  used=''
+  while read -r key; do
+    # A use is a value (extends:, needs:, job:, a list item, or the first
+    # item of a !reference), not a key. The rule sets and path lists of
+    # rules.yml have names of their own and are not job names.
+    name="${key//./[.]}"
+    grep -qE "(extends|needs|job|dependencies): *(\\[.*[ ,[])?${name}([], ]|\$)|^ +- (job: )?${name}\$|!reference \\[${name}[],]" <<< "$others_text" &&
+      used="${used:+${used} }${key}"
+  done <<< "$defined"
+  assert_eq "no other file uses a job or template of ${file}" "" "$used"
+  # Each rule set that selects one of the file's jobs by path selects it for
+  # a change to the file. A set with no path list has no path to miss.
+  sets="$(uncommented "${REPO_ROOT}/${file}" | grep -oE '!reference \[\.rules, [a-z0-9-]+\]' | sed -E 's/.*, ([a-z0-9-]+)\]/\1/' | sort -u)"
+  while read -r set; do
+    [ -n "$set" ] || continue
+    gitlab_set="$(awk -v key="  ${set}:" '/^[^ #]/ { top = ($0 == ".rules:") } top && $0 == key { on = 1; next } on && /^ {0,2}[^ #]/ { exit } on' "$RULES")"
+    case "$gitlab_set" in *'[.changes, ci]'*) ;; *) continue ;; esac
+    assert_contains "${set}, which ${file} uses, names ${list}" "changes: !reference [.changes, ${list}]" "$gitlab_set"
+  done <<< "$sets"
+done <<< "$(printf '%s' "$own_files" | sort)"
 
 protects "the smoke-lane job is selected by all three lists"
 for name in ci ruby typescript; do
@@ -1065,9 +1122,11 @@ for name in auth-lanes auth-suites; do
     assert_eq "${name}: a merge request from ${branch} is not a promotion" no \
       "$(by_condition "$name" "${ready[@]}" "CI_MERGE_REQUEST_SOURCE_BRANCH_NAME=${branch}" "$project")"
   done
-  assert_eq "${name}'s path lists are the pipeline's and the auth paths" "\
+  own=''
+  [ "$name" = auth-suites ] && own=$'\nchanges: !reference [.changes, browser-jobs]'
+  assert_eq "${name}'s path lists are the pipeline's, the auth paths and, for the suites, e2e.yml" "\
 changes: !reference [.changes, ci]
-changes: !reference [.changes, auth]" "$(gitlab_block .rules "$name" | grep '^changes:')"
+changes: !reference [.changes, auth]${own}" "$(gitlab_block .rules "$name" | grep '^changes:')"
 done
 
 draft_ref='!reference [.rules, not-draft]'

@@ -36,14 +36,37 @@
 #
 # GitLab allows 50 patterns per rules:changes, so each list is its own rule.
 .changes:
-  # The GitLab pipeline and the commands its jobs call. A change here selects
-  # every path-selected job (plan §4.4) except the install and boot lanes,
-  # which take the `install-lanes` list below.
+  # The shared part of the GitLab pipeline and the commands its jobs call. A
+  # change here selects every path-selected job (plan §4.4) except the
+  # install and boot lanes, which take the `install-lanes` list below.
+  #
+  # A job file is here when another file uses one of its templates or needs
+  # one of its jobs: ruby.yml has .ruby-job, lint.yml has .lint-python, and
+  # the lanes need frontend.yml's build. A file that no other file uses has a
+  # list of its own instead, so a change to it selects its own jobs only:
+  # the four lists after this one, and `install-lanes` for smoke.yml. Until
+  # Dec 23 2026 this list had all of .gitlab/ci/, and a new artifact lifetime
+  # in images.yml ran 36 jobs that it could not affect.
+  # tools/testsuite/gitlab-rules-paths-test.sh fails when a file is in no
+  # list, or when another file starts to use one that has its own list.
   ci:
     - .gitlab-ci.yml
-    - .gitlab/ci/**/*
+    - .gitlab/ci/amd64.yml
+    - .gitlab/ci/frontend.yml
+    - .gitlab/ci/heavy-long.yml
+    - .gitlab/ci/lint.yml
+    - .gitlab/ci/ruby.yml
+    - .gitlab/ci/rules.yml
     - tools/ci/**/*
     - bin/ci
+  image-jobs:
+    - .gitlab/ci/images.yml
+  browser-jobs:
+    - .gitlab/ci/e2e.yml
+  acme-jobs:
+    - .gitlab/ci/acme.yml
+  release-jobs:
+    - .gitlab/ci/release.yml
   # Of src/, only what the Ruby jobs read (Dec 15 2026); ci.yml's comments
   # name the readers. A change elsewhere in src/ selected all the Ruby lanes
   # before.
@@ -741,6 +764,8 @@
       changes: !reference [.changes, ci]
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^(main|develop)$/'
       changes: !reference [.changes, api-docs]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^(main|develop)$/'
+      changes: !reference [.changes, release-jobs]
   # The migration jobs, selected as .github/workflows/migration-tests.yml
   # selects them: a merge request into main, develop or a rel/ branch that
   # changes a migration path or the pipeline, and scheduled and manual
@@ -764,6 +789,7 @@
     - changes: !reference [.changes, ci]
     - changes: !reference [.changes, oci]
     - changes: !reference [.changes, frontend]
+    - changes: !reference [.changes, image-jobs]
   # Container e2e (images.yml), an environment check since Dec 15 2026: it
   # runs by itself in the nightly pipeline, in tag pipelines and in manual
   # (web or API) runs. In a merge request pipeline outside the train it is a
@@ -785,6 +811,10 @@
       changes: !reference [.changes, container-e2e]
       when: manual
       allow_failure: true
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train"'
+      changes: !reference [.changes, image-jobs]
+      when: manual
+      allow_failure: true
   # The merge request pipelines in which container-e2e is a manual job: the
   # merge request rules of container-e2e-checks, without `when` and
   # allow_failure. image-build lists this set so that it exists, and builds,
@@ -798,6 +828,8 @@
       changes: !reference [.changes, ci]
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train"'
       changes: !reference [.changes, container-e2e]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_EVENT_TYPE != "merge_train"'
+      changes: !reference [.changes, image-jobs]
   # The auth browser suites (.gitlab/ci/e2e.yml: full-auth and tenant
   # Connect). In a merge request: what auth-lanes selects there, an auth
   # path, a pipeline change or the ci:auth label. In every other pipeline:
@@ -817,6 +849,7 @@
     - if: '$CI_MERGE_REQUEST_LABELS =~ /(^|,)ci:auth(,|$)/'
     - changes: !reference [.changes, ci]
     - changes: !reference [.changes, auth]
+    - changes: !reference [.changes, browser-jobs]
   # The point from which a push to develop runs to its end. The workflow
   # rule for that push (.gitlab-ci.yml) is `on_new_commit: conservative`:
   # the next merge cancels the pipeline unless a job with
@@ -846,6 +879,8 @@
       changes: !reference [.changes, ci]
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: !reference [.changes, visual]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: !reference [.changes, browser-jobs]
     - if: '$CI_PIPELINE_SOURCE =~ /^(web|api)$/'
   # The acme-pebble job: a merge request that changes its paths or the
   # pipeline, the nightly pipeline and a manual run. Only in this project:
@@ -859,4 +894,6 @@
       changes: !reference [.changes, ci]
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: !reference [.changes, acme-pebble]
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes: !reference [.changes, acme-jobs]
     - if: '$CI_PIPELINE_SOURCE =~ /^(schedule|web|api)$/'

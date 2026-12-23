@@ -202,8 +202,10 @@ assert_eq "rules.yml auth-suites, as written" "\
     - if: '\$CI_PIPELINE_SOURCE != \"merge_request_event\" || \$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME == \"develop\"'
     - if: '\$CI_MERGE_REQUEST_LABELS =~ /(^|,)ci:auth(,|\$)/'
     - changes: !reference [.changes, ci]
-    - changes: !reference [.changes, auth]" "$(rule_set auth-suites)"
-# The three merge request rules are auth-lanes' own. If one set changed and
+    - changes: !reference [.changes, auth]
+    - changes: !reference [.changes, browser-jobs]" "$(rule_set auth-suites)"
+# The first three merge request rules are auth-lanes' own; the last is
+# e2e.yml, which has no auth lane. If one set changed and
 # not the other, the Ruby auth lanes and these suites would run on different
 # merge requests, and docs/development/auth-ci.md describes one selection.
 auth_lanes="$(rule_set auth-lanes)"
@@ -261,6 +263,8 @@ assert_eq "rules.yml visual-regression, as written" "\
       changes: !reference [.changes, ci]
     - if: '\$CI_PIPELINE_SOURCE == \"merge_request_event\"'
       changes: !reference [.changes, visual]
+    - if: '\$CI_PIPELINE_SOURCE == \"merge_request_event\"'
+      changes: !reference [.changes, browser-jobs]
     - if: '\$CI_PIPELINE_SOURCE =~ /^(web|api)\$/'" "$(rule_set visual-regression)"
 assert_eq "the visual job's rules are full-suite, then that set" "!reference [.rules, full-suite]
 !reference [.rules, visual-regression]" \
