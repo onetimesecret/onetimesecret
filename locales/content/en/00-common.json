@@ -924,6 +924,16 @@
     "text": "Create Link",
     "content_hash": "cac74fdb"
   },
+  "web.LABELS.show_more_actions": {
+    "text": "Show more actions",
+    "context": "Screen reader name of the small arrow button beside the main button of the secret creation form. It opens a short list where the user picks what the main button does: Create Link or Generate Password.",
+    "content_hash": "ba4b3690"
+  },
+  "web.LABELS.action_mode_activated": {
+    "text": "{action} mode activated",
+    "context": "Read aloud by screen readers after the user picks an action for the main button of the secret creation form. {action} is the translated name of the action, for example Create Link or Generate Password.",
+    "content_hash": "6f01ad66"
+  },
   "web.LABELS.create_link": {
     "text": "Create Secret Link",
     "content_hash": "a30a47b9"

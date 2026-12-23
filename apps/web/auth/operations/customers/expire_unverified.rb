@@ -29,9 +29,12 @@ module Auth
       #     preflight: the customer record and its indexes, the default
       #     workspace and membership, and in full mode the accounts row with
       #     its verification key go together. A purge that is refused or
-      #     stops part way leaves the record and moves its deadline
-      #     RETRY_AFTER ahead, so one blocked record does not hold the
-      #     front of the queue.
+      #     stops part way leaves the record, and the next attempt waits
+      #     RETRY_AFTER, so one blocked record does not hold the front of
+      #     the queue. Its deadline stays where it was: the verify-account
+      #     route refuses the emailed key from the deadline on
+      #     (Auth::Config::Hooks::Account), and a retry must not make the
+      #     key work again.
       #
       # The dry run (the default) lists what is due and writes nothing.
       #
@@ -248,8 +251,10 @@ module Auth
           drop(objid, customer, verified)
         end
 
+        # The next attempt waits RETRY_AFTER; the deadline is not moved (see
+        # "What it does" in the class comment).
         def defer(objid, customer, stage:, blockers:)
-          Onetime::Customer.schedule_unverified_expiration(objid, @now + RETRY_AFTER)
+          Onetime::Customer.defer_unverified_expiration(objid, @now + RETRY_AFTER)
           Auth::Logging.log_auth_event(
             :unverified_expiry_deferred,
             level: :warn,

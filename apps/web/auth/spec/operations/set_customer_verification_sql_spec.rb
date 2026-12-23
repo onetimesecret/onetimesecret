@@ -37,6 +37,8 @@ require 'tmpdir'
 require 'auth/account_statuses'
 require 'auth/database'
 require 'auth/operations/set_customer_verification'
+require 'auth/operations/customers/set_verification'
+require 'onetime/models/colonel_audit_event'
 
 RSpec.describe Auth::Operations::SetCustomerVerification, 'with a real (migrated) schema' do
   before(:context) do
@@ -269,5 +271,158 @@ RSpec.describe Auth::Operations::SetCustomerVerification, 'with a real (migrated
 
     expect { verify!(customer) }.to raise_error(described_class::AccountNotFound, /ur_none/)
     expect(customer).not_to have_received(:save)
+  end
+
+  # A sign-up stores no password until its address is verified through the
+  # emailed link, where the owner chooses one. A verification by an operator
+  # skips that step, so the admin wrapper reports an account it leaves open
+  # with nothing to sign in with.
+  describe Auth::Operations::Customers::SetVerification, '#no_sign_in_method?' do
+    before do
+      allow(OT).to receive(:le)
+      allow(Onetime::ColonelAuditEvent).to receive(:record)
+      allow(auth_config).to receive_messages(email_auth_enabled?: false, restrict_to: nil)
+    end
+
+    # The outer group empties accounts before each example; these rows
+    # reference it.
+    after do
+      [:account_password_hashes, :account_webauthn_keys, :account_identities].each { |table| db[table].delete }
+    end
+
+    def pending_account(extid, passphrase: false)
+      id       = insert_account(email: "#{extid}@example.com", status_id: Auth::AccountStatuses::UNVERIFIED, external_id: extid)
+      customer = build_customer(extid: extid, email: "#{extid}@example.com")
+      allow(customer).to receive_messages(has_passphrase?: passphrase, role: 'customer', objid: "objid_#{extid}")
+      [id, customer]
+    end
+
+    def operator_verify(customer, verified: true)
+      described_class.new(
+        customer: customer, verified: verified, actor: 'spec',
+        verified_by: verified ? 'cli_provision' : nil, db: db
+      ).tap(&:call)
+    end
+
+    it 'is true after verifying a sign-up that has no password, passkey or SSO identity' do
+      id, customer = pending_account('ur_bare')
+
+      op = operator_verify(customer)
+
+      expect(db[:accounts].where(id: id).get(:status_id)).to eq(Auth::AccountStatuses::VERIFIED)
+      expect(op.no_sign_in_method?).to be(true)
+    end
+
+    it 'is true for an unlinked row found by its address' do
+      insert_account(email: 'unlinked-bare@example.com', status_id: Auth::AccountStatuses::UNVERIFIED)
+      customer = build_customer(extid: 'ur_unlinked_bare', email: 'unlinked-bare@example.com')
+      allow(customer).to receive_messages(has_passphrase?: false, role: 'customer', objid: 'objid_unlinked_bare')
+
+      expect(operator_verify(customer).no_sign_in_method?).to be(true)
+    end
+
+    it 'is false when the account has a password hash' do
+      id, customer = pending_account('ur_hash')
+      db[:account_password_hashes].insert(id: id, password_hash: 'x')
+
+      expect(operator_verify(customer).no_sign_in_method?).to be(false)
+    end
+
+    it 'is false when the customer record carries a password (CLI-created, or not yet migrated)' do
+      _, customer = pending_account('ur_redis', passphrase: true)
+
+      expect(operator_verify(customer).no_sign_in_method?).to be(false)
+    end
+
+    it 'is false when the account has a passkey' do
+      id, customer = pending_account('ur_passkey')
+      db[:account_webauthn_keys].insert(account_id: id, webauthn_id: 'kid', public_key: 'pk', sign_count: 0)
+
+      expect(operator_verify(customer).no_sign_in_method?).to be(false)
+    end
+
+    it 'is false when the account has a linked SSO identity' do
+      id, customer = pending_account('ur_sso')
+      db[:account_identities].insert(account_id: id, provider: 'oidc', uid: 'uid-1')
+
+      expect(operator_verify(customer).no_sign_in_method?).to be(false)
+    end
+
+    it 'is false while email sign-in links are enabled' do
+      _, customer = pending_account('ur_link')
+      allow(auth_config).to receive(:email_auth_enabled?).and_return(true)
+
+      expect(operator_verify(customer).no_sign_in_method?).to be(false)
+    end
+
+    # restrict_to is an access control: on an install restricted to
+    # passwords the other methods' routes answer 404, so an enabled email
+    # link, a passkey or a linked identity is not a way in.
+    describe 'on an install restricted to passwords (restrict_to)' do
+      before { allow(auth_config).to receive(:restrict_to).and_return('password') }
+
+      it 'is true while email sign-in links are enabled' do
+        _, customer = pending_account('ur_gated_link')
+        allow(auth_config).to receive(:email_auth_enabled?).and_return(true)
+
+        expect(operator_verify(customer).no_sign_in_method?).to be(true)
+      end
+
+      it 'is true when the account has a passkey and no password' do
+        id, customer = pending_account('ur_gated_passkey')
+        db[:account_webauthn_keys].insert(account_id: id, webauthn_id: 'kid', public_key: 'pk', sign_count: 0)
+
+        expect(operator_verify(customer).no_sign_in_method?).to be(true)
+      end
+
+      it 'is true when the account has a linked SSO identity and no password' do
+        id, customer = pending_account('ur_gated_sso')
+        db[:account_identities].insert(account_id: id, provider: 'oidc', uid: 'uid-2')
+
+        expect(operator_verify(customer).no_sign_in_method?).to be(true)
+      end
+
+      it 'is false when the account has a password hash' do
+        id, customer = pending_account('ur_gated_hash')
+        db[:account_password_hashes].insert(id: id, password_hash: 'x')
+
+        expect(operator_verify(customer).no_sign_in_method?).to be(false)
+      end
+    end
+
+    it 'is false while email sign-in links are the one method the install allows' do
+      _, customer = pending_account('ur_link_only')
+      allow(auth_config).to receive_messages(email_auth_enabled?: true, restrict_to: 'email_auth')
+
+      expect(operator_verify(customer).no_sign_in_method?).to be(false)
+    end
+
+    it 'is false in simple auth mode' do
+      _, customer = pending_account('ur_simple')
+      allow(auth_config).to receive(:mode).and_return('simple')
+
+      expect(operator_verify(customer).no_sign_in_method?).to be(false)
+    end
+
+    it 'is false after an unverify' do
+      id       = insert_account(email: 'ur_down2@example.com', status_id: Auth::AccountStatuses::VERIFIED, external_id: 'ur_down2')
+      customer = build_customer(extid: 'ur_down2', email: 'ur_down2@example.com', verified: true)
+      allow(customer).to receive_messages(has_passphrase?: false, role: 'customer', objid: 'objid_down2')
+
+      op = operator_verify(customer, verified: false)
+
+      expect(db[:accounts].where(id: id).get(:status_id)).to eq(Auth::AccountStatuses::UNVERIFIED)
+      expect(op.no_sign_in_method?).to be(false)
+    end
+
+    it 'is false, and the verification stands, when the check cannot read' do
+      id, customer = pending_account('ur_err')
+      allow(customer).to receive(:has_passphrase?).and_raise(StandardError, 'boom')
+
+      op = operator_verify(customer)
+
+      expect(db[:accounts].where(id: id).get(:status_id)).to eq(Auth::AccountStatuses::VERIFIED)
+      expect(op.no_sign_in_method?).to be(false)
+    end
   end
 end

@@ -54,9 +54,9 @@ function setup(org: Organization) {
   });
   const organizations = useOrganizationStore();
   organizations.currentOrganization = org;
-  const render = () => {
+  const render = (props: Record<string, unknown> = {}) => {
     wrapper = mount(SecretForm, {
-      props: { enabled: true, withRecipient: true },
+      props: { enabled: true, withRecipient: true, ...props },
       global: { plugins: [pinia, createTestI18n()], provide: { api: {} } },
     });
   };
@@ -89,7 +89,8 @@ describe('sharing controls in the creation form', () => {
 
   it('keeps the error banner below page menus and never raises the card over it', async () => {
     const { render } = setup(organization('org'));
-    render();
+    // The action menu exists only when Generate is offered.
+    render({ withGenerate: true });
     await flushPromises();
     // jsdom has no layout, so this pins the classes the stacking order relies on.
     const banner = wrapper.get('[data-testid="secret-form-alerts"]');

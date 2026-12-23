@@ -3,6 +3,7 @@
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
   import BasicFormAlerts from '@/shared/components/forms/BasicFormAlerts.vue';
+  import GenerateDraftNote from '@/shared/components/forms/GenerateDraftNote.vue';
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import SplitButton from '@/shared/components/ui/SplitButton.vue';
   import { useDomainContext } from '@/shared/composables/useDomainContext';
@@ -21,8 +22,7 @@
   import { type LocalReceipt } from '@/types/ui/local-receipt';
   import { nanoid } from 'nanoid';
   import { storeToRefs } from 'pinia';
-  import { computed, ref, watch } from 'vue';
-  import { useRouter } from 'vue-router';
+  import { computed, nextTick, ref, watch } from 'vue';
   import { useMediaQuery } from '@vueuse/core';
 
   const { t } = useI18n();
@@ -40,7 +40,11 @@
     cornerClass?: string;
     primaryColor?: string;
     buttonTextLight?: boolean;
-    /** When true, form stays on page after creation instead of navigating to receipt */
+    /**
+     * When true, the form stays on the page after a secret link is created
+     * instead of opening the receipt. A generated password opens its receipt
+     * either way.
+     */
     workspaceMode?: boolean;
   }
 
@@ -61,7 +65,6 @@
     (e: 'created', response: LocalReceipt): void;
   }>();
 
-  const router = useRouter();
   const localReceiptStore = useLocalReceiptStore();
   const showProTip = ref(props.withAsterisk);
 
@@ -112,7 +115,9 @@
 
   const { form, validation, operations, isSubmitting, submit } = useSecretConcealer({
     shareDomain: () => effectiveShareDomain.value,
-    onSuccess: async (response) => {
+    // Stay mode; useSecretConcealer decides what it covers (staysOnPage).
+    stayOnPage: () => props.workspaceMode,
+    onSuccess: (response, { hasPassphrase }) => {
       if (!response) throw 'Response is missing';
       const newMessage: LocalReceipt = {
         id: nanoid(),
@@ -121,7 +126,7 @@
         secretExtid: response.record.secret.identifier,
         secretShortid: response.record.secret.shortid,
         shareDomain: response.record.share_domain,
-        hasPassphrase: !!form.passphrase,
+        hasPassphrase,
         ttl: response.record.secret.secret_ttl,
         createdAt: Date.now(),
       };
@@ -132,15 +137,6 @@
 
       // Emit event for parent components
       emit('created', newMessage);
-
-      // In workspace mode, stay on page; otherwise navigate to receipt
-      if (!props.workspaceMode) {
-        try {
-          await router.push(`/receipt/${response.record.receipt.identifier}`);
-        } catch {
-          // The router reports navigation errors after the receipt has been created.
-        }
-      }
     },
   });
 
@@ -194,8 +190,15 @@
     }
     return submit('conceal');
   };
-  const secretContentInput = ref<{ clearTextarea: () => void } | null>(null);
+  const secretContentInput = ref<{ clearTextarea: () => void; focus: () => void } | null>(null);
+  // The action the submit button runs. This form owns it: the fields shown
+  // depend on it. SplitButton displays it and reports a choice from its menu.
   const selectedAction = ref<'create-link' | 'generate-password'>('create-link');
+  // Create Link needs content. Generate does not run over a typed draft,
+  // which it would replace (see handleSubmit).
+  const submitDisabled = computed(() =>
+    selectedAction.value === 'create-link' ? !hasContent.value : hasContent.value
+  );
 
   // Platform detection for keyboard hint (desktop only)
   const isDesktop = useMediaQuery('(min-width: 640px)');
@@ -224,6 +227,21 @@
 
   // Focus management when switching between Create Link and Generate Password modes
   const generatePasswordSection = ref<HTMLElement | null>(null);
+  const generatorHeading = ref<HTMLElement | null>(null);
+
+  // Generate mode with a draft in the hidden content field: the note in the
+  // generator panel offers these two ways out. Each one removes the note, and
+  // with it the button that had focus, so focus is placed by hand.
+  const returnToDraft = async () => {
+    selectedAction.value = 'create-link';
+    await nextTick();
+    secretContentInput.value?.focus();
+  };
+  const clearDraft = async () => {
+    secretContentInput.value?.clearTextarea();
+    await nextTick();
+    generatorHeading.value?.focus();
+  };
 </script>
 
 <template>
@@ -324,6 +342,7 @@
 
               <h4
                 id="generatedPasswordHeader"
+                ref="generatorHeading"
                 class="text-lg font-medium text-gray-900 dark:text-white"
                 tabindex="-1">
                 {{ t('web.homepage.password_generation_title') }}
@@ -334,6 +353,11 @@
                 class="mx-auto max-w-md text-gray-600 dark:text-gray-300">
                 {{ t('web.homepage.password_generation_description') }}
               </p>
+
+              <GenerateDraftNote
+                v-if="hasContent && selectedAction === 'generate-password'"
+                @back="returnToDraft"
+                @clear="clearDraft" />
             </div>
           </div>
 
@@ -391,6 +415,7 @@
                   :id="passphraseId"
                   name="passphrase"
                   :required="isPassphraseRequired"
+                  :disabled="isSubmitting"
                   autocomplete="off"
                   :aria-invalid="!!getError('passphrase')"
                   :aria-errormessage="getError('passphrase') ? passphraseErrorId : undefined"
@@ -438,6 +463,7 @@
                   :value="form.ttl"
                   :id="lifetimeId"
                   name="ttl"
+                  :disabled="isSubmitting"
                   :aria-invalid="!!getError('ttl')"
                   :aria-describedby="getError('ttl') ? lifetimeErrorId : undefined"
                   :class="[cornerClass, FIELD_SHELL, getError('ttl') ? FIELD_ERROR : '']"
@@ -496,6 +522,7 @@
                 type="email"
                 name="recipient[]"
                 autocomplete="email"
+                :disabled="isSubmitting"
                 :placeholder="t('web.COMMON.email_placeholder')"
                 :aria-invalid="!!getError('recipient')"
                 :aria-errormessage="getError('recipient') ? recipientErrorId : undefined"
@@ -610,34 +637,15 @@
               <div class="order-2 shrink-0 sm:order-2 sm:ml-auto">
                 <div class="mb-0 mt-3 sm:mt-0">
                   <SplitButton
+                    v-model:action="selectedAction"
                     :with-generate="props.withGenerate"
                     :is-submitting="isSubmitting"
                     :corner-class="cornerClass"
                     :primary-color="primaryColor"
                     :button-text-light="buttonTextLight"
-                    :disabled="selectedAction === 'create-link' && !hasContent"
-                    :disable-generate="hasContent"
+                    :disabled="submitDisabled"
                     :keyboard-shortcut-enabled="true"
-                    :show-keyboard-hint="false"
-                    :aria-label="
-                      selectedAction === 'create-link' ? 'Create Secret Link' : 'Generate Password'
-                    "
-                    :aria-describedby="
-                      selectedAction === 'create-link'
-                        ? 'create-link-desc'
-                        : 'generate-password-desc'
-                    "
-                    @update:action="selectedAction = $event" />
-                  <div
-                    class="sr-only"
-                    id="create-link-desc">
-                    Creates a secure link to share your secret
-                  </div>
-                  <div
-                    class="sr-only"
-                    id="generate-password-desc">
-                    Generates a secure random password
-                  </div>
+                    :show-keyboard-hint="false" />
                 </div>
               </div>
             </div>

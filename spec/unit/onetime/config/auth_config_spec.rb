@@ -334,6 +334,47 @@ RSpec.describe Onetime::AuthConfig do
     end
   end
 
+  # Passkey verification is the webauthn_verify_account sub-feature, which
+  # config/features/webauthn.rb enables only with webauthn on. The bootstrap
+  # payload carries this answer, and its schema accepts a Boolean only.
+  describe '#webauthn_verify_account_loaded?' do
+    def config_with_flag(value)
+      ENV['AUTH_WEBAUTHN_ENABLED'] = 'true'
+      File.write(config_path, base_yaml.sub(/^    webauthn_verify_account: .*$/, "    webauthn_verify_account: #{value}"))
+      described_class.instance_variable_set(:@singleton__instance__, nil)
+      described_class.instance
+    end
+
+    it 'is true with webauthn and the sub-flag on' do
+      config = fresh_config('AUTH_WEBAUTHN_ENABLED' => 'true', 'AUTH_WEBAUTHN_VERIFY_ACCOUNT' => 'true')
+      expect(config.webauthn_verify_account_loaded?).to be true
+    end
+
+    it 'is false with the sub-flag on and webauthn off' do
+      config = fresh_config('AUTH_WEBAUTHN_VERIFY_ACCOUNT' => 'true')
+      expect(config.webauthn_verify_account_loaded?).to be false
+    end
+
+    it 'is false in simple mode' do
+      config = fresh_config(
+        'AUTHENTICATION_MODE' => 'simple', 'AUTH_WEBAUTHN_ENABLED' => 'true', 'AUTH_WEBAUTHN_VERIFY_ACCOUNT' => 'true',
+      )
+      expect(config.webauthn_verify_account_loaded?).to be false
+    end
+
+    it 'is false, not nil, when the sub-flag has no value' do
+      config = config_with_flag('')
+      expect(config.webauthn_verify_account_enabled?).to be_nil
+      expect(config.webauthn_verify_account_loaded?).to be false
+    end
+
+    it 'is true, not a string, when the sub-flag is a quoted YAML string' do
+      config = config_with_flag('"true"')
+      expect(config.webauthn_verify_account_enabled?).to eq('true')
+      expect(config.webauthn_verify_account_loaded?).to be true
+    end
+  end
+
   # ── restrict_to ────────────────────────────────────────────────────
 
   describe '#restrict_to' do

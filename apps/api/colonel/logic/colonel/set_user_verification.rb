@@ -22,7 +22,7 @@ module ColonelAPI
       class SetUserVerificationBase < ColonelAPI::Logic::Base
         include AccountIdentifier
 
-        attr_reader :user_id, :user, :change_result, :federation_claimed
+        attr_reader :user_id, :user, :change_result, :federation_claimed, :no_sign_in_method
 
         # @return [Boolean] target verification state (subclass overrides)
         def verified_target
@@ -81,6 +81,7 @@ module ColonelAPI
           )
           @change_result      = op.call
           @federation_claimed = op.federation_claimed?
+          @no_sign_in_method  = op.no_sign_in_method?
 
           handle_change_result
 
@@ -107,6 +108,10 @@ module ColonelAPI
               # A deferred federated subscription applied by this call (#4735).
               # Can be true while `changed` is false: that is the retry case.
               federation_claimed: federation_claimed == true,
+              # The verified account has no password, passkey or linked SSO
+              # identity: its owner has to choose a password through the
+              # password reset (Customers::SetVerification#no_sign_in_method?).
+              no_sign_in_method: no_sign_in_method == true,
               message: verified_target ? 'User verified' : 'User unverified',
             },
           }

@@ -188,6 +188,37 @@ RSpec.describe 'Customers Command', type: :cli do
       expect(last_exit_code).to eq(0)
     end
 
+    # An operator verification skips the emailed link, where the owner of a
+    # sign-up chooses the password. The account can be open with nothing to
+    # sign in with, and the operator is the only one who can pass that on.
+    it 'says so when the verified account has no way to sign in' do
+      allow(Onetime::Customer).to receive(:load_by_extid_or_email).and_return(target_customer)
+      allow(Auth::Operations::Customers::SetVerification).to receive(:new).and_return(
+        instance_double(Auth::Operations::Customers::SetVerification,
+          call: :success, federation_claimed?: false, no_sign_in_method?: true),
+      )
+
+      output = run_cli_command_quietly('customers', 'verify', 'target@example.com')
+
+      expect(output[:stdout]).to include('Verified:')
+      expect(output[:stdout]).to include('no password, passkey or linked SSO identity')
+      expect(output[:stdout]).to include('password reset')
+      expect(last_exit_code).to eq(0)
+    end
+
+    it 'says nothing about sign-in when the account has a way to sign in' do
+      allow(Onetime::Customer).to receive(:load_by_extid_or_email).and_return(target_customer)
+      allow(Auth::Operations::Customers::SetVerification).to receive(:new).and_return(
+        instance_double(Auth::Operations::Customers::SetVerification,
+          call: :success, federation_claimed?: false, no_sign_in_method?: false),
+      )
+
+      output = run_cli_command_quietly('customers', 'verify', 'target@example.com')
+
+      expect(output[:stdout]).to include('Verified:')
+      expect(output[:stdout]).not_to include('password reset')
+    end
+
     it 'exits 1 with a friendly message when customer is not found' do
       allow(Onetime::Customer).to receive(:load_by_extid_or_email).and_return(nil)
 

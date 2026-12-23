@@ -33,21 +33,30 @@ persists across sessions (not `sessionStorage`).
 
 ## Navigation Decision Matrix
 
-The navigation branch lives in each form's `onSuccess` callback, **not** in the
-shared `useSecretConcealer` composable — the composable only invokes
-`onSuccess` and returns.
+For `SecretForm` and `WorkspaceSecretForm` the navigation branch lives in the
+shared `useSecretConcealer` composable. Each form passes its `workspaceMode`
+through the `stayOnPage` option; after the form's `onSuccess` callback has run,
+the composable applies one rule (`staysOnPage`) and opens the receipt unless it
+says to stay.
 
 | Form | Action | `workspaceMode` | Result |
 |---|---|---|---|
-| `SecretForm` | any | `false` | `router.push('/receipt/:id')` |
-| `SecretForm` | any | `true` | stay in place |
-| `WorkspaceSecretForm` | `create-link` | `false` | `router.push('/receipt/:id')` |
-| `WorkspaceSecretForm` | `create-link` | `true` | stay in place |
-| `WorkspaceSecretForm` | `generate-password` | any | `router.push('/receipt/:id')` — always navigates |
+| `SecretForm`, `WorkspaceSecretForm` | `create-link` | `false` | `router.push('/receipt/:id')` |
+| `SecretForm`, `WorkspaceSecretForm` | `create-link` | `true` | stay in place |
+| `SecretForm`, `WorkspaceSecretForm` | `generate-password` | any | `router.push('/receipt/:id')` — always navigates |
 | `IncomingForm` | submit | n/a | `router.push({name:'IncomingSuccess'})` |
 
-`generate-password` in the workspace form always navigates regardless of
-`workspaceMode`.
+`generate-password` always navigates regardless of `workspaceMode`, in both
+forms.
+
+The receipt is not opened when the creator started another navigation while
+the create request was in flight, or had one pending when they submitted
+(`navigationAttempt` in `src/router/navigationAttempts.ts`). They stay where
+they are and a success notification is shown. This applies to every
+`SecretForm` and `WorkspaceSecretForm` row of the table, including the
+`workspaceMode` row that stays in place. It does not apply to the
+`IncomingForm` row: `useIncomingSecret` makes no such check before it opens
+`IncomingSuccess`.
 
 ## Incoming Flow Routes
 
@@ -77,8 +86,8 @@ either transition — each is a full route swap.
 ## Implementation References
 
 - `localReceiptStore` — `workspaceMode` state and `localStorage` persistence
-- `SecretForm.vue` — homepage form, `onSuccess` nav branch
-- `WorkspaceSecretForm.vue` — dashboard form, `onSuccess` nav branch
-- `useSecretConcealer` — shared submission orchestrator (no routing)
+- `SecretForm.vue` — homepage form, passes `workspaceMode` as `stayOnPage`
+- `WorkspaceSecretForm.vue` — dashboard form, passes `workspaceMode` as `stayOnPage`
+- `useSecretConcealer` — shared submission orchestrator and receipt redirect (`staysOnPage`)
 - `useIncomingSecret` — Incoming orchestration and default navigation
 - `IncomingForm.vue` / `IncomingSuccess.vue` — live Incoming views

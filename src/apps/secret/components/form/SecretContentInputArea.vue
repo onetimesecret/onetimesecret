@@ -71,7 +71,7 @@
     emit('update:content', newContent);
   });
 
-  defineExpose({ clearTextarea });
+  defineExpose({ clearTextarea, focus: () => textareaRef.value?.focus() });
 </script>
 
 <template>

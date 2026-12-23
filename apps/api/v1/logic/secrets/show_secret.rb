@@ -45,25 +45,21 @@ module V1::Logic
         # Folding continue in here (rather than only into show_secret) is what
         # closes the oracle: correct_passphrase is false for every
         # metadata-only request, right guess or wrong.
+        #
+        # A guess is counted BEFORE it is checked, so parallel guesses cannot
+        # all be verified ahead of the lockout. Only non-empty submissions on a
+        # committed reveal count: the initial preview of a passphrase-protected
+        # secret sends an empty passphrase, and a continue=false request never
+        # has its passphrase checked at all, so neither must accrue attempts.
+        counted_attempt = continue && secret.has_passphrase? && !passphrase.empty?
+        reserve_passphrase_attempt!(secret.identifier, passphrase_client_ip) if counted_attempt
         @correct_passphrase = continue && (!secret.has_passphrase? || secret.passphrase?(passphrase))
         @show_secret = secret.viewable? && correct_passphrase
         @verification = secret.verification.to_s == "true"
         @secret_key = @secret.identifier # Use identifier, not deprecated .key field
 
-        # Track passphrase attempts for rate limiting. Only non-empty
-        # submissions on a committed reveal count: the initial preview of a
-        # passphrase-protected secret sends an empty passphrase, and a
-        # continue=false request never had its passphrase checked at all, so
-        # neither must accrue attempts.
-        if continue && secret.has_passphrase? && !passphrase.empty?
-          if correct_passphrase
-            # Clear rate limit on successful passphrase
-            clear_passphrase_rate_limit!(secret.identifier, passphrase_client_ip)
-          else
-            # Record failed attempt
-            record_failed_passphrase_attempt!(secret.identifier, passphrase_client_ip)
-          end
-        end
+        # A wrong guess keeps its reservation as the recorded failure.
+        clear_passphrase_rate_limit!(secret.identifier, passphrase_client_ip) if counted_attempt && correct_passphrase
 
         owner = secret.load_owner
 

@@ -62,4 +62,93 @@ RSpec.describe Onetime::CLI::RotatePendingInvitationsCommand, :datastore do
     expect(Onetime::OrganizationMembership.find_by_token(old_token)&.objid).to eq(invitation.objid)
     expect(Onetime::Jobs::Publisher).not_to have_received(:enqueue_email)
   end
+
+  # A run mails each replacement before it moves on, so minutes can pass
+  # between the listing and an invitation's turn. Each example changes the
+  # second invitation while the first replacement is being mailed.
+  describe 'an invitation that changes after it was listed' do
+    let(:second) do
+      Onetime::OrganizationMembership.create_invitation!(
+        organization: organization,
+        email: "invite-second-#{suffix}@onetimesecret.com",
+        inviter: owner,
+      )
+    end
+
+    before { second }
+
+    after do
+      Onetime::OrganizationMembership.load(second.objid)&.destroy_with_index_cleanup!
+      next unless @joined
+
+      organization.remove_members_instance(@joined)
+      @joined.destroy!
+    end
+
+    def while_the_first_is_mailed
+      allow(Onetime::Jobs::Publisher).to receive(:enqueue_email) do |_, details, **|
+        unless @other
+          @other = [invitation, second].find { |inv| inv.invited_email != details[:invited_email] }
+          yield Onetime::OrganizationMembership.load(@other.objid)
+        end
+        true
+      end
+    end
+
+    it 'does not bring back or mail an invitation that was revoked' do
+      while_the_first_is_mailed(&:revoke!)
+
+      expect { subject.call(run: true) }
+        .to output(/Rotated and queued\/delivered: 1\. Failed: 0\.\nNo longer pending, left alone: 1/).to_stdout
+
+      expect(Onetime::OrganizationMembership.load(@other.objid)).to be_nil
+      expect(organization.list_pending_invitations.size).to eq(1)
+      expect(Onetime::Jobs::Publisher).to have_received(:enqueue_email).once
+    end
+
+    it 'does not return an accepted invitation to pending' do
+      while_the_first_is_mailed do |other|
+        @joined = Onetime::Customer.create!(email: other.invited_email)
+        other.accept!(@joined)
+      end
+
+      expect { subject.call(run: true) }
+        .to output(/Rotated and queued\/delivered: 1\. Failed: 0\.\nNo longer pending, left alone: 1/).to_stdout
+
+      expect(Onetime::OrganizationMembership.load(@other.objid)).to be_nil
+      expect(organization.member?(@joined)).to be(true)
+      expect(organization.list_pending_invitations.size).to eq(1)
+      expect(Onetime::Jobs::Publisher).to have_received(:enqueue_email).once
+    end
+  end
+
+  describe '--only' do
+    let(:second) do
+      Onetime::OrganizationMembership.create_invitation!(
+        organization: organization,
+        email: "invite-second-#{suffix}@onetimesecret.com",
+        inviter: owner,
+      )
+    end
+
+    before { second }
+
+    after { Onetime::OrganizationMembership.load(second.objid)&.destroy_with_index_cleanup! }
+
+    it 'rotates the named invitation and leaves the others with their links' do
+      kept_token       = invitation.token
+      kept_invited_at  = Onetime::OrganizationMembership.load(invitation.objid).invited_at.to_f
+      old_second_token = second.token
+
+      expect { subject.call(run: true, only: [second.objid]) }
+        .to output(/Pending invitations: 1\n.*Rotated and queued\/delivered: 1\. Failed: 0/m).to_stdout
+
+      untouched = Onetime::OrganizationMembership.load(invitation.objid)
+      expect(untouched.token).to eq(kept_token)
+      expect(untouched.invited_at.to_f).to eq(kept_invited_at)
+      expect(Onetime::OrganizationMembership.find_by_token(kept_token)&.objid).to eq(invitation.objid)
+      expect(Onetime::OrganizationMembership.find_by_token(old_second_token)).to be_nil
+      expect(Onetime::Jobs::Publisher).to have_received(:enqueue_email).once
+    end
+  end
 end
