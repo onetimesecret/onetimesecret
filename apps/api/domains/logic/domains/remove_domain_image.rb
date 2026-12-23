@@ -51,16 +51,17 @@ module DomainsAPI::Logic
         @greenlighted = true
       end
 
-      # Saved before the image is deleted, as in
-      # UpdateDomainBrand#update_brand_settings: the guarded save raises
-      # RecordNotFound (404) for a domain removed or moved to another
-      # organization since raise_concerns loaded it, and the image is kept.
+      # The image (the entire db hash key) is deleted and the record's
+      # timestamp stored in one guarded transaction, as in
+      # UpdateDomainBrand#update_brand_settings: it raises RecordNotFound
+      # (404) for a domain removed or moved to another organization since
+      # raise_concerns loaded it, and the image is kept.
       def process
-        @custom_domain.updated = OT.now.to_i
-        @custom_domain.save
-        _image_field.delete! # delete the entire db hash key
+        @custom_domain.remove_uploaded_image(self.class.field)
 
         success_data
+      rescue Familia::OptimisticLockError
+        raise_form_error('The domain changed during the removal. Please try again.', field: :extid, error_type: :conflict)
       end
 
       def success_data

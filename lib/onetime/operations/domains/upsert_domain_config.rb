@@ -88,30 +88,14 @@ module Onetime
         # @raise [Onetime::Problem] on model-level validation failure
         #   (e.g. allowed_signup_domains PublicSuffix rejection)
         # @raise [InvalidConfig] when the attrs would add a validation error
+        # @raise [Onetime::RecordNotFound] the domain was removed, or moved to
+        #   another organization, after the copy given to this op was loaded;
+        #   nothing was written
         def call
-          model     = registry.model_for(@kind)
-          domain_id = @domain.identifier
+          model  = registry.model_for(@kind)
+          guards = Onetime::Models::Features::GuardedConfigWrites
 
-          if model.exists_for_domain?(domain_id)
-            status = :updated
-            config = apply_update(model, domain_id)
-          else
-            # Checked on an unsaved instance first: create! saves as it goes.
-            refuse_invalid_create!(model, domain_id)
-            begin
-              status = :created
-              config = model.create!(domain_id: domain_id, **@attrs.transform_keys(&:to_sym))
-            rescue Onetime::Models::Features::GuardedConfigWrites::ConfigExistsError
-              # Duplicate-create race ONLY: a concurrent writer created the
-              # record between our check and create!. A model VALIDATION
-              # failure raises the parent class, Onetime::Problem, and
-              # propagates unchanged (422 form error at the logic layer):
-              # taking the race path for it would re-apply invalid input to
-              # a concurrent writer's valid record.
-              status = :updated
-              config = apply_update(model, domain_id)
-            end
-          end
+          status, config = guards.for_domain(@domain) { write_config(model, @domain.identifier) }
 
           # Exactly one audit event per successful mutation. Field names only.
           Onetime::ColonelAuditEvent.record(
@@ -129,6 +113,26 @@ module Onetime
 
         def registry
           Onetime::CustomDomain::ConfigRegistry
+        end
+
+        # @return [Array(Symbol, Familia::Horreum)] :created or :updated, and
+        #   the stored config
+        def write_config(model, domain_id)
+          return [:updated, apply_update(model, domain_id)] if model.exists_for_domain?(domain_id)
+
+          # Checked on an unsaved instance first: create! saves as it goes.
+          refuse_invalid_create!(model, domain_id)
+          begin
+            [:created, model.create!(domain_id: domain_id, **@attrs.transform_keys(&:to_sym))]
+          rescue Onetime::Models::Features::GuardedConfigWrites::ConfigExistsError
+            # Duplicate-create race ONLY: a concurrent writer created the
+            # record between our check and create!. A model VALIDATION
+            # failure raises the parent class, Onetime::Problem, and
+            # propagates unchanged (422 form error at the logic layer):
+            # taking the race path for it would re-apply invalid input to
+            # a concurrent writer's valid record.
+            [:updated, apply_update(model, domain_id)]
+          end
         end
 
         # Partial update: only provided fields are applied (storage-encoded by

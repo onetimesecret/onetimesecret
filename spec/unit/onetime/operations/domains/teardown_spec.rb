@@ -5,6 +5,8 @@ require 'delegate'
 require 'spec_helper'
 require 'onetime/operations/domains/teardown'
 require 'onetime/operations/domains/transfer'
+require 'onetime/operations/domains/repair'
+require 'onetime/operations/domains/create'
 require 'onetime/operations/provision_sender_domain'
 
 RSpec.describe Onetime::Operations::Domains::Teardown do
@@ -322,6 +324,200 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
       Onetime::CustomDomain.find_by_identifier(domain.identifier)&.destroy! if domain
       source&.destroy! if source&.exists?
       target&.destroy! if target&.exists?
+    end
+
+    # An adoption writes an organization onto a record that has none
+    # (CustomDomain.claim_orphaned_domain, reached from Domains::Repair and
+    # Domains::Create). Teardown checks the record once under the name lock
+    # and removes it after the provider calls. An adoption that committed in
+    # between would be removed with the record, so it takes the same lock.
+    context 'with a record that has no organization' do
+      include LegacyCustomDomainRecords
+
+      let(:target) { Onetime::Organization.new(display_name: 'Orphan target').tap(&:save) }
+      let(:name) { unique_fqdn('orphan-remove') }
+      let!(:orphan_id) { write_legacy_custom_domain(name, org_id: nil) }
+      let(:vhost) { double('vhost strategy') }
+      let(:adoption) { {} }
+
+      before do
+        # The unit lane has no connection pool for claim_orphaned_domain's WATCH.
+        allow(Onetime).to receive(:with_pinned_dbclient) { |&block| block.call(Familia.dbclient) }
+        allow(Onetime::DomainValidation::Strategy).to receive(:for_config).and_return(vhost)
+        sender_result = Onetime::Operations::DeleteSenderDomain::Result.new(
+          success: true, message: 'skipped', error: nil, outcome: :skipped,
+        )
+        allow(Onetime::Operations::DeleteSenderDomain).to receive(:new)
+          .and_return(double('sender cleanup', call: sender_result))
+      end
+
+      after do
+        Onetime::CustomDomain.find_by_identifier(orphan_id)&.destroy!
+        remove_legacy_custom_domain(orphan_id, name)
+        target.destroy! if target.exists?
+      end
+
+      def orphan
+        Onetime::CustomDomain.find_by_identifier(orphan_id)
+      end
+
+      def repair
+        Onetime::Operations::Domains::Repair.new(domain: orphan, org: target, actor: 'spec', dry_run: false)
+      end
+
+      def create
+        Onetime::Operations::Domains::Create.new(domain: name, org: target, actor: 'spec')
+      end
+
+      # Runs the adoption from inside the provider call of the teardown.
+      def adopt_during_provider_teardown(operation)
+        allow(vhost).to receive(:delete_vhost) do
+          begin
+            adoption[:status] = operation.call.status
+          rescue Onetime::Problem => ex
+            adoption[:refused] = ex
+          end
+          { deleted: true }
+        end
+      end
+
+      # The name lock has a TTL (SenderIdentityLease). An adoption that
+      # stalls for longer no longer has the lock when it writes. This runs
+      # the block at that point: the adoption has the lock and has not
+      # started its write.
+      def before_adoption_write(&stall)
+        allow(Onetime::CustomDomain).to receive(:refuse_orphan_listed_elsewhere!).and_wrap_original do |original, *args|
+          original.call(*args)
+          stall.call
+        end
+      end
+
+      def expire_name_lock
+        lock = Onetime::CustomDomain.vhost_lock(name)
+        lock.dbclient.del(lock.dbkey)
+        lock
+      end
+
+      # Runs the block inside the adoption's WATCH: the check of the lock
+      # token has passed and the MULTI has not started. From here only the
+      # watched lock key can stop the write.
+      def after_adoption_lock_check(&change)
+        allow(Onetime::CustomDomain).to receive(:assign_watched_orphan).and_wrap_original do |original, *args|
+          change.call
+          original.call(*args)
+        end
+      end
+
+      it 'refuses a transfer that would adopt the record after its name lock expired' do
+        before_adoption_write { expire_name_lock }
+        transfer = Onetime::Operations::Domains::Transfer.new(domain: orphan, to_org: target, actor: 'spec', dry_run: false)
+
+        expect { transfer.call }
+          .to raise_error(Onetime::Operations::Domains::Transfer::Busy, /changed during transfer/)
+        expect([orphan.org_id.to_s, target.domains.members]).to eq(['', []])
+      end
+
+      it 'refuses a transfer that would adopt the record when its name lock expires after the lock check' do
+        after_adoption_lock_check { expire_name_lock }
+        transfer = Onetime::Operations::Domains::Transfer.new(domain: orphan, to_org: target, actor: 'spec', dry_run: false)
+
+        expect { transfer.call }.to raise_error(Onetime::TemporarilyUnavailable)
+        expect([orphan.org_id.to_s, target.domains.members]).to eq(['', []])
+      end
+
+      {
+        'a repair' => :repair,
+        'a create' => :create,
+      }.each do |label, operation|
+        it "refuses #{label} whose name lock expired after its lock check, before its write" do
+          after_adoption_lock_check { expire_name_lock }
+
+          expect { public_send(operation).call }.to raise_error(Onetime::TemporarilyUnavailable)
+          expect([orphan.org_id.to_s, target.domains.members]).to eq(['', []])
+        end
+
+        it "refuses #{label} whose name lock went to another change after its lock check, and leaves that lock" do
+          token = nil
+          after_adoption_lock_check { token = expire_name_lock.acquire(ttl: 30) }
+
+          expect { public_send(operation).call }.to raise_error(Onetime::TemporarilyUnavailable)
+          expect([orphan.org_id.to_s, target.domains.members, Onetime::CustomDomain.vhost_lock(name).locked?])
+            .to eq(['', [], true])
+        ensure
+          Onetime::CustomDomain.vhost_lock(name).release(token) if token
+        end
+
+        it "refuses #{label} whose name lock expired before its write" do
+          before_adoption_write { expire_name_lock }
+
+          expect { public_send(operation).call }.to raise_error(Onetime::TemporarilyUnavailable)
+          expect([orphan.org_id.to_s, target.domains.members]).to eq(['', []])
+        end
+
+        it "refuses #{label} whose name lock went to another change before its write, and leaves that lock" do
+          token = nil
+          before_adoption_write { token = expire_name_lock.acquire(ttl: 30) }
+
+          expect { public_send(operation).call }.to raise_error(Onetime::TemporarilyUnavailable)
+          expect([orphan.org_id.to_s, target.domains.members, Onetime::CustomDomain.vhost_lock(name).locked?])
+            .to eq(['', [], true])
+        ensure
+          Onetime::CustomDomain.vhost_lock(name).release(token) if token
+        end
+
+        # The whole sequence: the adoption stalls with the lock, the lock
+        # expires, a removal takes it and checks the record, which still has
+        # no organization, and the adoption resumes during the removal's
+        # provider call. Its write must not go through: the removal deletes
+        # the record next.
+        it "refuses #{label} that stalled past its name lock and resumes while a removal has the lock" do
+          adopting = public_send(operation)
+          adopter  = Fiber.new do
+            adopting.call.status
+          rescue Onetime::Problem => ex
+            ex
+          end
+          before_adoption_write { Fiber.yield if Fiber.current.equal?(adopter) }
+          adopter.resume
+          expire_name_lock
+          outcome = nil
+          allow(vhost).to receive(:delete_vhost) do
+            outcome = adopter.resume
+            { deleted: true }
+          end
+
+          result = described_class.new(domain: orphan).call
+
+          expect([result.removal_committed, outcome.class, target.domains.members])
+            .to eq([true, Onetime::TemporarilyUnavailable, []])
+        end
+
+        it "refuses #{label} that would adopt the record while teardown deletes its provider state" do
+          adopt_during_provider_teardown(public_send(operation))
+
+          result = described_class.new(domain: orphan).call
+
+          expect([result.removal_committed, adoption[:status], adoption[:refused].class, target.domains.members])
+            .to eq([true, nil, Onetime::TemporarilyUnavailable, []])
+        end
+
+        it "refuses #{label} that would adopt the record while another change has the name lock" do
+          lock  = Onetime::CustomDomain.vhost_lock(name)
+          token = lock.acquire(ttl: 30)
+
+          expect { public_send(operation).call }.to raise_error(Onetime::TemporarilyUnavailable)
+          expect(orphan.org_id.to_s).to eq('')
+        ensure
+          lock.release(token) if token
+        end
+
+        it "lets #{label} adopt the record when the name lock is free, and releases the lock" do
+          status = public_send(operation).call.status
+
+          expect([status, orphan.org_id, Onetime::CustomDomain.vhost_lock(name).locked?])
+            .to eq([operation == :repair ? :repaired : :created, target.objid, false])
+        end
+      end
     end
 
     # Only a record stored before names were checked can carry a name with

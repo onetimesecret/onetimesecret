@@ -22,6 +22,11 @@
 #  11. ascii_display_domain_index agrees with the records (report-only):
 #      missing entries, collisions, conflicts and unreadable records (HIGH),
 #      stale entries (MEDIUM). From Operations::Domains::AsciiIndexAudit.
+#  12. no key of the former ASCII index is left (HIGH, report-only): the
+#      old index key or its backup. The rename migration removes them.
+#
+# Check #12, like #3 and #11, reads a whole index: it runs with --all or
+# --org, not for a single domain name.
 #
 # Additional checks (opt-in):
 #   --familia-audit   Run Familia's generic CustomDomain.health_check, which
@@ -143,6 +148,17 @@ module Onetime
         },
       }.freeze
 
+      # ASCII index findings that keep a --repair run from exiting 0 when
+      # some other repair went through: the audit did not cover every record,
+      # a check could not run at all, or the old index key is still there,
+      # which no repair here removes (the rename migration does).
+      ASCII_INDEX_BLOCKING_CHECKS = [
+        :ascii_index_unreadable,
+        :ascii_index_audit_unavailable,
+        :ascii_index_legacy_key_present,
+        :ascii_index_legacy_check_unavailable,
+      ].freeze
+
       # Valid 32-char hex pattern for txt_validation_value
       TXT_VALIDATION_PATTERN = /\A[a-f0-9]{32}\z/i
 
@@ -214,7 +230,12 @@ module Onetime
            10. CustomDomain.owners matches the domain's org_id (MEDIUM)
            11. ASCII name index agrees with the records (report-only;
                fixed by bin/ots domains backfill-ascii-index)
+           12. No key of the former ASCII name index is left (HIGH,
+               report-only; the rename migration removes them)
             +. Familia.health_check (opt-in via --familia-audit)
+
+          Check 12, like 3 and 11, reads a whole index: it runs with
+          --all or --org, not for a single domain name.
 
           Doctor never assigns an organization. To adopt an orphaned domain:
             bin/ots domains repair DOMAIN --org-id ORG --apply
@@ -439,11 +460,7 @@ module Onetime
 
       # CHECK #12: Read the same source keys as the rename migration, including its backup.
       def check_ascii_index_legacy_keys(issues)
-        index   = Onetime::CustomDomain.ascii_display_domain_index
-        old_key = index.dbkey.sub('ascii_display_domain_index', 'canonical_display_domain_index')
-        raise "unexpected index key #{index.dbkey.inspect}" if old_key == index.dbkey
-
-        present = [old_key, "#{old_key}:before-backfill"].select { |key| index.dbclient.exists?(key) }
+        present = Onetime::Operations::Domains::AsciiIndexAudit.legacy_index_keys
         return if present.empty?
 
         issues << {
@@ -451,8 +468,7 @@ module Onetime
           severity: :high,
           message: "Legacy ASCII index key(s) present: #{present.join(', ')}",
           repairable: false,
-          repair_action: 'Stop the application and run bin/ots migrate ' \
-                         'migrations/2026-10-15/20261015_01_rename_ascii_display_domain_index.rb --run ' \
+          repair_action: "#{Onetime::Operations::Domains::AsciiIndexAudit::LEGACY_KEYS_ACTION} " \
                          "(see #{ASCII_INDEX_RUNBOOK})",
         }
       rescue StandardError => ex
@@ -1214,8 +1230,9 @@ module Onetime
         has_repairable = all_issues.any? { |i| i[:repairable] }
 
         if repair
-          # An unrelated successful repair cannot make an incomplete audit healthy.
-          exit 2 if all_issues.any? { |i| i[:check] == :ascii_index_unreadable }
+          # An unrelated successful repair cannot make an incomplete audit
+          # healthy, nor an install that still has the old index key.
+          exit 2 if all_issues.any? { |i| ASCII_INDEX_BLOCKING_CHECKS.include?(i[:check]) }
 
           if report[:repaired].empty?
             if has_repairable

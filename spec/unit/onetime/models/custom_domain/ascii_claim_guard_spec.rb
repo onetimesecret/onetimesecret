@@ -496,6 +496,14 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         expect(stored_owner(copy)).to eq(moved)
       end
 
+      it 'refuses move_to_organization on the copy, and writes nothing', :aggregate_failures do
+        copy = moved_copy
+
+        expect { copy.move_to_organization(org.objid) { copy.add_to_organization_domains(org, 1.0) } }
+          .to raise_error(Onetime::RecordNotFound, 'The custom domain no longer exists')
+        expect(stored_owner(copy)).to eq(moved)
+      end
+
       it 'lets Domains::Transfer move the copy it loaded, and that copy save again afterwards', :aggregate_failures do
         rec  = create
         copy = reload(rec)
@@ -504,6 +512,63 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         copy.status = 'after the move'
         expect(copy.save).to be(true)
         expect(stored_owner(copy)).to eq([other_org.objid, other_org.objid, true, false, 'after the move'])
+      end
+
+      # Domains::Transfer writes org_id and the timestamp, not the rest of
+      # the copy it loaded. A check result stored after that copy was read
+      # stays stored, whichever of the two has the name lock.
+      def passing_check_of(rec)
+        strategy = instance_double(
+          Onetime::DomainValidation::BaseStrategy,
+          validate_ownership: { validated: true, data: { 'txt' => 'match' } },
+          check_status: { ready: true, has_ssl: true, is_resolving: true, data: { 'status' => 'ACTIVE_SSL' } },
+          proves_ownership?: true,
+        )
+        operation = Onetime::Operations::VerifyDomain.new(domain: reload(rec), strategy: strategy)
+        allow(operation).to receive(:enqueue_favicon_fetch)
+        operation.call
+      end
+
+      # Stored org_id and the ownership fields a passing check writes.
+      def stored_check(rec)
+        stored = reload(rec)
+        [stored.org_id, stored.ownership_verified, stored.verified_confirmed_at.to_i.positive?]
+      end
+
+      it 'keeps a check result stored after the transfer loaded the domain', :aggregate_failures do
+        rec   = create
+        copy  = reload(rec)
+        check = passing_check_of(rec)
+
+        expect([check.persisted, check.vhost_check_skipped, transfer(copy).status]).to eq([true, false, :transferred])
+        expect(stored_check(rec)).to eq([other_org.objid, true, true])
+        expect(reload(rec).resolving).to be(true)
+      end
+
+      # The check finds the name lock taken and stores its TXT result alone
+      # (VerifyDomain#persist_ownership_result), before the transfer writes.
+      it 'keeps a TXT result stored while the transfer has the name lock', :aggregate_failures do
+        rec   = create
+        copy  = reload(rec)
+        check = nil
+        allow(copy).to receive(:stored_state_for_org).and_wrap_original do |read|
+          check = passing_check_of(rec)
+          read.call
+        end
+
+        expect(transfer(copy).status).to eq(:transferred)
+        expect([check.persisted, check.vhost_check_skipped]).to eq([true, true])
+        expect(stored_check(rec)).to eq([other_org.objid, true, true])
+      end
+
+      it 'stores no other field of the copy it moves', :aggregate_failures do
+        rec         = create
+        copy        = reload(rec)
+        copy.status = 'not saved'
+
+        expect(transfer(copy).status).to eq(:transferred)
+        expect(reload(rec).then { |stored| [stored.org_id, stored.status] }).to eq([other_org.objid, nil])
+        expect(reload(rec).updated.to_i).to be >= rec.updated.to_i
       end
 
       it 'preserves both organization listings when the destination add fails', :aggregate_failures do
@@ -780,21 +845,33 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         end
       end
 
+      # The transfer's write checks the stored record as a partial write
+      # does, once per attempt, after WATCH.
+      def conflict_after_every_partial_check(rec)
+        checks = 0
+
+        allow(rec).to receive(:refuse_partial_write_of_stale_copy!).and_wrap_original do |check|
+          check.call
+          checks += 1
+          other.hset(rec.dbkey, 'updated', checks.to_s)
+        end
+        -> { checks }
+      end
+
       # rubocop:disable-next RSpec/ExampleLength -- Keep caller execution, ownership and audit assertions, and cleanup together.
-      it 'stops a transfer before reporting success when the owner save exhausts its WATCH retries' do
+      it 'stops a transfer before reporting success when the owner write exhausts its WATCH retries' do
         rec         = create
         destination = Onetime::Organization.new(display_name: "Destination #{suffix}").tap(&:save)
-        reads       = conflict_after_every_read(rec)
+        reads       = conflict_after_every_partial_check(rec)
         allow(Onetime::ColonelAuditEvent).to receive(:record)
         operation   = Onetime::Operations::Domains::Transfer.new(
           domain: rec, to_org: destination, actor: 'guard-spec', dry_run: false,
         )
 
         aggregate_failures do
-          expect { operation.call }.to raise_error(Familia::OptimisticLockError)
-          # atomic_write performs an initial identity check before the three watched attempts.
-          expect([reads.call, reload(rec).org_id, described_class.owners.get(rec.identifier)])
-            .to eq([4, org.objid, org.objid])
+          expect { operation.call }.to raise_error(Familia::OptimisticLockError, /3 attempts/)
+          expect([reads.call, reload(rec).org_id, described_class.owners.get(rec.identifier), rec.org_id])
+            .to eq([3, org.objid, org.objid, org.objid])
           expect(org.domains.members).to include(rec.identifier)
           expect(destination.domains.members).not_to include(rec.identifier)
           expect(Onetime::ColonelAuditEvent).to have_received(:record).with(hash_including(result: :failure))

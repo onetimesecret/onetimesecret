@@ -57,11 +57,11 @@ module Onetime
       # ## Idempotency claims
       #
       # Queue workers take a claim on each message id and skip a later message
-      # with the same id as a duplicate. The flat claim
-      # (BaseWorker#claim_for_processing) drops broker redeliveries and double
-      # publishes. The processing lease (BaseWorker#claim_processing_lease,
-      # used by the email, billing, notification and session sweep workers)
-      # drops double publishes, but lets a broker redelivery take over an
+      # with the same id as a duplicate. The claim is the processing lease
+      # (BaseWorker#claim_processing_lease), and every worker that takes a
+      # claim uses it: email, billing, notification, session revocation
+      # sweep, DNS record check, sender domain validation and favicon fetch.
+      # It drops double publishes, but lets a broker redelivery take over an
       # unsettled delivery, up to BaseWorker::MAX_LEASE_TAKEOVERS times. Most
       # workers keep the claim when they reject a message, and a replay
       # republishes under the original message id, so the worker would ack
@@ -502,6 +502,7 @@ module Onetime
           return restore_returned(channel, properties, payload, original, results) if returned
 
           results[:replayed] += 1
+          clear_lease_refusal(properties.message_id)
           :replayed
         end
 
@@ -553,6 +554,10 @@ module Onetime
             )
             channel.tx_commit
           rescue StandardError => ex
+            # The broker can apply the commit while its reply is lost. The
+            # message is then back in the DLQ after all, so its record is
+            # renewed here too.
+            renew_lease_refusal(message_id)
             results[:errors] << {
               message_id: message_id,
               error: "#{unroutable_error(original, returned: true)} Putting it back in the DLQ failed " \
@@ -561,6 +566,7 @@ module Onetime
             return :unroutable_lost
           end
 
+          renew_lease_refusal(message_id)
           results[:errors] << {
             message_id: message_id,
             error: "#{unroutable_error(original, returned: true)} It was put back at the end of the DLQ.",
@@ -853,6 +859,61 @@ module Onetime
           return unless message_id
 
           Familia.dbclient.del(Onetime::Jobs::QueueConfig.processing_claim_key(message_id))
+        end
+
+        # Delete the record of a refused lease takeover
+        # (QueueConfig.lease_refusal_key) once the replay is confirmed. The
+        # record makes DlqEmailConsumerJob keep a non-auth email it would
+        # otherwise discard, so it stays for as long as the message may be
+        # in the DLQ: a replay that is rolled back, whose commit is not
+        # confirmed, or whose copy the broker returned does not reach this.
+        # Left behind after a confirmed replay, the record would also keep
+        # the replayed copy if that one's delivery failed and it came back.
+        #
+        # Best effort, since the message is already republished: a record
+        # that is not deleted expires on its own, and until then the
+        # consumer keeps the copy if it comes back.
+        #
+        # @param message_id [String, nil]
+        # @return [void]
+        def clear_lease_refusal(message_id)
+          return unless message_id
+
+          dbclient.del(Onetime::Jobs::QueueConfig.lease_refusal_key(message_id))
+        rescue StandardError => ex
+          Onetime.get_logger('Operations').warn 'DLQ replay lease refusal record not deleted; it expires on its own',
+            queue: @queue,
+            message_id: message_id,
+            error_class: ex.class.name
+        end
+
+        # Start the TTL of the record of a refused lease takeover again for
+        # a message #restore_returned put back in the DLQ. The copy put back
+        # is a new message to the DLQ, so the DLQ's message TTL starts again
+        # for it, and the record has to be there for as long as the message:
+        # once it expired, DlqEmailConsumerJob would discard the email. A
+        # message with no record gets none, since EXPIRE does nothing for a
+        # key that does not exist.
+        #
+        # Also called when the commit that puts the message back raised: the
+        # broker may have applied it. If the message is lost after all, the
+        # record expires with nothing to keep.
+        #
+        # Best effort, and after the put-back, which does not wait for it:
+        # on an error the record keeps the seconds it had.
+        #
+        # @param message_id [String, nil]
+        # @return [void]
+        def renew_lease_refusal(message_id)
+          return unless message_id
+
+          config = Onetime::Jobs::QueueConfig
+          dbclient.expire(config.lease_refusal_key(message_id), config::LEASE_REFUSAL_TTL)
+        rescue StandardError => ex
+          Onetime.get_logger('Operations').warn 'DLQ replay lease refusal record not renewed; it keeps the TTL it had',
+            queue: @queue,
+            message_id: message_id,
+            error_class: ex.class.name
         end
       end
     end

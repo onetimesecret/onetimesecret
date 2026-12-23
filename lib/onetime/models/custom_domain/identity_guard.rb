@@ -78,8 +78,9 @@ module Onetime
     # and a partial write would change, on the old organization's behalf, a
     # record that now belongs to another. Domains::Transfer itself writes
     # from a copy whose stored org_id is still the one it loaded. org_id is
-    # written only by full writes and atomic_write, which record the value
-    # they wrote; a partial write that names it is refused.
+    # written only by full writes, atomic_write and move_to_organization,
+    # which record the value they wrote; a partial write that names it is
+    # refused.
     #
     # A stale copy raises Onetime::RecordNotFound, so a request that loaded
     # the record before the removal or the move answers 404. An unrelated
@@ -90,9 +91,10 @@ module Onetime
     # the plumbing the writers above use inside their own transactions.
     # Writes to the related keys (brand, logo, icon) are not guarded either:
     # a copy of a removed or moved record can still write those keys.
-    # UpdateDomainBrand and RemoveDomainImage save the record first, so the
-    # guard refuses before they touch them. UpdateDomainImage uses
-    # save_uploaded_image so its related writes share the guarded transaction.
+    # UpdateDomainBrand (save_brand_settings), RemoveDomainImage
+    # (remove_uploaded_image) and UpdateDomainImage (save_uploaded_image)
+    # write them in the guarded transaction that stores the record's
+    # timestamp, so the stale-copy check and the related writes are one EXEC.
     # FetchDomainFavicon writes the related keys separately.
     #
     # Prepended so the fast writers Familia generates for each field can be
@@ -233,7 +235,7 @@ module Onetime
         raise Onetime::RecordNotFound, 'The custom domain no longer exists' unless stored_record?
 
         lease.with_write_guard do |key, check_token|
-          guard_partial_write(watch_key: key, pre_check: check_token) do
+          guard_partial_write(watch_keys: [key], pre_check: check_token) do
             transaction do
               image = public_send(field)
               image.update(attributes)
@@ -242,6 +244,80 @@ module Onetime
             end
           end
         end
+      end
+
+      # Brand settings and the record's timestamp in one EXEC, under the
+      # WATCH of the record key and after the stale-copy check. A nil value
+      # removes its key.
+      #
+      # A record removed or moved since this copy read it is refused and its
+      # brand hash is left as it is. destroy! deletes the record and its
+      # related keys in one MULTI, and Domains::Transfer writes org_id to
+      # the record; either one discards this EXEC, and the check then runs
+      # again. A save in place of this would write back every scalar field
+      # as this copy loaded it (a check result stored since, for one), and
+      # brand writes after it would run with no check at all.
+      #
+      # @param settings [Hash{String => Object, nil}]
+      # @raise [Onetime::RecordNotFound] for a copy of a removed or moved record
+      # @raise [Familia::OptimisticLockError] when the record changed at
+      #   every one of ATTEMPTS tries; nothing was written
+      def save_brand_settings(settings)
+        write_related_keys do
+          settings.each { |key, value| value.nil? ? brand.remove(key) : brand[key] = value }
+        end
+      end
+
+      # Delete a stored image (the whole hash key) and store the record's
+      # timestamp, in one EXEC guarded as in save_brand_settings.
+      #
+      # @param field [Symbol] :logo or :icon
+      def remove_uploaded_image(field)
+        raise ArgumentError, 'Unknown domain image' unless [:logo, :icon].include?(field)
+
+        write_related_keys { public_send(field).delete! }
+      end
+
+      # The write Domains::Transfer makes when it moves a record from one
+      # organization to another: org_id and the timestamp, in one EXEC with
+      # the commands the block queues (both organization listings, the
+      # owners index). No other field of this copy is written, so a check
+      # result stored since the copy was read stays as it is. atomic_write
+      # in its place would write back every scalar field as this copy
+      # loaded it.
+      #
+      # Guarded like a partial write: the record key is watched together
+      # with +watch_keys+, and the stale-copy check and +pre_check+ run
+      # after WATCH on every attempt. Like atomic_write, it does not need a
+      # connection pool. In memory, org_id and updated change once the EXEC
+      # went through, and the copy then counts as loaded for the new
+      # organization.
+      #
+      # @param new_org_id [String] objid of the organization taking the record
+      # @param watch_keys [Array<String>] keys to watch besides the record key
+      # @param pre_check [#call, nil] called with the connection after WATCH
+      # @yield queues the related writes inside the MULTI
+      # @raise [Onetime::RecordNotFound] for a copy of a removed or moved record
+      # @raise [Familia::OptimisticLockError] when a watched key changed at
+      #   every one of ATTEMPTS tries; nothing was written
+      def move_to_organization(new_org_id, watch_keys: [], pre_check: nil)
+        raise ArgumentError, 'An organization is required' if new_org_id.to_s.empty?
+        raise Onetime::RecordNotFound, 'The custom domain no longer exists' unless stored_record?
+
+        now          = OT.now.to_i
+        result       = guard_partial_write(watch_keys: watch_keys, pre_check: pre_check, require_pool: false) do
+          transaction do
+            yield
+            hset('org_id', serialize_value(new_org_id))
+            hset('updated', serialize_value(now))
+            touch_instances!
+          end
+        end
+        self.org_id  = new_org_id
+        self.updated = now
+        clear_dirty!(:org_id, :updated)
+        mark_synced!
+        result
       end
 
       def multi_field_update(**fields)
@@ -292,7 +368,26 @@ module Onetime
         queued
       end
 
-      def guard_partial_write(watch_key: nil, pre_check: nil)
+      # Queue the block's writes to this record's related keys, and the
+      # record's timestamp, in one guarded transaction.
+      def write_related_keys
+        raise Onetime::RecordNotFound, 'The custom domain no longer exists' unless stored_record?
+
+        guard_partial_write do
+          transaction do
+            yield
+            hset('updated', serialize_value(OT.now.to_i))
+          end
+        end
+      end
+
+      # @param watch_keys [Array<String>, nil] keys to watch besides the
+      #   record key
+      # @param pre_check [#call, nil] called with the connection after WATCH
+      #   and the stale-copy check, on every attempt
+      # @param require_pool [Boolean] refuse to run without a connection
+      #   pool, where the WATCH does not cover the write
+      def guard_partial_write(watch_keys: nil, pre_check: nil, require_pool: !watch_keys.nil?)
         return yield unless stored_record?
 
         if Fiber[:familia_transaction] || Fiber[:familia_pipeline]
@@ -303,8 +398,8 @@ module Onetime
             'Write it separately or use setters inside its own atomic_write block.'
         end
 
-        keys = watch_key ? [dbkey, watch_key] : [dbkey]
-        with_guarded_connection(require_pool: !watch_key.nil?) do |conn|
+        keys = [dbkey, *Array(watch_keys)].uniq
+        with_guarded_connection(require_pool: require_pool) do |conn|
           ATTEMPTS.times do
             conn.watch(*keys)
             capture  = { record: self, result: nil }

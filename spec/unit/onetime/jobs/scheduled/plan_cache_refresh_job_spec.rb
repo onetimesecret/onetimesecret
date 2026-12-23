@@ -123,6 +123,24 @@ RSpec.describe Onetime::Jobs::Scheduled::PlanCacheRefreshJob, type: :billing do
         end
       end
 
+      # The real accessor runs here (the billing helper stubs it for every
+      # example): 'nostripekey' is what an untouched billing.yaml resolves to
+      # when STRIPE_API_KEY is unset.
+      context 'when the configured key is the example placeholder' do
+        before do
+          allow(ENV).to receive(:fetch).and_call_original
+          allow(ENV).to receive(:fetch).with('STRIPE_API_KEY', nil).and_return(nil)
+          allow(Onetime.billing_config).to receive(:config).and_return('stripe_key' => 'nostripekey')
+          allow(Onetime.billing_config).to receive(:stripe_key).and_call_original
+        end
+
+        it 'skips the refresh' do
+          expect(Billing::Operations::Catalog::Pull).not_to receive(:call)
+
+          described_class.send(:refresh_plan_cache)
+        end
+      end
+
       context 'when Stripe API key is empty string' do
         before do
           allow(Onetime.billing_config).to receive(:stripe_key).and_return('   ')

@@ -156,6 +156,10 @@ RSpec.describe Rack::DetectHost do
       env[described_class.userinfo_carriers_field_name]
     end
 
+    def refused?(env)
+      env[described_class.forwarded_host_refused_field_name]
+    end
+
     ['user:pw@tenant.example.com', 'user@tenant.example.com', 'tenant.example.com:pw@evil.test',
      'https://user:pw@tenant.example.com/', '@tenant.example.com', 'tenant.example.com@'].each do |value|
       it "detects no host for a trusted X-Forwarded-Host #{value.inspect}, and does not continue with Host" do
@@ -163,12 +167,14 @@ RSpec.describe Rack::DetectHost do
 
         expect(detected(env)).to be_nil
         expect(authority(env)).to be_nil
+        expect(refused?(env)).to be(true)
       end
 
       it "detects no host for Host #{value.inspect}" do
         env = detect(nil, 'HTTP_HOST' => value)
 
         expect(detected(env)).to be_nil
+        expect(env).not_to have_key(described_class.forwarded_host_refused_field_name)
       end
 
       it "does not read #{value.inspect} from a peer that is not a trusted proxy" do
@@ -176,12 +182,45 @@ RSpec.describe Rack::DetectHost do
 
         expect(detected(env)).to eq('origin.example.com')
         expect(carriers(env)).to be_nil
+        expect(env).not_to have_key(described_class.forwarded_host_refused_field_name)
       end
     end
 
     it 'still continues with Host for the other unusable X-Forwarded-Host values' do
       ['10.0.0.7', 'localhost', '[::1]:8443', '-bad.example.com'].each do |value|
-        expect(detected(detect(value))).to eq('origin.example.com')
+        env = detect(value)
+
+        expect(detected(env)).to eq('origin.example.com')
+        expect(env).not_to have_key(described_class.forwarded_host_refused_field_name)
+      end
+    end
+
+    it 'does not mark a usable X-Forwarded-Host as refused' do
+      env = detect('tenant.example.com')
+
+      expect(detected(env)).to eq('tenant.example.com')
+      expect(env).not_to have_key(described_class.forwarded_host_refused_field_name)
+    end
+
+    it 'clears a refusal left by an earlier pass' do
+      env = detect('user@tenant.example.com')
+      env.delete('HTTP_X_FORWARDED_HOST')
+      middleware.call(env)
+
+      expect(detected(env)).to eq('origin.example.com')
+      expect(env).not_to have_key(described_class.forwarded_host_refused_field_name)
+    end
+
+    it 'publishes the refusal beside a renamed result field' do
+      original = described_class.result_field_name
+      begin
+        described_class.result_field_name = 'test.detected_host'
+        env = detect('user@tenant.example.com')
+
+        expect(env['test.detected_host']).to be_nil
+        expect(env['test.detected_host.forwarded_host_refused']).to be(true)
+      ensure
+        described_class.result_field_name = original
       end
     end
 
@@ -213,6 +252,7 @@ RSpec.describe Rack::DetectHost do
       expect(detected(env)).to eq('origin.example.com')
       expect(carriers(env)).to eq(['X-Forwarded-Host'])
       expect(env[described_class.unselected_hosts_field_name]).to be_nil
+      expect(env).not_to have_key(described_class.forwarded_host_refused_field_name)
     end
 
     it 'lists nothing when no observed carrier holds userinfo' do
