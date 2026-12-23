@@ -713,6 +713,25 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
         expect([orphan, removal_mark(orphan_id)]).to eq([nil, nil])
       end
 
+      # The process stops at the last point where the record is still stored:
+      # the configs, listings and owners entry are gone, the transaction that
+      # deletes the record is not executed. `domains remove` finds the record
+      # by name and `domains doctor --all` through `instances`. The extid
+      # lookup is gone by then, so the HTTP endpoints do not find it.
+      it 'finishes a removal whose process stopped just before the record was deleted', :aggregate_failures do
+        removing = orphan
+        allow(removing).to receive(:remove_from_class_indexes!).and_raise(Interrupt)
+        expect { described_class.new(domain: removing).call }.to raise_error(Interrupt)
+
+        found = Onetime::CustomDomain.load_by_display_domain(name)
+        expect([found.identifier, removal_mark(orphan_id)]).to match([orphan_id, /\A\d+\z/])
+        expect(Onetime::CustomDomain.instances.member?(orphan_id)).to be(true)
+
+        expect(described_class.new(domain: found).call.removal_committed).to be(true)
+        expect([orphan, removal_mark(orphan_id), Onetime::CustomDomain.load_by_display_domain(name)]).to eq([nil, nil, nil])
+        expect(Onetime::CustomDomain.instances.member?(orphan_id)).to be(false)
+      end
+
       # The earlier removal may still be running, so a second one that fails
       # does not take its mark back.
       it 'keeps the mark of an earlier removal when its own delete fails', :aggregate_failures do

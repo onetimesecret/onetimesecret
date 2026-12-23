@@ -129,8 +129,11 @@ save neither stores nor removes the mark.
 The mark is a field of the record and is deleted with it. When `destroy!`
 raises, the removal that wrote the mark takes it back while it still has the
 name lock. A process that stops in between leaves it: `bin/ots domains doctor`
-reports the record as `removal_unfinished`, and removing the domain again
-finishes the removal.
+reports the record as `removal_unfinished`, and
+`bin/ots domains remove DOMAIN --apply` finishes the removal. Use the CLI for
+this: it finds the record by name, and the name index entry is deleted in the
+same transaction as the record. The `extid` lookup is deleted just before that
+transaction, so the HTTP endpoints may no longer find the domain.
 
 ## Configs loaded before removal
 
@@ -151,8 +154,10 @@ Lock acquisition does not wait for the current holder to finish:
 - Customer domain removal and sender-config deletion raise a form error with
   `error_type: :conflict`. The current customer API responds with HTTP **422**,
   not 409.
-- `Operations::Domains::Remove` raises `SenderIdentityBusy` before teardown.
-  The refused apply is recorded as a failed audit attempt.
+- `Operations::Domains::Remove` raises `SenderIdentityBusy`, before teardown
+  when a lock is taken and after the provider calls when the record kept
+  changing at the first local write. The refused apply is recorded as a failed
+  audit attempt.
 - The [Colonel adapter](../../apps/api/colonel/logic/colonel/remove_custom_domain.rb)
   translates `SenderIdentityBusy` into a form error with
   `error_type: :conflict`.
