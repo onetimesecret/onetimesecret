@@ -8,13 +8,16 @@ import BurnSecret from '@/apps/secret/reveal/BurnSecret.vue';
 import ShowReceipt from '@/apps/secret/reveal/ShowReceipt.vue';
 import UnknownReceipt from '@/apps/secret/reveal/UnknownReceipt.vue';
 import ReceiptSkeleton from '@/shared/components/closet/ReceiptSkeleton.vue';
+import { useReceiptStore } from '@/shared/stores/receiptStore';
 import {
   mockBurnedReceiptDetailsRaw,
   mockBurnedReceiptRecordRaw,
+  mockReceiptDetails,
   mockReceiptDetailsRaw,
+  mockReceiptRecord,
   mockReceiptRecordRaw,
 } from '@/tests/fixtures/receipt.fixture';
-import { captureAppLogs } from '@/tests/utils/appLogs';
+import { captureAppLogs, captureConsole } from '@/tests/utils/appLogs';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import {
   AxiosError,
@@ -164,6 +167,48 @@ describe('receipt views: load states', () => {
         expect.objectContaining({ type: 'technical', code: 500 })
       );
       // No automatic second attempt.
+      expect(reads()).toEqual([ENDPOINT]);
+    });
+
+    it('offers a manual retry for HTML without reporting a receipt schema failure', async () => {
+      const logs = captureAppLogs();
+      const errors = captureConsole('error');
+      // A failed read must keep any prior receipt out of view.
+      const store = useReceiptStore(pinia);
+      store.record = { ...mockReceiptRecord, key: 'previous' };
+      store.details = mockReceiptDetails;
+      axiosMock.onGet(ENDPOINT).replyOnce(200, '<html>Maintenance</html>', {
+        'Content-Type': 'text/html; charset=utf-8',
+      });
+
+      const wrapper = await visit(ShowReceipt);
+
+      expect(states(wrapper)).toEqual(only('loadError'));
+      expect(logs.error).toHaveBeenCalledWith(expect.objectContaining({ type: 'technical' }));
+      expect(logs.error).toHaveBeenCalledTimes(1);
+      expect(errors).not.toHaveBeenCalled();
+      expect(reads()).toEqual([ENDPOINT]);
+
+      axiosMock.onGet(ENDPOINT).replyOnce(200, ACTIVE);
+      await wrapper.get(RETRY).trigger('click');
+      await flushPromises();
+
+      expect(states(wrapper)).toEqual(only('receipt'));
+      expect(reads()).toEqual([ENDPOINT, ENDPOINT]);
+    });
+
+    it('still reports a JSON success response missing its required record', async () => {
+      captureAppLogs();
+      const errors = captureConsole('error');
+      axiosMock.onGet(ENDPOINT).reply(200, {}, { 'Content-Type': 'application/json' });
+
+      const wrapper = await visit(ShowReceipt);
+
+      expect(states(wrapper)).toEqual(only('loadError'));
+      expect(errors).toHaveBeenCalledWith(
+        expect.stringContaining('Schema validation failed for ReceiptResponse'),
+        expect.any(Array)
+      );
       expect(reads()).toEqual([ENDPOINT]);
     });
 

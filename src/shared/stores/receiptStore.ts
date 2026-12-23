@@ -177,13 +177,14 @@ export const useReceiptStore = defineStore('receipt', () => {
     }
     if (!isCurrent()) return;
 
-    const result = gracefulParse(
-      responseSchemas.receipt,
-      response.data,
-      'ReceiptResponse'
-    );
+    // Axios can return a proxy's HTML or plain text as a string on a 2xx.
+    // Offer a retry without reporting it as a receipt schema mismatch.
+    const result =
+      typeof response.data === 'string'
+        ? null
+        : gracefulParse(responseSchemas.receipt, response.data, 'ReceiptResponse');
 
-    if (!result.ok) {
+    if (!result?.ok) {
       throw new Error('Unable to load receipt. Please try again.');
     }
 
