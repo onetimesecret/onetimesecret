@@ -7,7 +7,8 @@ Fixed
   account row and verification key. In 0.27.0 only the customer record
   expired. The rest stayed behind, and a verification link followed after
   that opened an account with no customer record. An account that is
-  verified while the removal is under way is kept.
+  verified while the removal is under way is kept, in simple auth mode too:
+  there the last check and the deletion of the record are one atomic step.
 
 Changed
 -------

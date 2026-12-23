@@ -61,6 +61,10 @@ module Onetime::Customer::Features
 
     CONFIG_PATH = %w[site authentication unverified_signups account_ttl].freeze
 
+    # Attempts of #destroy_unless_verified! when the record changes between
+    # its read and its deletion.
+    DESTROY_ATTEMPTS = 5
+
     def self.included(base)
       OT.ld "[features] #{base}: #{name}"
 
@@ -245,6 +249,46 @@ module Onetime::Customer::Features
           self.class.schedule_unverified_expiration(objid, now.to_i + remaining, only_if_missing: true)
         end
         remove_key_expiration!
+      end
+
+      # Destroy this customer unless the stored record is verified, as one
+      # atomic step (review finding G04-V1-4). In simple auth mode the record
+      # is the whole account, so a verification that arrived between a check
+      # and a separate #destroy! was deleted with it.
+      #
+      # The flag is read after WATCH on the record, and all of #destroy! runs
+      # in one MULTI: the extid, objid and role index entries as well, which
+      # it otherwise removes before its own transaction opens. When the record
+      # changes after the read, Redis discards the EXEC and nothing is
+      # removed; the flag is then read again.
+      #
+      # @return [Boolean] false when the stored record is verified, or kept
+      #   changing for DESTROY_ATTEMPTS attempts; nothing was removed
+      def destroy_unless_verified!
+        Onetime.with_pinned_dbclient do
+          DESTROY_ATTEMPTS.times do
+            dbclient.watch(dbkey)
+            begin
+              return false if stored_verified?
+
+              @index_scopes_before_destroy = read_instance_index_scopes
+              return true if transaction { destroy! }.successful?
+            ensure
+              @index_scopes_before_destroy = nil
+              # No-op after EXEC; otherwise clears a WATCH that would follow
+              # the connection back into the pool.
+              dbclient.unwatch
+            end
+          end
+        end
+        false
+      end
+
+      # Familia's #destroy! reads this before its own MULTI. Inside the one
+      # #destroy_unless_verified! opens, a read only returns a future, so it
+      # gets what was read before.
+      def read_instance_index_scopes
+        @index_scopes_before_destroy || super
       end
 
       private
