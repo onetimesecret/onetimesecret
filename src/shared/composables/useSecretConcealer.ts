@@ -15,6 +15,7 @@ import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { useSecretStore } from '@/shared/stores/secretStore';
 import { openConfirmationPage } from '@/shared/utils/confirmationPage';
+import { receiptPageEnabled } from '@/shared/utils/receiptPage';
 import { refocus } from '@/shared/utils/refocus';
 import { storeToRefs } from 'pinia';
 import { ref, watch } from 'vue';
@@ -61,9 +62,13 @@ interface SecretConcealerOptions {
  * Stay mode applies to secret links. A generated password always opens its
  * receipt page: the creator has not seen the value yet, and the receipt page
  * is where it is shown.
+ *
+ * While the receipt page is turned off (ui.capabilities.receipt) every
+ * creator stays. The list beside the form is then the only place that has the
+ * new link, for a generated password as well.
  */
 export function staysOnPage(type: SubmitType, stayMode: boolean): boolean {
-  return stayMode && type !== 'generate';
+  return !receiptPageEnabled() || (stayMode && type !== 'generate');
 }
 
 /**

@@ -5,6 +5,7 @@
 // stores, split button and router; only the HTTP call is held open.
 
 import SecretForm from '@/apps/secret/components/form/SecretForm.vue';
+import receiptRoutes from '@/apps/secret/routes/receipt';
 import WorkspaceSecretForm from '@/apps/workspace/components/forms/WorkspaceSecretForm.vue';
 import { watchNavigationAttempts } from '@/router/navigationAttempts';
 import { useLocalReceiptStore } from '@/shared/stores/localReceiptStore';
@@ -37,7 +38,7 @@ afterEach(() => {
 const created = {
   data: {
     record: {
-      receipt: { identifier: 'synthetic-receipt-1', shortid: 'receipt1' },
+      receipt: { identifier: 'syntheticReceipt1', shortid: 'receipt1' },
       secret: { identifier: 'synthetic-result-1', shortid: 'secret1', secret_ttl: 3600 },
       share_domain: 'fixture.invalid',
     },
@@ -46,19 +47,32 @@ const created = {
 
 type FormName = 'SecretForm' | 'WorkspaceSecretForm';
 
+const blank = { render: () => null };
+
 /**
  * Mounts one of the forms with a create request that stays open until
  * `respond()` or `fail()`. `stay` is the form's Stay mode: the creator remains on the
- * page after a secret link is created.
+ * page after a secret link is created. `receiptPage` is ui.capabilities.receipt,
+ * unset by default.
  */
-async function mountForm(name: FormName, { stay = false } = {}) {
+async function mountForm(
+  name: FormName,
+  { stay = false, receiptPage = undefined as boolean | undefined } = {}
+) {
   const home = name === 'SecretForm' ? '/' : '/dashboard';
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [home, '/receipt/:receiptIdentifier', '/elsewhere'].map((path) => ({
-      path,
-      component: { render: () => null },
-    })),
+    routes: [
+      { path: home, component: blank },
+      { path: '/elsewhere', component: blank },
+      { path: '/not-found', name: 'NotFound', component: blank },
+      // The app's own guard decides whether the receipt page opens.
+      {
+        path: '/receipt/:receiptIdentifier',
+        component: blank,
+        beforeEnter: receiptRoutes[0].beforeEnter,
+      },
+    ],
   });
   // As the app's router does (src/router/index.ts).
   watchNavigationAttempts(router);
@@ -74,14 +88,16 @@ async function mountForm(name: FormName, { stay = false } = {}) {
       })
   );
 
+  const ui = { enabled: true, capabilities: { receipt: receiptPage } };
   const pinia = createTestingPinia({
     createSpy: vi.fn,
     stubActions: false,
     initialState:
       name === 'SecretForm'
-        ? { bootstrap: { secret_options: { default_ttl: 3600, ttl_options: [3600] } } }
+        ? { bootstrap: { ui, secret_options: { default_ttl: 3600, ttl_options: [3600] } } }
         : {
             bootstrap: {
+              ui,
               authenticated: true,
               authStatus: 'authenticated',
               cust: { extid: 'synthetic-customer', email: 'example@fixture.invalid', role: 'customer' },
@@ -125,6 +141,13 @@ async function mountForm(name: FormName, { stay = false } = {}) {
     await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
   }
 
+  async function submitGenerate() {
+    await wrapper.get('[data-testid="split-button-dropdown-toggle"]').trigger('click');
+    await wrapper.get('[data-testid="split-button-option-generate-password"]').trigger('click');
+    submit.click();
+    await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+  }
+
   return {
     wrapper,
     router,
@@ -134,6 +157,7 @@ async function mountForm(name: FormName, { stay = false } = {}) {
     textarea,
     setPassphrase,
     submitDraft,
+    submitGenerate,
     receipts: () => useLocalReceiptStore(pinia).localReceipts,
     route: () => router.currentRoute.value.path,
     notice: vi.spyOn(useNotificationsStore(pinia), 'show'),
@@ -226,7 +250,7 @@ describe.each(forms)('%s when the create request fails', (name) => {
 });
 
 describe.each(forms)('%s when the response arrives late', (name) => {
-  const receipt = '/receipt/synthetic-receipt-1';
+  const receipt = '/receipt/syntheticReceipt1';
 
   it('opens the receipt when the creator stayed on the page', async () => {
     const { wrapper, respond, submitDraft, route, notice } = await mountForm(name);
@@ -316,7 +340,6 @@ describe.each(forms)('%s when the response arrives late', (name) => {
     expect(notice).toHaveBeenCalledExactlyOnceWith('web.receipt.created_success', 'success', 'top');
   });
 
-  // The receipt route does this when ui.capabilities.receipt is off.
   it('says the secret was created when a guard redirects from the receipt page', async () => {
     const { router, respond, submitDraft, route, notice } = await mountForm(name);
     router.beforeEach((to) => (to.path === receipt ? '/elsewhere' : true));
@@ -349,6 +372,53 @@ describe.each(forms)('%s when the response arrives late', (name) => {
 
     expect(route()).toBe('/elsewhere');
     expect(notice).toHaveBeenCalledExactlyOnceWith('web.receipt.created_success', 'success', 'top');
+  });
+
+  // The receipt page is where the creator gets the link. Without it they stay
+  // where the list of recent secrets has the link, generated passwords included.
+  describe('with the receipt page turned off (ui.capabilities.receipt)', () => {
+    const home = name === 'SecretForm' ? '/' : '/dashboard';
+
+    it.each(['a secret link', 'a generated password'])(
+      'stays on the page after %s is created',
+      async (kind) => {
+        const form = await mountForm(name, { receiptPage: false });
+        await (kind === 'a secret link' ? form.submitDraft() : form.submitGenerate());
+
+        form.respond();
+        await flushPromises();
+
+        expect(form.route()).toBe(home);
+        expect(form.wrapper.emitted('created')?.[0]?.[0]).toMatchObject({
+          secretExtid: 'synthetic-result-1',
+        });
+        expect(form.notice).not.toHaveBeenCalled();
+      }
+    );
+
+    it('tells a creator who went to another page that the secret was created', async () => {
+      const { router, respond, submitDraft, route, notice } = await mountForm(name, {
+        receiptPage: false,
+      });
+      await submitDraft();
+      await router.push('/elsewhere');
+
+      respond();
+      await flushPromises();
+
+      expect(route()).toBe('/elsewhere');
+      expect(notice).toHaveBeenCalledExactlyOnceWith('web.receipt.created_success', 'success', 'top');
+    });
+  });
+
+  it('opens the receipt of a generated password in Stay mode', async () => {
+    const { respond, submitGenerate, route } = await mountForm(name, { stay: true });
+    await submitGenerate();
+
+    respond();
+    await flushPromises();
+
+    expect(route()).toBe(receipt);
   });
 
   describe('in Stay mode', () => {

@@ -4,10 +4,12 @@
   import BrandedHero from '@/apps/secret/components/branded/BrandedHero.vue';
   import SecretForm from '@/apps/secret/components/form/SecretForm.vue';
   import IncomingSecretFormBody from '@/apps/secret/components/incoming/IncomingSecretFormBody.vue';
+  import RecentSecretsTable from '@/apps/secret/components/RecentSecretsTable.vue';
   import DisabledHomepage from '@/apps/secret/views/DisabledHomepage.vue';
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import { useProductIdentity } from '@/shared/stores/identityStore';
   import { useIncomingStore } from '@/shared/stores/incomingStore';
+  import { receiptPageEnabled } from '@/shared/utils/receiptPage';
   import { storeToRefs } from 'pinia';
   import { computed, ref, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
@@ -29,6 +31,11 @@
   const incomingMode = computed(
     () => allowPublicHomepage.value && homepageSecretsMode.value === 'incoming'
   );
+  const createMode = computed(() => allowPublicHomepage.value && !incomingMode.value);
+
+  // Without the receipt page the creator stays here after a create, and this
+  // list is where they get the link.
+  const showRecentSecrets = computed(() => createMode.value && !receiptPageEnabled());
 
   // ---------------------------------------------------------------------
   // Incoming form availability (incoming mode only)
@@ -116,7 +123,8 @@
     BrandedHomepage owns the public-vs-private decision
     (allowPublicHomepage + the runtime incoming-degradation guard) and
     delegates presentation:
-    - Public create mode: branded hero + secret creation form
+    - Public create mode: branded hero + secret creation form (and the
+      recent secrets, when the receipt page is turned off)
     - Public incoming mode (secrets_mode=incoming): branded hero + incoming
       secrets form; degrades to the disabled-homepage view below if incoming
       becomes unavailable at runtime
@@ -146,7 +154,7 @@
 
       <!-- Public create mode: secret form -->
       <SecretForm
-        v-if="allowPublicHomepage && !incomingMode"
+        v-if="createMode"
         class="mb-8"
         :primary-color="primaryColor"
         :button-text-light="buttonTextLight"
@@ -173,6 +181,10 @@
           class="size-6 animate-spin text-gray-400"
           aria-hidden="true" />
       </div>
+
+      <RecentSecretsTable
+        v-if="showRecentSecrets"
+        :show-workspace-mode-toggle="false" />
     </div>
   </div>
 </template>
