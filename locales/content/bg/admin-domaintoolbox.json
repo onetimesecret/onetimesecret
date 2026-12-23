@@ -116,8 +116,8 @@
     "source_hash": "9429998b"
   },
   "web.admin.domaintoolbox.repair.confirmDescription": {
-    "text": "Това ще промени състоянието на собствеността/връзката за {domain}. Въведете отново външния ИД на домейна за потвърждение.",
-    "source_hash": "426d267b"
+    "text": "Това ще промени състоянието на собствеността/връзката за {domain}. Въведете отново името на домейна за потвърждение.",
+    "source_hash": "f64db7ef"
   },
   "web.admin.domaintoolbox.reverify.button": {
     "text": "Повторно потвърждаване",
@@ -172,7 +172,7 @@
     "source_hash": "d306a15a"
   },
   "web.admin.domaintoolbox.transfer.confirmDescription": {
-    "text": "Това преназначава собствеността на {domain} на друга организация. Въведете отново външния ИД на домейна за потвърждение.",
-    "source_hash": "edefd97c"
+    "text": "Това преназначава собствеността на {domain} на друга организация. Въведете отново името на домейна за потвърждение.",
+    "source_hash": "74c2d164"
   }
 }

@@ -2,6 +2,7 @@
 #
 # frozen_string_literal: true
 
+require_relative 'secret_sharing_policy'
 require_relative 'utils/strings'
 
 module Onetime
@@ -38,12 +39,26 @@ module Onetime
     end
 
     # The lifetime a share gets: every share is removed at the purge
-    # interval, so none lives longer. The one place that applies the limit,
-    # read by the code that stores a share (Receipt.spawn_pair) and by the
-    # code that tells a form what it may offer (the bootstrap secret options
-    # and the Incoming config).
+    # interval, so none lives longer. Read by the code that stores a share
+    # (Receipt.spawn_pair) and by the Incoming config, which shows the
+    # lifetime that is stored.
     def cap_lifetime(seconds)
       enabled? ? [seconds, purge_interval].min : seconds
+    end
+
+    # The same limit as it is published to the create forms: the bootstrap
+    # secret options and an organization's secret_lifetime limit. A form
+    # cannot express less than SecretSharingPolicy::MIN_TTL and refuses to
+    # submit under a lower ceiling, so a shorter interval is published as
+    # that minimum. The stored lifetime is still the interval.
+    #
+    # @param seconds [Numeric] Float::INFINITY for no limit
+    # @return [Numeric]
+    def cap_published_lifetime(seconds)
+      return seconds unless enabled?
+
+      limit = [purge_interval, Onetime::SecretSharingPolicy::MIN_TTL].max
+      [seconds, limit].min
     end
 
     # Require a single unambiguous mailbox per recipient. Do not pass a

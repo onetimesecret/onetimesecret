@@ -67,6 +67,8 @@ describe('receipt views: load states', () => {
 
   const mountView = (view: Component) =>
     mount(view, {
+      // Focus only works on elements that are in the document.
+      attachTo: document.body,
       props: { receiptIdentifier: ID },
       global: {
         plugins: [pinia, createTestI18n()],
@@ -336,6 +338,86 @@ describe('receipt views: load states', () => {
       });
       expect(wrapper.find(RETRY).exists()).toBe(false);
       expect(reads()).toEqual([ENDPOINT, ENDPOINT]);
+    });
+  });
+
+  // The loading state replaces the retry button that had focus. Without a new
+  // place for it, the next Tab starts at the top of the page.
+  describe.each([
+    { name: 'ShowReceipt', view: ShowReceipt, loaded: '[data-testid="receipt-status"]' },
+    { name: 'BurnSecret', view: BurnSecret, loaded: '[data-testid="burn-page-submit"]' },
+  ])('$name: keyboard focus after a retry', ({ view, loaded }) => {
+    /** Fails the first read, then activates the retry button by keyboard. */
+    const retryAfterFailure = async () => {
+      captureAppLogs();
+      axiosMock.onGet(ENDPOINT).replyOnce(refuse(500));
+      const wrapper = await visit(view);
+      expect(document.activeElement).toBe(document.body);
+
+      const button = wrapper.get<HTMLButtonElement>(RETRY);
+      button.element.focus();
+      return { wrapper, retry: () => button.trigger('click') };
+    };
+
+    it('moves to what the second read shows', async () => {
+      const { wrapper, retry } = await retryAfterFailure();
+      axiosMock.onGet(ENDPOINT).reply(200, ACTIVE);
+
+      await retry();
+      await flushPromises();
+
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement?.contains(wrapper.get(loaded).element)).toBe(true);
+    });
+
+    it('moves to the unavailable message when the receipt is gone', async () => {
+      const { wrapper, retry } = await retryAfterFailure();
+      axiosMock.onGet(ENDPOINT).reply(refuse(404, { error: 'Unknown receipt' }));
+
+      await retry();
+      await flushPromises();
+
+      const message =
+        view === ShowReceipt
+          ? wrapper.getComponent(UnknownReceipt).element
+          : wrapper.get('[role="alert"] p').element;
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement?.contains(message)).toBe(true);
+    });
+
+    it('returns to the retry button when the second read fails too', async () => {
+      const { wrapper, retry } = await retryAfterFailure();
+      axiosMock.onGet(ENDPOINT).reply(refuse(500));
+
+      await retry();
+      await flushPromises();
+
+      expect(document.activeElement).toBe(wrapper.get(RETRY).element);
+    });
+
+    it('stays where the user moved it during the read', async () => {
+      const { retry } = await retryAfterFailure();
+      const elsewhere = document.body.appendChild(document.createElement('button'));
+      try {
+        const answer = holdRead();
+        await retry();
+        elsewhere.focus();
+        answer([200, ACTIVE]);
+        await flushPromises();
+
+        expect(document.activeElement).toBe(elsewhere);
+      } finally {
+        elsewhere.remove();
+      }
+    });
+
+    it('is left alone by the read on arrival', async () => {
+      axiosMock.onGet(ENDPOINT).reply(200, ACTIVE);
+
+      const wrapper = await visit(view);
+
+      expect(wrapper.find(loaded).exists()).toBe(true);
+      expect(document.activeElement).toBe(document.body);
     });
   });
 });

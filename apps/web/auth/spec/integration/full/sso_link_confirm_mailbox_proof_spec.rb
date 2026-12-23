@@ -568,6 +568,45 @@ RSpec.describe 'SSO mailbox-proof link confirm (#3840 Phase 4)', type: :integrat
       expect(Onetime::Jobs::Publisher).not_to have_received(:enqueue_email)
     end
 
+    # -- demo mail policy ------------------------------------------------------
+    #
+    # In demo mode mail goes only to listed domains. The delivery check refuses the
+    # message in the worker, which skips it, so the callback had already told the user
+    # to check an inbox that gets nothing (review finding G12-V1-4).
+    describe 'demo mail policy' do
+      def allow_mail_domains(domains)
+        allow(Onetime).to receive(:demo_mode).and_return(
+          Onetime::DemoMode.from_env('DEMO_MODE' => 'true', 'MAIL_ALLOWED_DOMAINS' => domains),
+        )
+      end
+
+      it 'refuses without queuing anything when the on-file address is not on a listed domain' do
+        expect_fail_closed_delivery('demo') do
+          allow_mail_domains('demo.example.com')
+          allow(Onetime::Jobs::Publisher).to receive(:enqueue_email).and_return(true)
+        end
+
+        expect(Onetime::Jobs::Publisher).not_to have_received(:enqueue_email)
+      end
+
+      it 'still queues the link for an address on a listed domain' do
+        email = "mp-demo-ok-#{SecureRandom.hex(6)}@company.example.com"
+        seed_passwordless_account(email)
+        allow_mail_domains('company.example.com')
+        captured = capture_link_emails
+
+        begin
+          response = sso_callback(email: email, uid: "sub-#{SecureRandom.hex(8)}")
+          skip 'OmniAuth route not registered' if response.status == 404
+
+          expect(response.location.to_s).to include('/signin?auth_notice=link_verification_sent')
+          expect(captured.map { |mail| mail[:data][:email_address] }).to eq([OT::Utils.normalize_email(email)])
+        ensure
+          teardown_mock_auth
+        end
+      end
+    end
+
     # -- (8e) tenant surface --------------------------------------------------
     #
     # A passwordless account reached via a TENANT callback must NEVER be offered

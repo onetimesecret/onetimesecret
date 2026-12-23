@@ -12,12 +12,12 @@
   import ContactLink from '@/shared/components/ui/ContactLink.vue';
   import JurisdictionToggle from '@/shared/components/ui/JurisdictionToggle.vue';
   import LanguageToggle from '@/shared/components/ui/LanguageToggle.vue';
+  import FooterAttribution from '@/shared/components/layout/FooterAttribution.vue';
   import FooterLinks from '@/shared/components/layout/FooterLinks.vue';
   import ThemeToggle from '@/shared/components/ui/ThemeToggle.vue';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { useDomainsStore, useReceiptListStore } from '@/shared/stores';
   import { useFooterAnchor } from '@/shared/composables/useFooterConfig';
-  import { useFooterLabels } from '@/shared/composables/useFooterLabels';
   import type { LayoutProps } from '@/types/ui/layouts';
   import { storeToRefs } from 'pinia';
   import { computed } from 'vue';
@@ -37,12 +37,9 @@
     regions_enabled,
     regions,
     i18n_enabled,
-    ot_version,
-    ot_version_long,
     ui,
     domains_enabled,
   } = storeToRefs(bootstrapStore);
-  const { attributionText, attributionTitle, versionTitle } = useFooterLabels();
   // Keeps the bottom bar's left cell occupied — see useFooterAnchor.
   const { showVersion, showPoweredBy, showSeparator, hasAnchor } = useFooterAnchor({
     displayVersion: () => props.displayVersion,
@@ -181,40 +178,15 @@
         ]">
         <!-- Version and Powered By -->
         <!-- prettier-ignore-attribute class -->
-        <div
+        <FooterAttribution
           v-if="hasAnchor"
+          :show-version="showVersion"
+          :show-powered-by="showPoweredBy"
+          :show-separator="showSeparator"
           class="
-          flex w-full
-          flex-wrap items-center justify-center
-          gap-x-3
+          w-full flex-wrap justify-center
           text-center
-          text-xs text-gray-600 dark:text-gray-400 md:w-auto md:justify-start md:text-left">
-          <span
-            v-if="showVersion"
-            :title="versionTitle">
-            <a
-              :href="`https://github.com/onetimesecret/onetimesecret/releases/tag/v${ot_version}`"
-              :aria-label="t('web.layout.release_notes')">
-              v{{ ot_version_long }}
-            </a>
-          </span>
-          <span
-            v-if="showSeparator"
-            class="text-gray-400 dark:text-gray-600"
-            aria-hidden="true">
-            •
-          </span>
-          <span
-            v-if="showPoweredBy"
-            :title="attributionTitle">
-            <a
-              :href="t('web.COMMON.website_url')"
-              target="_blank"
-              rel="noopener noreferrer">
-              {{ attributionText }}
-            </a>
-          </span>
-        </div>
+          text-xs text-gray-600 dark:text-gray-400 md:w-auto md:justify-start md:text-left" />
 
         <!-- Toggles Section -->
         <!-- prettier-ignore-attribute class -->

@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import BrandedHeader from '@/apps/secret/components/layout/BrandedHeader.vue';
 import { createI18nInstance } from '@/i18n';
 import TransactionalHeader from '@/shared/components/layout/TransactionalHeader.vue';
+import { useAuthStore } from '@/shared/stores/authStore';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 
 enableAutoUnmount(afterEach);
@@ -37,7 +38,11 @@ function headerFixture(custom: boolean) {
     bootstrap.$patch({ ui: { header: { enabled, navigation: { enabled: navigation } } } });
     await flushPromises();
   };
-  return { global, setHeader };
+  const setState = async (state: Record<string, unknown>) => {
+    bootstrap.$patch(state);
+    await flushPromises();
+  };
+  return { global, setHeader, setState };
 }
 
 it('keeps the canonical logo and its configured link when navigation is off', async () => {
@@ -66,6 +71,63 @@ it('removes the custom homepage navigation-only header when navigation is off', 
   await setHeader(true);
   expect(page.findAll('nav a')).toHaveLength(2);
   await setHeader(true, false);
+  expect(page.find('header').exists()).toBe(false);
+});
+
+// Without a masthead the header only contains the sign-up and sign-in links.
+// Its padding would otherwise leave an empty band above the page.
+it.each([
+  ['authentication off', { authentication: { enabled: false, signin: true, signup: true } }],
+  ['both links off', { authentication: { enabled: true, signin: false, signup: false } }],
+  [
+    'both links off for the domain',
+    { homepage_config: { signin_enabled: false, signup_enabled: false } },
+  ],
+])('removes the navigation-only header with %s', async (_name, state) => {
+  const { global, setState } = headerFixture(true);
+  const page = mount(TransactionalHeader, {
+    props: { displayMasthead: false, displayNavigation: true },
+    global,
+  });
+  await flushPromises();
+  expect(page.find('header').exists()).toBe(true);
+
+  await setState(state);
+  expect(page.find('header').exists()).toBe(false);
+});
+
+it('removes the navigation-only header for a visitor who is signed in', async () => {
+  const { global } = headerFixture(true);
+  const page = mount(TransactionalHeader, {
+    props: { displayMasthead: false, displayNavigation: true },
+    global,
+  });
+  await flushPromises();
+  expect(page.find('header').exists()).toBe(true);
+
+  // The testing Pinia makes getters writable.
+  (useAuthStore() as unknown as { isUserPresent: boolean }).isUserPresent = true;
+  await flushPromises();
+  expect(page.find('header').exists()).toBe(false);
+});
+
+it('keeps the navigation-only header while one link is on', async () => {
+  const { global, setState } = headerFixture(true);
+  const page = mount(TransactionalHeader, {
+    props: { displayMasthead: false, displayNavigation: true },
+    global,
+  });
+  await setState({ homepage_config: { signin_enabled: true, signup_enabled: false } });
+  expect(page.findAll('nav a')).toHaveLength(1);
+});
+
+it('removes the header on a route that shows neither masthead nor navigation', async () => {
+  const { global } = headerFixture(true);
+  const page = mount(TransactionalHeader, {
+    props: { displayMasthead: false, displayNavigation: false },
+    global,
+  });
+  await flushPromises();
   expect(page.find('header').exists()).toBe(false);
 });
 

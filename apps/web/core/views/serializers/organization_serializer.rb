@@ -154,7 +154,9 @@ module Core
         # secret_lifetime is the same limit V2 enforces on secret creation
         # (BaseSecretAction#process_ttl reads limit_for('secret_lifetime')),
         # published so the duration dropdown can drop options the server
-        # would clamp — see usePrivacyOptions.ts. -1 means no ceiling.
+        # would clamp — see usePrivacyOptions.ts. -1 means no ceiling. In demo
+        # mode it is capped at the purge interval, before normalizing: an
+        # unlimited -1 would stay below any cap.
         #
         # @param org [Onetime::Organization] Organization
         # @return [Hash] Normalized limits
@@ -164,7 +166,7 @@ module Core
             'teams' => normalize.call(org.limit_for(:teams)),
             'total_members_per_org' => normalize.call(org.limit_for(:total_members_per_org)),
             'custom_domains' => normalize.call(org.limit_for(:custom_domains)),
-            'secret_lifetime' => normalize.call(org.limit_for(:secret_lifetime)),
+            'secret_lifetime' => normalize.call(Onetime.demo_mode.cap_published_lifetime(org.limit_for(:secret_lifetime))),
           }
         end
 

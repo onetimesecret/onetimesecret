@@ -114,9 +114,13 @@ export function useMfa() {
 
       // The authenticator code is locked out. The server names this refusal
       // in the body; a wrong code is a 401 without it. Another code cannot
-      // help, so the message points at the recovery codes instead.
+      // help, so the message points at the recovery codes instead, while one
+      // is left: MfaChallenge links to them on the same condition.
       if (err.details?.reason === OTP_LOCKED_OUT_REASON) {
-        error.value = t('web.auth.mfa.otp_locked_out');
+        const hasRecoveryCodes = (mfaStatus.value?.recovery_codes_remaining ?? 0) > 0;
+        error.value = hasRecoveryCodes
+          ? t('web.auth.mfa.otp_locked_out')
+          : t('web.auth.mfa.otp_locked_out_no_recovery_codes');
         return;
       }
 

@@ -41,14 +41,15 @@ Notes:
 
 - The account must **exist** and have **mailbox proof** — a system role requires
   `cust.mailbox_verified?` (`has_system_role?`, #4735). Mailbox proof means the
-  account is verified and its `verified_by` is one of `email`, `invite_token`,
-  `cli_provision` or `colonel_admin` (`Onetime::Customer::MAILBOX_VERIFIED_BY`).
-  A verified account stamped `sso`, `autoverify`, `stripe_payment`, `legacy`,
-  or with no provenance, does **not** qualify: the promotion succeeds, but every
-  colonel action is refused. Confirm the address with its owner, then run
-  `bin/ots customers verify user@example.com` (rewrites the provenance to
-  `cli_provision`) or verify it from the colonel admin. `bin/ots customers
-  doctor` reports such an account as `system_role_without_mailbox_proof`.
+  account is verified and its `verified_by` is one of `email`, `cli_provision`
+  or `colonel_admin` (`Onetime::Customer::MAILBOX_VERIFIED_BY`). A verified
+  account stamped `sso`, `invite_token`, `autoverify`, `stripe_payment`,
+  `legacy`, or with no provenance, does **not** qualify: the promotion succeeds,
+  but `/colonel` and every colonel action answer 403. Confirm the address with
+  its owner, then run `bin/ots customers verify user@example.com` (rewrites the
+  provenance to `cli_provision`) or verify it from the colonel admin.
+  `bin/ots customers doctor` reports such an account as
+  `system_role_without_mailbox_proof`.
 - The mutation runs through the shared `Auth::Operations::Customers::SetRole`
   operation (the same implementation the admin API uses), so it records an
   `ColonelAuditEvent` (actor / verb / target / result) just like a UI action.

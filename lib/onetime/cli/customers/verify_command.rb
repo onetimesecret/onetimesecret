@@ -24,7 +24,9 @@
 # In full auth mode a sign-up has no password until its owner follows the
 # emailed link and chooses one. Verifying such an account here leaves it open
 # with nothing to sign in with; the command says so, and the owner then
-# chooses a password through the password reset on the sign-in page.
+# chooses a password through the password reset on the sign-in page. In demo
+# mode that link reaches only an address the mail policy permits, and the
+# command says when this one is not.
 #
 # Usage:
 #   bin/ots customers verify user@example.com      # Lookup by email
@@ -112,7 +114,15 @@ module Onetime
         puts
         puts 'This account has no password, passkey or linked SSO identity, so nobody can sign in to it yet.'
         puts 'Its owner chooses a password through the password reset on the sign-in page.'
-        puts "The reset link is emailed to #{obscured}."
+        if Onetime.demo_mode.permits_mail_to?(customer.email)
+          puts "The reset link is emailed to #{obscured}."
+        else
+          # The policy also refuses some characters before the @, so an address
+          # on a listed domain can end up here.
+          puts "In demo mode no mail is sent to #{obscured}."
+          puts 'Mail goes only to plain ASCII addresses on a domain in MAIL_ALLOWED_DOMAINS.'
+          puts 'If the domain is not listed, add it and restart every process before the owner requests the reset.'
+        end
       rescue Auth::Operations::SetCustomerVerification::NoAuthDatabase => ex
         puts "Error: #{ex.message}. Check AUTH_DATABASE_URL."
         exit 1

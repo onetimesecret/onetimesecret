@@ -279,7 +279,9 @@
     if (parsed.ok) testDiagnostic.value = parsed.data.details ?? null;
   });
 
-  // Real send: dispatches a live email (audited server-side).
+  // Real send: dispatches a live email (audited server-side), or hands it to
+  // the worker queue, where it can still be skipped or fail.
+  const sendQueued = ref(false);
   const {
     loading: sendLoading,
     error: sendError,
@@ -291,7 +293,12 @@
       enqueue: testEnqueue.value,
       dry_run: false,
     });
-    gracefulParse(colonelEmailTestResponseSchema, response.data, 'ColonelEmailTestResponse');
+    const parsed = gracefulParse(
+      colonelEmailTestResponseSchema,
+      response.data,
+      'ColonelEmailTestResponse'
+    );
+    sendQueued.value = parsed.ok && parsed.data.record.status === 'enqueued';
   });
 
   async function onTestPreview(): Promise<void> {
@@ -310,7 +317,12 @@
     const ok = await runSend();
     if (!ok) return;
     sendDialogOpen.value = false;
-    notifications.show(t('web.admin.emailtools.test.success', { to: testTo.value.trim() }), 'success');
+    const to = testTo.value.trim();
+    if (sendQueued.value) {
+      notifications.show(t('web.admin.emailtools.test.queued', { to }), 'info');
+    } else {
+      notifications.show(t('web.admin.emailtools.test.success', { to }), 'success');
+    }
   }
 
   function onSendCancel(): void {

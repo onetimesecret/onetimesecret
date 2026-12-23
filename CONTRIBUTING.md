@@ -142,11 +142,12 @@ smoke checks and the full set of jobs selected by the MR's paths. It is
 the last run before the merge. GitLab stops a merge over a failed or
 missing pipeline only if the project requires a successful one
 (`only_allow_merge_if_pipeline_succeeds`). Even then, a pipeline created
-while the MR was a draft, with lint and build only, satisfies it. Before
-merging, confirm that the pipeline was created after the MR became
-ready, that it tested the reviewed SHA, that it has the `test` and `e2e`
-jobs for the MR's paths, and that it passed. Then merge directly, pinned
-to that SHA. Every push to a ready MR starts another full run, so keep
+while the MR was a draft, with lint and build only, satisfies it. Once
+the ready pipeline has started, confirm that it was created after the MR
+became ready, that it tests the reviewed SHA and that it has the `test`
+and `e2e` jobs for the MR's paths. Then set auto-merge pinned to that
+SHA and move on: GitLab merges when the pipeline passes and drops
+auto-merge if it fails. Nobody waits for the result. Every push to a ready MR starts another full run, so keep
 the MR in draft while iterating. A draft runs the full set only with the
 `ci:full` label.
 

@@ -73,7 +73,7 @@
         class="text-sm font-medium wrap-anywhere text-gray-700 dark:text-gray-300">
         {{ label || t('incoming.memo_label') }}
         <span
-          v-if="required || (!customDomain && error)"
+          v-if="required"
           aria-hidden="true"
           class="text-red-500">*</span>
       </label>

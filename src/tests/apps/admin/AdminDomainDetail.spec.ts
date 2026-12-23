@@ -532,6 +532,103 @@ describe('AdminDomainDetail', () => {
   });
 
   describe('override verification', () => {
+    it('requires the hostname before applying an override and allows cancellation', async () => {
+      mockApi.post.mockResolvedValue({ data: overrideAck(true, false) });
+      wrapper = mountView();
+      await flushPromises();
+
+      await wrapper.find('[data-testid="override-button"]').trigger('click');
+      await wrapper.find('[data-testid="override-form"] input[type="checkbox"]').setValue(true);
+      await wrapper.find('[data-testid="override-apply"]').trigger('click');
+      await flushPromises();
+
+      expect(mockApi.post).not.toHaveBeenCalled();
+      expect(dialogSubmit(wrapper).attributes('disabled')).toBeDefined();
+      await wrapper.find('form').trigger('submit');
+      expect(mockApi.post).not.toHaveBeenCalled();
+      await dialogInput(wrapper).setValue(EXTID);
+      await wrapper.find('form').trigger('submit');
+      expect(mockApi.post).not.toHaveBeenCalled();
+
+      await dialogInput(wrapper).setValue(HOSTNAME);
+      await wrapper.find('[data-testid="admin-confirm-cancel"]').trigger('click');
+      await flushPromises();
+      expect(mockApi.post).not.toHaveBeenCalled();
+      expect(wrapper.find('[data-testid="override-form"]').exists()).toBe(true);
+      expect(dialogInput(wrapper).exists()).toBe(false);
+
+      await wrapper.find('[data-testid="override-apply"]').trigger('click');
+      await flushPromises();
+      expect((dialogInput(wrapper).element as HTMLInputElement).value).toBe('');
+      expect(dialogSubmit(wrapper).attributes('disabled')).toBeDefined();
+    });
+
+    it.each([true, false])(
+      'applies changed verification flags after confirmation (verified=%s)',
+      async (verified) => {
+        mockApi.get.mockResolvedValue({
+          data: detailPayload({ verified, resolving: verified }),
+        });
+        mockApi.post.mockResolvedValue({ data: overrideAck(!verified, !verified) });
+        wrapper = mountView();
+        await flushPromises();
+
+        await wrapper.find('[data-testid="override-button"]').trigger('click');
+        const checkboxes = wrapper
+          .find('[data-testid="override-form"]')
+          .findAll('input[type="checkbox"]');
+        await checkboxes[0].setValue(!verified);
+        await checkboxes[1].setValue(!verified);
+        await wrapper.find('[data-testid="override-apply"]').trigger('click');
+        await flushPromises();
+
+        expect(mockApi.post).not.toHaveBeenCalled();
+        await typeHostname(wrapper);
+        await wrapper.find('form').trigger('submit');
+        await flushPromises();
+
+        expect(mockApi.post).toHaveBeenCalledExactlyOnceWith(
+          `${DETAIL_URL}/override`,
+          { verified: !verified, resolving: !verified },
+          CONFIRM_HEADERS
+        );
+        expect(showMock).toHaveBeenCalledWith('web.admin.domains.override.success', 'success');
+        expect(wrapper.find('[data-testid="override-form"]').exists()).toBe(false);
+      }
+    );
+
+    it('keeps a failed override in the confirmation dialog for retry', async () => {
+      mockApi.post.mockRejectedValueOnce(axiosError(422, { error: 'Override refused' }));
+      wrapper = mountView();
+      await flushPromises();
+
+      await wrapper.find('[data-testid="override-button"]').trigger('click');
+      await wrapper.find('[data-testid="override-form"] input[type="checkbox"]').setValue(true);
+      await wrapper.find('[data-testid="override-apply"]').trigger('click');
+      await flushPromises();
+      await typeHostname(wrapper);
+      await wrapper.find('form').trigger('submit');
+      await flushPromises();
+
+      expect(wrapper.find('[role="dialog"]').text()).toContain('Override refused');
+      expect(wrapper.find('[data-testid="override-form"]').exists()).toBe(true);
+      expect(mockApi.get).toHaveBeenCalledTimes(1);
+      expect(showMock).not.toHaveBeenCalled();
+
+      mockApi.post.mockResolvedValueOnce({ data: overrideAck(true, false) });
+      await wrapper.find('form').trigger('submit');
+      await flushPromises();
+
+      expect(mockApi.post).toHaveBeenCalledTimes(2);
+      expect(mockApi.post).toHaveBeenLastCalledWith(
+        `${DETAIL_URL}/override`,
+        { verified: true },
+        CONFIRM_HEADERS
+      );
+      expect(mockApi.get).toHaveBeenCalledTimes(2);
+      expect(wrapper.find('[data-testid="override-form"]').exists()).toBe(false);
+    });
+
     it('omits verified when changing only resolving on an already-verified domain', async () => {
       mockApi.get.mockResolvedValue({
         data: detailPayload({
@@ -552,6 +649,10 @@ describe('AdminDomainDetail', () => {
       expect((checkboxes[0].element as HTMLInputElement).checked).toBe(true);
       await checkboxes[1].setValue(true);
       await wrapper.find('[data-testid="override-apply"]').trigger('click');
+      await flushPromises();
+      expect(mockApi.post).not.toHaveBeenCalled();
+      await typeHostname(wrapper);
+      await wrapper.find('form').trigger('submit');
       await flushPromises();
 
       expect(mockApi.post).toHaveBeenCalledWith(
@@ -578,6 +679,9 @@ describe('AdminDomainDetail', () => {
       await flushPromises();
 
       expect(mockApi.post).not.toHaveBeenCalled();
+      expect(dialogInput(wrapper).exists()).toBe(false);
+      expect(showMock).toHaveBeenCalledWith('web.admin.domains.override.noChange', 'info');
+      expect(showMock).not.toHaveBeenCalledWith('web.admin.domains.override.success', 'success');
     });
 
     // #4734: under passthrough a verified domain proves no email domain until
@@ -602,6 +706,10 @@ describe('AdminDomainDetail', () => {
       expect(accept.exists()).toBe(true);
       await accept.find('input[type="checkbox"]').setValue(true);
       await wrapper.find('[data-testid="override-apply"]').trigger('click');
+      await flushPromises();
+      expect(mockApi.post).not.toHaveBeenCalled();
+      await typeHostname(wrapper);
+      await wrapper.find('form').trigger('submit');
       await flushPromises();
 
       expect(mockApi.post).toHaveBeenCalledWith(

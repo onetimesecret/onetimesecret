@@ -1,4 +1,8 @@
-// D013. Copy to src/tests/components in a test checkout after locales:sync.
+// src/tests/components/SecretPreview.logoUpload.spec.ts
+//
+// The logo upload copy against the formats the upload accepts. This spec reads
+// generated/locales/en.json, so it needs `pnpm run locales:sync` first.
+
 import { readFileSync } from 'node:fs';
 import { mount } from '@vue/test-utils';
 import { createI18n, type Composer } from 'vue-i18n';

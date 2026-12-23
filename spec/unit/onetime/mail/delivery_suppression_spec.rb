@@ -103,6 +103,62 @@ RSpec.describe Onetime::Mail::Delivery::Base do
     end
   end
 
+  # G12-Q1: #deliver returns nil when it did nothing with the message. The
+  # senders that report the outcome to a person read nil as sent.
+  describe '#deliver_or_raise' do
+    def not_dispatched(backend, message = email)
+      backend.deliver_or_raise(message)
+      nil
+    rescue Onetime::Mail::NotDispatched => ex
+      ex
+    end
+
+    it 'returns the provider response of a send' do
+      expect(backend.deliver_or_raise(email)).to eq(:provider_response)
+    end
+
+    it 'passes a delivery failure through unchanged' do
+      backend.fail_with(Net::SMTPFatalError.new('550 nope'))
+
+      expect { backend.deliver_or_raise(email) }
+        .to raise_error(an_instance_of(Onetime::Mail::DeliveryError).and(having_attributes(message: /550 nope/)))
+    end
+
+    it 'names a suppressed recipient, and counts the skip once', :aggregate_failures do
+      Onetime::EmailSuppression.suppress!(address: 'recipient@example.com', reason: 'bounce')
+
+      expect(not_dispatched(backend)).to have_attributes(
+        reason: 'suppressed', message: /suppression list/, transient?: false,
+      )
+      expect(backend.performed).to be_nil
+      expect(Onetime::EmailSuppression.sends_skipped.value).to eq(1)
+    end
+
+    it 'names a turned-off transport, for a suppressed recipient too', :aggregate_failures do
+      disabled = Onetime::Mail::Delivery::Disabled.new
+      expect(not_dispatched(disabled)).to have_attributes(reason: 'disabled', message: /turned off/)
+
+      Onetime::EmailSuppression.suppress!(address: 'recipient@example.com', reason: 'bounce')
+      expect(not_dispatched(disabled)).to have_attributes(reason: 'disabled')
+    end
+
+    it 'gives no reason when none is known', :aggregate_failures do
+      allow(backend).to receive(:perform_delivery).and_return(nil)
+      expect(not_dispatched(backend)).to have_attributes(reason: nil, message: 'Nothing was sent.')
+
+      allow(Onetime::EmailSuppression).to receive(:suppressed?).and_raise(Redis::CannotConnectError, 'down')
+      expect(not_dispatched(backend)).to have_attributes(reason: nil)
+    end
+
+    # A log-only install did handle the message: whoever reads the log has it.
+    it 'does not refuse a message the logger backend wrote to the log' do
+      allow(Onetime::Mail::Delivery::Logger).to receive(:output).and_return(StringIO.new)
+
+      expect(Onetime::Mail::Delivery::Logger.new.deliver_or_raise(email))
+        .to be_a(Onetime::Mail::Delivery::NotTransmitted)
+    end
+  end
+
   describe 'synchronous hard bounce recording' do
     it 'records an SMTP 5xx rejection as a bounce event (and still raises)' do
       backend.fail_with(Net::SMTPFatalError.new('550 5.1.1 user unknown'))

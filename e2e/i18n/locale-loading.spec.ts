@@ -482,7 +482,7 @@ async function chooseLanguage(page: Page, code: Code): Promise<void> {
   // A test id, not the accessible name: the name is itself translated.
   await page.getByTestId('language-toggle').click();
   await page
-    .getByRole('menuitem')
+    .getByRole('menuitemradio')
     .and(page.locator(`[lang="${code}"]`))
     .click();
 }

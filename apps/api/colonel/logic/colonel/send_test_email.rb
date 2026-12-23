@@ -61,7 +61,8 @@ module ColonelAPI
             record: {
               to: diagnostic.to,
               status: result.status.to_s,
-              sent: result.status != :dry_run,
+              # A queued message is not sent yet: the worker can skip or fail it.
+              sent: result.status == :sent,
             },
             details: {
               provider: diagnostic.provider,

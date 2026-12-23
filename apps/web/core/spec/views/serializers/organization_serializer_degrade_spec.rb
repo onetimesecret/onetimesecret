@@ -220,6 +220,53 @@ RSpec.describe Core::Views::OrganizationSerializer do
     end
   end
 
+  # Not a degrade path: G12-V1-1. In demo mode a share is removed at the purge
+  # interval whatever the organization is entitled to. The signed-in form reads
+  # this limit as its ceiling, so an uncapped one let it preselect a lifetime
+  # saved in the browser that the share does not get.
+  describe 'secret_lifetime in demo mode' do
+    def stub_demo(env)
+      allow(Onetime).to receive(:demo_mode).and_return(Onetime::DemoMode.from_env(env))
+    end
+
+    def published_lifetime
+      serialized_org.dig('limits', 'secret_lifetime')
+    end
+
+    before do
+      allow(org).to receive_messages(entitlements: %w[create_secrets], plan_entitlements: [])
+      # Demo mode turns billing off, and limit_for is then unlimited.
+      allow(org).to receive(:limit_for).and_return(Float::INFINITY)
+    end
+
+    it 'is the purge interval, and no other limit changes' do
+      stub_demo('DEMO_MODE' => 'true', 'DEMO_PURGE_INTERVAL' => '1200')
+
+      expect(serialized_org['limits']).to eq(
+        'teams' => -1, 'total_members_per_org' => -1, 'custom_domains' => -1, 'secret_lifetime' => 1200,
+      )
+    end
+
+    it 'is the shortest lifetime the form accepts when the interval is below it' do
+      stub_demo('DEMO_MODE' => 'true', 'DEMO_PURGE_INTERVAL' => '30')
+
+      expect(published_lifetime).to eq(60)
+    end
+
+    it 'keeps a limit shorter than the interval' do
+      allow(org).to receive(:limit_for).with(:secret_lifetime).and_return(600)
+      stub_demo('DEMO_MODE' => 'true', 'DEMO_PURGE_INTERVAL' => '1200')
+
+      expect(published_lifetime).to eq(600)
+    end
+
+    it 'stays unlimited outside demo mode' do
+      stub_demo({})
+
+      expect(published_lifetime).to eq(-1)
+    end
+  end
+
   # Not a degrade path: is_default marks the org OWNER's default workspace,
   # so a member of someone else's default workspace sees it set there too.
   # is_current_user_default answers for the viewer.

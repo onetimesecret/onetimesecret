@@ -479,6 +479,55 @@ describe('identityStore showPlatformIdentity', () => {
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
+// displayName / productNameForHeader — the name shown for a custom domain
+//
+// The brand description, else the domain. Login and the incoming form show
+// displayName; the header, its accessible names and its tooltip show
+// productNameForHeader. A visitor sees both on one page.
+// ═══════════════════════════════════════════════════════════════════════════
+
+describe('identityStore tenant name', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+  });
+
+  function names(domain_strategy: 'canonical' | 'custom', description: string, domain: string) {
+    const identity = useProductIdentity();
+    identity.$patch({
+      domainStrategy: domain_strategy,
+      displayDomain: domain,
+      brand: { description },
+    });
+    return { display: identity.displayName, header: identity.productNameForHeader };
+  }
+
+  it.each([
+    ['the brand description', 'Acme', 'secrets.acme.example', 'Acme'],
+    ['the description without surrounding spaces', '  Acme ', 'secrets.acme.example', 'Acme'],
+    ['the domain for a blank description', '   ', 'secrets.acme.example', 'secrets.acme.example'],
+    ['the domain without a description', '', 'secrets.acme.example', 'secrets.acme.example'],
+  ])('is %s, wherever it is shown', (_name, description, domain, expected) => {
+    expect(names('custom', description, domain)).toEqual({ display: expected, header: expected });
+  });
+
+  it('is neutral in the header, and empty elsewhere, with neither', () => {
+    expect(names('custom', ' ', ' ')).toEqual({
+      display: '',
+      header: NEUTRAL_BRAND_DEFAULTS.product_name,
+    });
+  });
+
+  it('leaves the header with the product name on the platform host', () => {
+    useBootstrapStore().$patch({ brand_product_name: 'Example Links' });
+
+    expect(names('canonical', '', 'links.example.com')).toEqual({
+      display: 'links.example.com',
+      header: 'Example Links',
+    });
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
 // installLogoUri — operator install-wide logo asset (BRAND_LOGO_URL, #3612)
 //
 // The flat brand_logo_url bootstrap field, read only here. It is the

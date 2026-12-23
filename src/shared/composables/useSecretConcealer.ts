@@ -15,7 +15,7 @@ import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { useSecretStore } from '@/shared/stores/secretStore';
 import { storeToRefs } from 'pinia';
-import { ref, watch } from 'vue';
+import { nextTick, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
@@ -62,6 +62,21 @@ interface SecretConcealerOptions {
  */
 export function staysOnPage(type: SubmitType, stayMode: boolean): boolean {
   return stayMode && type !== 'generate';
+}
+
+/**
+ * Puts the focus back on the control that had it when a request left. Both
+ * creation forms disable their controls while a request runs, and a browser
+ * takes the focus away from a disabled control: the next Tab would start at
+ * the top of the page. A creator who moved to another control stays there.
+ */
+async function refocus(control: Element | null) {
+  await nextTick(); // The controls are enabled again.
+  if (!(control instanceof HTMLElement) || !control.isConnected) return;
+
+  const { activeElement, body } = control.ownerDocument;
+  if (activeElement && activeElement !== body && activeElement !== control) return;
+  control.focus({ preventScroll: true });
 }
 
 /**
@@ -184,8 +199,10 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
   const submit = async (type: SubmitType = 'conceal') => {
     if (isSubmitting.value) return;
 
+    const focused = document.activeElement;
+
     // eslint-disable-next-line complexity -- temporary debug logging
-    return wrap(async () => {
+    const result = await wrap(async () => {
       const timestamp = Date.now();
       loggingService.debug('[DEBUG:useSecretConcealer] Submit started', {
         timestamp,
@@ -232,6 +249,10 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
 
       return response;
     });
+
+    // wrap has reported the failure and answers it with undefined.
+    if (result === undefined) await refocus(focused);
+    return result;
   };
 
   return {

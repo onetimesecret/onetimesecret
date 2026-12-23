@@ -116,8 +116,8 @@
     "source_hash": "9429998b"
   },
   "web.admin.domaintoolbox.repair.confirmDescription": {
-    "text": "Bu işlem, {domain} için sahiplik/ilişki durumunu değiştirir. Onaylamak için alan adı harici kimliğini yeniden yazın.",
-    "source_hash": "426d267b"
+    "text": "Bu işlem, {domain} için sahiplik/ilişki durumunu değiştirir. Onaylamak için alan adını yeniden yazın.",
+    "source_hash": "f64db7ef"
   },
   "web.admin.domaintoolbox.reverify.button": {
     "text": "Yeniden doğrula",
@@ -172,7 +172,7 @@
     "source_hash": "d306a15a"
   },
   "web.admin.domaintoolbox.transfer.confirmDescription": {
-    "text": "Bu işlem, {domain} sahipliğini başka bir kuruluşa yeniden atar. Onaylamak için alan adı harici kimliğini yeniden yazın.",
-    "source_hash": "edefd97c"
+    "text": "Bu işlem, {domain} sahipliğini başka bir kuruluşa yeniden atar. Onaylamak için alan adını yeniden yazın.",
+    "source_hash": "74c2d164"
   }
 }
