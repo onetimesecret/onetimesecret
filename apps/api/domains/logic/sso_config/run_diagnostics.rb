@@ -361,11 +361,19 @@ module DomainsAPI
           }
           # A write aborted by a concurrent change runs the block again, so
           # the value kept is the one from the attempt that committed.
+          #
+          # The write names the domain this request authorized
+          # (GuardedConfigWrites.for_domain). That copy is as old as the
+          # provider calls too: for a domain removed or moved to another
+          # organization since, the model raises Onetime::RecordNotFound, a
+          # 404, and switches nothing on.
           written_at     = nil
-          committed      = Onetime::CustomDomain::SsoConfig.update_for_domain_if(@custom_domain.identifier, condition) do |stored|
-            written_at     = Familia.now.to_i
-            stored.enabled = true
-            stored.updated = written_at
+          committed      = Onetime::Models::Features::GuardedConfigWrites.for_domain(@custom_domain) do
+            Onetime::CustomDomain::SsoConfig.update_for_domain_if(@custom_domain.identifier, condition) do |stored|
+              written_at     = Familia.now.to_i
+              stored.enabled = true
+              stored.updated = written_at
+            end
           end
 
           # nil: the condition refused, or the record is gone. A refusal

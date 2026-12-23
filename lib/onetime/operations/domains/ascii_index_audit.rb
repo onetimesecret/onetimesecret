@@ -54,6 +54,32 @@ module Onetime
 
         SCAN_BATCH = 500
 
+        # The index's name before it was renamed, the suffix of the backup
+        # copy the runbook makes of it, and the migration that moves both to
+        # the current name.
+        LEGACY_INDEX_NAME    = 'canonical_display_domain_index'
+        LEGACY_BACKUP_SUFFIX = ':before-backfill'
+        LEGACY_MIGRATION     = 'migrations/2026-10-15/20261015_01_rename_ascii_display_domain_index.rb'
+
+        # What an operator does about a key {.legacy_index_keys} finds.
+        LEGACY_KEYS_ACTION = "Stop the application and run bin/ots migrate #{LEGACY_MIGRATION} --run".freeze
+
+        # The keys still stored under the index's former name: the two the
+        # rename migration reads. Read-only. An install that has them has not
+        # run that migration, and the migration refuses to overwrite a key
+        # under the current name, so {AsciiIndexBackfill} writes nothing
+        # while one exists.
+        #
+        # @return [Array<String>] the keys that exist, the index before its backup
+        # @raise when the datastore cannot be read
+        def self.legacy_index_keys
+          index   = Onetime::CustomDomain.ascii_display_domain_index
+          old_key = index.dbkey.sub('ascii_display_domain_index', LEGACY_INDEX_NAME)
+          raise "unexpected index key #{index.dbkey.inspect}" if old_key == index.dbkey
+
+          [old_key, "#{old_key}#{LEGACY_BACKUP_SUFFIX}"].select { |key| index.dbclient.exists?(key) }
+        end
+
         # @!attribute category [r] Symbol, one of CATEGORIES
         # @!attribute ascii_name [r] String, nil — the A-label; nil when :unconvertible
         # @!attribute holder_id [r] String, nil — identifier the index entry names

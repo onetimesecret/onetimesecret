@@ -786,10 +786,11 @@ module Onetime
       # refuses for a removed or moved record (RecordNotFound, rescued
       # below).
       #
-      # A lease owner that saves its whole copy afterwards replaces these
-      # fields: Domains::Transfer writes the values it loaded, and another
-      # verification writes its own TXT result. The same happens to a check
-      # that finished just before that owner took the lease.
+      # Another verification that has the lease saves its whole copy
+      # afterwards and replaces these fields with its own TXT result. The
+      # same happens to a check that finished just before that verification
+      # took the lease. Domains::Transfer writes org_id and the timestamp
+      # alone, so these fields stay as stored when it has the lease.
       #
       # @param domain [Onetime::CustomDomain]
       # @param dns_result [Hash]

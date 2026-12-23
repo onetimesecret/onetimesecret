@@ -30,9 +30,11 @@
 # The bulk filters and --limit/--rate-limit are rejected without --all rather
 # than ignored (see reject_bulk_only_options!).
 #
-# Exit status, single domain: 1 when the check itself raised (the result
-# carries an error), 0 when it ran, whatever it found. Under --json every
-# answer is JSON, including a bulk run whose filters match no domain.
+# Exit status: 1 when a check itself raised (the result carries an error),
+# 0 when it ran, whatever it found. A bulk run checks every domain and
+# prints every result, then exits 1 when the check raised for at least one
+# of them. Under --json every answer is JSON, including a bulk run whose
+# filters match no domain.
 #
 # With Caddy on-demand TLS, the SSL check is a TLS handshake to the domain,
 # and while the domain has no certificate that handshake makes Caddy start a
@@ -256,6 +258,11 @@ module Onetime
         else
           output_human_bulk(result, dry_run: dry_run)
         end
+
+        # As in single mode: an unverified domain is a result, a check that
+        # raised is an error. The run has finished and printed every domain
+        # by now, so a script reads this from the exit status.
+        exit 1 unless result.success?
       end
 
       # What a bulk run over no domains answers.

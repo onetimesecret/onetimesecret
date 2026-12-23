@@ -5,14 +5,17 @@
 # PUT /api/domains/:extid/brand and DELETE /api/domains/:extid/logo for a
 # domain removed, or moved to another organization, during the request.
 #
-# The request loads the domain, then saves it along with the brand settings
-# or the image removal. A domain removed between the two (another request
-# ran Domains::Teardown) is not stored again by that save. A domain moved
-# between the two (an operator ran Domains::Transfer) stays with the
-# organization it moved to: the save does not put the old organization
-# back, and its brand settings and logo are left as they are. The reply is
-# a 404: to the organization that sent the request, the domain no longer
-# exists. Not a 500, and not a 200 that wrote the record back.
+# The request loads the domain, then writes the brand settings or the image
+# removal together with the record's timestamp, in one transaction that
+# first checks the record is still stored for the organization that loaded
+# it. A domain removed in between (another request ran Domains::Teardown) is
+# not stored again, and no brand or image key is written for it. A domain
+# moved in between (an operator ran Domains::Transfer) stays with the
+# organization it moved to, and its brand settings and logo are left as
+# they are. The reply is a 404: to the organization that sent the request,
+# the domain no longer exists. Not a 500, and not a 200 that wrote the
+# record back. The request writes the timestamp only, so a field another
+# writer stored after the request loaded the record is kept.
 #
 # Runs through the full Rack::URLMap with a real session (simple auth mode).
 
@@ -199,6 +202,157 @@ RSpec.describe 'Brand update and image removal for a domain removed or moved dur
     expect(remove_logo).to eq(404)
     expect(error_message).to eq('The custom domain no longer exists')
     expect(stored_owner(other)).to eq([other.objid, other.objid, true, false])
+    expect(domain.logo.key?('encoded')).to be(true)
+  end
+
+  # Stores a passing check on the record right after the request loads it,
+  # as a verification that finished in between would.
+  def verify_after_the_request_loads_the_domain
+    verified = false
+    allow(Onetime::CustomDomain).to receive(:find_by_extid).and_wrap_original do |original, *args, **kwargs|
+      original.call(*args, **kwargs).tap do
+        next if verified
+
+        verified                      = true
+        current                       = Onetime::CustomDomain.find_by_identifier(domain.identifier)
+        current.ownership_verified    = true
+        current.verified_confirmed_at = 1_700_000_000
+        current.save_fields(:ownership_verified, :verified_confirmed_at)
+      end
+    end
+  end
+
+  def stored_ownership
+    current = Onetime::CustomDomain.find_by_identifier(domain.identifier)
+    [current.ownership_verified, current.verified_confirmed_at]
+  end
+
+  # Runs the block as a concurrent writer when the request reads a related
+  # key (brand, logo) of the domain it loaded: at read number +from+ and for
+  # +times+ reads. The brand update first reads `brand` when it writes it;
+  # the image removal reads `logo` once to see that an image exists, then
+  # when it deletes it.
+  def before_related_write(name, from: 1, times: 1, &)
+    reads = 0
+    allow(Onetime::CustomDomain).to receive(:find_by_extid).and_wrap_original do |original, *args, **kwargs|
+      original.call(*args, **kwargs).tap do |loaded|
+        allow(loaded).to receive(name).and_wrap_original do |related|
+          reads += 1
+          as_concurrent_writer(&) if reads.between?(from, from + times - 1)
+          related.call
+        end
+      end
+    end
+  end
+
+  def change_strategy_concurrently
+    current                     = Onetime::CustomDomain.find_by_identifier(domain.identifier)
+    current.validation_strategy = 'caddy_on_demand'
+    current.save_fields(:validation_strategy)
+  end
+
+  it 'keeps a check result stored after the brand update loaded the domain', :aggregate_failures do
+    verify_after_the_request_loads_the_domain
+
+    expect(update_brand).to eq(200)
+    expect(stored_ownership).to eq([true, 1_700_000_000])
+    expect(domain.brand['product_name']).to eq('Acme')
+  end
+
+  it 'keeps a check result stored after the image removal loaded the domain', :aggregate_failures do
+    store_logo
+    verify_after_the_request_loads_the_domain
+
+    expect(remove_logo).to eq(200)
+    expect(stored_ownership).to eq([true, 1_700_000_000])
+    expect(domain.logo.key?('encoded')).to be(false)
+  end
+
+  def stored_updated
+    Onetime::CustomDomain.find_by_identifier(domain.identifier).updated.to_i
+  end
+
+  it 'stores the time of a brand update on the record', :aggregate_failures do
+    domain.updated = 1_600_000_000
+    domain.save_fields(:updated)
+
+    expect(update_brand).to eq(200)
+    expect(stored_updated).to be > 1_600_000_000
+  end
+
+  it 'stores the time of an image removal on the record', :aggregate_failures do
+    store_logo
+    domain.updated = 1_600_000_000
+    domain.save_fields(:updated)
+
+    expect(remove_logo).to eq(200)
+    expect(stored_updated).to be > 1_600_000_000
+  end
+
+  it 'answers 404 and leaves the brand alone when the domain moves just before the brand write',
+    :aggregate_failures do
+    domain.brand['product_name'] = 'Before'
+    other                        = destination
+    before_related_write(:brand) { transfer_to(other) }
+
+    expect(update_brand).to eq(404)
+    expect(error_message).to eq('The custom domain no longer exists')
+    expect(stored_owner(other)).to eq([other.objid, other.objid, true, false])
+    expect(domain.brand.hgetall).to eq('product_name' => 'Before')
+  end
+
+  it 'answers 404 and writes no brand for a domain removed just before the brand write', :aggregate_failures do
+    before_related_write(:brand) { Onetime::CustomDomain.find_by_identifier(domain.identifier).destroy! }
+
+    expect(update_brand).to eq(404)
+    expect(domain.exists?).to be(false)
+    expect(domain.brand.hgetall).to be_empty
+  end
+
+  it 'answers 404 and keeps the logo of a domain moved just before the image is deleted', :aggregate_failures do
+    store_logo
+    other = destination
+    before_related_write(:logo, from: 2) { transfer_to(other) }
+
+    expect(remove_logo).to eq(404)
+    expect(error_message).to eq('The custom domain no longer exists')
+    expect(stored_owner(other)).to eq([other.objid, other.objid, true, false])
+    expect(domain.logo.key?('encoded')).to be(true)
+  end
+
+  it 'writes the brand when another field of the record changes just before the brand write',
+    :aggregate_failures do
+    before_related_write(:brand) { change_strategy_concurrently }
+
+    expect(update_brand).to eq(200)
+    expect(domain.brand['product_name']).to eq('Acme')
+    expect(Onetime::CustomDomain.find_by_identifier(domain.identifier).validation_strategy).to eq('caddy_on_demand')
+  end
+
+  it 'reports a conflict and writes no brand when the record changes at every attempt', :aggregate_failures do
+    updated = 1_600_000_000
+    before_related_write(:brand, times: Onetime::CustomDomain::IdentityGuard::ATTEMPTS) do
+      current         = Onetime::CustomDomain.find_by_identifier(domain.identifier)
+      current.updated = (updated += 1)
+      current.save_fields(:updated)
+    end
+
+    expect(update_brand).to eq(422)
+    expect(JSON.parse(last_response.body)['error_type']).to eq('conflict')
+    expect(domain.brand.hgetall).to be_empty
+  end
+
+  it 'reports a conflict and keeps the logo when the record changes at every attempt', :aggregate_failures do
+    store_logo
+    updated = 1_600_000_000
+    before_related_write(:logo, from: 2, times: Onetime::CustomDomain::IdentityGuard::ATTEMPTS) do
+      current         = Onetime::CustomDomain.find_by_identifier(domain.identifier)
+      current.updated = (updated += 1)
+      current.save_fields(:updated)
+    end
+
+    expect(remove_logo).to eq(422)
+    expect(JSON.parse(last_response.body)['error_type']).to eq('conflict')
     expect(domain.logo.key?('encoded')).to be(true)
   end
 
