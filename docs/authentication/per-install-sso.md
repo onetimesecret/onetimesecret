@@ -205,6 +205,7 @@ Account lookup by (provider, issuer, uid), then by email
     │     (refused when the account names no Customer and one has its address)
     ├─ Email matches an account, but this identity is not linked
     │     ├─ Trusted-IdP flag ON  → auto-link identity, sync session
+    │     │     (sign-in to the account first when its address was never proven)
     │     └─ Trusted-IdP flag OFF →
     │            ├─ account HAS a password → sign-in interstitial
     │            │      (prove existing password → link identity → sync session)
@@ -513,6 +514,14 @@ Set the value to the string `true` to enable; anything else (or unset) is disabl
 **What it does when true:** for the matched provider, `account_from_omniauth` returns the account located by the (normalized, case-insensitive) email instead of refusing. `rodauth-omniauth` then persists the `(provider, uid)` row and signs the user in — the intended auto-link. The lookup surface is unchanged: it is the *same* normalized email H-3 already used, just no longer refused. Each such link emits an `omniauth_email_linked_trusted_provider` audit event at level `warn`, so linking-by-trust is always visible in the audit log.
 
 **Except when the IdP says the email is unverified.** If the callback carries an explicit `email_verified: false` (or the string `"false"`), or the claim cannot be read, the trusted link is skipped and the sign-in is handled as if the flag were off. This emits an `omniauth_trusted_link_held` audit event at level `warn` with the hold reason. A callback that omits `email_verified` is not affected and links as described above. GitLab is the exception: it never sends `email_verified`, so for GitLab the check is `confirmed_at` from `GET /api/v4/user`, and a null or missing value holds the same way. Signing in with a new email still creates an account; it stays unverified. See #4688.
+
+**Except when nobody has proven the address of the account.** An account that was opened by such a sign-in is open, and records the reason (`verification_hold` on the Customer, `email_verification_hold` on the `accounts` row). Whoever opened it need not own the address. Until the address is proven, by a link mailed to it or by an operator, a trusted provider that finds the account by its address needs a sign-in to the account first: an account with a password gets the [sign-in interstitial](#sign-in-interstitial-password-challenge-linking), and one without gets `account_exists_link_required`. No link is mailed. The `omniauth_trusted_link_held` event has the reason as `recorded_hold`. Nothing on the account changes. The ways in are:
+
+- the provider that opened the account, which still signs in to it;
+- a password reset, which mails the address and gives its owner a password for the interstitial;
+- an operator, who looks at the account and then runs `bin/ots customers verify`. The trusted provider links it at the next sign-in.
+
+Everything that was set up on the account before stays on it. If the owner of the address did not open it, the operator should look at `external_identities` in `bin/ots customers diagnose` first. See [the runbook](../runbooks/sso-accounts-unverified.md).
 
 ### Threat-model caveat
 

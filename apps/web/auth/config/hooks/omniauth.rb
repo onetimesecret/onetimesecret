@@ -163,7 +163,9 @@ module Auth::Config::Hooks
 
     # Whether an SSO sign-in may be linked to an existing account located by
     # its email address: only on the platform surface, only for a provider the
-    # operator trusts for that, and only when email_verification_hold is nil.
+    # operator trusts for that, and only when email_verification_hold is nil
+    # and the address of the account was proven or nobody recorded a doubt
+    # about it (unproven_address_hold).
     # One predicate for both places that ask, so an account with an accounts
     # row (account_from_omniauth) and a customer record without one
     # (refuse_customer_without_account! below) get the same answer. See
@@ -176,29 +178,45 @@ module Auth::Config::Hooks
     # @param rodauth [Rodauth::Auth] the request's Rodauth instance
     # @param normalized_email [String] OT::Utils.normalize_email form
     # @param account [Hash, nil] the accounts row, when there is one
+    # @param customer [Onetime::Customer, nil] the customer record, when there
+    #   is no accounts row
     # @return [Boolean]
-    def self.trusted_email_link?(rodauth, normalized_email, account: nil)
+    def self.trusted_email_link?(rodauth, normalized_email, account: nil, customer: nil)
       provider = rodauth.omniauth_provider
       return false unless platform_surface?(rodauth)
       return false unless Onetime.auth_config.trust_email_for_linking?(provider)
 
-      hold = email_verification_hold(
+      hold          = email_verification_hold(
         info: rodauth.omniauth_info,
         extra: rodauth.omniauth_extra,
         strategy: rodauth.omniauth_strategy,
       )
       refuse_row_without_customer!(rodauth, account) if account && hold.nil?
+      recorded_hold = account ? unproven_address_hold(account) : unproven_address_hold({}, customer)
+      linked        = hold.nil? && recorded_hold.nil?
 
       Auth::Logging.log_auth_event(
-        hold ? :omniauth_trusted_link_held : :omniauth_email_linked_trusted_provider,
+        linked ? :omniauth_email_linked_trusted_provider : :omniauth_trusted_link_held,
         **{
           level: :warn,
           email: OT::Utils.obscure_email(normalized_email),
           provider: provider,
           hold: hold,
+          recorded_hold: recorded_hold,
         }.compact,
       )
-      hold.nil?
+      linked
+    end
+
+    # Whether an account that a trusted provider finds by its address can be
+    # linked only after a sign-in to it. The emailed link is not offered then: it
+    # proves the mailbox, and what is in doubt is who opened the account.
+    #
+    # @param provider [String]
+    # @param account [Hash] the accounts row
+    # @return [Boolean]
+    def self.trusted_link_needs_sign_in?(provider, account)
+      Onetime.auth_config.trust_email_for_linking?(provider) && !unproven_address_hold(account).nil?
     end
 
     # session[:validated_omniauth_domain_id] is set by omniauth_tenant.rb on
@@ -276,7 +294,7 @@ module Auth::Config::Hooks
       normalized_email = OT::Utils.normalize_email(email)
       customer       ||= Onetime::Customer.find_by_email(normalized_email)
       return false if customer.nil?
-      return true if trusted_email_link?(rodauth, normalized_email)
+      return true if trusted_email_link?(rodauth, normalized_email, customer: customer)
 
       log_customer_without_account(rodauth, customer, normalized_email, hint: CUSTOMER_WITHOUT_ACCOUNT_HINT)
       yield if block_given?
@@ -576,6 +594,16 @@ module Auth::Config::Hooks
         # new account is still created, and after_omniauth_create_account keeps
         # its Customer unverified on the same hold.
         #
+        # Such an account is open, and whoever opened it need not own the
+        # address. So the same goes for the account found here: when it carries
+        # that reason and nobody has proven the address since
+        # (unproven_address_hold), it is linked only after a sign-in to it. With
+        # a password that is the interstitial below; without one the answer is
+        # the H-3 refusal, and no link is mailed. The provider that opened the
+        # account still signs in to it, a password reset gives the owner of the
+        # mailbox a password, and an operator who verifies the address
+        # (`bin/ots customers verify`) makes the account linkable again.
+        #
         # before_omniauth_create_account asks the same question for a customer
         # record that has no accounts row, which this lookup cannot see.
         if existing && Auth::Config::Hooks::OmniAuth.trusted_email_link?(self, normalized_email, account: existing)
@@ -672,7 +700,7 @@ module Auth::Config::Hooks
             # Redirect to the SPA interstitial route (served by the Vue app),
             # carrying the single-use token as a path segment.
             redirect "/link-sso/#{challenge.token}"
-          elsif platform_surface
+          elsif platform_surface && !Auth::Config::Hooks::OmniAuth.trusted_link_needs_sign_in?(provider, existing)
             # ────────────────────────────────────────────────────────────────
             # #3840 Phase 4: mailbox-proof linking for PASSWORDLESS accounts.
             # ────────────────────────────────────────────────────────────────
@@ -864,7 +892,8 @@ module Auth::Config::Hooks
 
           # SSO-only account, tenant surface (or platform mailbox delivery failed,
           # or the account's Customer did not resolve so no redeemable link could
-          # be minted) → UNCHANGED H-3 refusal.
+          # be minted, or a trusted provider needs a sign-in to the account first)
+          # → UNCHANGED H-3 refusal.
           #
           # The two surfaces dead-end for DIFFERENT reasons and get different
           # codes, because only one of them has a self-service way out:
@@ -1613,10 +1642,33 @@ module Auth::Config::Hooks
     # verifies the account and when the address changes.
     #
     # @param account [Hash] the accounts row
+    # @param customer [Onetime::Customer, nil] its customer record
     # @return [String, nil]
-    def self.recorded_verification_hold(account)
-      customer = Auth::Config::Hooks::Account.resolve_customer(account)
+    def self.recorded_verification_hold(account, customer = Auth::Config::Hooks::Account.resolve_customer(account))
       [account[:email_verification_hold], customer&.verification_hold].map(&:to_s).find { |reason| !reason.empty? }
+    end
+
+    # The recorded reason, when nobody has proven the address since. A proof is
+    # in accounts.email_verified_at, or on a customer record with the same
+    # address (Customer#mailbox_verified?: a link that was mailed there, or an
+    # operator). The reason stays on the customer record after that, so it alone
+    # says nothing.
+    #
+    # nil for an unverified row, which omniauth_verify_account? in
+    # features/omniauth.rb decides on: it refuses any recorded reason.
+    #
+    # @param account [Hash] the accounts row, empty when there is none
+    # @param customer [Onetime::Customer, nil] its customer record
+    # @return [String, nil]
+    def self.unproven_address_hold(account, customer = Auth::Config::Hooks::Account.resolve_customer(account))
+      return if account[:status_id] == Auth::AccountStatuses::UNVERIFIED
+
+      hold = recorded_verification_hold(account, customer)
+      return if hold.nil? || account[:email_verified_at]
+      return if customer&.mailbox_verified? &&
+                OT::Utils.same_mailbox?(customer.email, account.fetch(:email, customer.email))
+
+      hold
     end
 
     # Is a boolean-ish IdP claim an EXPLICIT false?

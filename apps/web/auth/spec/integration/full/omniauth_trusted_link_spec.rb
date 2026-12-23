@@ -386,6 +386,164 @@ RSpec.describe 'OmniAuth trusted-provider email linking (#3836 Phase 1)', type: 
 
       expect_linked(uid, account_id)
     end
+
+    # The provider that opened the account did not vouch for its address, and
+    # nobody has proven it since. Whoever opened it need not be the person the
+    # trusted provider names now, so the two are linked only after a sign-in to
+    # the account.
+    context 'when the address of the account was never proven' do
+      let(:email) { unique_test_email('never-proven') }
+      let(:first_uid) { "first-#{SecureRandom.hex(8)}" }
+      let(:uid) { "sub-#{SecureRandom.hex(8)}" }
+      let(:accounts) { auth_db[:accounts] }
+      let(:row) { accounts.where(email: email).first }
+      let(:customer) { Onetime::Customer.find_by_extid(row[:external_id]) }
+
+      before { allow(Onetime::SsoLinkVerification).to receive(:issue).and_call_original }
+
+      # Opens the account through a sign-in that says the address is unverified.
+      def open_account
+        mock_auth_with_claim(email: email, uid: first_uid, claim: false)
+        header 'Host', canonical_host
+        post_callback_or_skip
+        clear_cookies
+        expect(row[:status_id]).to eq(AuthTestConstants::STATUS_VERIFIED)
+        expect(customer.verification_hold).to eq('idp_unverified')
+      end
+
+      def sign_in_through_trusted_provider
+        clear_cookies
+        clear_body_headers
+        header 'Host', canonical_host
+        mock_auth_with_claim(email: email, uid: uid, claim: true)
+        post_callback_or_skip
+      end
+
+      def expect_sign_in_required
+        expect_auth_error_redirect('account_exists_link_required')
+        expect(identities.where(account_id: row[:id]).select_map(:uid)).to eq([first_uid])
+        expect(Onetime::SsoLinkVerification).not_to have_received(:issue)
+        expect(Auth::Logging).to have_received(:log_auth_event)
+          .with(:omniauth_trusted_link_held, hash_including(provider: 'oidc', recorded_hold: 'idp_unverified'))
+        expect(Auth::Logging).not_to have_received(:log_auth_event)
+          .with(:omniauth_email_linked_trusted_provider, anything)
+      end
+
+      def set_password
+        require 'argon2'
+        hash = Argon2::Password.new(t_cost: 1, m_cost: 5, p_cost: 1).create(AuthTestConstants::TEST_PASSWORD)
+        auth_db[:account_password_hashes].insert(id: row[:id], password_hash: hash)
+      end
+
+      def verify_as_operator
+        op = Auth::Operations::Customers::SetVerification.new(
+          customer: customer, verified: true, actor: 'cli', verified_by: 'cli_provision',
+        )
+        expect(op.call).to eq(:success)
+      end
+
+      it 'is not linked, and no link is mailed' do
+        open_account
+        sign_in_through_trusted_provider
+        expect_sign_in_required
+      end
+
+      it 'is not linked when only the accounts row has the reason' do
+        open_account
+        customer.remove_field(:verification_hold)
+        accounts.where(id: row[:id]).update(email_verification_hold: 'idp_unverified')
+        sign_in_through_trusted_provider
+        expect_sign_in_required
+      end
+
+      # 'sso' and the other weaker tags are no proof of the mailbox.
+      it 'is not linked when the customer is verified without proof of the mailbox' do
+        open_account
+        customer.verified    = 'true'
+        customer.verified_by = 'sso'
+        customer.save
+        sign_in_through_trusted_provider
+        expect_sign_in_required
+      end
+
+      it 'is not linked when the proof is for another address' do
+        open_account
+        verify_as_operator
+        accounts.where(id: row[:id]).update(email_verified_at: nil, email_verified_by: nil)
+        customer.email = unique_test_email('elsewhere')
+        customer.save
+        sign_in_through_trusted_provider
+        expect_sign_in_required
+      end
+
+      it 'offers the password step when the account has a password' do
+        open_account
+        set_password
+        sign_in_through_trusted_provider
+
+        expect(last_response.location.to_s).to match(%r{/link-sso/[^/]+\z})
+        expect(identities.where(uid: uid).count).to eq(0)
+      end
+
+      it 'still signs in through the provider that opened it' do
+        open_account
+        mock_auth_with_claim(email: email, uid: first_uid, claim: false)
+        post_callback_or_skip
+
+        expect(last_response.location.to_s).not_to include('auth_error=')
+        clear_body_headers
+        header 'Host', canonical_host
+        header 'Accept', 'application/json'
+        get '/api/account/'
+        expect(json_body['user_id']).to eq(customer.extid)
+      end
+
+      # The mailbox is what the owner of the address has, whoever opened the
+      # account.
+      it 'can be given a password through the mailbox, which the password step then takes' do
+        open_account
+        sent = []
+        allow(Onetime::Jobs::Publisher).to receive(:enqueue_email_raw) { |mail, **| sent << mail }
+        header 'Host', canonical_host
+        csrf_json_post('/auth/reset-password-request', login: email)
+        expect(sent.map { |mail| mail[:to] }.flatten).to eq([email])
+        key = CGI.unescape(sent.first[:body].to_s[/reset-password\?key=(\S+)/, 1])
+
+        clear_cookies
+        csrf_json_post('/auth/reset-password', key: key, password: 'Chosen-By-Mailbox-Owner1!')
+        expect(last_response.status).to eq(200), last_response.body
+
+        sign_in_through_trusted_provider
+        expect(last_response.location.to_s).to match(%r{/link-sso/[^/]+\z})
+        expect(identities.where(uid: uid).count).to eq(0)
+      end
+
+      it 'is linked once an operator has verified it' do
+        open_account
+        verify_as_operator
+        expect(customer.verification_hold).to eq('idp_unverified')
+        sign_in_through_trusted_provider
+        expect_linked(uid, row[:id])
+      end
+
+      it 'is linked when only the accounts row has the proof' do
+        open_account
+        accounts.where(id: row[:id]).update(email_verified_at: Time.now, email_verified_by: 'email')
+        sign_in_through_trusted_provider
+        expect_linked(uid, row[:id])
+      end
+
+      # An unverified row has its own answer, which asks for the reason too
+      # (omniauth_verify_account? in features/omniauth.rb).
+      it 'keeps the answer for an account that is unverified' do
+        open_account
+        accounts.where(id: row[:id]).update(status_id: AuthTestConstants::STATUS_UNVERIFIED)
+        sign_in_through_trusted_provider
+
+        expect_auth_error_redirect('account_unverified')
+        expect(identities.where(uid: uid).count).to eq(0)
+      end
+    end
   end
 
   # ==========================================================================
@@ -495,7 +653,7 @@ RSpec.describe 'OmniAuth trusted-provider email linking (#3836 Phase 1)', type: 
 
     # A customer as simple mode leaves one: passphrase, API token and
     # organization in Redis, nothing in SQL.
-    def seed_customer_without_account(role: 'customer', verified: true)
+    def seed_customer_without_account(role: 'customer', verified: true, hold: nil)
       customer = Onetime::Customer.create!(
         email: email, role: role, verified: verified, verified_by: verified ? 'email' : nil,
       )
@@ -503,9 +661,21 @@ RSpec.describe 'OmniAuth trusted-provider email linking (#3836 Phase 1)', type: 
       customer.regenerate_apitoken
       org                     = Onetime::Organization.create!("No Row #{SecureRandom.hex(4)}", customer, email)
       customer.default_org_id = org.objid
+      customer.verification_hold = hold if hold
       customer.save
 
       expect(accounts.where(external_id: customer.extid).count).to eq(0), 'Precondition: no accounts row'
+      customer
+    end
+
+    # Seeds the customer just before the sign-in looks for its record.
+    def seed_during_sign_in(**state)
+      customer = nil
+      allow_any_instance_of(Auth::Operations::EnsureCustomerForAccount).to receive(:call).and_wrap_original do |original|
+        customer ||= seed_customer_without_account(role: 'colonel', **state)
+        original.call
+      end
+      yield
       customer
     end
 
@@ -674,6 +844,22 @@ RSpec.describe 'OmniAuth trusted-provider email linking (#3836 Phase 1)', type: 
         sign_in_on_platform
         expect_adopted(customer)
         expect(Onetime::Customer.load(customer.objid).account_verified?).to be(false)
+      end
+
+      # The same rule as for an accounts row: see 'when the address of the
+      # account was never proven'.
+      it 'refuses with trust on when the address of the customer was never proven' do
+        stub_trust_for('oidc', true)
+        customer = seed_customer_without_account(verified: false, hold: 'idp_unverified')
+        sign_in_on_platform
+        expect_refused_on_platform(customer)
+      end
+
+      it 'adopts the record with trust on when the address was proven later' do
+        stub_trust_for('oidc', true)
+        customer = seed_customer_without_account(verified: true, hold: 'idp_unverified')
+        sign_in_on_platform
+        expect_adopted(customer)
       end
 
       context 'when the customer is suspended' do
@@ -1092,17 +1278,6 @@ RSpec.describe 'OmniAuth trusted-provider email linking (#3836 Phase 1)', type: 
     # before_omniauth_create_account found no record, and there is one by the
     # time the new account is linked: another request wrote it in between.
     context 'when the record is written after the check' do
-      # Seeds the customer just before the sign-in looks for its record.
-      def seed_during_sign_in
-        customer = nil
-        allow_any_instance_of(Auth::Operations::EnsureCustomerForAccount).to receive(:call).and_wrap_original do |original|
-          customer ||= seed_customer_without_account(role: 'colonel')
-          original.call
-        end
-        yield
-        customer
-      end
-
       it 'refuses on the platform' do
         customer = seed_during_sign_in { sign_in_on_platform }
         expect_refused_on_platform(customer)
@@ -1120,10 +1295,46 @@ RSpec.describe 'OmniAuth trusted-provider email linking (#3836 Phase 1)', type: 
         expect_refused_on_platform(customer)
       end
 
+      it 'refuses with trust on when the address of the customer was never proven' do
+        stub_trust_for('oidc', true)
+        customer = seed_during_sign_in(verified: false, hold: 'idp_unverified') { sign_in_on_platform }
+        expect_refused_on_platform(customer)
+      end
+
       it 'adopts the record with trust on' do
         stub_trust_for('oidc', true)
         customer = seed_during_sign_in { sign_in_on_platform }
         expect_adopted(customer)
+      end
+    end
+
+    # EnsureCustomerForAccount writes the provider's reason for leaving an
+    # address unverified (email_verification_hold) on a customer record it
+    # creates, and ignores it for one that is there. A sign-in that has such a
+    # reason never links a record that is there, so the reason is not lost.
+    context 'when the provider withholds verification' do
+      before { stub_trust_for('oidc', true) }
+
+      Onetime::Customer::VERIFICATION_HOLDS.each_key do |hold|
+        context "with #{hold}" do
+          before { allow(Auth::Config::Hooks::OmniAuth).to receive(:email_verification_hold).and_return(hold) }
+
+          it 'does not link a record that is there before the sign-in' do
+            customer = seed_customer_without_account
+            sign_in_on_platform
+            expect_refused_on_platform(customer)
+          end
+
+          it 'does not link a record that is written after the check' do
+            customer = seed_during_sign_in { sign_in_on_platform }
+            expect_refused_on_platform(customer)
+          end
+
+          it 'records the reason on the record it creates' do
+            sign_in_on_platform
+            expect(expect_new_customer.verification_hold).to eq(hold)
+          end
+        end
       end
     end
 

@@ -9,7 +9,8 @@ Security
   records, and so can an install where a first SSO sign-in failed part way.
   **Run** ``AUTHENTICATION_MODE=full bin/ots
   customers sync-auth-accounts --run`` **if you have not run it since the
-  move.** It is safe to repeat. Until then install-wide SSO tells these
+  move.** Read what it prints without ``--run`` first (see the next entry).
+  Until then install-wide SSO tells these
   people to contact their administrator, and each refused sign-in is logged as
   ``omniauth_blocked_customer_without_account`` with the record's
   ``external_id``. SSO on a custom domain stays refused after the command,
@@ -27,6 +28,17 @@ Security
   ``docs/authentication/switching-to-full-mode.md`` says what to look at
   first. An account whose customer record is gone, and whose address no other
   record has, gets a new record at the next sign-in, as before.
+
+- An SSO provider that is trusted for email linking is no longer linked to an
+  account whose address nobody has proven: one that was opened by an SSO
+  sign-in whose provider reported the address as unverified
+  (``verification_hold``). The person signs in to the account first. One with
+  a password gets the password step, and one without is told that the account
+  exists. The provider that opened the account still signs in to it, and a
+  password reset by email gives the owner of the address a password. An
+  operator who has looked at the account can run ``bin/ots customers verify``,
+  and the trusted provider is linked at the next sign-in. The auth log has
+  ``omniauth_trusted_link_held`` with a ``recorded_hold``.
 
 - Confirming an emailed SSO link no longer signs a person in to an account
   whose email address is not verified, and no longer links the sign-in
