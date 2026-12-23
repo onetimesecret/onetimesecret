@@ -7,6 +7,7 @@ import { useLocalReceiptStore } from '@/shared/stores/localReceiptStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { useReceiptListStore, type FetchListOptions } from '@/shared/stores/receiptListStore';
 import type { LocalReceipt } from '@/types/ui/local-receipt';
+import { usableReceiptIdentifier } from '@/utils/receiptIdentifier';
 import { storeToRefs } from 'pinia';
 import { computed, ref, type ComputedRef, type Ref } from 'vue';
 
@@ -24,14 +25,19 @@ import { AsyncHandlerOptions, useAsyncHandler } from './useAsyncHandler';
 export interface RecentSecretRecord {
   /** Unique identifier for the record */
   id: string;
-  /** External ID for URL routing (receipt identifier) */
-  extid: string;
+  /**
+   * Receipt identifier for URL routing. Absent when the server withheld it
+   * (another member's receipt, or any receipt while impersonating); use
+   * receiptRouteFor(), and show no link when it returns null.
+   */
+  extid?: string;
   /** Short ID for display (truncated version) */
   shortid: string;
   /**
    * Secret identifier for the secret link. Absent for guest records restored
-   * from sessionStorage, which does not persist it (RISK-2026-08-14-M10); use
-   * shareLinkFor(), and fall back to the receipt page when it returns null.
+   * from sessionStorage, which does not persist it (RISK-2026-08-14-M10), and
+   * when the server withheld it; use shareLinkFor(), and fall back to the
+   * receipt page when it returns null.
    */
   secretExtid?: string;
   /** Whether the secret has a passphrase */
@@ -106,8 +112,8 @@ export interface UseRecentSecretsReturn {
 
 /**
  * The share link for a record, or null when the record has no secret
- * identifier (a guest record restored from sessionStorage). The receipt page
- * at /receipt/{extid} shows the link in that case.
+ * identifier (a guest record restored from sessionStorage, or an identifier
+ * the server withheld). Offer receiptRouteFor() in that case.
  */
 export function shareLinkFor(
   record: Pick<RecentSecretRecord, 'secretExtid' | 'shareDomain'>,
@@ -116,6 +122,11 @@ export function shareLinkFor(
   if (!record.secretExtid) return null;
   const shareDomain = record.shareDomain ?? siteHost;
   return `https://${shareDomain}/secret/${record.secretExtid}`;
+}
+
+/** The receipt page for a record, or null when its identifier was withheld. */
+export function receiptRouteFor(record: Pick<RecentSecretRecord, 'extid'>): string | null {
+  return record.extid ? `/receipt/${record.extid}` : null;
 }
 
 /**
@@ -158,8 +169,10 @@ function transformLocalRecord(receipt: LocalReceipt): RecentSecretRecord {
 function extractApiRecordIds(record: ReceiptList) {
   // Use full identifier for API operations, shortid for display
   const id = record.identifier ?? record.shortid ?? '';
-  const secretId = record.secret_identifier ?? record.secret_shortid ?? '';
-  const extid = record.identifier ?? id;
+  // A short id opens neither the secret nor the receipt, so a withheld
+  // identifier stays absent instead of falling back to one.
+  const secretId = record.secret_identifier || undefined;
+  const extid = usableReceiptIdentifier(record);
   const shortid = record.secret_shortid ?? '';
   return { id, secretId, extid, shortid };
 }

@@ -5,7 +5,7 @@
   import CopyButton from '@/shared/components/ui/CopyButton.vue';
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import type { Receipt, ReceiptDetails } from '@/schemas/shapes/v3/receipt';
-  import { ref } from 'vue';
+  import { computed, ref } from 'vue';
 
   const { t } = useI18n();
 
@@ -15,7 +15,11 @@
     isInitialView: boolean;
   }
 
-  defineProps<Props>();
+  const props = defineProps<Props>();
+
+  // The server sends no share_url when it withholds the link (an incoming
+  // secret, or any receipt while impersonating).
+  const showLink = computed(() => !props.details.show_recipients && !!props.record.share_url);
 
   const linkInput = ref<HTMLTextAreaElement>();
   const showManualCopy = ref(false);
@@ -101,7 +105,7 @@
 
       <!-- Secret Link Display with Enhanced Styling -->
       <div
-        v-if="!details.show_recipients"
+        v-if="showLink"
         class="flex items-start px-5 py-3">
         <div class="group/link relative min-w-0 grow">
           <!-- prettier-ignore-attribute class -->
@@ -138,7 +142,7 @@
       <!-- Security Notice with Enhanced Design -->
       <!-- prettier-ignore-attribute class -->
       <div
-        v-if="!details.show_recipients"
+        v-if="showLink"
         class="border-t border-gray-200
           bg-gray-50 px-5 py-3 dark:border-gray-700 dark:bg-gray-900/50">
         <div class="flex items-center text-xs text-gray-500 dark:text-gray-400">

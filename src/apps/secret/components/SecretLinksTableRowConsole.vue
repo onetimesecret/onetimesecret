@@ -26,11 +26,16 @@
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
+  import ReceiptRowLink from '@/apps/secret/components/ReceiptRowLink.vue';
   import EncryptionBadge from '@/apps/secret/components/EncryptionBadge.vue';
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import { useShareLinkCopy } from '@/apps/secret/composables/useShareLinkCopy';
   import { useMemoEditor } from '@/apps/secret/composables/useMemoEditor';
-  import { shareLinkFor, type RecentSecretRecord } from '@/shared/composables/useRecentSecrets';
+  import {
+    receiptRouteFor,
+    shareLinkFor,
+    type RecentSecretRecord,
+  } from '@/shared/composables/useRecentSecrets';
   import { formatTTL } from '@/utils/formatters';
   import { ttlPercentage } from '@/utils/ttlUrgency';
   import { formatDistanceToNow } from 'date-fns';
@@ -85,6 +90,7 @@
     isEditingMemo,
     displayedMemo,
     isSavingMemo,
+    canEditMemo,
     memoInputValue,
     memoInputRef,
     memoButtonRef,
@@ -206,23 +212,27 @@
     () => !!props.record.shareDomain && props.record.shareDomain !== site_host.value
   );
 
-  // Receipt route for this record
-  const receiptRoute = computed(() => `/receipt/${props.record.extid}`);
+  // Receipt page for this record. Null when the server withheld the identifier.
+  const receiptRoute = computed(() => receiptRouteFor(props.record));
 
   // Navigate to receipt when clicking the row background
   // Interactive elements (buttons, links) use @click.stop to prevent this
   const handleRowClick = () => {
-    router.push(receiptRoute.value);
+    if (receiptRoute.value) router.push(receiptRoute.value);
   };
 
-  const rowClasses = computed(() => ['font-mono text-sm', isTerminal.value && 'opacity-60']);
+  const rowClasses = computed(() => [
+    'font-mono text-sm',
+    receiptRoute.value && 'cursor-pointer',
+    isTerminal.value && 'opacity-60',
+  ]);
 </script>
 
 <template>
   <li
     ref="rowRef"
     :class="rowClasses"
-    class="group/row relative cursor-pointer transition-all duration-150 hover:shadow-sm"
+    class="group/row relative transition-all duration-150 hover:shadow-sm"
     @click="handleRowClick">
     <!-- Content wrapper: contains everything except separator, for watermark positioning -->
     <div class="relative">
@@ -244,13 +254,14 @@
       <!-- Header line: #N  🔒  SYMBOL STATUS  Memo/ID -->
       <div class="relative flex items-start gap-2">
         <!-- Index prefix (links to receipt) -->
-        <router-link
+        <ReceiptRowLink
           :to="receiptRoute"
-          :aria-label="`${t('web.receipt.view_receipt')} #${index}`"
-          class="cursor-pointer select-none px-1 py-0.5 text-gray-400 no-underline hover:underline dark:text-gray-500"
+          :label="`${t('web.receipt.view_receipt')} #${index}`"
+          :class="receiptRoute && 'cursor-pointer hover:underline'"
+          class="select-none px-1 py-0.5 text-gray-400 no-underline dark:text-gray-500"
           @click.stop>
           #{{ index }}
-        </router-link>
+        </ReceiptRowLink>
 
         <!--
         LAYER 1 & 2: Encryption iconography
@@ -284,9 +295,10 @@
             <button
               ref="memoButtonRef"
               type="button"
+              :disabled="!canEditMemo"
               @click="startEditingMemo"
               class="group/memo inline-flex max-w-full items-center gap-1 text-left transition-colors hover:text-gray-600 dark:hover:text-gray-300"
-              :title="t('web.LABELS.edit_memo')">
+              :title="canEditMemo ? t('web.LABELS.edit_memo') : undefined">
               <span
                 v-if="displayedMemo"
                 :class="[
@@ -309,6 +321,7 @@
                 {{ t('web.LABELS.saving') }}
               </span>
               <span
+                v-if="canEditMemo"
                 class="text-xs text-gray-300 transition-opacity group-hover/memo:text-gray-200 dark:text-gray-600 dark:group-hover/memo:text-gray-300">
                 <OIcon
                   collection="heroicons"
@@ -324,9 +337,10 @@
           v-if="isActive"
           class="flex flex-shrink-0 items-center gap-1 sm:gap-2"
           @click.stop>
-          <!-- No share link in memory (restored after a reload): the receipt page has it -->
+          <!-- No share link (restored after a reload, or withheld): offer the
+               receipt page, unless its identifier was withheld too -->
           <router-link
-            v-if="!shareLink"
+            v-if="!shareLink && receiptRoute"
             :to="receiptRoute"
             data-test-id="receipt-fallback"
             class="rounded border border-gray-300 bg-white p-1.5 text-gray-700 no-underline
@@ -343,7 +357,7 @@
             <span class="sr-only">{{ t('web.receipt.view_receipt') }}</span>
           </router-link>
 
-          <template v-else>
+          <template v-else-if="shareLink">
             <!-- Copy button: icon-only on mobile, text on sm+ -->
             <button
               type="button"

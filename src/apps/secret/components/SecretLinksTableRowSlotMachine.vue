@@ -17,11 +17,16 @@
 
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
+  import ReceiptRowLink from '@/apps/secret/components/ReceiptRowLink.vue';
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import { useShareLinkCopy } from '@/apps/secret/composables/useShareLinkCopy';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { useMemoEditor } from '@/apps/secret/composables/useMemoEditor';
-  import { shareLinkFor, type RecentSecretRecord } from '@/shared/composables/useRecentSecrets';
+  import {
+    receiptRouteFor,
+    shareLinkFor,
+    type RecentSecretRecord,
+  } from '@/shared/composables/useRecentSecrets';
   import { formatTTL } from '@/utils/formatters';
   import { ttlPercentage } from '@/utils/ttlUrgency';
   import { formatDistanceToNow } from 'date-fns';
@@ -52,6 +57,7 @@
     isEditingMemo,
     displayedMemo,
     isSavingMemo,
+    canEditMemo,
     memoInputValue,
     memoInputRef,
     memoButtonRef,
@@ -70,6 +76,9 @@
   // from sessionStorage, which keeps no secret identifier (M10); the receipt
   // page shows the link then.
   const shareLink = computed(() => shareLinkFor(props.record, site_host.value));
+
+  // Receipt page for this record. Null when the server withheld the identifier.
+  const receiptRoute = computed(() => receiptRouteFor(props.record));
 
   const handleCopy = async () => {
     if (!isActive.value || !shareLink.value) return;
@@ -250,9 +259,10 @@
                 <button
                   ref="memoButtonRef"
                   type="button"
+                  :disabled="!canEditMemo"
                   @click="startEditingMemo"
                   class="group/memo inline-flex max-w-full items-center gap-1.5 text-left transition-colors hover:text-gray-600 dark:hover:text-gray-300"
-                  :title="t('web.LABELS.edit_memo')">
+                  :title="canEditMemo ? t('web.LABELS.edit_memo') : undefined">
                   <span
                     v-if="displayedMemo"
                     :class="[
@@ -275,6 +285,7 @@
                     {{ t('web.LABELS.saving') }}
                   </span>
                   <OIcon
+                    v-if="canEditMemo"
                     collection="heroicons"
                     name="pencil-square"
                     class="size-3 flex-shrink-0 text-gray-300 opacity-0 transition-opacity group-hover/memo:opacity-100 dark:text-gray-600" />
@@ -296,13 +307,13 @@
               </span>
 
               <!-- Timestamp -->
-              <router-link
-                :to="`/receipt/${record.extid}`"
+              <ReceiptRowLink
+                :to="receiptRoute"
                 class="whitespace-nowrap text-xs tabular-nums text-gray-400 transition-colors hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300">
                 <time :datetime="record.createdAt.toISOString()">
                   {{ formattedDate }}
                 </time>
-              </router-link>
+              </ReceiptRowLink>
 
               <!-- Actions for active states with a share link in memory; after a
                    reload the timestamp links to the receipt -->
