@@ -38,3 +38,5 @@ Fixed
   is verified.
 - A sender config no longer stays pending for good when the second of its
   two checks ends with an unexpected error.
+- A sender domain at SendGrid no longer passes the provider check when
+  SendGrid answers that it is not valid and lists no record results.
