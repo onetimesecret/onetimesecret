@@ -298,7 +298,7 @@ describe('TransactionalHeader — Custom Domain Leak Vector', () => {
       // `!== false` gate to `=== true` (to match BrandedMastHead's stricter
       // custom-only rule), this case fails — that failure is intentional. Do
       // not relax this expectation to make such a change pass; canonical relies
-      // on null → visible. See the comment on showDomainSignin in
+      // on null → visible. See the comment on showSignin in
       // TransactionalHeader.vue.
       it('renders both links when homepage_config is null (canonical domain, no restriction)', async () => {
         wrapper = mountComponent(minimalNavProps, {
