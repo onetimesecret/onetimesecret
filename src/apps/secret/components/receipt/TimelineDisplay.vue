@@ -2,14 +2,15 @@
 
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
-  import OIcon from '@/shared/components/icons/OIcon.vue';
-  import { useSecretExpiration } from '@/shared/composables/useSecretExpiration';
   import type { Receipt, ReceiptDetails } from '@/schemas/shapes/v3/receipt';
-  import { formatDistanceToNow } from 'date-fns';
+  import OIcon from '@/shared/components/icons/OIcon.vue';
+  import { useReceiptTime } from '@/shared/composables/useReceiptTime';
+  import { useSecretExpiration } from '@/shared/composables/useSecretExpiration';
   import { formatDisplayDateTime } from '@/utils/format';
   import { computed } from 'vue';
 
-const { t } = useI18n();
+  const { t } = useI18n();
+  const { formatRelativeTime } = useReceiptTime();
 
   interface Props {
     record: Receipt;
@@ -25,9 +26,6 @@ const { t } = useI18n();
 
   const showExpiration = computed(() => !props.record.is_burned && !props.record.is_revealed);
   const showFaded = computed(() => expirationState.value === 'expired' || !showExpiration.value);
-
-  // Helper function for consistent time formatting
-  const formatTimeAgo = (date: Date) => formatDistanceToNow(date, { addSuffix: true });
 </script>
 
 <template>
@@ -73,7 +71,7 @@ const { t } = useI18n();
           </time>
           <p
             class="mt-0.5 text-xs text-gray-600 dark:text-gray-400">
-            {{ formatTimeAgo(record.created) }}
+            {{ formatRelativeTime(record.created) }}
           </p>
         </div>
       </div>
@@ -113,7 +111,7 @@ const { t } = useI18n();
           <p
             v-if="record.previewed"
             class="mt-0.5 text-xs text-gray-600 dark:text-gray-400">
-            {{ formatTimeAgo(record.previewed) }}
+            {{ formatRelativeTime(record.previewed) }}
           </p>
         </div>
       </div>
@@ -153,7 +151,7 @@ const { t } = useI18n();
           <p
             v-if="record.revealed"
             class="mt-0.5 text-xs text-gray-600 dark:text-gray-400">
-            {{ formatTimeAgo(record.revealed) }}
+            {{ formatRelativeTime(record.revealed) }}
           </p>
         </div>
       </div>
@@ -187,7 +185,7 @@ const { t } = useI18n();
           <p
             v-if="record.burned"
             class="mt-0.5 text-xs text-gray-600 dark:text-gray-400">
-            {{ formatTimeAgo(record.burned) }}
+            {{ formatRelativeTime(record.burned) }}
           </p>
         </div>
       </div>

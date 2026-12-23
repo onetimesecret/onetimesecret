@@ -25,14 +25,13 @@ import { useI18n } from 'vue-i18n';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import ReceiptRowLink from '@/apps/secret/components/ReceiptRowLink.vue';
 import EncryptionBadge from '@/apps/secret/components/EncryptionBadge.vue';
+import type { ReceiptList } from '@/schemas/shapes/v3/receipt';
 import OIcon from '@/shared/components/icons/OIcon.vue';
 import { useShareLinkCopy } from '@/apps/secret/composables/useShareLinkCopy';
+import { useReceiptTime } from '@/shared/composables/useReceiptTime';
 import { receiptPageEnabled } from '@/shared/utils/receiptPage';
-import type { ReceiptList } from '@/schemas/shapes/v3/receipt';
-import { formatTTL } from '@/utils/formatters';
 import { usableReceiptIdentifier } from '@/utils/receiptIdentifier';
 import { ttlPercentage } from '@/utils/ttlUrgency';
-import { formatDistanceToNow } from 'date-fns';
 import { storeToRefs } from 'pinia';
 import { useRouter } from 'vue-router';
 import { computed } from 'vue';
@@ -86,10 +85,8 @@ const handleCopy = async () => {
   if (await copyShareLink(shareLink.value)) emit('copy');
 };
 
-// Format creation date
-const formattedDate = computed(() =>
-  formatDistanceToNow(props.secretReceipt.created, { addSuffix: true })
-);
+const { formatTTL, formatRelativeTime } = useReceiptTime();
+const formattedDate = computed(() => formatRelativeTime(props.secretReceipt.created));
 
 // Compute security status and time remaining
 const hasPassphrase = computed(() => props.secretReceipt.has_passphrase);
@@ -185,9 +182,7 @@ const terminalActionDate = computed(() => {
   return props.secretReceipt.created;
 });
 
-const formattedTerminalDate = computed(() =>
-  formatDistanceToNow(terminalActionDate.value, { addSuffix: true })
-);
+const formattedTerminalDate = computed(() => formatRelativeTime(terminalActionDate.value));
 
 // Time remaining urgency
 const isUrgent = computed(() => getTtlPercentage.value <= 25 && isActive.value);
@@ -403,7 +398,6 @@ const rowClasses = computed(() => [
                 aria-hidden="true"
                 >&#9492;&#9472;</span
               >
-              <span>expires:</span>
               <span
                 :class="[
                   'ml-1',
@@ -411,7 +405,7 @@ const rowClasses = computed(() => [
                     ? 'font-semibold text-amber-600 dark:text-amber-400'
                     : 'text-gray-700 dark:text-gray-300',
                 ]">
-                {{ timeRemaining }}
+                {{ t('web.secrets.expiresIn', { duration: timeRemaining }) }}
               </span>
             </div>
 
@@ -454,7 +448,7 @@ const rowClasses = computed(() => [
               >
               <span v-if="itemState === 'revealed'">viewed:</span>
               <span v-else-if="itemState === 'burned'">destroyed:</span>
-              <span v-else>expired:</span>
+              <span v-else>{{ t('web.STATUS.expired') }}:</span>
               <span class="ml-1 text-gray-500 dark:text-gray-400">
                 <time :datetime="terminalActionDate.toISOString()">
                   {{ formattedTerminalDate }}

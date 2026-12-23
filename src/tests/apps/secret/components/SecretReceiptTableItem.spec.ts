@@ -13,16 +13,6 @@ vi.mock('vue-i18n', () => ({
   })),
 }));
 
-// Mock formatters
-vi.mock('@/utils/formatters', () => ({
-  formatTTL: vi.fn((seconds: number) => `${Math.floor(seconds / 86400)} days`),
-}));
-
-// Mock date-fns
-vi.mock('date-fns', () => ({
-  formatDistanceToNow: vi.fn(() => '2 hours ago'),
-}));
-
 // Mock bootstrap store
 vi.mock('@/shared/stores/bootstrapStore', () => ({
   useBootstrapStore: vi.fn(() => ({
@@ -112,14 +102,6 @@ describe('SecretReceiptTableItem', () => {
       useI18n: vi.fn(() => ({
         t: vi.fn((key: string) => key),
       })),
-    }));
-
-    vi.doMock('@/utils/formatters', () => ({
-      formatTTL: vi.fn((seconds: number) => `${Math.floor(seconds / 86400)} days`),
-    }));
-
-    vi.doMock('date-fns', () => ({
-      formatDistanceToNow: vi.fn(() => '2 hours ago'),
     }));
 
     vi.doMock('@/shared/stores/bootstrapStore', () => ({
@@ -388,7 +370,7 @@ describe('SecretReceiptTableItem', () => {
         is_previewed: false,
         is_revealed: false,
       });
-      expect(wrapper.text()).toContain('expires:');
+      expect(wrapper.text()).toContain('web.secrets.expiresIn');
     });
 
     it('shows domain line when share_domain differs from site_host', () => {

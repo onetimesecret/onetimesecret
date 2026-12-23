@@ -13,8 +13,8 @@
   import ReceiptRowLink from '@/apps/secret/components/ReceiptRowLink.vue';
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import { useMemoEditor } from '@/apps/secret/composables/useMemoEditor';
-  import { useReceiptTimeRemaining } from '@/apps/secret/composables/useReceiptTimeRemaining';
   import { useShareLinkCopy } from '@/apps/secret/composables/useShareLinkCopy';
+  import { useReceiptTime } from '@/shared/composables/useReceiptTime';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import {
     receiptRouteFor,
@@ -22,7 +22,6 @@
     type RecentSecretRecord,
   } from '@/shared/composables/useRecentSecrets';
   import { ttlPercentage } from '@/utils/ttlUrgency';
-  import { formatDistanceToNow } from 'date-fns';
   import { storeToRefs } from 'pinia';
   import { computed } from 'vue';
 
@@ -78,14 +77,12 @@
     if (await copyShareLink(shareLink.value)) emit('copy');
   };
 
-  // Format creation date
-  const formattedDate = computed(() =>
-    formatDistanceToNow(props.record.createdAt, { addSuffix: true })
-  );
+  const { formatTTL, formatRelativeTime } = useReceiptTime();
+  const formattedDate = computed(() => formatRelativeTime(props.record.createdAt));
 
   // Compute security status and time remaining
   const hasPassphrase = computed(() => props.record.hasPassphrase);
-  const timeRemaining = useReceiptTimeRemaining(() => props.record);
+  const timeRemaining = computed(() => formatTTL(props.record.ttl));
 
   // Secret state computations
   const isExpired = computed(() => props.record.isExpired || props.record.ttl <= 0);

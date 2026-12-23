@@ -30,15 +30,14 @@
   import EncryptionBadge from '@/apps/secret/components/EncryptionBadge.vue';
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import { useMemoEditor } from '@/apps/secret/composables/useMemoEditor';
-  import { useReceiptTimeRemaining } from '@/apps/secret/composables/useReceiptTimeRemaining';
   import { useShareLinkCopy } from '@/apps/secret/composables/useShareLinkCopy';
+  import { useReceiptTime } from '@/shared/composables/useReceiptTime';
   import {
     receiptRouteFor,
     shareLinkFor,
     type RecentSecretRecord,
   } from '@/shared/composables/useRecentSecrets';
   import { ttlPercentage } from '@/utils/ttlUrgency';
-  import { formatDistanceToNow } from 'date-fns';
   import { storeToRefs } from 'pinia';
   import { useRouter } from 'vue-router';
   import { ref, computed, onMounted } from 'vue';
@@ -115,14 +114,12 @@
     if (await copyShareLink(shareLink.value)) emit('copy');
   };
 
-  // Format creation date
-  const formattedDate = computed(() =>
-    formatDistanceToNow(props.record.createdAt, { addSuffix: true })
-  );
+  const { formatTTL, formatRelativeTime } = useReceiptTime();
+  const formattedDate = computed(() => formatRelativeTime(props.record.createdAt));
 
   // Compute security status and time remaining
   const hasPassphrase = computed(() => props.record.hasPassphrase);
-  const timeRemaining = useReceiptTimeRemaining(() => props.record);
+  const timeRemaining = computed(() => formatTTL(props.record.ttl));
 
   // Secret state computations
   const isExpired = computed(() => props.record.isExpired || props.record.ttl <= 0);
@@ -433,7 +430,6 @@
                 aria-hidden="true"
                 >└─</span
               >
-              <span>expires:</span>
               <span
                 :class="[
                   'ml-1',
@@ -441,7 +437,7 @@
                     ? 'font-semibold text-amber-600 dark:text-amber-400'
                     : 'text-gray-700 dark:text-gray-300',
                 ]">
-                {{ timeRemaining }}
+                {{ t('web.secrets.expiresIn', { duration: timeRemaining }) }}
               </span>
             </div>
 
@@ -482,7 +478,7 @@
               >
               <span v-if="itemState === 'revealed'">viewed:</span>
               <span v-else-if="itemState === 'burned'">destroyed:</span>
-              <span v-else>expired:</span>
+              <span v-else>{{ t('web.STATUS.expired') }}:</span>
               <span class="ml-1 text-gray-500 dark:text-gray-400">
                 <time
                   v-if="record.expiredAt"

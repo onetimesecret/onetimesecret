@@ -1,6 +1,6 @@
 // src/shared/composables/useSecretExpiration.ts
 
-import { formatDistance } from 'date-fns';
+import { useReceiptTime } from '@/shared/composables/useReceiptTime';
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 
 export const EXPIRATION_EVENTS = {
@@ -11,15 +11,16 @@ export const EXPIRATION_EVENTS = {
 
 export function useSecretExpiration(created: Date, ttlSeconds: number) {
   const progress = ref(0);
-  const timeRemaining = ref('');
+  const { formatRelativeTime } = useReceiptTime();
+  const currentTime = ref(new Date());
   const expirationState = ref<'active' | 'warning' | 'expired'>('active');
   const expirationDate = computed(() => new Date(created.getTime() + ttlSeconds * 1000));
 
+  const timeRemaining = computed(() => formatRelativeTime(expirationDate.value, currentTime.value));
   const emitter = new EventTarget();
 
   const updateExpiration = () => {
     const now = new Date();
-    const end = expirationDate.value;
     const elapsed = now.getTime() - created.getTime();
     const total = ttlSeconds * 1000;
     const remaining = total - elapsed;
@@ -40,10 +41,7 @@ export function useSecretExpiration(created: Date, ttlSeconds: number) {
     }
 
     progress.value = newProgress;
-    timeRemaining.value = formatDistance(end, now, {
-      addSuffix: true,
-      includeSeconds: elapsed < 60000,
-    });
+    currentTime.value = now;
 
     emitter.dispatchEvent(
       new CustomEvent(EXPIRATION_EVENTS.UPDATED, {
@@ -74,7 +72,7 @@ export function useSecretExpiration(created: Date, ttlSeconds: number) {
   return {
     progress,
     timeRemaining,
-    expirationDate: computed(() => new Date(created.getTime() + ttlSeconds * 1000)),
+    expirationDate,
     expirationState,
     onExpirationEvent,
   };
