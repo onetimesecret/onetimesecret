@@ -468,12 +468,33 @@ const showDomainUnverifiedNotice = computed(
 );
 
 /**
- * Allowlist section (#4734). Shown for every provider: tenant SSO creates an
- * account only for an address inside a domain the organization has proven,
- * and the chips below say which entries lie inside that set. Optional for
- * Entra, where app assignment controls who may authenticate at the IdP.
+ * Allowlist section (#4734). Shown for every provider. Optional for Entra,
+ * where app assignment controls who may authenticate at the IdP.
  */
 const showDomainFilter = computed(() => true);
+
+/**
+ * The verified-email-domain rule (#4734) is opt-in: with it on, tenant SSO
+ * creates an account only for an address inside a domain the organization
+ * has proven. The install can require it for every domain; the record then
+ * says so (verified_email_domain_requirement: 'install') and the toggle is
+ * on and locked. A configuration that was never saved has no record to say
+ * it, so its toggle is editable until the first save answers.
+ */
+const verifiedEmailDomainRequiredByInstall = computed(
+  () => props.ssoConfig?.verified_email_domain_requirement === 'install'
+);
+
+/**
+ * Whether the rule is on for the form as it stands: the install's
+ * requirement, else the toggle. The proven set and the chips' Proven / Not
+ * proven labels are shown only then; with the rule off they decide nothing.
+ * Following the toggle (not the saved record) shows, before saving, which
+ * entries turning the rule on would leave without new accounts.
+ */
+const requiresVerifiedEmailDomain = computed(
+  () => verifiedEmailDomainRequiredByInstall.value || props.formState.require_verified_email_domain
+);
 
 /**
  * The organization's proven email namespaces and the saved entries outside
@@ -521,6 +542,14 @@ const emailDomainProofKnown = computed(() => hasProofVerdict(allowlistContext.va
  */
 const entryState = (domain: string): AllowlistEntryState =>
   props.ssoConfig ? allowlistEntryState(domain, allowlistContext.value) : 'unknown';
+
+/**
+ * What one chip shows: its verified state while the rule is on, and
+ * 'unlabelled' (the bare domain) while it is off, where the proven set
+ * decides nothing.
+ */
+const chipState = (domain: string): AllowlistEntryState | 'unlabelled' =>
+  requiresVerifiedEmailDomain.value ? entryState(domain) : 'unlabelled';
 
 const ENTRY_STATE_LABELS: Record<AllowlistEntryState, string> = {
   verified: 'web.organizations.sso.allowed_domain_verified',
@@ -1740,26 +1769,53 @@ aria-hidden="true">*</span>
           class="mt-1 text-sm text-gray-500 dark:text-gray-400">
           {{ t('web.organizations.sso.allowed_domains_hint') }}
         </p>
-        <!-- #4734: the proven set the chips are judged against. -->
-        <p
-          v-if="verifiedEmailDomains.length > 0"
-          data-testid="sso-verified-email-domains"
-          class="mt-1 text-sm text-gray-600 dark:text-gray-300">
-          {{ t('web.organizations.sso.verified_email_domains', { domains: verifiedEmailDomainsText }) }}
-        </p>
-        <p
-          v-else-if="ssoConfig && emailDomainProofKnown"
-          data-testid="sso-verified-email-domains-none"
-          class="mt-1 text-sm text-amber-700 dark:text-amber-300">
-          {{ t(verifiedEmailDomainsNoneKey) }}
-        </p>
-        <!-- #4734: no verdict (the API could not derive the proof); with an empty saved allowlist this is not separable from "nothing proven", so the amber notice stays then. -->
-        <p
-          v-else-if="ssoConfig"
-          data-testid="sso-verified-email-domains-unknown"
-          class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-          {{ t('web.organizations.sso.verified_email_domains_unknown') }}
-        </p>
+        <!-- #4734: the opt-in rule. On and locked when the install requires it. -->
+        <div class="mt-3 flex items-center justify-between gap-4">
+          <div>
+            <p class="text-sm font-medium text-gray-900 dark:text-white">
+              {{ t('web.organizations.sso.require_verified_email_domain') }}
+            </p>
+            <p
+              id="domain-require-verified-email-domain-hint"
+              data-testid="require-verified-email-domain-hint"
+              class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              {{
+                t(
+                  verifiedEmailDomainRequiredByInstall
+                    ? 'web.organizations.sso.require_verified_email_domain_install_hint'
+                    : 'web.organizations.sso.require_verified_email_domain_hint'
+                )
+              }}
+            </p>
+          </div>
+          <ToggleWithIcon
+            data-testid="require-verified-email-domain-toggle"
+            :enabled="requiresVerifiedEmailDomain"
+            :disabled="isSaving || verifiedEmailDomainRequiredByInstall"
+            @update:enabled="updateField('require_verified_email_domain', $event)" />
+        </div>
+        <!-- #4734: the proven set the chips are judged against, while the rule is on. -->
+        <template v-if="requiresVerifiedEmailDomain">
+          <p
+            v-if="verifiedEmailDomains.length > 0"
+            data-testid="sso-verified-email-domains"
+            class="mt-1 text-sm text-gray-600 dark:text-gray-300">
+            {{ t('web.organizations.sso.verified_email_domains', { domains: verifiedEmailDomainsText }) }}
+          </p>
+          <p
+            v-else-if="ssoConfig && emailDomainProofKnown"
+            data-testid="sso-verified-email-domains-none"
+            class="mt-1 text-sm text-amber-700 dark:text-amber-300">
+            {{ t(verifiedEmailDomainsNoneKey) }}
+          </p>
+          <!-- #4734: no verdict (the API could not derive the proof); with an empty saved allowlist this is not separable from "nothing proven", so the amber notice stays then. -->
+          <p
+            v-else-if="ssoConfig"
+            data-testid="sso-verified-email-domains-unknown"
+            class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+            {{ t('web.organizations.sso.verified_email_domains_unknown') }}
+          </p>
+        </template>
 
         <!-- Domain chips -->
         <div
@@ -1771,13 +1827,13 @@ aria-hidden="true">*</span>
             v-for="domain in formState.allowed_domains"
             :key="domain"
             role="listitem"
-            :data-testid="`sso-allowed-domain-${entryState(domain)}`"
+            :data-testid="`sso-allowed-domain-${chipState(domain)}`"
             :data-domain="domain"
             class="inline-flex items-center gap-1 rounded-full bg-gray-100 px-3 py-1 text-sm text-gray-700 dark:bg-gray-600 dark:text-gray-200">
             {{ domain }}
-            <!-- #4734: an entry outside every proven domain creates no new accounts. -->
+            <!-- #4734: with the rule on, an entry outside every proven domain creates no new accounts. With it off the chip carries no label. -->
             <span
-              v-if="entryState(domain) === 'unverified'"
+              v-if="chipState(domain) === 'unverified'"
               class="inline-flex items-center gap-0.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
               :aria-label="t('web.organizations.sso.allowed_domain_unverified_label', { domain })"
               :title="t('web.organizations.sso.allowed_domain_unverified_label', { domain })">
@@ -1789,7 +1845,7 @@ aria-hidden="true">*</span>
               {{ t(ENTRY_STATE_LABELS.unverified) }}
             </span>
             <span
-              v-else-if="entryState(domain) === 'verified'"
+              v-else-if="chipState(domain) === 'verified'"
               class="inline-flex items-center gap-0.5 text-xs text-green-700 dark:text-green-300">
               <OIcon
                 collection="heroicons"
@@ -1799,7 +1855,7 @@ aria-hidden="true">*</span>
               {{ t(ENTRY_STATE_LABELS.verified) }}
             </span>
             <span
-              v-else
+              v-else-if="chipState(domain) === 'unknown'"
               class="text-xs text-gray-500 dark:text-gray-400">
               {{ t(ENTRY_STATE_LABELS.unknown) }}
             </span>

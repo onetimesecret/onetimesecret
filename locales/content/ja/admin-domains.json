@@ -535,6 +535,10 @@
     "text": "組織スコープを付与",
     "source_hash": "698ea5de"
   },
+  "web.admin.domains.configs.fields.require_verified_email_domain": {
+    "text": "所有権が証明されたメールドメインを必須にする",
+    "source_hash": "b0d0b22b"
+  },
   "web.admin.domains.configs.fields.provider": {
     "text": "プロバイダー",
     "source_hash": "472590ae"

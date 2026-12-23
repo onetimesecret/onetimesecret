@@ -535,6 +535,10 @@
     "text": "Přidělit rozsah organizace",
     "source_hash": "698ea5de"
   },
+  "web.admin.domains.configs.fields.require_verified_email_domain": {
+    "text": "Vyžadovat e-mailové domény s prokázaným vlastnictvím",
+    "source_hash": "b0d0b22b"
+  },
   "web.admin.domains.configs.fields.provider": {
     "text": "Poskytovatel",
     "source_hash": "472590ae"

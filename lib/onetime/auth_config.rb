@@ -453,6 +453,18 @@ module Onetime
       sso_config['allow_platform_fallback_for_tenants'] == true
     end
 
+    # Whether the install requires a verified email domain for new tenant
+    # SSO accounts on every custom domain (RISK-2026-10-10-01, #4734).
+    #
+    # When true, CustomDomain::SsoConfig#verified_email_domain_requirement
+    # answers :install for every domain and no domain can turn the rule off.
+    # When false, each domain's own require_verified_email_domain decides.
+    #
+    # Default: false (each custom domain opts in)
+    def sso_require_verified_email_domain?
+      sso_config['require_verified_email_domain'] == true
+    end
+
     # Whether an SSO identity may auto-link to an account LOCATED purely by
     # email, for the given provider route name (#3836).
     #

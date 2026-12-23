@@ -656,8 +656,20 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Seuls les utilisateurs avec des adresses courriel de ces domaines peuvent se connecter. Laissez vide pour autoriser tous les domaines. Les nouveaux comptes sont créés uniquement pour les adresses de domaines dont votre organisation a prouvé être propriétaire.",
-    "source_hash": "fcf7c6d9"
+    "text": "Seuls les utilisateurs avec des adresses courriel de ces domaines peuvent se connecter. Laisser vide pour autoriser tous les domaines.",
+    "source_hash": "1775e874"
+  },
+  "web.organizations.sso.require_verified_email_domain": {
+    "text": "Exiger des domaines de courriel dont la propriété est prouvée",
+    "source_hash": "b0d0b22b"
+  },
+  "web.organizations.sso.require_verified_email_domain_hint": {
+    "text": "Créer de nouveaux comptes uniquement pour les adresses courriel de domaines dont votre organisation a prouvé être propriétaire. Lorsque l'option est désactivée (par défaut), un nouveau compte est créé pour toute adresse envoyée par votre fournisseur d'identité et autorisée par la liste ci-dessus.",
+    "source_hash": "49df742f"
+  },
+  "web.organizations.sso.require_verified_email_domain_install_hint": {
+    "text": "Obligatoire pour tous les domaines de cette installation. Les nouveaux comptes sont créés uniquement pour les adresses courriel de domaines dont votre organisation a prouvé être propriétaire.",
+    "source_hash": "83d57002"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "ex. acme.com",

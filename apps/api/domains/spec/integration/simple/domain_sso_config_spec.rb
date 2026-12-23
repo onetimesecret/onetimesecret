@@ -1827,6 +1827,140 @@ RSpec.describe 'Domain SSO Config API', type: :integration do
   end
 
   # ==========================================================================
+  # require_verified_email_domain field (#4734)
+  # ==========================================================================
+  #
+  # The domain's own opt-in to the verified-email-domain rule. Off unless the
+  # request sets it; the record also names which setting has the rule on
+  # (verified_email_domain_requirement: 'install', 'domain' or null).
+
+  describe 'require_verified_email_domain field' do
+    let(:audit_payloads) { [] }
+
+    before do
+      enable_sso_feature_flag
+      login_as(test_owner)
+      allow(OT).to receive(:info) do |msg, json|
+        audit_payloads << JSON.parse(json) if msg.start_with?('[DOMAIN_SSO_CHANGE] ')
+      end
+    end
+
+    def rule_fields
+      json_body['record'].slice('require_verified_email_domain', 'verified_email_domain_requirement')
+    end
+
+    describe 'PUT /api/domains/:extid/sso' do
+      it 'defaults to off when not provided' do
+        csrf_put api_path(test_custom_domain.extid), valid_entra_params
+
+        expect(last_response.status).to eq(200), last_response.body
+        expect(rule_fields).to eq(
+          'require_verified_email_domain' => false, 'verified_email_domain_requirement' => nil,
+        )
+      end
+
+      it 'turns the rule on for the domain and records the change' do
+        csrf_put api_path(test_custom_domain.extid), valid_entra_params
+        audit_payloads.clear
+
+        csrf_put api_path(test_custom_domain.extid), valid_entra_params.merge(require_verified_email_domain: true)
+
+        expect(last_response.status).to eq(200), last_response.body
+        expect(rule_fields).to eq(
+          'require_verified_email_domain' => true, 'verified_email_domain_requirement' => 'domain',
+        )
+        replaced = audit_payloads.find { |payload| payload['event'] == 'domain_sso_config_replaced' }
+        expect(replaced.fetch('changes')).to include(
+          'require_verified_email_domain' => { 'from' => false, 'to' => true },
+        )
+      end
+
+      it 'turns the rule off when a replacement omits it' do
+        csrf_put api_path(test_custom_domain.extid), valid_entra_params.merge(require_verified_email_domain: true)
+
+        csrf_put api_path(test_custom_domain.extid), valid_entra_params
+
+        expect(last_response.status).to eq(200), last_response.body
+        expect(rule_fields).to eq(
+          'require_verified_email_domain' => false, 'verified_email_domain_requirement' => nil,
+        )
+      end
+    end
+
+    describe 'PATCH /api/domains/:extid/sso' do
+      let!(:existing_config) do
+        Onetime::CustomDomain::SsoConfig.create!(
+          domain_id: test_custom_domain.identifier,
+          provider_type: 'entra_id',
+          display_name: 'Original Config',
+          client_id: 'original-client-id',
+          client_secret: 'original-secret',
+          tenant_id: 'original-tenant-id',
+          enabled: true,
+        )
+      end
+
+      it 'turns the rule on when provided' do
+        csrf_patch api_path(test_custom_domain.extid), { require_verified_email_domain: true }
+
+        expect(last_response.status).to eq(200), last_response.body
+        expect(rule_fields).to eq(
+          'require_verified_email_domain' => true, 'verified_email_domain_requirement' => 'domain',
+        )
+        expect(Onetime::CustomDomain::SsoConfig.find_by_domain_id(test_custom_domain.identifier)
+          .require_verified_email_domain?).to be(true)
+      end
+
+      it 'keeps the stored setting when not provided' do
+        existing_config.require_verified_email_domain = 'true'
+        existing_config.save
+
+        csrf_patch api_path(test_custom_domain.extid), { display_name: 'Updated Name Only' }
+
+        expect(last_response.status).to eq(200), last_response.body
+        expect(rule_fields['require_verified_email_domain']).to be(true)
+      end
+
+      it 'turns the rule off when provided as false' do
+        existing_config.require_verified_email_domain = 'true'
+        existing_config.save
+
+        csrf_patch api_path(test_custom_domain.extid), { require_verified_email_domain: false }
+
+        expect(last_response.status).to eq(200), last_response.body
+        expect(rule_fields).to eq(
+          'require_verified_email_domain' => false, 'verified_email_domain_requirement' => nil,
+        )
+      end
+    end
+
+    describe 'GET /api/domains/:extid/sso' do
+      before do
+        Onetime::CustomDomain::SsoConfig.create!(
+          domain_id: test_custom_domain.identifier,
+          provider_type: 'entra_id',
+          display_name: 'Test Config',
+          client_id: 'test-client-id',
+          client_secret: 'test-secret',
+          tenant_id: 'test-tenant-id',
+          enabled: true,
+        )
+      end
+
+      it 'names the install setting, which a domain cannot turn off' do
+        allow(Onetime.auth_config).to receive(:sso_require_verified_email_domain?).and_return(true)
+
+        json_get api_path(test_custom_domain.extid)
+
+        expect(last_response.status).to eq(200), last_response.body
+        expect(rule_fields).to eq(
+          'require_verified_email_domain' => false, 'verified_email_domain_requirement' => 'install',
+        )
+      end
+    end
+  end
+
+  # ==========================================================================
   # SAML provider type (#4450)
   # ==========================================================================
   #

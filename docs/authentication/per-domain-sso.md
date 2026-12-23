@@ -165,9 +165,10 @@ SSO settings form, described below.
 The refusal described next applies where such a host is served: under
 `passthrough`, where registration is the basis for serving but SSO still
 needs a verify call to mark the domain verified, and under any strategy while
-the operator sets `features.domains.serve_unverified`. Under `passthrough` a
-verified domain still creates no accounts until a Colonel overrides its
-verification (see [Verified email domains](#verified-email-domains)).
+the operator sets `features.domains.serve_unverified`. Under `passthrough`, where
+the verified-email-domain rule is on, a verified domain still creates no
+accounts until a Colonel overrides its verification (see
+[Verified email domains](#verified-email-domains)).
 
 When a domain's SSO configuration is enabled and permitted but the domain's
 ownership is not verified yet, the hook refuses SSO at step 5: it logs
@@ -235,8 +236,9 @@ and public host in the session. At the start of the callback, the tenant hook:
 A mismatch returns `403 tenant_mismatch`. Missing or unreadable tenant
 configuration and malformed or disallowed asserted email addresses also fail
 closed. An empty SSO email-domain allowlist is the configured allow-all case,
-which admits any address the IdP authenticates inside a
-[verified email domain](#verified-email-domains). With an allowlist
+which admits any address the IdP authenticates; where the
+[verified-email-domain rule](#verified-email-domains) is on, a new account
+is still created only inside a proven domain. With an allowlist
 configured, an Entra ID token that carries `xms_edov: false` (Microsoft has
 not verified that the tenant owns the email's domain) is refused as
 `domain_not_allowed` even when the domain is listed (#4735).
@@ -248,15 +250,59 @@ surface.
 
 ### Verified email domains
 
+Tenant SSO can be limited to creating accounts only for addresses whose
+domain the organization has proven it owns (#4734, RISK-2026-10-10-01). The
+rule is opt-in. It is off unless one of two settings turns it on:
+
+| Setting | Set by | Applies to |
+|---|---|---|
+| **Require proven email domains** (`require_verified_email_domain` on the SSO record) | The organization, on the domain's SSO settings form or through `PUT` / `PATCH /api/domains/:extid/sso` | That custom domain |
+| `SSO_REQUIRE_VERIFIED_EMAIL_DOMAIN=true` (`full.sso.require_verified_email_domain`) | The operator, in the install's environment | Every custom domain. A domain's own setting cannot turn it off |
+
+The SSO record reports which one is in effect as
+`verified_email_domain_requirement`: `install`, `domain` or `null`. On the
+settings form the toggle reads on and is locked while the install setting
+applies. `bin/ots sso audit-email-domains DOMAIN` prints the same answer on
+its `Rule:` line.
+
+The default is off because proving an email domain is a separate step from
+setting up SSO: the organization adds its email domain (often the apex, such
+as `acme.example`) under Domains and completes a TXT check, or on a
+`passthrough` install asks the operator for a Colonel override. The Domains
+pages present that step as part of hosting secret links, so an organization
+that only wants its people to sign in has no obvious reason to take it.
+
+#### With the rule off
+
+Sign-in through the tenant IdP creates an account for any address the IdP
+asserts, provided the address passes the domain's allowlist and the
+install's signup-domain policy (`ALLOWED_SIGNUP_DOMAIN`). The allowlist is
+the only per-domain limit, and it cannot vouch for the address: the tenant
+sets it, the tenant's IdP asserts the `email` claim it is compared with, and
+no supported tenant provider vouches that the claim's domain belongs to the
+tenant. Microsoft's claims guidance says never to use `email` for
+authorization.
+
+A tenant IdP can therefore create a verified account for any address that
+has no OTS account yet, and the address owner's later password reset or
+magic link on the canonical host shares that account with the tenant
+identity. This is the exposure RISK-2026-10-10-01 records; the off default is
+an [accepted-risk exception](../security/records/accepted-risk-exceptions.md)
+with a review date. An address that already
+has an account is not affected: tenant sign-in never links to an existing
+account by email.
+
+Each account created for an address outside the proven set logs
+`omniauth_tenant_email_domain_unverified` at info level with
+`outcome: allowed`, the custom domain and organization, the obscured address
+and the asserted domain, so an operator can list them. Returning sign-ins
+are not logged. When the domain's SSO record cannot be read to decide and
+the install setting is off, creation is refused (`reason: no_sso_config`).
+
+#### With the rule on
+
 Tenant SSO creates an account only for an address whose domain the
-organization has proven it owns (#4734, RISK-2026-10-10-01). The allowlist
-alone cannot carry that decision: the tenant sets it, the tenant's IdP asserts
-the `email` claim it is compared with, and no supported tenant provider
-vouches that the claim's domain belongs to the tenant. Microsoft's claims
-guidance says never to use `email` for authorization. Without this rule a
-tenant IdP could mint a verified account for any address that has no OTS
-account yet, and the address owner's later password reset or magic link on
-the canonical host would share that account with the tenant identity.
+organization has proven it owns.
 
 The proven set is the organization's custom domains whose ownership rests on
 evidence (`CustomDomain#ownership_proven?`). A domain counts when either is true
@@ -306,7 +352,8 @@ Colonel overrides its verification. Serving does not change: passthrough
 still serves every registered domain (`CustomDomain#serving_authorized?`), and
 tenant SSO on the domain still needs only the verified flag to be offered.
 
-What a passthrough operator does for each organization that uses tenant SSO:
+What a passthrough operator does for each organization that uses tenant SSO
+with the rule on:
 
 1. Confirm, outside this service, that the organization owns each name its
    people's addresses use: the tenant's custom domain itself and any other
@@ -324,22 +371,22 @@ What a passthrough operator does for each organization that uses tenant SSO:
    rows reported `outside` are identities whose address no overridden domain
    covers.
 
-Until step 2, a new person signing in through the tenant IdP is refused with
-`domain_not_allowed` (no account is created), even at the tenant's own custom
-domain. People whose identity is already bound to an account keep signing in;
+Until step 2, with the rule on, a new person signing in through the tenant
+IdP is refused with `domain_not_allowed` (no account is created), even at the
+tenant's own custom domain. People whose identity is already bound to an account keep signing in;
 each such sign-in logs `omniauth_tenant_email_domain_unverified` with
 `outcome: signed_in`.
 
 The gate runs in `before_omniauth_create_account`, so it applies exactly when
 an account is about to be created. An identity already bound to an account
-keeps signing in; `hooks/login.rb` logs
+keeps signing in; while the rule is on, `hooks/login.rb` logs
 `omniauth_tenant_email_domain_unverified` with `outcome: signed_in` for one
 whose account address lies outside the proven set, so an operator can list
 the accounts to review. Authenticated linking is not gated: it binds an
 identity to the session's own account, which the asserted address plays no
 part in choosing.
 
-Identities bound before this rule existed can be listed with
+Identities bound while the rule was off can be listed with
 `bin/ots sso audit-email-domains DOMAIN`, which reads every identity row
 under the domain's own provider route and issuer and reports each whose
 account address lies outside the proven set, including accounts that have
@@ -356,11 +403,11 @@ A refused creation redirects to `/signin?auth_error=domain_not_allowed`, the
 same code as an allowlist refusal (configuration denials do not disclose the
 configured domains), and logs `omniauth_tenant_email_domain_unverified` at
 warn level with `outcome: refused`, the custom domain and organization, the
-obscured address, the asserted domain and a `reason`:
-`email_domain_unverified`, or `no_custom_domain` / `no_organization` when
-the tenant record could not be loaded mid-flow.
+obscured address, the asserted domain, `required_by` (`install` or `domain`)
+and a `reason`: `email_domain_unverified`, or `no_custom_domain` /
+`no_organization` when the tenant record could not be loaded mid-flow.
 
-The allowlist therefore selects among proven domains. For a listed domain
+With the rule on, the allowlist selects among proven domains. For a listed domain
 the organization has not proven, sign-in creates no new accounts, though
 people already bound to an account keep signing in; an empty list admits
 every proven domain. Entra app assignment still decides who may
@@ -1122,9 +1169,9 @@ Generic OIDC is not assumed to enforce Entra application assignments. Set
 allowlist is enforced on every tenant SSO callback; an empty list allows every
 email domain that the IdP authenticates. This differs from `entra_id`, where
 app assignment is treated as the access-control boundary for who may sign in.
-On either provider type, an account is created only for an address inside a
-domain the organization has proven; see
-[Verified email domains](#verified-email-domains). App assignment says nothing
+On either provider type, where the verified-email-domain rule is on, an
+account is created only for an address inside a domain the organization has
+proven; see [Verified email domains](#verified-email-domains). App assignment says nothing
 about the domain of the `email` claim.
 
 Passing the allowlist does not make the asserted address mailbox-verified. A

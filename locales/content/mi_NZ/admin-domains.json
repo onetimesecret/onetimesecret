@@ -535,6 +535,10 @@
     "text": "Tuku wāhi whakahaere",
     "source_hash": "698ea5de"
   },
+  "web.admin.domains.configs.fields.require_verified_email_domain": {
+    "text": "Me taunaki te mana pupuri o ngā rohe īmēra",
+    "source_hash": "b0d0b22b"
+  },
   "web.admin.domains.configs.fields.provider": {
     "text": "Kaiwhakarato",
     "source_hash": "472590ae"
