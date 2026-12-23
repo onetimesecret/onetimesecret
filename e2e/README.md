@@ -142,30 +142,37 @@ Parallel sign-ups no longer need `--workers=1` against a SQLite authdb
 
 ## CI
 
-`.github/workflows/e2e.yml` builds the production image and runs it in three
-blocking lanes, each on its own runner with its own Valkey container:
+Container E2E is the `container-e2e` job of the GitLab pipeline
+(`.gitlab/ci/images.yml`). It runs the image the pipeline built in three
+lanes, each a job of its own with its own Valkey container
+(`bin/oci e2e <lane>`, `tools/oci/e2e.sh`):
 
-| Check | Server | Suite |
-|-------|--------|-------|
-| `container-e2e-tests (simple)` | `AUTHENTICATION_MODE=simple` | `e2e/all/` |
-| `container-e2e-tests (full)` | `AUTHENTICATION_MODE=full`, SQLite authdb, `AUTH_VERIFY_ACCOUNT_ENABLED=false`, `CREATE_ACCOUNT_RATE_LIMIT_ENABLED=false`, `ENABLE_ORGS=true` | `e2e/full/` (the `setup` project signs up an ephemeral `TEST_USER_*` account first) |
-| `container-e2e-tests (i18n)` | `AUTHENTICATION_MODE=simple`, `I18N_ENABLED=true` | `e2e/i18n/` (the `i18n` project) |
+| Job | Server | Suite |
+|-----|--------|-------|
+| `container-e2e: [simple]` | `AUTHENTICATION_MODE=simple` | `e2e/all/` |
+| `container-e2e: [full]` | `AUTHENTICATION_MODE=full`, SQLite authdb, `AUTH_VERIFY_ACCOUNT_ENABLED=false`, `CREATE_ACCOUNT_RATE_LIMIT_ENABLED=false`, `ENABLE_ORGS=true` | `e2e/full/` (the `setup` project signs up an ephemeral `TEST_USER_*` account first) |
+| `container-e2e: [i18n]` | `AUTHENTICATION_MODE=simple`, `I18N_ENABLED=true` | `e2e/i18n/` (the `i18n` project) |
 
 Each lane fails on any failed test and on any test that passed only on retry
 (the flaky gate).
 
-`notify-results` is the required E2E check for `main`. It runs on every pull
-request into `develop`, `main` or `rel/*`, whatever the PR touches. The lanes
-run only when the PR changes an E2E-relevant path (the `changes` job's filter
-in `e2e.yml`); `notify-results` then fails unless every lane passes. When the
-PR changes none of those paths, the lanes are skipped and `notify-results`
-passes. It also fails if change detection itself fails or is cancelled.
+The lanes do not gate a merge. They run, and a failed lane fails the
+pipeline, in the nightly pipeline, in tag pipelines and in pipelines started
+by hand (`container-e2e-checks` in `.gitlab/ci/rules.yml`). In a merge
+request the job is manual and allowed to fail, and it is offered only when
+the merge request is not a draft and changes the pipeline or one of the
+job's paths (the `container-e2e` list in the same file). A change that
+merged has passed these lanes only once a later nightly pipeline has.
+
+`.github/workflows/e2e.yml` has the same three lanes for GitHub, where they
+run for a pull request or when started by hand. Merge requests are on
+GitLab, so that workflow is not part of merging a change.
 
 Tests that cannot run in a lane are `test.fixme` or env-gated and listed in
 [QUARANTINE.md](./QUARANTINE.md); a runtime `test.skip` on a DOM probe is not
 allowed.
 
-On failure, download the lane's artifacts:
-- `container-e2e-<lane>-test-results` for screenshots and traces
-- `container-e2e-<lane>-playwright-report` for the HTML report
-- `container-e2e-<lane>-container-logs` for the app and Valkey logs
+On failure, the job's artifacts, kept for seven days, have:
+- `e2e/test-results/` for screenshots, traces and videos
+- `e2e/playwright-report/` for the HTML report
+- `tmp/e2e-container-logs/` for the app and Valkey logs
