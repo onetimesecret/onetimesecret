@@ -14,9 +14,11 @@ import { ReceiptState, type ReceiptList } from '@/schemas/shapes/v3/receipt';
 import type { RecentSecretRecord } from '@/shared/composables/useRecentSecrets';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { createTestingPinia } from '@pinia/testing';
-import { createTestI18n } from '@tests/setup';
+import { createRealI18n, createTestI18n } from '@tests/setup';
 import { captureConsole } from '@tests/utils/appLogs';
 import { flushPromises, mount } from '@vue/test-utils';
+import { readFileSync } from 'fs';
+import { resolve } from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Component } from 'vue';
 
@@ -90,13 +92,14 @@ function createReceipt(overrides: Partial<ReceiptList> = {}): ReceiptList {
 function mountRow(
   record: RecentSecretRecord,
   component = SecretLinksTableRowConsole,
-  onUpdateMemo?: (id: string, memo: string) => void
+  onUpdateMemo?: (id: string, memo: string) => void,
+  i18n = createTestI18n()
 ) {
   return mount(component, {
     props: { record, index: 1, isLast: true, 'onUpdate:memo': onUpdateMemo },
     global: {
       plugins: [
-        createTestI18n(),
+        i18n,
         createTestingPinia({
           createSpy: vi.fn,
           initialState: { bootstrap: { site_host: 'onetimesecret.com' } },
@@ -232,6 +235,28 @@ describe('SecretLinksTableRowConsole share link (M10)', () => {
     const copy = wrapper.findAll('button').find((b) => b.text().includes('COPY'));
     await copy!.trigger('click');
     expect(writeText).toHaveBeenCalledWith('https://onetimesecret.com/secret/secret-extid-1');
+  });
+
+  it('replaces the last seconds and both share actions with the guest expiry time', async () => {
+    const record = createRecord({ ttl: 1 });
+    const english = JSON.parse(
+      readFileSync(resolve(process.cwd(), 'generated/locales/en.json'), 'utf-8')
+    );
+    const i18n = createRealI18n({ en: english });
+    const wrapper = mountRow(record, SecretLinksTableRowConsole, undefined, i18n);
+    expect(wrapper.text()).toContain('1 second');
+    expect(wrapper.find('a[target="_blank"]').exists()).toBe(true);
+    expect(wrapper.text()).toContain('[ COPY ]');
+
+    const expiredAt = new Date(record.createdAt.getTime() + 60_000);
+    await wrapper.setProps({
+      record: { ...record, ttl: 0, isExpired: true, isDestroyed: true, expiredAt },
+    });
+    expect(wrapper.find('a[target="_blank"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('[ COPY ]');
+    expect(wrapper.text()).toContain('EXPIRED');
+    expect(wrapper.get('time').attributes('datetime')).toBe(expiredAt.toISOString());
+    wrapper.unmount();
   });
 
   it('links to the receipt instead when the record has no secret identifier', () => {

@@ -4,7 +4,7 @@ import type { ReceiptList } from '@/schemas/shapes/v3/receipt';
 import type { LocalReceipt } from '@/types/ui/local-receipt';
 import { createTestingPinia } from '@pinia/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApp, nextTick, ref } from 'vue';
+import { createApp, effectScope, nextTick, ref } from 'vue';
 
 // Mock useAsyncHandler before other mocks since it uses useI18n internally
 vi.mock('@/shared/composables/useAsyncHandler', () => ({
@@ -303,6 +303,110 @@ describe('useRecentSecrets', () => {
   });
 
   describe('expired detection for local records', () => {
+    it('counts down and expires untouched guest receipts without changing their stored TTL', async () => {
+      vi.useFakeTimers();
+      const scope = effectScope();
+      try {
+        const { records } = scope.run(useRecentSecrets)!;
+        expect(records.value).toEqual([]);
+        mockConcealedMessages.value = [
+          createMockLocalReceipt({ ttl: 60 }),
+          { ...createMockLocalReceipt({ ttl: 120 }), isPreviewed: true },
+        ];
+        await nextTick();
+        expect(records.value.map((record) => record.ttl)).toEqual([60, 120]);
+
+        await vi.advanceTimersByTimeAsync(59_000);
+        expect(records.value[0]).toMatchObject({ ttl: 1, isExpired: false, isDestroyed: false });
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(records.value[0]).toMatchObject({ ttl: 0, isExpired: true, isDestroyed: true });
+        expect(records.value[1]).toMatchObject({ ttl: 60, isPreviewed: true, isExpired: false });
+        expect(mockConcealedMessages.value.map((receipt) => receipt.ttl)).toEqual([60, 120]);
+
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(records.value[1]).toMatchObject({ ttl: 0, isExpired: true, isDestroyed: true });
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        scope.stop();
+        vi.useRealTimers();
+      }
+    });
+
+    it('catches up on return from a hidden tab without waiting for the network', async () => {
+      vi.useFakeTimers();
+      const scope = effectScope();
+      const visibility = vi.spyOn(document, 'visibilityState', 'get');
+      try {
+        mockConcealedMessages.value = [createMockLocalReceipt({ ttl: 300 })];
+        const { records } = scope.run(useRecentSecrets)!;
+        expect(records.value[0].ttl).toBe(300);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(records.value[0].ttl).toBe(240);
+
+        visibility.mockReturnValue('hidden');
+        document.dispatchEvent(new Event('visibilitychange'));
+        await nextTick();
+        expect(vi.getTimerCount()).toBe(0);
+        await vi.advanceTimersByTimeAsync(241_000);
+
+        visibility.mockReturnValue('visible');
+        document.dispatchEvent(new Event('visibilitychange'));
+        await nextTick();
+        expect(records.value[0]).toMatchObject({ ttl: 0, isExpired: true, isDestroyed: true });
+      } finally {
+        visibility.mockRestore();
+        scope.stop();
+        vi.useRealTimers();
+      }
+    });
+
+    it('keeps revealed and burned outcomes when a later receipt expires', async () => {
+      vi.useFakeTimers();
+      const scope = effectScope();
+      try {
+        mockConcealedMessages.value = [
+          { ...createMockLocalReceipt({ ttl: 60 }), isRevealed: true },
+          { ...createMockLocalReceipt({ ttl: 60 }), isBurned: true },
+          createMockLocalReceipt({ ttl: 120 }),
+        ];
+        const { records } = scope.run(useRecentSecrets)!;
+        expect(records.value).toHaveLength(3);
+        await vi.advanceTimersByTimeAsync(120_000);
+        expect(records.value[0]).toMatchObject({ isRevealed: true, isExpired: false });
+        expect(records.value[1]).toMatchObject({ isBurned: true, isExpired: false });
+        expect(records.value[2].isExpired).toBe(true);
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        scope.stop();
+        vi.useRealTimers();
+      }
+    });
+
+    it('cancels the guest timer on clear and disposal and resumes on a new receipt', async () => {
+      vi.useFakeTimers();
+      const scope = effectScope();
+      try {
+        mockConcealedMessages.value = [createMockLocalReceipt({ ttl: 60 })];
+        const { records, clear } = scope.run(useRecentSecrets)!;
+        expect(records.value).toHaveLength(1);
+        expect(vi.getTimerCount()).toBe(1);
+        clear();
+        await nextTick();
+        expect(vi.getTimerCount()).toBe(0);
+
+        await vi.advanceTimersByTimeAsync(120_000);
+        mockConcealedMessages.value = [createMockLocalReceipt({ ttl: 60 })];
+        await nextTick();
+        expect(records.value[0].ttl).toBe(60);
+        expect(vi.getTimerCount()).toBe(1);
+        scope.stop();
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        scope.stop();
+        vi.useRealTimers();
+      }
+    });
+
     it('calculates isExpired=true when createdAt + ttl < now', async () => {
       const twoHoursAgo = Date.now() - 7200 * 1000;
       const expiredMessage = createMockLocalReceipt({

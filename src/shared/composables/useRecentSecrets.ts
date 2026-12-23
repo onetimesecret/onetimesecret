@@ -9,8 +9,9 @@ import { useReceiptListStore, type FetchListOptions } from '@/shared/stores/rece
 import { receiptPageEnabled } from '@/shared/utils/receiptPage';
 import type { LocalReceipt } from '@/types/ui/local-receipt';
 import { usableReceiptIdentifier } from '@/utils/receiptIdentifier';
+import { useDocumentVisibility } from '@vueuse/core';
 import { storeToRefs } from 'pinia';
-import { computed, ref, type ComputedRef, type Ref } from 'vue';
+import { computed, getCurrentScope, ref, watchEffect, type ComputedRef, type Ref } from 'vue';
 
 import { AsyncHandlerOptions, useAsyncHandler } from './useAsyncHandler';
 
@@ -43,7 +44,7 @@ export interface RecentSecretRecord {
   secretExtid?: string;
   /** Whether the secret has a passphrase */
   hasPassphrase: boolean;
-  /** TTL in seconds */
+  /** Remaining seconds for active guest receipts, server TTL for API records. */
   ttl: number;
   /** Creation timestamp */
   createdAt: Date;
@@ -57,6 +58,8 @@ export interface RecentSecretRecord {
   isBurned: boolean;
   /** Whether the secret has expired */
   isExpired: boolean;
+  /** Local deadline for an expired guest receipt. */
+  expiredAt?: Date;
   /** Whether any of revealed, burned, expired are true (no longer accessible) */
   isDestroyed: boolean;
   /** Original source data for advanced usage */
@@ -136,11 +139,15 @@ export function receiptRouteFor(record: Pick<RecentSecretRecord, 'extid'>): stri
 /**
  * Transform a LocalReceipt (local storage) to unified RecentSecretRecord
  */
-function transformLocalRecord(receipt: LocalReceipt): RecentSecretRecord {
+function transformLocalRecord(receipt: LocalReceipt, now: number): RecentSecretRecord {
   const isPreviewed = receipt.isPreviewed ?? false;
   const isRevealed = receipt.isRevealed ?? false;
   const isBurned = receipt.isBurned ?? false;
-  const isExpired = receipt.createdAt + receipt.ttl * 1000 < Date.now();
+  const deadline = receipt.createdAt + receipt.ttl * 1000;
+  // A known reveal or burn remains the outcome after the original deadline.
+  const ttl =
+    isRevealed || isBurned ? receipt.ttl : Math.max(0, Math.ceil((deadline - now) / 1000));
+  const isExpired = !isRevealed && !isBurned && ttl === 0;
   // isDestroyed means the secret is no longer accessible (revealed, burned, or expired)
   const isDestroyed = isRevealed || isBurned || isExpired;
 
@@ -153,7 +160,8 @@ function transformLocalRecord(receipt: LocalReceipt): RecentSecretRecord {
     shortid: receipt.secretShortid,
     secretExtid: receipt.secretExtid,
     hasPassphrase: receipt.hasPassphrase,
-    ttl: receipt.ttl,
+    ttl,
+    expiredAt: isExpired ? new Date(deadline) : undefined,
     createdAt: new Date(receipt.createdAt),
     shareDomain: receipt.shareDomain ?? undefined,
     isPreviewed,
@@ -212,6 +220,35 @@ function transformApiRecord(record: ReceiptList): RecentSecretRecord {
   };
 }
 
+// One timer for the guest list. Update by the minute, then by the second in
+// the last minute. Re-read wall time after a sleeping tab becomes visible.
+function useGuestReceiptClock(receipts: Ref<LocalReceipt[]>) {
+  const now = ref(Date.now());
+  if (!getCurrentScope()) return now;
+
+  const visibility = useDocumentVisibility();
+  watchEffect((onCleanup) => {
+    if (visibility.value === 'hidden') return;
+    const deadlines = receipts.value
+      .filter((receipt) => !receipt.isRevealed && !receipt.isBurned)
+      .map((receipt) => receipt.createdAt + receipt.ttl * 1000);
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      const time = Date.now();
+      now.value = time;
+      const next = Math.min(...deadlines.filter((deadline) => deadline > time));
+      if (!Number.isFinite(next)) return;
+
+      const remaining = next - time;
+      const interval = remaining <= 60_000 ? 1000 : 60_000;
+      timer = setTimeout(tick, remaining % interval || interval);
+    };
+    tick();
+    onCleanup(() => clearTimeout(timer));
+  });
+  return now;
+}
+
 /**
  * Internal composable for local storage source (guests/unauthenticated users)
  */
@@ -219,9 +256,9 @@ function useLocalRecentSecrets() {
   const store = useLocalReceiptStore();
   const { localReceipts, workspaceMode, hasReceipts } = storeToRefs(store);
 
-  // Transform local messages to unified format
+  const now = useGuestReceiptClock(localReceipts);
   const records = computed<RecentSecretRecord[]>(() =>
-    localReceipts.value.map(transformLocalRecord)
+    localReceipts.value.map((receipt) => transformLocalRecord(receipt, now.value))
   );
 
   const hasRecords = computed(() => hasReceipts.value);
