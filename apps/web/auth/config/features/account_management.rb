@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'onetime/security/verification_email_window'
+require_relative 'verification_key'
 
 module Auth::Config::Features
   module AccountManagement
@@ -30,6 +31,11 @@ module Auth::Config::Features
       # the YAML config unless a lane turns it on.
       if Onetime.auth_config.verify_account_loaded?
         auth.enable :verify_account
+
+        # A deadline for the emailed key, and a new key on resend. The
+        # deadline needs Sequel's date_arithmetic extension.
+        auth.use_date_arithmetic? true
+        auth.auth_class_eval { include Auth::Config::Features::VerificationKey }
 
         # The mailbox holder chooses the password when using the verification
         # link. Passkey verification performs its own credential ceremony.
@@ -105,14 +111,18 @@ module Auth::Config::Features
         # recipient address's window (Onetime::Security::VerificationEmailWindow):
         # one per address per hour across create-account and both resend
         # routes. A send inside the window is skipped silently; the caller
-        # answers as it would after a send.
+        # answers as it would after a send. On a resend the key is replaced
+        # just before the email is made (VerificationKey).
         auth.send_verify_account_email do
           # Use Rodauth's `param` rather than `request.params['invite_token']` so
           # this works under internal_request too (internal_request only populates
           # rodauth.params, not the Rack request body).
           invite_token = Auth::Config::Features::AccountManagement.invite_token_param(param_or_nil('invite_token'))
           if invite_token.empty?
-            super() if verification_email_window_claimed?
+            if verification_email_window_claimed?
+              renew_verify_account_key
+              super()
+            end
           else
             invite_signup = invite_signup_for(invite_token, param(login_param))
 
@@ -133,7 +143,10 @@ module Auth::Config::Features
                 reason: invite_signup.invalid_reason,
                 invite_token_prefix: invite_token[0..7].gsub(/[^a-zA-Z0-9\-_]/, '?'),
               )
-              super() if verification_email_window_claimed?
+              if verification_email_window_claimed?
+                renew_verify_account_key
+                super()
+              end
             end
           end
         end

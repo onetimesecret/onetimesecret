@@ -573,9 +573,11 @@ module Auth::Config::Hooks
         # passkey. Past the deadline it answers like any other invalid key
         # (reason invalid_verify_account_key).
         #
-        # An account with no deadline is not affected: expiry turned off
-        # (account_ttl 0), an account created by `bin/ots customers create`,
-        # one that became unverified after it was created.
+        # The key has a deadline of its own as well
+        # (Features::VerificationKey), which also ends it for an account with
+        # no unverified deadline: expiry turned off (account_ttl 0), an
+        # account created by `bin/ots customers create`, one that became
+        # unverified after it was created.
         #
         # MECHANISM: method override. The verify-account route (GET and POST,
         # and with it the passkey ceremony of webauthn_verify_account) loads
@@ -583,13 +585,21 @@ module Auth::Config::Hooks
         # accounts row once the key has matched.
         auth.account_from_verify_account_key do |key|
           found = super(key)
-          next found unless found && Auth::Config::Hooks::Account.unverified_deadline_passed?(found)
+          next found unless found
+
+          reason = if Auth::Config::Hooks::Account.unverified_deadline_passed?(found)
+                     'account_deadline'
+                   elsif verify_account_key_expired?(found[account_id_column])
+                     'key_deadline'
+                   end
+          next found unless reason
 
           Auth::Logging.log_auth_event(
             :verify_account_key_expired,
             level: :info,
             account_id: found[account_id_column],
             external_id: found[:external_id],
+            reason: reason,
           )
           nil
         end

@@ -392,6 +392,8 @@ site:
       # (7 days). Verifying the address cancels the removal. 0 turns expiry
       # off. The scheduled job jobs.unverified_expiry does the removing, so
       # without a running `bin/ots scheduler` process the account is kept.
+      # In full auth mode the link in a verification email works for the same
+      # period, or for 7 days when this is 0. A resend sends a new link.
       account_ttl: <%= ENV['AUTH_UNVERIFIED_ACCOUNT_TTL'] || 604800 %>  # Since v0.27.0
     # Rate limiting for reset-password requests (#3872, #3948). Applies in EVERY
     # auth mode — full mode enforces it in the Rodauth route hook, simple mode

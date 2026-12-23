@@ -156,7 +156,8 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
     expect(last_response.status).to eq(200)
     expect(mailed.map(&:first)).to contain_exactly(include(to: contain_exactly(email))),
       "expected one resend to #{email}, got: #{mailed.inspect}"
-    expect(verification_key_row(account[:id])[:key]).to eq(key[:key])
+    # A new link, not the first one again (review finding G06-V1-1).
+    expect(verification_key_row(account[:id])[:key]).not_to eq(key[:key])
   end
 
   it 'lets the mailbox owner choose a new password after duplicate signup and resend' do
@@ -187,6 +188,149 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
     clear_cookies
     csrf_json_post('/auth/login', login: email, password: owner_password)
     expect(last_response.status).to eq(200), last_response.body
+  end
+
+  # Review finding G06-V1-1: the emailed key had no deadline of its own, and a
+  # resend mailed the same key again.
+  describe 'the link a resend sends' do
+    def resend(email)
+      clear_cookies
+      csrf_json_post('/auth/verify-account-resend', login: email)
+      answer(last_response)
+    end
+
+    def follow(key)
+      clear_cookies
+      csrf_json_post('/auth/verify-account', key: key, password: password)
+      last_response.status
+    end
+
+    # The key as the link carries it: the account id and an HMAC of the
+    # stored value, so it is read from the email.
+    def mailed_key
+      link = mailed.last.first[:body].to_s[%r{https?://\S+?/verify-account\?key=\S+}]
+      expect(link).not_to be_nil
+      CGI.parse(URI.parse(link).query).fetch('key').first
+    end
+
+    # Signs up and returns the account and the key of its first email, with
+    # both resend throttles out of the way.
+    def signed_up(prefix)
+      email = signup_email(prefix)
+      expect(sign_up(email)[:status]).to eq(200)
+      key     = mailed_key
+      account = account_rows(email).first
+      reopen_resend(account)
+      [email, account, key]
+    end
+
+    def reopen_resend(account)
+      auth_db[:account_verification_keys].where(id: account[:id]).update(email_last_sent: Time.now - 3600)
+      Onetime::Security::VerificationEmailWindow.reset!(account[:email])
+      mailed.clear
+    end
+
+    def age_key(account, seconds)
+      auth_db[:account_verification_keys].where(id: account[:id])
+        .update(requested_at: Sequel.date_sub(Sequel::CURRENT_TIMESTAMP, seconds: seconds))
+    end
+
+    def customer_of(account)
+      Onetime::Customer.find_by_extid(account[:external_id])
+    end
+
+    it 'is a new one, and the one sent before stops working' do
+      email, _account, first_key = signed_up('renewed')
+
+      expect(resend(email)[:status]).to eq(200)
+
+      expect(mailed.size).to eq(1)
+      expect(mailed_key).not_to eq(first_key)
+      expect(follow(first_key)).to eq(401)
+      expect(follow(mailed_key)).to eq(200)
+    end
+
+    it 'works for an account whose first link is past its deadline' do
+      email, account, first_key = signed_up('late')
+      Onetime::Customer.cancel_unverified_expiration(customer_of(account).objid)
+      age_key(account, Onetime::Customer.unverified_account_ttl + 60)
+      expect(follow(first_key)).to eq(401)
+
+      expect(resend(email)[:status]).to eq(200)
+
+      expect(follow(mailed_key)).to eq(200)
+      expect(account_rows(email).first[:status_id]).to eq(AuthTestConstants::STATUS_VERIFIED)
+    end
+
+    it 'leaves the first link working when the address already got its email for the window' do
+      email, account, first_key = signed_up('held-back')
+      expect(Onetime::Security::VerificationEmailWindow.claim?(email)).to be(true)
+      key_before = verification_key_row(account[:id])
+
+      expect(resend(email)[:status]).to eq(200)
+
+      expect(mailed).to be_empty
+      expect(verification_key_row(account[:id]).slice(:key, :requested_at)).to eq(key_before.slice(:key, :requested_at))
+      expect(follow(first_key)).to eq(200)
+    end
+
+    it 'does not outlive the unverified deadline of the account' do
+      email, account, _first_key = signed_up('capped')
+      customer                   = customer_of(account)
+      deadline                   = customer.unverified_expiration_at
+
+      expect(resend(email)[:status]).to eq(200)
+      expect(customer.unverified_expiration_at).to eq(deadline)
+
+      Onetime::Customer.schedule_unverified_expiration(customer.objid, Familia.now.to_i - 1)
+      expect(follow(mailed_key)).to eq(401)
+    ensure
+      Onetime::Customer.cancel_unverified_expiration(customer.objid) if customer
+    end
+
+    it 'is not sent, and nothing changes, for an account past its unverified deadline' do
+      email, account, _first_key = signed_up('past-due')
+      customer                   = customer_of(account)
+      Onetime::Customer.schedule_unverified_expiration(customer.objid, Familia.now.to_i - 1)
+      key_before = verification_key_row(account[:id])
+
+      answered = resend(email)
+
+      expect(answered).to eq(resend(signup_email('nobody')))
+      expect(mailed).to be_empty
+      expect(verification_key_row(account[:id])).to eq(key_before)
+      expect(Onetime::Security::VerificationEmailWindow.claim?(email)).to be(true)
+    ensure
+      Onetime::Customer.cancel_unverified_expiration(customer.objid) if customer
+    end
+
+    it 'keeps the first link when the new one cannot be sent' do
+      email, account, first_key = signed_up('mail-down')
+      key_before                = verification_key_row(account[:id])
+      allow(Onetime::Jobs::Publisher).to receive(:enqueue_email_raw).and_raise(Onetime::Mail::DeliveryError.new('down'))
+
+      clear_cookies
+      begin
+        csrf_json_post('/auth/verify-account-resend', login: email)
+      rescue Onetime::Mail::DeliveryError
+        nil
+      end
+
+      expect(verification_key_row(account[:id])).to eq(key_before)
+      expect(follow(first_key)).to eq(200)
+    end
+
+    it 'comes from the account API too' do
+      email, _account, first_key = signed_up('api')
+
+      clear_cookies
+      json_post('/api/account/resend-verification-email', login: email)
+
+      expect(last_response.status).to eq(200)
+      expect(mailed.size).to eq(1)
+      expect(mailed_key).not_to eq(first_key)
+      expect(follow(mailed_key)).to eq(200)
+    end
   end
 
   # Lettermint complaint case (Dec 2026): one verification email per address
