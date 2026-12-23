@@ -168,6 +168,26 @@ describe('useLinkSso', () => {
       expect(errorCode.value).toBe('invalid_password');
     });
 
+    // The code is a lookup key. Names every object inherits are not codes:
+    // read through the map they came back as a function or an object, and the
+    // status that does say something was never looked at.
+    it.each(['constructor', 'toString', 'hasOwnProperty', '__proto__'])(
+      'treats the inherited name %s as an unknown code and reads the status',
+      async (code) => {
+        axiosMock.onPost('/auth/link-sso').replyOnce(410, { error: 'gone', error_code: code });
+        axiosMock.onPost('/auth/link-sso').replyOnce(401, { error: 'nope', error_code: code });
+        const { verifyLink, error, errorCode } = useLinkSso();
+
+        await verifyLink('tok123', 'pw');
+        expect(errorCode.value).toBe('invalid_token');
+        expect(error.value).toBe('web.link_sso.errors.invalid_token');
+
+        await verifyLink('tok123', 'pw');
+        expect(errorCode.value).toBeNull();
+        expect(error.value).toBe('web.link_sso.errors.generic');
+      }
+    );
+
     it('classifies an expired token (410) as invalid_token (dead-end)', async () => {
       axiosMock.onPost('/auth/link-sso').reply(410, { error: 'expired' });
 

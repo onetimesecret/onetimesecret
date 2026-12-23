@@ -109,7 +109,8 @@ GET   /account/billing_portal                    Core::Controllers::Welcome#cust
 # Colonel routes - require colonel role
 # Page#colonel serves the rebuilt admin console shell (the sole admin frontend
 # since the cutover, docs/specs/colonel-ui/50-cutover-hardening.md);
-# auth=sessionauth role=colonel.
+# auth=sessionauth role=colonel. The controller also asks for mailbox proof, as
+# every /api/colonel endpoint does.
 GET   /colonel                                   Core::Controllers::Page#colonel auth=sessionauth role=colonel
 GET   /colonel/*                                 Core::Controllers::Page#colonel auth=sessionauth role=colonel
 

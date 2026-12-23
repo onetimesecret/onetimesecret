@@ -3,7 +3,9 @@
 **Phase A** lets a domain owner ask for a short reference such as a support
 ticket number. **Phase B** proposes a link tied to one recipient and case.
 Both phases apply only to custom domains. The main site keeps its existing
-configuration and behaviour. There are no new installation settings.
+configuration and behaviour, except that its form asks for plain text in
+the same way (see [Sender experience](#sender-experience)). There are no new
+installation settings.
 
 ## Problem
 
@@ -78,11 +80,11 @@ Reject other non-string values and references over the limit with a field
 error instead of silently shortening them. A stale form cannot override the
 current requirement. Keep entered data available for correction.
 
-In the form, ask for plain text when a reference contains tags or character
-references. The server strips or decodes them, so text shaped like a tag,
-such as `<CASE-246>`, would arrive shorter than typed or empty, and the
-browser's count of text with block tags can differ from the server's. The
-API keeps stripping markup as described above.
+In the form, on the main site too, ask for plain text when a reference
+contains tags or character references. The server strips or decodes them,
+so text shaped like a tag, such as `<CASE-246>`, would arrive shorter than
+typed or empty, and the browser's count of text with block tags can differ
+from the server's. The API keeps stripping markup as described above.
 
 ### Notification and receipt
 

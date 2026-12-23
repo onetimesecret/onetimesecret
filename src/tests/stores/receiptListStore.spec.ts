@@ -336,6 +336,38 @@ describe('receiptListStore', () => {
       expect(store.isLoaded).toBe(true);
     });
 
+    it.each([
+      ['a list view that started it', ['view', 'layout']],
+      ['a list view that joined it', ['layout', 'view']],
+    ])('leaves the failure of a shared read to %s', async (_name, order) => {
+      const call = {
+        view: () => store.refreshOnWorkspaceEntry(true),
+        layout: () => store.refreshForWorkspaceLayout(),
+      };
+      const settled = Promise.allSettled(order.map((caller) => call[caller as keyof typeof call]()));
+      await vi.waitFor(() => expect(respond).toHaveLength(1));
+      respond[0](500);
+
+      expect((await settled).map(({ status }, i) => [order[i], status])).toEqual(
+        order.map((caller) => [caller, caller === 'view' ? 'rejected' : 'fulfilled'])
+      );
+      expect(axiosMock.history.get).toHaveLength(1);
+    });
+
+    it('rejects a layout read that no list view shares', async () => {
+      const layout = store.refreshForWorkspaceLayout();
+      await vi.waitFor(() => expect(respond).toHaveLength(1));
+      // The view on the next page has a read of its own, which succeeds.
+      store.$reset();
+      const next = store.refreshOnWorkspaceEntry();
+      await vi.waitFor(() => expect(respond).toHaveLength(2));
+      respond[1]();
+      await next;
+
+      respond[0](500);
+      await expect(layout).rejects.toMatchObject({ response: { status: 500 } });
+    });
+
     it('does not reuse a pre-reset entry read or clear its replacement', async () => {
       const beforeReset = store.refreshOnWorkspaceEntry();
       await vi.waitFor(() => expect(respond).toHaveLength(1));

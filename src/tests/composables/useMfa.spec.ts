@@ -481,14 +481,32 @@ describe('useMfa', () => {
       reason: 'otp_locked_out',
     };
 
-    it('names the lockout and points at the other ways in', async () => {
+    // The challenge page links to the recovery code form only while a code
+    // is left, so the message names recovery codes only then. A status that
+    // could not be read counts as none left, on the page and here.
+    it.each([
+      ['a recovery code is left', 1, 'web.auth.mfa.otp_locked_out'],
+      ['no recovery code is left', 0, 'web.auth.mfa.otp_locked_out_no_recovery_codes'],
+      ['the status is not known', null, 'web.auth.mfa.otp_locked_out_no_recovery_codes'],
+    ])('names the lockout when %s', async (_name, remaining, message) => {
       axiosMock.onPost('/auth/otp-auth').reply(refuseWith(403, lockedOutBody));
+      const { fetchMfaStatus, verifyOtp, error } = useMfa();
+      if (remaining === null) {
+        axiosMock.onGet('/auth/mfa-status').reply(500, {});
+      } else {
+        axiosMock.onGet('/auth/mfa-status').reply(200, {
+          enabled: true,
+          last_used_at: null,
+          recovery_codes_remaining: remaining,
+          recovery_codes_limit: 4,
+        });
+      }
+      await fetchMfaStatus();
 
-      const { verifyOtp, error } = useMfa();
       const result = await verifyOtp('123456');
 
       expect(result).toBe(false);
-      expect(error.value).toBe('web.auth.mfa.otp_locked_out');
+      expect(error.value).toBe(message);
     });
 
     it('goes by the reason, not the status', async () => {
@@ -497,7 +515,7 @@ describe('useMfa', () => {
       const { verifyOtp, error } = useMfa();
       await verifyOtp('123456');
 
-      expect(error.value).toBe('web.auth.mfa.otp_locked_out');
+      expect(error.value).toBe('web.auth.mfa.otp_locked_out_no_recovery_codes');
     });
 
     it('keeps the generic message for a wrong code', async () => {
@@ -532,7 +550,7 @@ describe('useMfa', () => {
 
       const { verifyOtp, error } = useMfa();
       await verifyOtp('123456');
-      expect(error.value).toBe('web.auth.mfa.otp_locked_out');
+      expect(error.value).toBe('web.auth.mfa.otp_locked_out_no_recovery_codes');
 
       expect(await verifyOtp('123456')).toBe(true);
       expect(error.value).toBeNull();

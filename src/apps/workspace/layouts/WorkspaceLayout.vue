@@ -70,15 +70,15 @@
 
   // The layout reads the receipt list for the header and footer on every
   // workspace page; nobody asked for it by name. A failure is classified and
-  // reported here with no message of its own. A list view on the same page
-  // shares the request and shows its own error.
+  // reported here with no message of its own, unless a list view on the same
+  // page shares the request: that view reports it and shows its own error.
   const { wrap: wrapListRead } = useAsyncHandler({ notify: false });
 
   // Centralize store refreshing to avoid duplicate API calls from header and footer
   onMounted(() => {
     // Not returned: Vue passes a rejected promise returned from a hook to the
     // app-level error handler as an error in this component.
-    void wrapListRead(() => receiptListStore.refreshOnWorkspaceEntry(true));
+    void wrapListRead(() => receiptListStore.refreshForWorkspaceLayout());
     // Only fetch domain list for users who can manage domains (admins/owners)
     // Members get domain context from the permissions API via useDomainContext
     if (domains_enabled.value && canManageDomain.value) {

@@ -1,5 +1,6 @@
 // src/shared/composables/useIncomingSecret.ts
 
+import { navigationAttempt } from '@/router/navigationAttempts';
 import { IncomingSecretPayload, IncomingSecretResponse } from '@/schemas/api/incoming';
 import { AsyncHandlerOptions, createError, useAsyncHandler } from '@/shared/composables/useAsyncHandler';
 import { reportedPassphraseIssue } from '@/shared/composables/usePassphraseRules';
@@ -20,7 +21,10 @@ interface IncomingSecretForm {
 }
 
 interface IncomingSecretOptions {
+  /** Replaces the default after a submission: clear the form, open the confirmation page. */
   onSuccess?: (response: IncomingSecretResponse) => Promise<void> | void;
+  /** Runs when a submitted secret is cleared from `form`, for a copy the view keeps itself. */
+  onClear?: () => void;
 }
 
 interface ValidationErrors {
@@ -92,7 +96,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     }
     // Checked before the blank and length checks, which count the text
     // without its markup: `<CASE-246>` counts as empty.
-    if (customDomain.value && incomingMemoHasMarkup(form.value.memo)) {
+    if (incomingMemoHasMarkup(form.value.memo)) {
       return t('incoming.validation_reference_plain_text');
     }
     if (memoRequired.value && memoLength.value === 0) {
@@ -129,7 +133,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
       form.value.secret.trim() &&
       form.value.recipientId &&
       passphraseValid.value &&
-      (!customDomain.value || !memoIssue.value)
+      !memoIssue.value
     )
   );
 
@@ -231,6 +235,35 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     throw createError(data.error, 'human');
   };
 
+  const clearForm = () => {
+    form.value = {
+      memo: '',
+      passphrase: '',
+      secret: '',
+      recipientId: '',
+    };
+    clearValidation();
+  };
+
+  /**
+   * Opens the confirmation page of a submitted secret. `attempt` is
+   * navigationAttempt(router) from before the request left. A sender who went
+   * to another page meanwhile, or is on the way to one, stays there: the rule
+   * useSecretConcealer applies. Without the confirmation page, for this reason
+   * or because it did not open, a message says that the secret was submitted.
+   */
+  const openConfirmation = async (receiptKey: string, attempt: number | null) => {
+    if (attempt !== null && attempt === navigationAttempt(router)) {
+      try {
+        const failure = await router.push({ name: 'IncomingSuccess', params: { receiptKey } });
+        if (!failure) return;
+      } catch {
+        // The router reports the navigation error; the submission did not fail.
+      }
+    }
+    notifications.show(t('incoming.submitted_title'), 'success', 'top');
+  };
+
   const submit = () =>
     wrapSubmit(async () => {
       if (!isFeatureEnabled.value) {
@@ -242,6 +275,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
       }
 
       const payload = createPayload();
+      const attempt = navigationAttempt(router);
       const response = await incomingStore
         .createIncomingSecret(payload)
         .catch(handleSubmissionError);
@@ -249,11 +283,11 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
       if (options?.onSuccess) {
         await options.onSuccess(response);
       } else if (response.success && response.record?.receipt?.key) {
-        // Default navigation to success view
-        await router.push({
-          name: 'IncomingSuccess',
-          params: { receiptKey: response.record.receipt.key },
-        });
+        // Cleared first, as in the creation forms: a sender who is still on
+        // the form must not find a submitted secret there to send again.
+        clearForm();
+        options?.onClear?.();
+        await openConfirmation(response.record.receipt.key, attempt);
       }
 
       return response;
@@ -264,13 +298,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
    * domain's settings again, so a cleared form starts from the current ones.
    */
   const resetForm = () => {
-    form.value = {
-      memo: '',
-      passphrase: '',
-      secret: '',
-      recipientId: '',
-    };
-    clearValidation();
+    clearForm();
     if (customDomain.value) void refreshSettings();
   };
 

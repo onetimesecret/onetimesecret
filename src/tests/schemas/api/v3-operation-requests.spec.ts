@@ -56,9 +56,11 @@ describe('V3 operation requests reflect producer parsing', () => {
       secret: {},
     });
     expect(requests.generateSecretRequestSchema.safeParse({ length: 24 }).success).toBe(false);
-    // Narrower than the server, which takes null as an absent "secret". The
-    // schema file's header records both differences.
-    expect(requests.generateSecretRequestSchema.safeParse({ secret: null }).success).toBe(false);
+    // The server takes null as an absent "secret".
+    expect(requests.generateSecretRequestSchema.parse({ secret: null })).toEqual({ secret: null });
+    expect(
+      requests.generateSecretRequestSchema.safeParse({ secret: null, length: 24 }).success
+    ).toBe(false);
     for (const schema of [
       requests.concealSecretRequestSchema,
       requests.generateSecretRequestSchema,
