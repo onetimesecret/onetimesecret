@@ -11,6 +11,10 @@
     "text": "Check the scheduler. The purge job is missing or the scheduler has stopped reporting.",
     "content_hash": "18dc0fd4"
   },
+  "web.admin.overview.demo.overdue": {
+    "text": "No purge has succeeded for more than two intervals. Check the Jobs page for the latest run and its error.",
+    "content_hash": "5239b149"
+  },
   "web.admin.overview.demo.lastPurge": {
     "text": "Last successful purge:",
     "content_hash": "279433de"
@@ -26,6 +30,10 @@
   "web.admin.overview.demo.none": {
     "text": "None",
     "content_hash": "dc937b59"
+  },
+  "web.admin.overview.demo.billing": {
+    "text": "Billing:",
+    "content_hash": "4f85235c"
   },
   "web.admin.overview.description": {
     "text": "View activity and usage trends.",

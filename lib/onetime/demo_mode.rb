@@ -37,6 +37,15 @@ module Onetime
       enabled? && mail_allowed_domains.empty?
     end
 
+    # The lifetime a share gets: every share is removed at the purge
+    # interval, so none lives longer. The one place that applies the limit,
+    # read by the code that stores a share (Receipt.spawn_pair) and by the
+    # code that tells a form what it may offer (the bootstrap secret options
+    # and the Incoming config).
+    def cap_lifetime(seconds)
+      enabled? ? [seconds, purge_interval].min : seconds
+    end
+
     # Require a single unambiguous mailbox per recipient. Do not pass a
     # display name, list or group to providers with different parsers.
     def permits_mail_to?(addresses)

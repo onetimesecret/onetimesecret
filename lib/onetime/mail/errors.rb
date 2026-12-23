@@ -24,6 +24,14 @@ module Onetime
       end
     end
 
+    # Raised when the demo mail policy refuses a recipient
+    # (Onetime::DemoMode#permits_mail_to?). Mailer rescues it and returns
+    # nil for every send that goes through it: a refused recipient is a
+    # message deliberately not sent, like a suppressed one, not a delivery
+    # failure. It is a DeliveryError so that a caller of the backend itself,
+    # such as a test send, still fails and can say why nothing was sent.
+    class RecipientBlocked < DeliveryError; end
+
     # Exception raised when the install's delivery backend cannot be built
     # from its configuration: a missing SMTP host, missing provider
     # credentials, an unrecognized setting. It says nothing about the message

@@ -22,6 +22,7 @@ RSpec.describe Onetime::CLI::DemoStatusCommand, type: :cli do
       'mail_allowed_domains' => ['example.dev'],
       'schedule' => 'not_scheduled',
       'last_success_at' => nil,
+      'purge_overdue' => true,
     )
   end
 end

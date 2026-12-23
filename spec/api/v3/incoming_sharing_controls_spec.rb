@@ -56,6 +56,17 @@ RSpec.describe 'Incoming Secrets creation controls', type: :integration do
     expect(public_config.keys).not_to include(:post_url, :email_disabled)
   end
 
+  # R4-01: demo mode removes every share at the purge interval, so the form
+  # must not announce a longer lifetime than the share gets.
+  it 'returns a lifetime no longer than the demo purge interval' do
+    allow(Onetime).to receive(:demo_mode)
+      .and_return(Onetime::DemoMode.from_env('DEMO_MODE' => 'true', 'DEMO_PURGE_INTERVAL' => '45'))
+
+    expect(public_config).to include(default_ttl: 45)
+    canonical = Onetime::Incoming::RecipientResolver.new(domain_strategy: :canonical).config_data
+    expect(canonical).to include(default_ttl: 45)
+  end
+
   it 'ignores a post_url saved by an earlier build and drops it on the next write' do
     stored = JSON.parse(config.settings_json).except('memo_label', 'memo_prompt', 'memo_required')
     stored['post_url'] = 'http://169.254.169.254/latest'

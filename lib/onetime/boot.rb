@@ -177,7 +177,9 @@ module Onetime
       # doesn't get enabled even after loading config.
       OT.d9s_enabled = false
 
-      # Normalize environment variables prior to loading the YAML config
+      # Normalize environment variables prior to loading the YAML config.
+      # The WarnDemoMode initializer logs that demo mode is on, once the
+      # loggers exist.
       @demo_mode = Onetime::DemoMode.from_env
       OT::Config.before_load
 
