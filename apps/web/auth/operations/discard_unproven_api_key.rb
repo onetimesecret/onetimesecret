@@ -6,13 +6,16 @@ module Auth
   module Operations
     # Removes the API key a customer had before the address was proven, and
     # retires the v3 bearer tokens minted with it (review findings G26-C2 and
-    # G26-C4).
+    # G26-C4). It also cancels an email change that was requested before and
+    # still waits for its confirmation.
     #
     # Basic auth accepts an API key whether or not its customer is verified,
     # and an unverified customer can have one: an operator can make it
     # (bin/ots apitoken), and releases before v0.20 let a customer sign in, and
     # make one, before following the link. Whoever has it did not prove the
-    # address. The owner makes a new one in the account settings.
+    # address. The owner makes a new one in the account settings. The same goes
+    # for the email change: its confirmation needs the link mailed to the new
+    # address and no sign-in (AccountAPI ConfirmEmailChange).
     #
     # Called by every way in which a person proves the address of an unverified
     # account:
@@ -25,9 +28,9 @@ module Auth
     # Not called for a verification by an operator, who may have made the key.
     #
     # Call it before the account is recorded as verified, or in the transaction
-    # that does so. It raises when the key cannot be removed, and the account
-    # then stays unverified. The Redis writes do not roll back, which leaves an
-    # unverified account without an API key.
+    # that does so. It raises when the key cannot be removed or the change
+    # cannot be cancelled, and the account then stays unverified. The Redis
+    # writes do not roll back, which leaves an unverified account without them.
     class DiscardUnprovenApiKey
       include Onetime::LoggerMethods
 
@@ -55,6 +58,8 @@ module Auth
       # written without looking for a key first: a call that removed the key
       # and then failed is finished by the next one.
       def discard(customer)
+        customer.cancel_pending_email_change!
+
         had_key = !customer.apitoken.to_s.empty?
 
         customer.remove_field(:apitoken)

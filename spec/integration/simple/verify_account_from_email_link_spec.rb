@@ -317,4 +317,101 @@ RSpec.describe 'Verify a simple-mode account from the emailed link without a cus
       expect(request_as(:get, '/api/account/', basic(cust, api_key))).to eq(200), last_response.body
     end
   end
+
+  # A change of address waits up to a day for the link that was mailed to the
+  # new address. Following that link needs no sign-in, so a change requested
+  # before the account's own address was proven goes when it is.
+  describe 'a change of address that was requested before the link was followed' do
+    let(:new_email) { "verify-link-changed-#{SecureRandom.hex(8)}@integration-test.example.com" }
+
+    before { @created_emails << new_email }
+
+    def operator_sets(cust, verified:)
+      Auth::Operations::SetCustomerVerification.new(
+        customer: Onetime::Customer.load(cust.objid), verified: verified,
+        verified_by: verified ? 'cli_provision' : nil, db: nil,
+      ).call
+    end
+
+    # Requested with the password while the account is open.
+    def request_change(cust)
+      json_post('/auth/login', anonymous_visit, login: cust.email, password: 'integration-test-pw')
+      expect(last_response.status).to eq(200), last_response.body
+      header 'Content-Type', nil
+      get '/'
+      json_post('/api/account/change-email', last_response.headers['X-CSRF-Token'],
+        password: 'integration-test-pw', new_email: new_email)
+      expect(last_response.status).to eq(200), last_response.body
+      cust.pending_email_change.value.tap { |token| expect(token.to_s).not_to be_empty }
+    end
+
+    def unverified_with_change
+      cust, secret_id = sign_up
+      expect(operator_sets(cust, verified: true)).to eq(:success)
+      token = request_change(cust)
+      expect(operator_sets(cust, verified: false)).to eq(:success)
+      [cust, secret_id, token]
+    end
+
+    def follow_link(secret_id)
+      json_post("/api/v3/guest/secret/#{secret_id}/reveal", anonymous_visit, continue: true)
+      last_response.status
+    end
+
+    def confirm_change(token)
+      json_post('/api/account/confirm-email-change', anonymous_visit, token: token)
+      last_response.status
+    end
+
+    def expect_cancelled(cust, token)
+      expect(confirm_change(token)).to eq(404), last_response.body
+      stored = Onetime::Customer.load(cust.objid)
+      expect(stored.email).to eq(cust.email)
+      expect(stored.pending_email_change.value).to be_nil
+      expect(stored.pending_email_delivery_status.value).to be_nil
+      expect(Onetime::Secret.find_by_identifier(token)).to be_nil
+    end
+
+    it 'is cancelled', :aggregate_failures do
+      cust, secret_id, token = unverified_with_change
+
+      expect(follow_link(secret_id)).to eq(200), last_response.body
+
+      expect(Onetime::Customer.load(cust.objid).account_verified?).to be(true)
+      expect_cancelled(cust, token)
+    end
+
+    it 'leaves the account unverified, and the link working, when it cannot be cancelled', :aggregate_failures do
+      cust, secret_id, token = unverified_with_change
+      broken                 = true
+      allow_any_instance_of(Onetime::Secret).to receive(:destroy!).and_wrap_original do |original, *args|
+        raise Redis::CannotConnectError if broken
+
+        original.call(*args)
+      end
+
+      expect(follow_link(secret_id)).to be >= 500
+      expect(Onetime::Customer.load(cust.objid).account_verified?).to be(false)
+
+      broken = false
+      expect(follow_link(secret_id)).to eq(200), last_response.body
+      expect(Onetime::Customer.load(cust.objid).account_verified?).to be(true)
+      expect_cancelled(cust, token)
+    end
+
+    # The change is the owner's own by then.
+    it 'is kept when it was requested on the verified account and another link is followed', :aggregate_failures do
+      cust, secret_id = sign_up
+      expect(operator_sets(cust, verified: true)).to eq(:success)
+      token           = request_change(cust)
+
+      # V2 ShowSecret, which stamps again for an anonymous visitor.
+      anonymous_visit
+      get "/api/v3/guest/secret/#{secret_id}", continue: 'true'
+      expect(last_response.status).to eq(200), last_response.body
+
+      expect(confirm_change(token)).to eq(200), last_response.body
+      expect(Onetime::Customer.load(cust.objid).email).to eq(new_email)
+    end
+  end
 end

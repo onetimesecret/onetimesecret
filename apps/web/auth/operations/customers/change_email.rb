@@ -882,34 +882,25 @@ module Auth
         # regression, not a safeguard. A canonicalizing call to a genuinely
         # NEW address still clears it.
         #
-        # DELIBERATELY NOT RESCUED: failing to clear the marker leaves that live
+        # The new address is stored by now, so a failure has to leave the token
+        # unredeemable. cancel_pending_email_change! destroys the secret first
+        # and stops there when it cannot. Deleting the marker is enough
+        # (ConfirmEmailChange#raise_concerns secure_compares the token against
+        # it), and the secret then expires on its own 24h TTL.
+        #
+        # DELIBERATELY NOT RESCUED: failing to delete the marker leaves that live
         # token redeemable, which is a "the change did not fully land" condition,
         # not a warning — it propagates to the compensable block and yields
         # `:partial`.
         def clear_pending_change
-          # `.value`, not `.to_s`: Familia::StringKey#to_s returns the object's
-          # inspect string when the value is empty, which read as a live token.
-          token = @customer.pending_email_change.value.to_s
-
+          @warnings << :pending_self_service_change_cleared if @customer.cancel_pending_email_change!
+        rescue StandardError => ex
           @customer.pending_email_change.delete!
           @customer.pending_email_delivery_status.delete!
-
-          return if token.empty?
-
-          @warnings << :pending_self_service_change_cleared
-
-          # Tidy-up only, so this one IS rescued: the marker deletion above
-          # already makes the token unredeemable (ConfirmEmailChange#raise_concerns
-          # secure_compares it against the marker), leaving at worst an orphan
-          # secret that expires on its own 24h TTL.
-          begin
-            Onetime::Secret.find_by_identifier(token)&.destroy!
-          rescue StandardError => ex
-            auth_logger.error '[customer.change_email] pending secret destroy failed',
-              extid: @customer.extid,
-              exception: ex
-            @warnings << :pending_secret_destroy_failed
-          end
+          auth_logger.error '[customer.change_email] pending secret destroy failed',
+            extid: @customer.extid,
+            exception: ex
+          @warnings << :pending_self_service_change_cleared << :pending_secret_destroy_failed
         end
 
         def organizations

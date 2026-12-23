@@ -461,6 +461,28 @@ module Onetime
       pending_plan_intent.delete!.to_i.positive?
     end
 
+    # Cancels an email change that waits for its confirmation. The confirmation
+    # needs the mailed link and no sign-in, so the change has to go when
+    # whoever asked for it may no longer use the account.
+    #
+    # Raises when Redis fails. The secret goes first: the change is then still
+    # recorded, and calling this again finishes the work.
+    #
+    # @return [Boolean] true when a change was waiting
+    def cancel_pending_email_change!
+      # `.value`, not `.to_s`: Familia::StringKey#to_s returns the object's
+      # inspect string when the value is empty, which reads as a live token.
+      token = pending_email_change.value.to_s
+      Onetime::Secret.find_by_identifier(token)&.destroy! unless token.empty?
+
+      pending_email_change.delete!
+      pending_email_delivery_status.delete!
+      return false if token.empty?
+
+      auth_logger.info '[customer] Pending email change cancelled', { customer: extid }
+      true
+    end
+
     # Allowlist of fields accessible via hash-like [] access.
     # This restricts access to prevent arbitrary method invocation.
     # See Otto's RouteAuthWrapper#extract_user_roles for usage context.

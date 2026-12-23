@@ -63,6 +63,11 @@ Security
   account, and no link is emailed for it. The account opens with the
   verification link from its sign-up, or when an operator verifies it.
 
+- When a person verifies an account with the emailed link or an SSO sign-in
+  verifies it, an email change that was requested before and not confirmed yet
+  is cancelled, in both auth modes. A verification by an operator does not
+  cancel it.
+
 Fixed
 -----
 

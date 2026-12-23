@@ -9,15 +9,15 @@ require 'auth/operations/discard_unproven_api_key'
 module Auth
   module Operations
     # Removes the password and the API key an account had before its address
-    # was proven, and ends the account's other sessions (review findings
-    # G05-V1-5 and G26-C2).
+    # was proven, cancels an email change that waits for its confirmation, and
+    # ends the account's other sessions (review findings G05-V1-5 and G26-C2).
     #
     # Called when an SSO sign-in is what verifies the account. Whoever chose
     # the password did so without proving the address, and nothing on the
     # account says who that was, so the password goes. The owner can choose a
     # new one through the password reset, which is mailed to the address. The
-    # API key goes for the same reason (DiscardUnprovenApiKey, which the emailed
-    # link calls as well).
+    # API key and the email change go for the same reason
+    # (DiscardUnprovenApiKey, which the emailed link calls as well).
     #
     # NOT removed: passkeys, authenticator and SMS codes, recovery codes, other
     # linked identities and OAuth grants. Each needs a signed-in session of an

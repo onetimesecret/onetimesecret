@@ -696,9 +696,10 @@ module Auth::Config::Hooks
           end
 
           # An API key made before the address was proven stops working
-          # (review finding G26-C4). Outside safe_execute for the same reason:
-          # when it cannot be removed, the account stays unverified and the
-          # link keeps working. The password is not touched: the owner has
+          # (review finding G26-C4), and an email change requested before is
+          # cancelled. Outside safe_execute for the same reason: when one of
+          # them cannot be removed, the account stays unverified and the link
+          # keeps working. The password is not touched: the owner has
           # just chosen it. Before the customer record is stamped below, so
           # that the stamp loads and saves a record without the key.
           Auth::Operations::DiscardUnprovenApiKey.call(

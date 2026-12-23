@@ -120,8 +120,9 @@ module Auth::Config::Features
       # does not run. Two things have to happen here instead.
       #
       # A password and an API key the account had before its address was proven
-      # stop working, and the account's other sessions end (DiscardUnprovenCredentials). This is
-      # part of the verification: when it fails, the account stays unverified.
+      # stop working, an email change requested before is cancelled, and the
+      # account's other sessions end (DiscardUnprovenCredentials). This is part
+      # of the verification: when it fails, the account stays unverified.
       #
       # The customer record is marked verified as well, by 'sso', as it is for
       # an account an SSO sign-in creates (review finding R3-03). That is the

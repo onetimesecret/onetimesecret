@@ -33,7 +33,8 @@ RSpec.describe Auth::Operations::Customers::ChangeEmail do
   let(:old_email) { 'old@example.com' }
   let(:new_email) { 'new@example.com' }
 
-  let(:pending_change) { double('pending_email_change', value: '', delete!: true) }
+  # Only touched when cancel_pending_email_change! fails.
+  let(:pending_change) { double('pending_email_change', delete!: true) }
   let(:pending_status) { double('pending_email_delivery_status', delete!: true) }
 
   let(:customer) do
@@ -45,6 +46,7 @@ RSpec.describe Auth::Operations::Customers::ChangeEmail do
       locale: 'en',
       obscure_email: 'ol***@e***.com',
       organization_instances: [],
+      cancel_pending_email_change!: false,
       pending_email_change: pending_change,
       pending_email_delivery_status: pending_status,
     )
@@ -507,7 +509,8 @@ RSpec.describe Auth::Operations::Customers::ChangeEmail do
     # Driven through the pending-marker teardown, which is deliberately NOT
     # rescued (a surviving marker means a live token can revert the change).
     it 'does NOT roll SQL back when the Customer hash already committed' do
-      allow(customer).to receive(:pending_email_change).and_raise(StandardError, 'redis blip')
+      allow(customer).to receive(:cancel_pending_email_change!).and_raise(StandardError, 'redis blip')
+      allow(pending_change).to receive(:delete!).and_raise(StandardError, 'redis blip')
 
       result = op.call
 
@@ -525,7 +528,10 @@ RSpec.describe Auth::Operations::Customers::ChangeEmail do
     # the user is told failed — and would leave the account flagged verified on
     # an address nobody has proven ownership of.
     context 'when the Customer hash already committed (the swap landed)' do
-      before { allow(customer).to receive(:pending_email_change).and_raise(StandardError, 'redis blip') }
+      before do
+        allow(customer).to receive(:cancel_pending_email_change!).and_raise(StandardError, 'redis blip')
+        allow(pending_change).to receive(:delete!).and_raise(StandardError, 'redis blip')
+      end
 
       it 'still revokes sessions, through the same op :success uses' do
         result = op.call
@@ -750,25 +756,31 @@ RSpec.describe Auth::Operations::Customers::ChangeEmail do
   end
 
   # =========================================================================
+  # What goes with it is Customer#cancel_pending_email_change!'s own, which the
+  # integration specs run on real records.
   describe 'pending self-service email change' do
-    it 'clears both pending markers' do
-      op.call
+    it 'is cancelled, without a warning when none was waiting' do
+      result = op.call
 
-      expect(pending_change).to have_received(:delete!)
-      expect(pending_status).to have_received(:delete!)
+      expect(customer).to have_received(:cancel_pending_email_change!)
+      expect(result.warnings).not_to include(:pending_self_service_change_cleared)
     end
 
-    it 'destroys a live pending verification secret and warns' do
-      secret = double('Secret', destroy!: true)
-      allow(customer).to receive(:pending_email_change).and_return(
-        double('pending', value: 'tok_live', delete!: true)
-      )
-      allow(Onetime::Secret).to receive(:find_by_identifier).with('tok_live').and_return(secret)
+    it 'warns when one was waiting' do
+      allow(customer).to receive(:cancel_pending_email_change!).and_return(true)
+
+      expect(op.call.warnings).to include(:pending_self_service_change_cleared)
+    end
+
+    it 'deletes both markers and warns when it could not be cancelled whole' do
+      allow(customer).to receive(:cancel_pending_email_change!).and_raise(StandardError, 'redis blip')
 
       result = op.call
 
-      expect(secret).to have_received(:destroy!)
-      expect(result.warnings).to include(:pending_self_service_change_cleared)
+      expect(result.status).to eq(:success)
+      expect(pending_change).to have_received(:delete!)
+      expect(pending_status).to have_received(:delete!)
+      expect(result.warnings).to include(:pending_self_service_change_cleared, :pending_secret_destroy_failed)
     end
   end
 
@@ -948,18 +960,13 @@ RSpec.describe Auth::Operations::Customers::ChangeEmail do
     # rewrite, so a pending self-service change cannot revert it and must
     # survive. A canonicalizing call to a NEW address keeps clearing it.
     context 'pending self-service email change' do
-      let(:pending_change) { double('pending_email_change', value: 'tok_live', delete!: true) }
+      before { allow(customer).to receive(:cancel_pending_email_change!).and_return(true) }
 
-      it 'survives a same-mailbox canonicalization rewrite, delivery status included' do
-        secret = double('Secret', destroy!: true)
-        allow(Onetime::Secret).to receive(:find_by_identifier).with('tok_live').and_return(secret)
-
+      it 'survives a same-mailbox canonicalization rewrite' do
         result = op(allow_canonicalization: true).call
 
         expect(result.status).to eq(:success)
-        expect(pending_change).not_to have_received(:delete!)
-        expect(pending_status).not_to have_received(:delete!)
-        expect(secret).not_to have_received(:destroy!)
+        expect(customer).not_to have_received(:cancel_pending_email_change!)
         expect(result.warnings).not_to include(:pending_self_service_change_cleared)
       end
 
@@ -973,8 +980,7 @@ RSpec.describe Auth::Operations::Customers::ChangeEmail do
         result = op(new_email: other, allow_canonicalization: true).call
 
         expect(result.status).to eq(:success)
-        expect(pending_change).to have_received(:delete!)
-        expect(pending_status).to have_received(:delete!)
+        expect(customer).to have_received(:cancel_pending_email_change!)
         expect(result.warnings).to include(:pending_self_service_change_cleared)
       end
     end

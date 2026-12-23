@@ -261,10 +261,11 @@ module Auth
         end
 
         # An API key made before the address was proven stops working (review
-        # finding G26-C4). Before the stamp, so a failure leaves the account
-        # unverified and the link unused. Only for an unverified customer: an
-        # anonymous visitor can follow another open link of a verified one,
-        # and by then the key is its owner's.
+        # finding G26-C4), and an email change requested before is cancelled.
+        # Before the stamp, so a failure leaves the account unverified and the
+        # link unused. Only for an unverified customer: an anonymous visitor
+        # can follow another open link of a verified one, and by then both are
+        # its owner's.
         DiscardUnprovenApiKey.call(customer: customer) unless customer.account_verified?
 
         new(
