@@ -511,6 +511,36 @@ describe('LanguageToggle menu semantics', () => {
     expect(menu().find('[aria-selected]').exists()).toBe(false);
   });
 
+  // The heading and the focus on open follow the pending language too, so the
+  // menu names one choice. A failed load clears it, and the check goes back.
+  it('checks the language that is still loading, not the active one', async () => {
+    language.pendingLocale.value = 'bg';
+    await openMenu();
+
+    const marked = () =>
+      wrapper!
+        .findAll('[role="menuitemradio"]')
+        .filter((item) => item.find('.o-icon').exists())
+        .map((item) => item.attributes('lang'));
+
+    expect(checked()).toEqual([
+      ['en', 'false'],
+      ['nl', 'false'],
+      ['bg', 'true'],
+    ]);
+    expect(marked()).toEqual(['bg']);
+
+    language.pendingLocale.value = null;
+    await flushPromises();
+
+    expect(checked()).toEqual([
+      ['en', 'false'],
+      ['nl', 'true'],
+      ['bg', 'false'],
+    ]);
+    expect(marked()).toEqual(['nl']);
+  });
+
   it('makes the reset button a menu item', async () => {
     await openMenu();
 

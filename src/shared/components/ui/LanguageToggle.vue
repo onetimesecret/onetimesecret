@@ -332,14 +332,14 @@
             'text-gray-900 dark:text-gray-100',
             'hover:bg-gray-200 dark:hover:bg-gray-700',
             'focus:bg-gray-200 focus:outline-none dark:focus:bg-gray-700',
-            locale === currentLocale
+            locale === selectedLocale
               ? 'bg-gray-100 font-medium text-brand-600 dark:bg-gray-800 dark:text-brand-400'
               : 'font-normal',
           ]"
           type="button"
           role="menuitemradio"
           tabindex="-1"
-          :aria-checked="locale === currentLocale"
+          :aria-checked="locale === selectedLocale"
           :lang="locale">
           <span class="flex min-w-0 flex-1 items-baseline">
             <span
@@ -352,7 +352,7 @@
             </span>
           </span>
           <OIcon
-            v-if="locale === currentLocale"
+            v-if="locale === selectedLocale"
             collection="heroicons"
             name="check-20-solid"
             class="ml-2 size-5 shrink-0 text-brand-500 dark:text-brand-400"

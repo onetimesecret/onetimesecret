@@ -7,7 +7,9 @@ Fixed
   focus went to the top of the page when the menu closed. Picking the
   language that is already selected now closes the menu too.
 - Screen readers can tell which language is selected, and the arrow keys
-  reach the item that resets the language to the default.
+  reach the item that resets the language to the default. While a chosen
+  language is still loading, the check mark is on that language. Before, it
+  stayed on the previous one.
 - A click anywhere outside the language menu closes it. Before, a click on
   most parts of the page left it open.
 - An open language, organization or domain menu no longer measures the page
