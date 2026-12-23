@@ -72,6 +72,18 @@ The one mechanism difference worth internalizing: **SES's custom MAIL FROM and L
 
 `ValidateSenderDomain` performs the common DNS-record checks from provisioned `dns_records` without a provider API call. The product's user-requested revalidation flow also enqueues `DomainValidationWorker`; for providers that support provisioning, it makes a provider-status API call using platform credentials. Region is purely a provisioning and SES-API concern: it selects SES's DKIM region and MAIL FROM endpoint, while DNS checks read the records already stored on `MailerConfig`.
 
+### Checking a verified sender again
+
+`verification_status` on `MailerConfig` decides whether mail goes out from the custom address: `Mailer` reads it on each send. A sender that is verified for its current `from_address` keeps `verified` while it is checked again, and when that check ends without an answer. It is demoted only by a definite no.
+
+| What the check found | Verified sender | Any other sender |
+|---|---|---|
+| Every DNS record matches and the provider says verified | `verified` | `verified` |
+| A DNS record is missing or has another value, or the provider says not verified | `failed`, or `pending` while the other check runs | `failed` once both checks have ended |
+| No answer: a DNS timeout or server failure, a provider error, the rate limit, or a check that did not finish | `verified`, with `last_check_inconclusive` in the API and a notice on the page | `failed` once both checks have ended |
+
+A new `from_address` puts the status back to `pending` and clears both outcomes. The rule is in `MailerConfig#derive_verification_status`, which every write of a check result calls.
+
 ## Key Files
 
 | File | Role |
