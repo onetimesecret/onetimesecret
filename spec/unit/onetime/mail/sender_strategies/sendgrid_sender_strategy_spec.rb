@@ -222,13 +222,15 @@ RSpec.describe Onetime::Mail::SenderStrategies::SendGridSenderStrategy do
     context 'when the response has no per-record results' do
       before { allow(strategy).to receive(:find_domain_id).and_return(123) }
 
-      { false => false, true => true, nil => nil }.each do |valid, verified|
-        it "returns verified: #{verified.inspect} for valid: #{valid.inspect}" do
-          allow(strategy).to receive(:post_request).and_return({ success: true, data: { 'valid' => valid } })
+      { 'without the field' => {}, 'with an empty list' => { 'validation_results' => {} } }.each do |form, results|
+        { false => false, true => true, nil => nil }.each do |valid, verified|
+          it "returns verified: #{verified.inspect} for valid: #{valid.inspect}, #{form}" do
+            allow(strategy).to receive(:post_request).and_return({ success: true, data: { 'valid' => valid, **results } })
 
-          result = strategy.check_provider_verification_status(mailer_config, credentials: credentials)
+            result = strategy.check_provider_verification_status(mailer_config, credentials: credentials)
 
-          expect(result[:verified]).to be(verified)
+            expect(result[:verified]).to be(verified)
+          end
         end
       end
     end
