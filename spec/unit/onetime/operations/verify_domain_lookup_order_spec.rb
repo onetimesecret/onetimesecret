@@ -216,6 +216,14 @@ RSpec.describe Onetime::Operations::VerifyDomain, :datastore do
       expect(ownership).to eq(verified)
     end
 
+    # The passthrough policy verifies and leaves an override in place. One set
+    # during its check is the operator's too.
+    it 'keeps an override set during one under the passthrough policy' do
+      check(:passthrough) { set_override }
+
+      expect(ownership).to eq(by_override)
+    end
+
     it 'does not put back an override removed during a failing one', :aggregate_failures do
       set_override
       result = check(:fail) { remove_override }
@@ -403,6 +411,13 @@ RSpec.describe Onetime::Operations::VerifyDomain, :datastore do
     # The copy was loaded before the pass was stored, so it still says that
     # the domain is not verified. No answer changes nothing, whichever of the
     # two looked up last.
+    it 'does not withdraw what the passthrough policy verified during the lookup' do
+      given(ownership_verified: true, verified_unconfirmed_since: Familia.now.to_i - (8 * day))
+      check(:unknown) { check(:passthrough) }
+
+      expect(ownership).to eq(verified)
+    end
+
     it 'does not replace a pass stored since the copy was loaded', :aggregate_failures do
       overlap(older: :unknown, newer: :pass)
       expect(window).to eq([true, nil])
