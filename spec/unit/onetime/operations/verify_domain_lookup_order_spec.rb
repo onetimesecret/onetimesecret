@@ -535,12 +535,15 @@ RSpec.describe Onetime::Operations::VerifyDomain, :datastore do
         end
 
         # The copy was loaded before the window started, and looked up after.
-        it "ends it with a later check with the result #{outcome}, whatever its copy says" do
-          copy = reload
-          check(:unknown)
-          expect { described_class.new(domain: copy, strategy: strategy(outcome)).call }
-            .to change { [window, reload.unconfirmed_lookup_at] }
-            .from(match([[true, a_value_within(5).of(now)], Integer])).to([[true, nil], nil])
+        it "ends it with a later check with the result #{outcome}, with the name lock or without" do
+          [false, true].each do |busy|
+            copy = reload
+            check(:unknown)
+            model.dbclient.set(lock.dbkey, 'another change') if busy
+            expect { described_class.new(domain: copy, strategy: strategy(outcome)).call }
+              .to change { [window, reload.unconfirmed_lookup_at] }
+              .from(match([[true, a_value_within(5).of(now)], Integer])).to([[true, nil], nil])
+          end
         end
       end
 
