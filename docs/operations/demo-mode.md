@@ -91,8 +91,16 @@ MAIL_ALLOWED_DOMAINS=demo.example.com
 ```
 
 Accounts at other domains still get no mail. An operator can create a
-verified account for a tester with `bin/ots customers create`, or mark an
-existing one with `bin/ots customers verify`.
+verified account for a tester with `bin/ots customers create`, which sets a
+password and prints it.
+
+`bin/ots customers verify` marks an existing account as verified. In full
+authentication mode, with email verification on (the default), an account
+that came from the sign-up form has no password until its owner uses the
+verification link: the password is chosen, or a passkey registered, through
+that link. Verifying such an account from the command line leaves it without
+one. The password reset is then the way to set a password, and that link is
+mailed too: it reaches only an address on a listed domain.
 
 ## Verify the running configuration
 
