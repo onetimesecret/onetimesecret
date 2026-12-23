@@ -2,7 +2,7 @@
 
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
-import { ref, nextTick } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 
 const { t } = useI18n();
 
@@ -58,6 +58,23 @@ const selectDigit = (event: Event) => {
 const keepDigitSelected = (event: MouseEvent) => {
   if (event.button === 0) event.preventDefault();
 };
+
+// Text being composed is not in the box yet: selecting it would end the
+// composition.
+const composing = ref(false);
+
+// Everything else that puts a caret in a full box: Home and End, a middle
+// click, and in WebKit a drag that ends outside the box. The browser reports
+// each of them with this event, after the caret is there. The digit just
+// typed into the last box is selected by it as well.
+const selectDigitAtCaret = () => {
+  const box = inputRefs.find((input) => input.value === document.activeElement)?.value;
+  if (!box || composing.value) return;
+  if (box.value && box.selectionStart === box.selectionEnd) box.select();
+};
+
+onMounted(() => document.addEventListener('selectionchange', selectDigitAtCaret));
+onBeforeUnmount(() => document.removeEventListener('selectionchange', selectDigitAtCaret));
 
 // Focus first input on mount
 if (props.autoFocus) {
@@ -151,8 +168,23 @@ const handleInput = (index: number, event: Event) => {
   checkComplete();
 };
 
-// Handle backspace/delete
+// The arrow keys move between the boxes, never to a caret beside the digit.
+// The first and the last box have one neighbour: past it, the digit stays
+// selected. With a modifier the key is a browser or system shortcut.
+const moveWithArrow = (index: number, event: KeyboardEvent) => {
+  if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+
+  event.preventDefault();
+  inputRefs[index + (event.key === 'ArrowLeft' ? -1 : 1)]?.value?.focus();
+};
+
+// Handle backspace/delete and the arrow keys
 const handleKeydown = (index: number, event: KeyboardEvent) => {
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    moveWithArrow(index, event);
+    return;
+  }
+
   if (event.key === 'Backspace' && !digitValues[index].value && index > 0) {
     // Move to previous input on backspace if current is empty
     nextTick(() => {
@@ -223,7 +255,9 @@ defineExpose({ clear, focus });
       aria-labelledby="otp-code-label"
       :aria-describedby="ariaDescribedby"
       class="flex items-center justify-center gap-2"
-      data-testid="otp-code-group">
+      data-testid="otp-code-group"
+      @compositionstart="composing = true"
+      @compositionend="composing = false">
       <!-- The first box is the one a browser or password manager fills: it
            is marked as the one-time code field and has no maxlength, which
            would cut an autofilled code down to one digit. handleInput spreads
