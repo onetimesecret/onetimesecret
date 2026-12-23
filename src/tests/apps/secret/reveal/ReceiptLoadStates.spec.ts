@@ -194,6 +194,7 @@ describe('receipt views: load states', () => {
       await flushPromises();
 
       expect(states(wrapper)).toEqual(only('receipt'));
+      expect(store.record?.key).toBe(ID);
       expect(reads()).toEqual([ENDPOINT, ENDPOINT]);
     });
 
