@@ -7,3 +7,9 @@ Fixed
   so one click was enough. It also closes when the operator opens another
   domain; before, the choices made for one domain were still set in the form
   of the next. When nothing was changed, it no longer reports a success.
+- When the file of the incoming form's confirmation page is missing after a
+  deployment, the form stays on screen and says that the secret was
+  submitted. Before, the page reloaded before that message could be read and
+  left an empty form, so the sender could send the secret again. The two
+  creation forms now say that the secret was created when its receipt page
+  does not open.

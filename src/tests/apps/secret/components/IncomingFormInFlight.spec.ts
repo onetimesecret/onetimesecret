@@ -8,7 +8,10 @@
 import IncomingForm from '@/apps/secret/conceal/IncomingForm.vue';
 import { watchNavigationAttempts } from '@/router/navigationAttempts';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
+import { FORCED_RELOAD_MARKER } from '@/utils/forcedPageLoad';
 import { createTestI18n, setupTestPinia } from '@tests/setup';
+import { captureAppLogs } from '@tests/utils/appLogs';
+import { failedChunk } from '@tests/utils/failedChunk';
 import { useRealRouter } from '@tests/utils/routerSetup';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -191,5 +194,28 @@ describe('IncomingForm when the response arrives', () => {
     expect(route()).toBe('/incoming');
     expect(notice).toHaveBeenCalledExactlyOnceWith('incoming.submitted_title', 'success', 'top');
     expect(draft()).toBe('');
+  });
+
+  // A missing file reloads the page elsewhere in the app. Here the reload
+  // would come before the message could be read, at a form that is empty.
+  it('does not reload the form when the file of the confirmation page is missing', async () => {
+    captureAppLogs();
+    sessionStorage.removeItem(FORCED_RELOAD_MARKER);
+    const reload = vi.fn();
+    const { router, submit, respond, route, notice } = await openForm({
+      confirmation: failedChunk(reload),
+    });
+    router.addRoute({ path: '/other', component: failedChunk(reload) });
+    await submit();
+
+    await respond();
+
+    expect(reload).not.toHaveBeenCalled();
+    expect(route()).toBe('/incoming');
+    expect(notice).toHaveBeenCalledExactlyOnceWith('incoming.submitted_title', 'success', 'top');
+
+    // The next page the sender opens gets the reload that updates the app.
+    await expect(router.push('/other')).rejects.toThrow('Failed to fetch');
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 });

@@ -310,6 +310,44 @@ describe.each(forms)('%s when the response arrives late', (name) => {
     expect(route()).not.toBe(receipt);
   });
 
+  it('says the secret was created when the receipt page cannot open', async () => {
+    const { router, respond, submitDraft, route, notice, textarea } = await mountForm(name);
+    router.beforeEach((to) => {
+      if (to.path === receipt) throw new Error('Synthetic guard failure');
+    });
+    await submitDraft();
+
+    respond();
+    await flushPromises();
+
+    expect(route()).not.toBe(receipt);
+    // The form is empty by then, so nothing else says what happened.
+    expect(textarea.element.value).toBe('');
+    expect(notice).toHaveBeenCalledExactlyOnceWith('web.receipt.created_success', 'success', 'top');
+  });
+
+  it('says the secret was created when the creator leaves while the receipt page opens', async () => {
+    const { router, respond, submitDraft, route, notice } = await mountForm(name);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    router.beforeEach(async (to) => {
+      if (to.path === receipt) await held;
+    });
+    await submitDraft();
+    respond();
+    await flushPromises();
+    await router.push('/elsewhere');
+    expect(notice).not.toHaveBeenCalled();
+
+    release();
+    await flushPromises();
+
+    expect(route()).toBe('/elsewhere');
+    expect(notice).toHaveBeenCalledExactlyOnceWith('web.receipt.created_success', 'success', 'top');
+  });
+
   describe('in Stay mode', () => {
     const home = name === 'SecretForm' ? '/' : '/dashboard';
 

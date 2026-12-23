@@ -14,6 +14,7 @@ import { useAuthStore } from '@/shared/stores/authStore';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { useSecretStore } from '@/shared/stores/secretStore';
+import { openConfirmationPage } from '@/shared/utils/confirmationPage';
 import { storeToRefs } from 'pinia';
 import { nextTick, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -178,19 +179,15 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
    * they are on their way to one. A redirect then would pull them back, so
    * they stay where they are and are told that the secret exists. Stay mode
    * tells them too: the list that shows the new secret is on the page they
-   * left.
+   * left. They are told the same when the receipt page does not open.
    */
   const afterCreate = async (identifier: string, type: SubmitType, attempt: number | null) => {
-    if (attempt === null || attempt !== navigationAttempt(router)) {
-      notifications.show(t('web.receipt.created_success'), 'success', 'top');
-      return;
+    const stayed = attempt !== null && attempt === navigationAttempt(router);
+    if (stayed) {
+      if (staysOnPage(type, options?.stayOnPage?.() ?? false)) return;
+      if (await openConfirmationPage(router, `/receipt/${identifier}`)) return;
     }
-    if (staysOnPage(type, options?.stayOnPage?.() ?? false)) return;
-    try {
-      await router.push(`/receipt/${identifier}`);
-    } catch {
-      // The router reports navigation errors after the receipt has been created.
-    }
+    notifications.show(t('web.receipt.created_success'), 'success', 'top');
   };
 
   /**

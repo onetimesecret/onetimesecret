@@ -7,6 +7,7 @@ import { reportedPassphraseIssue } from '@/shared/composables/usePassphraseRules
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { useIncomingStore } from '@/shared/stores/incomingStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
+import { openConfirmationPage } from '@/shared/utils/confirmationPage';
 import { incomingMemoHasMarkup, incomingMemoLength } from '@/shared/utils/incomingMemo';
 import axios from 'axios';
 import { ref, computed, watch } from 'vue';
@@ -253,14 +254,9 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
    * or because it did not open, a message says that the secret was submitted.
    */
   const openConfirmation = async (receiptKey: string, attempt: number | null) => {
-    if (attempt !== null && attempt === navigationAttempt(router)) {
-      try {
-        const failure = await router.push({ name: 'IncomingSuccess', params: { receiptKey } });
-        if (!failure) return;
-      } catch {
-        // The router reports the navigation error; the submission did not fail.
-      }
-    }
+    const stayed = attempt !== null && attempt === navigationAttempt(router);
+    const page = { name: 'IncomingSuccess', params: { receiptKey } };
+    if (stayed && (await openConfirmationPage(router, page))) return;
     notifications.show(t('incoming.submitted_title'), 'success', 'top');
   };
 
