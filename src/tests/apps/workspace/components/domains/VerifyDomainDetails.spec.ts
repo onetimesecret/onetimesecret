@@ -697,34 +697,83 @@ describe('VerifyDomainDetails', () => {
       expect(wrapper.find(outcomeAlert).text()).toBe('web.domains.verify_outcome.routing_pending');
     });
 
-    // The scheduled checks go on during the wait. One that finds the same failed
-    // certificate must not take away the time to check again.
-    it('keeps "certificate check skipped" while a later check finds the same failed certificate', async () => {
-      const waiting = (last_monitored_unix: Date) =>
-        createDomain({
-          verified: true,
-          resolving: true,
-          vhost: { last_monitored_unix, status: 'PENDING_SSL', has_ssl: false },
-          certificate_issuance_failure: { reason: 'caa', failed_at: 1_800_000_000 },
-        });
-      mockVerifyDomain.mockResolvedValueOnce({
-        record: waiting(manualCheck),
-        details: {
-          dns_outcome: 'validated',
-          tls_probe_skipped: true,
-          tls_probe_retry_at: 1_800_000_720,
+    describe('a check that left the certificate check out', () => {
+      const failedAt = 1_800_000_000;
+      const failedCertificate = {
+        verified: true,
+        resolving: true,
+        vhost: { last_monitored_unix: manualCheck, status: 'PENDING_SSL', has_ssl: false },
+        certificate_issuance_failure: {
+          failed_at: failedAt,
+          reason: 'caa',
+          renewal: false,
+          failures: 1,
         },
+      };
+
+      const skippedCheck = async () => {
+        mockVerifyDomain.mockResolvedValueOnce({
+          record: createDomain(failedCertificate),
+          details: {
+            dns_outcome: 'validated',
+            tls_probe_skipped: true,
+            tls_probe_retry_at: failedAt + 720,
+          },
+        });
+        const wrapper = mountComponent();
+        await wrapper.find('[data-testid="verify-domain-details-button"]').trigger('click');
+        await flushPromises();
+        expect(wrapper.find(outcomeAlert).text()).toContain(
+          'web.domains.verify_outcome.certificate_check_skipped'
+        );
+        return wrapper;
+      };
+
+      // The scheduled checks go on during the wait. One that finds the same
+      // failed certificate must not take away the time to check again.
+      it('keeps the notice while a later check finds the same failed certificate', async () => {
+        const wrapper = await skippedCheck();
+
+        await wrapper.setProps({
+          domain: createDomain({
+            ...failedCertificate,
+            vhost: { ...failedCertificate.vhost, last_monitored_unix: laterCheck },
+          }),
+        } as never);
+
+        expect(wrapper.find(outcomeAlert).text()).toContain(
+          'web.domains.verify_outcome.certificate_check_skipped'
+        );
       });
-      const wrapper = mountComponent();
-      await wrapper.find('[data-testid="verify-domain-details-button"]').trigger('click');
-      await flushPromises();
 
-      await wrapper.setProps({ domain: waiting(laterCheck) } as never);
+      // Caddy's events move neither the probe timestamp nor `updated`. The wait
+      // counts from the last failure, so a later one makes the time shown wrong.
+      it('clears the notice when a later certificate request failed', async () => {
+        const wrapper = await skippedCheck();
 
-      expect(wrapper.find(outcomeAlert).exists()).toBe(true);
-      expect(wrapper.find(outcomeAlert).text()).toContain(
-        'web.domains.verify_outcome.certificate_check_skipped'
-      );
+        await wrapper.setProps({
+          domain: createDomain({
+            ...failedCertificate,
+            certificate_issuance_failure: {
+              ...failedCertificate.certificate_issuance_failure,
+              failed_at: failedAt + 300,
+              failures: 2,
+            },
+          }),
+        } as never);
+
+        expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+      });
+
+      it('clears the notice when the certificate was issued', async () => {
+        const wrapper = await skippedCheck();
+
+        await wrapper.setProps({
+          domain: createDomain({ ...failedCertificate, certificate_issuance_failure: null }),
+        } as never);
+
+        expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+      });
     });
 
     it('clears "ownership verified" once a later check shows the domain live', async () => {

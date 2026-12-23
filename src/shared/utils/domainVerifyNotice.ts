@@ -203,23 +203,44 @@ export function isProgressNotice(notice: DomainVerifyNotice | null | undefined):
 }
 
 /**
+ * Whether Caddy reported something about the certificate after `earlier` was
+ * read: a later failed request, or that the failure in it is over. The failure
+ * is stored apart from the domain record, so no timestamp of the record says so.
+ */
+export function certificateFailureChanged(
+  domain: DomainVerifyState | null | undefined,
+  earlier: DomainVerifyState | null | undefined
+): boolean {
+  const failure = domain?.certificate_issuance_failure;
+  const before = earlier?.certificate_issuance_failure;
+  if (!failure) return !!before;
+  return !before || failure.failed_at > before.failed_at;
+}
+
+/**
  * Whether a newer read of the domain has moved past what a "verified, not
  * live yet" notice says. The background monitor keeps checking routing and
  * TLS after a manual check, so such a notice is out of date once the same
  * signals would pick another one (the domain now resolves, or is live), or
  * once the domain is no longer verified. Other notices are not judged here.
+ *
+ * `shownFor` is the domain the notice was chosen for.
  */
 export function noticeOutdatedBy(
   notice: DomainVerifyNotice | null | undefined,
-  domain: DomainVerifyState | null | undefined
+  domain: DomainVerifyState | null | undefined,
+  shownFor: DomainVerifyState | null | undefined
 ): boolean {
   if (!notice || !domain || !isProgressNotice(notice)) return false;
   if (domain.verified !== true) return true;
+  if (notice.messageKey !== CERTIFICATE_CHECK_SKIPPED.messageKey) {
+    return progressNotice(domain).messageKey !== notice.messageKey;
+  }
   // The signals pick "ownership verified" where this notice was shown: only the
-  // response of the check says that the handshake was left out.
-  const shown =
-    notice.messageKey === CERTIFICATE_CHECK_SKIPPED.messageKey
-      ? OWNERSHIP_VERIFIED.messageKey
-      : notice.messageKey;
-  return progressNotice(domain).messageKey !== shown;
+  // response of the check says that the handshake was left out. The time in it
+  // counts from the failure the check saw, so a later failure makes it wrong.
+  return (
+    certificateFailureChanged(domain, shownFor) ||
+    progressNotice(domain).messageKey !== OWNERSHIP_VERIFIED.messageKey
+  );
 }

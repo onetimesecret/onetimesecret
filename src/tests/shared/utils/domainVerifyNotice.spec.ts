@@ -146,8 +146,18 @@ describe('domainVerifyNotice', () => {
 
     // The badge's signals do not know about the skipped handshake: a newer check
     // that finds the same failed certificate changes nothing the notice says.
+    // The time in it counts from the failure the check saw.
+    const failedLater = {
+      ...certificateFailed,
+      certificate_issuance_failure: {
+        ...certificateFailed.certificate_issuance_failure,
+        failed_at: certificateFailed.certificate_issuance_failure.failed_at + 60,
+      },
+    };
     it.each([
       ['the same failed certificate', certificateFailed, false],
+      ['a later failed certificate request', failedLater, true],
+      ['no failure, and no current status', { ...pendingSsl, vhost_fetch_failed_at: nowSeconds() }, true],
       ['a certificate on its way', pendingSsl, true],
       ['a domain that does not point at us', dnsIncorrect, true],
       ['a live domain', live, true],
@@ -155,7 +165,7 @@ describe('domainVerifyNotice', () => {
     ])('against a newer read with %s', (_label, domain, expected) => {
       const notice = domainVerifyNotice(skipped, certificateFailed as never);
 
-      expect(noticeOutdatedBy(notice, domain as never)).toBe(expected);
+      expect(noticeOutdatedBy(notice, domain as never, certificateFailed as never)).toBe(expected);
     });
   });
 
@@ -218,12 +228,12 @@ describe('noticeOutdatedBy', () => {
     ['could not tell', INCOMPLETE, live, false],
     ['active', ACTIVE, live, false],
   ])('%s against %o: %s', (_label, notice, domain, expected) => {
-    expect(noticeOutdatedBy(notice as never, domain as never)).toBe(expected);
+    expect(noticeOutdatedBy(notice as never, domain as never, null)).toBe(expected);
   });
 
   it('nothing to judge without a notice or a domain', () => {
-    expect(noticeOutdatedBy(null, live as never)).toBe(false);
-    expect(noticeOutdatedBy(ROUTING_PENDING as never, null)).toBe(false);
+    expect(noticeOutdatedBy(null, live as never, null)).toBe(false);
+    expect(noticeOutdatedBy(ROUTING_PENDING as never, null, null)).toBe(false);
   });
 });
 
