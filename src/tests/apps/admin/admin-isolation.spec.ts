@@ -3,7 +3,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 /**
  * Source-level bundle-isolation guard (CONTRACT 6).
@@ -48,6 +48,21 @@ describe('admin app — import isolation (CONTRACT 6)', () => {
       expect(importLines).not.toMatch(/@\/App\.vue/);
     }
   );
+});
+
+// The TypeScript job runs without a production build. Exercise the shared
+// store imports there too, before checking the shipped chunks below.
+it('imports shared stores without loading the internal response registry', async () => {
+  const loadRegistry = vi.fn(() => ({ responseSchemas: {}, internalResponseSchemas: {} }));
+  vi.resetModules();
+  vi.doMock('@/schemas/api/internal/responses/registry', loadRegistry);
+  try {
+    await import('@/shared/stores');
+    expect(loadRegistry).not.toHaveBeenCalled();
+  } finally {
+    vi.doUnmock('@/schemas/api/internal/responses/registry');
+    vi.resetModules();
+  }
 });
 
 /**
