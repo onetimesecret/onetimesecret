@@ -136,9 +136,9 @@ module Onetime
 
       private
 
-      # Written through record_job_result!: the outcome lands on the record
-      # as stored now (other fields keep their values) and is dropped once
-      # the record is gone or sends from another address than the one
+      # Written through record_job_result!: the outcome is stored on the
+      # record as it is now (other fields keep their values) and is dropped
+      # once the record is gone or sends from another address than the one
       # checked. The same write derives verification_status, so the job
       # that completes second sees the other's outcome.
       #
