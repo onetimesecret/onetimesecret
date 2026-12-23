@@ -657,26 +657,46 @@ attempts="$(sed -nE 's/^RELEASE_WAIT_ATTEMPTS="\$\{RELEASE_WAIT_ATTEMPTS:-([0-9]
 pause="$(sed -nE 's/^RELEASE_WAIT_SECONDS="\$\{RELEASE_WAIT_SECONDS:-([0-9]+)\}"$/\1/p' <<< "$script_text")"
 assert_matches "the script's default number of requests is read" '^[0-9]+$' "$attempts"
 assert_matches "the script's default pause is read" '^[0-9]+$' "$pause"
-# Every curl call of the script, as `<--max-time> <--retry, or 0>`. The ones
-# that retry are the registry's: registry_has makes them once per repository.
-curls="$(sed -nE 's/.*curl .*--max-time ([0-9]+)( --retry ([0-9]+))?.*/\1 \3/p' <<< "$script_text" | sed -E 's/ $/ 0/')"
+# Every curl call of the script, as `<--max-time> <--retry, or 0> <file it
+# writes to>`. Two that retry are the registry's: registry_has makes them once
+# per repository. The third looks up which merge requests GitLab imported,
+# with up to 50 of the description's numbers in one request.
+curls="$(sed -nE 's/.*curl .*--max-time ([0-9]+)( --retry ([0-9]+))?.* --output "?([^" ]+).*/\1 \3 \4/p' <<< "$script_text" \
+  | sed -E 's/^([0-9]+)  /\1 0 /')"
 assert_eq "every curl call of the script has a time limit" \
   "$(grep -cE '(^|[^[:alnum:]_])curl ' <<< "$(grep -vE '^[[:space:]]*#' <<< "$script_text")")" "$(grep -c . <<< "$curls")"
 wait_request=0
 registry_calls=0
 registry_one=0
-while read -r max_time retries; do
+lookup_calls=0
+lookup_one=0
+while read -r max_time retries file; do
   if [ "$retries" -eq 0 ]; then
     wait_request=$((wait_request + max_time))
   else
     # curl waits 1 s before the first retry and doubles the wait each time.
-    registry_one=$((registry_one + (retries + 1) * max_time + (1 << retries) - 1))
-    registry_calls=$((registry_calls + 1))
+    longest=$(((retries + 1) * max_time + (1 << retries) - 1))
+    case "$file" in
+      */merge_requests.json)
+        lookup_one=$((lookup_one + longest))
+        lookup_calls=$((lookup_calls + 1))
+        ;;
+      *)
+        registry_one=$((registry_one + longest))
+        registry_calls=$((registry_calls + 1))
+        ;;
+    esac
   fi
 done <<< "$curls"
-assert_eq "one request of the script is the GitLab release, two are the registry's" "30 2" "${wait_request} ${registry_calls}"
+assert_eq "one request of the script is the GitLab release, two are the registry's, one is the lookup" \
+  "30 2 1" "${wait_request} ${registry_calls} ${lookup_calls}"
+# The lookup asks once per 50 numbers. The limit leaves room for three
+# requests, a description that names up to 150.
+assert_contains "the lookup asks for 50 numbers a request" 'range(0; length; 50)' "$script_text"
+lookups=3
 # One registry_has per image, and one for the archive.
-bound=$((attempts * wait_request + (attempts - 1) * pause + (${#IMAGES[@]} + 1) * registry_one))
+bound=$((attempts * wait_request + (attempts - 1) * pause \
+  + (${#IMAGES[@]} + 1) * registry_one + lookups * lookup_one))
 limit="$(sed -nE 's/^    timeout-minutes: ([0-9]+)$/\1/p' "$WORKFLOW")"
 assert_matches "the job has one time limit" '^[0-9]+$' "$limit"
 # Two minutes more for the checkout and the gh calls, which have no limit of
