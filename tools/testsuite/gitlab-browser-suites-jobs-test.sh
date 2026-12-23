@@ -226,7 +226,11 @@ assert_eq "the selector runs auth on every event but a pull request" yes \
 assert_eq "the selector reads the ci:auth label" yes "$(in_file "$SELECTOR" 'index("ci:auth")')"
 
 protects "each auth suite uses the auth-suites rule set, through one template"
-assert_eq "the template's rules are full-suite, then that set" "!reference [.rules, full-suite]
+# keep-develop-run comes before auth-suites: GitLab takes the first entry
+# that matches, and only that one carries `interruptible: false`. Both match
+# every push to develop, so it selects nothing that auth-suites does not.
+assert_eq "the template's rules are full-suite, keep-develop-run, then that set" "!reference [.rules, full-suite]
+!reference [.rules, keep-develop-run]
 !reference [.rules, auth-suites]" \
   "$(job_list .auth-suite 2 rules)"
 for job in e2e-full-auth e2e-tenant-connect; do
