@@ -286,8 +286,9 @@ authorization.
 A tenant IdP can therefore create a verified account for any address that
 has no OTS account yet, and the address owner's later password reset or
 magic link on the canonical host shares that account with the tenant
-identity. This is the exposure RISK-2026-10-10-01 records; it is accepted
-per domain or per install by leaving the rule off. An address that already
+identity. This is the exposure RISK-2026-10-10-01 records; the off default is
+an [accepted-risk exception](../security/records/accepted-risk-exceptions.md)
+with a review date. An address that already
 has an account is not affected: tenant sign-in never links to an existing
 account by email.
 
