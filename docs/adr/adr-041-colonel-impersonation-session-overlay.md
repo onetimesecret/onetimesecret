@@ -157,6 +157,24 @@ This is §(c)'s third requirement, and it is the requirement revocation cannot
 substitute for: refusing the write is the only control that works on an
 irreversible action or on an artifact that outlives the session.
 
+### Reads withhold credentials that outlive the session {#withheld-credentials}
+
+A GET can be a pure read and still hand over something that works after the
+impersonation ends. The deny list does not fit these routes, because the rest
+of the response is what the operator came to see. The handler withholds the
+value instead, by asking `Onetime::Session::Impersonation.active_context?`:
+
+- `GET /api/account/` returns `apitoken: null`. The API key works over Basic
+  auth, can write, and lasts until it is rotated.
+- The receipt list replaces the receipt identifier with its short id and
+  returns no secret identifier, the same shape a non-owner gets. Either
+  identifier works from an anonymous client.
+- The receipt page returns no secret identifier and no share link. It neither
+  shows a generated value nor uses up the customer's one display of it.
+
+Standing rule: a GET that returns a credential usable outside the session must
+withhold it while impersonating, or be added to the deny list.
+
 ### The stop path is not a colonel path {#stop-is-reachable}
 
 `POST /api/account/impersonation/stop` (AccountAPI) is `auth=sessionauth` with

@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'onetime/refinements/stripe_refinements'
+require 'onetime/session/impersonation'
 
 module AccountAPI::Logic
   module Account
@@ -33,11 +34,21 @@ module AccountAPI::Logic
         {
           user_id: cust.extid,
           record: {
-            apitoken: cust.apitoken,
+            apitoken: visible_apitoken,
             cust: cust.safe_dump,
           },
           details: {},
         }
+      end
+
+      private
+
+      # The API key outlives a colonel impersonation and is not read-only, so
+      # it is withheld from one (ADR-041). The response contract allows null.
+      def visible_apitoken
+        return nil if Onetime::Session::Impersonation.active_context?
+
+        cust.apitoken
       end
     end
   end
