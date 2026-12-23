@@ -134,7 +134,10 @@ class Run:
                     code = process.wait(timeout=remaining)
                     status = "passed" if code == 0 else "failed"
                 except subprocess.TimeoutExpired:
-                    print("Pilot's shared 15 minute deadline exceeded", file=sys.stderr)
+                    print(
+                        f"Pilot's shared {PINS['deadline_seconds']} second deadline exceeded",
+                        file=sys.stderr,
+                    )
                     with suppress(ProcessLookupError):
                         os.killpg(process.pid, signal.SIGTERM)
                     try:

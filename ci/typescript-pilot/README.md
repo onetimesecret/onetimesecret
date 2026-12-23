@@ -24,8 +24,8 @@ This differs from `status=timed_out` for a command that started and exceeded
 its budget. Either condition fails the run.
 
 The hosted job uses a fresh checkout without a dependency cache on
-`saas-linux-medium-amd64`. It has a 20-minute job timeout; the runner gives
-its subprocesses a shared 15-minute budget. The type checker receives a
+`saas-linux-medium-amd64`. It has a 25-minute job timeout; the runner gives
+its subprocesses a shared 20-minute budget. The type checker receives a
 3 GiB V8 old-space budget. Toolchain versions and budgets live in
 [toolchain.json](toolchain.json); update the image there and in the root
 YAML together.
