@@ -220,11 +220,19 @@ module Onetime
 
       # Decide whether to skip the TLS handshake without reading attempt
       # counts. A read error must reach the caller so it can avoid probing.
-      def initial_certificate_failure_reason
+      #
+      # @return [Hash, nil] { reason:, failed_at: (epoch seconds) } of the
+      #   current failure of a first issuance; nil when there is none or the
+      #   failed attempt was a renewal
+      # @raise [StandardError] when the datastore read fails
+      def initial_certificate_failure
         data = current_certificate_failure_data
         return nil if data.nil? || data['renewal'] == 'true'
 
-        self.class.certificate_failure_reason(data['error'])
+        {
+          reason: self.class.certificate_failure_reason(data['error']),
+          failed_at: data['failed_at'].to_i / 1000,
+        }
       end
 
       # The current issuance failure, or nil when there is none. A read

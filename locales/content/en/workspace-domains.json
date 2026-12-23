@@ -527,6 +527,14 @@
     "text": "Domain ownership verified. The SSL certificate is on its way.",
     "content_hash": "2d6f5aec"
   },
+  "web.domains.verify_outcome.certificate_check_skipped": {
+    "text": "Domain ownership verified. The last certificate request for this domain failed a short time ago, so this check didn't request another one. Once the cause is fixed, check again after {time}.",
+    "content_hash": "26acd26a"
+  },
+  "web.domains.verify_outcome.certificate_check_skipped_short": {
+    "text": "Domain ownership verified. No new certificate was requested, because the last request failed a short time ago.",
+    "content_hash": "f27e53b9"
+  },
   "web.domains.verify_outcome.active": {
     "text": "DNS verified. SSL is active.",
     "content_hash": "32d9bece"
@@ -538,6 +546,10 @@
   "web.domains.verify_outcome.indeterminate": {
     "text": "We couldn't complete the DNS check just now. This doesn't mean your records are wrong. Please try again in a few minutes.",
     "content_hash": "4e76a9ef"
+  },
+  "web.domains.verify_outcome.not_saved": {
+    "text": "We couldn't save the result of this check. This doesn't mean your records are wrong. Click Verify Domain to check again.",
+    "content_hash": "e0dc5495"
   },
   "web.domains.verify_outcome.record_not_found": {
     "text": "We didn't find the expected TXT record. Check that it exists and that its value matches exactly. New DNS records can take a few minutes to appear.",

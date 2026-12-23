@@ -41,6 +41,14 @@ export const customDomainDetailsSchema = z.object({
   // does not fail the whole parse; see domainVerifyNotice for the mapping.
   dns_outcome: z.string().optional(),
   dns_indeterminate: z.boolean().optional(),
+  // Whether the check's result was saved. When false, dns_outcome is
+  // `indeterminate` and the record is the domain as stored. Absent on servers
+  // that do not report it.
+  persisted: z.boolean().optional(),
+  // The check made no TLS handshake, after a recent failed certificate
+  // issuance, and a check from tls_probe_retry_at (epoch seconds) on makes it.
+  tls_probe_skipped: z.boolean().optional(),
+  tls_probe_retry_at: z.number().int().nullable().optional(),
 });
 
 /** Jurisdiction record (config-derived). */

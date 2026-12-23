@@ -449,11 +449,11 @@ RSpec.describe 'Domains Command', type: :cli do
   end
 
   describe 'remove subcommand' do
-    def remove_result(status:, dry_run:, sender_cleanup: dry_run ? nil : :deleted)
+    def remove_result(status:, dry_run:, sender_cleanup: dry_run ? nil : :deleted, vhost_kept: false)
       double('RemoveResult',
         status: status, domain_id: 'example.com', extid: 'ext123',
         display_domain: 'example.com', org_id: 'org123', org_name: 'Test Org',
-        dry_run: dry_run, sender_cleanup: sender_cleanup)
+        dry_run: dry_run, sender_cleanup: sender_cleanup, vhost_kept: vhost_kept)
     end
 
     before do
@@ -577,6 +577,29 @@ RSpec.describe 'Domains Command', type: :cli do
       payload = JSON.parse(output[:stdout])
       expect(payload).to include('status' => 'planned', 'sender_cleanup' => nil)
       expect(last_exit_code).to eq(0)
+    end
+
+    # The virtual host is keyed by the name, and another record has it.
+    {
+      'a dry run' => [:planned, true, []],
+      'an apply' => [:removed, false, ['--apply']],
+    }.each do |label, (status, dry_run, flags)|
+      it "says in #{label} that the virtual host stays for another record of the name" do
+        op = double('Remove', call: remove_result(status: status, dry_run: dry_run, vhost_kept: true))
+        allow(Onetime::Operations::Domains::Remove).to receive(:new).and_return(op)
+
+        text = run_cli_command_quietly('domains', 'remove', 'example.com', *flags)[:stdout]
+        json = run_cli_command_quietly('domains', 'remove', 'example.com', *flags, '--json')[:stdout]
+        expect(text).to include('Virtual host:         kept, another record has this name')
+        expect(JSON.parse(json)['vhost_kept']).to be(true)
+      end
+
+      it "does not mention the virtual host in #{label} otherwise" do
+        op = double('Remove', call: remove_result(status: status, dry_run: dry_run))
+        allow(Onetime::Operations::Domains::Remove).to receive(:new).and_return(op)
+
+        expect(run_cli_command_quietly('domains', 'remove', 'example.com', *flags)[:stdout]).not_to include('Virtual host')
+      end
     end
 
     it 'ignores a piped confirmation: the bare run stays a dry run and exits 0' do

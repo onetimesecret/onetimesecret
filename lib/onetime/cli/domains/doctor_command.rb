@@ -722,12 +722,13 @@ module Onetime
       #
       # The command names the record by objid. Another record can be stored
       # under the same name (a collision), and the name finds only the one
-      # its index entry names, which may be the other. For such a pair the
-      # removal also deletes the virtual host both use. resolve-collisions
-      # leaves it, but its rule can propose to keep the marked record, so the
-      # text says which one to keep (apply refuses the marked one). It keeps
-      # no orphan either: when the other record has no organization, it is
-      # not served, and the command given here is the way to finish.
+      # its index entry names, which may be the other. The removal leaves the
+      # virtual host when an index entry leads to the other record
+      # (Domains::Teardown). A record that no entry names is only found by
+      # resolve-collisions, which reads them all and leaves the virtual host.
+      # Its rule can propose to keep the marked record, so the text says which
+      # one to keep (apply refuses the marked one). It keeps no orphan, so it
+      # is no way to finish when the other record has no organization.
       def check_unfinished_removal(domain, issues)
         started_at = domain.removal_started_at
         return if started_at.nil?
@@ -738,10 +739,21 @@ module Onetime
           message: "a removal started at #{Time.at(started_at).utc.iso8601} and did not finish",
           repairable: false,
           repair_action: 'Unless the removal is still running, finish it: ' \
-                         "bin/ots domains remove #{domain.objid} --apply. If another record with an organization " \
-                         'has the same name, that also deletes the virtual host both use: use ' \
-                         'bin/ots domains resolve-collisions instead, and set keep to the other record in the plan',
+                         "bin/ots domains remove #{domain.objid} --apply. #{vhost_after_removal(domain)}",
         }
+      end
+
+      # What the removal does with the virtual host. A failed lookup is part
+      # of the answer and does not end the run, as in the index checks.
+      def vhost_after_removal(domain)
+        other = Onetime::CustomDomain.other_record_for_name(domain)
+        return "The virtual host stays for #{other.objid}, which has the same name" if other
+
+        'That deletes the virtual host too. If bin/ots domains resolve-collisions lists another record ' \
+          'of this name that has an organization, use that command instead, and set keep to that record'
+      rescue StandardError => ex
+        "Whether another record has the same name could not be read (#{ex.class}: #{ex.message}). " \
+        'The removal reads it too, and deletes nothing when it cannot'
       end
 
       # CHECK: display_domain is not empty

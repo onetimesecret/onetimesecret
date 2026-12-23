@@ -21,6 +21,7 @@ RSpec.describe DomainsAPI::Logic::Domains::VerifyDomain do
       Onetime::CustomDomain,
       identifier: 'domain123',
       display_domain: 'example.com',
+      org_id: 'org123',
       ownership_verified: false,
       certificate_obtained_since_probe?: false,
       safe_dump: { 'display_domain' => 'example.com', 'verified' => false },
@@ -41,6 +42,8 @@ RSpec.describe DomainsAPI::Logic::Domains::VerifyDomain do
 
   let(:cluster) { { type: 'caddy_on_demand', validation_strategy: 'caddy_on_demand' } }
 
+  let(:cooldown) { Onetime::Operations::VerifyDomain::TLS_PROBE_COOLDOWN }
+
   # A real Result, so dns_outcome is the operation's own derivation rather
   # than a value restated here.
   def operation_result(**overrides)
@@ -59,7 +62,7 @@ RSpec.describe DomainsAPI::Logic::Domains::VerifyDomain do
 
   def process_with(result)
     allow(Onetime::Operations::VerifyDomain).to receive(:new)
-      .with(domain: custom_domain, persist: true)
+      .with(domain: custom_domain, persist: true, tls_probe_cooldown: cooldown)
       .and_return(instance_double(Onetime::Operations::VerifyDomain, call: result))
     logic.process
   end
@@ -98,7 +101,7 @@ RSpec.describe DomainsAPI::Logic::Domains::VerifyDomain do
       process_with(operation_result)
 
       expect(Onetime::Operations::VerifyDomain).to have_received(:new)
-        .with(domain: custom_domain, persist: true)
+        .with(domain: custom_domain, persist: true, tls_probe_cooldown: cooldown)
     end
 
     it "returns GetDomain's record and cluster" do
@@ -148,6 +151,7 @@ RSpec.describe DomainsAPI::Logic::Domains::VerifyDomain do
     end
 
     it 'reports an operation error as indeterminate, not as failed' do
+      allow(Onetime::CustomDomain).to receive(:find_by_identifier).with('domain123').and_return(custom_domain)
       details = process_with(
         operation_result(dns_indeterminate: true, error: 'resolver unavailable', persisted: false),
       )[:details]
@@ -156,7 +160,79 @@ RSpec.describe DomainsAPI::Logic::Domains::VerifyDomain do
     end
 
     it 'omits the TXT outcome before the operation has run' do
-      expect(logic.success_data[:details]).not_to include('dns_outcome', 'dns_indeterminate')
+      expect(logic.success_data[:details]).not_to include('dns_outcome', 'dns_indeterminate', 'persisted')
+    end
+  end
+
+  # Under caddy_on_demand the check leaves the TLS handshake out for a while
+  # after a failed first issuance, and says so.
+  describe 'the TLS check in details' do
+    it 'says that it was left out, and when a check runs it again' do
+      details = process_with(operation_result(tls_probe_skipped: true, tls_probe_retry_at: 1_800_000_720))[:details]
+
+      expect(details).to include('tls_probe_skipped' => true, 'tls_probe_retry_at' => 1_800_000_720)
+    end
+
+    it 'says that it ran' do
+      details = process_with(operation_result)[:details]
+
+      expect(details).to include('tls_probe_skipped' => false, 'tls_probe_retry_at' => nil)
+    end
+  end
+
+  # The TXT record can match while the result was not saved: the write was
+  # refused, or it failed. The outcome then does not say how the domain is
+  # stored.
+  describe 'a result that was not saved' do
+    let(:unsaved) { operation_result(dns_validated: true, current_state: :verified, persisted: false) }
+    let(:stored_domain) do
+      instance_double(
+        Onetime::CustomDomain,
+        identifier: 'domain123',
+        display_domain: 'example.com',
+        org_id: 'org123',
+        ownership_verified: false,
+        certificate_obtained_since_probe?: false,
+        safe_dump: { 'display_domain' => 'example.com', 'verified' => false, 'stored' => true },
+      )
+    end
+
+    before do
+      allow(Onetime::CustomDomain).to receive(:find_by_identifier).with('domain123').and_return(stored_domain)
+    end
+
+    it 'reports persisted true for a saved result' do
+      expect(process_with(operation_result(dns_validated: true))[:details]['persisted']).to be(true)
+    end
+
+    it 'does not answer validated' do
+      details = process_with(unsaved)[:details]
+
+      expect(details).to include('persisted' => false, 'dns_outcome' => 'indeterminate', 'dns_indeterminate' => true)
+    end
+
+    it 'keeps the outcome of the operation for operator output' do
+      process_with(unsaved)
+
+      expect(logic.result.dns_outcome).to eq(:validated)
+    end
+
+    it 'returns the record as stored, not the copy the check changed' do
+      allow(custom_domain).to receive(:safe_dump).and_return({ 'display_domain' => 'example.com', 'verified' => true })
+
+      expect(process_with(unsaved)[:record]).to eq(stored_domain.safe_dump)
+    end
+
+    it 'answers not found when the record was removed during the check' do
+      allow(Onetime::CustomDomain).to receive(:find_by_identifier).with('domain123').and_return(nil)
+
+      expect { process_with(unsaved) }.to raise_error(Onetime::RecordNotFound, 'Domain not found')
+    end
+
+    it 'answers not found when the record moved to another organization during the check' do
+      allow(stored_domain).to receive(:org_id).and_return('another-org')
+
+      expect { process_with(unsaved) }.to raise_error(Onetime::RecordNotFound, 'Domain not found')
     end
   end
 end

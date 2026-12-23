@@ -421,6 +421,13 @@
     return value ? t('web.admin.domains.detail.yes') : t('web.admin.domains.detail.no');
   }
 
+  // Why "Certificate ready" says no without a handshake having been made.
+  function tlsSkippedText(check: ColonelDomainVerifyDetails): string {
+    if (!check.tls_probe_skipped || !check.tls_probe_retry_at) return '';
+    const time = formatDisplayDateTime(new Date(check.tls_probe_retry_at * 1000));
+    return t('web.admin.domains.validation.lastCheck.tlsSkipped', { time });
+  }
+
   const lastCheckFields = computed(() => {
     const check = props.lastVerify;
     if (!check) return [];
@@ -429,6 +436,7 @@
       { key: 'outcome', label: t(`${root}.outcome`), value: check.dns_outcome ?? '', mono: true },
       { key: 'message', label: t(`${root}.message`), value: check.dns_message ?? '', mono: false },
       { key: 'ssl', label: t(`${root}.ssl`), value: yesNoUnknown(check.ssl_ready), mono: false },
+      { key: 'tls', label: t(`${root}.tls`), value: tlsSkippedText(check), mono: false },
       {
         key: 'resolving',
         label: t(`${root}.resolving`),

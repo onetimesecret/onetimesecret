@@ -776,6 +776,29 @@ describe('DomainValidationSection', () => {
         'web.admin.domains.validation.lastCheck.unknown'
       );
       expect(find('validation-last-check-error').exists()).toBe(false);
+      expect(find('validation-last-check-tls').exists()).toBe(false);
+    });
+
+    it('says that the TLS check was left out after a failed certificate request', () => {
+      wrapper = mountSection({
+        lastVerify: {
+          previous_state: 'verified',
+          current_state: 'verified',
+          changed: false,
+          dns_validated: true,
+          dns_outcome: 'validated',
+          ssl_ready: false,
+          tls_probe_skipped: true,
+          tls_probe_retry_at: 1_800_000_720,
+          is_resolving: true,
+          error: null,
+          message: 'Domain verification completed',
+        },
+      });
+
+      expect(find('validation-last-check-tls').text()).toContain(
+        'web.admin.domains.validation.lastCheck.tlsSkipped'
+      );
     });
   });
 });
