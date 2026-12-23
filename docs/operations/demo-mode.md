@@ -102,7 +102,17 @@ that came from the sign-up form has no password until its owner uses the
 verification link: the password is chosen, or a passkey registered, through
 that link. Verifying such an account from the command line leaves it without
 one. The password reset is then the way to set a password, and that link is
-mailed too: it reaches only an address on a listed domain.
+mailed too. The command says when no mail goes to the account's address. In
+that case:
+
+1. Add the address's domain to `MAIL_ALLOWED_DOMAINS`. Mail to every other
+   address on that domain is then allowed too. A mail transport must be
+   configured.
+2. Restart the web, worker, scheduler and CLI processes together.
+3. The owner requests a password reset on the sign-in page, follows the
+   mailed link and chooses a password. After an earlier request, wait five
+   minutes: a request made sooner is answered the same way but mails nothing,
+   even if the earlier message was blocked.
 
 ## Verify the running configuration
 

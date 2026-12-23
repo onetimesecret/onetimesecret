@@ -206,6 +206,43 @@ RSpec.describe 'Customers Command', type: :cli do
       expect(last_exit_code).to eq(0)
     end
 
+    # G12-Q2: in demo mode the reset link reaches only a listed domain, so
+    # telling the operator that it is emailed was untrue for any other address.
+    context 'with no way to sign in, in demo mode' do
+      before do
+        allow(Onetime::Customer).to receive(:load_by_extid_or_email).and_return(target_customer)
+        allow(Auth::Operations::Customers::SetVerification).to receive(:new).and_return(
+          instance_double(Auth::Operations::Customers::SetVerification,
+            call: :success, federation_claimed?: false, no_sign_in_method?: true),
+        )
+      end
+
+      def verify_output(mail_domains)
+        allow(Onetime).to receive(:demo_mode).and_return(
+          Onetime::DemoMode.from_env('DEMO_MODE' => 'true', 'MAIL_ALLOWED_DOMAINS' => mail_domains),
+        )
+        run_cli_command_quietly('customers', 'verify', 'target@example.com')[:stdout]
+      end
+
+      it 'says that no mail goes to an address outside the list, and what to change', :aggregate_failures do
+        ['', 'other.example'].each do |mail_domains|
+          output = verify_output(mail_domains)
+
+          expect(output).not_to include('is emailed to')
+          expect(output).to include('In demo mode no mail is sent to')
+          expect(output).to include('MAIL_ALLOWED_DOMAINS')
+          expect(last_exit_code).to eq(0)
+        end
+      end
+
+      it 'says that the link is emailed to an address on the list', :aggregate_failures do
+        output = verify_output('example.com')
+
+        expect(output).to include('The reset link is emailed to')
+        expect(output).not_to include('MAIL_ALLOWED_DOMAINS')
+      end
+    end
+
     it 'says nothing about sign-in when the account has a way to sign in' do
       allow(Onetime::Customer).to receive(:load_by_extid_or_email).and_return(target_customer)
       allow(Auth::Operations::Customers::SetVerification).to receive(:new).and_return(

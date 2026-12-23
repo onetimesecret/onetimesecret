@@ -16,3 +16,8 @@ Fixed
 - In demo mode, a sign-in with SSO that needs a confirmation link no longer
   says the link was sent when the account's address is not on a listed mail
   domain. It shows the same message as any other link that cannot be sent.
+
+- In demo mode, ``bin/ots customers verify`` no longer says that a password
+  reset link is emailed to an address outside ``MAIL_ALLOWED_DOMAINS``. It
+  says that no mail is sent there and what to change. The demo mode guide
+  lists the steps.
