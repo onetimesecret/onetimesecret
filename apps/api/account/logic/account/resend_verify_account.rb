@@ -19,7 +19,7 @@ module AccountAPI::Logic
     #     - unverified, email just (re)sent
     #     - unverified, throttled within verify_account_skip_resend_email_within
     #     - any internal error
-    #     - verify_account / full mode disabled (no-op)
+    #     - verify_account disabled (no-op)
     #   The ONLY observable difference between outcomes is the SERVER-SIDE audit
     #   log (Auth::Logging.log_auth_event). Never branch the HTTP response on
     #   account state. The only allowed non-200 is a structurally malformed
@@ -28,7 +28,15 @@ module AccountAPI::Logic
     #   — so CSRF is not enforced here; the endpoint must work for a cold,
     #   sessionless user.)
     #
-    # MECHANISM:
+    # MECHANISM, simple auth mode:
+    #   Sends for the accounts that a sign-in sends for (pending, not suspended,
+    #   autoverify off), through Logic::Base#send_verification_email, so the
+    #   per-address window (Onetime::Security::VerificationEmailWindow) bounds
+    #   both paths together. The password is not asked for: signing up again
+    #   and asking for a password reset send the same email to the same
+    #   address without one.
+    #
+    # MECHANISM, full auth mode:
     #   Delegates to Rodauth's verify_account feature via internal_request:
     #     Auth::Config.verify_account_resend(login:)
     #   Rodauth internally enforces:
@@ -69,10 +77,11 @@ module AccountAPI::Logic
       def process
         obscured = OT::Utils.obscure_email(@login)
 
-        # Uniform no-op for any deployment where there is no rodauth
-        # email-verification flow to resend through:
-        #   - non-full auth mode (rodauth is not loaded at all)
-        #   - verify_account feature disabled
+        return resend_in_simple_mode(obscured) if simple_mode_resend_available?
+
+        # Uniform no-op for any deployment where there is no email-verification
+        # flow to resend through:
+        #   - verify_account feature disabled in full mode
         #   - SSO-only mode (password/verify-account management is disabled)
         # Returning the uniform { sent: true } keeps the endpoint both
         # enumeration-safe AND configuration-opaque across every deployment.
@@ -139,6 +148,38 @@ module AccountAPI::Logic
       end
 
       private
+
+      def simple_mode_resend_available?
+        Onetime.auth_config.simple_enabled? && !Onetime.auth_config.sso_only_enabled?
+      end
+
+      # The simple-mode counterpart of Auth::Config.verify_account_resend. The
+      # conditions are those of a sign-in to a pending account
+      # (Core::Logic::Authentication::AuthenticateSession#process).
+      def resend_in_simple_mode(obscured)
+        customer = Onetime::Customer.find_by_email(@login)
+
+        if resendable?(customer)
+          # Not the outcome of the delivery, which is outside this request.
+          outcome = send_verification_email(customer: customer)
+          event   = outcome == true ? :verify_account_resend_sent : :verify_account_resend_blocked
+          log_resend_event(event, level: :info, email: obscured, throttled: outcome == :throttled)
+        else
+          log_resend_event(:verify_account_resend_blocked, level: :debug, email: obscured, reason: 'not_pending')
+        end
+
+        success_data
+      rescue StandardError => ex
+        auth_logger.error '[resend-verify-account] resend failed', exception: ex
+        success_data
+      end
+
+      def resendable?(customer)
+        return false unless customer&.pending?
+        return false if customer.suspended?
+
+        OT.conf.get('site.authentication.autoverify').to_s != 'true'
+      end
 
       # True only when there is a live rodauth verify_account flow to resend
       # through. Folding the SSO-only check in here (rather than raising via

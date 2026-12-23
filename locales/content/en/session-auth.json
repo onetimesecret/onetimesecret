@@ -363,10 +363,6 @@
     "text": "Can't find it? Check your spam folder.",
     "content_hash": "d166d9a4"
   },
-  "web.auth.check_email.resend_by_signin": {
-    "text": "Still nothing after a while? Sign in again and we'll send a new link.",
-    "content_hash": "74f0226b"
-  },
   "web.auth.check_email.wrong_email": {
     "text": "Entered the wrong address?",
     "content_hash": "0aa863e5"
