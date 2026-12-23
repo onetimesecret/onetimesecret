@@ -59,7 +59,7 @@ vi.mock('@/apps/workspace/components/domains/VerifyDomainDetails.vue', () => ({
   default: {
     name: 'VerifyDomainDetails',
     template: '<div class="verify-domain-details" data-testid="verify-domain-details" />',
-    props: ['domain', 'cluster', 'withVerifyCTA'],
+    props: ['domain', 'cluster', 'withVerifyCTA', 'txtOwnershipConfirmedAt', 'verifyResult'],
     emits: ['domain-verify'],
   },
 }));
@@ -297,6 +297,50 @@ describe('DomainVerify', () => {
       await mountComponent();
 
       expect(mockVerifyDomain).not.toHaveBeenCalled();
+    });
+
+    // The written steps show what a check learned (the inline notice). The
+    // first check runs here, not from their button, so its result is handed
+    // to them.
+    describe('the result of the first check', () => {
+      const details = () => wrapper.findComponent({ name: 'VerifyDomainDetails' });
+      let wrapper: Awaited<ReturnType<typeof mountComponent>>;
+
+      beforeEach(() => {
+        // caddy_on_demand: the written steps are shown, not the DNS widget.
+        mockDetails.value = { cluster: createCaddyCluster() };
+      });
+
+      it('is passed to the written steps', async () => {
+        const result = {
+          record: createMockDomain({ verified: true, vhost: { status: 'DNS_INCORRECT' } }),
+          details: { dns_outcome: 'validated', dns_indeterminate: false },
+        };
+        mockVerifyDomain.mockResolvedValue(result);
+
+        wrapper = await mountComponent();
+
+        expect(mockVerifyDomain).toHaveBeenCalledTimes(1);
+        expect(details().props('verifyResult')).toEqual(result);
+      });
+
+      it('is absent when the check did not complete', async () => {
+        mockVerifyDomain.mockResolvedValue(undefined);
+
+        wrapper = await mountComponent();
+
+        expect(mockVerifyDomain).toHaveBeenCalledTimes(1);
+        expect(details().props('verifyResult')).toBeNull();
+      });
+
+      it('is absent when no check ran on arrival', async () => {
+        mockDomain.value = createMockDomain({ vhost: { last_monitored_unix: 1704067200 } });
+
+        wrapper = await mountComponent();
+
+        expect(mockVerifyDomain).not.toHaveBeenCalled();
+        expect(details().props('verifyResult')).toBeNull();
+      });
     });
 
     describe('with no cluster in the response', () => {

@@ -378,6 +378,66 @@ describe('VerifyDomainDetails', () => {
       expect(wrapper.find(outcomeAlert).exists()).toBe(false);
     });
 
+    // The page runs the first check itself, on arrival. Its result comes in
+    // as a prop and is shown as this component's own check would be.
+    describe('a check made by the page (verifyResult)', () => {
+      const validated = { dns_outcome: 'validated', dns_indeterminate: false };
+      const routingPending = {
+        record: { extid: 'dm-test-extid', ...dnsIncorrect },
+        details: validated,
+      };
+
+      it('shows the outcome without the button being used', () => {
+        const wrapper = mountComponent({ verifyResult: routingPending });
+        const alert = wrapper.find(outcomeAlert);
+
+        expect(alert.text()).toBe('web.domains.verify_outcome.routing_pending');
+        expect(alert.attributes('data-severity')).toBe('info');
+        expect(mockVerifyDomain).not.toHaveBeenCalled();
+        expect(wrapper.emitted('domainVerify')).toBeUndefined();
+      });
+
+      it('shows no alert while the page has no result', () => {
+        expect(mountComponent({ verifyResult: null }).find(outcomeAlert).exists()).toBe(false);
+        expect(mountComponent().find(outcomeAlert).exists()).toBe(false);
+      });
+
+      it('shows a result that arrives after mount', async () => {
+        const wrapper = mountComponent();
+
+        await wrapper.setProps({
+          verifyResult: { record: { extid: 'dm-test-extid' }, details: { dns_outcome: 'failed' } },
+        } as never);
+
+        expect(wrapper.find(outcomeAlert).text()).toBe(
+          'web.domains.verify_outcome.record_not_found'
+        );
+      });
+
+      it('shows the success text for a live domain', () => {
+        const wrapper = mountComponent({
+          verifyResult: { record: { extid: 'dm-test-extid', ...live }, details: validated },
+        });
+
+        expect(wrapper.text()).toContain('web.domains.verify_outcome.active');
+        expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+      });
+
+      it('is replaced by a check made with the button', async () => {
+        mockVerifyDomain.mockResolvedValueOnce({
+          record: { extid: 'dm-test-extid', ...live },
+          details: validated,
+        });
+        const wrapper = mountComponent({ verifyResult: routingPending });
+
+        await wrapper.find('[data-testid="verify-domain-details-button"]').trigger('click');
+        await flushPromises();
+
+        expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+        expect(wrapper.text()).toContain('web.domains.verify_outcome.active');
+      });
+    });
+
     it('a later check replaces the earlier alert', async () => {
       vi.useFakeTimers();
       try {
@@ -623,6 +683,33 @@ describe('VerifyDomainDetails', () => {
           'web.domains.verify_outcome.routing_pending'
         );
       });
+    });
+
+    // The same rules apply to a result the page passed in (verifyResult).
+    it('keeps the page\'s result for the refetch of that check, and clears it on a newer one', async () => {
+      const checked = {
+        verified: true,
+        resolving: false,
+        vhost: { last_monitored_unix: manualCheck, status: 'DNS_INCORRECT' },
+      };
+      const wrapper = mountComponent({
+        verifyResult: {
+          record: createDomain(checked),
+          details: { dns_outcome: 'validated', dns_indeterminate: false },
+        },
+      });
+
+      await wrapper.setProps({ domain: createDomain(checked) } as never);
+      expect(wrapper.find(outcomeAlert).text()).toBe('web.domains.verify_outcome.routing_pending');
+
+      await wrapper.setProps({
+        domain: createDomain({
+          verified: true,
+          resolving: true,
+          vhost: { last_monitored_unix: laterCheck, status: 'PENDING_SSL' },
+        }),
+      } as never);
+      expect(wrapper.find(outcomeAlert).exists()).toBe(false);
     });
 
     it('clears "routing pending" once a later check finds the domain unverified', async () => {

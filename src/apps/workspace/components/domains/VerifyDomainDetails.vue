@@ -25,12 +25,19 @@
     cluster?: CustomDomainProxy | null;
     withVerifyCTA?: boolean;
     txtOwnershipConfirmedAt?: number | null;
+    /**
+     * The result of a check the page made itself (the first check, on
+     * arrival). Its outcome is shown as the outcome of this component's own
+     * check is.
+     */
+    verifyResult?: CustomDomainResponse | null;
   }
 
   const props = withDefaults(defineProps<Props>(), {
     domain: () => ({}) as CustomDomain,
     cluster: null,
     withVerifyCTA: false,
+    verifyResult: null,
   });
 
   // Define the emit function with the type
@@ -74,6 +81,21 @@
   const checkedAt = (domain: CustomDomain | null | undefined): number =>
     domain?.vhost?.last_monitored_unix?.getTime?.() ?? domain?.updated?.getTime?.() ?? 0;
   let noticeDomain: CustomDomain | null | undefined;
+
+  const showOutcome = (result: CustomDomainResponse) => {
+    notice.value = domainVerifyNotice(result.details, result.record);
+    noticeDomain = result.record;
+  };
+
+  // A check the page made. Registered before the watcher below, so a result
+  // and the refetched domain arriving together are read in that order.
+  watch(
+    () => props.verifyResult,
+    (result) => {
+      if (result) showOutcome(result);
+    },
+    { immediate: true }
+  );
 
   // A later passing TXT check retires an alert that was about the TXT record
   // ("could not tell", "record not found").
@@ -126,8 +148,7 @@
     try {
       const result = await verifyDomain(props.domain.extid);
       if (result) {
-        notice.value = domainVerifyNotice(result.details, result.record);
-        noticeDomain = result.record;
+        showOutcome(result);
         emit('domainVerify', result);
 
         buttonDisabledDelay.value = true;

@@ -18,7 +18,7 @@
   import { CustomDomainProxy, type CustomDomainResponse } from '@/schemas/api/v3/responses/domains';
   import { storeToRefs } from 'pinia';
   import { useDocumentVisibility, useTimeoutPoll } from '@vueuse/core';
-  import { computed, onMounted, ref, watch } from 'vue';
+  import { computed, onMounted, ref, shallowRef, watch } from 'vue';
   import { useRouter } from 'vue-router';
 
   const { t } = useI18n(); // auto-import
@@ -57,6 +57,10 @@
   const allowVerifyCTA = ref(true);
   const verificationInProgress = ref(false);
   const lastVerificationTime = ref<number>(0);
+  // What the last check made from this page learned. The written steps show
+  // it inline (VerifyDomainDetails), as they do for a check from their button;
+  // the toast from useDomainsManager only carries the short text.
+  const lastVerifyResult = shallowRef<CustomDomainResponse | null>(null);
 
   // Rate limit: minimum 10 seconds between verification attempts
   const VERIFICATION_COOLDOWN_MS = 10000;
@@ -208,7 +212,8 @@
   // Errors are handled via global notifications by useDomainsManager.wrap().
   // The toast for a completed call is chosen there too, from the TXT outcome
   // in the response (see domainVerifyNotice): "could not tell" and "record not
-  // found" do not read as a success.
+  // found" do not read as a success. The result also goes to the written
+  // steps (lastVerifyResult), which show the full text inline.
   const triggerVerification = async () => {
     // Guard: no domain, already in progress, or rate limited
     if (!domain.value || verificationInProgress.value || !canVerify()) {
@@ -220,7 +225,10 @@
 
     try {
       const result = await verifyDomain(domain.value.extid);
-      if (result) await fetchDomain();
+      if (result) {
+        lastVerifyResult.value = result;
+        await fetchDomain();
+      }
       restartPolling();
     } finally {
       verificationInProgress.value = false;
@@ -394,6 +402,7 @@
       :domain="domain"
       :cluster="cluster"
       :txt-ownership-confirmed-at="details?.txt_ownership_confirmed_at"
+      :verify-result="lastVerifyResult"
       :with-verify-c-t-a="allowVerifyCTA"
       @domain-verify="handleDomainVerify" />
     <p
