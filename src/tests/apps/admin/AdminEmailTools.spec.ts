@@ -108,10 +108,10 @@ function previewPayload(format: 'text' | 'html' = 'text', body = 'Hello preview 
   };
 }
 
-function testPayload(status: 'dry_run' | 'sent') {
+function testPayload(status: 'dry_run' | 'sent' | 'enqueued') {
   return {
     shrimp: '',
-    record: { to: 'ops@example.com', status, sent: status !== 'dry_run' },
+    record: { to: 'ops@example.com', status, sent: status === 'sent' },
     details: {
       provider: 'logger',
       host: 'vm',
@@ -443,6 +443,29 @@ describe('AdminEmailTools (email tools — ticket #44)', () => {
       dry_run: false,
     });
     expect(showMock).toHaveBeenCalledWith('web.admin.emailtools.test.success', 'success');
+  });
+
+  // G12-Q1: the worker can still skip a queued message (delivery turned off, a
+  // suppressed recipient), so the page must not say that it was sent.
+  it('says that a test email handed to the worker queue is queued, not sent', async () => {
+    primeMountGets();
+    wrapper = mountView(pinia);
+    await flushPromises();
+
+    await wrapper.find('[data-testid="test-to-input"]').setValue('ops@example.com');
+    await wrapper.find('[data-testid="test-enqueue-checkbox"]').setValue(true);
+    await wrapper.find('[data-testid="test-send"]').trigger('click');
+    mockApi.post.mockResolvedValueOnce({ data: testPayload('enqueued') });
+    await wrapper.find('form').trigger('submit');
+    await flushPromises();
+
+    expect(mockApi.post).toHaveBeenCalledWith(TEST_URL, {
+      to: 'ops@example.com',
+      enqueue: true,
+      dry_run: false,
+    });
+    expect(showMock).toHaveBeenCalledTimes(1);
+    expect(showMock).toHaveBeenCalledWith('web.admin.emailtools.test.queued', 'info');
   });
 
   it('surfaces a 4xx from the send in the dialog and does not notify', async () => {

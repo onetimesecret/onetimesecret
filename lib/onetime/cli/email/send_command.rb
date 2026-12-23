@@ -100,7 +100,7 @@ module Onetime
         end
 
         def deliver!(email)
-          Onetime::Mail::Mailer.delivery_backend.deliver(email)
+          Onetime::Mail::Mailer.delivery_backend.deliver_or_raise(email)
           puts
           puts 'Delivery: SENT'
         rescue StandardError => ex

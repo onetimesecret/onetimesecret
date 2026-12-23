@@ -105,6 +105,22 @@ module Onetime
           )
         end
 
+        # Deliver for a caller that tells a person whether the message went
+        # out: the test sends and `bin/ots email send`. Same as #deliver,
+        # except that nil raises. The outcome is then a DeliveryError, like
+        # the other reasons a send does not go out, and a caller cannot read
+        # it as sent by ignoring the return value.
+        # @param email [Hash] see #deliver
+        # @return [Object, NotTransmitted] see #deliver, never nil
+        # @raise [NotDispatched] when the backend did nothing with the message
+        # @raise [DeliveryError] see #deliver
+        def deliver_or_raise(email)
+          result = deliver(email)
+          raise Onetime::Mail::NotDispatched, not_dispatched_reason(email) if result.nil?
+
+          result
+        end
+
         # Subclass hook: provider-specific send logic
         # @param email [Hash] Normalized email parameters
         # @return [Object] Provider-specific response
@@ -184,6 +200,18 @@ module Onetime
           if defined?(OT) && OT.respond_to?(:le)
             OT.le "[mail] emails_sent counter increment failed: #{ex.message}"
           end
+          nil
+        end
+
+        # Why #deliver returned nil. Reads the list without counting a skip:
+        # #deliver has counted this one. A failed read gives no reason.
+        # @return [String, nil] a key of NotDispatched::MESSAGES
+        def not_dispatched_reason(email)
+          return unless defined?(Onetime::EmailSuppression)
+
+          mailboxes = recipient_mailboxes(normalize_recipients(email[:to]))
+          'suppressed' if mailboxes.any? { |address| Onetime::EmailSuppression.suppressed?(address) }
+        rescue StandardError
           nil
         end
 

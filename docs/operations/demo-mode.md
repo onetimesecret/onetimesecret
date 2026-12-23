@@ -56,9 +56,11 @@ MAIL_ALLOWED_DOMAINS=example.com,example.dev
 
 Use bare mailbox addresses. Matching ignores domain case and requires an
 exact match. List subdomains separately. A mixed list or ambiguous address
-blocks the message. The delivery check also applies to custom mail providers
-and queued messages. Existing validation and suppression rules can still
-reject an address. A disabled or logging transport sends no mail.
+blocks the message. So does any character before the `@` other than an ASCII
+letter, a digit or one of `_ + . ' % -`, even on a listed domain. The delivery
+check also applies to custom mail providers and queued messages. Existing
+validation and suppression rules can still reject an address. A disabled or
+logging transport sends no mail.
 
 Disabling mail does not change the provider that custom sender domains are
 set up with: that stays `emailer.sender_provider`, or the configured
@@ -68,7 +70,10 @@ A blocked message is not a delivery failure. It is logged as
 `Blocked by demo mail policy`, the queue worker records it as skipped, and it
 is neither retried nor moved to the dead-letter queue. A test send
 (`bin/ots email test`, the Colonel email tools, a sender domain's test email)
-to a blocked recipient reports the failure and the reason.
+and `bin/ots email send` to a blocked recipient report the failure and the
+reason. They do the same when mail is disabled or the recipient is on the
+suppression list. A test send through the worker queue is reported as queued:
+the worker log shows whether the message was sent.
 
 ### Account mail
 
@@ -100,7 +105,17 @@ that came from the sign-up form has no password until its owner uses the
 verification link: the password is chosen, or a passkey registered, through
 that link. Verifying such an account from the command line leaves it without
 one. The password reset is then the way to set a password, and that link is
-mailed too: it reaches only an address on a listed domain.
+mailed too. The command says when no mail goes to the account's address. In
+that case:
+
+1. Add the address's domain to `MAIL_ALLOWED_DOMAINS`. Mail to every other
+   address on that domain is then allowed too. A mail transport must be
+   configured.
+2. Restart the web, worker, scheduler and CLI processes together.
+3. The owner requests a password reset on the sign-in page, follows the
+   mailed link and chooses a password. After an earlier request, wait five
+   minutes: a request made sooner is answered the same way but mails nothing,
+   even if the earlier message was blocked.
 
 ## Verify the running configuration
 
