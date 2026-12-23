@@ -114,12 +114,16 @@
     if (await copyShareLink(shareLink.value)) emit('copy');
   };
 
-  const { formatTTL, formatRelativeTime } = useReceiptTime();
+  const { formatTTL, formatLifespan, formatRelativeTime } = useReceiptTime();
   const formattedDate = computed(() => formatRelativeTime(props.record.createdAt));
 
   // Compute security status and time remaining
   const hasPassphrase = computed(() => props.record.hasPassphrase);
-  const timeRemaining = computed(() => formatTTL(props.record.ttl));
+  const expiryLabel = computed(() =>
+    props.record.source === 'local'
+      ? t('web.secrets.expiresIn', { duration: formatTTL(props.record.ttl) })
+      : formatLifespan(props.record.ttl)
+  );
 
   // Secret state computations
   const isExpired = computed(() => props.record.isExpired || props.record.ttl <= 0);
@@ -437,7 +441,7 @@
                     ? 'font-semibold text-amber-600 dark:text-amber-400'
                     : 'text-gray-700 dark:text-gray-300',
                 ]">
-                {{ t('web.secrets.expiresIn', { duration: timeRemaining }) }}
+                {{ expiryLabel }}
               </span>
             </div>
 

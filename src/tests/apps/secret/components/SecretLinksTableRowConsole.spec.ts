@@ -265,6 +265,24 @@ describe('SecretLinksTableRowConsole share link (M10)', () => {
     }
   });
 
+  it('labels the original duration on a six-day-old API receipt as its lifespan', async () => {
+    const messages = (locale: string) =>
+      JSON.parse(readFileSync(resolve('generated/locales', `${locale}.json`), 'utf8'));
+    const createdAt = new Date(Date.now() - 6 * 86400_000);
+    const record = createRecord({ source: 'api', ttl: 604800, createdAt });
+    const i18n = createRealI18n({ en: messages('en'), fr_FR: messages('fr_FR') });
+    const wrapper = mountRow(record, SecretLinksTableRowConsole, undefined, i18n);
+    try {
+      expect(wrapper.text()).toContain('Lifespan: 7 days');
+      expect(wrapper.text()).not.toContain('Expires in 7 days');
+      wrapper.vm.$i18n.locale = 'fr_FR';
+      await wrapper.vm.$nextTick();
+      expect(wrapper.text()).toContain('Durée de vie: 7 jours');
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   it('replaces the last seconds and both share actions with the guest expiry time', async () => {
     const record = createRecord({ ttl: 1 });
     const english = JSON.parse(

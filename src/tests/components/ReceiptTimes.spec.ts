@@ -1,7 +1,9 @@
 // src/tests/components/ReceiptTimes.spec.ts
 
+import ReceiptFAQ from '@/apps/secret/components/receipt/ReceiptFAQ.vue';
 import TimelineDisplay from '@/apps/secret/components/receipt/TimelineDisplay.vue';
 import { mockReceiptDetails, mockReceiptRecord } from '@tests/fixtures/receipt.fixture';
+import { createTestingPinia } from '@pinia/testing';
 import { createRealI18n } from '@tests/setup';
 import { mount } from '@vue/test-utils';
 import { readFileSync } from 'node:fs';
@@ -67,12 +69,52 @@ describe('receipt timeline times', () => {
       await vi.advanceTimersByTimeAsync(1000);
       expect(remaining()).toBe('dans 1 seconde');
       await vi.advanceTimersByTimeAsync(1000);
-      expect(remaining()).toBe('maintenant');
+      await vi.advanceTimersByTimeAsync(120_000);
       wrapper.vm.$i18n.locale = 'en';
       await wrapper.vm.$nextTick();
-      expect(remaining()).toBe('now');
+      expect(wrapper.text()).toContain('Expired');
+      expect(wrapper.text()).not.toContain('now');
     } finally {
       wrapper.unmount();
     }
   });
+
+  it.each([true, false])(
+    'localizes Help for an older receipt (show_secret=%s)',
+    async (showSecret) => {
+      vi.useFakeTimers();
+      const created = new Date('2026-03-02T00:00:00Z');
+      vi.setSystemTime(created.getTime() + 6 * 86400_000);
+      const i18n = createRealI18n({ en: messages('en'), fr_FR: messages('fr_FR') });
+      const wrapper = mount(ReceiptFAQ, {
+        props: {
+          record: {
+            ...mockReceiptRecord,
+            created,
+            expiration_in_seconds: 604800,
+            natural_expiration: '7 days',
+          },
+          details: { ...mockReceiptDetails, show_secret: showSecret },
+        },
+        global: {
+          plugins: [i18n, createTestingPinia({ createSpy: vi.fn })],
+          stubs: { RouterLink: true },
+        },
+      });
+
+      try {
+        wrapper.vm.$i18n.locale = 'fr_FR';
+        await wrapper.vm.$nextTick();
+        expect(wrapper.text()).not.toContain('7 days');
+        expect(wrapper.text()).toContain('1 jour');
+        expect(wrapper.text()).not.toContain('7 jours');
+        vi.setSystemTime(created.getTime() + 7 * 86400_000);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(wrapper.text()).toContain('Expiré');
+        expect(wrapper.text()).not.toContain('1 jour');
+      } finally {
+        wrapper.unmount();
+      }
+    }
+  );
 });

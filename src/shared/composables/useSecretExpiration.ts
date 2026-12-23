@@ -16,6 +16,9 @@ export function useSecretExpiration(created: Date, ttlSeconds: number) {
   const expirationState = ref<'active' | 'warning' | 'expired'>('active');
   const expirationDate = computed(() => new Date(created.getTime() + ttlSeconds * 1000));
 
+  const remainingSeconds = computed(() =>
+    Math.max(0, (expirationDate.value.getTime() - currentTime.value.getTime()) / 1000)
+  );
   const timeRemaining = computed(() => formatRelativeTime(expirationDate.value, currentTime.value));
   const emitter = new EventTarget();
 
@@ -64,7 +67,9 @@ export function useSecretExpiration(created: Date, ttlSeconds: number) {
     updateExpiration();
     // Update every second for smooth progress
     // TODO: Update less often when time remaining is large
-    timer = window.setInterval(updateExpiration, 1000);
+    if (expirationState.value !== 'expired') {
+      timer = window.setInterval(updateExpiration, 1000);
+    }
   });
 
   onUnmounted(() => clearInterval(timer));
@@ -72,6 +77,7 @@ export function useSecretExpiration(created: Date, ttlSeconds: number) {
   return {
     progress,
     timeRemaining,
+    remainingSeconds,
     expirationDate,
     expirationState,
     onExpirationEvent,

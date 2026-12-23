@@ -85,12 +85,12 @@ const handleCopy = async () => {
   if (await copyShareLink(shareLink.value)) emit('copy');
 };
 
-const { formatTTL, formatRelativeTime } = useReceiptTime();
+const { formatLifespan, formatRelativeTime } = useReceiptTime();
 const formattedDate = computed(() => formatRelativeTime(props.secretReceipt.created));
 
 // Compute security status and time remaining
 const hasPassphrase = computed(() => props.secretReceipt.has_passphrase);
-const timeRemaining = computed(() => formatTTL(props.secretReceipt.secret_ttl));
+const lifespan = computed(() => formatLifespan(props.secretReceipt.secret_ttl));
 
 // Secret state computations
 const isExpired = computed(() => props.secretReceipt.is_expired || props.secretReceipt.secret_ttl <= 0);
@@ -390,7 +390,7 @@ const rowClasses = computed(() => [
             </span>
           </div>
 
-          <!-- Expires line with timestamp on right -->
+          <!-- Original lifetime and creation time -->
           <div class="flex items-center justify-between">
             <div class="flex items-center">
               <span
@@ -405,7 +405,7 @@ const rowClasses = computed(() => [
                     ? 'font-semibold text-amber-600 dark:text-amber-400'
                     : 'text-gray-700 dark:text-gray-300',
                 ]">
-                {{ t('web.secrets.expiresIn', { duration: timeRemaining }) }}
+                {{ lifespan }}
               </span>
             </div>
 

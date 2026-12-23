@@ -226,6 +226,7 @@
             <!-- Tooltip with Enhanced Design -->
             <!-- prettier-ignore-attribute class -->
             <div
+              v-if="progress < 100"
               class="absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap
               rounded-lg bg-gray-900 px-3 py-1.5 text-xs text-white opacity-0 shadow-lg
               transition-opacity duration-200 group-hover/progress:opacity-100
@@ -243,7 +244,9 @@
             class="mt-2 block text-sm text-gray-700 dark:text-gray-300">
             {{ formatDisplayDateTime(expirationDate) }}
           </time>
-          <p class="mt-0.5 text-xs text-gray-600 dark:text-gray-400">
+          <p
+            v-if="progress < 100"
+            class="mt-0.5 text-xs text-gray-600 dark:text-gray-400">
             {{ timeRemaining }}
           </p>
         </div>

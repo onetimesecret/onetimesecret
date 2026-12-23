@@ -364,13 +364,14 @@ describe('SecretReceiptTableItem', () => {
   });
 
   describe('metadata tree', () => {
-    it('shows expires line for active secrets', () => {
+    it('labels the original lifetime for active secrets', () => {
       const wrapper = mountComponent({
         secret_ttl: 604800, // 7 days
         is_previewed: false,
         is_revealed: false,
       });
-      expect(wrapper.text()).toContain('web.secrets.expiresIn');
+      expect(wrapper.text()).toContain('web.LABELS.lifespan');
+      expect(wrapper.text()).not.toContain('web.secrets.expiresIn');
     });
 
     it('shows domain line when share_domain differs from site_host', () => {
