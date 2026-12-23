@@ -13,7 +13,7 @@ Changed
 - The verification page's status poll slows down while setup stays pending:
   every 10 seconds for the first two minutes, every 30 seconds until ten
   minutes, then once a minute. It returns to every 10 seconds when the tab
-  becomes visible again and after a check made from the page.
+  becomes visible again and after a check from the Verify Domain button.
 
 Fixed
 -----
@@ -21,7 +21,8 @@ Fixed
 - The verification page shows the result of its first, automatic check
   inline with the written steps, as it does for a check from the Verify
   Domain button. Before, that result appeared only as a short notification,
-  without the guidance on what to do next.
+  without the guidance on what to do next. The button waits until the first
+  check is done, so two checks no longer run at once.
 - The notice that the certificate is set up automatically and there is
   nothing more to do is removed when certificate issuance is reported as
   failed. It stayed beside the failure badge until the next check.
