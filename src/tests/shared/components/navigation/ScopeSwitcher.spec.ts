@@ -17,7 +17,7 @@
  */
 
 import { flushPromises, mount, VueWrapper } from '@vue/test-utils';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { h, nextTick } from 'vue';
 import ScopeSwitcher from '@/shared/components/navigation/ScopeSwitcher.vue';
 import type { ScopeSwitcherItem } from '@/shared/components/navigation/scopeSwitcher';
@@ -170,5 +170,136 @@ describe('ScopeSwitcher engine', () => {
     const trigger = wrapper.get('[data-testid="scope-switcher-trigger"]');
     expect((trigger.element as HTMLButtonElement).disabled).toBe(true);
     expect(trigger.attributes('title')).toBe('Locked');
+  });
+});
+
+// The dropdown starts at the trigger's left edge and is as wide as its
+// labels. In a narrow window it would leave the screen, so the engine moves
+// it to keep 8 px on each side while it is open. jsdom does no layout: the
+// sizes the engine reads are set here.
+describe('ScopeSwitcher dropdown position', () => {
+  let wrapper: VueWrapper | undefined;
+  let viewportWidth: number;
+  let triggerLeft: number;
+  const PANEL_WIDTH = 240;
+
+  beforeEach(() => {
+    vi.spyOn(document.documentElement, 'clientWidth', 'get').mockImplementation(
+      () => viewportWidth
+    );
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(() => PANEL_WIDTH);
+    vi.spyOn(HTMLElement.prototype, 'offsetParent', 'get').mockImplementation(function (
+      this: HTMLElement
+    ) {
+      return this.parentElement;
+    });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      () => ({ left: triggerLeft }) as DOMRect
+    );
+  });
+
+  afterEach(() => {
+    wrapper?.unmount();
+    wrapper = undefined;
+    vi.restoreAllMocks();
+  });
+
+  function layout(width: number, left: number) {
+    viewportWidth = width;
+    triggerLeft = left;
+  }
+
+  // The position is set from the transition's hooks, which the default stub
+  // for <transition> never calls.
+  async function openAt(width: number, left: number) {
+    layout(width, left);
+    wrapper = mount(ScopeSwitcher, {
+      props: baseProps,
+      attachTo: document.body,
+      global: { stubs: { transition: false } },
+    });
+    await openMenu(wrapper);
+    return dropdown(wrapper).element as HTMLElement;
+  }
+
+  async function resizeTo(width: number, left: number) {
+    layout(width, left);
+    window.dispatchEvent(new Event('resize'));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  }
+
+  // Where the dropdown's edges are, from the offset the engine set.
+  const edges = (panel: HTMLElement) => {
+    const left = triggerLeft + parseFloat(panel.style.left);
+    return { left, right: left + PANEL_WIDTH };
+  };
+
+  it('lines up with the trigger where there is room', async () => {
+    const panel = await openAt(1100, 300);
+
+    expect(panel.style.left).toBe('0px');
+  });
+
+  it('moves left when its right edge would leave the window', async () => {
+    const panel = await openAt(320, 120);
+
+    expect(edges(panel)).toEqual({ left: 72, right: 312 });
+  });
+
+  it('moves right when the trigger is against the left edge', async () => {
+    const panel = await openAt(320, 2);
+
+    expect(edges(panel).left).toBe(8);
+  });
+
+  it('is never wider than the window, whatever its usual width limits', async () => {
+    const panel = await openAt(200, 20);
+
+    expect(panel.style.minWidth).toBe('184px');
+    expect(panel.style.maxWidth).toBe('min(20rem, 184px)');
+  });
+
+  it('follows the window from 320 px to 1100 px and back', async () => {
+    const panel = await openAt(320, 120);
+
+    await resizeTo(1100, 300);
+    expect(panel.style.left).toBe('0px');
+
+    await resizeTo(320, 120);
+    expect(edges(panel)).toEqual({ left: 72, right: 312 });
+  });
+
+  it('stops following the window once it closes', async () => {
+    const panel = await openAt(320, 120);
+
+    await wrapper!.get('[data-testid="scope-switcher-trigger"]').trigger('click');
+    await vi.waitFor(() => expect(dropdown(wrapper!).exists()).toBe(false));
+    const { left } = panel.style;
+
+    await resizeTo(1100, 300);
+    expect(panel.style.left).toBe(left);
+  });
+
+  it('stops following the window when it is unmounted while open', async () => {
+    const panel = await openAt(320, 120);
+    const { left } = panel.style;
+
+    wrapper!.unmount();
+    wrapper = undefined;
+
+    await resizeTo(1100, 300);
+    expect(panel.style.left).toBe(left);
+  });
+
+  it('keeps following the window when it is reopened', async () => {
+    await openAt(320, 120);
+    const trigger = wrapper!.get('[data-testid="scope-switcher-trigger"]');
+    await trigger.trigger('click');
+    await openMenu(wrapper!);
+    const panels = wrapper!.findAll('[data-testid="scope-switcher-dropdown"]');
+    const panel = panels[panels.length - 1].element as HTMLElement;
+
+    await resizeTo(1100, 300);
+    expect(panel.style.left).toBe('0px');
   });
 });
