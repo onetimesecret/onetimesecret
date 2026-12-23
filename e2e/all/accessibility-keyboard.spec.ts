@@ -1,0 +1,84 @@
+// e2e/all/accessibility-keyboard.spec.ts
+
+import { expect, test, type Locator } from '@playwright/test';
+import { waitForAppReady } from '../support/auth-journey';
+
+async function expectKeyboardFocus(control: Locator) {
+  await expect(control).toBeFocused();
+  await expect(control).toBeVisible();
+  await expect
+    .poll(() =>
+      control.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return (
+          el.matches(':focus-visible') &&
+          parseFloat(style.outlineWidth) > 0 &&
+          style.outlineStyle !== 'none' &&
+          style.outlineColor !== 'rgba(0, 0, 0, 0)'
+        );
+      })
+    )
+    .toBe(true);
+}
+
+test('Escape returns focus from the Create Link menu without submitting the draft', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await waitForAppReady(page);
+
+  const input = page.getByTestId('secret-content-input');
+  const submit = page.getByTestId('split-button-submit');
+  const toggle = page.getByTestId('split-button-dropdown-toggle');
+  const menu = page.getByTestId('split-button-dropdown');
+
+  // Count even submissions that validation or a failed request would leave on the page.
+  const submissions = await page.evaluateHandle(() => {
+    const attempts = { count: 0 };
+    document.addEventListener('submit', () => attempts.count++, true);
+    return attempts;
+  });
+
+  const draft = 'Keyboard navigation test';
+  await input.fill(draft);
+  await expect(input).toBeFocused();
+  await expect(submit).toBeEnabled();
+
+  const stops = [
+    page.getByTestId('secret-passphrase-input'),
+    page.getByTestId('secret-toggle-passphrase'),
+    page.getByTestId('secret-ttl-select'),
+  ];
+  const advanced = page.getByTestId('secret-advanced-options-toggle');
+  if (await advanced.isVisible()) stops.push(advanced);
+  stops.push(submit);
+
+  for (const stop of stops) {
+    await page.keyboard.press('Tab');
+    await expect(stop).toBeFocused();
+  }
+  await page.keyboard.press('Tab');
+  await expectKeyboardFocus(toggle);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+  await page.keyboard.press('Enter');
+  await expect(menu).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Tab');
+  await expectKeyboardFocus(page.getByTestId('split-button-option-create-link'));
+
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expectKeyboardFocus(toggle);
+
+  for (const stop of stops.reverse()) {
+    await page.keyboard.press('Shift+Tab');
+    await expect(stop).toBeFocused();
+  }
+  await page.keyboard.press('Shift+Tab');
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue(draft);
+  await expect(page).toHaveURL('/');
+  expect(await submissions.jsonValue()).toEqual({ count: 0 });
+});
