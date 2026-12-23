@@ -18,14 +18,16 @@ RSpec.describe 'Verification/recovery pointer interleavings', type: :integration
     expect(Onetime.auth_config.simple_enabled?).to be true
     expect(OT.conf.get('site.authentication.autoverify').to_s).not_to eq('true')
 
-    allow(Onetime::Mail::Mailer).to receive(:deliver) do |_template, data, **|
+    # The verification email carries the secret's identifier, the password
+    # reset email the secret itself.
+    allow(Onetime::Jobs::Publisher).to receive(:enqueue_email) do |template, data, **|
       secret = data.fetch(:secret)
-      @welcomes << secret
-      @records.concat([secret, secret.load_receipt])
-      true
-    end
-    allow(Onetime::Jobs::Publisher).to receive(:enqueue_email) do |_template, data, **|
-      @records << data[:secret] if data[:secret]
+      if template == :welcome
+        secret = Onetime::Secret.load(secret)
+        @welcomes << secret
+        @records << secret.load_receipt
+      end
+      @records << secret
       true
     end
 

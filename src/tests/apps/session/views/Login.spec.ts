@@ -18,6 +18,7 @@
  * - account_exists_link_required -> web.login.errors.account_exists_link_required
  * - org_join_failed -> web.login.errors.org_join_failed
  * - account_closing -> web.login.errors.account_closing
+ * - account_unverified -> web.login.errors.account_unverified
  *
  * Unrecognized codes fall back to the generic sso_failed message so the page
  * never renders blank (issue #3478 — the "frozen loading screen").
@@ -326,6 +327,15 @@ describe('Login.vue auth_error handling', () => {
       const alert = wrapper.find('[role="alert"]');
       expect(alert.exists()).toBe(true);
       expect(alert.text()).toContain('web.login.errors.invalid_email');
+    });
+
+    it('displays account_unverified error from SSO', async () => {
+      wrapper = await createWrapper({ auth_error: 'account_unverified' });
+      await flushPromises();
+
+      const alert = wrapper.find('[role="alert"]');
+      expect(alert.exists()).toBe(true);
+      expect(alert.text()).toContain('web.login.errors.account_unverified');
     });
 
     it('displays account_exists_link_required error from SSO (#3840)', async () => {

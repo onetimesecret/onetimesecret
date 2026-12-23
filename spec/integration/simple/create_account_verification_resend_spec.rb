@@ -73,13 +73,13 @@ RSpec.describe 'Duplicate-signup verification resend in simple mode (audit dead-
     # 'true' counts as on — a YAML string "false" must not abort the suite.
     raise "Test precondition broken: autoverify must be false in spec/config.test.yaml, got #{autoverify.inspect}" if autoverify.to_s == 'true'
 
-    # Intercept delivery at the Mailer seam: send_verification_email delivers
-    # SYNCHRONOUSLY via Onetime::Mail::Mailer.deliver (lib/onetime/logic/
-    # base.rb), so without this stub every example would attempt real SMTP.
-    # Everything upstream of the seam — Receipt.spawn_pair, secret persistence,
-    # reset_secret write — still runs for real.
+    # Intercept the email where send_verification_email hands it over
+    # (lib/onetime/logic/base.rb). Jobs are off in this lane, so without this
+    # stub the publisher would start a thread per example that attempts real
+    # SMTP. Everything upstream of the seam (Receipt.spawn_pair, secret
+    # persistence, reset_secret write) still runs for real.
     @deliveries = []
-    allow(Onetime::Mail::Mailer).to receive(:deliver) do |template, data, **|
+    allow(Onetime::Jobs::Publisher).to receive(:enqueue_email) do |template, data, **|
       @deliveries << { template: template, email: data[:email_address] }
       true
     end
@@ -267,6 +267,86 @@ RSpec.describe 'Duplicate-signup verification resend in simple mode (audit dead-
     expect(cust.reset_secret.value).to eq(recovery.identifier),
       'the resend must not overwrite a live recovery pointer'
     expect(cust.valid_reset_secret!(recovery)).to be(true), 'the recovery link must still redeem'
+  end
+
+  # ---------------------------------------------------------------------------
+  # Review finding R3-07: the verification email was sent inside the request,
+  # so a sign-up that mailed took as long as the mail server did, and one for
+  # a registered address answered at once. The time said which it was.
+  # ---------------------------------------------------------------------------
+  describe 'an answer that does not depend on the address being registered' do
+    # What a caller can compare: everything but the per-request values.
+    def comparable(response)
+      headers = response.headers.to_h.transform_keys(&:downcase)
+      [response.status, JSON.parse(response.body), headers.except('x-csrf-token', 'x-request-id', 'set-cookie').keys.sort]
+    end
+
+    it 'is the same for a new, an unverified and a verified address' do
+      email    = unique_email('answer')
+      verified = unique_email('answer-verified')
+      @created_emails.push(email, verified)
+
+      new_address = comparable(post_signup(email))
+      unverified  = comparable(post_signup(email))
+
+      post_signup(verified)
+      cust             = Onetime::Customer.find_by_email(verified)
+      cust.verified    = true
+      cust.verified_by = 'email'
+      cust.role        = 'colonel'
+      cust.save
+
+      expect(unverified).to eq(new_address)
+      expect(comparable(post_signup(verified))).to eq(new_address)
+    end
+
+    it 'does not wait for the mail server' do
+      allow(Onetime::Jobs::Publisher).to receive(:enqueue_email).and_call_original
+      mail_server_answers = Queue.new
+      sent                = Queue.new
+      allow(Onetime::Mail::Mailer).to receive(:deliver) do |template, data, **options|
+        mail_server_answers.pop(timeout: 5)
+        sent << { template: template, data: data, options: options }
+      end
+
+      email = unique_email('slow-mail')
+      @created_emails << email
+      response = post_signup(email)
+      expect_signup_success(response, 'Sign-up while the mail server is slow')
+      expect(sent).to be_empty
+
+      mail_server_answers << true
+      mail = sent.pop(timeout: 5)
+      expect(mail).not_to be_nil, 'the verification email was never sent'
+      expect(mail[:template]).to eq(:welcome)
+      expect(mail[:data][:email_address]).to eq(email)
+      expect(mail[:options][:locale]).to eq('en')
+
+      # The link in the email carries the secret of this sign-up. The message
+      # can travel as JSON through the queue, so it has the identifier.
+      secret_id = Onetime::Customer.find_by_email(email).reset_secret.value
+      queued    = JSON.parse(mail[:data].to_json, symbolize_names: true)
+      expect(Onetime::Mail::Templates::Welcome.new(queued).verification_url).to end_with("/secret/#{secret_id}")
+    end
+
+    it 'tells the operator when the email could not be sent' do
+      allow(Onetime::Jobs::Publisher).to receive(:enqueue_email).and_call_original
+      allow(Onetime::Mail::Mailer).to receive(:deliver)
+        .and_raise(Onetime::Mail::DeliveryError.new('SMTP unreachable', transient: true))
+      logged = Queue.new
+      allow(Onetime::Jobs::Publisher.logger).to receive(:error) { |message, **details| logged << [message, details] }
+
+      email = unique_email('failed-mail')
+      @created_emails << email
+      expect_signup_success(post_signup(email), 'Sign-up while the mail server is down')
+
+      message, details = logged.pop(timeout: 5)
+      expect(message).to eq('Fallback email delivery failed')
+      expect(details).to include(
+        template: :welcome, recipient: OT::Utils.obscure_email(email), error: 'SMTP unreachable',
+      )
+      expect(details[:hint]).to include('bin/ots customers verify')
+    end
   end
 
   # ---------------------------------------------------------------------------

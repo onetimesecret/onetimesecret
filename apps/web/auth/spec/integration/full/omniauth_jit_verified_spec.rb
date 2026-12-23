@@ -106,6 +106,37 @@ RSpec.describe 'OmniAuth JIT provisioning sets verified (#3973)', type: :integra
   end
 
   # ==========================================================================
+  # An account un-verified later, on an install without verify_account
+  # ==========================================================================
+  #
+  # Review finding G04-Q1. This lane boots without the verify_account feature,
+  # as an install with address verification off does. Rodauth then has no
+  # verify_account method, and an SSO sign-in that tried to verify the account
+  # ended in a server error. It is refused with a message instead.
+  describe 'an SSO sign-in to an account an operator un-verified' do
+    before { enable_platform_fallback }
+
+    after { teardown_mock_auth }
+
+    it 'is refused with a message, and leaves the account unverified' do
+      email    = jit_email('unverified-later')
+      uid      = "sub-#{SecureRandom.hex(8)}"
+      response = sso_callback(email: email, uid: uid)
+      skip 'OmniAuth route not registered (OIDC discovery not available at boot)' if response.status == 404
+      expect(customer_for(email)).not_to be_nil
+      expect(Auth::Config.features).not_to include(:verify_account)
+
+      accounts.where(email: email).update(status_id: AuthTestConstants::STATUS_UNVERIFIED)
+      clear_cookies
+
+      sso_callback(email: email, uid: uid)
+
+      expect_auth_error_redirect('account_unverified')
+      expect(accounts.where(email: email).get(:status_id)).to eq(AuthTestConstants::STATUS_UNVERIFIED)
+    end
+  end
+
+  # ==========================================================================
   # 1. POSITIVE — JIT SSO sign-in produces a VERIFIED customer
   # ==========================================================================
 

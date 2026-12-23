@@ -18,8 +18,9 @@
    * existing/verified/unverified account — mirroring the backend's uniform
    * `{ sent: true }` response. The confirmation is shown ONLY when the request
    * was accepted; a genuine transport/validation failure (network, 5xx, blank
-   * input) keeps the form visible with a retryable error. Those failure cases
-   * are not account-state-dependent, so they leak nothing.
+   * input) or the request limit (429) keeps the form visible with a retryable
+   * error. Those failure cases are not account-state-dependent, so they leak
+   * nothing.
    */
 
   export interface Props {

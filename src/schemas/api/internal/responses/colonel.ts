@@ -838,10 +838,17 @@ export const colonelUserMutationDetailsSchema = z.object({
    */
   oauth_grants_revoked: z.union([z.number(), z.literal('failed')]).optional(),
   /**
-   * Verify only: the account has no password, passkey or linked SSO identity,
-   * so its owner has to choose a password through the password reset.
+   * Verify only: the account has nothing to sign in with that this install
+   * accepts.
    */
   no_sign_in_method: z.boolean().optional(),
+  /**
+   * Verify only: what it would need. 'any' (no restriction), 'password',
+   * 'webauthn' or 'sso' (the one method the install accepts). A plain string,
+   * so a value added later does not fail the ack; the console shows the
+   * general notice for one it does not know.
+   */
+  missing_sign_in_method: z.string().nullable().optional(),
   message: z.string(),
 });
 

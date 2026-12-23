@@ -1313,6 +1313,23 @@ module Auth::Config::Hooks
       'claim_unreadable'
     end
 
+    # The reason recorded with an account whose address the provider left
+    # unverified at the sign-in that created it (review finding G26-C5).
+    #
+    # It is on the customer record (Customer#verification_hold), and on the
+    # accounts row once the row was written from that record
+    # (Auth::AccountEmailVerification). Either one counts: a customer record
+    # that was lost and made again has none, and a database without migration
+    # 015 has no column for it. On the customer record it stays when an operator
+    # verifies the account and when the address changes.
+    #
+    # @param account [Hash] the accounts row
+    # @return [String, nil]
+    def self.recorded_verification_hold(account)
+      customer = Auth::Config::Hooks::Account.resolve_customer(account)
+      [account[:email_verification_hold], customer&.verification_hold].map(&:to_s).find { |reason| !reason.empty? }
+    end
+
     # Is a boolean-ish IdP claim an EXPLICIT false?
     #
     # nil (claim absent) is never false. Some providers stringify the claim

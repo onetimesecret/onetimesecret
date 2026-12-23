@@ -195,7 +195,7 @@ RSpec.describe 'Customers Command', type: :cli do
       allow(Onetime::Customer).to receive(:load_by_extid_or_email).and_return(target_customer)
       allow(Auth::Operations::Customers::SetVerification).to receive(:new).and_return(
         instance_double(Auth::Operations::Customers::SetVerification,
-          call: :success, federation_claimed?: false, no_sign_in_method?: true),
+          call: :success, federation_claimed?: false, no_sign_in_method?: true, missing_sign_in_method: :any),
       )
 
       output = run_cli_command_quietly('customers', 'verify', 'target@example.com')
@@ -206,6 +206,29 @@ RSpec.describe 'Customers Command', type: :cli do
       expect(last_exit_code).to eq(0)
     end
 
+    # Review finding G05-V1-2: what is missing, and whether the password reset
+    # helps, depends on the methods the install accepts.
+    {
+      password: ['accepts only passwords', true],
+      webauthn: ['accepts only passkeys', false],
+      sso: ['accepts only SSO', false],
+    }.each do |missing, (reason, reset)|
+      it "names what is missing on an install restricted to #{missing}", :aggregate_failures do
+        allow(Onetime::Customer).to receive(:load_by_extid_or_email).and_return(target_customer)
+        allow(Auth::Operations::Customers::SetVerification).to receive(:new).and_return(
+          instance_double(Auth::Operations::Customers::SetVerification,
+            call: :success, federation_claimed?: false, no_sign_in_method?: true, missing_sign_in_method: missing),
+        )
+
+        stdout = run_cli_command_quietly('customers', 'verify', 'target@example.com')[:stdout]
+
+        expect(stdout).to include(reason)
+        expect(stdout).not_to include('no password, passkey or linked SSO identity')
+        expect(stdout.include?('password reset')).to be(reset)
+        expect(stdout.include?('reset link')).to be(reset)
+      end
+    end
+
     # G12-Q2: in demo mode the reset link reaches only a listed domain, so
     # telling the operator that it is emailed was untrue for any other address.
     context 'with no way to sign in, in demo mode' do
@@ -213,7 +236,7 @@ RSpec.describe 'Customers Command', type: :cli do
         allow(Onetime::Customer).to receive(:load_by_extid_or_email).and_return(target_customer)
         allow(Auth::Operations::Customers::SetVerification).to receive(:new).and_return(
           instance_double(Auth::Operations::Customers::SetVerification,
-            call: :success, federation_claimed?: false, no_sign_in_method?: true),
+            call: :success, federation_claimed?: false, no_sign_in_method?: true, missing_sign_in_method: :any),
         )
       end
 
@@ -261,7 +284,7 @@ RSpec.describe 'Customers Command', type: :cli do
       allow(Onetime::Customer).to receive(:load_by_extid_or_email).and_return(target_customer)
       allow(Auth::Operations::Customers::SetVerification).to receive(:new).and_return(
         instance_double(Auth::Operations::Customers::SetVerification,
-          call: :success, federation_claimed?: false, no_sign_in_method?: false),
+          call: :success, federation_claimed?: false, no_sign_in_method?: false, missing_sign_in_method: nil),
       )
 
       output = run_cli_command_quietly('customers', 'verify', 'target@example.com')

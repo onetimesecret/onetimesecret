@@ -177,7 +177,7 @@ module Onetime
     # sampling an enumeration-safe route that keeps a timing residual — and the
     # same answer to them. Each guarded route is a {LimiterScope} in {SCOPES}:
     # its own Redis key prefix, config block, audit verb, 429 message, log tag
-    # and default caps, so the two routes never share a bucket and each is
+    # and default caps, so the routes never share a bucket and each is
     # tuned and cleared on its own. The tiers, the Lua script, login
     # normalization, subject obscuring and fail semantics are shared. Every
     # value under the default :reset_request scope is the one this module had
@@ -192,12 +192,28 @@ module Onetime
     #     - audit verb auth.email_login_request_throttled
     #     - ratelimit kinds email_login_request_ip / email_login_request_email
     #
+    # A third scope guards the requests that mail a new account-verification
+    # link, which have the same two abuse shapes (review finding G26-C3).
+    #
+    #   scope :verification_resend (both modes):
+    #     - enforced from AccountAPI::Logic::Account::ResendVerifyAccount
+    #       (POST /api/account/resend-verification-email) and, in full mode,
+    #       from apps/web/auth/config/hooks/verify_account_resend.rb
+    #       (POST /auth/verify-account-resend); one allowance for the two
+    #     - verification_resend:{attempts,locked}:ip:{ip}
+    #     - verification_resend:{attempts,locked}:email:{email}
+    #     - config site.authentication.verification_resend_rate_limit
+    #     - audit verb auth.verification_resend_throttled
+    #     - ratelimit kinds verification_resend_ip / verification_resend_email
+    #
     # Usage:
     #   include Onetime::Security::ResetRequestRateLimiter
     #   enforce_reset_request_rate_limit!(client_ip, login) # before any
     #                                                        # account lookup
     #   enforce_email_login_request_rate_limit!(client_ip, login) # same, scope
     #                                                              # :email_login_request
+    #   enforce_verification_resend_rate_limit!(client_ip, login) # same, scope
+    #                                                              # :verification_resend
     module ResetRequestRateLimiter
       # Default requests permitted per window from a single client IP. The
       # tight gate: far above any legitimate per-user need (Rodauth sends at
@@ -256,6 +272,9 @@ module Onetime
       # of one target.
       EMAIL_LOGIN_REQUEST_DEFAULT_MAX_PER_EMAIL = 90
 
+      # Audit verb for the :verification_resend scope. Same trail and bound.
+      VERIFICATION_RESEND_AUDIT_VERB = 'auth.verification_resend_throttled'
+
       # Everything that differs between the routes this limiter guards. See
       # SCOPES in the module header.
       #
@@ -298,6 +317,16 @@ module Onetime
           max_per_ip_env: 'EMAIL_LOGIN_REQUEST_RATE_LIMIT_MAX_PER_IP',
           default_max_per_ip: EMAIL_LOGIN_REQUEST_DEFAULT_MAX_PER_IP,
           default_max_per_email: EMAIL_LOGIN_REQUEST_DEFAULT_MAX_PER_EMAIL,
+        ),
+        verification_resend: LimiterScope.new(
+          key_prefix: 'verification_resend',
+          config_key: 'verification_resend_rate_limit',
+          audit_verb: VERIFICATION_RESEND_AUDIT_VERB,
+          message: 'Too many verification email requests. Please try again later.',
+          log_tag: 'ResetRequestRateLimiter:verification_resend',
+          max_per_ip_env: 'VERIFICATION_RESEND_RATE_LIMIT_MAX_PER_IP',
+          default_max_per_ip: DEFAULT_MAX_PER_IP,
+          default_max_per_email: DEFAULT_MAX_PER_EMAIL,
         ),
       }.freeze
 
@@ -385,6 +414,19 @@ module Onetime
       # @return [void]
       def enforce_email_login_request_rate_limit!(client_ip, login = nil)
         enforce_reset_request_rate_limit!(client_ip, login, scope: :email_login_request)
+      end
+
+      # The :verification_resend scope of the same limiter, for the two routes
+      # that mail a new account-verification link. Same contract as
+      # {#enforce_reset_request_rate_limit!}: call it before any account
+      # lookup.
+      #
+      # @param client_ip [String, nil] The caller's edge-masked client IP.
+      # @param login [String, nil] The submitted login, verbatim.
+      # @raise [Onetime::LimitExceeded] If either tier's limit is exceeded.
+      # @return [void]
+      def enforce_verification_resend_rate_limit!(client_ip, login = nil)
+        enforce_reset_request_rate_limit!(client_ip, login, scope: :verification_resend)
       end
 
       private

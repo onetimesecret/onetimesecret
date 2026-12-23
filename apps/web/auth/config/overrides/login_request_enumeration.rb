@@ -152,15 +152,13 @@
 # residual is accepted and documented. (Reviewed: Greptile P1 + 2nd review bot,
 # issue #3857.)
 #
-# The residual is additionally BOUNDED by rate limiting on two of the routes:
+# The residual is additionally BOUNDED by rate limiting on the three routes:
 # exploiting it statistically needs many samples per target, and
-# config/hooks/reset_password_request.rb (#3872) and
-# config/hooks/email_login_request.rb (RISK-2026-08-14-M04) throttle POST volume
-# per client IP and per submitted login (Onetime::Security::
-# ResetRequestRateLimiter, one scope per route) before the route — and
-# therefore before account_from_login — runs. verify-account-resend has no such
-# limiter; Rodauth's per-account resend window (verify_account_skip_resend_
-# email_within) caps its emails, not its request volume.
+# config/hooks/reset_password_request.rb (#3872),
+# config/hooks/email_login_request.rb (RISK-2026-08-14-M04) and
+# config/hooks/verify_account_resend.rb throttle POST volume per client IP and
+# per submitted login (Onetime::Security::ResetRequestRateLimiter, one scope
+# per route) before the route — and therefore before account_from_login — runs.
 #
 # See also: config/rodauth_overrides.rb (verify_account error-flash overrides),
 # config/overrides/account_enumeration.rb (the same idea for login,
