@@ -1401,6 +1401,17 @@ module Auth::Config::Hooks
           ) { db.rollback_on_exit }
         end
 
+        # The new row is verified on the provider's word. A record whose
+        # address nobody had verified is linked like an unverified account is
+        # opened (features/omniauth.rb): without what it had until now. When
+        # that fails, this raises and the row is rolled back.
+        # 'autoverify' counts as verified: not checking addresses was a choice there, and ordinary customers have it.
+        unless ensure_customer.created_customer || customer.account_verified?
+          Auth::Operations::DiscardUnprovenCredentials.call(
+            db: db, account: account, customer: customer, except_session_id: session.id&.public_id,
+          )
+        end
+
         # Organization assignment for new SSO accounts.
         #
         # MUTUALLY EXCLUSIVE paths — tenant SSO users join the tenant org,

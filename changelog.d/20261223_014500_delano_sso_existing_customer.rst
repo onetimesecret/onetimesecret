@@ -63,10 +63,17 @@ Security
   account, and no link is emailed for it. The account opens with the
   verification link from its sign-up, or when an operator verifies it.
 
+- When a provider that is trusted for email linking is linked to a customer
+  record without an account, and the record is not verified, the password and
+  the API key it had stop working and its other sessions end. This is the rule
+  for an unverified account that an SSO sign-in opens. The person sets a new
+  password with a password reset and makes a new key in the account settings.
+  A verified record keeps both, also one verified by ``autoverify``.
+
 - When a person verifies an account with the emailed link or an SSO sign-in
   verifies it, an email change that was requested before and not confirmed yet
-  is cancelled, in both auth modes. A verification by an operator does not
-  cancel it.
+  is cancelled, in both auth modes. The same goes for a record that is linked
+  as above. A verification by an operator does not cancel it.
 
 - A password reset and a password change cancel an email change that was
   requested before and not confirmed yet, in both auth modes. Its

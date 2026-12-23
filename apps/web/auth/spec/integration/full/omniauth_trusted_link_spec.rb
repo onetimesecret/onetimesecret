@@ -653,9 +653,9 @@ RSpec.describe 'OmniAuth trusted-provider email linking (#3836 Phase 1)', type: 
 
     # A customer as simple mode leaves one: passphrase, API token and
     # organization in Redis, nothing in SQL.
-    def seed_customer_without_account(role: 'customer', verified: true, hold: nil)
+    def seed_customer_without_account(role: 'customer', verified: true, verified_by: 'email', hold: nil)
       customer = Onetime::Customer.create!(
-        email: email, role: role, verified: verified, verified_by: verified ? 'email' : nil,
+        email: email, role: role, verified: verified, verified_by: verified ? verified_by : nil,
       )
       customer.update_passphrase(AuthTestConstants::TEST_PASSWORD)
       customer.regenerate_apitoken
@@ -844,6 +844,106 @@ RSpec.describe 'OmniAuth trusted-provider email linking (#3836 Phase 1)', type: 
         sign_in_on_platform
         expect_adopted(customer)
         expect(Onetime::Customer.load(customer.objid).account_verified?).to be(false)
+      end
+
+      # The new row is written verified, so no later sign-in opens it. The rule
+      # is the one for an unverified row: see 'an SSO sign-in that verifies the
+      # account' in full_mfa/create_account_unverified_duplicate_spec.rb.
+      context 'when the address of the customer was not verified before the link' do
+        let(:customer) { seed_customer_without_account(verified: false) }
+
+        before { stub_trust_for('oidc', true) }
+
+        def password_sign_in
+          clear_cookies
+          header 'Host', canonical_host
+          csrf_json_post('/auth/login', login: email, password: AuthTestConstants::TEST_PASSWORD)
+          last_response.status
+        end
+
+        def request_email_change
+          secret              = Onetime::Secret.create!(owner_id: customer.objid)
+          secret.verification = 'true'
+          secret.kind         = 'email_change'
+          secret.custid       = customer.objid
+          secret.ciphertext   = unique_test_email('requested')
+          secret.save
+          customer.pending_email_change = secret.identifier
+          secret.identifier
+        end
+
+        def expect_credentials_removed(api_key)
+          stored = Onetime::Customer.load(customer.objid)
+          expect(stored.has_passphrase?).to be(false)
+          expect(stored.apitoken?(api_key)).to be(false)
+          expect(stored.pending_email_change.value).to be_nil
+        end
+
+        it 'removes the password, the API key and a requested email change it had', :aggregate_failures do
+          api_key = customer.apitoken
+          token   = request_email_change
+
+          sign_in_on_platform
+
+          expect_adopted(customer)
+          expect(account_api_response(canonical_host).status).to eq(200)
+          expect(json_body['user_id']).to eq(customer.extid)
+          expect_credentials_removed(api_key)
+          expect(Onetime::Secret.find_by_identifier(token)).to be_nil
+          expect(password_sign_in).to eq(401)
+        end
+
+        it 'removes them from a record that is written after the check', :aggregate_failures do
+          written = seed_during_sign_in(verified: false) { sign_in_on_platform }
+
+          expect_adopted(written)
+          stored = Onetime::Customer.load(written.objid)
+          expect(stored.has_passphrase?).to be(false)
+          expect(stored.apitoken?(written.apitoken)).to be(false)
+        end
+
+        it 'links nothing when they cannot be removed, keeps the record, and works on a retry', :aggregate_failures do
+          api_key = customer.apitoken
+          before  = [customer.role, customer.default_org_id, customer.participations.to_a.sort]
+          broken  = true
+          allow(Auth::Operations::DiscardUnprovenApiKey).to receive(:call).and_wrap_original do |original, **options|
+            raise Redis::CannotConnectError if broken
+
+            original.call(**options)
+          end
+
+          sign_in_on_platform
+
+          expect(last_response.status).to eq(500)
+          expect(accounts.where(email: email).count).to eq(0)
+          expect(identities.where(uid: uid).count).to eq(0)
+          expect(account_api_response(canonical_host).status).to eq(401)
+          stored = Onetime::Customer.find_by_email(email)
+          expect(stored&.extid).to eq(customer.extid)
+          expect([stored.role, stored.default_org_id, stored.participations.to_a.sort]).to eq(before)
+          expect(Onetime::Organization.load(customer.default_org_id).member?(customer)).to be(true)
+          expect(stored.apitoken?(api_key)).to be(true)
+
+          broken = false
+          clear_cookies
+          sign_in_on_platform
+          expect(accounts.where(email: email).select_map(:external_id)).to eq([customer.extid])
+          expect(account_api_response(canonical_host).status).to eq(200)
+          expect_credentials_removed(api_key)
+        end
+      end
+
+      %w[email autoverify].each do |verified_by|
+        it "keeps the password and the API key of a customer verified by #{verified_by}", :aggregate_failures do
+          stub_trust_for('oidc', true)
+          customer = seed_customer_without_account(verified_by: verified_by)
+          sign_in_on_platform
+          expect_adopted(customer)
+
+          stored = Onetime::Customer.load(customer.objid)
+          expect(stored.passphrase?(AuthTestConstants::TEST_PASSWORD)).to be(true)
+          expect(stored.apitoken?(customer.apitoken)).to be(true)
+        end
       end
 
       # The same rule as for an accounts row: see 'when the address of the

@@ -12,7 +12,9 @@ module Auth
     # was proven, cancels an email change that waits for its confirmation, and
     # ends the account's other sessions (review findings G05-V1-5 and G26-C2).
     #
-    # Called when an SSO sign-in is what verifies the account. Whoever chose
+    # Called when an SSO sign-in is what verifies the account: it opens an
+    # unverified one (config/features/omniauth.rb), or links a new account to
+    # an unverified customer record (config/hooks/omniauth.rb). Whoever chose
     # the password did so without proving the address, and nothing on the
     # account says who that was, so the password goes. The owner can choose a
     # new one through the password reset, which is mailed to the address. The
@@ -37,8 +39,8 @@ module Auth
     # Call it inside the transaction that verifies the account. Everything up
     # to the end of the sessions raises on failure, so the verification rolls
     # back with it: the account opens without the old password, or stays
-    # unverified. The Redis writes do not roll back, which leaves an
-    # unverified account without a password.
+    # unverified, or is not created. The Redis writes do not roll back, which
+    # leaves an unverified account or record without a password.
     class DiscardUnprovenCredentials
       include Onetime::LoggerMethods
 
