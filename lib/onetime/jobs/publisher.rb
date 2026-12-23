@@ -284,7 +284,7 @@ module Onetime
             else
               Onetime::Operations::CheckProviderVerification.new(
                 mailer_config: mailer_config,
-                dns_all_verified: result.all_verified,
+                dns_outcome: result.dns_outcome,
                 domain_id: domain_id,
                 logger: logger,
               ).call
@@ -336,16 +336,10 @@ module Onetime
             strategy = Onetime::Mail::SenderStrategies.for_provider(mailer_config.effective_provider)
             result   = strategy.check_dns_records(mailer_config, credentials: {})
 
-            # Same rule as DnsRecordCheckWorker: verified only when at least
-            # one record was checked AND every one matched. [].all? is true,
-            # which marked an unprovisioned domain (no records yet) verified.
-            records      = result[:records] || []
-            all_matched  = records.all? { |r| r['value_matches'] == true || r[:value_matches] == true }
-            dns_verified = records.any? && all_matched
-
-            # Same write as DnsRecordCheckWorker (see record_job_result!)
+            # Same rule and same write as DnsRecordCheckWorker (see
+            # MailerConfig.dns_outcome and record_job_result!)
             stored, = Onetime::CustomDomain::MailerConfig.record_job_result!(domain_id, mailer_config.from_address) do |config|
-              config.dns_verified           = dns_verified
+              config.dns_verified           = Onetime::CustomDomain::MailerConfig.dns_outcome(result[:records])
               config.dns_check_status       = 'completed'
               config.dns_check_completed_at = Familia.now.to_i
               config.updated                = Familia.now.to_i
@@ -555,6 +549,9 @@ module Onetime
       # left 'pending' for good. A bare synchronous call leaving 'pending' is
       # the regression try/unit/jobs/domain_validation_*_try.rb pin.
       #
+      # A verified sender is demoted by a definite no only, on both branches
+      # (MailerConfig#derive_verification_status).
+      #
       # Decided on the record as stored now, through record_job_result!.
       #
       # @return [String, nil] the verification_status written; nil when the
@@ -566,13 +563,15 @@ module Onetime
           now = Familia.now.to_i
 
           if stored.jobs_completed?
-            stored.verification_status = stored.computed_verification_status
+            stored.derive_verification_status
           else
-            provider_ok = stored.parse_boolean_field(stored.provider_verified)
-            verified    = result.error.nil? && result.all_verified && provider_ok != false
+            provider_said_no = stored.parse_boolean_field(stored.provider_verified) == false
+            outcome          = provider_said_no ? false : result.dns_outcome
 
-            stored.verification_status = verified ? 'verified' : 'failed'
-            stored.verified_at         = verified ? now.to_s : nil
+            unless outcome.nil? && stored.verified?
+              stored.verification_status = outcome ? 'verified' : 'failed'
+              stored.verified_at         = outcome ? now.to_s : nil
+            end
           end
           stored.updated = now
           stored.verification_status

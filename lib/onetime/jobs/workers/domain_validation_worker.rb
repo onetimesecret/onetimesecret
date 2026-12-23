@@ -17,7 +17,7 @@ require 'onetime/mail/provider_registry'
 # Processes DNS validation requests from the domain.validation.check queue.
 #
 # This worker enables asynchronous DNS validation for custom domain sender
-# configurations. The web process sets verification_status to 'pending',
+# configurations. The web process clears the results of the last check,
 # enqueues a message, and returns immediately. This worker then performs
 # the (potentially slow) DNS lookups at its own pace.
 #
@@ -37,7 +37,7 @@ require 'onetime/mail/provider_registry'
 #
 # The operation's existing design (immutable Result, persist: true,
 # pending/verified/failed status) already supports async execution --
-# the web request just needs to enqueue and return 'pending'.
+# the web request just needs to enqueue and return.
 #
 # ## Data Flow
 #
@@ -70,7 +70,9 @@ require 'onetime/mail/provider_registry'
 #     rate_limit: { remaining: 99, ... },
 #   )
 #
-# Persists: mailer_config.verification_status ('verified' | 'failed' | 'pending')
+# Persists: mailer_config.verification_status ('verified' | 'failed' | 'pending'),
+# derived from both checks (MailerConfig#derive_verification_status). A
+# verified sender keeps its status when this check gets no answer.
 #
 
 module Onetime
@@ -226,7 +228,7 @@ module Onetime
             # finished, derives verification_status in the same write.
             stored = Onetime::Operations::CheckProviderVerification.new(
               mailer_config: mailer_config,
-              dns_all_verified: result.all_verified,
+              dns_outcome: result.dns_outcome,
               domain_id: domain_id,
               logger: logger,
             ).call

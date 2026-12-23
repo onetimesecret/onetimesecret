@@ -591,7 +591,7 @@ RSpec.describe 'Domain Sender Config API', type: :integration do
         Onetime::Operations::CheckProviderVerification.new(
           mailer_config: existing_config,
           domain_id: existing_config.domain_id,
-          dns_all_verified: true,
+          dns_outcome: true,
         ).call
       end
 
@@ -641,6 +641,54 @@ RSpec.describe 'Domain Sender Config API', type: :integration do
         expect(record).to have_key('sending_mode')
         expect(record).to have_key('dns_records')
         expect(record).to have_key('provider_dns_data')
+      end
+
+      # A verified sender whose last check got no answer stays verified, and
+      # the page can say that the check could not be completed.
+      describe 'a verified sender that was checked again' do
+        let(:record) { { 'type' => 'CNAME', 'name' => 'a.example.com', 'value' => 'b.example.com' } }
+
+        def record_after(**checks)
+          existing_config.dns_records.value = [record]
+          Onetime::CustomDomain::MailerConfig.update_for_domain!(existing_config.domain_id) do |stored|
+            stored.verification_status = 'verified'
+            checks.each { |field, value| stored.public_send(:"#{field}=", value) }
+          end
+          json_get api_path(test_custom_domain.extid)
+          json_body.fetch('record')
+        end
+
+        it 'reports a check that got no answer', :aggregate_failures do
+          record = record_after(
+            dns_check_status: 'completed',
+            dns_verified: nil,
+            provider_check_status: 'completed',
+            provider_verified: true,
+          )
+
+          expect(record.values_at('verification_status', 'verified', 'last_check_inconclusive')).to eq(['verified', true, true])
+          # No result for the record: its mark does not say verified either
+          expect(record.dig('dns_records', 0, 'status')).to eq('pending')
+        end
+
+        it 'does not report a check that passed', :aggregate_failures do
+          record = record_after(
+            dns_check_status: 'completed',
+            dns_verified: true,
+            provider_check_status: 'completed',
+            provider_verified: true,
+          )
+
+          expect(record.values_at('verification_status', 'last_check_inconclusive')).to eq(['verified', false])
+          expect(record.dig('dns_records', 0, 'status')).to eq('verified')
+        end
+
+        it 'does not report a check that still runs', :aggregate_failures do
+          record = record_after(dns_check_status: 'processing', provider_check_status: 'queued')
+
+          expect(record.values_at('verification_status', 'last_check_inconclusive')).to eq(['verified', false])
+          expect(record.dig('dns_records', 0, 'status')).to eq('pending')
+        end
       end
 
       def read_dns_results(records, checks)

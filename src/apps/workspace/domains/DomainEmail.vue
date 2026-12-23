@@ -95,6 +95,7 @@ const {
   dnsCheckCompletedAt,
   providerCheckCompletedAt,
   lastError,
+  lastCheckInconclusive,
   hasUnsavedChanges,
   initialize: initializeEmailConfig,
   saveConfig,
@@ -266,6 +267,7 @@ watch(hasEntitlement, async (entitled) => {
                 :dns-check-completed-at="dnsCheckCompletedAt"
                 :provider-check-completed-at="providerCheckCompletedAt"
                 :last-error="lastError"
+                :last-check-inconclusive="lastCheckInconclusive"
                 :is-validating="isValidating"
                 @validate="validateDomain" />
             </template>

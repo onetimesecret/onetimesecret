@@ -13,9 +13,11 @@ require_relative '../../models/custom_domain/mailer_config'
 #
 # Performs DNS record checks for custom domain sender configurations.
 #
-# This worker is a pure fact-finder: it looks up what DNS records actually
-# exist for a domain and persists the results. No pass/fail judgement is
-# made here — that's the caller's responsibility.
+# Looks up what DNS records actually exist for a domain and persists the
+# per-record facts, with their sum as the check's outcome (dns_verified):
+# true, false, or nil when a nameserver gave no answer
+# (MailerConfig.dns_outcome). The status shown to the user is derived from
+# this outcome and the provider check's (MailerConfig#derive_verification_status).
 #
 # Message payload schema:
 # {
@@ -65,7 +67,6 @@ require_relative '../../models/custom_domain/mailer_config'
 # Persists: mailer_config.dns_check_results.value (Array of record check results)
 #           mailer_config.dns_check_completed_at (timestamp)
 #
-# NOTE: This worker does NOT set verification_status -- that's DomainValidationWorker.
 # The 'dns_exists' and 'value_matches' booleans are fact-finding, not verification.
 #
 
@@ -152,17 +153,12 @@ module Onetime
               result = strategy.check_dns_records(mailer_config, credentials: {})
             end
 
-            # Compute dns_verified outcome: true only when there is at least one
-            # checked record AND every one matched. An empty record set (domain
-            # not provisioned, or every record optional) is absence of evidence,
-            # not verification — [].all? would report true.
             records      = result[:records] || []
-            all_matched  = records.all? { |r| r['value_matches'] == true || r[:value_matches] == true }
-            dns_verified = records.any? && all_matched
+            dns_verified = Onetime::CustomDomain::MailerConfig.dns_outcome(records)
 
             # Mark job as completed, and derive verification_status in the
-            # same write when the validation worker has already finished: the
-            # job that completes second sees the other's outcome.
+            # same write: the job that completes second sees the other's
+            # outcome, and a definite no demotes a verified sender at once.
             stored, final_status = Onetime::CustomDomain::MailerConfig.record_job_result!(domain_id, from_address) do |config|
               config.dns_verified           = dns_verified
               config.dns_check_status       = JobLifecycle::COMPLETED
@@ -237,9 +233,8 @@ module Onetime
         # is not loaded here, so the write cannot be limited to the address
         # the message was for (MailerConfig.record_job_result!). With the
         # outcome cleared, the record carries no pass for a check that
-        # never ran, whatever address it has now: the write can only derive
-        # 'failed', or leave the status as it is while the provider check
-        # is active.
+        # never ran, whatever address it has now: the write can derive
+        # 'failed' or leave the status as it is, never verify the config.
         #
         # @param domain_id [String, nil]
         def fail_refused_check(domain_id)

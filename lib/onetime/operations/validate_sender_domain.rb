@@ -49,6 +49,20 @@ module Onetime
           error.nil?
         end
 
+        # The DNS answer as MailerConfig's check outcomes store one: true,
+        # false for a definite no, nil when it is unknown (the validation did
+        # not run, or no record was wrong and a lookup got no answer).
+        #
+        # @return [Boolean, nil]
+        def dns_outcome
+          return nil if error
+          return true if all_verified
+          return false if dns_records.empty?
+
+          unanswered = Onetime::DomainValidation::SenderStrategies::BaseStrategy::INCONCLUSIVE_DNS_ERRORS
+          dns_records.any? { |record| !record[:verified] && !unanswered.include?(record[:error_type]) } ? false : nil
+        end
+
         def to_h
           {
             domain: domain,
@@ -110,10 +124,21 @@ module Onetime
         verification_status = all_verified ? 'verified' : 'failed'
         verified_at         = all_verified ? Time.now : nil
 
+        result = Result.new(
+          domain: domain_name,
+          provider: effective_provider.to_s,
+          dns_records: dns_records,
+          all_verified: all_verified,
+          verification_status: verification_status,
+          verified_at: verified_at,
+          persisted: false,
+          error: nil,
+          rate_limit: rate_limit,
+        )
+
         # Persist state changes when enabled
-        persisted = false
         if @persist
-          persisted = persist_verification(verification_status, verified_at)
+          result = result.with(persisted: persist_verification(result))
           @mailer_config.record_check_attempt(duration_ms, nil)
         end
 
@@ -142,19 +167,9 @@ module Onetime
           records_checked: dns_records.size,
           records_verified: dns_records.count { |r| r[:verified] },
           duration_ms: duration_ms,
-          persisted: persisted
+          persisted: result.persisted
 
-        Result.new(
-          domain: domain_name,
-          provider: effective_provider.to_s,
-          dns_records: dns_records,
-          all_verified: all_verified,
-          verification_status: verification_status,
-          verified_at: verified_at,
-          persisted: persisted,
-          error: nil,
-          rate_limit: rate_limit,
-        )
+        result
       rescue ArgumentError
         raise # programming/config error — don't mask as validation failure
       rescue Onetime::LimitExceeded => ex
@@ -292,23 +307,27 @@ module Onetime
 
       # Persist verification state to the mailer config model.
       #
-      # @param verification_status [String] "verified" or "failed"
-      # @param verified_at [Time, nil] Verification timestamp
       # Written through MailerConfig.record_job_result!: only the
       # verification fields change, and nothing is written once the record
-      # is gone or sends from another address than the one validated.
+      # is gone or sends from another address than the one validated. A
+      # verified sender keeps its status and time when DNS gave no answer
+      # (MailerConfig#derive_verification_status has the same rule).
       #
-      # @return [Boolean] Whether changes were saved
-      def persist_verification(verification_status, verified_at)
-        stored, = Onetime::CustomDomain::MailerConfig.record_job_result!(
+      # @param result [Result]
+      # @return [Boolean] Whether the verification state was written
+      def persist_verification(result)
+        _, written = Onetime::CustomDomain::MailerConfig.record_job_result!(
           @mailer_config.domain_id, @mailer_config.from_address
         ) do |config|
-          config.verification_status = verification_status
-          config.verified_at         = verified_at&.to_i&.to_s
+          next false if result.dns_outcome.nil? && config.verified?
+
+          config.verification_status = result.verification_status
+          config.verified_at         = result.verified_at&.to_i&.to_s
           config.updated             = Familia.now.to_i
+          true
         end
 
-        !stored.nil?
+        written == true
       rescue StandardError => ex
         logger.error 'Failed to persist sender verification state',
           domain_id: @mailer_config.domain_id,

@@ -1,0 +1,22 @@
+Changed
+-------
+
+- A verified sender address stays verified, and in use, while its domain
+  is checked again. It read as pending from the moment the check was
+  requested, and mail went out from the default sender until the check
+  finished. The response to a check request can therefore say
+  ``verified`` with both completion times empty: an API client that waits
+  for the result should wait for ``dns_check_completed_at`` and
+  ``provider_check_completed_at``, not for the status to change.
+- The domain email settings say when the last check of a verified sender
+  could not be completed. The API reports it as
+  ``last_check_inconclusive``.
+
+Fixed
+-----
+
+- A verified sender address no longer reads as failed after a check that
+  got no answer, because a nameserver or the mail provider did not respond
+  or the check did not finish. It is demoted when a DNS record is missing
+  or wrong, or when the provider says that the domain is not verified. An
+  address that was never verified is not verified by such a check.

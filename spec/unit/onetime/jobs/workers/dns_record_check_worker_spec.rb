@@ -134,6 +134,88 @@ RSpec.describe Onetime::Jobs::Workers::DnsRecordCheckWorker do
     end
   end
 
+  # A record nobody answered for is not a mismatch: the outcome is unknown.
+  describe 'a lookup that got no answer' do
+    let(:matching) { { 'type' => 'CNAME', 'name' => 'a.example.com', 'value_matches' => true, 'error' => nil } }
+    let(:unanswered) { { 'type' => 'TXT', 'name' => 'b.example.com', 'value_matches' => false, 'error' => 'timeout' } }
+    let(:mismatch) { { 'type' => 'TXT', 'name' => 'c.example.com', 'value_matches' => false, 'error' => nil } }
+
+    context 'when the other records matched' do
+      let(:dns_records) { [matching, unanswered] }
+
+      it 'completes the check with an unknown outcome' do
+        expect(work).to eq(:ack)
+        expect(stored).to have_received(:dns_verified=).with(nil)
+        expect(stored).to have_received(:dns_check_status=).with(Onetime::Jobs::Workers::JobLifecycle::COMPLETED)
+      end
+    end
+
+    context 'when another record has another value' do
+      let(:dns_records) { [unanswered, mismatch] }
+
+      it 'sets dns_verified false' do
+        work
+        expect(stored).to have_received(:dns_verified=).with(false)
+      end
+    end
+  end
+
+  # The stored record is a real (unsaved) MailerConfig here, so the status
+  # is the one the model derives.
+  describe 'the status the config reads after the check' do
+    let(:lifecycle) { Onetime::Jobs::Workers::JobLifecycle }
+    let(:status_before) { 'verified' }
+    let(:provider_check) { { provider_check_status: lifecycle::COMPLETED, provider_verified: 'true' } }
+    let(:stored) do
+      Onetime::CustomDomain::MailerConfig.new(
+        domain_id: 'domain-abc',
+        from_address: 'sender@example.com',
+        verification_status: status_before,
+        dns_check_status: lifecycle::QUEUED,
+        **provider_check,
+      )
+    end
+
+    before { allow(stored).to receive(:dns_check_results).and_return(dns_check_results_key) }
+
+    context 'when a nameserver did not answer' do
+      let(:dns_records) { [{ 'value_matches' => false, 'error' => 'timeout' }] }
+
+      it 'stays verified for a verified sender' do
+        work
+        expect(stored.verification_status).to eq('verified')
+        expect(stored).to be_last_check_inconclusive
+      end
+
+      context 'when the sender was never verified' do
+        let(:status_before) { 'pending' }
+
+        it 'is failed' do
+          work
+          expect(stored.verification_status).to eq('failed')
+        end
+      end
+    end
+
+    context 'when a record is missing' do
+      let(:dns_records) { [{ 'value_matches' => false, 'error' => nil }] }
+
+      it 'is failed for a verified sender' do
+        work
+        expect(stored.verification_status).to eq('failed')
+      end
+
+      context 'while the provider check still runs' do
+        let(:provider_check) { { provider_check_status: lifecycle::PROCESSING, provider_verified: nil } }
+
+        it 'is no longer verified' do
+          work
+          expect(stored.verification_status).to eq('pending')
+        end
+      end
+    end
+  end
+
   describe 'a record deleted, or moved to another address, while the job runs' do
     let(:dns_records) { [{ 'type' => 'TXT', 'name' => 'a.example.com', 'value_matches' => true }] }
     let(:stored_on_write) { nil }

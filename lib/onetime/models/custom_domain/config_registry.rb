@@ -369,12 +369,10 @@ module Onetime::CustomDomain::ConfigRegistry
         reply_to: config.reply_to,
         sending_mode: config.sending_mode,
         verification_status: config.verification_status,
-        dns_verified: config.dns_verified.to_s == 'true',
-        # Tri-state: nil = unknown (provider check inconclusive or never
-        # determined), which can persist indefinitely — it must not read
-        # as an authoritative provider "no". dns_verified stays a plain
-        # boolean: the DNS worker always writes true/false at completion,
-        # so nil is only a transient pre-completion state there.
+        # Tri-state, both: nil = unknown (the check got no answer, or never
+        # ran), which can persist indefinitely. It must not read as a
+        # definite "no".
+        dns_verified: config.parse_boolean_field(config.dns_verified),
         provider_verified: config.parse_boolean_field(config.provider_verified),
         has_api_key: encrypted_present?(config.api_key),
         created: epoch_or_nil(config.created),

@@ -25,7 +25,8 @@ module Onetime
     #
     # - The check never ran (non-provisioning provider such as smtp, or the
     #   provider's required credentials are missing): fall back to the DNS
-    #   result. Degraded mode, better than leaving nil.
+    #   result. Degraded mode, better than leaving nil. The DNS result is
+    #   tri-state too: nil when a nameserver gave no answer.
     # - The check ran but was inconclusive (verified: nil — rotated API key,
     #   provider API error, transport failure): leave provider_verified
     #   UNTOUCHED (it is not assigned). An error must never demote;
@@ -36,15 +37,16 @@ module Onetime
     # provider_verified, so the caller's own flow carries on.
     class CheckProviderVerification
       # @param mailer_config [Onetime::CustomDomain::MailerConfig]
-      # @param dns_all_verified [Boolean] ValidateSenderDomain's all_verified,
-      #   the degraded-mode fallback when the provider check never runs
+      # @param dns_outcome [Boolean, nil] ValidateSenderDomain's answer
+      #   (Result#dns_outcome), the degraded-mode fallback when the provider
+      #   check never runs
       # @param domain_id [String] for log lines
       # @param logger [#info, #error]
-      def initialize(mailer_config:, dns_all_verified:, domain_id:, logger: Onetime.get_logger('Operations'))
-        @mailer_config    = mailer_config
-        @dns_all_verified = dns_all_verified
-        @domain_id        = domain_id
-        @logger           = logger
+      def initialize(mailer_config:, dns_outcome:, domain_id:, logger: Onetime.get_logger('Operations'))
+        @mailer_config = mailer_config
+        @dns_outcome   = dns_outcome
+        @domain_id     = domain_id
+        @logger        = logger
       end
 
       # @return [Onetime::CustomDomain::MailerConfig, nil] the record as
@@ -85,14 +87,13 @@ module Onetime
         # Written through record_job_result!: the outcome lands on the record
         # as stored now (other fields keep their values) and is dropped once
         # the record is gone or sends from another address than the one
-        # checked. When the DNS check has already finished, the same write
-        # derives verification_status, so the job that completes second
-        # sees the other's outcome.
+        # checked. The same write derives verification_status, so the job
+        # that completes second sees the other's outcome.
         stored, = Onetime::CustomDomain::MailerConfig.record_job_result!(
           @mailer_config.domain_id, @mailer_config.from_address
         ) do |config|
           if provider_result.nil?
-            config.provider_verified = @dns_all_verified
+            config.provider_verified = @dns_outcome
           elsif !provider_check_inconclusive
             config.provider_verified = provider_api_verified
           end

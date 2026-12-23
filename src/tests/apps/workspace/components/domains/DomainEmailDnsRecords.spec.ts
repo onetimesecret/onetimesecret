@@ -4,7 +4,7 @@
 // 1. DNS records card rendering with type, name, value
 // 2. Per-record status indicators with correct colors
 // 3. Validate event emission on re-validate button click
-// 4. Validation status banner (verified/pending/failed)
+// 4. Validation status banner (verified/inconclusive/pending/failed)
 // 5. Empty state when no records
 // 6. Last validated timestamp display
 
@@ -79,6 +79,7 @@ describe('DomainEmailDnsRecords', () => {
     dnsCheckCompletedAt: Date | null;
     providerCheckCompletedAt: Date | null;
     lastError: string | null;
+    lastCheckInconclusive: boolean;
     isValidating: boolean;
   }> = {}) => mount(DomainEmailDnsRecords, {
       props: {
@@ -88,6 +89,7 @@ describe('DomainEmailDnsRecords', () => {
         dnsCheckCompletedAt: props.dnsCheckCompletedAt ?? null,
         providerCheckCompletedAt: props.providerCheckCompletedAt ?? null,
         lastError: props.lastError ?? null,
+        lastCheckInconclusive: props.lastCheckInconclusive ?? false,
         isValidating: props.isValidating ?? false,
       },
       global: {
@@ -357,6 +359,45 @@ describe('DomainEmailDnsRecords', () => {
       const banner = wrapper.find('[role="alert"]');
       expect(banner.exists()).toBe(true);
       expect(banner.text()).toContain('Provider status: not_found');
+    });
+
+    describe('a verified sender whose last check got no answer', () => {
+      const inconclusive = {
+        validationStatus: 'verified' as const,
+        lastCheckInconclusive: true,
+        ...completedTimestamps,
+      };
+
+      it('says that the check could not be completed, not that it passed or failed', () => {
+        wrapper = mountComponent(inconclusive);
+
+        const banner = wrapper.find('[role="status"]');
+        expect(banner.text()).toContain('web.domains.email.last_check_inconclusive');
+        expect(banner.classes()).toContain('bg-amber-50');
+        expect(wrapper.text()).not.toContain('web.domains.email.domain_verified');
+        expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+      });
+
+      it('shows the error of the check when there is one', () => {
+        wrapper = mountComponent({ ...inconclusive, lastError: 'Rate limited: retry after 3600s' });
+
+        expect(wrapper.find('[role="status"]').text()).toContain('Rate limited: retry after 3600s');
+      });
+
+      it('does not mark a record as passed by the provider without provider data', () => {
+        wrapper = mountComponent(inconclusive);
+
+        const card = wrapper.findAll('[data-testid="dns-record-card"]')[0];
+        const indicators = card.findAll('.inline-flex.items-center.gap-1');
+        const provider = indicators.find((i) => i.text().includes('provider_check_label'));
+        expect(provider!.classes()).toContain('text-gray-300');
+      });
+
+      it('shows the pending banner while the next check runs', () => {
+        wrapper = mountComponent({ ...inconclusive, isValidating: true });
+
+        expect(wrapper.find('[role="status"]').text()).toContain('web.domains.email.status_pending');
+      });
     });
 
     it('shows pending banner when status is pending', () => {

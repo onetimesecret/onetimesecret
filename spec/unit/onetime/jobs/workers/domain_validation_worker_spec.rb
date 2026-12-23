@@ -59,13 +59,20 @@ RSpec.describe Onetime::Jobs::Workers::DomainValidationWorker do
   # DNS validation result from ValidateSenderDomain (the operation the worker
   # runs before the provider check). all_verified drives the degraded-mode
   # fallback when no provider check ran.
-  let(:dns_result) do
-    double(
-      'Result',
-      error: nil,
-      verification_status: 'verified',
+  let(:dns_result) { validation_result }
+
+  def validation_result(**values)
+    Onetime::Operations::ValidateSenderDomain::Result.new(
+      domain: 'example.com',
+      provider: 'smtp2go',
+      dns_records: [{ verified: true }],
       all_verified: true,
+      verification_status: 'verified',
+      verified_at: nil,
       persisted: false,
+      error: nil,
+      rate_limit: nil,
+      **values,
     )
   end
 
@@ -212,6 +219,81 @@ RSpec.describe Onetime::Jobs::Workers::DomainValidationWorker do
     end
   end
 
+  # With no provider check to run, the outcome is the DNS validation's: a
+  # record nobody answered for is not a mismatch there either.
+  describe 'a DNS validation that got no answer, with no provider check to run' do
+    let(:credentials) { {} }
+    let(:unanswered) { { verified: false, error_type: 'timeout' } }
+
+    it 'leaves the provider outcome unknown' do
+      allow(Onetime::Operations::ValidateSenderDomain).to receive(:new).and_return(
+        double('Operation', call: validation_result(dns_records: [{ verified: true }, unanswered], all_verified: false)),
+      )
+
+      expect(work).to eq(:ack)
+      expect(stored).to have_received(:provider_verified=).with(nil)
+    end
+
+    it 'is a definite no when another record does not match' do
+      allow(Onetime::Operations::ValidateSenderDomain).to receive(:new).and_return(
+        double('Operation', call: validation_result(dns_records: [unanswered, { verified: false }], all_verified: false)),
+      )
+
+      expect(work).to eq(:ack)
+      expect(stored).to have_received(:provider_verified=).with(false)
+    end
+  end
+
+  # The stored record is a real (unsaved) MailerConfig here, so the status
+  # is the one the model derives.
+  describe 'the status the config reads after the check' do
+    let(:lifecycle) { Onetime::Jobs::Workers::JobLifecycle }
+    let(:status_before) { 'verified' }
+    let(:stored) do
+      Onetime::CustomDomain::MailerConfig.new(
+        domain_id: 'domain-abc',
+        from_address: 'sender@example.com',
+        verification_status: status_before,
+        dns_check_status: lifecycle::COMPLETED,
+        dns_verified: 'true',
+        provider_check_status: lifecycle::QUEUED,
+      )
+    end
+
+    before do
+      allow(stored).to receive(:provider_dns_data).and_return(provider_dns_data_key)
+      allow(strategy).to receive(:check_provider_verification_status).and_return(provider_answer)
+    end
+
+    context 'when the provider could not be asked' do
+      let(:provider_answer) { { verified: nil, status: 'error', message: 'HTTP 503' } }
+
+      it 'stays verified for a verified sender' do
+        work
+        expect(stored.verification_status).to eq('verified')
+        expect(stored).to be_last_check_inconclusive
+      end
+
+      context 'when the sender was never verified' do
+        let(:status_before) { 'pending' }
+
+        it 'is failed' do
+          work
+          expect(stored.verification_status).to eq('failed')
+        end
+      end
+    end
+
+    context 'when the provider says the sender is not verified' do
+      let(:provider_answer) { { verified: false, status: 'pending', message: 'pending' } }
+
+      it 'is failed for a verified sender' do
+        work
+        expect(stored.verification_status).to eq('failed')
+      end
+    end
+  end
+
   describe 'a record deleted, or moved to another address, while the job runs' do
     before do
       allow(Onetime::CustomDomain::MailerConfig).to receive(:record_job_result!).and_return(nil)
@@ -233,9 +315,9 @@ RSpec.describe Onetime::Jobs::Workers::DomainValidationWorker do
     let(:credentials) { {} }
     let(:msg) { { domain_id: 'domain-abc', check_request_id: 'request-1' }.to_json }
     let(:lifecycle) { Onetime::Jobs::Workers::JobLifecycle }
+    let(:dns_result) { validation_result(dns_records: [{ verified: false }], all_verified: false, verification_status: 'failed') }
 
     it 'records its result without marking the check of a verified config as processing' do
-      allow(dns_result).to receive(:all_verified).and_return(false)
       allow(stored).to receive_messages(provider_check_request_id: 'request-2', computed_verification_status: 'verified')
 
       expect(work).to eq(:ack)
@@ -379,7 +461,8 @@ RSpec.describe Onetime::Jobs::Workers::DomainValidationWorker do
   describe 'a rate-limited validation' do
     it 'completes the lease before acknowledging the rate limit' do
       rate_limit = Onetime::LimitExceeded.new('DNS rate limit', retry_after: 3600, attempts: 10, max_attempts: 10)
-      allow(dns_result).to receive(:error).and_return(rate_limit)
+      allow(Onetime::Operations::ValidateSenderDomain).to receive(:new)
+        .and_return(double('Operation', call: double('Result', error: rate_limit)))
 
       expect(work).to eq(:ack)
       expect(stored).to have_received(:provider_check_status=)

@@ -2,7 +2,8 @@
 #
 # frozen_string_literal: true
 
-# ConfigRegistry.serialize('mailer', ...) — provider_verified tri-state.
+# ConfigRegistry.serialize('mailer', ...) — provider_verified and dns_verified
+# tri-state.
 #
 # Regression: the colonel drift serializer coerced provider_verified with
 # `.to_s == 'true'`, collapsing the tri-state into a boolean. Under the
@@ -13,6 +14,8 @@
 #
 # The serializer now uses MailerConfig#parse_boolean_field (nil-preserving),
 # emitting true / false / nil. The admin field grid renders nil as "none".
+#
+# dns_verified stays nil too, after a check no nameserver answered.
 
 require 'spec_helper'
 require 'onetime/models/custom_domain/config_registry'
@@ -51,6 +54,17 @@ RSpec.describe Onetime::CustomDomain::ConfigRegistry do
     it 'tolerates native boolean storage (legacy Familia deserialization)' do
       expect(serialized(provider_verified: true)[:provider_verified]).to be true
       expect(serialized(provider_verified: false)[:provider_verified]).to be false
+    end
+  end
+
+  describe "serialize('mailer') dns_verified tri-state" do
+    { 'true' => true, 'false' => false, nil => nil }.each do |stored, emitted|
+      it "emits #{emitted.inspect} for #{stored.inspect}" do
+        config              = mailer_config(provider_verified: nil)
+        config.dns_verified = stored
+
+        expect(described_class.serialize('mailer', config)[:dns_verified]).to be(emitted)
+      end
     end
   end
 end

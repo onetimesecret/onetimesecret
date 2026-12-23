@@ -16,11 +16,17 @@ module DomainsAPI
       # POST Domain Sender DNS Validation (async)
       #
       # Triggers DNS record verification for a custom domain's mail sender
-      # configuration. Sets verification_status to 'pending' and enqueues
-      # background jobs for actual DNS lookups.
+      # configuration. Clears the results of the last check, sets
+      # verification_status to 'pending' unless the sender is verified, and
+      # enqueues background jobs for actual DNS lookups.
       #
-      # The caller can poll GET /:extid/email-config to observe the status
-      # transition from 'pending' to 'verified' or 'failed'.
+      # A verified sender stays 'verified', and in use, while it is checked
+      # again. A definite no demotes it (a record is missing or wrong, or the
+      # provider says it is not verified). A check that ends without an answer
+      # does not: the response then has last_check_inconclusive.
+      #
+      # The caller can poll GET /:extid/email-config until both completion
+      # timestamps are present (see below).
       #
       # Requires the requesting user to be an organization owner with
       # custom_mail_sender entitlement.
@@ -31,18 +37,21 @@ module DomainsAPI
       #
       # 1. DnsRecordCheckWorker (fact-finding, fast):
       #    - Populates: dns_check_results.value (Array with dns_exists, value_matches)
-      #    - Populates: dns_check_completed_at (timestamp)
-      #    - Does NOT set verification_status
+      #    - Populates: dns_verified, dns_check_completed_at (timestamp)
       #
       # 2. DomainValidationWorker (verification, may call provider API):
-      #    - Populates: verification_status ('verified' | 'failed')
-      #    - Populates: provider_check_completed_at (timestamp)
+      #    - Populates: provider_verified, provider_check_completed_at (timestamp)
       #    - Uses DomainValidation::SenderStrategies (different from #1)
+      #
+      # Each derives verification_status in the write that closes its check
+      # (MailerConfig#derive_verification_status).
       #
       # ## Expected State After Completion
       #
       # Poll for: both dns_check_completed_at AND provider_check_completed_at
       # present. Then read verification_status for the final determination.
+      # Do not wait for the status to leave 'pending': a verified sender does
+      # not go through it.
       #
       # The dns_check_results provide diagnostic detail (which records exist,
       # which values match), while verification_status is the boolean outcome.
@@ -128,13 +137,18 @@ module DomainsAPI
             # Set job lifecycle status to QUEUED (jobs are about to be enqueued)
             # Clear outcome fields (nil = unknown/pending)
             # Clear completion timestamps so the UI reflects immediately
+            #
+            # A verified sender keeps its status: it stays in use until the
+            # recheck gives a definite no
+            # (MailerConfig#derive_verification_status). Decided on the
+            # stored record, whose status is for its current sender address.
             @mailer_config, previous = guarded_config_write do
               model.update_for_domain!(@custom_domain.identifier) do |stored|
                 # from_address is not reset. It says which address the
                 # replaced outcomes belong to.
                 replaced = [:from_address, *VERIFICATION_RESET_FIELDS].to_h { |name| [name, stored.public_send(name)] }
 
-                stored.verification_status         = VERIFICATION_STATUS_PENDING
+                stored.verification_status         = VERIFICATION_STATUS_PENDING unless stored.verified?
                 stored.dns_check_status            = lifecycle::QUEUED
                 stored.provider_check_status       = lifecycle::QUEUED
                 stored.dns_verified                = nil

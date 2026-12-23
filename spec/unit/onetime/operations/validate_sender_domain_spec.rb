@@ -125,6 +125,81 @@ RSpec.describe Onetime::Operations::ValidateSenderDomain do
     it 'aliases success? based on error being nil' do
       expect(result.success?).to be true
     end
+
+    # The answer as MailerConfig's check outcomes store one: nil = unknown.
+    describe '#dns_outcome' do
+      def outcome(*records, **values)
+        result.with(dns_records: records, all_verified: false, **values).dns_outcome
+      end
+
+      it 'is true when every record passed' do
+        expect(result.dns_outcome).to be(true)
+      end
+
+      it 'is false when a record does not match, is missing or occurs twice' do
+        expect(outcome({ verified: false })).to be(false)
+        expect(outcome({ verified: false, error_type: 'not_found' })).to be(false)
+        expect(outcome({ verified: false, error_type: 'ambiguous_record_set' })).to be(false)
+      end
+
+      it 'is false when there was no record to check' do
+        expect(outcome).to be(false)
+      end
+
+      it 'is unknown when a record got no answer and none was wrong' do
+        expect(outcome({ verified: true }, { verified: false, error_type: 'timeout' })).to be_nil
+        expect(outcome({ verified: false, error_type: 'network_error' })).to be_nil
+      end
+
+      it 'is false when a record is wrong, whatever the others got' do
+        expect(outcome({ verified: false, error_type: 'timeout' }, { verified: false })).to be(false)
+      end
+
+      it 'is unknown when the validation did not run' do
+        expect(outcome(error: 'broke')).to be_nil
+      end
+    end
+  end
+
+  # persist: true writes the status from DNS alone, to the stored record.
+  describe 'the status a persisted validation leaves' do
+    let(:stored) do
+      Onetime::CustomDomain::MailerConfig.new(
+        domain_id: 'cd:test123', from_address: 'sender@example.com', verification_status: 'verified', verified_at: '100',
+      )
+    end
+
+    before do
+      allow(mailer_config).to receive(:record_check_attempt)
+      allow(Onetime::CustomDomain::MailerConfig).to receive(:record_job_result!)
+        .with('cd:test123', 'sender@example.com') { |*_args, &block| [stored, block.call(stored)] }
+    end
+
+    def validate(*records)
+      strategy = instance_double(Onetime::DomainValidation::SenderStrategies::BaseStrategy, verify_dns_records: records)
+      described_class.new(mailer_config: mailer_config, strategy: strategy, persist: true).call
+    end
+
+    it 'stays verified for a verified sender when DNS gave no answer' do
+      result = validate({ verified: false, error_type: 'timeout' })
+
+      expect([stored.verification_status, stored.verified_at]).to eq(%w[verified 100])
+      expect(result.persisted).to be(false)
+    end
+
+    it 'is failed for a verified sender when a record does not match' do
+      result = validate({ verified: false })
+
+      expect(stored.verification_status).to eq('failed')
+      expect(result.persisted).to be(true)
+    end
+
+    it 'is failed for a sender that was not verified when DNS gave no answer' do
+      stored.verification_status = 'pending'
+
+      validate({ verified: false, error_type: 'timeout' })
+      expect(stored.verification_status).to eq('failed')
+    end
   end
 
   # ==========================================================================
