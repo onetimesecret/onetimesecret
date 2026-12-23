@@ -15,9 +15,11 @@ Changed
 - Unverified account expiry is now done by a scheduled job
   (``jobs.unverified_expiry``: on by default, hourly, up to 100 accounts
   per run) and no longer by a key TTL. It needs a running
-  ``bin/ots scheduler`` process with ``AUTHENTICATION_MODE`` set. Without
-  one, unverified accounts are kept. An account created on 0.27.0 keeps
-  its remaining time: the first run moves it onto the job's schedule.
+  ``bin/ots scheduler`` process with ``AUTHENTICATION_MODE`` set. On an
+  install without one, run ``bin/ots customers expire-unverified --confirm``
+  from cron; with neither, unverified accounts are kept. An account created
+  on 0.27.0 keeps its remaining time: the first run moves it onto the job's
+  schedule.
 - Upgrading from 0.27.0: the job does not find a sign-up whose customer
   record 0.27.0 had already expired before the scheduler's first run, so
   what 0.27.0 left behind for it stays: its default workspace, its email

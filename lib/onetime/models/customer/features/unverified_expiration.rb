@@ -41,8 +41,9 @@ module Onetime::Customer::Features
   # the customer hash alone: the email index entry, the workspace and the
   # SQL row stay behind and name a record that no longer exists.
   #
-  # Without a running scheduler process (`bin/ots scheduler`) nothing is
-  # removed and an unverified account is kept.
+  # An install without a scheduler process (`bin/ots scheduler`) runs
+  # `bin/ots customers expire-unverified --confirm` from cron instead, which
+  # is the same operation. With neither, an unverified account is kept.
   #
   # Only the creation paths above set a deadline. A customer that becomes
   # unverified later (an email change) keeps its record.
