@@ -13,12 +13,6 @@ Changed
   ``.localhost``, ``.test``, ``.example``, ``.local``, ``.home.arpa`` or
   ``.internal``, or set ``DOMAINS_ENABLED=false``. See ADR-054.
 
-- The ACME permission endpoint writes a refused name to the warning log
-  once a minute in each process, instead of once per request, and counts
-  names that are no custom domain (``unknown``) against their own limit of
-  20 lines. One busy name or a scan of random names no longer uses up the
-  lines for refused custom domains.
-
 Fixed
 -----
 

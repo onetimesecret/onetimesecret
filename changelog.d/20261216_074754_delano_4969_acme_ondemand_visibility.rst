@@ -16,6 +16,9 @@ Fixed
   count. (#4969)
 - The ACME permission endpoint logs each refused name with the reason
   (unknown, no_organization, unverified, no_challenge, not_resolving or
-  error with the exception class) at warning level, at most 20 lines a
-  minute per process with a count of the rest. A datastore error no longer
-  writes an error line per request. (#4969)
+  error with the exception class) at warning level. In each process and
+  minute a name is written once for each reason, and at most 20 lines are
+  written for ``unknown`` names and 20 for the other reasons together,
+  with a count of the rest, so one busy name or a scan of random names
+  does not use up the lines for refused custom domains. A datastore error
+  no longer writes an error line per request. (#4969)
