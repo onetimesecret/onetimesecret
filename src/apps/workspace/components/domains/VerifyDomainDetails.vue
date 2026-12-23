@@ -31,6 +31,11 @@
      * check is.
      */
     verifyResult?: CustomDomainResponse | null;
+    /**
+     * The page's own check is running. The button waits for it: of two checks
+     * at once, the older could finish last and replace the newer one's outcome.
+     */
+    checkInProgress?: boolean;
   }
 
   const props = withDefaults(defineProps<Props>(), {
@@ -38,6 +43,7 @@
     cluster: null,
     withVerifyCTA: false,
     verifyResult: null,
+    checkInProgress: false,
   });
 
   // Define the emit function with the type
@@ -137,9 +143,10 @@
     notice.value?.severity === 'success' ? t(notice.value.messageKey) : undefined
   );
   const buttonDisabledDelay = ref(false);
-  const isButtonDisabled = computed(() => isLoading.value || buttonDisabledDelay.value);
+  const isChecking = computed(() => isLoading.value || props.checkInProgress);
+  const isButtonDisabled = computed(() => isChecking.value || buttonDisabledDelay.value);
   const buttonText = computed(() =>
-    isLoading.value ? t('web.COMMON.processing') : t('web.domains.verify_domain')
+    isChecking.value ? t('web.COMMON.processing') : t('web.domains.verify_domain')
   );
 
   const verify = async () => {
@@ -207,16 +214,16 @@
         v-if="withVerifyCTA"
         type="button"
         data-testid="verify-domain-details-button"
-        :aria-busy="isLoading"
+        :aria-busy="isChecking"
         @click="verify"
         :disabled="isButtonDisabled"
         class="flex items-center gap-2 rounded-lg bg-brand-500 px-6 py-3 text-lg font-semibold text-white transition duration-100 ease-in-out hover:bg-brand-600 disabled:cursor-not-allowed disabled:bg-gray-400">
         <span>{{ buttonText }}</span>
         <OIcon
           collection="mdi"
-          :name="isLoading ? 'loading' : 'check-circle'"
+          :name="isChecking ? 'loading' : 'check-circle'"
           class="size-5"
-          :class="{ 'animate-spin motion-reduce:animate-none': isLoading }"
+          :class="{ 'animate-spin motion-reduce:animate-none': isChecking }"
           aria-hidden="true" />
       </button>
     </div>

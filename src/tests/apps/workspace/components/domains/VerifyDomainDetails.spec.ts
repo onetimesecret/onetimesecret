@@ -436,6 +436,27 @@ describe('VerifyDomainDetails', () => {
         expect(wrapper.find(outcomeAlert).exists()).toBe(false);
         expect(wrapper.text()).toContain('web.domains.verify_outcome.active');
       });
+
+      // Two checks at once could finish in either order, and the older result
+      // would then replace the newer one, or sit beside the newer one's error.
+      it('keeps the button from starting a second check while the page\'s runs', async () => {
+        const wrapper = mountComponent({ checkInProgress: true });
+        const button = wrapper.find('[data-testid="verify-domain-details-button"]');
+
+        expect(button.attributes('disabled')).toBeDefined();
+        expect(button.attributes('aria-busy')).toBe('true');
+        expect(button.text()).toBe('web.COMMON.processing');
+        await button.trigger('click');
+        expect(mockVerifyDomain).not.toHaveBeenCalled();
+
+        await wrapper.setProps({ checkInProgress: false, verifyResult: routingPending } as never);
+
+        expect(button.attributes('disabled')).toBeUndefined();
+        expect(button.attributes('aria-busy')).toBe('false');
+        expect(button.text()).toBe('web.domains.verify_domain');
+        await button.trigger('click');
+        expect(mockVerifyDomain).toHaveBeenCalledTimes(1);
+      });
     });
 
     it('a later check replaces the earlier alert', async () => {

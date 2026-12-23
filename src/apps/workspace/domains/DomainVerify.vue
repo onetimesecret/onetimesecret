@@ -405,6 +405,7 @@
       :cluster="cluster"
       :txt-ownership-confirmed-at="details?.txt_ownership_confirmed_at"
       :verify-result="lastVerifyResult"
+      :check-in-progress="verificationInProgress"
       :with-verify-c-t-a="allowVerifyCTA"
       @domain-verify="handleDomainVerify" />
     <p

@@ -59,7 +59,14 @@ vi.mock('@/apps/workspace/components/domains/VerifyDomainDetails.vue', () => ({
   default: {
     name: 'VerifyDomainDetails',
     template: '<div class="verify-domain-details" data-testid="verify-domain-details" />',
-    props: ['domain', 'cluster', 'withVerifyCTA', 'txtOwnershipConfirmedAt', 'verifyResult'],
+    props: [
+      'domain',
+      'cluster',
+      'withVerifyCTA',
+      'txtOwnershipConfirmedAt',
+      'verifyResult',
+      'checkInProgress',
+    ],
     emits: ['domain-verify'],
   },
 }));
@@ -339,6 +346,19 @@ describe('DomainVerify', () => {
 
         expect(mockVerifyDomain).not.toHaveBeenCalled();
         expect(details().props('verifyResult')).toBeNull();
+      });
+
+      // Their button starts a check too. Until this one is done, it must not.
+      it('is announced to the written steps while the check runs', async () => {
+        let finishCheck!: (result: unknown) => void;
+        mockVerifyDomain.mockReturnValueOnce(new Promise((r) => (finishCheck = r)));
+
+        wrapper = await mountComponent();
+        expect(details().props('checkInProgress')).toBe(true);
+
+        finishCheck({ record: createMockDomain(), details: { dns_outcome: 'failed' } });
+        await flushPromises();
+        expect(details().props('checkInProgress')).toBe(false);
       });
     });
 
