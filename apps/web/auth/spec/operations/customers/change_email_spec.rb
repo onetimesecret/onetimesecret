@@ -64,6 +64,7 @@ RSpec.describe Auth::Operations::Customers::ChangeEmail do
     allow(cust).to receive(:stored_verified?).and_return(true)
     allow(cust).to receive(:verified=) { |value| trace << [:customer_verified_assigned, value] }
     allow(cust).to receive(:verified_by=)
+    allow(cust).to receive(:clear_unverified_expiration!) { trace << [:deadline_cancelled] }
     cust
   end
 
@@ -1247,6 +1248,54 @@ RSpec.describe Auth::Operations::Customers::ChangeEmail do
         expect(Auth::Operations::Customers::SetVerification).not_to have_received(:new)
         expect(result.status).to eq(:success)
         expect(result.warnings).to include(:sql_collision_probe_failed)
+      end
+    end
+
+    # The forced clear writes both stores itself, so it has to cancel a
+    # deadline left from the sign-up as SetCustomerVerification does: the
+    # expiry removes an account that is unverified in both stores and has one
+    # (review finding G27-V1-5).
+    describe 'the sign-up deadline of an account the forced clear un-verifies' do
+      before { collision_rows.replace([{ id: 99, status_id: 3 }]) }
+
+      let(:reset_result) { op(allow_closed_account_reuse: true).call }
+
+      it 'is cancelled when only the accounts row said verified' do
+        allow(customer).to receive(:stored_verified?).and_return(false)
+
+        expect(reset_result.status).to eq(:success)
+        expect(trace).to include([:sql_status_update, 1], [:deadline_cancelled])
+      end
+
+      it 'is cancelled when only the Customer record said verified' do
+        allow(by_id_verified).to receive(:update).and_return(0)
+
+        expect(reset_result.status).to eq(:success)
+        expect(trace).to include([:customer_verified_assigned, false], [:deadline_cancelled])
+      end
+
+      it 'is cancelled when the accounts row is cleared and the Customer record is not' do
+        allow(customer).to receive(:verified=).and_raise(StandardError, 'redis blip')
+
+        expect(reset_result.status).to eq(:verification_not_reset)
+        expect(trace).to include([:sql_status_update, 1], [:deadline_cancelled])
+      end
+
+      it 'stays when neither store said verified' do
+        allow(customer).to receive(:stored_verified?).and_return(false)
+        allow(by_id_verified).to receive(:update).and_return(0)
+
+        expect(reset_result.status).to eq(:success)
+        expect(trace).not_to include([:deadline_cancelled])
+      end
+
+      it 'does not stop the clear when it cannot be cancelled' do
+        allow(customer).to receive(:clear_unverified_expiration!).and_raise(StandardError, 'redis blip')
+
+        expect(reset_result.status).to eq(:success)
+        expect(reset_result.verification_reset).to be true
+        expect(reset_result.warnings).to include(:verification_force_cleared, :unverified_deadline_not_cancelled)
+        expect(trace).to include([:sql_status_update, 1], [:customer_verified_assigned, false])
       end
     end
   end

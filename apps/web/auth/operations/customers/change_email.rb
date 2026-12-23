@@ -1102,6 +1102,8 @@ module Auth
           sql   = clear_auth_row_verification!
           redis = clear_customer_verification!
 
+          cancel_unverified_deadline if sql == :cleared || redis == :cleared
+
           if sql == :failed || redis == :failed
             @warnings << :verification_still_set
             return :still_verified
@@ -1124,6 +1126,23 @@ module Auth
             detail: { verified: false, forced: true },
           )
           :reset
+        end
+
+        # An account can have been verified and still have the deadline of its
+        # sign-up, when the step that cancels it failed. With both stores
+        # unverified the expiry would remove it, so the deadline goes with the
+        # verification, as in SetCustomerVerification#release_from_expiry!
+        # (review finding G27-V1-5). That one runs before its writes and stops
+        # them when it fails. Here the clear comes first: an address nobody has
+        # proven must not stay verified because a deadline could not be
+        # cancelled. The warning tells the operator that it is still there.
+        def cancel_unverified_deadline
+          @customer.clear_unverified_expiration!
+        rescue StandardError => ex
+          auth_logger.error '[customer.change_email] deadline of the unverified account not cancelled',
+            extid: @customer.extid,
+            exception: ex
+          @warnings << :unverified_deadline_not_cancelled
         end
 
         # Moves the row to Unverified and, where migration 015 is applied,

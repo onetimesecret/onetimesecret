@@ -47,8 +47,9 @@ module Onetime::Customer::Features
   #
   # Only the creation paths above set a deadline. A customer that becomes
   # unverified later (an email change, an un-verify by an operator) keeps its
-  # record: SetCustomerVerification cancels a deadline that is still there
-  # when it un-verifies an account.
+  # record: SetCustomerVerification, and ChangeEmail where it clears the
+  # verification itself, cancel a deadline that is still there when they
+  # un-verify an account.
   #
   # Release 0.27.0 used a key TTL. A record created by it still carries
   # one; #adopt_key_expiration! replaces it with a deadline, and

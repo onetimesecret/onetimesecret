@@ -60,6 +60,26 @@ RSpec.describe Auth::Operations::Customers::ChangeEmail, 'forced clear on a stor
     expect(change.instance_variable_get(:@warnings)).to include(:verification_force_cleared)
   end
 
+  # The expiry would remove this account once it reads unverified (review
+  # finding G27-V1-5).
+  it 'cancels a deadline that was left from the sign-up' do
+    Onetime::Customer.schedule_unverified_expiration(@record.objid, Familia.now.to_i + 3600)
+
+    expect(op.send(:force_clear_verification!)).to eq(:reset)
+    expect(stored.verified?).to be(false)
+    expect(@record.unverified_expiration_at).to be_nil
+  end
+
+  it 'keeps the deadline of a sign-up that nobody verified' do
+    @record.verified    = false
+    @record.verified_by = nil
+    @record.save
+    Onetime::Customer.schedule_unverified_expiration(@record.objid, Familia.now.to_i + 3600)
+
+    expect(op.send(:force_clear_verification!)).to eq(:reset)
+    expect(@record.unverified_expiration_at).not_to be_nil
+  end
+
   it 'leaves a Customer the datastore holds as unverified alone' do
     @record.verified    = false
     @record.verified_by = nil
