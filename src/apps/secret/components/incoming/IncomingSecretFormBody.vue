@@ -39,6 +39,10 @@
 
   const { t } = useI18n();
   const { formatDuration } = useDurationFormat();
+  // The content area keeps its own copy of the text, so clearing `form` does
+  // not empty it.
+  const secretContentRef = ref<InstanceType<typeof SecretContentInputArea> | null>(null);
+  const clearSecretContent = () => secretContentRef.value?.clearTextarea();
   const {
     form,
     errors,
@@ -59,11 +63,11 @@
     validateRecipient,
     submit,
     resetForm,
-  } = useIncomingSecret();
+  } = useIncomingSecret({ onClear: clearSecretContent });
 
   // Ask before the page unloads while secret content is unsubmitted (ADR-046
   // "Forced page load"). Registered only while there is content; a successful
-  // submit navigates in-app and unmounts this component, which removes it.
+  // submit clears the form before it navigates, which removes it.
   useUnsavedInputGuard(() => form.value.secret.trim().length > 0);
 
   // The same passphrase rules, hints and messages as the secret forms.
@@ -77,8 +81,6 @@
   const handlePassphraseInput = (event: Event) => {
     markPassphraseInteracted((event.target as HTMLInputElement).value);
   };
-
-  const secretContentRef = ref<InstanceType<typeof SecretContentInputArea> | null>(null);
 
   // Place required references first in both the visual and keyboard order.
   const memoProps = computed(() => ({
@@ -115,7 +117,7 @@
 
   const handleReset = () => {
     resetForm();
-    secretContentRef.value?.clearTextarea();
+    clearSecretContent();
   };
 </script>
 

@@ -21,7 +21,10 @@ interface IncomingSecretForm {
 }
 
 interface IncomingSecretOptions {
+  /** Replaces the default after a submission: clear the form, open the confirmation page. */
   onSuccess?: (response: IncomingSecretResponse) => Promise<void> | void;
+  /** Runs when a submitted secret is cleared from `form`, for a copy the view keeps itself. */
+  onClear?: () => void;
 }
 
 interface ValidationErrors {
@@ -232,18 +235,33 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     throw createError(data.error, 'human');
   };
 
+  const clearForm = () => {
+    form.value = {
+      memo: '',
+      passphrase: '',
+      secret: '',
+      recipientId: '',
+    };
+    clearValidation();
+  };
+
   /**
    * Opens the confirmation page of a submitted secret. `attempt` is
    * navigationAttempt(router) from before the request left. A sender who went
-   * to another page meanwhile, or is on the way to one, stays there and is
-   * told that the secret was submitted: the rule useSecretConcealer applies.
+   * to another page meanwhile, or is on the way to one, stays there: the rule
+   * useSecretConcealer applies. Without the confirmation page, for this reason
+   * or because it did not open, a message says that the secret was submitted.
    */
   const openConfirmation = async (receiptKey: string, attempt: number | null) => {
-    if (attempt === null || attempt !== navigationAttempt(router)) {
-      notifications.show(t('incoming.submitted_title'), 'success', 'top');
-      return;
+    if (attempt !== null && attempt === navigationAttempt(router)) {
+      try {
+        const failure = await router.push({ name: 'IncomingSuccess', params: { receiptKey } });
+        if (!failure) return;
+      } catch {
+        // The router reports the navigation error; the submission did not fail.
+      }
     }
-    await router.push({ name: 'IncomingSuccess', params: { receiptKey } });
+    notifications.show(t('incoming.submitted_title'), 'success', 'top');
   };
 
   const submit = () =>
@@ -265,6 +283,10 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
       if (options?.onSuccess) {
         await options.onSuccess(response);
       } else if (response.success && response.record?.receipt?.key) {
+        // Cleared first, as in the creation forms: a sender who is still on
+        // the form must not find a submitted secret there to send again.
+        clearForm();
+        options?.onClear?.();
         await openConfirmation(response.record.receipt.key, attempt);
       }
 
@@ -276,13 +298,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
    * domain's settings again, so a cleared form starts from the current ones.
    */
   const resetForm = () => {
-    form.value = {
-      memo: '',
-      passphrase: '',
-      secret: '',
-      recipientId: '',
-    };
-    clearValidation();
+    clearForm();
     if (customDomain.value) void refreshSettings();
   };
 
