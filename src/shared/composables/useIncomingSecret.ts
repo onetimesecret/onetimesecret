@@ -1,5 +1,6 @@
 // src/shared/composables/useIncomingSecret.ts
 
+import { navigationAttempt } from '@/router/navigationAttempts';
 import { IncomingSecretPayload, IncomingSecretResponse } from '@/schemas/api/incoming';
 import { AsyncHandlerOptions, createError, useAsyncHandler } from '@/shared/composables/useAsyncHandler';
 import { reportedPassphraseIssue } from '@/shared/composables/usePassphraseRules';
@@ -231,6 +232,20 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     throw createError(data.error, 'human');
   };
 
+  /**
+   * Opens the confirmation page of a submitted secret. `attempt` is
+   * navigationAttempt(router) from before the request left. A sender who went
+   * to another page meanwhile, or is on the way to one, stays there and is
+   * told that the secret was submitted: the rule useSecretConcealer applies.
+   */
+  const openConfirmation = async (receiptKey: string, attempt: number | null) => {
+    if (attempt === null || attempt !== navigationAttempt(router)) {
+      notifications.show(t('incoming.submitted_title'), 'success', 'top');
+      return;
+    }
+    await router.push({ name: 'IncomingSuccess', params: { receiptKey } });
+  };
+
   const submit = () =>
     wrapSubmit(async () => {
       if (!isFeatureEnabled.value) {
@@ -242,6 +257,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
       }
 
       const payload = createPayload();
+      const attempt = navigationAttempt(router);
       const response = await incomingStore
         .createIncomingSecret(payload)
         .catch(handleSubmissionError);
@@ -249,11 +265,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
       if (options?.onSuccess) {
         await options.onSuccess(response);
       } else if (response.success && response.record?.receipt?.key) {
-        // Default navigation to success view
-        await router.push({
-          name: 'IncomingSuccess',
-          params: { receiptKey: response.record.receipt.key },
-        });
+        await openConfirmation(response.record.receipt.key, attempt);
       }
 
       return response;
