@@ -251,6 +251,11 @@ class Onetime::CustomDomain::SsoConfig < Familia::Horreum
   field :enforce_sso_only  # Boolean string ('true'/'false')
   field :grant_org_scope   # Boolean string ('true'/'false')
 
+  # Opt-in: create accounts only for addresses inside a domain the
+  # organization has proven it owns (#4734). Boolean string
+  # ('true'/'false'). See #verified_email_domain_requirement.
+  field :require_verified_email_domain
+
   # Field encoding specs consumed by the boolean_encoding feature (below)
   # and the registry's load-time setter check. SSO is not colonel-editable
   # (ConfigRegistry KINDS `editable: false`), so these do not enter the
@@ -259,6 +264,7 @@ class Onetime::CustomDomain::SsoConfig < Familia::Horreum
     'enabled' => { type: :boolean, storage: :string },
     'enforce_sso_only' => { type: :boolean, storage: :string },
     'grant_org_scope' => { type: :boolean, storage: :string },
+    'require_verified_email_domain' => { type: :boolean, storage: :string },
   }.freeze
 
   # Tolerant predicates + normalizing setters for the boolean fields in
@@ -272,6 +278,27 @@ class Onetime::CustomDomain::SsoConfig < Familia::Horreum
     self.provider_type    ||= 'oidc'
     self.enforce_sso_only ||= 'false'
     self.grant_org_scope  ||= 'false'
+
+    self.require_verified_email_domain ||= 'false'
+  end
+
+  # Which setting requires a verified email domain for new accounts created
+  # through SSO on this domain (RISK-2026-10-10-01, #4734).
+  #
+  # The install setting (auth: full.sso.require_verified_email_domain) wins
+  # and applies to every domain; otherwise this record's own
+  # require_verified_email_domain decides. Both default to off, so a record
+  # that never set the field, including every record saved before the field
+  # existed, answers nil unless the install setting is on.
+  #
+  # The one definition of "the rule is on" for the create-path gate, the
+  # sign-in log line, the settings API and the audit command.
+  #
+  # @return [Symbol, nil] :install, :domain, or nil when the rule is off
+  def verified_email_domain_requirement
+    return :install if Onetime.auth_config.sso_require_verified_email_domain?
+
+    require_verified_email_domain? ? :domain : nil
   end
 
   # Returns metadata for the current provider type.
@@ -911,6 +938,9 @@ class Onetime::CustomDomain::SsoConfig < Familia::Horreum
       config.enabled          = attrs[:enabled].to_s if attrs.key?(:enabled)
       config.enforce_sso_only = attrs[:enforce_sso_only].to_s if attrs.key?(:enforce_sso_only)
       config.grant_org_scope  = attrs[:grant_org_scope].to_s if attrs.key?(:grant_org_scope)
+      if attrs.key?(:require_verified_email_domain)
+        config.require_verified_email_domain = attrs[:require_verified_email_domain].to_s
+      end
 
       # Set encrypted fields. BEFORE save is correct: Familia's AAD is
       # built from the class name, field name, identifier and the
