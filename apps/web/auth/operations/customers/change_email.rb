@@ -997,16 +997,17 @@ module Auth
             ).call
             return :reset if result == :success
 
-            # :no_change. SetCustomerVerification decides it on this Customer
-            # object's in-memory fields: it returns :no_change when the object
-            # reads unverified with a blank provenance, and it writes neither
-            # store. Memory is not proof of what the stores say. If either
-            # store still says Verified, nothing was reset, which is the
-            # quietest version of exactly the state this reset exists to
-            # prevent. The forced clear below reads both stores again, the same
-            # way, rather than reusing these answers: a fresh read is the one
-            # to act on, and a read that failed here (and so counted as
-            # verified) must not force a write the store no longer needs.
+            # :no_change. SetCustomerVerification returns it when this
+            # Customer object's in-memory fields read unverified with a blank
+            # provenance and no accounts row it can un-verify is Verified, and
+            # it writes neither store. Memory is not proof of what the
+            # datastore says. If either store still says Verified, nothing was
+            # reset, which is the quietest version of exactly the state this
+            # reset exists to prevent. The forced clear below reads both stores
+            # again, the same way, rather than reusing these answers: a fresh
+            # read is the one to act on, and a read that failed here (and so
+            # counted as verified) must not force a write the store no longer
+            # needs.
             return :reset unless verification_still_stored?
 
             @warnings << :verification_mirror_drift
@@ -1098,6 +1099,8 @@ module Auth
         # cannot move a CLOSED account back to Unverified.
         # @return [Symbol] :reset | :still_verified
         def force_clear_verification!
+          cancel_unverified_deadline if verification_still_stored?
+
           sql   = clear_auth_row_verification!
           redis = clear_customer_verification!
 
@@ -1123,6 +1126,28 @@ module Auth
             detail: { verified: false, forced: true },
           )
           :reset
+        end
+
+        # An account can have been verified and still have the deadline of its
+        # sign-up, when the step that cancels it failed. With both stores
+        # unverified the expiry would remove it, so the deadline goes with the
+        # verification (review finding G27-V1-5). It goes first, as in
+        # SetCustomerVerification#release_from_expiry!: a run of the expiry
+        # reads the stores and then the deadline, and must not find both
+        # unverified and the deadline still there (review finding G27-V2-1).
+        #
+        # There a failure stops the writes. Here it does not: an address nobody
+        # has proven must not stay verified because a deadline could not be
+        # cancelled. The warning tells the operator that it is still there:
+        # `bin/ots customers verify` cancels it, and `unverify` does not, since
+        # it finds nothing to change.
+        def cancel_unverified_deadline
+          @customer.clear_unverified_expiration!
+        rescue StandardError => ex
+          auth_logger.error '[customer.change_email] deadline of the unverified account not cancelled',
+            extid: @customer.extid,
+            exception: ex
+          @warnings << :unverified_deadline_not_cancelled
         end
 
         # Moves the row to Unverified and, where migration 015 is applied,
@@ -1198,19 +1223,19 @@ module Auth
           true
         end
 
-        # Does either store still say Verified after the wrapper's :no_change?
-        # The accounts row is the login gate in full mode. The stored Customer
-        # flag is the gate in simple mode, where there is no row, and a mirror
-        # to reconcile in full mode. Both reads fail closed.
+        # Does either store still say Verified, after the wrapper's :no_change
+        # or before the forced clear? The accounts row is the login gate in full
+        # mode. The stored Customer flag is the gate in simple mode, where there
+        # is no row, and a mirror to reconcile in full mode. Both reads fail
+        # closed.
         def verification_still_stored?
           auth_row_verified? || stored_verified_or_unreadable?
         end
 
-        # Does the accounts row still say Verified? Consulted only on the
-        # wrapper's :no_change path. No connection or no row means SQL is not
-        # the login gate here; verification_still_stored? reads the stored
-        # Customer flag next. Fails CLOSED: an unanswerable probe is treated
-        # as "may still be verified" so the forced clear runs.
+        # Does the accounts row still say Verified? No connection or no row
+        # means SQL is not the login gate here; verification_still_stored?
+        # reads the stored Customer flag next. Fails CLOSED: an unanswerable
+        # probe is treated as "may still be verified" so the forced clear runs.
         def auth_row_verified?
           db = connection
           return false unless db

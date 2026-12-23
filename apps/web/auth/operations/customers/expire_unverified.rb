@@ -24,6 +24,10 @@ module Auth
       #   - The record is verified, or in full auth mode its accounts row is:
       #     the entry is dropped and the account is kept. A verified account
       #     is never removed here, whichever store says so.
+      #   - The deadline was cancelled after the entries were read: the
+      #     account is kept. An un-verify does that for an account that was in
+      #     use (SetCustomerVerification#release_from_expiry!), and then both
+      #     stores say unverified.
       #   - Otherwise the account is removed through Customers::Purge, the
       #     lifecycle `bin/ots customers purge` runs, with the same
       #     preflight: the customer record and its indexes, the default
@@ -44,17 +48,19 @@ module Auth
       # before the account is gone. So the purge reads the state again
       # immediately before each thing it removes (Purge, proceed_if:), the
       # default workspace included, and stops when either store says
-      # verified. In full auth mode the accounts row is deleted only while
-      # it is not Verified, and that is read inside the deleting
-      # transaction after the row lock (keep_auth_status:): a verification
-      # that commits first keeps the account, and one that comes later finds
-      # no row to verify. The entry of an account kept this way is dropped
-      # like any other verified one. A removal stopped after its first step
-      # has already deleted the default workspace, which the next signed-in
-      # request creates again, and revoked the sessions.
-      #
-      # In simple auth mode the last read and the deletion of the record are
-      # separate commands, so a link followed between those two is not seen.
+      # verified or the deadline is gone. The account itself is deleted only
+      # while it is not verified, and that is read in the same atomic step as
+      # the deletion (keep_auth_status:): in full auth mode inside the
+      # deleting transaction, after the lock on the accounts row; in simple
+      # mode, where the record is the account, under WATCH on the record
+      # (Customer#destroy_unless_verified!). A verification that is stored
+      # first keeps the account. One that comes later finds no accounts row
+      # in full auth mode; in simple mode a request that had read the record
+      # before the deletion saves it again, verified, so that account stays
+      # too. The entry of an account kept this way is dropped like any other
+      # verified one. A removal stopped after its first step has already
+      # deleted the default workspace, which the next signed-in request
+      # creates again, and revoked the sessions.
       #
       # ## Audit
       #
@@ -93,7 +99,7 @@ module Auth
         #   @return [Array<Hash>] {objid:, extid:, status:} per due entry,
         #     with :stage and :blockers on a deferred one. Statuses: :due
         #     (dry run), :expired, :gone, :verified, :account_verified,
-        #     :deferred
+        #     :cancelled, :deferred
         Result = Data.define(:dry_run, :adopted, :results) do
           def count(status)
             results.count { |result| result[:status] == status }
@@ -183,6 +189,11 @@ module Auth
             return drop(objid, customer, :account_verified)
           end
 
+          # Read after both stores. An un-verify cancels the deadline before
+          # it writes them, so with its result read above, the deadline is
+          # gone here (review finding G27-V2-1).
+          return entry(objid, customer, :cancelled) unless customer.unverified_expiration_at
+
           return entry(objid, customer, :due) if @dry_run
 
           expire(objid, customer)
@@ -207,8 +218,8 @@ module Auth
             return entry(objid, customer, :expired)
           end
 
-          verified = verified_in(customer)
-          return keep(objid, customer, verified, result) if verified
+          kept = reason_to_keep(customer)
+          return keep(objid, customer, kept, result) if kept
 
           defer(objid, customer, stage: result.stage, blockers: result.blockers)
         rescue Sequel::Error
@@ -218,37 +229,40 @@ module Auth
           defer(objid, customer, stage: :error, blockers: [{ code: :exception, error_class: ex.class.name }])
         end
 
-        # Purge's proceed_if: nothing is removed once either store says
-        # verified. The exception is the record of a full-mode account whose
-        # accounts row is already gone. That row was deleted while it was not
-        # Verified, so no sign-in is left, and the record follows it.
+        # Purge's proceed_if: nothing is removed once there is a reason to
+        # keep the account. The exception is the record of a full-mode account
+        # whose accounts row is already gone. That row was deleted while it was
+        # not Verified, so no sign-in is left, and the record follows it.
         def removable?(customer, stage)
           return true if auth_db && stage == :customer_deletion
 
-          verified_in(customer).nil?
+          reason_to_keep(customer).nil?
         end
 
-        # The store that says the account is verified, read now: :verified
-        # for the customer record, :account_verified for the accounts row
-        # (full mode), nil for neither.
-        def verified_in(customer)
+        # Read now: :verified when the customer record says so,
+        # :account_verified when the accounts row does (full mode), :cancelled
+        # when the deadline is gone, nil for none of these. The deadline is
+        # read last, as in #settle.
+        def reason_to_keep(customer)
           return :verified if customer.stored_verified?
+          return :account_verified if account_verified?(customer)
 
-          :account_verified if account_verified?(customer)
+          :cancelled unless customer.unverified_expiration_at
         end
 
-        # The purge stopped because the account was verified after #settle
-        # looked. It stays, and its entry goes.
-        def keep(objid, customer, verified, result)
+        # The purge stopped because the account was verified, or its deadline
+        # cancelled, after #settle looked. It stays, and its entry goes.
+        def keep(objid, customer, reason, result)
           Auth::Logging.log_auth_event(
-            :unverified_expiry_stopped_for_verified_account,
+            :unverified_expiry_stopped,
             level: :warn,
             external_id: customer.extid,
+            reason: reason,
             stage: result.stage,
             completed_actions: result.actions,
             completed_stages: result.completed_stages,
           )
-          drop(objid, customer, verified)
+          drop(objid, customer, reason)
         end
 
         # The next attempt waits RETRY_AFTER; the deadline is not moved (see

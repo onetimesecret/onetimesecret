@@ -50,9 +50,7 @@ module OrganizationAPI::Logic
         end
 
         # Can only resend pending invitations
-        unless @invitation.pending?
-          raise_form_error(error_key: 'api.organizations.invitations.errors.resend_only_pending', field: :id, error_type: :invalid)
-        end
+        refuse_not_pending unless @invitation.pending?
 
         # Rate limit resends
         if @invitation.resend_count.to_i >= MAX_RESENDS
@@ -71,17 +69,10 @@ module OrganizationAPI::Logic
       def process
         OT.ld "[ResendInvitation] Resending invitation #{@invitation.objid}"
 
-        # Save old token for index update
-        old_token = @invitation.token
-
-        # Generate new token and reset timestamp
-        @invitation.generate_token!
-        @invitation.invited_at   = Familia.now.to_f
-        @invitation.resend_count = (@invitation.resend_count.to_i + 1)
-        @invitation.save
-
-        # Update token index: remove old, add new (save only adds new)
-        @invitation.update_in_class_token_lookup(old_token)
+        # New token and timestamp. The status is checked again in the same
+        # step: the invitation can be revoked, accepted or declined after
+        # raise_concerns read it, and then nobody is mailed.
+        refuse_not_pending unless @invitation.rotate_token!(resend: true)
 
         # Queue invitation email via RabbitMQ
         # Use inviter's locale since they initiated the action.
@@ -112,6 +103,12 @@ module OrganizationAPI::Logic
           user_id: cust.extid,
           record: @invitation.safe_dump,
         }
+      end
+
+      private
+
+      def refuse_not_pending
+        raise_form_error(error_key: 'api.organizations.invitations.errors.resend_only_pending', field: :id, error_type: :invalid)
       end
     end
   end

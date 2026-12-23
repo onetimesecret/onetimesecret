@@ -332,5 +332,59 @@ RSpec.describe Auth::Operations::TeardownAccount do
       expect(result.blocked_stage).to eq(:authentication_closure)
       expect(result.account_id).to eq(42)
     end
+
+    it 'does not make the record deletion conditional in full mode, where the row went first' do
+      described_class.new(customer: customer, self_service: true, keep_auth_status: 2).call
+
+      expect(Auth::Operations::DestroyCustomerRecord).to have_received(:new).with(customer: customer)
+    end
+  end
+
+  # In simple mode the record is the account, so its own flag is what a
+  # verification changes (review finding G04-V1-4).
+  describe 'keep_auth_status: in simple mode' do
+    before do
+      allow(Onetime.auth_config).to receive(:full_enabled?).and_return(false)
+      allow(customer).to receive(:clear_closure_marker!)
+    end
+
+    it 'makes the record deletion conditional only when Verified is the status to keep' do
+      described_class.new(customer: customer, self_service: true).call
+      expect(Auth::Operations::DestroyCustomerRecord).to have_received(:new).with(customer: customer)
+
+      described_class.new(customer: customer, self_service: true, keep_auth_status: 2).call
+      expect(Auth::Operations::DestroyCustomerRecord).to have_received(:new)
+        .with(customer: customer, unless_verified: true)
+    end
+
+    it 'reports a kept record as blocked and clears the marker it wrote' do
+      allow(customer).to receive(:mark_closure_started!).and_return(:written)
+      allow(customer_deleter).to receive(:call).and_return(false)
+
+      result = described_class.new(customer: customer, self_service: true, keep_auth_status: 2).call
+
+      expect(result.status).to eq(:partial)
+      expect(result.blocked_stage).to eq(:customer_deletion)
+      expect(result.completed_stages).to eq([:session_revocation])
+      expect(customer).to have_received(:clear_closure_marker!)
+    end
+
+    it 'leaves a marker an earlier closure wrote' do
+      allow(customer).to receive(:mark_closure_started!).and_return(:kept)
+      allow(customer_deleter).to receive(:call).and_return(false)
+
+      described_class.new(customer: customer, self_service: true, keep_auth_status: 2).call
+
+      expect(customer).not_to have_received(:clear_closure_marker!)
+    end
+
+    it 'leaves the marker alone when the record was deleted' do
+      allow(customer).to receive(:mark_closure_started!).and_return(:written)
+
+      result = described_class.new(customer: customer, self_service: true, keep_auth_status: 2).call
+
+      expect(result.status).to eq(:success)
+      expect(customer).not_to have_received(:clear_closure_marker!)
+    end
   end
 end

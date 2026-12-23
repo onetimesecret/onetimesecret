@@ -64,7 +64,7 @@ Reference: industry comparison across 10 SaaS products (Clerk, GitHub, Slack, No
 |-----------|--------------|-------|
 | Invite channel | Email only | No secret link, no Slack app, no SCIM yet |
 | Expiry | 7 days, hardcoded | Matches GitHub. Not configurable. |
-| Token lifecycle | New token on resend (old invalidated) | `ResendInvitation` calls `generate_token!`, max 3 resends |
+| Token lifecycle | New token on resend (old invalidated) | `ResendInvitation` calls `rotate_token!`, max 3 resends |
 | Role at invite | Set at invite (`through_attrs[:role]`) | Majority pattern |
 | Account creation | Embedded in flow | Inline `InviteSignUpForm` / `InviteSignInForm` |
 | Account-exists branching | Not disclosed by the API (AZ7/#3856) | Signup is the default path; frontend falls back to signin on the generic `signup_unavailable` error. Differs from Clerk `__clerk_status` / WorkOS user-exists fork by design (anti-enumeration) |

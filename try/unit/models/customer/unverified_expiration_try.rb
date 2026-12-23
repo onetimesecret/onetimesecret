@@ -21,6 +21,9 @@
 # 7. A key TTL left by 0.27.0 is removed on verification, and
 #    adopt_key_expiration! replaces it with a deadline (reset_secret keeps
 #    its own 24-hour TTL either way)
+# 8. destroy_unless_verified! removes the record and its index entries in one
+#    step, and removes nothing once the stored record is verified, also when
+#    that happens after it read the flag (review finding G04-V1-4)
 #
 # RUN (always via the lane runner, see AGENTS.md):
 #   tests/lanes/run unit --only try/unit/models/customer/unverified_expiration_try.rb
@@ -187,6 +190,22 @@ result = Auth::Operations::SetCustomerVerification.new(
 [before, result, Onetime::Customer.load(@via_op.objid).unverified_expiration_at]
 #=> [false, :success, nil]
 
+## and when it un-verifies a record that kept one (review finding G27-V1-1)
+@via_op.class.schedule_unverified_expiration(@via_op.objid, @now + @day)
+result = Auth::Operations::SetCustomerVerification.new(
+  customer: @via_op, verified: false, verified_by: nil,
+).call
+[result, Onetime::Customer.load(@via_op.objid).account_verified?, @via_op.unverified_expiration_at]
+#=> [:success, false, nil]
+
+## but not when the record was never verified
+@via_op.expire_unless_verified!
+result = Auth::Operations::SetCustomerVerification.new(
+  customer: @via_op, verified: false, verified_by: nil,
+).call
+[result, @via_op.unverified_expiration_at.nil?]
+#=> [:no_change, false]
+
 ## adopt_key_expiration! replaces a 0.27.0 key TTL with a deadline for the same moment
 @legacy.update_expiration(expiration: @day)
 before = @legacy.ttl.between?(@day - 5, @day)
@@ -234,8 +253,83 @@ kept
 [@legacy.clear_unverified_expiration!, @legacy.ttl, @redis.ttl(@legacy.secrets.dbkey), @legacy.unverified_expiration_at]
 #=> [true, -1, -1, nil]
 
+## destroy_unless_verified! removes an unverified record with every index entry it has
+removable = Onetime::Customer.create!(email: "removable-#{@run}@example.com")
+@scope  = Onetime::Organization.create!("Scope #{@run}", @verified, "scope-#{@run}@example.com")
+removable.add_to_organization_email_index(@scope)
+indexed = [@scope.email_index.key?(removable.email), Onetime::Customer.email_exists?(removable.email)]
+removed = removable.destroy_unless_verified!
+[
+  indexed,
+  removed,
+  Onetime::Customer.exists?(removable.objid),
+  @scope.email_index.key?(removable.email),
+  Onetime::Customer.email_exists?(removable.email),
+  Onetime::Customer.find_by_extid(removable.extid),
+  Onetime::Customer.extid_lookup.key?(removable.extid),
+  Onetime::Customer.objid_lookup.key?(removable.objid),
+  Onetime::Customer.instances.member?(removable.objid),
+  Onetime::Customer.role_index_for('customer').member?(removable.objid),
+  @redis.keys("*#{removable.objid}*"),
+]
+#=> [[true, true], true, false, false, false, nil, false, false, false, false, []]
+
+## a stored record that is verified is kept, whatever this copy says
+stale = Onetime::Customer.load(@pending.objid)
+fresh = Onetime::Customer.load(@pending.objid)
+fresh.verified    = true
+fresh.verified_by = 'email'
+fresh.save
+[stale.account_verified?, stale.destroy_unless_verified!, Onetime::Customer.load(@pending.objid)&.account_verified?]
+#=> [false, false, true]
+
+## a verification that is stored after the flag was read stops the deletion as well
+# The first read of the flag answers "not verified"; the verification is
+# stored right after it. A fiber with no storage of its own is not on the
+# pinned connection, so the write comes from another one.
+@race  = Onetime::Customer.create!(email: "destroy-race-#{@run}@example.com")
+racing = Onetime::Customer.load(@race.objid)
+racing.define_singleton_method(:stored_verified?) do
+  super().tap do
+    @race_reads = @race_reads.to_i + 1
+    next unless @race_reads == 1
+
+    Fiber.new(storage: {}) do
+      other = Onetime::Customer.load(objid)
+      other.verified    = true
+      other.verified_by = 'email'
+      other.save
+    end.resume
+  end
+end
+[
+  racing.destroy_unless_verified!,
+  racing.instance_variable_get(:@race_reads),
+  Onetime::Customer.load(@race.objid)&.account_verified?,
+  Onetime::Customer.find_by_extid(@race.extid)&.objid == @race.objid,
+  Onetime::Customer.find_by_email(@race.email)&.objid == @race.objid,
+  Onetime::Customer.objid_lookup.key?(@race.objid),
+  Onetime::Customer.role_index_for('customer').member?(@race.objid),
+]
+#=> [false, 2, true, true, true, true, true]
+
+## a change that leaves the record unverified does not stop it
+@busy = Onetime::Customer.create!(email: "destroy-busy-#{@run}@example.com")
+busy  = Onetime::Customer.load(@busy.objid)
+busy.define_singleton_method(:stored_verified?) do
+  super().tap do
+    @busy_reads = @busy_reads.to_i + 1
+    next unless @busy_reads == 1
+
+    Fiber.new(storage: {}) { Onetime::Customer.dbclient.hset(dbkey, 'locale', '"nl"') }.resume
+  end
+end
+[busy.destroy_unless_verified!, busy.instance_variable_get(:@busy_reads), Onetime::Customer.exists?(@busy.objid)]
+#=> [true, 2, false]
+
+@scope.destroy! rescue nil
 OT.send(:conf=, @saved_conf)
-[@pending, @verified, @via_op, @legacy, @legacy_verified].each do |c|
+[@pending, @verified, @via_op, @legacy, @legacy_verified, @race].each do |c|
   Onetime::Customer.cancel_unverified_expiration(c.objid)
   # destroy!, not delete!: delete! leaves the customer in the instances index,
   # and a later file in the same run that lists customers then counts five

@@ -28,16 +28,19 @@
 # Own process: the full-webauthn-verify lane's task runs this directory
 # separately, with AUTH_MFA_ENABLED=true (lib/tasks/spec.rake
 # full:webauthn_verify). The lane env file says false, for the other
-# directory's --only runs, so this file sets the variable at load time, as
-# support/mfa_flow_helper.rb does. RSpec loads every file before any hook
-# boots the app; loaded beside integration/full_webauthn_verify/ it would turn
-# MFA on there too, which that directory's first example refuses.
+# directory's --only runs, so this file sets the variable at load time, above
+# spec_helper: in full auth mode spec_helper loads the auth application, and
+# config.rb picks its features there. Loaded beside
+# integration/full_webauthn_verify/ this file would turn MFA on there too,
+# which that directory's first example refuses.
 #
 # RUN:
 #   tests/lanes/run full-webauthn-verify
 #   tests/lanes/run full-webauthn-verify \
 #     --only apps/web/auth/spec/integration/full_webauthn_verify_mfa/passkey_signup_recovery_codes_spec.rb
 # =============================================================================
+
+ENV['AUTH_MFA_ENABLED'] = 'true'
 
 require_relative '../../spec_helper'
 require_relative '../../support/domains_enabled_context'
@@ -47,8 +50,6 @@ if defined?(Onetime) && Onetime.respond_to?(:ready?) && Onetime.ready?
   raise 'passkey_signup_recovery_codes_spec loaded after the app booted: AUTH_MFA_ENABLED cannot take effect. ' \
         'Run it through tests/lanes/run full-webauthn-verify (own process).'
 end
-
-ENV['AUTH_MFA_ENABLED'] = 'true'
 
 # :full_auth_mode is explicit, as in integration/full_mfa: the directory-derived
 # tag (spec/spec_helper.rb) matches only /integration/full/.

@@ -31,6 +31,10 @@ RSpec.shared_context 'public host rewrite setting' do
   end
 
   after do
+    # An earlier before hook that skips the example leaves the one above
+    # unrun, and RSpec runs this one all the same: nothing to put back then.
+    next if @public_host_rewrite_had_key.nil?
+
     network = (OT.conf.get('site')['network'] ||= {})
     if @public_host_rewrite_had_key
       network['public_host_rewrite'] = @public_host_rewrite_saved

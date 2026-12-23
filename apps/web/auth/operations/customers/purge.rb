@@ -91,10 +91,11 @@ module Auth
         #   or the teardown stage about to run. Anything but true stops the
         #   purge there (blocker :precondition_failed); what earlier steps
         #   removed stays removed.
-        # @param keep_auth_status [Integer, nil] full auth mode: an accounts
-        #   row with this status is not deleted and the purge stops at it.
-        #   The status is read inside the deleting transaction, which
-        #   proceed_if cannot do; see TeardownAccount.
+        # @param keep_auth_status [Integer, nil] an account with this status
+        #   is not deleted and the purge stops at it. The status is read in
+        #   the same atomic step as the deletion, which proceed_if cannot do:
+        #   the accounts row in full auth mode, the record itself in simple
+        #   mode; see TeardownAccount.
         def initialize(customer:, actor: nil, reason: nil, bulk_audit_context: nil,
                        expected_plan_signature: nil,
                        self_service: false, deep: false, membership_snapshot: nil,

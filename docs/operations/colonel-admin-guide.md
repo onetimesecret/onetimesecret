@@ -110,6 +110,11 @@ account again, without an operator:
 - In simple auth mode, signing in with the password emails a new verification
   link, and following it verifies the account.
 
+In full auth mode an account can be open while its customer record reads
+unverified, for example after an SSO sign-in verified it. The console shows such
+an account as **Unverified** and offers **Verify** only. Un-verify it with
+`bin/ots customers unverify`, which looks at the auth account as well.
+
 To keep someone out, **suspend** the account. Every session of a suspended
 account is refused, whichever way the person signed in, and only an operator
 can lift it.

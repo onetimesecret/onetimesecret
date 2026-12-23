@@ -85,6 +85,18 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
       expect(customer).not_to have_received(:save)
     end
 
+    # The row could still be Verified, so "already unverified" is not an
+    # answer this can give.
+    it 'raises NoAuthDatabase for a repeated unverify in full mode with no connection' do
+      allow(auth_config).to receive(:mode).and_return('full')
+      allow(Auth::Database).to receive(:connection).and_return(nil)
+
+      op = described_class.new(customer: customer, verified: false, verified_by: nil)
+
+      expect { op.call }.to raise_error(described_class::NoAuthDatabase)
+      expect(customer).not_to have_received(:save)
+    end
+
     it 'does not touch the SQL database when no-op even in full mode' do
       allow(auth_config).to receive(:mode).and_return('full')
       allow(customer).to receive_messages(account_verified?: true, verified_by: 'cli_provision')
