@@ -181,7 +181,7 @@ Onetime::Operations::VerifyDomain::BulkResult.ancestors.include?(Data)
 #=> true
 
 ## Error handling - strategy exception in validate_ownership is caught
-class FailingOwnershipStrategy < Onetime::DomainValidation::BaseStrategy
+class FailingOwnershipStrategy
   def validate_ownership(_domain)
     raise StandardError, 'API connection failed'
   end

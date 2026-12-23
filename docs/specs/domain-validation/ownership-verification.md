@@ -49,40 +49,6 @@ parameters retain their `verified` spelling; this change does not remove them.
 The confirmation timestamps and operator provenance fields retain their names:
 `verified_confirmed_at`, `verified_unconfirmed_since`, and `verified_by_override`.
 
-## Overlapping checks
-
-Two checks of one domain can overlap: the scheduled refresh and a click on
-Verify, or two clicks. Each looks the TXT record up before it stores anything,
-so the one that saves last need not be the one that looked up last. The later
-lookup decides, whichever saves first, for a pass as well as for a fail.
-
-`ownership_lookup_at` is the time of the lookup behind the stored pass or fail,
-in microseconds, taken from the datastore's clock before the lookup starts.
-`CustomDomain::IdentityGuard#store_check_result` compares it with the time of the
-result being saved and writes both in one transaction with the check of the name
-lock.
-
-| Result being saved | Stored |
-| --- | --- |
-| Pass or fail, later than the stored time | The result and its time |
-| Pass or fail, earlier than the stored time | Ownership as it is |
-| Pass, same time | Ownership as it is |
-| Fail, same time | The fail |
-| Pass or fail, no stored time, or one ahead of the datastore's clock | The result and its time |
-| Fail, with an operator override stored | The override and the flag as they are, and the time of the fail |
-| Could not tell, earlier than the stored time | Ownership as it is |
-| Could not tell, otherwise | What the confirmation window decides; no time |
-| Any, for a record removed or moved since it was loaded | Nothing |
-
-An operator override has no lookup time and is not ordered against one: a later
-pass clears it, as does the operator. The passthrough strategy looks nothing up,
-so its answer is stored without a time and without a comparison. Adoption of a
-record by another organization clears the time.
-
-The status (`vhost`, `resolving`, `vhost_fetch_failed_at`) is not a TXT result.
-The check that has the name lock stores what it read, also when its TXT result
-was not stored.
-
 ## Operator rollout and backfill
 
 **Prerequisite:** stop legacy writers before enabling canonical writes or running

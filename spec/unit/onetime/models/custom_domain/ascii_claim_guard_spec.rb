@@ -546,7 +546,7 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
       end
 
       # The check finds the name lock taken and stores its TXT result alone
-      # (VerifyDomain#persist_changes), before the transfer writes.
+      # (VerifyDomain#persist_ownership_result), before the transfer writes.
       it 'keeps a TXT result stored while the transfer has the name lock', :aggregate_failures do
         rec   = create
         copy  = reload(rec)
@@ -886,8 +886,8 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         end
       end
 
-      # The writes of a transfer and of a domain check read the stored record
-      # as a partial write does, once per attempt, after WATCH.
+      # The transfer's write checks the stored record as a partial write
+      # does, once per attempt, after WATCH.
       def conflict_after_every_partial_check(rec)
         checks = 0
 
@@ -997,7 +997,7 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
       # rubocop:disable-next RSpec/ExampleLength -- Exercise the real caller and compare its persistence result with stored fields.
       it 'reports verification as not persisted when its save exhausts its WATCH retries' do
         rec                = create
-        reads              = conflict_after_every_partial_check(rec)
+        reads              = conflict_after_every_read(rec)
         previous_resolving = rec.resolving
         strategy           = instance_double(
           Onetime::DomainValidation::BaseStrategy,

@@ -85,9 +85,8 @@ the text above, these describe the code.
   cannot build its strategy must fail closed for every domain alike.
 - **Copies held by other code.** A full save of a record writes the value
   its copy holds. Verification and the scheduled refresh, which hold records
-  for minutes, re-read the field before they pick the strategy
-  (`CustomDomain#reload_validation_strategy!`), and what they store does not
-  include it.
+  for minutes, re-read the field before they pick the strategy and before
+  each save (`CustomDomain#reload_validation_strategy!`).
 - **Resolver.** `Strategy.for(custom_domain)` and
   `Strategy.for_config(custom_domain)`. `Features.override_strategy_name` and
   `Features.effective_strategy_name_for` answer by name.
