@@ -95,7 +95,9 @@ module Auth
         #   autoverify     - autoverify-mode account creation
         #                    (apps/api/account/logic/account/create_account.rb)
         #   sso            - OmniAuth JIT provisioning (apps/web/auth/config/hooks/
-        #                    omniauth.rb) and this doctor's :sso_customer_unverified repair
+        #                    omniauth.rb), an SSO sign-in that verifies an unverified
+        #                    account (apps/web/auth/config/features/omniauth.rb) and this
+        #                    doctor's :sso_customer_unverified repair
         #   invite_token   - invite signup auto-verification (apps/web/auth/
         #                    config/hooks/account.rb after_create_account)
         #   cli_provision  - CLI customer/apitoken commands (lib/onetime/cli/)

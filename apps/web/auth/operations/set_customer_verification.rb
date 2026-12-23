@@ -17,9 +17,8 @@
 #     passes `rodauth_already_synced: true` and the op skips its own
 #     SQL update. Only the Redis mirror runs.
 #   - An SSO sign-in that verifies an unverified account
-#     (config/features/omniauth.rb): the same contract, with 'sso'. It
-#     calls this op only for a customer that reads unverified, so it
-#     never replaces mailbox proof.
+#     (config/features/omniauth.rb): `.record_sso_verification`, which
+#     stamps 'sso' in one conditional write and does not go through #call.
 #   - The self-service email change (ChangeEmail, self_service: true):
 #     the redeemed link proved the new address, so it stamps 'email'
 #     with `new_address: true` once the swap has landed, and
@@ -117,6 +116,60 @@ module Auth
         redis.call('HSET', KEYS[1], 'verified_by', ARGV[3])
         return 1
       LUA
+
+      # Writes the stamp of .record_sso_verification while the record has the
+      # address and the verified flag that were read. A field that is absent
+      # reads as ''. A record that is gone has no address, so it is not
+      # created again.
+      STAMP_SSO_VERIFICATION = <<~LUA
+        if (redis.call('HGET', KEYS[1], 'email') or '') ~= ARGV[1] then return 0 end
+        if (redis.call('HGET', KEYS[1], 'verified') or '') ~= ARGV[2] then return 0 end
+        redis.call('HSET', KEYS[1], 'verified', ARGV[3], 'verified_by', ARGV[4])
+        return 1
+      LUA
+
+      # Mark a customer verified by 'sso', after an SSO sign-in has verified
+      # the accounts row on the provider's word for an address.
+      #
+      # The sign-in loads the customer, removes the credentials it had, ends
+      # its other sessions and only then gets here. Another process can have
+      # verified, suspended or deleted the customer in the meantime. So this
+      # reads the stored record again and writes these two fields alone, on
+      # the condition that the record still is what was read. It never
+      # replaces a proof of the mailbox, puts back another field or creates a
+      # deleted record again.
+      #
+      # The provider's word is about its own address, so a customer record
+      # with another one is left as it is.
+      #
+      # No federation claim: 'sso' is not mailbox proof.
+      #
+      # @param customer [Onetime::Customer] the account's customer
+      # @param address [String] the address the provider sent, which is the
+      #   one of the accounts row
+      # @return [Symbol] :success; :no_change when the stored record already
+      #   reads verified; :stale when it has another address, is gone, or
+      #   changed between the read and the write
+      def self.record_sso_verification(customer, address)
+        email, verified = customer.dbclient.hmget(customer.dbkey, 'email', 'verified').map(&:to_s)
+        return :no_change if customer.stored_flag_verified?(verified)
+
+        current = OT::Utils.same_mailbox?(customer.deserialize_value(email, field_name: :email), address)
+        stamp   = %w[true sso].map { |value| customer.serialize_value(value) }
+        written = current && customer.dbclient.eval(
+          STAMP_SSO_VERIFICATION, keys: [customer.dbkey], argv: [email, verified, *stamp]
+        ).to_i == 1
+        unless written
+          auth_logger.info '[set-customer-verification] Customer record changed or has another address; ' \
+                           'SSO verification not recorded',
+            { customer: customer.extid }
+          return :stale
+        end
+
+        customer.verified    = true
+        customer.verified_by = 'sso'
+        :success
+      end
 
       # Record that a verification link delivered to the customer's address
       # was followed: the simple-auth-mode mailbox proof.

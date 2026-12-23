@@ -1001,16 +1001,38 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
       it 'signs in when the customer record cannot be marked', :aggregate_failures do
         email    = signup_email('sso-stamp-fails')
         account  = unverified_account(email)
-        allow(Auth::Operations::SetCustomerVerification).to receive(:new).and_raise(Redis::ConnectionError, 'down')
+        allow(Auth::Operations::SetCustomerVerification)
+          .to receive(:record_sso_verification).and_raise(Redis::ConnectionError, 'down')
 
         response = sso_callback(email: email, uid: "sub-#{SecureRandom.hex(8)}")
         skip 'OmniAuth route not registered (OIDC discovery not available at boot)' if response.status == 404
 
-        expect(Auth::Operations::SetCustomerVerification).to have_received(:new)
+        expect(Auth::Operations::SetCustomerVerification).to have_received(:record_sso_verification)
         expect(response.status).to eq(302), response.body
         expect(response.headers['Location'].to_s).not_to include('auth_error')
         expect(account_rows(email).first[:status_id]).to eq(AuthTestConstants::STATUS_VERIFIED)
-        expect(customer_of(account).account_verified?).to be(false)
+        expect(customer_of(account)).to have_attributes(account_verified?: false, unverified_expiration_at: nil)
+      end
+
+      # The sign-in loads the customer before it removes the old credentials
+      # and ends the other sessions.
+      it 'keeps what another process recorded on the customer during the sign-in', :aggregate_failures do
+        email   = signup_email('sso-stale-copy')
+        account = unverified_account(email)
+        allow(Auth::Operations::DiscardUnprovenCredentials).to receive(:call).and_wrap_original do |original, **options|
+          original.call(**options)
+          other             = customer_of(account)
+          other.verified    = true
+          other.verified_by = 'cli_provision'
+          other.suspended   = true
+          other.save
+        end
+
+        response = sso_callback(email: email, uid: "sub-#{SecureRandom.hex(8)}")
+        skip 'OmniAuth route not registered (OIDC discovery not available at boot)' if response.status == 404
+
+        expect(Auth::Operations::DiscardUnprovenCredentials).to have_received(:call)
+        expect(customer_of(account)).to have_attributes(verified_by: 'cli_provision', suspended?: true)
       end
     end
 

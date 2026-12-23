@@ -131,8 +131,9 @@ module Auth::Config::Features
       # disagreed, and 'sso' says less than a followed link does.
       #
       # An unverified sign-up is due for removal after a period
-      # (Customer::Features::UnverifiedExpiration). That is cancelled in both
-      # cases, since the account is open from this point on.
+      # (Customer::Features::UnverifiedExpiration). That is cancelled first,
+      # whatever the record reads, since the account is open from this point
+      # on.
       #
       # A failure to write the customer record is logged and the sign-in goes
       # on. The removal job keeps an account whose accounts row is Verified, so
@@ -149,14 +150,9 @@ module Auth::Config::Features
           end
           Onetime::ErrorHandler.safe_execute('verify_sso_customer', external_id: account[:external_id]) do
             next unless customer
-            next customer.clear_unverified_expiration! if customer.account_verified?
 
-            Auth::Operations::SetCustomerVerification.new(
-              customer: customer,
-              verified: true,
-              verified_by: 'sso',
-              rodauth_already_synced: true,
-            ).call
+            customer.clear_unverified_expiration!
+            Auth::Operations::SetCustomerVerification.record_sso_verification(customer, account[:email])
           end
         end
       end
