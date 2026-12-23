@@ -336,7 +336,9 @@ nothing of the result is stored; when the save fails after the first write,
 `ownership_verified` is and the rest is not. The customer response answers an
 unsaved result as `indeterminate`, the Colonel response keeps the outcome of
 the lookup, both return the record as stored, and both pages say that the
-result was not saved and ask for another check.
+result was not saved and ask for another check. A domain without an
+organization is not checked: the Colonel response answers `skipped`, and the
+admin console says so instead of asking for another check.
 
 ### Caddy `ask` deprecation — confirmed in the app itself, not just the example file (2026-06-30)
 
