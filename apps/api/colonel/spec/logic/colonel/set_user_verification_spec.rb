@@ -34,7 +34,8 @@ RSpec.describe ColonelAPI::Logic::Colonel::UnverifyUser do
 
   let(:op) do
     instance_double(Auth::Operations::Customers::SetVerification,
-      call: :success, federation_claimed?: false, no_sign_in_method?: false)
+      call: :success, federation_claimed?: false, no_sign_in_method?: false,
+      missing_sign_in_method: nil)
   end
 
   # `confirm_token` is where the colonel session auth strategy puts the
@@ -102,13 +103,13 @@ RSpec.describe ColonelAPI::Logic::Colonel::UnverifyUser do
     end
 
     it 'sets no_sign_in_method when the op reports it' do
-      allow(op).to receive(:no_sign_in_method?).and_return(true)
+      allow(op).to receive_messages(no_sign_in_method?: true, missing_sign_in_method: :webauthn)
 
-      expect(verify_details).to include(changed: true, no_sign_in_method: true)
+      expect(verify_details).to include(changed: true, no_sign_in_method: true, missing_sign_in_method: 'webauthn')
     end
 
     it 'leaves it false otherwise' do
-      expect(verify_details).to include(changed: true, no_sign_in_method: false)
+      expect(verify_details).to include(changed: true, no_sign_in_method: false, missing_sign_in_method: nil)
     end
   end
 
