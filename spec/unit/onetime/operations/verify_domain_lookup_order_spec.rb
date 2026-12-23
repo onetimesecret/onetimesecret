@@ -690,6 +690,21 @@ RSpec.describe Onetime::Operations::VerifyDomain, :datastore do
     expect([copy.resolving, reload.resolving]).to eq([true, true])
   end
 
+  # The pages show the stored virtual host as out of date while this is set.
+  it 'leaves its copy with what is stored about the last status read when it found the name lock busy' do
+    given(vhost_fetch_failed_at: Familia.now.to_i - 60)
+    copy = reload
+    lock = model.vhost_lock(rec.display_domain)
+    described_class.new(domain: copy, strategy: strategy(:unknown) do
+      check(:unknown)
+      model.dbclient.set(lock.dbkey, 'another change')
+    end).call
+
+    expect([copy.parse_vhost['status'], copy.vhost_fetch_failed_at]).to eq(['ACTIVE_SSL', nil])
+  ensure
+    model.dbclient.del(lock.dbkey) if lock
+  end
+
   it 'stores nothing for a record moved to another organization between the lookup and the save', :aggregate_failures do
     other  = Onetime::Organization.new(display_name: "Moved to #{suffix}").tap(&:save)
     result = check(:pass) { reload.move_to_organization(other.objid) { nil } }

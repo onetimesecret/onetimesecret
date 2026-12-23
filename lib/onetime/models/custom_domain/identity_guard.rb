@@ -624,7 +624,8 @@ module Onetime
 
         # What the check does not write can have changed since this copy was
         # loaded, and the copy is what the caller answers with.
-        current = before ? [*OWNERSHIP_FIELDS, *STATUS_READ_FIELDS, :vhost].to_h { |name| [name, before.public_send(name)] } : {}
+        synced  = [*OWNERSHIP_FIELDS, *STATUS_READ_FIELDS, :vhost, :vhost_fetch_failed_at]
+        current = before ? synced.to_h { |name| [name, before.public_send(name)] } : {}
         current = current.merge(fields)
         current.each { |name, value| public_send(:"#{name}=", value) }
         clear_dirty!(*current.keys)
