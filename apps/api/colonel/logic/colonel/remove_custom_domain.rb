@@ -99,9 +99,9 @@ module ColonelAPI
           # SenderIdentityBusy: provisioning or another sender identity change
           # has the lock and nothing was torn down, or the record kept
           # changing after the provider teardown. Lost: another change took a
-          # lock of the domain before the record was removed. The record is
-          # still stored in each case, and the op has audited the failed
-          # attempt.
+          # lock of the domain before the record was removed. This removal
+          # did not delete the record in either case, and the op has audited
+          # the failed attempt.
           raise_form_error(ex.message, field: :extid, error_type: :conflict)
         end
 

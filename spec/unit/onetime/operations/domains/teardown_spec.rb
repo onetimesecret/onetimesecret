@@ -672,6 +672,43 @@ RSpec.describe Onetime::Operations::Domains::Teardown do
         end
       end
 
+      # The change that took the expired lock has already given the record
+      # to an organization when the removal reaches its first write. The
+      # removal deletes nothing, and says that it lost its lock: the domain
+      # still exists, with another organization.
+      {
+        'a repair' => :repair,
+        'a create' => :create,
+        'a transfer' => :transfer,
+      }.each do |label, operation|
+        it "removes nothing after #{label} adopted the record under its expired name lock", :aggregate_failures do
+          removing = orphan
+          adopting = public_send(operation)
+          allow(removing).to receive(:mark_removal_started).and_wrap_original do |original, **options|
+            expire_name_lock
+            adoption[:status] = adopting.call.status
+            original.call(**options)
+          end
+
+          expect { described_class.new(domain: removing).call }
+            .to raise_error(Onetime::Operations::SenderIdentityLease::Lost)
+          expect(adoption[:status]).to eq({ repair: :repaired, create: :created, transfer: :transferred }.fetch(operation))
+          expect([orphan&.org_id, removal_mark(orphan_id), target.domains.members]).to eq([target.objid, nil, [orphan_id]])
+        end
+      end
+
+      # Nothing took the lock: the record was deleted without it (a direct
+      # destroy!). There is no lost lock to report.
+      it 'raises RecordNotFound when the record is gone and the name lock is still its own' do
+        removing = orphan
+        allow(removing).to receive(:mark_removal_started).and_wrap_original do |original, **options|
+          orphan.destroy!
+          original.call(**options)
+        end
+
+        expect { described_class.new(domain: removing).call }.to raise_error(Onetime::RecordNotFound)
+      end
+
       # A removal that fails after its first write takes the mark back while
       # it still has the lock, so the record is left as a failed removal
       # leaves it today.

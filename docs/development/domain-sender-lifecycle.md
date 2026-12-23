@@ -84,7 +84,7 @@ Its `call` contract separates contention, interrupted work, and committed work:
 | Outcome | Contract | Caller handling |
 | --- | --- | --- |
 | Lock unavailable | Raises `Teardown::Busy` before provider teardown. | Translate to the caller's existing refusal contract. |
-| Lease lost before the first local write | Raises `SenderIdentityLease::Lost`. The local record is unchanged; earlier provider calls may have changed remote state. | Report failure without claiming local destruction completed or that retry is safe. |
+| Lease lost before the first local write | Raises `SenderIdentityLease::Lost`, also when the change that took the lock has moved or removed the record. This removal wrote nothing to the record; earlier provider calls may have changed remote state. | Report failure without claiming local destruction completed or that retry is safe. |
 | Record kept changing at the first local write | Raises `Teardown::Busy`. The local record is unchanged; earlier provider calls may have changed remote state. | Translate to the caller's existing refusal contract. |
 | `destroy!` returns and lease exit completes normally or raises `SenderIdentityLease::Lost` | Returns `Result` with `removal_committed: true` and an optional `lease_error` from the final ownership check. | Finalize committed work before surfacing `lease_error`. |
 | Unexpected exception | Propagates unchanged. | Use the caller's existing exception handling; do not interpret the exception as proof of rollback. |

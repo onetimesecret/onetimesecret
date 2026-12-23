@@ -22,7 +22,8 @@ module Onetime
       #
       # The local deletion starts with a write that needs the name lock
       # (#remove_record). A removal that lost the lock by then raises Lost and
-      # deletes nothing locally. One that loses it later still finishes: the
+      # deletes nothing locally, also when the change that took the lock has
+      # moved or removed the record. One that loses it later still finishes: the
       # record was marked, and a marked record is not given another
       # organization.
       class Teardown
@@ -130,6 +131,13 @@ module Onetime
         rescue Familia::OptimisticLockError => ex
           OT.lw "[Domains::Teardown] #{@domain.display_domain}: #{ex.message}"
           raise Busy, "#{@domain.display_domain} kept changing while its removal started. Try again."
+        rescue Onetime::RecordNotFound
+          # The record moved or is gone since the last check. A change that
+          # did that under this removal's expired lock is a lost lock, and
+          # check! says so (Lost). RecordNotFound alone would tell the
+          # operator that a domain another organization now has is gone.
+          name_lease.check!
+          raise
         end
 
         # Runs while destroy!'s own error is raised, which the caller must
