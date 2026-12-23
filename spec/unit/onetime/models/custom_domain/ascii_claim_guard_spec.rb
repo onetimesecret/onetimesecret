@@ -327,8 +327,8 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         end
       end
 
-      # The colonel verification override writes with atomic_write and
-      # answers 404 through this RecordNotFound.
+      # An adoption (CustomDomain.claim_orphaned_domain) writes with
+      # atomic_write.
       it 'refuses atomic_write on a copy of a removed record, and stores nothing', :aggregate_failures do
         copy = removed_copy
 
