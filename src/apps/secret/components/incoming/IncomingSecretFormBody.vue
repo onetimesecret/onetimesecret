@@ -43,6 +43,7 @@
   // not empty it.
   const secretContentRef = ref<InstanceType<typeof SecretContentInputArea> | null>(null);
   const clearSecretContent = () => secretContentRef.value?.clearTextarea();
+  const formRef = ref<HTMLFormElement | null>(null);
   const {
     form,
     errors,
@@ -63,7 +64,10 @@
     validateRecipient,
     submit,
     resetForm,
-  } = useIncomingSecret({ onClear: clearSecretContent });
+  } = useIncomingSecret({
+    onClear: clearSecretContent,
+    invalidField: () => formRef.value?.querySelector('[aria-invalid="true"]'),
+  });
 
   // Ask before the page unloads while secret content is unsubmitted (ADR-046
   // "Forced page load"). Registered only while there is content; a successful
@@ -124,6 +128,7 @@
 <template>
   <div class="overflow-hidden rounded-2xl bg-white shadow-lg dark:bg-slate-800">
     <form
+      ref="formRef"
       @submit.prevent="handleSubmit"
       class="space-y-8 p-8 sm:p-10"
       data-testid="incoming-form">

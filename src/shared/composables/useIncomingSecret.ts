@@ -9,6 +9,7 @@ import { useIncomingStore } from '@/shared/stores/incomingStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { openConfirmationPage } from '@/shared/utils/confirmationPage';
 import { incomingMemoHasMarkup, incomingMemoLength } from '@/shared/utils/incomingMemo';
+import { refocus } from '@/shared/utils/refocus';
 import axios from 'axios';
 import { ref, computed, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -26,6 +27,11 @@ interface IncomingSecretOptions {
   onSuccess?: (response: IncomingSecretResponse) => Promise<void> | void;
   /** Runs when a submitted secret is cleared from `form`, for a copy the view keeps itself. */
   onClear?: () => void;
+  /**
+   * Finds the field marked invalid. It gets the focus after a failed
+   * submission when the control the sender used cannot have it back.
+   */
+  invalidField?: () => Element | null | undefined;
 }
 
 interface ValidationErrors {
@@ -260,8 +266,9 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     notifications.show(t('incoming.submitted_title'), 'success', 'top');
   };
 
-  const submit = () =>
-    wrapSubmit(async () => {
+  const submit = async () => {
+    const focused = document.activeElement;
+    const result = await wrapSubmit(async () => {
       if (!isFeatureEnabled.value) {
         throw createError(t('incoming.validation_feature_disabled'), 'human');
       }
@@ -288,6 +295,13 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
 
       return response;
     });
+
+    // wrapSubmit has reported the failure and answers it with undefined. A
+    // rejected memo can keep the submit button disabled, or be replaced by
+    // the required one, so the focus then goes to the memo.
+    if (result === undefined) await refocus(focused, options?.invalidField);
+    return result;
+  };
 
   /**
    * Resets form to initial state. On a custom domain it also reads the

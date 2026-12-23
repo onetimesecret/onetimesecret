@@ -12,6 +12,7 @@ import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { createTestingPinia } from '@pinia/testing';
 import { createTestI18n } from '@tests/setup';
 import { captureAppLogs } from '@tests/utils/appLogs';
+import { dropFocus } from '@tests/utils/dropFocus';
 import { useRealRouter } from '@tests/utils/routerSetup';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -187,17 +188,6 @@ describe.each(forms)('%s while the create request is in flight', (name) => {
 });
 
 describe.each(forms)('%s when the create request fails', (name) => {
-  // A browser takes the focus away from a control that becomes disabled.
-  // jsdom leaves it there and ignores blur() on such a control, so the tests
-  // move it to an element that is then removed.
-  const dropFocus = () => {
-    expect(document.activeElement?.matches(':disabled')).toBe(true);
-    const passing = document.body.appendChild(document.createElement('button'));
-    passing.focus();
-    passing.remove();
-    expect(document.activeElement).toBe(document.body);
-  };
-
   it.each(['textarea', 'input:not([type="checkbox"])', '[data-testid="split-button-submit"]'])(
     'puts the focus back on %s',
     async (selector) => {
