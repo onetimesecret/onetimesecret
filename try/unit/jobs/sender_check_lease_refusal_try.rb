@@ -618,14 +618,14 @@ end
 #=> [[['processing', true, 'pending'], ['failed', nil, 'failed']]] * 2
 
 ## Row c: one newer check passed; the other passes while the older message runs, which then ends with an error
-# Before and now: pending. The error marks the check failed and does not
-# derive the status.
+# Before: pending, until the next request. Now: failed. The sender was not
+# verified before, and the error closes one of the two checks.
 @for_each_check.call do |worker, finish, finish_other, state|
   @first_request_check.call('newer')
   finish.call
   [@fail_during.call(worker, @payload_of.call('older'), finish_other), state.call]
 end
-#=> [[:reject, ['failed', true, 'pending', 'check broke']]] * 2
+#=> [[:reject, ['failed', true, 'failed', 'check broke']]] * 2
 
 ## Row d: as row b, while the older message still runs; its own result then does not pass
 # Before and now: pending, then failed.

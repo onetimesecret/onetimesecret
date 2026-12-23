@@ -214,6 +214,28 @@ RSpec.describe Onetime::Jobs::Workers::DnsRecordCheckWorker do
         end
       end
     end
+
+    # The provider check has finished: no later write settles the status.
+    context 'when the check crashes' do
+      let(:dns_records) { [] }
+
+      before { allow(strategy).to receive(:check_dns_records).and_raise(ArgumentError, 'check broke') }
+
+      it 'stays verified for a verified sender' do
+        expect(work).to eq(:reject)
+        expect([stored.dns_check_status, stored.verification_status]).to eq([lifecycle::FAILED, 'verified'])
+        expect(stored).to be_last_check_inconclusive
+      end
+
+      context 'when the sender was never verified' do
+        let(:status_before) { 'pending' }
+
+        it 'is failed, not left pending' do
+          expect(work).to eq(:reject)
+          expect([stored.dns_check_status, stored.verification_status]).to eq([lifecycle::FAILED, 'failed'])
+        end
+      end
+    end
   end
 
   describe 'a record deleted, or moved to another address, while the job runs' do

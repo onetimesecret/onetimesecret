@@ -199,13 +199,16 @@ module Onetime
           fail_refused_check(data[:domain_id])
           reject! # Send to DLQ
         rescue StandardError => ex
-          # Mark job as failed before sending to DLQ
+          # Mark job as failed before sending to DLQ, and derive
+          # verification_status in the same write: when the provider check
+          # has finished, nothing else would settle it.
           if mailer_config
             Onetime::CustomDomain::MailerConfig.record_job_result!(mailer_config.domain_id, mailer_config.from_address) do |stored|
               stored.dns_check_status       = JobLifecycle::FAILED
               stored.dns_check_completed_at = Familia.now.to_i
               stored.last_error             = ex.message
               stored.updated                = Familia.now.to_i
+              stored.derive_verification_status
             end
           end
 
