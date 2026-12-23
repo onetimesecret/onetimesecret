@@ -1,0 +1,19 @@
+Fixed
+-----
+
+- When two checks of a custom domain overlap, for example the scheduled
+  refresh and a click on Verify, the one that looked the TXT record up last
+  decides whether ownership is verified. Before, the check that saved last
+  did: a domain could read as unverified after a newer check had found the
+  record, or as verified after a newer check had not. No step is needed on
+  upgrade: a domain gets a lookup time with its next check, and until then
+  the check that saves last still decides.
+- A domain check stores what it found and nothing else. It no longer writes
+  back an operator's verification override, or other settings of the domain,
+  as they were when the check started. An override that an operator sets or
+  removes while a check runs now stays set or removed, unless the check
+  finds the TXT record, which verifies the domain as before.
+- A domain check that got no answer about the TXT record no longer replaces
+  a result that another check stored while it ran.
+- A domain check that lost its lock before it saved stores nothing and
+  reports an error. The next check decides.

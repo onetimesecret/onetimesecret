@@ -181,8 +181,8 @@ RSpec.describe DomainsAPI::Logic::Domains::VerifyDomain do
   end
 
   # The TXT record can match while the result was not saved: the write was
-  # refused, or it failed. The outcome then does not say how the domain is
-  # stored.
+  # refused, it failed, or a later lookup's result is the stored one. The
+  # outcome then does not say how the domain is stored.
   describe 'a result that was not saved' do
     let(:unsaved) { operation_result(dns_validated: true, current_state: :verified, persisted: false) }
     let(:stored_domain) do

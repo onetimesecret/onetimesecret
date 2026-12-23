@@ -166,12 +166,12 @@ module Onetime
       #   passing check is on record for this domain (#txt_pass_recorded?,
       #   from verified_confirmed_at). VerifyDomain writes that epoch only
       #   for a pass from a strategy that proves ownership
-      #   (Operations::VerifyDomain::ConfirmationWindow#record_settled).
+      #   (Operations::VerifyDomain::ConfirmationWindow#settled).
       #
       # ownership_verified alone is not evidence, even under a TXT strategy.
       # A passthrough pass sets it for any name the organization registers,
       # without a DNS lookup, and records no confirmation
-      # (ConfirmationWindow#record_skipped); ADR-049 calls that operator
+      # (ConfirmationWindow#skipped); ADR-049 calls that operator
       # policy "an authorization basis, not evidence that the customer owns
       # the hostname". A domain verified before v0.26.14, when the
       # confirmation field did not exist, and not checked since has the flag

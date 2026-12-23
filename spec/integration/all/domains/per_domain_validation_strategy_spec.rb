@@ -136,7 +136,7 @@ RSpec.describe 'Per-domain validation strategy', :datastore, type: :integration 
   end
 
   # A bulk verification loads its records up front and reaches each one
-  # later; its full save must not write an old strategy back.
+  # later; what it saves must not put an old strategy back.
   describe 'a copy of the record loaded before the change' do
     let(:domain) { create_domain(create_org('stale'), 'stale') }
 
