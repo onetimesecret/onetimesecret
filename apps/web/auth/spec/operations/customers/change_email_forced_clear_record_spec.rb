@@ -35,7 +35,12 @@ RSpec.describe Auth::Operations::Customers::ChangeEmail, 'forced clear on a stor
     @record.save
   end
 
-  after { @record&.destroy! }
+  after do
+    next unless @record
+
+    Onetime::Customer.cancel_unverified_expiration(@record.objid)
+    @record.destroy!
+  end
 
   def op
     described_class.new(customer: @record, new_email: "new_#{suffix}@onetimesecret.com",
