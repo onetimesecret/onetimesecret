@@ -743,10 +743,6 @@
     "text": "Majdnem kész — erősítse meg alább a szervezethez való csatlakozást.",
     "source_hash": "2d14f9b0"
   },
-  "web.organizations.invitations.go_to_organizations": {
-    "text": "Ugrás a Szervezetekhez",
-    "source_hash": "2afa38a3"
-  },
   "web.organizations.invitations.already_member": {
     "text": "Ön már tagja ennek a szervezetnek",
     "source_hash": "f56ad547"

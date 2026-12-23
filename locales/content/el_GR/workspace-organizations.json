@@ -743,10 +743,6 @@
     "text": "Σχεδόν τελειώσατε — επιβεβαιώστε παρακάτω για να εγγραφείτε στον οργανισμό.",
     "source_hash": "2d14f9b0"
   },
-  "web.organizations.invitations.go_to_organizations": {
-    "text": "Μετάβαση στους Οργανισμούς",
-    "source_hash": "2afa38a3"
-  },
   "web.organizations.invitations.already_member": {
     "text": "Είστε ήδη μέλος αυτού του οργανισμού",
     "source_hash": "f56ad547"

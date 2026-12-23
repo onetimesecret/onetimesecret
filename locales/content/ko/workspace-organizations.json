@@ -947,10 +947,6 @@
     "text": "거의 다 됐습니다 — 아래에서 확인하여 조직에 참여하세요.",
     "source_hash": "2d14f9b0"
   },
-  "web.organizations.invitations.go_to_organizations": {
-    "text": "조직으로 이동",
-    "source_hash": "2afa38a3"
-  },
   "web.organizations.invitations.already_member": {
     "text": "이미 이 조직의 멤버입니다",
     "source_hash": "f56ad547"

@@ -947,10 +947,6 @@
     "text": "Quase lá — confirme abaixo para entrar na organização.",
     "source_hash": "2d14f9b0"
   },
-  "web.organizations.invitations.go_to_organizations": {
-    "text": "Ir para Organizações",
-    "source_hash": "2afa38a3"
-  },
   "web.organizations.invitations.already_member": {
     "text": "Você já é membro desta organização",
     "source_hash": "f56ad547"

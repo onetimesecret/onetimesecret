@@ -947,10 +947,6 @@
     "text": "Почти готово — подтвердите ниже, чтобы присоединиться к организации.",
     "source_hash": "2d14f9b0"
   },
-  "web.organizations.invitations.go_to_organizations": {
-    "text": "Перейти к организациям",
-    "source_hash": "2afa38a3"
-  },
   "web.organizations.invitations.already_member": {
     "text": "Вы уже являетесь участником этой организации",
     "source_hash": "f56ad547"

@@ -743,10 +743,6 @@
     "text": "Gairebé fet — confirma a sota per unir-te a l'organització.",
     "source_hash": "2d14f9b0"
   },
-  "web.organizations.invitations.go_to_organizations": {
-    "text": "Vés a Organitzacions",
-    "source_hash": "2afa38a3"
-  },
   "web.organizations.invitations.already_member": {
     "text": "Ja ets membre d'aquesta organització",
     "source_hash": "f56ad547"

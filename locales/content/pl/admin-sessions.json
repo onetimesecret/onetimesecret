@@ -11,10 +11,6 @@
     "text": "Anonimowy",
     "source_hash": "e7a8aa2d"
   },
-  "web.admin.sessions.columns.sessionId": {
-    "text": "Identyfikator sesji",
-    "source_hash": "cb9ac5c5"
-  },
   "web.admin.sessions.columns.authenticated": {
     "text": "Uwierzyt.",
     "source_hash": "8eb3ea9b"
@@ -94,14 +90,6 @@
   "web.admin.sessions.drawer.retry": {
     "text": "Spróbuj ponownie",
     "source_hash": "942087cc"
-  },
-  "web.admin.sessions.fields.sessionId": {
-    "text": "Identyfikator sesji",
-    "source_hash": "cb9ac5c5"
-  },
-  "web.admin.sessions.fields.key": {
-    "text": "Klucz Redis",
-    "source_hash": "0b196725"
   },
   "web.admin.sessions.fields.ttl": {
     "text": "TTL",

@@ -947,10 +947,6 @@
     "text": "Presque terminé — confirmez ci-dessous pour rejoindre l'organisation.",
     "source_hash": "2d14f9b0"
   },
-  "web.organizations.invitations.go_to_organizations": {
-    "text": "Accéder aux organisations",
-    "source_hash": "2afa38a3"
-  },
   "web.organizations.invitations.already_member": {
     "text": "Vous êtes déjà membre de cette organisation",
     "source_hash": "f56ad547"

@@ -947,10 +947,6 @@
     "text": "もう少しです — 以下を確認して組織に参加してください。",
     "source_hash": "2d14f9b0"
   },
-  "web.organizations.invitations.go_to_organizations": {
-    "text": "組織に移動",
-    "source_hash": "2afa38a3"
-  },
   "web.organizations.invitations.already_member": {
     "text": "既にこの組織のメンバーです",
     "source_hash": "f56ad547"

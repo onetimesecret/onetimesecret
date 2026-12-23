@@ -743,10 +743,6 @@
     "text": "Nästan klart – bekräfta nedan för att gå med i organisationen.",
     "source_hash": "2d14f9b0"
   },
-  "web.organizations.invitations.go_to_organizations": {
-    "text": "Gå till organisationer",
-    "source_hash": "2afa38a3"
-  },
   "web.organizations.invitations.already_member": {
     "text": "Du är redan medlem i denna organisation",
     "source_hash": "f56ad547"

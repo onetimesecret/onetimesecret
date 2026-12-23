@@ -743,10 +743,6 @@
     "text": "Neredeyse tamam — kuruluşa katılmak için aşağıdan onaylayın.",
     "source_hash": "2d14f9b0"
   },
-  "web.organizations.invitations.go_to_organizations": {
-    "text": "Kuruluşlara git",
-    "source_hash": "2afa38a3"
-  },
   "web.organizations.invitations.already_member": {
     "text": "Zaten bu kuruluşun üyesisiniz",
     "source_hash": "f56ad547"
