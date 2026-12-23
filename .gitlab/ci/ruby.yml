@@ -54,8 +54,9 @@
 # them compiled the bundle again: about a minute of a job, some twenty jobs
 # in a full run.
 #
-# It runs beside frontend-build, which the same jobs wait for and which takes
-# longer, so it does not delay them.
+# It runs beside frontend-build, which the same jobs wait for. In the first
+# full run it took 2.6 minutes and frontend-build 2.0, so the jobs start about
+# half a minute later. They get back one to two minutes each.
 #
 # rubocop and smoke-lane do not take it. They give the first results, and
 # waiting for this job costs them more than installing the gems does. The
