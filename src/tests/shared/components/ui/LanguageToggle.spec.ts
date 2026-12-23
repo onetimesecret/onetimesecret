@@ -165,8 +165,8 @@ describe('LanguageToggle keyboard use', () => {
   // A key press on whatever has focus, as a browser sends it: it bubbles to
   // the menu's handlers and can be cancelled. Returns whether a handler
   // called preventDefault.
-  async function press(key: string) {
-    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+  async function press(key: string, init: KeyboardEventInit = {}) {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init });
     document.activeElement!.dispatchEvent(event);
     await flushPromises();
     return event.defaultPrevented;
@@ -193,13 +193,45 @@ describe('LanguageToggle keyboard use', () => {
     expect(prevented).toBe(true);
   });
 
-  it('keeps the menu open when the opening key is pressed again', async () => {
+  it('moves focus to the active language when the menu opens', async () => {
+    language.currentLocale.value = 'nl';
     await openWith('Enter');
 
-    await press('Enter');
-    await press(' ');
+    expect(focused()).toBe(items()[1]);
+  });
 
+  it('moves focus to the active language when the toggle is clicked', async () => {
+    language.currentLocale.value = 'bg';
+    mountToggle();
+    await toggle().trigger('click');
+    await flushPromises();
+
+    expect(focused()).toBe(items()[2]);
+  });
+
+  it('moves focus to the language that is loading, if any', async () => {
+    language.pendingLocale.value = 'bg';
+    await openWith('Enter');
+
+    expect(focused()).toBe(items()[2]);
+  });
+
+  // A held key repeats. Focus is on the active language by then, so the
+  // repeats must not press it; nor may they reopen a menu they just closed.
+  it.each([
+    ['Enter', 'Enter'],
+    ['Space', ' '],
+  ])('ignores %s while it is held down', async (_name, key) => {
+    await openWith(key);
+    expect(focused()).toBe(items()[0]);
+
+    expect(await press(key, { repeat: true })).toBe(true);
     expect(menu().exists()).toBe(true);
+
+    await press('Escape');
+    expect(focused()).toBe(toggle().element);
+    expect(await press(key, { repeat: true })).toBe(true);
+    expect(menu().exists()).toBe(false);
   });
 
   it('leaves the menu closed for a key that does not open it', async () => {
@@ -212,7 +244,6 @@ describe('LanguageToggle keyboard use', () => {
   it('moves focus down and up one language at a time', async () => {
     await openWith('Enter');
     const [first, second] = items();
-    first.focus();
 
     expect(await press('ArrowDown')).toBe(true);
     expect(focused()).toBe(second);
@@ -227,7 +258,6 @@ describe('LanguageToggle keyboard use', () => {
     const first = all[0];
     const last = all[all.length - 1];
     expect(all).toHaveLength(3);
-    first.focus();
 
     await press('ArrowUp');
     expect(focused()).toBe(last);
@@ -258,33 +288,146 @@ describe('LanguageToggle keyboard use', () => {
     expect(focused()).toBe(reset);
   });
 
-  it('closes the menu with Escape from a language', async () => {
+  it('moves to the first item with Home and to the last with End', async () => {
+    language.currentLocale.value = 'nl';
     await openWith('Enter');
-    items()[1].focus();
+    const all = items();
+    const reset = wrapper!.find('button[title="web.layout.reset_to_default_language"]').element;
+
+    expect(await press('End')).toBe(true);
+    expect(focused()).toBe(all[all.length - 1]);
+
+    expect(await press('Home')).toBe(true);
+    expect(focused()).toBe(reset);
+  });
+
+  it('closes the menu with Escape and returns focus to the toggle', async () => {
+    await openWith('Enter');
+    await press('ArrowDown');
 
     await press('Escape');
 
     expect(menu().exists()).toBe(false);
     expect(toggle().attributes('aria-expanded')).toBe('false');
+    expect(focused()).toBe(toggle().element);
   });
 
-  it('closes the menu with Escape while focus is still on the toggle', async () => {
+  it('closes the menu with Escape while focus is on the toggle', async () => {
     await openWith('ArrowDown');
+    (toggle().element as HTMLElement).focus();
 
     await press('Escape');
 
     expect(menu().exists()).toBe(false);
+    expect(focused()).toBe(toggle().element);
+  });
+
+  it('leaves focus alone when Escape is pressed with the menu closed', async () => {
+    mountToggle();
+
+    await press('Escape');
+
+    expect(focused()).toBe(document.body);
+  });
+
+  // The items are reached with the arrow keys. Tab continues from the toggle
+  // to the control before or after it, which jsdom does not do itself.
+  it('closes the menu with Tab, leaving from the toggle', async () => {
+    await openWith('Enter');
+    language.currentLocale.value = 'nl';
+    await flushPromises();
+    const inMenu = wrapper!.findAll('[role="menu"] button');
+    expect(inMenu).toHaveLength(4);
+    expect(inMenu.every((button) => button.attributes('tabindex') === '-1')).toBe(true);
+
+    const event = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    document.activeElement!.dispatchEvent(event);
+    expect(focused()).toBe(toggle().element);
+    expect(event.defaultPrevented).toBe(false);
+
+    await flushPromises();
+    expect(menu().exists()).toBe(false);
+  });
+
+  it('returns focus to the toggle once the chosen language is active', async () => {
+    let activate = () => {};
+    language.updateLanguage.mockImplementation(
+      (locale: string) =>
+        new Promise<void>((resolve) => {
+          activate = () => {
+            language.currentLocale.value = locale;
+            resolve();
+          };
+        })
+    );
+    await openWith('Enter');
+    await press('ArrowDown');
+    items()[1].click();
+    await flushPromises();
+    expect(menu().exists()).toBe(true);
+    expect(focused()).toBe(items()[1]);
+
+    activate();
+    await flushPromises();
+
+    expect(menu().exists()).toBe(false);
+    expect(focused()).toBe(toggle().element);
+  });
+
+  it('returns focus to the toggle when the chosen language does not load', async () => {
+    await openWith('Enter');
+    items()[2].click();
+    await flushPromises();
+
+    expect(menu().exists()).toBe(false);
+    expect(focused()).toBe(toggle().element);
+  });
+
+  it('closes the menu when the active language is picked again', async () => {
+    await openWith('Enter');
+    items()[0].click();
+    await flushPromises();
+
+    expect(language.updateLanguage).not.toHaveBeenCalled();
+    expect(menu().exists()).toBe(false);
+    expect(focused()).toBe(toggle().element);
+  });
+
+  // The reset button leaves the menu as soon as the default is the choice.
+  it('moves focus from the reset button to the default language while it loads', async () => {
+    language.currentLocale.value = 'nl';
+    language.updateLanguage.mockImplementation((locale: string) => {
+      language.pendingLocale.value = locale;
+      return new Promise<void>(() => {});
+    });
+    await openWith('Enter');
+    await press('Home');
+    (focused() as HTMLElement).click();
+    await flushPromises();
+
+    expect(language.updateLanguage).toHaveBeenCalledWith('en');
+    expect(menu().exists()).toBe(true);
+    expect(focused()).toBe(items()[0]);
+  });
+
+  // Safari does not focus a button that is clicked, so focus is on the body
+  // after a click on another control as well as after one on empty space.
+  it('does not return focus to the toggle after a click outside', async () => {
+    await openWith('Enter');
+
+    document.body.click();
+    await flushPromises();
+
+    expect(menu().exists()).toBe(false);
+    expect(focused()).toBe(document.body);
   });
 
   it('navigates again after the menu is closed and reopened', async () => {
     await openWith('Enter');
-    items()[0].focus();
     await press('Escape');
 
-    (toggle().element as HTMLElement).focus();
     await press(' ');
     const all = items();
-    all[0].focus();
     await press('ArrowUp');
 
     expect(focused()).toBe(all[all.length - 1]);
@@ -302,7 +445,7 @@ describe('LanguageToggle keyboard use', () => {
   });
 });
 
-describe('LanguageToggle menu semantics (R7-13)', () => {
+describe('LanguageToggle menu semantics', () => {
   let wrapper: VueWrapper | undefined;
   let host: HTMLElement;
 
