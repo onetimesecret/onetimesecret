@@ -190,7 +190,7 @@
   },
   "web.login.errors.account_unverified": {
     "text": "Your account's email address is not verified, and this sign-in did not confirm it. Please contact your administrator.",
-    "context": "Shown on signin page when an SSO sign-in reaches an account whose email address is not verified, and the identity provider sent a different address or none. An operator un-verified the account or changed its address, so there may be no verification email to point to.",
+    "context": "Shown on signin page when an SSO sign-in reaches an account whose email address is not verified and does not verify it: the identity provider sent a different address or none, did not verify the address, or had not verified it when the account was created. An operator un-verified the account or changed its address, so there may be no verification email to point to.",
     "content_hash": "a4687fee"
   },
   "web.login.errors.link_sso_failed": {
