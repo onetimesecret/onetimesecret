@@ -239,6 +239,25 @@ call_stack({ 'HTTP_HOST' => '127.0.0.1:3000', 'HTTP_X_FORWARDED_HOST' => 'user@t
 call_stack({ 'HTTP_HOST' => 'localhost:3000', 'HTTP_X_FORWARDED_HOST' => 'user:pw@localhost:3000' })
 #=> ['invalid', 'localhost:3000']
 
+## The same for a configured special-use name, which Rack::DetectHost detects from Host on other requests
+@current = { site_host: 'onetime.test:3000' }
+call_stack({ 'HTTP_HOST' => 'onetime.test:3000', 'HTTP_X_FORWARDED_HOST' => 'user@tenant.example.com' })
+#=> ['invalid', 'onetime.test:3000']
+
+## And for the other special-use suffixes that parse to a ConfiguredHost
+%w[app.localhost acme.example printer.local ots.internal].map do |host|
+  @current = { site_host: "#{host}:3000" }
+  call_stack({ 'HTTP_HOST' => "#{host}:3000", 'HTTP_X_FORWARDED_HOST' => 'user@tenant.example.com' }).first
+end.uniq
+#=> ['invalid']
+
+## Without X-Forwarded-Host a special-use name is detected and classified as before
+%w[app.localhost onetime.test acme.example printer.local ots.internal].map do |host|
+  @current = { site_host: "#{host}:3000" }
+  call_stack({ 'HTTP_HOST' => "#{host}:3000" }).first
+end.uniq
+#=> ['canonical']
+
 ## The strategy reads the refusal from the env, whoever ran DetectHost
 @current = { site_host: '127.0.0.1:3000' }
 call_middleware({
