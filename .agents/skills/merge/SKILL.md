@@ -225,9 +225,13 @@ treat partial output as a complete result or an error as an empty list.
    Apply the label before creation. The two train slots are separate.
    With trains off, a ready MR needs no label for the full set.
 
-   If the required run is missing on the current head, request one from
-   the MR's Pipelines tab or
-   `glab api --method POST projects/onetimesecret%2Fonetimesecret/merge_requests/<iid>/pipelines`.
+   If the required run is missing on the current head, start it with
+   `.agents/skills/merge/start-ready-pipeline.sh <iid>`. The script also
+   cancels the pipeline that the draft left queued or running. GitLab
+   does not: its auto-cancel skips a pipeline on the same commit. Without
+   the script, use **Run pipeline** on the MR's Pipelines tab, then cancel
+   the older pipeline there if it has a `draft-gate` job. Never cancel one
+   without that job: it can be a full run.
    For early full runs, capture the trigger, source SHA and pipeline ID
    in the owner session and verify the actual jobs.
 

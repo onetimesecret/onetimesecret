@@ -132,8 +132,12 @@ it and go by the jobs that ran.
 
 In both states a draft runs lint and build, and marking an MR ready does
 not trigger another pipeline. Check for a run created after the MR became
-ready, on that revision. If missing, use **Run pipeline** on the MR's
-Pipelines tab once. Container E2E, install and boot checks are scheduled
+ready, on that revision. If missing, start it once with
+`.agents/skills/merge/start-ready-pipeline.sh <iid>`, which also cancels
+the pipeline the draft left behind. GitLab keeps that one running, because
+its auto-cancel skips a pipeline on the same commit. By hand, use **Run
+pipeline** on the MR's Pipelines tab, then cancel the older pipeline if it
+has a `draft-gate` job. Container E2E, install and boot checks are scheduled
 nightly on `develop`. Some appear as manual jobs on matching MRs. Verify
 coverage from the jobs that ran.
 
