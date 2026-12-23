@@ -150,7 +150,7 @@ RSpec.describe 'Custom domain serving before ownership is verified', :shared_db_
       expect(last_response.status).to eq(302)
       location = URI.parse(last_response.headers.fetch('Location'))
       expect(location.host).to be_nil.or eq(tenant_domain)
-      expect(CGI.parse(location.query.to_s)['auth_error']).to eq(['sso_domain_unverified'])
+      expect(Rack::Utils.parse_query(location.query.to_s)['auth_error']).to eq('sso_domain_unverified')
     end
   end
 

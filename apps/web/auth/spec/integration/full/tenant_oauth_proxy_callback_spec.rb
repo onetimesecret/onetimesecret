@@ -172,7 +172,7 @@ RSpec.describe 'Tenant OAuth callbacks behind a Host-rewriting proxy', :shared_d
     expect_proxy_classification(tenant)
     location = URI.parse(last_response.location)
     expect("#{location.scheme}://#{location.host}#{location.path}").to eq("#{tenant[:issuer]}/authorize")
-    query    = CGI.parse(location.query).transform_values(&:first)
+    query    = Rack::Utils.parse_query(location.query)
     expect(query.fetch('client_id')).to eq(tenant[:client_id])
     expect(query.fetch('redirect_uri')).to eq("https://#{public_authority(tenant)}/auth/sso/oidc/callback")
     expect(query.fetch('code_challenge_method')).to eq('S256')

@@ -41,7 +41,6 @@
 
 require_relative '../../spec_helper'
 require 'rack/test'
-require 'cgi'
 require 'auth/operations/customers/expire_unverified'
 
 RSpec.describe 'Verify-account autologin starts a new session id (#4466)', type: :integration do
@@ -110,7 +109,7 @@ RSpec.describe 'Verify-account autologin starts a new session id (#4466)', type:
     expect(@delivered.size).to eq(1), "expected one delivered email, got #{@delivered.size}"
     link = @delivered.first[:body].to_s[%r{https?://\S+?/verify-account\?key=\S+}]
     expect(link).not_to be_nil, 'missing /verify-account link in the delivered email'
-    CGI.parse(URI.parse(link).query).fetch('key').first
+    Rack::Utils.parse_query(URI.parse(link).query).fetch('key')
   end
 
   def sign_up!(submitted_password: nil)

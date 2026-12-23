@@ -691,7 +691,7 @@ RSpec.describe 'Host and proxy simulation matrix (#4223)', :shared_db_state, typ
             entra_tenant = expected[:idp] == :tenant ? test_sso_config.tenant_id : 'placeholder'
             expect(location).to start_with("https://login.microsoftonline.com/#{entra_tenant}/")
 
-            redirect_uri = CGI.parse(URI.parse(location).query.to_s)['redirect_uri'].first.to_s
+            redirect_uri = Rack::Utils.parse_query(URI.parse(location).query.to_s)['redirect_uri'].to_s
             expect(redirect_uri).to eq("#{fill(expected[:redirect_uri])}/auth/sso/entra/callback")
           else
             expect(location).to end_with(expected[:sso_location])
@@ -720,7 +720,7 @@ RSpec.describe 'Host and proxy simulation matrix (#4223)', :shared_db_state, typ
           expect(origin_of(link)).to eq(fill(expected[:link]))
           if missing_site_host
             expect(last_response.status).to eq(200)
-            expect(CGI.parse(URI.parse(link).query.to_s)['key'].first).not_to be_empty
+            expect(Rack::Utils.parse_query(URI.parse(link).query.to_s)['key']).not_to be_empty
             expect(auth_db[:account_password_reset_keys].where(id: account_id).count).to eq(1)
           end
           if expected[:brand]

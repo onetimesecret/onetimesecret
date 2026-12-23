@@ -57,6 +57,10 @@ RSpec.describe 'Org Doctor Command owner repair' do
       rescue StandardError => ex
         warn "[org doctor spec] customer cleanup failed: #{ex.class}: #{ex.message}"
       end
+
+      # A warning does not fail the example, and the datastore is shared: an
+      # organization left behind is there for every later spec.
+      expect(@orgs.select(&:exists?).map(&:extid)).to be_empty
     end
 
     def track_customer(cust)
@@ -105,11 +109,19 @@ RSpec.describe 'Org Doctor Command owner repair' do
         allow(owner).to receive(:anonymous?).and_return(true)
       end
 
+      # The scan reads org.members in score order, and a check that takes the
+      # first owner record would stop at this customer. Its score is set here
+      # because two members who joined in the same second have no fixed order.
+      def list_first(org, customer)
+        org.members.add(customer, 0)
+        expect(org.members.first).to eq(customer.objid)
+      end
+
       it 'skips the anonymous candidate in both the report and the repair' do
         eligible = track_customer(Onetime::Customer.create!(email: "eligible_#{suffix}@onetimesecret.com"))
         Onetime::OrganizationMembership.ensure_membership(org, eligible, role: 'owner')
         break_org_to_legacy_shape(org, owner)
-        allow(org).to receive(:members).and_return([owner.objid, eligible.objid])
+        list_first(org, owner)
 
         issues = run_owner_repair(org)
 
@@ -151,7 +163,7 @@ RSpec.describe 'Org Doctor Command owner repair' do
 
         before do
           Onetime::OrganizationMembership.ensure_membership(org, eligible, role: 'owner')
-          allow(org).to receive(:members).and_return([owner.objid, eligible.objid])
+          list_first(org, owner)
         end
 
         it 'offers that member as the repair and writes nothing without --repair' do

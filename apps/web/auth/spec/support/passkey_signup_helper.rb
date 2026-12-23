@@ -4,7 +4,6 @@
 
 require_relative 'auth_test_constants'
 require_relative 'auth_request_helper'
-require 'cgi'
 require 'webauthn'
 require 'webauthn/fake_client'
 
@@ -80,7 +79,7 @@ module PasskeySignupHelper
     expect(@delivered_emails.size).to eq(1), "expected one delivered email, got #{@delivered_emails.size}"
     link = @delivered_emails.first[:body].to_s[%r{https?://\S+?/verify-account\?key=\S+}]
     expect(link).not_to be_nil, 'missing /verify-account link in the delivered email'
-    CGI.parse(URI.parse(link).query).fetch('key').first
+    Rack::Utils.parse_query(URI.parse(link).query).fetch('key')
   end
 
   def verification_key_rows(account_id)

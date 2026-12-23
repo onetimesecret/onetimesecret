@@ -48,7 +48,6 @@ require_relative '../../support/external_https_browser'
 require_relative '../../../../../../spec/support/saml/test_idp'
 
 require 'base64'
-require 'cgi'
 require 'zlib'
 require 'climate_control'
 
@@ -174,8 +173,8 @@ RSpec.describe 'Tenant SAML SSO', :shared_db_state, type: :integration do
     location = last_response.headers['Location'].to_s
     expect(location).to start_with("#{tenant.sso_url}?"), "expected a redirect to the tenant IdP, got #{location}"
 
-    query = CGI.parse(URI.parse(location).query)
-    xml   = Zlib::Inflate.new(-Zlib::MAX_WBITS).inflate(Base64.decode64(query.fetch('SAMLRequest').first))
+    query = Rack::Utils.parse_query(URI.parse(location).query)
+    xml   = Zlib::Inflate.new(-Zlib::MAX_WBITS).inflate(Base64.decode64(query.fetch('SAMLRequest')))
 
     TenantSamlSsoSpec::AuthnRequest.new(
       id: xml[/<samlp:AuthnRequest[^>]*\sID=['"]([^'"]+)['"]/, 1],
@@ -269,7 +268,7 @@ RSpec.describe 'Tenant SAML SSO', :shared_db_state, type: :integration do
       header 'X-Forwarded-Host', nil
 
       xml = Zlib::Inflate.new(-Zlib::MAX_WBITS).inflate(
-        Base64.decode64(CGI.parse(URI.parse(last_response.headers['Location']).query).fetch('SAMLRequest').first),
+        Base64.decode64(Rack::Utils.parse_query(URI.parse(last_response.headers['Location']).query).fetch('SAMLRequest')),
       )
 
       expect(xml).to include("#{tenant_a.host}/auth/sso/saml/callback")

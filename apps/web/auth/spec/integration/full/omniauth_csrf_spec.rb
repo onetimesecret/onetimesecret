@@ -24,7 +24,6 @@
 # =============================================================================
 
 require_relative '../../spec_helper'
-require 'cgi'
 require 'json'
 require 'uri'
 
@@ -229,7 +228,7 @@ RSpec.describe 'OmniAuth CSRF Configuration' do
       post sso_path
 
       location     = last_response.headers['Location'].to_s
-      redirect_uri = CGI.parse(URI.parse(location).query.to_s)['redirect_uri'].first.to_s
+      redirect_uri = Rack::Utils.parse_query(URI.parse(location).query.to_s)['redirect_uri'].to_s
 
       expect(last_response.status).to eq(302)
       expect(location).to include(ENV['OIDC_ISSUER'] || PLACEHOLDER_OIDC_ISSUER)

@@ -162,7 +162,7 @@ RSpec.describe 'delivered email links use the public host (#4221)', type: :integ
       # (The stored column cannot be compared byte-for-byte — hmac_secret is
       # set, so what the email carries is the token and what the row holds is
       # its HMAC.)
-      key          = CGI.parse(URI.parse(reset_link).query.to_s)['key'].first.to_s
+      key          = Rack::Utils.parse_query(URI.parse(reset_link).query.to_s)['key'].to_s
       new_password = 'RedeemedByTheLink123!'
 
       header 'Host', origin_host
@@ -303,7 +303,7 @@ RSpec.describe 'delivered email links use the public host (#4221)', type: :integ
       uri = URI.parse(link)
       expect(uri.host).to eq(canonical_host)
       expect(uri.scheme).to eq(URI.parse(Auth::PublicHost.canonical_base_url).scheme)
-      key = CGI.parse(uri.query).fetch('key').first
+      key = Rack::Utils.parse_query(uri.query).fetch('key')
       expect(key).not_to be_empty
       key
     end

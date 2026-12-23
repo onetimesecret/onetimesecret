@@ -104,7 +104,7 @@ RSpec.describe 'Tenant Connect after a magic-link login (#3849)',
     body = delivered.first[:body].to_s
     link = body[%r{https?://\S+?/email-login\?key=[^\s"<]+}]
     expect(link).not_to be_nil, "no /email-login link in the delivered body:\n#{body[0, 600]}"
-    [link, CGI.parse(URI.parse(link).query).fetch('key').first]
+    [link, Rack::Utils.parse_query(URI.parse(link).query).fetch('key')]
   end
 
   it 'refuses connect on a magic-link session, then admits it after a password re-authentication' do

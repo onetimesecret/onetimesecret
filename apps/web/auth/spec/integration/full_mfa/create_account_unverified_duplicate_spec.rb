@@ -25,7 +25,6 @@
 # =============================================================================
 
 require_relative '../../spec_helper'
-require 'cgi'
 require 'auth/operations/customers/expire_unverified'
 require 'auth/operations/customers/set_verification'
 require 'onetime/operations/sessions/store'
@@ -181,7 +180,7 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
     expect(mailed.size).to eq(1)
     link = mailed.first.first[:body].to_s[%r{https?://\S+?/verify-account\?key=\S+}]
     expect(link).not_to be_nil
-    key = CGI.parse(URI.parse(link).query).fetch('key').first
+    key = Rack::Utils.parse_query(URI.parse(link).query).fetch('key')
 
     owner_password = 'MailboxOwner-Password123!'
     clear_cookies
@@ -221,7 +220,7 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
     def mailed_key
       link = mailed.last.first[:body].to_s[%r{https?://\S+?/verify-account\?key=\S+}]
       expect(link).not_to be_nil
-      CGI.parse(URI.parse(link).query).fetch('key').first
+      Rack::Utils.parse_query(URI.parse(link).query).fetch('key')
     end
 
     # Signs up and returns the account and the key of its first email, with
@@ -540,7 +539,7 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
       link = mailed.last.first[:body].to_s[%r{https?://\S+?/verify-account\?key=\S+}]
       clear_cookies
       csrf_json_post('/auth/verify-account',
-        key: CGI.parse(URI.parse(link).query).fetch('key').first, password: password)
+        key: Rack::Utils.parse_query(URI.parse(link).query).fetch('key'), password: password)
       last_response.status
     end
 
@@ -693,7 +692,7 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
       expect(sign_up(email)[:status]).to eq(200)
       link = mailed.last.first[:body].to_s[%r{https?://\S+?/verify-account\?key=\S+}]
       expect(link).not_to be_nil
-      [customer_record, CGI.parse(URI.parse(link).query).fetch('key').first]
+      [customer_record, Rack::Utils.parse_query(URI.parse(link).query).fetch('key')]
     end
 
     def customer_record
@@ -834,7 +833,7 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
     def mailed_verification_key
       link = mailed.last.first[:body].to_s[%r{https?://\S+?/verify-account\?key=\S+}]
       expect(link).not_to be_nil
-      CGI.parse(URI.parse(link).query).fetch('key').first
+      Rack::Utils.parse_query(URI.parse(link).query).fetch('key')
     end
 
     # Put the account's deadline in the past and run the scheduled removal,
@@ -1192,7 +1191,7 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
     def emailed_key
       link = mailed.last.first[:body].to_s[%r{https?://\S+?/verify-account\?key=\S+}]
       expect(link).not_to be_nil
-      CGI.parse(URI.parse(link).query).fetch('key').first
+      Rack::Utils.parse_query(URI.parse(link).query).fetch('key')
     end
 
     def status_of(account)

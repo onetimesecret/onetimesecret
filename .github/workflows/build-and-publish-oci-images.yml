@@ -562,9 +562,9 @@ jobs:
           done
           echo "Creating release $SENTRY_RELEASE for projects: $SENTRY_PROJECTS"
 
-          # The runner's default shell is `bash -eo pipefail`, under which a
-          # failing `out=$(...)` aborts the step before the reporting line can
-          # run — continue-on-error would then swallow it back into silence.
+          # A step that sets no shell runs under `bash -e`, so a failing
+          # `out=$(...)` aborts it before the reporting line can run —
+          # continue-on-error would then swallow it back into silence.
           # Own the exit codes explicitly instead.
           set +e
 
@@ -635,9 +635,9 @@ jobs:
           SENTRY_DIST_DIR: ./public/web/dist
           SENTRY_RELEASE: ${{ steps.commit.outputs.short_sha }}
         run: |
-          # See the note in the release step: default shell is `bash -eo
-          # pipefail`, so capture exit codes deliberately or the reporting
-          # lines below never execute.
+          # See the note in the release step: this runs under `bash -e`, so
+          # capture exit codes deliberately or the reporting lines below never
+          # execute.
           set +e
 
           # Line-prefix guard; see the release step for why raw sentry-cli
