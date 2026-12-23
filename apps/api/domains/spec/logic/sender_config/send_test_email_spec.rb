@@ -255,6 +255,21 @@ RSpec.describe DomainsAPI::Logic::SenderConfig::SendTestEmail do
         )
       end
 
+      # G24-Q1: the backend wrote the message to the log. The customer would
+      # wait for mail that no provider was given.
+      it 'reports a log-only transport as not mailed', :aggregate_failures do
+        allow(logic).to receive(:build_test_backend).and_return(Onetime::Mail::Delivery::Logger.new)
+
+        logic.raise_concerns
+        response = logic.process
+
+        expect(response).to include(success: false, message: 'Test email was not mailed')
+        expect(response[:details]).to include(error_code: 'log_only', description: /written to the server log/)
+        expect(Onetime::ColonelAuditEvent).to have_received(:record_security).once.with(
+          hash_including(result: :failure, detail: hash_including(error_code: 'log_only')),
+        )
+      end
+
       it 'reports a suppressed recipient as not sent, with the reason', :aggregate_failures do
         backend = Onetime::Mail::Delivery::Smtp2go.new(api_key: 'test-api-key')
         allow(backend).to receive(:perform_delivery)

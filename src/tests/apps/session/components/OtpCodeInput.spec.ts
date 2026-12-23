@@ -185,7 +185,7 @@ describe('OTP autofill and overtyping', () => {
   // G18-V1-1. A focused box has its digit selected, so a browser replaces the
   // digit with the key typed, whatever the key is. A key that is not a digit
   // is refused before the browser applies it.
-  it.each([1, 3, 6])(
+  it.each([1, 2, 3, 4, 5, 6])(
     'keeps the selected digit of box %i when the key typed is not a digit',
     async (position) => {
       const { wrapper, box } = await mountFilledWithBoxSelected(position);
@@ -203,20 +203,23 @@ describe('OTP autofill and overtyping', () => {
     }
   );
 
-  it.each([1, 3])('replaces the selected digit of box %i with the digit typed', async (position) => {
-    const { wrapper, box } = await mountFilledWithBoxSelected(position);
+  it.each([1, 2, 3, 4, 5])(
+    'replaces the selected digit of box %i with the digit typed',
+    async (position) => {
+      const { wrapper, box } = await mountFilledWithBoxSelected(position);
 
-    await typeInto(box, '9');
+      await typeInto(box, '9');
 
-    const expected = ['1', '2', '3', '4', '5', '6'];
-    expected[position - 1] = '9';
-    expect(values(wrapper)).toEqual(expected);
-    expect(wrapper.emitted('complete')?.at(-1)).toEqual([expected.join('')]);
-    expect(document.activeElement).toBe(
-      wrapper.get(`[data-testid="otp-digit-${position + 1}"]`).element
-    );
-    wrapper.unmount();
-  });
+      const expected = ['1', '2', '3', '4', '5', '6'];
+      expected[position - 1] = '9';
+      expect(values(wrapper)).toEqual(expected);
+      expect(wrapper.emitted('complete')?.at(-1)).toEqual([expected.join('')]);
+      expect(document.activeElement).toBe(
+        wrapper.get(`[data-testid="otp-digit-${position + 1}"]`).element
+      );
+      wrapper.unmount();
+    }
+  );
 
   it('reports nothing for a key that is not a digit in an empty box', async () => {
     const wrapper = mountInput();
@@ -253,7 +256,7 @@ describe('OTP autofill and overtyping', () => {
   // button on a selected digit puts a caret in its place, and the browser
   // does that after `click` has run, so the selection made there is lost.
   // The box cancels the release of the main button, which is what stops it.
-  it.each([1, 3, 6])(
+  it.each([1, 2, 3, 4, 5, 6])(
     'cancels the main button release on box %i, which would drop the selection',
     async (position) => {
       const { wrapper, box } = await mountFilledWithBoxSelected(position);
@@ -280,7 +283,7 @@ describe('OTP autofill and overtyping', () => {
   // has filled still sends `beforeinput` and `input`, with empty data and the
   // value as it was. Chromium sends no `input` there. The box did not change,
   // so the focus stays and the complete code is not reported a second time.
-  it.each([3, 6])(
+  it.each([2, 3, 4, 5, 6])(
     'ignores a key that maxlength left no room for in box %i',
     async (position) => {
       const { wrapper, box } = await mountFilledWithBoxSelected(position);
@@ -298,6 +301,103 @@ describe('OTP autofill and overtyping', () => {
       wrapper.unmount();
     }
   );
+
+  // G18-V2-3. A caret in a full box leaves the next key no room, so the arrow
+  // keys move between the boxes and never inside one. The six boxes are six
+  // template blocks, so each case runs on all of them.
+  describe.each([
+    ['ArrowLeft', -1],
+    ['ArrowRight', 1],
+  ] as const)('%s', (key, step) => {
+    const press = (box: Box, init: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init });
+      box.element.dispatchEvent(event);
+      return event;
+    };
+
+    it.each([1, 2, 3, 4, 5, 6])(
+      'moves from box %i to its neighbour, whose digit the next key replaces',
+      async (position) => {
+        const { wrapper, box } = await mountFilledWithBoxSelected(position);
+
+        // The first and the last box have one neighbour: past it, stay.
+        const target = Math.min(Math.max(position + step, 1), 6);
+        // Not left to the browser, which would put a caret in the box.
+        expect(press(box).defaultPrevented).toBe(true);
+
+        const reached = wrapper.get<HTMLInputElement>(`[data-testid="otp-digit-${target}"]`);
+        expect(document.activeElement).toBe(reached.element);
+        expect([reached.element.selectionStart, reached.element.selectionEnd]).toEqual([0, 1]);
+
+        await typeInto(reached, '9');
+        const expected = ['1', '2', '3', '4', '5', '6'];
+        expected[target - 1] = '9';
+        expect(values(wrapper)).toEqual(expected);
+        wrapper.unmount();
+      }
+    );
+
+    it.each([{ shiftKey: true }, { altKey: true }, { ctrlKey: true }, { metaKey: true }])(
+      'is left to the browser with %o',
+      async (modifier) => {
+        const { wrapper, box } = await mountFilledWithBoxSelected(3);
+
+        expect(press(box, modifier).defaultPrevented).toBe(false);
+        expect(document.activeElement).toBe(box.element);
+        wrapper.unmount();
+      }
+    );
+  });
+
+  // G18-V2-3. Whatever else puts a caret in a full box (Home, End, a middle
+  // click, a drag that ends outside the box), the browser reports it with
+  // `selectionchange` on the document. jsdom does not send that event.
+  describe('a caret in a box', () => {
+    const putCaret = (box: Box, at: number) => {
+      (box.element as HTMLInputElement).setSelectionRange(at, at);
+      document.dispatchEvent(new Event('selectionchange'));
+    };
+
+    it.each([1, 2, 3, 4, 5, 6])('selects the digit of box %i again', async (position) => {
+      const { wrapper, box } = await mountFilledWithBoxSelected(position);
+
+      for (const at of [0, 1]) {
+        putCaret(box, at);
+        expect([box.element.selectionStart, box.element.selectionEnd]).toEqual([0, 1]);
+      }
+      wrapper.unmount();
+    });
+
+    it('stays where it is while a character is being composed', async () => {
+      const { wrapper, box } = await mountFilledWithBoxSelected(3);
+
+      await box.trigger('compositionstart');
+      putCaret(box, 1);
+      expect([box.element.selectionStart, box.element.selectionEnd]).toEqual([1, 1]);
+
+      // The end of a composition enters the character, which moves the focus on.
+      await box.trigger('compositionend');
+      box.element.focus();
+      putCaret(box, 1);
+      expect([box.element.selectionStart, box.element.selectionEnd]).toEqual([0, 1]);
+      wrapper.unmount();
+    });
+
+    it('is left alone in a field that is not one of the boxes', async () => {
+      const { wrapper } = await mountFilledWithBoxSelected(3);
+      const other = document.createElement('input');
+      other.value = '7';
+      document.body.append(other);
+      other.focus();
+
+      other.setSelectionRange(1, 1);
+      document.dispatchEvent(new Event('selectionchange'));
+
+      expect([other.selectionStart, other.selectionEnd]).toEqual([1, 1]);
+      other.remove();
+      wrapper.unmount();
+    });
+  });
 
   it.each(['focus', 'click'])('selects the digit of a box on %s, so a key replaces it', async (event) => {
     const wrapper = mountInput();

@@ -879,14 +879,19 @@ module Auth::Config::Hooks
           redirect '/signin?auth_error=invalid_email'
         end
 
-        # TENANT SURFACE: the address must lie inside a domain the tenant
-        # organization has proven it owns (RISK-2026-10-10-01, #4734). The
-        # tenant allowlist has already passed in before_omniauth_callback_route,
-        # but it is the tenant's own choice (empty is allow-all) and judges an
-        # `email` claim the tenant's IdP asserts, so without this rung a
-        # tenant IdP could mint a verified canonical-pool account for any
-        # unregistered address, and the address owner's later password reset
-        # or magic link would share that account with the tenant identity.
+        # TENANT SURFACE: where the verified-email-domain rule is on, the
+        # address must lie inside a domain the tenant organization has proven
+        # it owns (RISK-2026-10-10-01, #4734). The rule is opt-in: the install
+        # setting or the domain's own SSO setting turns it on
+        # (SsoConfig#verified_email_domain_requirement), and both default to
+        # off. The tenant allowlist has already passed in
+        # before_omniauth_callback_route, but it is the tenant's own choice
+        # (empty is allow-all) and judges an `email` claim the tenant's IdP
+        # asserts, so without this rung a tenant IdP could mint a verified
+        # canonical-pool account for any unregistered address, and the address
+        # owner's later password reset or magic link would share that account
+        # with the tenant identity. That is the state of a domain with the
+        # rule off; such a creation is logged (outcome: :allowed).
         # Runs here, on the create path only: an identity already bound to an
         # account keeps signing in (hooks/login.rb logs the ones outside the
         # proven set), and authenticated linking binds to the session's own
@@ -894,7 +899,11 @@ module Auth::Config::Hooks
         # tenant callbacks, so the platform surface is excluded by construction.
         if (tenant_domain_id = session[:validated_omniauth_domain_id])
           Auth::Config::Hooks::OmniAuthTenant.enforce_tenant_verified_email_domain!(
-            tenant_domain_id, email, self, provider: omniauth_provider
+            tenant_domain_id,
+            email,
+            self,
+            provider: omniauth_provider,
+            sso_config: request.env['onetime.tenant_sso_config'],
           )
         end
 

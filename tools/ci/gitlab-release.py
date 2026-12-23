@@ -1,13 +1,10 @@
 #!/usr/bin/env python3
 """tools/ci/gitlab-release.py — bin/ci gitlab-release: the GitLab release of a tag.
 
-Creates the release page of a v* tag on GitLab, from files at the tag:
-
-  - docs/release-notes/<tag>.md, when the tag has one: the notes a person
-    wrote for the release (Deployment Notes, upgrade steps). Copied as is.
-  - CHANGELOG.rst: the section of the tag's version, converted from
-    reStructuredText to Markdown. A release candidate (v1.2.3-rc0) reads
-    the section of the version it leads to (1.2.3).
+Creates the release page of a v* tag on GitLab from CHANGELOG.rst at the
+tag: the section of the tag's version, converted from reStructuredText to
+Markdown. A release candidate (v1.2.3-rc0) reads the section of the version
+it leads to (1.2.3).
 
 A tag with no suffix must have a changelog section, or the command fails
 and creates nothing. A tag with a suffix is a pre-release: its page says so
@@ -77,7 +74,6 @@ INLINE_RE = re.compile(
 )
 CONTRIBUTION_RE = re.compile(r"^`Contribution records <[^>]+>`__\.?$")
 
-NOTES_DIR = "docs/release-notes"
 CHANGELOG = "CHANGELOG.rst"
 DEFAULT_API = "https://gitlab.com/api/v4"
 DEFAULT_PROJECT = "onetimesecret/onetimesecret"
@@ -341,10 +337,6 @@ def describe(tag: str, project_url: str) -> str:
         kind = "Release candidate" if suffix.lower().startswith("rc") else "Pre-release"
         parts.append(f"**{kind}.** Not for production.")
 
-    notes = file_at_tag(tag, f"{NOTES_DIR}/{tag}.md")
-    if notes and notes.strip():
-        parts.append(notes.strip())
-
     if section is not None:
         changes = rst_to_markdown(section)
         if changes:
@@ -466,7 +458,7 @@ def main(argv: list[str]) -> int:
             return 1
         print(
             f"bin/ci gitlab-release: {tag} can be released; only the request to GitLab failed "
-            f"(exit {EXIT_GITLAB}). See \"When the release job fails\" in {NOTES_DIR}/README.md.",
+            f"(exit {EXIT_GITLAB}). See \"When the release job fails\" in tools/ci/README.md.",
             file=sys.stderr,
         )
         return EXIT_GITLAB

@@ -137,6 +137,7 @@ function createDefaultFormState(): SsoConfigFormState {
     enabled: false,
     enforce_sso_only: false,
     grant_org_scope: false,
+    require_verified_email_domain: false,
   };
 }
 
@@ -146,6 +147,8 @@ const mockExistingConfig: CustomDomainSsoConfig = {
   enabled: true,
   enforce_sso_only: false,
   grant_org_scope: false,
+  require_verified_email_domain: false,
+  verified_email_domain_requirement: null,
   display_name: 'Test Domain SSO',
   client_id: 'client-id-123',
   client_secret_masked: '****5678',
@@ -185,6 +188,21 @@ const mockExistingFormState: SsoConfigFormState = {
   enabled: true,
   enforce_sso_only: false,
   grant_org_scope: false,
+  require_verified_email_domain: false,
+};
+
+// The verified-email-domain rule is opt-in (#4734). These are the same
+// record and form with the domain's own setting on, which is what the
+// proven-set line and the Proven / Not proven chip labels need.
+const ruleOnConfig: CustomDomainSsoConfig = {
+  ...mockExistingConfig,
+  require_verified_email_domain: true,
+  verified_email_domain_requirement: 'domain',
+};
+
+const ruleOnFormState: SsoConfigFormState = {
+  ...mockExistingFormState,
+  require_verified_email_domain: true,
 };
 
 // SAML (#4450): no client credential; the IdP trio is plaintext on the wire.
@@ -908,11 +926,13 @@ describe('DomainSsoConfigForm', () => {
   // Allowlist verified state (#4734)
   // ─────────────────────────────────────────────────────────────────────────────
 
+  // Every example here has the rule on (ruleOnConfig / ruleOnFormState). The
+  // describe after this one covers the toggle and the rule-off state.
   describe('Allowlist verified state (#4734)', () => {
     it('marks a saved entry the API judged unverified, with an accessible label', async () => {
       wrapper = await mountComponent({
-        formState: mockExistingFormState,
-        ssoConfig: mockExistingConfig,
+        formState: ruleOnFormState,
+        ssoConfig: ruleOnConfig,
         isConfigured: true,
       });
 
@@ -927,9 +947,9 @@ describe('DomainSsoConfigForm', () => {
 
     it('marks a saved entry inside the proven set as verified', async () => {
       wrapper = await mountComponent({
-        formState: { ...mockExistingFormState, allowed_domains: ['secrets.example.com'] },
+        formState: { ...ruleOnFormState, allowed_domains: ['secrets.example.com'] },
         ssoConfig: {
-          ...mockExistingConfig,
+          ...ruleOnConfig,
           allowed_domains: ['secrets.example.com'],
           unverified_allowed_domains: [],
         },
@@ -945,10 +965,10 @@ describe('DomainSsoConfigForm', () => {
     it('judges an unsaved entry against the verified domains on a label boundary', async () => {
       wrapper = await mountComponent({
         formState: {
-          ...mockExistingFormState,
+          ...ruleOnFormState,
           allowed_domains: ['team.secrets.example.com', 'example.com', 'notsecrets.example.com'],
         },
-        ssoConfig: { ...mockExistingConfig, allowed_domains: [], unverified_allowed_domains: [] },
+        ssoConfig: { ...ruleOnConfig, allowed_domains: [], unverified_allowed_domains: [] },
         isConfigured: true,
       });
 
@@ -965,9 +985,9 @@ describe('DomainSsoConfigForm', () => {
 
     it('lists the verified domains under the hint', async () => {
       wrapper = await mountComponent({
-        formState: mockExistingFormState,
+        formState: ruleOnFormState,
         ssoConfig: {
-          ...mockExistingConfig,
+          ...ruleOnConfig,
           verified_email_domains: ['a.example.com', 'b.example.com'],
         },
         isConfigured: true,
@@ -981,8 +1001,8 @@ describe('DomainSsoConfigForm', () => {
 
     it('says when no domain is verified on a saved record', async () => {
       wrapper = await mountComponent({
-        formState: mockExistingFormState,
-        ssoConfig: { ...mockExistingConfig, verified_email_domains: [] },
+        formState: ruleOnFormState,
+        ssoConfig: { ...ruleOnConfig, verified_email_domains: [] },
         isConfigured: true,
       });
 
@@ -999,9 +1019,9 @@ describe('DomainSsoConfigForm', () => {
     // agrees with them instead of claiming nothing is proven.
     it('says the proof could not be checked when the API gave no verdict on saved entries', async () => {
       wrapper = await mountComponent({
-        formState: mockExistingFormState,
+        formState: ruleOnFormState,
         ssoConfig: {
-          ...mockExistingConfig,
+          ...ruleOnConfig,
           allowed_domains: ['example.com'],
           verified_email_domains: [],
           unverified_allowed_domains: [],
@@ -1025,9 +1045,9 @@ describe('DomainSsoConfigForm', () => {
     // ownership could not be checked. The save reports on it.
     it('marks an unsaved entry unknown too when the API gave no verdict', async () => {
       wrapper = await mountComponent({
-        formState: { ...mockExistingFormState, allowed_domains: ['example.com', 'acme.example'] },
+        formState: { ...ruleOnFormState, allowed_domains: ['example.com', 'acme.example'] },
         ssoConfig: {
-          ...mockExistingConfig,
+          ...ruleOnConfig,
           allowed_domains: ['example.com'],
           verified_email_domains: [],
           unverified_allowed_domains: [],
@@ -1056,9 +1076,9 @@ describe('DomainSsoConfigForm', () => {
     // "no verdict" cannot be told apart and the amber notice stays.
     it('still says nothing is proven when the saved allowlist is empty as well', async () => {
       wrapper = await mountComponent({
-        formState: { ...mockExistingFormState, allowed_domains: [] },
+        formState: { ...ruleOnFormState, allowed_domains: [] },
         ssoConfig: {
-          ...mockExistingConfig,
+          ...ruleOnConfig,
           allowed_domains: [],
           verified_email_domains: [],
           unverified_allowed_domains: [],
@@ -1078,9 +1098,9 @@ describe('DomainSsoConfigForm', () => {
     // set and reads "Not proven" under the amber notice.
     it('still judges an unsaved entry as not proven when the saved allowlist is empty', async () => {
       wrapper = await mountComponent({
-        formState: { ...mockExistingFormState, allowed_domains: ['acme.example'] },
+        formState: { ...ruleOnFormState, allowed_domains: ['acme.example'] },
         ssoConfig: {
-          ...mockExistingConfig,
+          ...ruleOnConfig,
           allowed_domains: [],
           verified_email_domains: [],
           unverified_allowed_domains: [],
@@ -1102,8 +1122,8 @@ describe('DomainSsoConfigForm', () => {
     describe('empty-state wording by validation strategy', () => {
       const mountWithNoneProven = () =>
         mountComponent({
-          formState: mockExistingFormState,
-          ssoConfig: { ...mockExistingConfig, verified_email_domains: [] },
+          formState: ruleOnFormState,
+          ssoConfig: { ...ruleOnConfig, verified_email_domains: [] },
           isConfigured: true,
         });
 
@@ -1153,7 +1173,10 @@ describe('DomainSsoConfigForm', () => {
     });
 
     it('shows neither line before a record exists', async () => {
-      wrapper = await mountComponent({ ssoConfig: null });
+      wrapper = await mountComponent({
+        formState: { ...createDefaultFormState(), require_verified_email_domain: true },
+        ssoConfig: null,
+      });
 
       expect(wrapper.find('[data-testid="sso-verified-email-domains"]').exists()).toBe(false);
       expect(wrapper.find('[data-testid="sso-verified-email-domains-none"]').exists()).toBe(false);
@@ -1169,7 +1192,11 @@ describe('DomainSsoConfigForm', () => {
     // save response carries the verdict and the chips take it from there.
     it('judges no typed entry before a record exists', async () => {
       wrapper = await mountComponent({
-        formState: { ...createDefaultFormState(), allowed_domains: ['acme.example'] },
+        formState: {
+          ...createDefaultFormState(),
+          allowed_domains: ['acme.example'],
+          require_verified_email_domain: true,
+        },
         ssoConfig: null,
       });
 
@@ -1181,6 +1208,147 @@ describe('DomainSsoConfigForm', () => {
       expect(chip.find('[aria-label*="allowed_domain_unverified_label"]').exists()).toBe(false);
       expect(wrapper.find('[data-testid="sso-allowed-domain-unverified"]').exists()).toBe(false);
       expect(wrapper.find('[data-testid="sso-allowed-domain-verified"]').exists()).toBe(false);
+    });
+  });
+
+  // ─────────────────────────────────────────────────────────────────────────────
+  // Verified-email-domain rule toggle (#4734, opt-in)
+  // ─────────────────────────────────────────────────────────────────────────────
+
+  describe('Verified-email-domain rule toggle (#4734)', () => {
+    const TOGGLE = '[data-testid="require-verified-email-domain-toggle"]';
+    const HINT = '[data-testid="require-verified-email-domain-hint"]';
+    const PROVEN_LINES = [
+      '[data-testid="sso-verified-email-domains"]',
+      '[data-testid="sso-verified-email-domains-none"]',
+      '[data-testid="sso-verified-email-domains-unknown"]',
+    ];
+
+    it('is off by default, before and after a record exists', async () => {
+      wrapper = await mountComponent({ ssoConfig: null });
+      expect(wrapper.get(TOGGLE).attributes('aria-checked')).toBe('false');
+      wrapper.unmount();
+
+      wrapper = await mountComponent({
+        formState: mockExistingFormState,
+        ssoConfig: mockExistingConfig,
+        isConfigured: true,
+      });
+      expect(wrapper.get(TOGGLE).attributes('aria-checked')).toBe('false');
+      expect(wrapper.get(HINT).text()).toBe(
+        'web.organizations.sso.require_verified_email_domain_hint'
+      );
+    });
+
+    // With the rule off an allowlist entry admits whoever the identity
+    // provider sends, so no entry is called "Not proven" and the proven set
+    // is not listed, even though the API still says which entries are
+    // outside it (mockExistingConfig.unverified_allowed_domains).
+    it('labels no entry and lists no proven set while the rule is off', async () => {
+      wrapper = await mountComponent({
+        formState: mockExistingFormState,
+        ssoConfig: mockExistingConfig,
+        isConfigured: true,
+      });
+
+      for (const line of PROVEN_LINES) expect(wrapper.find(line).exists()).toBe(false);
+      const chip = wrapper.get('[data-testid="sso-allowed-domain-unlabelled"]');
+      expect(chip.attributes('data-domain')).toBe('example.com');
+      expect(chip.text()).not.toContain('allowed_domain_unverified');
+      expect(chip.text()).not.toContain('allowed_domain_unknown');
+      expect(wrapper.find('[data-testid="sso-allowed-domain-unverified"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="sso-allowed-domain-verified"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="sso-allowed-domain-unknown"]').exists()).toBe(false);
+    });
+
+    it('emits the setting when the admin turns the rule on', async () => {
+      wrapper = await mountComponent({
+        formState: mockExistingFormState,
+        ssoConfig: mockExistingConfig,
+        isConfigured: true,
+      });
+
+      await wrapper.get(TOGGLE).trigger('click');
+
+      const emitted = wrapper.emitted('update:formState');
+      expect(emitted).toBeTruthy();
+      const lastEmit = emitted![emitted!.length - 1][0] as SsoConfigFormState;
+      expect(lastEmit.require_verified_email_domain).toBe(true);
+    });
+
+    // The labels follow the form, not the saved record: turning the toggle
+    // on shows what the rule will admit before the admin saves.
+    it('shows the proven set and the labels once the form has the rule on', async () => {
+      wrapper = await mountComponent({
+        formState: { ...mockExistingFormState, require_verified_email_domain: true },
+        ssoConfig: mockExistingConfig,
+        isConfigured: true,
+      });
+
+      expect(wrapper.get(TOGGLE).attributes('aria-checked')).toBe('true');
+      expect(wrapper.find('[data-testid="sso-verified-email-domains"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="sso-allowed-domain-unverified"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="sso-allowed-domain-unlabelled"]').exists()).toBe(false);
+    });
+
+    it('turns the rule off again from a saved on state', async () => {
+      wrapper = await mountComponent({
+        formState: ruleOnFormState,
+        ssoConfig: ruleOnConfig,
+        isConfigured: true,
+      });
+
+      await wrapper.get(TOGGLE).trigger('click');
+
+      const emitted = wrapper.emitted('update:formState');
+      const lastEmit = emitted![emitted!.length - 1][0] as SsoConfigFormState;
+      expect(lastEmit.require_verified_email_domain).toBe(false);
+    });
+
+    // The install setting outranks the domain's: the toggle reads on, cannot
+    // be changed, and says why. The domain's own stored value stays as it is.
+    describe('when the install requires the rule', () => {
+      const installConfig: CustomDomainSsoConfig = {
+        ...mockExistingConfig,
+        require_verified_email_domain: false,
+        verified_email_domain_requirement: 'install',
+      };
+
+      const mountUnderInstall = () =>
+        mountComponent({
+          formState: mockExistingFormState,
+          ssoConfig: installConfig,
+          isConfigured: true,
+        });
+
+      it('shows the toggle on and locked, with the install hint', async () => {
+        wrapper = await mountUnderInstall();
+
+        const toggle = wrapper.get(TOGGLE);
+        expect(toggle.attributes('aria-checked')).toBe('true');
+        expect(toggle.attributes('disabled')).toBeDefined();
+        expect(wrapper.get(HINT).text()).toBe(
+          'web.organizations.sso.require_verified_email_domain_install_hint'
+        );
+      });
+
+      it('shows the proven set and the labels', async () => {
+        wrapper = await mountUnderInstall();
+
+        expect(wrapper.find('[data-testid="sso-verified-email-domains"]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid="sso-allowed-domain-unverified"]').exists()).toBe(true);
+      });
+
+      it("leaves the domain's own setting alone when the locked toggle is clicked", async () => {
+        wrapper = await mountUnderInstall();
+
+        await wrapper.get(TOGGLE).trigger('click');
+
+        const emitted = (wrapper.emitted('update:formState') ?? []) as [SsoConfigFormState][];
+        expect(emitted.every(([state]) => state.require_verified_email_domain === false)).toBe(
+          true
+        );
+      });
     });
   });
 
@@ -3116,8 +3284,11 @@ describe('DomainSsoConfigForm', () => {
       expect(wrapper.find('[data-testid="disable-sso"]').exists()).toBe(false);
       expect(wrapper.text()).not.toContain('web.organizations.sso.connection_enabled');
       expect(wrapper.text()).not.toContain('web.organizations.sso.disable_action');
-      // The one remaining switch is the withheld org-scope grant, absent here.
-      expect(wrapper.findAll('[role="switch"]')).toHaveLength(0);
+      // The withheld org-scope grant is absent here, so the form's one
+      // switch is the verified-email-domain rule (#4734).
+      expect(wrapper.findAll('[role="switch"]').map((el) => el.attributes('data-testid'))).toEqual(
+        ['require-verified-email-domain-toggle']
+      );
     });
   });
 
@@ -3164,9 +3335,12 @@ describe('DomainSsoConfigForm', () => {
         isConfigured: true,
       });
 
-      // The connection-enabled toggle is gone too, so the form has no switch.
+      // The connection-enabled toggle is gone too, so the form's one switch
+      // is the verified-email-domain rule (#4734).
       expect(wrapper.find('[data-testid="grant-org-scope-toggle"]').exists()).toBe(false);
-      expect(wrapper.findAll('[role="switch"]')).toHaveLength(0);
+      expect(wrapper.findAll('[role="switch"]').map((el) => el.attributes('data-testid'))).toEqual(
+        ['require-verified-email-domain-toggle']
+      );
     });
 
     it('does not emit update:formState for grant_org_scope on mount (no control to flip)', async () => {
@@ -3454,6 +3628,7 @@ describe('DomainSsoConfigForm', () => {
       ['display_name', 'Renamed connection'],
       ['enforce_sso_only', true],
       ['grant_org_scope', true],
+      ['require_verified_email_domain', true],
     ] as const)('stays silent when only %s changes', async (field, value) => {
       wrapper = await mountActive();
 

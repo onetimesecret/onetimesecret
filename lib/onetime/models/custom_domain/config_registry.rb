@@ -352,6 +352,7 @@ module Onetime::CustomDomain::ConfigRegistry
         allowed_domains: config.allowed_domains,
         enforce_sso_only: config.enforce_sso_only?,
         grant_org_scope: config.grant_org_scope?,
+        require_verified_email_domain: config.require_verified_email_domain?,
         created: epoch_or_nil(config.created),
         updated: epoch_or_nil(config.updated),
       }

@@ -69,7 +69,9 @@ describe('actual OpenAPI generator, without generated output writes', () => {
         expect(validatePayload(generate, { secret: { length: 24 } })).toBe(true);
         expect(validatePayload(generate, { secret: {}, extra: true })).toBe(true);
         expect(validatePayload(generate, { length: 24 })).toBe(false);
-        expect(validatePayload(generate, { secret: null })).toBe(false);
+        // null asks for the defaults, like an absent "secret".
+        expect(validatePayload(generate, { secret: null })).toBe(true);
+        expect(validatePayload(generate, { secret: null, length: 24 })).toBe(false);
         expect(validatePayload(generate, { secret: [] })).toBe(false);
         expect(validatePayload(generate, { secret: false })).toBe(false);
         expect(validatePayload(conceal, { secret: { secret: 'example' } })).toBe(true);
@@ -116,7 +118,10 @@ describe('actual OpenAPI generator, without generated output writes', () => {
           expect(validatePayload(schema, { secret: { ...fields, ttl } })).toBe(false);
         }
         for (const branch of schema.anyOf ?? [schema]) {
-          expect(branch.properties.secret.properties.ttl.description).toMatch(/whole seconds/i);
+          // A nullable "secret" is a union of the payload object and null.
+          const { secret } = branch.properties;
+          const payload = secret.anyOf?.find(({ type }: any) => type === 'object') ?? secret;
+          expect(payload.properties.ttl.description).toMatch(/whole seconds/i);
         }
       });
     }

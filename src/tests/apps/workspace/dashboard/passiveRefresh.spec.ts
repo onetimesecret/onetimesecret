@@ -94,6 +94,7 @@ describe('dashboard receipt refreshes', () => {
       routes: [
         { path: '/account', component: { render: () => null } },
         { path: '/dashboard', component: DashboardMain },
+        { path: '/recent', component: DashboardRecent },
       ],
     });
     await router.push(path);
@@ -182,6 +183,26 @@ describe('dashboard receipt refreshes', () => {
       );
     }
   );
+
+  // The layout and the list view share one request. Its failure belongs to the
+  // view, which has a place to show it; the layout reports it when it is alone.
+  it.each([
+    ['/dashboard', 1],
+    ['/recent', 1],
+    ['/account', 0],
+  ])('reports one failed read once on %s, with %i message(s)', async (path, messages) => {
+    const logs = captureAppLogs();
+    axiosMock.resetHandlers();
+    axiosMock.onGet(RECENT).reply(500, {});
+    const show = vi.spyOn(useNotificationsStore(), 'show');
+
+    await mountWorkspace(path);
+
+    expect(declarations()).toEqual([undefined]);
+    expect(logs.error.mock.calls).toEqual([[expect.objectContaining({ type: 'technical' })]]);
+    expect(show).toHaveBeenCalledTimes(messages);
+    expect(layoutError).not.toHaveBeenCalled();
+  });
 
   it('handles a refused layout read on a page without the list, with no message', async () => {
     const logs = captureAppLogs();

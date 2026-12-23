@@ -40,7 +40,9 @@ module Onetime
       # happen after the provider has been handed the message, so a trail with no
       # entry left "did the operator's test send go out?" unanswerable. A message
       # the backend does nothing with (delivery turned off, a suppressed
-      # recipient) raises too, so it is never reported as sent. Delivery
+      # recipient) raises too, so it is never reported as sent. A message that a
+      # log-only backend wrote to the log does not raise: it is recorded with
+      # mode `logged` and reported as :logged, not as :sent. Delivery
       # exceptions are still NOT swallowed: they propagate to the caller so the
       # CLI's existing rescue blocks (and the colonel logic's form-error handling)
       # behave exactly as before.
@@ -70,7 +72,9 @@ module Onetime
 
         # @!attribute status [r]
         #   @return [Symbol] :dry_run (nothing sent), :sent (delivered / enqueued
-        #     synchronously via fallback), or :enqueued (handed to the worker queue).
+        #     synchronously via fallback), :logged (written to the log by a
+        #     backend that gives no message to a mail provider), or :enqueued
+        #     (handed to the worker queue).
         Result = Data.define(:status, :diagnostic)
 
         # Build the diagnostic email verbatim (pure — no side effects, no audit).
@@ -191,10 +195,10 @@ module Onetime
 
         # Direct delivery via the configured backend. Raises on failure, and
         # when nothing was sent (caller's rescue owns the FAILED output).
-        # @return [Symbol] :sent
+        # @return [Symbol] :sent, or :logged from a log-only backend
         def deliver!(diagnostic)
-          Onetime::Mail::Mailer.delivery_backend.deliver_or_raise(email_hash(diagnostic))
-          :sent
+          outcome = Onetime::Mail::Mailer.delivery_backend.deliver_or_raise(email_hash(diagnostic))
+          outcome.is_a?(Onetime::Mail::Delivery::NotTransmitted) ? :logged : :sent
         end
 
         # Enqueue via the background worker. When jobs are disabled the publisher's

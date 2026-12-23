@@ -101,7 +101,7 @@ module Onetime
         else
           print_header(custom_domain, op, dry_run, issuer_override)
           print_results(results, dry_run, unlink)
-          print_next_steps(domain, dry_run, unlink, results, issuer_override)
+          print_next_steps(domain, op, dry_run, unlink, results, issuer_override)
         end
 
         exit 1 if results.any? { |r| r.status == :error }
@@ -146,6 +146,7 @@ module Onetime
         puts "  Provider:     #{op.provider}"
         puts "  Issuer:       #{op.issuer}#{' (from --issuer)' if issuer_override}"
         puts "  Mode:         #{dry_run ? 'DRY RUN' : 'LIVE'}#{op.unlink ? ' (unlink)' : ' (report)'}"
+        puts "  Rule:         #{requirement_label(op)}"
         puts "  Proven by:    #{proof_basis_label}"
         missing = verified_without_txt_pass(custom_domain, op)
         unless missing.empty?
@@ -154,6 +155,19 @@ module Onetime
                'run bin/ots domains verify --all or wait for the scheduled refresh)'
         end
         puts '  WARNING:      SSO config for this domain is DISABLED' unless op.sso_enabled?
+      end
+
+      # Whether SSO on this domain creates accounts only inside the proven
+      # set, and which setting says so
+      # (SsoConfig#verified_email_domain_requirement).
+      #
+      # @return [String]
+      def requirement_label(op)
+        case op.requirement
+        when :install then 'on for every domain (SSO_REQUIRE_VERIFIED_EMAIL_DOMAIN)'
+        when :domain  then "on (this domain's SSO settings)"
+        else 'off (new accounts are not limited to proven domains)'
+        end
       end
 
       # Why a verified domain of the organization is outside the proven set
@@ -218,7 +232,7 @@ module Onetime
         puts "Audit #{dry_run ? 'Preview' : 'Complete'}"
         puts '=' * 60
         puts format('  %-30s %d', 'Inside proven domains:', stats[:inside])
-        puts format('  %-30s %d', 'Outside (bound before #4734):', stats[:outside])
+        puts format('  %-30s %d', 'Outside proven domains:', stats[:outside])
         if unlink
           puts format('  %-30s %d', dry_run ? 'Would unlink:' : 'Unlinked:', stats[:unlink])
         end
@@ -233,14 +247,25 @@ module Onetime
         end
       end
 
-      def print_next_steps(domain, dry_run, unlink, results, issuer_override)
+      def print_next_steps(domain, op, dry_run, unlink, results, issuer_override)
         stats       = tally(results)
         # A re-run must read the same rows, so a given --issuer stays on the
         # command, quoted for the shell (a SAML value contains "|").
         issuer_flag = issuer_override ? " --issuer #{Shellwords.escape(issuer_override)}" : ''
         follow_up   = "bin/ots sso audit-email-domains #{domain} --unlink --confirm#{issuer_flag}"
 
-        if !unlink && stats[:outside].positive?
+        if !unlink && stats[:outside].positive? && op.requirement.nil?
+          puts <<~MESSAGE
+
+            #{stats[:outside]} identity row(s) bind this tenant's IdP to an account whose address the
+            organization has not proven. The verified-email-domain rule is off for this domain,
+            so sign-in creates such accounts and these rows are expected. To limit new accounts
+            to proven domains, turn on "Require proven email domains" in the domain's SSO
+            settings, or set SSO_REQUIRE_VERIFIED_EMAIL_DOMAIN=true for every domain. Rows
+            already bound keep signing in either way; to remove them:
+              #{follow_up}
+          MESSAGE
+        elsif !unlink && stats[:outside].positive?
           puts <<~MESSAGE
 
             #{stats[:outside]} identity row(s) bind this tenant's IdP to an account whose address the
@@ -287,6 +312,7 @@ module Onetime
           issuer: op.issuer,
           issuer_override: !issuer_override.nil?,
           sso_enabled: op.sso_enabled?,
+          verified_email_domain_requirement: op.requirement&.to_s,
           proof_basis: proof_basis,
           verified_without_txt_pass: verified_without_txt_pass(custom_domain, op),
           dry_run: dry_run,
@@ -341,18 +367,24 @@ module Onetime
             bin/ots sso audit-email-domains DOMAIN [options]
 
           Description:
-            Since #4734 tenant SSO creates an account only for an address inside a
-            custom domain the organization has proven: by a passing TXT ownership
-            check on record (the verified flag alone does not count, so a domain
-            verified under passthrough or before v0.26.14, and not checked since,
-            needs a verify run first), or by a Colonel override (the only basis
-            where the validation strategy makes no TXT check, such as passthrough). An
-            identity bound to an account before that gate existed keeps signing in
-            (hooks/login.rb records it as omniauth_tenant_email_domain_unverified,
-            outcome signed_in). That event lists only the accounts that sign in
-            again; this command walks the identity rows under the domain's own
-            provider route and issuer and reports every one whose account address
-            lies outside the proven set.
+            Where the verified-email-domain rule (#4734) is on, tenant SSO creates an
+            account only for an address inside a custom domain the organization has
+            proven: by a passing TXT ownership check on record (the verified flag
+            alone does not count, so a domain verified under passthrough or before
+            v0.26.14, and not checked since, needs a verify run first), or by a
+            Colonel override (the only basis where the validation strategy makes no
+            TXT check, such as passthrough). The rule is opt-in: it is on for every
+            domain with SSO_REQUIRE_VERIFIED_EMAIL_DOMAIN=true, or for one domain
+            through "Require proven email domains" in its SSO settings. The Rule:
+            line of the report says which applies.
+
+            An identity bound to an account while the rule was off keeps signing in
+            (with the rule on, hooks/login.rb records it as
+            omniauth_tenant_email_domain_unverified, outcome signed_in). That event
+            lists only the accounts that sign in again; this command walks the
+            identity rows under the domain's own provider route and issuer and
+            reports every one whose account address lies outside the proven set,
+            whether the rule is on or off.
 
             The scan is issuer-exact. Rows that backfill-issuer stamped through
             its --issuer option are found only when the same value is passed as

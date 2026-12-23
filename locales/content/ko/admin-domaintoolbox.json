@@ -116,8 +116,8 @@
     "source_hash": "9429998b"
   },
   "web.admin.domaintoolbox.repair.confirmDescription": {
-    "text": "{domain}의 소유권/관계 상태를 수정합니다. 확인하려면 도메인 외부 ID를 다시 입력하세요.",
-    "source_hash": "426d267b"
+    "text": "{domain}의 소유권/관계 상태를 수정합니다. 확인하려면 도메인 이름을 다시 입력하세요.",
+    "source_hash": "f64db7ef"
   },
   "web.admin.domaintoolbox.reverify.button": {
     "text": "재검증",
@@ -172,7 +172,7 @@
     "source_hash": "d306a15a"
   },
   "web.admin.domaintoolbox.transfer.confirmDescription": {
-    "text": "{domain}의 소유권을 다른 조직으로 재할당합니다. 확인하려면 도메인 외부 ID를 다시 입력하세요.",
-    "source_hash": "edefd97c"
+    "text": "{domain}의 소유권을 다른 조직으로 재할당합니다. 확인하려면 도메인 이름을 다시 입력하세요.",
+    "source_hash": "74c2d164"
   }
 }

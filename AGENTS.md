@@ -209,8 +209,21 @@ shell in the checkout runs with the test environment.
   use the two-slot train for routine full runs and coordinate at most one
   queued or running pre-train `ci:full` pipeline per batch.
 - Check the target before requesting full CI and again before merging or
-  queueing. Continue local work in parallel. Follow replacements when the
-  target advances. Leave a queued source alone unless it needs a fix.
+  queueing. Continue local work in parallel. With trains on, follow
+  GitLab's replacement train pipelines. Leave a queued source alone unless
+  it needs a fix.
+- Reuse passing full MR CI when the reviewed source SHA is unchanged and
+  intervening target changes are compatible. Do not rerun full CI or merge
+  `develop` into the source solely because `develop` advanced. Review the
+  intervening changes and record the tested source and base, current target
+  and compatibility conclusion. Use focused checks to resolve a specific
+  concern. Request another full run only when the source changes, required
+  coverage is missing or invalid, or a concrete integration risk needs it.
+  Record the reason. Queued or running target jobs with no known failure
+  are not an additional merge gate. Do not wait for every historical target
+  pipeline to finish. Preserve required GitLab checks and the broken-target
+  rule below. See the merge skill's
+  [CI reuse procedure](.agents/skills/merge/SKILL.md#ci-reuse-when-the-target-advances).
 - When `develop` fails because of a merge, revert first: open a revert
   MR for that merge and merge it before anything else
   (`CONTRIBUTING.md`, "When `develop` fails"). Fix the change in a new MR
@@ -227,9 +240,10 @@ shell in the checkout runs with the test environment.
   and pin the merge to the reviewed SHA. With trains on, use auto-merge
   and follow the train: never merge immediately or ask for an override,
   whether or not GitLab refuses it. With trains off there is no train
-  run: confirm that a pipeline created after the MR became ready ran the
-  `test` and `e2e` jobs on the reviewed SHA and passed, then merge
-  directly. Keep unrelated changes off queued branches.
+  run: once a pipeline created after the MR became ready has the `test`
+  and `e2e` jobs on the reviewed SHA, set auto-merge pinned to that SHA
+  and move on. Do not wait for CI. Keep unrelated changes off queued
+  branches.
 
 ## Terms and phrases to avoid
 

@@ -159,6 +159,9 @@ export const colonelSsoConfigSchema = z.object({
   allowed_domains: z.array(z.string()),
   enforce_sso_only: z.boolean(),
   grant_org_scope: z.boolean(),
+  // #4734 opt-in rule. Optional so a payload from an API that predates the
+  // key still parses.
+  require_verified_email_domain: z.boolean().optional(),
   ...configTimestamps,
 });
 

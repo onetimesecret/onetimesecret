@@ -38,7 +38,7 @@ module Onetime
         desc 'Start Sneakers job workers'
 
         option :queues,
-          type: :string,
+          type: :array,
           aliases: ['q'],
           desc: 'Comma-separated list of queues to process (default: all)'
         option :concurrency,
@@ -351,7 +351,7 @@ module Onetime
           }
         end
 
-        def determine_workers(queues_str)
+        def determine_workers(queues)
           # Auto-discover worker classes in lib/onetime/jobs/workers/
           workers_path = File.join(Onetime::HOME, 'lib', 'onetime', 'jobs', 'workers')
           return [] unless Dir.exist?(workers_path)
@@ -375,8 +375,8 @@ module Onetime
           end
 
           # Filter by queue names if specified
-          if queues_str
-            queue_names = queues_str.split(',').map(&:strip)
+          if queues
+            queue_names = queues.map(&:strip)
             worker_classes.select! do |worker|
               queue_names.include?(worker.queue_name)
             end

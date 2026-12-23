@@ -765,6 +765,11 @@
     "context": "Two-factor sign-in page, shown after repeated wrong authenticator codes have locked that method out. Every further code is refused, correct ones included, until the person signs in another way. Do not state a number of attempts or a waiting time.",
     "content_hash": "fa5a7347"
   },
+  "web.auth.mfa.otp_locked_out_no_recovery_codes": {
+    "text": "Too many incorrect codes. Codes from your authenticator app are not accepted for now.",
+    "context": "Two-factor sign-in page, shown instead of web.auth.mfa.otp_locked_out when the account has no recovery code left. Do not mention recovery codes or any other way to sign in: the page shows a link for each one the account has. Do not state a number of attempts or a waiting time.",
+    "content_hash": "1c819b6d"
+  },
   "web.auth.mfa.success_enabled": {
     "text": "Two-factor authentication has been enabled",
     "content_hash": "e5aff73d"

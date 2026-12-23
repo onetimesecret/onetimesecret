@@ -729,11 +729,14 @@ module Auth::Config::Hooks
     #                       differed logs :omniauth_tenant_domain_idn_match.
     #
     # An empty allowlist is NOT a rung — valid_email_domain? returns true and
-    # the callback proceeds. That is the documented allow-all state. Allow-all
-    # does not mean any address: account creation is further gated by
+    # the callback proceeds. That is the documented allow-all state. Where the
+    # verified-email-domain rule is on (the install setting or the domain's
+    # own, SsoConfig#verified_email_domain_requirement), allow-all does not
+    # mean any address: account creation is further gated by
     # enforce_tenant_verified_email_domain! (before_omniauth_create_account),
     # which admits only addresses inside a domain the organization has
-    # proven it owns (#4734). The allowlist selects among those.
+    # proven it owns (#4734), and the allowlist selects among those. With the
+    # rule off (the default) allow-all admits any address the IdP asserts.
     #
     # Missing and malformed claims use missing_email and invalid_email;
     # policy/configuration denials use domain_not_allowed without disclosing
@@ -858,8 +861,16 @@ module Auth::Config::Hooks
     end
 
     # Refuse to create an account for a tenant SSO address outside every
-    # domain the tenant organization has proven it owns
-    # (RISK-2026-10-10-01, #4734).
+    # domain the tenant organization has proven it owns, where that rule is
+    # on (RISK-2026-10-10-01, #4734).
+    #
+    # The rule is opt-in. It applies when the install requires it (auth:
+    # full.sso.require_verified_email_domain) or the domain's own SSO
+    # settings do (SsoConfig#verified_email_domain_requirement); both default
+    # to off. With the rule off the address is not judged: creation goes on
+    # to the install-wide signup-domain gate, and an address outside the
+    # proven set is recorded at info level (outcome: :allowed), which is the
+    # record of what RISK-2026-10-10-01 describes on that domain.
     #
     # Called from before_omniauth_create_account (hooks/omniauth.rb) on the
     # tenant surface, after the structural email checks and before the
@@ -867,23 +878,25 @@ module Auth::Config::Hooks
     # about to be minted. The allowlist above it (enforce_tenant_email_domain!)
     # is the tenant's own choice and judges a claim the tenant's IdP asserts,
     # so both sides of that comparison belong to one party; an empty list
-    # even reads as allow-all. This rung is the platform's: the address must
-    # fall inside a custom domain whose ownership rests on evidence, a
-    # passing TXT check or a Colonel override (CustomDomain#ownership_proven?;
-    # under passthrough only an override counts). The allowlist
-    # therefore selects among proven domains, and allow-all means "any proven
-    # domain".
+    # even reads as allow-all. This rung, where it is on, is the platform's:
+    # the address must fall inside a custom domain whose ownership rests on
+    # evidence, a passing TXT check or a Colonel override
+    # (CustomDomain#ownership_proven?; under passthrough only an override
+    # counts). The allowlist then selects among proven domains, and allow-all
+    # means "any proven domain".
     #
     # Only account creation is gated. An identity row already bound to an
     # account keeps signing in (log_unverified_tenant_email_domain records
     # it), and authenticated linking binds an identity to the session's own
     # account, which the asserted address plays no part in choosing.
     #
-    # Fails closed when the custom domain or its organization cannot be
-    # loaded mid-flow: there is no proven set to consult. The visitor sees
-    # the same domain_not_allowed as an allowlist refusal (the ladder's rule:
-    # configuration denials do not disclose the configured domains); the
-    # audit event names the real reason.
+    # Fails closed when the domain's SSO record cannot be loaded (its setting
+    # is then unknown), and, with the rule on, when the custom domain or its
+    # organization cannot be loaded mid-flow: there is no proven set to
+    # consult. The visitor sees the same domain_not_allowed as an allowlist
+    # refusal (the ladder's rule: configuration denials do not disclose the
+    # configured domains); the audit event names the real reason and which
+    # setting required the rule.
     #
     # @param domain_id [String, nil] validated CustomDomain identifier for this
     #   flow; nil on the platform surface, where this rung does not apply
@@ -891,15 +904,26 @@ module Auth::Config::Hooks
     #   (stripped, downcased) and structurally valid
     # @param rodauth [Rodauth] Rodauth instance (for redirect)
     # @param provider [String, nil] omniauth provider, for the audit event
+    # @param sso_config [Onetime::CustomDomain::SsoConfig, nil] record already
+    #   loaded by omniauth_setup on this request (rack-env cache); trusted only
+    #   when its domain_id matches, otherwise re-fetched
     # @return [void] returns normally only when the address may be minted
-    def self.enforce_tenant_verified_email_domain!(domain_id, email, rodauth, provider: nil)
+    def self.enforce_tenant_verified_email_domain!(domain_id, email, rodauth, provider: nil, sso_config: nil)
       return if domain_id.to_s.empty?
+
+      requirement = verified_email_domain_requirement(domain_id, sso_config: sso_config)
+      if requirement.nil?
+        log_unenforced_tenant_email_domain(domain_id, email, provider: provider)
+        return
+      end
 
       asserted_domain = email.to_s.split('@').last.to_s
       custom_domain   = Onetime::CustomDomain.find_by_identifier(domain_id)
       organization    = custom_domain&.primary_organization
 
-      reason = if custom_domain.nil?
+      reason = if requirement == :unreadable
+                 :no_sso_config
+               elsif custom_domain.nil?
                  :no_custom_domain
                elsif organization.nil?
                  :no_organization
@@ -918,6 +942,7 @@ module Auth::Config::Hooks
         asserted_domain: asserted_domain,
         provider: provider,
         reason: reason,
+        required_by: requirement,
       )
 
       # A JIT create refusal, recorded for the domain's settings page
@@ -930,18 +955,80 @@ module Auth::Config::Hooks
       rodauth.send(:redirect, '/signin?auth_error=domain_not_allowed')
     end
 
+    # Which setting requires a verified email domain for new accounts on
+    # this tenant flow (#4734): the install's, else the domain's own.
+    #
+    # The domain's setting lives on its SSO record. A flow that reached the
+    # callback had one (enforce_tenant_email_domain! refuses without it), so
+    # a record missing here means the setting cannot be read, and the answer
+    # is :unreadable for the caller to fail closed on, never "off".
+    #
+    # @param domain_id [String] validated CustomDomain identifier for this flow
+    # @param sso_config [Onetime::CustomDomain::SsoConfig, nil] record already
+    #   loaded on this request; trusted only when its domain_id matches
+    # @return [Symbol, nil] :install, :domain, :unreadable, or nil when the
+    #   rule is off
+    def self.verified_email_domain_requirement(domain_id, sso_config: nil)
+      return :install if Onetime.auth_config.sso_require_verified_email_domain?
+
+      sso_config   = nil unless sso_config&.domain_id == domain_id
+      sso_config ||= Onetime::CustomDomain::SsoConfig.find_by_domain_id(domain_id)
+      return :unreadable if sso_config.nil?
+
+      sso_config.verified_email_domain_requirement
+    end
+
+    # Record an account about to be created, with the rule off, for an
+    # address outside every domain the organization has proven (#4734). The
+    # creation is not refused; the line is the operator's list of accounts
+    # the rule would have refused on this domain. Nothing depends on the
+    # answer, so a datastore error is logged and never fails the sign-in.
+    #
+    # @param domain_id [String] validated CustomDomain identifier for this flow
+    # @param email [String] IdP-asserted email address, already normalized
+    # @param provider [String, nil] omniauth provider, for the audit event
+    # @return [void]
+    def self.log_unenforced_tenant_email_domain(domain_id, email, provider: nil)
+      Onetime::ErrorHandler.safe_execute('log_unenforced_tenant_email_domain', domain_id: domain_id) do
+        asserted_domain = email.to_s.split('@').last.to_s
+        custom_domain   = Onetime::CustomDomain.find_by_identifier(domain_id)
+        organization    = custom_domain&.primary_organization
+        next if custom_domain && organization && tenant_owns_email_domain?(custom_domain, organization, asserted_domain)
+
+        Auth::Logging.log_auth_event(
+          :omniauth_tenant_email_domain_unverified,
+          level: :info,
+          outcome: :allowed,
+          domain_id: domain_id,
+          org_id: organization&.objid,
+          email: OT::Utils.obscure_email(email.to_s),
+          asserted_domain: asserted_domain,
+          provider: provider,
+          reason: :email_domain_unverified,
+        )
+      end
+      nil
+    end
+
     # Record a tenant SSO sign-in by an identity already bound to an account
     # whose address lies outside every domain the organization has proven
-    # (#4734). The sign-in is not refused: the binding predates the rule, or
-    # the proof lapsed since. The line gives the operator the list of
-    # accounts to review. Best effort: a datastore error here is logged by
-    # the caller's safe_execute and never blocks the sign-in.
+    # (#4734), where the rule is on. The sign-in is not refused: the binding
+    # predates the rule being turned on, or the proof lapsed since. The line
+    # gives the operator the list of accounts to review. Silent with the rule
+    # off, where no account is under review. Best effort: a datastore error
+    # here is logged by the caller's safe_execute and never blocks the
+    # sign-in.
     #
     # @param domain_id [String] validated CustomDomain identifier for this flow
     # @param email [String] the account's address
     # @param provider [String, nil] omniauth provider, for the audit event
+    # @param sso_config [Onetime::CustomDomain::SsoConfig, nil] record already
+    #   loaded on this request; trusted only when its domain_id matches
     # @return [void]
-    def self.log_unverified_tenant_email_domain(domain_id, email, provider: nil)
+    def self.log_unverified_tenant_email_domain(domain_id, email, provider: nil, sso_config: nil)
+      requirement = verified_email_domain_requirement(domain_id, sso_config: sso_config)
+      return if requirement.nil?
+
       asserted_domain = email.to_s.strip.downcase.split('@').last.to_s
       custom_domain   = Onetime::CustomDomain.find_by_identifier(domain_id)
       organization    = custom_domain&.primary_organization
@@ -957,6 +1044,7 @@ module Auth::Config::Hooks
         asserted_domain: asserted_domain,
         provider: provider,
         reason: :email_domain_unverified,
+        required_by: requirement,
       )
     end
 

@@ -749,12 +749,19 @@ RSpec.describe 'Cross-Tenant Callback Validation', type: :integration do
 
   # ==========================================================================
   # RISK-2026-10-10-01 (#4734): the allowlist above is the tenant's own choice
-  # and judges a claim the tenant's IdP asserts. Account creation is further
-  # gated by the platform: the address must lie inside a custom domain the
-  # organization has proven, by TXT ownership check or Colonel override
+  # and judges a claim the tenant's IdP asserts. Where the verified-email-
+  # domain rule is on, account creation is further gated by the platform:
+  # the address must lie inside a custom domain the organization has proven,
+  # by TXT ownership check or Colonel override
   # (CustomDomain#ownership_proven?). The TXT challenge sits under the name
   # as entered, so a verified secrets-<x>.acme-corp.example.com proves that
   # name and the names below it, not acme-corp.example.com.
+  #
+  # The rule is opt-in: the domain's own SSO setting
+  # (require_verified_email_domain) or the install's
+  # (full.sso.require_verified_email_domain) turns it on, and both default
+  # to off. The examples run with the domain's setting on unless a context
+  # says otherwise.
   #
   # The test install runs passthrough, where only an override counts, so the
   # fixtures' ownership is accepted by override unless an example says
@@ -770,6 +777,13 @@ RSpec.describe 'Cross-Tenant Callback Validation', type: :integration do
     domain
   end
 
+  # The domain's own opt-in to the verified-email-domain rule.
+  def require_verified_email_domain!(sso_config, value)
+    sso_config.require_verified_email_domain = value.to_s
+    sso_config.save
+    sso_config
+  end
+
   describe '.enforce_tenant_verified_email_domain!' do
     include_context 'tenant fixtures'
 
@@ -779,6 +793,7 @@ RSpec.describe 'Cross-Tenant Callback Validation', type: :integration do
       allow(rodauth).to receive(:redirect)
       allow(Auth::Logging).to receive(:log_auth_event)
       accept_by_override(test_custom_domain)
+      require_verified_email_domain!(test_sso_config, true)
       @extra_domains = []
     end
 
@@ -802,8 +817,10 @@ RSpec.describe 'Cross-Tenant Callback Validation', type: :integration do
       domain
     end
 
-    def enforce(email, domain_id: test_custom_domain.identifier)
-      helpers.enforce_tenant_verified_email_domain!(domain_id, email, rodauth, provider: 'oidc')
+    def enforce(email, domain_id: test_custom_domain.identifier, sso_config: nil)
+      helpers.enforce_tenant_verified_email_domain!(
+        domain_id, email, rodauth, provider: 'oidc', sso_config: sso_config
+      )
     end
 
     def expect_refused(reason)
@@ -846,6 +863,7 @@ RSpec.describe 'Cross-Tenant Callback Validation', type: :integration do
           org_id: test_organization.objid,
           asserted_domain: 'unrelated.example.org',
           provider: 'oidc',
+          required_by: :domain,
         ))
     end
 
@@ -908,16 +926,126 @@ RSpec.describe 'Cross-Tenant Callback Validation', type: :integration do
       end
     end
 
-    it 'refuses when the custom domain cannot be loaded mid-flow' do
+    # The domain's setting lives on its SSO record. A record that cannot be
+    # loaded leaves the setting unknown, which is a refusal, never "off".
+    it "refuses when the domain's SSO record cannot be loaded mid-flow" do
       enforce("user@#{tenant_domain}", domain_id: "gone-#{test_run_id}")
 
-      expect_refused(:no_custom_domain)
+      expect_refused(:no_sso_config)
     end
 
     it 'does not apply on the platform surface' do
       enforce('anyone@anywhere.example', domain_id: nil)
 
       expect_permitted
+    end
+
+    # The record omniauth_setup loaded on this request is reused only when it
+    # belongs to the flow's domain; anything else is re-read from the store.
+    context 'when handed an SSO record loaded earlier on the request' do
+      it 'ignores a record of another domain that has the rule off' do
+        other = instance_double(
+          Onetime::CustomDomain::SsoConfig,
+          domain_id: "other-#{test_run_id}",
+          verified_email_domain_requirement: nil,
+        )
+
+        enforce('victim@unrelated.example.org', sso_config: other)
+
+        expect_refused(:email_domain_unverified)
+      end
+
+      it 'uses a record of the same domain' do
+        require_verified_email_domain!(test_sso_config, false)
+        stale = instance_double(
+          Onetime::CustomDomain::SsoConfig,
+          domain_id: test_custom_domain.identifier,
+          verified_email_domain_requirement: :domain,
+        )
+
+        enforce('victim@unrelated.example.org', sso_config: stale)
+
+        expect_refused(:email_domain_unverified)
+      end
+    end
+
+    context 'when the install requires the rule (full.sso.require_verified_email_domain)' do
+      before do
+        require_verified_email_domain!(test_sso_config, false)
+        allow(Onetime.auth_config).to receive(:sso_require_verified_email_domain?).and_return(true)
+      end
+
+      it 'refuses an address outside every proven domain, whatever the domain stored' do
+        enforce('victim@unrelated.example.org')
+
+        expect_refused(:email_domain_unverified)
+        expect(Auth::Logging).to have_received(:log_auth_event)
+          .with(:omniauth_tenant_email_domain_unverified, hash_including(required_by: :install))
+      end
+
+      it 'permits an address at the tenant custom domain' do
+        enforce("user@#{tenant_domain}")
+
+        expect_permitted
+      end
+
+      it 'refuses when the custom domain cannot be loaded mid-flow' do
+        enforce("user@#{tenant_domain}", domain_id: "gone-#{test_run_id}")
+
+        expect_refused(:no_custom_domain)
+      end
+    end
+
+    context 'with the rule off (the default)' do
+      before { require_verified_email_domain!(test_sso_config, false) }
+
+      it 'is the state of a record that never set the field' do
+        expect(Onetime.auth_config.sso_require_verified_email_domain?).to be(false)
+        expect(Onetime::CustomDomain::SsoConfig.new.verified_email_domain_requirement).to be_nil
+      end
+
+      it 'permits an address outside every proven domain, and records it' do
+        enforce('victim@unrelated.example.org')
+
+        expect(rodauth).not_to have_received(:redirect)
+        expect(Auth::Logging).to have_received(:log_auth_event)
+          .with(:omniauth_tenant_email_domain_unverified, hash_including(
+            level: :info,
+            outcome: :allowed,
+            reason: :email_domain_unverified,
+            domain_id: test_custom_domain.identifier,
+            org_id: test_organization.objid,
+            asserted_domain: 'unrelated.example.org',
+            provider: 'oidc',
+          ))
+      end
+
+      it 'records nothing for an address inside a proven domain' do
+        enforce("user@#{tenant_domain}")
+
+        expect_permitted
+      end
+
+      # The lookup fails only while the hook runs: the fixture teardown reads
+      # the same finder to destroy the domain.
+      it 'does not fail the sign-in when the proven set cannot be read' do
+        outage = true
+        allow(Onetime::CustomDomain).to receive(:find_by_identifier).and_wrap_original do |finder, *args|
+          raise Redis::CannotConnectError if outage
+
+          finder.call(*args)
+        end
+
+        begin
+          expect { enforce('victim@unrelated.example.org') }.not_to raise_error
+        ensure
+          outage = false
+        end
+
+        expect(rodauth).not_to have_received(:redirect)
+        expect(Auth::Logging).not_to have_received(:log_auth_event)
+          .with(:omniauth_tenant_email_domain_unverified, anything)
+      end
     end
 
     # The refusal is recorded for the domain's settings page (last_sign_in)
@@ -945,6 +1073,7 @@ RSpec.describe 'Cross-Tenant Callback Validation', type: :integration do
     before do
       allow(Auth::Logging).to receive(:log_auth_event)
       accept_by_override(test_custom_domain)
+      require_verified_email_domain!(test_sso_config, true)
     end
 
     it 'records a returning identity whose address is outside the proven domains' do
@@ -959,6 +1088,7 @@ RSpec.describe 'Cross-Tenant Callback Validation', type: :integration do
           domain_id: test_custom_domain.identifier,
           org_id: test_organization.objid,
           asserted_domain: 'unrelated.example.org',
+          required_by: :domain,
         ))
     end
 
@@ -968,6 +1098,28 @@ RSpec.describe 'Cross-Tenant Callback Validation', type: :integration do
       )
 
       expect(Auth::Logging).not_to have_received(:log_auth_event)
+    end
+
+    it 'is silent with the rule off, where no account is under review' do
+      require_verified_email_domain!(test_sso_config, false)
+
+      helpers.log_unverified_tenant_email_domain(
+        test_custom_domain.identifier, 'squatter@unrelated.example.org', provider: 'oidc'
+      )
+
+      expect(Auth::Logging).not_to have_received(:log_auth_event)
+    end
+
+    it 'records under the install setting when the domain has the rule off' do
+      require_verified_email_domain!(test_sso_config, false)
+      allow(Onetime.auth_config).to receive(:sso_require_verified_email_domain?).and_return(true)
+
+      helpers.log_unverified_tenant_email_domain(
+        test_custom_domain.identifier, 'squatter@unrelated.example.org', provider: 'oidc'
+      )
+
+      expect(Auth::Logging).to have_received(:log_auth_event)
+        .with(:omniauth_tenant_email_domain_unverified, hash_including(outcome: :signed_in, required_by: :install))
     end
   end
 end

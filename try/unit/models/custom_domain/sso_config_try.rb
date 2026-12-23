@@ -4,8 +4,9 @@
 
 # Unit tests for CustomDomain::SsoConfig boolean handling (#3951).
 #
-# SsoConfig declares three boolean fields, all storage :string
-# ('true'/'false'): enabled, enforce_sso_only, grant_org_scope. The
+# SsoConfig declares four boolean fields, all storage :string
+# ('true'/'false'): enabled, enforce_sso_only, grant_org_scope,
+# require_verified_email_domain. The
 # boolean_encoding feature gives each a tolerant predicate (accepts
 # true/'true'/1/'1') and a normalizing setter (any truthy input persists the
 # STRING 'true'; any non-nil falsy input persists 'false'; nil passes
@@ -14,7 +15,9 @@
 # strict readers could misread.
 #
 # Covers:
-#   - init defaults: all three fields default to string 'false'
+#   - init defaults: every boolean field defaults to string 'false'
+#   - verified_email_domain_requirement: nil by default, :domain when the
+#     record opts in (#4734)
 #   - The three predicates under BOTH encodings (string and boolean input)
 #   - Normalizing setter: `cfg.enabled = true` now persists the string 'true'
 #     (raw hash bytes are the JSON-quoted '"true"')
@@ -76,6 +79,39 @@ end
 ## All three predicates read false on a fresh config
 [@fresh.enabled?, @fresh.enforce_sso_only?, @fresh.grant_org_scope?]
 #=> [false, false, false]
+
+# --- Verified-email-domain rule (#4734): opt-in ---
+
+## New SsoConfig defaults require_verified_email_domain to string 'false'
+[@fresh.require_verified_email_domain, @fresh.require_verified_email_domain?]
+#=> ['false', false]
+
+## The install setting is off by default
+Onetime.auth_config.sso_require_verified_email_domain?
+#=> false
+
+## With both settings off the rule is off
+@fresh.verified_email_domain_requirement
+#=> nil
+
+## A record written before the field existed (nil) reads as off
+@legacy = Onetime::CustomDomain::SsoConfig.new(domain_id: 'init_test_legacy')
+@legacy.instance_variable_set(:@require_verified_email_domain, nil)
+[@legacy.require_verified_email_domain?, @legacy.verified_email_domain_requirement]
+#=> [false, nil]
+
+## The domain's own setting turns the rule on
+@fresh.require_verified_email_domain = true
+[@fresh.require_verified_email_domain, @fresh.verified_email_domain_requirement]
+#=> ['true', :domain]
+
+## The domain's setting turns it off again
+@fresh.require_verified_email_domain = false
+@fresh.verified_email_domain_requirement
+#=> nil
+
+# The install setting's side (:install) is covered where it can be stubbed
+# for one example: apps/web/auth/spec/integration/full/callback_validation_spec.rb.
 
 # --- Predicates under the STRING encoding (declared storage) ---
 
@@ -209,8 +245,8 @@ Familia.dbclient.hget(@created.dbkey, 'enabled')
 #=> '"true"'
 
 ## create! defaults the enforcement fields to 'false' / predicates false
-[@created.enforce_sso_only?, @created.grant_org_scope?]
-#=> [false, false]
+[@created.enforce_sso_only?, @created.grant_org_scope?, @created.require_verified_email_domain?]
+#=> [false, false, false]
 
 ## create! round-trips through the finder with predicates intact
 @found = Onetime::CustomDomain::SsoConfig.find_by_domain_id(@domain.identifier)

@@ -544,6 +544,52 @@ RSpec.describe 'Tenant SSO email domain audit (#4734)', type: :integration do
       expect(output).to include("bin/ots sso audit-email-domains #{tenant.domain.display_domain} --unlink --confirm")
     end
 
+    # The rule is opt-in (#4734). The report says which setting has it on,
+    # because an outside row means something different in each state: with
+    # the rule off such rows are expected and more can be created.
+    context 'the verified-email-domain rule' do
+      def report(tenant, json:)
+        run_command(Onetime::CLI::SsoAuditEmailDomainsCommand.new,
+          domain: tenant.domain.display_domain, unlink: false, confirm: false, json: json)
+      end
+
+      it 'reports the rule as off by default and says outside rows are expected' do
+        tenant = build_tenant
+        seed_identity(tenant, "victim-#{SecureRandom.hex(4)}@unrelated.example.org")
+
+        text = report(tenant, json: false)
+
+        expect(text).to include('Rule:         off (new accounts are not limited to proven domains)')
+        expect(text).to include('The verified-email-domain rule is off for this domain')
+        expect(text).to include('SSO_REQUIRE_VERIFIED_EMAIL_DOMAIN=true')
+        expect(text).not_to include('Review them, then either prove the email domain')
+        expect(JSON.parse(report(tenant, json: true))['verified_email_domain_requirement']).to be_nil
+      end
+
+      it "reports the domain's own setting" do
+        tenant = build_tenant
+        tenant.sso.require_verified_email_domain = 'true'
+        tenant.sso.save
+        seed_identity(tenant, "victim-#{SecureRandom.hex(4)}@unrelated.example.org")
+
+        text = report(tenant, json: false)
+
+        expect(text).to include("Rule:         on (this domain's SSO settings)")
+        expect(text).to include('Review them, then either prove the email domain')
+        expect(JSON.parse(report(tenant, json: true))['verified_email_domain_requirement']).to eq('domain')
+      end
+
+      it 'reports the install setting over a domain that has the rule off' do
+        tenant = build_tenant
+        allow(Onetime.auth_config).to receive(:sso_require_verified_email_domain?).and_return(true)
+
+        text = report(tenant, json: false)
+
+        expect(text).to include('Rule:         on for every domain (SSO_REQUIRE_VERIFIED_EMAIL_DOMAIN)')
+        expect(JSON.parse(report(tenant, json: true))['verified_email_domain_requirement']).to eq('install')
+      end
+    end
+
     it 'keeps --issuer, shell-quoted, on the follow-up commands it prints (text)' do
       tenant = build_tenant
       host   = tenant.domain.display_domain

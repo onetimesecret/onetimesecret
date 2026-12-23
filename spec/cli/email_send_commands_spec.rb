@@ -8,6 +8,7 @@
 #
 # G12-Q1: a backend that does nothing with a message returns nil (delivery
 # turned off, or a suppressed recipient). Both commands printed SENT for it.
+# G24-Q1: so they did for a transport that only writes to the log.
 
 require_relative 'cli_spec_helper'
 require 'onetime/mail'
@@ -43,6 +44,18 @@ RSpec.describe 'Email send commands', type: :cli do
         expect(output[:stderr]).to include('FAILED', 'on the suppression list')
         expect(last_exit_code).to eq(1)
         expect(backend).not_to have_received(:perform_delivery)
+      end
+    end
+
+    context 'with a transport that only writes to the log' do
+      let(:backend) { Onetime::Mail::Delivery::Logger.new }
+
+      it 'prints LOGGED and says that the message was not mailed', :aggregate_failures do
+        output = run_command
+
+        expect(output[:stdout]).not_to include('SENT')
+        expect(output[:stdout]).to match(/LOGGED.*\n.*written to the log, not mailed/)
+        expect(last_exit_code).to eq(0)
       end
     end
 

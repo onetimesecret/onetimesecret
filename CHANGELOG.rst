@@ -265,7 +265,7 @@ Fixed
   consistently, banners no longer covering menus, dialogs closing the same
   way, and the Burn link and "Remember me" hidden when turned off.
 - The receipt offers manual copying when the browser cannot copy a link.
-  (#4976)
+  (!5072)
 - In simple authentication mode, a closed sign-in or sign-up no longer
   answers 500. The forms explain that the action is unavailable, and HTML
   submissions redirect to the home page. This covers custom domains that

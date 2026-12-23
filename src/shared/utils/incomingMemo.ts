@@ -35,7 +35,8 @@ export function incomingMemoLength(value: string): number {
  * or decodes them, so text shaped like a tag (`<CASE-246>`) would arrive
  * shorter than typed, or empty. It also spaces out block tags (`a<br>b`)
  * where the browser does not, so a count over such text can differ from the
- * server's. The form asks for plain text instead of sending either.
+ * server's. The form asks for plain text instead of sending either, on the
+ * main site and on custom domains.
  */
 export function incomingMemoHasMarkup(value: string): boolean {
   return collapse(plainText(value)) !== collapse(value);

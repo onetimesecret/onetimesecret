@@ -12,6 +12,7 @@
   import StatusBadge from '@/apps/secret/components/receipt/StatusBadge.vue';
   import TimelineDisplay from '@/apps/secret/components/receipt/TimelineDisplay.vue';
   import { useReceipt } from '@/shared/composables/useReceipt';
+  import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
   import { useSecretExpiration, EXPIRATION_EVENTS } from '@/shared/composables/useSecretExpiration';
   import { useUnrecoverableContent } from '@/shared/composables/useUnrecoverableContent';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
@@ -39,6 +40,16 @@
     props.receiptIdentifier
   );
   const started = ref(false);
+
+  // The loading state replaces the retry button, and focus with it. Once the
+  // read settles, focus goes to the button again or to what replaced it.
+  const retryButton = ref<HTMLElement | null>(null);
+  const result = ref<HTMLElement | null>(null);
+  const focusResult = useRestoreFocus(() => retryButton.value ?? result.value);
+  const retry = async () => {
+    await fetch();
+    await focusResult();
+  };
 
   // A generated value is shown here once: the receipt fetch itself consumes
   // that one-time display server-side, so from the request going out until the
@@ -117,7 +128,11 @@
 
       <ReceiptSkeleton v-if="!started || isLoading" />
 
-      <div v-else-if="isUnavailable">
+      <div
+        v-else-if="isUnavailable"
+        ref="result"
+        tabindex="-1"
+        class="focus:outline-none">
         <UnknownReceipt />
       </div>
 
@@ -131,17 +146,20 @@
           {{ t('web.dashboard.fetch_error_description') }}
         </p>
         <button
+          ref="retryButton"
           type="button"
           data-testid="receipt-load-retry"
           class="btn-secondary"
-          @click="fetch">
+          @click="retry">
           {{ t('web.secrets.receipt_load_retry') }}
         </button>
       </div>
 
       <div
         v-else-if="record && details"
-        class="mx-auto max-w-3xl space-y-10">
+        ref="result"
+        tabindex="-1"
+        class="mx-auto max-w-3xl space-y-10 focus:outline-none">
         <!-- Main Card with Enhanced Styling -->
         <!-- prettier-ignore-attribute class -->
         <div

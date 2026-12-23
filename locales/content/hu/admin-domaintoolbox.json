@@ -116,8 +116,8 @@
     "source_hash": "9429998b"
   },
   "web.admin.domaintoolbox.repair.confirmDescription": {
-    "text": "Ez módosítja a(z) {domain} tulajdonjog-/kapcsolatállapotát. A megerősítéshez írja be újra a domén külső azonosítóját.",
-    "source_hash": "426d267b"
+    "text": "Ez módosítja a(z) {domain} tulajdonjog-/kapcsolatállapotát. A megerősítéshez írja be újra a domén nevét.",
+    "source_hash": "f64db7ef"
   },
   "web.admin.domaintoolbox.reverify.button": {
     "text": "Újraellenőrzés",
@@ -172,7 +172,7 @@
     "source_hash": "d306a15a"
   },
   "web.admin.domaintoolbox.transfer.confirmDescription": {
-    "text": "Ez átruházza a(z) {domain} tulajdonjogát egy másik szervezetre. A megerősítéshez írja be újra a domén külső azonosítóját.",
-    "source_hash": "edefd97c"
+    "text": "Ez átruházza a(z) {domain} tulajdonjogát egy másik szervezetre. A megerősítéshez írja be újra a domén nevét.",
+    "source_hash": "74c2d164"
   }
 }

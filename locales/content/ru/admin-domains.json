@@ -535,6 +535,10 @@
     "text": "Предоставить область организации",
     "source_hash": "698ea5de"
   },
+  "web.admin.domains.configs.fields.require_verified_email_domain": {
+    "text": "Требовать email домены с доказанным владением",
+    "source_hash": "b0d0b22b"
+  },
   "web.admin.domains.configs.fields.provider": {
     "text": "Поставщик",
     "source_hash": "472590ae"

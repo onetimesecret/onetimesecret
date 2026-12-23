@@ -2,9 +2,12 @@
 //
 // Verified state of a tenant SSO allowlist entry (#4734, RISK-2026-10-10-01).
 //
-// Tenant SSO creates an account only for an address inside a custom domain
-// whose ownership the organization has proven, so an allowlist entry outside
-// every proven domain creates no new accounts. The API is authoritative: a
+// Where the verified-email-domain rule is on for a domain (its own "Require
+// proven email domains" setting, or the install's), tenant SSO creates an
+// account only for an address inside a custom domain whose ownership the
+// organization has proven, so an allowlist entry outside every proven domain
+// creates no new accounts. With the rule off these states decide nothing and
+// the form does not show them. The API is authoritative: a
 // saved record includes `verified_email_domains` (the proven set) and
 // `unverified_allowed_domains` (the saved entries outside it, judged by the
 // same A-label, label-boundary comparison the sign-in gate uses). An entry

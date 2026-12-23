@@ -902,6 +902,10 @@
     "text": "Grant org scope",
     "content_hash": "698ea5de"
   },
+  "web.admin.domains.configs.fields.require_verified_email_domain": {
+    "text": "Require proven email domains",
+    "content_hash": "b0d0b22b"
+  },
   "web.admin.domains.configs.fields.provider": {
     "text": "Provider",
     "content_hash": "472590ae"
@@ -957,6 +961,14 @@
   "web.admin.domains.override.description": {
     "text": "Manually set ownership verification and resolving flags independently. Use with caution.",
     "content_hash": "b34401c8"
+  },
+  "web.admin.domains.override.confirmTitle": {
+    "text": "Override domain verification status?",
+    "content_hash": "0a0227b0"
+  },
+  "web.admin.domains.override.confirmDescription": {
+    "text": "This changes ownership verification or resolving status for {domain}. Retype the domain name to confirm.",
+    "content_hash": "063e0d1c"
   },
   "web.admin.domains.override.verified": {
     "text": "Ownership verified",

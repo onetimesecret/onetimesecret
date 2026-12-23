@@ -3,8 +3,11 @@
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
   import { useLanguage } from '@/shared/composables/useLanguage';
+  import { useMenuViewportFit } from '@/shared/composables/useMenuViewportFit';
+  import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
   import { DEFAULT_LOCALE } from '@/shared/stores/languageStore';
-  import { computed, onMounted, onUnmounted, ref, useId, watch } from 'vue';
+  import { onClickOutside } from '@vueuse/core';
+  import { computed, nextTick, onMounted, onUnmounted, ref, useId } from 'vue';
 
   import OIcon from '@/shared/components/icons/OIcon.vue';
 
@@ -36,36 +39,11 @@
   } = useLanguage();
 
   const isMenuOpen = ref(false);
+  const root = ref<HTMLDivElement | null>(null);
+  const toggle = ref<HTMLButtonElement | null>(null);
   const menu = ref<HTMLDivElement | null>(null);
 
-  watch(menu, (panel, _previous, onCleanup) => {
-    const anchor = panel?.parentElement;
-    if (!panel || !anchor) return;
-
-    const viewport = panel.ownerDocument.documentElement;
-    const inset = 8;
-    let frame = 0;
-    let previousWidth = -1;
-
-    const keepInView = () => {
-      const width = viewport.clientWidth;
-      if (width !== previousWidth) {
-        panel.style.maxWidth = `${Math.max(0, width - 2 * inset)}px`;
-        previousWidth = width;
-      }
-
-      const anchorRight = anchor.getBoundingClientRect().right;
-      const panelRight = Math.min(width - inset, Math.max(inset + panel.offsetWidth, anchorRight));
-      const right = `${anchorRight - panelRight}px`;
-      if (panel.style.right !== right) panel.style.right = right;
-
-      // Neighboring footer controls can move the anchor while the menu is open.
-      frame = requestAnimationFrame(keepInView);
-    };
-
-    keepInView();
-    onCleanup(() => cancelAnimationFrame(frame));
-  }, { flush: 'post' });
+  useMenuViewportFit(menu, { align: 'end' });
 
   const ariaLabel = computed(() =>
     t('web.layout.current_language_is_currentlocal', [currentLocaleName.value])
@@ -96,31 +74,71 @@
 
   const resetToDefault = async () => {
     if (!canResetToDefault.value) return;
+    // The reset button is removed as soon as the default is the choice.
+    focusLanguage(DEFAULT_LOCALE);
     await changeLocale(DEFAULT_LOCALE);
   };
 
-  const toggleMenu = () => {
-    isMenuOpen.value = !isMenuOpen.value;
+  const menuItems = () =>
+    Array.from(
+      menu.value?.querySelectorAll<HTMLButtonElement>(
+        '[role="menuitem"], [role="menuitemradio"]'
+      ) ?? []
+    );
+
+  const focusLanguage = (locale: string) => {
+    const items = menuItems();
+    (items.find((item) => item.lang === locale) ?? items[0])?.focus();
   };
+
+  const openMenu = async () => {
+    isMenuOpen.value = true;
+    await nextTick();
+    focusLanguage(selectedLocale.value);
+  };
+
+  const restoreToggleFocus = useRestoreFocus(toggle, isMenuOpen);
 
   const closeMenu = () => {
+    if (!isMenuOpen.value) return;
     isMenuOpen.value = false;
+    void restoreToggleFocus();
   };
 
-  const moveMenuFocus = (event: KeyboardEvent, direction: -1 | 1) => {
-    const panel = event.currentTarget as HTMLDivElement;
-    const items = Array.from(panel.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'));
+  const toggleMenu = () => {
+    if (isMenuOpen.value) closeMenu();
+    else void openMenu();
+  };
+
+  // Enter and Space repeat while held down. Only the first press of a key
+  // opens the menu or picks an item.
+  const openFromKey = (event: KeyboardEvent) => {
+    if (!event.repeat) void openMenu();
+  };
+
+  const ignoreHeldKey = (event: KeyboardEvent) => {
+    if (event.repeat) event.preventDefault();
+  };
+
+  // Tab continues from the toggle to the control before or after it.
+  const leaveMenu = () => {
+    toggle.value?.focus();
+    closeMenu();
+  };
+
+  const focusMenuEdge = (position: 0 | -1) => menuItems().at(position)?.focus();
+
+  const moveMenuFocus = (direction: -1 | 1) => {
+    const items = menuItems();
     if (!items.length) return;
 
-    const activeItem = panel.ownerDocument.activeElement;
-    const currentIndex = items.findIndex((item) => item === activeItem);
+    const currentIndex = items.findIndex((item) => item === item.ownerDocument.activeElement);
     if (currentIndex === -1) {
-      items[direction === 1 ? 0 : items.length - 1].focus();
+      focusMenuEdge(direction === 1 ? 0 : -1);
       return;
     }
 
-    const nextIndex = (currentIndex + direction + items.length) % items.length;
-    items[nextIndex].focus();
+    items[(currentIndex + direction + items.length) % items.length].focus();
   };
 
   const announceLanguageChange = (locale: string) => {
@@ -143,7 +161,10 @@
   const changeLocale = async (newLocale: string) => {
     // Picking the active language while another one loads is a new choice:
     // the pending switch then neither activates nor saves its locale.
-    if (newLocale === selectedLocale.value) return;
+    if (newLocale === selectedLocale.value) {
+      closeMenu();
+      return;
+    }
 
     try {
       await updateLanguage(newLocale);
@@ -163,12 +184,10 @@
     }
   };
 
-  const handleClickOutside = (event: MouseEvent) => {
-    const target = event.target as HTMLElement;
-    if (!target.closest('.relative')) {
-      closeMenu();
-    }
-  };
+  // The click decides where focus goes, so it is not returned to the toggle.
+  onClickOutside(root, () => {
+    isMenuOpen.value = false;
+  });
 
   const handleEscapeKey = (event: KeyboardEvent) => {
     if (event.key === 'Escape') {
@@ -178,20 +197,21 @@
 
   onMounted(() => {
     initializeLanguage();
-    document.addEventListener('click', handleClickOutside);
     document.addEventListener('keydown', handleEscapeKey);
   });
 
   onUnmounted(() => {
-    document.removeEventListener('click', handleClickOutside);
     document.removeEventListener('keydown', handleEscapeKey);
   });
 </script>
 
 <template>
-  <div class="relative flex items-center">
+  <div
+    ref="root"
+    class="relative flex items-center">
     <!-- Button remains the same -->
     <button
+      ref="toggle"
       type="button"
       data-testid="language-toggle"
       :class="[
@@ -209,9 +229,9 @@
       :aria-controls="dropdownId"
       aria-haspopup="true"
       @click="toggleMenu"
-      @keydown.down.prevent="isMenuOpen = true"
-      @keydown.enter.prevent="isMenuOpen = true"
-      @keydown.space.prevent="isMenuOpen = true">
+      @keydown.down.prevent="openFromKey"
+      @keydown.enter.prevent="openFromKey"
+      @keydown.space.prevent="openFromKey">
       <!-- Button content remains the same -->
       <template v-if="compact">
         <OIcon
@@ -250,6 +270,7 @@
 
     <div
       v-if="isMenuOpen"
+      :id="dropdownId"
       ref="menu"
       :class="[
         'absolute right-0 bottom-full z-[49] mb-2 w-56 rounded-md',
@@ -257,13 +278,17 @@
         'dark:bg-gray-800 dark:ring-white/20',
       ]"
       role="menu"
+      tabindex="-1"
       aria-orientation="vertical"
-      @keydown.esc="closeMenu"
-      @keydown.up.prevent="moveMenuFocus($event, -1)"
-      @keydown.down.prevent="moveMenuFocus($event, 1)">
+      @keydown.up.prevent="moveMenuFocus(-1)"
+      @keydown.down.prevent="moveMenuFocus(1)"
+      @keydown.home.prevent="focusMenuEdge(0)"
+      @keydown.end.prevent="focusMenuEdge(-1)"
+      @keydown.enter="ignoreHeldKey"
+      @keydown.space="ignoreHeldKey"
+      @keydown.tab="leaveMenu">
       <!-- Apply the maxHeight prop here -->
       <div
-        :id="dropdownId"
         :class="['overflow-y-auto py-1', props.maxHeight]"
         role="none">
         <!-- Header: Reset to default or show current selection -->
@@ -273,6 +298,8 @@
           <button
             v-if="canResetToDefault"
             type="button"
+            role="menuitem"
+            tabindex="-1"
             @click="resetToDefault"
             class="flex w-full items-center justify-between rounded-md py-1 text-gray-700 transition-colors hover:text-brand-600 dark:text-gray-100 dark:hover:text-brand-400"
             :title="t('web.layout.reset_to_default_language', [defaultLocaleName])">
@@ -305,13 +332,14 @@
             'text-gray-900 dark:text-gray-100',
             'hover:bg-gray-200 dark:hover:bg-gray-700',
             'focus:bg-gray-200 focus:outline-none dark:focus:bg-gray-700',
-            locale === currentLocale
+            locale === selectedLocale
               ? 'bg-gray-100 font-medium text-brand-600 dark:bg-gray-800 dark:text-brand-400'
               : 'font-normal',
           ]"
-          :aria-current="locale === currentLocale ? 'true' : undefined"
-          :aria-selected="locale === currentLocale"
-          role="menuitem"
+          type="button"
+          role="menuitemradio"
+          tabindex="-1"
+          :aria-checked="locale === selectedLocale"
           :lang="locale">
           <span class="flex min-w-0 flex-1 items-baseline">
             <span
@@ -324,7 +352,7 @@
             </span>
           </span>
           <OIcon
-            v-if="locale === currentLocale"
+            v-if="locale === selectedLocale"
             collection="heroicons"
             name="check-20-solid"
             class="ml-2 size-5 shrink-0 text-brand-500 dark:text-brand-400"

@@ -116,8 +116,8 @@
     "source_hash": "9429998b"
   },
   "web.admin.domaintoolbox.repair.confirmDescription": {
-    "text": "Detta ändrar ägarskaps-/relationstillståndet för {domain}. Skriv domänens externa ID igen för att bekräfta.",
-    "source_hash": "426d267b"
+    "text": "Detta ändrar ägarskaps-/relationstillståndet för {domain}. Skriv domännamnet igen för att bekräfta.",
+    "source_hash": "f64db7ef"
   },
   "web.admin.domaintoolbox.reverify.button": {
     "text": "Verifiera igen",
@@ -172,7 +172,7 @@
     "source_hash": "d306a15a"
   },
   "web.admin.domaintoolbox.transfer.confirmDescription": {
-    "text": "Detta omtilldelar ägarskapet för {domain} till en annan organisation. Skriv domänens externa ID igen för att bekräfta.",
-    "source_hash": "edefd97c"
+    "text": "Detta omtilldelar ägarskapet för {domain} till en annan organisation. Skriv domännamnet igen för att bekräfta.",
+    "source_hash": "74c2d164"
   }
 }

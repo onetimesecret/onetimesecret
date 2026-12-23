@@ -427,6 +427,10 @@ jobs:
       - name: Run linting
         run: pnpm lint:ci
 
+      # lint:ci leaves src/tests out.
+      - name: Lint the test code
+        run: pnpm lint:tests
+
       - name: Test the OpenAPI tool
         run: bin/openapi test
 

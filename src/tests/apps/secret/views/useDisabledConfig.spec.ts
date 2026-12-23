@@ -447,14 +447,14 @@ describe('useDisabledConfig', () => {
     });
 
     it('is false when brand description is whitespace-only', () => {
-      // Reproduces the trim() guard in workspaceName + the truthy check on
+      // Reproduces the trim() guard in displayName + the truthy check on
       // brand.description. A workspace with only spaces shouldn't be treated
       // as branded.
       const { config } = setup({ domainStrategy: 'custom', brandDescription: '   ' });
       // isBranded technically true (description present) but workspaceName
-      // falls through to displayName. Documenting actual behaviour.
+      // falls through to the domain. Documenting actual behaviour.
       expect(config.props.isBranded).toBe(true);
-      expect(config.props.workspaceName).toBeTruthy();
+      expect(config.props.workspaceName).toBe('onetimesecret.com');
     });
   });
 

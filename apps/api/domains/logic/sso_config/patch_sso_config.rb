@@ -85,6 +85,11 @@ module DomainsAPI
           # Track whether grant_org_scope was explicitly provided (for PATCH semantics)
           @grant_org_scope_provided = !params['grant_org_scope'].nil?
           @grant_org_scope          = parse_boolean(params['grant_org_scope'])
+
+          # Track whether require_verified_email_domain was explicitly provided
+          # (for PATCH semantics): an absent key keeps the stored setting.
+          @require_verified_email_domain_provided = !params['require_verified_email_domain'].nil?
+          @require_verified_email_domain          = parse_boolean(params['require_verified_email_domain'])
         end
 
         def raise_concerns
@@ -163,6 +168,7 @@ module DomainsAPI
             enabled: @enabled,
             enforce_sso_only: @enforce_sso_only,
             grant_org_scope: @grant_org_scope,
+            require_verified_email_domain: @require_verified_email_domain,
           }
         end
 
@@ -363,6 +369,7 @@ module DomainsAPI
             enabled: @enabled,
             enforce_sso_only: @enforce_sso_only,
             grant_org_scope: @grant_org_scope,
+            require_verified_email_domain: @require_verified_email_domain,
           )
         end
 
@@ -434,6 +441,9 @@ module DomainsAPI
           config.enabled          = @enabled.to_s if @enabled_provided
           config.enforce_sso_only = @enforce_sso_only.to_s if @enforce_sso_only_provided
           config.grant_org_scope  = @grant_org_scope.to_s if @grant_org_scope_provided
+          if @require_verified_email_domain_provided
+            config.require_verified_email_domain = @require_verified_email_domain.to_s
+          end
 
           # A provider switch clears the outgoing provider's field so the
           # record matches what a full PUT would produce — an entra_id record
@@ -523,6 +533,9 @@ module DomainsAPI
           values['enabled']          = @enabled if @enabled_provided
           values['enforce_sso_only'] = @enforce_sso_only if @enforce_sso_only_provided
           values['grant_org_scope']  = @grant_org_scope if @grant_org_scope_provided
+          if @require_verified_email_domain_provided
+            values['require_verified_email_domain'] = @require_verified_email_domain
+          end
           if @allowed_domains_provided
             values['allowed_domains'] = Onetime::CustomDomain::SsoConfig.normalize_allowed_domains(@allowed_domains)
           end

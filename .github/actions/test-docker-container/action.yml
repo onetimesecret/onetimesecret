@@ -113,7 +113,7 @@ runs:
     - name: Clean up any existing container
       shell: bash
       run: |
-        if docker ps -a --format '{{.Names}}' | grep -q "^${{ inputs.container-name }}$"; then
+        if docker ps -a --format '{{.Names}}' | grep "^${{ inputs.container-name }}$" > /dev/null; then
           echo "::notice::Removing existing container '${{ inputs.container-name }}'"
           docker stop "${{ inputs.container-name }}" 2>/dev/null || true
           docker rm "${{ inputs.container-name }}" 2>/dev/null || true
@@ -271,7 +271,7 @@ runs:
       shell: bash
       run: |
         echo "::group::Cleaning up container"
-        if docker ps -a --format '{{.Names}}' | grep -q "^${{ inputs.container-name }}$"; then
+        if docker ps -a --format '{{.Names}}' | grep "^${{ inputs.container-name }}$" > /dev/null; then
           echo "Stopping container..."
           docker stop "${{ inputs.container-name }}" 2>/dev/null || true
           echo "Removing container..."

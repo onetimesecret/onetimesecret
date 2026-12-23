@@ -116,8 +116,8 @@
     "source_hash": "9429998b"
   },
   "web.admin.domaintoolbox.repair.confirmDescription": {
-    "text": "سيؤدي هذا إلى تعديل حالة الملكية/العلاقة لـ {domain}. أعد كتابة المعرّف الخارجي للنطاق للتأكيد.",
-    "source_hash": "426d267b"
+    "text": "سيؤدي هذا إلى تعديل حالة الملكية/العلاقة لـ {domain}. أعد كتابة اسم النطاق للتأكيد.",
+    "source_hash": "f64db7ef"
   },
   "web.admin.domaintoolbox.reverify.button": {
     "text": "إعادة التحقق",
@@ -172,7 +172,7 @@
     "source_hash": "d306a15a"
   },
   "web.admin.domaintoolbox.transfer.confirmDescription": {
-    "text": "يؤدي هذا إلى إعادة تعيين ملكية {domain} إلى مؤسسة أخرى. أعد كتابة المعرّف الخارجي للنطاق للتأكيد.",
-    "source_hash": "edefd97c"
+    "text": "يؤدي هذا إلى إعادة تعيين ملكية {domain} إلى مؤسسة أخرى. أعد كتابة اسم النطاق للتأكيد.",
+    "source_hash": "74c2d164"
   }
 }

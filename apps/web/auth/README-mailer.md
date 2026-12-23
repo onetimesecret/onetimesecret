@@ -27,11 +27,11 @@ SMTP_PORT=587
 SMTP_USERNAME=user@example.com
 SMTP_PASSWORD=password123
 SMTP_TLS=true    # Use STARTTLS (default: true)
-SMTP_SSL=false   # Use implicit TLS/SMTPS, typically on port 465 (default: false)
+SMTP_SSL=false   # Use implicit TLS/SMTPS (default: true on port 465, false otherwise)
 SMTP_AUTH=plain  # AUTH mechanism: plain, login or cram_md5 (default: plain)
 ```
 
-Set `SMTP_SSL=true` for implicit TLS from the start of the connection. When enabled, it takes precedence over `SMTP_TLS` and STARTTLS is disabled. Do not enable both TLS modes on the same connection.
+Set `SMTP_SSL=true` for implicit TLS from the start of the connection. Port 465 uses it by default; set `SMTP_SSL=false` to use STARTTLS there. When enabled, it takes precedence over `SMTP_TLS` and STARTTLS is disabled. Do not enable both TLS modes on the same connection.
 
 #### SMTP with implicit TLS (SMTPS)
 

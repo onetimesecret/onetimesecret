@@ -281,6 +281,54 @@ RSpec.describe Onetime::Mail::Delivery::SMTP do
       end
     end
 
+    # Regression: #4977. SMTP_PORT=465 with SMTP_TLS=true tried STARTTLS on a
+    # port that only speaks implicit TLS, and every send timed out.
+    context 'when the port is 465' do
+      let(:config) { { 'host' => 'smtp.example.com', 'port' => 465, 'tls' => true } }
+      let(:smtp_ssl_env) { nil }
+
+      before do
+        allow(ENV).to receive(:[]).and_call_original
+        allow(ENV).to receive(:fetch).and_call_original
+        allow(ENV).to receive(:fetch).with('SMTP_SSL', nil).and_return(smtp_ssl_env)
+      end
+
+      it 'uses implicit TLS when the ssl setting is unset' do
+        expect(smtp.send(:smtp_settings)).to include(ssl: true, enable_starttls_auto: false)
+      end
+
+      it 'accepts the port as a string' do
+        smtp = described_class.new(config.merge('port' => '465'))
+
+        expect(smtp.send(:smtp_settings)).to include(ssl: true, enable_starttls_auto: false)
+      end
+
+      it 'treats a blank ssl setting as unset' do
+        smtp = described_class.new(config.merge('ssl' => ''))
+
+        expect(smtp.send(:smtp_settings)).to include(ssl: true, enable_starttls_auto: false)
+      end
+
+      it 'keeps STARTTLS when the config disables implicit TLS' do
+        smtp     = described_class.new(config.merge('ssl' => false))
+        settings = smtp.send(:smtp_settings)
+
+        expect(settings).not_to have_key(:ssl)
+        expect(settings).to include(enable_starttls_auto: true)
+      end
+
+      context 'when SMTP_SSL is false in the environment' do
+        let(:smtp_ssl_env) { 'false' }
+
+        it 'keeps STARTTLS' do
+          settings = smtp.send(:smtp_settings)
+
+          expect(settings).not_to have_key(:ssl)
+          expect(settings).to include(enable_starttls_auto: true)
+        end
+      end
+    end
+
     context 'with other spellings of an enabled value' do
       [true, 'true', 'TRUE', 1, '1', 'yes', 'on'].each do |value|
         it "enables implicit TLS for #{value.inspect}" do
