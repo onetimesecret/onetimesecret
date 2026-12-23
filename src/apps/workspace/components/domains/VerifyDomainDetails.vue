@@ -95,12 +95,19 @@
   // that shows the domain resolving or live (or no longer verified): the badge
   // above then says more than the notice does. A later TXT confirmation does not
   // retire it, since routing may still be wrong.
+  //
+  // A failed certificate issuance counts as newer on its own. It is stored
+  // apart from the domain record, so neither timestamp that checkedAt reads
+  // moves when Caddy reports it, and "certificate pending, nothing more to do"
+  // would stay beside the "certificate failed" badge.
   watch([() => props.domain, () => props.txtOwnershipConfirmedAt], ([domain, confirmedAt]) => {
     if (!outcomeAlert.value || !domain) return;
 
     const hasNewerStoredCheck = checkedAt(domain) > checkedAt(noticeDomain);
+    const issuanceFailureReported =
+      !!domain.certificate_issuance_failure && !noticeDomain?.certificate_issuance_failure;
     const outdated = isProgressNotice(notice.value)
-      ? hasNewerStoredCheck && noticeOutdatedBy(notice.value, domain)
+      ? (hasNewerStoredCheck || issuanceFailureReported) && noticeOutdatedBy(notice.value, domain)
       : txtAlertOutdated(domain, confirmedAt, hasNewerStoredCheck);
     if (outdated) notice.value = null;
   });

@@ -552,6 +552,79 @@ describe('VerifyDomainDetails', () => {
       expect(wrapper.find(outcomeAlert).exists()).toBe(false);
     });
 
+    // Caddy reports a failed issuance through its own event. It is stored
+    // apart from the domain record, so neither the probe timestamp nor
+    // `updated` moves when it arrives.
+    describe('a certificate issuance failure reported after the check', () => {
+      const awaitingCertificate = {
+        verified: true,
+        resolving: true,
+        vhost: { last_monitored_unix: manualCheck, status: 'PENDING_SSL', has_ssl: false },
+      };
+      const issuanceFailure = {
+        failed_at: manualCheck.getTime() / 1000 + 5,
+        reason: 'caa',
+        renewal: false,
+        failures: 1,
+      };
+
+      const certificatePendingCheck = async () => {
+        mockVerifyDomain.mockResolvedValueOnce({
+          record: createDomain(awaitingCertificate),
+          details: { dns_outcome: 'validated', dns_indeterminate: false },
+        });
+        const wrapper = mountComponent();
+        await wrapper.find('[data-testid="verify-domain-details-button"]').trigger('click');
+        await flushPromises();
+        expect(wrapper.find(outcomeAlert).text()).toBe(
+          'web.domains.verify_outcome.certificate_pending'
+        );
+        return wrapper;
+      };
+
+      it('clears "certificate pending" although the probe timestamp is unchanged', async () => {
+        const wrapper = await certificatePendingCheck();
+
+        await wrapper.setProps({
+          domain: createDomain({
+            ...awaitingCertificate,
+            certificate_issuance_failure: issuanceFailure,
+          }),
+        } as never);
+
+        expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+      });
+
+      it('keeps "certificate pending" for a re-read that reports no failure', async () => {
+        const wrapper = await certificatePendingCheck();
+
+        await wrapper.setProps({
+          domain: createDomain({ ...awaitingCertificate, certificate_issuance_failure: null }),
+        } as never);
+
+        expect(wrapper.find(outcomeAlert).text()).toBe(
+          'web.domains.verify_outcome.certificate_pending'
+        );
+      });
+
+      it('keeps "routing pending": a failure says nothing about where the domain points', async () => {
+        const wrapper = await routingPendingCheck();
+
+        await wrapper.setProps({
+          domain: createDomain({
+            verified: true,
+            resolving: false,
+            vhost: { last_monitored_unix: manualCheck, status: 'DNS_INCORRECT' },
+            certificate_issuance_failure: issuanceFailure,
+          }),
+        } as never);
+
+        expect(wrapper.find(outcomeAlert).text()).toBe(
+          'web.domains.verify_outcome.routing_pending'
+        );
+      });
+    });
+
     it('clears "routing pending" once a later check finds the domain unverified', async () => {
       const wrapper = await routingPendingCheck();
 
