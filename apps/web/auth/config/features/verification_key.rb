@@ -65,16 +65,12 @@ module Auth::Config::Features
 
       @resending_verify_account_email = true
       transaction(savepoint: true) { super }
-    rescue Onetime::Mail::DeliveryError
+    rescue Onetime::Mail::DeliveryError => ex
+      report_resend_delivery_failure(ex)
       # The account API handles internal request errors itself. Give the
       # public route its usual response after rolling back the key change.
       raise unless current_route == :verify_account_resend
 
-      Auth::Logging.log_auth_event(
-        :verify_account_resend_delivery_failed,
-        level: :error,
-        account_id: account_id,
-      )
       true
     ensure
       @resending_verify_account_email = false
@@ -103,6 +99,20 @@ module Auth::Config::Features
     end
 
     private
+
+    # Both routes answer as after a send, so the operator is told here. The
+    # publisher does it for the deliveries whose failure it keeps to itself
+    # (Onetime::Jobs::Publisher#report_delivery_failure), not for this one,
+    # which it raises.
+    def report_resend_delivery_failure(ex)
+      Auth::Logging.log_error(:verify_account_resend_delivery_failed, exception: ex, account_id: account_id)
+      return unless defined?(Sentry) && Sentry.initialized?
+
+      Sentry.capture_exception(ex) do |scope|
+        scope.set_tags(component: 'auth.verify_account_resend')
+        scope.set_context('email_delivery', { account_id: account_id })
+      end
+    end
 
     # Whether the account has a customer record, which the link is refused
     # without (review finding G05-V3-1). Release 0.27.0 left accounts rows

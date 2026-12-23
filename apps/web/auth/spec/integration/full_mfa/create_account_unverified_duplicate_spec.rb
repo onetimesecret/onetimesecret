@@ -336,6 +336,48 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
       end
     end
 
+    # Neither route tells the person that the email was not sent, so the
+    # operator has to hear of it, with the reason (review finding G26-V4-2).
+    [:auth, :api].each do |route|
+      it "reports the failed delivery of a resend to the operator via #{route}" do
+        email, account, _first_key = signed_up('mail-down-report')
+        failure                    = Onetime::Mail::DeliveryError.new('down')
+        use_sync_delivery
+        allow(Onetime::Mail).to receive(:deliver_raw).and_raise(failure)
+        allow(Auth::Logging).to receive(:log_error).and_call_original
+        stub_const('Sentry', double('Sentry', initialized?: true, capture_exception: nil))
+
+        expect(resend(email, via: route)[:status]).to eq(200)
+
+        expect(Auth::Logging).to have_received(:log_error)
+          .with(:verify_account_resend_delivery_failed, exception: failure, account_id: account[:id])
+        expect(Sentry).to have_received(:capture_exception).with(failure)
+      end
+    end
+
+    # Only a resend raises for an email that cannot be sent. The others answer
+    # as after a send: a sign-up has its account, a reset its key.
+    it 'does not change how a sign-up and a password reset answer when their email cannot be sent' do
+      registered = signup_email('mail-down-reset')
+      seed_account_with_password(registered, password: password)
+      sent       = sign_up(signup_email('mail-up-sign-up'))
+      use_sync_delivery
+      allow(Onetime::Mail).to receive(:deliver_raw).and_raise(Onetime::Mail::DeliveryError.new('down'))
+
+      email = signup_email('mail-down-sign-up')
+      expect(sign_up(email)).to eq(sent)
+      expect(verification_key_row(account_rows(email).first[:id])).not_to be_nil
+
+      resets = [registered, signup_email('nobody')].map do |login|
+        clear_cookies
+        csrf_json_post('/auth/reset-password-request', login: login)
+        answer(last_response)
+      end
+      expect(resets.first[:status]).to eq(200)
+      expect(resets.uniq.size).to eq(1)
+      expect(Onetime::Mail).to have_received(:deliver_raw).twice
+    end
+
     it 'commits a successfully delivered synchronous resend through the account API' do
       email, _account, first_key = signed_up('mail-up')
       use_sync_delivery
