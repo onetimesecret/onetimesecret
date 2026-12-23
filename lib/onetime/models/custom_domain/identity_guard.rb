@@ -41,10 +41,11 @@ module Onetime
     # between the read and the write is not stored again: Redis discards the
     # EXEC, the read runs again, finds nothing, and the write is refused.
     # A record another writer changed in between is read and written again.
-    # Without a connection pool (partial boots) the WATCH does not hold, and
-    # the write behaves as a plain save. The guard ends with UNWATCH, so a
-    # caller must not hold its own WATCH on the pinned connection across a
-    # full write.
+    # Without a connection pool (the boot stopped before the pool was set up,
+    # which a bin/ots command and the console can go on after) the WATCH and
+    # the MULTI may use two connections, so a guarded write is refused with
+    # Onetime::Problem. The guard ends with UNWATCH, so a caller must not hold
+    # its own WATCH on the pinned connection across a full write.
     #
     # The WATCH only covers a destroy! that runs during the write. A copy
     # that came from a stored record (loaded by a finder or load_multi,
@@ -299,10 +300,9 @@ module Onetime
       #
       # Guarded like a partial write: the record key is watched together
       # with +watch_keys+, and the stale-copy check and +pre_check+ run
-      # after WATCH on every attempt. Like atomic_write, it does not need a
-      # connection pool. In memory, org_id and updated change once the EXEC
-      # went through, and the copy then counts as loaded for the new
-      # organization.
+      # after WATCH on every attempt. In memory, org_id and updated change
+      # once the EXEC went through, and the copy then counts as loaded for
+      # the new organization.
       #
       # @param new_org_id [String] objid of the organization taking the record
       # @param watch_keys [Array<String>] keys to watch besides the record key
@@ -321,7 +321,7 @@ module Onetime
           pre_check&.call(conn)
         }
         now          = OT.now.to_i
-        result       = guard_partial_write(watch_keys: watch_keys, pre_check: check, require_pool: false) do
+        result       = guard_partial_write(watch_keys: watch_keys, pre_check: check) do
           transaction do
             yield
             hset('org_id', serialize_value(new_org_id))
@@ -458,7 +458,7 @@ module Onetime
         raise Onetime::RecordNotFound, 'The custom domain no longer exists' unless stored_record?
 
         lease.with_write_guard do |lock_key, check_token|
-          guard_partial_write(watch_keys: [lock_key], pre_check: check_token, require_pool: false) do
+          guard_partial_write(watch_keys: [lock_key], pre_check: check_token) do
             transaction(&)
           end
         end
@@ -468,9 +468,7 @@ module Onetime
       #   record key
       # @param pre_check [#call, nil] called with the connection after WATCH
       #   and the stale-copy check, on every attempt
-      # @param require_pool [Boolean] refuse to run without a connection
-      #   pool, where the WATCH does not cover the write
-      def guard_partial_write(watch_keys: nil, pre_check: nil, require_pool: !watch_keys.nil?)
+      def guard_partial_write(watch_keys: nil, pre_check: nil)
         return yield unless stored_record?
 
         if Fiber[:familia_transaction] || Fiber[:familia_pipeline]
@@ -482,7 +480,7 @@ module Onetime
         end
 
         keys = [dbkey, *Array(watch_keys)].uniq
-        with_guarded_connection(require_pool: require_pool) do |conn|
+        with_guarded_connection do |conn|
           ATTEMPTS.times do
             conn.watch(*keys)
             capture  = { record: self, result: nil }
@@ -567,11 +565,11 @@ module Onetime
       end
 
       # WATCH, the read and the write must share one connection. Without a
-      # pool Familia may answer each call with another client, and the WATCH
-      # does not hold.
-      def with_guarded_connection(require_pool: false)
-        return yield(dbclient) unless require_pool || Onetime::Runtime.infrastructure.database_pool
-
+      # pool Familia may answer each call with another client, so the pin
+      # raises and nothing is written.
+      #
+      # @raise [Onetime::Problem] without a connection pool
+      def with_guarded_connection
         Onetime.with_pinned_dbclient { yield dbclient }
       end
 

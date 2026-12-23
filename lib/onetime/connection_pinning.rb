@@ -66,12 +66,14 @@ module Onetime
   #
   # @yieldparam conn [Redis] the pinned raw Redis connection
   # @return [Object] the block's return value
-  # @raise [Onetime::Problem] if the database pool has not been initialized
+  # @raise [Onetime::Problem] if the database pool has not been initialized.
+  #   The WATCH-guarded writes of CustomDomain and its config records depend
+  #   on this refusal: they have no other check for a missing pool.
   def self.with_pinned_dbclient
     raise ArgumentError, 'Block required for with_pinned_dbclient' unless block_given?
 
     pool = Onetime::Runtime.infrastructure.database_pool
-    raise Onetime::Problem, 'Database pool not initialized' unless pool
+    raise Onetime::Problem, 'Database pool not initialized: the boot did not finish' unless pool
 
     stack = (Fiber[:ots_pinned_dbclient_stack] ||= [])
 
