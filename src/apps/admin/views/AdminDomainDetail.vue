@@ -336,9 +336,26 @@
     return key ? t(key) : name;
   }
 
+  async function sendStrategyChange(): Promise<void> {
+    const change = pendingStrategy.value;
+    if (!change) throw new Error('No strategy change pending');
+    // dry_run defaults to TRUE server-side: only an ack that says
+    // `dry_run: false` reports an applied request.
+    const strategyAck = await store.setStrategy(publicId.value, {
+      strategy: change.strategy,
+      dryRun: false,
+      allowUnconfirmed: change.allowUnconfirmed,
+      confirm: applyConfirmToken(),
+    });
+    if (!strategyAck || strategyAck.dry_run !== false) {
+      throw new Error(t('web.admin.domains.validation.change.notApplied'));
+    }
+    strategyResult.value = strategyAck;
+  }
+
   // ---- The single guarded-action dialog --------------------------------------
 
-  type ActionKey = 'verify' | 'repair' | 'transfer' | 'remove' | 'strategy';
+  type ActionKey = 'verify' | 'repair' | 'transfer' | 'remove' | 'strategy' | 'override';
 
   const dialogOpen = ref(false);
   const activeAction = ref<ActionKey | null>(null);
@@ -373,23 +390,16 @@
           confirm: applyConfirmToken(),
         });
         return;
-      case 'strategy': {
-        const change = pendingStrategy.value;
-        if (!change) throw new Error('No strategy change pending');
-        // dry_run defaults to TRUE server-side: only an ack that says
-        // `dry_run: false` reports an applied request.
-        const strategyAck = await store.setStrategy(publicId.value, {
-          strategy: change.strategy,
-          dryRun: false,
-          allowUnconfirmed: change.allowUnconfirmed,
+      case 'strategy':
+        await sendStrategyChange();
+        return;
+      case 'override':
+        if (!pendingOverride.value) throw new Error('No override pending');
+        await store.override(publicId.value, {
+          ...pendingOverride.value,
           confirm: applyConfirmToken(),
         });
-        if (!strategyAck || strategyAck.dry_run !== false) {
-          throw new Error(t('web.admin.domains.validation.change.notApplied'));
-        }
-        strategyResult.value = strategyAck;
         return;
-      }
       case 'remove': {
         // The endpoint DEFAULTS dry_run to true and the false flag rides the
         // query string, so the ack must PROVE the apply happened: only
@@ -412,9 +422,16 @@
 
   /**
    * Repair, transfer and remove rewrite or destroy ownership state; a strategy
-   * change moves the domain to another edge. All four take the typed token.
+   * change moves the domain to another edge; an override sets the verified
+   * flag without DNS proof. All five take the typed token.
    */
-  const DANGER_ACTIONS: readonly ActionKey[] = ['repair', 'transfer', 'remove', 'strategy'];
+  const DANGER_ACTIONS: readonly ActionKey[] = [
+    'repair',
+    'transfer',
+    'remove',
+    'strategy',
+    'override',
+  ];
 
   /**
    * i18n root per action. Verify points at the SHARED `verify.*` subtree the
@@ -427,6 +444,7 @@
     transfer: 'web.admin.domains.actions.transfer',
     remove: 'web.admin.domains.actions.remove',
     strategy: 'web.admin.domains.validation.change',
+    override: 'web.admin.domains.override',
   };
 
   const dialogConfig = computed(() => {
@@ -476,9 +494,9 @@
 
   /**
    * TIER 1 (TransferDomain, RemoveCustomDomain): elevate before the dialog
-   * collects the token and reason (#4327). Repair is TIER 2 and verify is
-   * un-gated. The transfer/remove previews are dry runs, which the server
-   * exempts from the gate, so only the apply dialog prompts.
+   * collects the token and reason (#4327). Repair and override are TIER 2 and
+   * verify is un-gated. The transfer/remove previews are dry runs, which the
+   * server exempts from the gate, so only the apply dialog prompts.
    */
   const ELEVATED_ACTIONS: readonly ActionKey[] = ['transfer', 'remove'];
 
@@ -496,6 +514,7 @@
         if (key === 'transfer') return transferApplicable.value && transferReady.value;
         if (key === 'remove') return removeApplicable.value;
         if (key === 'strategy') return pendingStrategy.value !== null;
+        if (key === 'override') return pendingOverride.value !== null;
         return true;
       },
       requiresElevation: (key) => ELEVATED_ACTIONS.includes(key),
@@ -567,6 +586,8 @@
       notifications.show(t(`${ACTION_I18N_ROOT[action]}.success`), 'success');
     }
 
+    if (action === 'override') closeOverride();
+
     if (action === 'remove') {
       // The record no longer exists — drop the cached row and return to the list.
       store.forget(publicId.value);
@@ -588,10 +609,11 @@
     dialogOpen.value = false;
     activeAction.value = null;
     pendingStrategy.value = null;
+    pendingOverride.value = null;
     resetMutation();
   }
 
-  // ---- Override verification status (inline form) ----------------------------
+  // ---- Override verification status (inline form → typed-confirm apply) -------
 
   const overrideOpen = ref(false);
   const overrideVerified = ref<boolean | null>(null);
@@ -606,57 +628,55 @@
     () => record.value?.verified === true && record.value?.verified_by_override !== true
   );
 
-  const {
-    loading: overrideLoading,
-    error: overrideError,
-    run: runOverride,
-    reset: resetOverride,
-  } = useAdminMutation(async () => {
-    const r = record.value;
-    if (!r) return;
+  /** The flags to set. */
+  interface OverrideChange {
+    verified?: boolean;
+    resolving?: boolean;
+  }
 
-    const options: { verified?: boolean; resolving?: boolean } = {};
+  /** The change the form asked to apply; sent when the dialog is confirmed. */
+  const pendingOverride = ref<OverrideChange | null>(null);
+
+  /** What the form changes on the loaded record, or null when it changes nothing. */
+  function overrideChange(r: Required<OverrideChange>): OverrideChange | null {
+    const change: OverrideChange = {};
     if (overrideVerified.value !== null && overrideVerified.value !== r.verified) {
-      options.verified = overrideVerified.value;
+      change.verified = overrideVerified.value;
     }
     if (overrideAcceptOwnership.value && overrideVerified.value === true && canAcceptOwnership.value) {
-      options.verified = true;
+      change.verified = true;
     }
     if (overrideResolving.value !== null && overrideResolving.value !== r.resolving) {
-      options.resolving = overrideResolving.value;
+      change.resolving = overrideResolving.value;
     }
-
-    if (Object.keys(options).length === 0) {
-      notifications.show(t('web.admin.domains.override.noChange'), 'info');
-      return;
-    }
-
-    await store.override(publicId.value, { ...options, confirm: applyConfirmToken() });
-  });
+    return Object.keys(change).length > 0 ? change : null;
+  }
 
   function openOverride(): void {
     if (!record.value) return;
     overrideVerified.value = record.value.verified;
     overrideResolving.value = record.value.resolving;
     overrideAcceptOwnership.value = false;
-    resetOverride();
     overrideOpen.value = true;
   }
 
   function closeOverride(): void {
     overrideOpen.value = false;
+    pendingOverride.value = null;
     overrideVerified.value = null;
     overrideResolving.value = null;
     overrideAcceptOwnership.value = false;
   }
 
-  async function applyOverride(): Promise<void> {
-    const ok = await runOverride();
-    if (!ok) return;
-
-    closeOverride();
-    notifications.show(t('web.admin.domains.override.success'), 'success');
-    await refreshDomain().catch(() => {});
+  function applyOverride(): void {
+    if (!record.value) return;
+    pendingOverride.value = overrideChange(record.value);
+    if (!pendingOverride.value) {
+      closeOverride();
+      notifications.show(t('web.admin.domains.override.noChange'), 'info');
+      return;
+    }
+    requestAction('override');
   }
 
   function goBack(): void {
@@ -892,31 +912,19 @@
             {{ t('web.admin.domains.override.acceptOwnershipHint') }}
           </p>
         </div>
-        <p
-          v-if="overrideError"
-          class="mt-2 text-sm text-red-700 dark:text-red-300"
-          role="alert">
-          {{ overrideError }}
-        </p>
         <div class="mt-4 flex gap-2">
           <button
             type="button"
             data-testid="override-apply"
-            :disabled="overrideLoading"
+            :disabled="actionOpening || dialogOpen || mutationLoading"
             class="inline-flex items-center gap-1 rounded-md bg-amber-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-amber-700 focus:ring-2 focus:ring-amber-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
             @click="applyOverride">
-            <OIcon
-              v-if="overrideLoading"
-              collection="heroicons"
-              name="arrow-path"
-              size="4"
-              class="animate-spin" />
             {{ t('web.admin.domains.override.apply') }}
           </button>
           <button
             type="button"
             data-testid="override-cancel"
-            :disabled="overrideLoading"
+            :disabled="actionOpening || dialogOpen || mutationLoading"
             class="rounded-md border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 focus:ring-2 focus:ring-brand-500 focus:outline-none dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-800"
             @click="closeOverride">
             {{ t('web.admin.domains.override.cancel') }}
