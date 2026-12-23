@@ -73,9 +73,12 @@ lock.
 | Could not tell, earlier than the stored time | Ownership as it is |
 | Could not tell, otherwise | What the confirmation window decides; no time |
 | Any, for a record removed or moved since it was loaded | Nothing |
+| Any, when the check lost the name lock before it saved | Nothing |
 
 An operator override has no lookup time and is not ordered against one: a later
-pass clears it, as does the operator. The passthrough strategy looks nothing up,
+pass clears it, as does the operator. A check applies its result to the record
+as stored when it saves, not as loaded, so an override set or removed during a
+check that fails or could not tell stays set or removed. The passthrough strategy looks nothing up,
 so its answer is stored without a comparison and clears the time. Adoption of a
 record by another organization clears the time too.
 

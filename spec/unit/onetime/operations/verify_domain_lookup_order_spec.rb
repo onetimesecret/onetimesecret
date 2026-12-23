@@ -164,6 +164,9 @@ RSpec.describe Onetime::Operations::VerifyDomain, :datastore do
 
       expect(ownership).to eq(by_override)
       expect([older.persisted, newer.dns_outcome]).to eq([false, :override_held])
+
+      check(:fail)
+      expect(ownership).to eq(by_override)
     end
 
     it 'clears it with the newer pass, for an older fail saved after it' do
@@ -173,11 +176,108 @@ RSpec.describe Onetime::Operations::VerifyDomain, :datastore do
     end
   end
 
-  it 'keeps an override the operator set during a failing lookup', :aggregate_failures do
-    result = check(:fail) { given(ownership_verified: true, verified_by_override: true) }
+  # A check stores what its lookup changes on the record as it is stored
+  # now. It loaded its copy before the lookup, so a save of that copy would
+  # put back what the operator changed since.
+  context 'when an operator changes the override during a lookup' do
+    def set_override = given(ownership_verified: true, verified_by_override: true)
+    def remove_override = given(ownership_verified: false, verified_by_override: false)
 
-    expect(ownership).to eq(by_override)
-    expect(result.dns_outcome).to eq(:override_held)
+    it 'keeps an override set during a failing one', :aggregate_failures do
+      result = check(:fail) { set_override }
+
+      expect(ownership).to eq(by_override)
+      expect(result.dns_outcome).to eq(:override_held)
+    end
+
+    it 'keeps an override set during one without an answer, also when the confirmation window ran out', :aggregate_failures do
+      check(:unknown) { set_override }
+      expect(ownership).to eq(by_override)
+
+      remove_override
+      given(ownership_verified: true, verified_unconfirmed_since: Familia.now.to_i - (8 * day))
+      result = check(:unknown) { set_override }
+      expect([ownership, result.confirmation_expired]).to eq([by_override, false])
+    end
+
+    it 'keeps an override set after a newer pass, for an older pass saved after it' do
+      check(:pass) do
+        check(:pass)
+        set_override
+      end
+
+      expect(ownership).to eq(by_override)
+    end
+
+    it 'clears an override set during a passing one, as before' do
+      check(:pass) { set_override }
+
+      expect(ownership).to eq(verified)
+    end
+
+    it 'does not put back an override removed during a failing one', :aggregate_failures do
+      set_override
+      result = check(:fail) { remove_override }
+
+      expect(ownership).to eq(not_verified)
+      expect([result.persisted, result.dns_outcome]).to eq([true, :failed])
+    end
+
+    it 'does not put back an override removed during one without an answer' do
+      set_override
+      check(:unknown) { remove_override }
+
+      expect(ownership).to eq(not_verified)
+    end
+
+    # The pass verifies the domain by itself, as the next check would.
+    it 'verifies with a pass, although the override was removed during it, as before' do
+      set_override
+      check(:pass) { remove_override }
+
+      expect(ownership).to eq(verified)
+    end
+  end
+
+  # The lock's TTL ran out after the last check of the lease and before the
+  # write. Another change may have the name by then.
+  context 'when the check lost the name lock before its save' do
+    let(:lock) { model.vhost_lock(rec.display_domain) }
+
+    after { model.dbclient.del(lock.dbkey) }
+
+    # Runs the block right after the check of the lease that comes before the
+    # save (the second one; SenderIdentityLease#protect makes the first).
+    def after_last_lease_check
+      allow(Onetime::Operations::SenderIdentityLease).to receive(:new).and_wrap_original do |original, *args, **options|
+        original.call(*args, **options).tap do |lease|
+          checks = 0
+          allow(lease).to receive(:check!).and_wrap_original do |check|
+            check.call.tap { yield if (checks += 1) == 2 }
+          end
+        end
+      end
+    end
+
+    def stored_fields
+      model.dbclient.hgetall(rec.dbkey)
+    end
+
+    { 'expired' => nil, 'taken by another change' => 'successor' }.each do |label, token|
+      [:pass, :fail].each do |outcome|
+        it "stores nothing of a #{outcome}, with the lock #{label}", :aggregate_failures do
+          given(ownership_verified: outcome == :fail, resolving: false)
+          before = stored_fields
+          after_last_lease_check { token ? model.dbclient.set(lock.dbkey, token) : model.dbclient.del(lock.dbkey) }
+
+          result = check(outcome)
+
+          expect(stored_fields).to eq(before)
+          expect([result.persisted, result.error]).to match([false, /lock lost/])
+          expect(model.dbclient.get(lock.dbkey)).to eq(token)
+        end
+      end
+    end
   end
 
   # ConfirmationWindow: an indeterminate check withdraws a verification
@@ -212,6 +312,20 @@ RSpec.describe Onetime::Operations::VerifyDomain, :datastore do
       expect([older.confirmation_expired, older.demoted?, older.dns_outcome]).to eq([false, false, :indeterminate])
     end
 
+    # The copy was loaded before the pass was stored, so it still says that
+    # the domain is not verified. No answer changes nothing, whichever of the
+    # two looked up last.
+    it 'does not replace a pass stored since the copy was loaded', :aggregate_failures do
+      overlap(older: :unknown, newer: :pass)
+      expect(window).to eq([true, nil])
+
+      given(ownership_verified: false)
+      copy = reload
+      check(:pass)
+      described_class.new(domain: copy, strategy: strategy(:unknown)).call
+      expect(window).to match([true, a_value_within(5).of(now)])
+    end
+
     it 'leaves a newer fail as it is' do
       unconfirmed_for(8)
       overlap(older: :unknown, newer: :fail)
@@ -231,27 +345,46 @@ RSpec.describe Onetime::Operations::VerifyDomain, :datastore do
     end
   end
 
+  # The provider has no virtual host yet. The check creates one and stores
+  # it, then reads the status again and stores its result.
+  #
+  # @param stored [#call, nil] called at that second read, when the virtual
+  #   host is stored and the result is not
+  # @yield while the provider creates the virtual host
+  # @return [Result]
+  def check_with_vhost_request(outcome, stored: nil)
+    created  = false
+    provider = strategy(outcome)
+    allow(provider).to receive(:check_status) do
+      stored&.call if created
+      created ? { ready: false, data: { 'status' => 'PENDING' } } : { ready: false, message: 'Error: Could not find Virtual Host: example' }
+    end
+    allow(provider).to receive(:request_certificate) do
+      yield
+      created = true
+      { status: 'requested', message: 'Virtual host created', data: { 'status' => 'PENDING' } }
+    end
+    described_class.new(domain: reload, strategy: provider).call
+  end
+
+  it 'does not put back an override removed while the virtual host is created', :aggregate_failures do
+    given(ownership_verified: true, verified_by_override: true)
+    seen   = nil
+    stored = -> { seen = [ownership, reload.parse_vhost['status']] }
+    check_with_vhost_request(:fail, stored: stored) { given(ownership_verified: false, verified_by_override: false) }
+
+    expect(seen).to eq([not_verified, 'PENDING'])
+    expect(ownership).to eq(not_verified)
+  end
+
   # A check that finds the name lock busy stores the TXT result alone. The
   # one that has the lock saves the virtual host the provider created, and
   # then its own result.
   context 'when the newer check finds the name lock busy' do
-    let(:not_found) { { ready: false, message: 'Error: Could not find Virtual Host: example' } }
-
-    # The status is read before the virtual host is created and again after
-    # it was stored; +stored+ sees the record at that second read.
-    #
     # @return [Array(Result, Result)] of the older and of the newer check
-    def overlap_with_vhost_request(older:, newer:, &stored)
-      later    = nil
-      provider = strategy(older)
-      allow(provider).to receive(:check_status) do
-        later ? { ready: false, data: { 'status' => 'PENDING' } }.tap { stored&.call } : not_found
-      end
-      allow(provider).to receive(:request_certificate) do
-        later = check(newer)
-        { status: 'requested', message: 'Virtual host created', data: { 'status' => 'PENDING' } }
-      end
-      [described_class.new(domain: reload, strategy: provider).call, later]
+    def overlap_with_vhost_request(older:, newer:, stored: nil)
+      later                                                    = nil
+      [check_with_vhost_request(older, stored: stored) { later = check(newer) }, later]
     end
 
     it 'keeps the newer fail through both saves of the older pass', :aggregate_failures do
@@ -263,8 +396,8 @@ RSpec.describe Onetime::Operations::VerifyDomain, :datastore do
 
     it 'stores the virtual host without the ownership fields of the older copy' do
       given(ownership_verified: true, verified_by_override: true)
-      seen                                                          = nil
-      overlap_with_vhost_request(older: :fail, newer: :pass) { seen = [ownership, reload.parse_vhost['status']] }
+      seen                                                                     = nil
+      overlap_with_vhost_request(older: :fail, newer: :pass, stored: -> { seen = [ownership, reload.parse_vhost['status']] })
 
       expect(seen).to eq([verified, 'PENDING'])
     end
@@ -302,6 +435,30 @@ RSpec.describe Onetime::Operations::VerifyDomain, :datastore do
     check(:pass)
 
     expect(model.display_domain_index.get(rec.display_domain)).to eq(rec.identifier)
+  end
+
+  # The ACME permission endpoint reads `resolving`. A status read that failed
+  # knows nothing about it.
+  it 'keeps what was stored about `resolving` during a check that could not tell' do
+    failed_read = { ready: false, has_ssl: nil, is_resolving: nil, message: 'timeout' }
+    after_check = [true, false].map do |value|
+      given(resolving: !value)
+      check(:unknown, check_status: failed_read) { given(resolving: value) }
+      reload.resolving
+    end
+
+    expect(after_check).to eq([true, false])
+  end
+
+  it 'stores nothing for a record moved to another organization between the lookup and the save', :aggregate_failures do
+    other  = Onetime::Organization.new(display_name: "Moved to #{suffix}").tap(&:save)
+    result = check(:pass) { reload.move_to_organization(other.objid) { nil } }
+
+    expect([result.persisted, result.error, ownership]).to eq([false, nil, not_verified])
+    expect(reload.org_id).to eq(other.objid)
+  ensure
+    reload&.destroy!
+    other&.destroy!
   end
 
   it 'stores nothing for a record removed between the lookup and the save', :aggregate_failures do
@@ -365,6 +522,22 @@ RSpec.describe Onetime::Operations::VerifyDomain, :datastore do
     result = described_class.new(domain: copy, strategy: strategy(:pass)).call
 
     expect([attempts, result.persisted, ownership]).to eq([2, false, not_verified])
+  end
+
+  # One write: a fail that could not be stored leaves the domain as it was,
+  # and the answer says that it was not saved. The next check decides.
+  it 'stores nothing when the record keeps changing', :aggregate_failures do
+    given(ownership_verified: true, resolving: true)
+    copy     = reload
+    attempts = 0
+    allow(copy).to receive(:transaction).and_wrap_original do |write, *args, &block|
+      as_concurrent_writer { model.dbclient.hset(rec.dbkey, 'updated', (attempts += 1).to_s) }
+      write.call(*args, &block)
+    end
+
+    result = described_class.new(domain: copy, strategy: strategy(:fail)).call
+
+    expect([attempts, result.persisted, ownership]).to eq([3, false, verified])
   end
 
   # Memory follows the datastore: a write that did not go through leaves the
