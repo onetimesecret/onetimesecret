@@ -4,6 +4,8 @@
 
 require_relative '../base'
 require 'onetime/logic/sso_only_gating'
+require 'onetime/security/no_client_ip'
+require 'onetime/security/reset_request_rate_limiter'
 
 module AccountAPI::Logic
   module Account
@@ -22,11 +24,16 @@ module AccountAPI::Logic
     #     - verify_account disabled (no-op)
     #   The ONLY observable difference between outcomes is the SERVER-SIDE audit
     #   log (Auth::Logging.log_auth_event). Never branch the HTTP response on
-    #   account state. The only allowed non-200 is a structurally malformed
-    #   request (blank/missing login) — never an enumeration signal. (/api/
-    #   paths are CSRF-exempt by design — see lib/onetime/middleware/security.rb
-    #   — so CSRF is not enforced here; the endpoint must work for a cold,
-    #   sessionless user.)
+    #   account state. Two answers are allowed to be something else than 200,
+    #   and neither says anything about an account:
+    #     - a structurally malformed request (blank/missing login)
+    #     - a 429 once the client, or the submitted address, has used up its
+    #       allowance (Onetime::Security::ResetRequestRateLimiter, scope
+    #       :verification_resend). It is decided from the client IP and the
+    #       submitted text only, before any lookup, and must stay that way.
+    #   (/api/ paths are CSRF-exempt by design — see
+    #   lib/onetime/middleware/security.rb — so CSRF is not enforced here; the
+    #   endpoint must work for a cold, sessionless user.)
     #
     # MECHANISM, simple auth mode:
     #   Sends for the accounts that a sign-in sends for (pending, not suspended,
@@ -50,13 +57,16 @@ module AccountAPI::Logic
     class ResendVerifyAccount < AccountAPI::Logic::Base
       include Onetime::LoggerMethods
       include Onetime::Logic::SsoOnlyGating
+      include Onetime::Security::ResetRequestRateLimiter
 
       # Frozen, account-state-independent body. Returned for EVERY outcome.
       # success_data returns a .dup so callers can never mutate the shared body.
       UNIFORM_RESPONSE = { sent: true }.freeze
 
       def process_params
-        @login = sanitize_email(params['login'].to_s)
+        # scrub: an invalid byte would raise here, in the constructor, before
+        # the request is counted (see ResetPasswordRequest#process_params).
+        @login = sanitize_email(params['login'].to_s.scrub(''))
       end
 
       def raise_concerns
@@ -68,8 +78,15 @@ module AccountAPI::Logic
         # { sent: true }), exactly like the verify_account-disabled and
         # non-full-mode cases.
         #
-        # The ONLY non-uniform (non-200) response is a structurally malformed
-        # request (blank login) — a client error that reveals neither account
+        # First: every request costs the client some of its allowance, and one
+        # over it reaches no lookup. Each answer is a sample of how long the
+        # request took, and an address that is waiting for its link does more
+        # work; the per-address email window does not bound a client that tries
+        # many addresses. In every auth mode and configuration, so that the
+        # limit does not tell them apart either.
+        enforce_verification_resend_rate_limit!(resend_client_ip, @login)
+
+        # A blank login is a client error that reveals neither account
         # existence nor deployment configuration.
         raise_form_error('Email is required', error_type: :invalid) if @login.to_s.empty?
       end
@@ -148,6 +165,12 @@ module AccountAPI::Logic
       end
 
       private
+
+      # As ResetPasswordRequest#reset_request_client_ip: the masked client IP
+      # from the auth strategy, or the shared bucket when there is none.
+      def resend_client_ip
+        Onetime::Security::NoClientIp.subject_for(strategy_result&.metadata&.[](:ip))
+      end
 
       def simple_mode_resend_available?
         Onetime.auth_config.simple_enabled? && !Onetime.auth_config.sso_only_enabled?

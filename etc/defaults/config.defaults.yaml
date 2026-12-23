@@ -446,6 +446,32 @@ site:
       # Lockout duration in seconds once a tier's cap is hit (1 hour). Keep it
       # >= window (see max_per_email).
       lockout: <%= ENV['EMAIL_LOGIN_REQUEST_RATE_LIMIT_LOCKOUT'] || 3600 %>  # Since v0.26.17
+    # Rate limiting for requests that mail a new account-verification link:
+    # POST /api/account/resend-verification-email in both auth modes, and POST
+    # /auth/verify-account-resend in full mode, which share one allowance. Same
+    # two tiers as reset_request_rate_limit above, under their own keys, applied
+    # BEFORE any account lookup, so a 429 says nothing about whether the address
+    # has an account. The emails themselves are limited per address elsewhere
+    # (one per verification window); this limits one client that tries many
+    # addresses.
+    # Enabled by default (protective); set
+    # VERIFICATION_RESEND_RATE_LIMIT_ENABLED=false to opt out.
+    # See lib/onetime/security/reset_request_rate_limiter.rb (scope
+    # :verification_resend).
+    verification_resend_rate_limit:
+      enabled: <%= ENV['VERIFICATION_RESEND_RATE_LIMIT_ENABLED'] != 'false' %>  # Since v0.27.0
+      # Requests permitted per window from a single masked client IP. Behind a
+      # reverse proxy without TRUSTED_PROXY_ENABLED=true, every visitor shares
+      # this bucket (see reset_request_rate_limit).
+      max_per_ip: <%= ENV['VERIFICATION_RESEND_RATE_LIMIT_MAX_PER_IP'] || 10 %>  # Since v0.27.0
+      # Backstop cap per submitted address (catches IP rotation). Keep it at
+      # least 2 * max_per_ip, and lockout at least window, for the reason given
+      # for email_login_request_rate_limit.
+      max_per_email: <%= ENV['VERIFICATION_RESEND_RATE_LIMIT_MAX_PER_EMAIL'] || 30 %>  # Since v0.27.0
+      # Counting window in seconds (1 hour).
+      window: <%= ENV['VERIFICATION_RESEND_RATE_LIMIT_WINDOW'] || 3600 %>  # Since v0.27.0
+      # Lockout duration in seconds once a tier's cap is hit (1 hour).
+      lockout: <%= ENV['VERIFICATION_RESEND_RATE_LIMIT_LOCKOUT'] || 3600 %>  # Since v0.27.0
     # Rate limiting for unauthenticated account creation (#3948, audit
     # 2026-07-30 finding #4). POST /auth/create-account previously had no
     # limiter in EITHER auth mode, leaving unthrottled account creation: one

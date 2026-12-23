@@ -106,6 +106,10 @@ site:
     # :email_login_request scope in reset_request_rate_limiter.rb.
     email_login_request_rate_limit:
       enabled: false
+    # Disabled under test for the same reason; the resend specs of both auth
+    # modes enable it in-process. See the :verification_resend scope there.
+    verification_resend_rate_limit:
+      enabled: false
     # Disabled under test so the many specs that sign accounts up are not
     # throttled (the cap is per masked IP, and the whole suite shares one);
     # the finding-#4 limiter tests enable it in-process. See

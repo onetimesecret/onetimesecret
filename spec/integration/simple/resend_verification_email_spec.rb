@@ -138,4 +138,141 @@ RSpec.describe 'POST /api/account/resend-verification-email in simple mode', typ
     expect(resend(email)).to eq(uniform_answer)
     expect(deliveries).to be_empty
   end
+
+  # Review finding G26-C3. Each answer is a sample of how long the request
+  # took, and an address that is waiting for its link does more work than one
+  # that is not. The per-address window does not bound a client that tries many
+  # addresses; this limiter does, before the address is looked up. Its full-mode
+  # half: apps/web/auth/spec/integration/full_mfa/verify_account_resend_enumeration_spec.rb.
+  describe 'the limit on requests' do
+    let(:limiter_redis) { Onetime::Customer.dbclient }
+
+    before { @saved_conf = YAML.load(YAML.dump(OT.conf)) }
+
+    after do
+      OT.send(:conf=, @saved_conf)
+      clear_limiter_keys
+    end
+
+    def clear_limiter_keys
+      stale = %w[verification_resend reset_request].flat_map { |prefix| limiter_redis.keys("#{prefix}:*") }
+      limiter_redis.del(*stale) unless stale.empty?
+    end
+
+    def enable_limiter(max_per_ip:, max_per_email:)
+      clear_limiter_keys
+      conf = YAML.load(YAML.dump(OT.conf))
+
+      conf['site']['authentication']['verification_resend_rate_limit'] = {
+        'enabled' => true, 'max_per_ip' => max_per_ip, 'max_per_email' => max_per_email,
+        'window' => 900, 'lockout' => 900,
+      }
+      OT.send(:conf=, conf)
+    end
+
+    def resend_from(address, login)
+      header 'Accept', 'application/json'
+      header 'Content-Type', 'application/json'
+      post '/api/account/resend-verification-email', JSON.generate(login: login), { 'REMOTE_ADDR' => address }
+      [last_response.status, JSON.parse(last_response.body)]
+    end
+
+    def unknown_address = "nobody-#{SecureRandom.hex(8)}@integration-test.example.com"
+
+    # The parts of a 429 that say why; retry_after counts down and the
+    # request id is per request.
+    def limited_answer(answer)
+      status, body = answer
+      [status, body.slice('error', 'error_type', 'max_attempts')]
+    end
+
+    limited = [429, {
+      'error' => 'Too many verification email requests. Please try again later.',
+      'error_type' => 'LimitExceeded',
+      'max_attempts' => 2,
+    }]
+
+    it 'refuses a client after its limit, whichever addresses it names' do
+      enable_limiter(max_per_ip: 2, max_per_email: 100)
+
+      2.times { expect(resend_from('203.0.113.10', unknown_address)).to eq(uniform_answer) }
+
+      expect(limited_answer(resend_from('203.0.113.10', unknown_address))).to eq(limited)
+      expect(last_response.headers['retry-after'].to_i).to be_between(1, 900)
+      expect(limiter_redis.keys('verification_resend:locked:*'))
+        .to eq(['verification_resend:locked:ip:203.0.113.0'])
+      expect(resend_from('198.51.100.20', unknown_address)).to eq(uniform_answer)
+    end
+
+    it 'answers the same for a pending, a verified and an unknown address, before the limit and after it' do
+      create_customer(verified: false)
+      verified          = Onetime::Customer.create!(email: unknown_address)
+      verified.verified = true
+      verified.save
+      addresses         = [email, verified.email, unknown_address]
+      enable_limiter(max_per_ip: 100, max_per_email: 2)
+
+      before_limit = Array.new(2) { addresses.map { |address| resend_from('203.0.113.10', address) } }
+      after_limit  = addresses.map { |address| limited_answer(resend_from('203.0.113.10', address)) }
+
+      expect(before_limit.flatten(1)).to all(eq(uniform_answer))
+      expect(after_limit).to all(eq(limited))
+    ensure
+      verified&.destroy!
+    end
+
+    it 'does not look the address up once the client is limited' do
+      create_customer(verified: false)
+      enable_limiter(max_per_ip: 2, max_per_email: 100)
+      2.times { resend_from('203.0.113.10', unknown_address) }
+      allow(Onetime::Customer).to receive(:find_by_email).and_call_original
+
+      expect(limited_answer(resend_from('203.0.113.10', email))).to eq(limited)
+      expect(Onetime::Customer).not_to have_received(:find_by_email)
+      expect(deliveries).to be_empty
+    end
+
+    it 'counts one address from many clients, however the request spells it' do
+      enable_limiter(max_per_ip: 100, max_per_email: 2)
+      address = unknown_address
+
+      expect(resend_from('203.0.113.10', address)).to eq(uniform_answer)
+      expect(resend_from('198.51.100.20', " #{address.upcase} ")).to eq(uniform_answer)
+
+      expect(limited_answer(resend_from('192.0.2.30', address))).to eq(limited)
+    end
+
+    # Otto leaves a request without a client IP when the forwarded header is
+    # not an address; the auth strategy then reports nil.
+    it 'counts requests that carry no client IP together' do
+      enable_limiter(max_per_ip: 2, max_per_email: 100)
+      allow_any_instance_of(AccountAPI::Logic::Account::ResendVerifyAccount)
+        .to receive(:strategy_result).and_wrap_original do |original|
+          original.call.with(metadata: original.call.metadata.merge(ip: nil))
+        end
+
+      2.times { |i| expect(resend_from("203.0.#{i}.10", unknown_address)).to eq(uniform_answer) }
+
+      expect(limited_answer(resend_from('203.0.9.10', unknown_address))).to eq(limited)
+      expect(limiter_redis.keys('verification_resend:locked:ip:*'))
+        .to eq(['verification_resend:locked:ip:no-client-ip'])
+    end
+
+    it 'does not use up the allowance of the password reset request' do
+      enable_limiter(max_per_ip: 100, max_per_email: 100)
+
+      resend_from('203.0.113.10', unknown_address)
+
+      expect(limiter_redis.keys('verification_resend:attempts:*').size).to eq(2)
+      expect(limiter_redis.keys('reset_request:*')).to be_empty
+    end
+
+    it 'counts a request without an address' do
+      enable_limiter(max_per_ip: 2, max_per_email: 100)
+
+      2.times { expect(resend_from('203.0.113.10', '').first).to be_between(400, 422) }
+
+      expect(limited_answer(resend_from('203.0.113.10', ''))).to eq(limited)
+    end
+  end
 end

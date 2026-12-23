@@ -88,6 +88,19 @@ module Onetime
             keys: ['email_login_request:attempts:email:%s', 'email_login_request:locked:email:%s'],
             dbclient: -> { Onetime::Customer.dbclient },
           },
+          # The same limiter's :verification_resend scope (POST
+          # /api/account/resend-verification-email in both auth modes, and
+          # /auth/verify-account-resend in full mode).
+          'verification_resend_ip' => {
+            subject: 'masked client IP (/24 IPv4, /48 IPv6), or no-client-ip',
+            keys: ['verification_resend:attempts:ip:%s', 'verification_resend:locked:ip:%s'],
+            dbclient: -> { Onetime::Customer.dbclient },
+          },
+          'verification_resend_email' => {
+            subject: 'normalized email (strip + NFC + case-fold)',
+            keys: ['verification_resend:attempts:email:%s', 'verification_resend:locked:email:%s'],
+            dbclient: -> { Onetime::Customer.dbclient },
+          },
           # Single-tier IP limiter on unauthenticated account creation. SUBJECT
           # IS THE STORED FORM: the privacy-masked IP (/24 IPv4, /48 IPv6), not
           # the raw address and not the /16-obscured form the lockout log line

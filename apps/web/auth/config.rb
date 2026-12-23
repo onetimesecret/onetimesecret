@@ -228,6 +228,12 @@ module Auth
         Hooks::Billing.configure(self)
       end
 
+      # Rate limiting for POST /auth/verify-account-resend (review finding
+      # G26-C3), on the allowance of the API endpoint for the same request.
+      # Here and not with the hooks above: more than one feature can enable
+      # :verify_account, and the hook exists only once one has.
+      Hooks::VerifyAccountResend.configure(self)
+
       # Enumeration safety for the login-request routes (issue #3857,
       # RISK-2026-08-14-M03): reset-password-request, email-login-request and
       # verify-account-resend answer every account state alike. LAST on

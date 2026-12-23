@@ -147,7 +147,7 @@ AE.count
 
 ## the registry knows the canonical limiter kinds, in registry order
 Onetime::Operations::RateLimit::Registry.kinds
-#=> ["passphrase", "invite", "login", "reset_request_ip", "reset_request_email", "email_login_request_ip", "email_login_request_email", "create_account_ip", "login_source_ip", "colonel_elevation", "colonel_mutation", "colonel_destructive", "colonel_handle_resolve", "dns", "create_secret", "sso_diagnostics", "sso_metadata_fetch", "sender_test_email", "domain_verify", "invitation_create", "organization_delete"]
+#=> ["passphrase", "invite", "login", "reset_request_ip", "reset_request_email", "email_login_request_ip", "email_login_request_email", "verification_resend_ip", "verification_resend_email", "create_account_ip", "login_source_ip", "colonel_elevation", "colonel_mutation", "colonel_destructive", "colonel_handle_resolve", "dns", "create_secret", "sso_diagnostics", "sso_metadata_fetch", "sender_test_email", "domain_verify", "invitation_create", "organization_delete"]
 
 ## keys_for expands the templates byte-identically to the CLI's emitted keys
 Onetime::Operations::RateLimit::Registry.keys_for('invite', '1.2.3.4')
@@ -171,6 +171,12 @@ Onetime::Operations::RateLimit::Registry.keys_for('email_login_request_ip', '203
 ## ...and its email backstop likewise
 Onetime::Operations::RateLimit::Registry.keys_for('email_login_request_email', 'user@example.com')
 #=> ["email_login_request:attempts:email:user@example.com", "email_login_request:locked:email:user@example.com"]
+
+## the verification-resend scope (G26-C3) derives its own pair for each tier
+%w[verification_resend_ip verification_resend_email].zip(['203.0.113.0', 'user@example.com']).flat_map do |kind, subject|
+  Onetime::Operations::RateLimit::Registry.keys_for(kind, subject)
+end
+#=> ["verification_resend:attempts:ip:203.0.113.0", "verification_resend:locked:ip:203.0.113.0", "verification_resend:attempts:email:user@example.com", "verification_resend:locked:email:user@example.com"]
 
 ## the anonymous secret-creation limiter (F-02) keys on the MASKED client IP
 ## — the stored form the limiter writes, so operator clears actually hit
