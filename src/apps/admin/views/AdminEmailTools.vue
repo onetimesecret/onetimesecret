@@ -280,8 +280,9 @@
   });
 
   // Real send: dispatches a live email (audited server-side), or hands it to
-  // the worker queue, where it can still be skipped or fail.
-  const sendQueued = ref(false);
+  // the worker queue, where it can still be skipped or fail. A log-only
+  // transport writes it to the log and gives it to no mail provider.
+  const sendStatus = ref<string | null>(null);
   const {
     loading: sendLoading,
     error: sendError,
@@ -298,7 +299,7 @@
       response.data,
       'ColonelEmailTestResponse'
     );
-    sendQueued.value = parsed.ok && parsed.data.record.status === 'enqueued';
+    sendStatus.value = parsed.ok ? parsed.data.record.status : null;
   });
 
   async function onTestPreview(): Promise<void> {
@@ -318,8 +319,10 @@
     if (!ok) return;
     sendDialogOpen.value = false;
     const to = testTo.value.trim();
-    if (sendQueued.value) {
+    if (sendStatus.value === 'enqueued') {
       notifications.show(t('web.admin.emailtools.test.queued', { to }), 'info');
+    } else if (sendStatus.value === 'logged') {
+      notifications.show(t('web.admin.emailtools.test.logged', { to }), 'warning');
     } else {
       notifications.show(t('web.admin.emailtools.test.success', { to }), 'success');
     }

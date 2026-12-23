@@ -45,6 +45,15 @@ RSpec.describe ColonelAPI::Logic::Colonel::SendTestEmail do
     end
   end
 
+  # No provider receives the message, so nobody can wait for it to arrive.
+  context 'when the transport only writes to the log' do
+    let(:backend) { Onetime::Mail::Delivery::Logger.new }
+
+    it 'reports it as logged, not as sent' do
+      expect(logic.process[:record]).to eq(to: 'ops@example.com', status: 'logged', sent: false)
+    end
+  end
+
   # The worker can still skip or fail the message, so it is not sent yet.
   context 'when the message goes to the worker queue' do
     let(:backend) { instance_double(Onetime::Mail::Delivery::SMTP) }
