@@ -46,6 +46,8 @@
 #     - SQL raises  → Redis untouched (clean rollback)
 #     - No SQL row  → AccountNotFound, Redis untouched
 #     - Closed row  → AccountClosed, Redis untouched (see #3916)
+#       In these three an un-verify has already cancelled the sign-up
+#       deadline (#release_from_expiry!), so the account is kept.
 #     - SQL ok, Redis raises → Rodauth fresh, Customer stale.
 #       Auth state (the important one) is correct; display of
 #       Customer#account_verified? will be wrong until next save.

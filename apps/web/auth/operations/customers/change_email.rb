@@ -1135,7 +1135,9 @@ module Auth
         # (review finding G27-V1-5). That one runs before its writes and stops
         # them when it fails. Here the clear comes first: an address nobody has
         # proven must not stay verified because a deadline could not be
-        # cancelled. The warning tells the operator that it is still there.
+        # cancelled. The warning tells the operator that it is still there:
+        # `bin/ots customers verify` cancels it, and `unverify` does not, since
+        # it finds nothing to change.
         def cancel_unverified_deadline
           @customer.clear_unverified_expiration!
         rescue StandardError => ex
