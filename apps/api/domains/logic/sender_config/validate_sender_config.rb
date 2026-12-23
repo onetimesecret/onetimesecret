@@ -57,8 +57,15 @@ module DomainsAPI
         # The rollback restores a job's group only while its status field
         # still reads QUEUED, i.e. the job never started (see process).
         JOB_RESET_FIELDS = {
-          dns_check_status: [:dns_check_status, :dns_verified, :dns_check_completed_at, :dns_check_request_id],
-          provider_check_status: [:provider_check_status, :provider_verified, :provider_check_completed_at, :provider_check_request_id],
+          dns_check_status: [:dns_check_status, :dns_verified, :dns_check_completed_at],
+          provider_check_status: [:provider_check_status, :provider_verified, :provider_check_completed_at],
+        }.freeze
+
+        # The request mark beside each job's status. The reset writes it; the
+        # rollback clears it instead of restoring it (see rollback_reset).
+        REQUEST_MARK_FIELDS = {
+          dns_check_status: :dns_check_request_id,
+          provider_check_status: :provider_check_request_id,
         }.freeze
 
         VERIFICATION_RESET_FIELDS = ([:verification_status] + JOB_RESET_FIELDS.values.flatten).freeze
@@ -101,8 +108,9 @@ module DomainsAPI
           previous = nil
 
           # The mark of this request, written beside each check and sent with
-          # its message. A message an earlier request left in the queue then
-          # does not close this request's check (Workers::SenderCheckRequest).
+          # its message. A refused message an earlier request left in the
+          # queue then does not close this request's check
+          # (Workers::SenderCheckRequest).
           check_request_id = SecureRandom.uuid
 
           begin
@@ -199,6 +207,11 @@ module DomainsAPI
 
         # Restores, per job, the fields the reset replaced (see process).
         #
+        # The request mark is cleared, not restored: a message of this
+        # request may still be queued, and beside the earlier request's mark
+        # it would read as another request's and could not close the check
+        # it runs. Without a mark, any message can (Workers::SenderCheckRequest).
+        #
         # @param model [Class] MailerConfig
         # @param previous [Hash{Symbol => Object}] the replaced values
         # @param previous_dns_check_results [Object, nil] the replaced jsonkey value
@@ -212,6 +225,7 @@ module DomainsAPI
             untouched = JOB_RESET_FIELDS.keys.select { |status_field| not_started.call(stored, status_field) }
             untouched.each do |status_field|
               JOB_RESET_FIELDS[status_field].each { |name| stored.public_send(:"#{name}=", previous[name]) }
+              stored.public_send(:"#{REQUEST_MARK_FIELDS[status_field]}=", '')
             end
 
             if untouched.size == JOB_RESET_FIELDS.size

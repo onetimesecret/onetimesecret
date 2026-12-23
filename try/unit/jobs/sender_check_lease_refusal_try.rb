@@ -24,7 +24,7 @@
 # processing when it ran. A message without a mark, and a record without
 # one, behave as in the sections before it.
 
-require_relative '../../support/test_helpers'
+require_relative '../../support/test_logic'
 require 'securerandom'
 require 'time'
 
@@ -34,6 +34,8 @@ require 'onetime/jobs/queues/config'
 require 'onetime/jobs/workers/dns_record_check_worker'
 require 'onetime/jobs/workers/domain_validation_worker'
 require 'onetime/models/custom_domain/mailer_config'
+require 'api/domains/logic/base'
+require 'api/domains/logic/sender_config/validate_sender_config'
 
 @workers   = Onetime::Jobs::Workers
 @lifecycle = @workers::JobLifecycle
@@ -120,6 +122,15 @@ end
     provider_check_completed_at: '',
     last_error: nil,
   )
+end
+
+# The rollback of a check request whose second message could not be queued
+# (ValidateSenderConfig#rollback_reset), to the values in +previous+.
+@roll_back_to = lambda do |previous|
+  logic = DomainsAPI::Logic::SenderConfig::ValidateSenderConfig.allocate
+  logic.instance_variable_set(:@custom_domain, @domain)
+  logic.instance_variable_set(:@mailer_config, @stored.call)
+  logic.send(:rollback_reset, Onetime::CustomDomain::MailerConfig, previous, nil)
 end
 
 # Each check's message finishing with a pass, in the workers' own write.
@@ -364,6 +375,25 @@ end
 @redeliver_past_the_limit.call(@workers::DnsRecordCheckWorker, @payload_of.call('older'))
 @dns_state.call.first(3)
 #=> ['failed', nil, 'failed']
+
+## DNS: the queued message of a rolled back request closes the restored check, as before
+# The provider message of the request could not be queued, so the config was
+# put back to the earlier, verified run while its DNS message stayed queued.
+@request_check.call('older')
+@finish_dns.call
+@finish_provider.call
+@before_request = @stored.call
+@previous = DomainsAPI::Logic::SenderConfig::ValidateSenderConfig::VERIFICATION_RESET_FIELDS.to_h do |name|
+  [name, @before_request.public_send(name)]
+end
+@request_check.call('newer')
+@roll_back_to.call(@previous)
+@restored = @dns_state.call.first(3)
+@die_during.call(@workers::DnsRecordCheckWorker, @payload_of.call('newer'))
+@rolled_back_started = @stored.call.dns_check_status
+@redeliver_past_the_limit.call(@workers::DnsRecordCheckWorker, @payload_of.call('newer'))
+[@restored, @rolled_back_started, @dns_state.call.first(3)]
+#=> [['completed', true, 'verified'], 'processing', ['failed', nil, 'failed']]
 
 ## Provider: a refused older message leaves the newer request's queued check alone
 @request_check.call('newer')

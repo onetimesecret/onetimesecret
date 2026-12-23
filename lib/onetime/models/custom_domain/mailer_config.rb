@@ -78,9 +78,10 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
   # Mark of the check request each status belongs to. ValidateSenderConfig
   # writes a new one with every request and puts it in the queue messages,
   # so a worker can tell a message of an earlier request from the current
-  # one (Jobs::Workers::SenderCheckRequest). One per check: a request whose
-  # second message could not be queued is rolled back for that check only.
-  # Empty on a record last checked by a release that wrote no mark.
+  # one (Jobs::Workers::SenderCheckRequest). One per check: the rollback of
+  # a request whose messages could not both be queued clears the mark of
+  # each check it restores. Also empty on a record last checked by a
+  # release that wrote no mark.
   field :dns_check_request_id
   field :provider_check_request_id
 

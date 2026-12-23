@@ -242,13 +242,14 @@ RSpec.describe DomainsAPI::Logic::SenderConfig::ValidateSenderConfig do
     end
 
     context 'when neither job started before the second enqueue failed' do
-      # The restored checks are the earlier requests' again, and so are the
-      # marks a message of those requests is compared with.
-      it 'restores the mark of the request each check belongs to' do
+      # The DNS message of this request is still queued. Beside the earlier
+      # request's mark it would read as another request's and could not
+      # close the check it runs, so the restored checks have no mark.
+      it 'clears the mark of both checks' do
         run_process
 
-        expect(stored_at_rollback.dns_check_request_id).to eq('prior-dns-request')
-        expect(stored_at_rollback.provider_check_request_id).to eq('prior-provider-request')
+        expect(stored_at_rollback.dns_check_request_id).to eq('')
+        expect(stored_at_rollback.provider_check_request_id).to eq('')
       end
 
       it 'restores every reset field, including verification_status' do
@@ -289,11 +290,11 @@ RSpec.describe DomainsAPI::Logic::SenderConfig::ValidateSenderConfig do
         expect(stored_at_rollback.verification_status).to eq('failed')
       end
 
-      it 'restores the mark of the restored check only' do
+      it 'clears the mark of the restored check only' do
         run_process
 
         expect(stored_at_rollback.dns_check_request_id).to eq('this-request')
-        expect(stored_at_rollback.provider_check_request_id).to eq('prior-provider-request')
+        expect(stored_at_rollback.provider_check_request_id).to eq('')
       end
 
       it 'does not put the old DNS results back over the new ones' do

@@ -7,8 +7,8 @@ Fixed
   attempt of over a minute, and a validation that uses the DNS cache kept
   that answer for ten minutes.
 - A sender check message left over from an earlier check request no longer
-  changes the state of a newer request's check before it has a result of
-  its own. When such a message was delivered again and did not finish, the
-  newer check read as in progress, or as failed once the message was
-  rejected, until the check was run again. Messages queued before the
-  upgrade carry no request mark and are handled as before.
+  puts a newer request's check back to in progress when it is delivered
+  again, and no longer marks that check failed when it is rejected after
+  repeated unfinished deliveries. A sender config the newer request had
+  verified read as failed after such a rejection, until the check was run
+  again. Messages queued before the upgrade are handled as before.

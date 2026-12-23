@@ -12,20 +12,23 @@ module Onetime
       # MailerConfig, writes a new mark beside each
       # (dns_check_request_id, provider_check_request_id) and queues one
       # message per check with the same mark (check_request_id). A message
-      # of an earlier request can still be redelivered after that. It may
-      # run, and its result is recorded as any other, but the status of the
-      # newer request's check is not its to change before it has a result:
-      # it does not put that check back to processing, and when it is
-      # refused at the lease takeover limit it does not close it. The newer
-      # request has its own message for that.
+      # of an earlier request can still be redelivered after that. Two
+      # writes then leave the newer request's check alone, because that
+      # request has its own message for them: the message does not put the
+      # check back to processing, and does not close it when it is refused
+      # at the lease takeover limit.
+      #
+      # Its other writes do not look at the mark: a result it reaches is
+      # recorded, and an unexpected error marks the check failed.
       #
       # Used by DnsRecordCheckWorker and DomainValidationWorker.
       module SenderCheckRequest
         private
 
         # False when either mark is missing: a message queued, or a record
-        # written, by a release without marks. The worker then treats the
-        # stored check as the message's own.
+        # written, by a release without marks, or a check put back by the
+        # rollback of a request (ValidateSenderConfig#rollback_reset). The
+        # worker then treats the stored check as the message's own.
         #
         # @param data [Hash] the message payload
         # @param stored [Onetime::CustomDomain::MailerConfig] the record as
