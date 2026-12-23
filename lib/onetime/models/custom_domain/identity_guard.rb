@@ -440,20 +440,25 @@ module Onetime
       # @param txt_result [Operations::VerifyDomain::TxtResult, nil]
       # @param lease [Onetime::Operations::SenderIdentityLease, nil] the
       #   caller's lease on the name lock
+      # @param lost [Onetime::Operations::SenderIdentityLease::Lost, nil] for
+      #   a check that lost its lease: a pass is then stored only when it
+      #   replaces an override. The record decides that, not this copy: an
+      #   operator can have removed the verification since it was loaded.
       # @return [CheckWrite]
       # @raise [Onetime::RecordNotFound] for a copy of a removed or moved
       #   record, and for a record that was never stored
       # @raise [Onetime::Operations::SenderIdentityLease::Lost] when the lock
-      #   expired or another change has it; nothing was written
+      #   expired or another change has it, and +lost+ for a pass that is not
+      #   stored; nothing was written
       # @raise [Familia::RecordExistsError] when the index gives the name to
       #   another record
       # @raise [Familia::OptimisticLockError] when a watched key changed at
       #   every one of CHECK_ATTEMPTS tries; nothing was written
-      def store_check_result(status, txt_result: nil, lease: nil)
+      def store_check_result(status, txt_result: nil, lease: nil, lost: nil)
         raise Onetime::RecordNotFound, 'The custom domain no longer exists' unless stored_record?
 
         status = status.merge(updated: OT.now.to_i)
-        return write_check_result(status, txt_result) unless lease
+        return write_check_result(status, txt_result, lost: lost) unless lease
 
         lease.with_write_guard do |lock_key, check_token|
           write_check_result(status, txt_result, watch_keys: [lock_key], pre_check: check_token)
@@ -578,12 +583,14 @@ module Onetime
       end
 
       # The compare-and-write of store_check_result.
-      def write_check_result(status, txt_result, watch_keys: nil, pre_check: nil)
+      def write_check_result(status, txt_result, watch_keys: nil, pre_check: nil, lost: nil)
         index  = self.class.display_domain_index
         before = superseded = fields = named = nil
         decide = ->(conn) {
           pre_check&.call(conn)
           before     = stored_for_comparison if txt_result
+          raise lost if lost && txt_result&.passed? && !txt_result.replaces_override?(before)
+
           superseded = !txt_result.nil? && later_lookup_stored?(before, txt_result)
           fields     = txt_result.nil? || superseded ? status : status.merge(txt_result.changes(before))
           fields     = fields.to_h { |name, value| [name, coerce_field(name, value)] }

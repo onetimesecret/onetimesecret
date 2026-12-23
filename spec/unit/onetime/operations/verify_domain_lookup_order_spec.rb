@@ -51,6 +51,7 @@ RSpec.describe Onetime::Operations::VerifyDomain, :datastore do
       pass: { validated: true, message: 'TXT record matches', data: { 'txt' => 'match' } },
       fail: { validated: false, message: 'TXT record not found', data: { 'txt' => 'none' } },
       unknown: { validated: nil, indeterminate: true, message: 'SERVFAIL', data: { 'txt' => 'servfail' } },
+      passthrough: { validated: true, message: 'External validation (passthrough mode)', mode: 'passthrough' },
     }.fetch(outcome)
   end
 
@@ -60,7 +61,7 @@ RSpec.describe Onetime::Operations::VerifyDomain, :datastore do
     double = instance_double(
       Onetime::DomainValidation::BaseStrategy,
       check_status: { ready: true, has_ssl: true, is_resolving: true, data: { 'status' => 'ACTIVE_SSL' } },
-      proves_ownership?: true,
+      proves_ownership?: outcome != :passthrough,
       **overrides,
     )
     allow(double).to receive(:validate_ownership) do
@@ -276,16 +277,27 @@ RSpec.describe Onetime::Operations::VerifyDomain, :datastore do
           token ? model.dbclient.set(lock.dbkey, token) : model.dbclient.del(lock.dbkey)
         end
 
-        it 'stores nothing of a pass that would verify the domain', :aggregate_failures do
-          given(ownership_verified: false)
-          before = stored_fields
+        # Not the confirmation either: it would keep the domain verified for
+        # longer.
+        [false, true].each do |stored|
+          it "stores nothing of a pass while the record says #{stored ? '' : 'not '}verified", :aggregate_failures do
+            given(ownership_verified: stored, verified_unconfirmed_since: stored ? Familia.now.to_i - day : nil)
+            before = stored_fields
+            after_last_lease_check { change_lock(token) }
+
+            result = check(:pass)
+
+            expect(stored_fields).to eq(before)
+            expect([result.persisted, result.error]).to match([false, /lock lost/])
+            expect(model.dbclient.get(lock.dbkey)).to eq(token)
+          end
+        end
+
+        it 'clears an override that was set during a check that passes' do
           after_last_lease_check { change_lock(token) }
+          result = check(:pass) { given(ownership_verified: true, verified_by_override: true) }
 
-          result = check(:pass)
-
-          expect(stored_fields).to eq(before)
-          expect([result.persisted, result.error]).to match([false, /lock lost/])
-          expect(model.dbclient.get(lock.dbkey)).to eq(token)
+          expect([ownership, result.persisted, result.error]).to eq([verified, true, nil])
         end
 
         # The ownership fields alone, as by a check that finds the lock busy.
@@ -335,6 +347,17 @@ RSpec.describe Onetime::Operations::VerifyDomain, :datastore do
 
       expect(ownership).to eq(verified)
       expect([older.persisted, older.error]).to match([false, /lock lost/])
+    end
+
+    # The copy was loaded before the revocation, so it still says verified.
+    %i[pass passthrough].each do |outcome|
+      it "leaves a verification that an operator removed during a check with the result #{outcome}", :aggregate_failures do
+        given(ownership_verified: true, resolving: true)
+        result = check_losing_lock_in_status_read(outcome) { given(ownership_verified: false, verified_by_override: false) }
+
+        expect(ownership).to eq(not_verified)
+        expect([result.persisted, result.error]).to match([false, /lock lost/])
+      end
     end
 
     it 'leaves an override with a fail, and clears it with a pass' do

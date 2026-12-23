@@ -73,7 +73,7 @@ lock.
 | Could not tell, earlier than the stored time | Ownership as it is |
 | Could not tell, otherwise | What the confirmation window decides; no time |
 | Any, for a record removed or moved since it was loaded | Nothing |
-| Pass that would verify the domain, when the check lost the name lock before it saved | Nothing |
+| Pass, when the check lost the name lock before it saved | Nothing, unless an override is in place: the pass replaces it, as above |
 | Any other, when the check lost the name lock before it saved | Ownership as above; no status |
 
 An operator override has no lookup time and is not ordered against one: a later

@@ -16,9 +16,9 @@ Fixed
 - A domain check that got no answer about the TXT record no longer replaces
   a result that another check stored while it ran. (!5235)
 - A domain check that lost its lock before it saved no longer verifies a
-  domain, and no longer stores the virtual host and resolving status it
-  read. It reports an error, and the next check decides. When it did not
-  find the TXT record, it still withdraws the verification. (!5235)
+  domain: it reports an error, and the next check decides. When it did not
+  find the TXT record, it still withdraws the verification. In both cases
+  the virtual host and resolving status it read are not stored. (!5235)
 - In the admin console, an override of a domain's verified or resolving flag
   writes only the flags it names. It no longer puts back the result, status
   and virtual host of a check that finished while the override was saved.

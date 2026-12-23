@@ -48,6 +48,15 @@ module Onetime
 
         def passed? = definitive? && dns_result[:validated] == true
 
+        # A pass that puts the TXT record in the place of an operator's
+        # override: the domain stays verified, and the next failed lookup
+        # withdraws that.
+        #
+        # @param stored [Onetime::CustomDomain] the record as stored
+        def replaces_override?(stored)
+          passed? && stored.verified_by_override == true && changes(stored)[:verified_by_override] == false
+        end
+
         def failed? = definitive? && dns_result[:validated] == false
 
         # @param domain [Onetime::CustomDomain] the copy the window is read from

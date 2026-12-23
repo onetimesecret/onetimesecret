@@ -516,8 +516,8 @@ module Onetime
       #
       # A run that loses the lease before its save stores no status either,
       # and stores its TXT result in the same way: a lost lease must not keep
-      # a failed check from withdrawing a verification. Only a pass that would
-      # verify the domain is not stored, and that run fails.
+      # a failed check from withdrawing a verification. A pass is not stored,
+      # unless it replaces an override, and that run fails.
       #
       # @return [Array(Hash, Saved)] the status and what was saved
       def status_and_persistence_under_name_lease(domain, txt_result, provision:)
@@ -547,8 +547,8 @@ module Onetime
         end
 
         logger.error 'Domain vhost verification lock lost', domain: domain.display_domain, error: ex.message
-        saved = persist_changes(domain, {}, txt_result) unless txt_result.passed? && !domain.ownership_verified
-        raise unless saved&.persisted
+        saved = persist_changes(domain, {}, txt_result, lost: ex)
+        raise unless saved.persisted
 
         logger.warn 'Domain vhost verification lock lost; the TXT result was saved without it',
           domain: domain.display_domain,
@@ -782,12 +782,13 @@ module Onetime
       # @param status [Hash{Symbol => Object}]
       # @param txt_result [TxtResult]
       # @param lease [SenderIdentityLease, nil]
+      # @param lost [SenderIdentityLease::Lost, nil] how this run lost its lease
       # @return [Saved]
       # @raise [SenderIdentityLease::Lost] when the lease was lost before the
-      #   write; nothing was stored
-      def persist_changes(domain, status, txt_result, lease: nil)
+      #   write, or +lost+ for a pass; nothing was stored
+      def persist_changes(domain, status, txt_result, lease: nil, lost: nil)
         unsaved = Saved.new(persisted: false, window: txt_result.window(domain), expired: false)
-        write   = domain.store_check_result(status, txt_result: txt_result, lease: lease)
+        write   = domain.store_check_result(status, txt_result: txt_result, lease: lease, lost: lost)
         window  = txt_result.window(write.before)
         return Saved.new(persisted: true, window: window) unless write.superseded
 
