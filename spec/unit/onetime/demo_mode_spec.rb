@@ -47,6 +47,39 @@ RSpec.describe Onetime::DemoMode do
     expect(described_class.from_env({}).cap_lifetime(604_800)).to eq(604_800)
   end
 
+  # G12-V1-1: the same limit as a form is told it. A form cannot express less
+  # than SecretSharingPolicy::MIN_TTL, and a ceiling under it makes the form
+  # refuse to submit. Storage still uses the shorter interval.
+  it 'publishes the cap to forms, never under the shortest lifetime they accept', :aggregate_failures do
+    expect(mode.cap_published_lifetime(Float::INFINITY)).to eq(1200)
+    expect(mode.cap_published_lifetime(604_800)).to eq(1200)
+    expect(mode.cap_published_lifetime(300)).to eq(300)
+    expect(described_class.from_env({}).cap_published_lifetime(Float::INFINITY)).to eq(Float::INFINITY)
+
+    short = described_class.from_env(settings.merge('DEMO_PURGE_INTERVAL' => '30'))
+    expect(short.cap_published_lifetime(604_800)).to eq(60)
+    expect(short.cap_lifetime(604_800)).to eq(30)
+  end
+
+  # G12-V1-1: demo mode turns billing off, so every organization's limit is
+  # unlimited, published as -1. The signed-in form reads this limit as its
+  # ceiling, and kept a lifetime saved in the browser that no share gets.
+  describe 'the secret lifetime limit an organization publishes' do
+    let(:org) { Onetime::Organization.new(display_name: 'Demo Workspace') }
+
+    before { allow(Onetime::BillingConfig.instance).to receive(:enabled?).and_return(false) }
+
+    it 'is the purge interval', :aggregate_failures do
+      expect(org.safe_dump[:limits]).to include(secret_lifetime: 1200, teams: -1, custom_domains: -1)
+      expect(org.limit_for(:secret_lifetime)).to eq(Float::INFINITY)
+    end
+
+    it 'is unchanged outside demo mode' do
+      settings.replace('DEMO_PURGE_INTERVAL' => '1200')
+      expect(org.safe_dump[:limits]).to include(secret_lifetime: -1)
+    end
+  end
+
   it 'rejects ambiguous switches, invalid periods and non-domain entries at boot', :aggregate_failures do
     expect { described_class.from_env('DEMO_MODE' => 'maybe') }.to raise_error(Onetime::ConfigError)
     ['', '0', '-1', '10m', '3.5', '999999999999'].each do |value|

@@ -206,13 +206,9 @@ module Core
         # lifetime was asked for (Onetime::DemoMode#cap_lifetime, applied by
         # Receipt.spawn_pair). Publish nothing longer, so the create form
         # neither offers nor preselects a period the share will not get: the
-        # default, the guest ceiling and a tenant domain's limit are capped,
-        # and longer options are replaced by the interval itself.
-        #
-        # The form cannot express less than SecretSharingPolicy::MIN_TTL, and
-        # a ceiling under it makes the form refuse to submit, so a shorter
-        # interval is published as that minimum. The stored lifetime is still
-        # the interval.
+        # default, the guest ceiling and a tenant domain's limit are capped
+        # (DemoMode#cap_published_lifetime), and longer options are replaced
+        # by the interval itself.
         #
         # @param options [Hash] secret_options built for this request
         # @return [Hash] the same hash, capped when demo mode is on
@@ -220,8 +216,8 @@ module Core
           demo = Onetime.demo_mode
           return options unless demo.enabled?
 
-          limit = [demo.purge_interval, Onetime::SecretSharingPolicy::MIN_TTL].max
-          cap   = ->(seconds) { seconds.is_a?(Numeric) ? [seconds, limit].min : seconds }
+          limit = demo.cap_published_lifetime(Float::INFINITY)
+          cap   = ->(seconds) { seconds.is_a?(Numeric) ? demo.cap_published_lifetime(seconds) : seconds }
 
           options['default_ttl']       = cap.call(options['default_ttl']) if options.key?('default_ttl')
           options['ttl_max_anonymous'] = cap.call(options['ttl_max_anonymous'])
@@ -230,7 +226,7 @@ module Core
             offered << limit if offered.size < options['ttl_options'].size && !offered.include?(limit)
             options['ttl_options'] = offered
           end
-          host = options['host_sharing_policy']
+          host            = options['host_sharing_policy']
           host['max_ttl'] = cap.call(host['max_ttl']) if host
           options
         end

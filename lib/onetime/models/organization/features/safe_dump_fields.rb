@@ -53,6 +53,9 @@ module Onetime::Organization::Features
       # These enable frontend feature gating and quota display
       base.safe_dump_field :entitlements, ->(org) { org.entitlements }
       base.safe_dump_field :plan_entitlements, ->(org) { org.plan_entitlements }
+      # secret_lifetime is what the create form reads as its ceiling, so in
+      # demo mode it is published capped at the purge interval. limit_for,
+      # which the server enforces, is not changed.
       base.safe_dump_field :limits,
         ->(org) {
                 # Convert Float::INFINITY to -1 for JSON serialization (unlimited)
@@ -61,7 +64,7 @@ module Onetime::Organization::Features
                   teams: normalize.call(org.limit_for(:teams)),
                   total_members_per_org: normalize.call(org.limit_for(:total_members_per_org)),
                   custom_domains: normalize.call(org.limit_for(:custom_domains)),
-                  secret_lifetime: normalize.call(org.limit_for(:secret_lifetime)),
+                  secret_lifetime: normalize.call(Onetime.demo_mode.cap_published_lifetime(org.limit_for(:secret_lifetime))),
                 }
         }
     end
