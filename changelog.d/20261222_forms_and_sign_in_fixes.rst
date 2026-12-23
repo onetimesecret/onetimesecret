@@ -1,12 +1,13 @@
 Changed
 -------
 
-- The admin console page (``/colonel``) answers 403 for a colonel whose
-  email address has not been confirmed by a message to that mailbox, for
-  example one that only an identity provider verified. The console's API
-  already refused such an account, so the page opened but none of its
-  requests worked. The answer names the command that confirms the address,
-  ``bin/ots customers verify``.
+- The admin console page (``/colonel``) answers 403 for a colonel account
+  without mailbox proof: one whose address was confirmed neither by an emailed
+  link nor by an operator. Accounts that only an identity provider verified,
+  and accounts created before 0.27 that carry ``verified_by: legacy``, are in
+  this group. The console's API already refused them, so the page opened but
+  none of its requests worked. The answer names the command that confirms the
+  address, ``bin/ots customers verify``.
 
 Fixed
 -----
@@ -24,7 +25,9 @@ Fixed
   from the memo as before.
 - A sender who leaves the Incoming Secrets form while a submission is still
   running stays on the page they went to and sees a "Secret submitted"
-  message. Before, the confirmation page opened over it.
+  message. Before, the confirmation page opened over it. The form is empty
+  once the secret is submitted, and a confirmation page that fails to load no
+  longer shows an error for a secret that was sent.
 - When creating a secret fails, the keyboard focus returns to the field or
   button that had it. Before, it went back to the top of the page.
 - A receipt page opened while its secret is still being burned shows the
