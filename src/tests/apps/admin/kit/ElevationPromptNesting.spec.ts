@@ -413,6 +413,34 @@ describe('the step-up prompt over an open admin dialog (real headlessui)', () =>
       expect(confirm.value).toBe(true);
       expect(mounted.counts.drawerCloses.value).toBe(0);
     });
+
+    // The retry can succeed at once: the confirm dialog then closes while its
+    // prompt is still in the leave transition, and has to keep it mounted.
+    it('leaves the drawer usable when the confirm dialog closes with the prompt', async () => {
+      const drawer = ref(true);
+      const confirm = ref(false);
+      wrapper = mountConsole({ drawer, confirm }).wrapper;
+      await settle();
+      q('[data-testid="drawer-action"]')!.focus();
+      confirm.value = true;
+      await settle();
+
+      const retried = useColonelElevation()
+        .requestElevation()
+        .then(() => (confirm.value = false));
+      await settle();
+      expect(q('#password-confirm-input')).not.toBeNull();
+      useColonelElevation().resolvePrompt(true);
+      await retried;
+      await settleUntil(() => q('[data-testid="admin-confirm-dialog"]') === null);
+      await settle();
+      expect(q('#password-confirm-input')).toBeNull();
+
+      expect(document.activeElement).toBe(q('[data-testid="drawer-action"]'));
+      pressEscape();
+      await settle();
+      expect(drawer.value).toBe(false);
+    });
   });
 
   // Forks 2 and 3 used to be a plain div inside #app, which the open drawer
