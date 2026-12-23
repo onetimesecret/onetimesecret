@@ -3,6 +3,7 @@
 import { customDomainDetailsSchema as domainsApiDetailsSchema } from '@/schemas/api/domains/responses/domains';
 import { customDomainDetailsSchema } from '@/schemas/api/v3/responses/domains';
 import { domainVerifyNotice, noticeOutdatedBy } from '@/shared/utils/domainVerifyNotice';
+import { formatDisplayDateTime } from '@/utils/format';
 import { describe, expect, it } from 'vitest';
 
 const COMPLETED = {
@@ -118,6 +119,38 @@ describe('domainVerifyNotice', () => {
     expect(domainVerifyNotice({ dns_outcome: 'validated' }, domain)).toEqual(OWNERSHIP_VERIFIED);
   });
 
+  // Within the cooldown after a failed first issuance the check makes no TLS
+  // handshake, so it asks for no new certificate.
+  describe('a check that left the TLS handshake out', () => {
+    const retryAt = 1_800_000_720;
+    const skipped = { ...validated, tls_probe_skipped: true, tls_probe_retry_at: retryAt };
+
+    it('says so, and when a check runs it again', () => {
+      expect(domainVerifyNotice(skipped, certificateFailed as never)).toEqual({
+        messageKey: 'web.domains.verify_outcome.certificate_check_skipped',
+        toastKey: 'web.domains.verify_outcome.certificate_check_skipped_short',
+        severity: 'info',
+        params: { time: formatDisplayDateTime(new Date(retryAt * 1000)) },
+      });
+    });
+
+    it('a domain that does not point at us is told that first', () => {
+      expect(domainVerifyNotice(skipped, dnsIncorrect as never)).toEqual(ROUTING_PENDING);
+    });
+
+    it('says nothing about it when the handshake ran', () => {
+      const ran = { ...validated, tls_probe_skipped: false, tls_probe_retry_at: null };
+
+      expect(domainVerifyNotice(ran, certificateFailed as never)).toEqual(OWNERSHIP_VERIFIED);
+    });
+
+    it('goes out of date once the domain is live', () => {
+      const notice = domainVerifyNotice(skipped, certificateFailed as never);
+
+      expect(noticeOutdatedBy(notice, live as never)).toBe(true);
+    });
+  });
+
   it.each(['indeterminate', 'confirmation_expired'])(
     '%s reads as "could not complete the check", not as a missing record',
     (dns_outcome) => {
@@ -198,8 +231,12 @@ describe.each([
       dns_outcome: 'indeterminate',
       dns_indeterminate: true,
       persisted: false,
+      tls_probe_skipped: true,
+      tls_probe_retry_at: 1_800_000_720,
     });
 
+    expect(parsed.tls_probe_skipped).toBe(true);
+    expect(parsed.tls_probe_retry_at).toBe(1_800_000_720);
     expect(parsed.dns_outcome).toBe('indeterminate');
     expect(parsed.dns_indeterminate).toBe(true);
     expect(parsed.persisted).toBe(false);

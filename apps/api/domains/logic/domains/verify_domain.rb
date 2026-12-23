@@ -37,17 +37,17 @@ module DomainsAPI::Logic
         # Delegate to shared operations layer. Atomic persistence semantics
         # (issue #3080) live there.
         #
-        # No skip_tls_probe_on_failure, unlike bin/ots domains verify: under
-        # caddy_on_demand the TLS handshake runs even while the domain has a
-        # certificate issuance failure on record, and while it has no
-        # certificate that handshake makes Caddy start a new ACME order. A
-        # check made after the cause was fixed therefore retries issuance; a
-        # check made while the cause remains starts an order that fails
-        # again. The only bound on those is the per-customer limit charged
-        # in raise_concerns (DomainVerifyRateLimiter, 60 an hour by default).
+        # Under caddy_on_demand the TLS handshake makes Caddy start a new
+        # ACME order while the domain has no certificate. For a while after a
+        # failed first issuance the handshake is left out (tls_probe_cooldown)
+        # and the answer says so ('tls_probe_skipped'); a check after that
+        # runs it, which is how a customer who fixed the cause retries
+        # issuance. bin/ots domains verify leaves it out for as long as the
+        # failure is current (skip_tls_probe_on_failure).
         @result = Onetime::Operations::VerifyDomain.new(
           domain: custom_domain,
           persist: true,
+          tls_probe_cooldown: Onetime::Operations::VerifyDomain::TLS_PROBE_COOLDOWN,
         ).call
 
         OT.info "[VerifyDomain.process] #{display_domain} -> validated=#{result.dns_validated}, indeterminate=#{result.dns_indeterminate}, resolving=#{result.is_resolving}, persisted=#{result.persisted}"
@@ -80,6 +80,10 @@ module DomainsAPI::Logic
       # was before. Result#dns_outcome keeps what the lookup found, for
       # operator output.
       #
+      # 'tls_probe_skipped' is whether the check left the TLS handshake out
+      # after a recent failed certificate issuance, and 'tls_probe_retry_at'
+      # (epoch seconds) when a check runs it again.
+      #
       # Empty before the operation has run (GetDomain#process builds its own
       # success_data first).
       def verification_details
@@ -90,6 +94,8 @@ module DomainsAPI::Logic
           'dns_outcome' => saved ? result.dns_outcome.to_s : 'indeterminate',
           'dns_indeterminate' => !saved || result.dns_indeterminate == true,
           'persisted' => saved,
+          'tls_probe_skipped' => result.tls_probe_skipped,
+          'tls_probe_retry_at' => result.tls_probe_retry_at,
         }
       end
 

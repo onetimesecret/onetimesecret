@@ -42,6 +42,8 @@ RSpec.describe DomainsAPI::Logic::Domains::VerifyDomain do
 
   let(:cluster) { { type: 'caddy_on_demand', validation_strategy: 'caddy_on_demand' } }
 
+  let(:cooldown) { Onetime::Operations::VerifyDomain::TLS_PROBE_COOLDOWN }
+
   # A real Result, so dns_outcome is the operation's own derivation rather
   # than a value restated here.
   def operation_result(**overrides)
@@ -60,7 +62,7 @@ RSpec.describe DomainsAPI::Logic::Domains::VerifyDomain do
 
   def process_with(result)
     allow(Onetime::Operations::VerifyDomain).to receive(:new)
-      .with(domain: custom_domain, persist: true)
+      .with(domain: custom_domain, persist: true, tls_probe_cooldown: cooldown)
       .and_return(instance_double(Onetime::Operations::VerifyDomain, call: result))
     logic.process
   end
@@ -99,7 +101,7 @@ RSpec.describe DomainsAPI::Logic::Domains::VerifyDomain do
       process_with(operation_result)
 
       expect(Onetime::Operations::VerifyDomain).to have_received(:new)
-        .with(domain: custom_domain, persist: true)
+        .with(domain: custom_domain, persist: true, tls_probe_cooldown: cooldown)
     end
 
     it "returns GetDomain's record and cluster" do
@@ -159,6 +161,22 @@ RSpec.describe DomainsAPI::Logic::Domains::VerifyDomain do
 
     it 'omits the TXT outcome before the operation has run' do
       expect(logic.success_data[:details]).not_to include('dns_outcome', 'dns_indeterminate', 'persisted')
+    end
+  end
+
+  # Under caddy_on_demand the check leaves the TLS handshake out for a while
+  # after a failed first issuance, and says so.
+  describe 'the TLS check in details' do
+    it 'says that it was left out, and when a check runs it again' do
+      details = process_with(operation_result(tls_probe_skipped: true, tls_probe_retry_at: 1_800_000_720))[:details]
+
+      expect(details).to include('tls_probe_skipped' => true, 'tls_probe_retry_at' => 1_800_000_720)
+    end
+
+    it 'says that it ran' do
+      details = process_with(operation_result)[:details]
+
+      expect(details).to include('tls_probe_skipped' => false, 'tls_probe_retry_at' => nil)
     end
   end
 

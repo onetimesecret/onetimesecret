@@ -371,6 +371,21 @@ describe('VerifyDomainDetails', () => {
       expect(wrapper.text()).not.toContain('web.domains.verify_outcome.indeterminate');
     });
 
+    it('validated, TLS check left out after a failed certificate request: says so', async () => {
+      const wrapper = await verifyWith(
+        { dns_outcome: 'validated', tls_probe_skipped: true, tls_probe_retry_at: 1_800_000_720 },
+        {
+          verified: true,
+          vhost: { status: 'PENDING_SSL' },
+          certificate_issuance_failure: { reason: 'caa', failed_at: 1_800_000_000 },
+        }
+      );
+      const alert = wrapper.find(outcomeAlert);
+
+      expect(alert.text()).toContain('web.domains.verify_outcome.certificate_check_skipped');
+      expect(alert.attributes('data-severity')).toBe('info');
+    });
+
     it('not saved: a warning that says so, and the button is there to check again', async () => {
       const wrapper = await verifyWith(
         { dns_outcome: 'indeterminate', dns_indeterminate: true, persisted: false },

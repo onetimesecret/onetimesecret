@@ -61,6 +61,10 @@ export const colonelDomainVerifyDetailsSchema = z.object({
   // found and the record is the domain as stored. Absent on older servers.
   persisted: z.boolean().optional(),
   ssl_ready: z.boolean().nullable(),
+  // The check made no TLS handshake, after a recent failed certificate
+  // issuance, and a check from tls_probe_retry_at (epoch seconds) on makes it.
+  tls_probe_skipped: z.boolean().optional(),
+  tls_probe_retry_at: z.number().int().nullable().optional(),
   is_resolving: z.boolean().nullable(),
   error: z.string().nullable(),
   message: z.string(),

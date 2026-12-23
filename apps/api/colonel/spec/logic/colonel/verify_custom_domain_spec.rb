@@ -53,6 +53,8 @@ RSpec.describe ColonelAPI::Logic::Colonel::VerifyCustomDomain do
       is_resolving: nil,
       error: nil,
       persisted: persisted,
+      tls_probe_skipped: true,
+      tls_probe_retry_at: 1_800_000_720,
     )
   end
   let(:persisted) { true }
@@ -71,6 +73,16 @@ RSpec.describe ColonelAPI::Logic::Colonel::VerifyCustomDomain do
     data = logic.process
 
     expect(data[:details]).to include(ssl_ready: nil, is_resolving: nil)
+  end
+
+  it 'waits after a failed first issuance and says that the TLS check was left out', :aggregate_failures do
+    logic = described_class.new(strategy_result, 'extid' => 'cd_target')
+    logic.raise_concerns
+
+    expect(logic.process[:details]).to include(tls_probe_skipped: true, tls_probe_retry_at: 1_800_000_720)
+    expect(Onetime::Operations::AdminVerifyDomain).to have_received(:new).with(
+      hash_including(tls_probe_cooldown: Onetime::Operations::VerifyDomain::TLS_PROBE_COOLDOWN),
+    )
   end
 
   it 'says that the result was saved' do

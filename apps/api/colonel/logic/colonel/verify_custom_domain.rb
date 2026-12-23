@@ -46,17 +46,17 @@ module ColonelAPI
         end
 
         def process
-          # No skip_tls_probe_on_failure, unlike bin/ots domains verify: under
-          # caddy_on_demand the TLS handshake runs even while the domain has
-          # a certificate issuance failure on record, and while it has no
-          # certificate that handshake makes Caddy start a new ACME order.
-          # The console has no equivalent of --probe-tls, so this check is
-          # how an operator retries issuance from it. The only bound on how
-          # often is the colonel mutation bucket (Base#initialize).
+          # As the customer endpoint: under caddy_on_demand the TLS handshake
+          # (which makes Caddy start a new ACME order while the domain has no
+          # certificate) is left out for a while after a failed first
+          # issuance, and the answer says so. The console has no equivalent
+          # of --probe-tls, so a check after the cooldown is how an operator
+          # retries issuance from it.
           @result = Onetime::Operations::AdminVerifyDomain.new(
             domain: custom_domain,
             actor: cust.extid, # acting colonel's PUBLIC id (never an objid)
             persist: true,
+            tls_probe_cooldown: Onetime::Operations::VerifyDomain::TLS_PROBE_COOLDOWN,
           ).call
 
           OT.info "[VerifyCustomDomain] #{custom_domain.display_domain} -> " \
@@ -100,6 +100,12 @@ module ColonelAPI
               # what the lookup found and `record` is the domain as stored.
               persisted: result.persisted == true,
               ssl_ready: result.ssl_ready,
+              # true: no TLS handshake was made, after a recent failed
+              # certificate issuance; ssl_ready (false) is that failure and
+              # not an observed result. A check from tls_probe_retry_at
+              # (epoch seconds) on makes the handshake again.
+              tls_probe_skipped: result.tls_probe_skipped,
+              tls_probe_retry_at: result.tls_probe_retry_at,
               is_resolving: result.is_resolving,
               # nil on success; the op's captured error message on a check failure.
               error: result.error,

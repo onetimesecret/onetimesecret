@@ -205,7 +205,7 @@
         class="mt-0.5 mr-3 size-5 shrink-0"
         aria-hidden="true" />
       <p class="text-sm">
-        {{ t(outcomeAlert.messageKey) }}
+        {{ t(outcomeAlert.messageKey, outcomeAlert.params ?? {}) }}
       </p>
     </div>
 

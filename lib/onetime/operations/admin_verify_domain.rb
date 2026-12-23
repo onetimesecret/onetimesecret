@@ -50,11 +50,14 @@ module Onetime
       #   pass false for a read-only health check — still audited as an attempt).
       # @param skip_tls_probe_on_failure [Boolean] passed to VerifyDomain
       #   (default false)
-      def initialize(domain:, actor:, persist: true, skip_tls_probe_on_failure: false)
+      # @param tls_probe_cooldown [Integer, nil] seconds, passed to
+      #   VerifyDomain (default nil)
+      def initialize(domain:, actor:, persist: true, skip_tls_probe_on_failure: false, tls_probe_cooldown: nil)
         @domain                    = domain
         @actor                     = actor
         @persist                   = persist
         @skip_tls_probe_on_failure = skip_tls_probe_on_failure
+        @tls_probe_cooldown        = tls_probe_cooldown
       end
 
       # @return [Onetime::Operations::VerifyDomain::Result] the verification result
@@ -64,6 +67,7 @@ module Onetime
           domain: @domain,
           persist: @persist,
           skip_tls_probe_on_failure: @skip_tls_probe_on_failure,
+          tls_probe_cooldown: @tls_probe_cooldown,
         ).call
 
         Onetime::ColonelAuditEvent.record(

@@ -1290,6 +1290,14 @@
     "text": "Certificate ready",
     "content_hash": "606d418c"
   },
+  "web.admin.domains.validation.lastCheck.tls": {
+    "text": "TLS check",
+    "content_hash": "cc1a027b"
+  },
+  "web.admin.domains.validation.lastCheck.tlsSkipped": {
+    "text": "Left out, because the last certificate request failed a short time ago. A check after {time} runs it again.",
+    "content_hash": "e3955c0b"
+  },
   "web.admin.domains.validation.lastCheck.resolving": {
     "text": "Resolving",
     "content_hash": "3287a034"

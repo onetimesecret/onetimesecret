@@ -3,6 +3,7 @@
 import type { CustomDomainDetails } from '@/schemas/api/v3/responses/domains';
 import type { CustomDomain } from '@/schemas/shapes/v3/custom-domain';
 import { ACTIVE_BLOB_STATUSES, isStatusStale } from '@/shared/utils/domainStatusSignals';
+import { formatDisplayDateTime } from '@/utils/format';
 
 /**
  * The customer-facing message for a domain verify, chosen once here for the
@@ -42,6 +43,8 @@ export interface DomainVerifyNotice {
   severity: DomainVerifyNoticeSeverity;
   /** A shorter text for the toast, where the inline alert gives the details. */
   toastKey?: string;
+  /** Values for the placeholders in the text. */
+  params?: Record<string, string>;
 }
 
 /** The fields of the stored domain the notice reads. */
@@ -79,6 +82,14 @@ const CERTIFICATE_PENDING: DomainVerifyNotice = {
   severity: 'info',
 };
 
+// Ownership confirmed. The last certificate request failed a short time ago,
+// so the check made no TLS handshake, which would have started another one.
+const CERTIFICATE_CHECK_SKIPPED: DomainVerifyNotice = {
+  messageKey: 'web.domains.verify_outcome.certificate_check_skipped',
+  toastKey: 'web.domains.verify_outcome.certificate_check_skipped_short',
+  severity: 'info',
+};
+
 const ACTIVE: DomainVerifyNotice = {
   messageKey: 'web.domains.verify_outcome.active',
   severity: 'success',
@@ -113,6 +124,7 @@ const PROGRESS_NOTICE_KEYS: ReadonlySet<string> = new Set([
   OWNERSHIP_VERIFIED.messageKey,
   ROUTING_PENDING.messageKey,
   CERTIFICATE_PENDING.messageKey,
+  CERTIFICATE_CHECK_SKIPPED.messageKey,
 ]);
 
 // Serving TLS per the current probe. has_ssl can be carried from an earlier
@@ -146,15 +158,33 @@ function progressNotice(domain: DomainVerifyState | null | undefined): DomainVer
   return OWNERSHIP_VERIFIED;
 }
 
+type VerifyDetails = Pick<
+  CustomDomainDetails,
+  'dns_outcome' | 'dns_indeterminate' | 'persisted' | 'tls_probe_skipped' | 'tls_probe_retry_at'
+>;
+
+// Only in place of the plain "ownership verified": a domain that does not
+// point at us needs that fixed first.
+function validatedNotice(
+  details: VerifyDetails,
+  domain: DomainVerifyState | null | undefined
+): DomainVerifyNotice {
+  const notice = progressNotice(domain);
+  const retryAt = details.tls_probe_skipped ? details.tls_probe_retry_at : null;
+  if (notice !== OWNERSHIP_VERIFIED || !retryAt) return notice;
+
+  return {
+    ...CERTIFICATE_CHECK_SKIPPED,
+    params: { time: formatDisplayDateTime(new Date(retryAt * 1000)) },
+  };
+}
+
 export function domainVerifyNotice(
-  details:
-    | Pick<CustomDomainDetails, 'dns_outcome' | 'dns_indeterminate' | 'persisted'>
-    | null
-    | undefined,
+  details: VerifyDetails | null | undefined,
   domain?: DomainVerifyState | null
 ): DomainVerifyNotice {
   if (details?.persisted === false) return NOT_SAVED;
-  if (details?.dns_outcome === 'validated') return progressNotice(domain);
+  if (details?.dns_outcome === 'validated') return validatedNotice(details, domain);
 
   const notice = OUTCOME_NOTICES[details?.dns_outcome ?? ''];
   if (notice) return notice;

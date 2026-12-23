@@ -53,7 +53,7 @@ RSpec.describe Onetime::Operations::AdminVerifyDomain do
     described_class.new(domain: domain, actor: 'ur_col').call
 
     expect(Onetime::Operations::VerifyDomain).to have_received(:new).with(
-      domain: domain, persist: true, skip_tls_probe_on_failure: false
+      domain: domain, persist: true, skip_tls_probe_on_failure: false, tls_probe_cooldown: nil
     )
   end
 
@@ -124,6 +124,14 @@ RSpec.describe Onetime::Operations::AdminVerifyDomain do
     )
   end
 
+  it 'passes the TLS probe cooldown to the operation' do
+    allow(inner).to receive(:call).and_return(result_double(success: true))
+
+    described_class.new(domain: domain, actor: 'ur_col', tls_probe_cooldown: 720).call
+
+    expect(Onetime::Operations::VerifyDomain).to have_received(:new).with(hash_including(tls_probe_cooldown: 720))
+  end
+
   it 'records that the TLS probe ran' do
     allow(inner).to receive(:call).and_return(result_double(success: true))
 
@@ -177,7 +185,7 @@ RSpec.describe Onetime::Operations::AdminVerifyDomain do
     described_class.new(domain: domain, actor: 'ur_col', persist: false).call
 
     expect(Onetime::Operations::VerifyDomain).to have_received(:new).with(
-      domain: domain, persist: false, skip_tls_probe_on_failure: false
+      domain: domain, persist: false, skip_tls_probe_on_failure: false, tls_probe_cooldown: nil
     )
     expect(Onetime::ColonelAuditEvent).to have_received(:record).once
   end

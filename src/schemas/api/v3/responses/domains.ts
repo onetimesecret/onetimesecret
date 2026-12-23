@@ -45,6 +45,10 @@ export const customDomainDetailsSchema = z.object({
   // `indeterminate` and the record is the domain as stored. Absent on servers
   // that do not report it.
   persisted: z.boolean().optional(),
+  // The check made no TLS handshake, after a recent failed certificate
+  // issuance, and a check from tls_probe_retry_at (epoch seconds) on makes it.
+  tls_probe_skipped: z.boolean().optional(),
+  tls_probe_retry_at: z.number().int().nullable().optional(),
 });
 
 /** Jurisdiction record (config-derived). */

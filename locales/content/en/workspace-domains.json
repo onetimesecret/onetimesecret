@@ -527,6 +527,14 @@
     "text": "Domain ownership verified. The SSL certificate is on its way.",
     "content_hash": "2d6f5aec"
   },
+  "web.domains.verify_outcome.certificate_check_skipped": {
+    "text": "Domain ownership verified. The last certificate request for this domain failed a short time ago, so this check didn't request another one. Once the cause is fixed, check again after {time}.",
+    "content_hash": "26acd26a"
+  },
+  "web.domains.verify_outcome.certificate_check_skipped_short": {
+    "text": "Domain ownership verified. No new certificate was requested, because the last request failed a short time ago.",
+    "content_hash": "f27e53b9"
+  },
   "web.domains.verify_outcome.active": {
     "text": "DNS verified. SSL is active.",
     "content_hash": "32d9bece"
