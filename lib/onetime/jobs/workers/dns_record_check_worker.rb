@@ -130,7 +130,8 @@ module Onetime
             # Every write goes through record_check!: it is made to the
             # record as stored now, and is skipped once the record is gone,
             # sends from another address than the one this job checks, or
-            # belongs to a domain that moved to another organization.
+            # belongs to a domain that moved to another organization (except
+            # a definite no).
 
             # Mark job as processing, unless the check is a newer request's
             # and the config is verified (SenderCheckRequest).
@@ -161,7 +162,7 @@ module Onetime
             # Mark job as completed, and derive verification_status in the
             # same write: the job that completes second sees the other's
             # outcome, and a definite no demotes a verified sender at once.
-            stored, final_status = record_check!(domain, mailer_config) do |config|
+            stored, final_status = record_check!(domain, mailer_config, refuted: dns_verified == false) do |config|
               config.dns_verified           = dns_verified
               config.dns_check_status       = JobLifecycle::COMPLETED
               config.dns_check_completed_at = Familia.now.to_i

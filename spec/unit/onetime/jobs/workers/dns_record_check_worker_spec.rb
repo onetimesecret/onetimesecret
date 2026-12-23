@@ -62,7 +62,7 @@ RSpec.describe Onetime::Jobs::Workers::DnsRecordCheckWorker do
     allow(Onetime::Mail::SenderStrategies).to receive(:for_provider)
       .with('lettermint').and_return(strategy)
     allow(Onetime::CustomDomain::MailerConfig).to receive(:record_job_result!)
-      .with('domain-abc', 'sender@example.com') do |*_args, &block|
+      .with('domain-abc', 'sender@example.com', any_args) do |*_args, &block|
         [stored_on_write, block.call(stored_on_write)] if stored_on_write
       end
   end

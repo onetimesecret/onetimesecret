@@ -30,8 +30,9 @@ Fixed
   minutes.
 - A sender check no longer writes its result to a domain that was moved to
   another organization while the check ran, and neither does the rollback
-  of a check request that could not be queued. The organization that has
-  the domain now can check it again.
+  of a check request that could not be queued. A check that found the
+  sender not verified is still recorded. The organization that has the
+  domain now can check it again.
 - An unexpected error in a sender check left over from an earlier request
   no longer marks the check of the newer request as failed when the sender
   is verified.

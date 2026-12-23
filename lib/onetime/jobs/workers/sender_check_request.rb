@@ -35,16 +35,20 @@ module Onetime
         # Writes the worker's own check to the stored record
         # (MailerConfig.record_job_result!), while the domain is still stored
         # for the organization it had when the check started. The config
-        # handlers of the API write under the same condition.
+        # handlers of the API write under the same condition. A definite no
+        # is recorded after a move too (record_job_result!).
         #
         # @param domain [Onetime::CustomDomain] as loaded when the check started
         # @param mailer_config [Onetime::CustomDomain::MailerConfig] likewise
+        # @param refuted [Boolean] whether the check ended with a definite no
         # @yield [stored] the stored record; assign the check's fields
         # @return [Array(Onetime::CustomDomain::MailerConfig, Object), nil] nil
         #   when nothing was written
-        def record_check!(domain, mailer_config, &)
+        def record_check!(domain, mailer_config, refuted: false, &)
           Onetime::Models::Features::GuardedConfigWrites.for_domain(domain) do
-            Onetime::CustomDomain::MailerConfig.record_job_result!(mailer_config.domain_id, mailer_config.from_address, &)
+            Onetime::CustomDomain::MailerConfig.record_job_result!(
+              mailer_config.domain_id, mailer_config.from_address, refuted: refuted, &
+            )
           end
         end
 

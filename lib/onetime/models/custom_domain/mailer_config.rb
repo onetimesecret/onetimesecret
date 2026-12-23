@@ -613,14 +613,26 @@ class Onetime::CustomDomain::MailerConfig < Familia::Horreum
     # values; a deleted record is never recreated.
     #
     # Inside GuardedConfigWrites.for_domain the domain counts too: once it
-    # was removed or moved to another organization, nothing is written.
+    # was removed or moved to another organization, nothing is written. A
+    # definite no (+refuted+) is written after a move all the same. The
+    # config moves with the domain and sends from the same address, so
+    # without that write a verified sender would stay in use although the
+    # check found that it is not. An outcome of false can only demote
+    # (derive_verification_status).
     #
     # @param domain_id [String]
     # @param from_address [String] the address the job checked
+    # @param refuted [Boolean] whether the outcome in the write is false
     # @yield [stored] the stored record; assign the job's fields
     # @return [Array(MailerConfig, Object), nil] the record as written and
     #   the block's value, or nil when nothing was written
-    def record_job_result!(domain_id, from_address, &)
+    def record_job_result!(domain_id, from_address, refuted: false, &)
+      if refuted
+        return Onetime::Models::Features::GuardedConfigWrites.for_domain(nil) do
+          record_job_result!(domain_id, from_address, &)
+        end
+      end
+
       update_for_domain_if(domain_id, ->(stored) { stored.from_address.to_s == from_address.to_s }, &)
     rescue Onetime::RecordNotFound
       nil # logged by the guard

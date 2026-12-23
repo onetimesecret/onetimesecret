@@ -633,7 +633,7 @@ RSpec.describe Onetime::Jobs::Publisher do
         .with('dom_inline').and_return(instance_double(Onetime::CustomDomain, identifier: 'dom_inline'))
       allow(Onetime::CustomDomain::MailerConfig).to receive(:find_by_domain_id).with('dom_inline').and_return(mailer_config)
       allow(Onetime::CustomDomain::MailerConfig).to receive(:record_job_result!)
-        .with('dom_inline', 'sender@example.com') { |*_args, &block| [mailer_config, block.call(mailer_config)] }
+        .with('dom_inline', 'sender@example.com', any_args) { |*_args, &block| [mailer_config, block.call(mailer_config)] }
     end
 
     describe '#enqueue_dns_record_check' do

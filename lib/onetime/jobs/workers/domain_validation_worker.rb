@@ -176,7 +176,8 @@ module Onetime
             # Every write goes through record_check!: it is made to the
             # record as stored now, and is skipped once the record is gone,
             # sends from another address than the one this job checks, or
-            # belongs to a domain that moved to another organization.
+            # belongs to a domain that moved to another organization (except
+            # a definite no).
 
             # Mark job as processing, unless the check is a newer request's
             # and the config is verified (SenderCheckRequest).

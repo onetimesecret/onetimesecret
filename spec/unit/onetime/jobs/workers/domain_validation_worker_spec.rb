@@ -95,7 +95,7 @@ RSpec.describe Onetime::Jobs::Workers::DomainValidationWorker do
     allow(Onetime::Mail::Mailer).to receive(:provider_credentials)
       .with('smtp2go').and_return(credentials)
     allow(Onetime::CustomDomain::MailerConfig).to receive(:record_job_result!)
-      .with('domain-abc', 'sender@example.com') { |*_args, &block| [stored, block.call(stored)] }
+      .with('domain-abc', 'sender@example.com', any_args) { |*_args, &block| [stored, block.call(stored)] }
   end
 
   def work

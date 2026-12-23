@@ -51,7 +51,8 @@ module Onetime
 
       # @return [Onetime::CustomDomain::MailerConfig, nil] the record as
       #   written, nil when it was deleted, now sends from another address, or
-      #   (inside GuardedConfigWrites.for_domain) its domain was removed or moved
+      #   (inside GuardedConfigWrites.for_domain) its domain was removed, or
+      #   moved and the answer was not a definite no
       def call
         lifecycle             = Onetime::Jobs::Workers::JobLifecycle
         provider_result       = nil
@@ -84,6 +85,7 @@ module Onetime
         end
 
         provider_check_inconclusive = provider_result && provider_api_verified.nil?
+        outcome                     = provider_result ? provider_api_verified : @dns_outcome
 
         # Written through record_job_result!: the outcome lands on the record
         # as stored now (other fields keep their values) and is dropped once
@@ -91,13 +93,9 @@ module Onetime
         # checked. The same write derives verification_status, so the job
         # that completes second sees the other's outcome.
         stored, = Onetime::CustomDomain::MailerConfig.record_job_result!(
-          @mailer_config.domain_id, @mailer_config.from_address
+          @mailer_config.domain_id, @mailer_config.from_address, refuted: outcome == false
         ) do |config|
-          if provider_result.nil?
-            config.provider_verified = @dns_outcome
-          elsif !provider_check_inconclusive
-            config.provider_verified = provider_api_verified
-          end
+          config.provider_verified = outcome unless provider_check_inconclusive
 
           # Record provider status when verification fails (or was
           # inconclusive) so the UI can explain why; cleared on verified: true.

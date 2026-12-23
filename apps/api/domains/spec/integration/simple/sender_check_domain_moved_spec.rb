@@ -8,7 +8,7 @@
 # They write the MailerConfig, which has its own key. Like the config
 # handlers (see domain_config_removed_spec.rb) they write only while the
 # domain they loaded is still stored for the same organization. A check
-# whose write is refused drops its result.
+# whose write is refused drops its result. A definite no is the exception.
 
 require_relative File.join(Onetime::HOME, 'spec', 'integration', 'integration_spec_helper')
 require 'onetime/operations/domains/transfer'
@@ -58,7 +58,8 @@ RSpec.describe 'Sender checks for a domain moved or removed while they run', typ
 
   let!(:domain) { Onetime::CustomDomain.create!("sender-#{test_run_id}.example.com", organization.objid) }
 
-  let(:records) { [{ 'type' => 'TXT', 'name' => 'a.example.com', 'value' => 'token', 'value_matches' => true, 'error' => nil }] }
+  let(:records_match) { true }
+  let(:records) { [{ 'type' => 'TXT', 'name' => 'a.example.com', 'value' => 'token', 'value_matches' => records_match, 'error' => nil }] }
 
   # What happens while the check asks DNS.
   let(:meanwhile) { -> {} }
@@ -91,10 +92,10 @@ RSpec.describe 'Sender checks for a domain moved or removed while they run', typ
       Onetime::Operations::ValidateSenderDomain::Result.new(
         domain: 'example.com',
         provider: 'lettermint',
-        dns_records: [{ type: 'TXT', host: 'a.example.com', verified: true }],
-        all_verified: true,
-        verification_status: 'verified',
-        verified_at: Time.now,
+        dns_records: [{ type: 'TXT', host: 'a.example.com', verified: records_match }],
+        all_verified: records_match,
+        verification_status: records_match ? 'verified' : 'failed',
+        verified_at: records_match ? Time.now : nil,
         persisted: false,
         error: nil,
         rate_limit: nil,
@@ -195,6 +196,22 @@ RSpec.describe 'Sender checks for a domain moved or removed while they run', typ
           end
         end
 
+        # The one result that is recorded after a move: dropped, it would
+        # leave a sender in use whose records are known to be wrong.
+        context 'when the domain of a verified sender moves and the answer is a definite no' do
+          let(:meanwhile) { -> { move_domain } }
+          let(:records_match) { false }
+
+          before { model.update_for_domain!(domain.identifier) { |config| config.verification_status = 'verified' } }
+
+          it 'demotes the sender', :aggregate_failures do
+            check[run].call(self)
+
+            expect(stored.verification_status).not_to eq('verified')
+            expect(outcome).to be(false)
+          end
+        end
+
         context 'when the check ends with an error after the move' do
           let(:meanwhile) do
             moved = false
@@ -225,6 +242,17 @@ RSpec.describe 'Sender checks for a domain moved or removed while they run', typ
             expect(stored).to be_nil
             expect(leftover_keys).to be_empty
           end
+
+          context 'with a definite no' do
+            let(:records_match) { false }
+
+            it 'stores nothing for it', :aggregate_failures do
+              check[run].call(self)
+
+              expect(stored).to be_nil
+              expect(leftover_keys).to be_empty
+            end
+          end
         end
 
         it 'does not run for a config whose domain is not stored', :aggregate_failures do
@@ -235,6 +263,27 @@ RSpec.describe 'Sender checks for a domain moved or removed while they run', typ
         end
       end
     end
+  end
+
+  # With jobs disabled and no DNS record check, the status is settled from
+  # the DNS validation too, also when the provider says verified.
+  it 'demotes a verified sender inline when only the DNS validation found a definite no after the move' do
+    model.update_for_domain!(domain.identifier) { |config| config.verification_status = 'verified' }
+    allow(Onetime::Mail::ProviderRegistry).to receive(:missing_required_credentials).and_return([])
+    strategy = double('SenderStrategy', check_provider_verification_status: { verified: true, status: 'verified', message: 'ok' })
+    allow(Onetime::Mail::SenderStrategies).to receive(:for_provider).and_return(strategy)
+    validation = Onetime::Operations::ValidateSenderDomain.new(mailer_config: stored)
+    allow(validation).to receive(:call) do
+      move_domain
+      Onetime::Operations::ValidateSenderDomain::Result.new(
+        domain: 'example.com', provider: 'lettermint', dns_records: [], all_verified: false,
+        verification_status: 'failed', verified_at: nil, persisted: false, error: nil, rate_limit: nil,
+      )
+    end
+
+    Onetime::Jobs::Publisher.enqueue_domain_validation(domain.identifier)
+
+    expect(stored.verification_status).to eq('failed')
   end
 
   # The refused message has no copy of the domain from an earlier read, so

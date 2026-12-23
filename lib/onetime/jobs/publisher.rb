@@ -333,11 +333,14 @@ module Onetime
           with_sender_config(domain_id) do |mailer_config|
             strategy = Onetime::Mail::SenderStrategies.for_provider(mailer_config.effective_provider)
             result   = strategy.check_dns_records(mailer_config, credentials: {})
+            outcome  = Onetime::CustomDomain::MailerConfig.dns_outcome(result[:records])
 
             # Same rule and same write as DnsRecordCheckWorker (see
             # MailerConfig.dns_outcome and record_job_result!)
-            stored, = Onetime::CustomDomain::MailerConfig.record_job_result!(domain_id, mailer_config.from_address) do |config|
-              config.dns_verified           = Onetime::CustomDomain::MailerConfig.dns_outcome(result[:records])
+            stored, = Onetime::CustomDomain::MailerConfig.record_job_result!(
+              domain_id, mailer_config.from_address, refuted: outcome == false
+            ) do |config|
+              config.dns_verified           = outcome
               config.dns_check_status       = 'completed'
               config.dns_check_completed_at = Familia.now.to_i
               config.updated                = Familia.now.to_i
@@ -529,7 +532,7 @@ module Onetime
 
       # Yields the domain's sender config to an inline sender check, whose
       # writes are then made only while the domain is still stored for the
-      # organization it has now, as in the workers
+      # organization it has now, except a definite no, as in the workers
       # (Workers::SenderCheckRequest#record_check!). Does nothing when the
       # domain or its config is not stored.
       #
@@ -572,7 +575,7 @@ module Onetime
       #   record was deleted or now sends from another address
       def settle_inline_verification_status(mailer_config, result)
         _, status = Onetime::CustomDomain::MailerConfig.record_job_result!(
-          mailer_config.domain_id, mailer_config.from_address
+          mailer_config.domain_id, mailer_config.from_address, refuted: result.dns_outcome == false
         ) do |stored|
           now = Familia.now.to_i
 
