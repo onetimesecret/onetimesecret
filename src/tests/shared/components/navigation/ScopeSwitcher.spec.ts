@@ -188,11 +188,6 @@ describe('ScopeSwitcher dropdown position', () => {
       () => viewportWidth
     );
     vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(() => PANEL_WIDTH);
-    vi.spyOn(HTMLElement.prototype, 'offsetParent', 'get').mockImplementation(function (
-      this: HTMLElement
-    ) {
-      return this.parentElement;
-    });
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
       () => ({ left: triggerLeft }) as DOMRect
     );
