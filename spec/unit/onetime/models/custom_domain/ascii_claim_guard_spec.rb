@@ -899,6 +899,9 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         -> { checks }
       end
 
+      # Nothing is written, so the operator is told to try again: the
+      # colonel endpoint and the CLI answer Transfer::Busy as a conflict.
+      #
       # rubocop:disable-next RSpec/ExampleLength -- Keep caller execution, ownership and audit assertions, and cleanup together.
       it 'stops a transfer before reporting success when the owner write exhausts its WATCH retries' do
         rec         = create
@@ -910,7 +913,8 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         )
 
         aggregate_failures do
-          expect { operation.call }.to raise_error(Familia::OptimisticLockError, /3 attempts/)
+          expect { operation.call }
+            .to raise_error(Onetime::Operations::Domains::Transfer::Busy, /kept changing during the transfer. Try again/)
           expect([reads.call, reload(rec).org_id, described_class.owners.get(rec.identifier), rec.org_id])
             .to eq([3, org.objid, org.objid, org.objid])
           expect(org.domains.members).to include(rec.identifier)
