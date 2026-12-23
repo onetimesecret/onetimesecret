@@ -330,6 +330,22 @@ describe('LanguageToggle keyboard use', () => {
     expect(focused()).toBe(document.body);
   });
 
+  // A click on the menu's heading is on no item. The menu takes the focus
+  // itself then, so its keys still work.
+  it('keeps the keys working when no item in the menu has focus', async () => {
+    await openWith('Enter');
+    (menu().element as HTMLElement).focus();
+    expect(focused()).toBe(menu().element);
+
+    await press('ArrowDown');
+    expect(focused()).toBe(items()[0]);
+
+    (menu().element as HTMLElement).focus();
+    await press('Tab');
+    expect(menu().exists()).toBe(false);
+    expect(focused()).toBe(toggle().element);
+  });
+
   // The items are reached with the arrow keys. Tab continues from the toggle
   // to the control before or after it, which jsdom does not do itself.
   it('closes the menu with Tab, leaving from the toggle', async () => {
@@ -510,7 +526,9 @@ describe('LanguageToggle menu semantics', () => {
     expect(toggle.attributes('aria-controls')).toBe(menu().attributes('id'));
   });
 
-  it('has no accessibility violations while open', async () => {
+  // The default language has a plain heading where others have the reset item.
+  it.each(['nl', 'en'])('has no accessibility violations while open in %s', async (locale) => {
+    language.currentLocale.value = locale;
     await openMenu();
 
     await expectNoA11yViolations(wrapper!);

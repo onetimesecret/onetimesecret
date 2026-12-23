@@ -278,6 +278,7 @@
         'dark:bg-gray-800 dark:ring-white/20',
       ]"
       role="menu"
+      tabindex="-1"
       aria-orientation="vertical"
       @keydown.up.prevent="moveMenuFocus(-1)"
       @keydown.down.prevent="moveMenuFocus(1)"
