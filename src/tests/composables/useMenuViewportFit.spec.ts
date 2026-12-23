@@ -42,10 +42,17 @@ class FakeResizeObserver {
   }
 }
 
+/**
+ * Reports a target the way a browser does: when it starts, and then only when
+ * the target crosses the threshold, here the whole of it being inside the root.
+ */
 class FakeIntersectionObserver {
   static active: FakeIntersectionObserver[] = [];
   static created = 0;
+  /** The width of the window, which clientWidth rounds to a whole number. */
+  static windowWidth = 0;
   target: Element | null = null;
+  private wasInside: boolean | null = null;
   constructor(
     private callback: (entries: Partial<IntersectionObserverEntry>[]) => void,
     public options: IntersectionObserverInit
@@ -61,10 +68,18 @@ class FakeIntersectionObserver {
       (observer) => observer !== this
     );
   }
-  static report() {
-    [...this.active].forEach((observer) =>
-      observer.callback([{ boundingClientRect: observer.target!.getBoundingClientRect() }])
-    );
+  private get isInside() {
+    const [, right, , left] = this.options.rootMargin!.split(' ').map(parseFloat);
+    const target = this.target!.getBoundingClientRect();
+    return target.left >= -left && target.right <= FakeIntersectionObserver.windowWidth + right;
+  }
+  static nextFrame() {
+    [...this.active].forEach((observer) => {
+      const { isInside } = observer;
+      if (isInside === observer.wasInside) return;
+      observer.wasInside = isInside;
+      observer.callback([{ boundingClientRect: observer.target!.getBoundingClientRect() }]);
+    });
   }
 }
 
@@ -88,7 +103,7 @@ describe('useMenuViewportFit', () => {
     anchor.appendChild(panel);
     document.body.appendChild(anchor);
 
-    viewportWidth = 1100;
+    setViewportWidth(1100);
     anchorRect = { left: 600, right: 700 };
     panelWidth = 224;
     vi.spyOn(document.documentElement, 'clientWidth', 'get').mockImplementation(
@@ -107,6 +122,12 @@ describe('useMenuViewportFit', () => {
     vi.unstubAllGlobals();
   });
 
+  /** `actual` is the width before clientWidth rounds it. */
+  function setViewportWidth(width: number, actual = width) {
+    viewportWidth = width;
+    FakeIntersectionObserver.windowWidth = actual;
+  }
+
   async function open(options: Parameters<typeof useMenuViewportFit>[1]) {
     const target = shallowRef<HTMLElement | null>(null);
     scope.run(() => useMenuViewportFit(target, options));
@@ -116,7 +137,7 @@ describe('useMenuViewportFit', () => {
   }
 
   it('sets the offset from the left edge of the trigger', async () => {
-    viewportWidth = 320;
+    setViewportWidth(320);
     anchorRect = { left: 120, right: 220 };
     await open({ align: 'start' });
 
@@ -126,7 +147,7 @@ describe('useMenuViewportFit', () => {
   });
 
   it('sets the offset from the right edge of the trigger', async () => {
-    viewportWidth = 320;
+    setViewportWidth(320);
     anchorRect = { left: 140, right: 180 };
     await open({ align: 'end' });
 
@@ -136,7 +157,7 @@ describe('useMenuViewportFit', () => {
   });
 
   it('limits the width to the window', async () => {
-    viewportWidth = 320;
+    setViewportWidth(320);
     await open({ align: 'end' });
 
     expect(panel.style.maxWidth).toBe('304px');
@@ -144,7 +165,7 @@ describe('useMenuViewportFit', () => {
   });
 
   it('applies the width limits of the menu within the window', async () => {
-    viewportWidth = 200;
+    setViewportWidth(200);
     await open({ align: 'start', minWidth: 220, maxWidth: '20rem' });
 
     expect(panel.style.minWidth).toBe('184px');
@@ -159,7 +180,7 @@ describe('useMenuViewportFit', () => {
     await open({ align: 'end' });
     expect(panel.style.right).toBe('0px');
 
-    viewportWidth = 320;
+    setViewportWidth(320);
     anchorRect = { left: 140, right: 180 };
     FakeResizeObserver.resize(target());
 
@@ -169,18 +190,34 @@ describe('useMenuViewportFit', () => {
   // A logo that loads, or a control that appears next to the trigger, moves
   // it without changing its size, so no ResizeObserver on it reports that.
   it('follows a trigger that moves without changing size', async () => {
-    viewportWidth = 320;
+    setViewportWidth(320);
     anchorRect = { left: 200, right: 300 };
     await open({ align: 'end' });
+    FakeIntersectionObserver.nextFrame();
     expect(panel.style.right).toBe('0px');
 
     anchorRect = { left: 80, right: 180 };
-    FakeIntersectionObserver.report();
+    FakeIntersectionObserver.nextFrame();
     expect(panel.style.right).toBe('-52px');
 
     // It watches the new position from then on.
+    FakeIntersectionObserver.nextFrame();
     anchorRect = { left: 200, right: 300 };
-    FakeIntersectionObserver.report();
+    FakeIntersectionObserver.nextFrame();
+    expect(panel.style.right).toBe('0px');
+  });
+
+  // At a browser zoom of 110% a window can be 351.8 px wide with a
+  // clientWidth of 352.
+  it('follows a trigger that moves in a window narrower than its rounded width', async () => {
+    setViewportWidth(352, 351.8);
+    anchorRect = { left: 41, right: 81 };
+    await open({ align: 'end' });
+    FakeIntersectionObserver.nextFrame();
+    expect(panel.style.right).toBe('-151px');
+
+    anchorRect = { left: 260, right: 300 };
+    FakeIntersectionObserver.nextFrame();
     expect(panel.style.right).toBe('0px');
   });
 
@@ -190,8 +227,8 @@ describe('useMenuViewportFit', () => {
     const [observer] = FakeIntersectionObserver.active;
     expect(observer.target).toBe(anchor);
     expect(observer.options.threshold).toBe(1);
-    // 600 px to the left of the trigger, 1100 - 700 to its right.
-    expect(observer.options.rootMargin).toMatch(/ -400px .* -600px$/);
+    // 600 px to the left of the trigger, 1100 - 700 to its right, less one.
+    expect(observer.options.rootMargin).toMatch(/ -399px .* -600px$/);
   });
 
   it('does no work while nothing changes', async () => {
@@ -205,7 +242,7 @@ describe('useMenuViewportFit', () => {
     expect(anchor.getBoundingClientRect).toHaveBeenCalledTimes(measured);
 
     // Both observers report once when they start, with nothing changed.
-    FakeIntersectionObserver.report();
+    FakeIntersectionObserver.nextFrame();
     FakeResizeObserver.resize(anchor);
     expect(FakeIntersectionObserver.created).toBe(created);
   });
@@ -218,7 +255,7 @@ describe('useMenuViewportFit', () => {
 
     expect(FakeResizeObserver.active).toHaveLength(0);
     expect(FakeIntersectionObserver.active).toHaveLength(0);
-    viewportWidth = 320;
+    setViewportWidth(320);
     anchorRect = { left: 140, right: 180 };
     window.dispatchEvent(new Event('resize'));
     expect(panel.style.right).toBe('0px');
@@ -238,7 +275,7 @@ describe('useMenuViewportFit', () => {
     vi.stubGlobal('IntersectionObserver', undefined);
     await open({ align: 'end' });
 
-    viewportWidth = 320;
+    setViewportWidth(320);
     anchorRect = { left: 140, right: 180 };
     window.dispatchEvent(new Event('resize'));
 

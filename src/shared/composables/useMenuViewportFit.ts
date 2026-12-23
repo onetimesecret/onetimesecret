@@ -42,7 +42,11 @@ function watchForMove(
   if (typeof IntersectionObserver === 'undefined') return () => {};
 
   const fromLeft = Math.floor(position.left);
-  const fromRight = Math.floor(position.viewportWidth - position.right);
+  // clientWidth is a whole number and can be up to half a pixel more than the
+  // window has, at a browser zoom of 110% for example. Without a spare pixel
+  // the anchor would start partly outside the area, and the observer would
+  // not report that it moved.
+  const fromRight = Math.floor(position.viewportWidth - position.right) - 1;
   const observer = new IntersectionObserver(onMove, {
     rootMargin: `100% ${-fromRight}px 100% ${-fromLeft}px`,
     threshold: 1,
