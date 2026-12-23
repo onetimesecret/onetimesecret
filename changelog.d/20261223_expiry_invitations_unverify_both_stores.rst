@@ -6,3 +6,6 @@ Fixed
   ``bin/ots customers unverify`` and the admin API answered that nothing
   changed and left the account open, because they looked at the customer
   record alone. Verifying an account works as before. (!5236)
+- Un-verifying an account cancels the deadline it may still have from its
+  sign-up, so the expiry of unverified accounts does not remove an account
+  that was in use. (!5236)

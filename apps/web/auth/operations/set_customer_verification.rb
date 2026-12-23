@@ -346,6 +346,8 @@ module Auth
           return :no_change
         end
 
+        release_from_expiry! if state_changes && !@verified
+
         # A provenance-only change that ALTERS whether the account has mailbox
         # proof (verified stays true, verified_by moves from 'sso' to
         # 'cli_provision', say) is how an already-Verified account acquires
@@ -392,6 +394,16 @@ module Auth
       def keep_verified_record!
         return unless @verified
 
+        @customer.clear_unverified_expiration!
+      end
+
+      # An un-verify that closes an account cancels the deadline as well. A
+      # verification normally did, but the hooks log a failure to do so and go
+      # on, and the record then keeps it. While one store says verified, the
+      # expiry keeps such an account; with both unverified it would remove an
+      # account that was in use (review finding G27-V1-1). Before the writes,
+      # so a failure here leaves the account as it was.
+      def release_from_expiry!
         @customer.clear_unverified_expiration!
       end
 

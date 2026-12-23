@@ -190,6 +190,22 @@ result = Auth::Operations::SetCustomerVerification.new(
 [before, result, Onetime::Customer.load(@via_op.objid).unverified_expiration_at]
 #=> [false, :success, nil]
 
+## and when it un-verifies a record that kept one (review finding G27-V1-1)
+@via_op.class.schedule_unverified_expiration(@via_op.objid, @now + @day)
+result = Auth::Operations::SetCustomerVerification.new(
+  customer: @via_op, verified: false, verified_by: nil,
+).call
+[result, Onetime::Customer.load(@via_op.objid).account_verified?, @via_op.unverified_expiration_at]
+#=> [:success, false, nil]
+
+## but not when the record was never verified
+@via_op.expire_unless_verified!
+result = Auth::Operations::SetCustomerVerification.new(
+  customer: @via_op, verified: false, verified_by: nil,
+).call
+[result, @via_op.unverified_expiration_at.nil?]
+#=> [:no_change, false]
+
 ## adopt_key_expiration! replaces a 0.27.0 key TTL with a deadline for the same moment
 @legacy.update_expiration(expiration: @day)
 before = @legacy.ttl.between?(@day - 5, @day)

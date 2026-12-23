@@ -154,6 +154,18 @@ RSpec.describe Auth::Operations::SetCustomerVerification, 'with a real (migrated
       expect(customer).to have_received(:save)
     end
 
+    # The account was in use, and the expiry removes an unverified account
+    # that has a deadline (review finding G27-V1-1).
+    it 'cancels a deadline left from the sign-up before it closes the row' do
+      id       = insert_account(email: 'due@example.com', status_id: Auth::AccountStatuses::VERIFIED, external_id: 'ur_due')
+      customer = build_customer(extid: 'ur_due', email: 'due@example.com')
+      allow(customer).to receive(:clear_unverified_expiration!).and_raise(Redis::CannotConnectError)
+
+      expect { set_verification!(customer, verified: false) }.to raise_error(Redis::CannotConnectError)
+      expect(db[:accounts].where(id: id).get(:status_id)).to eq(Auth::AccountStatuses::VERIFIED)
+      expect(customer).not_to have_received(:save)
+    end
+
     it 'closes a Verified row found by its address' do
       result, status, = unverify_row(Auth::AccountStatuses::VERIFIED, external_id: nil)
 
@@ -172,6 +184,7 @@ RSpec.describe Auth::Operations::SetCustomerVerification, 'with a real (migrated
 
         expect([result, status]).to eq([:no_change, status_id])
         expect(customer).not_to have_received(:save)
+        expect(customer).not_to have_received(:clear_unverified_expiration!)
       end
     end
 

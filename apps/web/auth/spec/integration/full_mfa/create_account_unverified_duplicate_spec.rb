@@ -970,6 +970,25 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
       expect(customer.unverified_expiration_at).to be_nil
     end
 
+    # The same state, un-verified by an operator before the deadline. With
+    # both stores unverified only the missing deadline tells this account, which
+    # was in use, from a sign-up nobody verified (review finding G27-V1-1).
+    it 'does not remove an account that an operator un-verified after only its accounts row was verified' do
+      email    = signup_email('row-unverified-later')
+      account  = unverified_account(email)
+      customer = customer_of(account)
+      auth_db[:accounts].where(id: account[:id]).update(status_id: AuthTestConstants::STATUS_VERIFIED)
+      expect(customer.unverified_expiration_at).not_to be_nil
+
+      result = Auth::Operations::Customers::SetVerification.new(
+        customer: customer, verified: false, actor: 'cli:spec', verified_by: nil,
+      ).call
+
+      expect(result).to eq(:success)
+      expect(account_rows(email).first[:status_id]).to eq(AuthTestConstants::STATUS_UNVERIFIED)
+      expect(customer.unverified_expiration_at).to be_nil
+    end
+
     # The removal reads the verification state, then takes several steps
     # before the accounts row goes. The owner can follow the link in between
     # (review finding G04-V1-1), so the state is read again at each step and,
