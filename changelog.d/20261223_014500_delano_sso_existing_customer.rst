@@ -68,6 +68,11 @@ Security
   is cancelled, in both auth modes. A verification by an operator does not
   cancel it.
 
+- A password reset and a password change cancel an email change that was
+  requested before and not confirmed yet, in both auth modes. Its
+  confirmation link then no longer works; request the change again if you
+  still want it.
+
 Fixed
 -----
 

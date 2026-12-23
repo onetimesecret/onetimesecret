@@ -51,6 +51,9 @@ module AccountAPI::Logic
         if Onetime.auth_config.full_enabled?
           perform_update_full_mode
         else
+          # First, so that the password stays as it was when this fails. In full
+          # mode the Rodauth hook does it.
+          cust.cancel_pending_email_change!
           cust.update_passphrase! @newpassword
           revoke_other_sessions_simple_mode
         end

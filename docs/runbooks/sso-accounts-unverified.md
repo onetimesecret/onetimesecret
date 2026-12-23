@@ -80,6 +80,11 @@ cannot use a system role. Once you have confirmed the address, run
   operator un-verifies the account later, SSO sign-ins are refused, whatever the
   provider says then, until an operator verifies it again.
 
+  A verification by an operator also keeps the password, the API key and an
+  email change that waits for its confirmation. If you do not know who set
+  them, have the owner reset the password, which cancels the email change, and
+  make a new API key.
+
 - **A customer recreated at login without provenance.** When login finds an
   auth account but no Customer, it recreates one (`provisioning_origin:
   login_recovery`). If it cannot read the auth state it needs, it creates the

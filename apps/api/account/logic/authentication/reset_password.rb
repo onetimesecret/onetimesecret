@@ -86,6 +86,9 @@ module AccountAPI::Logic
           raise_form_error 'Account not verified'
         end
 
+        # First, so that the password stays as it was when this fails.
+        @cust.cancel_pending_email_change!
+
         # Update the customer's passphrase. The bang variant persists the new
         # hash (save_fields); bare update_passphrase only mutates in memory and
         # never wrote the new password to the database.

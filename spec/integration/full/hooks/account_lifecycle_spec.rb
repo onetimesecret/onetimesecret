@@ -282,6 +282,51 @@ RSpec.describe 'Rodauth Hook Side Effects', :full_auth_mode, type: :integration 
       }
     end
 
+    # A change of address waits up to a day for the link that was mailed to
+    # the new address. Following that link needs no sign-in.
+    let(:changed_email) { "changed-#{cred_email}" }
+
+    # Requested with the current password, as the settings page does.
+    def request_email_change
+      post_json '/api/account/change-email', { password: valid_password, new_email: changed_email }
+      expect(last_response.status).to eq(200), last_response.body[0..500]
+      find_customer_by_email(cred_email).pending_email_change.value.tap { |token| expect(token.to_s).not_to be_empty }
+    end
+
+    def confirm_email_change(token)
+      clear_cookies
+      post_json '/api/account/confirm-email-change', { token: token }
+      last_response.status
+    end
+
+    def expect_email_change_cancelled(token)
+      expect(confirm_email_change(token)).to eq(404), last_response.body[0..500]
+      expect(find_account_by_email(changed_email)).to be_nil
+      expect(find_account_by_email(cred_email)).not_to be_nil
+      customer = find_customer_by_email(cred_email)
+      expect(customer.pending_email_change.value).to be_nil
+      expect(customer.pending_email_delivery_status.value).to be_nil
+    end
+
+    # The change cannot be cancelled until the block returns.
+    def while_it_cannot_be_cancelled
+      broken = true
+      allow_any_instance_of(Onetime::Secret).to receive(:destroy!).and_wrap_original do |original, *args|
+        raise Redis::CannotConnectError if broken
+
+        original.call(*args)
+      end
+      yield
+    ensure
+      broken = false
+    end
+
+    def password_accepted?(password)
+      clear_cookies
+      post_json '/auth/login', { login: cred_email, password: password }
+      last_response.status == 200
+    end
+
     describe 'after_change_password hook' do
       before do
         create_account(email: cred_email, password: valid_password)
@@ -360,6 +405,41 @@ RSpec.describe 'Rodauth Hook Side Effects', :full_auth_mode, type: :integration 
         expect(customer.last_password_update.to_i).to be >= before_change
         expect(Auth::Logging).not_to have_received(:log_auth_event)
           .with(:credential_watermark_stamp_FAILED, any_args)
+      end
+
+      it 'cancels a change of address that was requested before', :aggregate_failures do
+        token = request_email_change
+
+        change_password
+
+        expect(last_response.status).to eq(200), last_response.body[0..500]
+        expect_email_change_cancelled(token)
+      end
+
+      it 'keeps the old password when the change of address cannot be cancelled', :aggregate_failures do
+        token = request_email_change
+
+        while_it_cannot_be_cancelled { change_password }
+
+        expect(last_response.status).to eq(500), last_response.body[0..500]
+        expect(password_accepted?(new_password)).to be(false)
+        expect(password_accepted?(valid_password)).to be(true)
+
+        change_password
+        expect(last_response.status).to eq(200), last_response.body[0..500]
+        expect_email_change_cancelled(token)
+      end
+
+      it 'leaves the change of address alone when the person signs out and in again', :aggregate_failures do
+        token = request_email_change
+
+        post_json '/auth/logout'
+        expect(last_response.status).to eq(200), last_response.body[0..500]
+        expect(password_accepted?(valid_password)).to be(true)
+
+        expect(confirm_email_change(token)).to eq(200), last_response.body[0..500]
+        expect(find_account_by_email(cred_email)).to be_nil
+        expect(find_account_by_email(changed_email)[:external_id]).to eq(find_customer_by_email(changed_email).extid)
       end
 
       # -----------------------------------------------------------------------
@@ -611,6 +691,33 @@ RSpec.describe 'Rodauth Hook Side Effects', :full_auth_mode, type: :integration 
         # re-raises through the same stub, adding a second capture (see the
         # change-password sibling above).
         expect(Sentry).to have_received(:capture_exception).at_least(:once)
+      end
+
+      # A reset is how an owner takes an account back.
+      it 'cancels a change of address that was requested before', :aggregate_failures do
+        login(email: cred_email, password: valid_password)
+        token = request_email_change
+        clear_cookies
+
+        reset_password_with_token
+
+        expect(last_response.status).to eq(200), last_response.body[0..500]
+        expect_email_change_cancelled(token)
+      end
+
+      it 'keeps the old password and the reset link when it cannot be cancelled', :aggregate_failures do
+        login(email: cred_email, password: valid_password)
+        token = request_email_change
+        clear_cookies
+
+        key = while_it_cannot_be_cancelled { reset_password_with_token }
+        expect(last_response.status).to eq(500), last_response.body[0..500]
+        expect(password_accepted?(valid_password)).to be(true)
+
+        clear_cookies
+        post_json '/auth/reset-password', { key: key, password: new_password, 'password-confirm': new_password }
+        expect(last_response.status).to eq(200), last_response.body[0..500]
+        expect_email_change_cancelled(token)
       end
 
       # -----------------------------------------------------------------------

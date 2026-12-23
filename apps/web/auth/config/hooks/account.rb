@@ -912,6 +912,11 @@ module Auth::Config::Hooks
       # This hook is triggered after a user successfully resets their password.
       #
       auth.after_reset_password do
+        # An email change that waits for its confirmation goes with the old
+        # password. Not rescued: when it cannot be cancelled, the password stays
+        # as it was and the reset link keeps working.
+        Auth::Config::Hooks::Account.resolve_customer(account)&.cancel_pending_email_change!
+
         Auth::Logging.log_auth_event(
           :password_reset_complete,
           level: :info,
@@ -1099,6 +1104,9 @@ module Auth::Config::Hooks
       # metadata in the associated Onetime::Customer record.
       #
       auth.after_change_password do
+        # As in after_reset_password above.
+        Auth::Config::Hooks::Account.resolve_customer(account)&.cancel_pending_email_change!
+
         Auth::Logging.log_auth_event(
           :password_changed,
           level: :info,
