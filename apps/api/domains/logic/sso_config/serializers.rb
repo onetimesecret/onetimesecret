@@ -81,6 +81,8 @@ module DomainsAPI
             cert_expired: !not_after.nil? && not_after <= Time.now,
             unreadable_fields: unreadable,
             allowed_domains: config.allowed_domains,
+            require_verified_email_domain: config.require_verified_email_domain?,
+            verified_email_domain_requirement: config.verified_email_domain_requirement&.to_s,
             verified_email_domains: proof[:verified_email_domains],
             unverified_allowed_domains: proof[:unverified_allowed_domains],
             requires_domain_filter: config.requires_domain_filter?,
@@ -94,9 +96,14 @@ module DomainsAPI
         # The organization's proven email namespaces and the allowlist entries
         # that lie outside every one of them (#4734, RISK-2026-10-10-01).
         #
-        # Tenant SSO creates an account only for an address inside a custom
-        # domain whose ownership the organization has proven, so an allowlist
-        # entry outside that set creates no new accounts. The proven set is
+        # Where the verified-email-domain rule is on for the domain
+        # (`verified_email_domain_requirement` on the record: "install",
+        # "domain", or null when it is off), tenant SSO creates an account
+        # only for an address inside a custom domain whose ownership the
+        # organization has proven, so an allowlist entry outside that set
+        # creates no new accounts. With the rule off the two arrays are
+        # still served and decide nothing; they show what turning the rule
+        # on would admit. The proven set is
         # the one the create-path gate uses
         # (Organization#proven_email_domains_through: the config's own domain
         # plus the organization's verified domains, each counted only while

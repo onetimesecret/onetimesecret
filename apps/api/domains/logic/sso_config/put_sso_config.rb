@@ -69,6 +69,8 @@ module DomainsAPI
           @enforce_sso_only = parse_boolean(params['enforce_sso_only'])
           @grant_org_scope  = parse_boolean(params['grant_org_scope'])
 
+          @require_verified_email_domain = parse_boolean(params['require_verified_email_domain'])
+
           # oidc only (#4764); '' = gem default. Stored for oidc, cleared otherwise.
           @token_endpoint_auth_method = normalize_token_endpoint_auth_method(params['token_endpoint_auth_method'])
         end
@@ -166,6 +168,7 @@ module DomainsAPI
             enabled: @enabled,
             enforce_sso_only: @enforce_sso_only,
             grant_org_scope: @grant_org_scope,
+            require_verified_email_domain: @require_verified_email_domain,
           }
         end
 
@@ -248,6 +251,7 @@ module DomainsAPI
             enabled: @enabled,
             enforce_sso_only: @enforce_sso_only,
             grant_org_scope: @grant_org_scope,
+            require_verified_email_domain: @require_verified_email_domain,
           )
           SAFE_FIELDS.to_h { |field| [field, values.fetch(field.to_sym)] }
         end
@@ -262,6 +266,7 @@ module DomainsAPI
             enabled: @enabled,
             enforce_sso_only: @enforce_sso_only,
             grant_org_scope: @grant_org_scope,
+            require_verified_email_domain: @require_verified_email_domain,
           )
         end
 
@@ -306,6 +311,8 @@ module DomainsAPI
           config.enabled          = @enabled.to_s
           config.enforce_sso_only = @enforce_sso_only.to_s
           config.grant_org_scope  = @grant_org_scope.to_s
+
+          config.require_verified_email_domain = @require_verified_email_domain.to_s
 
           # Update timestamp for replacement
           config.updated = Familia.now.to_i

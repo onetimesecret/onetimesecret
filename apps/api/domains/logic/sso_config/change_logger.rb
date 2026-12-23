@@ -45,11 +45,11 @@ module DomainsAPI
         # Fields safe to log with their actual values
         SAFE_FIELDS = %w[
           provider_type display_name enabled enforce_sso_only grant_org_scope tenant_id issuer
-          token_endpoint_auth_method allowed_domains
+          token_endpoint_auth_method allowed_domains require_verified_email_domain
         ].freeze
 
         # Boolean fields: old value read via predicate, new value coerced
-        BOOLEAN_FIELDS = %w[enabled enforce_sso_only grant_org_scope].freeze
+        BOOLEAN_FIELDS = %w[enabled enforce_sso_only grant_org_scope require_verified_email_domain].freeze
 
         # Log a Domain SSO audit event with structured data.
         #
