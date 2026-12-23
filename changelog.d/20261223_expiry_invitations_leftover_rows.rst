@@ -8,4 +8,4 @@ Added
   is listed only when it is unverified, was created longer ago than
   ``AUTH_UNVERIFIED_ACCOUNT_TTL`` and has no customer record under its
   external id or its address. The run stops without deleting the account when
-  Redis or the auth database does not answer.
+  Redis or the auth database does not answer. (!5236)

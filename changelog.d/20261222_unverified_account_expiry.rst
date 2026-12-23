@@ -9,6 +9,7 @@ Fixed
   that opened an account with no customer record. An account that is
   verified while the removal is under way is kept, in simple auth mode too:
   there the last check and the deletion of the record are one atomic step.
+  (!5196, !5236)
 
 Changed
 -------
@@ -20,7 +21,7 @@ Changed
   install without one, run ``bin/ots customers expire-unverified --confirm``
   from cron; with neither, unverified accounts are kept. An account created
   on 0.27.0 keeps its remaining time: the first run moves it onto the job's
-  schedule.
+  schedule. (!5196, !5236)
 - Upgrading from 0.27.0: the job does not find a sign-up whose customer
   record 0.27.0 had already expired before the scheduler's first run, so
   what 0.27.0 left behind for it stays: its default workspace, its email
@@ -33,4 +34,4 @@ Changed
   release does not remove it, and a new account with the same address gets
   no default workspace while it exists.
   ``bin/ots customers prune-unverified-accounts`` removes the rest in full
-  auth mode. Run it once, as a dry run first.
+  auth mode. Run it once, as a dry run first. (!5196, !5236)
