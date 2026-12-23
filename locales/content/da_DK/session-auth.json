@@ -138,18 +138,6 @@
     "text": "Din konto er blevet bekræftet",
     "source_hash": "902d0f47"
   },
-  "web.auth.verify.invalid_key": {
-    "text": "Ugyldig eller udløbet bekræftelsesnøgle",
-    "source_hash": "70fe7dfe"
-  },
-  "web.auth.verify.expired_key": {
-    "text": "Dette bekræftelseslink er udløbet. Anmod venligst om et nyt.",
-    "source_hash": "ee3ed5d2"
-  },
-  "web.auth.verify.already_verified": {
-    "text": "Denne konto er allerede bekræftet. Du kan logge ind nu.",
-    "source_hash": "cec1312b"
-  },
   "web.auth.verify.unable_to_verify": {
     "text": "Kunne ikke bekræfte konto. Prøv venligst igen eller kontakt support.",
     "source_hash": "c0df463f"

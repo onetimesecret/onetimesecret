@@ -31,10 +31,6 @@
     "text": "Breve descrição (ex.: Solicitação de redefinição de senha)",
     "source_hash": "16bf83fd"
   },
-  "incoming.memo_hint": {
-    "text": "Ajude-nos a encaminhar sua mensagem para a pessoa certa",
-    "source_hash": "185a207e"
-  },
   "incoming.recipient_label": {
     "text": "Enviar para",
     "source_hash": "9bcbb3bc"
@@ -90,14 +86,6 @@
   "incoming.reset_form": {
     "text": "Limpar Formulário",
     "source_hash": "f6c2bb83"
-  },
-  "incoming.success_title": {
-    "text": "Enviado com Sucesso",
-    "source_hash": "261e9a7e"
-  },
-  "incoming.success_description": {
-    "text": "Sua mensagem segura foi entregue.",
-    "source_hash": "e1538e3e"
   },
   "incoming.reference_id": {
     "text": "ID de Referência",

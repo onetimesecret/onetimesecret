@@ -171,10 +171,6 @@
     "text": "SSL статус",
     "source_hash": "bec72630"
   },
-  "web.domains.ssl_renews": {
-    "text": "SSL се подновява",
-    "source_hash": "c49a8cff"
-  },
   "web.domains.dns_record": {
     "text": "DNS запис",
     "source_hash": "33cbb244"
@@ -335,17 +331,9 @@
     "text": "1. Създайте TXT запис",
     "source_hash": "62766ffd"
   },
-  "web.domains.follow_these_steps_to_verify_domain_ownership_an": {
-    "text": "Следвайте тези стъпки, за да потвърдите собствеността върху домейна и да повишите вашето онлайн присъствие:",
-    "source_hash": "a33f94d3"
-  },
   "web.domains.domain_verification_steps": {
     "text": "Стъпки за потвърждение на домейна",
     "source_hash": "16dca977"
-  },
-  "web.domains.domain_verification_initiated_successfully": {
-    "text": "Потвърждението на домейна е стартирано успешно.",
-    "source_hash": "5969b924"
   },
   "web.domains.are_you_sure_you_want_to_remove_this_domain": {
     "text": "Сигурни ли сте, че искате да премахнете този домейн? Това действие не може да бъде отменено.",

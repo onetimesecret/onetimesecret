@@ -138,18 +138,6 @@
     "text": "Sua conta foi verificada com sucesso",
     "source_hash": "902d0f47"
   },
-  "web.auth.verify.invalid_key": {
-    "text": "Chave de verificação inválida ou expirada",
-    "source_hash": "70fe7dfe"
-  },
-  "web.auth.verify.expired_key": {
-    "text": "Este link de verificação expirou. Por favor, solicite um novo.",
-    "source_hash": "ee3ed5d2"
-  },
-  "web.auth.verify.already_verified": {
-    "text": "Esta conta já foi verificada. Você pode entrar agora.",
-    "source_hash": "cec1312b"
-  },
   "web.auth.verify.unable_to_verify": {
     "text": "Não foi possível verificar a conta. Por favor, tente novamente ou entre em contato com o suporte.",
     "source_hash": "c0df463f"

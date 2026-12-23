@@ -171,10 +171,6 @@
     "text": "SSLステータス",
     "source_hash": "bec72630"
   },
-  "web.domains.ssl_renews": {
-    "text": "SSL更新",
-    "source_hash": "c49a8cff"
-  },
   "web.domains.dns_record": {
     "text": "DNSレコード",
     "source_hash": "33cbb244"
@@ -335,17 +331,9 @@
     "text": "1. TXTレコードを作成",
     "source_hash": "62766ffd"
   },
-  "web.domains.follow_these_steps_to_verify_domain_ownership_an": {
-    "text": "以下の手順に従ってドメイン所有権を検証し、オンラインプレゼンスを向上させましょう:",
-    "source_hash": "a33f94d3"
-  },
   "web.domains.domain_verification_steps": {
     "text": "ドメイン検証手順",
     "source_hash": "16dca977"
-  },
-  "web.domains.domain_verification_initiated_successfully": {
-    "text": "ドメイン検証が正常に開始されました。",
-    "source_hash": "5969b924"
   },
   "web.domains.are_you_sure_you_want_to_remove_this_domain": {
     "text": "このドメインを削除してもよろしいですか?この操作は取り消せません。",

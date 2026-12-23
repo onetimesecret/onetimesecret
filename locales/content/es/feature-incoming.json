@@ -31,10 +31,6 @@
     "text": "Descripción breve (ej., Solicitud de restablecimiento de contraseña)",
     "source_hash": "16bf83fd"
   },
-  "incoming.memo_hint": {
-    "text": "Ayúdanos a dirigir tu mensaje a la persona correcta",
-    "source_hash": "185a207e"
-  },
   "incoming.recipient_label": {
     "text": "Enviar a",
     "source_hash": "9bcbb3bc"
@@ -90,14 +86,6 @@
   "incoming.reset_form": {
     "text": "Limpiar formulario",
     "source_hash": "f6c2bb83"
-  },
-  "incoming.success_title": {
-    "text": "Enviado exitosamente",
-    "source_hash": "261e9a7e"
-  },
-  "incoming.success_description": {
-    "text": "Tu mensaje seguro ha sido entregado.",
-    "source_hash": "e1538e3e"
   },
   "incoming.reference_id": {
     "text": "ID de referencia",

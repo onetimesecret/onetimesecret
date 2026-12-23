@@ -87,10 +87,6 @@
     "text": "عناصر التحكم بالشعار",
     "source_hash": "43e9a2d7"
   },
-  "web.branding.click_to_upload_a_logo_with_recommendation": {
-    "text": "انقر لإدارة شعارك. الحجم الموصى به: 128×128 بكسل. أقصى حجم للملف: 1 ميغابايت. الصيغ المدعومة: PNG، JPG، SVG",
-    "source_hash": "7bb92395"
-  },
   "web.branding.upload_logo": {
     "text": "رفع الشعار",
     "source_hash": "c3330082"

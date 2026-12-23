@@ -171,10 +171,6 @@
     "text": "Tūnga SSL",
     "source_hash": "bec72630"
   },
-  "web.domains.ssl_renews": {
-    "text": "Whakahou SSL",
-    "source_hash": "c49a8cff"
-  },
   "web.domains.dns_record": {
     "text": "Tuhinga DNS",
     "source_hash": "33cbb244"
@@ -335,17 +331,9 @@
     "text": "1. Waihanga he tuhinga TXT",
     "source_hash": "62766ffd"
   },
-  "web.domains.follow_these_steps_to_verify_domain_ownership_an": {
-    "text": "Whāia ēnei mahi hei whakaū i te rangatiratanga rohe me te whakapiki i tō noho ipurangi:",
-    "source_hash": "a33f94d3"
-  },
   "web.domains.domain_verification_steps": {
     "text": "Ngā Hipanga Manatoko Rohe",
     "source_hash": "16dca977"
-  },
-  "web.domains.domain_verification_initiated_successfully": {
-    "text": "Kua tīmata te manatoko rohe.",
-    "source_hash": "5969b924"
   },
   "web.domains.are_you_sure_you_want_to_remove_this_domain": {
     "text": "Kei te tino hiahia koe ki te tango i tēnei rohe? Kāore e taea te whakakore i tēnei mahi.",

@@ -743,10 +743,6 @@
     "text": "Już prawie gotowe — potwierdź poniżej, aby dołączyć do organizacji.",
     "source_hash": "2d14f9b0"
   },
-  "web.organizations.invitations.go_to_organizations": {
-    "text": "Przejdź do organizacji",
-    "source_hash": "2afa38a3"
-  },
   "web.organizations.invitations.already_member": {
     "text": "Jesteś już członkiem tej organizacji",
     "source_hash": "f56ad547"

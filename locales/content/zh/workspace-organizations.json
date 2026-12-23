@@ -947,10 +947,6 @@
     "text": "即将完成 — 在下方确认以加入组织。",
     "source_hash": "2d14f9b0"
   },
-  "web.organizations.invitations.go_to_organizations": {
-    "text": "前往组织",
-    "source_hash": "2afa38a3"
-  },
   "web.organizations.invitations.already_member": {
     "text": "您已是此组织的成员",
     "source_hash": "f56ad547"

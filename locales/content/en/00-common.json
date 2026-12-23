@@ -696,14 +696,6 @@
     "text": "An error occurred",
     "content_hash": "ddf785b7"
   },
-  "web.COMMON.copy_secret_to_clipboard": {
-    "text": "Copy secret to clipboard",
-    "content_hash": "a2ceff6d"
-  },
-  "web.COMMON.secret_copied_to_clipboard": {
-    "text": "Secret copied to clipboard",
-    "content_hash": "da84ff02"
-  },
   "web.COMMON.double_check_that_passphrase": {
     "text": "Double check that passphrase",
     "content_hash": "b582f3a6"
@@ -861,8 +853,8 @@
     "content_hash": "96d2098c"
   },
   "web.LABELS.items_count": {
-    "text": "{count} Items",
-    "content_hash": "63e0dea7"
+    "text": "{count} Item | {count} Items",
+    "content_hash": "23d3c9ed"
   },
   "web.LABELS.recipients_count": {
     "text": "{count} Recipients",
@@ -1565,14 +1557,6 @@
   "web.COMMON.success": {
     "text": "Success",
     "content_hash": "c88a0b90"
-  },
-  "web.COMMON.need_help": {
-    "text": "Need help",
-    "content_hash": "4ca0ca38"
-  },
-  "web.COMMON.open_help_dialog": {
-    "text": "Open help dialog",
-    "content_hash": "55cd1515"
   },
   "web.COMMON.focus_is_now_in_the_main_text_area": {
     "text": "Focus is now in the main text area",

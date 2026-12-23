@@ -138,18 +138,6 @@
     "text": "계정이 성공적으로 인증되었습니다",
     "source_hash": "902d0f47"
   },
-  "web.auth.verify.invalid_key": {
-    "text": "유효하지 않거나 만료된 인증 키",
-    "source_hash": "70fe7dfe"
-  },
-  "web.auth.verify.expired_key": {
-    "text": "이 인증 링크가 만료되었습니다. 새 링크를 요청해 주세요.",
-    "source_hash": "ee3ed5d2"
-  },
-  "web.auth.verify.already_verified": {
-    "text": "이 계정은 이미 인증되었습니다. 지금 로그인하실 수 있습니다.",
-    "source_hash": "cec1312b"
-  },
   "web.auth.verify.unable_to_verify": {
     "text": "계정을 인증할 수 없습니다. 다시 시도하거나 고객 지원에 문의해 주세요.",
     "source_hash": "c0df463f"

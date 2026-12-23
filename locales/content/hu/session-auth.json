@@ -138,18 +138,6 @@
     "text": "A fiókja sikeresen ellenőrizve",
     "source_hash": "902d0f47"
   },
-  "web.auth.verify.invalid_key": {
-    "text": "Érvénytelen vagy lejárt ellenőrző kulcs",
-    "source_hash": "70fe7dfe"
-  },
-  "web.auth.verify.expired_key": {
-    "text": "Ez az ellenőrző hivatkozás lejárt. Kérjük, igényeljen újat.",
-    "source_hash": "ee3ed5d2"
-  },
-  "web.auth.verify.already_verified": {
-    "text": "Ez a fiók már ellenőrizve van. Most bejelentkezhet.",
-    "source_hash": "cec1312b"
-  },
   "web.auth.verify.unable_to_verify": {
     "text": "Nem sikerült ellenőrizni a fiókot. Kérjük, próbálja újra, vagy lépjen kapcsolatba az ügyfélszolgálattal.",
     "source_hash": "c0df463f"

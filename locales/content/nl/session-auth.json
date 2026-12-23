@@ -138,18 +138,6 @@
     "text": "Je account is succesvol geverifieerd",
     "source_hash": "902d0f47"
   },
-  "web.auth.verify.invalid_key": {
-    "text": "Ongeldige of verlopen verificatiesleutel",
-    "source_hash": "70fe7dfe"
-  },
-  "web.auth.verify.expired_key": {
-    "text": "Deze verificatielink is verlopen. Vraag een nieuwe aan.",
-    "source_hash": "ee3ed5d2"
-  },
-  "web.auth.verify.already_verified": {
-    "text": "Dit account is al geverifieerd. Je kunt nu inloggen.",
-    "source_hash": "cec1312b"
-  },
   "web.auth.verify.unable_to_verify": {
     "text": "Kan account niet verifiëren. Probeer het opnieuw of neem contact op met support.",
     "source_hash": "c0df463f"

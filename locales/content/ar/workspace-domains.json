@@ -171,10 +171,6 @@
     "text": "حالة SSL",
     "source_hash": "bec72630"
   },
-  "web.domains.ssl_renews": {
-    "text": "تجديد SSL",
-    "source_hash": "c49a8cff"
-  },
   "web.domains.dns_record": {
     "text": "سجل DNS",
     "source_hash": "33cbb244"
@@ -335,17 +331,9 @@
     "text": "1. إنشاء سجل TXT",
     "source_hash": "62766ffd"
   },
-  "web.domains.follow_these_steps_to_verify_domain_ownership_an": {
-    "text": "اتبع هذه الخطوات للتحقق من ملكية النطاق وتعزيز تواجدك على الإنترنت:",
-    "source_hash": "a33f94d3"
-  },
   "web.domains.domain_verification_steps": {
     "text": "خطوات التحقق من النطاق",
     "source_hash": "16dca977"
-  },
-  "web.domains.domain_verification_initiated_successfully": {
-    "text": "تم بدء التحقق من النطاق بنجاح.",
-    "source_hash": "5969b924"
   },
   "web.domains.are_you_sure_you_want_to_remove_this_domain": {
     "text": "هل أنت متأكد من أنك تريد إزالة هذا النطاق؟ لا يمكن التراجع عن هذا الإجراء.",

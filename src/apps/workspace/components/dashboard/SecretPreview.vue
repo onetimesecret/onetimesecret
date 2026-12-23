@@ -14,7 +14,7 @@
     resolveBodyFontClass,
     resolveHeadingFontClass,
   } from '@/shared/utils/brand-helpers';
-  import { computed, ref } from 'vue';
+  import { computed, ref, useId } from 'vue';
   import { Composer, useI18n } from 'vue-i18n';
 
   const { t } = useI18n();
@@ -39,6 +39,7 @@
   // Clicking the preview logo opens the shared staging modal (same as the Simple
   // form's control) — the commit happens on the modal's confirm, not on pick.
   const isLogoModalOpen = ref(false);
+  const logoHintId = `logo-hint-${useId()}`;
 
   // Bindable (v-model:revealed) so the page can follow focus in the Delivery
   // instruction fields; unbound consumers get plain local toggle state.
@@ -113,7 +114,8 @@
         <button
           type="button"
           class="block cursor-pointer"
-          :aria-label="t('web.branding.click_to_upload_a_logo_with_recommendation')"
+          :aria-label="t('web.branding.logo_modal_title')"
+          :aria-describedby="logoHintId"
           @click="isLogoModalOpen = true">
           <!-- With a logo: fixed height, auto width — wide/rectangular logos use
                the full width instead of being squished into a square. -->
@@ -143,6 +145,13 @@
             </svg>
           </div>
         </button>
+        <!-- The dialog's own title and hint, so the button cannot name other
+             formats or limits than the dialog it opens. -->
+        <span
+          :id="logoHintId"
+          class="sr-only">
+          {{ t('web.branding.logo_modal_hint') }}
+        </span>
 
         <ImageUploadModal
           :is-open="isLogoModalOpen"

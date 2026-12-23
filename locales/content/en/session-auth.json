@@ -262,18 +262,6 @@
     "text": "Your account has been verified successfully",
     "content_hash": "902d0f47"
   },
-  "web.auth.verify.invalid_key": {
-    "text": "Invalid or expired verification key",
-    "content_hash": "70fe7dfe"
-  },
-  "web.auth.verify.expired_key": {
-    "text": "This verification link has expired. Please request a new one.",
-    "content_hash": "ee3ed5d2"
-  },
-  "web.auth.verify.already_verified": {
-    "text": "This account has already been verified. You can sign in now.",
-    "content_hash": "cec1312b"
-  },
   "web.auth.verify.unable_to_verify": {
     "text": "Unable to verify account. Please try again or contact support.",
     "content_hash": "c0df463f"

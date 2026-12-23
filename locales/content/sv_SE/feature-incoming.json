@@ -31,10 +31,6 @@
     "text": "Kort beskrivning (t.ex. Begäran om lösenordsåterställning)",
     "source_hash": "16bf83fd"
   },
-  "incoming.memo_hint": {
-    "text": "Hjälp oss att dirigera ditt meddelande till rätt person",
-    "source_hash": "185a207e"
-  },
   "incoming.recipient_label": {
     "text": "Skicka till",
     "source_hash": "9bcbb3bc"
@@ -90,14 +86,6 @@
   "incoming.reset_form": {
     "text": "Rensa formulär",
     "source_hash": "f6c2bb83"
-  },
-  "incoming.success_title": {
-    "text": "Skickad",
-    "source_hash": "261e9a7e"
-  },
-  "incoming.success_description": {
-    "text": "Ditt säkra meddelande har levererats.",
-    "source_hash": "e1538e3e"
   },
   "incoming.reference_id": {
     "text": "Referens-ID",

@@ -11,10 +11,6 @@
     "text": "Ingoakore",
     "source_hash": "e7a8aa2d"
   },
-  "web.admin.sessions.columns.sessionId": {
-    "text": "ID Wātū",
-    "source_hash": "cb9ac5c5"
-  },
   "web.admin.sessions.columns.authenticated": {
     "text": "Whakamotuhēhē",
     "source_hash": "8eb3ea9b"
@@ -94,14 +90,6 @@
   "web.admin.sessions.drawer.retry": {
     "text": "Ngana anō",
     "source_hash": "942087cc"
-  },
-  "web.admin.sessions.fields.sessionId": {
-    "text": "ID Wātū",
-    "source_hash": "cb9ac5c5"
-  },
-  "web.admin.sessions.fields.key": {
-    "text": "Kī Redis",
-    "source_hash": "0b196725"
   },
   "web.admin.sessions.fields.ttl": {
     "text": "TTL",

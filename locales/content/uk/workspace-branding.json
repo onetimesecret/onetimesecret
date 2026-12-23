@@ -87,10 +87,6 @@
     "text": "Керування логотипом",
     "source_hash": "43e9a2d7"
   },
-  "web.branding.click_to_upload_a_logo_with_recommendation": {
-    "text": "Натисніть, щоб керувати Вашим логотипом. Рекомендований розмір: 128x128 пікселів. Максимальний розмір файлу: 1 МБ. Підтримувані формати: PNG, JPG, SVG",
-    "source_hash": "7bb92395"
-  },
   "web.branding.upload_logo": {
     "text": "Завантажити логотип",
     "source_hash": "c3330082"

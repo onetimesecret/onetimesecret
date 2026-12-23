@@ -743,10 +743,6 @@
     "text": "Quase concluído — confirma abaixo para aderir à organização.",
     "source_hash": "2d14f9b0"
   },
-  "web.organizations.invitations.go_to_organizations": {
-    "text": "Ir para as Organizações",
-    "source_hash": "2afa38a3"
-  },
   "web.organizations.invitations.already_member": {
     "text": "Já és membro desta organização",
     "source_hash": "f56ad547"

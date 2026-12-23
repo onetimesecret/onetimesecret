@@ -743,10 +743,6 @@
     "text": "Почти готово — потвърдете по-долу, за да се присъедините към организацията.",
     "source_hash": "2d14f9b0"
   },
-  "web.organizations.invitations.go_to_organizations": {
-    "text": "Към Организации",
-    "source_hash": "2afa38a3"
-  },
   "web.organizations.invitations.already_member": {
     "text": "Вече сте член на тази организация",
     "source_hash": "f56ad547"

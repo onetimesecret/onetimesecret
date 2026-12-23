@@ -138,18 +138,6 @@
     "text": "Ο λογαριασμός σας επαληθεύτηκε επιτυχώς",
     "source_hash": "902d0f47"
   },
-  "web.auth.verify.invalid_key": {
-    "text": "Μη έγκυρο ή ληγμένο κλειδί επαλήθευσης",
-    "source_hash": "70fe7dfe"
-  },
-  "web.auth.verify.expired_key": {
-    "text": "Αυτός ο σύνδεσμος επαλήθευσης έχει λήξει. Παρακαλώ ζητήστε νέο.",
-    "source_hash": "ee3ed5d2"
-  },
-  "web.auth.verify.already_verified": {
-    "text": "Αυτός ο λογαριασμός έχει ήδη επαληθευτεί. Μπορείτε να συνδεθείτε τώρα.",
-    "source_hash": "cec1312b"
-  },
   "web.auth.verify.unable_to_verify": {
     "text": "Αδύνατη η επαλήθευση λογαριασμού. Παρακαλώ προσπαθήστε ξανά ή επικοινωνήστε με την υποστήριξη.",
     "source_hash": "c0df463f"

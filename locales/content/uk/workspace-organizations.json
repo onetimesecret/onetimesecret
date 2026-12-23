@@ -743,10 +743,6 @@
     "text": "Майже готово — підтвердьте нижче, щоб приєднатися до організації.",
     "source_hash": "2d14f9b0"
   },
-  "web.organizations.invitations.go_to_organizations": {
-    "text": "Перейти до організацій",
-    "source_hash": "2afa38a3"
-  },
   "web.organizations.invitations.already_member": {
     "text": "Ви вже є учасником цієї організації",
     "source_hash": "f56ad547"

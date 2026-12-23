@@ -87,10 +87,6 @@
     "text": "Controles do logo",
     "source_hash": "43e9a2d7"
   },
-  "web.branding.click_to_upload_a_logo_with_recommendation": {
-    "text": "Clique para gerenciar seu logotipo. Tamanho recomendado: 128x128 pixels. Tamanho máximo do arquivo: 1MB. Formatos suportados: PNG, JPG, SVG",
-    "source_hash": "7bb92395"
-  },
   "web.branding.upload_logo": {
     "text": "Enviar logo",
     "source_hash": "c3330082"

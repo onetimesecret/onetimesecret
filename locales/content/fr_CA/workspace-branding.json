@@ -87,10 +87,6 @@
     "text": "Contrôles du logo",
     "source_hash": "43e9a2d7"
   },
-  "web.branding.click_to_upload_a_logo_with_recommendation": {
-    "text": "Cliquez pour gérer votre logo. Taille recommandée : 128 x 128 pixels. Taille de fichier maximale : 1 Mo. Formats pris en charge : PNG, JPG, SVG",
-    "source_hash": "7bb92395"
-  },
   "web.branding.upload_logo": {
     "text": "Téléverser un logo",
     "source_hash": "c3330082"

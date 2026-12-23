@@ -87,10 +87,6 @@
     "text": "标志控制",
     "source_hash": "43e9a2d7"
   },
-  "web.branding.click_to_upload_a_logo_with_recommendation": {
-    "text": "点击以管理您的 Logo。推荐尺寸：128x128 像素。最大文件大小：1MB。支持的格式：PNG、JPG、SVG",
-    "source_hash": "7bb92395"
-  },
   "web.branding.upload_logo": {
     "text": "上传标志",
     "source_hash": "c3330082"
