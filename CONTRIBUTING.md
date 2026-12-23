@@ -141,9 +141,11 @@ coverage from the jobs that ran.
 smoke checks and the full set of jobs selected by the MR's paths. It is
 the last run before the merge. GitLab stops a merge over a failed or
 missing pipeline only if the project requires a successful one
-(`only_allow_merge_if_pipeline_succeeds`). Even then, a pipeline created
-while the MR was a draft, with lint and build only, satisfies it. Once
-the ready pipeline has started, confirm that it was created after the MR
+(`only_allow_merge_if_pipeline_succeeds`). A pipeline created while the
+MR was a draft, with lint and build only, does not satisfy it: its
+`draft-gate` job is never started, so the pipeline stays blocked. That is
+its normal end state, not a failure, and there is nothing to start in it.
+Once the ready pipeline has started, confirm that it was created after the MR
 became ready, that it tests the reviewed SHA and that it has the `test`
 and `e2e` jobs for the MR's paths. Then set auto-merge pinned to that
 SHA and move on: GitLab merges when the pipeline passes and drops
