@@ -55,29 +55,45 @@ module Onetime
 
     # Replaces the token of a stored, pending invitation; see #rotate_token!.
     # KEYS: the record, its organization's staging set, the token index.
-    # ARGV: the pending status, the staging set member and the index value of
-    # this invitation, the new token as an index field, the new token and
-    # invited_at as stored fields, and '1' to count a resend. Returns false
-    # without a write when the invitation is not pending, else resend_count.
+    # ARGV: the invitation's objid as the index stores it (plain) and as the
+    # staging set does (JSON), the new token as an index field, the new token
+    # and invited_at as stored fields, and '1' to count a resend. Returns
+    # false without a write when the invitation is not pending, else
+    # resend_count.
+    #
+    # It reads what Familia reads. A field that is not JSON is the value
+    # itself. Either form of the objid is this invitation: Familia before 2.10
+    # wrote index entries as JSON, and HashKey#release_field accepts both too.
+    # An entry left behind here would keep the old link in the index.
     ROTATE_TOKEN_SCRIPT = <<~LUA
-      if redis.call('HGET', KEYS[1], 'status') ~= ARGV[1] then return false end
-      if not redis.call('ZSCORE', KEYS[2], ARGV[2]) then return false end
+      local function field(name)
+        local raw = redis.call('HGET', KEYS[1], name)
+        if not raw then return nil end
+        local ok, value = pcall(cjson.decode, raw)
+        if ok then return value end
+        return raw
+      end
 
-      local stored = redis.call('HGET', KEYS[1], 'token')
-      if stored then
-        local ok, old = pcall(cjson.decode, stored)
-        if ok and type(old) == 'string' and redis.call('HGET', KEYS[3], old) == ARGV[3] then
+      if field('status') ~= 'pending' then return false end
+      if not (redis.call('ZSCORE', KEYS[2], ARGV[1]) or redis.call('ZSCORE', KEYS[2], ARGV[2])) then
+        return false
+      end
+
+      local old = field('token')
+      if type(old) == 'string' then
+        local owner = redis.call('HGET', KEYS[3], old)
+        if owner == ARGV[1] or owner == ARGV[2] then
           redis.call('HDEL', KEYS[3], old)
         end
       end
 
-      local resends = tonumber(redis.call('HGET', KEYS[1], 'resend_count') or '') or 0
-      if ARGV[7] == '1' then
+      local resends = tonumber(field('resend_count')) or 0
+      if ARGV[6] == '1' then
         resends = resends + 1
         redis.call('HSET', KEYS[1], 'resend_count', resends)
       end
-      redis.call('HSET', KEYS[1], 'token', ARGV[5], 'invited_at', ARGV[6])
-      redis.call('HSET', KEYS[3], ARGV[4], ARGV[3])
+      redis.call('HSET', KEYS[1], 'token', ARGV[4], 'invited_at', ARGV[5])
+      redis.call('HSET', KEYS[3], ARGV[3], ARGV[1])
       return resends
     LUA
 
@@ -614,9 +630,8 @@ module Onetime
         ROTATE_TOKEN_SCRIPT,
         keys: [dbkey, staged.dbkey, lookup.dbkey],
         argv: [
-          serialize_value('pending'),
-          staged.serialize_value(objid),
           lookup.serialize_value(objid),
+          staged.serialize_value(objid),
           new_token,
           serialize_value(new_token),
           serialize_value(sent_at),
@@ -674,6 +689,10 @@ module Onetime
 
       # Find an invitation by its secure token
       #
+      # The index only says where to look. The invitation has to carry the
+      # token itself, so an entry left behind by a replaced or cleared token
+      # opens nothing.
+      #
       # @param token [String] the invitation token
       # @return [OrganizationMembership, nil] the invitation or nil if not found
       def find_by_token(token)
@@ -682,7 +701,11 @@ module Onetime
         objid = token_lookup[token]
         return nil unless objid
 
-        load(objid)
+        invitation = load(objid)
+        return nil unless invitation
+        return nil unless Rack::Utils.secure_compare(invitation.token.to_s, token)
+
+        invitation
       end
 
       # Find a pending invitation by organization and email.

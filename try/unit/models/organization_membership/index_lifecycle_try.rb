@@ -180,9 +180,61 @@ Onetime::OrganizationMembership.token_lookup.remove_field(@stale.token)
 [@stale.rotate_token!, Onetime::OrganizationMembership.find_by_token(@stale.token)&.objid == @reinvite.objid]
 #=> [true, true]
 
+## Rotation removes an old index entry that is stored as JSON
+# Familia before 2.10 wrote index entries that way, and still reads them.
+@lookup   = Onetime::OrganizationMembership.token_lookup
+@redis    = @lookup.dbclient
+@old_link = @stale.token
+@redis.hset(@lookup.dbkey, @old_link, @reinvite.objid.to_json)
+before = Onetime::OrganizationMembership.find_by_token(@old_link)&.objid == @reinvite.objid
+[
+  before,
+  @stale.rotate_token!,
+  @redis.hexists(@lookup.dbkey, @old_link),
+  Onetime::OrganizationMembership.find_by_token(@old_link),
+  @redis.hget(@lookup.dbkey, @stale.token) == @reinvite.objid,
+]
+#=> [true, true, false, nil, true]
+
+## Rotation reads fields that are not stored as JSON the way Familia does
+# A plain string is the value itself. The staging set entry is a plain
+# identifier here as well.
+@old_link = @stale.token
+@redis.hset(@reinvite.dbkey, 'status', 'pending', 'token', @old_link)
+@redis.zrem(@org.pending_invitations.dbkey, @reinvite.objid.to_json)
+@redis.zadd(@org.pending_invitations.dbkey, Familia.now.to_f, @reinvite.objid)
+[
+  @stale.rotate_token!,
+  @redis.hexists(@lookup.dbkey, @old_link),
+  Onetime::OrganizationMembership.find_by_token(@stale.token)&.objid == @reinvite.objid,
+]
+#=> [true, false, true]
+
+## Rotation leaves an index entry alone that belongs to another invitation
+@old_link = @stale.token
+@redis.hset(@lookup.dbkey, @old_link, 'another-invitation')
+[@stale.rotate_token!, @redis.hget(@lookup.dbkey, @old_link)]
+#=> [true, 'another-invitation']
+
+## A leftover index entry does not open an invitation that has another token
+@redis.hset(@lookup.dbkey, @old_link, @reinvite.objid)
+[
+  Onetime::OrganizationMembership.find_by_token(@old_link),
+  Onetime::OrganizationMembership.find_by_token(@stale.token)&.objid == @reinvite.objid,
+]
+#=> [nil, true]
+
+## Nor one that has no token any more
+@redis.hset(@reinvite.dbkey, 'token', 'null')
+opened = Onetime::OrganizationMembership.find_by_token(@old_link)
+@redis.hset(@reinvite.dbkey, 'token', @stale.token.to_json)
+@redis.hdel(@lookup.dbkey, @old_link)
+opened
+#=> nil
+
 ## Rotation writes nothing for an invitation that was taken out of the staging set
 # revoke! removes it from the set before it deletes the record.
-@org.pending_invitations.remove(@reinvite.objid)
+@redis.del(@org.pending_invitations.dbkey)
 before = Onetime::OrganizationMembership.load(@reinvite.objid)
 [
   @stale.rotate_token!,

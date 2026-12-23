@@ -7,3 +7,5 @@ Fixed
   pending with a working link. The check and the new link are now one atomic
   step; the resend answers that only pending invitations can be resent, the
   command counts the invitation as no longer pending, and nobody is mailed.
+- An invitation link opens only the invitation that has its token now. An
+  entry left in the token index by an earlier link opens nothing.
