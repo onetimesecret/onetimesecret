@@ -196,7 +196,10 @@ typescript-pilot:
   # The pilot bootstrap requires Linux amd64 and pins the x64 Node archive.
   tags: !reference [.amd64, medium]
   needs: []
-  timeout: 20m
+  # Above the pilot's own deadline (deadline_seconds in its toolchain.json),
+  # so that the pilot ends the run and its results are uploaded. A run takes 9
+  # to 12 minutes, and 16 on a medium runner whose host is busy (2026-12-23).
+  timeout: 25m
   retry: 0
   rules:
     - !reference [.rules, full-suite]
