@@ -1,3 +1,13 @@
+Fixed
+-----
+
+- A Stripe API key left at a placeholder (``nostripekey``, ``CHANGEME``)
+  is treated as no key everywhere. Before, the boot check warned that
+  checkout was unavailable, and then the billing worker, the catalog jobs
+  and plan lookups sent the placeholder to Stripe as the API key and got
+  authentication errors. The boot banner no longer lists a placeholder as
+  a live Stripe key.
+
 Security
 --------
 
