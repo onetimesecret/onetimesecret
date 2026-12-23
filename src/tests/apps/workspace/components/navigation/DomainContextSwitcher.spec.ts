@@ -253,6 +253,48 @@ describe('DomainContextSwitcher add/manage call-to-action', () => {
     expect(mockPush).not.toHaveBeenCalled();
   });
 
+  // The listeners sit on the switcher's root. pointerenter does not bubble,
+  // and a locked trigger is a disabled button, so both are sent to the root.
+  describe('loading the add-domain page ahead of a click', () => {
+    const root = (w: VueWrapper) => w.get('[data-testid="domain-context-switcher"]');
+    const events = ['pointerenter', 'focusin'] as const;
+
+    it('starts when an owner points at the switcher', async () => {
+      wrapper = mount(DomainContextSwitcher);
+
+      await root(wrapper).trigger('pointerenter');
+
+      expect(mockPreloadDomainAdd).toHaveBeenCalledOnce();
+      expect(mockPush).not.toHaveBeenCalled();
+    });
+
+    it.each(events)('does not start for a member, who cannot add a domain (%s)', async (event) => {
+      mockCurrentOrganization.value = { current_user_role: 'member', extid: 'org1' };
+      wrapper = mount(DomainContextSwitcher);
+
+      await root(wrapper).trigger(event);
+
+      expect(mockPreloadDomainAdd).not.toHaveBeenCalled();
+    });
+
+    it.each(events)('does not start while the switcher is locked (%s)', async (event) => {
+      wrapper = mount(DomainContextSwitcher, { props: { locked: true } });
+
+      await root(wrapper).trigger(event);
+
+      expect(mockPreloadDomainAdd).not.toHaveBeenCalled();
+    });
+
+    it.each(events)('starts for an owner once the switcher is unlocked (%s)', async (event) => {
+      wrapper = mount(DomainContextSwitcher, { props: { locked: true } });
+      await wrapper.setProps({ locked: false });
+
+      await root(wrapper).trigger(event);
+
+      expect(mockPreloadDomainAdd).toHaveBeenCalledOnce();
+    });
+  });
+
   it('navigates to the org-qualified add-domain page from the header [+] icon', async () => {
     mockAvailableDomains.value = ['acme.example.com', 'canonical.example.com'];
 
