@@ -13,11 +13,12 @@
    * reading as privacy settings. They stay visible on mobile, outside the
    * sheet.
    */
-  import { computed, nextTick, ref } from 'vue';
+  import { computed, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useMediaQuery } from '@vueuse/core';
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import TtlSelector from './privacy-options/TtlSelector.vue';
+  import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
   import { useSharingControls } from '@/shared/composables/useSharingControls';
   import PassphraseInput from './privacy-options/PassphraseInput.vue';
   import PrivacyOptionsSheet from './privacy-options/PrivacyOptionsSheet.vue';
@@ -53,18 +54,7 @@
   const isMobile = useMediaQuery('(max-width: 639px)');
   const showMobileSheet = ref(false);
   const mobileTrigger = ref<HTMLButtonElement | null>(null);
-
-  async function restoreMobileTriggerFocus() {
-    // The transition emits before Vue removes the dialog's focus trap.
-    await nextTick();
-    const trigger = mobileTrigger.value;
-    if (showMobileSheet.value || !trigger?.isConnected || trigger.disabled) return;
-
-    const { activeElement, body } = trigger.ownerDocument;
-    if (activeElement && activeElement !== body) return;
-
-    trigger.focus({ preventScroll: true });
-  }
+  const restoreMobileTriggerFocus = useRestoreFocus(mobileTrigger, showMobileSheet);
 
   const hasPassphrase = computed(() => !!props.currentPassphrase);
 
