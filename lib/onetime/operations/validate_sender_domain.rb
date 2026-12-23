@@ -44,7 +44,12 @@ module Onetime
         :persisted,           # Boolean - was the model updated?
         :error,               # String or nil
         :rate_limit,          # Hash - rate limit status (remaining, reset_in, etc.)
+        :exception,           # StandardError or nil - what error is the message of
       ) do
+        def initialize(exception: nil, **)
+          super
+        end
+
         def success?
           error.nil?
         end
@@ -191,6 +196,7 @@ module Onetime
           verified_at: nil,
           persisted: false,
           error: ex.message,
+          exception: ex,
           rate_limit: {
             remaining: 0,
             reset_in: ex.retry_after,
@@ -222,6 +228,7 @@ module Onetime
           verified_at: nil,
           persisted: false,
           error: ex.message,
+          exception: ex,
           rate_limit: rate_limit,
         )
       end

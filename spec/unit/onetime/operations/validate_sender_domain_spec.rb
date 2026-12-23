@@ -161,6 +161,34 @@ RSpec.describe Onetime::Operations::ValidateSenderDomain do
     end
   end
 
+  # What stopped a validation. error stays the message, for display and
+  # to_h; a caller that has to tell a rate limit from another failure reads
+  # exception.
+  describe 'the exception behind an error result' do
+    def failed_with(failure)
+      operation = described_class.new(mailer_config: mailer_config, persist: false)
+      allow(operation).to receive(:check_dns_rate_limit!).and_raise(failure)
+      operation.call
+    end
+
+    it 'is the one that was rescued' do
+      [Onetime::LimitExceeded.new('limited', retry_after: 60), IOError.new('connection lost')].each do |failure|
+        result = failed_with(failure)
+
+        expect(result.exception).to equal(failure)
+        expect(result.error).to eq(failure.message)
+        expect(result.to_h).not_to have_key(:exception)
+      end
+    end
+
+    it 'is nil without one' do
+      expect(described_class::Result.new(
+        domain: 'example.com', provider: 'ses', dns_records: [], all_verified: false, verification_status: 'failed',
+        verified_at: nil, persisted: false, error: nil, rate_limit: nil
+      ).exception).to be_nil
+    end
+  end
+
   # persist: true writes the status from DNS alone, to the stored record.
   describe 'the status a persisted validation leaves' do
     let(:stored) do

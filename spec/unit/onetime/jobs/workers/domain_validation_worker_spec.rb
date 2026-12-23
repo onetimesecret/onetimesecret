@@ -482,16 +482,79 @@ RSpec.describe Onetime::Jobs::Workers::DomainValidationWorker do
     end
   end
 
-  describe 'a rate-limited validation' do
-    it 'completes the lease before acknowledging the rate limit' do
-      rate_limit = Onetime::LimitExceeded.new('DNS rate limit', retry_after: 3600, attempts: 10, max_attempts: 10)
-      allow(Onetime::Operations::ValidateSenderDomain).to receive(:new)
-        .and_return(double('Operation', call: double('Result', error: rate_limit)))
+  # The operation runs for real here: it rescues what stops the validation and
+  # returns a Result, and the worker must still see which error it was.
+  describe 'a validation the operation could not run' do
+    let(:lifecycle) { Onetime::Jobs::Workers::JobLifecycle }
+    let(:status_before) { 'verified' }
+    let(:stored) do
+      Onetime::CustomDomain::MailerConfig.new(
+        domain_id: 'domain-abc',
+        from_address: 'sender@example.com',
+        verification_status: status_before,
+        dns_check_status: lifecycle::COMPLETED,
+        dns_verified: 'true',
+        provider_check_status: lifecycle::QUEUED,
+      )
+    end
+    let(:attempts) { [] }
 
-      expect(work).to eq(:ack)
-      expect(stored).to have_received(:provider_check_status=)
-        .with(Onetime::Jobs::Workers::JobLifecycle::COMPLETED)
-      expect(worker).to have_received(:complete_processing_claim).with('msg-provider-tristate')
+    before do
+      allow(Onetime::Operations::ValidateSenderDomain).to receive(:new).and_call_original
+      allow_any_instance_of(Onetime::Operations::ValidateSenderDomain).to receive(:check_dns_rate_limit!) do
+        attempts << 1
+        raise failure
+      end
+      allow(worker).to receive(:sleep)
+      allow(Onetime::Utils::RetryHelper).to receive(:sleep)
+    end
+
+    context 'when the domain is rate limited' do
+      let(:failure) do
+        Onetime::LimitExceeded.new('DNS verification rate limit exceeded.', retry_after: 1800, attempts: 100, max_attempts: 100)
+      end
+
+      it 'acks after one attempt, with the check completed and no outcome', :aggregate_failures do
+        stored.provider_verified = 'true' # what another check stored
+
+        expect(work).to eq(:ack)
+        expect(attempts.size).to eq(1)
+        expect(stored.provider_check_status).to eq(lifecycle::COMPLETED)
+        expect(stored.provider_check_completed_at.to_i).to be > 0
+        expect(stored.parse_boolean_field(stored.provider_verified)).to be_nil
+        expect(stored.last_error).to eq('Rate limited: retry after 1800s')
+        expect(worker).to have_received(:complete_processing_claim).with('msg-provider-tristate')
+      end
+
+      it 'stays verified for a verified sender' do
+        work
+        expect(stored.verification_status).to eq('verified')
+        expect(stored).to be_last_check_inconclusive
+      end
+
+      context 'when the sender was never verified' do
+        let(:status_before) { 'pending' }
+
+        it 'is failed, also with a pass another check stored' do
+          stored.provider_verified = 'true'
+          work
+          expect(stored.verification_status).to eq('failed')
+        end
+      end
+    end
+
+    context 'when another error stopped it' do
+      let(:failure) { IOError.new('connection lost') }
+
+      it 'retries, then rejects with the error the operation met', :aggregate_failures do
+        logged = nil
+        allow(worker).to receive(:log_error) { |_message, error| logged = error }
+
+        expect(work).to eq(:reject)
+        expect(attempts.size).to eq(3)
+        expect(logged).to equal(failure)
+        expect([stored.provider_check_status, stored.last_error]).to eq([lifecycle::FAILED, 'connection lost'])
+      end
     end
   end
 

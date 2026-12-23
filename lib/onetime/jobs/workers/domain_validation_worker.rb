@@ -209,7 +209,9 @@ module Onetime
               # Re-raise so with_retry can retry transient DNS failures.
               # ValidateSenderDomain#call rescues internally and returns a
               # Result — without this, with_retry never sees an exception.
-              raise result.error if result.error
+              # The exception itself, not its message: a rate limit is not
+              # retried, and has its own rescue below.
+              raise result.exception if result.error
             end
 
             log_info "Sender domain validation complete: #{domain_id}",
@@ -252,13 +254,18 @@ module Onetime
         rescue Onetime::LimitExceeded => ex
           # Rate limited - ack the message (don't retry or DLQ)
           # User can manually re-trigger after the rate limit window
-          # Mark as completed (not failed) but without setting provider_verified
+          #
+          # Mark as completed (not failed), with no outcome: the check got no
+          # answer. A value found in provider_verified is another check's,
+          # and beside a completed check it would count as this one's pass.
           if mailer_config
             Onetime::CustomDomain::MailerConfig.record_job_result!(mailer_config.domain_id, mailer_config.from_address) do |stored|
+              stored.provider_verified           = nil
               stored.provider_check_status       = JobLifecycle::COMPLETED
               stored.provider_check_completed_at = Familia.now.to_i
               stored.last_error                  = "Rate limited: retry after #{ex.retry_after}s"
               stored.updated                     = Familia.now.to_i
+              stored.derive_verification_status
             end
           end
 

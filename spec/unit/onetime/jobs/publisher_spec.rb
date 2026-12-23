@@ -742,6 +742,15 @@ RSpec.describe Onetime::Jobs::Publisher do
         it('stays verified for a verified sender') { expect(request).to eq('verified') }
       end
 
+      context 'when the validation is rate limited' do
+        before do
+          allow_any_instance_of(Onetime::Operations::ValidateSenderDomain).to receive(:check_dns_rate_limit!)
+            .and_raise(Onetime::LimitExceeded.new('DNS verification rate limit exceeded.', retry_after: 60))
+        end
+
+        it('stays verified for a verified sender') { expect(request).to eq('verified') }
+      end
+
       context 'when a record is missing' do
         let(:dns_facts) { [{ 'value_matches' => false }] }
 

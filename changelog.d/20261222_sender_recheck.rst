@@ -20,5 +20,9 @@ Fixed
   or the check did not finish. It is demoted when a DNS record is missing
   or wrong, or when the provider says that the domain is not verified. An
   address that was never verified is not verified by such a check.
+- A sender domain check over the limit of checks per hour is no longer
+  tried three times, marked as failed and sent to the dead letter queue.
+  It ends without a result, and the domain email settings say when to try
+  again.
 - A sender config no longer stays pending for good when the second of its
   two checks ends with an unexpected error.
