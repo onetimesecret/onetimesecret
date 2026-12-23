@@ -53,6 +53,34 @@ module Onetime
 
     INVITATION_TTL_SECONDS = 7.days.to_i
 
+    # Replaces the token of a stored, pending invitation; see #rotate_token!.
+    # KEYS: the record, its organization's staging set, the token index.
+    # ARGV: the pending status, the staging set member and the index value of
+    # this invitation, the new token as an index field, the new token and
+    # invited_at as stored fields, and '1' to count a resend. Returns false
+    # without a write when the invitation is not pending, else resend_count.
+    ROTATE_TOKEN_SCRIPT = <<~LUA
+      if redis.call('HGET', KEYS[1], 'status') ~= ARGV[1] then return false end
+      if not redis.call('ZSCORE', KEYS[2], ARGV[2]) then return false end
+
+      local stored = redis.call('HGET', KEYS[1], 'token')
+      if stored then
+        local ok, old = pcall(cjson.decode, stored)
+        if ok and type(old) == 'string' and redis.call('HGET', KEYS[3], old) == ARGV[3] then
+          redis.call('HDEL', KEYS[3], old)
+        end
+      end
+
+      local resends = tonumber(redis.call('HGET', KEYS[1], 'resend_count') or '') or 0
+      if ARGV[7] == '1' then
+        resends = resends + 1
+        redis.call('HSET', KEYS[1], 'resend_count', resends)
+      end
+      redis.call('HSET', KEYS[1], 'token', ARGV[5], 'invited_at', ARGV[6])
+      redis.call('HSET', KEYS[3], ARGV[4], ARGV[3])
+      return resends
+    LUA
+
     # Role -> Entitlement Templates (ADR-012 Stage 3)
     #
     # Defines which entitlements each role template permits. The hierarchy
@@ -562,10 +590,46 @@ module Onetime
     # copy of the customer passes this as `prior:`.
     attr_reader :default_org_cleanup
 
-    # Generate a secure invitation token
-    # 256-bit entropy (32 bytes) for security
-    def generate_token!
-      self.token = SecureRandom.urlsafe_base64(32)
+    # Replace the token of a pending invitation and restart its period, in
+    # one atomic step with the check that it is still pending.
+    #
+    # An invitation that was revoked, accepted or declined since this copy was
+    # loaded stays as it is: a save would write the whole copy back as
+    # pending, with a working link. The stored record must say pending and be
+    # in the organization's staging set, which revoke! and accept! take it out
+    # of. Only the fields of the new link are written. The token index entry
+    # of the old link goes, and the new one is added, in the same step.
+    #
+    # @param resend [Boolean] count this as a resend (resend_count)
+    # @return [Boolean] false when the invitation is no longer pending;
+    #   nothing was written, and this copy is unchanged
+    def rotate_token!(resend: false)
+      staged = organization&.pending_invitations
+      return false unless staged
+
+      lookup    = self.class.token_lookup
+      new_token = SecureRandom.urlsafe_base64(32)
+      sent_at   = Familia.now.to_f
+      resends   = dbclient.eval(
+        ROTATE_TOKEN_SCRIPT,
+        keys: [dbkey, staged.dbkey, lookup.dbkey],
+        argv: [
+          serialize_value('pending'),
+          staged.serialize_value(objid),
+          lookup.serialize_value(objid),
+          new_token,
+          serialize_value(new_token),
+          serialize_value(sent_at),
+          resend ? '1' : '0',
+        ],
+      )
+      return false if resends.nil?
+
+      self.token        = new_token
+      self.invited_at   = sent_at
+      self.resend_count = resends.to_i
+      clear_dirty!(:token, :invited_at, :resend_count)
+      true
     end
 
     class << self

@@ -141,3 +141,54 @@ Onetime::OrganizationMembership.load(@revoke_invitation.objid)
 )
 @reinvite.pending?
 #=> true
+
+# ============================================================================
+# Phase 4: Token rotation (resend, and migrations rotate-pending-invitations)
+# ============================================================================
+
+## Rotation moves the index entry and writes only the fields of the new link
+# This copy has an unsaved role, and another field was changed on another copy
+# after this one was loaded: a save of this copy would write both.
+@old_link = @reinvite.token
+@stale    = Onetime::OrganizationMembership.load(@reinvite.objid)
+@stale.role = 'member'
+other = Onetime::OrganizationMembership.load(@reinvite.objid)
+other.invited_by = 'someone-else'
+other.save
+rotated = @stale.rotate_token!
+@stored = Onetime::OrganizationMembership.load(@reinvite.objid)
+[
+  rotated,
+  @stored.token == @stale.token,
+  @stored.token == @old_link,
+  Onetime::OrganizationMembership.find_by_token(@old_link),
+  Onetime::OrganizationMembership.find_by_token(@stored.token)&.objid == @reinvite.objid,
+  (@stored.invited_at - @stale.invited_at).abs < 0.001 && @stored.invited_at > @reinvite.invited_at,
+  @stored.invited_by,
+  @stored.role,
+  @stored.resend_count,
+]
+#=> [true, true, false, nil, true, true, 'someone-else', 'admin', 0]
+
+## Rotation counts a resend from the stored count
+@stale.resend_count = 40
+[@stale.rotate_token!(resend: true), @stale.resend_count, Onetime::OrganizationMembership.load(@reinvite.objid).resend_count]
+#=> [true, 1, 1]
+
+## Rotation restores a missing index entry
+Onetime::OrganizationMembership.token_lookup.remove_field(@stale.token)
+[@stale.rotate_token!, Onetime::OrganizationMembership.find_by_token(@stale.token)&.objid == @reinvite.objid]
+#=> [true, true]
+
+## Rotation writes nothing for an invitation that was taken out of the staging set
+# revoke! removes it from the set before it deletes the record.
+@org.pending_invitations.remove(@reinvite.objid)
+before = Onetime::OrganizationMembership.load(@reinvite.objid)
+[
+  @stale.rotate_token!,
+  @stale.token == before.token,
+  Onetime::OrganizationMembership.load(@reinvite.objid).token == before.token,
+]
+#=> [false, true, true]
+
+@reinvite.destroy!
