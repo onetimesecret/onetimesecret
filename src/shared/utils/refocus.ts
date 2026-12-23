@@ -2,7 +2,8 @@
 
 import { nextTick } from 'vue';
 
-const canTakeFocus = (control?: Element | null): control is HTMLElement =>
+/** Whether `control` is still on the page and enabled. */
+export const canTakeFocus = (control?: Element | null): control is HTMLElement =>
   control instanceof HTMLElement && control.isConnected && !control.matches(':disabled');
 
 /**

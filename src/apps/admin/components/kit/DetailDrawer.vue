@@ -2,6 +2,7 @@
 
 <script setup lang="ts">
   import OIcon from '@/shared/components/icons/OIcon.vue';
+  import { canTakeFocus } from '@/shared/utils/refocus';
   import {
     Dialog,
     DialogPanel,
@@ -27,6 +28,9 @@
    * While it is the top-most open admin dialog it hosts the step-up prompt as
    * a nested Dialog (see useElevationPromptHost), and while that prompt is
    * open it ignores backdrop clicks and Escape: those belong to the prompt.
+   *
+   * When a dialog over the drawer closes, the focus goes back to the control
+   * the operator used last, normally the button that opened the dialog.
    */
   const props = withDefaults(
     defineProps<{
@@ -68,6 +72,28 @@
     if (promptOpen.value) return;
     close();
   }
+
+  const CONTROLS = 'button, a[href], input, select, textarea, summary, [tabindex]';
+  let lastControl: Element | null = null;
+
+  /** Not every browser focuses a button on click, so clicks count as well. */
+  function rememberControl(event: Event): void {
+    const control = event.target instanceof Element ? event.target.closest(CONTROLS) : null;
+    if (control) lastControl = control;
+  }
+
+  /**
+   * Where headlessui puts the focus when the drawer opens, and again when a
+   * dialog over it has closed. Headlessui accepts a component here and reads
+   * its `$el` at that moment. With null (nothing used yet, or the control is
+   * gone or disabled) it takes the first control. The object stays the same,
+   * because a new value would move the focus at once.
+   */
+  const initialFocus = {
+    get $el(): HTMLElement | null {
+      return canTakeFocus(lastControl) ? lastControl : null;
+    },
+  } as unknown as HTMLElement; // the prop's type leaves components out
 </script>
 
 <template>
@@ -76,6 +102,7 @@
     :show="open">
     <Dialog
       class="relative z-50"
+      :initial-focus="initialFocus"
       @close="onDialogClose">
       <!-- Backdrop -->
       <TransitionChild
@@ -105,7 +132,9 @@
               <DialogPanel
                 :data-testid="testid"
                 :class="widthClass"
-                class="pointer-events-auto flex h-full w-screen flex-col bg-white shadow-xl dark:bg-gray-900">
+                class="pointer-events-auto flex h-full w-screen flex-col bg-white shadow-xl dark:bg-gray-900"
+                @focusin="rememberControl"
+                @click.capture="rememberControl">
                 <!-- Sticky header. The subtitle is treated as key material
                      (public id / identifier) — monospace + tabular, the
                      console's redaction-field convention for verifiable values. -->
