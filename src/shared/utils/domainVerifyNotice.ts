@@ -21,8 +21,8 @@ import { formatDisplayDateTime } from '@/utils/format';
  *                             domain verified
  *
  * `details.persisted: false` comes before all of them: the result was not
- * saved, so the domain is stored as it was before the check, and the customer
- * is asked to run it again.
+ * saved, so it does not say how the domain is stored, and the customer is
+ * asked to run the check again.
  *
  * "Could not tell" asks the customer to try again, not to change DNS that may
  * be correct. A response without a recognised outcome can only confirm that

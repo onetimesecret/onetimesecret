@@ -179,7 +179,7 @@ describe('domainVerifyNotice', () => {
     );
   });
 
-  // The stored domain is as it was before the check, whatever the lookup found.
+  // What the lookup found does not say how the domain is stored.
   it.each(['validated', 'indeterminate', 'failed', 'something_new'])(
     'a result that was not saved says so, whatever the outcome (%s)',
     (dns_outcome) => {

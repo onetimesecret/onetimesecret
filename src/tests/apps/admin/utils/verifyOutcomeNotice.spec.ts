@@ -69,8 +69,7 @@ describe('verifyOutcomeNotice', () => {
     });
   });
 
-  // The domain is stored as it was before the check, so neither the outcome
-  // nor the state says where it stands.
+  // Neither the outcome nor the state says how the domain is stored.
   it.each(['validated', 'failed', 'confirmation_expired'] as const)(
     'reports a result that was not saved before the outcome (%s)',
     (dns_outcome) => {
