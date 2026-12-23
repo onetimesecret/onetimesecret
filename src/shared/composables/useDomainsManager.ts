@@ -107,8 +107,11 @@ export function useDomainsManager() {
       };
     });
 
-  const verifyDomain = async (extid: string) =>
-    wrap(async () => {
+  const verifyDomain = async (extid: string) => {
+    // `error` is shown inline beside the outcome of a check. One left from an
+    // earlier attempt would sit next to the outcome of this one.
+    error.value = null;
+    return wrap(async () => {
       const result = await store.verifyDomain(extid);
       // A check that could not be completed, or found no record, does not
       // read as a success. See domainVerifyNotice.
@@ -122,6 +125,7 @@ export function useDomainsManager() {
       await refreshDomainContext();
       return result;
     });
+  };
 
   const handleDomainExistsError = async (domain: string, errorMessage: string) => {
     if (errorMessage.includes('already registered in your organization')) {

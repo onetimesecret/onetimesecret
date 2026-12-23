@@ -145,6 +145,11 @@
   const verify = async () => {
     loggingService.info('Refreshing DNS verification details...');
 
+    // The outcome on screen belongs to the check before this one. A check
+    // that fails returns nothing, and would leave it beside the new error.
+    notice.value = null;
+    noticeDomain = undefined;
+
     try {
       const result = await verifyDomain(props.domain.extid);
       if (result) {

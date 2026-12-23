@@ -4,7 +4,7 @@ import VerifyDomainDetails from '@/apps/workspace/components/domains/VerifyDomai
 import { createTestI18n } from '@tests/setup';
 import { setDomainValidationStrategy } from '@tests/support/domainValidationStrategy';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ref } from 'vue';
 
 const mockVerifyDomain = vi.fn();
@@ -459,6 +459,65 @@ describe('VerifyDomainDetails', () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    // A check that fails (a rate limit, a network error) returns nothing and
+    // sets the error. The outcome of the check before it must not stay on
+    // screen beside that error.
+    describe('a new check after an earlier outcome', () => {
+      const recheck = async (wrapper: VueWrapper) => {
+        // The button re-enables 3 seconds after a check.
+        await vi.advanceTimersByTimeAsync(3000);
+        await wrapper.find('[data-testid="verify-domain-details-button"]').trigger('click');
+        await flushPromises();
+      };
+
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it('removes the earlier alert when the new check fails', async () => {
+        const wrapper = await verifyWith({ dns_outcome: 'indeterminate', dns_indeterminate: true });
+        expect(wrapper.find(outcomeAlert).exists()).toBe(true);
+
+        mockVerifyDomain.mockImplementationOnce(async () => {
+          mockError.value = { message: 'Too many checks. Try again later.' };
+          return undefined;
+        });
+        await recheck(wrapper);
+
+        expect(mockVerifyDomain).toHaveBeenCalledTimes(2);
+        expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+        expect(wrapper.text()).toContain('Too many checks. Try again later.');
+      });
+
+      it('removes the earlier success text when the new check fails', async () => {
+        const wrapper = await verifyWith({ dns_outcome: 'validated', dns_indeterminate: false }, live);
+        expect(wrapper.text()).toContain('web.domains.verify_outcome.active');
+
+        mockVerifyDomain.mockImplementationOnce(async () => {
+          mockError.value = { message: 'Too many checks. Try again later.' };
+          return undefined;
+        });
+        await recheck(wrapper);
+
+        expect(wrapper.text()).not.toContain('web.domains.verify_outcome.active');
+        expect(wrapper.text()).toContain('Too many checks. Try again later.');
+      });
+
+      it('removes the earlier alert as soon as the new check starts', async () => {
+        const wrapper = await verifyWith({ dns_outcome: 'failed', dns_indeterminate: false });
+        expect(wrapper.find(outcomeAlert).exists()).toBe(true);
+
+        mockVerifyDomain.mockReturnValueOnce(new Promise(() => {}));
+        await recheck(wrapper);
+
+        expect(wrapper.find(outcomeAlert).exists()).toBe(false);
+      });
     });
   });
 
