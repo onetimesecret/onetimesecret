@@ -14,6 +14,9 @@ happens, and the steps to resolve or verify.
   the missing entries with `bin/ots domains backfill-ascii-index`, with the
   application stopped; resolving names held by more than one record with
   `bin/ots domains resolve-collisions`.
+- [custom-domain-vhost-lease-loss.md](./custom-domain-vhost-lease-loss.md) —
+  Checking an Approximated virtual host after domain verification loses its
+  lock with `bin/ots domains inspect-vhost EVENT_ID`.
 - [dns-validation-failures.md](./dns-validation-failures.md) — Diagnosing custom
   domain DNS validation failures.
 - [favicon-fetch-worker.md](./favicon-fetch-worker.md) — Manually triggering the
