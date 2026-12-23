@@ -171,10 +171,6 @@
     "text": "Κατάσταση SSL",
     "source_hash": "bec72630"
   },
-  "web.domains.ssl_renews": {
-    "text": "Ανανέωση SSL",
-    "source_hash": "c49a8cff"
-  },
   "web.domains.dns_record": {
     "text": "Εγγραφή DNS",
     "source_hash": "33cbb244"
@@ -335,17 +331,9 @@
     "text": "1. Δημιουργήστε μια εγγραφή TXT",
     "source_hash": "62766ffd"
   },
-  "web.domains.follow_these_steps_to_verify_domain_ownership_an": {
-    "text": "Ακολουθήστε αυτά τα βήματα για να επαληθεύσετε την ιδιοκτησία του domain και να αναβαθμίσετε την online παρουσία σας:",
-    "source_hash": "a33f94d3"
-  },
   "web.domains.domain_verification_steps": {
     "text": "Βήματα επαλήθευσης τομέα",
     "source_hash": "16dca977"
-  },
-  "web.domains.domain_verification_initiated_successfully": {
-    "text": "Η επαλήθευση τομέα ξεκίνησε επιτυχώς.",
-    "source_hash": "5969b924"
   },
   "web.domains.are_you_sure_you_want_to_remove_this_domain": {
     "text": "Είστε σίγουροι ότι θέλετε να αφαιρέσετε αυτό το domain; Αυτή η ενέργεια δεν μπορεί να αναιρεθεί.",

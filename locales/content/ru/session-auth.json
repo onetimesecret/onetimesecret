@@ -138,18 +138,6 @@
     "text": "Ваш аккаунт успешно подтверждён",
     "source_hash": "902d0f47"
   },
-  "web.auth.verify.invalid_key": {
-    "text": "Недействительный или истёкший ключ подтверждения",
-    "source_hash": "70fe7dfe"
-  },
-  "web.auth.verify.expired_key": {
-    "text": "Срок действия этой ссылки для подтверждения истёк. Запросите новую.",
-    "source_hash": "ee3ed5d2"
-  },
-  "web.auth.verify.already_verified": {
-    "text": "Этот аккаунт уже подтверждён. Вы можете войти.",
-    "source_hash": "cec1312b"
-  },
   "web.auth.verify.unable_to_verify": {
     "text": "Не удалось подтвердить аккаунт. Попробуйте ещё раз или свяжитесь со службой поддержки.",
     "source_hash": "c0df463f"

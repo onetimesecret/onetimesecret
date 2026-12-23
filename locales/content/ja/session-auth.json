@@ -138,18 +138,6 @@
     "text": "アカウントが正常に確認されました",
     "source_hash": "902d0f47"
   },
-  "web.auth.verify.invalid_key": {
-    "text": "無効または期限切れの確認キー",
-    "source_hash": "70fe7dfe"
-  },
-  "web.auth.verify.expired_key": {
-    "text": "この確認リンクは期限切れです。新しいリンクをリクエストしてください。",
-    "source_hash": "ee3ed5d2"
-  },
-  "web.auth.verify.already_verified": {
-    "text": "このアカウントはすでに確認済みです。今すぐサインインできます。",
-    "source_hash": "cec1312b"
-  },
   "web.auth.verify.unable_to_verify": {
     "text": "アカウントを確認できません。もう一度お試しいただくか、サポートにお問い合わせください。",
     "source_hash": "c0df463f"

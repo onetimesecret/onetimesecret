@@ -138,18 +138,6 @@
     "text": "Акаунтът ви е потвърден успешно",
     "source_hash": "902d0f47"
   },
-  "web.auth.verify.invalid_key": {
-    "text": "Невалиден или изтекъл ключ за потвърждение",
-    "source_hash": "70fe7dfe"
-  },
-  "web.auth.verify.expired_key": {
-    "text": "Тази връзка за потвърждение е изтекла. Моля, заявете нова.",
-    "source_hash": "ee3ed5d2"
-  },
-  "web.auth.verify.already_verified": {
-    "text": "Този акаунт вече е потвърден. Можете да влезете сега.",
-    "source_hash": "cec1312b"
-  },
   "web.auth.verify.unable_to_verify": {
     "text": "Неуспешно потвърждение на акаунта. Моля, опитайте отново или се свържете с поддръжката.",
     "source_hash": "c0df463f"

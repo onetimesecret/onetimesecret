@@ -138,18 +138,6 @@
     "text": "Tvůj účet byl úspěšně ověřen",
     "source_hash": "902d0f47"
   },
-  "web.auth.verify.invalid_key": {
-    "text": "Neplatný nebo vypršelý ověřovací klíč",
-    "source_hash": "70fe7dfe"
-  },
-  "web.auth.verify.expired_key": {
-    "text": "Platnost tohoto ověřovacího odkazu vypršela. Požádejte prosím o nový.",
-    "source_hash": "ee3ed5d2"
-  },
-  "web.auth.verify.already_verified": {
-    "text": "Tento účet již byl ověřen. Nyní se můžeš přihlásit.",
-    "source_hash": "cec1312b"
-  },
   "web.auth.verify.unable_to_verify": {
     "text": "Nelze ověřit účet. Zkus to prosím znovu nebo kontaktuj podporu.",
     "source_hash": "c0df463f"

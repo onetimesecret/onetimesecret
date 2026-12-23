@@ -612,14 +612,6 @@
     "text": "오류가 발생했습니다",
     "source_hash": "ddf785b7"
   },
-  "web.COMMON.copy_secret_to_clipboard": {
-    "text": "비밀 메시지를 클립보드에 복사",
-    "source_hash": "a2ceff6d"
-  },
-  "web.COMMON.secret_copied_to_clipboard": {
-    "text": "비밀 메시지가 클립보드에 복사되었습니다",
-    "source_hash": "da84ff02"
-  },
   "web.COMMON.double_check_that_passphrase": {
     "text": "접근 문구를 다시 확인해 주세요",
     "source_hash": "b582f3a6"
@@ -1427,14 +1419,6 @@
   "web.COMMON.success": {
     "text": "성공",
     "source_hash": "c88a0b90"
-  },
-  "web.COMMON.need_help": {
-    "text": "도움이 필요하세요",
-    "source_hash": "4ca0ca38"
-  },
-  "web.COMMON.open_help_dialog": {
-    "text": "도움말 대화 상자 열기",
-    "source_hash": "55cd1515"
   },
   "web.COMMON.focus_is_now_in_the_main_text_area": {
     "text": "이제 본문 입력 영역에 포커스가 있습니다",

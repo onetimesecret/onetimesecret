@@ -138,18 +138,6 @@
     "text": "Twoje konto zostało pomyślnie zweryfikowane",
     "source_hash": "902d0f47"
   },
-  "web.auth.verify.invalid_key": {
-    "text": "Nieprawidłowy lub wygasły klucz weryfikacyjny",
-    "source_hash": "70fe7dfe"
-  },
-  "web.auth.verify.expired_key": {
-    "text": "Ten link weryfikacyjny wygasł. Poproś o nowy.",
-    "source_hash": "ee3ed5d2"
-  },
-  "web.auth.verify.already_verified": {
-    "text": "To konto zostało już zweryfikowane. Możesz się teraz zalogować.",
-    "source_hash": "cec1312b"
-  },
   "web.auth.verify.unable_to_verify": {
     "text": "Nie można zweryfikować konta. Spróbuj ponownie lub skontaktuj się z pomocą techniczną.",
     "source_hash": "c0df463f"

@@ -138,18 +138,6 @@
     "text": "تم تأكيد حسابك بنجاح",
     "source_hash": "902d0f47"
   },
-  "web.auth.verify.invalid_key": {
-    "text": "مفتاح التحقق غير صالح أو منتهي الصلاحية",
-    "source_hash": "70fe7dfe"
-  },
-  "web.auth.verify.expired_key": {
-    "text": "انتهت صلاحية رابط التحقق هذا. يرجى طلب رابط جديد.",
-    "source_hash": "ee3ed5d2"
-  },
-  "web.auth.verify.already_verified": {
-    "text": "تم تأكيد هذا الحساب بالفعل. يمكنك تسجيل الدخول الآن.",
-    "source_hash": "cec1312b"
-  },
   "web.auth.verify.unable_to_verify": {
     "text": "تعذر تأكيد الحساب. يرجى المحاولة مرة أخرى أو الاتصال بالدعم.",
     "source_hash": "c0df463f"

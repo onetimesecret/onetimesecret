@@ -138,18 +138,6 @@
     "text": "Ihr Konto wurde erfolgreich verifiziert",
     "source_hash": "902d0f47"
   },
-  "web.auth.verify.invalid_key": {
-    "text": "Ungültiger oder abgelaufener Verifizierungsschlüssel",
-    "source_hash": "70fe7dfe"
-  },
-  "web.auth.verify.expired_key": {
-    "text": "Dieser Verifizierungslink ist abgelaufen. Bitte fordern Sie einen neuen an.",
-    "source_hash": "ee3ed5d2"
-  },
-  "web.auth.verify.already_verified": {
-    "text": "Dieses Konto wurde bereits verifiziert. Sie können sich jetzt anmelden.",
-    "source_hash": "cec1312b"
-  },
   "web.auth.verify.unable_to_verify": {
     "text": "Konto konnte nicht verifiziert werden. Bitte versuchen Sie es erneut oder kontaktieren Sie den Support.",
     "source_hash": "c0df463f"

@@ -138,18 +138,6 @@
     "text": "Vaš račun je bil uspešno potrjen",
     "source_hash": "902d0f47"
   },
-  "web.auth.verify.invalid_key": {
-    "text": "Neveljaven ali potekel ključ za preverjanje",
-    "source_hash": "70fe7dfe"
-  },
-  "web.auth.verify.expired_key": {
-    "text": "Ta povezava za preverjanje je potekla. Zahtevajte novo.",
-    "source_hash": "ee3ed5d2"
-  },
-  "web.auth.verify.already_verified": {
-    "text": "Ta račun je že potrjen. Zdaj se lahko prijavite.",
-    "source_hash": "cec1312b"
-  },
   "web.auth.verify.unable_to_verify": {
     "text": "Računa ni mogoče potrditi. Poskusite znova ali se obrnite na podporo.",
     "source_hash": "c0df463f"

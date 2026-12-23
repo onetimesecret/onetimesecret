@@ -171,10 +171,6 @@
     "text": "Estado SSL",
     "source_hash": "bec72630"
   },
-  "web.domains.ssl_renews": {
-    "text": "Renovación SSL",
-    "source_hash": "c49a8cff"
-  },
   "web.domains.dns_record": {
     "text": "Registro DNS",
     "source_hash": "33cbb244"
@@ -335,17 +331,9 @@
     "text": "1. Crea un registro TXT",
     "source_hash": "62766ffd"
   },
-  "web.domains.follow_these_steps_to_verify_domain_ownership_an": {
-    "text": "Sigue estos pasos para verificar la propiedad del dominio y elevar tu presencia en línea:",
-    "source_hash": "a33f94d3"
-  },
   "web.domains.domain_verification_steps": {
     "text": "Pasos de verificación del dominio",
     "source_hash": "16dca977"
-  },
-  "web.domains.domain_verification_initiated_successfully": {
-    "text": "Verificación de dominio iniciada correctamente.",
-    "source_hash": "5969b924"
   },
   "web.domains.are_you_sure_you_want_to_remove_this_domain": {
     "text": "¿Estás seguro de que quieres eliminar este dominio? Esta acción no se puede deshacer.",

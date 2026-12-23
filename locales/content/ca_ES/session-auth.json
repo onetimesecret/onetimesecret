@@ -138,18 +138,6 @@
     "text": "El teu compte s'ha verificat correctament",
     "source_hash": "902d0f47"
   },
-  "web.auth.verify.invalid_key": {
-    "text": "Clau de verificació no vàlida o caducada",
-    "source_hash": "70fe7dfe"
-  },
-  "web.auth.verify.expired_key": {
-    "text": "Aquest enllaç de verificació ha caducat. Si us plau, sol·licita'n un de nou.",
-    "source_hash": "ee3ed5d2"
-  },
-  "web.auth.verify.already_verified": {
-    "text": "Aquest compte ja ha estat verificat. Ara pots iniciar sessió.",
-    "source_hash": "cec1312b"
-  },
   "web.auth.verify.unable_to_verify": {
     "text": "No s'ha pogut verificar el compte. Torna-ho a provar o contacta amb el suport.",
     "source_hash": "c0df463f"

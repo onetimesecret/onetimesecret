@@ -171,10 +171,6 @@
     "text": "Статус SSL",
     "source_hash": "bec72630"
   },
-  "web.domains.ssl_renews": {
-    "text": "SSL оновлюється",
-    "source_hash": "c49a8cff"
-  },
   "web.domains.dns_record": {
     "text": "DNS-запис",
     "source_hash": "33cbb244"
@@ -335,17 +331,9 @@
     "text": "1. Створіть TXT-запис",
     "source_hash": "62766ffd"
   },
-  "web.domains.follow_these_steps_to_verify_domain_ownership_an": {
-    "text": "Виконайте ці кроки, щоб підтвердити право власності на домен та покращити свою присутність в Інтернеті:",
-    "source_hash": "a33f94d3"
-  },
   "web.domains.domain_verification_steps": {
     "text": "Кроки підтвердження домену",
     "source_hash": "16dca977"
-  },
-  "web.domains.domain_verification_initiated_successfully": {
-    "text": "Підтвердження домену успішно розпочато.",
-    "source_hash": "5969b924"
   },
   "web.domains.are_you_sure_you_want_to_remove_this_domain": {
     "text": "Ви впевнені, що хочете видалити цей домен? Цю дію неможливо скасувати.",
