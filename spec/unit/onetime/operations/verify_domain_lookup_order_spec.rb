@@ -450,6 +450,20 @@ RSpec.describe Onetime::Operations::VerifyDomain, :datastore do
     expect(after_check).to eq([true, false])
   end
 
+  # The verify endpoints answer with the copy when the result was stored.
+  it 'leaves its copy with what is stored about `resolving` when it could not tell', :aggregate_failures do
+    given(resolving: false)
+    copy        = reload
+    failed_read = { ready: false, has_ssl: nil, is_resolving: nil, message: 'timeout' }
+    result      = described_class.new(
+      domain: copy,
+      strategy: strategy(:unknown, check_status: failed_read) { given(resolving: true) },
+    ).call
+
+    expect(result.persisted).to be(true)
+    expect([copy.resolving, reload.resolving]).to eq([true, true])
+  end
+
   it 'stores nothing for a record moved to another organization between the lookup and the save', :aggregate_failures do
     other  = Onetime::Organization.new(display_name: "Moved to #{suffix}").tap(&:save)
     result = check(:pass) { reload.move_to_organization(other.objid) { nil } }

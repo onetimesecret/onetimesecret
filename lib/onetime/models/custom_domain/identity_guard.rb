@@ -571,7 +571,9 @@ module Onetime
           end
         end
 
-        current = before ? OWNERSHIP_FIELDS.to_h { |name| [name, before.public_send(name)] } : {}
+        # What the check does not write can have changed since this copy was
+        # loaded, and the copy is what the caller answers with.
+        current = before ? [*OWNERSHIP_FIELDS, :resolving, :vhost].to_h { |name| [name, before.public_send(name)] } : {}
         current = current.merge(fields)
         current.each { |name, value| public_send(:"#{name}=", value) }
         clear_dirty!(*current.keys)
