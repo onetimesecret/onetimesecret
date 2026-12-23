@@ -16,11 +16,17 @@ module DomainsAPI
       # POST Domain Sender DNS Validation (async)
       #
       # Triggers DNS record verification for a custom domain's mail sender
-      # configuration. Sets verification_status to 'pending' and enqueues
-      # background jobs for actual DNS lookups.
+      # configuration. Clears the results of the last check, sets
+      # verification_status to 'pending' unless the sender is verified, and
+      # enqueues background jobs for actual DNS lookups.
       #
-      # The caller can poll GET /:extid/email-config to observe the status
-      # transition from 'pending' to 'verified' or 'failed'.
+      # A verified sender stays 'verified', and in use, while it is checked
+      # again. A definite no demotes it (a record is missing or wrong, or the
+      # provider says it is not verified). A check that ends without an answer
+      # does not: the response then has last_check_inconclusive.
+      #
+      # The caller can poll GET /:extid/email-config until both completion
+      # timestamps are present (see below).
       #
       # Requires the requesting user to be an organization owner with
       # custom_mail_sender entitlement.
@@ -31,18 +37,21 @@ module DomainsAPI
       #
       # 1. DnsRecordCheckWorker (fact-finding, fast):
       #    - Populates: dns_check_results.value (Array with dns_exists, value_matches)
-      #    - Populates: dns_check_completed_at (timestamp)
-      #    - Does NOT set verification_status
+      #    - Populates: dns_verified, dns_check_completed_at (timestamp)
       #
       # 2. DomainValidationWorker (verification, may call provider API):
-      #    - Populates: verification_status ('verified' | 'failed')
-      #    - Populates: provider_check_completed_at (timestamp)
+      #    - Populates: provider_verified, provider_check_completed_at (timestamp)
       #    - Uses DomainValidation::SenderStrategies (different from #1)
+      #
+      # Each derives verification_status in the write that closes its check
+      # (MailerConfig#derive_verification_status).
       #
       # ## Expected State After Completion
       #
       # Poll for: both dns_check_completed_at AND provider_check_completed_at
       # present. Then read verification_status for the final determination.
+      # Do not wait for the status to leave 'pending': a verified sender does
+      # not go through it.
       #
       # The dns_check_results provide diagnostic detail (which records exist,
       # which values match), while verification_status is the boolean outcome.
@@ -112,9 +121,9 @@ module DomainsAPI
           previous = nil
 
           # The mark of this request, written beside each check and sent with
-          # its message. Once both checks have passed, a message an earlier
-          # request left in the queue then leaves them as they are
-          # (Workers::SenderCheckRequest).
+          # its message. While the sender is verified, a message an earlier
+          # request left in the queue then leaves the checks as they are until
+          # it has a result (Workers::SenderCheckRequest).
           check_request_id = SecureRandom.uuid
 
           begin
@@ -128,13 +137,18 @@ module DomainsAPI
             # Set job lifecycle status to QUEUED (jobs are about to be enqueued)
             # Clear outcome fields (nil = unknown/pending)
             # Clear completion timestamps so the UI reflects immediately
+            #
+            # A verified sender keeps its status: it stays in use until the
+            # recheck gives a definite no
+            # (MailerConfig#derive_verification_status). Decided on the
+            # stored record, whose status is for its current sender address.
             @mailer_config, previous = guarded_config_write do
               model.update_for_domain!(@custom_domain.identifier) do |stored|
                 # from_address is not reset. It says which address the
                 # replaced outcomes belong to.
                 replaced = [:from_address, *VERIFICATION_RESET_FIELDS].to_h { |name| [name, stored.public_send(name)] }
 
-                stored.verification_status         = VERIFICATION_STATUS_PENDING
+                stored.verification_status         = VERIFICATION_STATUS_PENDING unless stored.verified?
                 stored.dns_check_status            = lifecycle::QUEUED
                 stored.provider_check_status       = lifecycle::QUEUED
                 stored.dns_verified                = nil
@@ -215,9 +229,9 @@ module DomainsAPI
         #
         # The request mark is cleared, not restored: a message of this
         # request may still be queued. Beside the earlier request's mark it
-        # would read as another request's, and leave a restored verified
-        # config as it is even when its own run does not finish. Without a
-        # mark, any message puts its check to processing
+        # would read as another request's, and leave the restored check of a
+        # verified config as it is even when its own run does not finish.
+        # Without a mark, any message puts its check to processing
         # (Workers::SenderCheckRequest).
         #
         # The sender address can change between the reset and the rollback:
@@ -226,37 +240,67 @@ module DomainsAPI
         # are then the old address's and are not restored. The other fields
         # are, so the record is as the address change alone would leave it.
         #
+        # A check that had not finished when the request came is closed as
+        # failed for a sender that is, or was then, verified. Its message may
+        # have ended without a result since, and left the check to this request
+        # (Workers::SenderCheckRequest); nothing would finish it. If the
+        # message still runs, its result is recorded as usual.
+        #
+        # A sender that was verified when the request came and no longer is was
+        # demoted by a definite no. Its status is derived, not put back. When
+        # neither stored outcome is that no (Operations::CheckProviderVerification
+        # can write the status only), the replaced outcomes are not restored
+        # either: they are older, and two passes would verify the sender again.
+        #
+        # Nothing is written once the domain was removed or moved to another
+        # organization. The caller still gets the error of the failed enqueue.
+        #
         # @param model [Class] MailerConfig
         # @param previous [Hash{Symbol => Object}] the replaced values
         # @param previous_dns_check_results [Object, nil] the replaced jsonkey value
         # @return [void]
         def rollback_reset(model, previous, previous_dns_check_results)
-          queued      = Onetime::Jobs::Workers::JobLifecycle::QUEUED
-          not_started = ->(stored, status_field) { stored.public_send(status_field) == queued }
+          lifecycle   = Onetime::Jobs::Workers::JobLifecycle
+          not_started = ->(stored, status_field) { stored.public_send(status_field) == lifecycle::QUEUED }
           any_queued  = ->(stored) { JOB_RESET_FIELDS.keys.any? { |status_field| not_started.call(stored, status_field) } }
 
-          stored, untouched = model.update_for_domain_if(@custom_domain.identifier, any_queued) do |stored|
-            same_address = stored.from_address.to_s == previous[:from_address].to_s
-            untouched    = JOB_RESET_FIELDS.keys.select { |status_field| not_started.call(stored, status_field) }
-            untouched.each do |status_field|
-              restored  = JOB_RESET_FIELDS[status_field]
-              restored -= OUTCOME_FIELDS unless same_address
-              restored.each { |name| stored.public_send(:"#{name}=", previous[name]) }
-              stored.public_send(:"#{REQUEST_MARK_FIELDS[status_field]}=", '')
-            end
+          stored, untouched = Onetime::Models::Features::GuardedConfigWrites.for_domain(@custom_domain) do
+            model.update_for_domain_if(@custom_domain.identifier, any_queued) do |stored|
+              same_address = stored.from_address.to_s == previous[:from_address].to_s
+              demoted      = same_address && previous[:verification_status] == 'verified' && !stored.verified?
+              outdated     = !same_address || (demoted && !outcome_refutes?(stored))
+              untouched    = JOB_RESET_FIELDS.keys.select { |status_field| not_started.call(stored, status_field) }
+              untouched.each do |status_field|
+                fields = JOB_RESET_FIELDS[status_field]
+                values = previous.slice(*fields)
+                if (stored.verified? || demoted) && lifecycle.active?(previous[status_field])
+                  values = fields.zip([lifecycle::FAILED, nil, Familia.now.to_i]).to_h
+                end
+                values = values.except(*OUTCOME_FIELDS) if outdated
+                values.each { |name, value| stored.public_send(:"#{name}=", value) }
+                stored.public_send(:"#{REQUEST_MARK_FIELDS[status_field]}=", '')
+              end
 
-            if untouched.size == JOB_RESET_FIELDS.size
-              stored.verification_status = previous[:verification_status] if same_address
-            else
-              stored.derive_verification_status
+              if untouched.size == JOB_RESET_FIELDS.size && !demoted
+                stored.verification_status = previous[:verification_status] if same_address
+              else
+                stored.derive_verification_status
+              end
+              stored.updated = Familia.now.to_i
+              untouched
             end
-            stored.updated = Familia.now.to_i
-            untouched
           end
           return unless stored
 
           # The jsonkey (its own Redis key) belongs to the DNS job's group.
           @mailer_config.dns_check_results.value = previous_dns_check_results if untouched.include?(:dns_check_status)
+        rescue Onetime::RecordNotFound
+          nil # logged by the guard
+        end
+
+        # @return [Boolean] whether a stored check outcome is a definite no
+        def outcome_refutes?(stored)
+          OUTCOME_FIELDS.any? { |name| stored.parse_boolean_field(stored.public_send(name)) == false }
         end
       end
     end

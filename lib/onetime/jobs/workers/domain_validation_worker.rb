@@ -17,7 +17,7 @@ require 'onetime/mail/provider_registry'
 # Processes DNS validation requests from the domain.validation.check queue.
 #
 # This worker enables asynchronous DNS validation for custom domain sender
-# configurations. The web process sets verification_status to 'pending',
+# configurations. The web process clears the results of the last check,
 # enqueues a message, and returns immediately. This worker then performs
 # the (potentially slow) DNS lookups at its own pace.
 #
@@ -37,7 +37,7 @@ require 'onetime/mail/provider_registry'
 #
 # The operation's existing design (immutable Result, persist: true,
 # pending/verified/failed status) already supports async execution --
-# the web request just needs to enqueue and return 'pending'.
+# the web request just needs to enqueue and return.
 #
 # ## Data Flow
 #
@@ -70,7 +70,9 @@ require 'onetime/mail/provider_registry'
 #     rate_limit: { remaining: 99, ... },
 #   )
 #
-# Persists: mailer_config.verification_status ('verified' | 'failed' | 'pending')
+# Persists: mailer_config.verification_status ('verified' | 'failed' | 'pending'),
+# derived from both checks (MailerConfig#derive_verification_status). A
+# verified sender keeps its status when this check gets no answer.
 #
 
 module Onetime
@@ -137,8 +139,10 @@ module Onetime
           envelope = Envelope.new(delivery_info, metadata)
 
           data          = nil
+          domain        = nil
           mailer_config = nil
           domain_id     = nil
+          check         = nil
           claim_held    = false
           with_trace_context(envelope) do
             data = decode_message(msg, envelope)
@@ -161,28 +165,30 @@ module Onetime
             bypass_cache = data[:bypass_cache] || false  # Backward compat for in-flight messages
             log_debug "Validating sender domain DNS: #{domain_id} (bypass_cache: #{bypass_cache}, metadata: #{envelope.summary})"
 
-            # Load the mailer config for this domain
-            mailer_config = Onetime::CustomDomain::MailerConfig.find_by_domain_id(domain_id)
+            # Load the domain and its mailer config
+            domain        = Onetime::CustomDomain.find_by_identifier(domain_id)
+            mailer_config = Onetime::CustomDomain::MailerConfig.find_by_domain_id(domain_id) if domain
             unless mailer_config
-              log_error "MailerConfig not found for domain_id: #{domain_id}", message_id: envelope.message_id, metadata: envelope.summary
+              log_error "Domain or its MailerConfig not found for domain_id: #{domain_id}", message_id: envelope.message_id, metadata: envelope.summary
               complete_processing_claim(envelope.message_id)
               return ack! # Don't retry -- config won't appear on its own
             end
 
-            # Every write goes through record_job_result!: it lands on the
-            # record as stored now, and is skipped once the record is gone
-            # or sends from another address than the one this job checks.
-            from_address = mailer_config.from_address
+            # Every write goes through record_check!: it is made to the
+            # record as stored now, and is skipped once the record is gone,
+            # sends from another address than the one this job checks, or
+            # belongs to a domain that moved to another organization (except
+            # a definite no).
 
-            # Mark job as processing, unless a newer request has verified
-            # the config: its check has finished and stays as it is.
-            marked = Onetime::CustomDomain::MailerConfig.record_job_result!(domain_id, from_address) do |stored|
-              next if verified_by_another_request?(data, stored, :provider_check_request_id)
+            # Mark job as processing, unless the check is a newer request's
+            # and the config is verified (SenderCheckRequest).
+            marked = record_check!(domain, mailer_config) do |stored|
+              next if newer_request_has_check?(data, stored, :provider_check_request_id)
 
               stored.provider_check_status = JobLifecycle::PROCESSING
             end
             unless marked
-              log_info "Sender domain validation skipped: #{domain_id} was deleted or its sender address changed"
+              log_info "Sender domain validation skipped: #{domain_id} was deleted, moved to another organization, or its sender address changed"
               complete_processing_claim(envelope.message_id)
               return ack!
             end
@@ -207,7 +213,9 @@ module Onetime
               # Re-raise so with_retry can retry transient DNS failures.
               # ValidateSenderDomain#call rescues internally and returns a
               # Result — without this, with_retry never sees an exception.
-              raise result.error if result.error
+              # The exception itself, not its message: a rate limit is not
+              # retried, and has its own rescue below.
+              raise result.exception if result.error
             end
 
             log_info "Sender domain validation complete: #{domain_id}",
@@ -224,15 +232,16 @@ module Onetime
             # provider_verified; a raise inside completes without demoting).
             # Closes the provider check and, when the DNS worker has already
             # finished, derives verification_status in the same write.
-            stored = Onetime::Operations::CheckProviderVerification.new(
+            check  = Onetime::Operations::CheckProviderVerification.new(
               mailer_config: mailer_config,
-              dns_all_verified: result.all_verified,
+              dns_outcome: result.dns_outcome,
               domain_id: domain_id,
               logger: logger,
-            ).call
+            )
+            stored = Onetime::Models::Features::GuardedConfigWrites.for_domain(domain) { check.call }
 
             if stored.nil?
-              log_info "Domain validation result dropped: #{domain_id} was deleted or its sender address changed"
+              log_info "Domain validation result dropped: #{domain_id} was deleted, moved to another organization, or its sender address changed"
             elsif stored.jobs_completed?
               log_info "Domain validation final determination: #{domain_id}",
                 verification_status: stored.verification_status,
@@ -250,13 +259,20 @@ module Onetime
         rescue Onetime::LimitExceeded => ex
           # Rate limited - ack the message (don't retry or DLQ)
           # User can manually re-trigger after the rate limit window
-          # Mark as completed (not failed) but without setting provider_verified
+          #
+          # Mark as completed (not failed), with no outcome: the check got no
+          # answer. A value found in provider_verified is another check's,
+          # and beside a completed check it would count as this one's pass.
           if mailer_config
-            Onetime::CustomDomain::MailerConfig.record_job_result!(mailer_config.domain_id, mailer_config.from_address) do |stored|
+            record_check!(domain, mailer_config) do |stored|
+              next if newer_request_has_check?(data, stored, :provider_check_request_id)
+
+              stored.provider_verified           = nil
               stored.provider_check_status       = JobLifecycle::COMPLETED
               stored.provider_check_completed_at = Familia.now.to_i
               stored.last_error                  = "Rate limited: retry after #{ex.retry_after}s"
               stored.updated                     = Familia.now.to_i
+              stored.derive_verification_status
             end
           end
 
@@ -271,16 +287,26 @@ module Onetime
           # Raised by the lease claim, before the config is loaded, so the
           # rescue below has no record to mark (the refusal is already
           # logged with the message id).
-          fail_refused_check(data[:domain_id])
+          fail_refused_check(data)
           reject! # Send to DLQ
         rescue StandardError => ex
-          # Mark job as failed before sending to DLQ
+          # Mark job as failed before sending to DLQ, and derive
+          # verification_status in the same write: when the DNS check has
+          # finished, nothing else would settle it.
+          #
+          # A definite no the check could not write demotes a verified sender
+          # here. Like any result, it is also written to the check of a newer
+          # request.
           if mailer_config
-            Onetime::CustomDomain::MailerConfig.record_job_result!(mailer_config.domain_id, mailer_config.from_address) do |stored|
+            unrecorded_no = check ? check.unrecorded_no? : false
+            record_check!(domain, mailer_config, refuted: unrecorded_no) do |stored|
+              next if !unrecorded_no && newer_request_has_check?(data, stored, :provider_check_request_id)
+
               stored.provider_check_status       = JobLifecycle::FAILED
               stored.provider_check_completed_at = Familia.now.to_i
               stored.last_error                  = ex.message
               stored.updated                     = Familia.now.to_i
+              stored.derive_verification_status(refuted: unrecorded_no)
             end
           end
 
@@ -308,19 +334,30 @@ module Onetime
         # the last finished check stored, and a value found here is not
         # this check's result.
         #
-        # @param domain_id [String, nil]
-        def fail_refused_check(domain_id)
+        # Not written while the config is verified and the check is a newer
+        # request's (SenderCheckRequest).
+        #
+        # @param data [Hash] the message payload
+        def fail_refused_check(data)
+          domain_id = data[:domain_id]
           return if domain_id.to_s.empty?
 
-          still_active = ->(stored) { JobLifecycle.active?(stored.provider_check_status) }
-          Onetime::CustomDomain::MailerConfig.update_for_domain_if(domain_id, still_active) do |stored|
-            now                                = Familia.now.to_i
-            stored.provider_verified           = nil
-            stored.provider_check_status       = JobLifecycle::FAILED
-            stored.provider_check_completed_at = now
-            stored.last_error                  = REFUSED_CHECK_ERROR
-            stored.updated                     = now
-            stored.derive_verification_status
+          domain = Onetime::CustomDomain.find_by_identifier(domain_id)
+          return unless domain
+
+          still_active = ->(stored) {
+            JobLifecycle.active?(stored.provider_check_status) && !newer_request_has_check?(data, stored, :provider_check_request_id)
+          }
+          Onetime::Models::Features::GuardedConfigWrites.for_domain(domain) do
+            Onetime::CustomDomain::MailerConfig.update_for_domain_if(domain_id, still_active) do |stored|
+              now                                = Familia.now.to_i
+              stored.provider_verified           = nil
+              stored.provider_check_status       = JobLifecycle::FAILED
+              stored.provider_check_completed_at = now
+              stored.last_error                  = REFUSED_CHECK_ERROR
+              stored.updated                     = now
+              stored.derive_verification_status
+            end
           end
         rescue StandardError => ex
           # The message is rejected either way.

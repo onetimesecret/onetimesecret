@@ -379,6 +379,86 @@ end
 [@derived.derive_verification_status, @derived.verified?]
 #=> ['failed', false]
 
+# --- derive_verification_status: a verified sender keeps its last known good state ---
+#
+# A recheck that is still running, or that ended without an answer, does not
+# say that the sender stopped being valid. A definite no does.
+
+## Setup: a builder for a config with a stored status and two checks (never saved)
+# Returns what derive_verification_status returns, the status after it, and
+# whether the last check is reported as inconclusive.
+@derive_from = lambda do |stored_status, dns_status, dns_ok, provider_status, provider_ok|
+  config = Onetime::CustomDomain::MailerConfig.new(
+    domain_id: 'status-only',
+    verification_status: stored_status,
+    dns_check_status: dns_status,
+    dns_verified: dns_ok,
+    provider_check_status: provider_status,
+    provider_verified: provider_ok,
+  )
+  [config.derive_verification_status, config.verification_status, config.last_check_inconclusive?]
+end
+@derive_from.call('verified', 'completed', 'true', 'completed', 'true')
+#=> ['verified', 'verified', false]
+
+## Verified: a check that got no answer keeps it
+[@derive_from.call('verified', 'completed', nil, 'completed', 'true'), @derive_from.call('verified', 'completed', 'true', 'completed', nil)]
+#=> [['verified', 'verified', true]] * 2
+
+## Verified: a check that failed to finish keeps it
+[@derive_from.call('verified', 'failed', nil, 'completed', 'true'), @derive_from.call('verified', 'failed', 'true', 'failed', nil)]
+#=> [['verified', 'verified', true]] * 2
+
+## Verified: a running recheck keeps it, and there is no final status yet
+[@derive_from.call('verified', 'completed', nil, 'queued', nil), @derive_from.call('verified', 'processing', nil, 'completed', 'true')]
+#=> [[nil, 'verified', false]] * 2
+
+## Verified: a definite no from either check demotes it
+[@derive_from.call('verified', 'completed', 'false', 'completed', 'true'), @derive_from.call('verified', 'completed', nil, 'completed', 'false')]
+#=> [['failed', 'failed', false]] * 2
+
+## Verified: a definite no demotes it at once, while the other check still runs
+[@derive_from.call('verified', 'completed', 'false', 'queued', nil), @derive_from.call('verified', 'processing', nil, 'completed', 'false')]
+#=> [[nil, 'pending', false]] * 2
+
+## Never verified, or no longer: a check that got no answer does not verify it
+%w[pending failed].map { |stored| @derive_from.call(stored, 'completed', nil, 'completed', 'true') }
+#=> [['failed', 'failed', false]] * 2
+
+## Never verified, or no longer: the status waits for both checks, as before
+%w[pending failed].map { |stored| @derive_from.call(stored, 'completed', 'false', 'queued', nil) }
+#=> [[nil, 'pending', false], [nil, 'failed', false]]
+
+## A verified config from before the checks had a status is not reported as inconclusive
+@derive_from.call('verified', nil, nil, nil, nil)
+#=> [nil, 'verified', false]
+
+# --- dns_outcome: the DNS check's answer from its per-record facts ---
+
+## Every checked record matched
+Onetime::CustomDomain::MailerConfig.dns_outcome([{ 'value_matches' => true }, { value_matches: true }])
+#=> true
+
+## A record that is missing, has another value or occurs twice is a definite no
+[nil, 'ambiguous_record_set'].map do |error|
+  Onetime::CustomDomain::MailerConfig.dns_outcome([{ 'value_matches' => true }, { 'value_matches' => false, 'error' => error }])
+end
+#=> [false, false]
+
+## A record nobody answered for leaves the outcome unknown
+['timeout', 'stream closed'].map do |error|
+  Onetime::CustomDomain::MailerConfig.dns_outcome([{ 'value_matches' => true }, { 'value_matches' => false, 'error' => error }])
+end
+#=> [nil, nil]
+
+## A definite no for one record counts, whatever the others got
+Onetime::CustomDomain::MailerConfig.dns_outcome([{ 'value_matches' => false, 'error' => 'timeout' }, { 'value_matches' => false, 'error' => nil }])
+#=> false
+
+## No checked record is not a pass
+[Onetime::CustomDomain::MailerConfig.dns_outcome([]), Onetime::CustomDomain::MailerConfig.dns_outcome(nil)]
+#=> [false, false]
+
 # --- Class methods: find_by_domain_id, exists_for_domain? ---
 
 ## find_by_domain_id returns config for existing domain

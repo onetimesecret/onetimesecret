@@ -264,14 +264,14 @@ module Onetime
           require 'onetime/models/custom_domain/mailer_config'
           require 'onetime/jobs/workers/job_lifecycle'
 
-          mailer_config = Onetime::CustomDomain::MailerConfig.find_by_domain_id(domain_id)
-          if mailer_config
+          with_sender_config(domain_id) do |mailer_config|
             # Same steps as DomainValidationWorker, inline. persist: false for
             # the same reason the worker passes it: verification_status is
             # derived once BOTH checks are terminal, never written from DNS
             # alone ahead of the provider check. (This fallback used to
             # persist 'verified' from DNS and then close the provider check
             # with provider_verified unknown.)
+            check  = nil
             result = Onetime::Operations::ValidateSenderDomain.new(
               mailer_config: mailer_config,
               persist: false,
@@ -289,15 +289,16 @@ module Onetime
                 stored.updated                     = Familia.now.to_i
               end
             else
-              Onetime::Operations::CheckProviderVerification.new(
+              check = Onetime::Operations::CheckProviderVerification.new(
                 mailer_config: mailer_config,
-                dns_all_verified: result.all_verified,
+                dns_outcome: result.dns_outcome,
                 domain_id: domain_id,
                 logger: logger,
-              ).call
+              )
+              check.call
             end
 
-            settle_inline_verification_status(mailer_config, result)
+            settle_inline_verification_status(mailer_config, result, provider_undetermined: check&.undetermined?)
           end
 
           return true
@@ -338,21 +339,17 @@ module Onetime
           require 'onetime/mail/sender_strategies'
           require 'onetime/models/custom_domain/mailer_config'
 
-          mailer_config = Onetime::CustomDomain::MailerConfig.find_by_domain_id(domain_id)
-          if mailer_config
+          with_sender_config(domain_id) do |mailer_config|
             strategy = Onetime::Mail::SenderStrategies.for_provider(mailer_config.effective_provider)
             result   = strategy.check_dns_records(mailer_config, credentials: {})
+            outcome  = Onetime::CustomDomain::MailerConfig.dns_outcome(result[:records])
 
-            # Same rule as DnsRecordCheckWorker: verified only when at least
-            # one record was checked AND every one matched. [].all? is true,
-            # which marked an unprovisioned domain (no records yet) verified.
-            records      = result[:records] || []
-            all_matched  = records.all? { |r| r['value_matches'] == true || r[:value_matches] == true }
-            dns_verified = records.any? && all_matched
-
-            # Same write as DnsRecordCheckWorker (see record_job_result!)
-            stored, = Onetime::CustomDomain::MailerConfig.record_job_result!(domain_id, mailer_config.from_address) do |config|
-              config.dns_verified           = dns_verified
+            # Same rule and same write as DnsRecordCheckWorker (see
+            # MailerConfig.dns_outcome and record_job_result!)
+            stored, = Onetime::CustomDomain::MailerConfig.record_job_result!(
+              domain_id, mailer_config.from_address, refuted: outcome == false
+            ) do |config|
+              config.dns_verified           = outcome
               config.dns_check_status       = 'completed'
               config.dns_check_completed_at = Familia.now.to_i
               config.updated                = Familia.now.to_i
@@ -542,6 +539,22 @@ module Onetime
         !$rmq_channel_pool.nil?
       end
 
+      # Yields the domain's sender config to an inline sender check, whose
+      # writes are then made only while the domain is still stored for the
+      # organization it has now, except a definite no, as in the workers
+      # (Workers::SenderCheckRequest#record_check!). Does nothing when the
+      # domain or its config is not stored.
+      #
+      # @param domain_id [String] CustomDomain identifier
+      # @yield [mailer_config]
+      def with_sender_config(domain_id)
+        domain        = Onetime::CustomDomain.find_by_identifier(domain_id)
+        mailer_config = Onetime::CustomDomain::MailerConfig.find_by_domain_id(domain_id) if domain
+        return unless mailer_config
+
+        Onetime::Models::Features::GuardedConfigWrites.for_domain(domain) { yield mailer_config }
+      end
+
       # Process a billing webhook event inline when the job system is disabled.
       # Mirrors the async worker's bookkeeping (mark_event_failed on error,
       # mark_event_success on success). Re-raises processing errors so the
@@ -562,24 +575,36 @@ module Onetime
       # left 'pending' for good. A bare synchronous call leaving 'pending' is
       # the regression try/unit/jobs/domain_validation_*_try.rb pin.
       #
+      # A verified sender is demoted by a definite no only, on both branches
+      # (MailerConfig#derive_verification_status). A DNS validation that
+      # passed verifies no sender, and there is no answer, when
+      # - the provider answered that it cannot tell (+provider_undetermined+)
+      # - the DNS record check is still queued or processing: it was requested
+      #   too, and its result was dropped because the domain moved or the
+      #   sender address changed while it ran.
+      #
       # Decided on the record as stored now, through record_job_result!.
       #
       # @return [String, nil] the verification_status written; nil when the
       #   record was deleted or now sends from another address
-      def settle_inline_verification_status(mailer_config, result)
+      def settle_inline_verification_status(mailer_config, result, provider_undetermined: false)
         _, status = Onetime::CustomDomain::MailerConfig.record_job_result!(
-          mailer_config.domain_id, mailer_config.from_address
+          mailer_config.domain_id, mailer_config.from_address, refuted: result.dns_outcome == false
         ) do |stored|
           now = Familia.now.to_i
 
           if stored.jobs_completed?
-            stored.verification_status = stored.computed_verification_status
+            stored.derive_verification_status
           else
-            provider_ok = stored.parse_boolean_field(stored.provider_verified)
-            verified    = result.error.nil? && result.all_verified && provider_ok != false
+            provider_said_no = stored.parse_boolean_field(stored.provider_verified) == false
+            outcome          = provider_said_no ? false : result.dns_outcome
+            no_answer        = provider_undetermined || Onetime::Jobs::Workers::JobLifecycle.active?(stored.dns_check_status)
+            outcome          = nil if outcome && no_answer
 
-            stored.verification_status = verified ? 'verified' : 'failed'
-            stored.verified_at         = verified ? now.to_s : nil
+            unless outcome.nil? && stored.verified?
+              stored.verification_status = outcome ? 'verified' : 'failed'
+              stored.verified_at         = outcome ? now.to_s : nil
+            end
           end
           stored.updated = now
           stored.verification_status

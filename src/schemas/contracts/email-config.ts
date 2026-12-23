@@ -66,8 +66,11 @@ export type EmailProviderType = z.infer<typeof emailProviderTypeSchema>;
 /**
  * Email configuration validation status.
  *
- * - pending: Validation not yet attempted or in progress
- * - verified: DNS records and sender identity confirmed
+ * - pending: Never verified for this sender address, or a check found a
+ *   problem and the other one still runs
+ * - verified: DNS records and sender identity confirmed. Kept while the
+ *   sender is checked again, and when that check ends without an answer
+ *   (see last_check_inconclusive)
  * - failed: Most recent validation attempt failed
  *
  * @category Contracts
@@ -191,6 +194,13 @@ export const customDomainEmailConfigCanonical = z.object({
 
   /** Last error message if verification failed (e.g., "Provider status: not_found"). */
   last_error: z.string().nullable().optional(),
+
+  /**
+   * Whether the sender is verified by an earlier check and the last one ended
+   * without an answer (a nameserver or the provider did not answer, or the
+   * check did not finish).
+   */
+  last_check_inconclusive: z.boolean().optional(),
 
   /** Provider-specific domain identifier (e.g., SES domain identity ARN). */
   provider_domain_id: z.string().nullable(),

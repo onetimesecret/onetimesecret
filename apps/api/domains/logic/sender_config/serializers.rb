@@ -34,6 +34,7 @@ module DomainsAPI
             dns_check_completed_at: config.dns_check_completed_at.to_s.empty? ? nil : config.dns_check_completed_at.to_i,
             provider_check_completed_at: config.provider_check_completed_at.to_s.empty? ? nil : config.provider_check_completed_at.to_i,
             last_error: config.last_error.to_s.empty? ? nil : config.last_error,
+            last_check_inconclusive: config.last_check_inconclusive?,
             created_at: config.created.to_i,
             updated_at: config.updated.to_i,
           }

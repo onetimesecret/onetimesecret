@@ -219,6 +219,11 @@ export function useEmailConfig(domainExtId: string) {
   /** Last error from verification (e.g., "Provider status: not_found"). */
   const lastError = computed(() => emailConfig.value?.last_error ?? null);
 
+  /** Whether the sender is still verified although its last check got no answer. */
+  const lastCheckInconclusive = computed(
+    () => emailConfig.value?.last_check_inconclusive ?? false
+  );
+
   /** Whether the form has been modified since last save/load. */
   const hasUnsavedChanges = computed(() => {
     if (!savedFormState.value) return false;
@@ -341,9 +346,10 @@ export function useEmailConfig(domainExtId: string) {
         );
         if (response) applyResult(response);
       } finally {
-        // Poll for result — the POST returns 'pending' immediately while
-        // a background worker performs DNS lookups. Without polling the UI
-        // stays stuck on 'pending' until the user manually refreshes.
+        // Poll for result — the POST returns immediately, without completion
+        // timestamps, while a background worker performs DNS lookups. Without
+        // polling the UI stays stuck on 'pending' until the user manually
+        // refreshes.
         await pollForValidationResult();
         isValidating.value = false;
       }
@@ -361,7 +367,9 @@ export function useEmailConfig(domainExtId: string) {
   };
 
   /**
-   * Check if validation has completed (not pending).
+   * Check if validation has completed: a final status and both completion
+   * timestamps. The status alone does not say so, since a verified sender
+   * stays verified while it is checked again.
    */
   const isValidationComplete = (config: CustomDomainEmailConfig): boolean => config.verification_status !== 'pending'
       && config.dns_check_completed_at != null
@@ -389,8 +397,8 @@ export function useEmailConfig(domainExtId: string) {
   };
 
   /**
-   * Poll the GET email-config endpoint until verification_status leaves
-   * 'pending' or the maximum number of attempts is reached. The background
+   * Poll the GET email-config endpoint until the validation has completed
+   * or the maximum number of attempts is reached. The background
    * worker typically completes within 1-3 seconds, so 3s intervals for
    * up to 30s covers even degraded-DNS scenarios.
    */
@@ -484,6 +492,7 @@ export function useEmailConfig(domainExtId: string) {
     dnsCheckCompletedAt,
     providerCheckCompletedAt,
     lastError,
+    lastCheckInconclusive,
     hasUnsavedChanges,
 
     // Actions

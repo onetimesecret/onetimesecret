@@ -833,6 +833,21 @@ describe('useEmailConfig', () => {
       expect(composable.validationStatus.value).toBe('pending');
     });
 
+    it('lastCheckInconclusive follows the config, and is false without one', async () => {
+      const composable = useEmailConfig('dm-ext-123');
+      await composable.initialize();
+      expect(composable.lastCheckInconclusive.value).toBe(false);
+
+      mockGetEmailConfig.mockResolvedValue({ ...mockEmailConfigData, last_check_inconclusive: true });
+      await composable.initialize();
+      expect(composable.lastCheckInconclusive.value).toBe(true);
+
+      // An API that does not send the field
+      mockGetEmailConfig.mockResolvedValue(mockEmailConfigData);
+      await composable.initialize();
+      expect(composable.lastCheckInconclusive.value).toBe(false);
+    });
+
     it('lastValidatedAt returns null when unconfigured', async () => {
       mockGetEmailConfig.mockResolvedValue(null);
       const composable = useEmailConfig('dm-ext-123');

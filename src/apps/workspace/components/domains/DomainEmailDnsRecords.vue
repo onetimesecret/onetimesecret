@@ -22,6 +22,7 @@ interface Props {
   dnsCheckCompletedAt: Date | null;
   providerCheckCompletedAt: Date | null;
   lastError: string | null;
+  lastCheckInconclusive: boolean;
   isValidating: boolean;
 }
 
@@ -54,9 +55,16 @@ const bothChecksComplete = computed(() =>
   props.dnsCheckCompletedAt !== null && props.providerCheckCompletedAt !== null
 );
 
-/** Effective validation status accounting for check completion. */
+/**
+ * Effective validation status accounting for check completion.
+ *
+ * 'inconclusive': the sender is verified by an earlier check, and the last
+ * one ended without an answer. Neither the green nor the red banner is true
+ * of that check.
+ */
 const effectiveStatus = computed(() => {
   if (props.isValidating || !bothChecksComplete.value) return 'pending';
+  if (props.validationStatus === 'verified' && props.lastCheckInconclusive) return 'inconclusive';
   return props.validationStatus;
 });
 
@@ -151,6 +159,32 @@ const formatDate = (date: Date): string => new Intl.DateTimeFormat(undefined, {
       <p
         v-if="lastError"
         class="mt-1 ml-7 text-sm text-rose-700 dark:text-rose-300">
+        {{ lastError }}
+      </p>
+    </div>
+
+    <div
+      v-else-if="effectiveStatus === 'inconclusive'"
+      class="rounded-md bg-amber-50 px-4 py-3 dark:bg-amber-900/20"
+      role="status">
+      <div class="flex items-center gap-2">
+        <OIcon
+          collection="heroicons"
+          name="exclamation-triangle-solid"
+          class="size-5 flex-shrink-0 text-amber-500"
+          aria-hidden="true" />
+        <span class="text-sm font-medium text-amber-800 dark:text-amber-200">
+          {{ t('web.domains.email.last_check_inconclusive') }}
+        </span>
+        <span
+          v-if="lastValidatedAt"
+          class="ml-auto text-xs text-amber-700 dark:text-amber-300">
+          {{ t('web.domains.email.last_validated') }}: {{ formatDate(lastValidatedAt) }}
+        </span>
+      </div>
+      <p
+        v-if="lastError"
+        class="mt-1 ml-7 text-sm text-amber-700 dark:text-amber-300">
         {{ lastError }}
       </p>
     </div>

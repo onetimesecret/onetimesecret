@@ -1107,6 +1107,10 @@
     "text": "Validation failed",
     "content_hash": "23a86f5a"
   },
+  "web.domains.email.last_check_inconclusive": {
+    "text": "The last check could not be completed. The earlier verification still applies. Try again in a few minutes.",
+    "content_hash": "92fd6119"
+  },
   "web.domains.email.last_validated": {
     "text": "Last validated",
     "content_hash": "887dd486"

@@ -51,6 +51,12 @@ module Onetime
         # is a subdomain of the sender domain (e.g. "mail.example.com").
         MAIL_FROM_SUBDOMAIN = 'mail'
 
+        # The status SES reports, for the identity and for its DKIM records,
+        # while a temporary issue keeps it from determining the real one.
+        # https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_GetEmailIdentity.html
+        # https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_DkimAttributes.html
+        UNDETERMINED_STATUS = 'TEMPORARY_FAILURE'
+
         def provision_dns_records(mailer_config, credentials:)
           domain = extract_domain(mailer_config.from_address)
 
@@ -145,8 +151,9 @@ module Onetime
         #   false - SES authoritatively says it is NOT verified (pending/failed
         #           DKIM status, or the identity is absent at SES)
         #   nil   - the answer could not be determined (SES API error such as
-        #           auth failure/5xx, transport failure). Callers must NOT
-        #           treat nil as a failed check — rotated credentials must
+        #           auth failure/5xx, transport failure; or SES reports
+        #           TEMPORARY_FAILURE, with :undetermined set). Callers must
+        #           NOT treat nil as a failed check — rotated credentials must
         #           never demote a verified domain.
         def check_provider_verification_status(mailer_config, credentials:)
           domain = extract_domain(mailer_config.from_address)
@@ -164,15 +171,15 @@ module Onetime
           client   = build_ses_client(credentials)
           response = client.get_email_identity(email_identity: domain)
 
-          dkim_attrs  = response.dkim_attributes
-          dkim_status = dkim_attrs&.status || 'NOT_STARTED'
-          verified    = dkim_status == 'SUCCESS'
-          mail_from   = response.mail_from_attributes
+          dkim_attrs = response.dkim_attributes
+          mail_from  = response.mail_from_attributes
+          status     = deciding_status(dkim_attrs&.status || 'NOT_STARTED', response.verification_status)
 
           {
-            verified: verified,
-            status: dkim_status.downcase,
-            message: verification_message(dkim_status),
+            verified: status == UNDETERMINED_STATUS ? nil : status == 'SUCCESS',
+            undetermined: status == UNDETERMINED_STATUS,
+            status: status.downcase,
+            message: verification_message(status),
             details: {
               dkim_signing_enabled: dkim_attrs&.signing_enabled,
               dkim_tokens: dkim_attrs&.tokens,
@@ -373,9 +380,24 @@ module Onetime
           %w[access_key_id secret_access_key].select { |key| credentials[key].to_s.empty? }
         end
 
-        # Maps SES DKIM status to human-readable message.
+        # The status that decides the check: the DKIM status, unless SES could
+        # not determine one of the two. The other one then decides when it is
+        # a no (PENDING, FAILED, NOT_STARTED); otherwise there is no answer.
         #
-        # @param status [String] SES DKIM status
+        # @param dkim_status [String]
+        # @param identity_status [String, nil] nil when SES reports none
+        # @return [String]
+        #
+        def deciding_status(dkim_status, identity_status)
+          statuses = [dkim_status, identity_status].compact
+          return dkim_status unless statuses.include?(UNDETERMINED_STATUS)
+
+          statuses.find { |status| ![UNDETERMINED_STATUS, 'SUCCESS'].include?(status) } || UNDETERMINED_STATUS
+        end
+
+        # Maps an SES status to human-readable message.
+        #
+        # @param status [String] SES status (see #deciding_status)
         # @return [String]
         #
         def verification_message(status)
@@ -386,8 +408,8 @@ module Onetime
             'DKIM verification pending - DNS records found, awaiting propagation'
           when 'FAILED'
             'DKIM verification failed - check DNS records are correctly configured'
-          when 'TEMPORARY_FAILURE'
-            'DKIM verification temporarily failed - will retry automatically'
+          when UNDETERMINED_STATUS
+            'The check could not be completed - a temporary issue keeps SES from determining the status'
           when 'NOT_STARTED'
             'DKIM verification not started - add DNS records to begin verification'
           else

@@ -185,14 +185,21 @@ module Onetime
 
           if response[:success]
             data      = response[:data]
-            all_valid = data['valid'] == true ||
-                        (data['validation_results'] && all_records_valid?(data['validation_results']))
+            results   = data['validation_results']
+            # Without per-record results (none, or an empty list) only
+            # SendGrid's own flag counts: false when it says so, nil when the
+            # response has neither.
+            all_valid = if results.nil? || results == {}
+                          data['valid']
+                        else
+                          data['valid'] == true || all_records_valid?(results)
+                        end
 
             {
               verified: all_valid,
               status: all_valid ? 'verified' : 'pending',
               message: all_valid ? "Domain #{domain} is verified" : 'DNS records pending verification',
-              details: data['validation_results'],
+              details: results,
             }
           else
             {
