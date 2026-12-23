@@ -50,9 +50,11 @@ module Auth
       # transaction, after the lock on the accounts row; in simple mode, where
       # the record is the account, under WATCH on the record
       # (Customer#destroy_unless_verified!). A verification that is stored
-      # first keeps the account, and one that comes later finds no account to
-      # verify. The entry of an account kept this way is dropped like any
-      # other verified one. A removal stopped after its first step has already
+      # first keeps the account. One that comes later finds no accounts row
+      # in full auth mode; in simple mode a request that had read the record
+      # before the deletion saves it again, verified, so that account stays
+      # too. The entry of an account kept this way is dropped like any other
+      # verified one. A removal stopped after its first step has already
       # deleted the default workspace, which the next signed-in request
       # creates again, and revoked the sessions.
       #
