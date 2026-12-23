@@ -61,6 +61,8 @@ RSpec.describe 'Sender checks for a domain moved or removed while they run', typ
   let(:records_match) { true }
   let(:records) { [{ 'type' => 'TXT', 'name' => 'a.example.com', 'value' => 'token', 'value_matches' => records_match, 'error' => nil }] }
 
+  let(:validated_record) { { type: 'TXT', host: 'a.example.com', verified: records_match } }
+
   # What happens while the check asks DNS.
   let(:meanwhile) { -> {} }
 
@@ -92,10 +94,10 @@ RSpec.describe 'Sender checks for a domain moved or removed while they run', typ
       Onetime::Operations::ValidateSenderDomain::Result.new(
         domain: 'example.com',
         provider: 'lettermint',
-        dns_records: [{ type: 'TXT', host: 'a.example.com', verified: records_match }],
-        all_verified: records_match,
-        verification_status: records_match ? 'verified' : 'failed',
-        verified_at: records_match ? Time.now : nil,
+        dns_records: [validated_record],
+        all_verified: validated_record[:verified],
+        verification_status: validated_record[:verified] ? 'verified' : 'failed',
+        verified_at: validated_record[:verified] ? Time.now : nil,
         persisted: false,
         error: nil,
         rate_limit: nil,
@@ -193,6 +195,43 @@ RSpec.describe 'Sender checks for a domain moved or removed while they run', typ
             expect(outcome).to be_nil
             expect(stored.verification_status).to eq('pending')
             expect(stored.dns_check_results.value.to_a).to be_empty
+          end
+        end
+
+        # The move or the removal does not verify or demote it: the check
+        # reads as in progress until it is run again.
+        context 'when the sender was verified before' do
+          before { model.update_for_domain!(domain.identifier) { |config| config.verification_status = 'verified' } }
+
+          def state = [stored.verification_status, lifecycle.active?(stored.public_send(status_field)), outcome]
+
+          context 'when the domain moves and the check passed' do
+            let(:meanwhile) { -> { move_domain } }
+
+            it 'stays verified, with the check in progress' do
+              check[run].call(self)
+
+              expect(state).to eq(['verified', true, nil])
+            end
+          end
+
+          context 'when the domain moves and the check got no answer' do
+            let(:meanwhile) { -> { move_domain } }
+            let(:records) { [{ 'type' => 'TXT', 'name' => 'a.example.com', 'value_matches' => false, 'error' => 'timeout' }] }
+            let(:validated_record) { { type: 'TXT', host: 'a.example.com', verified: false, error_type: 'timeout' } }
+
+            it 'stays verified, with the check in progress' do
+              check[run].call(self)
+
+              expect(state).to eq(['verified', true, nil])
+            end
+          end
+
+          it 'stays verified, with the check queued, when the domain is not stored' do
+            Familia.dbclient.del(domain.dbkey)
+            check[run].call(self)
+
+            expect(state).to eq(['verified', true, nil])
           end
         end
 
