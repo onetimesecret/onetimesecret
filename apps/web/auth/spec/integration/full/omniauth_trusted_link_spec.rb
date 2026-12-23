@@ -36,6 +36,10 @@
 #        -> an explicit false, or a claim that could not be read, skips the
 #           auto-link (no row, :omniauth_trusted_link_held fires); an explicit
 #           true or an absent claim still links as in scenario 1.
+#   5. A Customer record for the address and NO accounts row
+#        -> the same rule as an account with a row: refused on the tenant
+#           surface always, and on the platform unless scenario 4 would link.
+#           Nothing is created, :omniauth_blocked_customer_without_account fires.
 #
 # HOW IT DIFFERS FROM omniauth_spec.rb: that file asserts the *decision* in
 # isolation (pure logic); this file asserts the *effects* end-to-end through
@@ -130,6 +134,25 @@ RSpec.describe 'OmniAuth trusted-provider email linking (#3836 Phase 1)', type: 
   # setup_mock_auth/teardown_mock_auth — the OmniAuth test-mode mock for a
   # successful IdP assertion of `email`/`uid` — come from
   # support/omniauth_test_helper.rb.
+
+  # Register an OIDC mock whose email_verified claim is `claim` in both info
+  # and raw_info, or omitted from both when `claim` is :absent.
+  def mock_auth_with_claim(email:, uid:, claim:)
+    info     = { email: email, name: 'Claim User' }
+    raw_info = { sub: uid, email: email }
+    unless claim == :absent
+      info     = info.merge(email_verified: claim)
+      raw_info = raw_info.merge(email_verified: claim)
+    end
+
+    enable_omniauth_test_mode
+    OmniAuth.config.mock_auth[:oidc] = OmniAuth::AuthHash.new({
+      provider: 'oidc',
+      uid: uid,
+      info: info,
+      extra: { raw_info: raw_info },
+    })
+  end
 
   # ==========================================================================
   # Scenario 1 — PLATFORM path + trust flag ON -> auto-link
@@ -254,25 +277,6 @@ RSpec.describe 'OmniAuth trusted-provider email linking (#3836 Phase 1)', type: 
     end
 
     after { teardown_mock_auth }
-
-    # Register an OIDC mock whose email_verified claim is `claim` in both info
-    # and raw_info, or omitted from both when `claim` is :absent.
-    def mock_auth_with_claim(email:, uid:, claim:)
-      info     = { email: email, name: 'Claim User' }
-      raw_info = { sub: uid, email: email }
-      unless claim == :absent
-        info     = info.merge(email_verified: claim)
-        raw_info = raw_info.merge(email_verified: claim)
-      end
-
-      enable_omniauth_test_mode
-      OmniAuth.config.mock_auth[:oidc] = OmniAuth::AuthHash.new({
-        provider: 'oidc',
-        uid: uid,
-        info: info,
-        extra: { raw_info: raw_info },
-      })
-    end
 
     def post_callback_or_skip
       post '/auth/sso/oidc/callback'
@@ -457,6 +461,408 @@ RSpec.describe 'OmniAuth trusted-provider email linking (#3836 Phase 1)', type: 
           .with(:omniauth_email_linked_trusted_provider, anything)
       ensure
         teardown_mock_auth
+      end
+    end
+  end
+
+  # ==========================================================================
+  # Scenario 5 — a Customer record for the address and no accounts row
+  # ==========================================================================
+  #
+  # An install that moved from simple to full mode has such records until
+  # `bin/ots customers sync-auth-accounts --run` creates the rows, and so do
+  # the cases listed at before_create_account in hooks/account.rb. The lookup
+  # in account_from_omniauth reads SQL only, so before_omniauth_create_account
+  # applies the rule for them: a customer record counts as an account.
+
+  describe 'customer record with no accounts row', :oauth_flow do
+    include OAuthFlowHelper
+
+    let(:email) { unique_test_email('no-row') }
+    let(:uid) { "sub-#{SecureRandom.hex(8)}" }
+    let(:tenant_host) { "secrets-#{SecureRandom.hex(6)}.tenant.example.com" }
+    let(:accounts) { auth_db[:accounts] }
+
+    before do
+      stub_trust_for('oidc', false)
+      allow(Auth::Logging).to receive(:log_auth_event).and_call_original
+    end
+
+    after do
+      teardown_mock_auth
+      Onetime::Customer.find_by_email(OT::Utils.normalize_email(email))&.destroy!
+    end
+
+    # A customer as simple mode leaves one: passphrase, API token and
+    # organization in Redis, nothing in SQL.
+    def seed_customer_without_account(role: 'customer', verified: true)
+      customer = Onetime::Customer.create!(
+        email: email, role: role, verified: verified, verified_by: verified ? 'email' : nil,
+      )
+      customer.update_passphrase(AuthTestConstants::TEST_PASSWORD)
+      customer.regenerate_apitoken
+      org                     = Onetime::Organization.create!("No Row #{SecureRandom.hex(4)}", customer, email)
+      customer.default_org_id = org.objid
+      customer.save
+
+      expect(accounts.where(external_id: customer.extid).count).to eq(0), 'Precondition: no accounts row'
+      customer
+    end
+
+    def sign_in_on_platform(claim: true, claimed_email: email)
+      mock_auth_with_claim(email: claimed_email, uid: uid, claim: claim)
+      header 'Host', canonical_host
+      post '/auth/sso/oidc/callback'
+      skip 'OmniAuth route not registered (OIDC discovery not available at boot)' if last_response.status == 404
+    end
+
+    def sign_in_on_tenant(claim: true, host: tenant_host)
+      mock_auth_with_claim(email: email, uid: uid, claim: claim)
+      header 'Host', host
+      post '/auth/sso/oidc'
+      skip "OmniAuth route not registered for #{host} (OIDC discovery not available at boot)" if last_response.status == 404
+      expect(last_response.status).to eq(302), "Initiation should redirect, got #{last_response.status}"
+
+      header 'Host', host
+      post '/auth/sso/oidc/callback'
+    end
+
+    # GET /api/account/ in the session the callback left behind.
+    def account_api_response(host)
+      clear_body_headers
+      header 'Host', host
+      header 'Accept', 'application/json'
+      get '/api/account/'
+      last_response
+    end
+
+    # The whole refusal: the code, nothing written in SQL, nobody signed in,
+    # and the operator line. The line names the record, never the address.
+    def expect_refused(code, customer, surface:, host:)
+      default_org_id = customer.default_org_id
+
+      expect_auth_error_redirect(code)
+      expect(accounts.where(email: email).count).to eq(0)
+      expect(accounts.where(external_id: customer.extid).count).to eq(0)
+      expect(identities.where(uid: uid).count).to eq(0)
+      expect(account_api_response(host).status).to eq(401)
+      expect(Onetime::Customer.load(customer.objid).default_org_id).to eq(default_org_id)
+
+      expect(Auth::Logging).to have_received(:log_auth_event).with(
+        :omniauth_blocked_customer_without_account,
+        hash_including(
+          level: :warn,
+          email: OT::Utils.obscure_email(email),
+          external_id: customer.extid,
+          provider: 'oidc',
+          surface: surface,
+          diagnostic_hint: a_string_including(
+            'AUTHENTICATION_MODE=full',
+            'bin/ots customers diagnose <external_id>',
+            'bin/ots customers sync-auth-accounts --run',
+          ),
+        ),
+      )
+      expect(Auth::Logging).not_to have_received(:log_auth_event)
+        .with(anything, hash_including(diagnostic_hint: a_string_including(email)))
+      expect(Auth::Logging).not_to have_received(:log_auth_event)
+        .with(:omniauth_email_linked_trusted_provider, anything)
+    end
+
+    def expect_refused_on_platform(customer)
+      expect_refused('account_needs_administrator', customer, surface: 'platform', host: canonical_host)
+    end
+
+    def expect_refused_on_tenant(customer, tenant)
+      expect_refused('tenant_sso_link_unavailable', customer, surface: 'tenant', host: tenant_host)
+      expect(tenant[:org].member?(customer)).to be(false)
+
+      outcome = Onetime::CustomDomain::SsoSigninOutcome.find_by_domain_id(tenant[:domain].identifier)
+      expect(outcome.to_api_h).to include(
+        result: 'failed', failure_stage: 'account', failure_code: 'tenant_sso_link_unavailable',
+      )
+    end
+
+    def expect_adopted(customer)
+      expect(last_response.status).to eq(302)
+      expect(last_response.location.to_s).not_to include('auth_error=')
+      row = accounts.where(email: email).first
+      expect(row[:external_id]).to eq(customer.extid)
+      expect(identities.where(uid: uid).select_map(:account_id)).to eq([row[:id]])
+      expect(Auth::Logging).to have_received(:log_auth_event)
+        .with(:omniauth_email_linked_trusted_provider, hash_including(provider: 'oidc'))
+      expect(Auth::Logging).not_to have_received(:log_auth_event)
+        .with(:omniauth_blocked_customer_without_account, anything)
+    end
+
+    context 'on the platform surface' do
+      [false, :absent, true].each do |claim|
+        it "refuses with trust off and email_verified #{claim}" do
+          customer = seed_customer_without_account
+          sign_in_on_platform(claim: claim)
+          expect_refused_on_platform(customer)
+        end
+      end
+
+      it 'refuses with trust on when the IdP asserts email_verified: false' do
+        stub_trust_for('oidc', true)
+        customer = seed_customer_without_account
+        sign_in_on_platform(claim: false)
+        expect_refused_on_platform(customer)
+        expect(Auth::Logging).to have_received(:log_auth_event)
+          .with(:omniauth_trusted_link_held, hash_including(provider: 'oidc', hold: 'idp_unverified'))
+      end
+
+      [:absent, true].each do |claim|
+        it "adopts the record with trust on and email_verified #{claim}" do
+          stub_trust_for('oidc', true)
+          customer = seed_customer_without_account
+          sign_in_on_platform(claim: claim)
+          expect_adopted(customer)
+          expect(account_api_response(canonical_host).status).to eq(200)
+          expect(json_body['user_id']).to eq(customer.extid)
+        end
+      end
+
+      it 'refuses when the address arrives in another case' do
+        customer = seed_customer_without_account
+        sign_in_on_platform(claimed_email: email.sub('no-row', 'No-Row'))
+        expect_refused_on_platform(customer)
+      end
+
+      it 'refuses for a colonel' do
+        customer = seed_customer_without_account(role: 'colonel')
+        sign_in_on_platform
+        expect_refused_on_platform(customer)
+      end
+
+      it 'refuses for an unverified customer' do
+        customer = seed_customer_without_account(verified: false)
+        sign_in_on_platform
+        expect_refused_on_platform(customer)
+      end
+
+      # Trust links the record without vouching for it: the customer stays
+      # unverified, as EnsureCustomerForAccount leaves an existing record.
+      it 'adopts an unverified customer with trust on, and leaves it unverified' do
+        stub_trust_for('oidc', true)
+        customer = seed_customer_without_account(verified: false)
+        sign_in_on_platform
+        expect_adopted(customer)
+        expect(Onetime::Customer.load(customer.objid).account_verified?).to be(false)
+      end
+
+      context 'when the customer is suspended' do
+        let!(:customer) do
+          seed_customer_without_account.tap do |record|
+            record.suspended    = true
+            record.suspended_at = Familia.now.to_i
+            record.save
+          end
+        end
+
+        it 'refuses with trust off' do
+          sign_in_on_platform
+          expect_refused_on_platform(customer)
+        end
+
+        # As for a suspended customer with a row: the callback completes and
+        # the session check refuses the customer.
+        it 'gives no access with trust on' do
+          stub_trust_for('oidc', true)
+          sign_in_on_platform
+          expect(account_api_response(canonical_host).status).to eq(401)
+        end
+      end
+
+      # The closure check comes first and answers account_closing; see
+      # omniauth_interrupted_closure_spec.rb for the rest of that behaviour.
+      it 'does not adopt a record being closed, even with trust on' do
+        stub_trust_for('oidc', true)
+        customer = seed_customer_without_account
+        customer.mark_closure_started!(at: Familia.now.to_i - 60)
+        sign_in_on_platform
+        expect_auth_error_redirect('account_closing')
+        expect(accounts.where(email: email).count).to eq(0)
+        expect(identities.where(uid: uid).count).to eq(0)
+      end
+
+      # A closed row does not count as an account for the login lookup, so the
+      # customer behind it is found by this check.
+      it 'refuses when the only accounts row for the customer is closed' do
+        customer  = seed_customer_without_account
+        closed_id = accounts.insert(
+          email: email, status_id: Auth::AccountStatuses::CLOSED, external_id: customer.extid,
+        )
+
+        sign_in_on_platform
+
+        expect_auth_error_redirect('account_needs_administrator')
+        expect(accounts.where(email: email).select_map(:id)).to eq([closed_id])
+        expect(identities.where(uid: uid).count).to eq(0)
+        expect(account_api_response(canonical_host).status).to eq(401)
+      end
+
+      it 'refuses when the accounts row for the customer has another address' do
+        customer = seed_customer_without_account
+        other_id = accounts.insert(
+          email: unique_test_email('drift'),
+          status_id: AuthTestConstants::STATUS_VERIFIED,
+          external_id: customer.extid,
+        )
+
+        sign_in_on_platform
+
+        expect_auth_error_redirect('account_needs_administrator')
+        expect(accounts.where(email: email).count).to eq(0)
+        expect(identities.where(account_id: other_id).count).to eq(0)
+        expect(account_api_response(canonical_host).status).to eq(401)
+      end
+    end
+
+    context 'on the tenant surface' do
+      let!(:tenant) { setup_oauth_test_domain(tenant_host) }
+
+      [false, :absent, true].each do |claim|
+        it "refuses with email_verified #{claim}" do
+          customer = seed_customer_without_account
+          sign_in_on_tenant(claim: claim)
+          expect_refused_on_tenant(customer, tenant)
+        end
+      end
+
+      it 'refuses with trust on' do
+        stub_trust_for('oidc', true)
+        customer = seed_customer_without_account
+        sign_in_on_tenant
+        expect_refused_on_tenant(customer, tenant)
+      end
+
+      it 'refuses for a colonel' do
+        customer = seed_customer_without_account(role: 'colonel')
+        sign_in_on_tenant
+        expect_refused_on_tenant(customer, tenant)
+      end
+
+      it 'refuses for an unverified customer' do
+        customer = seed_customer_without_account(verified: false)
+        sign_in_on_tenant
+        expect_refused_on_tenant(customer, tenant)
+      end
+
+      context 'with the proven email domain rule on' do
+        before do
+          tenant[:sso_config].require_verified_email_domain = 'true'
+          tenant[:sso_config].save
+        end
+
+        # The rule runs first and says less: the address is outside the
+        # proven domains, whether or not it belongs to a customer.
+        it 'answers domain_not_allowed for an address outside the proven domains' do
+          customer = seed_customer_without_account
+          sign_in_on_tenant
+          expect_auth_error_redirect('domain_not_allowed')
+          expect(accounts.where(external_id: customer.extid).count).to eq(0)
+          expect(identities.where(uid: uid).count).to eq(0)
+        end
+
+        context 'when the address is inside the proven domain' do
+          let(:email) { "no-row-#{SecureRandom.hex(6)}@#{tenant_host}" }
+
+          it 'refuses as an existing account' do
+            customer = seed_customer_without_account
+            sign_in_on_tenant
+            expect_refused_on_tenant(customer, tenant)
+          end
+        end
+      end
+    end
+
+    # The neighbours of the rule: none of these is a record without a row.
+    context 'when it does not apply' do
+      def expect_new_customer
+        expect(last_response.status).to eq(302)
+        expect(last_response.location.to_s).not_to include('auth_error=')
+        customer = Onetime::Customer.find_by_email(email)
+        expect(accounts.where(email: email).select_map(:external_id)).to eq([customer.extid])
+        expect(identities.where(uid: uid).count).to eq(1)
+        expect(account_api_response(last_request.host).status).to eq(200)
+        expect(json_body['user_id']).to eq(customer.extid)
+        expect(Auth::Logging).not_to have_received(:log_auth_event)
+          .with(:omniauth_blocked_customer_without_account, anything)
+        customer
+      end
+
+      it 'creates an account on the platform when no customer has the address' do
+        sign_in_on_platform
+        expect_new_customer
+      end
+
+      it 'creates an account on a tenant when no customer has the address' do
+        setup_oauth_test_domain(tenant_host)
+        sign_in_on_tenant
+        expect_new_customer
+      end
+
+      it 'creates an account when the customer with the address was deleted' do
+        deleted = seed_customer_without_account
+        deleted.destroy!
+        sign_in_on_platform
+        expect(expect_new_customer.extid).not_to eq(deleted.extid)
+      end
+
+      # An entry whose record is gone. Its objid is a day old, past
+      # Customer::STALE_EMAIL_INDEX_GRACE, so create! releases it.
+      it 'creates an account when only an email index entry is left of the customer' do
+        millis = ((Familia.now.to_f - 86_400) * 1000).to_i.to_s(16).rjust(12, '0')
+        gone   = SecureRandom.uuid_v7.sub(/\A\h{8}-\h{4}/, "#{millis[0, 8]}-#{millis[8, 4]}")
+        Onetime::Customer.email_index[email] = gone
+        expect(Onetime::Customer.email_exists?(email)).to be(true)
+
+        sign_in_on_platform
+        expect(expect_new_customer.objid).not_to eq(gone)
+      end
+
+      it 'keeps the answer for a customer with a row, on each surface' do
+        customer = seed_customer_without_account
+        accounts.insert(email: email, status_id: AuthTestConstants::STATUS_VERIFIED, external_id: customer.extid)
+
+        sign_in_on_platform
+        expect(last_response.location.to_s).to match(%r{/link-sso/[^/]+\z})
+
+        setup_oauth_test_domain(tenant_host)
+        clear_cookies
+        sign_in_on_tenant
+        expect_auth_error_redirect('tenant_sso_link_unavailable')
+
+        expect(identities.where(uid: uid).count).to eq(0)
+        expect(Auth::Logging).not_to have_received(:log_auth_event)
+          .with(:omniauth_blocked_customer_without_account, anything)
+      end
+
+      # The remedy the log line names. The sweep is limited to this customer:
+      # the test Redis is shared, and it would create a row for every record.
+      it 'sends the customer to the password step once sync-auth-accounts has run' do
+        require 'onetime/cli'
+        require 'onetime/cli/customers/sync_auth_accounts_command'
+
+        customer = seed_customer_without_account
+        sign_in_on_platform
+        expect_refused_on_platform(customer)
+
+        command = Onetime::CLI::SyncAuthAccountsCommand.new
+        allow(command).to receive(:boot_application!)
+        allow(Onetime::Customer).to receive(:instances)
+          .and_return(instance_double(Familia::SortedSet, all: [customer.objid]))
+        expect { command.call(run: true) }.to output(/Created:\s+1$/).to_stdout
+        allow(Onetime::Customer).to receive(:instances).and_call_original
+
+        expect(accounts.where(email: email).select_map(:external_id)).to eq([customer.extid])
+
+        clear_cookies
+        sign_in_on_platform
+        expect(last_response.location.to_s).to match(%r{/link-sso/[^/]+\z})
+        expect(identities.where(uid: uid).count).to eq(0)
       end
     end
   end

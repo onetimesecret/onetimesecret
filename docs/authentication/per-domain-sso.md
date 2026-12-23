@@ -526,7 +526,7 @@ Tenant callbacks run the same pipeline plus the tenant gates described below:
 | Situation | Result |
 |-----------|--------|
 | Authenticated session with a valid connect intent, tenant callback | Bound by full tuple after the surface, enablement, exact-domain membership, and issuer gates pass. Refused: `identity_connect_conflict` for principal and ownership failures; `identity_connect_wrong_domain` for surface, enablement, membership, or issuer failures |
-| Unlinked tenant identity whose asserted email matches an existing account | `tenant_sso_link_unavailable` |
+| Unlinked tenant identity whose asserted email matches an existing account, or a Customer record with no `accounts` row | `tenant_sso_link_unavailable` |
 
 The surface refusal in the first row is defence-in-depth behind the host-bound
 session (below): the auth router refuses a platform session on a tenant host

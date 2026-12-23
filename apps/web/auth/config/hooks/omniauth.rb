@@ -161,6 +161,120 @@ module Auth::Config::Hooks
       Onetime::Session::Sidecar.write(sid, 'sso_connect_intent', intent)
     end
 
+    # Whether an SSO sign-in may be linked to an existing account located by
+    # its email address: only on the platform surface, only for a provider the
+    # operator trusts for that, and only when email_verification_hold is nil.
+    # One predicate for both places that ask, so an account with an accounts
+    # row (account_from_omniauth) and a customer record without one
+    # (refuse_customer_without_account! below) get the same answer. See
+    # account_from_omniauth for why the exception exists. Logs the decision
+    # for a trusted provider, linked or held; says nothing otherwise.
+    #
+    # @param rodauth [Rodauth::Auth] the request's Rodauth instance
+    # @param normalized_email [String] OT::Utils.normalize_email form
+    # @return [Boolean]
+    def self.trusted_email_link?(rodauth, normalized_email)
+      provider = rodauth.omniauth_provider
+      return false unless platform_surface?(rodauth)
+      return false unless Onetime.auth_config.trust_email_for_linking?(provider)
+
+      hold = email_verification_hold(
+        info: rodauth.omniauth_info,
+        extra: rodauth.omniauth_extra,
+        strategy: rodauth.omniauth_strategy,
+      )
+
+      Auth::Logging.log_auth_event(
+        hold ? :omniauth_trusted_link_held : :omniauth_email_linked_trusted_provider,
+        **{
+          level: :warn,
+          email: OT::Utils.obscure_email(normalized_email),
+          provider: provider,
+          hold: hold,
+        }.compact,
+      )
+      hold.nil?
+    end
+
+    # session[:validated_omniauth_domain_id] is set by omniauth_tenant.rb on
+    # tenant callbacks only.
+    def self.platform_surface?(rodauth)
+      rodauth.session[:validated_omniauth_domain_id].nil?
+    end
+
+    # The tenant answer to an SSO sign-in whose address already has an
+    # account: record the failure for the domain's owner and redirect (throws
+    # :halt). account_from_omniauth documents why the tenant surface has no
+    # unauthenticated way to link.
+    def self.refuse_tenant_email_link!(rodauth)
+      if rodauth.respond_to?(:record_tenant_sso_failure)
+        rodauth.record_tenant_sso_failure('account', 'tenant_sso_link_unavailable')
+      end
+      # Mirrors web.login.errors.tenant_sso_link_unavailable.
+      rodauth.set_redirect_error_flash 'This identity is not connected to an account on this domain. ' \
+                                       'If you can sign in on this domain with an account that belongs to ' \
+                                       'this organization, connect it from Connected identities. Otherwise, ' \
+                                       'ask an organization owner to invite this SSO identity, or contact support.'
+      rodauth.send(:redirect, '/signin?auth_error=tenant_sso_link_unavailable')
+    end
+
+    # The operator's half of the refusal below. The findings are the ones the
+    # password sign-up names for the same state (before_create_account in
+    # hooks/account.rb).
+    CUSTOMER_WITHOUT_ACCOUNT_HINT = <<~HINT.strip.freeze
+      SSO sign-in refused and nothing was created: a customer record exists
+      for this address but no open auth account does. Run every command below
+      with AUTHENTICATION_MODE=full exported. Start with
+      `bin/ots customers diagnose <external_id>`, using the external_id on
+      this line. missing_auth_account: no accounts row exists for the record;
+      after a move from simple to full mode,
+      `bin/ots customers sync-auth-accounts --run` creates it, and the next
+      sign-in is then answered as any other one that finds an existing
+      account. account_closed: a closure from before #4819 stopped part way;
+      run `bin/ots customers prune-closed-accounts --confirm`, then
+      `bin/ots customers finish-closures --confirm`. email_drift: a
+      half-completed email change.
+    HINT
+
+    # A customer record counts as an existing account, with or without an
+    # accounts row. account_from_omniauth looks in SQL only, so a customer
+    # that has no row (an install that moved from simple to full mode, before
+    # `bin/ots customers sync-auth-accounts --run`; the other causes are listed
+    # at before_create_account in hooks/account.rb) reaches account creation,
+    # where EnsureCustomerForAccount would link the new row to the record.
+    # Only trusted_email_link? allows that; every other sign-in is refused
+    # before the row is inserted (throws :halt).
+    #
+    # The platform answer is not account_exists_link_required: without a row
+    # the person has no other way to sign in, and /link-sso has no account to
+    # prove a password against. An operator has to create the row.
+    #
+    # find_by_email loads the record, so an email index entry left by a
+    # deleted customer refuses nobody.
+    #
+    # @param rodauth [Rodauth::Auth] the request's Rodauth instance
+    # @param email [String] the address the account would be created for
+    # @return [void]
+    def self.refuse_customer_without_account!(rodauth, email)
+      normalized_email = OT::Utils.normalize_email(email)
+      customer         = Onetime::Customer.find_by_email(normalized_email)
+      return if customer.nil? || trusted_email_link?(rodauth, normalized_email)
+
+      platform_surface = platform_surface?(rodauth)
+      Auth::Logging.log_auth_event(
+        :omniauth_blocked_customer_without_account,
+        level: :warn,
+        email: OT::Utils.obscure_email(normalized_email),
+        external_id: customer.extid,
+        provider: rodauth.omniauth_provider,
+        surface: platform_surface ? 'platform' : 'tenant',
+        diagnostic_hint: CUSTOMER_WITHOUT_ACCOUNT_HINT,
+      )
+      refuse_tenant_email_link!(rodauth) unless platform_surface
+
+      rodauth.send(:redirect, '/signin?auth_error=account_needs_administrator')
+    end
+
     # rubocop:disable Metrics/PerceivedComplexity
     # A long, linear chain of Rodauth hook registrations (mirrors the same
     # inline disable on Hooks::Account.configure). Splitting it would scatter the
@@ -335,33 +449,10 @@ module Auth::Config::Hooks
         # linking as before. JIT creation is unaffected: a
         # new account is still created, and after_omniauth_create_account keeps
         # its Customer unverified on the same hold.
-        if existing &&
-           session[:validated_omniauth_domain_id].nil? &&
-           Onetime.auth_config.trust_email_for_linking?(provider)
-          link_hold = Auth::Config::Hooks::OmniAuth.email_verification_hold(
-            info: omniauth_info,
-            extra: omniauth_extra,
-            strategy: omniauth_strategy,
-          )
-
-          if link_hold.nil?
-            Auth::Logging.log_auth_event(
-              :omniauth_email_linked_trusted_provider,
-              level: :warn,
-              email: OT::Utils.obscure_email(normalized_email),
-              provider: provider,
-            )
-            next existing
-          end
-
-          Auth::Logging.log_auth_event(
-            :omniauth_trusted_link_held,
-            level: :warn,
-            email: OT::Utils.obscure_email(normalized_email),
-            provider: provider,
-            hold: link_hold,
-          )
-        end
+        #
+        # before_omniauth_create_account asks the same question for a customer
+        # record that has no accounts row, which this lookup cannot see.
+        next existing if existing && Auth::Config::Hooks::OmniAuth.trusted_email_link?(self, normalized_email)
 
         if existing
           # SECURITY (H-3): reached ONLY when no account_identities row exists
@@ -664,13 +755,7 @@ module Auth::Config::Hooks
             redirect '/signin?auth_error=account_exists_link_required'
           end
 
-          # Mirrors web.login.errors.tenant_sso_link_unavailable.
-          record_tenant_sso_failure('account', 'tenant_sso_link_unavailable') if respond_to?(:record_tenant_sso_failure)
-          set_redirect_error_flash 'This identity is not connected to an account on this domain. ' \
-                                   'If you can sign in on this domain with an account that belongs to ' \
-                                   'this organization, connect it from Connected identities. Otherwise, ' \
-                                   'ask an organization owner to invite this SSO identity, or contact support.'
-          redirect '/signin?auth_error=tenant_sso_link_unavailable'
+          Auth::Config::Hooks::OmniAuth.refuse_tenant_email_link!(self)
         end
 
         # Genuinely new email → allow JIT create (subject to the domain checks
@@ -958,6 +1043,9 @@ module Auth::Config::Hooks
           record_tenant_sso_failure('account', 'account_closing') if respond_to?(:record_tenant_sso_failure)
           redirect '/signin?auth_error=account_closing'
         end
+
+        # After the closure above, so a record it finished is gone by now.
+        Auth::Config::Hooks::OmniAuth.refuse_customer_without_account!(self, email)
       end
 
       # ========================================================================

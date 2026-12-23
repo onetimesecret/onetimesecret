@@ -202,6 +202,18 @@ process, stop the existing process, then run:
 RACK_ENV=development AUTHENTICATION_MODE=full PORT=3000 bundle exec puma -C etc/puma.rb
 ```
 
+Then run the sync once more. It adds the customers who signed up between
+step 3 and the restart:
+
+```bash
+AUTHENTICATION_MODE=full bin/ots customers sync-auth-accounts --run
+```
+
+A customer with no row in `accounts` cannot sign in. Sign-up with the same
+address creates nothing, and SSO with it is refused, unless it is install-wide
+SSO through a provider
+[trusted for email linking](per-install-sso.md#identity-linking-and-the-trusted-idp-flag).
+
 ### 7. Verify Authentication Works
 
 Test the authentication flow:
@@ -277,6 +289,15 @@ AUTHENTICATION_MODE=full bin/ots customers sync-auth-accounts --run
 # Check specific account
 sqlite3 data/auth.db "SELECT * FROM accounts WHERE email='user@example.com';"
 ```
+
+### SSO Answers "Your account needs attention from an administrator"
+
+**Cause:** The customer has no row in `accounts`. The auth log has an
+`omniauth_blocked_customer_without_account` line with the customer's
+`external_id`.
+**Solution:** Run the sync as above. If the line comes back for the same
+customer, run
+`AUTHENTICATION_MODE=full bin/ots customers diagnose <external_id>`.
 
 ### Session Not Persisting
 

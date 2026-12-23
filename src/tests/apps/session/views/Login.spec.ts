@@ -18,6 +18,7 @@
  * - account_exists_link_required -> web.login.errors.account_exists_link_required
  * - org_join_failed -> web.login.errors.org_join_failed
  * - account_closing -> web.login.errors.account_closing
+ * - account_needs_administrator -> web.login.errors.account_needs_administrator
  * - account_unverified -> web.login.errors.account_unverified
  *
  * Unrecognized codes fall back to the generic sso_failed message so the page
@@ -396,6 +397,19 @@ describe('Login.vue auth_error handling', () => {
       const alert = wrapper.find('[role="alert"]');
       expect(alert.exists()).toBe(true);
       expect(alert.text()).toContain('web.login.errors.account_closing');
+      expect(alert.text()).not.toContain('web.login.errors.sso_failed');
+    });
+
+    // Must not collapse onto account_exists_link_required, which sends the
+    // person to a sign-in method this account does not have.
+    it('displays account_needs_administrator when only an administrator can repair the account', async () => {
+      wrapper = await createWrapper({ auth_error: 'account_needs_administrator' });
+      await flushPromises();
+
+      const alert = wrapper.find('[role="alert"]');
+      expect(alert.exists()).toBe(true);
+      expect(alert.text()).toContain('web.login.errors.account_needs_administrator');
+      expect(alert.text()).not.toContain('web.login.errors.account_exists_link_required');
       expect(alert.text()).not.toContain('web.login.errors.sso_failed');
     });
 
