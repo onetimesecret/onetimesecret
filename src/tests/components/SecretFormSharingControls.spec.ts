@@ -189,6 +189,49 @@ describe('sharing controls in the creation form', () => {
     expect(wrapper.get<HTMLInputElement>(recipient).element.value).toBe('');
   });
 
+  it('links each invalid field to its own message as other errors clear', async () => {
+    const { bootstrap, render } = setup(
+      organization('org', {
+        ...unrestricted,
+        max_ttl: 30,
+        recipient_email_mode: 'restricted',
+        recipient_email_domains: ['allowed.example'],
+      })
+    );
+    bootstrap.$patch({ secret_options: { passphrase: { minimum_length: 8 } } });
+    render();
+    await flushPromises();
+
+    const banner = wrapper.get('[data-testid="secret-form-alerts"]');
+    const messageFor = (selector: string, attribute = 'aria-errormessage') => {
+      const field = wrapper.get(selector);
+      expect(field.attributes('aria-invalid')).toBe('true');
+      const id = field.attributes(attribute);
+      expect(id).toBeTruthy();
+      const messages = banner.findAll(`li[id="${id}"]`);
+      expect(messages).toHaveLength(1);
+      return messages[0].text();
+    };
+
+    await wrapper.get('textarea').setValue('draft');
+    await wrapper.get(passphrase).setValue('short');
+    await wrapper.get(recipient).setValue('person@other.example');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(messageFor(passphrase)).toBe('web.secrets.error_passphrase_too_short');
+    expect(messageFor(recipient)).toBe('web.secrets.error_recipient_restricted');
+    expect(messageFor(ttl, 'aria-describedby')).toBe('web.secrets.error_ttl_below_minimum');
+
+    await wrapper.get(recipient).setValue('person@allowed.example');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(wrapper.get(recipient).attributes('aria-errormessage')).toBeUndefined();
+    expect(banner.findAll('li')).toHaveLength(2);
+    expect(messageFor(passphrase)).toBe('web.secrets.error_passphrase_too_short');
+    expect(messageFor(ttl, 'aria-describedby')).toBe('web.secrets.error_ttl_below_minimum');
+    expect(useSecretStore().conceal).not.toHaveBeenCalled();
+  });
+
   it('retires a selected domain before submitting during delayed and failed organization switches', async () => {
     const { organizations, render } = setup(organization('first'));
     fetchAllPermissions.mockResolvedValueOnce(snapshot('first', {
