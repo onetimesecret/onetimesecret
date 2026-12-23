@@ -15,3 +15,11 @@ Fixed
   successful. It is now undone, answered with "Unable to create account", and
   can be tried again at once. No verification email is sent for it. This
   applies where new accounts have to verify their address.
+
+Changed
+-------
+
+- In full auth mode the log event for a verification link that is refused is now
+  ``verify_account_key_refused``; it was ``verify_account_key_expired``. Its
+  ``reason`` can also be ``no_customer_record``. Update log alerts that match on
+  the old name.
