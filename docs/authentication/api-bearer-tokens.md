@@ -143,7 +143,9 @@ every request:
   minted it, while the browser session that rotated the key keeps working:
   sessions compare only against the password watermark. The verifier and
   the mint both read `Customer#bearer_token_watermark`, the later of the
-  two, so the same-second rule above applies to a rotation as well.
+  two, so the same-second rule above applies to a rotation as well. A
+  rotation is dated now, or one second past the earlier watermark when that
+  is later, so it also retires a token that rule dated ahead of the clock.
 - **Suspension.** A suspended account's tokens are refused on the next request.
 - **Account deletion.** The subject no longer resolves.
 
