@@ -180,8 +180,9 @@ module Auth
           if account_verified?(customer)
             # The accounts row is the sign-in. Its owner proved the address
             # and the customer record was not updated to match.
-            # `bin/ots customers doctor` reports that state only for a
-            # customer an SSO sign-in or a login recovery created.
+            # `bin/ots customers doctor` reports that state, except when an
+            # SSO sign-in verified the row of an ordinary sign-up: the row
+            # then has no proof of the mailbox to compare.
             Auth::Logging.log_auth_event(
               :unverified_expiry_kept_verified_account,
               level: :warn,
