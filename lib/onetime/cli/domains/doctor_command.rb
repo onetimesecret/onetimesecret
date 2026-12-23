@@ -722,7 +722,10 @@ module Onetime
       #
       # The command names the record by objid. Another record can be stored
       # under the same name (a collision), and the name finds only the one
-      # its index entry names, which may be the other.
+      # its index entry names, which may be the other. For such a pair the
+      # removal also deletes the virtual host both use. resolve-collisions
+      # leaves it, but its rule can propose to keep the marked record, so the
+      # text says which one to keep (apply refuses the marked one).
       def check_unfinished_removal(domain, issues)
         started_at = domain.removal_started_at
         return if started_at.nil?
@@ -734,7 +737,8 @@ module Onetime
           repairable: false,
           repair_action: 'Unless the removal is still running, finish it: ' \
                          "bin/ots domains remove #{domain.objid} --apply. If another record has the same name, " \
-                         'use bin/ots domains resolve-collisions instead: it keeps the virtual host of the name',
+                         'that also deletes the virtual host both use: use bin/ots domains resolve-collisions ' \
+                         'instead, and set keep to the other record in the plan',
         }
       end
 

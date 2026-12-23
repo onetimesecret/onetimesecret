@@ -17,6 +17,9 @@ Fixed
   (``domains create``, ``domains repair --org-id``): the change is refused
   with a message to finish the removal. Before, a repair, create or
   transfer could report success for a domain the removal then deleted.
+- ``bin/ots domains resolve-collisions --apply`` skips a group whose plan
+  keeps a record with an unfinished removal. Before, it deleted the other
+  records of the name.
 - Transferring a custom domain that keeps changing during the transfer
   answers with a try-again message. Before, the admin API returned a
   server error.

@@ -1108,6 +1108,39 @@ RSpec.describe Onetime::Operations::Domains::CollisionResolution do
         expect([id_a, id_b, legacy[:c].first].map { |id| model.find_by_identifier(id) }).to all(be_truthy)
       end
 
+      # A removal of A started and stopped (Domains::Teardown): parts of it may
+      # be gone. The rule reads no removal mark and proposes to keep A, which
+      # would delete B, the record that is still whole.
+      describe 'with a record whose removal has started' do
+        before { model.dbclient.hset(model.new(objid: id_a).dbkey, 'removal_started_at', '1700000000') }
+
+        it 'refuses the proposal to keep it and removes nothing', :aggregate_failures do
+          saved = plan
+          a_ref = group_of(saved).keep
+          expect(group_of(saved).keep_record.domain_id).to eq(id_a)
+
+          outcome = op_class.new.apply(saved, actor: 'cli', dry_run: false, only: name).outcomes.first
+
+          expect(outcome).to have_attributes(
+            status: :skipped, removals: [],
+            reason: "keep #{a_ref} names a record whose removal has started; keep another record or skip the group"
+          )
+          expect([id_a, id_b].map { |id| model.find_by_identifier(id) }).to all(be_truthy)
+        end
+
+        it 'removes it when the operator keeps the other record', :aggregate_failures do
+          saved  = plan
+          b_ref  = group_of(saved).records.find { |r| r.domain_id == id_b }.ref
+          edited = saved.with(groups: [group_of(saved).with(keep: b_ref, remove: [])])
+
+          outcome = op_class.new.apply(edited, actor: 'cli', dry_run: false, only: name).outcomes.first
+
+          expect(outcome).to have_attributes(status: :applied, keep: b_ref)
+          expect([id_a, id_b].map { |id| model.find_by_identifier(id)&.identifier }).to eq([nil, id_b])
+          expect(model.display_domain_id_for(name)).to eq(id_b)
+        end
+      end
+
       it 'refuses a group selection that is not in the plan instead of applying nothing' do
         saved = plan
         expect(Onetime::Operations::Domains::Remove).not_to receive(:new)
