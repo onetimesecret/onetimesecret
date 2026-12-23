@@ -48,11 +48,11 @@ module Auth
       # before the account is gone. So the purge reads the state again
       # immediately before each thing it removes (Purge, proceed_if:), the
       # default workspace included, and stops when either store says
-      # verified or the deadline is gone. The account itself is deleted only while it is not
-      # verified, and that is read in the same atomic step as the deletion
-      # (keep_auth_status:): in full auth mode inside the deleting
-      # transaction, after the lock on the accounts row; in simple mode, where
-      # the record is the account, under WATCH on the record
+      # verified or the deadline is gone. The account itself is deleted only
+      # while it is not verified, and that is read in the same atomic step as
+      # the deletion (keep_auth_status:): in full auth mode inside the
+      # deleting transaction, after the lock on the accounts row; in simple
+      # mode, where the record is the account, under WATCH on the record
       # (Customer#destroy_unless_verified!). A verification that is stored
       # first keeps the account. One that comes later finds no accounts row
       # in full auth mode; in simple mode a request that had read the record
