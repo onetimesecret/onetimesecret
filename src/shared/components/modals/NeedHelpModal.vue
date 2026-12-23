@@ -6,7 +6,6 @@
   import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
   import {
     Dialog,
-    DialogDescription,
     DialogPanel,
     DialogTitle,
     TransitionChild,
@@ -110,14 +109,13 @@
                   </button>
                 </div>
 
-                <!-- Content -->
-                <DialogDescription
-                  as="div"
-                  class="text-gray-700 dark:text-gray-300">
+                <!-- Content. Not the dialog's description: a screen reader would
+                     read all the questions out as one string on open. -->
+                <div class="text-gray-700 dark:text-gray-300">
                   <slot name="content">
                     {{ t('web.help.default_content', 'Please contact support for assistance') }}
                   </slot>
-                </DialogDescription>
+                </div>
 
                 <!-- Footer with close button -->
                 <div class="mt-6 flex justify-end">

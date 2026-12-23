@@ -1,7 +1,7 @@
 // src/tests/shared/components/modals/NeedHelpModal.spec.ts
 //
 // NeedHelpModal with the real Headless UI Dialog: what is focused when it
-// opens and closes, and what names and describes it.
+// opens and closes, and what names it.
 
 import NeedHelpModal from '@/shared/components/modals/NeedHelpModal.vue';
 import { createTestI18n } from '@tests/setup';
@@ -26,7 +26,7 @@ describe('NeedHelpModal', () => {
     vi.stubGlobal('ResizeObserver', ResizeObserverStub);
     wrapper = mount(NeedHelpModal, {
       props: { triggerTestId: 'help-trigger' },
-      slots: { content: '<p>Ask the person who sent the link.</p>' },
+      slots: { content: '<h2>Questions</h2><p>Ask the person who sent the link.</p>' },
       attachTo: document.body,
       global: { plugins: [createTestI18n()], stubs: { transition: false } },
     });
@@ -41,8 +41,8 @@ describe('NeedHelpModal', () => {
   // The dialog is rendered in a portal on the body.
   const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
   const closeButton = () => dialog()!.querySelector<HTMLButtonElement>('button')!;
-  const textOf = (attribute: string) =>
-    document.getElementById(dialog()!.getAttribute(attribute) ?? '')?.textContent?.trim();
+  const dialogName = () =>
+    document.getElementById(dialog()!.getAttribute('aria-labelledby') ?? '')?.textContent?.trim();
 
   async function open() {
     trigger().click();
@@ -52,11 +52,20 @@ describe('NeedHelpModal', () => {
 
   const closed = () => vi.waitFor(() => expect(dialog()).toBeNull());
 
-  it('is named by its title and described by its content', async () => {
+  it('is named by its title', async () => {
     await open();
 
-    expect(textOf('aria-labelledby')).toBe('web.LABELS.help_section');
-    expect(textOf('aria-describedby')).toBe('Ask the person who sent the link.');
+    expect(dialogName()).toBe('web.LABELS.help_section');
+  });
+
+  // Screen readers read out a dialog's description as one string when it
+  // opens. The content is a list of questions with headings, so it is left to
+  // be read in the dialog.
+  it('does not use its content as a description', async () => {
+    await open();
+
+    expect(dialog()!.textContent).toContain('Ask the person who sent the link.');
+    expect(dialog()!.hasAttribute('aria-describedby')).toBe(false);
   });
 
   it('focuses its first control when it opens', async () => {

@@ -13,8 +13,6 @@ Fixed
 - An open language, organization or domain menu no longer measures the page
   on every frame. Its position is worked out again only when something
   moves or changes size.
-- The help dialog on receipt and secret pages has a description for screen
-  readers.
 - A custom domain whose brand description contains only spaces shows its
   domain name on the sign-in page and as the logo's text alternative.
   Before, both were blank.
