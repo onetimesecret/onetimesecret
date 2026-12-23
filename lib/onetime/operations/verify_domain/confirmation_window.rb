@@ -41,15 +41,15 @@ module Onetime
 
         attr_reader :unconfirmed_since, :last_confirmed_at, :max_age
 
-        # State is read here, before VerifyDomain writes anything, so
-        # expired? keeps its answer after record_unsettled clears the clock.
+        # State is read here, so expired? keeps its answer after VerifyDomain
+        # changes the domain. The methods below return the fields to store and
+        # change nothing themselves.
         #
         # @param domain [Onetime::CustomDomain]
         # @param dns_result [Hash] BaseStrategy#validate_ownership result
         # @param now [Integer] epoch seconds
         # @param max_age [Integer] seconds
         def initialize(domain, dns_result, now: OT.now.to_i, max_age: MAX_AGE)
-          @domain                = domain
           @now                   = now
           @max_age               = max_age
           @unconfirmed_since     = domain.verified_unconfirmed_since
@@ -66,19 +66,20 @@ module Onetime
           @applicable && !unconfirmed_since.nil? && (@now - unconfirmed_since) > max_age
         end
 
-        # A definitive outcome was stored: either answer ends the unconfirmed
+        # For a definitive outcome: either answer ends the unconfirmed
         # run. A pass is the new last confirmation only when it came from a
         # check of the TXT record (proven). verified_confirmed_at is read as
         # evidence of such a check (CaddyOnDemandStrategy#never_confirmed?),
         # so a strategy that passes every domain must not write it.
-        # The caller saves the domain.
         #
         # @param validated [Boolean]
         # @param proven [Boolean] the strategy checks the TXT record
         #   (BaseStrategy#proves_ownership?)
-        def record_settled(validated, proven:)
-          @domain.verified_confirmed_at      = @now if validated && proven == true
-          @domain.verified_unconfirmed_since = nil
+        # @return [Hash{Symbol => Object}]
+        def settled(validated, proven:)
+          return { verified_unconfirmed_since: nil } unless validated && proven == true
+
+          { verified_confirmed_at: @now, verified_unconfirmed_since: nil }
         end
 
         # Ownership validation is disabled by policy. End any unconfirmed run
@@ -87,28 +88,25 @@ module Onetime
         # lineage: the demotion that ended that lineage made the old proof
         # ineligible to hold this unproven promotion through a later
         # indeterminate check. A domain that stayed verified across the strategy
-        # change keeps its still-current confirmation. The caller saves the domain.
-        def record_skipped
-          @domain.verified_confirmed_at      = nil unless @verified_before_check
-          @domain.verified_unconfirmed_since = nil
+        # change keeps its still-current confirmation.
+        #
+        # @return [Hash{Symbol => Object}]
+        def skipped
+          return { verified_unconfirmed_since: nil } if @verified_before_check
+
+          { verified_confirmed_at: nil, verified_unconfirmed_since: nil }
         end
 
-        # No definitive outcome was stored. Withdraws ownership_verified when the
-        # window has expired, starts the clock when there is none, and
-        # otherwise changes nothing. The caller saves the domain.
+        # For a check with no definitive outcome. Withdraws ownership_verified
+        # when the window has expired, starts the clock when there is none, and
+        # otherwise changes nothing.
         #
-        # @return [Boolean] whether ownership_verified was withdrawn
-        def record_unsettled
-          return false unless @applicable
+        # @return [Hash{Symbol => Object}]
+        def unsettled
+          return {} unless @applicable
+          return { ownership_verified: false, verified_unconfirmed_since: nil } if expired?
 
-          if expired?
-            @domain.ownership_verified! false
-            @domain.verified_unconfirmed_since = nil
-            return true
-          end
-
-          @domain.verified_unconfirmed_since = @now if unconfirmed_since.nil?
-          false
+          unconfirmed_since.nil? ? { verified_unconfirmed_since: @now } : {}
         end
       end
     end

@@ -184,8 +184,8 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
 
   # The provider has no virtual host for the name (Teardown deleted it with
   # the record), so a check that verifies ownership creates one
-  # (check_status, ensure_vhost_exists) and stores its data with a save of
-  # the copy. That save runs before persist_changes reads the record again.
+  # (check_status, ensure_vhost_exists) and stores its data. That write
+  # comes before the one that stores the result of the check.
   context 'when the provider has no virtual host for the name' do
     let(:strategy) do
       instance_double(
@@ -545,7 +545,7 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
       stale = reload(rec.identifier)
       allow(strategy).to receive(:check_status)
         .and_return({ ready: true, has_ssl: true, is_resolving: true, data: { 'status' => 'ACTIVE_SSL' } })
-      allow(stale).to receive(:save).and_wrap_original do |original, *args, **options|
+      allow(stale).to receive(:store_check_result).and_wrap_original do |original, *args, **options|
         original.call(*args, **options).tap { drop_name_lock(rec.display_domain) }
       end
       operation = described_class.new(domain: stale, strategy: strategy, persist: true)
@@ -570,7 +570,7 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
       stale = reload(rec.identifier)
       allow(strategy).to receive(:check_status)
         .and_return({ ready: true, has_ssl: true, is_resolving: true, data: { 'status' => 'ACTIVE_SSL' } })
-      allow(stale).to receive(:save) do
+      allow(stale).to receive(:store_check_result) do
         drop_name_lock(rec.display_domain)
         raise Redis::CannotConnectError, 'datastore unavailable'
       end
@@ -602,9 +602,9 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
     # override or the install's. The domain is overridden to Approximated on
     # an install whose own strategy is another one (+caddy+ here). An
     # operator clears the override while Approximated creates the virtual
-    # host; the copy reads the cleared override again before its save, and
-    # the record is removed right after that read, so the save finds it
-    # gone. The virtual host is Approximated's, so Approximated deletes it.
+    # host, and the record is removed just before the virtual host is
+    # stored, so that write finds it gone. The virtual host is
+    # Approximated's, so Approximated deletes it.
     context 'when the override is cleared while the virtual host is created' do
       let(:caddy) do
         instance_double(
@@ -632,12 +632,11 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
         end
       end
 
-      # The second reload_validation_strategy! is the one before the save in
-      # ensure_vhost_exists (the first starts verify_single).
-      def removed_after_strategy_reread(stale, rec)
-        reads = 0
-        allow(stale).to receive(:reload_validation_strategy!).and_wrap_original do |original|
-          original.call.tap { reload(rec.identifier).destroy! if (reads += 1) == 2 }
+      # The first store_check_result is the one that stores the virtual host.
+      def removed_before_vhost_is_stored(stale, rec)
+        allow(stale).to receive(:store_check_result).and_wrap_original do |original, *args, **options|
+          reload(rec.identifier)&.destroy!
+          original.call(*args, **options)
         end
       end
 
@@ -645,7 +644,7 @@ RSpec.describe Onetime::Operations::VerifyDomain, 'and a record with no organiza
         rec   = overridden('override-cleared-during-vhost')
         stale = reload(rec.identifier)
         change_during_vhost_request { model.dbclient.hdel(rec.dbkey, 'validation_strategy') }
-        removed_after_strategy_reread(stale, rec)
+        removed_before_vhost_is_stored(stale, rec)
 
         described_class.new(domain: stale, persist: true).call
 

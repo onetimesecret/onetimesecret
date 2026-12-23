@@ -56,6 +56,7 @@ module Onetime
   #
   # Easy way to remember: if you can see a UUID, it's an internal ID. If
   # you can't and it has a two character prefix, it's an external ID.
+  # rubocop:disable-next Metrics/ClassLength
   class CustomDomain < Familia::Horreum
     include Familia::Features::Autoloader
 
@@ -142,6 +143,11 @@ module Onetime
     # first check that sets them.
     integer_field :verified_confirmed_at # epoch seconds of the last passing TXT check
     integer_field :verified_unconfirmed_since # epoch seconds of the first indeterminate check since; nil when none
+    # When the TXT lookup behind the stored pass or fail started, in
+    # microseconds by the datastore's clock (datastore_microseconds). A result
+    # from an earlier lookup does not replace it (IdentityGuard#store_check_result).
+    # nil until the first pass or fail that carries one.
+    integer_field :ownership_lookup_at
     field :vhost_fetch_failed_at # epoch seconds; non-nil while last vhost fetch failed
     # Operator-set override of features.domains.validation_strategy for this
     # one domain (ADR-015). nil for nearly every record: the install's
@@ -150,9 +156,10 @@ module Onetime
     # which ignores a value that is not an overridable strategy.
     #
     # A full #save writes every field of the copy in hand, this one included,
-    # so a copy loaded before the operator's change would undo it. Code that
-    # holds a record for long before saving (verification, the scheduled
-    # refresh) calls #reload_validation_strategy! first.
+    # so a copy loaded before the operator's change would undo it.
+    # Verification, which can hold a record for minutes, does not write this
+    # field, and calls #reload_validation_strategy! before it picks the
+    # strategy.
     field :validation_strategy
     field :created
     field :updated
@@ -878,6 +885,7 @@ module Onetime
       self.resolving                  = false
       self.verified_confirmed_at      = nil
       self.verified_unconfirmed_since = nil
+      self.ownership_lookup_at        = nil
       self.vhost                      = nil
       self.vhost_fetch_failed_at      = nil
       generate_txt_validation_record
