@@ -80,7 +80,7 @@ The one mechanism difference worth internalizing: **SES's custom MAIL FROM and L
 |---|---|---|
 | Every DNS record matches and the provider says verified | `verified` | `verified` |
 | A DNS record is missing or has another value, or the provider says not verified | `failed`, or `pending` while the other check runs | `failed` once both checks have ended |
-| No answer: a DNS timeout or server failure, a provider error, the rate limit, or a check that did not finish | `verified`, with `last_check_inconclusive` in the API and a notice on the page | `failed` once both checks have ended |
+| No answer: a DNS timeout or server failure, a provider error, a provider that cannot determine the status (SES `TEMPORARY_FAILURE`), the rate limit, or a check that did not finish | `verified`, with `last_check_inconclusive` in the API and a notice on the page | `failed` once both checks have ended |
 
 A new `from_address` puts the status back to `pending` and clears both outcomes. The rule is in `MailerConfig#derive_verification_status`, which every write of a check result calls.
 

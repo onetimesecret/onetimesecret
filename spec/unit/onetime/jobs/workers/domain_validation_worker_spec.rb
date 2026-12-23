@@ -286,6 +286,62 @@ RSpec.describe Onetime::Jobs::Workers::DomainValidationWorker do
       end
     end
 
+    # SES TEMPORARY_FAILURE: the provider was asked, and says that it cannot
+    # determine the status.
+    context 'when the provider cannot determine the status' do
+      let(:provider_answer) { { verified: nil, undetermined: true, status: 'temporary_failure', message: 'not completed' } }
+
+      it 'stays verified for a verified sender', :aggregate_failures do
+        work
+        expect(stored.verification_status).to eq('verified')
+        expect(stored).to be_last_check_inconclusive
+        expect(stored.last_error).to eq('Provider check inconclusive: not completed')
+      end
+
+      it 'keeps the stored provider status and records' do
+        expect(provider_dns_data_key).not_to receive(:value=)
+        work
+      end
+
+      it 'says that the check was inconclusive also beside a pass another check stored' do
+        stored.provider_verified = 'true'
+        work
+        expect(stored.verification_status).to eq('verified')
+        expect(stored).to be_last_check_inconclusive
+      end
+
+      it 'is failed for a verified sender when the DNS validation found a wrong record' do
+        allow(Onetime::Operations::ValidateSenderDomain).to receive(:new).and_return(
+          double('Operation', call: validation_result(dns_records: [{ verified: false }], all_verified: false, verification_status: 'failed')),
+        )
+        work
+        expect(stored.verification_status).to eq('failed')
+      end
+
+      context 'when the sender was never verified' do
+        let(:status_before) { 'pending' }
+
+        it 'is failed' do
+          work
+          expect(stored.verification_status).to eq('failed')
+        end
+
+        # A message of an earlier request, or a second delivery, that runs
+        # after the check passed and before the DNS record check has.
+        it 'is failed beside a pass another check stored, when the DNS record check passes later' do
+          stored.provider_verified = 'true'
+          stored.dns_verified      = nil
+          stored.dns_check_status  = lifecycle::QUEUED
+          work
+
+          stored.dns_verified     = true
+          stored.dns_check_status = lifecycle::COMPLETED
+          stored.derive_verification_status
+          expect(stored.verification_status).to eq('failed')
+        end
+      end
+    end
+
     context 'when the provider check breaks and the DNS validation found a wrong record' do
       let(:provider_answer) { nil }
       let(:dns_result) { validation_result(dns_records: [{ verified: false }], all_verified: false, verification_status: 'failed') }

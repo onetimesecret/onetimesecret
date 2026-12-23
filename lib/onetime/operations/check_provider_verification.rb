@@ -20,8 +20,8 @@ module Onetime
     #
     # ## provider_verified is tri-state
     #
-    # Two situations look alike but must not behave alike, so they are told
-    # apart by whether the check RAN, not by the verified value alone:
+    # These situations look alike but must not behave alike, so the verified
+    # value alone does not tell them apart:
     #
     # - The check never ran (non-provisioning provider such as smtp, or the
     #   provider's required credentials are missing): fall back to the DNS
@@ -32,6 +32,11 @@ module Onetime
     #   UNTOUCHED (it is not assigned). An error must never demote;
     #   a blip would otherwise flip a verified domain to failed on the next
     #   scheduled check. Only an authoritative provider "no" may demote.
+    # - The provider answers that it cannot tell (verified: nil with
+    #   undetermined: true — SES TEMPORARY_FAILURE): provider_verified is
+    #   cleared. That does not demote either. A pass found in the field is
+    #   another check's, and beside this completed check it would verify a
+    #   sender that is not verified yet.
     #
     # ## The DNS validation beside a provider answer
     #
@@ -101,18 +106,19 @@ module Onetime
         end
 
         provider_check_inconclusive = provider_result && provider_api_verified.nil?
+        keep_stored_outcome         = provider_check_inconclusive && !provider_result[:undetermined]
         outcome                     = provider_result ? provider_api_verified : @dns_outcome
 
         @unrecorded_no ||= outcome == false
 
         stored = close_check(refuted: outcome == false) do |config|
-          config.provider_verified = outcome unless provider_check_inconclusive
+          config.provider_verified = outcome unless keep_stored_outcome
 
           # Record provider status when verification fails (or was
           # inconclusive) so the UI can explain why; cleared on verified: true.
           config.last_error = if provider_check_inconclusive
                                 "Provider check inconclusive: #{provider_result[:message]}"
-                              elsif provider_api_verified == false && provider_result
+                              elsif provider_api_verified == false
                                 "Provider status: #{provider_result[:status]}"
                               end
         end
@@ -122,10 +128,10 @@ module Onetime
         # jsonkey (its own Redis key) and writes on assignment, so it follows
         # the guarded write, on the record that write returned.
         #
-        # An inconclusive result is not written. It has no provider detail
-        # (status 'error', no records), so it would replace the status and
-        # records the provider last reported with nothing; last_error
-        # already says the check was inconclusive.
+        # An inconclusive result is not written. It says nothing about the
+        # domain, so it would replace the status and records the provider
+        # last reported with an error or nothing; last_error already says
+        # the check was inconclusive.
         if stored && provider_result && !provider_check_inconclusive
           current_provider_data          = stored.provider_dns_data.value || {}
           provider_records               = provider_result.dig(:details, :dns_records) || []

@@ -563,7 +563,7 @@ RSpec.describe 'Domain Sender Config API', type: :integration do
         expect(record['updated_at']).to be_a(Integer)
       end
 
-      def check_ses(dkim_status, mail_status)
+      def check_ses(dkim_status, mail_status, identity_status: nil)
         require 'aws-sdk-sesv2'
         require 'onetime/operations/check_provider_verification'
         require 'onetime/mail/sender_strategies'
@@ -573,6 +573,7 @@ RSpec.describe 'Domain Sender Config API', type: :integration do
         client.stub_responses(
           :get_email_identity,
           identity_type: 'DOMAIN',
+          verification_status: identity_status,
           dkim_attributes: { status: dkim_status, tokens: ['abc'], signing_enabled: true },
           mail_from_attributes: {
             mail_from_domain: 'mail.acme-corp.example.com',
@@ -620,6 +621,48 @@ RSpec.describe 'Domain Sender Config API', type: :integration do
           record = json_body.fetch('record')
           expect(record.dig('provider_dns_data', 'status')).to eq(status.downcase)
           expect(record.fetch('dns_records').map { |r| r['provider_verified'] }).to eq(expected)
+        end
+      end
+
+      # SES says that it cannot determine the status. The provider detail of
+      # the last answer stays.
+      [
+        ['TEMPORARY_FAILURE', nil],
+        %w[TEMPORARY_FAILURE TEMPORARY_FAILURE],
+        %w[SUCCESS TEMPORARY_FAILURE],
+      ].each do |dkim_status, identity_status|
+        context "when SES reports DKIM #{dkim_status} and identity #{identity_status.inspect}" do
+          def recheck_ses(status_before, dkim_status, identity_status)
+            existing_config.dns_records.value = ses_display_records
+            check_ses('SUCCESS', 'SUCCESS')
+            Onetime::CustomDomain::MailerConfig.update_for_domain!(existing_config.domain_id) do |config|
+              config.verification_status   = status_before
+              config.dns_verified          = true
+              config.dns_check_status      = 'completed'
+              config.provider_verified     = nil
+              config.provider_check_status = 'queued'
+            end
+            check_ses(dkim_status, 'SUCCESS', identity_status: identity_status)
+            json_get api_path(test_custom_domain.extid)
+            json_body.fetch('record')
+          end
+
+          it 'keeps a verified sender verified, with the check not completed', :aggregate_failures do
+            record = recheck_ses('verified', dkim_status, identity_status)
+
+            expect(record['verification_status']).to eq('verified')
+            expect(record['last_check_inconclusive']).to be(true)
+            expect(record['last_error']).to include('could not be completed')
+            expect(record.dig('provider_dns_data', 'status')).to eq('success')
+            expect(record.fetch('dns_records').first['provider_verified']).to be(true)
+          end
+
+          it 'does not verify a sender that was never verified', :aggregate_failures do
+            record = recheck_ses('pending', dkim_status, identity_status)
+
+            expect(record['verification_status']).to eq('failed')
+            expect(record['last_check_inconclusive']).to be(false)
+          end
         end
       end
 

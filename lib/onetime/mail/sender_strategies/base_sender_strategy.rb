@@ -86,7 +86,8 @@ module Onetime
         #   false - the provider authoritatively says it is NOT verified
         #           (pending records, or the identity is absent at the provider)
         #   nil   - the answer could not be determined (missing/blank
-        #           credential, provider API error, transport failure).
+        #           credential, provider API error, transport failure, or the
+        #           provider answers that it cannot tell at the moment).
         #           Callers must NOT treat nil as a failed check — a rotated
         #           API key must never demote a verified domain.
         #
@@ -94,6 +95,10 @@ module Onetime
         # @param credentials [Hash] Provider credentials
         # @return [Hash] Verification status:
         #   - :verified [Boolean, nil] Tri-state, see above
+        #   - :undetermined [Boolean, nil] true when the provider itself
+        #     answers that it cannot tell (:verified is nil). An earlier
+        #     answer then no longer counts as a pass
+        #     (Operations::CheckProviderVerification)
         #   - :status [String] Provider-specific status code
         #   - :message [String] Human-readable status
         #   - :details [Hash, nil] Additional verification details

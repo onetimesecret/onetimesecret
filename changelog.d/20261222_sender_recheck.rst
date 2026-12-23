@@ -20,6 +20,11 @@ Fixed
   or the check did not finish. It is demoted when a DNS record is missing
   or wrong, or when the provider says that the domain is not verified. An
   address that was never verified is not verified by such a check.
+- The Amazon SES status ``TEMPORARY_FAILURE``, for the identity or for its
+  DKIM records, counts as a check without an answer. For the DKIM records
+  it read as not verified, and a verified sender was put out of use. For
+  the identity it was not read, and a new sender could be verified in
+  spite of it.
 - A sender domain check over the limit of checks per hour is no longer
   tried three times, marked as failed and sent to the dead letter queue.
   It ends without a result, and the domain email settings say when to try

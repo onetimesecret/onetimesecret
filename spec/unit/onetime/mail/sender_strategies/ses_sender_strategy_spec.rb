@@ -296,7 +296,8 @@ RSpec.describe Onetime::Mail::SenderStrategies::SESSenderStrategy do
         double('GetEmailIdentityResponse',
           dkim_attributes: dkim_attrs,
           mail_from_attributes: mail_from_attrs,
-          identity_type: 'DOMAIN')
+          identity_type: 'DOMAIN',
+          verification_status: 'SUCCESS')
       end
 
       before do
@@ -327,7 +328,8 @@ RSpec.describe Onetime::Mail::SenderStrategies::SESSenderStrategy do
         double('GetEmailIdentityResponse',
           dkim_attributes: dkim_attrs,
           mail_from_attributes: nil,
-          identity_type: 'DOMAIN')
+          identity_type: 'DOMAIN',
+          verification_status: 'PENDING')
       end
 
       before do
@@ -361,7 +363,8 @@ RSpec.describe Onetime::Mail::SenderStrategies::SESSenderStrategy do
         double('GetEmailIdentityResponse',
           dkim_attributes: dkim_attrs,
           mail_from_attributes: mail_from_attrs,
-          identity_type: 'DOMAIN')
+          identity_type: 'DOMAIN',
+          verification_status: 'SUCCESS')
       end
 
       before do
@@ -396,7 +399,8 @@ RSpec.describe Onetime::Mail::SenderStrategies::SESSenderStrategy do
         double('GetEmailIdentityResponse',
           dkim_attributes: dkim_attrs,
           mail_from_attributes: mail_from_attrs,
-          identity_type: 'DOMAIN')
+          identity_type: 'DOMAIN',
+          verification_status: 'SUCCESS')
       end
 
       before do
@@ -431,7 +435,8 @@ RSpec.describe Onetime::Mail::SenderStrategies::SESSenderStrategy do
         double('GetEmailIdentityResponse',
           dkim_attributes: dkim_attrs,
           mail_from_attributes: mail_from_attrs,
-          identity_type: 'DOMAIN')
+          identity_type: 'DOMAIN',
+          verification_status: 'SUCCESS')
       end
 
       before do
@@ -447,6 +452,73 @@ RSpec.describe Onetime::Mail::SenderStrategies::SESSenderStrategy do
         expect(result[:status]).to eq('success')
         expect(result[:details][:mail_from_domain]).to eq('mail.example.com')
         expect(result[:details][:mail_from_status]).to eq('FAILED')
+      end
+    end
+
+    # SES reports a status for the DKIM records and one for the identity.
+    # TEMPORARY_FAILURE in either says that SES cannot determine it.
+    describe 'TEMPORARY_FAILURE' do
+      def check(dkim_status, identity_status)
+        response = Aws::SESV2::Types::GetEmailIdentityResponse.new(
+          identity_type: 'DOMAIN',
+          dkim_attributes: Aws::SESV2::Types::DkimAttributes.new(status: dkim_status, tokens: %w[abc123], signing_enabled: true),
+          verification_status: identity_status,
+        )
+        allow(mock_client).to receive(:get_email_identity).with(email_identity: 'example.com').and_return(response)
+        strategy.check_provider_verification_status(mailer_config, credentials: credentials)
+      end
+
+      [
+        %w[TEMPORARY_FAILURE SUCCESS],
+        %w[TEMPORARY_FAILURE TEMPORARY_FAILURE],
+        ['TEMPORARY_FAILURE', nil],
+        %w[SUCCESS TEMPORARY_FAILURE],
+      ].each do |dkim_status, identity_status|
+        it "is no answer for DKIM #{dkim_status} and identity #{identity_status.inspect}", :aggregate_failures do
+          result = check(dkim_status, identity_status)
+
+          expect(result[:verified]).to be_nil
+          expect(result[:undetermined]).to be true
+          expect(result[:status]).to eq('temporary_failure')
+          expect(result[:message]).to include('could not be completed')
+        end
+      end
+
+      # The other status is a no, and that is what the check reports.
+      [
+        %w[TEMPORARY_FAILURE PENDING pending],
+        %w[TEMPORARY_FAILURE FAILED failed],
+        %w[TEMPORARY_FAILURE NOT_STARTED not_started],
+        %w[PENDING TEMPORARY_FAILURE pending],
+        %w[FAILED TEMPORARY_FAILURE failed],
+        %w[NOT_STARTED TEMPORARY_FAILURE not_started],
+        [nil, 'TEMPORARY_FAILURE', 'not_started'],
+      ].each do |dkim_status, identity_status, reported|
+        it "is a no for DKIM #{dkim_status.inspect} and identity #{identity_status}", :aggregate_failures do
+          result = check(dkim_status, identity_status)
+
+          expect(result[:verified]).to be false
+          expect(result[:undetermined]).to be_falsey
+          expect(result[:status]).to eq(reported)
+          expect(result[:message]).not_to include('could not be completed')
+        end
+      end
+
+      # Without it the DKIM status decides alone.
+      [
+        ['SUCCESS', 'SUCCESS', true],
+        ['SUCCESS', nil, true],
+        ['PENDING', 'PENDING', false],
+        ['FAILED', 'FAILED', false],
+        ['NOT_STARTED', 'NOT_STARTED', false],
+      ].each do |dkim_status, identity_status, verified|
+        it "leaves DKIM #{dkim_status} and identity #{identity_status.inspect} at #{verified}", :aggregate_failures do
+          result = check(dkim_status, identity_status)
+
+          expect(result[:verified]).to be verified
+          expect(result[:undetermined]).to be_falsey
+          expect(result[:status]).to eq(dkim_status.downcase)
+        end
       end
     end
 
