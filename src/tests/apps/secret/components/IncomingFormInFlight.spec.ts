@@ -1,0 +1,195 @@
+// src/tests/apps/secret/components/IncomingFormInFlight.spec.ts
+//
+// What the incoming form does when the response to its request arrives after
+// the sender went to another page. The form runs with the real composable,
+// stores and router; only the HTTP call is kept open. The two creation forms
+// have the same tests in src/tests/components/CreationFormsInFlight.spec.ts.
+
+import IncomingForm from '@/apps/secret/conceal/IncomingForm.vue';
+import { watchNavigationAttempts } from '@/router/navigationAttempts';
+import { useNotificationsStore } from '@/shared/stores/notificationsStore';
+import { createTestI18n, setupTestPinia } from '@tests/setup';
+import { useRealRouter } from '@tests/utils/routerSetup';
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createMemoryHistory, createRouter, type RouteComponent } from 'vue-router';
+
+useRealRouter();
+enableAutoUnmount(afterEach);
+
+const blank = { render: () => null };
+
+/** `confirmation` is the component of the confirmation page. */
+async function openForm({ confirmation = blank as RouteComponent } = {}) {
+  const { pinia, api, axiosMock } = await setupTestPinia({ mountApp: false });
+  axiosMock!.onGet('/api/incoming/config').reply(200, {
+    config: { enabled: true, recipients: [{ digest: 'abc', display_name: 'Support' }] },
+  });
+  let respond!: () => void;
+  axiosMock!.onPost('/api/incoming/secret').reply(
+    () =>
+      new Promise((resolve) => {
+        respond = () =>
+          resolve([
+            200,
+            {
+              success: true,
+              message: 'Synthetic response',
+              record: {
+                receipt: { identifier: 'synthetic-receipt-1', key: 'synthetic-receipt-1' },
+                secret: { identifier: 'synthetic-secret-1', key: 'synthetic-secret-1' },
+              },
+            },
+          ]);
+      })
+  );
+
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/incoming', component: blank },
+      { path: '/incoming/:receiptKey', name: 'IncomingSuccess', component: confirmation },
+      { path: '/elsewhere', component: blank },
+    ],
+  });
+  // As the app's router does (src/router/index.ts).
+  watchNavigationAttempts(router);
+  await router.push('/incoming');
+
+  const wrapper = mount(IncomingForm, {
+    global: { plugins: [pinia, createTestI18n(), router], provide: { api } },
+  });
+  const notice = vi.spyOn(useNotificationsStore(), 'show');
+  await flushPromises();
+  await wrapper.get('#incoming-recipient').trigger('click');
+  await wrapper.get('[role="option"]').trigger('click');
+  await wrapper.get('textarea').setValue('synthetic draft');
+
+  return {
+    router,
+    notice,
+    route: () => router.currentRoute.value.path,
+    draft: () => wrapper.get('textarea').element.value,
+    canSubmit: () =>
+      !wrapper.get<HTMLButtonElement>('[data-testid="incoming-form-submit"]').element.disabled,
+    submit: async () => {
+      await wrapper.get('form').trigger('submit');
+      await vi.waitFor(() => expect(axiosMock!.history.post).toHaveLength(1));
+    },
+    respond: async () => {
+      respond();
+      await flushPromises();
+    },
+  };
+}
+
+/** Keeps the navigation to /elsewhere waiting until the returned function runs. */
+function holdNavigation(router: Awaited<ReturnType<typeof openForm>>['router']) {
+  let release!: (allow: boolean) => void;
+  const held = new Promise<boolean>((resolve) => {
+    release = resolve;
+  });
+  router.beforeEach((to) => (to.path === '/elsewhere' ? held : true));
+  return release;
+}
+
+describe('IncomingForm when the response arrives', () => {
+  it('opens the confirmation page when the sender stayed on the form', async () => {
+    const { submit, respond, route, notice } = await openForm();
+    await submit();
+
+    await respond();
+
+    expect(route()).toBe('/incoming/synthetic-receipt-1');
+    expect(notice).not.toHaveBeenCalled();
+  });
+
+  it('leaves the sender on the page they went to and says the secret was submitted', async () => {
+    const { router, submit, respond, route, notice } = await openForm();
+    await submit();
+    await router.push('/elsewhere');
+
+    await respond();
+
+    expect(route()).toBe('/elsewhere');
+    expect(notice).toHaveBeenCalledExactlyOnceWith('incoming.submitted_title', 'success', 'top');
+  });
+
+  it('does not override a navigation that is still waiting on a guard', async () => {
+    const { router, submit, respond, route, notice } = await openForm();
+    const release = holdNavigation(router);
+    await submit();
+    const leaving = router.push('/elsewhere');
+
+    await respond();
+    release(true);
+    await leaving;
+
+    expect(route()).toBe('/elsewhere');
+    expect(notice).toHaveBeenCalledExactlyOnceWith('incoming.submitted_title', 'success', 'top');
+  });
+
+  it('does not redirect for a request sent during another navigation', async () => {
+    const { router, submit, respond, route, notice } = await openForm();
+    const release = holdNavigation(router);
+    const leaving = router.push('/elsewhere');
+    await submit();
+
+    // The other navigation is cancelled; the sender is still on the form.
+    release(false);
+    await leaving;
+    await respond();
+
+    expect(route()).toBe('/incoming');
+    expect(notice).toHaveBeenCalledExactlyOnceWith('incoming.submitted_title', 'success', 'top');
+  });
+
+  // The secret is on its way to the recipient. Left in the form, it could be
+  // sent a second time.
+  it('clears the form for a sender who is still on it', async () => {
+    const { router, submit, respond, route, draft, canSubmit } = await openForm();
+    const release = holdNavigation(router);
+    await submit();
+    const leaving = router.push('/elsewhere');
+    release(false);
+    await leaving;
+    expect(draft()).toBe('synthetic draft');
+
+    await respond();
+
+    expect(route()).toBe('/incoming');
+    expect(draft()).toBe('');
+    expect(canSubmit()).toBe(false);
+  });
+
+  it('says the secret was submitted when the sender leaves while that page loads', async () => {
+    let load!: (component: RouteComponent) => void;
+    const { router, submit, respond, route, notice } = await openForm({
+      confirmation: () => new Promise<RouteComponent>((resolve) => (load = resolve)),
+    });
+    await submit();
+    await respond();
+    await router.push('/elsewhere');
+    expect(notice).not.toHaveBeenCalled();
+
+    load(blank);
+    await flushPromises();
+
+    expect(route()).toBe('/elsewhere');
+    expect(notice).toHaveBeenCalledExactlyOnceWith('incoming.submitted_title', 'success', 'top');
+  });
+
+  // The page is a separate chunk: after a deployment it can fail to load.
+  it('says the secret was submitted when the confirmation page cannot open', async () => {
+    const { submit, respond, route, notice, draft } = await openForm({
+      confirmation: () => Promise.reject(new Error('Synthetic load failure')),
+    });
+    await submit();
+
+    await respond();
+
+    expect(route()).toBe('/incoming');
+    expect(notice).toHaveBeenCalledExactlyOnceWith('incoming.submitted_title', 'success', 'top');
+    expect(draft()).toBe('');
+  });
+});

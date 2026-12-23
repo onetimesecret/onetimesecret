@@ -50,6 +50,7 @@ export type ReceiptListStore = {
   fetchList: (options?: FetchListOptions) => Promise<void>;
   refreshRecords: (force?: boolean, options?: FetchListOptions) => Promise<void>;
   refreshOnWorkspaceEntry: (force?: boolean) => Promise<void>;
+  refreshForWorkspaceLayout: () => Promise<void>;
   updateMemo: (id: string, memo: string) => Promise<void>;
   pendingMemoFor: (id: string) => string | undefined;
   failedMemoFor: (id: string) => string | undefined;
@@ -122,8 +123,13 @@ export const useReceiptListStore = defineStore('receiptList', () => {
   const count = ref<number | null>(null);
   const currentScope = ref<FetchListOptions['scope']>(undefined);
   const scopeLabel = ref<string | null>(null);
+  // `shared` turns true when a second caller joins the request.
   let workspaceEntryRefresh:
-    | { route: RouteLocationNormalizedLoaded | undefined; promise: Promise<void> }
+    | {
+        route: RouteLocationNormalizedLoaded | undefined;
+        promise: Promise<void>;
+        shared: boolean;
+      }
     | undefined;
 
   // Getters
@@ -211,6 +217,7 @@ export const useReceiptListStore = defineStore('receiptList', () => {
 
     const route = router?.currentRoute.value;
     if (workspaceEntryRefresh && workspaceEntryRefresh.route === route) {
+      workspaceEntryRefresh.shared = true;
       return workspaceEntryRefresh.promise;
     }
 
@@ -221,8 +228,25 @@ export const useReceiptListStore = defineStore('receiptList', () => {
       .finally(() => {
         if (isCurrent()) workspaceEntryRefresh = undefined;
       });
-    workspaceEntryRefresh = { route, promise: pending };
+    workspaceEntryRefresh = { route, promise: pending, shared: false };
     return pending;
+  }
+
+  /**
+   * The workspace layout's own read of the list, for the header and footer.
+   *
+   * A list view on the same page shares the request and reports its failure
+   * where the person is looking. This call then resolves, so that one failed
+   * read is logged and shown once. It rejects when no view shares the request.
+   */
+  async function refreshForWorkspaceLayout(): Promise<void> {
+    const request = refreshOnWorkspaceEntry(true);
+    const entry = workspaceEntryRefresh;
+    try {
+      await request;
+    } catch (error) {
+      if (!entry?.shared) throw error;
+    }
   }
 
   function pendingMemoFor(id: string) {
@@ -322,6 +346,7 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     fetchList,
     refreshRecords,
     refreshOnWorkspaceEntry,
+    refreshForWorkspaceLayout,
     updateMemo,
     pendingMemoFor,
     failedMemoFor,

@@ -11,6 +11,7 @@ import { useLocalReceiptStore } from '@/shared/stores/localReceiptStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { createTestingPinia } from '@pinia/testing';
 import { createTestI18n } from '@tests/setup';
+import { captureAppLogs } from '@tests/utils/appLogs';
 import { useRealRouter } from '@tests/utils/routerSetup';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -46,7 +47,7 @@ type FormName = 'SecretForm' | 'WorkspaceSecretForm';
 
 /**
  * Mounts one of the forms with a create request that stays open until
- * `respond()`. `stay` is the form's Stay mode: the creator remains on the
+ * `respond()` or `fail()`. `stay` is the form's Stay mode: the creator remains on the
  * page after a secret link is created.
  */
 async function mountForm(name: FormName, { stay = false } = {}) {
@@ -63,10 +64,12 @@ async function mountForm(name: FormName, { stay = false } = {}) {
   await router.push(home);
 
   let respond!: () => void;
+  let fail!: () => void;
   const post = vi.fn(
     (_path: string, _body: unknown) =>
-      new Promise<typeof created>((resolve) => {
+      new Promise<typeof created>((resolve, reject) => {
         respond = () => resolve(created);
+        fail = () => reject(new Error('Synthetic failure'));
       })
   );
 
@@ -126,6 +129,7 @@ async function mountForm(name: FormName, { stay = false } = {}) {
     router,
     post,
     respond: () => respond(),
+    fail: () => fail(),
     textarea,
     setPassphrase,
     submitDraft,
@@ -180,6 +184,55 @@ describe.each(forms)('%s while the create request is in flight', (name) => {
       }
     }
   );
+});
+
+describe.each(forms)('%s when the create request fails', (name) => {
+  // A browser takes the focus away from a control that becomes disabled.
+  // jsdom leaves it there and ignores blur() on such a control, so the tests
+  // move it to an element that is then removed.
+  const dropFocus = () => {
+    expect(document.activeElement?.matches(':disabled')).toBe(true);
+    const passing = document.body.appendChild(document.createElement('button'));
+    passing.focus();
+    passing.remove();
+    expect(document.activeElement).toBe(document.body);
+  };
+
+  it.each(['textarea', 'input:not([type="checkbox"])', '[data-testid="split-button-submit"]'])(
+    'puts the focus back on %s',
+    async (selector) => {
+      captureAppLogs();
+      const { wrapper, fail, textarea, submitDraft } = await mountForm(name);
+      // The submit button can take the focus once there is a draft.
+      await textarea.setValue('synthetic draft');
+      const control = wrapper.get<HTMLElement>(`form ${selector}`).element;
+      control.focus();
+      expect(document.activeElement).toBe(control);
+      await submitDraft();
+      dropFocus();
+
+      fail();
+      await flushPromises();
+
+      expect(document.activeElement).toBe(control);
+    }
+  );
+
+  it('leaves the focus where the creator moved it meanwhile', async () => {
+    captureAppLogs();
+    const { textarea, fail, submitDraft } = await mountForm(name);
+    const elsewhere = document.body.appendChild(document.createElement('button'));
+    textarea.element.focus();
+    await submitDraft();
+    dropFocus();
+    elsewhere.focus();
+
+    fail();
+    await flushPromises();
+
+    expect(document.activeElement).toBe(elsewhere);
+    elsewhere.remove();
+  });
 });
 
 describe.each(forms)('%s when the response arrives late', (name) => {

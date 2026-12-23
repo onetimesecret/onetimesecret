@@ -5,6 +5,7 @@ import { responseSchemas } from '@/schemas/api/v3/responses';
 import type { Receipt, ReceiptDetails } from '@/schemas/shapes/v3/receipt';
 import { gracefulParse } from '@/utils/schemaValidation';
 import { useApi } from '@/shared/composables/useApi';
+import { loggingService } from '@/services/logging.service';
 import { defineStore, PiniaCustomProperties } from 'pinia';
 import { computed, ref } from 'vue';
 
@@ -44,13 +45,13 @@ export const RECEIPT_STATUS = {
  */
 export const PENDING_BURN_WAIT_MS = 5000;
 
-/** Resolves when every request has settled or the time is up, whichever is first. */
-function settledWithin(requests: Iterable<Promise<unknown>>, ms: number): Promise<void> {
+/** Resolves to true once `settled` does, or to false when the time is up first. */
+function settledWithin(settled: Promise<unknown>, ms: number): Promise<boolean> {
   return new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    void Promise.allSettled(requests).then(() => {
+    const timer = setTimeout(() => resolve(false), ms);
+    void settled.then(() => {
       clearTimeout(timer);
-      resolve();
+      resolve(true);
     });
   });
 }
@@ -163,36 +164,18 @@ export const useReceiptStore = defineStore('receipt', () => {
   });
 
   /**
-   * Fetches receipt for given key from API.
-   * Validates response against receipt schema using Zod.
-   * Updates store state with validated response.
-   *
-   * @param key - Receipt identifier
-   * @throws {ZodError} When response fails schema validation (dev/test only)
-   * @throws In production, throws generic error on schema failure after logging
-   * @throws {AxiosError} When request fails
+   * Reads a receipt and puts it in the store. Does neither when `isCurrent`
+   * says at the time of the answer that the store has moved on.
    */
-  async function fetch(key: string) {
-    const endpoint = getEndpoint(`/receipt/${key}`);
-    const version = ++fetchVersion;
-    // Returning to the same receipt before its burn completes could read a
-    // still-active link. Wait to issue this view's one GET, even on failure,
-    // but only for PENDING_BURN_WAIT_MS: after that the read goes ahead and
-    // may show the receipt as it was before the burn.
-    const pending = pendingBurns.get(key);
-    if (pending) {
-      await settledWithin(pending, PENDING_BURN_WAIT_MS);
-      if (version !== fetchVersion) return;
-    }
-
+  async function read(endpoint: string, isCurrent: () => boolean) {
     let response;
     try {
       response = await $api.get(endpoint);
     } catch (error) {
-      if (version !== fetchVersion) return;
+      if (!isCurrent()) return;
       throw error;
     }
-    if (version !== fetchVersion) return;
+    if (!isCurrent()) return;
 
     const result = gracefulParse(
       responseSchemas.receipt,
@@ -207,6 +190,61 @@ export const useReceiptStore = defineStore('receipt', () => {
     record.value = result.data.record;
     details.value = result.data.details ?? null;
     return result.data;
+  }
+
+  /**
+   * Fetches receipt for given key from API.
+   * Validates response against receipt schema using Zod.
+   * Updates store state with validated response.
+   *
+   * @param key - Receipt identifier
+   * @throws {ZodError} When response fails schema validation (dev/test only)
+   * @throws In production, throws generic error on schema failure after logging
+   * @throws {AxiosError} When request fails
+   */
+  async function fetch(key: string) {
+    const endpoint = getEndpoint(`/receipt/${key}`);
+    const version = ++fetchVersion;
+    const isCurrent = () => version === fetchVersion;
+
+    const pending = pendingBurns.get(key);
+    if (!pending) return read(endpoint, isCurrent);
+
+    // Returning to the same receipt before its burn completes could read a
+    // still-active link. Wait for the burn, even if it fails, but only for
+    // PENDING_BURN_WAIT_MS: after that the read goes ahead and may show the
+    // receipt as it was before the burn.
+    const burnEnded = Promise.allSettled(pending);
+    const inTime = await settledWithin(burnEnded, PENDING_BURN_WAIT_MS);
+    if (!isCurrent()) return;
+
+    const result = await read(endpoint, isCurrent);
+    if (!inTime && isCurrent()) void readAgainAfter(burnEnded, endpoint, isCurrent);
+    return result;
+  }
+
+  /**
+   * Reads the receipt once more when a burn that outlasted the wait has ended.
+   * The view already shows the receipt, so a failure here is logged and what
+   * is on screen stays. A record that changed in the meantime, by a burn from
+   * the current view, is newer than this read and stays too.
+   */
+  async function readAgainAfter(
+    burnEnded: Promise<unknown>,
+    endpoint: string,
+    isCurrent: () => boolean
+  ) {
+    const shown = record.value;
+    const stillShown = () => isCurrent() && record.value === shown;
+
+    await burnEnded;
+    if (!stillShown()) return;
+    try {
+      await read(endpoint, stillShown);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      loggingService.warn('[ReceiptStore] Receipt not read again after its burn', { reason });
+    }
   }
 
   /**

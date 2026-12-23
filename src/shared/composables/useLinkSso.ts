@@ -147,10 +147,10 @@ function resolveLinkErrorCode(
   status: number | undefined,
   backendCode: unknown
 ): LinkSsoErrorCode {
-  if (typeof backendCode === 'string' && backendCode in BACKEND_CODE_MAP) {
+  if (typeof backendCode === 'string' && Object.hasOwn(BACKEND_CODE_MAP, backendCode)) {
     return BACKEND_CODE_MAP[backendCode];
   }
-  if (status !== undefined && status in STATUS_FAMILY_MAP) {
+  if (status !== undefined && Object.hasOwn(STATUS_FAMILY_MAP, status)) {
     return STATUS_FAMILY_MAP[status];
   }
   return null;
