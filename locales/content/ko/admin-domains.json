@@ -535,6 +535,10 @@
     "text": "조직 범위 부여",
     "source_hash": "698ea5de"
   },
+  "web.admin.domains.configs.fields.require_verified_email_domain": {
+    "text": "소유권이 증명된 이메일 도메인 필수",
+    "source_hash": "b0d0b22b"
+  },
   "web.admin.domains.configs.fields.provider": {
     "text": "제공자",
     "source_hash": "472590ae"

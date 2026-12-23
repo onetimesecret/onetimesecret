@@ -859,6 +859,18 @@
     "text": "Endast användare med e-postadresser från dessa domäner kan logga in. Lämna tomt för att tillåta alla domäner.",
     "source_hash": "1775e874"
   },
+  "web.organizations.sso.require_verified_email_domain": {
+    "text": "Kräv e-postdomäner med bevisat ägarskap",
+    "source_hash": "b0d0b22b"
+  },
+  "web.organizations.sso.require_verified_email_domain_hint": {
+    "text": "Skapa nya konton bara för e-postadresser på domäner som din organisation har bevisat att den äger. När detta är avstängt (standard) skapas ett nytt konto för varje adress som din identitetsleverantör skickar och som listan ovan tillåter.",
+    "source_hash": "49df742f"
+  },
+  "web.organizations.sso.require_verified_email_domain_install_hint": {
+    "text": "Krävs för alla domäner på den här installationen. Nya konton skapas bara för e-postadresser på domäner som din organisation har bevisat att den äger.",
+    "source_hash": "83d57002"
+  },
   "web.organizations.sso.domain_placeholder": {
     "text": "t.ex. acme.com",
     "source_hash": "e4420764"

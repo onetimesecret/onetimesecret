@@ -859,6 +859,18 @@
     "text": "Chỉ những người dùng có địa chỉ email từ các tên miền này mới có thể đăng nhập. Để trống để cho phép tất cả các tên miền.",
     "source_hash": "1775e874"
   },
+  "web.organizations.sso.require_verified_email_domain": {
+    "text": "Yêu cầu tên miền email đã chứng minh quyền sở hữu",
+    "source_hash": "b0d0b22b"
+  },
+  "web.organizations.sso.require_verified_email_domain_hint": {
+    "text": "Chỉ tạo tài khoản mới cho các địa chỉ email thuộc tên miền mà tổ chức của bạn đã chứng minh là mình sở hữu. Khi tắt (mặc định), tài khoản mới được tạo cho bất kỳ địa chỉ nào mà nhà cung cấp danh tính của bạn gửi đến và được danh sách ở trên cho phép.",
+    "source_hash": "49df742f"
+  },
+  "web.organizations.sso.require_verified_email_domain_install_hint": {
+    "text": "Bắt buộc đối với mọi tên miền trên bản cài đặt này. Tài khoản mới chỉ được tạo cho các địa chỉ email thuộc tên miền mà tổ chức của bạn đã chứng minh là mình sở hữu.",
+    "source_hash": "83d57002"
+  },
   "web.organizations.sso.domain_placeholder": {
     "text": "ví dụ: acme.com",
     "source_hash": "e4420764"

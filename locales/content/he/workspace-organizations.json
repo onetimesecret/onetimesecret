@@ -859,6 +859,18 @@
     "text": "רק משתמשים עם כתובות דואר אלקטרוני מדומיינים אלה יכולים להיכנס. השאר ריק כדי לאפשר את כל הדומיינים.",
     "source_hash": "1775e874"
   },
+  "web.organizations.sso.require_verified_email_domain": {
+    "text": "דרישת דומייני דוא״ל עם בעלות מוכחת",
+    "source_hash": "b0d0b22b"
+  },
+  "web.organizations.sso.require_verified_email_domain_hint": {
+    "text": "יצירת חשבונות חדשים רק עבור כתובות דוא״ל בדומיינים שהארגון שלך הוכיח שהם בבעלותו. כאשר האפשרות כבויה (ברירת מחדל), נוצר חשבון חדש עבור כל כתובת שספק הזהויות שלך שולח ושהרשימה שלמעלה מתירה.",
+    "source_hash": "49df742f"
+  },
+  "web.organizations.sso.require_verified_email_domain_install_hint": {
+    "text": "נדרש עבור כל דומיין בהתקנה זו. חשבונות חדשים נוצרים רק עבור כתובות דוא״ל בדומיינים שהארגון שלך הוכיח שהם בבעלותו.",
+    "source_hash": "83d57002"
+  },
   "web.organizations.sso.domain_placeholder": {
     "text": "לדוגמה acme.com",
     "source_hash": "e4420764"

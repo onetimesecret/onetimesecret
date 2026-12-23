@@ -659,6 +659,18 @@
     "text": "Только пользователи с email адресами этих доменов смогут входить. Оставьте пустым, чтобы разрешить все домены.",
     "source_hash": "1775e874"
   },
+  "web.organizations.sso.require_verified_email_domain": {
+    "text": "Требовать email домены с доказанным владением",
+    "source_hash": "b0d0b22b"
+  },
+  "web.organizations.sso.require_verified_email_domain_hint": {
+    "text": "Создавать новые учётные записи только для email адресов в доменах, владение которыми Ваша организация доказала. Когда выключено (по умолчанию), новая учётная запись создаётся для любого адреса, который присылает Ваш провайдер идентификации и который разрешён списком выше.",
+    "source_hash": "49df742f"
+  },
+  "web.organizations.sso.require_verified_email_domain_install_hint": {
+    "text": "Обязательно для всех доменов в этой установке. Новые учётные записи создаются только для email адресов в доменах, владение которыми Ваша организация доказала.",
+    "source_hash": "83d57002"
+  },
   "web.organizations.sso.domain_placeholder": {
     "text": "напр. acme.com",
     "source_hash": "e4420764"

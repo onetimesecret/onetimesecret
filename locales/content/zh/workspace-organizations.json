@@ -659,6 +659,18 @@
     "text": "只有使用这些域名邮箱地址的用户才能登录。留空则允许所有域名。",
     "source_hash": "1775e874"
   },
+  "web.organizations.sso.require_verified_email_domain": {
+    "text": "要求使用已证明所有权的邮箱域名",
+    "source_hash": "b0d0b22b"
+  },
+  "web.organizations.sso.require_verified_email_domain_hint": {
+    "text": "仅当邮箱地址的域名已由您的组织证明所有权时，才为其创建新账户。关闭时（默认），只要是您的身份提供商发送且上方列表允许的地址，都会为其创建新账户。",
+    "source_hash": "49df742f"
+  },
+  "web.organizations.sso.require_verified_email_domain_install_hint": {
+    "text": "此安装实例上的所有域名均强制要求。仅当邮箱地址的域名已由您的组织证明所有权时，才会为其创建新账户。",
+    "source_hash": "83d57002"
+  },
   "web.organizations.sso.domain_placeholder": {
     "text": "例如：acme.com",
     "source_hash": "e4420764"

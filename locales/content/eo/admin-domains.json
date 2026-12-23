@@ -535,6 +535,10 @@
     "text": "Doni organiz-amplekson",
     "source_hash": "698ea5de"
   },
+  "web.admin.domains.configs.fields.require_verified_email_domain": {
+    "text": "Postuli retpoŝtajn domajnojn kun pruvita posedo",
+    "source_hash": "b0d0b22b"
+  },
   "web.admin.domains.configs.fields.provider": {
     "text": "Provizanto",
     "source_hash": "472590ae"
