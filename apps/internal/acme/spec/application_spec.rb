@@ -366,6 +366,54 @@ RSpec.describe Internal::ACME::Application, type: :request, acme_integration: tr
         expect(OT).to have_received(:lw).with(/for later\.example\.com: unknown/)
       end
 
+      it 'logs a repeated name once a window, leaving the lines to other names' do
+        limit = Internal::ACME::RefusalLog::LIMIT
+        allow(Familia).to receive(:now).and_return(Time.at(1_800_000_000))
+        (limit + 5).times { get '/ask', domain: 'busy.example.com' }
+        get '/ask', domain: 'Busy.Example.com'
+        get '/ask', domain: 'other.example.com'
+
+        expect(OT).to have_received(:lw).with(/for busy\.example\.com: unknown/).once
+        expect(OT).to have_received(:lw).with(/for other\.example\.com: unknown/).once
+        expect(OT).to have_received(:lw).twice
+        expect(OT).to have_received(:ld).with(/Refused certificate permission/).exactly(limit + 5).times
+
+        allow(Familia).to receive(:now).and_return(Time.at(1_800_000_000 + Internal::ACME::RefusalLog::WINDOW))
+        get '/ask', domain: 'busy.example.com'
+
+        expect(OT).to have_received(:lw).with(/#{limit + 5} further certificate permission refusal\(s\) not logged/)
+        expect(OT).to have_received(:lw).with(/for busy\.example\.com: unknown/).twice
+      end
+
+      it 'logs a name again when its reason changes' do
+        get '/ask', domain: 'unverified.example.com'
+        allow(unverified_domain).to receive(:verification_state).and_return(:unverified)
+        get '/ask', domain: 'unverified.example.com'
+
+        expect(OT).to have_received(:lw).with(/for unverified\.example\.com: not_resolving/).once
+        expect(OT).to have_received(:lw).with(/for unverified\.example\.com: no_challenge/).once
+      end
+
+      it 'keeps lines for refused custom domains when unknown names fill theirs' do
+        limit = Internal::ACME::RefusalLog::LIMIT
+        allow(Familia).to receive(:now).and_return(Time.at(1_800_000_000))
+        (limit + 3).times { |i| get '/ask', domain: "scan-#{i}.example.com" }
+        get '/ask', domain: 'unverified.example.com'
+
+        expect(OT).to have_received(:lw).with(/: unknown/).exactly(limit).times
+        expect(OT).to have_received(:lw).with(/for unverified\.example\.com: not_resolving/).once
+      end
+
+      it 'limits the lines for refused custom domains separately' do
+        limit = Internal::ACME::RefusalLog::LIMIT
+        allow(Onetime::CustomDomain).to receive(:record_for_display_domain).and_return(unverified_domain)
+        allow(Familia).to receive(:now).and_return(Time.at(1_800_000_000))
+        (limit + 2).times { |i| get '/ask', domain: "pending-#{i}.example.com" }
+
+        expect(OT).to have_received(:lw).with(/: not_resolving/).exactly(limit).times
+        expect(OT).to have_received(:ld).with(/Refused certificate permission/).twice
+      end
+
       it 'logs the name on one bounded, printable line' do
         get '/ask', domain: "evil.example.com\nforged line #{'a' * 300}"
 

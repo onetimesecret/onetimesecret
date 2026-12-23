@@ -44,7 +44,7 @@ GET /api/internal/acme/ask?domain=example.com
 | 401 | Not a direct local call (non-loopback peer, or a forwarding header present) |
 | 403 | Domain not found or not verified |
 
-Each refusal is logged at warning level with the name and the reason: `unknown` (no custom domain by that name), `no_organization`, `unverified`, `no_challenge`, `not_resolving`, or `error (<class>)` when the datastore lookup failed. Caddy asks on every handshake for a name without a certificate, so at most 20 refusal lines are written per minute in each process; the rest are logged at debug and counted, and the count is written with the first refusal after the minute is up. A lookup error is logged at debug only, so an outage does not write one error line per request.
+Each refusal is logged at warning level with the name and the reason: `unknown` (no custom domain by that name), `no_organization`, `unverified`, `no_challenge`, `not_resolving`, or `error (<class>)` when the datastore lookup failed. Caddy asks on every handshake for a name without a certificate, so in each process and minute a name is written once for each reason it is refused with, and at most 20 lines are written for `unknown` names and 20 more for the other reasons together. A scan of random names therefore does not use up the lines for refused custom domains. The rest are logged at debug and counted, and the count is written with the first refusal after the minute is up. A lookup error is logged at debug only, so an outage does not write one error line per request.
 
 ### Certificate events
 
