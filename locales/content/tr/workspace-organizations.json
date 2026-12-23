@@ -856,8 +856,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Yalnızca bu alan adlarından e-posta adresine sahip kullanıcılar giriş yapabilir. Tüm alan adlarına izin vermek için boş bırakın. Yeni hesaplar yalnızca kuruluşunuzun sahibi olduğunu kanıtladığı alan adlarındaki adresler için oluşturulur.",
-    "source_hash": "fcf7c6d9"
+    "text": "Yalnızca bu alan adlarından e-posta adresine sahip kullanıcılar giriş yapabilir. Tüm alan adlarına izin vermek için boş bırakın.",
+    "source_hash": "1775e874"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "örn. acme.com",

@@ -1236,8 +1236,8 @@
     "content_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Only users with email addresses from these domains can sign in. Leave empty to allow any domain. New accounts are created only for addresses in domains your organization has proven it owns.",
-    "content_hash": "fcf7c6d9"
+    "text": "Only users with email addresses from these domains can sign in. Leave empty to allow all domains.",
+    "content_hash": "1775e874"
   },
   "web.organizations.sso.allowed_domain_verified": {
     "text": "Proven",
@@ -1270,6 +1270,21 @@
   "web.organizations.sso.verified_email_domains_unknown": {
     "text": "Domain ownership could not be checked for this record. Reload the page to try again, or contact support if this keeps happening.",
     "content_hash": "48b30094"
+  },
+  "web.organizations.sso.require_verified_email_domain": {
+    "text": "Require proven email domains",
+    "context": "Label of an optional toggle in the SSO form's allowed email domains section. When on, signing in creates accounts only for addresses in domains the organization has proven it owns.",
+    "content_hash": "b0d0b22b"
+  },
+  "web.organizations.sso.require_verified_email_domain_hint": {
+    "text": "Create new accounts only for email addresses in domains your organization has proven it owns. When off (default), a new account is created for any address your identity provider sends that the list above allows.",
+    "context": "Hint under the 'Require proven email domains' toggle. 'The list above' is the allowed email domains list.",
+    "content_hash": "49df742f"
+  },
+  "web.organizations.sso.require_verified_email_domain_install_hint": {
+    "text": "Required for every domain on this install. New accounts are created only for email addresses in domains your organization has proven it owns.",
+    "context": "Hint under the 'Require proven email domains' toggle when the operator of the install requires the rule; the toggle is on and cannot be changed.",
+    "content_hash": "83d57002"
   },
   "web.organizations.sso.manual_checks_title": {
     "text": "Confirm in the Entra app registration (this test cannot read these settings):",

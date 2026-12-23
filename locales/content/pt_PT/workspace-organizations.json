@@ -856,8 +856,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Apenas os utilizadores com endereços de e-mail destes domínios podem iniciar sessão. Deixa vazio para permitir qualquer domínio. As novas contas só são criadas para endereços de domínios cuja propriedade a tua organização comprovou.",
-    "source_hash": "fcf7c6d9"
+    "text": "Apenas os utilizadores com endereços de e-mail destes domínios podem iniciar sessão. Deixa vazio para permitir todos os domínios.",
+    "source_hash": "1775e874"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "p. ex. acme.com",

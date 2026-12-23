@@ -656,8 +656,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Nur uzantoj kun retpoŝtadresoj de ĉi tiuj domajnoj povas ensaluti. Lasu malplena por permesi ĉiujn domajnojn. Novaj kontoj estas kreataj nur por adresoj en domajnoj, kiujn via organizo pruvis posedi.",
-    "source_hash": "fcf7c6d9"
+    "text": "Nur uzantoj kun retpoŝtadresoj de ĉi tiuj domajnoj povas ensaluti. Lasu malplena por permesi ĉiujn domajnojn.",
+    "source_hash": "1775e874"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "ekz. acme.com",

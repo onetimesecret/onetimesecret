@@ -93,6 +93,7 @@ export interface SsoConfigFormState {
   enabled: boolean;
   enforce_sso_only: boolean;
   grant_org_scope: boolean;
+  require_verified_email_domain: boolean;
 }
 
 /**
@@ -114,6 +115,7 @@ const SCALAR_FORM_FIELDS = [
   'enabled',
   'enforce_sso_only',
   'grant_org_scope',
+  'require_verified_email_domain',
 ] as const satisfies readonly Exclude<keyof SsoConfigFormState, 'allowed_domains'>[];
 
 function createDefaultFormState(): SsoConfigFormState {
@@ -133,6 +135,7 @@ function createDefaultFormState(): SsoConfigFormState {
     enabled: false,
     enforce_sso_only: false,
     grant_org_scope: false,
+    require_verified_email_domain: false,
   };
 }
 
@@ -177,6 +180,7 @@ function configToFormState(config: CustomDomainSsoConfig): SsoConfigFormState {
     enabled: config.enabled,
     enforce_sso_only: config.enforce_sso_only,
     grant_org_scope: config.grant_org_scope,
+    require_verified_email_domain: config.require_verified_email_domain,
   };
 }
 
@@ -311,6 +315,7 @@ function savePayload(
     allowed_domains: state.allowed_domains,
     enforce_sso_only: state.enforce_sso_only,
     grant_org_scope: state.grant_org_scope,
+    require_verified_email_domain: state.require_verified_email_domain,
   };
   if (usesClientCredentials(state) && state.client_secret.trim()) {
     (payload as PutSsoConfigRequest).client_secret = state.client_secret.trim();

@@ -856,8 +856,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Ko ngā kaiwhakamahi anake he wāhitau īmēra nō ēnei rohe ka taea te takiuru. Waiho wātea kia whakaaetia ai ngā rohe katoa. Ka waihangatia ngā pūkete hou mō ngā wāhitau anake nō ngā rohe kua manatokohia e tō whakahaere nōna ēnā rohe.",
-    "source_hash": "fcf7c6d9"
+    "text": "Ko ngā kaiwhakamahi anake he wāhitau īmēra nō ēnei rohe ka taea te takiuru. Waiho wātea kia whakaaetia ai ngā rohe katoa.",
+    "source_hash": "1775e874"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "hei tauira acme.com",

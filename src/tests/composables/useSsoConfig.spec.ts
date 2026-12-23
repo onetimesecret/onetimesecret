@@ -137,6 +137,8 @@ const mockSsoConfigData: CustomDomainSsoConfig = {
   last_sign_in: null,
   enforce_sso_only: false,
   grant_org_scope: false,
+  require_verified_email_domain: false,
+  verified_email_domain_requirement: null,
   created_at: new Date('2025-01-01T00:00:00Z'),
   updated_at: new Date('2025-01-15T10:00:00Z'),
 };
@@ -313,6 +315,7 @@ describe('useSsoConfig', () => {
         enabled: true,
         enforce_sso_only: false,
         grant_org_scope: false,
+        require_verified_email_domain: false,
       });
       expect(composable.isConfigured.value).toBe(true);
     });
@@ -357,6 +360,7 @@ describe('useSsoConfig', () => {
         enabled: false,
         enforce_sso_only: false,
         grant_org_scope: false,
+        require_verified_email_domain: false,
       });
     });
 
@@ -497,6 +501,7 @@ describe('useSsoConfig', () => {
         enabled: true,
         enforce_sso_only: false,
         grant_org_scope: false,
+        require_verified_email_domain: false,
       };
 
       await composable.saveConfig();
@@ -536,6 +541,7 @@ describe('useSsoConfig', () => {
         enabled: true,
         enforce_sso_only: false,
         grant_org_scope: false,
+        require_verified_email_domain: false,
       };
 
       await composable.saveConfig();
@@ -566,6 +572,7 @@ describe('useSsoConfig', () => {
         enabled: true,
         enforce_sso_only: false,
         grant_org_scope: false,
+        require_verified_email_domain: false,
       };
 
       expect(composable.hasUnsavedChanges.value).toBe(true);
@@ -596,6 +603,7 @@ describe('useSsoConfig', () => {
         enabled: true,
         enforce_sso_only: false,
         grant_org_scope: false,
+        require_verified_email_domain: false,
       };
 
       await composable.saveConfig();
@@ -634,6 +642,7 @@ describe('useSsoConfig', () => {
         enabled: true,
         enforce_sso_only: false,
         grant_org_scope: false,
+        require_verified_email_domain: false,
       };
 
       // Should not throw
@@ -671,6 +680,7 @@ describe('useSsoConfig', () => {
         enabled: true,
         enforce_sso_only: false,
         grant_org_scope: false,
+        require_verified_email_domain: false,
       };
 
       const savePromise = composable.saveConfig();
@@ -703,6 +713,7 @@ describe('useSsoConfig', () => {
         enabled: true,
         enforce_sso_only: false,
         grant_org_scope: false,
+        require_verified_email_domain: false,
       };
 
       await composable.saveConfig();
@@ -735,6 +746,7 @@ describe('useSsoConfig', () => {
         enabled: true,
         enforce_sso_only: true,
         grant_org_scope: false,
+        require_verified_email_domain: false,
       };
 
       await composable.saveConfig();
@@ -1186,6 +1198,7 @@ describe('useSsoConfig', () => {
         enabled: false,
         enforce_sso_only: false,
         grant_org_scope: false,
+        require_verified_email_domain: false,
       });
     });
 
@@ -1475,6 +1488,7 @@ describe('useSsoConfig', () => {
         enabled: false,
         enforce_sso_only: false,
         grant_org_scope: false,
+        require_verified_email_domain: false,
       };
 
       expect(composable.hasUnsavedChanges.value).toBe(true);
@@ -1508,6 +1522,7 @@ describe('useSsoConfig', () => {
         enabled: false,
         enforce_sso_only: false,
         grant_org_scope: false,
+        require_verified_email_domain: false,
       });
     });
 
@@ -2758,6 +2773,7 @@ describe('useSsoConfig', () => {
         enabled: true,
         enforce_sso_only: true,
         grant_org_scope: true,
+        require_verified_email_domain: false,
       };
 
       expect(composable.testResult.value).toEqual(oidcSuccess);

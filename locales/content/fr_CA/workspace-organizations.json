@@ -656,8 +656,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Seuls les utilisateurs avec des adresses courriel de ces domaines peuvent se connecter. Laissez vide pour autoriser tous les domaines. Les nouveaux comptes sont créés uniquement pour les adresses de domaines dont votre organisation a prouvé être propriétaire.",
-    "source_hash": "fcf7c6d9"
+    "text": "Seuls les utilisateurs avec des adresses courriel de ces domaines peuvent se connecter. Laisser vide pour autoriser tous les domaines.",
+    "source_hash": "1775e874"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "ex. acme.com",

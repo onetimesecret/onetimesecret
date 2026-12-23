@@ -856,8 +856,8 @@
     "source_hash": "0295ad71"
   },
   "web.organizations.sso.allowed_domains_hint": {
-    "text": "Només els usuaris amb adreces de correu electrònic d'aquests dominis poden iniciar la sessió. Deixa-ho buit per permetre qualsevol domini. Només es creen comptes nous per a adreces de dominis que la teva organització ha demostrat que són seus.",
-    "source_hash": "fcf7c6d9"
+    "text": "Només els usuaris amb adreces de correu d'aquests dominis poden iniciar la sessió. Deixa-ho buit per permetre tots els dominis.",
+    "source_hash": "1775e874"
   },
   "web.organizations.sso.domain_placeholder": {
     "text": "p. ex. acme.com",
