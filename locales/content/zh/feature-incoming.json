@@ -31,10 +31,6 @@
     "text": "简要说明（例如：密码重置请求）",
     "source_hash": "16bf83fd"
   },
-  "incoming.memo_hint": {
-    "text": "帮助我们将您的信息转给合适的人",
-    "source_hash": "185a207e"
-  },
   "incoming.recipient_label": {
     "text": "发送至",
     "source_hash": "9bcbb3bc"
@@ -90,14 +86,6 @@
   "incoming.reset_form": {
     "text": "清除表单",
     "source_hash": "f6c2bb83"
-  },
-  "incoming.success_title": {
-    "text": "发送成功",
-    "source_hash": "261e9a7e"
-  },
-  "incoming.success_description": {
-    "text": "您的安全信息已送达。",
-    "source_hash": "e1538e3e"
   },
   "incoming.reference_id": {
     "text": "参考 ID",

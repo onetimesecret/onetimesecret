@@ -31,10 +31,6 @@
     "text": "Brève description (ex. demande de réinitialisation de mot de passe)",
     "source_hash": "16bf83fd"
   },
-  "incoming.memo_hint": {
-    "text": "Aidez-nous à transmettre votre message à la bonne personne",
-    "source_hash": "185a207e"
-  },
   "incoming.recipient_label": {
     "text": "Envoyer à",
     "source_hash": "9bcbb3bc"
@@ -90,14 +86,6 @@
   "incoming.reset_form": {
     "text": "Effacer le formulaire",
     "source_hash": "f6c2bb83"
-  },
-  "incoming.success_title": {
-    "text": "Envoyé avec succès",
-    "source_hash": "261e9a7e"
-  },
-  "incoming.success_description": {
-    "text": "Votre message sécurisé a été distribué.",
-    "source_hash": "e1538e3e"
   },
   "incoming.reference_id": {
     "text": "ID de référence",

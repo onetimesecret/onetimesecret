@@ -31,10 +31,6 @@
     "text": "Кратко описание (напр. Заявка за нулиране на парола)",
     "source_hash": "16bf83fd"
   },
-  "incoming.memo_hint": {
-    "text": "Помогнете ни да насочим съобщението ви към правилния човек",
-    "source_hash": "185a207e"
-  },
   "incoming.recipient_label": {
     "text": "Изпрати до",
     "source_hash": "9bcbb3bc"
@@ -90,14 +86,6 @@
   "incoming.reset_form": {
     "text": "Изчисти формуляра",
     "source_hash": "f6c2bb83"
-  },
-  "incoming.success_title": {
-    "text": "Изпратено успешно",
-    "source_hash": "261e9a7e"
-  },
-  "incoming.success_description": {
-    "text": "Вашето защитено съобщение е доставено.",
-    "source_hash": "e1538e3e"
   },
   "incoming.reference_id": {
     "text": "Референтен номер",

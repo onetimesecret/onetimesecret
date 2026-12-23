@@ -31,10 +31,6 @@
     "text": "Mô tả ngắn (ví dụ: Yêu cầu đặt lại mật khẩu)",
     "source_hash": "16bf83fd"
   },
-  "incoming.memo_hint": {
-    "text": "Giúp chúng tôi chuyển tin nhắn đến đúng người",
-    "source_hash": "185a207e"
-  },
   "incoming.recipient_label": {
     "text": "Gửi đến",
     "source_hash": "9bcbb3bc"
@@ -90,14 +86,6 @@
   "incoming.reset_form": {
     "text": "Xóa biểu mẫu",
     "source_hash": "f6c2bb83"
-  },
-  "incoming.success_title": {
-    "text": "Đã gửi thành công",
-    "source_hash": "261e9a7e"
-  },
-  "incoming.success_description": {
-    "text": "Tin nhắn an toàn của bạn đã được gửi.",
-    "source_hash": "e1538e3e"
   },
   "incoming.reference_id": {
     "text": "ID tham chiếu",

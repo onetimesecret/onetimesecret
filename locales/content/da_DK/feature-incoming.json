@@ -31,10 +31,6 @@
     "text": "Kort beskrivelse (f.eks. Anmodning om nulstilling af adgangskode)",
     "source_hash": "16bf83fd"
   },
-  "incoming.memo_hint": {
-    "text": "Hjælp os med at sende din besked til den rette person",
-    "source_hash": "185a207e"
-  },
   "incoming.recipient_label": {
     "text": "Send til",
     "source_hash": "9bcbb3bc"
@@ -90,14 +86,6 @@
   "incoming.reset_form": {
     "text": "Ryd formular",
     "source_hash": "f6c2bb83"
-  },
-  "incoming.success_title": {
-    "text": "Sendt succesfuldt",
-    "source_hash": "261e9a7e"
-  },
-  "incoming.success_description": {
-    "text": "Din sikre besked er blevet leveret.",
-    "source_hash": "e1538e3e"
   },
   "incoming.reference_id": {
     "text": "Reference-ID",
