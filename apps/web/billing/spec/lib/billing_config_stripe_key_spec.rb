@@ -4,8 +4,8 @@
 
 # Resolution rules for the Stripe API key: ENV['STRIPE_API_KEY'] first, then
 # the billing.yaml key, except that a blank value or a placeholder
-# ('nostripekey' is what older copies of etc/examples/billing.example.yaml
-# fall back to when STRIPE_API_KEY is unset) resolves to nil. The boot check
+# ('nostripekey' is what etc/examples/billing.example.yaml falls back to when
+# STRIPE_API_KEY is unset) resolves to nil. The boot check
 # (StripeSetup) treats a placeholder as no key, and every other reader only
 # tests for a blank value, so the accessor is where a placeholder has to
 # stop: a reader that got 'nostripekey' handed it to Stripe as the API key.
