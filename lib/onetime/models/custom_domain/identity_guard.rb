@@ -401,6 +401,10 @@ module Onetime
       # override, the confirmation window). A superseded result changes no
       # ownership field.
       #
+      # It makes CHECK_ATTEMPTS tries, more than other writes: a failed
+      # check withdraws ownership_verified, and writers that change other
+      # fields of the record must not be able to prevent that.
+      #
       # With +lease+ the write is made only while the lock is still the
       # caller's, as in mark_removal_started. In memory, the written fields
       # change once the EXEC went through, and with +txt_result+ the
@@ -424,7 +428,7 @@ module Onetime
       # @raise [Familia::RecordExistsError] when the index gives the name to
       #   another record
       # @raise [Familia::OptimisticLockError] when a watched key changed at
-      #   every one of ATTEMPTS tries; nothing was written
+      #   every one of CHECK_ATTEMPTS tries; nothing was written
       def store_check_result(status, txt_result: nil, lease: nil)
         raise Onetime::RecordNotFound, 'The custom domain no longer exists' unless stored_record?
 
@@ -519,6 +523,9 @@ module Onetime
       # key that keeps changing under it.
       ATTEMPTS = 3
 
+      # The same for store_check_result. One try takes a few milliseconds.
+      CHECK_ATTEMPTS = 50
+
       private
 
       def guard_multi_field_write(fields, &)
@@ -563,7 +570,7 @@ module Onetime
           named      = index.get(display_domain) || identifier
           fields     = fields.slice(:ownership_verified, :ownership_lookup_at) unless named == identifier
         }
-        guard_partial_write(watch_keys: watch_keys, pre_check: decide) do
+        guard_partial_write(watch_keys: watch_keys, pre_check: decide, attempts: CHECK_ATTEMPTS) do
           transaction do
             fields.each { |name, value| value.nil? ? remove_field(name) : hset(name, serialize_value(value)) }
             index.hsetnx(display_domain, identifier)
@@ -626,7 +633,8 @@ module Onetime
       #   record key
       # @param pre_check [#call, nil] called with the connection after WATCH
       #   and the stale-copy check, on every attempt
-      def guard_partial_write(watch_keys: nil, pre_check: nil)
+      # @param attempts [Integer]
+      def guard_partial_write(watch_keys: nil, pre_check: nil, attempts: ATTEMPTS)
         return yield unless stored_record?
 
         if Fiber[:familia_transaction] || Fiber[:familia_pipeline]
@@ -639,7 +647,7 @@ module Onetime
 
         keys = [dbkey, *Array(watch_keys)].uniq
         with_guarded_connection do |conn|
-          ATTEMPTS.times do
+          attempts.times do
             conn.watch(*keys)
             capture  = { record: self, result: nil }
             previous = Fiber[:custom_domain_partial_transaction]
@@ -661,7 +669,7 @@ module Onetime
             raise Familia::Problem, 'The partial custom domain write did not complete'
           end
 
-          raise Familia::OptimisticLockError, "#{dbkey} changed during #{ATTEMPTS} attempts"
+          raise Familia::OptimisticLockError, "#{dbkey} changed during #{attempts} attempts"
         end
       end
 

@@ -46,6 +46,8 @@ module Onetime
           (dns_result[:data] || dns_result[:mode]) && !dns_result[:validated].nil? ? true : false
         end
 
+        def passed? = definitive? && dns_result[:validated] == true
+
         def failed? = definitive? && dns_result[:validated] == false
 
         # @param domain [Onetime::CustomDomain] the copy the window is read from

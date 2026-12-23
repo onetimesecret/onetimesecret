@@ -1013,7 +1013,7 @@ RSpec.describe Onetime::CustomDomain, 'ASCII claim guard', :datastore do
         aggregate_failures do
           expect(result.persisted).to be(false)
           expect([reads.call, reload(rec).resolving, reload(rec).verified_confirmed_at])
-            .to eq([3, previous_resolving, nil])
+            .to eq([described_class::IdentityGuard::CHECK_ATTEMPTS, previous_resolving, nil])
         end
       end
 

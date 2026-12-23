@@ -263,20 +263,85 @@ RSpec.describe Onetime::Operations::VerifyDomain, :datastore do
       model.dbclient.hgetall(rec.dbkey)
     end
 
-    { 'expired' => nil, 'taken by another change' => 'successor' }.each do |label, token|
-      [:pass, :fail].each do |outcome|
-        it "stores nothing of a #{outcome}, with the lock #{label}", :aggregate_failures do
-          given(ownership_verified: outcome == :fail, resolving: false)
-          before = stored_fields
-          after_last_lease_check { token ? model.dbclient.set(lock.dbkey, token) : model.dbclient.del(lock.dbkey) }
+    # A status that differs from the stored one, so a write of it shows.
+    def check_status_unlike_stored(outcome, &)
+      check(outcome, check_status: { ready: false, has_ssl: false, is_resolving: false, data: { 'status' => 'DNS_INCORRECT' } }, &)
+    end
 
-          result = check(outcome)
+    { 'expired' => nil, 'taken by another change' => 'successor' }.each do |label, token|
+      context "with the lock #{label}" do
+        before { given(ownership_verified: true, resolving: true) }
+
+        def change_lock(token)
+          token ? model.dbclient.set(lock.dbkey, token) : model.dbclient.del(lock.dbkey)
+        end
+
+        it 'stores nothing of a pass that would verify the domain', :aggregate_failures do
+          given(ownership_verified: false)
+          before = stored_fields
+          after_last_lease_check { change_lock(token) }
+
+          result = check(:pass)
 
           expect(stored_fields).to eq(before)
           expect([result.persisted, result.error]).to match([false, /lock lost/])
           expect(model.dbclient.get(lock.dbkey)).to eq(token)
         end
+
+        # The ownership fields alone, as by a check that finds the lock busy.
+        it 'withdraws the verification with a fail, and stores no status', :aggregate_failures do
+          after_last_lease_check { change_lock(token) }
+
+          result = check_status_unlike_stored(:fail)
+
+          expect([ownership, reload.resolving, reload.vhost]).to eq([not_verified, true, nil])
+          expect(result).to have_attributes(persisted: true, error: nil, dns_outcome: :failed, demoted?: true, vhost_check_skipped: true)
+          expect(model.dbclient.get(lock.dbkey)).to eq(token)
+        end
+
+        it 'withdraws it without an answer, once the confirmation window ran out', :aggregate_failures do
+          given(verified_unconfirmed_since: Familia.now.to_i - (8 * day))
+          after_last_lease_check { change_lock(token) }
+
+          result = check_status_unlike_stored(:unknown)
+
+          expect([ownership, reload.resolving, reload.vhost]).to eq([not_verified, true, nil])
+          expect(result).to have_attributes(persisted: true, error: nil, dns_outcome: :confirmation_expired, demoted?: true)
+        end
       end
+    end
+
+    # The provider's answer took longer than the lock lasts. The check of the
+    # lease before the save finds that.
+    def check_losing_lock_in_status_read(outcome, &)
+      provider = strategy(outcome, &)
+      allow(provider).to receive(:check_status) do
+        model.dbclient.del(lock.dbkey)
+        { ready: true, has_ssl: true, is_resolving: true, data: { 'status' => 'ACTIVE_SSL' } }
+      end
+      described_class.new(domain: reload, strategy: provider).call
+    end
+
+    it 'withdraws the verification with a fail when the lock ran out during the status read', :aggregate_failures do
+      given(ownership_verified: true, resolving: true)
+      result = check_losing_lock_in_status_read(:fail)
+
+      expect([ownership, reload.vhost]).to eq([not_verified, nil])
+      expect(result).to have_attributes(persisted: true, error: nil, demoted?: true)
+    end
+
+    it 'leaves what a newer lookup found', :aggregate_failures do
+      older = check_losing_lock_in_status_read(:fail) { check(:pass) }
+
+      expect(ownership).to eq(verified)
+      expect([older.persisted, older.error]).to match([false, /lock lost/])
+    end
+
+    it 'leaves an override with a fail, and clears it with a pass' do
+      given(ownership_verified: true, verified_by_override: true)
+
+      expect([check_losing_lock_in_status_read(:fail).dns_outcome, ownership]).to eq([:override_held, by_override])
+      expect([check_losing_lock_in_status_read(:pass).dns_outcome, ownership]).to eq([:validated, verified])
     end
   end
 
@@ -538,20 +603,44 @@ RSpec.describe Onetime::Operations::VerifyDomain, :datastore do
     expect([attempts, result.persisted, ownership]).to eq([2, false, not_verified])
   end
 
-  # One write: a fail that could not be stored leaves the domain as it was,
-  # and the answer says that it was not saved. The next check decides.
-  it 'stores nothing when the record keeps changing', :aggregate_failures do
-    given(ownership_verified: true, resolving: true)
-    copy     = reload
-    attempts = 0
-    allow(copy).to receive(:transaction).and_wrap_original do |write, *args, &block|
-      as_concurrent_writer { model.dbclient.hset(rec.dbkey, 'updated', (attempts += 1).to_s) }
-      write.call(*args, &block)
+  # Other writers of the record (its brand, its favicon) say nothing about
+  # ownership, and must not keep a check from withdrawing it.
+  context 'when the record changes at each attempt to save' do
+    # @return [Array(Integer, Result)] attempts made, and the result
+    def check_while_record_changes(outcome, times:)
+      copy     = reload
+      attempts = 0
+      allow(copy).to receive(:transaction).and_wrap_original do |write, *args, &block|
+        attempts += 1
+        as_concurrent_writer { model.dbclient.hset(rec.dbkey, 'updated', attempts.to_s) } if attempts <= times
+        write.call(*args, &block)
+      end
+      result   = described_class.new(domain: copy, strategy: strategy(outcome)).call
+      [attempts, result]
     end
 
-    result = described_class.new(domain: copy, strategy: strategy(:fail)).call
+    before { given(ownership_verified: true, resolving: true) }
 
-    expect([attempts, result.persisted, ownership]).to eq([3, false, verified])
+    it 'withdraws the verification with a fail, with its status', :aggregate_failures do
+      attempts, result = check_while_record_changes(:fail, times: 20)
+
+      expect([attempts, result.persisted, result.demoted?]).to eq([21, true, true])
+      expect([ownership, reload.parse_vhost['status']]).to eq([not_verified, 'ACTIVE_SSL'])
+    end
+
+    it 'withdraws it without an answer, once the confirmation window ran out' do
+      given(verified_unconfirmed_since: Familia.now.to_i - (8 * day))
+      _, result = check_while_record_changes(:unknown, times: 20)
+
+      expect([result.dns_outcome, result.persisted, ownership]).to eq([:confirmation_expired, true, not_verified])
+    end
+
+    # The answer says that nothing was saved. The next check decides.
+    it 'stores nothing when that never ends' do
+      attempts, result = check_while_record_changes(:fail, times: Float::INFINITY)
+
+      expect([attempts, result.persisted, ownership]).to eq([model::IdentityGuard::CHECK_ATTEMPTS, false, verified])
+    end
   end
 
   # Memory follows the datastore: a write that did not go through leaves the

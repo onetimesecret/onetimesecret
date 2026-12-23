@@ -73,9 +73,10 @@ module Onetime
         # Integer or nil: epoch seconds from which a check with
         # tls_probe_cooldown runs the skipped probe again
         :tls_probe_retry_at,
-        # Boolean: another change had the name lock, so the virtual host was
-        # neither read nor stored; persisted is then about the TXT result
-        # alone (see VerifyDomain#status_and_persistence_under_name_lease)
+        # Boolean: another change had the name lock, or this run lost it
+        # before the save, so no status of the virtual host was stored;
+        # persisted is then about the TXT result alone (see
+        # VerifyDomain#status_and_persistence_under_name_lease)
         :vhost_check_skipped,
       ) do
         def initialize(dns_indeterminate: false, dns_message: nil, override_held: false,
@@ -513,6 +514,11 @@ module Onetime
       # reports matches the record. :name_lock_busy on the status marks such a
       # run; the result carries it as vhost_check_skipped.
       #
+      # A run that loses the lease before its save stores no status either,
+      # and stores its TXT result in the same way: a lost lease must not keep
+      # a failed check from withdrawing a verification. Only a pass that would
+      # verify the domain is not stored, and that run fails.
+      #
       # @return [Array(Hash, Saved)] the status and what was saved
       def status_and_persistence_under_name_lease(domain, txt_result, provision:)
         lock  = Onetime::CustomDomain.vhost_lock(domain.display_domain)
@@ -541,7 +547,13 @@ module Onetime
         end
 
         logger.error 'Domain vhost verification lock lost', domain: domain.display_domain, error: ex.message
-        raise
+        saved = persist_changes(domain, {}, txt_result) unless txt_result.passed? && !domain.ownership_verified
+        raise unless saved&.persisted
+
+        logger.warn 'Domain vhost verification lock lost; the TXT result was saved without it',
+          domain: domain.display_domain,
+          validated: txt_result.dns_result[:validated]
+        [vhost_absent_result('Virtual host status not saved: the name lock was lost').merge(name_lock_busy: true), saved]
       end
 
       # Check SSL and resolution status
@@ -757,10 +769,10 @@ module Onetime
       # the meantime is not written back: the write checks the stored record
       # after WATCH and refuses it (RecordNotFound).
       #
-      # A run that could not take the name lease passes no status and no
-      # lease. Whoever has the lease (another verification, a removal, a
-      # transfer, the orphaned-vhost chore) is changing the virtual host of
-      # this name, so the virtual host fields are left to it.
+      # A run that could not take the name lease, or lost it, passes no
+      # status and no lease. Whoever has the lease (another verification, a
+      # removal, a transfer, the orphaned-vhost chore) is changing the virtual
+      # host of this name, so the virtual host fields are left to it.
       #
       # Whichever of two overlapping checks saves last, the ownership fields
       # are those of the one that looked the TXT record up last. The status is
