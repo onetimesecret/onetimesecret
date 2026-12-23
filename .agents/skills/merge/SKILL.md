@@ -105,9 +105,11 @@ Local runs are a safety net, not a substitute for the required pipeline.
   - `tests/lanes/run <lane> --only <path>[:LINE]` while iterating.
   - `tests/lanes/run <lane>` once for the full affected lane before pushing
     (`unit` covers most changes).
+
   If `.test-mode` is absent, follow the setup steps in `AGENTS.md`.
   If setup is blocked, report the missing coverage. Never run the suite
   against the development environment.
+
 - Frontend (no services needed; scripts in `package.json`):
   `pnpm test`, `pnpm run lint`, `pnpm run type-check`.
 - For CI shell scripts under `tools/ci/`, `tools/oci/` or `.github/scripts/`,
@@ -145,8 +147,9 @@ treat partial output as a complete result or an error as an empty list.
 
 1. **Conflicts (pause).** If `has_conflicts` is true or
    `detailed_merge_status` reports conflicts, stop. Report "not merged", list
-   the conflicting files (e.g. from a trial `git merge --no-commit --no-ff
-   <remote>/<target>` followed by `git merge --abort`), and wait for the user's
+   the conflicting files (e.g. from a trial
+   `git merge --no-commit --no-ff <remote>/<target>` followed by
+   `git merge --abort`), and wait for the user's
    decision. If the branch is merely behind and the user's decision is to update
    it, merge the target in (`GIT_EDITOR=true git merge <remote>/<target>`), never
    rebase; if that merge conflicts, `git merge --abort` and pause as above.
@@ -192,6 +195,7 @@ treat partial output as a complete result or an error as an empty list.
    If `only_allow_merge_if_pipeline_succeeds` is false, GitLab also
    merges an MR whose pipeline failed or is missing. **Verify the run**
    and **Wait for success** below are then the only check on it.
+
 4. **Ready pipeline.** Check the latest pipeline on the target branch.
    When the target is `develop` and an MR from it is open (a promotion:
    `glab mr list -R onetimesecret/onetimesecret --source-branch develop`),
@@ -222,9 +226,12 @@ treat partial output as a complete result or an error as an empty list.
    `glab api --method POST projects/onetimesecret%2Fonetimesecret/merge_requests/<iid>/pipelines`.
    For early full runs, capture the trigger, source SHA and pipeline ID
    in the owner session and verify the actual jobs.
-5. **Verify the run.** Use the MR's latest applicable pipeline ID. For a
-   detached MR pipeline, match its SHA to the reviewed source SHA. For
-   merged results and trains, verify this MR's ref and check the pipeline
+
+5. **Verify the run.** Identify an applicable MR pipeline for the reviewed
+   source SHA and reuse its successful full result under **CI reuse when
+   the target advances** below. For a detached MR pipeline, match its SHA
+   to the reviewed source SHA. For merged results and trains, verify this
+   MR's ref and check the pipeline
    commit's `parent_ids` for the exact source SHA with
    `glab api projects/onetimesecret%2Fonetimesecret/repository/commits/<pipeline-sha>`.
    An unrelated branch pipeline or external review check cannot satisfy
@@ -244,24 +251,63 @@ treat partial output as a complete result or an error as an empty list.
    result is not a missing result and does not need to be started. A
    pipeline created while the MR was a draft has none of them, however
    green it is: request a new one as in **Ready pipeline** above.
-   Diagnose a failed train before queueing again. Monitor existing queue
-   entries and follow replacements when the target changes. Stop on
-   missing, skipped or unverifiable results or a cancellation without a
-   replacement. Inspect failed jobs before retrying. Compare examples
-   and logs with the tested target revision. For a confirmed transient
-   failure, retry only the affected job when GitLab permits it. Record
+   Diagnose a failed train before queueing again. With trains on, monitor
+   existing queue entries and follow GitLab's replacement train pipelines.
+   Stop on missing, skipped or unverifiable required results or a
+   cancellation with no applicable successful run or replacement. Inspect
+   failed jobs before retrying. Compare examples and logs with the tested
+   target revision. For a confirmed transient failure, retry only the
+   affected job when GitLab permits it. Record
    the original job, incident evidence and retry result separately. For a
    failing Ruby example, first run `tests/lanes/run --only <path>:<LINE>`.
    Fix in-scope causes, run the affected lane, push related fixes
    together and repeat the checks.
 
+### CI reuse when the target advances
+
+A newer `develop` commit alone never justifies manually rerunning full CI.
+When the reviewed source SHA is unchanged, keep the passing full MR run
+if the intervening target changes are compatible. The tested base does
+not have to equal the current target SHA.
+
+1. Verify that the selected pipeline tested the exact reviewed source SHA
+   as described above. Confirm that the successful run covered the required
+   jobs. A run lacking required test or e2e coverage, or a run for an older
+   source SHA, cannot supply this evidence.
+2. Review changes from the tested base to the current target for effects on
+   the MR's behavior, dependencies, configuration, test environment and CI
+   coverage. Resolve a specific uncertainty with focused checks. Record
+   the tested source, pipeline ID, tested base, current target and the
+   compatibility conclusion, including any checks and gaps.
+3. If compatible, reuse the passing result and proceed with the authorized
+   merge once review and required GitLab checks are satisfied. A target
+   pipeline that is queued or running with no known failure adds no merge
+   gate. Do not poll every intervening or superseded target pipeline to
+   completion. The broken-target rule still applies to an observed failure.
+4. If the source changes, review the new diff and verify required CI on
+   that source SHA.
+   If coverage is missing or invalid, obtain the missing required evidence.
+   If an intervening change creates a concrete integration risk, record
+   what the existing run does not establish and run the checks needed to
+   resolve it. Request full CI only when that risk requires full coverage.
+   For a confirmed runner failure, retry the affected job as above.
+
+Do not push a target sync, change the source, cancel a valid run or start
+a duplicate full run merely to refresh the tested base. With trains on,
+GitLab may replace a train pipeline automatically; follow that replacement
+and satisfy the train requirements without requesting duplicate full runs.
+Never bypass project-required checks or change the merge-train setting.
+
 ## 6. Merge or queue, and monitor
 
-1. Re-read the MR. Confirm the source SHA and target still match step 5.
+1. Re-read the MR. Confirm the source SHA and target branch name still
+   match step 5. If only the target commit advanced, apply **CI reuse when
+   the target advances**. Do not require a freshly tested target SHA.
    If already merged, verify the outcome in step 7. If already queued,
    skip submission and monitor that entry. Before a new submission,
    recheck the latest target pipeline and apply the broken-target rule
-   in step 5. A newer target alone is no reason to push a source update.
+   in step 5. A newer target alone is no reason to push a source update,
+   repeat full CI or wait for an otherwise unrelated target run.
 2. Set `iid` to the MR number and `sha` to its verified source SHA. Merge
    through the [GitLab API](https://docs.gitlab.com/api/merge_requests/#merge-a-merge-request),
    pinned to that SHA in both states.
@@ -303,12 +349,17 @@ treat partial output as a complete result or an error as an empty list.
    has that second parent and the same Git tree as the merge commit. A
    preceding train entry can make their first parents differ. If either
    commit is unavailable locally, compare GitLab parent IDs and all
-   paginated root tree entries. With trains off, no pipeline tested the
-   source against a target that advanced after its ready pipeline
-   started: read the result of the target's pipeline for the merge
+   paginated root tree entries. With trains off, record the tested base
+   and target commit used for the merge separately when the target
+   advanced. A different first parent or tree due to compatible target
+   changes does not invalidate the passing MR result. Verify that the
+   merge contains the reviewed source and the target changes covered by
+   the compatibility review. Read the result of the target's pipeline for the merge
    commit (the promotion MR's pipeline while one is open, as in section
    5, **Ready pipeline**), and apply `CONTRIBUTING.md`, "When `develop`
-   fails", if it fails. Report any missing evidence or mismatch.
+   fails", if it fails. Report a pending post-merge run separately from
+   the successful MR run; it is not a pre-merge gate. Report any missing
+   evidence or mismatch.
 3. If the local target branch exists, has no unique commits, and the working
    tree allows it, switch to it and `git merge --ff-only <remote>/<target>`.
    Otherwise leave local branches alone and say why.
