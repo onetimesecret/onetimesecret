@@ -855,6 +855,22 @@ RSpec.describe 'OmniAuth trusted-provider email linking (#3836 Phase 1)', type: 
         expect_refused_on_platform(customer)
       end
 
+      # A stale entry of the email index (email_index_mismatch in the doctor)
+      # leads from this address to a customer that has another one. The
+      # provider vouches for this address only.
+      it 'refuses with trust on when a stale index entry leads to a customer with another address' do
+        stub_trust_for('oidc', true)
+        customer       = seed_customer_without_account
+        customer.email = unique_test_email('elsewhere')
+        customer.save
+        Onetime::Customer.email_index[email] = customer.objid
+
+        sign_in_on_platform
+        expect_refused_on_platform(customer)
+      ensure
+        Onetime::Customer.email_index.remove_field(email)
+      end
+
       it 'adopts the record with trust on when the address was proven later' do
         stub_trust_for('oidc', true)
         customer = seed_customer_without_account(verified: true, hold: 'idp_unverified')
@@ -1240,6 +1256,21 @@ RSpec.describe 'OmniAuth trusted-provider email linking (#3836 Phase 1)', type: 
             sign_in_on_platform
           end
         end
+      end
+
+      # Without the provider's word for the address trust does not apply, so the
+      # answer is the one for any other account: here the password step, for the
+      # password on the customer record.
+      it 'answers a trusted provider that withholds verification as with trust off' do
+        stub_trust_for('oidc', true)
+        seed_customer_without_account
+        account_id = accounts.insert(email: email, status_id: AuthTestConstants::STATUS_VERIFIED, external_id: nil)
+
+        sign_in_on_platform(claim: false)
+
+        expect(last_response.location.to_s).to match(%r{/link-sso/[^/]+\z})
+        expect(identities.where(account_id: account_id).count).to eq(0)
+        expect(accounts.where(id: account_id).get(:external_id)).to be_nil
       end
 
       it "refuses the row's own identity with trust on" do

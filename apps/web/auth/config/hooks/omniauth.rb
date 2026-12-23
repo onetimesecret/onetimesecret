@@ -260,7 +260,9 @@ module Auth::Config::Hooks
       account. account_closed: a closure from before #4819 stopped part way;
       run `bin/ots customers prune-closed-accounts --confirm`, then
       `bin/ots customers finish-closures --confirm`. email_drift: a
-      half-completed email change.
+      half-completed email change. If the record has another address than the
+      one that signed in, the email index is out of date and the record is not
+      to be removed: `bin/ots customers doctor --all --repair` corrects it.
     HINT
 
     # A customer record counts as an existing account, with or without an
@@ -279,7 +281,9 @@ module Auth::Config::Hooks
     # answer that says to try again (first_sign_in_under_way?).
     #
     # find_by_email loads the record, so an email index entry left by a
-    # deleted customer refuses nobody.
+    # deleted customer refuses nobody. An entry can also lead to a customer
+    # with another address (email_index_mismatch in `bin/ots customers doctor`).
+    # The provider vouches for this address only, so that one is never linked.
     #
     # after_omniauth_create_account asks again when it finds a record that was
     # not there yet, and passes it. The accounts row is written by then, so the
@@ -293,7 +297,8 @@ module Auth::Config::Hooks
       normalized_email = OT::Utils.normalize_email(email)
       customer       ||= Onetime::Customer.find_by_email(normalized_email)
       return false if customer.nil?
-      return true if trusted_email_link?(rodauth, normalized_email, customer: customer)
+      return true if OT::Utils.same_mailbox?(customer.email, normalized_email) &&
+                     trusted_email_link?(rodauth, normalized_email, customer: customer)
 
       if platform_surface?(rodauth) && first_sign_in_under_way?(customer)
         Auth::Logging.log_auth_event(

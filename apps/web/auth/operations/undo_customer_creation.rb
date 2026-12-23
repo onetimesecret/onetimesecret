@@ -196,8 +196,8 @@ module Auth
       end
 
       # The join destroyed the stored invitation. It is there again, with
-      # another status or token, when a request that had read it before the join
-      # declined or resent it.
+      # another status, when a request that had read it before the join declined
+      # it. A resend writes nothing for an invitation that is gone.
       def invitation_changed?(organization)
         @invitation.exists? ||
           !Onetime::OrganizationMembership.find_pending_by_email(organization, @invitation.invited_email).nil?

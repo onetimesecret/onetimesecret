@@ -14,7 +14,11 @@ Security
   ``omniauth_blocked_customer_without_account`` with the record's
   ``external_id``. SSO on a custom domain stays refused after the command,
   as for every existing account that is not connected to the identity. See
-  ``docs/authentication/switching-to-full-mode.md``.
+  ``docs/authentication/switching-to-full-mode.md``. A trusted provider is
+  linked to such a record only when the record itself has the address of the
+  sign-in. If the email index leads to a record with another address, the
+  sign-in is refused and logged in the same way, and ``bin/ots customers
+  doctor --all --repair`` corrects the index.
 
 - An SSO sign-in no longer looks for the customer record by the address of
   the account. When a row in ``accounts`` has an empty ``external_id``, or one
