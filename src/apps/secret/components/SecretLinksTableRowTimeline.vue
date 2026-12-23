@@ -12,15 +12,15 @@
   import { useI18n } from 'vue-i18n';
   import ReceiptRowLink from '@/apps/secret/components/ReceiptRowLink.vue';
   import OIcon from '@/shared/components/icons/OIcon.vue';
+  import { useMemoEditor } from '@/apps/secret/composables/useMemoEditor';
+  import { useReceiptTimeRemaining } from '@/apps/secret/composables/useReceiptTimeRemaining';
   import { useShareLinkCopy } from '@/apps/secret/composables/useShareLinkCopy';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
-  import { useMemoEditor } from '@/apps/secret/composables/useMemoEditor';
   import {
     receiptRouteFor,
     shareLinkFor,
     type RecentSecretRecord,
   } from '@/shared/composables/useRecentSecrets';
-  import { formatTTL } from '@/utils/formatters';
   import { ttlPercentage } from '@/utils/ttlUrgency';
   import { formatDistanceToNow } from 'date-fns';
   import { storeToRefs } from 'pinia';
@@ -85,7 +85,7 @@
 
   // Compute security status and time remaining
   const hasPassphrase = computed(() => props.record.hasPassphrase);
-  const timeRemaining = computed(() => formatTTL(props.record.ttl));
+  const timeRemaining = useReceiptTimeRemaining(() => props.record);
 
   // Secret state computations
   const isExpired = computed(() => props.record.isExpired || props.record.ttl <= 0);

@@ -234,6 +234,23 @@ describe('SecretLinksTableRowConsole share link (M10)', () => {
     expect(writeText).toHaveBeenCalledWith('https://onetimesecret.com/secret/secret-extid-1');
   });
 
+  it('replaces the last seconds and both share actions with the guest expiry time', async () => {
+    const record = createRecord({ ttl: 1 });
+    const wrapper = mountRow(record);
+    expect(wrapper.text()).not.toContain('0 minutes');
+    expect(wrapper.find('a[target="_blank"]').exists()).toBe(true);
+    expect(wrapper.text()).toContain('[ COPY ]');
+
+    const expiredAt = new Date(record.createdAt.getTime() + 60_000);
+    await wrapper.setProps({
+      record: { ...record, ttl: 0, isExpired: true, isDestroyed: true, expiredAt },
+    });
+    expect(wrapper.find('a[target="_blank"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('[ COPY ]');
+    expect(wrapper.get('time').attributes('datetime')).toBe(expiredAt.toISOString());
+    wrapper.unmount();
+  });
+
   it('links to the receipt instead when the record has no secret identifier', () => {
     const wrapper = mountRow(createRecord({ secretExtid: undefined }));
 
