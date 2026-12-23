@@ -258,7 +258,10 @@ jobs:
                 # of the names generate-test-secrets exports.
                 echo "ACCOUNT_ID_SECRET=$(openssl rand -hex 32)"
                 ;;
-              simple) ;;
+              simple)
+                # Exercise a second verification email after the first window.
+                echo "AUTH_VERIFICATION_EMAIL_WINDOW=1"
+                ;;
               *)
                 echo "::error::Unknown E2E_MODE '$E2E_MODE'" >&2
                 exit 1
