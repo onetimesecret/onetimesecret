@@ -149,7 +149,7 @@ RSpec.describe 'Sender checks for a domain moved or removed while they run', typ
       )
     end
     worker = worker_class.new
-    allow(worker).to receive(:sleep) # no delay between attempts
+    allow(Onetime::Utils::RetryHelper).to receive(:sleep) # no delay between attempts
     worker.work_with_params(
       { domain_id: domain.identifier }.to_json, delivery, Struct.new(:message_id, :headers).new(message_id, nil)
     )
