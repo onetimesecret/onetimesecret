@@ -172,6 +172,10 @@ describe('ProfileSettings', () => {
 const row = () => wrapper!.find('[data-testid="default-workspace-setting"]');
 const select = () => wrapper!.find<HTMLSelectElement>('[data-testid="default-workspace-select"]');
 const saveButton = () => wrapper!.find('[data-testid="default-workspace-save"]');
+const description = () =>
+  row()
+    .get(`[id="${select().attributes('aria-describedby')}"]`)
+    .text();
 
 /** Like a store that saved: the default flag moves to `chosen`. */
 const moveDefaultTo = (chosen: Organization) => {
@@ -287,6 +291,24 @@ describe('ProfileSettings default workspace: choosing and saving', () => {
     expect(select().attributes('disabled')).toBeUndefined();
   });
 
+  it('distinguishes the saved default from the pending choice until a retry succeeds', async () => {
+    await mountWith([org('a', { is_default: true }), org('b', { is_current_user_default: true })]);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    organizationStore.setDefaultOrganization.mockRejectedValueOnce(new Error('Save failed'));
+    saveSucceeds('b');
+
+    expect(description()).not.toContain('Org b');
+    await choose('a');
+    await save();
+    errorSpy.mockRestore();
+    expect(description()).toContain('Org b');
+    expect(description()).not.toContain('Org a');
+
+    await save();
+    expect(description()).not.toContain('Org b');
+    expect(saveButton().attributes('aria-disabled')).toBe('true');
+  });
+
   it('marks Save unavailable while the choice is the saved default', async () => {
     await mountWith([org('a', { is_current_user_default: true }), org('b')]);
 
@@ -353,7 +375,9 @@ describe('ProfileSettings default workspace: choosing and saving', () => {
     saveSucceeds(null);
 
     await choose('a');
+    expect(description()).toContain('web.settings.default_workspace.not_set');
     await save();
+    expect(description()).not.toContain('web.settings.default_workspace.not_set');
 
     expect(organizationStore.setDefaultOrganization).toHaveBeenCalledWith(
       expect.objectContaining({ objid: 'a' })
