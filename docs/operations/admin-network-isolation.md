@@ -64,10 +64,10 @@ The Colonel admin console ships as two surfaces:
 
 Both are already protected by **two app-layer auth layers** that always enforce:
 
-1. `role=colonel` at the Otto router (`apps/api/colonel/routes.txt`, scope
-   `internal`), and
-2. `verify_one_of_roles!(colonel: true)` (plus `cust.mailbox_verified?`) in each logic
-   class.
+1. `role=colonel` at the Otto router (`apps/web/core/routes.txt` for the shell,
+   `apps/api/colonel/routes.txt`, scope `internal`, for the API), and
+2. `verify_one_of_roles!(colonel: true)` (plus `cust.mailbox_verified?`) in the
+   shell's page controller and in each API logic class.
 
 `site.admin.allowed_hosts` and `site.admin.allowed_cidrs` add a **host layer**
 and a **network layer** in front of those. A request that fails either receives
@@ -320,9 +320,9 @@ anything on a stock install beyond that fallback.
 
 What is left holding the door in that posture:
 
-- `role=colonel` at the Otto router, on every `/api/colonel` route;
-- `verify_one_of_roles!(colonel: true)` (plus `cust.mailbox_verified?`) in every colonel
-  logic class;
+- `role=colonel` at the Otto router, on `/colonel` and every `/api/colonel` route;
+- `verify_one_of_roles!(colonel: true)` (plus `cust.mailbox_verified?`) for the
+  `/colonel` page and in every colonel logic class;
 - and, since epic #4323: server-side confirmation on 25 verbs, a step-up (sudo)
   window on the 15 destructive ones, four rate-limit buckets on
   `/api/colonel/*`, and a shorter idle/absolute session bound on the admin API.

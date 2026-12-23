@@ -4,6 +4,7 @@
 
 require 'ipaddr'
 require 'uri'
+require 'onetime/application/authorization_policies'
 require 'onetime/application/error_correlation'
 
 require_relative 'base'
@@ -12,6 +13,7 @@ module Core
   module Controllers
     class Page
       include Controllers::Base
+      include Onetime::Application::AuthorizationPolicies
 
       # ADR-046 step 7. `retry_after` reaches the client as the Retry-After
       # header through Onetime::Middleware::RetryAfterHeader.
@@ -29,7 +31,16 @@ module Core
       # the admin console is the sole admin frontend and the legacy colonel SPA
       # has been retired. Reuses this core Page controller rather than a second
       # Rack app (D2).
+      #
+      # role=colonel on the route reads the role alone. The role is in force
+      # only with mailbox proof (has_system_role?), which is what every
+      # /api/colonel endpoint checks, so the page asks for the same: without it
+      # the console would open and each of its requests would be refused.
+      #
+      # @raise [Onetime::Forbidden] (403) for a colonel without mailbox proof
       def colonel
+        verify_one_of_roles!(colonel: true)
+
         # Keep parity with Base#index: the view layer serializes homepage_mode.
         req.env['onetime.homepage_mode'] = determine_homepage_mode
 
