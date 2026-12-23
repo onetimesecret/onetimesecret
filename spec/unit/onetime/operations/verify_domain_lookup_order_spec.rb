@@ -694,4 +694,19 @@ RSpec.describe Onetime::Operations::VerifyDomain, :datastore do
     expect([result.persisted, result.current_state, result.changed?]).to eq([false, :pending, false])
     expect([copy.ownership_verified == true, copy.resolving == true, copy.vhost]).to eq([false, false, nil])
   end
+
+  # As when it has the lock. The newer check started the window; the pass
+  # answers what that check could not.
+  it 'ends the confirmation window with an older pass that finds the name lock busy' do
+    given(ownership_verified: true)
+    lock = model.vhost_lock(rec.display_domain)
+    check(:pass) do
+      check(:unknown)
+      model.dbclient.set(lock.dbkey, 'another change')
+    end
+
+    expect([reload.ownership_verified, reload.verified_unconfirmed_since]).to eq([true, nil])
+  ensure
+    model.dbclient.del(lock.dbkey) if lock
+  end
 end
