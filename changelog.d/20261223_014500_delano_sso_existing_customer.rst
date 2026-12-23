@@ -36,6 +36,12 @@ Security
   customer are linked as before. See "Before you link an existing row" in
   ``docs/authentication/switching-to-full-mode.md``.
 
+- ``bin/ots customers backfill-logins --confirm`` no longer links a row in
+  ``accounts`` that has an SSO identity and an empty ``external_id`` to the
+  customer with its address. It counts these rows as ``Skipped (SSO
+  identity)`` and prints the commands to look at the row and to link it. Run
+  the backfill again afterwards.
+
 - An SSO provider that is trusted for email linking is no longer linked to an
   account whose address nobody has proven: one that was opened by an SSO
   sign-in whose provider reported the address as unverified
