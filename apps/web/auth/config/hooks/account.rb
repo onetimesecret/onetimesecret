@@ -350,20 +350,41 @@ module Auth::Config::Hooks
         # sign-up did create is removed as well, or the next attempt would
         # find the address taken. With no verification step the account is
         # open, and its first sign-in creates the record (SyncSession).
+        #
+        # A record that cannot be removed either (Redis went away) still has
+        # the address. Without its accounts row every later sign-up would be
+        # answered as a duplicate, and Resend would find no account. So the
+        # account stays. It is not linked to the record: the lookup by
+        # external_id is written by the save that failed. The link, Resend and
+        # the first sign-in find the record by address, and the sign-in links
+        # it (SyncSession).
         if !customer.is_a?(Onetime::Customer) && Onetime.auth_config.verify_account_loaded?
-          Onetime::ErrorHandler.safe_execute('discard_customer_of_undone_signup', account_id: account_id) do
-            ensure_customer.created_customer&.destroy!
-          end
-          Auth::Logging.log_auth_event(
-            :registration_undone_without_customer_record,
-            level: :error,
-            email: OT::Utils.obscure_email(account[:email]),
-          )
+          leftover = ensure_customer.created_customer
+          removed  = leftover.nil? ||
+                     Onetime::ErrorHandler.safe_execute('discard_customer_of_undone_signup', account_id: account_id) do
+                       leftover.destroy!
+                       true
+                     end
 
-          db.rollback_on_exit
-          set_error_flash(create_account_error_flash)
-          request.env['rodauth.error_flash'] = create_account_error_flash
-          throw_rodauth_error
+          if removed
+            Auth::Logging.log_auth_event(
+              :registration_undone_without_customer_record,
+              level: :error,
+              email: OT::Utils.obscure_email(account[:email]),
+            )
+
+            db.rollback_on_exit
+            set_error_flash(create_account_error_flash)
+            request.env['rodauth.error_flash'] = create_account_error_flash
+            throw_rodauth_error
+          end
+
+          Auth::Logging.log_auth_event(
+            :registration_kept_with_leftover_customer_record,
+            level: :error,
+            account_id: account_id,
+            customer_extid: leftover.extid,
+          )
         end
 
         if customer.is_a?(Onetime::Customer)
@@ -676,9 +697,9 @@ module Auth::Config::Hooks
           )
 
           Onetime::ErrorHandler.safe_execute('verify_customer', external_id: account[:external_id]) do
-            next unless account[:external_id]
-
-            customer = Onetime::Customer.find_by_extid(account[:external_id])
+            # The record the route accepted the link for. An account a sign-up
+            # left unlinked has it by address, and the save completes it.
+            customer = Auth::Config::Hooks::Account.resolve_customer(account)
             next unless customer
 
             Auth::Operations::SetCustomerVerification.new(

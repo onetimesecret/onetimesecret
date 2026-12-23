@@ -447,8 +447,29 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
       end
     end
 
+    # Makes the given methods raise on customers built from now on, while the
+    # block answers true.
+    def break_new_customers(*methods, &broken)
+      allow(Onetime::Customer).to receive(:new).and_wrap_original do |build, *args, **fields|
+        build.call(*args, **fields).tap do |customer|
+          methods.each do |method|
+            allow(customer).to receive(method).and_wrap_original do |original, *rest, **options|
+              raise Redis::CannotConnectError if broken.call
+
+              original.call(*rest, **options)
+            end
+          end
+        end
+      end
+    end
+
     {
       'before the record exists' => ->(example) { example.fail_once(Onetime::Customer, :create!) },
+      # Customer.create! writes the record, then saves it a second time.
+      'between the two writes of the record' => ->(example) do
+        failed = false
+        example.break_new_customers(:save) { failed ? false : (failed = true) }
+      end,
       'after the record exists' => ->(example) do
         failed = false
         example.allow_any_instance_of(Auth::Operations::EnsureCustomerForAccount)
@@ -480,6 +501,33 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
         expect(follow_mailed_link).to eq(200)
         expect(account_rows(email).first[:status_id]).to eq(AuthTestConstants::STATUS_VERIFIED)
       end
+    end
+
+    # The record keeps the address, so without its accounts row every later
+    # sign-up would be answered as a duplicate and Resend would find nothing.
+    it 'keeps the account, and its link and Resend work, when the record cannot be removed' do
+      email  = signup_email('record-stays')
+      broken = true
+      break_new_customers(:save, :destroy!) { broken }
+
+      sign_up(email)
+      broken = false
+
+      record = Onetime::Customer.find_by_email(email)
+      expect(record).not_to be_nil
+      expect(account_rows(email).size).to eq(1)
+
+      auth_db[:account_verification_keys].update(email_last_sent: Time.now - 86_400)
+      Onetime::Security::VerificationEmailWindow.reset!(email)
+      expect { csrf_json_post('/auth/verify-account-resend', login: email) }.to change(mailed, :size).by(1)
+
+      expect(follow_mailed_link).to eq(200), last_response.body
+      expect(account_rows(email).first[:status_id]).to eq(AuthTestConstants::STATUS_VERIFIED)
+      clear_cookies
+      csrf_json_post('/auth/login', login: email, password: password)
+      expect(last_response.status).to eq(200), last_response.body
+      expect(account_rows(email).first[:external_id]).to eq(record.extid)
+      expect(Onetime::Customer.find_by_extid(record.extid)&.account_verified?).to be(true)
     end
   end
 

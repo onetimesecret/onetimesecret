@@ -163,8 +163,10 @@ module Auth
       end
 
       # The customer record this operation created, nil when it found one or
-      # created none. Set as soon as the record exists, so a caller whose
-      # accounts row is rolled back can remove it when a later step fails.
+      # created none. Set as soon as the record is written, which is before
+      # Customer.create! returns (it saves the record a second time), so a
+      # caller whose accounts row is rolled back can remove it when a later
+      # step fails.
       # @return [Onetime::Customer, nil]
       attr_reader :created_customer
 
@@ -217,9 +219,9 @@ module Auth
           verification_hold: @verification_hold,
           provisioning_origin: @provisioning_origin,
           signup_domain_id: @signup_domain_id,
-        )
-
-        @created_customer = customer
+        ) do |record|
+          @created_customer = record
+        end
 
         auth_logger.info "[create-customer] Created new customer: #{customer.custid} (role: customer, " \
                          "origin: #{@provisioning_origin || 'unknown'}, " \
