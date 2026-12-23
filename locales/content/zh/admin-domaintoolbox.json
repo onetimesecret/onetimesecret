@@ -116,8 +116,8 @@
     "source_hash": "9429998b"
   },
   "web.admin.domaintoolbox.repair.confirmDescription": {
-    "text": "此操作将修改 {domain} 的所有权/关系状态。请重新输入域名外部 ID 以确认。",
-    "source_hash": "426d267b"
+    "text": "此操作将修改 {domain} 的所有权/关系状态。请重新输入域名 以确认。",
+    "source_hash": "f64db7ef"
   },
   "web.admin.domaintoolbox.reverify.button": {
     "text": "重新验证",
@@ -172,7 +172,7 @@
     "source_hash": "d306a15a"
   },
   "web.admin.domaintoolbox.transfer.confirmDescription": {
-    "text": "此操作将把 {domain} 的所有权重新分配给另一个组织。请重新输入域名外部 ID 以确认。",
-    "source_hash": "edefd97c"
+    "text": "此操作将把 {domain} 的所有权重新分配给另一个组织。请重新输入域名 以确认。",
+    "source_hash": "74c2d164"
   }
 }

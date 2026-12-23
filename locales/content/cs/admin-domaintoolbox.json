@@ -116,8 +116,8 @@
     "source_hash": "9429998b"
   },
   "web.admin.domaintoolbox.repair.confirmDescription": {
-    "text": "Tímto se změní stav vlastnictví/vztahu pro {domain}. Pro potvrzení znovu napiš externí ID domény.",
-    "source_hash": "426d267b"
+    "text": "Tímto se změní stav vlastnictví/vztahu pro {domain}. Pro potvrzení znovu napiš název domény.",
+    "source_hash": "f64db7ef"
   },
   "web.admin.domaintoolbox.reverify.button": {
     "text": "Znovu ověřit",
@@ -172,7 +172,7 @@
     "source_hash": "d306a15a"
   },
   "web.admin.domaintoolbox.transfer.confirmDescription": {
-    "text": "Tímto se přeřadí vlastnictví domény {domain} jiné organizaci. Pro potvrzení znovu napiš externí ID domény.",
-    "source_hash": "edefd97c"
+    "text": "Tímto se přeřadí vlastnictví domény {domain} jiné organizaci. Pro potvrzení znovu napiš název domény.",
+    "source_hash": "74c2d164"
   }
 }

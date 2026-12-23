@@ -116,8 +116,8 @@
     "source_hash": "9429998b"
   },
   "web.admin.domaintoolbox.repair.confirmDescription": {
-    "text": "Cela modifiera l'état de propriété/de relation pour {domain}. Saisissez de nouveau l'ID externe du domaine pour confirmer.",
-    "source_hash": "426d267b"
+    "text": "Cela modifiera l'état de propriété/de relation pour {domain}. Saisissez de nouveau le nom de domaine pour confirmer.",
+    "source_hash": "f64db7ef"
   },
   "web.admin.domaintoolbox.reverify.button": {
     "text": "Revérifier",
@@ -172,7 +172,7 @@
     "source_hash": "d306a15a"
   },
   "web.admin.domaintoolbox.transfer.confirmDescription": {
-    "text": "Cela réattribue la propriété de {domain} à une autre organisation. Saisissez de nouveau l'ID externe du domaine pour confirmer.",
-    "source_hash": "edefd97c"
+    "text": "Cela réattribue la propriété de {domain} à une autre organisation. Saisissez de nouveau le nom de domaine pour confirmer.",
+    "source_hash": "74c2d164"
   }
 }

@@ -116,8 +116,8 @@
     "source_hash": "9429998b"
   },
   "web.admin.domaintoolbox.repair.confirmDescription": {
-    "text": "Dit wijzigt de eigendoms-/relatiestatus voor {domain}. Typ de externe domein-ID opnieuw om te bevestigen.",
-    "source_hash": "426d267b"
+    "text": "Dit wijzigt de eigendoms-/relatiestatus voor {domain}. Typ de domeinnaam opnieuw om te bevestigen.",
+    "source_hash": "f64db7ef"
   },
   "web.admin.domaintoolbox.reverify.button": {
     "text": "Opnieuw verifiëren",
@@ -172,7 +172,7 @@
     "source_hash": "d306a15a"
   },
   "web.admin.domaintoolbox.transfer.confirmDescription": {
-    "text": "Dit wijst het eigendom van {domain} toe aan een andere organisatie. Typ de externe domein-ID opnieuw om te bevestigen.",
-    "source_hash": "edefd97c"
+    "text": "Dit wijst het eigendom van {domain} toe aan een andere organisatie. Typ de domeinnaam opnieuw om te bevestigen.",
+    "source_hash": "74c2d164"
   }
 }

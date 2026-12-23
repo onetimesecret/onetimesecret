@@ -116,8 +116,8 @@
     "source_hash": "9429998b"
   },
   "web.admin.domaintoolbox.repair.confirmDescription": {
-    "text": "Dette ændrer ejerskabs-/relationstilstanden for {domain}. Skriv det eksterne domæne-ID igen for at bekræfte.",
-    "source_hash": "426d267b"
+    "text": "Dette ændrer ejerskabs-/relationstilstanden for {domain}. Skriv domænenavnet igen for at bekræfte.",
+    "source_hash": "f64db7ef"
   },
   "web.admin.domaintoolbox.reverify.button": {
     "text": "Bekræft igen",
@@ -172,7 +172,7 @@
     "source_hash": "d306a15a"
   },
   "web.admin.domaintoolbox.transfer.confirmDescription": {
-    "text": "Dette tildeler ejerskabet af {domain} til en anden organisation. Skriv det eksterne domæne-ID igen for at bekræfte.",
-    "source_hash": "edefd97c"
+    "text": "Dette tildeler ejerskabet af {domain} til en anden organisation. Skriv domænenavnet igen for at bekræfte.",
+    "source_hash": "74c2d164"
   }
 }
