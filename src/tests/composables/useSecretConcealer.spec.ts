@@ -23,6 +23,7 @@ vi.mock('vue-router');
 
 const mockRouter = {
   push: vi.fn(),
+  currentRoute: { value: {} },
 } as unknown as Router; // Use `unknown` as an intermediate type to bypass
 vi.mocked(useRouter).mockReturnValue(mockRouter);
 

@@ -316,6 +316,19 @@ describe.each(forms)('%s when the response arrives late', (name) => {
     expect(notice).toHaveBeenCalledExactlyOnceWith('web.receipt.created_success', 'success', 'top');
   });
 
+  // The receipt route does this when ui.capabilities.receipt is off.
+  it('says the secret was created when a guard redirects from the receipt page', async () => {
+    const { router, respond, submitDraft, route, notice } = await mountForm(name);
+    router.beforeEach((to) => (to.path === receipt ? '/elsewhere' : true));
+    await submitDraft();
+
+    respond();
+    await flushPromises();
+
+    expect(route()).toBe('/elsewhere');
+    expect(notice).toHaveBeenCalledExactlyOnceWith('web.receipt.created_success', 'success', 'top');
+  });
+
   it('says the secret was created when the creator leaves while the receipt page opens', async () => {
     const { router, respond, submitDraft, route, notice } = await mountForm(name);
     let release!: () => void;
