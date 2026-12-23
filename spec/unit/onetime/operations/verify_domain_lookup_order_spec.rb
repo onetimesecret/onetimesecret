@@ -311,13 +311,29 @@ RSpec.describe Onetime::Operations::VerifyDomain, :datastore do
     expect(model.dbclient.exists(rec.dbkey)).to eq(0)
   end
 
-  # Passthrough looks nothing up: its answer is the operator's policy.
-  it 'neither compares nor stores a time for a strategy that checks no TXT record', :aggregate_failures do
-    check(:fail)
-    before = reload.ownership_lookup_at
+  # Passthrough looks nothing up: its answer is the operator's policy, and no
+  # lookup stands behind it.
+  context 'with a strategy that checks no TXT record' do
+    def accept_by_policy = check(:pass, proves_ownership?: false)
 
-    check(:pass, proves_ownership?: false)
-    expect([before.positive?, reload.ownership_lookup_at, ownership]).to eq([true, before, verified])
+    it 'does not compare, and clears the time of the lookup its answer replaces', :aggregate_failures do
+      check(:fail)
+      expect(reload.ownership_lookup_at).to be_positive
+
+      accept_by_policy
+      expect([reload.ownership_lookup_at, ownership]).to eq([nil, verified])
+    end
+
+    # The time of the failed lookup must not protect the policy's answer from
+    # an older lookup that failed too.
+    it 'does not keep its answer over a fail of a lookup that was running' do
+      result = check(:fail) do
+        check(:fail)
+        accept_by_policy
+      end
+
+      expect([result.persisted, ownership]).to eq([true, not_verified])
+    end
   end
 
   # A clock set back, or a restored backup, would otherwise keep a domain

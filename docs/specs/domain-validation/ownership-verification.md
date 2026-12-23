@@ -76,8 +76,8 @@ lock.
 
 An operator override has no lookup time and is not ordered against one: a later
 pass clears it, as does the operator. The passthrough strategy looks nothing up,
-so its answer is stored without a time and without a comparison. Adoption of a
-record by another organization clears the time.
+so its answer is stored without a comparison and clears the time. Adoption of a
+record by another organization clears the time too.
 
 The status (`vhost`, `resolving`, `vhost_fetch_failed_at`) is not a TXT result.
 The check that has the name lock stores what it read, also when its TXT result

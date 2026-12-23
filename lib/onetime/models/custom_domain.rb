@@ -146,7 +146,8 @@ module Onetime
     # When the TXT lookup behind the stored pass or fail started, in
     # microseconds by the datastore's clock (datastore_microseconds). A result
     # from an earlier lookup does not replace it (IdentityGuard#store_check_result).
-    # nil until the first pass or fail that carries one.
+    # nil until the first pass or fail that carries one, and after an answer
+    # that no lookup is behind (passthrough).
     integer_field :ownership_lookup_at
     field :vhost_fetch_failed_at # epoch seconds; non-nil while last vhost fetch failed
     # Operator-set override of features.domains.validation_strategy for this

@@ -58,7 +58,10 @@ module Onetime
         # also when an operator override keeps the domain verified through a
         # fail: an earlier pass that is saved later must not clear the
         # override. An indeterminate result has no time to store, because it
-        # decides nothing a later one would have to replace.
+        # decides nothing a later one would have to replace. The answer of a
+        # strategy that looks nothing up clears the time: no lookup is behind
+        # what is stored then, and the time of the one it replaced would keep
+        # that answer over a fail of an older lookup still running.
         #
         # @param stored [Onetime::CustomDomain] the record as stored
         # @return [Hash{Symbol => Object}]
@@ -66,7 +69,7 @@ module Onetime
           return window(stored).unsettled unless definitive?
 
           held = failed? && stored.verified_by_override == true
-          (held ? {} : settled(stored)).merge(ordered? ? { ownership_lookup_at: looked_up_at } : {})
+          (held ? {} : settled(stored)).merge(ownership_lookup_at: ordered? ? looked_up_at : nil)
         end
 
         # Whether +stored+ already says what this result would store about
