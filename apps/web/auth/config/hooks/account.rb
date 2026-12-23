@@ -9,6 +9,7 @@
 require 'onetime/operations/sessions/revoke_all_for_customer_except_current'
 require 'auth/account_statuses'
 require 'auth/account_email_verification'
+require 'auth/operations/discard_unproven_api_key'
 require 'auth/operations/customers/purge'
 require 'auth/operations/customers/purge_preflight'
 require 'auth/operations/remove_authentication_data'
@@ -654,6 +655,17 @@ module Auth::Config::Hooks
           if Auth::AccountEmailVerification.columns?(db)
             update_account(Auth::AccountEmailVerification.values(verified: true, verified_by: 'email'))
           end
+
+          # An API key made before the address was proven stops working
+          # (review finding G26-C4). Outside safe_execute for the same reason:
+          # when it cannot be removed, the account stays unverified and the
+          # link keeps working. The password is not touched: the owner has
+          # just chosen it. Before the customer record is stamped below, so
+          # that the stamp loads and saves a record without the key.
+          Auth::Operations::DiscardUnprovenApiKey.call(
+            customer: Auth::Config::Hooks::Account.resolve_customer(account),
+            email: account[:email],
+          )
 
           Auth::Logging.log_auth_event(
             :account_verified,

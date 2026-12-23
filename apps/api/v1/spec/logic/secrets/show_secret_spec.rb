@@ -126,6 +126,8 @@ RSpec.describe V1::Logic::Secrets::ShowSecret do
         allow(owner).to receive(:mailbox_proof_secret?).with(secret).and_return(true)
         allow(owner).to receive(:extid).and_return('ur_owner123')
         allow(owner).to receive(:email).and_return('owner@example.com')
+        allow(owner).to receive(:account_verified?).and_return(false)
+        allow(Auth::Operations::DiscardUnprovenApiKey).to receive(:call)
         # The welcome link was sent to the owner's current address.
         allow(secret).to receive(:delivered_to?).with('owner@example.com').and_return(true)
         allow(secret).to receive(:delivery_digest).and_return('digest-of-current-address')
@@ -137,6 +139,7 @@ RSpec.describe V1::Logic::Secrets::ShowSecret do
       it 'stamps the owner through the verification operation, then reveals' do
         subject.process
 
+        expect(Auth::Operations::DiscardUnprovenApiKey).to have_received(:call).with(customer: owner).ordered
         expect(Auth::Operations::SetCustomerVerification).to have_received(:new).with(
           customer: owner, verified: true, verified_by: 'email',
           claim_pending_federation: true, claim_own_address_only: true

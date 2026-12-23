@@ -182,4 +182,100 @@ RSpec.describe 'Verify a simple-mode account from the emailed link without a cus
       expect(Onetime::Secret.load(secret_id)&.viewable?).to be_falsey
     end
   end
+
+  # Review finding G26-C4. Basic auth accepts an API key whether or not the
+  # address of its customer is verified, and an operator (bin/ots apitoken) or
+  # an old release, which let a pending customer sign in, could give one to an
+  # unverified customer. It was made before anybody proved the address.
+  describe 'an API key made before the link was followed' do
+    before { allow(Onetime.auth_config).to receive(:paseto_enabled?).and_return(true) }
+
+    def basic(cust, api_key)
+      "Basic #{Base64.strict_encode64("#{cust.email}:#{api_key}")}"
+    end
+
+    def request_as(method, path, authorization)
+      clear_cookies
+      header 'Content-Type', nil
+      header 'X-CSRF-Token', nil
+      header 'Accept', 'application/json'
+      header 'Authorization', authorization
+      public_send(method, path)
+      last_response.status
+    ensure
+      header 'Authorization', nil
+    end
+
+    def follow_link(secret_id)
+      json_post("/api/v3/guest/secret/#{secret_id}/reveal", anonymous_visit, continue: true)
+      last_response.status
+    end
+
+    # A second link that is still open: the one of a later resend.
+    def second_link(cust)
+      first = cust.reset_secret.value
+      Onetime::Security::VerificationEmailWindow.reset!(cust.email)
+      json_post('/api/account/resend-verification-email', anonymous_visit, login: cust.email)
+      expect(last_response.status).to eq(200)
+      cust.reset_secret.value.tap { |second| expect(second).not_to eq(first) }
+    end
+
+    it 'stops working once the link is followed, and so do the tokens minted with it' do
+      cust, secret_id = sign_up
+      api_key         = cust.regenerate_apitoken
+      # Made a minute ago, so that the token is older than the verification.
+      cust.last_apitoken_update!(Familia.now.to_i - 60)
+      expect(request_as(:post, '/api/v3/token', basic(cust, api_key))).to eq(200), last_response.body
+      token           = JSON.parse(last_response.body).dig('record', 'token')
+      expect(request_as(:get, '/api/v3/receipt/recent', "Bearer #{token}")).to eq(200), last_response.body
+      expect(request_as(:get, '/api/account/', basic(cust, api_key))).to eq(200), last_response.body
+      sleep 1.1
+
+      expect(follow_link(secret_id)).to eq(200), last_response.body
+
+      stored = Onetime::Customer.load(cust.objid)
+      expect(stored.account_verified?).to be(true)
+      expect(stored.apitoken.to_s).to eq('')
+      expect(request_as(:get, '/api/account/', basic(cust, api_key))).to eq(401)
+      expect(request_as(:get, '/api/v3/receipt/recent', "Bearer #{token}")).to eq(401)
+    end
+
+    it 'leaves the account unverified, and the link working, when it cannot be removed' do
+      cust, secret_id = sign_up
+      cust.regenerate_apitoken
+      broken          = true
+      allow_any_instance_of(Onetime::Customer).to receive(:remove_field).and_wrap_original do |original, *args|
+        raise Redis::CannotConnectError if broken && args.first == :apitoken
+
+        original.call(*args)
+      end
+
+      expect(follow_link(secret_id)).to be >= 500
+      expect(Onetime::Customer.load(cust.objid).account_verified?).to be(false)
+
+      broken = false
+      expect(follow_link(secret_id)).to eq(200), last_response.body
+      stored = Onetime::Customer.load(cust.objid)
+      expect(stored.account_verified?).to be(true)
+      expect(stored.apitoken.to_s).to eq('')
+    end
+
+    # An anonymous visitor can follow a second open link of an account that is
+    # verified by then, and the key is its owner's.
+    it 'is kept when it was made after the verification and another link is followed' do
+      cust, secret_id = sign_up
+      later_link      = second_link(cust)
+      expect(follow_link(secret_id)).to eq(200), last_response.body
+      cust.refresh!
+      expect(cust.account_verified?).to be(true)
+      api_key         = cust.regenerate_apitoken
+
+      # V2 ShowSecret, which stamps again for an anonymous visitor.
+      anonymous_visit
+      get "/api/v3/guest/secret/#{later_link}", continue: 'true'
+      expect(last_response.status).to eq(200), last_response.body
+
+      expect(request_as(:get, '/api/account/', basic(cust, api_key))).to eq(200), last_response.body
+    end
+  end
 end

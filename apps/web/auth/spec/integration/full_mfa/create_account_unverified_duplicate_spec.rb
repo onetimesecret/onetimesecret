@@ -483,6 +483,124 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
     end
   end
 
+  # Review finding G26-C4. Basic auth accepts an API key whether or not the
+  # address of its customer is verified, so a key made before the emailed link
+  # was followed was made without proving the address. The owner chooses the
+  # password on the page of the link; the key goes, as it does when an SSO
+  # sign-in verifies the account.
+  describe 'an API key the account had before its link was followed' do
+    let(:email) { signup_email('link-api-key') }
+
+    before { allow(Onetime.auth_config).to receive(:paseto_enabled?).and_return(true) }
+
+    # Signs up and returns the customer and the key of the emailed link.
+    def signed_up_customer
+      expect(sign_up(email)[:status]).to eq(200)
+      link = mailed.last.first[:body].to_s[%r{https?://\S+?/verify-account\?key=\S+}]
+      expect(link).not_to be_nil
+      [customer_record, CGI.parse(URI.parse(link).query).fetch('key').first]
+    end
+
+    def customer_record
+      Onetime::Customer.find_by_extid(account_rows(email).first[:external_id])
+    end
+
+    def follow(key)
+      clear_cookies
+      csrf_json_post('/auth/verify-account', key: key, password: password)
+      last_response.status
+    end
+
+    # A key made a minute ago, so that a token minted with it is older than
+    # the moment the link is followed.
+    def older_api_key(customer)
+      customer.regenerate_apitoken.tap { customer.last_apitoken_update!(Familia.now.to_i - 60) }
+    end
+
+    def basic(api_key)
+      "Basic #{Base64.strict_encode64("#{email}:#{api_key}")}"
+    end
+
+    def request_as(method, path, authorization)
+      clear_cookies
+      clear_body_headers
+      header 'Accept', 'application/json'
+      header 'Authorization', authorization
+      public_send(method, path)
+      last_response.status
+    ensure
+      header 'Authorization', nil
+    end
+
+    def mint_token(api_key)
+      expect(request_as(:post, '/api/v3/token', basic(api_key))).to eq(200), last_response.body
+      json_body.dig('record', 'token')
+    end
+
+    def token_status(token)
+      request_as(:get, '/api/v3/receipt/recent', "Bearer #{token}")
+    end
+
+    it 'stops working once the link is followed, and so do the tokens minted with it' do
+      customer, link_key = signed_up_customer
+      api_key            = older_api_key(customer)
+      token              = mint_token(api_key)
+      expect(request_as(:get, '/api/account/', basic(api_key))).to eq(200)
+      expect(token_status(token)).to eq(200)
+      # The second the token was minted in, so that it is older than the link.
+      sleep 1.1
+
+      expect(follow(link_key)).to eq(200), last_response.body
+
+      expect(customer_record.account_verified?).to be(true)
+      expect(customer_record.apitoken.to_s).to eq('')
+      expect(request_as(:get, '/api/account/', basic(api_key))).to eq(401)
+      expect(token_status(token)).to eq(401)
+
+      # The password chosen with the link is the owner's own and stays.
+      clear_cookies
+      csrf_json_post('/auth/login', login: email, password: password)
+      expect(last_response.status).to eq(200), last_response.body
+    end
+
+    # Fail closed, and the link is not used up.
+    it 'leaves the account unverified, and the link working, when it cannot be removed' do
+      customer, link_key = signed_up_customer
+      api_key            = customer.regenerate_apitoken
+      broken             = true
+      allow_any_instance_of(Onetime::Customer).to receive(:remove_field).and_wrap_original do |original, *args|
+        raise Redis::CannotConnectError if broken && args.first == :apitoken
+
+        original.call(*args)
+      end
+
+      begin
+        expect(follow(link_key)).to eq(500)
+      rescue Redis::CannotConnectError
+        nil
+      end
+      account = account_rows(email).first
+      expect(account[:status_id]).to eq(AuthTestConstants::STATUS_UNVERIFIED)
+      expect(auth_db[:account_password_hashes].where(id: account[:id]).count).to eq(0)
+      expect(customer_record.account_verified?).to be(false)
+
+      broken = false
+      expect(follow(link_key)).to eq(200), last_response.body
+      expect(request_as(:get, '/api/account/', basic(api_key))).to eq(401)
+    end
+
+    it 'can be replaced after the verification, and the new one is kept when the link is followed again' do
+      customer, link_key = signed_up_customer
+      customer.regenerate_apitoken
+      expect(follow(link_key)).to eq(200), last_response.body
+
+      api_key = customer_record.regenerate_apitoken
+      expect(follow(link_key)).to eq(401)
+
+      expect(request_as(:get, '/api/account/', basic(api_key))).to eq(200), last_response.body
+    end
+  end
+
   # Lettermint complaint case (Dec 2026): one verification email per address
   # per window, whatever Rodauth's per-account resend window says.
   it 'sends at most one verification email per address per window' do
