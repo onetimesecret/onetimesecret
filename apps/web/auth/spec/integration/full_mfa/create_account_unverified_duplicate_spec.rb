@@ -720,6 +720,16 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
         !Onetime::Operations::Sessions::Store.find_key(Familia.dbclient, sid).nil?
       end
 
+      def api_key_status(key)
+        clear_body_headers
+        header 'Accept', 'application/json'
+        header 'Authorization', "Basic #{Base64.strict_encode64("#{email}:#{key}")}"
+        get '/api/account/'
+        last_response.status
+      ensure
+        header 'Authorization', nil
+      end
+
       def expect_password_refused
         clear_cookies
         csrf_json_post('/auth/login', login: email, password: password)
@@ -781,11 +791,69 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
         expect(session_stored?(other_browser)).to be(false)
       end
 
-      # Fail closed: the account opens and the password goes, or neither.
+      # Review finding G26-C2. An API key acts for its customer whether or not
+      # the address is verified, and an operator (bin/ots apitoken) or an old
+      # release, which let a pending customer sign in, could give it one.
+      it 'stops accepting an API key made before the address was proven, and the tokens minted with it' do
+        account = unverified_account(email)
+        api_key = customer_of(account).regenerate_apitoken
+        clear_cookies
+        expect(api_key_status(api_key)).to eq(200)
+        minted_at = Familia.now.to_i
+
+        sso_sign_in
+
+        clear_cookies
+        expect(api_key_status(api_key)).to eq(401)
+        customer = customer_of(account)
+        expect(customer.apitoken.to_s).to eq('')
+        # The v3 verifier refuses a bearer token issued at or before this.
+        expect(customer.bearer_token_watermark).to be >= minted_at
+      end
+
+      # What stays. A second factor, a passkey or another identity needs a
+      # signed-in session of an open account, or the link in the email. On an
+      # account an operator un-verified later they are the owner's own, and
+      # taking them away would leave the account weaker.
+      it 'keeps the second factors, passkeys and other identities of the account' do
+        account = unverified_account(email)
+        id      = account[:id]
+        auth_db[:account_otp_keys].insert(id: id, key: 'otp-secret')
+        auth_db[:account_recovery_codes].insert(id: id, code: 'recovery-code')
+        auth_db[:account_webauthn_user_ids].insert(id: id, webauthn_id: "webauthn-user-#{id}")
+        auth_db[:account_webauthn_keys].insert(
+          account_id: id, webauthn_id: "passkey-#{id}", public_key: 'pk', sign_count: 0,
+        )
+        auth_db[:account_identities].insert(account_id: id, provider: 'github', issuer: '', uid: "gh-#{id}")
+
+        sso_sign_in
+
+        expect(status_of(account)).to eq(AuthTestConstants::STATUS_VERIFIED)
+        expect(auth_db[:account_otp_keys].where(id: id).count).to eq(1)
+        expect(auth_db[:account_recovery_codes].where(id: id).count).to eq(1)
+        expect(auth_db[:account_webauthn_keys].where(account_id: id).count).to eq(1)
+        expect(identities_of(account).map { |row| row[:provider] }).to contain_exactly('github', 'oidc')
+      end
+
+      # Fail closed: the account opens and the credentials go, or neither.
       it 'leaves the account unverified when the password cannot be cleared' do
         account = unverified_account(email)
         customer_of(account).update_passphrase!(password)
         allow_any_instance_of(Onetime::Customer).to receive(:remove_field).and_raise(Redis::CannotConnectError)
+
+        clear_cookies
+        sso_callback(email: email, uid: "sub-#{SecureRandom.hex(8)}")
+
+        expect(status_of(account)).to eq(AuthTestConstants::STATUS_UNVERIFIED)
+        expect(identities_of(account)).to be_empty
+      end
+
+      it 'leaves the account unverified when the API key cannot be cleared' do
+        account = unverified_account(email)
+        customer_of(account).regenerate_apitoken
+        allow_any_instance_of(Onetime::Customer).to receive(:remove_field).and_call_original
+        allow_any_instance_of(Onetime::Customer).to receive(:remove_field)
+          .with(:apitoken).and_raise(Redis::CannotConnectError)
 
         clear_cookies
         sso_callback(email: email, uid: "sub-#{SecureRandom.hex(8)}")

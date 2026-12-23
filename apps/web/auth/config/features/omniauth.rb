@@ -108,8 +108,8 @@ module Auth::Config::Features
       # verify_account itself, so after_verify_account (hooks/account.rb)
       # does not run. Two things have to happen here instead.
       #
-      # A password the account had before its address was proven stops working,
-      # and the account's other sessions end (DiscardUnprovenPassword). This is
+      # A password and an API key the account had before its address was proven
+      # stop working, and the account's other sessions end (DiscardUnprovenCredentials). This is
       # part of the verification: when it fails, the account stays unverified.
       #
       # An unverified sign-up is due for removal after a period
@@ -125,7 +125,7 @@ module Auth::Config::Features
           customer = Auth::Config::Hooks::Account.resolve_customer(account)
           transaction do
             super
-            Auth::Operations::DiscardUnprovenPassword.call(
+            Auth::Operations::DiscardUnprovenCredentials.call(
               db: db, account: account, customer: customer, except_session_id: session.id&.public_id,
             )
           end
