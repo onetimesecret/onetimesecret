@@ -28,11 +28,19 @@
 # itself before it creates a page. It must not ask which run published them:
 # the images of v0.27.0-rc1 and v0.27.0-rc2 came from runs of the image
 # workflow started by hand, and those tags need their pages too.
+# The notes name issues and merge requests as GitLab does, `#N` and `!N`.
+# GitHub links a bare `#N` to its own issue or pull request N, and since the
+# move to GitLab the two sites give their numbers apart: on the v0.27.0 page
+# #4970 and #4967 led to pull requests that update dependencies. The script
+# must write each reference as a link to GitLab, and must change nothing
+# else: not code, not a link that is there already, not a URL. A `#N` from
+# before the move can be a pull request, which GitLab has as merge request N
+# and not as issue N, so its link must go there.
 #
 # gh, curl and sleep are stubs on PATH. curl answers the registry from the
-# list of tags it has (the file `registry`), and the request for the GitLab
-# release from a queue of `<status> <body file>` lines; the queue's last line
-# repeats.
+# list of tags it has (the file `registry`), the request for the GitLab
+# release from a queue of `<status> <body file>` lines, whose last line
+# repeats, and the request for merge requests from `merge_requests.json`.
 set -uo pipefail
 
 TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -98,8 +106,13 @@ STUB
 #     there answers 404 too unless the request accepts its media type: an
 #     index for an image built for several platforms, one manifest for an
 #     archive.
+#   <api>/projects/<id>/merge_requests?...   answers STUB_LOOKUP_STATUS (200)
+#     with the merge requests of `merge_requests.json` whose iid the request
+#     names, or exits when it is `exit`. A file that holds no list is the
+#     answer as it is.
 #   anything else is the GitLab release, answered from the queue.
-# Registry requests are logged in registry.log, the others in curl.log.
+# Registry requests are logged in registry.log, those for merge requests in
+# lookups.log, the others in curl.log.
 cat > "$WORK/stubs/curl" << 'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -147,6 +160,20 @@ case "$url" in
     fi
     exit 0
     ;;
+  */merge_requests\?*)
+    printf '%s\n' "$url" >> "$RELEASE_TEST_DIR/lookups.log"
+    status="${STUB_LOOKUP_STATUS:-200}"
+    if [ "$status" = exit ]; then exit 7; fi
+    if [ "$status" = 200 ]; then
+      jq -c --arg url "$url" '[$url | scan("iids%5B%5D=([0-9]+)") | .[0] | tonumber] as $iids
+        | if type == "array" then map(select(.iid as $iid | $iids | index($iid))) else . end' \
+        "$RELEASE_TEST_DIR/merge_requests.json" > "$out"
+    else
+      echo '{"message":"no answer"}' > "$out"
+    fi
+    printf '%s' "$status"
+    exit 0
+    ;;
 esac
 printf '%s\n' "$args" >> "$RELEASE_TEST_DIR/curl.log"
 n=$(($(cat "$RELEASE_TEST_DIR/curl.count" 2> /dev/null || echo 0) + 1))
@@ -177,25 +204,41 @@ registry_has() {
   printf '%s\n' "$@" > "$WORK/run/registry"
 }
 
+# Sets the merge requests GitLab has: each argument is <iid>:<imported_from>,
+# where GitLab says `github` for a pull request it imported and `none` for a
+# merge request made there.
+gitlab_has_merge_requests() {
+  printf '%s\n' "$@" | jq -R 'split(":") | {iid: (.[0] | tonumber), imported_from: .[1]}' \
+    | jq -cs . > "$WORK/run/merge_requests.json"
+}
+
+# Sets the description of the GitLab release of <tag>.
+description() { # <tag> <text>
+  jq -n --arg tag "$1" --arg description "$2" '{tag_name: $tag, description: $description}' \
+    > "$WORK/run/release.json"
+}
+
 # Starts a scenario: empty logs, the three images of <tag> in the registry
-# and no archive, and the GitLab release of <tag> with a two-line description
-# as the only queued response.
+# and no archive, no merge request on GitLab, and the GitLab release of <tag>
+# with a two-line description as the only queued response.
 scenario() { # <tag>
   rm -rf "$WORK/run"
   mkdir -p "$WORK/run"
   : > "$WORK/run/gh.log"
   : > "$WORK/run/curl.log"
   : > "$WORK/run/registry.log"
+  : > "$WORK/run/lookups.log"
   : > "$WORK/run/sleeps.log"
   : > "$WORK/run/output"
   jq -n --arg tag "$1" '{tag_name: $tag, description: "## Changes\n\n- One `change`. (#1)"}' > "$WORK/run/release.json"
   echo '{"message":"404 Not Found"}' > "$WORK/run/missing.json"
+  echo '[]' > "$WORK/run/merge_requests.json"
   echo "200 release.json" > "$WORK/run/queue"
   registry_has "${IMAGES[@]/%/:$1}"
 }
 # run <tag> [<env assignments>...]: sets OUT, RC, GH (the gh calls), ASKED
-# (the registry requests), NOTES (the notes file a create or edit was given)
-# and OUTPUT (GITHUB_OUTPUT).
+# (the registry requests), LOOKUPS (the requests for merge requests), NOTES
+# (the notes file a create or edit was given) and OUTPUT (GITHUB_OUTPUT).
 run() {
   local tag="$1"
   shift
@@ -205,6 +248,7 @@ run() {
   RC=$?
   GH="$(cat "$WORK/run/gh.log")"
   ASKED="$(cat "$WORK/run/registry.log")"
+  LOOKUPS="$(cat "$WORK/run/lookups.log")"
   NOTES="$(cat "$WORK/run/notes.md" 2> /dev/null || true)"
   OUTPUT="$(cat "$WORK/run/output")"
 }
@@ -224,14 +268,14 @@ expected="$(
   cat << 'MD'
 ## Changes
 
-- One `change`. (#1)
+- One `change`. ([#1](https://gitlab.com/onetimesecret/onetimesecret/-/issues/1))
 
 ---
 
 This page is a copy of the [GitLab release](https://gitlab.com/onetimesecret/onetimesecret/-/releases/v1.2.3). Development, issues and merge requests are on [GitLab](https://gitlab.com/onetimesecret/onetimesecret); this repository is a read-only mirror.
 MD
 )"
-assert_eq "the notes are the GitLab description and a pointer to it" "$expected" "$NOTES"
+assert_eq "the notes are the GitLab description, its reference a link, and a pointer to it" "$expected" "$NOTES"
 assert_not_contains "a release is not marked a pre-release" "--prerelease" "$GH"
 assert_eq "the visual archive is dispatched" "dispatch_archive=true" "$OUTPUT"
 
@@ -240,6 +284,137 @@ scenario v1.2.3-rc0
 run v1.2.3-rc0
 assert_eq "a pre-release exits 0" 0 "$RC"
 assert_contains "it is created as a pre-release" "--prerelease --latest=false" "$GH"
+
+# --- references ------------------------------------------------------------------------
+
+G=https://gitlab.com/onetimesecret/onetimesecret/-
+I12="[#12](${G}/issues/12)"
+M34="[!34](${G}/merge_requests/34)"
+
+# reference_case <label> <a line of the description> [<the line in the notes>]:
+# with no third argument the line must stay as it is.
+LABELS=()
+WRITTEN=()
+WANTED=()
+reference_case() {
+  LABELS+=("$1")
+  WRITTEN+=("$2")
+  WANTED+=("${3-$2}")
+}
+
+reference_case "a bare #N links to GitLab's issue N" \
+  'Fixed #12 for good.' "Fixed ${I12} for good."
+reference_case "a bare !N links to GitLab's merge request N" \
+  'Merged !34 last week.' "Merged ${M34} last week."
+reference_case "references in parentheses" \
+  '- One change. (#12, !34)' "- One change. (${I12}, ${M34})"
+reference_case "a reference at the end of a line" \
+  'See #12' "See ${I12}"
+reference_case "a reference at the start of a line" \
+  '#12 is fixed, and !34.' "${I12} is fixed, and ${M34}."
+reference_case "a reference in a heading, whose marker stays" \
+  '## Fixes for #12' "## Fixes for ${I12}"
+reference_case "a reference in emphasis and in a table cell" \
+  '| **#12** | _!34_ |' "| **${I12}** | _${M34}_ |"
+reference_case "a task's brackets are no link" \
+  '- [x] Done (#12)' "- [x] Done (${I12})"
+reference_case "a pull request from before the move links to its merge request" \
+  'From #40.' "From [#40](${G}/merge_requests/40)."
+reference_case "a number that is an issue and a merge request made on GitLab is the issue" \
+  'From #90.' "From [#90](${G}/issues/90)."
+reference_case "a reference that is a link's text" \
+  "[#12](${G}/issues/12) and [!34](https://example.com/thirty-four)"
+reference_case "a reference in a link's text or in its target" \
+  '[the fix for #12](https://example.com/fix#34) and [#12][twelve]'
+reference_case "a reference in an image's text" \
+  '![#12 on a phone](shot.png)'
+reference_case "a reference after a link" \
+  '[notes](https://example.com/notes) for #12' "[notes](https://example.com/notes) for ${I12}"
+# shellcheck disable=SC2016 # Markdown's backticks, here and below
+reference_case "a reference in a code span" \
+  'Run `bin/ots fix #12`, then ``echo ` !34``.'
+# shellcheck disable=SC2016
+reference_case "a reference after a code span" \
+  '`fix` closes #12' '`fix` closes '"${I12}"
+reference_case "a backtick that opens no code span" \
+  'A lone ` before #12' 'A lone ` before '"${I12}"
+reference_case "a URL with a fragment" \
+  'https://example.com/page#12, <https://example.com/#12> and www.example.com/#12'
+reference_case "an HTML tag" \
+  '<a href="#12">twelve</a>'
+reference_case "another project's reference" \
+  'delano/otto#12 and group/project!34'
+reference_case "what is no reference" \
+  '#abc, # 12, #12abc, #12é, a#12, é#12, &#35;, \#12, !important, done!1, #0 and #012'
+reference_case "a heading marker" \
+  '### 3 steps'
+reference_case "a fence opens a code block" '```sh'
+reference_case "a reference in a fenced code block" 'echo "#12 !34"'
+reference_case "its fence closes the block" '```'
+reference_case "a reference after the block" \
+  'After it, #12' "After it, ${I12}"
+reference_case "an indented fence of tildes opens a block" '  ~~~~'
+reference_case "a shorter fence does not close it" '  ~~~'
+reference_case "a reference in that block" '  #12'
+reference_case "its fence closes that block" '  ~~~~'
+reference_case "a reference after that block" \
+  'And !34' "And ${M34}"
+
+protects "a reference in the notes links to GitLab, and nothing else in them changes"
+scenario v1.2.3
+description v1.2.3 "$(printf '%s\n' "${WRITTEN[@]}")"
+gitlab_has_merge_requests 34:none 40:github 90:none
+run v1.2.3
+assert_eq "a description with references exits 0" 0 "$RC"
+mapfile -t notes_lines <<< "$NOTES"
+for i in "${!LABELS[@]}"; do
+  assert_eq "${LABELS[$i]}" "${WANTED[$i]}" "${notes_lines[$i]:-}"
+done
+assert_eq "the pointer to GitLab follows the description" "---" "${notes_lines[$((${#LABELS[@]} + 1))]:-}"
+# 34 is asked for by no `#`; the 12 and 34 in code, links and URLs are no
+# references.
+assert_eq "GitLab is asked once, for the numbers of the #N references" \
+  "https://gitlab.com/api/v4/projects/${PROJECT}/merge_requests?per_page=100&iids%5B%5D=12&iids%5B%5D=40&iids%5B%5D=90" \
+  "$LOOKUPS"
+assert_not_contains "and the run does not warn" "::warning::" "$OUT"
+
+scenario v1.2.3
+# shellcheck disable=SC2016
+description v1.2.3 'Merged in !34. Run `fix #12`.'
+run v1.2.3
+assert_eq "notes with no #N ask GitLab for no merge request" "" "$LOOKUPS"
+assert_contains "and their !N is a link all the same" "Merged in ${M34}. Run \`fix #12\`." "$NOTES"
+
+scenario v1.2.3
+# shellcheck disable=SC2046 # one argument a number
+description v1.2.3 "$(printf '#%s ' $(seq 101 160))"
+gitlab_has_merge_requests 101:github 160:github
+run v1.2.3
+assert_eq "60 numbers are asked for in two requests" 2 "$(wc -l < "$WORK/run/lookups.log" | tr -d ' ')"
+assert_contains "a pull request named in the first request is linked" "[#101](${G}/merge_requests/101) " "$NOTES"
+assert_contains "and one named in the second" "[#160](${G}/merge_requests/160)" "$NOTES"
+assert_contains "the others are issues" "[#102](${G}/issues/102) " "$NOTES"
+
+protects "a page is created, with every link to GitLab, when GitLab does not say which numbers are pull requests"
+for failure in STUB_LOOKUP_STATUS=503 STUB_LOOKUP_STATUS=exit not-a-list; do
+  scenario v1.2.3
+  description v1.2.3 'From #40 and !34.'
+  gitlab_has_merge_requests 40:github
+  case "$failure" in
+    not-a-list)
+      echo '{"message":"401 Unauthorized"}' > "$WORK/run/merge_requests.json"
+      run v1.2.3
+      ;;
+    *) run v1.2.3 "$failure" ;;
+  esac
+  assert_eq "with ${failure} the page is created" "0 1" "${RC} $(grep -c 'release create' <<< "$GH")"
+  assert_contains "with ${failure} each #N links to the issue" "From [#40](${G}/issues/40) and ${M34}." "$NOTES"
+  assert_contains "with ${failure} the run warns" \
+    "::warning::could not ask GitLab which merge requests it imported from GitHub" "$OUT"
+  assert_contains "with ${failure} the warning says how to write the notes again" \
+    "Run this workflow by hand with tag v1.2.3" "$OUT"
+  assert_not_contains "with ${failure} the run reports no error" "::error::" "$OUT"
+done
 
 # --- no published images ---------------------------------------------------------------
 
