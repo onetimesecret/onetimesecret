@@ -260,6 +260,19 @@ RSpec.describe 'Verify a simple-mode account from the emailed link without a cus
       expect(stored.apitoken.to_s).to eq('')
     end
 
+    # The operator may have made the key.
+    it 'is kept when an operator verifies the customer' do
+      cust,   = sign_up
+      api_key = cust.regenerate_apitoken
+
+      Auth::Operations::SetCustomerVerification.new(
+        customer: cust, verified: true, verified_by: 'cli_provision', db: nil,
+      ).call
+
+      expect(Onetime::Customer.load(cust.objid).account_verified?).to be(true)
+      expect(request_as(:get, '/api/account/', basic(cust, api_key))).to eq(200), last_response.body
+    end
+
     # An anonymous visitor can follow a second open link of an account that is
     # verified by then, and the key is its owner's.
     it 'is kept when it was made after the verification and another link is followed' do
