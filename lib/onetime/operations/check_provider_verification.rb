@@ -48,7 +48,8 @@ module Onetime
     #
     # Any raise inside the check completes the job without touching
     # provider_verified, so the caller's own flow carries on. When the write of
-    # a definite no is what raised, that no is stored with the completion.
+    # a definite no, or of an answer that cannot tell, is what raised, it is
+    # stored with the completion.
     class CheckProviderVerification
       # @param mailer_config [Onetime::CustomDomain::MailerConfig]
       # @param dns_outcome [Boolean, nil] ValidateSenderDomain's answer
@@ -62,6 +63,7 @@ module Onetime
         @domain_id     = domain_id
         @logger        = logger
         @unrecorded_no = dns_outcome == false
+        @undetermined  = false
       end
 
       # Whether the check found a definite no and has not written it. True
@@ -69,6 +71,12 @@ module Onetime
       #
       # @return [Boolean]
       def unrecorded_no? = @unrecorded_no
+
+      # Whether the provider answered that it cannot tell. Such a check does
+      # not verify a sender, whatever the DNS validation found.
+      #
+      # @return [Boolean]
+      def undetermined? = @undetermined
 
       # @return [Onetime::CustomDomain::MailerConfig, nil] the record as
       #   written, nil when it was deleted, now sends from another address, or
@@ -94,6 +102,7 @@ module Onetime
           if missing.empty?
             provider_result       = sender_strategy.check_provider_verification_status(@mailer_config, credentials: creds)
             provider_api_verified = provider_result[:verified]
+            @undetermined         = provider_result[:undetermined] == true
             @logger.info "Provider verification check: #{@domain_id}",
               provider: provider,
               verified: provider_result[:verified],
@@ -106,7 +115,7 @@ module Onetime
         end
 
         provider_check_inconclusive = provider_result && provider_api_verified.nil?
-        keep_stored_outcome         = provider_check_inconclusive && !provider_result[:undetermined]
+        keep_stored_outcome         = provider_check_inconclusive && !undetermined?
         outcome                     = provider_result ? provider_api_verified : @dns_outcome
 
         @unrecorded_no ||= outcome == false
@@ -144,18 +153,26 @@ module Onetime
 
         stored
       rescue StandardError => ex
-        # The check failing must not fail the caller. Complete the job (the
-        # caller itself did not crash) without setting provider_verified,
-        # since it could not be determined. A definite no is stored when its
-        # own write is what failed.
+        # The check failing must not fail the caller.
         @logger.error "Provider verification check failed for #{@domain_id}", ex
-        outcome_lost = @unrecorded_no && outcome == false
-        close_check(refuted: outcome_lost) do |config|
-          config.provider_verified = false if outcome_lost
-        end
+        close_failed_check(outcome)
       end
 
       private
+
+      # Completes the job after a raise (the caller itself did not crash)
+      # without setting provider_verified, since it could not be determined.
+      # A definite no is stored when its own write is what failed, and the
+      # field is cleared when the provider answered that it cannot tell.
+      #
+      # @param outcome [Boolean, nil] the outcome found before the raise
+      # @return [Onetime::CustomDomain::MailerConfig, nil] the record as written
+      def close_failed_check(outcome)
+        no_lost = @unrecorded_no && outcome == false
+        close_check(refuted: no_lost) do |config|
+          config.provider_verified = outcome if no_lost || undetermined?
+        end
+      end
 
       # Written through record_job_result!: the outcome is stored on the
       # record as it is now (other fields keep their values) and is dropped

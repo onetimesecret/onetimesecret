@@ -434,6 +434,28 @@ RSpec.describe Onetime::Jobs::Workers::DomainValidationWorker do
         end
       end
 
+      # A pass found in the field is another check's here too.
+      context 'when the provider cannot determine the status, beside a pass another check stored' do
+        let(:provider_answer) { { verified: nil, undetermined: true, status: 'temporary_failure', message: 'not completed' } }
+
+        before { stored.provider_verified = 'true' }
+
+        it 'stays verified for a verified sender, with an unknown outcome' do
+          expect(work).to eq(:ack)
+          expect([stored.provider_check_status, stored.verification_status]).to eq([lifecycle::COMPLETED, 'verified'])
+          expect(stored.provider_verified).to be_nil
+        end
+
+        context 'when the sender was never verified' do
+          let(:status_before) { 'pending' }
+
+          it 'is failed' do
+            work
+            expect(stored.verification_status).to eq('failed')
+          end
+        end
+      end
+
       # The worker closes the check when the operation could not.
       context 'when the second write fails too' do
         let(:failed_writes) { [2, 3] }

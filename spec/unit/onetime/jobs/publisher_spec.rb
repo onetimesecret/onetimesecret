@@ -750,6 +750,19 @@ RSpec.describe Onetime::Jobs::Publisher do
         it('stays verified for a verified sender') { expect(request).to eq('verified') }
       end
 
+      # SES TEMPORARY_FAILURE
+      context 'when the provider cannot determine the status' do
+        let(:provider_answer) { { verified: nil, undetermined: true, status: 'temporary_failure', message: 'not completed' } }
+
+        it('stays verified for a verified sender') { expect(request).to eq('verified') }
+
+        context 'when the sender was never verified' do
+          let(:status_before) { 'pending' }
+
+          it('is failed') { expect(request).to eq('failed') }
+        end
+      end
+
       context 'when the validation is rate limited' do
         before do
           allow_any_instance_of(Onetime::Operations::ValidateSenderDomain).to receive(:check_dns_rate_limit!)
@@ -797,6 +810,32 @@ RSpec.describe Onetime::Jobs::Publisher do
             expect(mailer_config.verified_at.to_s).to eq('')
           end
         end
+
+        # The DNS validation passed. It does not verify a sender by itself
+        # when the provider says that it cannot tell (SES TEMPORARY_FAILURE).
+        context 'when the provider cannot determine the status' do
+          let(:provider_answer) { { verified: nil, undetermined: true, status: 'temporary_failure', message: 'not completed' } }
+
+          it 'stays verified for a verified sender, with the time it was verified', :aggregate_failures do
+            expect(request).to eq('verified')
+            expect(mailer_config.verified_at).to eq('100')
+          end
+
+          context 'when the sender was never verified' do
+            let(:status_before) { 'pending' }
+
+            it 'is failed', :aggregate_failures do
+              expect(request).to eq('failed')
+              expect(mailer_config.verified_at.to_s).to eq('')
+            end
+          end
+
+          context 'when the DNS validation found a mismatch' do
+            let(:validated_records) { [{ verified: false }] }
+
+            it('is failed for a verified sender') { expect(request).to eq('failed') }
+          end
+        end
       end
     end
 
@@ -811,7 +850,7 @@ RSpec.describe Onetime::Jobs::Publisher do
         )
       end
       let(:operation) { double('ValidateSenderDomain', call: dns_result) }
-      let(:provider_check) { double('CheckProviderVerification', call: nil) }
+      let(:provider_check) { double('CheckProviderVerification', call: nil, undetermined?: false) }
       let(:jobs_completed) { true }
 
       before do
@@ -1406,7 +1445,7 @@ RSpec.describe Onetime::Jobs::Publisher do
         # status afterwards, as the worker does; that write is not under test.
         allow(Onetime::CustomDomain::MailerConfig).to receive(:record_job_result!).and_return([mock_config, 'verified'])
         allow(Onetime::Operations::CheckProviderVerification).to receive(:new)
-          .and_return(double('CheckProviderVerification', call: nil))
+          .and_return(double('CheckProviderVerification', call: nil, undetermined?: false))
       end
 
       it 'passes bypass_cache: true to ValidateSenderDomain operation' do

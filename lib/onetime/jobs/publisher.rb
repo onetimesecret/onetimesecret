@@ -264,6 +264,7 @@ module Onetime
             # alone ahead of the provider check. (This fallback used to
             # persist 'verified' from DNS and then close the provider check
             # with provider_verified unknown.)
+            check  = nil
             result = Onetime::Operations::ValidateSenderDomain.new(
               mailer_config: mailer_config,
               persist: false,
@@ -281,15 +282,16 @@ module Onetime
                 stored.updated                     = Familia.now.to_i
               end
             else
-              Onetime::Operations::CheckProviderVerification.new(
+              check = Onetime::Operations::CheckProviderVerification.new(
                 mailer_config: mailer_config,
                 dns_outcome: result.dns_outcome,
                 domain_id: domain_id,
                 logger: logger,
-              ).call
+              )
+              check.call
             end
 
-            settle_inline_verification_status(mailer_config, result)
+            settle_inline_verification_status(mailer_config, result, provider_undetermined: check&.undetermined?)
           end
 
           return true
@@ -567,13 +569,15 @@ module Onetime
       # the regression try/unit/jobs/domain_validation_*_try.rb pin.
       #
       # A verified sender is demoted by a definite no only, on both branches
-      # (MailerConfig#derive_verification_status).
+      # (MailerConfig#derive_verification_status). A DNS validation that
+      # passed verifies no sender when the provider answered that it cannot
+      # tell (+provider_undetermined+): there is no answer then.
       #
       # Decided on the record as stored now, through record_job_result!.
       #
       # @return [String, nil] the verification_status written; nil when the
       #   record was deleted or now sends from another address
-      def settle_inline_verification_status(mailer_config, result)
+      def settle_inline_verification_status(mailer_config, result, provider_undetermined: false)
         _, status = Onetime::CustomDomain::MailerConfig.record_job_result!(
           mailer_config.domain_id, mailer_config.from_address, refuted: result.dns_outcome == false
         ) do |stored|
@@ -584,6 +588,7 @@ module Onetime
           else
             provider_said_no = stored.parse_boolean_field(stored.provider_verified) == false
             outcome          = provider_said_no ? false : result.dns_outcome
+            outcome          = nil if outcome && provider_undetermined
 
             unless outcome.nil? && stored.verified?
               stored.verification_status = outcome ? 'verified' : 'failed'
