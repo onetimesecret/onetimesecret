@@ -56,7 +56,7 @@
 #
 # It runs beside frontend-build, which the same jobs wait for. In the first
 # full run it took 2.6 minutes and frontend-build 2.0, so the jobs start about
-# half a minute later. They get back one to two minutes each.
+# half a minute later. They ran about a minute shorter each.
 #
 # rubocop and smoke-lane do not take it. They give the first results, and
 # waiting for this job costs them more than installing the gems does. The
