@@ -1343,6 +1343,126 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
         expect(status_of(account)).to eq(AuthTestConstants::STATUS_VERIFIED)
         expect(signed_in?).to be(true)
       end
+
+      # Review finding G26-C5. When the provider said at the first sign-in that
+      # it did not verify the address, the account is open all the same, and
+      # whoever signed in can have set a passkey, a second factor or another
+      # identity on it. The reason is recorded (Customer#verification_hold).
+      # Once an operator has un-verified the account, no later sign-in
+      # verifies it: an operator does.
+      context 'when the provider had not verified the address at the first sign-in' do
+        def customer_of(account)
+          Onetime::Customer.find_by_extid(account[:external_id])
+        end
+
+        # The operator has to verify the account before un-verifying it does
+        # anything: its customer record starts out unverified.
+        def account_with_recorded_reason
+          expect(callback_with_claims(email_verified: false).status).to eq(302), last_response.body
+          account = account_rows(email).first
+          expect(status_of(account)).to eq(AuthTestConstants::STATUS_VERIFIED)
+          expect(customer_of(account).verification_hold).to eq('idp_unverified')
+          clear_cookies
+          account
+        end
+
+        def verify_as_operator(account)
+          expect(
+            Auth::Operations::Customers::SetVerification.new(
+              customer: customer_of(account), verified: true, actor: 'spec', verified_by: 'cli_provision',
+            ).call,
+          ).to eq(:success)
+        end
+
+        def unverified_later
+          account_with_recorded_reason.tap do |account|
+            verify_as_operator(account)
+            unverify(account)
+          end
+        end
+
+        def recorded_with_the_row(account)
+          auth_db[:accounts].where(id: account[:id]).get(:email_verification_hold)
+        end
+
+        def expect_refused(response, account)
+          expect(response.status).to eq(302), response.body
+          expect(response.location).to include('/signin?auth_error=account_unverified')
+          expect(status_of(account)).to eq(AuthTestConstants::STATUS_UNVERIFIED)
+          expect(signed_in?).to be(false)
+        end
+
+        # Either record of the reason is enough. The customer record can be
+        # lost and made again without it, and a row written before migration
+        # 015 has none.
+        {
+          'in both stores' => ->(_example, _account) {},
+          'with the accounts row only' => ->(example, account) do
+            example.customer_of(account).remove_field(:verification_hold)
+            example.expect(example.customer_of(account).verification_held?).to example.be(false)
+          end,
+          'on the customer record only' => ->(example, account) do
+            example.auth_db[:accounts].where(id: account[:id]).update(email_verification_hold: nil)
+          end,
+        }.each do |where, keep|
+          it "does not verify the account, un-verified later, when the reason is recorded #{where}" do
+            account = unverified_later
+            expect(recorded_with_the_row(account)).to eq('idp_unverified')
+            expect(customer_of(account).verification_hold).to eq('idp_unverified')
+            keep.call(self, account)
+
+            # The provider now says that it verified the account's address.
+            expect_refused(sso_callback(email: email, uid: uid), account)
+          end
+        end
+
+        it 'does not verify the account through a new identity of a provider trusted for email linking' do
+          allow(Onetime.auth_config).to receive(:trust_email_for_linking?).and_return(true)
+          account = unverified_later
+
+          expect_refused(sso_callback(email: email, uid: "sub-#{SecureRandom.hex(8)}"), account)
+          expect(identities_of(account).size).to eq(1)
+        end
+
+        it 'logs the account and the reason, and not the address' do
+          account = unverified_later
+          events  = []
+          allow(Auth::Logging).to receive(:log_auth_event).and_wrap_original do |original, event, **payload|
+            events << payload if event == :omniauth_verify_account_held
+            original.call(event, **payload)
+          end
+
+          sso_callback(email: email, uid: uid)
+
+          expect(events).to contain_exactly(
+            include(account_id: account[:id], recorded_hold: 'idp_unverified', verification_hold: nil),
+          )
+          expect(events.inspect).not_to include(email)
+        end
+
+        it 'signs the person in again once an operator has verified the account' do
+          account = unverified_later
+          expect_refused(sso_callback(email: email, uid: uid), account)
+
+          verify_as_operator(account)
+          response = sso_callback(email: email, uid: uid)
+
+          expect(response.location).not_to include('auth_error')
+          expect(status_of(account)).to eq(AuthTestConstants::STATUS_VERIFIED)
+          expect(signed_in?).to be(true)
+        end
+
+        # The reason alone refuses nobody: the account is open.
+        it 'keeps signing in an account that was never un-verified' do
+          account = account_with_recorded_reason
+
+          response = callback_with_claims(email_verified: false)
+
+          expect(response.location).not_to include('auth_error')
+          expect(status_of(account)).to eq(AuthTestConstants::STATUS_VERIFIED)
+          expect(signed_in?).to be(true)
+        end
+      end
     end
 
     context 'when the provider is not trusted for email linking' do

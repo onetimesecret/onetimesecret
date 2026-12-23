@@ -69,7 +69,9 @@ cannot use a system role. Once you have confirmed the address, run
   | `claim_unreadable`  | The IdP's `email_verified` claim could not be read         | Look for `omniauth_email_verified_claim_unreadable` in the auth log and fix the provider response first |
 
   Once the address is confirmed, verify via the colonel admin page or
-  `bin/ots customers verify <email>`. The hold stays on the record as history.
+  `bin/ots customers verify <email>`. The hold stays on the record. If an
+  operator un-verifies the account later, SSO sign-ins are refused, whatever the
+  provider says then, until an operator verifies it again.
 
 - **A customer recreated at login without provenance.** When login finds an
   auth account but no Customer, it recreates one (`provisioning_origin:

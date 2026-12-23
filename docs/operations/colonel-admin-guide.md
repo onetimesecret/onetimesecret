@@ -102,6 +102,10 @@ account again, without an operator:
   (`email_verified: false`, for example). Any other sign-in is refused with a
   message until the account is verified. An account that is verified is not
   affected: it signs in whatever address the provider sends.
+- An account that an SSO sign-in created while the provider said it had not
+  verified the address is the exception. Once it is un-verified, no SSO sign-in
+  verifies it, and an operator has to (**Verify**, or
+  `bin/ots customers verify`).
 - In simple auth mode, signing in with the password emails a new verification
   link, and following it verifies the account.
 

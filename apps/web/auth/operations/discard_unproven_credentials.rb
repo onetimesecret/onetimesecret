@@ -22,11 +22,14 @@ module Auth
     # NOT removed: passkeys, authenticator and SMS codes, recovery codes, other
     # linked identities and OAuth grants. Each needs a signed-in session of an
     # open account, or the link in the email, so on an account that was
-    # un-verified later they are normally its owner's. One case cannot be told
-    # apart: an account an SSO sign-in created while the provider withheld the
-    # verification of the address (Customer#verification_hold) is open, and an
-    # operator can un-verify it later. The hold is never cleared, so it does
-    # not say whether the address was proven in between.
+    # un-verified later they are normally its owner's. An account an SSO
+    # sign-in created while the provider withheld the verification of the
+    # address (Customer#verification_hold) was open before anything was proven,
+    # so there they may not be. An SSO sign-in does not verify such an account
+    # (omniauth_verify_account?, config/features/omniauth.rb), so it does not
+    # get here. One whose hold was not recorded does, and cannot be told apart:
+    # created by a release before the field, or its customer record was lost
+    # and made again.
     #
     # Not called for a verification by an operator: an account an operator
     # created with a password signs in with it afterwards.

@@ -76,18 +76,28 @@ module Auth::Config::Features
       # (hooks/omniauth.rb). A provider that does not say either way is not a
       # hold on any of the three.
       #
+      # Nor when the account carries such a reason from the sign-in that
+      # created it (review finding G26-C5). The account was open from then on,
+      # so a passkey, a second factor or another identity on it can be older
+      # than any proof of the address, and nothing tells those apart from the
+      # owner's own. An operator has to have un-verified it, or changed its
+      # address, for it to get here, and an operator verifies it again. It has
+      # no verification key, so Resend sends it nothing. A customer lookup that
+      # fails raises, and the account stays unverified.
+      #
       # `features.include?` is the gem's own condition: without
       # verify_account there is no verify_account method to call.
       auth.omniauth_verify_account? do
         next false unless features.include?(:verify_account)
         next false unless OT::Utils.same_mailbox?(account[login_column], omniauth_email)
 
-        hold = Auth::Config::Hooks::OmniAuth.email_verification_hold(
+        hold          = Auth::Config::Hooks::OmniAuth.email_verification_hold(
           info: omniauth_info,
           extra: omniauth_extra,
           strategy: omniauth_strategy,
         )
-        next true if hold.nil?
+        recorded_hold = Auth::Config::Hooks::OmniAuth.recorded_verification_hold(account)
+        next true if hold.nil? && recorded_hold.nil?
 
         Auth::Logging.log_auth_event(
           :omniauth_verify_account_held,
@@ -95,6 +105,7 @@ module Auth::Config::Features
           account_id: account_id,
           provider: omniauth_provider,
           verification_hold: hold,
+          recorded_hold: recorded_hold,
         )
         false
       end

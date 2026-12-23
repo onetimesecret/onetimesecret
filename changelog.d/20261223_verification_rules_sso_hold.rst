@@ -9,3 +9,10 @@ Security
   and neither is an account that is verified. After
   an upgrade, an unverified account whose provider says this has to be verified
   by an operator (``bin/ots customers verify``).
+- The same applies to an account that an SSO sign-in created while the provider
+  said this, if an operator un-verifies it later: an SSO sign-in does not verify
+  it again, also when the provider now says that the address is verified. The
+  account was open before anybody showed that the address is theirs, so
+  passkeys, second factors and other identities on it can be somebody else's.
+  An operator verifies it. After an upgrade this applies to every unverified
+  account whose customer record has a ``verification_hold``.
