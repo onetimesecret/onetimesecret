@@ -171,6 +171,9 @@ env_auth() { # full|simple
     # Full mode in production requires it; bin/ci secrets does not write it.
     secret="$(random_hex)" || return 1
     put ACCOUNT_ID_SECRET "$secret"
+  else
+    # Exercise a second verification email after the first window.
+    put AUTH_VERIFICATION_EMAIL_WINDOW 1
   fi
 
   put REDIS_URL redis://127.0.0.1:2163/0
