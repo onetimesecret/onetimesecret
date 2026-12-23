@@ -43,10 +43,10 @@ module Auth::Config::Features
     end
 
     # Resend: mails a new key instead of the stored one. The key is replaced by
-    # renew_verify_account_key at the moment the email is sent
-    # (send_verify_account_email), so a resend that sends nothing leaves the
-    # link of the last email working. One transaction, so an email that cannot
-    # be handed over keeps the old key as well.
+    # renew_verify_account_key at the moment the email is sent, so a resend
+    # that sends nothing leaves the link of the last email working. One
+    # transaction, so an email that cannot be handed over keeps the old key as
+    # well (deliver_verification_email).
     #
     # Nothing is sent for an account past its unverified deadline: the key
     # would be refused. The route answers as after a send, and the internal
@@ -63,15 +63,68 @@ module Auth::Config::Features
         return current_route == :verify_account_resend
       end
 
-      @renew_verify_account_key = true
+      @resending_verify_account_email = true
       transaction { super }
     end
 
-    # Replace the stored key when this request is a resend, once.
-    def renew_verify_account_key
-      return unless @renew_verify_account_key
+    # Sends the verification email through the given block, at most once per
+    # address per window.
+    #
+    # A sign-up sends it after its transaction is committed. A sign-up that is
+    # undone (its customer record could not be written, hooks/account.rb) then
+    # mails no link to an account that does not exist, and does not use up the
+    # address's email for the window.
+    #
+    # A resend sends it inside its own transaction, so that an email that
+    # cannot be handed over leaves the old key in place.
+    def deliver_verification_email
+      unless @resending_verify_account_email
+        db.after_commit { yield if verification_email_window_claimed? }
+        return
+      end
 
-      @renew_verify_account_key = false
+      return unless verification_email_window_claimed? && customer_record_for_resend?
+
+      renew_verify_account_key
+      yield
+    end
+
+    private
+
+    # Whether the account has a customer record, which the link is refused
+    # without (review finding G05-V3-1). Release 0.27.0 left accounts rows
+    # whose record had expired. A resend gives such an account a new record,
+    # unverified and with the deadline of a sign-up, so that the link it sends
+    # works. A record that cannot be created sends nothing: the caller answers
+    # as after a send, and the failure is logged.
+    def customer_record_for_resend?
+      return true if Auth::Config::Hooks::Account.resolve_customer(account)
+
+      customer = Onetime::ErrorHandler.safe_execute('create_customer_for_resend', account_id: account_id) do
+        Auth::Operations::EnsureCustomerForAccount.new(
+          account_id: account_id,
+          account: account,
+          db: db,
+          provisioning_origin: Auth::Operations::SyncSession::RECOVERY_PROVISIONING_ORIGIN,
+        ).call.tap { |record| record.expire_unless_verified! unless record.account_verified? }
+      end
+      return false unless customer.is_a?(Onetime::Customer)
+
+      account[:external_id] = customer.extid
+      Auth::Logging.log_auth_event(
+        :verify_account_resend_customer_created,
+        level: :warn,
+        account_id: account_id,
+        external_id: customer.extid,
+      )
+      true
+    end
+
+    # Replaces the stored key, once per request.
+    def renew_verify_account_key
+      return if @verify_account_key_renewed
+
+      @verify_account_key_renewed = true
       generate_verify_account_key_value
       verify_account_ds.update(
         verify_account_key_column => verify_account_key_value,

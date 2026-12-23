@@ -331,6 +331,156 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
       expect(mailed_key).not_to eq(first_key)
       expect(follow(mailed_key)).to eq(200)
     end
+
+    # Review finding G05-V3-1. The account's own deadline is on its customer
+    # record, so a link to an accounts row without one had no such limit. The
+    # link is refused, and a resend creates the record and sends a new link.
+    context 'when the account has no customer record' do
+      before { stub_const('Onetime::Customer::STALE_EMAIL_INDEX_GRACE', 0) }
+
+      # As release 0.27.0 left it: the record gone by its key TTL, the
+      # accounts row, the key and the email index entry still there.
+      def lose_customer_record(account)
+        customer = customer_of(account)
+        Onetime::Customer.cancel_unverified_expiration(customer.objid)
+        Onetime::Customer.dbclient.del(customer.dbkey)
+        expect(customer_of(account)).to be_nil
+      end
+
+      def verified?(account)
+        auth_db[:accounts].where(id: account[:id]).get(:status_id) == AuthTestConstants::STATUS_VERIFIED
+      end
+
+      it 'refuses the link, and says that it is the link' do
+        _email, account, key = signed_up('no-customer')
+        lose_customer_record(account)
+
+        expect(follow(key)).to eq(401)
+
+        expect(json_body['reason']).to eq('invalid_verify_account_key')
+        expect(verified?(account)).to be(false)
+        expect(auth_db[:account_password_hashes].where(id: account[:id]).count).to eq(0)
+      end
+
+      # An unreadable datastore is not the same as no record: the person must
+      # not be told that a good link is bad.
+      it 'answers with an error, and keeps the link, when the record cannot be looked up' do
+        _email, account, key = signed_up('lookup-down')
+        allow(Onetime::Customer).to receive(:find_by_extid).and_raise(Redis::CannotConnectError)
+
+        begin
+          expect(follow(key)).to eq(500)
+        rescue Redis::CannotConnectError
+          nil
+        end
+        expect(verified?(account)).to be(false)
+
+        allow(Onetime::Customer).to receive(:find_by_extid).and_call_original
+        expect(follow(key)).to eq(200)
+        expect(verified?(account)).to be(true)
+      end
+
+      it 'sends a link that works through Resend, and gives the account a record with a deadline' do
+        email, account, first_key = signed_up('no-customer-resend')
+        lose_customer_record(account)
+
+        expect(resend(email)[:status]).to eq(200)
+
+        customer = customer_of(account_rows(email).first)
+        expect(customer.pending?).to be(true)
+        expect(customer.unverified_expiration_at).to be > Familia.now.to_i
+        expect(follow(first_key)).to eq(401)
+        expect(follow(mailed_key)).to eq(200)
+        expect(verified?(account)).to be(true)
+        expect(customer_of(account_rows(email).first).account_verified?).to be(true)
+
+        clear_cookies
+        csrf_json_post('/auth/login', login: email, password: password)
+        expect(last_response.status).to eq(200), last_response.body
+      end
+
+      it 'creates no record and no new key when the address already got its email for the window' do
+        email, account, = signed_up('no-customer-window')
+        lose_customer_record(account)
+        key_before = verification_key_row(account[:id])[:key]
+        expect(Onetime::Security::VerificationEmailWindow.claim?(email)).to be(true)
+
+        expect(resend(email)[:status]).to eq(200)
+
+        expect(mailed).to be_empty
+        expect(verification_key_row(account[:id])[:key]).to eq(key_before)
+        expect(customer_of(account)).to be_nil
+      end
+
+      it 'answers a resend like any other, and sends nothing, when the record cannot be created' do
+        email, account, = signed_up('no-customer-broken')
+        lose_customer_record(account)
+        allow(Onetime::Customer).to receive(:create!).and_raise(Onetime::Problem, 'not written')
+
+        expect(resend(email)).to eq(resend(signup_email('nobody')))
+
+        expect(mailed).to be_empty
+      end
+    end
+  end
+
+  # Review finding G05-V3-1. A sign-up whose customer record cannot be
+  # written used to go through: the accounts row stayed without a record, and
+  # its link is now refused. It is undone instead, and the person is told at
+  # once and can try again.
+  describe 'a sign-up whose customer record cannot be written' do
+    def follow_mailed_link
+      link = mailed.last.first[:body].to_s[%r{https?://\S+?/verify-account\?key=\S+}]
+      clear_cookies
+      csrf_json_post('/auth/verify-account',
+        key: CGI.parse(URI.parse(link).query).fetch('key').first, password: password)
+      last_response.status
+    end
+
+    def fail_once(receiver, method)
+      failed = false
+      allow(receiver).to receive(method).and_wrap_original do |original, *args, **options|
+        next original.call(*args, **options) if failed
+
+        failed = true
+        raise Onetime::Problem, 'not written'
+      end
+    end
+
+    {
+      'before the record exists' => ->(example) { example.fail_once(Onetime::Customer, :create!) },
+      'after the record exists' => ->(example) do
+        failed = false
+        example.allow_any_instance_of(Auth::Operations::EnsureCustomerForAccount)
+          .to example.receive(:link_to_rodauth_account).and_wrap_original { |original, *args|
+            next original.call(*args) if failed
+
+            failed = true
+            raise Onetime::Problem, 'not linked'
+          }
+      end,
+    }.each do |moment, break_it|
+      it "is refused and leaves nothing behind when it fails #{moment}, and works when tried again" do
+        email = signup_email('no-record')
+        break_it.call(self)
+
+        refused = sign_up(email)
+
+        expect(refused[:status]).to eq(400)
+        expect(refused[:body]['error']).to eq('Unable to create account')
+        expect(account_rows(email)).to be_empty
+        expect(Onetime::Customer.email_exists?(email)).to be(false)
+        expect(mailed).to be_empty
+
+        # At once: the refused attempt used up neither the address nor its
+        # one email per window.
+        expect(sign_up(email)[:status]).to eq(200)
+        expect(account_rows(email).size).to eq(1)
+        expect(mailed.size).to eq(1)
+        expect(follow_mailed_link).to eq(200)
+        expect(account_rows(email).first[:status_id]).to eq(AuthTestConstants::STATUS_VERIFIED)
+      end
+    end
   end
 
   # Lettermint complaint case (Dec 2026): one verification email per address

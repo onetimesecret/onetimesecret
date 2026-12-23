@@ -331,13 +331,38 @@ module Auth::Config::Hooks
         # there is no extid to attribute a failure to. Accepted attribution
         # loss: the event is still captured and grouped, but actor cardinality
         # is unanswerable for the create-customer class.
-        customer = Onetime::ErrorHandler.safe_execute('create_customer', account_id: account_id) do
-          Auth::Operations::EnsureCustomerForAccount.new(
-            account_id: account_id,
-            account: account,
-            db: Auth::Database.connection,
-            provisioning_origin: provisioning_origin,
-          ).call
+        ensure_customer = Auth::Operations::EnsureCustomerForAccount.new(
+          account_id: account_id,
+          account: account,
+          db: Auth::Database.connection,
+          provisioning_origin: provisioning_origin,
+        )
+        customer        = Onetime::ErrorHandler.safe_execute('create_customer', account_id: account_id) do
+          ensure_customer.call
+        end
+
+        # An account that has to be verified is of no use without its customer
+        # record: the verify-account route refuses its link (review finding
+        # G05-V3-1). So the sign-up is undone and the person is told, and can
+        # try again at once. The rollback takes the accounts row and the key;
+        # the email is sent after the commit, so none went out. A record this
+        # sign-up did create is removed as well, or the next attempt would
+        # find the address taken. With no verification step the account is
+        # open, and its first sign-in creates the record (SyncSession).
+        if !customer.is_a?(Onetime::Customer) && Onetime.auth_config.verify_account_loaded?
+          Onetime::ErrorHandler.safe_execute('discard_customer_of_undone_signup', account_id: account_id) do
+            ensure_customer.created_customer&.destroy!
+          end
+          Auth::Logging.log_auth_event(
+            :registration_undone_without_customer_record,
+            level: :error,
+            email: OT::Utils.obscure_email(account[:email]),
+          )
+
+          db.rollback_on_exit
+          set_error_flash(create_account_error_flash)
+          request.env['rodauth.error_flash'] = create_account_error_flash
+          throw_rodauth_error
         end
 
         if customer.is_a?(Onetime::Customer)
@@ -587,7 +612,13 @@ module Auth::Config::Hooks
           found = super(key)
           next found unless found
 
-          reason = if Auth::Config::Hooks::Account.unverified_deadline_passed?(found)
+          # No customer record, no unverified deadline: refused, whatever the
+          # age of the key. Resend creates the record and sends a new link
+          # (Features::VerificationKey). A lookup that fails raises here, and
+          # is an error, not a bad link.
+          reason = if Auth::Config::Hooks::Account.resolve_customer(found).nil?
+                     'no_customer_record'
+                   elsif Auth::Config::Hooks::Account.unverified_deadline_passed?(found)
                      'account_deadline'
                    elsif verify_account_key_expired?(found[account_id_column])
                      'key_deadline'
@@ -595,7 +626,7 @@ module Auth::Config::Hooks
           next found unless reason
 
           Auth::Logging.log_auth_event(
-            :verify_account_key_expired,
+            :verify_account_key_refused,
             level: :info,
             account_id: found[account_id_column],
             external_id: found[:external_id],

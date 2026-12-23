@@ -162,6 +162,12 @@ module Auth
         @verification_hold   = verification_hold.to_s.empty? ? nil : verification_hold.to_s
       end
 
+      # The customer record this operation created, nil when it found one or
+      # created none. Set as soon as the record exists, so a caller whose
+      # accounts row is rolled back can remove it when a later step fails.
+      # @return [Onetime::Customer, nil]
+      attr_reader :created_customer
+
       # Executes the customer creation/loading operation
       # @return [Onetime::Customer] The created or existing customer
       def call
@@ -212,6 +218,8 @@ module Auth
           provisioning_origin: @provisioning_origin,
           signup_domain_id: @signup_domain_id,
         )
+
+        @created_customer = customer
 
         auth_logger.info "[create-customer] Created new customer: #{customer.custid} (role: customer, " \
                          "origin: #{@provisioning_origin || 'unknown'}, " \

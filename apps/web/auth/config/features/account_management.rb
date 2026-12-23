@@ -111,18 +111,16 @@ module Auth::Config::Features
         # recipient address's window (Onetime::Security::VerificationEmailWindow):
         # one per address per hour across create-account and both resend
         # routes. A send inside the window is skipped silently; the caller
-        # answers as it would after a send. On a resend the key is replaced
-        # just before the email is made (VerificationKey).
+        # answers as it would after a send. deliver_verification_email
+        # (VerificationKey) says when the window is claimed and what a resend
+        # does just before the email is made.
         auth.send_verify_account_email do
           # Use Rodauth's `param` rather than `request.params['invite_token']` so
           # this works under internal_request too (internal_request only populates
           # rodauth.params, not the Rack request body).
           invite_token = Auth::Config::Features::AccountManagement.invite_token_param(param_or_nil('invite_token'))
           if invite_token.empty?
-            if verification_email_window_claimed?
-              renew_verify_account_key
-              super()
-            end
+            deliver_verification_email { super() }
           else
             invite_signup = invite_signup_for(invite_token, param(login_param))
 
@@ -143,10 +141,7 @@ module Auth::Config::Features
                 reason: invite_signup.invalid_reason,
                 invite_token_prefix: invite_token[0..7].gsub(/[^a-zA-Z0-9\-_]/, '?'),
               )
-              if verification_email_window_claimed?
-                renew_verify_account_key
-                super()
-              end
+              deliver_verification_email { super() }
             end
           end
         end
