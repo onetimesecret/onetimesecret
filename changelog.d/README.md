@@ -17,13 +17,15 @@ git add changelog.d/*.rst
 git commit
 ```
 
+Keep the file name that `scriv create` gives: `<YYYYMMDD>_<HHMMSS>_<user>_<branch>.rst`, for example `20261222_230225_delano_cli_ci_leftovers.rst`. It drops the part of the branch name before the last `/`. For a second fragment on the same branch, add a suffix, such as `_ai` for the AI Assistance one. Fragments that already have another name keep it.
+
 Optionally add a migrating guide in `docs/migrating/` — use existing guides there as a reference.
 
 ## Fragment Guidelines
 
 - One fragment per change.
 - Describe the _impact_, not the implementation. ("Fixed password reset for SSO users" not "Refactored `AuthManager`.")
-- Reference issue/PR numbers — scriv auto-links them.
+- End every entry with its GitLab reference: `(!123)` for a merge request or `(#123)` for an issue. GitLab links it on the release page, and without one an entry cannot be traced to its change. The merge request has a number once the draft is open, so add the reference then. GitHub numbers its issues separately: write the full URL for one of those.
 - AI assistance goes in its own fragment under the `AI Assistance` category.
 
 ### Categories
