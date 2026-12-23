@@ -74,13 +74,7 @@ deployment does not own.
    and uses it only when it is a single value that names a configured host
    exactly; a doubled `Host` (#4517) is not read. That request
    classifies `:canonical`, and the detected host stays empty for the admin
-   host gate, origin checks and the other consumers. One request with no
-   detected host is left out: when `Rack::DetectHost` refuses a trusted
-   `X-Forwarded-Host` because it has userinfo in it, it does not continue
-   with `Host`
-   ([ADR-050](adr-050-request-host-authority.md#organization-scope-on-a-host-that-detection-rejects)),
-   and `DomainStrategy` does not read `Host` for that request either. It
-   classifies `:invalid`.
+   host gate, origin checks and the other consumers.
 7. **No custom-domain read** for a `ConfiguredHost` match. `CustomDomain.valid?`
    requires a PSL name, so no record can carry one of these names.
 
@@ -127,3 +121,19 @@ classification that rule asks for.
   `ConfiguredHost`, `Chooserator.configured_host_strategy`,
   `DomainStrategy#configured_host_header`
 - `try/integration/middleware/domain_strategy/configured_hosts_try.rb`
+
+## Implementation Notes
+
+### A forwarded host that detection refused (2026-12-22)
+
+Decision 6 has `DomainStrategy` read `Host` when `Rack::DetectHost` detects
+no host. One request with no detected host is left out. When
+`Rack::DetectHost` refuses a trusted `X-Forwarded-Host` because it has
+userinfo in it, it does not continue with `Host`
+([ADR-050](adr-050-request-host-authority.md#organization-scope-on-a-host-that-detection-rejects)).
+`DomainStrategy` does not read `Host` for that request either, and the
+request classifies `:invalid`.
+
+`Rack::DetectHost` publishes the refusal in the request env, under
+`Rack::DetectHost.forwarded_host_refused_field_name`, so the two cases of no
+detected host can be told apart. The host it detects is the same as before.
