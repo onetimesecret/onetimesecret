@@ -411,7 +411,7 @@
 
       <!-- The console's step-up prompt, nested so headlessui treats it as a
            child of this dialog rather than an outside click. -->
-      <ElevationPrompt v-if="hostsPrompt" />
+      <ElevationPrompt :active="hostsPrompt" />
     </Dialog>
   </TransitionRoot>
 </template>

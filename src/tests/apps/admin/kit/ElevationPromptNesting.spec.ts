@@ -3,7 +3,7 @@
 import { AxiosError } from 'axios';
 import { flushPromises, mount, VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { defineComponent, h, ref, type Ref, type VNode } from 'vue';
+import { defineComponent, h, nextTick, ref, type Ref, type VNode } from 'vue';
 
 /**
  * The step-up prompt over an open admin dialog, with the REAL headlessui.
@@ -306,6 +306,78 @@ describe('the step-up prompt over an open admin dialog (real headlessui)', () =>
       expect(q('[data-testid="admin-confirm-dialog"]')).not.toBeNull();
       expect(isInert(q('[data-testid="admin-confirm-cancel"]'))).toBe(false);
       expect(mounted.counts.drawerCloses.value).toBe(0);
+    });
+  });
+
+  // The confirm dialog opens while the prompt is still closing. A prompt that
+  // leaves the page during its leave transition is never taken off the
+  // drawer's count of open dialogs, and the drawer then stays "covered".
+  describe('a confirm dialog that opens right after the prompt', () => {
+    async function elevateThenConfirm() {
+      const drawer = ref(true);
+      const confirm = ref(false);
+      const mounted = mountConsole({ drawer, confirm });
+      wrapper = mounted.wrapper;
+      await settle();
+      q('[data-testid="drawer-action"]')!.focus();
+
+      const opened = useColonelElevation()
+        .requestElevation()
+        .then((ok) => {
+          if (ok) confirm.value = true;
+        });
+      await settle();
+      const input = q<HTMLInputElement>('#password-confirm-input')!;
+      input.value = 'hunter2';
+      input.dispatchEvent(new Event('input'));
+      await settle();
+      realClick(input.form!.querySelector('button[type="submit"]')!);
+      await opened;
+      await flushPromises();
+      // Both are on the page for the length of the prompt's leave transition.
+      expect(q('#password-confirm-input')).not.toBeNull();
+      expect(q('[data-testid="admin-confirm-dialog"]')).not.toBeNull();
+      await settleUntil(() => q('#password-confirm-input') === null);
+      expect(q('#password-confirm-input')).toBeNull();
+
+      realClick(q('[data-testid="admin-confirm-cancel"]')!);
+      await settleUntil(() => q('[data-testid="admin-confirm-dialog"]') === null);
+      await settle();
+      return { drawer };
+    }
+
+    // Until its transition ends, a headlessui dialog pulls the focus back when
+    // it moves to another dialog. A browser then leaves the confirm dialog
+    // without focus; jsdom does not, so this checks that the prompt let go.
+    it('finds that the prompt has given up the focus', async () => {
+      wrapper = mountConsole({ drawer: ref(true), confirm: ref(false) }).wrapper;
+      await settle();
+      void useColonelElevation().requestElevation();
+      await settle();
+      const input = q('#password-confirm-input')!;
+      expect(document.activeElement).toBe(input);
+
+      useColonelElevation().resolvePrompt(true);
+      await nextTick();
+
+      expect(input.isConnected).toBe(true);
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it('gives the focus back to the button in the drawer when it closes', async () => {
+      await elevateThenConfirm();
+
+      expect(document.activeElement).toBe(q('[data-testid="drawer-action"]'));
+    });
+
+    it('leaves a drawer that Escape can close', async () => {
+      const { drawer } = await elevateThenConfirm();
+      expect(drawer.value).toBe(true);
+
+      pressEscape();
+      await settle();
+
+      expect(drawer.value).toBe(false);
     });
   });
 
