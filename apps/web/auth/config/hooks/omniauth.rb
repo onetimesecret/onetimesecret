@@ -170,10 +170,14 @@ module Auth::Config::Hooks
     # account_from_omniauth for why the exception exists. Logs the decision
     # for a trusted provider, linked or held; says nothing otherwise.
     #
+    # An accounts row that names no customer record is refused here before the
+    # link is logged (refuse_row_without_customer! below, throws :halt).
+    #
     # @param rodauth [Rodauth::Auth] the request's Rodauth instance
     # @param normalized_email [String] OT::Utils.normalize_email form
+    # @param account [Hash, nil] the accounts row, when there is one
     # @return [Boolean]
-    def self.trusted_email_link?(rodauth, normalized_email)
+    def self.trusted_email_link?(rodauth, normalized_email, account: nil)
       provider = rodauth.omniauth_provider
       return false unless platform_surface?(rodauth)
       return false unless Onetime.auth_config.trust_email_for_linking?(provider)
@@ -183,6 +187,7 @@ module Auth::Config::Hooks
         extra: rodauth.omniauth_extra,
         strategy: rodauth.omniauth_strategy,
       )
+      refuse_row_without_customer!(rodauth, account) if account && hold.nil?
 
       Auth::Logging.log_auth_event(
         hold ? :omniauth_trusted_link_held : :omniauth_email_linked_trusted_provider,
@@ -230,11 +235,14 @@ module Auth::Config::Hooks
       after a move from simple to full mode,
       `bin/ots customers sync-auth-accounts --run` creates it, and the next
       sign-in is then answered as any other one that finds an existing
-      account. On a custom domain that is still a refusal; the ways forward are
-      in docs/runbooks/sso-provider-switch.md. A record nobody uses, such as
-      one left by a first SSO sign-in that failed part way, can be removed
-      instead with `bin/ots customers purge`, and the next sign-in then creates
-      the account. account_closed: a closure from before #4819 stopped part way;
+      account. Read what the command prints without --run first: a
+      `Would link account` line needs the check described in
+      docs/authentication/switching-to-full-mode.md. On a custom domain that is
+      still a refusal; the ways forward are in
+      docs/runbooks/sso-provider-switch.md. A record nobody uses, such as one
+      left by a first SSO sign-in that failed part way, can be removed instead
+      with `bin/ots customers purge`, and the next sign-in then creates the
+      account. account_closed: a closure from before #4819 stopped part way;
       run `bin/ots customers prune-closed-accounts --confirm`, then
       `bin/ots customers finish-closures --confirm`. email_drift: a
       half-completed email change.
@@ -270,21 +278,84 @@ module Auth::Config::Hooks
       return false if customer.nil?
       return true if trusted_email_link?(rodauth, normalized_email)
 
-      platform_surface = platform_surface?(rodauth)
+      log_customer_without_account(rodauth, customer, normalized_email, hint: CUSTOMER_WITHOUT_ACCOUNT_HINT)
+      yield if block_given?
+      redirect_customer_without_account!(rodauth)
+    end
+
+    # The operator's half of the refusal below. sync-auth-accounts links the
+    # row to the record and does not look at who can sign in to the row, so
+    # that question comes first.
+    ROW_WITHOUT_CUSTOMER_HINT = <<~HINT.strip.freeze
+      SSO sign-in refused and nothing was written: the accounts row it reached
+      (account_id on this line) names no existing customer record, and the
+      customer record external_id on this line has the same address. Run every
+      command below with AUTHENTICATION_MODE=full exported. Start with
+      `bin/ots customers diagnose <external_id>`: has_password,
+      external_identities and webauthn_credentials show how people sign in to
+      the row. Everybody who can gets the customer record once the two are
+      linked, so first make sure that all of it belongs to the owner of the
+      record. If it does, `bin/ots customers sync-auth-accounts` prints a
+      `Would link account` line for the row, and
+      `bin/ots customers sync-auth-accounts --run` links it, together with
+      every other row it printed. An identity that is not the owner's has to be
+      deleted from account_identities before that.
+    HINT
+
+    # An SSO sign-in reaches a customer record through accounts.external_id and
+    # no other way. A row whose external_id is empty, or names a record that is
+    # gone, may still have the address of a customer record, and
+    # Auth::Operations::SyncSession finds that one for a sign-in with a
+    # credential of the account or its mailbox. The provider's word is neither,
+    # so the sign-in is answered like one that finds a customer record without
+    # an accounts row (throws :halt), for every provider: the row may have other
+    # ways to sign in, and they would get the record too.
+    #
+    # Asked as soon as the row is located, by its identity or by the address
+    # for a trusted provider: before the row is verified, an identity is
+    # written or a session exists. A row whose address no customer record has
+    # is not refused; the sign-in makes a new record for it.
+    #
+    # @param rodauth [Rodauth::Auth] the request's Rodauth instance
+    # @param account [Hash] the accounts row
+    # @return [void]
+    def self.refuse_row_without_customer!(rodauth, account)
+      extid = account[:external_id].to_s
+      return if !extid.empty? && Onetime::Customer.find_by_extid(extid)
+
+      customer = Auth::Operations::SyncSession.customer_at_address(account[:email])
+      return if customer.nil?
+
+      log_customer_without_account(
+        rodauth,
+        customer,
+        OT::Utils.normalize_email(account[:email]),
+        account_id: account[:id],
+        hint: ROW_WITHOUT_CUSTOMER_HINT,
+      )
+      redirect_customer_without_account!(rodauth)
+    end
+
+    def self.log_customer_without_account(rodauth, customer, email, hint:, **details)
       Auth::Logging.log_auth_event(
         :omniauth_blocked_customer_without_account,
         level: :warn,
-        email: OT::Utils.obscure_email(normalized_email),
+        email: OT::Utils.obscure_email(email),
         external_id: customer.extid,
         provider: rodauth.omniauth_provider,
-        surface: platform_surface ? 'platform' : 'tenant',
-        diagnostic_hint: CUSTOMER_WITHOUT_ACCOUNT_HINT,
+        surface: platform_surface?(rodauth) ? 'platform' : 'tenant',
+        diagnostic_hint: hint,
+        **details,
       )
-      yield if block_given?
-      refuse_tenant_email_link!(rodauth) unless platform_surface
+    end
+    private_class_method :log_customer_without_account
+
+    def self.redirect_customer_without_account!(rodauth)
+      refuse_tenant_email_link!(rodauth) unless platform_surface?(rodauth)
 
       rodauth.send(:redirect, '/signin?auth_error=account_needs_administrator')
     end
+    private_class_method :redirect_customer_without_account!
 
     # The operator's half of a removal that did not happen (below).
     CREATED_CUSTOMER_NOT_REMOVED_HINT = <<~HINT.strip.freeze
@@ -507,7 +578,9 @@ module Auth::Config::Hooks
         #
         # before_omniauth_create_account asks the same question for a customer
         # record that has no accounts row, which this lookup cannot see.
-        next existing if existing && Auth::Config::Hooks::OmniAuth.trusted_email_link?(self, normalized_email)
+        if existing && Auth::Config::Hooks::OmniAuth.trusted_email_link?(self, normalized_email, account: existing)
+          next existing
+        end
 
         if existing
           # SECURITY (H-3): reached ONLY when no account_identities row exists
@@ -831,6 +904,13 @@ module Auth::Config::Hooks
         # Genuinely new email → allow JIT create (subject to the domain checks
         # in before_omniauth_create_account below).
         nil
+      end
+
+      # A sign-in with an identity that is linked already.
+      auth.account_from_omniauth_identity do
+        located = super()
+        Auth::Config::Hooks::OmniAuth.refuse_row_without_customer!(self, located) if located
+        located
       end
 
       # ========================================================================

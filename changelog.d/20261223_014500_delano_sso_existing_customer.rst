@@ -16,6 +16,18 @@ Security
   as for every existing account that is not connected to the identity. See
   ``docs/authentication/switching-to-full-mode.md``.
 
+- An SSO sign-in no longer looks for the customer record by the address of
+  the account. When a row in ``accounts`` has an empty ``external_id``, or one
+  whose customer record is gone, and a customer record has the address of the
+  row, the sign-in is refused and logged as above, with the ``account_id`` of
+  the row. A sign-in with a password, a passkey or an emailed link still
+  repairs the connection. ``sync-auth-accounts --run`` repairs it too, and
+  does not check who can sign in to the row: without ``--run`` it prints a
+  ``Would link account`` line for each, and
+  ``docs/authentication/switching-to-full-mode.md`` says what to look at
+  first. An account whose customer record is gone, and whose address no other
+  record has, gets a new record at the next sign-in, as before.
+
 - Confirming an emailed SSO link no longer signs a person in to an account
   whose email address is not verified, and no longer links the sign-in
   method to it. The answer is the one a password sign-in gets for such an

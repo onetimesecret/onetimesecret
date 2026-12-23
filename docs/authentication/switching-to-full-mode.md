@@ -154,6 +154,25 @@ Statistics:
   Created:             1232
 ```
 
+#### Before you link an existing row
+
+The preview prints a `Would link account <account_id> → extid <external_id>`
+line for each row in `accounts` that has the address of a customer record and
+does not name it. `--run` links all of them. It does not look at who can sign in
+to the row, and everybody who can gets that customer record afterwards.
+
+On the first move to full mode there are no such lines. If there are some, look
+at each one before `--run`:
+
+```bash
+AUTHENTICATION_MODE=full bin/ots customers diagnose <external_id>
+```
+
+`has_password` and `external_identities` in the `auth_account` section, and
+`webauthn_credentials` in the `mfa` section, show how people sign in to the row. Link it when all of it belongs to the owner of the customer
+record. An SSO identity that belongs to somebody else has to be deleted from
+`account_identities` first.
+
 ### 4. Verify Account Migration
 
 Check that accounts were created correctly:
@@ -298,6 +317,10 @@ sqlite3 data/auth.db "SELECT * FROM accounts WHERE email='user@example.com';"
 **Solution:** Run the sync as above. If the line comes back for the same
 customer, run
 `AUTHENTICATION_MODE=full bin/ots customers diagnose <external_id>`.
+
+A line with an `account_id` is about a row that exists and does not name the
+customer record. Do not run the sync for it before the check in
+[Before you link an existing row](#before-you-link-an-existing-row).
 
 On a custom domain the page says instead that the identity is not connected to
 an account on this domain. The auth log has the same line. The sync creates the

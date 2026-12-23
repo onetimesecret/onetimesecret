@@ -1361,6 +1361,29 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
         expect(last_response.status).to eq(401), last_response.body
         expect(password_hashes_of(account)).to eq(0)
       end
+
+      # The verification takes the password, the API key and the sessions of
+      # the account's customer record. A record that only has the same address
+      # is not the account's.
+      it 'verifies nothing when the accounts row names no customer record and another one has the address' do
+        email      = signup_email('sso-unlinked')
+        account, _ = sign_up_as_someone_else(email)
+        other      = Onetime::Customer.find_by_extid(account[:external_id])
+        other.update_passphrase(password)
+        other.save
+        other.regenerate_apitoken
+        secrets    = [other.passphrase, other.apitoken]
+        auth_db[:accounts].where(id: account[:id]).update(external_id: nil)
+
+        response = sso_callback(email: email, uid: "sub-#{SecureRandom.hex(8)}")
+        skip 'OmniAuth route not registered (OIDC discovery not available at boot)' if response.status == 404
+
+        expect(response.location.to_s).to include('auth_error=account_needs_administrator')
+        expect(status_of(account)).to eq(AuthTestConstants::STATUS_UNVERIFIED)
+        expect(identities_of(account)).to be_empty
+        kept = Onetime::Customer.load(other.objid)
+        expect([kept.passphrase, kept.apitoken]).to eq(secrets)
+      end
     end
 
     # Review finding G05-V1-5. A sign-up stores no password before its

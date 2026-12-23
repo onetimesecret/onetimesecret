@@ -877,6 +877,218 @@ RSpec.describe 'OmniAuth trusted-provider email linking (#3836 Phase 1)', type: 
       end
     end
 
+    # An accounts row that names no customer record: its external_id is empty,
+    # or the record it names is gone. A sign-in by another method may find the
+    # record at the row's address and link it (Auth::Operations::SyncSession).
+    # An SSO sign-in may not, whether it reaches the row by its identity or by
+    # the address.
+    context 'when an accounts row has the address and names no customer record' do
+      let(:unlinked_ids) do
+        { 'no external_id' => nil, 'an empty external_id' => '', 'the external_id of a record that is gone' => :gone }
+      end
+
+      # Takes the customer record away from the row a first sign-in made.
+      def unlink_row(external_id)
+        row   = accounts.where(email: email).first
+        owner = Onetime::Customer.find_by_extid(row[:external_id])
+        owner.organization_instances.to_a.each(&:destroy!)
+        owner.destroy!
+        external_id = row[:external_id] if external_id == :gone
+        accounts.where(id: row[:id]).update(external_id: external_id)
+        clear_cookies
+        row[:id]
+      end
+
+      # The refusal: nothing changed on the row, its identities or the
+      # record, nobody signed in, and the operator line names both sides.
+      def expect_row_refused(code, customer, account_id, surface:)
+        row        = accounts.where(id: account_id).first
+        bound      = identities.where(account_id: account_id).select_order_map(:uid)
+        credential = [customer.passphrase, customer.apitoken, customer.default_org_id]
+
+        yield
+
+        expect_auth_error_redirect(code)
+        expect(accounts.where(id: account_id).first).to eq(row)
+        expect(identities.where(account_id: account_id).select_order_map(:uid)).to eq(bound)
+        kept = Onetime::Customer.load(customer.objid)
+        expect([kept.passphrase, kept.apitoken, kept.default_org_id]).to eq(credential)
+        expect(account_api_response(last_request.host).status).to eq(401)
+
+        expect(Auth::Logging).to have_received(:log_auth_event).with(
+          :omniauth_blocked_customer_without_account,
+          hash_including(
+            level: :warn,
+            email: OT::Utils.obscure_email(email),
+            external_id: customer.extid,
+            account_id: account_id,
+            provider: 'oidc',
+            surface: surface,
+            diagnostic_hint: a_string_including(
+              'AUTHENTICATION_MODE=full',
+              'bin/ots customers diagnose <external_id>',
+              'external_identities',
+              'bin/ots customers sync-auth-accounts --run',
+            ),
+          ),
+        ).once
+        expect(Auth::Logging).not_to have_received(:log_auth_event)
+          .with(anything, hash_including(diagnostic_hint: a_string_including(email)))
+        expect(Auth::Logging).not_to have_received(:log_auth_event)
+          .with(:omniauth_email_linked_trusted_provider, anything)
+      end
+
+      def expect_signed_in_as(customer)
+        expect(last_response.location.to_s).not_to include('auth_error=')
+        expect(account_api_response(canonical_host).status).to eq(200)
+        expect(json_body['user_id']).to eq(customer.extid)
+      end
+
+      def sync_auth_accounts_for(customer)
+        require 'onetime/cli'
+        require 'onetime/cli/customers/sync_auth_accounts_command'
+
+        command = Onetime::CLI::SyncAuthAccountsCommand.new
+        allow(command).to receive(:boot_application!)
+        allow(Onetime::Customer).to receive(:instances)
+          .and_return(instance_double(Familia::SortedSet, all: [customer.objid]))
+        expect { command.call(run: true) }.to output(/Linked:\s+1$/).to_stdout
+        allow(Onetime::Customer).to receive(:instances).and_call_original
+      end
+
+      ['no external_id', 'an empty external_id', 'the external_id of a record that is gone'].each do |label|
+        it "refuses the row's own identity on the platform with #{label}" do
+          sign_in_on_platform
+          account_id = unlink_row(unlinked_ids.fetch(label))
+          customer   = seed_customer_without_account(role: 'colonel')
+
+          expect_row_refused('account_needs_administrator', customer, account_id, surface: 'platform') do
+            sign_in_on_platform
+          end
+        end
+
+        it "refuses the row's own identity on a tenant with #{label}" do
+          tenant = setup_oauth_test_domain(tenant_host)
+          sign_in_on_tenant
+          account_id = unlink_row(unlinked_ids.fetch(label))
+          customer   = seed_customer_without_account
+
+          expect_row_refused('tenant_sso_link_unavailable', customer, account_id, surface: 'tenant') do
+            sign_in_on_tenant
+          end
+          expect(tenant[:org].member?(customer)).to be(false)
+          outcome = Onetime::CustomDomain::SsoSigninOutcome.find_by_domain_id(tenant[:domain].identifier)
+          expect(outcome.to_api_h).to include(result: 'failed', failure_code: 'tenant_sso_link_unavailable')
+        end
+
+        it "refuses a trusted provider that finds the row by its address with #{label}" do
+          stub_trust_for('oidc', true)
+          customer   = seed_customer_without_account
+          named      = unlinked_ids.fetch(label)
+          named      = 'ur0000000000000000000000000' if named == :gone
+          account_id = accounts.insert(
+            email: email, status_id: AuthTestConstants::STATUS_VERIFIED, external_id: named,
+          )
+
+          expect_row_refused('account_needs_administrator', customer, account_id, surface: 'platform') do
+            sign_in_on_platform
+          end
+        end
+      end
+
+      it "refuses the row's own identity with trust on" do
+        stub_trust_for('oidc', true)
+        sign_in_on_platform
+        account_id = unlink_row(nil)
+        customer   = seed_customer_without_account
+
+        expect_row_refused('account_needs_administrator', customer, account_id, surface: 'platform') do
+          sign_in_on_platform
+        end
+      end
+
+      it 'refuses when the row has the address in another case' do
+        sign_in_on_platform
+        account_id = unlink_row(nil)
+        accounts.where(id: account_id).update(email: email.upcase)
+        customer   = seed_customer_without_account
+
+        expect_row_refused('account_needs_administrator', customer, account_id, surface: 'platform') do
+          sign_in_on_platform
+        end
+      end
+
+      it 'refuses before it looks at whether the row is verified' do
+        sign_in_on_platform
+        account_id = unlink_row(nil)
+        accounts.where(id: account_id).update(status_id: AuthTestConstants::STATUS_UNVERIFIED)
+        customer   = seed_customer_without_account
+
+        expect_row_refused('account_needs_administrator', customer, account_id, surface: 'platform') do
+          sign_in_on_platform
+        end
+      end
+
+      # The recovery of an account whose record was lost: nobody else has the
+      # address, so the sign-in makes a new record.
+      ['no external_id', 'the external_id of a record that is gone'].each do |label|
+        it "makes a new record with #{label} when no customer has the address" do
+          sign_in_on_platform
+          account_id = unlink_row(unlinked_ids.fetch(label))
+
+          sign_in_on_platform
+
+          customer = expect_new_customer
+          expect(customer.provisioning_origin).to eq('login_recovery')
+          expect(accounts.where(id: account_id).get(:external_id)).to eq(customer.extid)
+        end
+      end
+
+      it 'signs in to no record that takes the address after the check' do
+        sign_in_on_platform
+        account_id = unlink_row(nil)
+        customer   = nil
+        allow(Auth::Operations::SyncSession).to receive(:call).and_wrap_original do |original, **options|
+          customer = seed_customer_without_account(role: 'colonel')
+          original.call(**options)
+        end
+
+        sign_in_on_platform
+
+        expect(account_api_response(canonical_host).status).to eq(401)
+        expect(accounts.where(id: account_id).get(:external_id)).to be_nil
+        expect(accounts.where(external_id: customer.extid).count).to eq(0)
+      end
+
+      # The person proves the password of the account, so the link is repaired.
+      it 'still links the row for a password sign-in' do
+        customer   = seed_customer_without_account
+        account_id = accounts.insert(email: email, status_id: AuthTestConstants::STATUS_VERIFIED, external_id: nil)
+
+        header 'Host', canonical_host
+        csrf_json_post('/auth/login', login: email, password: AuthTestConstants::TEST_PASSWORD)
+
+        expect(last_response.status).to eq(200), last_response.body
+        expect_signed_in_as(customer)
+        expect(accounts.where(id: account_id).get(:external_id)).to eq(customer.extid)
+      end
+
+      # What the operator decides with the command in the log line. It does
+      # not look at the identities on the row, so the log line asks for that
+      # first.
+      it 'signs in to the record once an operator has linked the row to it' do
+        sign_in_on_platform
+        account_id = unlink_row(nil)
+        customer   = seed_customer_without_account
+        sync_auth_accounts_for(customer)
+        expect(accounts.where(id: account_id).get(:external_id)).to eq(customer.extid)
+
+        sign_in_on_platform
+
+        expect_signed_in_as(customer)
+      end
+    end
+
     # before_omniauth_create_account found no record, and there is one by the
     # time the new account is linked: another request wrote it in between.
     context 'when the record is written after the check' do
