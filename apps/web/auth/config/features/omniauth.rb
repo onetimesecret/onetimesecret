@@ -138,6 +138,13 @@ module Auth::Config::Features
       # A failure to write the customer record is logged and the sign-in goes
       # on. The removal job keeps an account whose accounts row is Verified, so
       # the deadline cannot remove this one.
+      #
+      # The customer record is written before the commit. An operator's
+      # un-verify writes the accounts row first and the customer record second,
+      # so one that follows this verification waits for the commit and has the
+      # last word in both. After the commit, this could mark a customer whose
+      # account was un-verified in between. Should the commit itself fail, the
+      # next sign-in through the provider verifies the account again.
       # rubocop:disable-next Lint/NestedMethodDefinition -- Rodauth's auth_class_eval pattern
       auth.auth_class_eval do
         def omniauth_verify_account
@@ -147,12 +154,12 @@ module Auth::Config::Features
             Auth::Operations::DiscardUnprovenCredentials.call(
               db: db, account: account, customer: customer, except_session_id: session.id&.public_id,
             )
-          end
-          Onetime::ErrorHandler.safe_execute('verify_sso_customer', external_id: account[:external_id]) do
-            next unless customer
+            Onetime::ErrorHandler.safe_execute('verify_sso_customer', external_id: account[:external_id]) do
+              next unless customer
 
-            customer.clear_unverified_expiration!
-            Auth::Operations::SetCustomerVerification.record_sso_verification(customer, account[:email])
+              customer.clear_unverified_expiration!
+              Auth::Operations::SetCustomerVerification.record_sso_verification(customer, account[:email])
+            end
           end
         end
       end

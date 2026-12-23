@@ -1340,8 +1340,8 @@ module Auth
               severity: :medium,
               message: "#{state}; Customer recreated at login, which never stamps mailbox proof)",
               repair_action: 'Not a failed write: the row kept the proof the lost record had. Manual ' \
-                             'decision required: confirm the address with its owner, then verify via ' \
-                             'colonel admin or `bin/ots customers verify EMAIL`. The Customer mirror is ' \
+                             'decision required: confirm the address with its owner, then run ' \
+                             '`bin/ots customers verify EMAIL`. The Customer mirror is ' \
                              'authoritative until the N+1 binary',
             )
           end
@@ -1350,7 +1350,7 @@ module Auth
             repair_action: 'The accounts row has mailbox proof the Customer lacks: a verification whose ' \
                            'Customer write failed, or a Customer that lost the proof since. Do not ' \
                            'restore it from this report alone: confirm the address with its owner, then ' \
-                           'verify via colonel admin or `bin/ots customers verify EMAIL`. The Customer ' \
+                           'run `bin/ots customers verify EMAIL`. The Customer ' \
                            'mirror is authoritative until the N+1 binary',
           )
         end
@@ -1549,8 +1549,8 @@ module Auth
             message: "role '#{role}' holder has no mailbox proof (#{state}); " \
                      'has_system_role? refuses the role until the address is verified',
             repairable: false,
-            repair_action: 'Manual decision required: confirm the address with its owner, then verify ' \
-                           'via colonel admin or `bin/ots customers verify EMAIL`',
+            repair_action: 'Manual decision required: confirm the address with its owner, then run ' \
+                           '`bin/ots customers verify EMAIL`',
           }
         end
 

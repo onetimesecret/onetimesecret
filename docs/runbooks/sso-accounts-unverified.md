@@ -89,7 +89,9 @@ cannot use a system role. Once you have confirmed the address, run
   unverified. The check looks only at customers an SSO sign-in created, so it
   reports nothing. `bin/ots customers show <email>` prints `verified: false` for
   such a customer. Confirm the address with its owner, then verify by hand as
-  above.
+  above. For an account created on v0.27.0 it can find no customer at all: that
+  release let the customer record expire seven days after the sign-up. The next
+  sign-in creates the record again.
 - **The IdP withheld verification at sign-in.** When the identity provider
   asserted `email_verified: false` (or the claim could not be read), the JIT
   hook leaves the customer unverified on purpose and records the reason in

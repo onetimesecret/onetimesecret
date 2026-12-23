@@ -142,6 +142,9 @@ module Auth
       # The provider's word is about its own address, so a customer record
       # with another one is left as it is.
       #
+      # Call it inside the transaction that verifies the accounts row. An
+      # un-verify in between changes neither of the two values read here.
+      #
       # No federation claim: 'sso' is not mailbox proof.
       #
       # @param customer [Onetime::Customer] the account's customer

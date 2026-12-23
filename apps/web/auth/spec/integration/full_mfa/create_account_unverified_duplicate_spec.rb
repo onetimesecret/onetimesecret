@@ -1034,6 +1034,41 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
         expect(Auth::Operations::DiscardUnprovenCredentials).to have_received(:call)
         expect(customer_of(account)).to have_attributes(verified_by: 'cli_provision', suspended?: true)
       end
+
+      # The provider's word is about the address of the accounts row.
+      it 'leaves a customer record with another address unverified', :aggregate_failures do
+        email    = signup_email('sso-drift')
+        account  = unverified_account(email)
+        customer = customer_of(account)
+        customer.dbclient.hset(customer.dbkey, 'email', customer.serialize_value("other-#{email}"))
+
+        response = sso_callback(email: email, uid: "sub-#{SecureRandom.hex(8)}")
+        skip 'OmniAuth route not registered (OIDC discovery not available at boot)' if response.status == 404
+
+        expect(account_rows(email).first[:status_id]).to eq(AuthTestConstants::STATUS_VERIFIED)
+        expect(customer_of(account)).to have_attributes(account_verified?: false, unverified_expiration_at: nil)
+      end
+
+      # The session sweep runs after the commit, and inline without a queue. An
+      # un-verify in that time used to be followed by the stamp.
+      it 'does not mark a customer an operator un-verified right after the account was verified', :aggregate_failures do
+        email   = signup_email('sso-unverified-again')
+        account = unverified_account(email)
+        allow(Onetime::Jobs::Publisher).to receive(:enqueue_session_revocation_sweep) do
+          expect(account_rows(email).first[:status_id]).to eq(AuthTestConstants::STATUS_VERIFIED)
+          Auth::Operations::Customers::SetVerification.new(
+            customer: customer_of(account), verified: false, actor: 'cli:spec', verified_by: nil,
+          ).call
+          true
+        end
+
+        response = sso_callback(email: email, uid: "sub-#{SecureRandom.hex(8)}")
+        skip 'OmniAuth route not registered (OIDC discovery not available at boot)' if response.status == 404
+
+        expect(Onetime::Jobs::Publisher).to have_received(:enqueue_session_revocation_sweep)
+        expect(account_rows(email).first[:status_id]).to eq(AuthTestConstants::STATUS_UNVERIFIED)
+        expect(customer_of(account).account_verified?).to be(false)
+      end
     end
 
     # The accounts row is the sign-in. A Verified row is never removed here,

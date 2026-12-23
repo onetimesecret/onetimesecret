@@ -134,9 +134,10 @@ RSpec.describe Auth::Operations::SetCustomerVerification, 'with a real (migrated
     end
   end
 
-  # The stores can disagree: an SSO sign-in that verifies an account, or that
-  # creates one while the provider withholds verification, opens the row and
-  # leaves the Customer reading unverified (review finding G26-V1-1).
+  # The stores can disagree: an SSO sign-in that creates an account while the
+  # provider withholds verification opens the row and leaves the Customer
+  # reading unverified. So did one that verified an account in release 0.27.0
+  # and earlier (review finding G26-V1-1).
   describe 'unverify of a Customer that already reads unverified' do
     def unverify_row(status_id, extid: 'ur_mirror', email: 'mirror@example.com', external_id: extid)
       id       = insert_account(email: email, status_id: status_id, external_id: external_id)

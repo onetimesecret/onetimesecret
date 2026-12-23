@@ -348,7 +348,12 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
       expect(stamp).to eq(:success)
       expect(stored).to have_attributes(account_verified?: true, verified_by: 'sso', mailbox_verified?: false)
       expect(@record).to have_attributes(account_verified?: true, verified_by: 'sso')
+      expect(@record.dbclient.hmget(@record.dbkey, 'verified', 'verified_by')).to eq(['"true"', '"sso"'])
       expect(workspace_op).not_to have_received(:claim_pending_federation_for)
+    end
+
+    it 'takes an address in another letter case for the same one' do
+      expect(stamp(address.capitalize)).to eq(:success)
     end
 
     it 'marks a customer whose record has no verified field' do
