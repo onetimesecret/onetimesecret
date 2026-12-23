@@ -337,6 +337,47 @@ RSpec.describe 'Sender checks for a domain moved or removed while they run', typ
     end
   end
 
+  # Without RabbitMQ a request runs the DNS record check and then the domain
+  # validation. The second one loads the domain again, so it writes after a
+  # move, beside a DNS record check that left no result.
+  describe 'when the domain moves during the DNS record check of an inline request' do
+    let(:moves) { [] }
+    let(:meanwhile) { -> { moves << move_domain if moves.empty? } }
+    let(:provider_answer) { { verified: nil, status: 'error', message: 'HTTP 503' } }
+
+    before do
+      allow(Onetime::Mail::ProviderRegistry).to receive(:missing_required_credentials).and_return([])
+      allow(Onetime::Mail::SenderStrategies.for_provider('lettermint')).to receive(:check_provider_verification_status)
+        .and_return(provider_answer)
+    end
+
+    def request_inline
+      Onetime::Jobs::Publisher.enqueue_dns_record_check(domain.identifier)
+      Onetime::Jobs::Publisher.enqueue_domain_validation(domain.identifier)
+      expect(moves.size).to eq(1)
+      stored.verification_status
+    end
+
+    it 'does not verify a sender that was never verified when the provider gives no answer' do
+      expect(request_inline).to eq('failed')
+    end
+
+    it 'keeps a verified sender verified' do
+      model.update_for_domain!(domain.identifier) { |config| config.verification_status = 'verified' }
+
+      expect(request_inline).to eq('verified')
+    end
+
+    context 'when the DNS record check got no answer and the provider says verified' do
+      let(:records) { [{ 'type' => 'TXT', 'name' => 'a.example.com', 'value_matches' => false, 'error' => 'timeout' }] }
+      let(:provider_answer) { { verified: true, status: 'verified', message: 'ok' } }
+
+      it 'does not verify a sender that was never verified' do
+        expect(request_inline).to eq('failed')
+      end
+    end
+  end
+
   # The write that closes the check stores the definite no when its own write
   # failed. It is made after a move too.
   describe 'when the write of a definite no fails after the move' do

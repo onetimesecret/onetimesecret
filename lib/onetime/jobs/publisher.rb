@@ -570,8 +570,11 @@ module Onetime
       #
       # A verified sender is demoted by a definite no only, on both branches
       # (MailerConfig#derive_verification_status). A DNS validation that
-      # passed verifies no sender when the provider answered that it cannot
-      # tell (+provider_undetermined+): there is no answer then.
+      # passed verifies no sender, and there is no answer, when
+      # - the provider answered that it cannot tell (+provider_undetermined+)
+      # - the DNS record check is still queued or processing: it was requested
+      #   too, and its result was dropped because the domain moved or the
+      #   sender address changed while it ran.
       #
       # Decided on the record as stored now, through record_job_result!.
       #
@@ -588,7 +591,8 @@ module Onetime
           else
             provider_said_no = stored.parse_boolean_field(stored.provider_verified) == false
             outcome          = provider_said_no ? false : result.dns_outcome
-            outcome          = nil if outcome && provider_undetermined
+            no_answer        = provider_undetermined || Onetime::Jobs::Workers::JobLifecycle.active?(stored.dns_check_status)
+            outcome          = nil if outcome && no_answer
 
             unless outcome.nil? && stored.verified?
               stored.verification_status = outcome ? 'verified' : 'failed'

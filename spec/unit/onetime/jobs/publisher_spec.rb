@@ -778,6 +778,39 @@ RSpec.describe Onetime::Jobs::Publisher do
         it('is failed for a verified sender') { expect(request).to eq('failed') }
       end
 
+      # The DNS record check was requested too, and its result was dropped:
+      # the domain moved, or the sender address changed, while it ran. The
+      # DNS validation does not stand in for it.
+      context 'when the DNS record check left no result' do
+        def request
+          publisher.enqueue_domain_validation('dom_inline')
+          mailer_config.verification_status
+        end
+
+        {
+          'the provider says verified' => { verified: true, status: 'verified' },
+          'the provider could not be asked' => { verified: nil, status: 'error', message: 'HTTP 503' },
+        }.each do |answer, result|
+          context "when #{answer}" do
+            let(:provider_answer) { result }
+
+            it 'stays verified for a verified sender, with the time it was verified', :aggregate_failures do
+              expect(request).to eq('verified')
+              expect(mailer_config.verified_at).to eq('100')
+            end
+
+            context 'when the sender was never verified' do
+              let(:status_before) { 'pending' }
+
+              it 'is failed', :aggregate_failures do
+                expect(request).to eq('failed')
+                expect(mailer_config.verified_at.to_s).to eq('')
+              end
+            end
+          end
+        end
+      end
+
       # A call without the DNS record check: the status is settled from the
       # DNS validation and the provider check alone.
       context 'when no DNS record check ran alongside' do
@@ -902,7 +935,7 @@ RSpec.describe Onetime::Jobs::Publisher do
         let(:provider_verified) { 'true' }
 
         before do
-          allow(mailer_config).to receive(:provider_verified).and_return(provider_verified)
+          allow(mailer_config).to receive_messages(provider_verified: provider_verified, dns_check_status: nil)
           allow(mailer_config).to receive(:parse_boolean_field) do |value|
             { 'true' => true, 'false' => false }[value]
           end
