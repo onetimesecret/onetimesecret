@@ -278,7 +278,11 @@ apply step described below.
    group. Apply also skips a group whose `keep` names a record with an
    unfinished removal (`removal_unfinished` in `bin/ots domains doctor`):
    parts of it may be gone. The rule does not read that and can propose such
-   a record, so set `keep` to another one. If you disagree with an `auto` proposal, change `keep` and set
+   a record, so set `keep` to another one that has an organization. When
+   there is none, `skip` the group and finish the removal with the command
+   `bin/ots domains doctor --all` prints.
+
+   If you disagree with an `auto` proposal, change `keep` and set
    `approved`, or `skip` the group. Keep the reviewed plan with the reports.
    Plan mode exits 1 while a keeper decision or required deletion approval
    is pending. `--yes` and answering `y` bypass only the command prompt;

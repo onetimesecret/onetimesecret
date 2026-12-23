@@ -458,7 +458,8 @@ module Onetime
           # of a marked record may be gone; keeping it would delete the others.
           return nil if model.find_by_identifier(keeper.domain_id)&.removal_started_at.nil?
 
-          "keep #{group.keep} names a record whose removal has started; keep another record or skip the group"
+          "keep #{group.keep} names a record whose removal has started; keep another owned record, " \
+            'or skip the group and finish the removal (bin/ots domains doctor --all)'
         end
 
         # Shadows first; the record that answers for the name last, so the

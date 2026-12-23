@@ -133,12 +133,15 @@ name lock. A process that stops in between leaves it: `bin/ots domains doctor`
 reports the record as `removal_unfinished` and prints the
 `bin/ots domains remove` command that finishes the removal. The command names
 the record by its `objid`: when two records share a name, the name finds only
-the one its index entry names, which can be the other record. For such a pair
-use `bin/ots domains resolve-collisions`, which leaves the virtual host of the
-name, and set `keep` to the other record in the plan. Its rule does not read
-the mark and can propose to keep the marked record; `--apply` skips the group
-then. Use the CLI and not the HTTP endpoints: the `extid` lookup is deleted
-just before the record, so the endpoints may no longer find the domain.
+the one its index entry names, which can be the other record. When the other
+record has an organization, use `bin/ots domains resolve-collisions`, which
+leaves the virtual host of the name, and set `keep` to the other record in the
+plan. Its rule does not read the mark and can propose to keep the marked
+record; `--apply` skips the group then. When the other record has no
+organization, `resolve-collisions` keeps neither, and the command the doctor
+prints finishes the removal. Use the CLI and not the HTTP endpoints: the
+`extid` lookup is deleted just before the record, so the endpoints may no
+longer find the domain.
 
 ## Configs loaded before removal
 

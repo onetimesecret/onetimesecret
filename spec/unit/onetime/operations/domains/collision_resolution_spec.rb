@@ -1123,7 +1123,8 @@ RSpec.describe Onetime::Operations::Domains::CollisionResolution do
 
           expect(outcome).to have_attributes(
             status: :skipped, removals: [],
-            reason: "keep #{a_ref} names a record whose removal has started; keep another record or skip the group"
+            reason: "keep #{a_ref} names a record whose removal has started; keep another owned record, " \
+                    'or skip the group and finish the removal (bin/ots domains doctor --all)'
           )
           expect([id_a, id_b].map { |id| model.find_by_identifier(id) }).to all(be_truthy)
         end
@@ -1138,6 +1139,26 @@ RSpec.describe Onetime::Operations::Domains::CollisionResolution do
           expect(outcome).to have_attributes(status: :applied, keep: b_ref)
           expect([id_a, id_b].map { |id| model.find_by_identifier(id)&.identifier }).to eq([nil, id_b])
           expect(model.display_domain_id_for(name)).to eq(id_b)
+        end
+
+        # Neither record can be kept, so the group cannot be resolved here.
+        # The doctor's command removes A, and B is an orphan: it is not served.
+        it 'refuses to keep either record when the other one is an orphan', :aggregate_failures do
+          model.dbclient.hdel(model.new(objid: id_b).dbkey, 'org_id')
+          saved = plan
+
+          reasons = [id_a, id_b].to_h do |id|
+            ref     = group_of(saved).records.find { |r| r.domain_id == id }.ref
+            edited  = saved.with(groups: [group_of(saved).with(keep: ref, remove: [], approved: true)])
+            outcome = op_class.new.apply(edited, actor: 'cli', dry_run: false, only: name).outcomes.first
+            [id, outcome.reason]
+          end
+
+          expect(reasons).to match(
+            id_a => a_string_including('names a record whose removal has started', 'finish the removal (bin/ots domains doctor --all)'),
+            id_b => a_string_including('names an orphan')
+          )
+          expect([id_a, id_b].map { |id| model.find_by_identifier(id) }).to all(be_truthy)
         end
       end
 

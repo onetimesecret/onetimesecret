@@ -725,7 +725,9 @@ module Onetime
       # its index entry names, which may be the other. For such a pair the
       # removal also deletes the virtual host both use. resolve-collisions
       # leaves it, but its rule can propose to keep the marked record, so the
-      # text says which one to keep (apply refuses the marked one).
+      # text says which one to keep (apply refuses the marked one). It keeps
+      # no orphan either: when the other record has no organization, it is
+      # not served, and the command given here is the way to finish.
       def check_unfinished_removal(domain, issues)
         started_at = domain.removal_started_at
         return if started_at.nil?
@@ -736,9 +738,9 @@ module Onetime
           message: "a removal started at #{Time.at(started_at).utc.iso8601} and did not finish",
           repairable: false,
           repair_action: 'Unless the removal is still running, finish it: ' \
-                         "bin/ots domains remove #{domain.objid} --apply. If another record has the same name, " \
-                         'that also deletes the virtual host both use: use bin/ots domains resolve-collisions ' \
-                         'instead, and set keep to the other record in the plan',
+                         "bin/ots domains remove #{domain.objid} --apply. If another record with an organization " \
+                         'has the same name, that also deletes the virtual host both use: use ' \
+                         'bin/ots domains resolve-collisions instead, and set keep to the other record in the plan',
         }
       end
 

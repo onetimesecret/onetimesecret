@@ -1050,7 +1050,9 @@ RSpec.describe 'Domains Doctor Command collection checks (real datastore)', :dat
       action   = report[:issues].first[:issues].find { |issue| issue[:check] == :removal_unfinished }[:repair_action]
       argument = action[/domains remove (\S+) --apply/, 1]
       expect(Onetime::CLI::DomainsRemoveCommand.allocate.resolve_domain(argument, json: false).objid).to eq(marked)
-      expect(action).to include('bin/ots domains resolve-collisions', 'set keep to the other record')
+      expect(action).to include(
+        'If another record with an organization has the same name', 'bin/ots domains resolve-collisions', 'set keep to the other record'
+      )
     ensure
       remove_legacy_custom_domain(marked, kept.display_domain) if marked
     end
