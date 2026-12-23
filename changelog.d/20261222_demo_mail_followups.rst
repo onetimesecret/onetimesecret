@@ -13,6 +13,11 @@ Fixed
   or the recipient is on the suppression list, they fail and give the
   reason. The two commands exit with status 1.
 
+- A test email sent from the Colonel email tools through the worker queue is
+  reported as queued. The page said it was sent, although the worker could
+  still skip it. The API response has ``sent: false`` with
+  ``status: enqueued``.
+
 - In demo mode, a sign-in with SSO that needs a confirmation link no longer
   says the link was sent when the account's address is not on a listed mail
   domain. It shows the same message as any other link that cannot be sent.

@@ -70,7 +70,8 @@ is neither retried nor moved to the dead-letter queue. A test send
 (`bin/ots email test`, the Colonel email tools, a sender domain's test email)
 and `bin/ots email send` to a blocked recipient report the failure and the
 reason. They do the same when mail is disabled or the recipient is on the
-suppression list.
+suppression list. A test send through the worker queue is reported as queued:
+the worker log shows whether the message was sent.
 
 ### Account mail
 

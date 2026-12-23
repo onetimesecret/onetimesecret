@@ -5,6 +5,7 @@
 require_relative File.join(Onetime::HOME, 'spec', 'spec_helper')
 require 'colonel/logic'
 require 'onetime/mail'
+require 'onetime/jobs/publisher'
 
 # Adapter-layer coverage. The send itself is covered in
 # spec/unit/onetime/mail/delivery_suppression_spec.rb and
@@ -41,6 +42,18 @@ RSpec.describe ColonelAPI::Logic::Colonel::SendTestEmail do
 
     it 'reports the send' do
       expect(logic.process[:record]).to eq(to: 'ops@example.com', status: 'sent', sent: true)
+    end
+  end
+
+  # The worker can still skip or fail the message, so it is not sent yet.
+  context 'when the message goes to the worker queue' do
+    let(:backend) { instance_double(Onetime::Mail::Delivery::SMTP) }
+    let(:logic) { described_class.new(strategy_result, { 'to' => 'ops@example.com', 'enqueue' => true }) }
+
+    it 'reports it as queued, not as sent' do
+      allow(Onetime::Jobs::Publisher).to receive(:enqueue_email_raw).and_return(true)
+
+      expect(logic.process[:record]).to eq(to: 'ops@example.com', status: 'enqueued', sent: false)
     end
   end
 end
