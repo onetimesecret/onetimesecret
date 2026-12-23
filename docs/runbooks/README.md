@@ -59,8 +59,9 @@ happens, and the steps to resolve or verify.
 - [sso-tenant-email-domain-audit.md](./sso-tenant-email-domain-audit.md) —
   Listing, and on request unlinking, tenant SSO identities whose account
   address lies outside the email domains the organization has proven
-  (`bin/ots sso audit-email-domains`), for accounts minted before the #4734
-  gate; what an unlink changes and how a legitimate user is re-admitted.
+  (`bin/ots sso audit-email-domains`), for accounts created while the opt-in
+  #4734 rule was off; what to check before turning the rule on, what an
+  unlink changes and how a legitimate user is re-admitted.
 - [tenant-sso-csp-form-action.md](./tenant-sso-csp-form-action.md) — Diagnosing a
   custom-domain SSO button that does nothing because CSP `form-action` blocked
   the redirect to the tenant's IdP; the `TenantCspExtras` log signals and what
