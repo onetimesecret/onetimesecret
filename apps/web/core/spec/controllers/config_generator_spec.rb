@@ -11,6 +11,7 @@ require_relative '../../../../../spec/integration/integration_spec_helper'
 
 RSpec.describe 'Configuration Generator endpoints', type: :integration do
   include Rack::Test::Methods
+  include OnetimeStateHelpers
 
   def app
     @app
@@ -21,7 +22,7 @@ RSpec.describe 'Configuration Generator endpoints', type: :integration do
     require 'rack/mock'
     @original_conf           = OT.conf
     @original_execution_mode = OT.execution_mode
-    @original_familia_uri    = Familia.uri
+    @original_pool_config    = snapshot_familia_pool_config
     @app = Rack::Builder.parse_file('config.ru')
   end
 
@@ -29,7 +30,9 @@ RSpec.describe 'Configuration Generator endpoints', type: :integration do
     OT.reset_all_boot_state!
     OT.replace_config!(@original_conf)
     OT.execution_mode = @original_execution_mode
-    Familia.uri = @original_familia_uri
+    # The reset above drops the process's connection pool; the next spec file
+    # needs it.
+    restore_familia_pool_config(@original_pool_config)
     Onetime::Application::Registry.reset!
   end
 
