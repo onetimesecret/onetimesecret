@@ -12,3 +12,7 @@ Fixed
   repeated unfinished deliveries. A sender config the newer request had
   verified read as failed after such a rejection, until the check was run
   again. Messages queued before the upgrade are handled as before.
+- A sender config no longer reads verified for a new sender address with
+  the results of the old one. This could happen when the address was
+  changed while a check request was being queued and the request then
+  failed because its checks could not be queued.

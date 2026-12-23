@@ -70,6 +70,10 @@ module DomainsAPI
 
         VERIFICATION_RESET_FIELDS = ([:verification_status] + JOB_RESET_FIELDS.values.flatten).freeze
 
+        # The reset fields that say what a check found for the sender address.
+        # Not restored once the address has changed (see rollback_reset).
+        OUTCOME_FIELDS = [:dns_verified, :provider_verified].freeze
+
         def process_params
           @domain_id = sanitize_identifier(params['extid'])
         end
@@ -126,7 +130,9 @@ module DomainsAPI
             # Clear completion timestamps so the UI reflects immediately
             @mailer_config, previous = guarded_config_write do
               model.update_for_domain!(@custom_domain.identifier) do |stored|
-                replaced = VERIFICATION_RESET_FIELDS.to_h { |name| [name, stored.public_send(name)] }
+                # from_address is not reset. It says which address the
+                # replaced outcomes belong to.
+                replaced = [:from_address, *VERIFICATION_RESET_FIELDS].to_h { |name| [name, stored.public_send(name)] }
 
                 stored.verification_status         = VERIFICATION_STATUS_PENDING
                 stored.dns_check_status            = lifecycle::QUEUED
@@ -212,6 +218,12 @@ module DomainsAPI
         # it would read as another request's and could not close the check
         # it runs. Without a mark, any message can (Workers::SenderCheckRequest).
         #
+        # The sender address can change between the reset and the rollback:
+        # PUT and PATCH do not take the revalidation lock, and they clear both
+        # outcomes. The replaced outcomes, and the status derived from them,
+        # are then the old address's and are not restored. The other fields
+        # are, so the record is as the address change alone would leave it.
+        #
         # @param model [Class] MailerConfig
         # @param previous [Hash{Symbol => Object}] the replaced values
         # @param previous_dns_check_results [Object, nil] the replaced jsonkey value
@@ -222,14 +234,17 @@ module DomainsAPI
           any_queued  = ->(stored) { JOB_RESET_FIELDS.keys.any? { |status_field| not_started.call(stored, status_field) } }
 
           stored, untouched = model.update_for_domain_if(@custom_domain.identifier, any_queued) do |stored|
-            untouched = JOB_RESET_FIELDS.keys.select { |status_field| not_started.call(stored, status_field) }
+            same_address = stored.from_address.to_s == previous[:from_address].to_s
+            untouched    = JOB_RESET_FIELDS.keys.select { |status_field| not_started.call(stored, status_field) }
             untouched.each do |status_field|
-              JOB_RESET_FIELDS[status_field].each { |name| stored.public_send(:"#{name}=", previous[name]) }
+              restored  = JOB_RESET_FIELDS[status_field]
+              restored -= OUTCOME_FIELDS unless same_address
+              restored.each { |name| stored.public_send(:"#{name}=", previous[name]) }
               stored.public_send(:"#{REQUEST_MARK_FIELDS[status_field]}=", '')
             end
 
             if untouched.size == JOB_RESET_FIELDS.size
-              stored.verification_status = previous[:verification_status]
+              stored.verification_status = previous[:verification_status] if same_address
             else
               stored.derive_verification_status
             end

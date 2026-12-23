@@ -140,6 +140,12 @@ end
   )
 end
 
+# What a check request keeps of the record it resets, for its rollback.
+@replaced_by_request = lambda do |config|
+  fields = DomainsAPI::Logic::SenderConfig::ValidateSenderConfig::VERIFICATION_RESET_FIELDS
+  [:from_address, *fields].to_h { |name| [name, config.public_send(name)] }
+end
+
 # The rollback of a check request whose second message could not be queued
 # (ValidateSenderConfig#rollback_reset), to the values in +previous+.
 @roll_back_to = lambda do |previous|
@@ -416,9 +422,7 @@ end
 @finish_dns.call
 @finish_provider.call
 @before_request = @stored.call
-@previous = DomainsAPI::Logic::SenderConfig::ValidateSenderConfig::VERIFICATION_RESET_FIELDS.to_h do |name|
-  [name, @before_request.public_send(name)]
-end
+@previous = @replaced_by_request.call(@before_request)
 @request_check.call('newer')
 @roll_back_to.call(@previous)
 @restored = @dns_state.call.first(3)
@@ -514,6 +518,20 @@ end
 @finish_provider.call
 [@after_dns_only, @stored.call.verification_status]
 #=> ['pending', 'verified']
+
+## A sender address changed while a request is queued: its rollback does not verify the new address
+# The request resets a verified config, the address changes, and the
+# request's messages cannot be queued. The replaced outcomes are the old
+# address's.
+@request_check.call('older')
+@finish_dns.call
+@finish_provider.call
+@verified_before = @stored.call
+@request_check.call('newer')
+@stored.call.update_from_address("fourth@lease-refusal-#{@timestamp}.example.com")
+@roll_back_to.call(@replaced_by_request.call(@verified_before))
+[@verified_before.verification_status, @dns_state.call.first(3), @provider_state.call.first(3)]
+#=> ['verified', ['completed', nil, 'pending'], ['completed', nil, 'pending']]
 
 # Teardown
 Familia.dbclient.flushdb

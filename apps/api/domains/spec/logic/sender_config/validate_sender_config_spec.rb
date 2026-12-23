@@ -272,6 +272,49 @@ RSpec.describe DomainsAPI::Logic::SenderConfig::ValidateSenderConfig do
       end
     end
 
+    # PUT and PATCH do not take the revalidation lock, so the address can
+    # change between the reset and the rollback. That write clears both
+    # outcomes, and the replaced ones are the old address's.
+    context 'when the sender address changed before the rollback' do
+      let(:moved_on) { { from_address: 'second@example.com' } }
+
+      it 'does not restore the outcomes of the old address' do
+        run_process
+
+        expect(stored_at_rollback.dns_verified).to be_nil
+        expect(stored_at_rollback.provider_verified).to be_nil
+        expect(stored_at_rollback.verification_status).to eq('pending')
+      end
+
+      it 'still restores the lifecycle fields, so no check stays queued without a message' do
+        run_process
+
+        expect(stored_at_rollback.dns_check_status).to eq(lifecycle::COMPLETED)
+        expect(stored_at_rollback.dns_check_completed_at).to eq('100')
+        expect(stored_at_rollback.provider_check_status).to eq(lifecycle::COMPLETED)
+        expect(stored_at_rollback.provider_check_completed_at).to eq('200')
+      end
+
+      context 'and the DNS job passed for the new address' do
+        let(:moved_on) do
+          {
+            from_address: 'second@example.com',
+            dns_check_status: lifecycle::COMPLETED,
+            dns_verified: 'true',
+            dns_check_completed_at: '300',
+          }
+        end
+
+        it 'does not count the provider result of the old address' do
+          run_process
+
+          expect(stored_at_rollback.dns_verified).to eq('true')
+          expect(stored_at_rollback.provider_verified).to be_nil
+          expect(stored_at_rollback.verification_status).to eq('failed')
+        end
+      end
+    end
+
     context 'when the DNS job already completed (inline, or a fast worker)' do
       let(:moved_on) do
         { dns_check_status: lifecycle::COMPLETED, dns_verified: 'false', dns_check_completed_at: '300' }
