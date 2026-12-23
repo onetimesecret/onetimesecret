@@ -1038,6 +1038,21 @@ RSpec.describe 'Domains Doctor Command collection checks (real datastore)', :dat
       expect(Onetime::CustomDomain.dbclient.hget(marked.dbkey, 'removal_started_at')).to eq('1700000000')
     end
 
+    # The other checks report an index they cannot read and go on. This one
+    # reads it for each marked record.
+    it 'reports the removal when the other records of the name cannot be read', :aggregate_failures do
+      org    = create_org('unfinished-removal-unread')
+      marked = create_domain(org, 'unread')
+      Onetime::CustomDomain.dbclient.hset(marked.dbkey, 'removal_started_at', '1700000000')
+      allow(Onetime::CustomDomain).to receive(:other_record_for_name).and_raise(Redis::CommandError, 'WRONGTYPE')
+
+      command.send(:check_domain, Onetime::CustomDomain.find_by_identifier(marked.identifier), report, repair: false)
+
+      action = report[:issues].first[:issues].find { |issue| issue[:check] == :removal_unfinished }[:repair_action]
+      expect(action).to include("bin/ots domains remove #{marked.objid} --apply", 'could not be read (Redis::CommandError: WRONGTYPE)')
+      expect(action).not_to include('That deletes the virtual host too', 'The virtual host stays')
+    end
+
     # Two records can be stored under one name (a collision). The name then
     # finds only the one its index entry names, so a command that gave the
     # name would delete the other record.
