@@ -262,7 +262,7 @@ RSpec.describe 'Pruning unverified accounts that have no customer record', type:
       expect(db[:account_verification_keys].where(id: id).count).to eq(1)
     end
 
-    # Without its row, an address the email index still holds could neither
+    # Without its row, an address still in the email index could neither
     # sign up nor ask for a new link.
     it 'keeps a row whose address cannot be released', :aggregate_failures do
       id, customer = leftover
