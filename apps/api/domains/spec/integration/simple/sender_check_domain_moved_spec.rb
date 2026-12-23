@@ -337,6 +337,71 @@ RSpec.describe 'Sender checks for a domain moved or removed while they run', typ
     end
   end
 
+  # The write that closes the check stores the definite no when its own write
+  # failed. It is made after a move too.
+  describe 'when the write of a definite no fails after the move' do
+    let(:records_match) { false }
+    let(:moves) { [] }
+    let(:meanwhile) { -> { moves << move_domain if moves.empty? } }
+
+    # Raises for the given writes of the check. The first one marks it as
+    # processing.
+    def fail_writes(*numbers)
+      writes = 0
+      nested = false
+      allow(model).to receive(:record_job_result!).and_wrap_original do |original, *args, **options, &block|
+        next original.call(*args, **options, &block) if nested # record_job_result! calls itself
+
+        writes += 1
+        raise Familia::OptimisticLockError, 'changed during 3 attempts' if numbers.include?(writes)
+
+        begin
+          nested = true
+          original.call(*args, **options, &block)
+        ensure
+          nested = false
+        end
+      end
+    end
+
+    before { model.update_for_domain!(domain.identifier) { |config| config.verification_status = 'verified' } }
+
+    {
+      'the DNS record check' => [Onetime::Jobs::Workers::DnsRecordCheckWorker, [2]],
+      'the provider check' => [Onetime::Jobs::Workers::DomainValidationWorker, [2]],
+      'the provider check, when its second write fails too' => [Onetime::Jobs::Workers::DomainValidationWorker, [2, 3]],
+    }.each do |name, (worker_class, failed_writes)|
+      it "demotes a verified sender in #{name}" do
+        fail_writes(*failed_writes)
+        deliver(worker_class)
+
+        expect(moves.size).to eq(1)
+        expect(stored.verification_status).not_to eq('verified')
+      end
+    end
+
+    context 'when only the provider said no' do
+      let(:records_match) { true }
+
+      before do
+        allow(Onetime::Mail::ProviderRegistry).to receive(:missing_required_credentials).and_return([])
+        allow(Onetime::Mail::SenderStrategies).to receive(:for_provider).and_return(
+          double('SenderStrategy', check_provider_verification_status: { verified: false, status: 'not_found', message: 'not found' }),
+        )
+      end
+
+      [[2], [2, 3]].each do |failed_writes|
+        it "demotes a verified sender after #{failed_writes.size} failed write(s)" do
+          fail_writes(*failed_writes)
+          deliver(Onetime::Jobs::Workers::DomainValidationWorker)
+
+          expect(moves.size).to eq(1)
+          expect(stored.verification_status).not_to eq('verified')
+        end
+      end
+    end
+  end
+
   # The refused message has no copy of the domain from an earlier read, so
   # only a removed domain is told apart.
   [Onetime::Jobs::Workers::DnsRecordCheckWorker, Onetime::Jobs::Workers::DomainValidationWorker].each do |worker_class|
