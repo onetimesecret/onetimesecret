@@ -381,15 +381,24 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
     # Delivery skips an address on the suppression list, in the request or in
     # the job worker (Onetime::EmailSuppression). No new link arrives then, so
     # the one in the mailbox has to go on working (review finding G26-V5-3).
+    # The email is handed over all the same, with that link, so that the skip
+    # is logged and counted like every other one (review finding G26-V6-2).
     [:auth, :api].product([:sync, :queue]).each do |route, delivery|
       it "keeps the first link when the address is suppressed via #{route} (#{delivery})" do
         email, account, first_key = signed_up('suppressed')
         key_before                = verification_key_row(account[:id])
         Onetime::EmailSuppression.suppress!(address: email, reason: 'complaint', source: 'spec')
         use_sync_delivery if delivery == :sync
+        skipped                   = Onetime::EmailSuppression.sends_skipped.to_i
 
         response = resend(email, via: route)
 
+        if delivery == :sync
+          expect(Onetime::EmailSuppression.sends_skipped.to_i - skipped).to eq(1)
+        else
+          expect(mailed.size).to eq(1)
+          expect(mailed_key).to eq(first_key)
+        end
         expect(response[:status]).to eq(200)
         expect(response).to eq(resend(signup_email('nobody'), via: route))
         expect(verification_key_row(account[:id]).slice(:key, :requested_at))
@@ -1103,11 +1112,11 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
   end
 
   # Review finding G04-Q1. An SSO sign-in that reaches an unverified account
-  # verifies it when the provider sends the account's own address and nothing
-  # holds the verification back (omniauth_verify_account?,
-  # config/features/omniauth.rb). These examples cover what that does to
-  # an unverified password sign-up: when the sign-in reaches the account at
-  # all, and who can sign in afterwards.
+  # verifies it when the provider sends the account's own address, does not
+  # withhold its verification, and no verification hold is recorded with the
+  # account (omniauth_verify_account?, config/features/omniauth.rb). These
+  # examples cover what that does to an unverified password sign-up: when the
+  # sign-in reaches the account at all, and who can sign in afterwards.
   #
   # The sign-in reaches the account by its address only when the operator
   # has declared the provider trusted for email linking. The account address
