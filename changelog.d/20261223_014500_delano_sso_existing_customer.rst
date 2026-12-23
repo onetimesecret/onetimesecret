@@ -18,7 +18,7 @@ Security
   linked to such a record only when the record itself has the address of the
   sign-in. If the email index leads to a record with another address, the
   sign-in is refused and logged in the same way, and ``bin/ots customers
-  doctor --all --repair`` corrects the index.
+  doctor --all --repair`` corrects the index. (!5260)
 
 - An SSO sign-in no longer looks for the customer record by the address of
   the account. When a row in ``accounts`` has an empty ``external_id``, or one
@@ -27,7 +27,7 @@ Security
   the row. A sign-in with a password, a passkey or an emailed link still
   repairs the connection. An account whose customer record is gone, and whose
   address no other record has, gets a new record at the next sign-in, as
-  before.
+  before. (!5260)
 
 - ``bin/ots customers sync-auth-accounts --run`` no longer links an existing
   row in ``accounts`` to the customer with its address when the row has an SSO
@@ -38,13 +38,13 @@ Security
   ``bin/ots customers sync-auth-accounts --link-account ID --run``, which
   writes an audit event. Rows without an SSO identity that name no existing
   customer are linked as before. See "Before you link an existing row" in
-  ``docs/authentication/switching-to-full-mode.md``.
+  ``docs/authentication/switching-to-full-mode.md``. (!5260)
 
 - ``bin/ots customers backfill-logins --confirm`` no longer links a row in
   ``accounts`` that has an SSO identity and an empty ``external_id`` to the
   customer with its address. It counts these rows as ``Skipped (SSO
   identity)`` and prints the commands to look at the row and to link it. Run
-  the backfill again afterwards.
+  the backfill again afterwards. (!5260)
 
 - An SSO provider that is trusted for email linking is no longer linked to an
   account whose address nobody has proven: one that was opened by an SSO
@@ -55,13 +55,13 @@ Security
   password reset by email gives the owner of the address a password. An
   operator who has looked at the account can run ``bin/ots customers verify``,
   and the trusted provider is linked at the next sign-in. The auth log has
-  ``omniauth_trusted_link_held`` with a ``recorded_hold``.
+  ``omniauth_trusted_link_held`` with a ``recorded_hold``. (!5260)
 
 - Confirming an emailed SSO link no longer signs a person in to an account
   whose email address is not verified, and no longer links the sign-in
   method to it. The answer is the one a password sign-in gets for such an
   account, and no link is emailed for it. The account opens with the
-  verification link from its sign-up, or when an operator verifies it.
+  verification link from its sign-up, or when an operator verifies it. (!5260)
 
 - When a provider that is trusted for email linking is linked to a customer
   record without an account, and the record is not verified, the password and
@@ -69,17 +69,17 @@ Security
   for an unverified account that an SSO sign-in opens. The person sets a new
   password with a password reset and makes a new key in the account settings.
   The record is then marked as verified by ``sso``, which gives no admin role.
-  A verified record keeps both, also one verified by ``autoverify``.
+  A verified record keeps both, also one verified by ``autoverify``. (!5260)
 
 - When a person verifies an account with the emailed link or an SSO sign-in
   verifies it, an email change that was requested before and not confirmed yet
   is cancelled, in both auth modes. The same goes for a record that is linked
-  as above. A verification by an operator does not cancel it.
+  as above. A verification by an operator does not cancel it. (!5260)
 
 - A password reset and a password change cancel an email change that was
   requested before and not confirmed yet, in both auth modes. Its
   confirmation link then no longer works; request the change again if you
-  still want it.
+  still want it. (!5260)
 
 Fixed
 -----
@@ -93,4 +93,4 @@ Fixed
   record cannot be removed, the auth log has an error
   ``omniauth_created_customer_not_removed`` with the ``external_id`` and
   the commands to run. A sign-in that cannot write its customer record is
-  now sent back to the sign-in page with ``sso_failed``.
+  now sent back to the sign-in page with ``sso_failed``. (!5260)

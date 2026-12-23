@@ -7,4 +7,4 @@ AI Assistance
   failed first SSO sign-in, the refusal of unverified accounts when an
   emailed SSO link is confirmed, the cancelling of a requested email change,
   and the accounts the operator commands leave for review: the code, the page
-  messages, the tests and the documentation.
+  messages, the tests and the documentation. (!5260)
