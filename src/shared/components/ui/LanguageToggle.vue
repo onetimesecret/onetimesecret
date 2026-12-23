@@ -3,10 +3,11 @@
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
   import { useLanguage } from '@/shared/composables/useLanguage';
+  import { useMenuViewportFit } from '@/shared/composables/useMenuViewportFit';
   import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
   import { DEFAULT_LOCALE } from '@/shared/stores/languageStore';
   import { onClickOutside } from '@vueuse/core';
-  import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue';
+  import { computed, nextTick, onMounted, onUnmounted, ref, useId } from 'vue';
 
   import OIcon from '@/shared/components/icons/OIcon.vue';
 
@@ -42,34 +43,7 @@
   const toggle = ref<HTMLButtonElement | null>(null);
   const menu = ref<HTMLDivElement | null>(null);
 
-  watch(menu, (panel, _previous, onCleanup) => {
-    const anchor = panel?.parentElement;
-    if (!panel || !anchor) return;
-
-    const viewport = panel.ownerDocument.documentElement;
-    const inset = 8;
-    let frame = 0;
-    let previousWidth = -1;
-
-    const keepInView = () => {
-      const width = viewport.clientWidth;
-      if (width !== previousWidth) {
-        panel.style.maxWidth = `${Math.max(0, width - 2 * inset)}px`;
-        previousWidth = width;
-      }
-
-      const anchorRight = anchor.getBoundingClientRect().right;
-      const panelRight = Math.min(width - inset, Math.max(inset + panel.offsetWidth, anchorRight));
-      const right = `${anchorRight - panelRight}px`;
-      if (panel.style.right !== right) panel.style.right = right;
-
-      // Neighboring footer controls can move the anchor while the menu is open.
-      frame = requestAnimationFrame(keepInView);
-    };
-
-    keepInView();
-    onCleanup(() => cancelAnimationFrame(frame));
-  }, { flush: 'post' });
+  useMenuViewportFit(menu, { align: 'end' });
 
   const ariaLabel = computed(() =>
     t('web.layout.current_language_is_currentlocal', [currentLocaleName.value])

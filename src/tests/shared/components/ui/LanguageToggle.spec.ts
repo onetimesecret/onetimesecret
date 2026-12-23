@@ -539,11 +539,11 @@ describe('LanguageToggle menu semantics', () => {
 
 // The menu hangs from the toggle's right edge. In a narrow window that
 // would put its left edge outside the viewport, so the component moves the
-// panel to keep 8 px on each side and follows the window as it resizes.
+// panel to keep 8 px on each side and follows the window as it resizes
+// (useMenuViewportFit, whose spec covers the rest of what it follows).
 // jsdom does no layout: the sizes the component reads are set here.
 describe('LanguageToggle menu placement', () => {
   let wrapper: VueWrapper | undefined;
-  let frames: FrameRequestCallback[];
   let viewportWidth: number;
   let toggleRight: number;
   const PANEL_WIDTH = 224; // w-56
@@ -553,11 +553,6 @@ describe('LanguageToggle menu placement', () => {
     language.pendingLocale = ref(null);
     language.updateLanguage = vi.fn(async () => undefined);
 
-    frames = [];
-    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
-    vi.stubGlobal('cancelAnimationFrame', (handle: number) => {
-      delete frames[handle - 1];
-    });
     vi.spyOn(document.documentElement, 'clientWidth', 'get').mockImplementation(
       () => viewportWidth
     );
@@ -571,7 +566,6 @@ describe('LanguageToggle menu placement', () => {
     wrapper?.unmount();
     wrapper = undefined;
     vi.restoreAllMocks();
-    vi.unstubAllGlobals();
   });
 
   async function openAt(width: number, right: number) {
@@ -586,11 +580,10 @@ describe('LanguageToggle menu placement', () => {
     return wrapper.find('[role="menu"]').element as HTMLElement;
   }
 
-  // Runs the frame the component asked for, as the browser would.
-  function nextFrame() {
-    const callback = frames[frames.length - 1];
-    expect(callback, 'a frame is requested while the menu is open').toBeTypeOf('function');
-    callback(0);
+  function resizeTo(width: number, right: number) {
+    viewportWidth = width;
+    toggleRight = right;
+    window.dispatchEvent(new Event('resize'));
   }
 
   // Where the panel's edges are, from the offset the component set.
@@ -625,27 +618,24 @@ describe('LanguageToggle menu placement', () => {
     const panel = await openAt(320, 180);
     expect(edges(panel).left).toBe(8);
 
-    viewportWidth = 1100;
-    toggleRight = 700;
-    nextFrame();
+    resizeTo(1100, 700);
     expect(panel.style.right).toBe('0px');
     expect(panel.style.maxWidth).toBe('1084px');
 
-    viewportWidth = 320;
-    toggleRight = 180;
-    nextFrame();
+    resizeTo(320, 180);
     expect(edges(panel)).toEqual({ left: 8, right: 232 });
     expect(panel.style.maxWidth).toBe('304px');
   });
 
   it('stops following the window once the menu closes', async () => {
-    await openAt(320, 180);
-    const requested = frames.length;
+    const panel = await openAt(320, 180);
+    const { right } = panel.style;
 
     await wrapper!.find('[data-testid="language-toggle"]').trigger('click');
     await flushPromises();
-
     expect(wrapper!.find('[role="menu"]').exists()).toBe(false);
-    expect(frames[requested - 1]).toBeUndefined();
+
+    resizeTo(1100, 700);
+    expect(panel.style.right).toBe(right);
   });
 });
