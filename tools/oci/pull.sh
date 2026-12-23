@@ -32,6 +32,6 @@ fi
 started=$SECONDS
 oci_section_start oci_pull "Pull ${ref}"
 docker pull "$ref" ||
-  oci_die "could not pull ${ref}. The registry's cleanup policy removes staging images after some days: run this pipeline's build job again, then this job"
+  oci_die "could not pull ${ref}. The registry's cleanup policy removes staging images after a day: run this pipeline's build job again, then this job"
 oci_section_end oci_pull
 printf 'bin/oci pull: %s in %ss\n' "$ref" "$((SECONDS - started))"
