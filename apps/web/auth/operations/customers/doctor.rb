@@ -95,7 +95,9 @@ module Auth
         #   autoverify     - autoverify-mode account creation
         #                    (apps/api/account/logic/account/create_account.rb)
         #   sso            - OmniAuth JIT provisioning (apps/web/auth/config/hooks/
-        #                    omniauth.rb) and this doctor's :sso_customer_unverified repair
+        #                    omniauth.rb), an SSO sign-in that verifies an unverified
+        #                    account (apps/web/auth/config/features/omniauth.rb) and this
+        #                    doctor's :sso_customer_unverified repair
         #   invite_token   - invite signup auto-verification (apps/web/auth/
         #                    config/hooks/account.rb after_create_account)
         #   cli_provision  - CLI customer/apitoken commands (lib/onetime/cli/)
@@ -1338,8 +1340,8 @@ module Auth
               severity: :medium,
               message: "#{state}; Customer recreated at login, which never stamps mailbox proof)",
               repair_action: 'Not a failed write: the row kept the proof the lost record had. Manual ' \
-                             'decision required: confirm the address with its owner, then verify via ' \
-                             'colonel admin or `bin/ots customers verify EMAIL`. The Customer mirror is ' \
+                             'decision required: confirm the address with its owner, then run ' \
+                             '`bin/ots customers verify EMAIL`. The Customer mirror is ' \
                              'authoritative until the N+1 binary',
             )
           end
@@ -1348,7 +1350,7 @@ module Auth
             repair_action: 'The accounts row has mailbox proof the Customer lacks: a verification whose ' \
                            'Customer write failed, or a Customer that lost the proof since. Do not ' \
                            'restore it from this report alone: confirm the address with its owner, then ' \
-                           'verify via colonel admin or `bin/ots customers verify EMAIL`. The Customer ' \
+                           'run `bin/ots customers verify EMAIL`. The Customer ' \
                            'mirror is authoritative until the N+1 binary',
           )
         end
@@ -1547,8 +1549,8 @@ module Auth
             message: "role '#{role}' holder has no mailbox proof (#{state}); " \
                      'has_system_role? refuses the role until the address is verified',
             repairable: false,
-            repair_action: 'Manual decision required: confirm the address with its owner, then verify ' \
-                           'via colonel admin or `bin/ots customers verify EMAIL`',
+            repair_action: 'Manual decision required: confirm the address with its owner, then run ' \
+                           '`bin/ots customers verify EMAIL`',
           }
         end
 

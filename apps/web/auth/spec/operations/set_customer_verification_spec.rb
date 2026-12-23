@@ -321,6 +321,101 @@ RSpec.describe Auth::Operations::SetCustomerVerification do
     end
   end
 
+  # An SSO sign-in stamps the customer after steps that take time, with a copy
+  # it loaded before them (review finding R3-03).
+  describe '.record_sso_verification', :datastore do
+    let(:address) { "sso_stamp_#{Familia.now.to_i}_#{SecureRandom.hex(4)}@onetimesecret.com" }
+
+    before do
+      allow(Onetime).to receive(:get_logger).and_call_original
+      @record = Onetime::Customer.create!(email: address)
+    end
+
+    after { Onetime::Customer.load(@record.identifier)&.destroy! }
+
+    def stamp(to = address) = described_class.record_sso_verification(@record, to)
+
+    def stored = Onetime::Customer.load(@record.identifier)
+
+    # What another process does with its own copy.
+    def elsewhere
+      other = stored
+      yield other
+      other.save
+    end
+
+    it 'marks an unverified customer verified by sso', :aggregate_failures do
+      expect(stamp).to eq(:success)
+      expect(stored).to have_attributes(account_verified?: true, verified_by: 'sso', mailbox_verified?: false)
+      expect(@record).to have_attributes(account_verified?: true, verified_by: 'sso')
+      expect(@record.dbclient.hmget(@record.dbkey, 'verified', 'verified_by')).to eq(['"true"', '"sso"'])
+      expect(workspace_op).not_to have_received(:claim_pending_federation_for)
+    end
+
+    it 'takes an address in another letter case for the same one' do
+      expect(stamp(address.capitalize)).to eq(:success)
+    end
+
+    it 'marks a customer whose record has no verified field' do
+      @record.dbclient.hdel(@record.dbkey, 'verified')
+
+      expect(stamp).to eq(:success)
+      expect(stored.account_verified?).to be(true)
+    end
+
+    it 'keeps mailbox proof recorded after the copy was loaded', :aggregate_failures do
+      elsewhere { |other| other.verified, other.verified_by = true, 'email' }
+
+      expect(stamp).to eq(:no_change)
+      expect(stored).to have_attributes(account_verified?: true, verified_by: 'email')
+    end
+
+    it 'reads the bare value an older release stored as verified', :aggregate_failures do
+      @record.dbclient.hset(@record.dbkey, 'verified', 'true', 'verified_by', 'email')
+
+      expect(stamp).to eq(:no_change)
+      expect(@record.dbclient.hget(@record.dbkey, 'verified_by')).to eq('email')
+    end
+
+    it 'keeps a suspension made after the copy was loaded', :aggregate_failures do
+      elsewhere { |other| other.suspended = true }
+
+      expect(stamp).to eq(:success)
+      expect(stored).to have_attributes(account_verified?: true, suspended?: true)
+    end
+
+    it 'does not create a customer again that was deleted after the copy was loaded', :aggregate_failures do
+      stored.destroy!
+
+      expect(stamp).to eq(:stale)
+      expect(@record.dbclient.exists(@record.dbkey)).to eq(0)
+    end
+
+    it 'leaves a customer with another address as it is', :aggregate_failures do
+      expect(stamp("other_#{address}")).to eq(:stale)
+      expect(stored.account_verified?).to be(false)
+    end
+
+    {
+      'verified by email' => [{ 'verified' => '"true"', 'verified_by' => '"email"' }, true, 'email'],
+      'given another address' => [{ 'email' => '"elsewhere@example.com"' }, false, nil],
+    }.each do |change, (fields, verified, verified_by)|
+      it "writes nothing when the customer is #{change} between its read and its write", :aggregate_failures do
+        client = @record.dbclient
+        allow(@record).to receive(:dbclient).and_return(client)
+        allow(client).to receive(:eval).and_wrap_original do |original, *args, **options|
+          client.hset(@record.dbkey, *fields.flatten)
+          original.call(*args, **options)
+        end
+
+        expect(stamp).to eq(:stale)
+        expect(stored.account_verified?).to be(verified)
+        expect(stored.verified_by.to_s).to eq(verified_by.to_s)
+        client.hset(@record.dbkey, 'email', @record.serialize_value(address))
+      end
+    end
+  end
+
   describe 'full auth mode' do
     before { allow(auth_config).to receive(:mode).and_return('full') }
 

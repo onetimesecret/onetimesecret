@@ -47,7 +47,8 @@ Notes:
   `legacy`, or with no provenance, does **not** qualify: the promotion succeeds,
   but `/colonel` and every colonel action answer 403. Confirm the address with
   its owner, then run `bin/ots customers verify user@example.com` (rewrites the
-  provenance to `cli_provision`) or verify it from the colonel admin.
+  provenance to `cli_provision`). The console offers **Verify** only for an
+  account that reads unverified.
   `bin/ots customers doctor` reports such an account as
   `system_role_without_mailbox_proof`.
 - The mutation runs through the shared `Auth::Operations::Customers::SetRole`
@@ -111,7 +112,9 @@ account again, without an operator:
   link, and following it verifies the account.
 
 In full auth mode an account can be open while its customer record reads
-unverified, for example after an SSO sign-in verified it. The console shows such
+unverified, for example when an SSO sign-in created it while the provider said
+it had not verified the address, or when an SSO sign-in verified it in release
+0.27.0 or earlier. The console shows such
 an account as **Unverified** and offers **Verify** only. Un-verify it with
 `bin/ots customers unverify`, which looks at the auth account as well.
 

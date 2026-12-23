@@ -352,7 +352,7 @@ module Auth
       # its provenance. Stamping 'email' would hand a recovered record the
       # mailbox proof that has_system_role? requires (#4735). An operator
       # who has confirmed the address re-stamps it
-      # (colonel admin, or `bin/ots customers verify`).
+      # (`bin/ots customers verify`).
       #
       # Known limit: a verification_hold (the IdP vetoed the stamp at JIT
       # time) lives only on the lost Customer record, never in SQL, so it
