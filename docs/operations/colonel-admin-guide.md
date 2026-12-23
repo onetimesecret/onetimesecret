@@ -98,9 +98,10 @@ not keep the person out for good. The next proof of the address verifies the
 account again, without an operator:
 
 - An SSO sign-in verifies the account when the identity provider sends the
-  account's own address. One that sends another address, or none, is refused
-  with a message until the account is verified. An account that is verified is
-  not affected: it signs in whatever address the provider sends.
+  account's own address and does not say that it left it unverified
+  (`email_verified: false`, for example). Any other sign-in is refused with a
+  message until the account is verified. An account that is verified is not
+  affected: it signs in whatever address the provider sends.
 - In simple auth mode, signing in with the password emails a new verification
   link, and following it verifies the account.
 

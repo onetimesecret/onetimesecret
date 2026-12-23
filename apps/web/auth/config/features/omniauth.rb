@@ -70,11 +70,33 @@ module Auth::Config::Features
       # none, says nothing about the mailbox the account now names. A verified
       # account never gets here, so its sign-in does not depend on this.
       #
+      # Nor when the provider says it did not verify the address, or what it
+      # says cannot be read (review finding G26-C1): the same
+      # email_verification_hold the JIT and trusted-link paths ask
+      # (hooks/omniauth.rb). A provider that does not say either way is not a
+      # hold on any of the three.
+      #
       # `features.include?` is the gem's own condition: without
       # verify_account there is no verify_account method to call.
       auth.omniauth_verify_account? do
-        features.include?(:verify_account) &&
-          OT::Utils.same_mailbox?(account[login_column], omniauth_email)
+        next false unless features.include?(:verify_account)
+        next false unless OT::Utils.same_mailbox?(account[login_column], omniauth_email)
+
+        hold = Auth::Config::Hooks::OmniAuth.email_verification_hold(
+          info: omniauth_info,
+          extra: omniauth_extra,
+          strategy: omniauth_strategy,
+        )
+        next true if hold.nil?
+
+        Auth::Logging.log_auth_event(
+          :omniauth_verify_account_held,
+          level: :warn,
+          account_id: account_id,
+          provider: omniauth_provider,
+          verification_hold: hold,
+        )
+        false
       end
 
       # Where the gem sends a sign-in it refuses for an account that is still

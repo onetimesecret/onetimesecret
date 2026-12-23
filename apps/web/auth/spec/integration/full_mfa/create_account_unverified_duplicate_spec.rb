@@ -870,6 +870,71 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
         expect(signed_in?).to be(true)
       end
 
+      # Review finding G26-C1. The provider can send the account's address and
+      # say in the same answer that it did not verify it. The JIT and the
+      # trusted-link paths ask for that (email_verification_hold), and so
+      # does this one. A claim that is absent is not a hold on any of them.
+      def callback_with_claims(**claims)
+        setup_mock_auth(email: email, uid: uid)
+        mock = OmniAuth.config.mock_auth[:oidc]
+        [mock.info, mock.extra.raw_info].each { |source| source.delete(:email_verified) }
+        mock.extra.raw_info.merge!(claims)
+        clear_body_headers
+        post '/auth/sso/oidc/callback'
+        last_response
+      end
+
+      {
+        'says it did not verify the address' => { email_verified: false },
+        'says so as a string' => { email_verified: 'false' },
+        'says it did not verify the domain of the address' => { xms_edov: false },
+      }.each do |provider_says, claims|
+        it "does not verify the account when the provider #{provider_says}" do
+          account = account_with_identity
+          unverify(account)
+
+          response = callback_with_claims(**claims)
+
+          expect(response.status).to eq(302), response.body
+          expect(response.location).to include('/signin?auth_error=account_unverified')
+          expect(status_of(account)).to eq(AuthTestConstants::STATUS_UNVERIFIED)
+          expect(signed_in?).to be(false)
+        end
+      end
+
+      it 'does not verify the account when what the provider says cannot be read' do
+        account = account_with_identity
+        unverify(account)
+        allow(Auth::Config::Hooks::OmniAuth).to receive(:fetch_claim).and_raise(TypeError, 'unreadable')
+
+        response = callback_with_claims
+
+        expect(response.location).to include('/signin?auth_error=account_unverified')
+        expect(status_of(account)).to eq(AuthTestConstants::STATUS_UNVERIFIED)
+        expect(signed_in?).to be(false)
+      end
+
+      it 'verifies the account when the provider does not say either way' do
+        account = account_with_identity
+        unverify(account)
+
+        response = callback_with_claims
+
+        expect(response.status).to eq(302), response.body
+        expect(status_of(account)).to eq(AuthTestConstants::STATUS_VERIFIED)
+        expect(signed_in?).to be(true)
+      end
+
+      it 'keeps signing in a verified account whose provider says it did not verify the address' do
+        account = account_with_identity
+
+        response = callback_with_claims(email_verified: false)
+
+        expect(response.location).not_to include('auth_error')
+        expect(status_of(account)).to eq(AuthTestConstants::STATUS_VERIFIED)
+        expect(signed_in?).to be(true)
+      end
+
       it 'keeps signing in a verified account whose provider sends another address' do
         account = account_with_identity
 
