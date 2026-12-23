@@ -437,7 +437,7 @@
                       v-if="unsavedDefaultOrg"
                       class="mt-1 flex flex-wrap items-center gap-1.5">
                       <span
-                        class="rounded-full bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700 dark:bg-blue-900/20 dark:text-blue-400">
+                        class="rounded-full border border-current px-2 py-0.5 text-xs font-medium">
                         {{ t('web.organizations.default') }}
                       </span>
                       <bdi>{{
