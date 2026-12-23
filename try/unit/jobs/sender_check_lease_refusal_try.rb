@@ -216,6 +216,11 @@ end
   ]
 end
 
+# The worker of the other check.
+@other_worker = lambda do |worker|
+  [@workers::DnsRecordCheckWorker, @workers::DomainValidationWorker].find { |other| other != worker }
+end
+
 # --- DNS record check ---
 
 ## A refused DNS check message is rejected to the DLQ
@@ -755,6 +760,79 @@ end
   [started, state.call.first(3)]
 end
 #=> [[['processing', true, 'verified'], ['processing', true, 'verified']]] * 2
+
+## Row p: the DNS check of a later request passed, and its provider message could not be queued; then an older DNS message dies and is refused
+# Only for an older DNS message: the rollback clears the mark beside the
+# provider check. Before: verified, verified, then failed. Now: verified.
+@first_request_check.call('newer')
+@finish_dns.call
+@finish_provider.call
+@request_rolled_back_after.call(@finish_dns)
+@rolled_back = @dns_state.call.first(3)
+@die_during.call(@workers::DnsRecordCheckWorker, @payload_of.call('older'))
+@older_died = @dns_state.call.first(3)
+@redeliver_past_the_limit.call(@workers::DnsRecordCheckWorker, @payload_of.call('older'))
+[@rolled_back, @older_died, @dns_state.call.first(3)]
+#=> [['completed', true, 'verified']] * 3
+
+## Row q: verified; the older message dies; the older message for the other check ends with an error; the first is refused
+# Before: verified, then failed. Now: verified, with both checks completed.
+@for_each_check.call do |worker, finish, finish_other, state|
+  @first_request_check.call('newer')
+  finish.call
+  finish_other.call
+  @die_during.call(worker, @payload_of.call('older'))
+  @fail_during.call(@other_worker.call(worker), @payload_of.call('older'))
+  errored = [@dns_state.call.first(3), @provider_state.call.first(3)]
+  @redeliver_past_the_limit.call(worker, @payload_of.call('older'))
+  [errored, state.call.first(3)]
+end
+#=> [[[['completed', true, 'verified']] * 2, ['completed', true, 'verified']]] * 2
+
+## Row q, with the error in the newer request's own message, delivered again
+# Before: verified, then failed. Now: verified, with that check failed.
+@for_each_check.call do |worker, finish, finish_other, state|
+  @first_request_check.call('newer')
+  finish.call
+  finish_other.call
+  @die_during.call(worker, @payload_of.call('older'))
+  @fail_during.call(@other_worker.call(worker), @payload_of.call('newer'))
+  @redeliver_past_the_limit.call(worker, @payload_of.call('older'))
+  [state.call.first(3), @stored.call.last_check_inconclusive?]
+end
+#=> [[['completed', true, 'verified'], true]] * 2
+
+## Row s: verified; the older message dies; the other check is delivered again and does not pass, then passes; the older message is refused
+# Before: verified, verified, then failed. Now: failed at the definite no,
+# then verified by two checks that passed, and the refusal changes nothing.
+@for_each_check.call do |worker, finish, finish_other, _state|
+  @first_request_check.call('newer')
+  finish.call
+  finish_other.call
+  @die_during.call(worker, @payload_of.call('older'))
+  finish_other.call(false)
+  refuted = @stored.call.verification_status
+  finish_other.call
+  passed  = @stored.call.verification_status
+  @redeliver_past_the_limit.call(worker, @payload_of.call('older'))
+  [refuted, passed, @stored.call.verification_status]
+end
+#=> [%w[failed verified verified]] * 2
+
+## Row u: verified; the older message dies; the sender address changes; the older message is refused
+# Before: pending, then failed. Now: pending. The change resets the
+# status, and the refused message does not touch the finished check.
+@for_each_check.call do |worker, finish, finish_other, state|
+  @first_request_check.call('newer')
+  finish.call
+  finish_other.call
+  @die_during.call(worker, @payload_of.call('older'))
+  @stored.call.update_from_address("#{SecureRandom.hex(4)}@lease-refusal-#{@timestamp}.example.com")
+  changed = state.call.first(3)
+  @redeliver_past_the_limit.call(worker, @payload_of.call('older'))
+  [changed, state.call.first(3)]
+end
+#=> [[['completed', nil, 'pending'], ['completed', nil, 'pending']]] * 2
 
 # Teardown
 Familia.dbclient.flushdb
