@@ -101,7 +101,7 @@ export function useFooterAnchor(opts: FooterAnchorOptions) {
       (!showVersion.value && !isCustomDomain.value)
   );
 
-  /** The `-` / `•` divider only earns its place between two occupants. */
+  /** The `•` divider only earns its place between two occupants. */
   const showSeparator = computed(() => showVersion.value && showPoweredBy.value);
 
   /**

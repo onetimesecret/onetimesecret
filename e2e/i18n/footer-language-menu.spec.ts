@@ -14,7 +14,7 @@ test('keeps the footer language menu in view while resizing from 320 px', async 
   const menu = footer.getByRole('menu');
   await expect(footer.locator('#jurisdiction-button')).toHaveCount(0);
   await toggle.click();
-  await expect(menu.getByRole('menuitem').first()).toBeVisible();
+  await expect(menu.getByRole('menuitemradio').first()).toBeVisible();
 
   // The i18n lane leaves the regions toggle off. The centered layout clips
   // the menu's left edge at 320 px without the viewport clamp.
