@@ -765,6 +765,51 @@ describe('AdminDomains — attach domain to organization', () => {
       ).toBe(false);
     });
 
+    // The checkboxes show the flags from when the form was opened. After a
+    // verify the untouched "verified" box would count as a change back to false.
+    it('starts again from the refreshed flags after a verify from the drawer', async () => {
+      await openDrawerOverride(pending);
+      mockApi.post.mockResolvedValueOnce({ data: verifyAck('verified') });
+      mockApi.get.mockResolvedValue({
+        data: domainsPayload({ verification_state: 'verified', verified: true, resolving: false }),
+      });
+      await click('domain-drawer-verify');
+      await wrapper.find('form').trigger('submit');
+      await flushPromises();
+
+      expect(overrideForm().exists()).toBe(false);
+
+      await click('domain-drawer-override');
+      mockApi.post.mockClear();
+      mockApi.post.mockResolvedValueOnce({ data: overrideAck(true, true) });
+      await overrideForm().findAll('input[type="checkbox"]')[1].setValue(true);
+      await click('override-apply');
+      await confirmAs(HOSTNAME);
+
+      expect(mockApi.post).toHaveBeenCalledExactlyOnceWith(
+        OVERRIDE_URL,
+        { resolving: true },
+        CONFIRM_HEADERS
+      );
+    });
+
+    it('cannot be applied while the list is loading', async () => {
+      await openDrawerOverride(pending);
+      mockApi.post.mockResolvedValueOnce({ data: verifyAck('pending') });
+      let respond!: (response: unknown) => void;
+      mockApi.get.mockReturnValueOnce(new Promise((resolve) => (respond = resolve)));
+      await click('domain-drawer-verify');
+      await wrapper.find('form').trigger('submit');
+      await flushPromises();
+
+      const apply = wrapper.find<HTMLButtonElement>('[data-testid="override-apply"]').element;
+      expect(apply.disabled).toBe(true);
+
+      respond({ data: domainsPayload(pending) });
+      await flushPromises();
+      expect(overrideForm().exists()).toBe(false);
+    });
+
     // Accept ownership (#4734): under passthrough a verified domain proves no
     // email domain until a Colonel override. The verified checkbox is already
     // ticked for such a domain, so the form offers a separate control that

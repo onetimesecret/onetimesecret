@@ -6,7 +6,9 @@ Fixed
   domain detail page does. The form sent the confirmation header by itself,
   so one click was enough. It also closes when the operator opens another
   domain; before, the choices made for one domain were still set in the form
-  of the next. When nothing was changed, it no longer reports a success.
+  of the next. It closes after a verification from the drawer too; before, an
+  override applied next could set the domain back to unverified. When nothing
+  was changed, it no longer reports a success.
 - When the file of the incoming form's confirmation page is missing after a
   deployment, the form stays on screen and says that the secret was
   submitted. Before, the page reloaded before that message could be read and

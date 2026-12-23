@@ -378,9 +378,11 @@
   const drawerOpen = ref(false);
   const selectedDomain = ref<ColonelCustomDomain | null>(null);
 
-  // The override form belongs to the domain it was opened for. Without this
-  // the next row would open with the choices made for the previous one.
-  watch(() => (drawerOpen.value ? selectedDomain.value?.extid : null), closeOverride);
+  // The override form belongs to the row it was opened for. Without this the
+  // next domain would open with the choices made for the previous one, and
+  // after a refetch a flag nobody touched could differ from the new row and be
+  // sent as a change: a domain just verified would be set back to unverified.
+  watch(() => (drawerOpen.value ? selectedDomain.value : null), closeOverride);
 
   /** Read-only summary rows for the drawer's field grid. */
   const drawerFields = computed(() => {
@@ -1139,7 +1141,7 @@
               <button
                 type="button"
                 data-testid="override-apply"
-                :disabled="overrideDialogOpen"
+                :disabled="overrideDialogOpen || loading"
                 class="inline-flex items-center gap-1 rounded-md bg-amber-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-amber-700 focus:ring-2 focus:ring-amber-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                 @click="applyOverride">
                 {{ t('web.admin.domains.override.apply') }}
