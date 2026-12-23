@@ -104,8 +104,12 @@ describe('admin bundle — built-artifact isolation (CONTRACT 6)', () => {
     return JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, ManifestChunk>;
   }
 
-  /** Files of every chunk reachable from `entry` through static and dynamic imports. */
-  function reachableChunks(manifest: Record<string, ManifestChunk>, entry: string): string[] {
+  /** The server preloads static imports only. Full isolation checks also walk lazy routes. */
+  function reachableChunks(
+    manifest: Record<string, ManifestChunk>,
+    entry: string,
+    includeDynamic = true
+  ): string[] {
     const seen = new Set<string>([entry]);
     const queue = [entry];
     const files: string[] = [];
@@ -113,7 +117,8 @@ describe('admin bundle — built-artifact isolation (CONTRACT 6)', () => {
       const chunk = manifest[key];
       if (!chunk) continue;
       files.push(chunk.file);
-      for (const dep of [...(chunk.imports ?? []), ...(chunk.dynamicImports ?? [])]) {
+      const dynamic = includeDynamic ? (chunk.dynamicImports ?? []) : [];
+      for (const dep of [...(chunk.imports ?? []), ...dynamic]) {
         if (seen.has(dep)) continue;
         seen.add(dep);
         queue.push(dep);
@@ -193,6 +198,21 @@ describe('admin bundle — built-artifact isolation (CONTRACT 6)', () => {
       expect(offenders).toEqual([]);
     }
   );
+
+  it.runIf(manifest !== null)('secret links start without the internal response registry', () => {
+    // Importing the whole registry via a shared store also preloads the admin
+    // schemas for queues, billing, sessions and other unrelated screens.
+    const files = reachableChunks(manifest!, 'main.ts', false);
+    const { inspected, unverifiable } = sourcesOf(files);
+    const offenders = inspected.flatMap(({ file, sources }) =>
+      sources
+        .filter((s) => /schemas\/api\/internal\/responses\/registry\.ts$/.test(s))
+        .map((s) => `${file}: ${s}`)
+    );
+    expect(inspected.length).toBeGreaterThan(1);
+    expect(unverifiable).toEqual([]);
+    expect(offenders).toEqual([]);
+  });
 
   // The other direction of the invariant (src/admin.ts: "the customer views
   // would leak back into this entry's chunks (and vice versa)"): the reason the
