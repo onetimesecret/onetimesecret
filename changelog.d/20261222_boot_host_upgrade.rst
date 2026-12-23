@@ -1,3 +1,18 @@
+Changed
+-------
+
+- Upgrading from 0.26 with the custom domains feature on: check ``HOST``
+  as well as ``DEFAULT_DOMAIN`` before you deploy. Since 0.27.0 the app
+  refuses to start when either is not a usable host. Releases before
+  0.27.0 skipped an unusable ``HOST`` beside a good ``DEFAULT_DOMAIN``,
+  with an error in the log, and served the ``DEFAULT_DOMAIN`` host, so an
+  install that works on 0.26 can fail to start. Examples are ``app:3000``
+  (a bare service name), ``ots.lan:3000`` and
+  ``localhost.localdomain:3000``. The boot error names ``HOST``. Set it to
+  a public domain, ``localhost``, an IP address, or a name under
+  ``.localhost``, ``.test``, ``.example``, ``.local``, ``.home.arpa`` or
+  ``.internal``, or set ``DOMAINS_ENABLED=false``. See ADR-054.
+
 Fixed
 -----
 
