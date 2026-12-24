@@ -206,6 +206,16 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
     return true;
   };
 
+  // A settings refresh can remove the selected recipient. The dropdown then
+  // shows its placeholder, so clear the old choice before the sender retries.
+  watch(recipients, (available) => {
+    const { recipientId } = form.value;
+    if (recipientId && !available.some((recipient) => recipient.digest === recipientId)) {
+      form.value.recipientId = '';
+      validateRecipient();
+    }
+  });
+
   const validateForm = (): boolean => {
     const memoValid = validateMemo();
     const secretValid = validateSecret();
