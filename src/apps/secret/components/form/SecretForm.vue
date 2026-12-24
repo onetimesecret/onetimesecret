@@ -24,7 +24,7 @@
   import { nanoid } from 'nanoid';
   import { storeToRefs } from 'pinia';
   import { computed, nextTick, ref, watch } from 'vue';
-  import { useMediaQuery } from '@vueuse/core';
+  import { useElementSize, useMediaQuery } from '@vueuse/core';
 
   const { t } = useI18n();
 
@@ -146,6 +146,11 @@
       emit('created', newMessage);
     },
   });
+
+  // Reserve the sticky banner's actual height, its top offset and room for
+  // the focus ring. Translated messages can wrap onto several lines.
+  const alerts = ref<InstanceType<typeof BasicFormAlerts> | null>(null);
+  const { height: alertHeight } = useElementSize(alerts);
 
   const formErrors = computed(() =>
     Array.from(validation.errors, ([field, message]) => ({ id: errorId(field), message }))
@@ -274,6 +279,7 @@
       covered by the banner, and above the form card as the page scrolls.
     -->
     <BasicFormAlerts
+      ref="alerts"
       :errors="formErrors"
       class="sticky top-4 z-[5]"
       data-testid="secret-form-alerts" />
@@ -282,7 +288,8 @@
       ref="form1"
       @submit.prevent="handleSubmit"
       :aria-busy="isSubmitting"
-      class="space-y-6"
+      :style="alertHeight ? { '--alert-clearance': `calc(${alertHeight}px + 1.5rem)` } : undefined"
+      class="space-y-6 [&_:is(input,select,textarea,button,a)]:scroll-mt-(--alert-clearance)"
       data-testid="secret-form">
       <!-- prettier-ignore-attribute class -->
       <!--
