@@ -93,7 +93,8 @@
   // (WCAG 3.2.2; arrow keys on a closed select fire `change` in some
   // browsers).
   const selectedDefaultObjid = ref('');
-  const isSavingDefault = ref(false);
+  const savingDefaultObjid = ref<string | null>(null);
+  const isSavingDefault = computed(() => savingDefaultObjid.value !== null);
 
   // The organization chosen but not saved yet, if it is still in the list.
   const unsavedDefaultOrg = computed(() => {
@@ -110,9 +111,9 @@
   watch(
     currentDefaultObjid,
     (objid, previous) => {
-      // While Save is pending the user can select the previous default
-      // again. Keep that choice when the submitted default takes effect.
-      if (isSavingDefault.value && selectedDefaultObjid.value) return;
+      // The user may have picked the previous default again while saving.
+      // Ignore the submitted value, but still follow a later list refresh.
+      if (previous && objid === savingDefaultObjid.value) return;
       if (previous === undefined || selectedDefaultObjid.value === previous) {
         selectedDefaultObjid.value = objid;
       }
@@ -141,9 +142,11 @@
     const org = unsavedDefaultOrg.value;
     if (!org || isSavingDefault.value) return;
 
-    isSavingDefault.value = true;
+    savingDefaultObjid.value = org.objid;
     try {
       await organizationStore.setDefaultOrganization(org);
+      // Another session may have changed the default before the list refreshed.
+      if (currentDefaultObjid.value !== org.objid) return;
       notifications.show(
         t('web.organizations.make_default_success', { name: org.display_name }),
         'success',
@@ -159,7 +162,7 @@
         'top'
       );
     } finally {
-      isSavingDefault.value = false;
+      savingDefaultObjid.value = null;
     }
   };
 

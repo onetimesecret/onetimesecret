@@ -10,7 +10,7 @@ import { createTestingPinia } from '@pinia/testing';
 import { flushPromises, mount, VueWrapper } from '@vue/test-utils';
 import axios from 'axios';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { reactive, ref } from 'vue';
+import { nextTick, reactive, ref } from 'vue';
 import { createTestI18n } from '@tests/setup';
 
 // vue-router stubs
@@ -374,7 +374,7 @@ describe('ProfileSettings default workspace: choosing and saving', () => {
     expect(saveButton().attributes('aria-busy')).toBe('false');
   });
 
-  it('keeps a return to the previous default while a save is pending', async () => {
+  it('keeps the previous default selected if picked again during a save', async () => {
     await mountWith([org('a', { is_current_user_default: true }), org('b')]);
     const finish = delaySave();
 
@@ -395,6 +395,29 @@ describe('ProfileSettings default workspace: choosing and saving', () => {
       expect.objectContaining({ objid: 'a' })
     );
     expect(saveButton().attributes('aria-disabled')).toBe('true');
+  });
+
+  it('follows a refreshed default if the user left the submitted choice alone', async () => {
+    const refreshed = org('c');
+    await mountWith([org('a', { is_current_user_default: true }), org('b'), refreshed]);
+    organizationStore.setDefaultOrganization.mockImplementationOnce(async (chosen: Organization) => {
+      // The store moves the flag locally before refetching the list.
+      moveDefaultTo(chosen);
+      await nextTick();
+      moveDefaultTo(refreshed);
+      return { organization_id: chosen.objid, previous_default_organization_id: 'a' };
+    });
+
+    await choose('b');
+    await save();
+
+    expect(select().element.value).toBe('c');
+    expect(saveButton().attributes('aria-disabled')).toBe('true');
+    expect(showMock).not.toHaveBeenCalledWith(
+      'web.organizations.make_default_success',
+      expect.anything(),
+      expect.anything()
+    );
   });
 
   it('replaces the placeholder once a first default is saved', async () => {

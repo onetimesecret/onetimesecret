@@ -1,6 +1,7 @@
 Fixed
 -----
 
-- If you pick a workspace while Profile is saving a different default,
-  your choice stays selected for the next Save. This follows up on the
-  saved workspace indicator (!5252).
+- Profile keeps a workspace you select while a previous save is pending.
+  If another session changes the default before the list refreshes, Profile
+  skips the outdated confirmation. This follows up on the saved workspace
+  indicator (!5252).
