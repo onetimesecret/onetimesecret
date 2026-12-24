@@ -106,7 +106,7 @@ RSpec.describe 'Auth::Migrator SQLite Integration', :sqlite_database do
   end
 
   describe 'partial migration state' do
-    it 'removes only unverified password hashes when upgrading from version 15' do
+    it 'keeps every password hash when upgrading from version 15', :aggregate_failures do
       Sequel::Migrator.run(test_db, migrations_dir, target: 15)
       pending_id  = test_db[:accounts].insert(email: 'pending@example.com', status_id: 1, external_id: SecureRandom.uuid)
       verified_id = test_db[:accounts].insert(email: 'verified@example.com', status_id: 2, external_id: SecureRandom.uuid)
@@ -115,7 +115,7 @@ RSpec.describe 'Auth::Migrator SQLite Integration', :sqlite_database do
 
       Sequel::Migrator.run(test_db, migrations_dir)
 
-      expect(test_db[:account_password_hashes].where(id: pending_id).count).to eq(0)
+      expect(test_db[:account_password_hashes].where(id: pending_id).get(:password_hash)).to eq('pending-hash')
       expect(test_db[:account_password_hashes].where(id: verified_id).get(:password_hash)).to eq('verified-hash')
     end
 

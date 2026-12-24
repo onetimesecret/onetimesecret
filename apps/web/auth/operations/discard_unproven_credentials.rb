@@ -34,8 +34,8 @@ module Auth
     # created by a release before the field, or its customer record was lost
     # and made again.
     #
-    # Not called for a verification by an operator: an account an operator
-    # created with a password signs in with it afterwards.
+    # Not called for a verification by an operator, which removes the password
+    # of a pending sign-up only (SetCustomerVerification).
     #
     # Call it inside the transaction that verifies the account. Everything up
     # to the end of the sessions raises on failure, so the verification rolls

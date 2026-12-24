@@ -2,10 +2,10 @@
 #
 # frozen_string_literal: true
 
-# Delete the password hashes of unverified accounts, in full auth mode.
+# Delete the passwords of pending sign-ups, in full auth mode.
 #
 # Release 0.27.0 stored the password at sign-up. Since 0.27.1 the owner chooses
-# it with the emailed link. Upgrading leaves the earlier hashes in place; this
+# it with the emailed link. Upgrading leaves the earlier ones in place; this
 # command removes them when the operator decides to.
 #
 # Usage:
@@ -27,12 +27,12 @@ require 'auth/operations/customers/clear_pending_passwords'
 module Onetime
   module CLI
     class CustomersClearPendingPasswordsCommand < Command
-      desc 'Delete the password hashes of unverified accounts'
+      desc 'Delete the passwords of sign-ups that were not verified'
 
       option :confirm,
         type: :boolean,
         default: false,
-        desc: 'Delete the hashes (WITHOUT this flag the run is forced dry-run)'
+        desc: 'Delete the passwords (WITHOUT this flag the run is forced dry-run)'
 
       option :json,
         type: :boolean,
@@ -65,20 +65,20 @@ module Onetime
       # stderr; exit 1 either way.
       def run_operation(dry_run, json)
         Auth::Operations::Customers::ClearPendingPasswords.new(dry_run: dry_run).call
-      rescue Onetime::Problem, Sequel::Error => ex
+      rescue Onetime::Problem, Sequel::Error, Redis::BaseError => ex
         message = "Cannot clear pending passwords: #{ex.message}"
         json ? puts(JSON.generate(error: message)) : warn(message)
         exit 1
       end
 
       def print_report(result)
-        puts "\nPasswords Of Unverified Accounts"
+        puts "\nPasswords Of Pending Sign-ups"
         puts '=' * 60
         puts "  Mode: #{result.dry_run ? 'DRY RUN (re-run with --confirm to delete)' : 'LIVE'}"
         puts
 
         if result.results.empty?
-          puts 'Nothing to clear: no unverified account has a password hash.'
+          puts 'Nothing to clear: no pending sign-up has a password.'
           return
         end
 
@@ -86,10 +86,10 @@ module Onetime
         puts
 
         if result.dry_run
-          puts "#{result.results.size} password hash(es) would be deleted. Review the list above, then run:"
+          puts "#{result.results.size} password(s) would be deleted. Review the list above, then run:"
           puts '  bin/ots customers clear-pending-passwords --confirm'
         else
-          puts "Deleted #{result.count(:cleared)} of #{result.results.size} password hash(es)."
+          puts "Deleted #{result.count(:cleared)} of #{result.results.size} password(s)."
         end
       end
 
@@ -110,32 +110,30 @@ module Onetime
       def show_usage_help
         puts <<~USAGE
 
-          Passwords Of Unverified Accounts
+          Passwords Of Pending Sign-ups
 
           Usage:
             bin/ots customers clear-pending-passwords [options]
 
           Description:
             Release 0.27.0 stored the password at sign-up. Since 0.27.1 the
-            owner chooses it with the emailed link, and an earlier password is
-            replaced or removed at that moment. Upgrading leaves the earlier
-            password hashes of unverified accounts in the auth database.
+            owner chooses it with the emailed link. An earlier password never
+            works after the account is verified, but upgrading leaves it in
+            the auth database until then.
 
-            This command deletes them. The accounts and their emailed links
-            stay as they are. Run it after the last 0.27.0 process has
-            stopped: one that still runs stores a password for each new
-            sign-up. Re-running is safe.
+            This command deletes the passwords of all sign-ups that still wait
+            for their verification. The accounts and their emailed links stay
+            as they are. Run it after the last 0.27.0 process has stopped: one
+            that still runs stores a password for each new sign-up. Re-running
+            is safe.
 
-            An account that an operator un-verified is unverified as well, and
-            loses its hash. After you verify it again, its owner needs the
-            password reset.
-
-            A password on the customer record is not touched. An account made
-            by `bin/ots customers create --no-verified` has one there, and
-            signs in with it once an operator verifies the account.
+            Not touched: an account made by `bin/ots customers create
+            --no-verified`, and one an operator un-verified after its owner had
+            verified it. A sign-up that an operator verified and later
+            un-verified is included; its owner needs the password reset.
 
           Options:
-            --confirm               Delete the hashes (default is dry-run)
+            --confirm               Delete the passwords (default is dry-run)
             --json                  JSON output: {dry_run, results}
             --help, -h              Show this help message
 

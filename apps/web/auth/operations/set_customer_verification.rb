@@ -92,6 +92,7 @@ require 'auth/operations/ensure_default_workspace'
 # Required here for the same reason: .record_mailbox_proof runs in a process
 # that loads only the v1 API.
 require 'auth/operations/discard_unproven_api_key'
+require 'auth/operations/discard_unproven_password'
 
 module Auth
   module Operations
@@ -330,13 +331,20 @@ module Auth
       # @param confirmed_email [String] required with stamp_only: the address
       #                    the redeemed link proved, never a refreshed address.
       #                    A different current address returns :stale.
+      # @param discard_sign_up_password [Boolean] remove the password of a
+      #                    pending sign-up in the transaction that opens its
+      #                    account. Release 0.27.0 stored one at sign-up, from
+      #                    someone who had not proven the address. Set by the
+      #                    operator verifications (Customers::SetVerification).
+      #                    Any other account keeps its password
+      #                    (DiscardUnprovenPassword.pending_sign_ups)
       # @raise [ArgumentError] verified: true with a verified_by tag outside
       #   Onetime::Customer::VERIFIED_BY_VALUES — refused before any write,
       #   so an unknown tag can never reach either store; and stamp_only:
       #   with verified: false
       def initialize(customer:, verified:, verified_by:, rodauth_already_synced: false, db: nil,
                      claim_pending_federation: true, claim_own_address_only: false, new_address: false,
-                     stamp_only: false, confirmed_email: nil)
+                     stamp_only: false, confirmed_email: nil, discard_sign_up_password: false)
         Onetime::Customer.assert_known_verified_by!(verified_by) if verified
         raise ArgumentError, 'stamp_only: requires verified: true' if stamp_only && !verified
         if stamp_only && confirmed_email.to_s.empty?
@@ -353,6 +361,7 @@ module Auth
         @new_address              = new_address
         @stamp_only               = stamp_only
         @confirmed_email          = confirmed_email&.dup&.freeze
+        @discard_sign_up_password = discard_sign_up_password
         @federation_claimed       = false
       end
 
@@ -549,6 +558,7 @@ module Auth
           live   = scope.where(status_id: AccountStatuses::LIVE)
           target = @stamp_only ? scope.where(status_id: AccountStatuses::VERIFIED) : live
           target = target.where(email: @confirmed_email) if @stamp_only
+          discard_sign_up_password!(db, live) if @verified && @discard_sign_up_password
           count  = target.update(
             status_id: @verified ? AccountStatuses::VERIFIED : AccountStatuses::UNVERIFIED,
             updated_at: Sequel::CURRENT_TIMESTAMP,
@@ -568,6 +578,15 @@ module Auth
         # resurrecting a Closed account is a different, deliberate operation.
         raise AccountClosed,
           "Cannot change verification for customer #{@customer.extid}: Rodauth account is closed"
+      end
+
+      # Locks the row and reads its status with it: someone who redeems the
+      # emailed link at the same time has just chosen a password, and keeps it.
+      def discard_sign_up_password!(db, live)
+        account = DiscardUnprovenPassword.pending_sign_ups(live).for_update.first
+        return unless account
+
+        DiscardUnprovenPassword.call(db: db, account: account, customer: @customer)
       end
 
       # The migration 015 columns for the state this call leaves, read for

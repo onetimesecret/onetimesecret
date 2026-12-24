@@ -4,38 +4,37 @@
 
 # Loaded from the CLI (outside the auth app's autoloader), so every
 # dependency is required explicitly.
-require 'auth/account_statuses'
 require 'auth/database'
 require 'auth/lib/logging'
+require 'auth/operations/discard_unproven_password'
 
 module Auth
   module Operations
     module Customers
-      # Delete the password hashes of unverified accounts.
+      # Delete the passwords of pending sign-ups.
       #
       # Release 0.27.0 stored the password at sign-up. Since 0.27.1 the owner
-      # chooses it with the emailed link, and any earlier password is replaced
-      # or removed at that moment. So the hashes of accounts that are still
-      # unverified have no use to their owners, and this removes them all at
-      # once. It is an operator's choice and not part of the upgrade.
+      # chooses it with the emailed link, and every way to verify the account
+      # replaces or removes an earlier one. So the passwords of accounts that
+      # still wait for that have no use to their owners, and this removes them
+      # all at once. It is an operator's choice and not part of the upgrade.
       #
-      # ## Which rows
+      # ## Which accounts
       #
-      # Every hash of an account whose status is Unverified. That includes an
-      # account an operator un-verified, whose hash cannot be told apart from
-      # one of a sign-up: after an operator verifies it again, its owner needs
-      # the password reset.
+      # The pending sign-ups that have a password hash
+      # (DiscardUnprovenPassword.pending_sign_ups). An account made by
+      # `bin/ots customers create --no-verified`, or un-verified after its owner
+      # had verified it, is not one, and keeps its password.
       #
-      # The password on the customer record is not touched. An account made by
-      # `bin/ots customers create --no-verified` has it there as well, and
-      # signs in with it once an operator verifies the account.
+      # As at a verification, the password on the customer record goes too
+      # (DiscardUnprovenPassword).
       #
       # ## How
       #
       # The dry run (the default) lists the accounts and writes nothing. A live
       # run makes the same list, then handles each account in a transaction of
-      # its own: the accounts row is locked and its status read again before the
-      # hash is deleted. The site can be in use during the run. Someone who
+      # its own: the accounts row is locked and read again before the password
+      # is deleted. The site can be in use during the run. Someone who
       # verifies in the meantime has just chosen a password, and keeps it.
       class ClearPendingPasswords
         # @!attribute dry_run [r]
@@ -44,7 +43,7 @@ module Auth
         #   @return [Array<Hash>] {account_id:, extid:, email:, created_at:,
         #     status:} per account, the email obscured, with :reason on one that
         #     was left alone. Statuses: :due (dry run), :cleared, :kept (it
-        #     changed after the list was made: :gone, :not_unverified or
+        #     changed after the list was made: :gone, :not_pending or
         #     :no_password)
         Result = Data.define(:dry_run, :results) do
           def count(status)
@@ -61,8 +60,8 @@ module Auth
         end
 
         # @return [Result]
-        # @raise [Sequel::Error] the database did not answer; the run stops,
-        #   and hashes deleted before that stay deleted
+        # @raise [Sequel::Error, Redis::BaseError] a store did not answer; the
+        #   run stops, and passwords deleted before that stay deleted
         def call
           results = pending.map { |row| @dry_run ? entry(row, :due) : clear(row) }
           result  = Result.new(dry_run: @dry_run, results: results)
@@ -80,8 +79,7 @@ module Auth
         private
 
         def pending
-          @db[:accounts]
-            .where(status_id: Auth::AccountStatuses::UNVERIFIED)
+          DiscardUnprovenPassword.pending_sign_ups(@db[:accounts])
             .where(id: @db[:account_password_hashes].select(:id))
             .order(:id)
             .select(:id, :email, :external_id, :created_at)
@@ -96,9 +94,11 @@ module Auth
         def clear_locked(id)
           row = @db[:accounts].where(id: id).for_update.first
           return [:kept, :gone] unless row
-          return [:kept, :not_unverified] unless row[:status_id] == Auth::AccountStatuses::UNVERIFIED
-          return [:kept, :no_password] if @db[:account_password_hashes].where(id: id).delete.zero?
+          return [:kept, :not_pending] if DiscardUnprovenPassword.pending_sign_ups(@db[:accounts].where(id: id)).empty?
+          return [:kept, :no_password] if @db[:account_password_hashes].where(id: id).empty?
 
+          customer = Onetime::Customer.find_by_extid(row[:external_id]) if row[:external_id]
+          DiscardUnprovenPassword.call(db: @db, account: row, customer: customer)
           [:cleared]
         end
 

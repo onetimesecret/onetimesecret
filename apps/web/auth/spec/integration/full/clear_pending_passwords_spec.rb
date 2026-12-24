@@ -7,13 +7,13 @@
 # =============================================================================
 #
 # Release 0.27.0 stored the password at sign-up, before the address was
-# proven. Auth::Operations::Customers::ClearPendingPasswords removes the hashes
-# of accounts that are still unverified, when an operator asks for it. It must
-# leave every other account's password alone, including that of a person who
-# verifies while it runs. Real migrated schema.
+# proven. Auth::Operations::Customers::ClearPendingPasswords removes the
+# passwords of the sign-ups that are still pending, when an operator asks for
+# it. It must leave every other account's password alone, including that of a
+# person who verifies while it runs. Real migrated schema.
 #
 # integration/full/password_migration_spec.rb has the sign-in of an account
-# made by the CLI afterwards.
+# made by the CLI.
 #
 # RUN:
 #   tests/lanes/run full-sqlite \
@@ -22,7 +22,7 @@
 
 require_relative '../../spec_helper'
 
-RSpec.describe 'Clearing the passwords of unverified accounts', type: :integration do
+RSpec.describe 'Clearing the passwords of pending sign-ups', type: :integration do
   before(:all) do
     boot_onetime_app
     # Lazily required by the CLI, not autoloaded; needs the app booted.
@@ -33,11 +33,12 @@ RSpec.describe 'Clearing the passwords of unverified accounts', type: :integrati
   let(:run) { SecureRandom.hex(6) }
   let(:operation) { Auth::Operations::Customers::ClearPendingPasswords }
 
-  def insert_account(label, status_id: AuthTestConstants::STATUS_UNVERIFIED, password: true)
+  def insert_account(label, status_id: AuthTestConstants::STATUS_UNVERIFIED, password: true, key: true)
     db[:accounts].insert(
       email: "#{label}-#{run}@clear.example.com", external_id: "ur#{label}#{run}", status_id: status_id,
     ).tap do |id|
       db[:account_password_hashes].insert(id: id, password_hash: "hash-#{label}") if password
+      db[:account_verification_keys].insert(id: id, key: "key-#{label}") if key
     end
   end
 
@@ -61,11 +62,13 @@ RSpec.describe 'Clearing the passwords of unverified accounts', type: :integrati
     expect(password_hash(id)).to eq('hash-pending')
   end
 
-  it 'removes the hashes of unverified accounts only', :aggregate_failures do
+  it 'removes the passwords of pending sign-ups only', :aggregate_failures do
     pending_id  = insert_account('pending')
     verified_id = insert_account('verified', status_id: AuthTestConstants::STATUS_VERIFIED)
     closed_id   = insert_account('closed', status_id: AuthTestConstants::STATUS_CLOSED)
     without_id  = insert_account('without', password: false)
+    # Made by an operator, or un-verified after its owner had verified it.
+    keyless_id  = insert_account('keyless', key: false)
 
     result = operation.new(dry_run: false).call
 
@@ -73,12 +76,28 @@ RSpec.describe 'Clearing the passwords of unverified accounts', type: :integrati
     expect(password_hash(pending_id)).to be_nil
     expect(password_hash(verified_id)).to eq('hash-verified')
     expect(password_hash(closed_id)).to eq('hash-closed')
-    expect([verified_id, closed_id, without_id].map { |id| entry_for(result, id) }).to all(be_nil)
+    expect(password_hash(keyless_id)).to eq('hash-keyless')
+    expect([verified_id, closed_id, without_id, keyless_id].map { |id| entry_for(result, id) }).to all(be_nil)
     # The account itself stays, and can still be verified.
     expect(db[:accounts].where(id: pending_id).get(:status_id)).to eq(AuthTestConstants::STATUS_UNVERIFIED)
 
     again = operation.new(dry_run: false).call
     expect(entry_for(again, pending_id)).to be_nil
+  end
+
+  it 'removes the password on the customer record as well', :aggregate_failures do
+    id       = insert_account('both')
+    customer = Onetime::Customer.create!(email: "both-#{run}@clear.example.com")
+    customer.update_passphrase('Before-Verification1!', algorithm: :argon2)
+    customer.save
+    db[:accounts].where(id: id).update(external_id: customer.extid)
+
+    operation.new(dry_run: false).call
+
+    expect(password_hash(id)).to be_nil
+    expect(Onetime::Customer.find_by_extid(customer.extid).has_passphrase?).to be(false)
+  ensure
+    customer&.destroy!
   end
 
   # The list is made first. What happens between the list and an account's own
@@ -93,13 +112,14 @@ RSpec.describe 'Clearing the passwords of unverified accounts', type: :integrati
         db[:accounts].where(id: verifying_id).update(status_id: AuthTestConstants::STATUS_VERIFIED)
         db[:account_password_hashes].where(id: verifying_id).update(password_hash: 'chosen-by-owner')
         db[:account_password_hashes].where(id: [gone_id, cleared_id]).delete
+        db[:account_verification_keys].where(id: gone_id).delete
         db[:accounts].where(id: gone_id).delete
       end
     end
 
     result = op.call
 
-    expect(entry_for(result, verifying_id)).to include(status: :kept, reason: :not_unverified)
+    expect(entry_for(result, verifying_id)).to include(status: :kept, reason: :not_pending)
     expect(password_hash(verifying_id)).to eq('chosen-by-owner')
     expect(entry_for(result, gone_id)).to include(status: :kept, reason: :gone)
     expect(entry_for(result, cleared_id)).to include(status: :kept, reason: :no_password)

@@ -609,13 +609,14 @@ The default workspace of such an account is not touched.
 account with the same address gets no default workspace. Run the command once
 after upgrading from 0.27.0; re-running reports nothing to prune.
 
-### Passwords of unverified accounts (`bin/ots customers clear-pending-passwords`)
+### Passwords of pending sign-ups (`bin/ots customers clear-pending-passwords`)
 
 Full auth mode only. Release 0.27.0 stored the password at sign-up. Since
 0.27.1 the owner chooses it with the emailed link. An earlier password is
-replaced at that moment, or removed when the link is redeemed with a passkey
-or an SSO sign-in verifies the account. Upgrading leaves the hashes of accounts
-that are still unverified in place. This command deletes them, through
+replaced at that moment, or removed when the link is redeemed with a passkey or
+when an SSO sign-in or an operator verifies the account. Until then it stays in
+the auth database, also after an upgrade. This command deletes the passwords of
+all pending sign-ups, through
 `Auth::Operations::Customers::ClearPendingPasswords`.
 
 ```bash
@@ -624,21 +625,31 @@ bin/ots customers clear-pending-passwords --json       # {dry_run, results}
 bin/ots customers clear-pending-passwords --confirm    # delete; cannot be undone
 ```
 
-Running it is optional. It matters when an operator verifies such an account
-(`bin/ots customers verify` or the admin page): that keeps the password stored
-at sign-up, chosen by someone who had not proven the address. Run the command
-after the last 0.27.0 process has stopped, since one that still runs stores a
-password for each new sign-up.
+Running it is optional, because an earlier password never works after the
+account is verified. Run it after the last 0.27.0 process has stopped, since one
+that still runs stores a password for each new sign-up.
 
-Every account with status 1 (Unverified) is selected, so also one an operator
-un-verified. After it is verified again its owner needs the password reset. The
-password on the customer record is not touched: an account made by `bin/ots
-customers create --no-verified` signs in with it once it is verified. Each
-account is locked and its status read again before its hash is deleted, so the
+A pending sign-up is an account with status 1 (Unverified) and a row in
+`account_verification_keys`. Only a sign-up makes that row, and redeeming the
+emailed link deletes it. These accounts are therefore left alone, here and when
+an operator verifies them:
+
+- one made by `bin/ots customers create --no-verified`, which signs in with the
+  password the operator chose;
+- one an operator un-verified after its owner had verified it;
+- one that signed up in simple auth mode, whose password is on the customer
+  record and works after an operator verifies the account, as it does in simple
+  mode.
+
+A verification by an operator leaves the row in place. If the operator later
+un-verifies that account, it counts as pending again, and its owner needs the
+password reset after the next verification.
+
+Each account is locked and read again before its password is deleted, so the
 site can stay in use during the run.
 
-Migration 016 did this in the 0.27.1 release candidates and is now empty.
-Databases that ran it have no such hashes from before that upgrade.
+Migration 016 deleted the hashes of all unverified accounts in the 0.27.1
+release candidates and is now empty.
 
 ### Interrupted closures (`bin/ots customers finish-closures`)
 

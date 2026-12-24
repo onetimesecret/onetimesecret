@@ -46,7 +46,7 @@ RSpec.describe Auth::Operations::Customers::SetVerification do
 
     expect(result).to eq(:success)
     expect(Auth::Operations::SetCustomerVerification).to have_received(:new).with(
-      customer: customer, verified: true, verified_by: 'colonel_admin', db: nil
+      customer: customer, verified: true, verified_by: 'colonel_admin', db: nil, discard_sign_up_password: true
     )
     expect(Onetime::ColonelAuditEvent).to have_received(:record).once.with(
       actor: 'ur_col',
@@ -138,7 +138,7 @@ RSpec.describe Auth::Operations::Customers::SetVerification do
     ).call
 
     expect(Auth::Operations::SetCustomerVerification).to have_received(:new).with(
-      customer: customer, verified: false, verified_by: nil, db: db
+      customer: customer, verified: false, verified_by: nil, db: db, discard_sign_up_password: false
     )
   end
 
@@ -281,7 +281,7 @@ RSpec.describe Auth::Operations::Customers::SetVerification do
         # arm), then the re-verify rollback carrying the ORIGINAL provenance tag
         # ('colonel_admin') — NOT nil, so the restore does not wipe verified_by (#4328).
         expect(Auth::Operations::SetCustomerVerification).to have_received(:new).with(
-          customer: colonel, verified: false, verified_by: nil, db: nil
+          customer: colonel, verified: false, verified_by: nil, db: nil, discard_sign_up_password: false
         )
         expect(Auth::Operations::SetCustomerVerification).to have_received(:new).with(
           customer: colonel, verified: true, verified_by: 'colonel_admin', db: nil

@@ -2,6 +2,9 @@
 #
 # frozen_string_literal: true
 
+# Also loaded outside the auth app's autoloader (CLI, colonel API).
+require 'auth/account_statuses'
+
 module Auth
   module Operations
     # Removes the password an account had before its address was proven.
@@ -14,17 +17,36 @@ module Auth
     #   - the emailed link redeemed with a passkey (after_verify_account,
     #     config/hooks/account.rb)
     #   - an SSO sign-in (DiscardUnprovenCredentials)
+    #   - an operator (SetCustomerVerification, discard_sign_up_password:),
+    #     for a pending sign-up only (.pending_sign_ups)
+    # and by Customers::ClearPendingPasswords, which verifies nothing.
     #
     # The emailed link redeemed with a new password replaces the old one, and
-    # must not call this: it would remove the password just chosen. Not called
-    # for a verification by an operator either: an account an operator created
-    # with a password signs in with it afterwards.
+    # must not call this: it would remove the password just chosen.
     #
     # Call it inside the transaction that verifies the account. It raises on
     # failure, and the account then stays unverified. The Redis writes do not
     # roll back, which leaves an unverified account without a password.
     class DiscardUnprovenPassword
       def self.call(**) = new(**).call
+
+      # The accounts of a dataset that someone signed up for and whose emailed
+      # link was not redeemed: Unverified, with a verification key. Only a
+      # sign-up makes a key, and redeeming the link deletes it. So this leaves
+      # out an account made by `bin/ots customers create --no-verified`, whose
+      # password an operator chose, and one that was un-verified after its
+      # owner had verified it.
+      #
+      # It cannot leave out a sign-up that an operator verified and later
+      # un-verified, because the first of the two leaves the key in place.
+      #
+      # @param accounts [Sequel::Dataset] over the accounts table
+      # @return [Sequel::Dataset]
+      def self.pending_sign_ups(accounts)
+        accounts
+          .where(status_id: AccountStatuses::UNVERIFIED)
+          .where(id: accounts.db[:account_verification_keys].select(:id))
+      end
 
       # @param db [Sequel::Database] the auth database
       # @param account [Hash] the accounts row being verified

@@ -172,6 +172,28 @@ RSpec.describe 'Verify-account autologin starts a new session id (#4466)', type:
     expect(last_response.status).to eq(200), last_response.body
   end
 
+  it 'drops a password that release 0.27.0 stored at sign-up when an operator verifies', :aggregate_failures do
+    require 'auth/operations/customers/set_verification'
+    account = sign_up!
+    auth_db[:account_password_hashes].insert(
+      id: account[:id],
+      password_hash: Argon2::Password.new(t_cost: 1, m_cost: 5, p_cost: 1).create(password),
+    )
+
+    operation = Auth::Operations::Customers::SetVerification.new(
+      customer: Onetime::Customer.find_by_extid(account[:external_id]),
+      verified: true, actor: 'spec', verified_by: 'colonel_admin',
+    )
+    expect(operation.call).to eq(:success)
+    expect(auth_db[:accounts].where(id: account[:id]).get(:status_id)).to eq(AuthTestConstants::STATUS_VERIFIED)
+    # The operator is told that the owner needs the password reset.
+    expect(operation.no_sign_in_method?).to be(true)
+
+    clear_cookies
+    csrf_json_post('/auth/login', login: account_email, password: password)
+    expect(last_response.status).to eq(401)
+  end
+
   # The bodies the verification page branches on (VerifyAccount.vue through
   # useAuth.verifyAccount). Rodauth answers every failure on this route with
   # the same message, so the page tells them apart by the rest of the body:

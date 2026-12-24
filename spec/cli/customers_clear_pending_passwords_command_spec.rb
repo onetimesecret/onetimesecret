@@ -10,7 +10,7 @@ require 'sequel'
 require 'onetime/cli/customers/clear_pending_passwords_command'
 require 'auth/operations/customers/clear_pending_passwords'
 
-# CLI-layer coverage only. Which hashes go is covered by
+# CLI-layer coverage only. Which passwords go is covered by
 # apps/web/auth/spec/integration/full/clear_pending_passwords_spec.rb; these
 # examples cover what the command adds: dry run by default, the report, the
 # JSON document and the exit codes.
@@ -43,18 +43,18 @@ RSpec.describe 'customers clear-pending-passwords', type: :cli do
 
     expect(operation).to have_received(:new).with(dry_run: true)
     expect(output[:stdout]).to include('DRY RUN', '41', 'ur_pending', 'pe****@e****.com', '2026-12-01 09:30 UTC')
-    expect(output[:stdout]).to include('1 password hash(es) would be deleted', '--confirm')
+    expect(output[:stdout]).to include('1 password(s) would be deleted', '--confirm')
     expect(last_exit_code).to eq(0)
   end
 
   it 'deletes with --confirm and names the accounts that kept theirs', :aggregate_failures do
     allow(op).to receive(:call)
-      .and_return(build_result(row(:cleared), row(:kept, reason: :not_unverified), dry_run: false))
+      .and_return(build_result(row(:cleared), row(:kept, reason: :not_pending), dry_run: false))
 
     output = run_command('--confirm')
 
     expect(operation).to have_received(:new).with(dry_run: false)
-    expect(output[:stdout]).to include('LIVE', '-> cleared', '-> kept: not_unverified', 'Deleted 1 of 2 password hash(es).')
+    expect(output[:stdout]).to include('LIVE', '-> cleared', '-> kept: not_pending', 'Deleted 1 of 2 password(s).')
     expect(last_exit_code).to eq(0)
   end
 

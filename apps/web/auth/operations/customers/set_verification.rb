@@ -149,6 +149,7 @@ module Auth
             verified: @verified,
             verified_by: @verified_by,
             db: @db,
+            discard_sign_up_password: @verified,
           )
           result    = @inner_op.call
 
@@ -206,7 +207,8 @@ module Auth
         # In full auth mode a sign-up stores no password until its address is
         # verified through the emailed link, where the owner chooses one (or
         # registers a passkey). A verification by an operator skips that step,
-        # so the account can be open with nothing to sign in with. The notice
+        # and removes a password that release 0.27.0 stored at sign-up, so the
+        # account can be open with nothing to sign in with. The notice
         # differs by what the install accepts (AuthConfig#restrict_to):
         #
         #   :any      - no restriction, and no password, passkey or linked SSO
