@@ -569,7 +569,7 @@
     error.value = '';
     orgNotFound.value = false;
     try {
-      const org = await organizationStore.fetchOrganization(target);
+      const org = await organizationStore.fetchOrganization(target, () => stillViewing(target));
       if (!stillViewing(target)) return;
       organization.value = org;
       resetForm(org);

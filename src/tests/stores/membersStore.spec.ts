@@ -171,9 +171,20 @@ describe('membersStore', () => {
       expect(store.currentOrgExtid).toBe('second');
     });
 
-    it.each(['role', 'remove'])('ignores a late %s result from a previous list', async (action) => {
+    it.each([
+      ['role', 'second'],
+      ['remove', 'second'],
+      ['role', 'first'],
+      ['remove', 'first'],
+    ])('applies a late %s only to its own workspace when viewing %s', async (action, selected) => {
       const member = mockMembers[1];
-      axiosMock.onGet().reply(200, { records: [member], count: 1 });
+      const original = { records: [member], count: 1 };
+      const after = action === 'role' ? [{ ...member, role: 'member' }] : [];
+      const url = '/api/organizations/first/members';
+      axiosMock.onGet(url).replyOnce(200, original);
+      axiosMock.onGet('/api/organizations/second/members').reply(200, original);
+      axiosMock.onGet(url).replyOnce(200, original);
+      axiosMock.onGet(url).reply(200, { records: after, count: after.length });
       await store.fetchMembers('first');
 
       let finish!: () => void;
@@ -194,12 +205,12 @@ describe('membersStore', () => {
           ? store.updateMemberRole('first', member.extid, { role: 'member' })
           : store.removeMember('first', member.extid);
       await store.fetchMembers('second');
+      if (selected === 'first') await store.fetchMembers('first');
       finish();
       await pending;
-      expect(store.members).toEqual([
-        expect.objectContaining({ extid: member.extid, role: 'admin' }),
-      ]);
-      expect(store.currentOrgExtid).toBe('second');
+      expect(store.currentOrgExtid).toBe(selected);
+      const expected = selected === 'first' ? after : original.records;
+      expect(store.members.map((m) => m.role)).toEqual(expected.map((m) => m.role));
     });
 
     it('should handle network errors', async () => {

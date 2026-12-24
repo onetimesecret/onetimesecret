@@ -227,7 +227,10 @@ export const useOrganizationStore = defineStore('organization', () => {
    *
    * @param extid - The external ID for API calls (e.g., "on1234abc")
    */
-  async function fetchOrganization(extid: string): Promise<Organization> {
+  async function fetchOrganization(
+    extid: string,
+    isCurrent: () => boolean = () => true
+  ): Promise<Organization> {
     // No abort() call here - single-org fetches are fast and shouldn't
     // cancel in-flight list fetches (which would break the org dropdown)
     loading.value = true;
@@ -239,6 +242,8 @@ export const useOrganizationStore = defineStore('organization', () => {
       if (!result.ok) {
         throw new Error('Unable to load organization. Please try again.');
       }
+      // A settings view may have been replaced while its detail request was pending.
+      if (!isCurrent()) return result.data.record;
       currentOrganization.value = result.data.record;
 
       // Update in organizations array if exists (use returned objid for matching)

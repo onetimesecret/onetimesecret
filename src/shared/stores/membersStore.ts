@@ -102,6 +102,31 @@ export const useMembersStore = defineStore('members', () => {
     }
   }
 
+  // The user may have left and returned while the change was in flight.
+  // A read started on that visit can still contain the pre-change rows.
+  async function applyMemberChange(
+    orgExtid: string,
+    roster: OrganizationMember[],
+    memberExtid: string,
+    updated?: OrganizationMember
+  ) {
+    if (members.value !== roster) {
+      if (currentOrgExtid.value === orgExtid) {
+        try {
+          await fetchMembers(orgExtid);
+        } catch {
+          // The write succeeded. The Members panel offers a retry for the read.
+        }
+      }
+      return;
+    }
+
+    const index = roster.findIndex((m) => m.extid === memberExtid);
+    if (index === -1) return;
+    if (updated) roster[index] = updated;
+    else roster.splice(index, 1);
+  }
+
   /**
    * Update a member's role
    */
@@ -129,11 +154,7 @@ export const useMembersStore = defineStore('members', () => {
         throw new Error('Unable to update member role. Please try again.');
       }
 
-      // A later fetch replaces the array, even if both workspaces share a member.
-      const index = roster.findIndex((m) => m.extid === memberExtid);
-      if (index !== -1 && members.value === roster) {
-        roster[index] = memberResult.data.record;
-      }
+      await applyMemberChange(orgExtid, roster, memberExtid, memberResult.data.record);
 
       return memberResult.data.record;
     } finally {
@@ -158,8 +179,7 @@ export const useMembersStore = defineStore('members', () => {
         throw new Error('Unable to remove member. Please try again.');
       }
 
-      const index = roster.findIndex((m) => m.extid === memberExtid);
-      if (index !== -1 && members.value === roster) roster.splice(index, 1);
+      await applyMemberChange(orgExtid, roster, memberExtid);
     } finally {
       if (members.value === roster) loading.value = false;
     }

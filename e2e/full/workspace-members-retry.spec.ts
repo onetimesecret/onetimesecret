@@ -47,3 +47,41 @@ test('After a failed workspace switch, retry the member list by keyboard', async
   await expect(panel.getByRole('heading', { name: 'Members', exact: true })).toBeFocused();
   expect(reads).toBe(2);
 });
+
+test('a late workspace detail response keeps the switcher on the visible member list', async ({
+  ownerPage: page,
+  owner,
+}) => {
+  const { defaultWorkspace: first, secondWorkspace: second } = owner;
+  const trigger = page.getByTestId('org-scope-switcher-trigger');
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let started = false;
+  const firstPath = `**/api/organizations/${first.extid}`;
+  await page.route(firstPath, async (route) => {
+    const response = await route.fetch();
+    started = true;
+    await delayed;
+    await route.fulfill({ response });
+  });
+  await page.goto(`/org/${first.extid}/members`, { waitUntil: 'domcontentloaded' });
+  await expect.poll(() => started).toBe(true);
+  await trigger.click();
+  await page.getByTestId(`org-menu-item-${second.extid}`).click();
+  await expect(page.getByRole('heading', { level: 1, name: second.name })).toBeVisible();
+  const members = page.getByTestId('org-section-members');
+  await expect(members.locator('tbody tr')).toHaveCount(1);
+  await expect(trigger).toHaveAttribute('title', second.name);
+  const completed = page.waitForResponse(firstPath);
+  release();
+  await (await completed).finished();
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      )
+  );
+  await expect(trigger).toHaveAttribute('title', second.name);
+});
