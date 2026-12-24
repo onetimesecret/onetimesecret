@@ -107,11 +107,9 @@
   // Generate unique IDs for form fields to ensure proper label associations
   const uniqueId = computed(() => `secret-form-${Math.random().toString(36).substring(2, 9)}`);
   const passphraseId = computed(() => `passphrase-${uniqueId.value}`);
-  const passphraseErrorId = computed(() => `passphrase-error-${uniqueId.value}`);
   const lifetimeId = computed(() => `lifetime-${uniqueId.value}`);
-  const lifetimeErrorId = computed(() => `lifetime-error-${uniqueId.value}`);
   const recipientId = computed(() => `recipient-${uniqueId.value}`);
-  const recipientErrorId = computed(() => `recipient-error-${uniqueId.value}`);
+  const errorId = (field: keyof typeof form) => `${field}-error-${uniqueId.value}`;
   const advancedOptionsId = computed(() => `advanced-options-${uniqueId.value}`);
 
   const {
@@ -148,6 +146,10 @@
       emit('created', newMessage);
     },
   });
+
+  const formErrors = computed(() =>
+    Array.from(validation.errors, ([field, message]) => ({ id: errorId(field), message }))
+  );
 
   const {
     state,
@@ -269,7 +271,7 @@
       covered by the banner, and above the form card as the page scrolls.
     -->
     <BasicFormAlerts
-      :errors="Array.from(validation.errors.values())"
+      :errors="formErrors"
       class="sticky top-4 z-[5]"
       data-testid="secret-form-alerts" />
 
@@ -435,7 +437,7 @@
                   :disabled="isSubmitting"
                   autocomplete="off"
                   :aria-invalid="!!getError('passphrase')"
-                  :aria-errormessage="getError('passphrase') ? passphraseErrorId : undefined"
+                  :aria-errormessage="getError('passphrase') ? errorId('passphrase') : undefined"
                   :class="[cornerClass, FIELD_SHELL, getError('passphrase') ? FIELD_ERROR : '']"
                   class="py-2.5 pl-5 pr-10 text-gray-900 placeholder:text-gray-400 dark:placeholder:text-gray-500"
                   :placeholder="t('web.secrets.enterPassphrase')"
@@ -482,7 +484,7 @@
                   name="ttl"
                   :disabled="isSubmitting"
                   :aria-invalid="!!getError('ttl')"
-                  :aria-describedby="getError('ttl') ? lifetimeErrorId : undefined"
+                  :aria-describedby="getError('ttl') ? errorId('ttl') : undefined"
                   :class="[cornerClass, FIELD_SHELL, getError('ttl') ? FIELD_ERROR : '']"
                   class="appearance-none py-2.5 pl-5 pr-10 text-gray-600"
                   @change="(e) => updateTtl(Number((e.target as HTMLSelectElement).value))"
@@ -542,7 +544,7 @@
                 :disabled="isSubmitting"
                 :placeholder="t('web.COMMON.email_placeholder')"
                 :aria-invalid="!!getError('recipient')"
-                :aria-errormessage="getError('recipient') ? recipientErrorId : undefined"
+                :aria-errormessage="getError('recipient') ? errorId('recipient') : undefined"
                 :class="[cornerClass, FIELD_SHELL, getError('recipient') ? FIELD_ERROR : '']"
                 class="py-2.5 pl-10 pr-4 text-gray-900 placeholder:text-gray-400 dark:placeholder:text-gray-500"
                 @input="(e) => updateRecipient((e.target as HTMLInputElement).value)"
