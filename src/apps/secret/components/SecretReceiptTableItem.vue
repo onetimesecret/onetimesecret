@@ -29,6 +29,7 @@ import type { ReceiptList } from '@/schemas/shapes/v3/receipt';
 import OIcon from '@/shared/components/icons/OIcon.vue';
 import { useShareLinkCopy } from '@/apps/secret/composables/useShareLinkCopy';
 import { useReceiptTime } from '@/shared/composables/useReceiptTime';
+import { receiptEventTime } from '@/shared/utils/receiptEventTime';
 import { receiptPageEnabled } from '@/shared/utils/receiptPage';
 import { usableReceiptIdentifier } from '@/utils/receiptIdentifier';
 import { ttlPercentage } from '@/utils/ttlUrgency';
@@ -171,18 +172,7 @@ const isActive = computed(() => itemState.value === 'new' || itemState.value ===
 // Check if this is a terminal state (no actions available)
 const isTerminal = computed(() => !isActive.value);
 
-// Terminal state timestamp: use action-specific date when available
-const terminalActionDate = computed(() => {
-  if (itemState.value === 'revealed' && props.secretReceipt.revealed) {
-    return props.secretReceipt.revealed;
-  }
-  if (itemState.value === 'burned' && props.secretReceipt.burned) {
-    return props.secretReceipt.burned;
-  }
-  return props.secretReceipt.created;
-});
-
-const formattedTerminalDate = computed(() => formatRelativeTime(terminalActionDate.value));
+const terminalAt = computed(() => receiptEventTime(props.secretReceipt));
 
 // Time remaining urgency
 const isUrgent = computed(() => getTtlPercentage.value <= 25 && isActive.value);
@@ -439,7 +429,9 @@ const rowClasses = computed(() => [
             </span>
           </div>
 
-          <div class="flex items-center justify-between">
+          <div
+            v-if="terminalAt"
+            class="flex items-center justify-between">
             <div class="flex items-center">
               <span
                 class="mr-2 select-none text-gray-300 dark:text-gray-600"
@@ -450,8 +442,8 @@ const rowClasses = computed(() => [
               <span v-else-if="itemState === 'burned'">destroyed:</span>
               <span v-else>{{ t('web.STATUS.expired') }}:</span>
               <span class="ml-1 text-gray-500 dark:text-gray-400">
-                <time :datetime="terminalActionDate.toISOString()">
-                  {{ formattedTerminalDate }}
+                <time :datetime="terminalAt.toISOString()">
+                  {{ formatRelativeTime(terminalAt) }}
                 </time>
               </span>
             </div>

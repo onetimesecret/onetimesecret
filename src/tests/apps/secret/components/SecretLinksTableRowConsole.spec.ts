@@ -283,6 +283,44 @@ describe('SecretLinksTableRowConsole share link (M10)', () => {
     }
   });
 
+  it.each([
+    { label: 'viewed:', flags: { isRevealed: true }, ttl: 7200 },
+    { label: 'destroyed:', flags: { isBurned: true }, ttl: 7200 },
+    { label: 'viewed:', flags: { isRevealed: true }, ttl: -1 },
+    { label: 'destroyed:', flags: { isBurned: true }, ttl: 0 },
+    { label: 'web.STATUS.expired:', flags: { isExpired: true }, ttl: 3600 },
+  ])(
+    'shows the event time beside $label after a refresh (TTL $ttl)',
+    async ({ label, flags, ttl }) => {
+      const createdAt = new Date(Date.now() - 3_720_000);
+      const terminalAt = new Date(createdAt.getTime() + 3_600_000);
+      const active = createRecord({ source: 'api', createdAt });
+      const wrapper = mountRow(active);
+      try {
+        expect(wrapper.get('time').attributes('datetime')).toBe(createdAt.toISOString());
+        await wrapper.setProps({
+          record: { ...active, ...flags, ttl, isDestroyed: true, terminalAt },
+        });
+        expect(wrapper.text()).toContain(label);
+        expect(wrapper.get('time').attributes('datetime')).toBe(terminalAt.toISOString());
+        expect(wrapper.get('time').text()).toBe('2 minutes ago');
+        wrapper.vm.$i18n.locale = 'fr_FR';
+        await wrapper.vm.$nextTick();
+        expect(wrapper.get('time').text()).toBe('il y a 2 minutes');
+      } finally {
+        wrapper.unmount();
+      }
+    }
+  );
+
+  it.each(['local', 'api'] as const)('omits a missing %s reveal time', (source) => {
+    const wrapper = mountRow(createRecord({ source, isRevealed: true, isDestroyed: true }));
+    expect(wrapper.text()).toContain('REVEALED');
+    expect(wrapper.text()).not.toContain('viewed:');
+    expect(wrapper.find('time').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it('replaces the last seconds and both share actions with the guest expiry time', async () => {
     const record = createRecord({ ttl: 1 });
     const english = JSON.parse(
@@ -296,7 +334,7 @@ describe('SecretLinksTableRowConsole share link (M10)', () => {
 
     const expiredAt = new Date(record.createdAt.getTime() + 60_000);
     await wrapper.setProps({
-      record: { ...record, ttl: 0, isExpired: true, isDestroyed: true, expiredAt },
+      record: { ...record, ttl: 0, isExpired: true, isDestroyed: true, terminalAt: expiredAt },
     });
     expect(wrapper.find('a[target="_blank"]').exists()).toBe(false);
     expect(wrapper.text()).not.toContain('[ COPY ]');

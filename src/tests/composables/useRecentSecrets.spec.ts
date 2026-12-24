@@ -320,6 +320,7 @@ describe('useRecentSecrets', () => {
         expect(records.value[0]).toMatchObject({ ttl: 1, isExpired: false, isDestroyed: false });
         await vi.advanceTimersByTimeAsync(1000);
         expect(records.value[0]).toMatchObject({ ttl: 0, isExpired: true, isDestroyed: true });
+        expect(records.value[0].terminalAt).toEqual(new Date());
         expect(records.value[1]).toMatchObject({ ttl: 60, isPreviewed: true, isExpired: false });
         expect(mockConcealedMessages.value.map((receipt) => receipt.ttl)).toEqual([60, 120]);
 
@@ -460,6 +461,32 @@ describe('useRecentSecrets', () => {
   });
 
   describe('transformApiRecord', () => {
+    it('uses the recorded action or the whole-second expiry for each API row', () => {
+      vi.mocked(useAuthStore).mockReturnValue({
+        isFullyAuthenticated: true,
+      } as ReturnType<typeof useAuthStore>);
+      const created = new Date('2026-05-01T10:00:00.876Z');
+      const revealed = new Date('2026-05-01T10:02:00Z');
+      const burned = new Date('2026-05-01T10:03:00Z');
+      const receipt = createMockApiRecord({ created, secret_ttl: 300 });
+      mockApiRecords.value = [
+        { ...receipt, is_revealed: true, revealed },
+        { ...receipt, is_burned: true, burned },
+        { ...receipt, is_expired: true },
+        { ...receipt, is_revealed: true, revealed: null },
+        receipt,
+      ];
+
+      const { records } = useRecentSecrets();
+      expect(records.value.map((row) => row.terminalAt)).toEqual([
+        revealed,
+        burned,
+        new Date('2026-05-01T10:05:00Z'),
+        undefined,
+        undefined,
+      ]);
+    });
+
     it('projects a queued clear separately from the accepted memo', () => {
       vi.mocked(useAuthStore).mockReturnValue({
         isFullyAuthenticated: true,
