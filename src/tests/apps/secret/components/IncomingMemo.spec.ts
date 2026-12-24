@@ -87,6 +87,58 @@ it('keeps oversized incoming text editable and uses the incoming byte limit', as
   expect(submit.element.disabled).toBe(false);
 });
 
+it.each([
+  { name: 'direct form', page: IncomingForm },
+  { name: 'branded homepage', page: BrandedHomepage },
+])('requires a new recipient on the $name if the selected one is removed', async ({ page }) => {
+  const { wrapper, submit, api } = await openForm(page, {});
+  api.onPost('/api/incoming/secret').replyOnce(422, {
+    field: 'memo',
+    error_key: 'api.incoming.errors.memo_required',
+    error: 'Enter a reference.',
+  });
+  api.onGet('/api/incoming/config').reply(200, {
+    config: {
+      enabled: true,
+      recipients: [{ digest: 'def', display_name: 'Billing' }],
+      ...ticket,
+    },
+  });
+  const form = wrapper.get('form');
+  await form.trigger('submit');
+  await flushPromises();
+  await wrapper.get('#incoming-memo').setValue('CASE-246');
+
+  expect(submit.element.disabled).toBe(true);
+  const recipient = wrapper.get('#incoming-recipient');
+  expect(recipient.attributes('aria-invalid')).toBe('true');
+  expect(wrapper.get('#recipient-error').text()).toBe('incoming.validation_recipient_required');
+  await form.trigger('submit');
+  await flushPromises();
+  expect(api.history.post).toHaveLength(1);
+
+  await recipient.trigger('click');
+  await wrapper.get('[role="option"]').trigger('click');
+  expect(wrapper.find('#recipient-error').exists()).toBe(false);
+  expect(submit.element.disabled).toBe(false);
+  api.onPost('/api/incoming/secret').reply(200, {
+    success: true,
+    message: 'Submitted',
+    record: {
+      receipt: { identifier: 'receipt', key: 'receipt' },
+      secret: { identifier: 'example', key: 'example' },
+    },
+  });
+  await form.trigger('submit');
+  await flushPromises();
+  expect(api.history.post).toHaveLength(2);
+  expect(JSON.parse(api.history.post[1].data).secret).toMatchObject({
+    recipient: 'def',
+    memo: 'CASE-246',
+    secret: 'example',
+  });
+});
+
 describe('Incoming memo', () => {
   it.each([
     { name: 'direct form', page: IncomingForm },
@@ -215,58 +267,6 @@ describe('Incoming memo', () => {
       expect(document.activeElement).toBe(wrapper.get('#incoming-memo').element);
     }
   );
-
-  it.each([
-    { name: 'direct form', page: IncomingForm },
-    { name: 'branded homepage', page: BrandedHomepage },
-  ])('requires a new choice when the $name refresh removes the recipient', async ({ page }) => {
-    const { wrapper, submit, api } = await openForm(page, {});
-    api.onPost('/api/incoming/secret').replyOnce(422, {
-      field: 'memo',
-      error_key: 'api.incoming.errors.memo_required',
-      error: 'Enter a reference.',
-    });
-    api.onGet('/api/incoming/config').reply(200, {
-      config: {
-        enabled: true,
-        recipients: [{ digest: 'def', display_name: 'Billing' }],
-        ...ticket,
-      },
-    });
-    const form = wrapper.get('form');
-    await form.trigger('submit');
-    await flushPromises();
-    await wrapper.get('#incoming-memo').setValue('CASE-246');
-
-    expect(submit.element.disabled).toBe(true);
-    const recipient = wrapper.get('#incoming-recipient');
-    expect(recipient.attributes('aria-invalid')).toBe('true');
-    expect(wrapper.get('#recipient-error').text()).toBe('incoming.validation_recipient_required');
-    await form.trigger('submit');
-    await flushPromises();
-    expect(api.history.post).toHaveLength(1);
-
-    await recipient.trigger('click');
-    await wrapper.get('[role="option"]').trigger('click');
-    expect(wrapper.find('#recipient-error').exists()).toBe(false);
-    expect(submit.element.disabled).toBe(false);
-    api.onPost('/api/incoming/secret').reply(200, {
-      success: true,
-      message: 'Submitted',
-      record: {
-        receipt: { identifier: 'receipt', key: 'receipt' },
-        secret: { identifier: 'example', key: 'example' },
-      },
-    });
-    await form.trigger('submit');
-    await flushPromises();
-    expect(api.history.post).toHaveLength(2);
-    expect(JSON.parse(api.history.post[1].data).secret).toMatchObject({
-      recipient: 'def',
-      memo: 'CASE-246',
-      secret: 'example',
-    });
-  });
 
   it('reads the settings again after a requirement rejection and when the form is cleared', async () => {
     const { wrapper, api } = await openForm(IncomingForm, {});
