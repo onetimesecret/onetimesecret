@@ -3,10 +3,11 @@
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
   import MarkdownPreview from '@/shared/components/ui/MarkdownPreview.vue';
-  import { useCharCounter } from '@/shared/composables/useCharCounter';
+  import SecretSizeCounter from '@/shared/components/forms/SecretSizeCounter.vue';
+  import { secretSize } from '@/shared/utils/secretSize';
   import { useTextarea } from '@/shared/composables/useTextarea';
   import { SecretDisplayType } from '@/schemas/contracts/secret';
-  import { computed, watch } from 'vue';
+  import { computed, useId } from 'vue';
 
   const { t } = useI18n();
 
@@ -28,7 +29,6 @@
       displayType?: SecretDisplayType;
     }>(),
     {
-      maxLength: 10000,
       disabled: false,
       initialContent: '',
       cornerClass: '',
@@ -41,37 +41,20 @@
     (e: 'update:content', content: string): void;
   }>();
 
-  const { content, charCount, textareaRef, checkContentLength, clearTextarea } = useTextarea({
-    maxLength: props.maxLength || 10000,
+  const { content, textareaRef, clearTextarea } = useTextarea({
     initialContent: props.initialContent,
     maxHeight: props.maxHeight,
-    onContentChange: (newContent) => emit('update:content', newContent),
+    onContentChange: (value) => emit('update:content', value),
   });
-
-  const { isHovering, formatNumber } = useCharCounter();
-
-  // Computed properties
-  const showCounter = computed(() => isHovering.value || charCount.value > props.maxLength! / 2);
-
-  const formattedCharCount = computed(() => formatNumber(charCount.value));
-
-  const formattedMaxLength = computed(() => formatNumber(props.maxLength!));
-
-  const statusColor = computed(() => {
-    const percentage = charCount.value / props.maxLength!;
-    if (percentage < 0.8) return 'bg-emerald-400 dark:bg-emerald-500';
-    if (percentage < 0.95) return 'bg-amber-400 dark:bg-amber-500';
-    return 'bg-red-400 dark:bg-red-500';
-  });
-
+  const counterId = useId();
+  const size = computed(() => secretSize(content.value, props.maxLength));
   const isMarkdown = computed(() => props.displayType === SecretDisplayType.MARKDOWN);
 
-  // Watch for changes to emit updates
-  watch(content, (newContent) => {
-    emit('update:content', newContent);
+  defineExpose({
+    clearTextarea,
+    focus: () => textareaRef.value?.focus(),
+    overLimit: computed(() => size.value.overLimit),
   });
-
-  defineExpose({ clearTextarea, focus: () => textareaRef.value?.focus() });
 </script>
 
 <template>
@@ -88,8 +71,8 @@
         ref="textareaRef"
         v-model="content"
         :disabled="disabled"
-        @input="checkContentLength"
-        :maxlength="maxLength"
+        :aria-invalid="size.overLimit || undefined"
+        :aria-describedby="size.overLimit ? counterId : undefined"
         :class="[cornerClass]"
         :style="{ minHeight: minHeight + 'px', maxHeight: maxHeight + 'px' }"
         class="
@@ -115,32 +98,11 @@
         data-testid="secret-content-input">
       </textarea>
 
-      <!--
-        Generally speaking, v-if has higher toggle costs while v-show has higher
-        initial render costs. So prefer v-show if you need to toggle something
-        very often, and prefer v-if if the condition is unlikely to change at
-        runtime. -- https://vuejs.org/guide/essentials/conditional.html#v-if-vs-v-show
-      -->
-      <!-- prettier-ignore-attribute class -->
-      <div
-        v-if="showCounter"
-        class="pointer-events-none absolute bottom-4 right-4 flex select-none items-center gap-2
-          rounded-full bg-white/95 px-3.5 py-1.5 text-sm
-          shadow-[0_4px_12px_rgba(0,0,0,0.1),0_1px_3px_rgba(0,0,0,0.08)]
-          backdrop-blur-md transition-all duration-300 border border-gray-200/40
-          dark:bg-gray-800/95 dark:border-gray-700/40
-          dark:shadow-[0_4px_12px_rgba(0,0,0,0.3),0_1px_3px_rgba(0,0,0,0.2)]">
-        <span
-          :class="[statusColor, 'size-2.5 rounded-full shadow-sm']"
-          aria-hidden="true"></span>
-        <span class="font-semibold text-gray-700 tabular-nums dark:text-gray-300">
-          {{ formattedCharCount }} / {{ formattedMaxLength }}
-        </span>
-      </div>
+      <SecretSizeCounter :id="counterId" :size="size" />
     </div>
 
     <MarkdownPreview
-      v-if="isMarkdown"
+      v-if="isMarkdown && !size.overLimit"
       :source="content"
       :corner-class="cornerClass" />
   </div>

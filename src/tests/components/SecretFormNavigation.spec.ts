@@ -130,8 +130,9 @@ describe('SecretForm receipt navigation', () => {
     });
     expect(post).toHaveBeenCalledTimes(1);
     expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/secret\/generate$/), {
-      secret: expect.objectContaining({ kind: 'generate', secret: '' }),
+      secret: expect.objectContaining({ kind: 'generate' }),
     });
+    expect(post.mock.calls[0]).not.toHaveProperty([1, 'secret', 'secret']);
     expect(wrapper.emitted('created')).toHaveLength(1);
     expect(route()).toBe(allow ? receiptPath : '/');
     expect(

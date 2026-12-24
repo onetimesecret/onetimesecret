@@ -24,19 +24,10 @@ vi.mock('@/shared/composables/useSecretConcealer', () => ({
   })),
 }));
 
-vi.mock('@/shared/composables/useCharCounter', () => ({
-  useCharCounter: vi.fn(() => ({
-    isHovering: ref(false),
-    formatNumber: (n: number) => String(n),
-  })),
-}));
-
 vi.mock('@/shared/composables/useTextarea', () => ({
   useTextarea: vi.fn(() => ({
     content: ref(''),
-    charCount: ref(0),
     textareaRef: ref(null),
-    checkContentLength: vi.fn(),
     clearTextarea: vi.fn(),
   })),
 }));

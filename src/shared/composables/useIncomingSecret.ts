@@ -8,6 +8,7 @@ import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { useIncomingStore } from '@/shared/stores/incomingStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
 import { openConfirmationPage } from '@/shared/utils/confirmationPage';
+import { secretSize } from '@/shared/utils/secretSize';
 import { incomingMemoHasMarkup, incomingMemoLength } from '@/shared/utils/incomingMemo';
 import { refocus } from '@/shared/utils/refocus';
 import axios from 'axios';
@@ -149,6 +150,7 @@ export function useIncomingSecret(options?: IncomingSecretOptions) {
   const isFormValid = computed(() =>
     Boolean(
       form.value.secret.trim() &&
+      !secretSize(form.value.secret, secretMaxLength.value).overLimit &&
       form.value.recipientId &&
       passphraseValid.value &&
       !memoIssue.value

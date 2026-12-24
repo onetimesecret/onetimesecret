@@ -61,6 +61,32 @@ async function openForm(
   };
 }
 
+it('does not send the previous incoming draft on an immediate submit after input', async () => {
+  const { wrapper, api } = await openForm(IncomingForm, { secret_max_length: 8 });
+  const textarea = wrapper.get<HTMLTextAreaElement>('textarea').element;
+  textarea.value = 'x'.repeat(9);
+  textarea.dispatchEvent(new Event('input', { bubbles: true }));
+  textarea.form!.requestSubmit();
+  await flushPromises();
+  expect(api.history.post.length).toBe(0);
+});
+
+it('keeps oversized incoming text editable and uses the incoming byte limit', async () => {
+  const { wrapper, submit, api } = await openForm(IncomingForm, { secret_max_length: 6 });
+  const textarea = wrapper.get<HTMLTextAreaElement>('textarea');
+  await textarea.setValue('é🍎!');
+  expect(textarea.element.value).toBe('é🍎!');
+  expect(textarea.attributes('aria-invalid')).toBe('true');
+  expect(submit.element.disabled).toBe(true);
+  await wrapper.get('form').trigger('submit');
+  await flushPromises();
+  expect(api.history.post).toHaveLength(0);
+
+  await textarea.setValue('é🍎');
+  expect(textarea.attributes('aria-invalid')).toBeUndefined();
+  expect(submit.element.disabled).toBe(false);
+});
+
 describe('Incoming memo', () => {
   it.each([
     { name: 'direct form', page: IncomingForm },

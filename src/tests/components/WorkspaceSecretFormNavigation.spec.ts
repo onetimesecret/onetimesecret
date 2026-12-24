@@ -131,8 +131,9 @@ describe('WorkspaceSecretForm receipt navigation', () => {
       requestsAfterRepeat: 1,
     });
     expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/secret\/generate$/), {
-      secret: expect.objectContaining({ kind: 'generate', secret: '' }),
+      secret: expect.objectContaining({ kind: 'generate' }),
     });
+    expect(post.mock.calls[0]).not.toHaveProperty([1, 'secret', 'secret']);
     expect(wrapper.emitted('created')).toHaveLength(1);
     expect(router.currentRoute.value.path).toBe(allow ? '/receipt/synthetic-receipt-1' : '/dashboard');
     expect(isNavigationFailure(afterNavigation.mock.lastCall?.[2], NavigationFailureType.aborted)).toBe(!allow);

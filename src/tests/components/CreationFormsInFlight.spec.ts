@@ -9,6 +9,7 @@ import SecretForm from '@/apps/secret/components/form/SecretForm.vue';
 import receiptRoutes from '@/apps/secret/routes/receipt';
 import WorkspaceSecretForm from '@/apps/workspace/components/forms/WorkspaceSecretForm.vue';
 import { watchNavigationAttempts } from '@/router/navigationAttempts';
+import { secretOptionsSchema } from '@/schemas/contracts/bootstrap';
 import { PASSWORD_READ_TIMEOUT_MS } from '@/shared/composables/useGeneratedPassword';
 import { useLocalReceiptStore } from '@/shared/stores/localReceiptStore';
 import { useNotificationsStore } from '@/shared/stores/notificationsStore';
@@ -76,7 +77,7 @@ const blank = { render: () => null };
  */
 async function mountForm(
   name: FormName,
-  { stay = false, receiptPage = undefined as boolean | undefined } = {}
+  { stay = false, receiptPage = undefined as boolean | undefined, maxBytes = 10000 } = {}
 ) {
   const home = name === 'SecretForm' ? '/' : '/dashboard';
   const router = createRouter({
@@ -112,19 +113,24 @@ async function mountForm(
   );
 
   const ui = { enabled: true, capabilities: { receipt: receiptPage } };
+  const secretOptions = secretOptionsSchema.parse({
+    default_ttl: 3600,
+    ttl_options: [3600],
+    content: { maximum_length: maxBytes },
+  });
   const pinia = createTestingPinia({
     createSpy: vi.fn,
     stubActions: false,
     initialState:
       name === 'SecretForm'
-        ? { bootstrap: { ui, secret_options: { default_ttl: 3600, ttl_options: [3600] } } }
+        ? { bootstrap: { ui, secret_options: secretOptions } }
         : {
             bootstrap: {
               ui,
               authenticated: true,
               authStatus: 'authenticated',
               cust: { extid: 'synthetic-customer', email: 'example@fixture.invalid', role: 'customer' },
-              secret_options: { default_ttl: 3600, ttl_options: [3600] },
+              secret_options: secretOptions,
             },
             localReceipt: { workspaceMode: stay },
           },
@@ -189,6 +195,64 @@ async function mountForm(
 }
 
 const forms: FormName[] = ['SecretForm', 'WorkspaceSecretForm'];
+
+describe.each(forms)('%s draft size', (name) => {
+  it('sends the corrected value on a submit in the same turn as the edit', async () => {
+    const { textarea, post, respond } = await mountForm(name, { maxBytes: 6 });
+    await textarea.setValue('before');
+    textarea.element.value = 'é🍎';
+    textarea.element.dispatchEvent(new Event('input', { bubbles: true }));
+    textarea.element.form!.requestSubmit();
+    await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    const body = post.mock.calls[0][1] as { secret: { secret: string } };
+    expect(body.secret.secret === 'é🍎').toBe(true);
+    respond();
+    await flushPromises();
+  });
+
+  it('generates from a blank editor without sending oversized whitespace', async () => {
+    const { textarea, post, submitGenerate, respond } = await mountForm(name);
+    await textarea.setValue(' '.repeat(10001));
+    await submitGenerate();
+    const [path, payload] = post.mock.calls[0];
+    expect(path).toMatch(/\/secret\/generate$/);
+    expect(Object.hasOwn((payload as { secret: object }).secret, 'secret')).toBe(false);
+    respond();
+    await flushPromises();
+  });
+
+  it.each([
+    { kind: 'long paste', limit: 10000, fits: 'a'.repeat(9997) + 'end' },
+    { kind: 'multibyte paste', limit: 6, fits: 'é🍎' },
+  ])('keeps a $kind intact until the sender edits it to fit', async ({ limit, fits }) => {
+    const { wrapper, post, textarea, respond } = await mountForm(name, { maxBytes: limit });
+    const button = wrapper.get<HTMLButtonElement>('[data-testid="split-button-submit"]');
+    const draft = fits + '!';
+    await textarea.setValue(draft);
+
+    // Native maxlength would cut off a paste before Vue sees it.
+    expect(textarea.attributes('maxlength')).toBeUndefined();
+    expect(textarea.element.value === draft).toBe(true);
+    expect(textarea.attributes('aria-invalid')).toBe('true');
+    const description = document.getElementById(textarea.attributes('aria-describedby')!);
+    expect(description?.textContent).toContain('web.secrets.content_too_large');
+    expect(button.element.disabled).toBe(true);
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(post).not.toHaveBeenCalled();
+
+    await textarea.setValue(fits);
+    expect(textarea.attributes('aria-invalid')).toBeUndefined();
+    expect(wrapper.text()).not.toContain('web.secrets.content_too_large');
+    expect(button.element.disabled).toBe(false);
+    button.element.click();
+    await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    const body = post.mock.calls[0][1] as { secret: { secret: string } };
+    expect(body.secret.secret === fits).toBe(true);
+    respond();
+    await flushPromises();
+  });
+});
 
 describe.each(forms)('%s while the create request is in flight', (name) => {
   it('disables every field of the form', async () => {
