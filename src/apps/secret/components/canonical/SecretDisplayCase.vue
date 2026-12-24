@@ -9,7 +9,7 @@
   import { useSecretCopy } from '@/apps/secret/composables/useSecretCopy';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import type { Secret, SecretDetails } from '@/schemas/shapes/v3/secret';
-  import { computed } from 'vue';
+  import { computed, useId } from 'vue';
 
   import BaseSecretDisplay from './BaseSecretDisplay.vue';
 
@@ -48,8 +48,18 @@
       props.submissionStatus?.status === 'success',
   }));
 
-  const { isCopied, writing, copyButtonText, copyFailed, copyStatus, statusEl, copySecretContent } =
-    useSecretCopy(isMarkdown);
+  const instructionsId = useId();
+  const {
+    isCopied,
+    writing,
+    copyButtonText,
+    copyFailed,
+    copyStatus,
+    copyStatusId,
+    contentDescriptionId,
+    statusEl,
+    copySecretContent,
+  } = useSecretCopy(isMarkdown, instructionsId);
 </script>
 
 <template>
@@ -125,7 +135,7 @@
           v-if="record?.secret_value && isMarkdown"
           :content="record.secret_value"
           :content-id="secretContentId"
-          described-by="copy-instructions"
+          :described-by="contentDescriptionId"
           :rows="details?.display_lines ?? 4" />
         <template v-else-if="record?.secret_value">
           <label
@@ -144,7 +154,7 @@
             readonly
             :rows="details?.display_lines ?? 4"
             :value="record?.secret_value"
-            aria-describedby="copy-instructions"
+            :aria-describedby="contentDescriptionId"
             :aria-label="t('web.secrets.secret_content')"
             data-testid="secret-content"></textarea>
         </template>
@@ -155,7 +165,7 @@
           {{ t('web.secrets.secret_value_not_available') }}
         </div>
         <p
-          id="copy-instructions"
+          :id="instructionsId"
           class="sr-only">
           {{ t('web.COMMON.press_copy_button_below') }}
         </p>
@@ -223,6 +233,7 @@
         </button>
         <p
           ref="statusEl"
+          :id="copyStatusId"
           role="status"
           aria-live="polite"
           :class="copyFailed ? 'mt-2 text-sm text-red-700 dark:text-red-300' : 'sr-only'">

@@ -133,6 +133,35 @@ describe.each(['canonical', 'branded'])('%s recipient copy status', layout => {
     }
   });
 
+  it.each(['plain', 'markdown'])(
+    'describes %s content with the manual instructions until a retry succeeds',
+    async (kind) => {
+      const errors = captureConsole('error');
+      const markdownMode = kind === 'markdown';
+      const { page, click } = display(undefined, markdownMode);
+      const text = '[data-testid="secret-content"]';
+      const content = page.get(markdownMode ? '[data-testid="secret-content-markdown"]' : text);
+      const initial = content.attributes('aria-describedby');
+      writeText.mockRejectedValueOnce(new Error('Denied'));
+      await click();
+      expect(errors).toHaveBeenCalledOnce();
+
+      const status = page.get('button[aria-busy] + [role="status"]');
+      const description = (element: Element) =>
+        document.getElementById(element.getAttribute('aria-describedby') ?? '');
+      expect(status.text()).toContain(markdownMode ? 'web.secrets.copy_markdown_manually' : failed);
+      expect(description(content.element)).toBe(status.element);
+      if (markdownMode) {
+        await page.get('[data-testid="secret-markdown-view-source"]').trigger('click');
+      }
+      expect(description(page.get(text).element)).toBe(status.element);
+
+      await click();
+      expect(status.text()).toBe(copied);
+      expect(page.get(text).attributes('aria-describedby')).toBe(initial);
+    }
+  );
+
   it('does not scroll back when the reader moved during the write', async () => {
     const errors = captureConsole('error');
     const { page, click } = display();
