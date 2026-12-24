@@ -26,7 +26,7 @@ import {
   type InternalAxiosRequestConfig,
 } from 'axios';
 import type AxiosMockAdapter from 'axios-mock-adapter';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Component } from 'vue';
 
 import { createTestI18n, setupTestPinia } from '../../../setup';
@@ -85,7 +85,6 @@ describe('receipt views: load states', () => {
           ReceiptSkeleton: true,
           SecretLink: true,
           StatusBadge: true,
-          TimelineDisplay: true,
           UnknownReceipt: true,
         },
       },
@@ -141,6 +140,38 @@ describe('receipt views: load states', () => {
 
       expect(states(wrapper)).toEqual(only('receipt'));
       expect(reads()).toEqual([ENDPOINT]);
+    });
+
+    it.each([0, 60])('retires link actions when loaded %i seconds after creation', async (age) => {
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+      try {
+        const created = mockReceiptRecordRaw.created;
+        vi.setSystemTime((created + age) * 1000);
+        axiosMock.onGet(ENDPOINT).replyOnce(200, {
+          record: { ...mockReceiptRecordRaw, expiration_in_seconds: 60, expiration: created + 60 },
+          details: { ...mockReceiptDetailsRaw, secret_realttl: 60 - age },
+        });
+
+        const wrapper = await visit(ShowReceipt);
+        const actions = () => ({
+          link: wrapper.find('secret-link-stub').exists(),
+          burn: wrapper.find('burn-button-form-stub').exists(),
+        });
+        if (age === 0) {
+          await vi.advanceTimersByTimeAsync(59_000);
+          expect(actions()).toEqual({ link: true, burn: true });
+          await vi.advanceTimersByTimeAsync(1000);
+        }
+
+        expect(wrapper.get('[data-testid="receipt-status"]').text()).toContain('web.STATUS.expired');
+        expect(actions()).toEqual({ link: false, burn: false });
+        // The sender can still copy a generated value already displayed on this page.
+        expect(wrapper.find('textarea').exists()).toBe(true);
+        expect(wrapper.find('copy-button-stub').exists()).toBe(true);
+        expect(reads()).toEqual([ENDPOINT]);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it.each([404, 410])('shows the unavailable page for a %s', async (status) => {

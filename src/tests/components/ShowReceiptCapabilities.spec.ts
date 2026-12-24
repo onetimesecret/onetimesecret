@@ -34,13 +34,6 @@ vi.mock('@/shared/composables/useReceipt', () => ({
   })),
 }));
 
-vi.mock('@/shared/composables/useSecretExpiration', () => ({
-  useSecretExpiration: vi.fn(() => ({
-    onExpirationEvent: vi.fn(),
-  })),
-  EXPIRATION_EVENTS: { EXPIRED: 'expired', WARNING: 'warning' },
-}));
-
 vi.mock('vue-i18n', () => ({
   useI18n: vi.fn(() => ({
     t: vi.fn((key: string) => key),
@@ -130,6 +123,13 @@ describe('ShowReceipt - burn capability gating', () => {
     const wrapper = mountReceipt(undefined);
     await nextTick();
     expect(wrapper.findComponent(BurnButtonForm).exists()).toBe(true);
+  });
+
+  it('respects server expiry even before the local deadline', async () => {
+    const wrapper = mountReceipt(true, { ...availableRecord(), is_expired: true });
+    await nextTick();
+    expect(wrapper.find('[data-testid="receipt-secret-link"]').exists()).toBe(false);
+    expect(wrapper.findComponent(BurnButtonForm).exists()).toBe(false);
   });
 
   it('keeps the Burn action hidden for an unavailable receipt regardless of capability', async () => {
