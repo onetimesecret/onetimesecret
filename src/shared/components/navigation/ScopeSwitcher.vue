@@ -176,6 +176,7 @@ const onSettings = (item: ScopeSwitcherItem, close: () => void): void => {
                 !item.disabled && active ? 'bg-gray-100 dark:bg-gray-700' : '',
                 item.isCurrent && !item.disabled ? 'bg-brand-50 dark:bg-brand-900/20' : '',
               ]"
+              :disabled="item.disabled"
               :title="item.disabled ? item.disabledReason : undefined"
               :aria-current="item.isCurrent ? 'true' : undefined"
               :aria-disabled="item.disabled ? 'true' : undefined">

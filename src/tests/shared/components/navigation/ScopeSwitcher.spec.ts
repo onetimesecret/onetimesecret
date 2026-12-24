@@ -131,7 +131,10 @@ describe('ScopeSwitcher engine', () => {
     wrapper = mount(ScopeSwitcher, { props: baseProps, attachTo: document.body });
     await openMenu(wrapper);
 
-    await wrapper.get('[data-testid="scope-item-c"]').trigger('click');
+    const disabledRow = wrapper.get('[data-testid="scope-item-c"]');
+    // aria-disabled alone still lets a pointer click take focus from the menu.
+    expect(disabledRow.element.matches(':disabled')).toBe(true);
+    await disabledRow.trigger('click');
     await nextTick();
     await flushPromises();
 
