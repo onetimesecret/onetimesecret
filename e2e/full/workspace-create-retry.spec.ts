@@ -56,9 +56,17 @@ for (const from of ['button', 'name field']) {
 
       await page.keyboard.press('End');
       await page.keyboard.type(' Team');
+      const created = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' &&
+          new URL(response.url()).pathname === '/api/organizations'
+      );
       await page.keyboard.press('Enter');
+      const response = await created;
+      expect(response.ok()).toBe(true);
+      const { record } = await response.json();
+      await page.waitForURL((url) => url.pathname === `/org/${record.extid}`);
       await expect(dialog).toBeHidden();
-      await expect(page).toHaveURL(/\/org\/[^/]+/);
       await expect(page.getByTestId('org-scope-switcher-trigger')).toHaveAttribute(
         'title',
         'Support Team'
