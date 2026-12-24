@@ -17,6 +17,7 @@
   import type { ImageProps } from '@/schemas/shapes/v3/custom-domain';
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import { fileToDataUrl, useLogoImage } from '@/shared/composables/useLogoImage';
+  import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
   import {
     Dialog,
     DialogPanel,
@@ -24,7 +25,7 @@
     TransitionChild,
     TransitionRoot,
   } from '@headlessui/vue';
-  import { computed, ref, watch } from 'vue';
+  import { computed, ref, useId, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
 
   const DEFAULT_MAX_BYTES = 1024 * 1024; // 1MB
@@ -68,9 +69,20 @@
   const pendingFile = ref<File | null>(null);
   const pendingSrc = ref('');
   const pendingRemoval = ref(false);
-  const validationError = ref<string | null>(null);
-  const saveError = ref<string | null>(null);
+  const errorMessage = ref<string | null>(null);
+  const errorId = useId();
+  const errorNotice = ref<HTMLElement | null>(null);
+  const confirmButton = ref<HTMLButtonElement | null>(null);
+  const opener = ref<HTMLButtonElement | null>(null);
+  const restoreOpener = useRestoreFocus(opener, () => props.isOpen);
   const isSaving = ref(false);
+
+  const undoStaged = () => {
+    pendingFile.value = null;
+    pendingSrc.value = '';
+    pendingRemoval.value = false;
+    errorMessage.value = null;
+  };
 
   // Reset all staging whenever the dialog (re)opens so a prior session's picked
   // file / error never leaks into the next open.
@@ -78,11 +90,9 @@
     () => props.isOpen,
     (open) => {
       if (!open) return;
-      pendingFile.value = null;
-      pendingSrc.value = '';
-      pendingRemoval.value = false;
-      validationError.value = null;
-      saveError.value = null;
+      const active = document.activeElement;
+      opener.value = active instanceof HTMLButtonElement ? active : null;
+      undoStaged();
       isSaving.value = false;
     }
   );
@@ -97,7 +107,8 @@
   const hasPreview = computed(() => Boolean(previewSrc.value));
 
   // Something is staged to commit: a new file, or removal of the current image.
-  const canConfirm = computed(() => pendingFile.value !== null || pendingRemoval.value);
+  const hasStaged = computed(() => pendingFile.value !== null || pendingRemoval.value);
+  const canConfirm = computed(() => pendingRemoval.value || Boolean(pendingSrc.value));
   // Offer removal only when there's a persisted image, removal is supported, and
   // we're not already staging a replacement or removal.
   const canRemove = computed(
@@ -105,8 +116,22 @@
       Boolean(props.onRemove) &&
       Boolean(props.removeLabel) &&
       hasCurrentImage.value &&
-      !pendingFile.value &&
-      !pendingRemoval.value
+      !hasStaged.value
+  );
+
+  // An inline error can push the focused button below a short viewport.
+  watch(
+    errorMessage,
+    (message) => {
+      if (!message) return;
+      const button = confirmButton.value;
+      if (button && document.activeElement === button) {
+        button.scrollIntoView({ block: 'nearest' });
+      } else if (!canConfirm.value && errorNotice.value?.isConnected) {
+        errorNotice.value.scrollIntoView({ block: 'nearest' });
+      }
+    },
+    { flush: 'post' }
   );
 
   const humanMaxSize = computed(() => {
@@ -134,20 +159,27 @@
   };
 
   const stageFile = async (file: File | undefined) => {
-    if (!file) return;
-    validationError.value = null;
-    saveError.value = null;
+    if (!file || isSaving.value) return;
+    // A choice supersedes the previous upload or removal even if validation fails.
+    // Canceling the picker (no file) leaves the previous choice intact.
+    undoStaged();
     if (!isAccepted(file)) {
-      validationError.value = t('web.branding.image_invalid_type');
+      errorMessage.value = t('web.branding.image_invalid_type');
       return;
     }
     if (file.size > props.maxSizeBytes) {
-      validationError.value = t('web.branding.image_too_large', { max: humanMaxSize.value });
+      errorMessage.value = t('web.branding.image_too_large', { max: humanMaxSize.value });
       return;
     }
-    pendingRemoval.value = false;
     pendingFile.value = file;
-    pendingSrc.value = await fileToDataUrl(file);
+    try {
+      const src = await fileToDataUrl(file);
+      if (pendingFile.value === file) pendingSrc.value = src;
+    } catch {
+      if (pendingFile.value !== file) return;
+      pendingFile.value = null;
+      errorMessage.value = t('web.branding.image_upload_failed');
+    }
   };
 
   const onFilePick = (event: Event) => {
@@ -161,19 +193,8 @@
   };
 
   const stageRemoval = () => {
-    pendingFile.value = null;
-    pendingSrc.value = '';
-    validationError.value = null;
-    saveError.value = null;
+    undoStaged();
     pendingRemoval.value = true;
-  };
-
-  const undoStaged = () => {
-    pendingFile.value = null;
-    pendingSrc.value = '';
-    pendingRemoval.value = false;
-    validationError.value = null;
-    saveError.value = null;
   };
 
   const close = () => {
@@ -182,26 +203,23 @@
   };
 
   const confirm = async () => {
-    if (!canConfirm.value || isSaving.value) return;
+    if (!props.isOpen || !canConfirm.value || isSaving.value) return;
     isSaving.value = true;
-    saveError.value = null;
+    errorMessage.value = null;
     try {
       const ok = pendingRemoval.value
         ? await props.onRemove?.()
         : await props.onSave(pendingFile.value as File);
       if (ok) {
+        // The focused button is still present during leave. Unlock on reopen.
         emit('close');
-      } else {
-        // Wrapped handlers toast the specific error and resolve falsy; keep the
-        // dialog open (staged file intact) and explain why it didn't close.
-        saveError.value = t('web.branding.image_upload_failed');
+        return;
       }
     } catch {
-      // A caller whose handler rejects instead of resolving falsy.
-      saveError.value = t('web.branding.image_upload_failed');
-    } finally {
-      isSaving.value = false;
+      // A rejected handler gets the same retry path as a falsy result.
     }
+    isSaving.value = false;
+    errorMessage.value = t('web.branding.image_upload_failed');
   };
 
   const confirmLabel = computed(() => (pendingRemoval.value ? props.removeLabel : props.saveLabel));
@@ -210,7 +228,8 @@
 <template>
   <TransitionRoot
     as="template"
-    :show="isOpen">
+    :show="isOpen"
+    @after-leave="restoreOpener">
     <Dialog
       class="relative z-50"
       @close="close">
@@ -271,7 +290,11 @@
               <div class="space-y-4">
                 <!-- Pick / drop area (whole box is the file picker; also accepts drops) -->
                 <label
-                  class="flex cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-gray-300 bg-gray-50 px-6 py-8 text-center transition-colors hover:border-brand-400 dark:border-gray-600 dark:bg-gray-900/40"
+                  class="flex flex-col items-center justify-center gap-3 rounded-xl
+                    border-2 border-dashed border-gray-300 bg-gray-50 px-6 py-8 text-center
+                    transition-colors focus-within:ring-2 focus-within:ring-brand-500
+                    focus-within:ring-offset-2 dark:border-gray-600 dark:bg-gray-900/40"
+                  :class="isSaving ? 'cursor-wait' : 'cursor-pointer hover:border-brand-400'"
                   @dragover.prevent
                   @drop.prevent="onDrop">
                   <div
@@ -302,6 +325,8 @@
                     type="file"
                     class="sr-only"
                     :accept="accept"
+                    :disabled="isSaving"
+                    :aria-describedby="errorMessage ? errorId : undefined"
                     @change="onFilePick" />
                 </label>
 
@@ -317,35 +342,25 @@
                   {{ t('web.branding.image_will_be_removed') }}
                 </p>
 
-                <!-- Pick-time validation error -->
+                <!-- File selection or upload failed. -->
                 <p
-                  v-if="validationError"
-                  class="flex items-center gap-1.5 text-sm text-red-600 dark:text-red-400"
+                  v-if="errorMessage"
+                  :id="errorId"
+                  ref="errorNotice"
+                  class="flex scroll-my-2 items-center gap-1.5 text-sm
+                    text-red-600 dark:text-red-400"
                   role="alert">
                   <OIcon
                     collection="mdi"
                     name="alert-circle-outline"
                     class="size-4 shrink-0"
                     aria-hidden="true" />
-                  {{ validationError }}
-                </p>
-
-                <!-- Commit-time error (dialog stays open for retry) -->
-                <p
-                  v-if="saveError"
-                  class="flex items-center gap-1.5 text-sm text-red-600 dark:text-red-400"
-                  role="alert">
-                  <OIcon
-                    collection="mdi"
-                    name="alert-circle-outline"
-                    class="size-4 shrink-0"
-                    aria-hidden="true" />
-                  {{ saveError }}
+                  {{ errorMessage }}
                 </p>
 
                 <!-- Secondary actions: remove the persisted image, or undo staging -->
                 <div
-                  v-if="canRemove || canConfirm"
+                  v-if="canRemove || hasStaged"
                   class="flex items-center gap-4 text-sm">
                   <button
                     v-if="canRemove"
@@ -355,9 +370,11 @@
                     {{ removeLabel }}
                   </button>
                   <button
-                    v-if="canConfirm"
+                    v-if="hasStaged"
                     type="button"
-                    class="font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+                    :disabled="isSaving"
+                    class="font-medium text-gray-500 hover:text-gray-700
+                      disabled:opacity-50 dark:text-gray-400 dark:hover:text-gray-200"
                     @click="undoStaged">
                     {{ t('web.branding.undo') }}
                   </button>
@@ -366,10 +383,17 @@
 
               <!-- Footer -->
               <div class="mt-6 flex flex-row-reverse gap-3">
+                <!-- Keep focus during the request. confirm() guards repeated activation. -->
                 <button
+                  ref="confirmButton"
                   type="button"
-                  :disabled="!canConfirm || isSaving"
-                  class="inline-flex items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-semibold text-white shadow-sm focus:ring-2 focus:ring-offset-2 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                  :disabled="!canConfirm"
+                  :aria-disabled="isSaving || undefined"
+                  :aria-describedby="errorMessage ? errorId : undefined"
+                  class="inline-flex scroll-my-2 items-center justify-center gap-2 rounded-md
+                    px-4 py-2 text-sm font-semibold text-white shadow-sm focus:ring-2
+                    focus:ring-offset-2 focus:outline-none disabled:cursor-not-allowed
+                    disabled:opacity-50 aria-disabled:cursor-wait aria-disabled:opacity-50"
                   :class="pendingRemoval
                     ? 'bg-red-600 hover:bg-red-500 focus:ring-red-500'
                     : 'bg-brand-600 hover:bg-brand-500 focus:ring-brand-500'"
