@@ -5,7 +5,7 @@
   import type { Receipt, ReceiptDetails } from '@/schemas/shapes/v3/receipt';
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import { useReceiptTime } from '@/shared/composables/useReceiptTime';
-  import { useSecretExpiration } from '@/shared/composables/useSecretExpiration';
+  import { EXPIRATION_EVENTS, useSecretExpiration } from '@/shared/composables/useSecretExpiration';
   import { formatDisplayDateTime } from '@/utils/format';
   import { computed } from 'vue';
 
@@ -18,11 +18,11 @@
   }
 
   const props = defineProps<Props>();
+  const emit = defineEmits<{ expired: [] }>();
 
-  const { progress, timeRemaining, expirationDate, expirationState } = useSecretExpiration(
-    props.record.created,
-    props.record.expiration_in_seconds ?? 0
-  );
+  const { progress, timeRemaining, expirationDate, expirationState, onExpirationEvent } =
+    useSecretExpiration(props.record.created, props.record.expiration_in_seconds ?? 0);
+  onExpirationEvent(EXPIRATION_EVENTS.EXPIRED, () => emit('expired'));
 
   const showExpiration = computed(() => !props.record.is_burned && !props.record.is_revealed);
   const showFaded = computed(() => expirationState.value === 'expired' || !showExpiration.value);

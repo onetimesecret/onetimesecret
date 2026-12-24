@@ -13,7 +13,6 @@
   import TimelineDisplay from '@/apps/secret/components/receipt/TimelineDisplay.vue';
   import { useReceipt } from '@/shared/composables/useReceipt';
   import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
-  import { useSecretExpiration, EXPIRATION_EVENTS } from '@/shared/composables/useSecretExpiration';
   import { useUnrecoverableContent } from '@/shared/composables/useUnrecoverableContent';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { storeToRefs } from 'pinia';
@@ -60,12 +59,17 @@
     () => isLoading.value || (!error.value && !!(details.value?.show_secret && details.value?.secret_value))
   );
 
-  const { onExpirationEvent } = useSecretExpiration(
-    record.value?.created ?? new Date(),
-    record.value?.expiration_in_seconds ?? 0
+  // The timeline starts its clock with the fetched receipt. Retire link actions
+  // on the same tick, without fetching the one-time display again.
+  const linkExpired = ref(false);
+  const isAvailable = computed(
+    () =>
+      !linkExpired.value &&
+      !record.value?.is_expired &&
+      !record.value?.is_destroyed &&
+      !record.value?.is_burned &&
+      !record.value?.is_revealed
   );
-
-  const isAvailable = computed(() => !(record.value?.is_destroyed || record.value?.is_burned || record.value?.is_revealed));
 
   // The receipt-page Burn action is shown unless ui.capabilities.burn is
   // explicitly disabled. An unset flag (undefined) is treated as enabled,
@@ -85,15 +89,6 @@
   onMounted(() => {
     started.value = true;
     fetch();
-
-    // Handle expiration events at page level
-    onExpirationEvent(EXPIRATION_EVENTS.EXPIRED, () => {
-      // Update UI state, show notifications etc
-    });
-
-    onExpirationEvent(EXPIRATION_EVENTS.WARNING, () => {
-      // Show warning notification
-    });
 
     // Delay showing the warning message for better screen reader experience
     // This ensures the page has loaded and user has context before the warning is announced
@@ -171,11 +166,11 @@
           dark:shadow-none">
           <!-- Secret Link Header -->
           <section
+            v-if="isAvailable"
             class="relative"
             aria-labelledby="secret-header"
             data-testid="receipt-secret-link">
             <SecretLink
-              v-if="isAvailable"
               :record="record"
               :details="details"
               :is-initial-view="!record.is_previewed" />
@@ -254,7 +249,7 @@
           <!-- Encrypted Content Placeholder -->
           <!-- prettier-ignore-attribute class -->
           <section
-            v-if="(!details.show_secret || !details.secret_value) && !record.is_destroyed"
+            v-if="isAvailable && (!details.show_secret || !details.secret_value)"
             class="border-y border-gray-200/60 bg-gradient-to-r from-gray-200 to-gray-100 p-4 sm:p-6
             dark:border-gray-700/60 dark:from-gray-800/80 dark:to-gray-800/30">
             <!-- prettier-ignore-attribute class -->
@@ -303,7 +298,8 @@
 
             <TimelineDisplay
               :record="record"
-              :details="details" />
+              :details="details"
+              @expired="linkExpired = true" />
           </section>
 
           <!-- Actions Section with Improved Layout -->
