@@ -238,6 +238,82 @@ RSpec.describe 'OAuth consent form', :sqlite_database, type: :integration do
     expect(grants.count).to eq(0)
   end
 
+  # Rodauth's default destination is its own login path, /login. No page serves
+  # it, so the browser stopped at a 404.
+  context 'when the visitor is signed out', :aggregate_failures do
+    before { clear_cookies }
+
+    let(:authorize_params) { super().merge(scope: 'openid email offline_access', prompt: 'consent') }
+
+    def sign_in_location(query = authorize_params)
+      use_browser_headers
+      get "/auth/authorize?#{query.is_a?(String) ? query : URI.encode_www_form(query)}"
+      expect(last_response.status).to eq(302)
+      URI(last_response.headers['Location'])
+    end
+
+    def return_path(location)
+      URI.decode_www_form(location.query.to_s).to_h['redirect']
+    end
+
+    it 'goes to the sign-in page and returns to the consent form with the same request' do
+      location = sign_in_location
+      expect(location.path).to eq('/signin')
+      path     = return_path(location)
+      expect(OT::Utils.safe_internal_path?(path)).to be(true)
+
+      csrf_login(email)
+      use_browser_headers
+      get path
+
+      expect(last_response.status).to eq(200)
+      form   = Nokogiri::HTML(last_response.body).at_css('#authorize-form')
+      expect(form).not_to be_nil
+      fields = form.css('input[name]').to_h { |input| [input['name'], input['value']] }
+      expect(fields).to include(
+        'client_id' => client_id,
+        'redirect_uri' => redirect_uri,
+        'state' => 'teststate',
+        'code_challenge' => code_challenge,
+      )
+    end
+
+    # A client may send redirect_uri without percent-encoding. The sign-in page
+    # refuses a return path that contains a raw `://`.
+    it 'keeps the request when the client does not encode its redirect URI' do
+      others = URI.encode_www_form(authorize_params.except(:redirect_uri))
+      path   = return_path(sign_in_location("redirect_uri=#{redirect_uri}&#{others}"))
+
+      expect(OT::Utils.safe_internal_path?(path)).to be(true)
+      expect(URI.decode_www_form(URI(path).query).to_h).to eq(authorize_params.transform_keys(&:to_s))
+    end
+
+    it 'goes to the plain sign-in page when the sign-in page would refuse the return path' do
+      location = sign_in_location(authorize_params.merge(state: 'x' * OT::Utils::RedirectPaths::MAX_PATH_LENGTH))
+
+      expect(location.to_s).to eq('/signin')
+    end
+
+    it 'does not take the return path from the request' do
+      path = return_path(sign_in_location(authorize_params.merge(redirect: 'https://evil.example')))
+
+      expect(path).to start_with('/auth/authorize?')
+    end
+
+    it 'returns to the consent form after prompt=login signs the person out' do
+      csrf_login(email)
+      location = sign_in_location(authorize_params.merge(scope: 'openid email', prompt: 'login'))
+      expect(location.path).to eq('/signin')
+
+      csrf_login(email)
+      use_browser_headers
+      get return_path(location)
+
+      expect(last_response.status).to eq(200)
+      expect(Nokogiri::HTML(last_response.body).at_css('#authorize-form')).not_to be_nil
+    end
+  end
+
   it 'renders the error page for an unknown client', :aggregate_failures do
     use_browser_headers
     get '/auth/authorize', authorize_params.merge(client_id: 'no-such-client')
