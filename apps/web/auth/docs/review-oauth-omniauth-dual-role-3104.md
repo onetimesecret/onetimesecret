@@ -65,6 +65,12 @@ provisioning runs in `after_omniauth_create_account` (new) / `after_login`
 ## 3. Findings by severity
 
 ### HIGH — `/authorize` consent POST is exempted by no CSRF layer and the gem form carries only one of two required tokens
+> **Resolved (2026-12-23).** Confirmed by a real consent POST, which answered 403.
+> The Rack layer now leaves `/auth/authorize` to Rodauth's `route_csrf`, which
+> config/features/oauth.rb requires there for every content type. See
+> `spec/integration/oauth/oauth_consent_form_spec.rb`. The text below describes the
+> code as reviewed.
+
 - **Where:** lib/onetime/middleware/security.rb:162-166 (allow_if omits
   `/auth/authorize`); rodauth-oauth-1.6.4/templates/authorize.str:2
   (`#{csrf_tag(rodauth.authorize_path) if respond_to?(:csrf_tag)}`).
