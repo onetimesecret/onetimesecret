@@ -14,10 +14,6 @@
  * @param domainExtId - Domain external ID for API calls
  */
 
-import type {
-  PatchEmailConfigRequest,
-  PutEmailConfigRequest,
-} from '@/schemas/api/domains/requests/email-config';
 import type { TestEmailConfigResponse } from '@/schemas/api/domains/responses/test-email-config';
 import type { ApplicationError } from '@/schemas/errors';
 import type { CustomDomainEmailConfig } from '@/schemas/shapes/domains/email-config';
@@ -28,6 +24,7 @@ import { storeToRefs } from 'pinia';
 import { computed, onUnmounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
+
 import { useAsyncHandler, type AsyncHandlerOptions } from './useAsyncHandler';
 
 export interface EmailConfigFormState {
@@ -111,6 +108,19 @@ function configToFormState(config: CustomDomainEmailConfig): EmailConfigFormStat
   };
 }
 
+// Accept server normalization only for fields left alone since submit.
+// Compare against the raw text, before trimming it for the request.
+function applySavedFields(
+  current: EmailConfigFormState,
+  submitted: EmailConfigFormState,
+  saved: EmailConfigFormState
+) {
+  if (current.from_name === submitted.from_name) current.from_name = saved.from_name;
+  if (current.from_address === submitted.from_address) current.from_address = saved.from_address;
+  if (current.reply_to === submitted.reply_to) current.reply_to = saved.reply_to;
+  if (current.enabled === submitted.enabled) current.enabled = saved.enabled;
+}
+
 /* eslint max-lines-per-function: off */
 export function useEmailConfig(domainExtId: string) {
   const domainsStore = useDomainsStore();
@@ -143,7 +153,7 @@ export function useEmailConfig(domainExtId: string) {
   const testError = ref<string>('');
   /** The most recent API error, or null. */
   const error = ref<ApplicationError | null>(null);
-  /** Set on unmount to cancel any in-flight polling loop. */
+  /** Stop polling after unmount or removal of the configuration. */
   const pollingCancelled = ref(false);
 
   onUnmounted(() => {
@@ -267,28 +277,29 @@ export function useEmailConfig(domainExtId: string) {
   const saveConfig = async () => {
     isSaving.value = true;
     error.value = null;
+    const submitted = { ...formState.value };
 
     try {
       const result = await wrapAction(async () => {
         // Sender identity payload (no provider or api_key - uses installation defaults)
-        const payload: PatchEmailConfigRequest = {
-          from_name: formState.value.from_name.trim(),
-          from_address: formState.value.from_address.trim(),
-          reply_to: formState.value.reply_to.trim(),
-          enabled: formState.value.enabled,
+        const payload = {
+          from_name: submitted.from_name.trim(),
+          from_address: submitted.from_address.trim(),
+          reply_to: submitted.reply_to.trim(),
+          enabled: submitted.enabled,
         };
 
         if (isConfigured.value) {
           return await domainsStore.patchEmailConfig(domainExtId, payload);
         } else {
-          return await domainsStore.putEmailConfig(domainExtId, payload as PutEmailConfigRequest);
+          return await domainsStore.putEmailConfig(domainExtId, payload);
         }
       });
 
       if (result) {
         emailConfig.value = result;
-        formState.value = configToFormState(result);
-        savedFormState.value = { ...formState.value };
+        savedFormState.value = configToFormState(result);
+        applySavedFields(formState.value, submitted, savedFormState.value);
         notifications.show(t('web.domains.email.update_success'), 'success', 'top');
       }
     } finally {
@@ -306,6 +317,7 @@ export function useEmailConfig(domainExtId: string) {
     try {
       await wrapAction(async () => {
         await domainsStore.deleteEmailConfig(domainExtId);
+        pollingCancelled.value = true;
         emailConfig.value = null;
         formState.value = createDefaultFormState(senderDefaults.value);
         savedFormState.value = { ...formState.value };
@@ -314,6 +326,21 @@ export function useEmailConfig(domainExtId: string) {
     } finally {
       isDeleting.value = false;
     }
+  };
+
+  // Both the validation POST and each poll return a full sender configuration.
+  // A save or removal replaces the record while the check is in flight.
+  const applyValidation = (
+    config: CustomDomainEmailConfig,
+    previous: CustomDomainEmailConfig | null
+  ) => {
+    if (emailConfig.value !== previous) return false;
+    emailConfig.value = config;
+    if (!isSaving.value && !hasUnsavedChanges.value) {
+      formState.value = configToFormState(config);
+      savedFormState.value = { ...formState.value };
+    }
+    return true;
   };
 
   /**
@@ -331,20 +358,14 @@ export function useEmailConfig(domainExtId: string) {
     pollingCancelled.value = false;
     error.value = null;
 
-    const applyResult = (response: { record?: CustomDomainEmailConfig | null }) => {
-      if (response.record) {
-        emailConfig.value = response.record;
-        formState.value = configToFormState(response.record);
-        savedFormState.value = { ...formState.value };
-      }
-    };
+    const previous = emailConfig.value;
 
     if (isValidateEndpointStable.value) {
       try {
         const response = await wrap(
           async () => await domainsStore.validateEmailConfig(domainExtId)
         );
-        if (response) applyResult(response);
+        if (response?.record) applyValidation(response.record, previous);
       } finally {
         // Poll for result — the POST returns immediately, without completion
         // timestamps, while a background worker performs DNS lookups. Without
@@ -356,7 +377,7 @@ export function useEmailConfig(domainExtId: string) {
     } else {
       try {
         const response = await domainsStore.validateEmailConfig(domainExtId);
-        applyResult(response);
+        if (response.record) applyValidation(response.record, previous);
       } catch {
         notifications.show(t('web.domains.email.validation_failed'), 'error', 'top');
       } finally {
@@ -380,13 +401,9 @@ export function useEmailConfig(domainExtId: string) {
    */
   const updateEmailConfig = async (): Promise<boolean> => {
     try {
+      const previous = emailConfig.value;
       const config = await domainsStore.getEmailConfig(domainExtId);
-      if (!config) return false;
-      emailConfig.value = config;
-      if (!hasUnsavedChanges.value) {
-        formState.value = configToFormState(config);
-        savedFormState.value = { ...formState.value };
-      }
+      if (!config || !applyValidation(config, previous)) return false;
       return isValidationComplete(config);
     } catch (err: unknown) {
       // Break on non-retriable auth errors; retry transient failures
