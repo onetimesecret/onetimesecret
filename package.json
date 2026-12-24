@@ -179,6 +179,7 @@
     "marked-highlight": "2.2.4",
     "nanoid": "5.1.16",
     "pinia": "3.0.4",
+    "punycode.js": "2.3.1",
     "qrcode": "1.5.4",
     "stripe": "20.4.1",
     "vue": "3.5.43",

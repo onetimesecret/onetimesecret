@@ -9,6 +9,7 @@ import { passphraseIssueMessage, reportedPassphraseIssue } from './usePassphrase
 import { useSharingControls } from './useSharingControls';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { storeToRefs } from 'pinia';
+import punycode from 'punycode.js';
 import { reactive, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { z } from 'zod';
@@ -26,6 +27,34 @@ export interface SecretFormState {
   };
 }
 
+// Validate against the ASCII domain list without rewriting the delivery address.
+// Returning the original on conversion failure leaves it for the email schema to reject.
+function recipientForValidation(address?: string) {
+  if (!address || !/[^\p{ASCII}]/u.test(address)) return address;
+
+  const [local, domain, extra] = address.split('@');
+  if (!local || !domain || extra !== undefined || !/^[\p{L}\p{M}\p{N}.-]+$/u.test(domain)) {
+    return address;
+  }
+
+  const normalized = domain.normalize('NFC').toLowerCase();
+  if (
+    normalized.length > 253 ||
+    normalized.split('.').some(label => !label || label.startsWith('-') || label.endsWith('-'))
+  ) {
+    return address;
+  }
+  try {
+    // As in AsciiHostname.comparison_key, reject a spelling if IDNA would
+    // silently map its characters to a different name (e.g. fullwidth text).
+    const ascii = new URL(`https://${normalized}`).hostname;
+    if (ascii.length > 253 || ascii !== punycode.toASCII(normalized)) return address;
+    return `${local}@${ascii}`;
+  } catch {
+    return address;
+  }
+}
+
 /**
  * Form validation schema
  */
@@ -33,7 +62,11 @@ const formSchema = z.object({
   secret: z.string().min(1, 'Secret content is required'),
   ttl: z.number().min(60, 'Expiration time is required'),
   passphrase: z.string(),
-  recipient: transforms.fromString.optionalEmail,
+  // Keep the native email field's label checks (length and edge hyphens)
+  // on the ASCII spelling, alongside the form's existing email rules.
+  recipient: transforms.fromString.optionalEmail.refine(
+    address => !address || z.regexes.html5Email.test(address)
+  ),
   share_domain: z.string(),
   team_id: z.string().optional(),
   display_type: secretDisplayTypeSchema,
@@ -105,10 +138,10 @@ export function useSecretForm(shareDomain?: () => string) {
   watch(controls.ttlCeiling, () => { form.ttl = controls.clampTtl(form.ttl); }, { flush: 'sync' });
   watch(controls.recipientEnabled, enabled => { if (!enabled) form.recipient = ''; }, { flush: 'sync' });
 
-  function validateRecipientPolicy() {
-    if (!form.recipient || errors.has('recipient')) return;
+  function validateRecipientPolicy(recipient?: string) {
+    if (!recipient || errors.has('recipient')) return;
     const allowedDomains = controls.recipientDomains.value;
-    const domain = form.recipient.slice(form.recipient.lastIndexOf('@') + 1).toLowerCase();
+    const domain = recipient.slice(recipient.lastIndexOf('@') + 1).toLowerCase();
     if (!controls.recipientEnabled.value || (allowedDomains && !allowedDomains.includes(domain))) {
       errors.set('recipient', t('web.secrets.error_recipient_restricted'));
     }
@@ -131,16 +164,21 @@ export function useSecretForm(shareDomain?: () => string) {
 
   function validate(generate = false) {
     errors.clear();
-    const result = (generate ? generateSchema : formSchema).safeParse(form);
+    const recipient = recipientForValidation(form.recipient);
+    const result = (generate ? generateSchema : formSchema).safeParse({ ...form, recipient });
     if (!result.success) {
       for (const issue of result.error.issues) {
-        errors.set(issue.path[0] as keyof SecretFormData, issue.message);
+        const field = issue.path[0] as keyof SecretFormData;
+        errors.set(
+          field,
+          field === 'recipient' ? t('web.settings.profile.invalid_email') : issue.message
+        );
       }
     }
     if (controls.ttlCeiling.value !== null && controls.ttlCeiling.value < 60) {
       errors.set('ttl', t('web.secrets.error_ttl_below_minimum'));
     }
-    validateRecipientPolicy();
+    validateRecipientPolicy(recipient);
     if (!errors.has('passphrase')) validatePassphrase();
 
     return errors.size === 0;

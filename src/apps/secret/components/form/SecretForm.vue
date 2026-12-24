@@ -549,7 +549,10 @@
               <input
                 :id="recipientId"
                 :value="form.recipient"
-                type="email"
+                type="text"
+                inputmode="email"
+                autocapitalize="none"
+                :spellcheck="false"
                 name="recipient[]"
                 autocomplete="email"
                 :disabled="isSubmitting"
@@ -558,7 +561,7 @@
                 :aria-errormessage="getError('recipient') ? errorId('recipient') : undefined"
                 :class="[cornerClass, FIELD_SHELL, getError('recipient') ? FIELD_ERROR : '']"
                 class="py-2.5 pl-10 pr-4 text-gray-900 placeholder:text-gray-400 dark:placeholder:text-gray-500"
-                @input="(e) => updateRecipient((e.target as HTMLInputElement).value)"
+                @input="(e) => updateRecipient((e.target as HTMLInputElement).value.trim())"
                 data-testid="secret-recipient-input" />
             </div>
           </div>
