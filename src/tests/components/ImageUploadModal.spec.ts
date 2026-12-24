@@ -10,6 +10,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
 import { nextTick } from 'vue';
 import ImageUploadModal from '@/shared/components/modals/ImageUploadModal.vue';
+import { fileToDataUrl } from '@/shared/composables/useLogoImage';
 import type { ImageProps } from '@/schemas/shapes/v3/custom-domain';
 
 // Echo i18n keys; interpolation params (e.g. {max}) are ignored, so we assert on
@@ -143,6 +144,100 @@ describe('ImageUploadModal', () => {
     expect(wrapper.text()).toContain('web.branding.image_upload_failed');
     // The staged preview survives so the user can retry without re-picking.
     expect(wrapper.get('img').attributes('src')).toBe('data:image/png;base64,STAGED');
+  });
+
+  it.each(['upload', 'removal'])(
+    'discards a staged %s when a replacement is rejected',
+    async (action) => {
+      const { wrapper, onSave, onRemove } = mountModal({
+        currentImage: validLogo,
+        maxSizeBytes: 3,
+      });
+      if (action === 'upload') {
+        onSave.mockResolvedValueOnce(undefined);
+        await pick(wrapper, new File(['abc'], 'first.png', { type: 'image/png' }));
+        await buttonByText(wrapper, 'Save logo')!.trigger('click');
+        await flushPromises();
+        onSave.mockClear();
+      } else {
+        await buttonByText(wrapper, 'Remove logo')!.trigger('click');
+      }
+
+      await pick(wrapper, new File(['large'], 'next.png', { type: 'image/png' }));
+      expect(wrapper.get('[role="alert"]').text()).toContain('web.branding.image_too_large');
+      expect(wrapper.get('img').attributes('src')).toBe('data:image/png;base64,QUJD');
+      expect(buttonByText(wrapper, 'Save logo')!.attributes('disabled')).toBe('');
+      expect(buttonByText(wrapper, 'web.branding.undo')).toBeUndefined();
+
+      const corrected = new File(['xyz'], 'final.png', { type: 'image/png' });
+      await pick(wrapper, corrected);
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+      await buttonByText(wrapper, 'Save logo')!.trigger('click');
+      expect(onSave).toHaveBeenCalledOnce();
+      expect(onSave.mock.calls[0][0]).toBe(corrected);
+      expect(onRemove).not.toHaveBeenCalled();
+    }
+  );
+
+  it('keeps the confirmed file while saving, then allows a retry after failure', async () => {
+    const { wrapper, onSave } = mountModal();
+    let finish!: () => void;
+    onSave.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      })
+    );
+    const first = new File(['a'], 'first.png', { type: 'image/png' });
+    const other = new File(['b'], 'other.png', { type: 'image/png' });
+    await pick(wrapper, first);
+    const save = buttonByText(wrapper, 'Save logo')!;
+    await save.trigger('click');
+    expect(save.attributes('disabled')).toBeUndefined();
+    expect(save.attributes('aria-disabled')).toBe('true');
+    expect(wrapper.get('input').attributes('disabled')).toBe('');
+    expect(buttonByText(wrapper, 'web.branding.undo')!.attributes('disabled')).toBe('');
+    await wrapper.get('label').trigger('drop', { dataTransfer: { files: [other] } });
+    await save.trigger('click');
+    expect(onSave).toHaveBeenCalledOnce();
+    finish();
+    await flushPromises();
+
+    expect(wrapper.get('input').attributes('disabled')).toBeUndefined();
+    expect(save.attributes('aria-describedby')).toBe(
+      wrapper.get('[role="alert"]').attributes('id')
+    );
+    await save.trigger('click');
+    expect(onSave).toHaveBeenCalledTimes(2);
+    expect(onSave.mock.calls[1][0]).toBe(first);
+    await flushPromises();
+    expect(wrapper.emitted('close')).toHaveLength(1);
+  });
+
+  it('only enables saving the latest file once its own preview is ready', async () => {
+    const { wrapper, onSave } = mountModal();
+    let finish!: (src: string) => void;
+    vi.mocked(fileToDataUrl).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    await pick(wrapper, new File(['a'], 'first.png', { type: 'image/png' }));
+    expect(buttonByText(wrapper, 'Save logo')!.attributes('disabled')).toBe('');
+    const next = new File(['b'], 'next.png', { type: 'image/png' });
+    await pick(wrapper, next);
+    finish('data:image/png;base64,OLD');
+    await flushPromises();
+    expect(wrapper.get('img').attributes('src')).toBe('data:image/png;base64,STAGED');
+    await buttonByText(wrapper, 'Save logo')!.trigger('click');
+    expect(onSave.mock.calls[0][0]).toBe(next);
+  });
+
+  it('does not submit a file that could not be read', async () => {
+    const { wrapper } = mountModal();
+    vi.mocked(fileToDataUrl).mockRejectedValueOnce(new Error('Read failed'));
+    await pick(wrapper, new File(['a'], 'first.png', { type: 'image/png' }));
+    expect(wrapper.get('[role="alert"]').text()).toContain('web.branding.image_upload_failed');
+    expect(buttonByText(wrapper, 'Save logo')!.attributes('disabled')).toBe('');
   });
 
   it('stages removal of the current image and commits via onRemove', async () => {
