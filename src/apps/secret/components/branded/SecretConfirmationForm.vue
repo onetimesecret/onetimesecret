@@ -20,6 +20,7 @@
     domainId: string;
     isSubmitting: boolean;
     error: unknown;
+    errorCode?: string | number | null;
   }
 
   const props = defineProps<Props>();
@@ -29,7 +30,7 @@
 
   const emit = defineEmits(['user-confirmed']);
   const passphrase = ref('');
-  const { passphraseInput, revealError } = useRevealPassphraseFocus(() => props.error);
+  const { passphraseInput, revealError, passphraseRejected } = useRevealPassphraseFocus(props);
 
   const submitForm = async () => {
     emit('user-confirmed', passphrase.value);
@@ -113,8 +114,8 @@
             :aria-label="t('web.COMMON.enter_passphrase_here')"
             :placeholder="t('web.COMMON.enter_passphrase_here')"
             aria-required="true"
-            :aria-invalid="error ? 'true' : undefined"
-            :aria-errormessage="error ? 'passphrase-error' : undefined" />
+            :aria-invalid="passphraseRejected ? 'true' : undefined"
+            :aria-errormessage="passphraseRejected ? 'passphrase-error' : undefined" />
         </div>
 
         <!-- Submit Button -->

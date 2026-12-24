@@ -32,19 +32,30 @@ describe.each([
     try {
       const input = wrapper.get('input[name="passphrase"]');
       const submit = wrapper.get('button[type="submit"]');
-      for (let attempt = 0; attempt < 2; attempt++) {
+      (submit.element as HTMLButtonElement).focus();
+      await wrapper.setProps({ error: 'Service unavailable', errorCode: 500 });
+      expect(wrapper.get('[role="alert"]').text()).toBe('Service unavailable');
+      expect(document.activeElement).not.toBe(input.element);
+      expect(input.attributes('aria-invalid')).toBeUndefined();
+      expect(input.attributes('aria-errormessage')).toBeUndefined();
+
+      for (const errorCode of [422, '422']) {
         (submit.element as HTMLButtonElement).focus();
-        await wrapper.setProps({ isSubmitting: true, error: '' });
-        await wrapper.setProps({ isSubmitting: false, error: 'Incorrect passphrase' });
+        await wrapper.setProps({ isSubmitting: true, error: '', errorCode: null });
+        await wrapper.setProps({ isSubmitting: false, error: 'Incorrect passphrase', errorCode });
         expect(document.activeElement).toBe(input.element);
         expect(input.attributes('aria-invalid')).toBe('true');
         expect(input.attributes('aria-errormessage')).toBe(
           wrapper.get('[role="alert"]').attributes('id')
         );
       }
-      await wrapper.setProps({ isSubmitting: true, error: '' });
+      await wrapper.setProps({ isSubmitting: true, error: '', errorCode: null });
       elsewhere.focus();
-      await wrapper.setProps({ isSubmitting: false, error: 'Incorrect passphrase' });
+      await wrapper.setProps({
+        isSubmitting: false,
+        error: 'Incorrect passphrase',
+        errorCode: 422,
+      });
       expect(document.activeElement).toBe(elsewhere);
     } finally {
       wrapper.unmount();

@@ -1,15 +1,24 @@
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 /** Return to the passphrase after a failed reveal in either confirmation layout. */
-export function useRevealPassphraseFocus(error: () => unknown) {
+export function useRevealPassphraseFocus(props: {
+  error: unknown;
+  errorCode?: string | number | null;
+}) {
   const passphraseInput = ref<HTMLInputElement>();
   const revealError = ref<HTMLElement>();
 
+  // Only a validation response on the protected form calls for a correction.
+  // Network and server failures still appear in the general alert.
+  const passphraseRejected = computed(
+    () => !!props.error && (props.errorCode === 422 || props.errorCode === '422')
+  );
+
   watch(
-    error,
-    (message) => {
+    passphraseRejected,
+    (rejected) => {
       const input = passphraseInput.value;
-      if (!message || !input) return;
+      if (!rejected || !input) return;
 
       // Disabling the submit button can leave focus on the document body.
       // Respect a recipient who moved elsewhere while waiting for the reply.
@@ -26,5 +35,5 @@ export function useRevealPassphraseFocus(error: () => unknown) {
     { flush: 'post' }
   );
 
-  return { passphraseInput, revealError };
+  return { passphraseInput, revealError, passphraseRejected };
 }

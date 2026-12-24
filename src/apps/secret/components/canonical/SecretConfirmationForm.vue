@@ -18,6 +18,7 @@
     details: SecretDetails | null;
     isSubmitting: boolean;
     error: unknown;
+    errorCode?: string | number | null;
   }
 
   const props = defineProps<Props>();
@@ -25,7 +26,7 @@
   const { t } = useI18n();
 
   const passphrase = ref('');
-  const { passphraseInput, revealError } = useRevealPassphraseFocus(() => props.error);
+  const { passphraseInput, revealError, passphraseRejected } = useRevealPassphraseFocus(props);
 
   // Generate unique IDs for ARIA attributes based on secretIdentifier
   const formHeadingId = computed(() => `form-heading-${props.secretIdentifier}`);
@@ -122,8 +123,8 @@
             autocomplete="current-password"
             :placeholder="t('web.COMMON.enter_passphrase_here')"
             aria-required="true"
-            :aria-invalid="error ? 'true' : undefined"
-            :aria-errormessage="error ? 'passphrase-error' : undefined"
+            :aria-invalid="passphraseRejected ? 'true' : undefined"
+            :aria-errormessage="passphraseRejected ? 'passphrase-error' : undefined"
             data-testid="secret-reveal-passphrase-input" />
         </div>
         <p
