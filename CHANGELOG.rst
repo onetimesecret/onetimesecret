@@ -54,6 +54,7 @@ Added
   accounts whose password may be from a sign-up that was never proven: those
   that something other than the emailed link opened, such as SSO, an invitation
   or an operator. It is read-only, and its help says what the list cannot tell.
+  (!5306)
 - ``bin/ots domains inspect-vhost EVENT_ID`` checks an Approximated host after
   a domain verification lost its lock, also when the local domain was removed.
   It changes nothing at the provider. (#4974)
