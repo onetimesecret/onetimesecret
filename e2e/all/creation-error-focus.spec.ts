@@ -79,3 +79,32 @@ test('validation keeps Create Link in view when the error banner moves the form'
   await expect(submit).toBeFocused();
   await expect(submit).toBeInViewport({ ratio: 1 });
 });
+
+test('validation keeps the focused field below the sticky error banner', async ({ page }) => {
+  await page.route('**/secret/conceal', (route) => route.abort());
+  await page.goto('/');
+  await waitForAppReady(page);
+
+  const passphrase = page.getByTestId('secret-passphrase-input');
+  const banner = page.getByTestId('secret-form-alerts');
+  await page.getByTestId('secret-content-input').fill('Keyboard correction test');
+  await passphrase.fill('x'.repeat(1025));
+  await passphrase.evaluate((field) => {
+    field.scrollIntoView({ block: 'start' });
+    window.scrollBy(0, -10);
+  });
+  await expect(passphrase).toBeInViewport({ ratio: 1 });
+
+  await page.keyboard.press('Enter');
+  await expect(passphrase).toHaveAttribute('aria-invalid', 'true');
+  await expect(banner).toBeVisible();
+  await expect(passphrase).toBeFocused();
+  await expect
+    .poll(async () => {
+      const box = await banner.boundingBox();
+      const field = await passphrase.boundingBox();
+      return !!box && !!field && field.y >= box.y + box.height + 8;
+    })
+    .toBe(true);
+  await expect(passphrase).toBeInViewport({ ratio: 1 });
+});

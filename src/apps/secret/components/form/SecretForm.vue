@@ -163,7 +163,9 @@
 
       const { top, bottom } = control.getBoundingClientRect();
       const ring = 8;
-      if (top < ring || bottom > window.innerHeight - ring) {
+      // The form's scroll margin includes the sticky banner and its offset.
+      const clearance = parseFloat(getComputedStyle(control).scrollMarginTop);
+      if (top < Math.max(ring, clearance) || bottom > window.innerHeight - ring) {
         control.scrollIntoView({ block: 'center', inline: 'nearest' });
       }
     },
