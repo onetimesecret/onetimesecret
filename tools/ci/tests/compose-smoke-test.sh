@@ -234,13 +234,22 @@ done
 pin_step="$(awk '/^        id: pin$/ { pin=1 } pin && /^        run: / { body=1; next }
   body && /^          / { sub(/^          /, ""); print; next } body { exit }' "$WORKFLOW")"
 check_release_pin() {
-  (cd "$REPO_ROOT" && PATH="${STUBS}:$PATH" STUB_CALLS="$CALLS" STUB_ENV="$ENVLOG" \
+  (cd "${2:-$REPO_ROOT}" && PATH="${STUBS}:$PATH" STUB_CALLS="$CALLS" STUB_ENV="$ENVLOG" \
     GITHUB_OUTPUT="$WORK/pin-output" EVENT_NAME=workflow_run RELEASE_TAG="$1" bash -e -c "$pin_step")
 }
 check_release_pin "$PINNED_TAG" > /dev/null
 assert_eq "the published tag matches the quick starts" 0 "$?"
 check_release_pin v999.999.999 > /dev/null
 assert_eq "an older published default cannot pass the release check" 1 "$?"
+legacy="$WORK/legacy"
+mkdir -p "$legacy/scripts" "$legacy/docker/compose"
+cp "$REPO_ROOT/$SIMPLE" "$legacy/$SIMPLE"
+printf 'exit 0\n' > "$legacy/scripts/check-version-pins.sh"
+check_release_pin "$PINNED_TAG" "$legacy" > /dev/null
+assert_eq "a release checkout without bin/lint still verifies the pin" 0 "$?"
+printf 'exit 1\n' > "$legacy/scripts/check-version-pins.sh"
+check_release_pin "$PINNED_TAG" "$legacy" > /dev/null
+assert_eq "the release branch's own pin check must pass" 1 "$?"
 
 protects "bin/ci compose-smoke: usage errors exit 64, and it changes no checkout outside a GitLab CI job"
 run -- simple extra

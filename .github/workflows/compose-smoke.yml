@@ -84,7 +84,10 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
 
+      # Older release branches predate this offline documentation check.
+      # Always run the actual image checks below.
       - name: Check the documented Docker quick starts and key reuse
+        if: github.event_name != 'workflow_run' || hashFiles('tools/testsuite-installer/check-compose-quick-start.sh') != ''
         run: bin/testsuite-installer check-compose-quick-start
 
       # Compose interpolates ${SECRET:?...} even for `config`. Interpolation
@@ -148,7 +151,8 @@ jobs:
           fi
           # An older published image could otherwise pass a new release.
           if [[ "$EVENT_NAME" == workflow_run ]]; then
-            bin/lint version-pins
+            # The publisher uses this entry point on older release branches too.
+            bash scripts/check-version-pins.sh
             if [[ "$tag" != "$RELEASE_TAG" ]]; then
               echo "::error::Expected the published tag $RELEASE_TAG, found $tag"
               exit 1
