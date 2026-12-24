@@ -270,6 +270,13 @@ describe('sharing controls in the creation form', () => {
     expect(banner.findAll('li')).toHaveLength(2);
     expect(messageFor(passphrase)).toBe('web.secrets.error_passphrase_too_short');
     expect(messageFor(ttl, 'aria-describedby')).toBe('web.secrets.error_ttl_below_minimum');
+
+    await wrapper.get(passphrase).setValue('x'.repeat(8));
+    expect(wrapper.get(passphrase).attributes('aria-invalid')).toBe('false');
+    expect(wrapper.get(passphrase).attributes('aria-errormessage')).toBeUndefined();
+    expect(banner.findAll('li')).toHaveLength(1);
+    expect(messageFor(ttl, 'aria-describedby')).toBe('web.secrets.error_ttl_below_minimum');
+    expect(wrapper.get<HTMLTextAreaElement>('textarea').element.value).toBe('draft');
     expect(useSecretStore().conceal).not.toHaveBeenCalled();
   });
 

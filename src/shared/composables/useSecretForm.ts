@@ -85,12 +85,21 @@ export function useSecretForm(shareDomain?: () => string) {
   const form = reactive<SecretFormData>(getDefaultFormState());
   const errors = reactive(new Map<keyof SecretFormData, string>());
 
+  // Start live feedback only once a submit has flagged this field. Keep
+  // checking through a clear and retype, even if the empty value was valid.
+  let recheckPassphrase = false;
+
   const operations = {
     updateField: <K extends keyof SecretFormData>(field: K, value: SecretFormData[K]) => {
       form[field] = value;
       if (field === 'ttl') form.ttl = controls.clampTtl(form.ttl);
+      if (field === 'passphrase' && recheckPassphrase) validatePassphrase();
     },
-    reset: () => Object.assign(form, getDefaultFormState(), { share_domain: form.share_domain }),
+    reset: () => {
+      recheckPassphrase = false;
+      errors.clear();
+      Object.assign(form, getDefaultFormState(), { share_domain: form.share_domain });
+    },
   };
 
   watch(controls.ttlCeiling, () => { form.ttl = controls.clampTtl(form.ttl); }, { flush: 'sync' });
@@ -112,7 +121,12 @@ export function useSecretForm(shareDomain?: () => string) {
       required: controls.passphraseRequired.value,
       config: secret_options.value?.passphrase,
     });
-    if (issue) errors.set('passphrase', passphraseIssueMessage(issue, t));
+    if (issue) {
+      recheckPassphrase = true;
+      errors.set('passphrase', passphraseIssueMessage(issue, t));
+    } else {
+      errors.delete('passphrase');
+    }
   }
 
   function validate(generate = false) {
@@ -127,7 +141,7 @@ export function useSecretForm(shareDomain?: () => string) {
       errors.set('ttl', t('web.secrets.error_ttl_below_minimum'));
     }
     validateRecipientPolicy();
-    validatePassphrase();
+    if (!errors.has('passphrase')) validatePassphrase();
 
     return errors.size === 0;
   }
