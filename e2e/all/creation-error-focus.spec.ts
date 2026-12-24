@@ -4,6 +4,12 @@ import { waitForAppReady } from '../support/auth-journey';
 test.use({ viewport: { width: 375, height: 320 }, trace: 'off', video: 'off', screenshot: 'off' });
 
 test('the error banner leaves the focused controls visible on the way back', async ({ page }) => {
+  // Validation is local. Never create a link if that check regresses.
+  let attempts = 0;
+  await page.route('**/secret/conceal', (route) => {
+    attempts++;
+    return route.abort();
+  });
   await page.goto('/');
   await waitForAppReady(page);
 
@@ -18,7 +24,8 @@ test('the error banner leaves the focused controls visible on the way back', asy
   await draft.fill('Keyboard correction test');
   await page.keyboard.press('Tab');
   await expect(passphrase).toBeFocused();
-  await page.keyboard.type('x');
+  // The minimum can be disabled. The bootstrap schema caps the maximum at 1024.
+  await page.keyboard.insertText('x'.repeat(1025));
   const stops = [toggle, expiry];
   if (await advanced.isVisible()) stops.push(advanced);
   for (const stop of [...stops, submit]) {
@@ -42,5 +49,6 @@ test('the error banner leaves the focused controls visible on the way back', asy
       return !!box && !!field && field.y >= box.y + box.height;
     }).toBe(true);
   }
+  expect(attempts).toBe(0);
   await expect(draft).toHaveValue('Keyboard correction test');
 });
