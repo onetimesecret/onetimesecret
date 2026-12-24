@@ -25,6 +25,8 @@ const handleUpdateMemo = (id: string, memo: string) => {
 };
 
 const hasSecrets = computed(() => props.records.length > 0);
+// Account history can include receipts from earlier sessions.
+const onlyLocalReceipts = computed(() => props.records.every((record) => record.source === 'local'));
 
 // Sort secrets by creation time (most recent first)
 const sortedSecrets = computed(() =>
@@ -61,7 +63,9 @@ const handleCopy = () => {
       v-else
       class="flow-root rounded-lg border border-gray-200/60 bg-white/60 p-4 shadow-sm backdrop-blur-sm
         dark:border-gray-700/60 dark:bg-gray-800/60 sm:p-6">
-      <span class="sr-only">{{ t('web.LABELS.caption_recent_secrets') }}</span>
+      <span v-if="onlyLocalReceipts" class="sr-only">
+        {{ t('web.LABELS.caption_recent_secrets') }}
+      </span>
 
       <ul role="list" class="-mb-2">
         <SecretLinksTableRow

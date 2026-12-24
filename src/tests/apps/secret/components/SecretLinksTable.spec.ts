@@ -44,6 +44,26 @@ function mountTable(records: RecentSecretRecord[]) {
 }
 
 describe('SecretLinksTable labelling', () => {
+  it('does not describe account history as links created in this session', () => {
+    const earlier: RecentSecretRecord = {
+      ...createRecord('earlier'),
+      source: 'api',
+      createdAt: new Date(Date.now() - 8 * 60 * 60 * 1000),
+    };
+    const wrapper = mountTable([earlier]);
+
+    expect(wrapper.text()).not.toContain('web.LABELS.caption_recent_secrets');
+    expect(wrapper.findAll('[data-testid="row"]')).toHaveLength(1);
+  });
+
+  it('keeps the session caption only while all rows are local', async () => {
+    const local = createRecord('guest');
+    const wrapper = mountTable([local]);
+    expect(wrapper.text()).toContain('web.LABELS.caption_recent_secrets');
+    await wrapper.setProps({ records: [local, { ...createRecord('account'), source: 'api' }] });
+    expect(wrapper.text()).not.toContain('web.LABELS.caption_recent_secrets');
+  });
+
   it('declares no labelling prop that the attribute could miss', () => {
     // `aria-labelledby` never matched a prop named `ariaLabelledBy` (that
     // prop's attribute form is `aria-labelled-by`), so the prop stayed empty.
