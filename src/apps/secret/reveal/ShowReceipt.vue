@@ -103,9 +103,13 @@
   const showBurn = computed(() => uiCapabilities.value?.burn !== false);
   const helpEnabled = computed(() => bootstrapStore.ui?.help?.enabled ?? true);
 
-  const goBack = () => {
-    window.history.back();
-  };
+  // A new tab can have a blank history entry. Only offer Back when Vue
+  // Router recorded a previous route on the way to this receipt.
+  const hasPreviousRoute = Boolean(window.history.state?.back);
+  const returnClasses = [
+    'mb-4 mt-2 inline-flex items-center gap-2 text-lg font-medium',
+    'text-gray-600 hover:text-gray-800 dark:text-gray-300 dark:hover:text-gray-200',
+  ];
 
   // No watcher on the identifier: the router mounts a new instance of this
   // view for another receipt (routeViewKey), and useReceipt is bound to the
@@ -130,20 +134,28 @@
 <template>
   <div class="flex flex-col">
     <div class="container mx-auto px-4">
-      <!--  Add Back navigation link -->
-      <!-- prettier-ignore-attribute class -->
       <button
+        v-if="hasPreviousRoute"
         type="button"
-        @click="goBack"
-        class="mb-4 mt-2 inline-flex items-center gap-2 text-lg font-medium
-        text-gray-600 hover:text-gray-800
-        dark:text-gray-300 dark:hover:text-gray-200">
+        :class="returnClasses"
+        @click="$router.back()">
         <OIcon
           collection="heroicons"
           name="arrow-left"
           size="6" />
         {{ t('web.COMMON.back') }}
       </button>
+      <!-- UnknownReceipt already provides its own home link. -->
+      <router-link
+        v-else-if="!isUnavailable"
+        to="/"
+        :class="returnClasses">
+        <OIcon
+          collection="heroicons"
+          name="arrow-left"
+          size="6" />
+        {{ t('web.layout.return_to_home') }}
+      </router-link>
 
       <ReceiptSkeleton v-if="!started || isLoading" />
 
