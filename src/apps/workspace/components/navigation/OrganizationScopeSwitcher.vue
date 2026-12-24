@@ -256,7 +256,7 @@ const onSelect = async (id: string): Promise<void> => {
 
 /**
  * Navigate to organization management page (requires extid).
- * The engine has already stopPropagation'd and dismissed the dropdown.
+ * The engine has already dismissed the dropdown.
  */
 const onOpenSettings = (id: string): void => {
   const org = orgForId(id);

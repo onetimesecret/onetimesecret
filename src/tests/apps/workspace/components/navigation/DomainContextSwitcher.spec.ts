@@ -309,9 +309,7 @@ describe('DomainContextSwitcher add/manage call-to-action', () => {
  * Regression coverage for the "dropdown stays open after navigation" bug.
  *
  * Every navigating interaction must dismiss the menu via HeadlessUI's `close`
- * slot function. This is essential for the gear icon, whose handler calls
- * event.stopPropagation() (to avoid triggering row selection) and thereby
- * suppresses HeadlessUI's built-in MenuItem auto-close.
+ * slot function before navigating.
  */
 describe('DomainContextSwitcher closes on navigation', () => {
   let wrapper: VueWrapper;
@@ -342,7 +340,7 @@ describe('DomainContextSwitcher closes on navigation', () => {
     wrapper = mount(DomainContextSwitcher);
 
     await wrapper
-      .find('[aria-label="web.domains.domain_settings"]')
+      .find('[aria-label="web.domains.domain_settings – acme.example.com"]')
       .trigger('click');
 
     expect(mockPush).toHaveBeenCalledWith('/org/org1/domains/cd1');
@@ -494,7 +492,9 @@ describe('DomainContextSwitcher operator link pool rows', () => {
     expect(rowFor(wrapper, 'link:acme.example.com').exists()).toBe(false);
     expect(shadowedRow.attributes('aria-disabled')).toBeUndefined();
     // Gear = hasSettings, which is extid presence for an owner.
-    expect(shadowedRow.find('[aria-label="web.domains.domain_settings"]').exists()).toBe(true);
+    expect(
+      wrapper.find('[aria-label="web.domains.domain_settings – acme.example.com"]').exists()
+    ).toBe(true);
 
     await shadowedRow.trigger('click');
     expect(mockSetContext).toHaveBeenCalledWith('acme.example.com');

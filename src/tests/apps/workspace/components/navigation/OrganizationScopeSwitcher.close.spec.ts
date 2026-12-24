@@ -108,9 +108,8 @@ describe('OrganizationScopeSwitcher real-HeadlessUI close behaviour', () => {
     wrapper = mount(OrganizationScopeSwitcher, { attachTo: document.body });
     await openMenu(wrapper);
 
-    // Gear for the non-current org avoids interference from the active row's
-    // checkmark; org2 has an extid so its gear renders.
-    await wrapper.get('[data-testid="org-menu-item-org2"] [aria-label="web.organizations.organization_settings"]')
+    await wrapper
+      .get('[aria-label="web.organizations.organization_settings – Personal"]')
       .trigger('click');
     await nextTick();
     await flushPromises();
@@ -131,14 +130,11 @@ describe('OrganizationScopeSwitcher real-HeadlessUI close behaviour', () => {
     wrapper = mount(OrganizationScopeSwitcher, { attachTo: document.body });
     await openMenu(wrapper);
 
-    const gear = (extid: string) =>
-      wrapper.find(
-        `[data-testid="org-menu-item-${extid}"] [aria-label="web.organizations.organization_settings"]`
-      );
-    expect(gear('org1').exists()).toBe(true);
-    expect(gear('org3').exists()).toBe(true);
-    expect(gear('org4').exists()).toBe(false);
-    expect(gear('org5').exists()).toBe(false);
+    const gears = wrapper.findAll('[aria-label^="web.organizations.organization_settings"]');
+    expect(gears.map((gear) => gear.attributes('aria-label'))).toEqual([
+      'web.organizations.organization_settings – Acme Inc',
+      'web.organizations.organization_settings – Admin Of',
+    ]);
   });
 
   it('closes the dropdown when an organization row is selected', async () => {
