@@ -22,6 +22,8 @@
   import { useContactUrl } from '@/shared/composables/useFooterConfig';
   import { useOrgPermissions } from '@/shared/composables/useOrgPermissions';
   import { useOrganizationPermissionLookup, useResourcePermissions } from '@/shared/composables/useResourcePermissions';
+  import { useUnsavedInputGuard } from '@/shared/composables/useUnsavedInputGuard';
+  import { useUnsavedRouteGuard } from '@/shared/composables/useUnsavedRouteGuard';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { useMembersStore } from '@/shared/stores/membersStore';
   import { useOrganizationStore } from '@/shared/stores/organizationStore';
@@ -242,7 +244,12 @@
   const setActiveTab = (tab: TabType) => {
     if (isUnmounted || (!canUseOrgSettings.value && tab !== 'members' && tab !== 'sso')) return;
     selectedTab.value = tab;
-    router.replace({ params: { ...route.params, tab: TAB_TO_URL[tab] } });
+    // Dropping a query or fragment would remount the view and discard the form.
+    router.replace({
+      params: { ...route.params, tab: TAB_TO_URL[tab] },
+      query: route.query,
+      hash: route.hash,
+    });
   };
 
   // Seat the tab a route's :tab segment names. An absent or unknown segment
@@ -423,6 +430,7 @@
 
     try {
       await organizationStore.deleteOrganization(orgId.value);
+      handleCancel();
       router.push('/dashboard');
     } catch (err) {
       const classified = classifyError(err);
@@ -440,6 +448,7 @@
 
     try {
       await membersStore.removeMember(orgId.value, member.extid);
+      handleCancel();
       router.push('/dashboard');
     } catch (err) {
       const classified = classifyError(err);
@@ -477,6 +486,28 @@
     contact_email: '',
   });
 
+  const resetForm = (org: Organization, name = org.display_name) => {
+    formData.value = {
+      display_name: name,
+      description: org.description || '',
+      contact_email: org.contact_email || '',
+    };
+  };
+
+  const handleCancel = () => {
+    if (organization.value) resetForm(organization.value);
+  };
+
+  const handleSharingSaved = (updated: Organization) => {
+    if (!stillViewing(updated.extid)) return;
+
+    // Sharing returns the latest organization. Keep a local name edit, but
+    // don't mistake a change made elsewhere for an unsaved edit here.
+    const edited = formData.value.display_name !== organization.value?.display_name;
+    organization.value = updated;
+    resetForm(updated, edited ? formData.value.display_name : updated.display_name);
+  };
+
   const isDirty = computed(() => {
     if (!organization.value) return false;
     return (
@@ -485,6 +516,10 @@
       formData.value.contact_email !== (organization.value.contact_email || '')
     );
   });
+
+  // Tab changes keep this form mounted. Only prompt when navigation would discard it.
+  useUnsavedRouteGuard(isDirty, 'web.domains.unsaved_changes_confirmation');
+  useUnsavedInputGuard(isDirty);
 
   // Clear success banner when user starts editing again
   watch(
@@ -513,11 +548,7 @@
       const org = await organizationStore.fetchOrganization(target);
       if (!stillViewing(target)) return;
       organization.value = org;
-      formData.value = {
-        display_name: org.display_name,
-        description: org.description || '',
-        contact_email: org.contact_email || '',
-      };
+      resetForm(org);
     } catch (err) {
       if (!stillViewing(target)) return;
       organization.value = null;
@@ -636,16 +667,6 @@
       console.error('[OrganizationSettings] Error updating organization:', err);
     } finally {
       isSaving.value = false;
-    }
-  };
-
-  const handleCancel = () => {
-    if (organization.value) {
-      formData.value = {
-        display_name: organization.value.display_name,
-        description: organization.value.description || '',
-        contact_email: organization.value.contact_email || '',
-      };
     }
   };
 
@@ -1478,7 +1499,7 @@
           :extid="organization.extid"
           :policy="organization.sharing_policy"
           :invalid="organization.sharing_policy_invalid === true"
-          @saved="(updated) => { if (stillViewing(updated.extid)) organization = updated }" />
+          @saved="handleSharingSaved" />
 
         <!-- Members Tab -->
         <section
