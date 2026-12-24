@@ -20,27 +20,39 @@ module Auth
       # Release 0.27.0 and earlier stored the password at sign-up and kept it
       # when something other than the emailed link opened the account. Whoever
       # signed up with another person's address could then still sign in after
-      # the owner had started to use the account. Since 0.27.1 an SSO sign-in or
-      # an operator who opens the account removes it (DiscardUnprovenPassword),
-      # and the API no longer returns invitation tokens. An account that was
-      # open already keeps the password it has, and ClearPendingPasswords leaves
-      # it alone too.
+      # the owner had started to use the account. Since 0.27.1 an SSO sign-in
+      # that opens the account removes it, and so does an operator who opens a
+      # pending sign-up of full auth mode (DiscardUnprovenPassword). A sign-up
+      # from simple auth mode keeps its password when an operator verifies it.
+      # The API no longer returns invitation tokens. An account that was open
+      # already keeps the password it has, and ClearPendingPasswords leaves it
+      # alone too.
       #
       # ## Which accounts
       #
       # Those that are Verified, have a password, and show at least one of
       # these (:reasons):
       #
-      #   :sso       an SSO identity
-      #   :invite    a sign-up with an invitation, which is open at once.
-      #              0.27.0 also returned the token to whoever sent it
-      #   :operator  a verification key. Only a sign-up makes one, and every
-      #              opening except that by an operator deletes it
-      #   :other     none of these, but the audit log has the sign-up and not
-      #              the emailed link. An install that asks for no verification
-      #              opens accounts so, and an SSO identity can be gone again.
-      #              The log is trimmed from its old end, so it does not lose
-      #              the link and keep the sign-up
+      #   :sso         an SSO identity
+      #   :former_sso  no SSO identity, but the customer record says that SSO
+      #                verified the account
+      #   :invite      a sign-up with an invitation, which is open at once.
+      #                0.27.0 also returned the token to whoever sent it
+      #   :autoverify  a sign-up in simple auth mode that asked for no
+      #                verification, as the customer record says
+      #   :operator    a verification key. Only a sign-up makes one, and every
+      #                opening except that by an operator deletes it
+      #   :other       none of these, but the audit log has the sign-up and not
+      #                the emailed link. An install that asks for no
+      #                verification opens accounts so, and an SSO identity can
+      #                be gone again. The log is trimmed from its old end, so it
+      #                does not lose the link and keep the sign-up
+      #
+      # The other values of verified_by are no reason. "cli_provision" and
+      # "colonel_admin" can be on an account whose password an operator chose
+      # with `customers create`. The password of a "stripe_payment" sign-up was
+      # a random one from the server. "legacy" says that it is not known how the
+      # account was verified.
       #
       # Left out, and counted (:left_out), are those whose audit log has one of
       # these:
@@ -50,14 +62,29 @@ module Auth
       #                    the ways above
       #
       # Only a row that is there counts. The log can have been trimmed, and it
-      # has nothing from simple auth mode, so an account without rows is listed.
-      # "Password changed" is no proof: it asks for the current password, which
-      # the person who signed up knows. It is reported as :password_changed_at.
+      # has nothing from simple auth mode, so an account without rows stays on
+      # the list. "Password changed" is no proof: it asks for the current
+      # password, which the person who signed up knows. It is reported as
+      # :password_changed_at. A verified_by of "email" is no proof either: it
+      # can replace another value, and the password stays.
       #
-      # An account without a customer record cannot be checked for an invitation
-      # or for a password from simple auth mode. If nothing else lists it, it is
-      # counted (:without_customer), so that a run against the wrong Redis
-      # database does not look like a clean one.
+      # ## Counted, not listed
+      #
+      # Two groups have no reason and no proof. Each account is in one at most:
+      #
+      #   :without_customer  no customer record, so what the record says
+      #                      (:invite, :autoverify, :former_sso, a password
+      #                      from simple auth mode) cannot be checked. A run
+      #                      against the wrong Redis database must not look
+      #                      like a clean one
+      #   :without_evidence  a password and a customer record, but no sign-up,
+      #                      emailed link or reset in the log. Accounts from
+      #                      simple auth mode are normally so, and `customers
+      #                      create` makes them so. A sign-up from simple auth
+      #                      mode that an operator verified looks the same
+      #
+      # So a verified account with a password that is in no list and no count
+      # has proof in the log, and none of the reasons.
       #
       # ## What it cannot tell
       #
@@ -67,6 +94,10 @@ module Auth
       # It does not find the owner who followed the emailed link of a sign-up
       # that was not theirs. Release 0.27.0 kept the password then too, and
       # nothing sets such an account apart from any other.
+      #
+      # A reason can be gone. verified_by has the last value only, so an operator
+      # who verifies an :autoverify account replaces it. Without a row in the log
+      # such an account is counted (:without_evidence) and not listed.
       class UnprovenPasswords
         BATCH = 500
 
@@ -91,7 +122,10 @@ module Auth
         #   @return [Hash{Symbol => Integer}] :password_reset, :emailed_link
         # @!attribute without_customer [r]
         #   @return [Integer] not listed, without proof, and without a record
-        Result = Data.define(:accounts, :left_out, :without_customer)
+        # @!attribute without_evidence [r]
+        #   @return [Integer] with a password and a record, but without a reason
+        #     and without proof
+        Result = Data.define(:accounts, :left_out, :without_customer, :without_evidence)
 
         # @param db [Sequel::Database, nil] defaults to Auth::Database.connection
         def initialize(db: nil)
@@ -105,6 +139,7 @@ module Auth
           accounts         = []
           left_out         = { password_reset: 0, emailed_link: 0 }
           without_customer = 0
+          without_evidence = 0
 
           verified_accounts.each_slice(BATCH) do |rows|
             each_account(rows) do |entry, proof, customer|
@@ -116,14 +151,25 @@ module Auth
                 accounts << entry
               elsif proof.nil? && customer.nil?
                 without_customer += 1
+              elsif proof.nil? && entry[:password_in]
+                without_evidence += 1
               end
             end
           end
 
           Auth::Logging.log_operation(
-            :unproven_passwords, found: accounts.size, **left_out, without_customer: without_customer
+            :unproven_passwords,
+            found: accounts.size,
+            **left_out,
+            without_customer: without_customer,
+            without_evidence: without_evidence,
           )
-          Result.new(accounts: accounts, left_out: left_out, without_customer: without_customer)
+          Result.new(
+            accounts: accounts,
+            left_out: left_out,
+            without_customer: without_customer,
+            without_evidence: without_evidence,
+          )
         end
 
         private
@@ -151,11 +197,14 @@ module Auth
             linked, by_address = customers[id]
             seen               = events.fetch(id, {})
             proof              = proof_in(seen)
+            tag                = linked&.verified_by.to_s
             reasons            = []
             reasons << :sso if providers.key?(id)
+            reasons << :former_sso if tag == 'sso' && !providers.key?(id)
             reasons << :invite if invited?(linked)
+            reasons << :autoverify if tag == 'autoverify'
             reasons << :operator if keys.include?(id)
-            reasons << :other if reasons.empty? && proof.nil? && seen.key?(SIGN_UP)
+            reasons << :other if reasons.empty? && seen.key?(SIGN_UP) && !seen.key?(EMAILED_LINK)
 
             entry = {
               account_id: id,
@@ -164,7 +213,7 @@ module Auth
               created_at: time(row[:created_at]),
               reasons: reasons,
               providers: providers.fetch(id, []).uniq,
-              verified_by: linked&.verified_by.to_s.then { |tag| tag unless tag.empty? },
+              verified_by: (tag unless tag.empty?),
               password_in: password_store(stored.key?(id), by_address),
               password_stored_at: time(stored[id]),
               password_changed_at: time(seen[PASSWORD_CHANGE]),

@@ -28,7 +28,7 @@ module Onetime
       option :json,
         type: :boolean,
         default: false,
-        desc: 'JSON output: {accounts, left_out, without_customer}'
+        desc: 'JSON output: {accounts, left_out, without_customer, without_evidence}'
 
       option :help,
         type: :boolean,
@@ -37,7 +37,9 @@ module Onetime
         desc: 'Show help message'
 
       REASONS = {
+        former_sso: 'the customer record says SSO verified it, but no SSO identity is left',
         invite: 'signed up with an invitation',
+        autoverify: 'opened at sign-up, which asked for no verification',
         operator: 'verified by an operator before the owner used the emailed link',
         other: 'opened without the emailed link, the log does not show how',
       }.freeze
@@ -84,6 +86,7 @@ module Onetime
 
         print_left_out(result.left_out)
         print_without_customer(result.without_customer)
+        print_without_evidence(result.without_evidence)
       end
 
       def print_account(entry)
@@ -138,6 +141,18 @@ module Onetime
         puts 'reads the right Redis database.'
       end
 
+      def print_without_evidence(count)
+        return if count.zero?
+
+        puts
+        puts "Not settled: #{count} other verified account(s) have a password, but the audit log has"
+        puts 'no sign-up, emailed link or password reset for them. That is normal for'
+        puts 'accounts from simple auth mode, from `customers create` or older than the log.'
+        puts 'A sign-up from simple auth mode that an operator verified can be among them:'
+        puts '`bin/ots customers show EMAIL` prints how an account was verified (verified_by).'
+        puts 'If you doubt one, have its owner reset the password. The reset settles it.'
+      end
+
       def time(value)
         value&.strftime('%Y-%m-%d %H:%M UTC') || 'unknown'
       end
@@ -154,16 +169,19 @@ module Onetime
             Release 0.27.0 and earlier stored the password at sign-up, and kept
             it when something other than the emailed link opened the account.
             Someone who signed up with another person's address could then sign
-            in to the account that person uses. Since 0.27.1 an SSO sign-in or
-            an operator who opens the account removes that password, and the API
-            no longer returns invitation tokens. Accounts opened earlier keep
-            the password they have.
+            in to the account that person uses. Since 0.27.1 an SSO sign-in that
+            opens the account removes that password. So does an operator, except
+            for a sign-up from simple auth mode. The API no longer returns
+            invitation tokens. Accounts opened earlier keep the password they
+            have.
 
             This command lists the verified accounts that have a password and
             that
 
-              - have an SSO identity,
+              - have an SSO identity, or a customer record that says SSO
+                verified them,
               - signed up with an invitation,
+              - signed up in simple auth mode when it asked for no verification,
               - were verified by an operator before the owner used the link, or
               - have their sign-up in the audit log, but not the emailed link.
 
@@ -177,29 +195,43 @@ module Onetime
               one and used SSO later is listed as well.
             - Invitation sign-ups made after the upgrade are listed too. Compare
               the creation date with the date of the upgrade.
-            - Where sign-ups need no verification (AUTH_VERIFY_ACCOUNT_ENABLED
-              is false), each one in the audit log is listed: no address was
-              proven.
+            - Where sign-ups need no verification, no address was proven. In full
+              auth mode (AUTH_VERIFY_ACCOUNT_ENABLED is false) each one in the
+              audit log is listed. In simple auth mode (AUTH_AUTOVERIFY is true)
+              each one whose customer record still says so is listed.
             - A changed password stays on the list: the change asks for the
               earlier password, which the person who signed up knows.
             - Accounts are left out, and counted, when the audit log shows a
-              completed password reset or that the emailed link opened them. If
-              the log was trimmed, or does not reach back to the sign-up, they
-              are listed.
-            - Verified accounts without a customer record are counted when
-              nothing else lists them, because they cannot be checked in full.
+              completed password reset or that the emailed link opened them. A
+              reset that is not in the log takes no account off the list: the
+              log can be trimmed, and it has nothing from simple auth mode.
+
+          Counted, but not listed:
+            - Verified accounts without a customer record, when nothing else
+              lists them. They cannot be checked in full.
+            - Verified accounts that have a password and match nothing above,
+              when the audit log has no sign-up, emailed link or password reset
+              for them. The number can be large after a change from simple to
+              full auth mode, because accounts verified in simple auth mode are
+              normally among them. So are those made with `customers create`.
+              Some can have a password that is not from the owner:
+                - A sign-up from simple auth mode that an operator verified.
+                - When the log does not reach back to the sign-up: one without
+                  verification in full auth mode, one whose SSO identity was
+                  removed and whose customer record does not name SSO, and one
+                  with an invitation whose customer record was made again.
+              `bin/ots customers show EMAIL` prints how an account was verified
+              (verified_by): cli_provision and colonel_admin are operators.
+              After the owner resets the password, the account is not counted.
 
           Not found by this command:
             - An owner who followed the emailed link of a sign-up that was not
               theirs. 0.27.0 kept the password then too, and such an account
               looks like any other.
-            - An invitation sign-up whose customer record was lost and made
-              again, a sign-up without verification, or an account whose SSO
-              identity was removed, when the audit log does not reach back to
-              the sign-up.
 
           Options:
-            --json                  JSON output: {accounts, left_out, without_customer}
+            --json                  JSON output: {accounts, left_out, without_customer,
+                                    without_evidence}
             --help, -h              Show this help message
 
           Exit codes:

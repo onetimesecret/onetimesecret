@@ -34,11 +34,12 @@ RSpec.describe 'customers unproven-passwords', type: :cli do
     }
   end
 
-  def build_result(*rows, password_reset: 0, emailed_link: 0, without_customer: 0)
+  def build_result(*rows, password_reset: 0, emailed_link: 0, without_customer: 0, without_evidence: 0)
     operation::Result.new(
       accounts: rows,
       left_out: { password_reset: password_reset, emailed_link: emailed_link },
       without_customer: without_customer,
+      without_evidence: without_evidence,
     )
   end
 
@@ -58,7 +59,7 @@ RSpec.describe 'customers unproven-passwords', type: :cli do
     expect(output[:stdout]).to include('has an SSO identity (oidc, github)', 'verified: not recorded')
     expect(output[:stdout]).to include('password: first stored 2026-10-01 09:31 UTC')
     expect(output[:stdout]).to include('1 account(s) to review', 'does not show who chose a password')
-    expect(output[:stdout]).not_to include('audit log', 'Not listed', 'Not checked')
+    expect(output[:stdout]).not_to include('audit log', 'Not listed', 'Not checked', 'Not settled')
     expect(last_exit_code).to eq(0)
   end
 
@@ -90,26 +91,57 @@ RSpec.describe 'customers unproven-passwords', type: :cli do
   it 'says so when there is nothing to review', :aggregate_failures do
     allow(op).to receive(:call).and_return(build_result)
 
-    expect(run_command[:stdout]).to include('No account found')
+    output = run_command[:stdout]
+
+    expect(output).to include('No account found')
+    expect(output).not_to include('Not settled', 'Not checked')
     expect(last_exit_code).to eq(0)
   end
 
   it 'prints one JSON document with --json', :aggregate_failures do
-    allow(op).to receive(:call).and_return(build_result(row, emailed_link: 7))
+    allow(op).to receive(:call).and_return(build_result(row, emailed_link: 7, without_evidence: 12))
 
     document = JSON.parse(run_command('--json')[:stdout])
 
-    expect(document.keys).to eq(%w[accounts left_out without_customer])
+    expect(document.keys).to eq(%w[accounts left_out without_customer without_evidence])
     expect(document['accounts'].first).to include('account_id' => 41, 'reasons' => ['sso'], 'sign_up_logged' => true)
     expect(document['left_out']).to eq('password_reset' => 0, 'emailed_link' => 7)
+    expect(document['without_evidence']).to eq(12)
   end
 
-  it 'has words for every reason and warns about accounts without a customer record', :aggregate_failures do
-    allow(op).to receive(:call).and_return(build_result(row(reasons: [:other], providers: []), without_customer: 9))
+  it 'has the count of accounts that nothing settles in the JSON document also when it is 0' do
+    expect(JSON.parse(run_command('--json')[:stdout])).to include('without_evidence' => 0)
+  end
+
+  {
+    invite: 'signed up with an invitation',
+    autoverify: 'opened at sign-up, which asked for no verification',
+    former_sso: 'the customer record says SSO verified it, but no SSO identity is left',
+    operator: 'verified by an operator before the owner used the emailed link',
+    other: 'opened without the emailed link, the log does not show how',
+  }.each do |reason, words|
+    it "has words for the reason #{reason}" do
+      allow(op).to receive(:call).and_return(build_result(row(reasons: [reason], providers: [])))
+
+      expect(run_command[:stdout]).to include("why:      #{words}\n")
+    end
+  end
+
+  it 'does not read as clean when accounts are left that nothing settles', :aggregate_failures do
+    allow(op).to receive(:call).and_return(build_result(without_evidence: 12))
 
     output = run_command[:stdout]
 
-    expect(output).to include('why:      opened without the emailed link, the log does not show how')
+    expect(output).to include('No account found')
+    expect(output).to include('Not settled: 12 other verified account(s) have a password')
+    expect(output).to include('bin/ots customers show EMAIL', 'reset the password')
+  end
+
+  it 'warns about accounts without a customer record', :aggregate_failures do
+    allow(op).to receive(:call).and_return(build_result(row, without_customer: 9))
+
+    output = run_command[:stdout]
+
     expect(output).to include('Not checked in full: 9 other verified account(s) have no customer record', 'right Redis database')
   end
 
@@ -128,5 +160,23 @@ RSpec.describe 'customers unproven-passwords', type: :cli do
 
     expect(JSON.parse(run_command('--json')[:stdout])).to include('error' => /Auth database unavailable/)
     expect(last_exit_code).to eq(1)
+  end
+
+  # Not a partial report: the counts would read as complete.
+  [
+    Sequel::DatabaseError.new('the database went away'),
+    Redis::CannotConnectError.new('the server went away'),
+  ].each do |outage|
+    it "exits 1 without a report on a #{outage.class}", :aggregate_failures do
+      allow(op).to receive(:call).and_raise(outage)
+
+      output = run_command
+      expect(output[:stderr]).to include("Cannot list unproven passwords: #{outage.message}")
+      expect(output[:stdout]).not_to include('No account found')
+      expect(last_exit_code).to eq(1)
+
+      expect(JSON.parse(run_command('--json')[:stdout])).to eq('error' => "Cannot list unproven passwords: #{outage.message}")
+      expect(last_exit_code).to eq(1)
+    end
   end
 end

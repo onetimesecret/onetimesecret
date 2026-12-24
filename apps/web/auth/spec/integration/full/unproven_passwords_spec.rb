@@ -56,6 +56,12 @@ RSpec.describe 'Listing passwords that may not be from the owner', type: :integr
     Onetime::Customer.create!(email: address(label), **).tap { |customer| customers << customer }
   end
 
+  # As a sign-up in simple auth mode stores it.
+  def give_password(customer)
+    customer.update_passphrase('From-Simple-Mode1!', algorithm: :argon2)
+    customer.save
+  end
+
   def listed(id, result = operation.new.call)
     result.accounts.find { |entry| entry[:account_id] == id }
   end
@@ -102,6 +108,27 @@ RSpec.describe 'Listing passwords that may not be from the owner', type: :integr
       expect(listed(insert_account('other'))).to include(reasons: [:other], providers: [])
     end
 
+    # From simple auth mode, so the audit log has nothing about it.
+    it 'lists one from a sign-up that asked for no verification' do
+      customer = create_customer('auto', verified: true, verified_by: 'autoverify')
+      id       = insert_account('auto', log: [], extid: customer.extid)
+
+      expect(listed(id)).to include(reasons: [:autoverify], verified_by: 'autoverify', sign_up_logged: false)
+    end
+
+    it 'lists one the customer record says SSO verified, also when no identity is left', :aggregate_failures do
+      gone, left = %w[ssogone ssoleft].map do |label|
+        customer = create_customer(label, verified: true, verified_by: 'sso')
+        insert_account(label, log: [], extid: customer.extid)
+      end
+      connect_sso(left)
+
+      result = operation.new.call
+
+      expect(listed(gone, result)).to include(reasons: [:former_sso], providers: [])
+      expect(listed(left, result)).to include(reasons: [:sso], providers: ['oidc'])
+    end
+
     it 'gives every reason that applies' do
       customer = create_customer('several', verified: true, verified_by: 'invite_token')
       id       = insert_account('several', extid: customer.extid)
@@ -135,12 +162,31 @@ RSpec.describe 'Listing passwords that may not be from the owner', type: :integr
       expect(result.left_out[:emailed_link]).to eq(before[:emailed_link] + 1)
     end
 
+    it 'counts a reset when only the log says that the emailed link did not open the account', :aggregate_failures do
+      before = operation.new.call.left_out
+      id     = insert_account('otherreset', log: ['Account created', 'Password reset completed'])
+
+      result = operation.new.call
+
+      expect(listed(id, result)).to be_nil
+      expect(result.left_out).to eq(before.merge(password_reset: before[:password_reset] + 1))
+    end
+
+    it 'does not count a sign-up that the emailed link opened and that matches nothing', :aggregate_failures do
+      before = operation.new.call
+      insert_account('verified', log: ['Account created', 'Account verified'])
+      insert_account('verifiedreset', log: ['Account created', 'Account verified', 'Password reset completed'])
+
+      expect(operation.new.call).to eq(before)
+    end
+
     # The change asks for the current password, which whoever signed up knows.
     it 'keeps an account whose password was changed, and says when' do
       id = insert_account('changed')
       connect_sso(id)
-      add_log(id, 'Password changed', at: Time.utc(2026, 11, 3, 8, 0))
+      # The later one first: the order of the rows says nothing.
       add_log(id, 'Password changed', at: Time.utc(2026, 11, 5, 8, 0))
+      add_log(id, 'Password changed', at: Time.utc(2026, 11, 3, 8, 0))
 
       expect(listed(id)).to include(password_changed_at: Time.utc(2026, 11, 5, 8, 0))
     end
@@ -167,13 +213,89 @@ RSpec.describe 'Listing passwords that may not be from the owner', type: :integr
   describe 'a password on the customer record' do
     # The sign-in accepts it when the accounts row has no hash.
     it 'lists the account, by the record that has its address' do
-      customer = create_customer('simple')
-      customer.update_passphrase('From-Simple-Mode1!', algorithm: :argon2)
-      customer.save
+      customer = create_customer('simple').tap { |record| give_password(record) }
       id       = insert_account('simple', password: false, extid: customer.extid)
       connect_sso(id)
 
       expect(listed(id)).to include(password_in: :customer_record, password_stored_at: nil)
+    end
+  end
+
+  # An accounts row names its customer, and the address can belong to another.
+  describe 'an account whose two customer records differ' do
+    it 'takes the reasons from the record it is linked to and the password from the one with its address' do
+      linked = create_customer('linkedelsewhere', verified: true, verified_by: 'invite_token')
+      create_customer('split', verified: true, verified_by: 'email').tap { |record| give_password(record) }
+      id     = insert_account('split', password: false, extid: linked.extid)
+
+      expect(listed(id)).to include(
+        reasons: [:invite], verified_by: 'invite_token', password_in: :customer_record,
+      )
+    end
+
+    it 'does not report a password that only the linked record has' do
+      linked = create_customer('unreachable', verified: true, verified_by: 'invite_token')
+      give_password(linked)
+      create_customer('nopassword', verified: true, verified_by: 'email')
+
+      expect(listed(insert_account('nopassword', password: false, extid: linked.extid))).to be_nil
+    end
+
+    it 'uses the record with its address when the one it names is gone', :aggregate_failures do
+      before = operation.new.call.without_customer
+      create_customer('relinked', verified: true, verified_by: 'invite_token')
+      id     = insert_account('relinked', extid: "urgone#{run}")
+
+      result = operation.new.call
+
+      expect(listed(id, result)).to include(reasons: [:invite], verified_by: 'invite_token')
+      expect(result.without_customer).to eq(before)
+    end
+  end
+
+  # As customers sync-auth-accounts makes them from simple auth mode: a password
+  # on the customer record, no verification key and no row in the audit log.
+  describe 'an account that nothing settles' do
+    it 'counts it, whatever else the customer record says of its verification', :aggregate_failures do
+      before = operation.new.call
+      tags   = [nil, 'legacy', 'stripe_payment', 'cli_provision', 'colonel_admin', 'email']
+      ids    = tags.map do |tag|
+        label    = "tag#{tag.to_s.delete('_')}"
+        customer = create_customer(label, verified: true, verified_by: tag).tap { |record| give_password(record) }
+        insert_account(label, password: false, log: [], extid: customer.extid)
+      end
+
+      result = operation.new.call
+
+      expect(ids.map { |id| listed(id, result) }).to all(be_nil)
+      expect(result.without_evidence).to eq(before.without_evidence + tags.size)
+      expect(result.without_customer).to eq(before.without_customer)
+      expect(result.left_out).to eq(before.left_out)
+    end
+
+    it 'does not count one that has a reason, proof or no password' do
+      before = operation.new.call.without_evidence
+      labels = { 'evreason' => ['Account created'], 'evlink' => ['Account verified'], 'evreset' => ['Password reset completed'] }
+      labels.each { |label, log| insert_account(label, log: log, extid: create_customer(label).extid) }
+      insert_account('evnone', password: false, log: [], extid: create_customer('evnone').extid)
+
+      expect(operation.new.call.without_evidence).to eq(before)
+    end
+
+    it 'writes the count to the log' do
+      insert_account('logged', log: [], extid: create_customer('logged').extid)
+      allow(Auth::Logging).to receive(:log_operation)
+
+      result = operation.new.call
+
+      expect(result.without_evidence).to be_positive
+      expect(Auth::Logging).to have_received(:log_operation).with(
+        :unproven_passwords,
+        found: result.accounts.size,
+        **result.left_out,
+        without_customer: result.without_customer,
+        without_evidence: result.without_evidence,
+      )
     end
   end
 
@@ -191,7 +313,7 @@ RSpec.describe 'Listing passwords that may not be from the owner', type: :integr
 
   # A run against the wrong Redis database must not look like a clean one.
   it 'counts an account that cannot be checked for want of a customer record', :aggregate_failures do
-    before = operation.new.call.without_customer
+    before = operation.new.call
     lost   = insert_account('lost', log: [])
     linked = insert_account('linked', log: [], extid: create_customer('linked').extid)
     # Listed or proven all the same.
@@ -200,7 +322,8 @@ RSpec.describe 'Listing passwords that may not be from the owner', type: :integr
 
     result = operation.new.call
 
-    expect(result.without_customer).to eq(before + 1)
+    expect(result.without_customer).to eq(before.without_customer + 1)
+    expect(result.without_evidence).to eq(before.without_evidence + 1)
     expect([lost, linked, proven].map { |id| listed(id, result) }).to all(be_nil)
     expect(listed(sso, result)).to include(reasons: [:sso])
   end
@@ -223,8 +346,7 @@ RSpec.describe 'Listing passwords that may not be from the owner', type: :integr
 
   it 'changes nothing', :aggregate_failures do
     customer = create_customer('readonly', verified: true, verified_by: 'invite_token')
-    customer.update_passphrase('From-Simple-Mode1!', algorithm: :argon2)
-    customer.save
+    give_password(customer)
     id       = insert_account('readonly', extid: customer.extid)
     connect_sso(id)
     tables   = [:accounts, :account_password_hashes, :account_identities, :account_verification_keys, :account_authentication_audit_logs]
