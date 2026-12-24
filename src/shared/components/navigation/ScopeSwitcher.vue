@@ -7,20 +7,15 @@
   organizations, domains, or anything with the same shape. It owns:
 
     - the trigger button shell (styling, lock/disabled, aria, chevron)
-    - the dropdown panel, header, row layout, checkmark/hover-gear, divider
-    - THE INTERACTION that was historically buggy in the copy-pasted switchers:
-      every navigating action dismisses the menu, and the gear icon's
-      stopPropagation()-then-close() dance lives here exactly once. Fix it here
-      and neither concrete switcher can regress.
+    - the dropdown panel, header, row layout, checkmark, settings and divider
+    - closing the menu before either selecting a scope or opening its settings
 
   Concrete switchers (OrganizationScopeSwitcher, DomainContextSwitcher) are thin
   adapters: they map their objects into ScopeSwitcherItem[] and provide the
   variable visuals via slots. The engine never learns what an org or a domain is.
 
-  Interaction contract:
-    - `select`        emitted AFTER the engine has closed the menu.
-    - `open-settings` emitted AFTER the engine has stopPropagation'd + closed.
-  Adapters therefore only navigate; they never touch the menu's open state.
+  Selection and settings are sibling menu items so both participate in
+  HeadlessUI's arrow-key navigation. Adapters only handle navigation.
 -->
 
 <script setup lang="ts">
@@ -94,14 +89,7 @@ const onSelect = (item: ScopeSwitcherItem, close: () => void): void => {
   emit('select', item.id);
 };
 
-/**
- * Gear click. stopPropagation() keeps the row from also selecting, but it
- * suppresses HeadlessUI's built-in MenuItem auto-close — so we MUST close()
- * explicitly here. This is the exact bug that had to be fixed twice before;
- * now it lives in one place.
- */
-const onSettings = (item: ScopeSwitcherItem, event: MouseEvent, close: () => void): void => {
-  event.stopPropagation();
+const onSettings = (item: ScopeSwitcherItem, close: () => void): void => {
   close();
   emit('open-settings', item.id);
 };
@@ -168,78 +156,68 @@ const onSettings = (item: ScopeSwitcherItem, event: MouseEvent, close: () => voi
           <slot name="header-action" :close="close"></slot>
         </div>
 
-        <!-- Scope Options -->
-        <!--
-          The row element is a <div>, not a <button>. HeadlessUI's MenuItem
-          (as="template") applies role="menuitem" + its click/keyboard handlers
-          to whatever element we hand it, so the div is fully activatable. Using
-          a <div> is deliberate: the row hosts a nested "settings" (gear)
-          <button>, and a <button> inside a <button> is invalid HTML that
-          assistive tech reports as a single, ambiguous control. With a <div>
-          row the gear is the row's only real interactive control.
-        -->
-        <MenuItem
+        <div
           v-for="item in items"
           :key="item.id"
-          v-slot="{ active }"
-          :disabled="item.disabled"
-          @click="onSelect(item, close)">
-          <div
-            :data-testid="`${itemTestid}-${item.id}`"
-            class="group/row relative w-full py-2 pr-9 pl-3 text-left transition-colors duration-150 select-none"
-            :class="[
-              item.disabled
-                ? 'cursor-not-allowed text-gray-400 opacity-60 dark:text-gray-600'
-                : 'cursor-pointer text-gray-700 dark:text-gray-200',
-              !item.disabled && active ? 'bg-gray-100 dark:bg-gray-700' : '',
-              item.isCurrent && !item.disabled ? 'bg-brand-50 dark:bg-brand-900/20' : '',
-            ]"
-            :title="item.disabled ? item.disabledReason : undefined"
-            :aria-current="item.isCurrent ? 'true' : undefined"
-            :aria-disabled="item.disabled ? 'true' : undefined">
-            <span class="flex items-center gap-2">
-              <!-- Leading visual (icon / avatar) -->
+          role="none"
+          class="flex">
+          <MenuItem
+            v-slot="{ active }"
+            :disabled="item.disabled"
+            @click="onSelect(item, close)">
+            <button
+              type="button"
+              :data-testid="`${itemTestid}-${item.id}`"
+              class="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left select-none"
+              :class="[
+                item.disabled
+                  ? 'cursor-not-allowed text-gray-400 opacity-60 dark:text-gray-600'
+                  : 'cursor-pointer text-gray-700 dark:text-gray-200',
+                !item.disabled && active ? 'bg-gray-100 dark:bg-gray-700' : '',
+                item.isCurrent && !item.disabled ? 'bg-brand-50 dark:bg-brand-900/20' : '',
+              ]"
+              :disabled="item.disabled"
+              :title="item.disabled ? item.disabledReason : undefined"
+              :aria-current="item.isCurrent ? 'true' : undefined"
+              :aria-disabled="item.disabled ? 'true' : undefined">
               <slot name="item-visual" :item="item"></slot>
-
-              <!-- Scope Name -->
               <span
-                class="block truncate"
+                class="truncate"
                 :class="{ 'font-semibold': item.isCurrent && !item.disabled }">
                 {{ item.label }}
               </span>
-
-              <!-- Trailing badge (e.g. paid-plan pill) -->
               <slot name="item-badge" :item="item"></slot>
-            </span>
-
-            <!-- Right action area: checkmark (active) / gear icon (on hover) -->
-            <span class="absolute inset-y-0 right-0 flex items-center pr-3">
-              <!-- Checkmark: visible for the active scope. Hidden on row hover
-                   only when a gear will take its place. -->
               <OIcon
                 v-if="item.isCurrent"
                 collection="heroicons"
                 name="check-20-solid"
-                class="size-5 text-brand-600 dark:text-brand-400"
-                :class="{ 'group-hover/row:hidden': item.hasSettings }"
+                class="ml-auto size-5 shrink-0 text-brand-600 dark:text-brand-400"
                 aria-hidden="true" />
+            </button>
+          </MenuItem>
 
-              <!-- Gear icon: visible on row hover when the scope has settings -->
-              <button
-                v-if="item.hasSettings"
-                type="button"
-                class="hidden rounded p-0.5 text-gray-400 transition-colors group-hover/row:block hover:bg-gray-200 hover:text-gray-600 dark:text-gray-500 dark:hover:bg-gray-600 dark:hover:text-gray-300"
-                :aria-label="settingsLabel"
-                @click="onSettings(item, $event, close)">
-                <OIcon
-                  collection="heroicons"
-                  name="cog"
-                  class="size-4"
-                  aria-hidden="true" />
-              </button>
-            </span>
-          </div>
-        </MenuItem>
+          <MenuItem
+            v-if="item.hasSettings && !item.disabled"
+            v-slot="{ active }"
+            @click="onSettings(item, close)">
+            <button
+              type="button"
+              class="flex w-10 shrink-0 cursor-pointer items-center justify-center rounded"
+              :class="
+                active
+                  ? 'bg-gray-200 text-gray-900 outline-2 -outline-offset-2 dark:bg-gray-600 dark:text-white'
+                  : 'text-gray-600 dark:text-gray-300'
+              "
+              :aria-label="`${settingsLabel} – ${item.label}`"
+              :title="settingsLabel">
+              <OIcon
+                collection="heroicons"
+                name="cog"
+                class="size-4"
+                aria-hidden="true" />
+            </button>
+          </MenuItem>
+        </div>
 
         <!-- Divider + footer call to action (adapter-provided, gated by canManage) -->
         <template v-if="canManage">

@@ -98,15 +98,31 @@ describe('ScopeSwitcher engine', () => {
     wrapper = mount(ScopeSwitcher, { props: baseProps, attachTo: document.body });
     await openMenu(wrapper);
 
-    // Gear on the non-current row 'b' (its checkmark is absent, gear is present).
-    await wrapper
-      .get('[data-testid="scope-item-b"] [aria-label="Scope settings"]')
-      .trigger('click');
+    await wrapper.get('[aria-label="Scope settings – Beta"]').trigger('click');
     await nextTick();
     await flushPromises();
 
     expect(wrapper.emitted('open-settings')?.[0]).toEqual(['b']);
-    // stopPropagation must keep the row's own select from firing.
+    expect(wrapper.emitted('select')).toBeUndefined();
+    expect(dropdown(wrapper).exists()).toBe(false);
+  });
+
+  it('reaches each settings action with the arrow keys and opens only the chosen one', async () => {
+    wrapper = mount(ScopeSwitcher, { props: baseProps, attachTo: document.body });
+    await openMenu(wrapper);
+    const menu = dropdown(wrapper);
+    const activeItem = () => document.getElementById(menu.attributes('aria-activedescendant')!);
+
+    for (const label of ['Alpha', 'Beta']) {
+      await menu.trigger('keydown', { key: 'ArrowDown' });
+      expect(activeItem()?.textContent).toContain(label);
+      await menu.trigger('keydown', { key: 'ArrowDown' });
+      expect(activeItem()?.getAttribute('aria-label')).toBe(`Scope settings – ${label}`);
+    }
+
+    await menu.trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    expect(wrapper.emitted('open-settings')).toEqual([['b']]);
     expect(wrapper.emitted('select')).toBeUndefined();
     expect(dropdown(wrapper).exists()).toBe(false);
   });
@@ -115,7 +131,10 @@ describe('ScopeSwitcher engine', () => {
     wrapper = mount(ScopeSwitcher, { props: baseProps, attachTo: document.body });
     await openMenu(wrapper);
 
-    await wrapper.get('[data-testid="scope-item-c"]').trigger('click');
+    const disabledRow = wrapper.get('[data-testid="scope-item-c"]');
+    // aria-disabled alone still lets a pointer click take focus from the menu.
+    expect(disabledRow.element.matches(':disabled')).toBe(true);
+    await disabledRow.trigger('click');
     await nextTick();
     await flushPromises();
 

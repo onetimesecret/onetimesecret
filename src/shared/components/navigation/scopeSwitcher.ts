@@ -29,7 +29,7 @@ export interface ScopeSwitcherItem {
   /** Tooltip explaining why the row is disabled. */
   disabledReason?: string;
   /**
-   * Whether this row exposes the hover "settings" (gear) affordance. The adapter
+   * Whether this row offers a settings action. The adapter
    * bakes any role/entitlement gating into this flag, so the engine only has to
    * check the boolean.
    */
