@@ -27,13 +27,15 @@ export interface SecretFormState {
   };
 }
 
+const domainCharacters = /^[\p{L}\p{M}\p{N}.-]+$/u;
+
 // Validate against the ASCII domain list without rewriting the delivery address.
 // Returning the original on conversion failure leaves it for the email schema to reject.
 function recipientForValidation(address?: string) {
   if (!address || !/[^\p{ASCII}]/u.test(address)) return address;
 
   const [local, domain, extra] = address.split('@');
-  if (!local || !domain || extra !== undefined || !/^[\p{L}\p{M}\p{N}.-]+$/u.test(domain)) {
+  if (!local || !domain || extra !== undefined || !domainCharacters.test(domain)) {
     return address;
   }
 
@@ -55,6 +57,24 @@ function recipientForValidation(address?: string) {
   }
 }
 
+// Zod requires an all-letter suffix. For an encoded top-level label, verify
+// the actual hostname first, then use a conventional suffix for Zod's syntax
+// check only. The policy check still sees the full, original comparison key.
+function hasInternationalizedSuffix(address: string) {
+  const domain = address.slice(address.lastIndexOf('@') + 1).toLowerCase();
+  if (domain.length > 253 || !/\.xn--[a-z0-9-]+$/.test(domain)) return false;
+  try {
+    const decoded = punycode.toUnicode(domain);
+    return (
+      domainCharacters.test(decoded) &&
+      new URL(`https://${decoded}`).hostname === domain &&
+      z.regexes.email.test(`${address}.example`)
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Form validation schema
  */
@@ -64,9 +84,9 @@ const formSchema = z.object({
   passphrase: z.string(),
   // Keep the native email field's label checks (length and edge hyphens)
   // on the ASCII spelling, alongside the form's existing email rules.
-  recipient: transforms.fromString.optionalEmail.refine(
-    address => !address || z.regexes.html5Email.test(address)
-  ),
+  recipient: transforms.fromString.optionalEmail
+    .or(z.string().refine(hasInternationalizedSuffix))
+    .refine(address => !address || z.regexes.html5Email.test(address)),
   share_domain: z.string(),
   team_id: z.string().optional(),
   display_type: secretDisplayTypeSchema,
