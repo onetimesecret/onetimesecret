@@ -88,6 +88,14 @@ module Auth::Config::Features
         end
       end
 
+      # ─── Page layout ───────────────────────────────────────────────────
+      # /authorize is the one Rodauth route here that renders HTML (the consent
+      # form and its error page). The rest of the auth app answers in JSON, so
+      # without this Roda looks for views/layout.erb in the working directory
+      # and the request fails with a 500.
+      auth.title_instance_variable :@page_title
+      auth.template_opts(layout: { path: File.expand_path('../../views/layout.erb', __dir__) })
+
       # ─── Lifetimes ──────────────────────────────────────────────────────
       # `oauth_grant_expires_in` is the AUTH CODE TTL, not the access token
       # TTL (easy naming trap — see exploration notes).
@@ -172,7 +180,15 @@ module Auth::Config::Features
         end
       end
 
-      # ─── CSRF: keep /revoke exempt (load-bearing, OTS-specific) ─────────
+      # ─── Response mode ─────────────────────────────────────────────────
+      # The gem default is form_post: a page that posts the code to the client
+      # from an inline onload handler. The auth app's CSP (default-src 'self')
+      # blocks that handler, and a client that asked for nothing expects the
+      # `query` redirect, the default for response_type=code (OAuth 2.0 Multiple
+      # Response Types 1.0, section 2.1). A client can still request form_post.
+      auth.oauth_response_mode 'query'
+
+      # ─── CSRF: /revoke exempt, /authorize required (OTS-specific) ───────
       # Now that oauth_mount_prefix aligns the gem's `*_path` helpers with the
       # browser-absolute `request.path`, the gem's own per-feature `check_csrf?`
       # exemptions work again: /token (oauth_base) and /userinfo (oidc) are
@@ -187,12 +203,24 @@ module Auth::Config::Features
       # regardless of content type. This is independent of the prefix fix; do
       # NOT drop it. (revoke_path is mount-aware via oauth_mount_prefix, so this
       # matches request.path under the /auth mount.)
+      #
+      # /authorize is the opposite case: the token check here is the only one.
+      # The Rack layer exempts the path (lib/onetime/middleware/registry.rb),
+      # because the consent form carries Rodauth's `_csrf` and not `shrimp`.
+      # Rodauth's json feature skips the check for a JSON request, so we require
+      # it for every content type. A bad token answers 403; route_csrf's default
+      # is to raise, which the router reports as a 500.
       auth.auth_class_eval do
         define_method(:check_csrf?) do
           return false if request.path == revoke_path
+          return true if request.path == authorize_path
 
           super()
         end
+      end
+
+      auth.check_csrf_opts do
+        request.path == authorize_path ? { csrf_failure: :empty_403 } : {}
       end
 
       # ─── ID-token: omit auth_time when sessionless ────────────────────

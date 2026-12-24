@@ -406,16 +406,25 @@ RSpec.describe 'CSRF Enforcement', type: :integration do
           expect(allow_if.call(env)).to be false
         end
 
-        it 'does NOT bypass CSRF for /auth/authorize (browser-driven consent POST)' do
+        # Rodauth checks its own form token on this path; see
+        # apps/web/auth/spec/integration/oauth/oauth_consent_form_spec.rb.
+        it 'leaves the /auth/authorize consent POST to the Rodauth token check' do
           env = { 'PATH_INFO' => '/auth/authorize', 'REQUEST_METHOD' => 'POST' }
-          expect(allow_if.call(env)).to be false
+          expect(allow_if.call(env)).to be true
+        end
+
+        %w[/auth/authorize/ /auth/authorize/x /auth/authorize/../login /auth//authorize].each do |p|
+          it "does NOT bypass CSRF for #{p}" do
+            env = { 'PATH_INFO' => p, 'REQUEST_METHOD' => 'POST' }
+            expect(allow_if.call(env)).to be false
+          end
         end
       end
 
       context 'when the IdP is disabled' do
         before { allow(Onetime.auth_config).to receive(:oauth_enabled?).and_return(false) }
 
-        exempt_paths.each do |p|
+        (exempt_paths + ['/auth/authorize']).each do |p|
           it "enforces CSRF for #{p} (no silent bypass for an unrelated route)" do
             env = { 'PATH_INFO' => p, 'REQUEST_METHOD' => 'POST' }
             expect(allow_if.call(env)).to be false
