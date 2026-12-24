@@ -198,6 +198,100 @@ RSpec.describe 'OAuth/OIDC IdP security boundaries', type: :integration, sqlite_
     end
   end
 
+  # ─── /authorize redirect target ──────────────────────────────────────────
+  # /authorize reports most errors by redirecting to redirect_uri, so it must
+  # check client_id and redirect_uri before anything that can fail that way:
+  # the prompt parameter (read before the login check), PKCE and max_age. The
+  # gem finds the route by comparing request.path with authorize_path, so this
+  # also covers the /auth mount.
+  describe 'Redirect target at /authorize' do
+    let(:unregistered_uri) { 'https://attacker.example/callback' }
+    let(:authorize_params) do
+      {
+        client_id: client_id,
+        redirect_uri: redirect_uri,
+        response_type: 'code',
+        scope: 'openid email',
+        state: 'teststate',
+        code_challenge: code_challenge,
+        code_challenge_method: 'S256',
+      }
+    end
+
+    # Send what a browser navigation sends.
+    def visit_authorize(params, path: '/auth/authorize')
+      clear_body_headers
+      header 'Host', 'localhost:3000'
+      header 'Accept', 'text/html'
+      get path, params
+      last_response
+    end
+
+    def expect_error_page(response, parameter)
+      expect(response.headers['Location']).to be_nil
+      expect(response.status).to be_between(200, 499)
+      expect(CGI.unescapeHTML(response.body)).to include("Invalid or missing '#{parameter}'")
+    end
+
+    def sign_in
+      email = unique_test_email('oauth-redirect')
+      seed_account_with_password(email)
+      header 'Host', 'localhost:3000'
+      csrf_login(email)
+    end
+
+    bad_requests = {
+      'prompt=none'                => ->(params) { params.merge(prompt: 'none') },
+      'an unknown prompt'          => ->(params) { params.merge(prompt: 'unknown') },
+      'no code_challenge'          => ->(params) { params.except(:code_challenge, :code_challenge_method) },
+      'an invalid max_age'         => ->(params) { params.merge(max_age: '0') },
+      'an unsupported response'    => ->(params) { params.merge(response_type: 'token') },
+      'no other invalid parameter' => ->(params) { params },
+    }
+
+    [false, true].each do |signed_in|
+      context(signed_in ? 'when signed in' : 'when signed out') do
+        before { sign_in if signed_in }
+
+        bad_requests.each do |label, change|
+          it "does not redirect to an unregistered URI with #{label}" do
+            params = change.call(authorize_params.merge(redirect_uri: unregistered_uri))
+            expect_error_page(visit_authorize(params), 'redirect_uri')
+          end
+        end
+
+        it 'does not redirect to a URI registered by another client' do
+          params = authorize_params.merge(redirect_uri: other_redirect_uri, prompt: 'none')
+          expect_error_page(visit_authorize(params), 'redirect_uri')
+        end
+
+        it 'does not redirect when client_id is missing or unknown' do
+          params = authorize_params.merge(redirect_uri: unregistered_uri, prompt: 'none')
+          expect_error_page(visit_authorize(params.except(:client_id)), 'client_id')
+          expect_error_page(visit_authorize(params.merge(client_id: 'no-such-client')), 'client_id')
+        end
+
+        it 'still reports an error to the registered URI' do
+          response = visit_authorize(authorize_params.merge(prompt: 'none'))
+
+          expect(response.status).to eq(302)
+          expect(response.headers['Location']).to start_with("#{redirect_uri}?")
+          expect(parse_error(response)).to include(
+            'error' => signed_in ? 'interaction_required' : 'login_required',
+            'state' => 'teststate',
+          )
+        end
+      end
+    end
+
+    it 'still sends a signed-out visitor with a valid request to the login page' do
+      response = visit_authorize(authorize_params)
+
+      expect(response.status).to eq(302)
+      expect(URI(response.headers['Location']).path).to end_with('/login')
+    end
+  end
+
   # ─── Cross-client isolation ──────────────────────────────────────────────
   describe 'Cross-client grant isolation' do
     let(:account) { create_verified_account }
