@@ -366,6 +366,7 @@
                   <textarea
                     ref="textareaRef"
                     v-model="content"
+                    dir="auto"
                     :disabled="isSubmitting"
                     :aria-invalid="size.overLimit || undefined"
                     :aria-describedby="size.overLimit ? counterId : undefined"
