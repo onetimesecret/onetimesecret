@@ -909,8 +909,8 @@
     "content_hash": "83b12c22"
   },
   "web.LABELS.caption_recent_secrets": {
-    "text": "Secrets links created in this session",
-    "content_hash": "6c7ceab8"
+    "text": "Secret links created in this session",
+    "content_hash": "408be81f"
   },
   "web.LABELS.create_link_short": {
     "text": "Create Link",
