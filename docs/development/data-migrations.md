@@ -714,8 +714,10 @@ Two more groups are counted and not listed. An account is in one of them at most
   that were verified in simple auth mode are normally in it. So are accounts from
   `customers create`. A sign-up from simple auth mode that an operator verified
   is in it too, and its password can be from someone else.
-  `bin/ots customers show EMAIL` prints `verified_by`. When in doubt, have the
-  owner reset the password: the reset is then in the audit log and settles it.
+  `bin/ots customers show EMAIL` prints `verified_by`; "email" there says that the
+  address was proven, not who chose the password. When in doubt, have the owner
+  reset the password. The account is then not counted for as long as the audit log
+  has the reset.
 
 The report changes no account or customer data. Like every `bin/ots` command, its
 start stores the check value of `SECRET` if the Redis database has none. So run

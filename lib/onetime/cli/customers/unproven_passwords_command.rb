@@ -150,7 +150,7 @@ module Onetime
         puts 'accounts from simple auth mode, from `customers create` or older than the log.'
         puts 'A sign-up from simple auth mode that an operator verified can be among them:'
         puts '`bin/ots customers show EMAIL` prints how an account was verified (verified_by).'
-        puts 'If you doubt one, have its owner reset the password. The reset settles it.'
+        puts 'If you doubt one, have its owner reset the password. That replaces it.'
       end
 
       def time(value)
@@ -197,8 +197,9 @@ module Onetime
               the creation date with the date of the upgrade.
             - Where sign-ups need no verification, no address was proven. In full
               auth mode (AUTH_VERIFY_ACCOUNT_ENABLED is false) each one in the
-              audit log is listed. In simple auth mode (AUTH_AUTOVERIFY is true)
-              each one whose customer record still says so is listed.
+              audit log is listed. In simple auth mode (AUTH_AUTOVERIFY, or the
+              sign-up settings of a domain) each one whose customer record still
+              says so is listed.
             - A changed password stays on the list: the change asks for the
               earlier password, which the person who signed up knows.
             - Accounts are left out, and counted, when the audit log shows a
@@ -221,8 +222,10 @@ module Onetime
                   removed and whose customer record does not name SSO, and one
                   with an invitation whose customer record was made again.
               `bin/ots customers show EMAIL` prints how an account was verified
-              (verified_by): cli_provision and colonel_admin are operators.
-              After the owner resets the password, the account is not counted.
+              (verified_by). cli_provision and colonel_admin are operators.
+              email says that the address was proven, not who chose the
+              password. A reset by the owner replaces the password. The account
+              is then not counted for as long as the log has the reset.
 
           Not found by this command:
             - An owner who followed the emailed link of a sign-up that was not
