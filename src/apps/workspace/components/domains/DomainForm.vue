@@ -96,7 +96,7 @@
   const inputValid = computed<boolean | null>(() => (showError.value ? false : null));
 
   const form = ref<HTMLFormElement | null>(null);
-  const submitButton = ref<HTMLButtonElement | null>(null);
+  let submittedFrom: Element | null = null;
   const failure = computed(() => (attempted.value && finalHost.value ? props.submitError : null));
 
   // Disabling Continue can leave focus on the document. Leave it alone if
@@ -106,7 +106,7 @@
     const field = form.value?.elements.namedItem('domain');
     if (!(field instanceof HTMLInputElement)) return;
     const active = document.activeElement;
-    if (active !== document.body && active !== submitButton.value && active !== field) return;
+    if (active !== document.body && active !== submittedFrom && active !== field) return;
 
     field.focus({ preventScroll: true });
     field.scrollIntoView({ block: 'center' });
@@ -157,6 +157,8 @@
       // Belt-and-suspenders: the server is authoritative, but re-run the same
       // request-schema guard the API uses before we emit.
       const validated = addDomainRequestSchema.parse({ domain: host });
+      // Enter on a suggested address submits without focusing Continue.
+      submittedFrom = document.activeElement;
       emit('submit', validated.domain);
     } catch (err) {
       // A valid analysis always satisfies the schema; if it somehow doesn't we
@@ -385,7 +387,6 @@
 
         <!-- Submit Button -->
         <button
-          ref="submitButton"
           type="submit"
           :disabled="isSubmitting || needsChoice"
           data-testid="domain-add-submit"
