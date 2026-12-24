@@ -10,12 +10,12 @@
 # :oauth_token_revocation; this module wires user-facing claim mapping
 # so the gem can serve /userinfo responses and embed ID-token claims.
 #
-# Gem hook reference (rodauth-oauth 1.6.4):
+# Gem hook reference (rodauth-oauth 1.7.4):
 #   lib/rodauth/features/oidc.rb
-#     - auth_methods :get_oidc_param (line 110)
-#     - auth_methods :get_additional_param (line 111)
-#     - auth_methods :fill_with_account_claims (line 109)
-#     - auth_methods :get_oidc_account_last_login_at (line 107)
+#     - auth_methods :get_oidc_param
+#     - auth_methods :get_additional_param
+#     - auth_methods :fill_with_account_claims
+#     - auth_methods :get_oidc_account_last_login_at
 #
 # The `account` argument is the Sequel row Hash returned by `account_ds(sub).first`
 # (oidc.rb:130), so `account[:email]` and `account[:status_id]` are the canonical
@@ -34,7 +34,7 @@ module Auth::Config::Hooks
     # spec defines as form-encoded or browser-driven.
     #
     # See: apps/web/auth/router.rb (discovery routes)
-    # See: rodauth-oauth-1.6.4/lib/rodauth/features/*.rb (auto-mounted)
+    # See: lib/rodauth/features/*.rb in rodauth-oauth (auto-mounted)
     OAUTH_EXEMPT_PATHS = %w[
       /.well-known/openid-configuration
       /.well-known/oauth-authorization-server
@@ -74,31 +74,28 @@ module Auth::Config::Hooks
       #   - /userinfo      — Bearer-only GET/POST; clients omit JSON CT
 
       # ========================================================================
-      # HOOK: get_oidc_param  (rodauth-oauth oidc.rb:593, proxied at oidc.rb:630)
+      # HOOK: get_oidc_param  (rodauth-oauth oidc.rb, called through proxy_get_param)
       # ========================================================================
       #
-      # Line numbers in this block are for the pinned fork, 1.6.6.ots1.
-      #
       # Maps a single OIDC standard claim to a value for one `account` row.
-      # Called once per claim per scope (oidc.rb:640). Both /userinfo
-      # (oidc.rb:159) and the ID token (generate_id_token, oidc.rb:553) fill
+      # Called once per claim per scope (oidc.rb). Both /userinfo
+      # and the ID token (generate_id_token) fill
       # their claims through fill_with_account_claims, so one answer here
-      # reaches both. The gem warns at runtime if any advertised OIDC scope
-      # (profile / email / address / phone) is requested without this being
-      # defined (oidc.rb:644).
+      # reaches both. The gem's default raises NotImplementedError when a client
+      # requests an OIDC scope (profile / email / address / phone).
       #
-      # Block arity matters: `proxy_get_param` (oidc.rb:661) inspects the
+      # Block arity matters: `proxy_get_param` (oidc.rb) inspects the
       # method's arity and calls either (account, param) or (account, param, locale).
       # We use a 2-arg signature since we don't localize claims.
       #
       # The OIDC standard claims we handle below come from OIDC_SCOPES_MAP
-      # (oidc.rb:8):
+      # (oidc.rb):
       #   email   scope → :email, :email_verified
       #   profile scope → :name, :preferred_username, :updated_at
       #     (plus :family_name, :given_name, :middle_name, :nickname, :profile,
       #      :picture, :website, :gender, :birthdate, :zoneinfo, :locale — we
       #      do not source these; returning nil drops the claim per the proxy's
-      #      `unless value.nil?` guard, oidc.rb:668)
+      #      `unless value.nil?` guard)
       #
       # The `sub` claim is set by the gem from the account_id (oidc.rb jwt_subject)
       # and does not pass through this hook.
@@ -127,8 +124,7 @@ module Auth::Config::Hooks
           # The answer is false, never nil, when proof is missing or cannot
           # be read. OIDC Core 1.0 section 5.1 defines the claim as a
           # boolean: true if the address has been verified, otherwise false.
-          # nil would make the gem drop the claim (proxy_get_param,
-          # oidc.rb:668), and a missing claim is not a refusal: our own SSO
+          # nil would make the gem drop the claim (proxy_get_param), and a missing claim is not a refusal: our own SSO
           # callback reads an absent email_verified as "no hold" and marks
           # the customer verified (hooks/omniauth.rb). features/oauth.rb
           # overrides proxy_get_param so that a `claims` request parameter
@@ -151,10 +147,20 @@ module Auth::Config::Hooks
       end
 
       # ========================================================================
+      # HOOK: get_additional_param  (rodauth-oauth oidc.rb)
+      # ========================================================================
+      #
+      # The gem calls this once for each granted scope that is not an OIDC claim
+      # scope. For us that is `offline_access`, which has no claim. The gem's
+      # default raises NotImplementedError, so without this hook /token answers
+      # 500 to every client that asks for a refresh token. nil adds no claim.
+      auth.get_additional_param { |_account, _scope| nil }
+
+      # ========================================================================
       # `get_oidc_account_last_login_at` — intentionally NOT overridden.
       # ========================================================================
       #
-      # The gem's default (oidc.rb:352) reads from active_sessions_table when
+      # The gem's default (oidc.rb) reads from active_sessions_table when
       # :active_sessions is enabled, which is true for OTS (the :oidc feature
       # `depends :active_sessions` per the exploration notes). The
       # `accounts` table itself has no last_login_at column; the
@@ -168,7 +174,7 @@ module Auth::Config::Hooks
       # `id_token_claims` — intentionally NOT overridden.
       # ========================================================================
       #
-      # The default (oidc.rb:559) populates sub, aud, iat, exp, iss, nonce, acr,
+      # The default (oidc.rb) populates sub, aud, iat, exp, iss, nonce, acr,
       # auth_time, at_hash, and c_hash. fill_with_account_claims is then called
       # separately for ID-token claim merging when scopes include profile/email.
       # We don't add custom top-level claims in v1.

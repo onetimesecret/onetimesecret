@@ -24,7 +24,7 @@ module Auth::Config::Features
 
     private
 
-    # rodauth-oauth 1.6.6.ots1 calls this for both code and refresh grants,
+    # rodauth-oauth calls this for both code and refresh grants,
     # before oidc.rb computes the ID token's at_hash over the returned bytes.
     def _generate_jwt_access_token(grant)
       client_id = oauth_application.fetch(oauth_applications_client_id_column)

@@ -441,8 +441,7 @@ RSpec.describe 'OAuth/OIDC IdP token lifecycle', :sqlite_database, type: :integr
       # bad at once; a validly signed JWT with a past `exp` slipped through
       # and only the DB-row gate (next example) stopped it. Issue #3231.
       #
-      # The fork pinned in the Gemfile (1.6.6.ots1, ref b0e7ceb0) rewrites
-      # that check as PASS conditions:
+      # Since 1.6.6 that check uses PASS conditions:
       #   claims_valid = (!claims[:exp] || Time.at(claims[:exp]) >= now) && ...
       #   return unless claims_valid
       # so an expired JWT is now rejected before the grant lookup. This
@@ -474,7 +473,7 @@ RSpec.describe 'OAuth/OIDC IdP token lifecycle', :sqlite_database, type: :integr
 
       get_userinfo(past_token)
       expect(last_response.status).to eq(401),
-        'Expected 401: the pinned rodauth-oauth fork enforces JWT exp at /userinfo. ' \
+        'Expected 401: rodauth-oauth enforces JWT exp at /userinfo. ' \
         "A 200 means the JWT-level gate regressed. Body: #{last_response.body[0, 200]}"
     end
 
