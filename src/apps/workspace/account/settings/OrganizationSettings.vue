@@ -667,17 +667,6 @@
     if (!isDirty.value) success.value = t('web.organizations.update_success');
   };
 
-  const saveDetails = async (target: string, payload: UpdateOrganizationPayload) => {
-    const original = organization.value;
-    const updated = await organizationStore.updateOrganization(target, payload);
-    // If Sharing saved in the meantime, the rename response can predate it.
-    // Read the latest record so the store also reflects both saves.
-    if (stillViewing(target) && pendingSave.value === payload && organization.value !== original) {
-      return organizationStore.fetchOrganization(target);
-    }
-    return updated;
-  };
-
   const handleSave = async () => {
     if (!organization.value || !isDirty.value || isSaving.value) return;
 
@@ -691,7 +680,7 @@
     success.value = '';
 
     try {
-      const updated = await saveDetails(target, payload);
+      const updated = await organizationStore.updateOrganization(target, payload);
       if (pendingSave.value === payload && stillViewing(target)) {
         applyRename(updated, payload.display_name);
       }

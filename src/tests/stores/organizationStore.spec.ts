@@ -1470,6 +1470,52 @@ describe('Organization Store', () => {
       store.currentOrganization = mockOrganization;
     });
 
+    it.each(['rename', 'sharing'])('keeps both saves when %s responds last', async last => {
+      const path = '/api/organizations/on123abc';
+      const policy = {
+        recipient_email_mode: 'unrestricted' as const,
+        recipient_email_domains: [],
+        passphrase_required: false,
+        max_ttl: 86400,
+      };
+      const name = { display_name: 'Renamed' };
+      const both = { ...mockOrganizationRaw, ...name, sharing_policy: policy };
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => { release = resolve; });
+      axiosMock?.onPut(path).reply(async () => {
+        if (last === 'rename') await pending;
+        return [200, { record: last === 'rename' ? { ...mockOrganizationRaw, ...name } : both }];
+      });
+      axiosMock?.onPut(`${path}/sharing-policy`).reply(async () => {
+        if (last === 'sharing') await pending;
+        const stale = { ...mockOrganizationRaw, sharing_policy: policy };
+        return [200, { record: last === 'sharing' ? stale : both }];
+      });
+
+      const rename = store.updateOrganization('on123abc', name);
+      const sharing = store.updateSharingPolicy('on123abc', policy);
+      try {
+        await (last === 'rename' ? sharing : rename);
+      } finally {
+        release();
+      }
+      const result = await (last === 'rename' ? rename : sharing);
+      const expected = { ...name, sharing_policy: policy };
+      expect(result).toMatchObject(expected);
+      expect(store.organizations[0]).toMatchObject(expected);
+      expect(store.currentOrganization).toMatchObject(expected);
+      expect(axiosMock?.history.get).toHaveLength(0);
+    });
+
+    it('rejects a reply for another workspace before applying it to the switcher', async () => {
+      axiosMock?.onPut('/api/organizations/another').reply(200, {
+        record: { ...mockOrganizationRaw, display_name: 'Different workspace' },
+      });
+      await expect(store.updateOrganization('another', { display_name: 'Renamed' })).rejects.toThrow();
+      expect(store.currentOrganization).toEqual(mockOrganization);
+      expect(store.organizations).toEqual([mockOrganization]);
+    });
+
     it('updates an organization successfully', async () => {
       const updates = {
         display_name: 'Updated Organization Name',

@@ -1081,7 +1081,6 @@ describe('OrganizationSettings', () => {
       const ttl = form.get<HTMLInputElement>('input[type="number"]');
       await ttl.setValue('86400');
       const latest = saved ? { ...renamed, sharing_policy: { ...initial, max_ttl: 86400 } } : renamed;
-      mockFetchOrganization.mockResolvedValue(latest);
       if (saved) {
         mockUpdateSharingPolicy.mockResolvedValueOnce(latest);
         await form.get('form').trigger('submit');
@@ -1090,7 +1089,7 @@ describe('OrganizationSettings', () => {
 
       finish();
       await flushPromises();
-      expect(mockFetchOrganization).toHaveBeenCalledTimes(saved ? 2 : 1);
+      expect(mockFetchOrganization).toHaveBeenCalledOnce();
       expect(ttl.element.value).toBe('86400');
       expect(form.get('button').attributes('disabled') !== undefined).toBe(saved);
       await switchToSettingsTab(wrapper);
