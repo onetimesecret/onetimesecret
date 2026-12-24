@@ -188,6 +188,11 @@
     "context": "Shown on signin page when an SSO sign-in finds an earlier account with this address whose closure stopped part-way (#4830) and cannot be finished yet: the closure started under 15 minutes ago, or its cleanup is blocked. Nothing is created. A retry after 15 minutes finishes the closure; a blocked one needs an operator.",
     "content_hash": "aeb5fd6a"
   },
+  "web.login.errors.account_needs_administrator": {
+    "text": "Your account needs attention from an administrator before you can sign in this way. Please contact your administrator.",
+    "context": "Shown on signin page when an install-wide SSO sign-in meets a customer record that has no sign-in account yet, for example after the install changed its authentication mode, or whose sign-in account is no longer connected to it. Nothing is created. The person has no other sign-in method to fall back on, so do not suggest one; an operator has to create the sign-in account (the command is in the server log, not shown here).",
+    "content_hash": "2df42212"
+  },
   "web.login.errors.account_unverified": {
     "text": "Your account's email address is not verified, and this sign-in did not confirm it. Please contact your administrator.",
     "context": "Shown on signin page when an SSO sign-in reaches an account whose email address is not verified and does not verify it: the identity provider sent a different address or none, did not verify the address, or had not verified it when the account was created. An operator un-verified the account or changed its address, so there may be no verification email to point to.",

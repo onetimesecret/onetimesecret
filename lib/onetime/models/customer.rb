@@ -238,6 +238,10 @@ module Onetime
     # Used to track a pending email change verification secret.
     string :pending_email_change, default_expiration: 24.hours
 
+    # Shared by requests checking a password. Cancellation deletes it even
+    # when none of them has written a confirmation link yet.
+    string :email_change_generation, default_expiration: 5.minutes
+
     # Tracks delivery status of the pending email change confirmation email.
     # Values: queued, sent, failed. Expires with the pending change.
     string :pending_email_delivery_status, default_expiration: 24.hours
@@ -459,6 +463,94 @@ module Onetime
     # @return [Boolean] true when a stored intent was deleted
     def consume_pending_plan_intent!
       pending_plan_intent.delete!.to_i.positive?
+    end
+
+    # Serialize publishing and redeeming a link with credential changes. A
+    # password check can be slow, so sample a generation before it and check
+    # again under the lock when publishing. Never use a seconds timestamp
+    # here: two password changes can complete in the same second.
+    def begin_email_change
+      with_email_change_lock do
+        generation = email_change_generation.value
+        if generation
+          email_change_generation.update_expiration
+          generation
+        else
+          self.email_change_generation = SecureRandom.hex(16)
+        end
+      end
+    end
+
+    # Even if the lock expires during secret creation, a cancelled request
+    # must never publish its token. Check and write on one connection.
+    def publish_email_change(generation, identifier)
+      Onetime.with_pinned_dbclient do |client|
+        client.watch(email_change_generation.dbkey)
+        next false unless generation && email_change_generation.value == generation
+
+        transaction do
+          self.pending_email_change          = identifier
+          self.pending_email_delivery_status = 'queued'
+        end.successful?
+      ensure
+        client.unwatch
+      end
+    end
+
+    # Rodauth invokes its hooks *inside* the password transaction. Until it
+    # commits, another connection can still authenticate the old password.
+    # In simple mode the block writes the password before releasing the lock.
+    def cancel_email_change_for_credentials!(db: nil)
+      with_email_change_lock(db: db) do
+        cancel_pending_email_change!
+        yield if block_given?
+      end
+    end
+
+    def with_email_change_lock(db: nil)
+      lock  = Familia::Lock.new("customer:#{objid}:email_change_lock")
+      token = lock.acquire(ttl: 60)
+      unless token
+        raise Onetime::TemporarilyUnavailable.new('Please try again shortly.', reason: :concurrent_write)
+      end
+
+      release = proc do
+        lock.release(token)
+      rescue StandardError => ex
+        auth_logger.error '[customer] Email change lock release failed', exception: ex
+      end
+      if db&.in_transaction?
+        db.after_commit(&release)
+        db.after_rollback(&release)
+        deferred = true
+      end
+      yield
+    ensure
+      release&.call unless deferred
+    end
+
+    # Cancels an email change that waits for its confirmation. The confirmation
+    # needs the mailed link and no sign-in, so the change has to go when
+    # whoever asked for it may no longer use the account.
+    #
+    # Raises when Redis fails. The secret goes first: the change is then still
+    # recorded, and calling this again finishes the work.
+    #
+    # @return [Boolean] true when a change was waiting
+    def cancel_pending_email_change!
+      email_change_generation.delete!
+
+      # `.value`, not `.to_s`: Familia::StringKey#to_s returns the object's
+      # inspect string when the value is empty, which reads as a live token.
+      token = pending_email_change.value.to_s
+      Onetime::Secret.find_by_identifier(token)&.destroy! unless token.empty?
+
+      pending_email_change.delete!
+      pending_email_delivery_status.delete!
+      return false if token.empty?
+
+      auth_logger.info '[customer] Pending email change cancelled', { customer: extid }
+      true
     end
 
     # Allowlist of fields accessible via hash-like [] access.

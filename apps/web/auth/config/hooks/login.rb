@@ -435,6 +435,7 @@ module Auth::Config::Hooks
               session: session,
               request: request,
               correlation_id: correlation_id,
+              link_by_address: !via_omniauth,
             )
 
             # An SSO sign-in that verifies an account ends every session up to

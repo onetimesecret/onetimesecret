@@ -55,6 +55,7 @@ RSpec.describe AccountAPI::Logic::Account::ConfirmEmailChange do
     allow(Onetime).to receive(:get_logger).and_return(double('Logger').as_null_object)
     allow(Onetime.auth_config).to receive(:sso_only_enabled?).and_return(false)
     allow(Onetime::Secret).to receive(:find_by_identifier).with(token).and_return(secret)
+    allow(owner).to receive(:with_email_change_lock).and_yield
     allow(Auth::Operations::Customers::ChangeEmail).to receive(:new).and_return(op)
   end
 

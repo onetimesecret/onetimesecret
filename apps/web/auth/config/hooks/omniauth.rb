@@ -161,6 +161,294 @@ module Auth::Config::Hooks
       Onetime::Session::Sidecar.write(sid, 'sso_connect_intent', intent)
     end
 
+    # Whether an SSO sign-in may be linked to an existing account located by
+    # its email address: only on the platform surface, only for a provider the
+    # operator trusts for that, and only when email_verification_hold is nil
+    # and the address of the account was proven or nobody recorded a doubt
+    # about it (unproven_address_hold).
+    # One predicate for both places that ask, so an account with an accounts
+    # row (account_from_omniauth) and a customer record without one
+    # (refuse_customer_without_account! below) get the same answer. See
+    # account_from_omniauth for why the exception exists. Logs the decision
+    # for a trusted provider, linked or held; says nothing otherwise.
+    #
+    # An accounts row that names no customer record is refused here before the
+    # link is logged (refuse_row_without_customer! below, throws :halt).
+    #
+    # @param rodauth [Rodauth::Auth] the request's Rodauth instance
+    # @param normalized_email [String] OT::Utils.normalize_email form
+    # @param account [Hash, nil] the accounts row, when there is one
+    # @param customer [Onetime::Customer, nil] the customer record, when there
+    #   is no accounts row
+    # @return [Boolean]
+    def self.trusted_email_link?(rodauth, normalized_email, account: nil, customer: nil)
+      provider = rodauth.omniauth_provider
+      return false unless platform_surface?(rodauth)
+      return false unless Onetime.auth_config.trust_email_for_linking?(provider)
+
+      hold          = email_verification_hold(
+        info: rodauth.omniauth_info,
+        extra: rodauth.omniauth_extra,
+        strategy: rodauth.omniauth_strategy,
+      )
+      refuse_row_without_customer!(rodauth, account) if account && hold.nil?
+      recorded_hold = account ? unproven_address_hold(account) : unproven_address_hold({}, customer)
+      linked        = hold.nil? && recorded_hold.nil?
+
+      Auth::Logging.log_auth_event(
+        linked ? :omniauth_email_linked_trusted_provider : :omniauth_trusted_link_held,
+        **{
+          level: :warn,
+          email: OT::Utils.obscure_email(normalized_email),
+          provider: provider,
+          hold: hold,
+          recorded_hold: recorded_hold,
+        }.compact,
+      )
+      linked
+    end
+
+    # Whether an account that a trusted provider finds by its address can be
+    # linked only after a sign-in to it. The emailed link is not offered then: it
+    # proves the mailbox, and what is in doubt is who opened the account.
+    #
+    # @param provider [String]
+    # @param account [Hash] the accounts row
+    # @return [Boolean]
+    def self.trusted_link_needs_sign_in?(provider, account)
+      Onetime.auth_config.trust_email_for_linking?(provider) && !unproven_address_hold(account).nil?
+    end
+
+    # session[:validated_omniauth_domain_id] is set by omniauth_tenant.rb on
+    # tenant callbacks only.
+    def self.platform_surface?(rodauth)
+      rodauth.session[:validated_omniauth_domain_id].nil?
+    end
+
+    # The tenant answer to an SSO sign-in whose address already has an
+    # account: record the failure for the domain's owner and redirect (throws
+    # :halt). account_from_omniauth documents why the tenant surface has no
+    # unauthenticated way to link.
+    def self.refuse_tenant_email_link!(rodauth)
+      if rodauth.respond_to?(:record_tenant_sso_failure)
+        rodauth.record_tenant_sso_failure('account', 'tenant_sso_link_unavailable')
+      end
+      # Mirrors web.login.errors.tenant_sso_link_unavailable.
+      rodauth.set_redirect_error_flash 'This identity is not connected to an account on this domain. ' \
+                                       'If you can sign in on this domain with an account that belongs to ' \
+                                       'this organization, connect it from Connected identities. Otherwise, ' \
+                                       'ask an organization owner to invite this SSO identity, or contact support.'
+      rodauth.send(:redirect, '/signin?auth_error=tenant_sso_link_unavailable')
+    end
+
+    # The operator's half of the refusal below. The findings are the ones the
+    # password sign-up names for the same state (before_create_account in
+    # hooks/account.rb).
+    CUSTOMER_WITHOUT_ACCOUNT_HINT = <<~HINT.strip.freeze
+      SSO sign-in refused and nothing was created: a customer record exists
+      for this address but no open auth account does. Run every command below
+      with AUTHENTICATION_MODE=full exported. Start with
+      `bin/ots customers diagnose <external_id>`, using the external_id on
+      this line. missing_auth_account: no accounts row exists for the record;
+      after a move from simple to full mode,
+      `bin/ots customers sync-auth-accounts --run` creates it, and the next
+      sign-in is then answered as any other one that finds an existing
+      account. On a custom domain that is still a refusal; the ways forward are
+      in docs/runbooks/sso-provider-switch.md. A record nobody uses, such as one
+      left by a first SSO sign-in that failed part way, can be removed instead
+      with `bin/ots customers purge`, and the next sign-in then creates the
+      account. account_closed: a closure from before #4819 stopped part way;
+      run `bin/ots customers prune-closed-accounts --confirm`, then
+      `bin/ots customers finish-closures --confirm`. email_drift: a
+      half-completed email change. If the record has another address than the
+      one that signed in, the email index is out of date and the record is not
+      to be removed: `bin/ots customers doctor --all --repair` corrects it.
+    HINT
+
+    # A customer record counts as an existing account, with or without an
+    # accounts row. account_from_omniauth looks in SQL only, so a customer
+    # that has no row (an install that moved from simple to full mode, before
+    # `bin/ots customers sync-auth-accounts --run`; the other causes are listed
+    # at before_create_account in hooks/account.rb) reaches account creation,
+    # where EnsureCustomerForAccount would link the new row to the record.
+    # Only trusted_email_link? allows that; every other sign-in is refused
+    # before the row is inserted (throws :halt).
+    #
+    # The platform answer is not account_exists_link_required: without a row
+    # the person has no other way to sign in, and /link-sso has no account to
+    # prove a password against. An operator has to create the row. A record that
+    # another first SSO sign-in created moments ago is refused too, with the
+    # answer that says to try again (first_sign_in_under_way?).
+    #
+    # find_by_email loads the record, so an email index entry left by a
+    # deleted customer refuses nobody. An entry can also lead to a customer
+    # with another address (email_index_mismatch in `bin/ots customers doctor`).
+    # The provider vouches for this address only, so that one is never linked.
+    #
+    # after_omniauth_create_account asks again when it finds a record that was
+    # not there yet, and passes it. The accounts row is written by then, so the
+    # block, which runs before the redirect, rolls the transaction back.
+    #
+    # @param rodauth [Rodauth::Auth] the request's Rodauth instance
+    # @param email [String] the address the account would be created for
+    # @param customer [Onetime::Customer, nil] the record, when it is loaded
+    # @return [Boolean] whether there is a record and it may be linked
+    def self.refuse_customer_without_account!(rodauth, email, customer: nil)
+      normalized_email = OT::Utils.normalize_email(email)
+      customer       ||= Onetime::Customer.find_by_email(normalized_email)
+      return false if customer.nil?
+      return true if OT::Utils.same_mailbox?(customer.email, normalized_email) &&
+                     trusted_email_link?(rodauth, normalized_email, customer: customer)
+
+      if platform_surface?(rodauth) && first_sign_in_under_way?(customer)
+        Auth::Logging.log_auth_event(
+          :omniauth_blocked_concurrent_first_sign_in,
+          level: :info,
+          external_id: customer.extid,
+          provider: rodauth.omniauth_provider,
+        )
+        yield if block_given?
+        rodauth.send(:redirect, '/signin?auth_error=sso_failed')
+      end
+
+      log_customer_without_account(rodauth, customer, normalized_email, hint: CUSTOMER_WITHOUT_ACCOUNT_HINT)
+      yield if block_given?
+      redirect_customer_without_account!(rodauth)
+    end
+
+    # How long a record without an accounts row can belong to a first SSO
+    # sign-in that is still being written, or was rolled back and is about to
+    # remove it. Both take well under a second.
+    FIRST_SIGN_IN_WINDOW = 60
+
+    # Whether the record is that of another first SSO sign-in, moments ago. It
+    # decides on the wording of a refusal and on nothing else: the person is told
+    # to try again, and not to call an administrator who would find nothing.
+    #
+    # @param customer [Onetime::Customer]
+    # @return [Boolean]
+    def self.first_sign_in_under_way?(customer)
+      customer.provisioning_origin.to_s == 'sso_jit' &&
+        Familia.now.to_f - customer.created.to_f < FIRST_SIGN_IN_WINDOW
+    end
+
+    # The operator's half of the refusal below. Who can sign in to the row is a
+    # question for the operator: sync-auth-accounts leaves a row with an SSO
+    # identity alone, and --link-account links the row it is given.
+    ROW_WITHOUT_CUSTOMER_HINT = <<~HINT.strip.freeze
+      SSO sign-in refused and nothing was written: the accounts row it reached
+      (account_id on this line) names no existing customer record, and the
+      customer record external_id on this line has the same address. Run every
+      command below with AUTHENTICATION_MODE=full exported. Start with
+      `bin/ots customers diagnose <external_id>`: has_password,
+      external_identities and webauthn_credentials show how people sign in to
+      the row. Everybody who can gets the customer record once the two are
+      linked, so first make sure that all of it belongs to the owner of the
+      record. If it does,
+      `bin/ots customers sync-auth-accounts --link-account <account_id> --run`
+      links this one row. An identity that is not the owner's has to be deleted
+      from account_identities before that.
+    HINT
+
+    # An SSO sign-in reaches a customer record through accounts.external_id and
+    # no other way. A row whose external_id is empty, or names a record that is
+    # gone, may still have the address of a customer record, and
+    # Auth::Operations::SyncSession finds that one for a sign-in with a
+    # credential of the account or its mailbox. The provider's word is neither,
+    # so the sign-in is answered like one that finds a customer record without
+    # an accounts row (throws :halt), for every provider: the row may have other
+    # ways to sign in, and they would get the record too.
+    #
+    # Asked as soon as the row is located, by its identity or by the address
+    # for a trusted provider: before the row is verified, an identity is
+    # written or a session exists. A row whose address no customer record has
+    # is not refused; the sign-in makes a new record for it.
+    #
+    # @param rodauth [Rodauth::Auth] the request's Rodauth instance
+    # @param account [Hash] the accounts row
+    # @return [void]
+    def self.refuse_row_without_customer!(rodauth, account)
+      extid = account[:external_id].to_s
+      return if !extid.empty? && Onetime::Customer.find_by_extid(extid)
+
+      customer = Auth::Operations::SyncSession.customer_at_address(account[:email])
+      return if customer.nil?
+
+      log_customer_without_account(
+        rodauth,
+        customer,
+        OT::Utils.normalize_email(account[:email]),
+        account_id: account[:id],
+        hint: ROW_WITHOUT_CUSTOMER_HINT,
+      )
+      redirect_customer_without_account!(rodauth)
+    end
+
+    def self.log_customer_without_account(rodauth, customer, email, hint:, **details)
+      Auth::Logging.log_auth_event(
+        :omniauth_blocked_customer_without_account,
+        level: :warn,
+        email: OT::Utils.obscure_email(email),
+        external_id: customer.extid,
+        provider: rodauth.omniauth_provider,
+        surface: platform_surface?(rodauth) ? 'platform' : 'tenant',
+        diagnostic_hint: hint,
+        **details,
+      )
+    end
+    private_class_method :log_customer_without_account
+
+    def self.redirect_customer_without_account!(rodauth)
+      refuse_tenant_email_link!(rodauth) unless platform_surface?(rodauth)
+
+      rodauth.send(:redirect, '/signin?auth_error=account_needs_administrator')
+    end
+    private_class_method :redirect_customer_without_account!
+
+    # The operator's half of a removal that did not happen (below).
+    CREATED_CUSTOMER_NOT_REMOVED_HINT = <<~HINT.strip.freeze
+      A first SSO sign-in failed and was rolled back, and the customer record
+      it had created is still there without an accounts row, so the next
+      sign-in with the address is refused. Run every command below with
+      AUTHENTICATION_MODE=full exported, starting with
+      `bin/ots customers diagnose <external_id>`, using the external_id on
+      this line. `bin/ots customers sync-auth-accounts --run` creates the
+      missing row. A record nobody uses can be removed instead with
+      `bin/ots customers purge`, and the next sign-in then creates the
+      account. If the removal stopped part way,
+      `bin/ots customers finish-closures --confirm` finishes it.
+    HINT
+
+    # Runs when the transaction of a first sign-in was rolled back
+    # (after_omniauth_create_account): remove the customer record that sign-in
+    # created, and log what became of it. No address in the log line.
+    #
+    # @param undo [Auth::Operations::UndoCustomerCreation]
+    # @param provider [String]
+    # @return [void]
+    def self.undo_created_customer(undo, provider:)
+      outcome = undo.call
+      event   = {
+        removed: [:omniauth_created_customer_removed, :info],
+        linked: [:omniauth_created_customer_linked_elsewhere, :info],
+        not_removed: [:omniauth_created_customer_not_removed, :error],
+      }[outcome.status]
+      return unless event
+
+      name, level = event
+      hint        = CREATED_CUSTOMER_NOT_REMOVED_HINT if level == :error
+      Auth::Logging.log_auth_event(
+        name,
+        **{
+          level: level,
+          external_id: outcome.external_id,
+          provider: provider,
+          diagnostic_hint: hint,
+        }.compact,
+        **outcome.details,
+      )
+    end
+
     # rubocop:disable Metrics/PerceivedComplexity
     # A long, linear chain of Rodauth hook registrations (mirrors the same
     # inline disable on Hooks::Account.configure). Splitting it would scatter the
@@ -335,32 +623,21 @@ module Auth::Config::Hooks
         # linking as before. JIT creation is unaffected: a
         # new account is still created, and after_omniauth_create_account keeps
         # its Customer unverified on the same hold.
-        if existing &&
-           session[:validated_omniauth_domain_id].nil? &&
-           Onetime.auth_config.trust_email_for_linking?(provider)
-          link_hold = Auth::Config::Hooks::OmniAuth.email_verification_hold(
-            info: omniauth_info,
-            extra: omniauth_extra,
-            strategy: omniauth_strategy,
-          )
-
-          if link_hold.nil?
-            Auth::Logging.log_auth_event(
-              :omniauth_email_linked_trusted_provider,
-              level: :warn,
-              email: OT::Utils.obscure_email(normalized_email),
-              provider: provider,
-            )
-            next existing
-          end
-
-          Auth::Logging.log_auth_event(
-            :omniauth_trusted_link_held,
-            level: :warn,
-            email: OT::Utils.obscure_email(normalized_email),
-            provider: provider,
-            hold: link_hold,
-          )
+        #
+        # Such an account is open, and whoever opened it need not own the
+        # address. So the same goes for the account found here: when it carries
+        # that reason and nobody has proven the address since
+        # (unproven_address_hold), it is linked only after a sign-in to it. With
+        # a password that is the interstitial below; without one the answer is
+        # the H-3 refusal, and no link is mailed. The provider that opened the
+        # account still signs in to it, a password reset gives the owner of the
+        # mailbox a password, and an operator who verifies the address
+        # (`bin/ots customers verify`) makes the account linkable again.
+        #
+        # before_omniauth_create_account asks the same question for a customer
+        # record that has no accounts row, which this lookup cannot see.
+        if existing && Auth::Config::Hooks::OmniAuth.trusted_email_link?(self, normalized_email, account: existing)
+          next existing
         end
 
         if existing
@@ -453,7 +730,7 @@ module Auth::Config::Hooks
             # Redirect to the SPA interstitial route (served by the Vue app),
             # carrying the single-use token as a path segment.
             redirect "/link-sso/#{challenge.token}"
-          elsif platform_surface
+          elsif platform_surface && !Auth::Config::Hooks::OmniAuth.trusted_link_needs_sign_in?(provider, existing)
             # ────────────────────────────────────────────────────────────────
             # #3840 Phase 4: mailbox-proof linking for PASSWORDLESS accounts.
             # ────────────────────────────────────────────────────────────────
@@ -543,6 +820,21 @@ module Auth::Config::Hooks
                 provider: provider,
                 account_id: existing_id,
               )
+            elsif existing[:status_id] == Auth::AccountStatuses::UNVERIFIED
+              # ConfirmSsoLink refuses an account that is still unverified, so no
+              # link is sent. The browser gets the answer a verified account
+              # gets, which must not show the status: the same notice, and the
+              # refusal below where no mail could be sent to the address.
+              Auth::Logging.log_auth_event(
+                :sso_link_verification_withheld_unverified,
+                level: :warn,
+                email: OT::Utils.obscure_email(on_file_email),
+                provider: provider,
+                account_id: existing_id,
+              )
+              if Auth::Config::Hooks::OmniAuth.sso_link_mail_deliverable?(on_file_email)
+                redirect '/signin?auth_notice=link_verification_sent'
+              end
             else
               # Snapshot the account's credential watermark so ANY later credential
               # change (password set/reset/change stamps Customer#last_password_update
@@ -630,7 +922,8 @@ module Auth::Config::Hooks
 
           # SSO-only account, tenant surface (or platform mailbox delivery failed,
           # or the account's Customer did not resolve so no redeemable link could
-          # be minted) → UNCHANGED H-3 refusal.
+          # be minted, or a trusted provider needs a sign-in to the account first)
+          # → UNCHANGED H-3 refusal.
           #
           # The two surfaces dead-end for DIFFERENT reasons and get different
           # codes, because only one of them has a self-service way out:
@@ -664,18 +957,19 @@ module Auth::Config::Hooks
             redirect '/signin?auth_error=account_exists_link_required'
           end
 
-          # Mirrors web.login.errors.tenant_sso_link_unavailable.
-          record_tenant_sso_failure('account', 'tenant_sso_link_unavailable') if respond_to?(:record_tenant_sso_failure)
-          set_redirect_error_flash 'This identity is not connected to an account on this domain. ' \
-                                   'If you can sign in on this domain with an account that belongs to ' \
-                                   'this organization, connect it from Connected identities. Otherwise, ' \
-                                   'ask an organization owner to invite this SSO identity, or contact support.'
-          redirect '/signin?auth_error=tenant_sso_link_unavailable'
+          Auth::Config::Hooks::OmniAuth.refuse_tenant_email_link!(self)
         end
 
         # Genuinely new email → allow JIT create (subject to the domain checks
         # in before_omniauth_create_account below).
         nil
+      end
+
+      # A sign-in with an identity that is linked already.
+      auth.account_from_omniauth_identity do
+        located = super()
+        Auth::Config::Hooks::OmniAuth.refuse_row_without_customer!(self, located) if located
+        located
       end
 
       # ========================================================================
@@ -958,6 +1252,9 @@ module Auth::Config::Hooks
           record_tenant_sso_failure('account', 'account_closing') if respond_to?(:record_tenant_sso_failure)
           redirect '/signin?auth_error=account_closing'
         end
+
+        # After the closure above, so a record it finished is gone by now.
+        @customer_link_trusted = Auth::Config::Hooks::OmniAuth.refuse_customer_without_account!(self, email)
       end
 
       # ========================================================================
@@ -1053,21 +1350,80 @@ module Auth::Config::Hooks
         end
 
         # Create Customer record (same as regular signup)
+        ensure_customer = Auth::Operations::EnsureCustomerForAccount.new(
+          account_id: account_id,
+          account: account,
+          db: db,
+          provisioning_origin: 'sso_jit',
+          signup_domain_id: signup_domain_id,
+          verified: sso_verified,
+          verified_by: sso_verified ? 'sso' : nil,
+          verification_hold: verification_hold,
+        )
+
+        # This hook runs inside the transaction that writes the accounts row
+        # and, after the hook, the identity. A rollback undoes those two and
+        # not the customer record in Redis, which would then have no accounts
+        # row and make the next sign-in refused. So this sign-in removes the
+        # record, if it created one.
+        provider      = omniauth_provider
+        undo_creation = Auth::Operations::UndoCustomerCreation.new(db: db, email: account[:email]) do
+          ensure_customer.created_customer
+        end
+        db.after_rollback { Auth::Config::Hooks::OmniAuth.undo_created_customer(undo_creation, provider: provider) }
+
         customer = Onetime::ErrorHandler.safe_execute(
           'create_customer_omniauth',
           account_id: account_id,
           provider: omniauth_provider,
         ) do
-          Auth::Operations::EnsureCustomerForAccount.new(
-            account_id: account_id,
-            account: account,
-            db: db,
-            provisioning_origin: 'sso_jit',
-            signup_domain_id: signup_domain_id,
-            verified: sso_verified,
-            verified_by: sso_verified ? 'sso' : nil,
-            verification_hold: verification_hold,
-          ).call
+          ensure_customer.call
+        end
+
+        # No record, or one that could not be linked to the account. A new
+        # account is kept only together with its customer record. The error is
+        # in the log line of safe_execute. The person can try again at once.
+        unless customer.is_a?(Onetime::Customer)
+          db.rollback_on_exit
+          record_tenant_sso_failure('account', 'sso_failed') if respond_to?(:record_tenant_sso_failure)
+          redirect '/signin?auth_error=sso_failed'
+        end
+
+        # A record that was there already is linked only when
+        # before_omniauth_create_account let it through. This one was written
+        # after that check, so it gets the same check now. It can be the record
+        # of another first sign-in with the address, which was rolled back and
+        # has not removed it yet. Before the domain is consumed below, which
+        # tells a tenant callback from a platform one.
+        unless ensure_customer.created_customer || @customer_link_trusted
+          Auth::Config::Hooks::OmniAuth.refuse_customer_without_account!(
+            self, account[:email], customer: customer
+          ) { db.rollback_on_exit }
+        end
+
+        # The new row is verified on the provider's word. A record whose
+        # address nobody had verified is linked like an unverified account is
+        # opened (features/omniauth.rb): without what it had until now. When
+        # that fails, this raises and the row is rolled back.
+        # 'autoverify' counts as verified: not checking addresses was a choice there, and ordinary customers have it.
+        unless ensure_customer.created_customer || customer.account_verified?
+          Auth::Operations::DiscardUnprovenCredentials.call(
+            db: db, account: account, customer: customer, except_session_id: session.id&.public_id,
+          )
+
+          # The record is marked verified by 'sso' as well, as there. Here it is
+          # after the commit, since a rollback further down would not undo it in
+          # Redis. An un-verify by an operator between the commit and this write
+          # would leave the row unverified and the record verified. The next SSO
+          # sign-in is refused or verifies the row, so that gives no access.
+          if sso_verified
+            db.after_commit do
+              Onetime::ErrorHandler.safe_execute('verify_sso_customer', account_id: account_id) do
+                customer.clear_unverified_expiration!
+                Auth::Operations::SetCustomerVerification.record_sso_verification(customer, account[:email])
+              end
+            end
+          end
         end
 
         # Organization assignment for new SSO accounts.
@@ -1077,85 +1433,100 @@ module Auth::Config::Hooks
         #
         # Consuming domain_id here ensures after_login sees nil and skips for
         # new accounts — preventing a redundant idempotent call.
-        if customer.is_a?(Onetime::Customer)
-          domain_id = consume_validated_omniauth_domain_id
+        domain_id = consume_validated_omniauth_domain_id
 
-          if domain_id
-            # Tenant domain SSO → join the domain's organization only
-            Onetime::ErrorHandler.safe_execute(
-              'join_domain_organization_omniauth',
-              external_id: customer.extid,
+        if domain_id
+          # Tenant domain SSO → join the domain's organization only
+          Onetime::ErrorHandler.safe_execute(
+            'join_domain_organization_omniauth',
+            external_id: customer.extid,
+            domain_id: domain_id,
+          ) do
+            # The join uses up a pending invitation for the address.
+            organization = Onetime::CustomDomain.find_by_identifier(domain_id)&.primary_organization
+            undo_creation.keep_invitation(
+              Onetime::OrganizationMembership.find_pending_by_email(organization, customer.email),
+            )
+
+            Auth::Operations::JoinDomainOrganization.new(
+              customer: customer,
               domain_id: domain_id,
-            ) do
-              Auth::Operations::JoinDomainOrganization.new(
-                customer: customer,
-                domain_id: domain_id,
-              ).call
-            end
+            ).call
+          end
 
-            # IMPORTANT: Do NOT create a fallback workspace here.
-            #
-            # If JoinDomainOrganization failed, the user authenticated via
-            # tenant-domain SSO to join a *specific* organization. Creating
-            # an unrelated personal workspace would:
-            #   1. Leave them outside the org they intended to join
-            #   2. Give them a full account with no org affiliation
-            #   3. Bury the join failure — no one investigates
-            #
-            # The correct response is to fail visibly so the org admin
-            # and ops can diagnose why the join didn't stick.
-            if customer.organization_instances.to_a.empty?
-              OT.le '[omniauth] CRITICAL: Tenant SSO join produced no org membership ' \
-                    "for #{customer.external_identifier} (domain_id=#{domain_id}). Orphaned account — admin must investigate."
-              Onetime::CustomDomain::SsoSigninOutcome.record_failure!(
-                domain_id,
-                stage: 'account',
-                code: 'org_join_failed',
-                config: request.env['onetime.tenant_sso_config'],
-                provider_type: request.env['onetime.tenant_sso_config']&.provider_type,
-              )
-              redirect '/signin?auth_error=org_join_failed'
-            end
-          else
-            # Canonical domain SSO → create default workspace.
-            #
-            # require_verification: true (#4735): the IdP asserted this address
-            # but nobody proved mailbox control, so a matching pending federated
-            # subscription is NOT claimed here — the pending record stays intact
-            # until an operator verifies the address (colonel admin or
-            # `bin/ots customers verify`), when SetCustomerVerification
-            # re-invokes the claim. EnsureDefaultWorkspace also defers for an
-            # sso_jit record on every other path (lazy creation, billing), so
-            # this flag states the intent rather than carrying it alone.
-            Onetime::ErrorHandler.safe_execute(
-              'ensure_default_workspace_omniauth',
+          # IMPORTANT: Do NOT create a fallback workspace here.
+          #
+          # If JoinDomainOrganization failed, the user authenticated via
+          # tenant-domain SSO to join a *specific* organization. Creating
+          # an unrelated personal workspace would:
+          #   1. Leave them outside the org they intended to join
+          #   2. Give them a full account with no org affiliation
+          #   3. Bury the join failure — no one investigates
+          #
+          # The correct response is to fail visibly so the org admin
+          # and ops can diagnose why the join didn't stick.
+          #
+          # The account is not kept: without an identity and a membership
+          # the next sign-in would find it by its address and be refused.
+          # The redirect alone would commit it. The rollback removes the
+          # customer as well (undo_creation above), so a retry starts over.
+          if customer.organization_instances.to_a.empty?
+            OT.le '[omniauth] CRITICAL: Tenant SSO join produced no org membership ' \
+                  "for #{customer.external_identifier} (domain_id=#{domain_id}). " \
+                  'The new account is rolled back — admin must investigate why the join failed.'
+            db.rollback_on_exit
+            Onetime::CustomDomain::SsoSigninOutcome.record_failure!(
+              domain_id,
+              stage: 'account',
+              code: 'org_join_failed',
+              config: request.env['onetime.tenant_sso_config'],
+              provider_type: request.env['onetime.tenant_sso_config']&.provider_type,
+            )
+            redirect '/signin?auth_error=org_join_failed'
+          end
+        else
+          # Canonical domain SSO → create default workspace.
+          #
+          # require_verification: true (#4735): the IdP asserted this address
+          # but nobody proved mailbox control, so a matching pending federated
+          # subscription is NOT claimed here — the pending record stays intact
+          # until an operator verifies the address (colonel admin or
+          # `bin/ots customers verify`), when SetCustomerVerification
+          # re-invokes the claim. EnsureDefaultWorkspace also defers for an
+          # sso_jit record on every other path (lazy creation, billing), so
+          # this flag states the intent rather than carrying it alone.
+          Onetime::ErrorHandler.safe_execute(
+            'ensure_default_workspace_omniauth',
+            external_id: customer.extid,
+          ) do
+            Auth::Operations::EnsureDefaultWorkspace.new(customer: customer, require_verification: true).call
+          # Only the collision is rescued. Onetime::AccountProvisioningUnavailable
+          # deliberately is NOT (same reasoning as hooks/account.rb): it
+          # persists nothing, and at JIT-create time no other request can hold
+          # the creation lock, so it means the datastore failed mid-scan.
+          # safe_execute's error log + tracking is the right visibility for
+          # that; the SSO login completes and OrganizationContext#auth_org
+          # re-runs provisioning on the first authenticated request.
+          rescue Auth::Operations::WorkspaceCollision::ProvisioningCollision => ex
+            # The account remains persisted and diagnosable. Organization and
+            # entitlement access now maps this state to AccountProvisioningFailed
+            # instead of retrying the same collision on every request.
+            Auth::Logging.log_auth_event(
+              :account_provisioning_failed,
+              level: :error,
+              account_id: account_id,
               external_id: customer.extid,
-            ) do
-              Auth::Operations::EnsureDefaultWorkspace.new(customer: customer, require_verification: true).call
-            # Only the collision is rescued. Onetime::AccountProvisioningUnavailable
-            # deliberately is NOT (same reasoning as hooks/account.rb): it
-            # persists nothing, and at JIT-create time no other request can hold
-            # the creation lock, so it means the datastore failed mid-scan.
-            # safe_execute's error log + tracking is the right visibility for
-            # that; the SSO login completes and OrganizationContext#auth_org
-            # re-runs provisioning on the first authenticated request.
-            rescue Auth::Operations::WorkspaceCollision::ProvisioningCollision => ex
-              # The account remains persisted and diagnosable. Organization and
-              # entitlement access now maps this state to AccountProvisioningFailed
-              # instead of retrying the same collision on every request.
-              Auth::Logging.log_auth_event(
-                :account_provisioning_failed,
-                level: :error,
-                account_id: account_id,
-                external_id: customer.extid,
-                provider: omniauth_provider,
-                code: customer.provisioning_failure_code,
-                classification: ex.collision.classification,
-              )
-              nil
-            end
+              provider: omniauth_provider,
+              code: customer.provisioning_failure_code,
+              classification: ex.collision.classification,
+            )
+            nil
           end
         end
+      ensure
+        # The last write of this sign-in to a record it created. One that looks
+        # different after a rollback was changed by another request, and stays.
+        undo_creation&.remember
       end
 
       # ========================================================================
@@ -1324,10 +1695,33 @@ module Auth::Config::Hooks
     # verifies the account and when the address changes.
     #
     # @param account [Hash] the accounts row
+    # @param customer [Onetime::Customer, nil] its customer record
     # @return [String, nil]
-    def self.recorded_verification_hold(account)
-      customer = Auth::Config::Hooks::Account.resolve_customer(account)
+    def self.recorded_verification_hold(account, customer = Auth::Config::Hooks::Account.resolve_customer(account))
       [account[:email_verification_hold], customer&.verification_hold].map(&:to_s).find { |reason| !reason.empty? }
+    end
+
+    # The recorded reason, when nobody has proven the address since. A proof is
+    # in accounts.email_verified_at, or on a customer record with the same
+    # address (Customer#mailbox_verified?: a link that was mailed there, or an
+    # operator). The reason stays on the customer record after that, so it alone
+    # says nothing.
+    #
+    # nil for an unverified row, which omniauth_verify_account? in
+    # features/omniauth.rb decides on: it refuses any recorded reason.
+    #
+    # @param account [Hash] the accounts row, empty when there is none
+    # @param customer [Onetime::Customer, nil] its customer record
+    # @return [String, nil]
+    def self.unproven_address_hold(account, customer = Auth::Config::Hooks::Account.resolve_customer(account))
+      return if account[:status_id] == Auth::AccountStatuses::UNVERIFIED
+
+      hold = recorded_verification_hold(account, customer)
+      return if hold.nil? || account[:email_verified_at]
+      return if customer&.mailbox_verified? &&
+                OT::Utils.same_mailbox?(customer.email, account.fetch(:email, customer.email))
+
+      hold
     end
 
     # Is a boolean-ish IdP claim an EXPLICIT false?
@@ -1460,7 +1854,30 @@ module Auth::Config::Hooks
     def self.deliver_sso_link_verification(data)
       require 'onetime/mail'
 
-      recipient = data[:email_address].to_s
+      return false unless sso_link_mail_deliverable?(data[:email_address].to_s)
+
+      # Queued delivery is the happy path: non-blocking for the callback, and the
+      # worker owns retry/DLQ from there.
+      return true if Onetime::Jobs::Publisher.enqueue_email(:sso_link_verification, data, fallback: :none)
+
+      # Nothing queued → deliver here and READ the outcome. nil means the mail
+      # layer dispatched nothing; a transport failure raises DeliveryError, which
+      # the caller treats as not-sent. Locale is passed the way EmailWorker passes
+      # it (EmailWorker#deliver_templated_email) — Publisher's in-process fallback
+      # drops it and always renders 'en'.
+      locale = data[:locale].to_s.strip
+      locale = OT.default_locale if locale.empty?
+
+      !Onetime::Mail.deliver(:sso_link_verification, data, locale: locale).nil?
+    end
+
+    # Whether a message to this address would be dispatched at all: the ways a
+    # send is dropped without a word, checked before one is made.
+    #
+    # @param recipient [String]
+    # @return [Boolean]
+    def self.sso_link_mail_deliverable?(recipient)
+      require 'onetime/mail'
 
       # Silent-drop probe 1: the install has no delivery at all (EMAILER_MODE=
       # disabled/none). Config-only query, no backend instantiated.
@@ -1481,21 +1898,7 @@ module Auth::Config::Hooks
 
       # Silent-drop probe 3: the demo mail policy blocks the recipient, and the
       # worker records a blocked message as skipped. Always true outside demo mode.
-      return false unless Onetime.demo_mode.permits_mail_to?(recipient)
-
-      # Queued delivery is the happy path: non-blocking for the callback, and the
-      # worker owns retry/DLQ from there.
-      return true if Onetime::Jobs::Publisher.enqueue_email(:sso_link_verification, data, fallback: :none)
-
-      # Nothing queued → deliver here and READ the outcome. nil means the mail
-      # layer dispatched nothing; a transport failure raises DeliveryError, which
-      # the caller treats as not-sent. Locale is passed the way EmailWorker passes
-      # it (EmailWorker#deliver_templated_email) — Publisher's in-process fallback
-      # drops it and always renders 'en'.
-      locale = data[:locale].to_s.strip
-      locale = OT.default_locale if locale.empty?
-
-      !Onetime::Mail.deliver(:sso_link_verification, data, locale: locale).nil?
+      Onetime.demo_mode.permits_mail_to?(recipient)
     end
   end
 end

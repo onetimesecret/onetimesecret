@@ -647,8 +647,10 @@ left as it is; the exit code is then 1.
 
 A new sign-up with the address of such a record does not wait for this
 command: it finishes the closure itself (the same purge, attributed to the
-record) and gets a new record, on the password path and on the paths that
-adopt an existing record by email (SSO first sign-in, invites).
+record) and gets a new record, on the password path and on a first SSO
+sign-in. A customer record that is not marked is not finished or replaced:
+sign-up with its address creates nothing, and a first SSO sign-in is answered
+as one that finds an existing account.
 
 ## Moving keys between Redis databases or instances
 

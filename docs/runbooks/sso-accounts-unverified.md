@@ -68,10 +68,22 @@ cannot use a system role. Once you have confirmed the address, run
   | `idp_unverified`    | The IdP sent `email_verified: false` at sign-in            | Confirm the address with the IdP (or have the user verify there) |
   | `claim_unreadable`  | The IdP's `email_verified` claim could not be read         | Look for `omniauth_email_verified_claim_unreadable` in the auth log and fix the provider response first |
 
+  Until the address is confirmed, a second provider that is trusted for email
+  linking is not linked to this account by its address. The auth log has
+  `omniauth_trusted_link_held` with a `recorded_hold`, and the person sees
+  "An account with this email already exists". Verifying the account makes it
+  linkable, and leaves every identity that is on it: check
+  `external_identities` in `bin/ots customers diagnose <email>` before you do.
+
   Once the address is confirmed, verify via the colonel admin page or
   `bin/ots customers verify <email>`. The hold stays on the record. If an
   operator un-verifies the account later, SSO sign-ins are refused, whatever the
   provider says then, until an operator verifies it again.
+
+  A verification by an operator also keeps the password, the API key and an
+  email change that waits for its confirmation. If you do not know who set
+  them, have the owner reset the password, which cancels the email change, and
+  make a new API key.
 
 - **A customer recreated at login without provenance.** When login finds an
   auth account but no Customer, it recreates one (`provisioning_origin:

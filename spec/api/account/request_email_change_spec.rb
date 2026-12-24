@@ -141,6 +141,47 @@ RSpec.describe 'AccountAPI::Logic::Account::RequestEmailChange', type: :integrat
   end
 
   describe 'password verification memoization (PR #3915 item 5)' do
+    it 'checks the stored password even when the session loaded the customer before the reset' do
+      logic = build_logic
+      Onetime::Customer.load(customer.objid).update_passphrase!('replacement-password')
+
+      expect { logic.raise_concerns }.to raise_error(Onetime::FormError, 'Current password is incorrect')
+    end
+
+    it 'discards the new secret if cancellation invalidates the generation during creation' do
+      logic = build_logic
+      logic.raise_concerns
+      secret_id = nil
+      allow_any_instance_of(Onetime::Secret).to receive(:save).and_wrap_original do |save, *args|
+        save.call(*args).tap do
+          secret_id = save.receiver.identifier
+          customer.cancel_pending_email_change!
+        end
+      end
+
+      expect { logic.process }.to raise_error(Onetime::FormError)
+      expect(secret_id).not_to be_nil
+      expect(Onetime::Secret.find_by_identifier(secret_id)).to be_nil
+      expect(customer.pending_email_change.value).to be_nil
+      expect(request_count).to eq(0)
+      expect(Onetime::Jobs::Publisher).not_to have_received(:enqueue_email)
+    end
+
+    it 'publishes neither the link nor its delivery status if cancellation wins at EXEC' do
+      logic = build_logic
+      logic.raise_concerns
+      allow(customer).to receive(:transaction).and_wrap_original do |original, &write|
+        customer.email_change_generation.delete!
+        original.call(&write)
+      end
+
+      expect { logic.process }.to raise_error(Onetime::FormError)
+      expect(customer.pending_email_change.value).to be_nil
+      expect(customer.pending_email_delivery_status.value).to be_nil
+      expect(request_count).to eq(0)
+      expect(Onetime::Jobs::Publisher).not_to have_received(:enqueue_email)
+    end
+
     it 'verifies the password exactly once across raise_concerns + process' do
       logic = build_logic
 

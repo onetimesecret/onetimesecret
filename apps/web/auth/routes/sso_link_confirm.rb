@@ -45,6 +45,8 @@ require_relative '../restrict_to'
 #     the canonical Onetime::Security::LoginRateLimiter keyed per CLIENT IP before
 #     the op touches the token — see #sso_link_confirm_throttle_subject for why the
 #     key differs from the interstitial's email+IP (a guessed token carries no email).
+#   - OPEN ACCOUNTS ONLY: an account that is still unverified is refused as
+#     /auth/login refuses it, and nothing is bound.
 #   - CREDENTIAL-CHANGE INVALIDATION: the token snapshots the account's password
 #     watermark; a change since issuance rejects it (:link_invalidated).
 #   - MFA-SAFE BIND: when a second factor is pending the bind is DEFERRED (SSO paths
@@ -73,7 +75,9 @@ module Auth
       # Error codes returned to the SPA (SsoLinkConfirm.vue maps these to copy):
       #   invalid_request  — token missing from the POST body
       #   link_expired     — token missing / already consumed / expired, or the
-      #                      snapshotted account vanished (or is no longer loginable)
+      #                      snapshotted account vanished or was closed
+      #   account_unverified — the account is not verified (403). The code, and the
+      #                      `code` beside it, are the ones /auth/login gives
       #   link_conflict    — the account was re-emailed since issuance, OR the
       #                      (provider,issuer,uid) is already bound to a different
       #                      account (defence-in-depth)
@@ -167,6 +171,12 @@ module Auth
                 error: 'This linking request has expired. Please sign in with SSO again.',
                 error_code: 'link_expired',
               }
+            when :account_unverified
+              # The answer /auth/login has for this account. The token was real,
+              # so this is not a guess and is not counted as one.
+              Onetime::Session::FailureCode.stash(request.env, :account_unverified)
+              response.status = 403
+              next { error: 'Unable to authenticate account', error_code: 'account_unverified' }
             when :link_conflict
               response.status = 409
               next { error: 'This linking request could not be completed.', error_code: 'link_conflict' }
@@ -198,9 +208,12 @@ module Auth
             # result.status == :ok — the identity is bound (or deferred for MFA).
             # Establish the session through Rodauth's OWN login machinery so
             # after_login runs (Redis session blob via SyncSession — the real app
-            # auth gate — plus active_sessions and MFA detection). account_from_login
-            # applies the open-status filter, so a closed/absent account yields nil
-            # here → link_expired (the op's bind onto such an account is inert).
+            # auth gate — plus active_sessions and MFA detection).
+            #
+            # account_from_login leaves out closed accounts but returns unverified
+            # ones, and login does not check the status either. The op has: it
+            # answers :ok for a verified account only. nil here means the account
+            # was closed or re-emailed since the op read it.
             unless rodauth.account_from_login(result.email)
               response.status = 401
               next { error: 'This linking request is no longer valid.', error_code: 'link_expired' }

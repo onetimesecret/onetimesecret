@@ -795,6 +795,182 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
     end
   end
 
+  # A change of address waits up to a day for the link that was mailed to the
+  # new address. Following that link needs no sign-in, so a change requested
+  # before the account's own address was proven goes when it is.
+  describe 'a change of address that was requested before' do
+    let(:email) { signup_email('address-change') }
+    let(:new_email) { signup_email('address-changed') }
+
+    after { Onetime::Customer.find_by_email(new_email)&.destroy! }
+
+    def account
+      account_rows(email).first
+    end
+
+    def customer_record
+      Onetime::Customer.find_by_extid(account[:external_id])
+    end
+
+    def operator_sets(verified:)
+      Auth::Operations::Customers::SetVerification.new(
+        customer: customer_record, verified: verified, actor: 'spec', verified_by: verified ? 'cli_provision' : nil,
+      ).call
+    end
+
+    def sign_in
+      clear_cookies
+      csrf_login(email, password: password)
+    end
+
+    # Requested on the open account, with the password.
+    def request_change
+      sign_in
+      csrf_json_post('/api/account/change-email', password: password, new_email: new_email)
+      expect(last_response.status).to eq(200), last_response.body
+      clear_cookies
+      customer_record.pending_email_change.value.tap { |token| expect(token.to_s).not_to eq('') }
+    end
+
+    # Un-verified by an operator while the change waits.
+    def unverified_account_with_change
+      seed_account_with_password(email, password: password)
+      expect(operator_sets(verified: true)).to eq(:success)
+      token = request_change
+      expect(operator_sets(verified: false)).to eq(:success)
+      expect(account[:status_id]).to eq(AuthTestConstants::STATUS_UNVERIFIED)
+      token
+    end
+
+    # A sign-up whose emailed link still works, and which was open for a while.
+    def signed_up_account_with_change
+      expect(sign_up(email)[:status]).to eq(200)
+      link = mailed.last.first[:body].to_s[%r{https?://\S+?/verify-account\?key=\S+}]
+      expect(link).not_to be_nil
+      hash = Argon2::Password.new(t_cost: 1, m_cost: 5, p_cost: 1).create(password)
+      auth_db[:account_password_hashes].insert(id: account[:id], password_hash: hash)
+      set_status(AuthTestConstants::STATUS_VERIFIED)
+      token = request_change
+      set_status(AuthTestConstants::STATUS_UNVERIFIED)
+      auth_db[:account_password_hashes].where(id: account[:id]).delete
+      [Rack::Utils.parse_query(URI.parse(link).query).fetch('key'), token]
+    end
+
+    def set_status(status_id)
+      auth_db[:accounts].where(id: account[:id]).update(status_id: status_id)
+    end
+
+    def follow(key)
+      clear_cookies
+      csrf_json_post('/auth/verify-account', key: key, password: password)
+      last_response.status
+    rescue Redis::CannotConnectError
+      500
+    end
+
+    def confirm_change(token)
+      clear_cookies
+      csrf_json_post('/api/account/confirm-email-change', token: token)
+      last_response.status
+    end
+
+    def expect_cancelled(token)
+      expect(confirm_change(token)).to eq(404), last_response.body
+      expect(account).not_to be_nil
+      expect(account_rows(new_email)).to be_empty
+      expect(customer_record.email).to eq(email)
+      expect(Onetime::Secret.find_by_identifier(token)).to be_nil
+      expect(customer_record.pending_email_change.value).to be_nil
+      expect(customer_record.pending_email_delivery_status.value).to be_nil
+    end
+
+    # The change cannot be cancelled until the block returns.
+    def while_it_cannot_be_cancelled
+      broken = true
+      allow_any_instance_of(Onetime::Secret).to receive(:destroy!).and_wrap_original do |original, *args|
+        raise Redis::CannotConnectError if broken
+
+        original.call(*args)
+      end
+      yield
+    ensure
+      broken = false
+    end
+
+    def sso_sign_in
+      clear_cookies
+      response = sso_callback(email: email, uid: "sub-#{SecureRandom.hex(8)}")
+      skip 'OmniAuth route not registered (OIDC discovery not available at boot)' if response.status == 404
+    end
+
+    it 'is cancelled when the emailed link is followed' do
+      key, token = signed_up_account_with_change
+
+      expect(follow(key)).to eq(200), last_response.body
+
+      expect(account[:status_id]).to eq(AuthTestConstants::STATUS_VERIFIED)
+      expect_cancelled(token)
+    end
+
+    it 'leaves the account unverified, and the emailed link working, when it cannot be cancelled' do
+      key, token = signed_up_account_with_change
+
+      while_it_cannot_be_cancelled { expect(follow(key)).to eq(500), last_response.body }
+      expect(account[:status_id]).to eq(AuthTestConstants::STATUS_UNVERIFIED)
+      expect(customer_record.account_verified?).to be(false)
+
+      expect(follow(key)).to eq(200), last_response.body
+      expect_cancelled(token)
+    end
+
+    context 'when an SSO sign-in verifies the account' do
+      before do
+        enable_platform_fallback
+        allow(Onetime.auth_config).to receive(:trust_email_for_linking?).and_return(true)
+      end
+
+      it 'is cancelled' do
+        token = unverified_account_with_change
+
+        sso_sign_in
+
+        expect(last_response.location.to_s).not_to include('auth_error')
+        expect(account[:status_id]).to eq(AuthTestConstants::STATUS_VERIFIED)
+        expect_cancelled(token)
+      end
+
+      it 'leaves the account unverified when it cannot be cancelled' do
+        token = unverified_account_with_change
+
+        while_it_cannot_be_cancelled { sso_sign_in }
+        expect(account[:status_id]).to eq(AuthTestConstants::STATUS_UNVERIFIED)
+        expect(auth_db[:account_identities].where(account_id: account[:id]).count).to eq(0)
+
+        sso_sign_in
+        expect(account[:status_id]).to eq(AuthTestConstants::STATUS_VERIFIED)
+        expect_cancelled(token)
+      end
+
+      it 'is kept when the account was verified already, and works after signing in and out' do
+        seed_account_with_password(email, password: password)
+        expect(operator_sets(verified: true)).to eq(:success)
+        token = request_change
+
+        sso_sign_in
+        expect(last_response.location.to_s).not_to include('auth_error')
+        csrf_json_post('/auth/logout')
+        expect(last_response.status).to eq(200), last_response.body
+        sign_in
+
+        expect(confirm_change(token)).to eq(200), last_response.body
+        expect(account_rows(email)).to be_empty
+        moved = account_rows(new_email).first
+        expect(moved[:status_id]).to eq(AuthTestConstants::STATUS_VERIFIED)
+        expect(Onetime::Customer.find_by_email(new_email)&.extid).to eq(moved[:external_id])
+      end
+    end
+  end
+
   # Lettermint complaint case (Dec 2026): one verification email per address
   # per window, whatever Rodauth's per-account resend window says.
   it 'sends at most one verification email per address per window' do
@@ -1360,6 +1536,29 @@ RSpec.describe 'Sign-up for an address that has an unverified account',
         csrf_json_post('/auth/verify-account', key: key, password: 'Chosen-After-Sso1234!')
         expect(last_response.status).to eq(401), last_response.body
         expect(password_hashes_of(account)).to eq(0)
+      end
+
+      # The verification takes the password, the API key and the sessions of
+      # the account's customer record. A record that only has the same address
+      # is not the account's.
+      it 'verifies nothing when the accounts row names no customer record and another one has the address' do
+        email      = signup_email('sso-unlinked')
+        account, _ = sign_up_as_someone_else(email)
+        other      = Onetime::Customer.find_by_extid(account[:external_id])
+        other.update_passphrase(password)
+        other.save
+        other.regenerate_apitoken
+        secrets    = [other.passphrase, other.apitoken]
+        auth_db[:accounts].where(id: account[:id]).update(external_id: nil)
+
+        response = sso_callback(email: email, uid: "sub-#{SecureRandom.hex(8)}")
+        skip 'OmniAuth route not registered (OIDC discovery not available at boot)' if response.status == 404
+
+        expect(response.location.to_s).to include('auth_error=account_needs_administrator')
+        expect(status_of(account)).to eq(AuthTestConstants::STATUS_UNVERIFIED)
+        expect(identities_of(account)).to be_empty
+        kept = Onetime::Customer.load(other.objid)
+        expect([kept.passphrase, kept.apitoken]).to eq(secrets)
       end
     end
 

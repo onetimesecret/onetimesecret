@@ -21,6 +21,8 @@
 #     else, a minted row included, stays NULL
 #   * an email-index entry naming a Customer at another address links
 #     nothing (skipped_index_mismatch)
+#   * an unlinked row with an SSO identity is not linked by address
+#     (skipped_sso_identity)
 #   * the write is a compare-and-set on the row as the scan read it
 #   * dry run writes nothing; a live run is idempotent and resumable
 #   * reports and log lines never carry the login value or the raw address
@@ -49,6 +51,7 @@ RSpec.describe 'Account login backfill (ADR-051)', type: :integration do
   after do
     created_account_ids.each do |id|
       db[:account_active_session_keys].where(account_id: id).delete
+      db[:account_identities].where(account_id: id).delete
       accounts.where(id: id).delete
     end
     created_customers.each do |cust|
@@ -271,6 +274,55 @@ RSpec.describe 'Account login backfill (ADR-051)', type: :integration do
       expect(other[:login]).to be_nil
       expect(other[:external_id]).to be_nil
       expect(row_for(result, other_id)[:outcome]).to eq(:skipped_closed_row)
+    end
+  end
+
+  # Everybody who can sign in to the row gets the Customer it is linked to, so
+  # the address alone does not decide it (as in sync-auth-accounts).
+  describe 'unlinked row with an SSO identity' do
+    def insert_identity(account_id)
+      db[:account_identities].insert(account_id: account_id, provider: 'oidc', uid: "uid-#{run}")
+    end
+
+    [nil, ''].each do |blank|
+      it "is not linked to the Customer with its address when external_id is #{blank.inspect}" do
+        customer   = create_customer(email)
+        account_id = insert_account(email, external_id: blank)
+        insert_identity(account_id)
+        before     = account_row(account_id)
+
+        [true, false].each do |dry_run|
+          result = new_operation(dry_run: dry_run).call
+
+          report = row_for(result, account_id)
+          expect(report[:outcome]).to eq(:skipped_sso_identity)
+          expect(report[:detail]).to include(
+            'oidc',
+            "bin/ots customers diagnose #{customer.extid}",
+            "bin/ots customers sync-auth-accounts --link-account #{account_id} --run",
+          )
+          expect(result.stats).to include(skipped_sso_identity: 1, backfilled: 0)
+          expect(account_row(account_id)).to eq(before)
+        end
+      end
+    end
+
+    it 'gets its login once an operator has linked it' do
+      customer   = create_customer(email)
+      account_id = insert_account(email, external_id: customer.extid)
+      insert_identity(account_id)
+
+      result = new_operation(dry_run: false).call
+
+      expect(row_for(result, account_id)).to include(outcome: :backfilled, branch: :by_external_id)
+      expect(account_row(account_id)[:login]).to eq(customer.objid)
+    end
+
+    it 'is reported as a row without a Customer when nobody has the address' do
+      account_id = insert_account(email, external_id: nil)
+      insert_identity(account_id)
+
+      expect(row_for(new_operation(dry_run: false).call, account_id)[:outcome]).to eq(:skipped_no_customer)
     end
   end
 
@@ -566,7 +618,8 @@ RSpec.describe 'Account login backfill (ADR-051)', type: :integration do
       report = row_for(result, account_id)
       expect(report[:outcome]).to eq(:skipped_dangling_external_id)
       expect(report[:detail]).to include(customer.extid)
-      expect(report[:detail]).to include('sync-auth-accounts')
+      expect(report[:detail]).to include('bin/ots customers sync-auth-accounts --run')
+      expect(report[:detail]).to include("bin/ots customers sync-auth-accounts --link-account #{account_id} --run")
       expect(account_row(account_id)[:external_id]).to eq(dangling_extid)
     end
 

@@ -452,5 +452,37 @@ RSpec.describe 'Migration 015 verification columns follow every writer (ADR-051)
       expect(row.values_at(:email_verified_at, :email_verified_by, :email_verification_hold)).to all(be_nil)
       expect(verification_drift?(reloaded)).to be(false)
     end
+
+    # The person's own change was requested before the operator's.
+    it 'stops the link of a change that waits, also when its secret cannot be removed', :aggregate_failures do
+      require 'account/application'
+      customer = create_customer(email, verified: true, verified_by: 'email')
+      insert_account(email, customer: customer, status_id: Auth::AccountStatuses::VERIFIED)
+      secret   = Onetime::Secret.create!(owner_id: customer.objid)
+      secret.verification = 'true'
+      secret.kind         = 'email_change'
+      secret.custid       = customer.objid
+      secret.ciphertext   = "writers-requested-#{run}@example.com"
+      secret.save
+      customer.pending_email_change          = secret.identifier
+      customer.pending_email_delivery_status = 'queued'
+      allow_any_instance_of(Onetime::Secret).to receive(:destroy!).and_raise(Redis::CannotConnectError)
+
+      result = Auth::Operations::Customers::ChangeEmail.new(
+        customer: customer,
+        new_email: new_email,
+        actor: 'cli',
+        dry_run: false,
+        revoke_sessions: false,
+        notify: false,
+      ).call
+
+      expect(result.status).to eq(:success)
+      expect(result.warnings).to include(:pending_self_service_change_cleared, :pending_secret_destroy_failed)
+      strategy = double('StrategyResult', session: {}, user: nil, metadata: {}, auth_method: 'noauth')
+      logic    = AccountAPI::Logic::Account::ConfirmEmailChange.new(strategy, { 'token' => secret.identifier })
+      expect { logic.raise_concerns }.to raise_error(OT::FormError, /no longer valid/)
+      expect(Onetime::Customer.load(customer.objid).pending_email_delivery_status.value).to be_nil
+    end
   end
 end

@@ -30,6 +30,7 @@ RSpec.describe 'customers backfill-logins', type: :cli do
       skipped_closed_row: 0,
       skipped_fold_unstable: 0,
       skipped_index_mismatch: 0,
+      skipped_sso_identity: 0,
       skipped_row_changed: 0,
       error: 0,
     }
@@ -186,6 +187,24 @@ RSpec.describe 'customers backfill-logins', type: :cli do
 
       expect(output[:stdout]).to include('Skipped (email index mismatch):')
       expect(output[:stdout]).to include('bin/ots customers doctor --all --repair')
+    end
+
+    it 'reports rows with an SSO identity with the option that links one of them, and exits 0' do
+      allow(op).to receive(:call).and_return(
+        build_result(
+          dry_run: false,
+          stats: stats.merge(skipped_sso_identity: 1, scanned: 4),
+          rows: rows + [
+            { account_id: 14, outcome: :skipped_sso_identity, branch: nil, email: 'ss***@***.com', detail: 'sso' },
+          ],
+        ),
+      )
+
+      output = run_cli_command_quietly('customers', 'backfill-logins', '--confirm')
+
+      expect(output[:stdout]).to match(/Skipped \(SSO identity\):\s+1$/)
+      expect(output[:stdout]).to include('bin/ots customers sync-auth-accounts --link-account <account_id> --run')
+      expect(last_exit_code).to eq(0)
     end
 
     it 'prints the resume hint, with --confirm only on a live run' do

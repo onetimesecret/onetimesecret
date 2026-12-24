@@ -696,14 +696,16 @@ module Auth::Config::Hooks
           end
 
           # An API key made before the address was proven stops working
-          # (review finding G26-C4). Outside safe_execute for the same reason:
-          # when it cannot be removed, the account stays unverified and the
-          # link keeps working. The password is not touched: the owner has
+          # (review finding G26-C4), and an email change requested before is
+          # cancelled. Outside safe_execute for the same reason: when one of
+          # them cannot be removed, the account stays unverified and the link
+          # keeps working. The password is not touched: the owner has
           # just chosen it. Before the customer record is stamped below, so
           # that the stamp loads and saves a record without the key.
           Auth::Operations::DiscardUnprovenApiKey.call(
             customer: Auth::Config::Hooks::Account.resolve_customer(account),
             email: account[:email],
+            db: db,
           )
 
           Auth::Logging.log_auth_event(
@@ -911,6 +913,11 @@ module Auth::Config::Hooks
       # This hook is triggered after a user successfully resets their password.
       #
       auth.after_reset_password do
+        # An email change that waits for its confirmation goes with the old
+        # password. Not rescued: when it cannot be cancelled, the password stays
+        # as it was and the reset link keeps working.
+        Auth::Config::Hooks::Account.resolve_customer(account)&.cancel_email_change_for_credentials!(db: db)
+
         Auth::Logging.log_auth_event(
           :password_reset_complete,
           level: :info,
@@ -1098,6 +1105,9 @@ module Auth::Config::Hooks
       # metadata in the associated Onetime::Customer record.
       #
       auth.after_change_password do
+        # As in after_reset_password above.
+        Auth::Config::Hooks::Account.resolve_customer(account)&.cancel_email_change_for_credentials!(db: db)
+
         Auth::Logging.log_auth_event(
           :password_changed,
           level: :info,

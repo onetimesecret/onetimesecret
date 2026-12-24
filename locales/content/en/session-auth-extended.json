@@ -571,6 +571,11 @@
     "context": "Terminal error on the #3840 Phase 4 mailbox-proof SSO linking page when the single-use token is missing, expired, or already consumed (backend error_code link_expired; also the GET dead-end).",
     "content_hash": "a50538df"
   },
+  "web.sso_link_confirm.errors.account_unverified": {
+    "text": "Your account's email address isn't verified yet, so we didn't connect this sign-in method. Use the verification email we sent when you signed up, or contact your administrator.",
+    "context": "Terminal error on the #3840 Phase 4 mailbox-proof SSO linking page when the account is still unverified (backend error_code account_unverified, HTTP 403). Nothing was linked and nobody was signed in. A new link would be refused too, so the text points to the verification email from the sign-up; an account that an operator marked as not verified has none, and needs the administrator.",
+    "content_hash": "07212b69"
+  },
   "web.sso_link_confirm.errors.link_conflict": {
     "text": "We couldn't connect this sign-in method. Your account may have changed, or this provider is already linked to another account. Sign in with your provider again to continue.",
     "context": "Terminal error on the #3840 Phase 4 mailbox-proof SSO linking page when the account was re-emailed since the link was issued, or the identity is already bound to a different account (backend error_code link_conflict, HTTP 409).",
