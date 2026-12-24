@@ -39,6 +39,7 @@
     Organization,
     OrganizationInvitation,
     OrganizationRole,
+    UpdateOrganizationPayload,
   } from '@/types/organization';
   import {
     INVITATION_STATUSES,
@@ -51,7 +52,7 @@
   import { useConfirmDialog, useNow } from '@vueuse/core';
   import { storeToRefs } from 'pinia';
   import { SsoService } from '@/services/sso.service';
-  import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+  import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
   import { useI18n } from 'vue-i18n';
   import { useRoute, useRouter } from 'vue-router';
   import { z } from 'zod';
@@ -309,7 +310,8 @@
   // Best practice: Initialize loading states to `true` to prevent uninitialized
   // content, empty states, or gated upgrade notices from briefly flashing on mount.
   const isLoading = ref(true);
-  const isSaving = ref(false);
+  const pendingSave = shallowRef<UpdateOrganizationPayload>();
+  const isSaving = computed(() => !!pendingSave.value);
   const isLoadingBilling = ref(false);
   // Billing email editing has been moved to BillingOverview.vue
   const error = ref('');
@@ -514,15 +516,19 @@
   };
 
   const handleCancel = () => {
+    pendingSave.value = undefined;
     if (organization.value) resetForm(organization.value);
   };
+
+  // A tab switch must not unmount Sharing before it reports the saved policy.
+  const sharingForm = ref<InstanceType<typeof SharingPolicyForm> | null>(null);
+  const mountSharing = computed(() => activeTab.value === 'sharing' || sharingForm.value?.saving);
 
   const handleSharingSaved = (updated: Organization) => {
     if (!stillViewing(updated.extid)) return;
 
-    // Sharing returns the latest organization. Keep a local name edit, but
-    // don't mistake a change made elsewhere for an unsaved edit here.
-    const edited = formData.value.display_name !== organization.value?.display_name;
+    // Keep local edits, including a return to the original name during a save.
+    const edited = isSaving.value || formData.value.display_name !== organization.value?.display_name;
     organization.value = updated;
     resetForm(updated, edited ? formData.value.display_name : updated.display_name);
   };
@@ -536,9 +542,10 @@
     );
   });
 
-  // Tab changes keep this form mounted. Only prompt when navigation would discard it.
-  useUnsavedRouteGuard(isDirty, 'web.domains.unsaved_changes_confirmation');
-  useUnsavedInputGuard(isDirty);
+  // Typing the original name while a rename is pending is also an edit.
+  const hasUnsavedName = computed(() => isDirty.value || isSaving.value);
+  useUnsavedRouteGuard(hasUnsavedName, 'web.domains.unsaved_changes_confirmation');
+  useUnsavedInputGuard(hasUnsavedName);
 
   // Clear success banner when user starts editing again
   watch(
@@ -665,27 +672,48 @@
     }
   };
 
-  const handleSave = async () => {
-    if (!organization.value || !isDirty.value) return;
+  const applyRename = (updated: Organization, submittedName: string) => {
+    if (!organization.value || updated.extid !== orgId.value) {
+      error.value = t('web.organizations.update_error');
+      return;
+    }
 
-    isSaving.value = true;
+    // Only this form's fields belong to the rename. Replacing the Sharing
+    // policy resets its editor, even when the policy itself hasn't changed.
+    const draft = formData.value.display_name;
+    organization.value = {
+      ...organization.value,
+      display_name: updated.display_name,
+      description: updated.description,
+    };
+    resetForm(organization.value, draft === submittedName ? updated.display_name : draft);
+    if (!isDirty.value) success.value = t('web.organizations.update_success');
+  };
+
+  const handleSave = async () => {
+    if (!organization.value || !isDirty.value || isSaving.value) return;
+
+    const target = orgId.value;
+    const payload = {
+      display_name: formData.value.display_name,
+      description: formData.value.description,
+    };
+    pendingSave.value = payload;
     error.value = '';
     success.value = '';
 
     try {
-      // Use extid from route params for API call
-      await organizationStore.updateOrganization(orgId.value, {
-        display_name: formData.value.display_name,
-        description: formData.value.description,
-      });
-      success.value = t('web.organizations.update_success');
-      await loadOrganization(); // Reload to get latest data
+      const updated = await organizationStore.updateOrganization(target, payload);
+      if (pendingSave.value === payload && stillViewing(target)) {
+        applyRename(updated, payload.display_name);
+      }
     } catch (err) {
+      if (pendingSave.value !== payload || !stillViewing(target)) return;
       const classified = classifyError(err);
       error.value = classified.message || t('web.organizations.update_error');
       console.error('[OrganizationSettings] Error updating organization:', err);
     } finally {
-      isSaving.value = false;
+      if (pendingSave.value === payload) pendingSave.value = undefined;
     }
   };
 
@@ -949,6 +977,7 @@
       targetPermissions.value = null;
       domainSsoStatus.value = {};
       organization.value = null;
+      pendingSave.value = undefined;
       error.value = '';
       success.value = '';
       orgNotFound.value = false;
@@ -1519,8 +1548,10 @@
 
         <!-- Sharing Tab — the card is the tabpanel -->
         <SharingPolicyForm
-          v-if="activeTab === 'sharing' && showSharingTab && organization?.sharing_policy"
+          v-if="mountSharing && showSharingTab && organization?.sharing_policy"
+          v-show="activeTab === 'sharing'"
           id="org-panel-sharing"
+          ref="sharingForm"
           :key="organization.extid"
           role="tabpanel"
           aria-labelledby="org-tab-sharing"
