@@ -1,14 +1,21 @@
 import { useClipboard } from '@/shared/composables/useClipboard';
-import { computed, nextTick, ref, type ComputedRef } from 'vue';
+import { computed, nextTick, ref, useId, type ComputedRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 /** Keep the visible button and the recipient's live region in sync. */
-export function useSecretCopy(isMarkdown: ComputedRef<boolean>) {
+export function useSecretCopy(isMarkdown: ComputedRef<boolean>, defaultDescriptionId?: string) {
   const { t } = useI18n();
   const { isCopied, copyToClipboard } = useClipboard();
   const copyFailed = ref(false);
   const statusEl = ref<HTMLElement>();
   const writing = ref(false);
+
+  // Readers returning to the content after a failed copy need the same
+  // instructions as the live region, even after switching to Source.
+  const copyStatusId = useId();
+  const contentDescriptionId = computed(() =>
+    copyFailed.value ? copyStatusId : defaultDescriptionId
+  );
 
   const copyButtonText = computed(() =>
     isCopied.value ? t('web.STATUS.copied') : t('web.LABELS.copy_to_clipboard')
@@ -50,6 +57,8 @@ export function useSecretCopy(isMarkdown: ComputedRef<boolean>) {
     copyButtonText,
     copyFailed,
     copyStatus,
+    copyStatusId,
+    contentDescriptionId,
     statusEl,
     copySecretContent,
   };

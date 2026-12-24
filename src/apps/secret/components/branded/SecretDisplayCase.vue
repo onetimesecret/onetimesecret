@@ -49,8 +49,17 @@
       props.submissionStatus?.status === 'success',
   }));
 
-  const { isCopied, writing, copyButtonText, copyFailed, copyStatus, statusEl, copySecretContent } =
-    useSecretCopy(isMarkdown);
+  const {
+    isCopied,
+    writing,
+    copyButtonText,
+    copyFailed,
+    copyStatus,
+    copyStatusId,
+    contentDescriptionId,
+    statusEl,
+    copySecretContent,
+  } = useSecretCopy(isMarkdown);
 </script>
 
 <template>
@@ -113,6 +122,7 @@
           v-if="isMarkdown && record?.secret_value"
           :content="record.secret_value"
           :content-id="'secret-content-' + record?.identifier"
+          :described-by="contentDescriptionId"
           :rows="details?.display_lines ?? 4"
           :corner-class="cornerClass" />
         <div
@@ -130,6 +140,7 @@
             readonly
             :rows="details?.display_lines ?? 4"
             :value="record?.secret_value"
+            :aria-describedby="contentDescriptionId"
             :aria-label="t('web.secrets.secret_content')"
             data-testid="secret-content"
             ref="secretContent"></textarea>
@@ -182,6 +193,7 @@
       </button>
       <p
         ref="statusEl"
+        :id="copyStatusId"
         role="status"
         aria-live="polite"
         :class="copyFailed ? 'mt-2 text-sm text-red-700 dark:text-red-300' : 'sr-only'">

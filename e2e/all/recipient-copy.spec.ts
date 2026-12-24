@@ -37,6 +37,7 @@ test('a denied copy keeps manual instructions on the phone screen', async ({ bro
 
     const text = phone.getByTestId('secret-content');
     await text.tap();
+    await expect(text).toHaveAccessibleDescription(await guidance.innerText());
     await text.press('ControlOrMeta+a');
     const complete = await text.evaluate(
       (field: HTMLTextAreaElement, expected) =>
