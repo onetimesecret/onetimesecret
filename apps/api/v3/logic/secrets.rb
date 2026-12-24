@@ -149,7 +149,32 @@ module V3
 
         SCHEMAS = { response: 'receiptList' }.freeze
 
-        # include ::V3::Logic::Base
+        private
+
+        # A secret can expire before anyone opens its receipt. Match the detail
+        # page's missing-secret check in one batch, without loading secret values
+        # or persisting a transition from a list read.
+        def serialize_receipts(receipts)
+          records = super
+          due     = receipts.each_index.select { |i| check_expiry?(receipts[i]) }
+          return records if due.empty?
+
+          present = Onetime::Secret.dbclient.pipelined do |pipe|
+            due.each { |i| pipe.exists?(Onetime::Secret.dbkey(receipts[i].secret_identifier)) }
+          end
+
+          due.zip(present).each do |index, exists|
+            next if exists
+
+            records[index].merge!(state: 'expired', is_expired: true, is_destroyed: true, secret_identifier: nil)
+          end
+          records
+        end
+
+        def check_expiry?(receipt)
+          receipt.live? && receipt.created.to_f.positive? && receipt.secret_ttl.to_i.positive? &&
+            receipt.secret_expiration <= now.to_i && !receipt.secret_identifier.to_s.empty?
+        end
       end
 
       # Burn a secret
