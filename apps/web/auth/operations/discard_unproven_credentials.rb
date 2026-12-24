@@ -9,15 +9,17 @@ require 'auth/operations/discard_unproven_api_key'
 module Auth
   module Operations
     # Removes the password and the API key an account had before its address
-    # was proven, and ends the account's other sessions (review findings
-    # G05-V1-5 and G26-C2).
+    # was proven, cancels an email change that waits for its confirmation, and
+    # ends the account's other sessions (review findings G05-V1-5 and G26-C2).
     #
-    # Called when an SSO sign-in is what verifies the account. Whoever chose
+    # Called when an SSO sign-in is what verifies the account: it opens an
+    # unverified one (config/features/omniauth.rb), or links a new account to
+    # an unverified customer record (config/hooks/omniauth.rb). Whoever chose
     # the password did so without proving the address, and nothing on the
     # account says who that was, so the password goes. The owner can choose a
     # new one through the password reset, which is mailed to the address. The
-    # API key goes for the same reason (DiscardUnprovenApiKey, which the emailed
-    # link calls as well).
+    # API key and the email change go for the same reason
+    # (DiscardUnprovenApiKey, which the emailed link calls as well).
     #
     # NOT removed: passkeys, authenticator and SMS codes, recovery codes, other
     # linked identities and OAuth grants. Each needs a signed-in session of an
@@ -37,8 +39,8 @@ module Auth
     # Call it inside the transaction that verifies the account. Everything up
     # to the end of the sessions raises on failure, so the verification rolls
     # back with it: the account opens without the old password, or stays
-    # unverified. The Redis writes do not roll back, which leaves an
-    # unverified account without a password.
+    # unverified, or is not created. The Redis writes do not roll back, which
+    # leaves an unverified account or record without a password.
     class DiscardUnprovenCredentials
       include Onetime::LoggerMethods
 
@@ -58,7 +60,7 @@ module Auth
       def call
         @db[:account_password_hashes].where(id: @account[:id]).delete
         clear_customer_passwords
-        DiscardUnprovenApiKey.call(customer: @customer, email: @account[:email])
+        DiscardUnprovenApiKey.call(customer: @customer, email: @account[:email], db: @db)
         end_other_sessions
 
         auth_logger.info '[discard-unproven-credentials] Password, API key and other sessions removed',

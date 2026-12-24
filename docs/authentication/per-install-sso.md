@@ -202,14 +202,19 @@ Token exchange (code → tokens)
     ▼
 Account lookup by (provider, issuer, uid), then by email
     ├─ (provider, issuer, uid) already linked → sync session
+    │     (refused when the account names no Customer and one has its address)
     ├─ Email matches an account, but this identity is not linked
     │     ├─ Trusted-IdP flag ON  → auto-link identity, sync session
+    │     │     (sign-in to the account first when its address was never proven)
     │     └─ Trusted-IdP flag OFF →
     │            ├─ account HAS a password → sign-in interstitial
     │            │      (prove existing password → link identity → sync session)
     │            └─ account has NO password (passwordless) → mailbox-proof link
     │                   (email single-use token to on-file address → user clicks →
     │                    confirm → link identity → sign in), tenant surface → refuse
+    ├─ Email matches a Customer that has no accounts row
+    │     ├─ Trusted-IdP flag ON  → create the row, link identity, sync session
+    │     └─ Trusted-IdP flag OFF, or tenant surface → refuse
     └─ Email unknown → Create account + Customer + workspace, sync session
     │
     ▼
@@ -229,7 +234,7 @@ creation) is the same.
 
 **Account Matching:** By linked identity first — the `(provider, issuer, uid)` key in `account_identities`. The `issuer` is `''` for OAuth2-only identities; legacy rows start with that sentinel and a platform OAuth2/OIDC callback lazily upgrades them to its resolved issuer (a SAML callback never does: no SAML identity was ever stored under the sentinel, so a sentinel row under the SAML route belongs to whatever protocol that route name served before, and a NameID is not a `sub`). If that identity is already linked, the user is signed into its account. If the identity is *not* linked but the IdP email matches an existing account, the default is to **refuse email-only auto-linking** (email may locate an account, but only a demonstrated credential may bind an identity to it). On the platform surface, a password-holding account is offered a **sign-in interstitial** to prove its existing password (on by default — see [Sign-in interstitial](#sign-in-interstitial-password-challenge-linking)), and a **passwordless** account is offered **mailbox-proof linking** — a single-use link emailed to its on-file address (on by default — see [Mailbox-proof linking](#mailbox-proof-linking-passwordless-accounts)). An operator can also opt a trusted IdP into email auto-linking (see [Identity Linking and the Trusted-IdP Flag](#identity-linking-and-the-trusted-idp-flag)). A signed-in user can link an identity deliberately, without any email involvement, from [Connected Identities](#connected-identities-authenticated-linking-from-account-settings) in account settings.
 
-**Account Creation:** Automatic for unrecognized, usable emails that pass signup-domain validation. Creates Customer record and default workspace. Missing and malformed emails are refused before creation; see [Email claim and domain errors](#email-claim-and-domain-errors).
+**Account Creation:** Automatic for unrecognized, usable emails that pass signup-domain validation. Creates Customer record and default workspace. Missing and malformed emails are refused before creation; see [Email claim and domain errors](#email-claim-and-domain-errors). A Customer record counts as an existing account even when it has no row in `accounts`, which is the state of a customer between a switch from simple to full mode and [`bin/ots customers sync-auth-accounts --run`](switching-to-full-mode.md#3-sync-existing-customer-accounts). The check runs before the row is written, and once more if a record has appeared by the time the row is to be linked. Such a sign-in creates nothing: a tenant callback is refused with `tenant_sso_link_unavailable` and a platform callback with `account_needs_administrator`, unless the [trusted-IdP flag](#the-flag) would link it.
 
 **Multi-Provider:** One account can have multiple linked identities (e.g., OIDC + Entra). The `account_identities` table stores `(provider, issuer, uid)` keys per account.
 
@@ -450,6 +455,8 @@ policy exception rather than NIST AAL conformance.
 2. It mints a single-use `Onetime::SsoLinkVerification` in Redis — a short-lived (15 min) token snapshotting `(provider, resolved_issuer, uid, normalized email, account id, initiating session id, password watermark)`.
 3. It emails the token to the account's **on-file address** (`fallback: :sync`, auth-critical), logs `sso_link_verification_issued` (level `warn`), and redirects to the token-less notice. If mail delivery *raises*, the token is consumed and the flow falls through to the H-3 refusal — the user is never told to check an inbox that got no mail (fail closed).
 
+An account that is still **unverified** gets no token and no mail, because the confirmation would refuse it. The browser gets the same answer as for a verified account, so the answer does not show the account's status. The auth log has `sso_link_verification_withheld_unverified` (level `warn`). The account opens with the verification link from its sign-up, or when an operator verifies it.
+
 **Consent screen + confirm endpoints** (`apps/web/auth/routes/sso_link_confirm.rb`):
 
 | Endpoint | Purpose | Response |
@@ -464,7 +471,8 @@ policy exception rather than NIST AAL conformance.
 | Status | `error_code` | Meaning |
 |--------|--------------|---------|
 | 400 | `invalid_request` | token missing from the POST body |
-| 401 | `link_expired` | token missing / already consumed / expired, or the snapshotted account vanished or is no longer loginable |
+| 401 | `link_expired` | token missing / already consumed / expired, or the snapshotted account vanished or was closed |
+| 403 | `account_unverified` | the account is not verified, for example because an operator un-verified it after the mail was sent. Nothing is bound and nobody is signed in; the token is consumed. `POST /auth/login` has the same status and `code` for this account |
 | 409 | `link_conflict` | the account was re-emailed since issuance, or the `(provider, issuer, uid)` is already bound to a different account |
 | 409 | `link_invalidated` | a credential change advanced the account's password watermark since the token was issued |
 | 409 | `link_error` | the credential watermark could not be read; the consumed token cannot be retried |
@@ -503,9 +511,17 @@ Set the value to the string `true` to enable; anything else (or unset) is disabl
 
 **Opting a single provider out of a global `true` requires an explicit `=false`, not omission.** With `SSO_TRUST_EMAIL_FOR_LINKING=true`, a provider whose `*_TRUST_EMAIL_FOR_LINKING` is simply left unset *inherits* the global `true` — it is not opted out. To disable linking for one provider while keeping the global default for the others, set that provider's variable explicitly, e.g. `GITHUB_TRUST_EMAIL_FOR_LINKING=false`. Setting **every** provider to `false` disables the feature entirely even with the global `true` still present.
 
-**What it does when true:** for the matched provider, `account_from_omniauth` returns the account located by the (normalized, case-insensitive) email instead of refusing. `rodauth-omniauth` then persists the `(provider, uid)` row and signs the user in — the intended auto-link. The lookup surface is unchanged: it is the *same* normalized email H-3 already used, just no longer refused. Each such link emits an `omniauth_email_linked_trusted_provider` audit event at level `warn`, so linking-by-trust is always visible in the audit log.
+**What it does when true:** for the matched provider, `account_from_omniauth` returns the account located by the (normalized, case-insensitive) email instead of refusing. `rodauth-omniauth` then persists the `(provider, uid)` row and signs the user in — the intended auto-link. The lookup surface is unchanged: it is the *same* normalized email H-3 already used, just no longer refused. Each such link emits an `omniauth_email_linked_trusted_provider` audit event at level `warn`, so linking-by-trust is always visible in the audit log. When the match is a customer record without an `accounts` row and that record is not verified, the password and the API key it had are removed and its other sessions end, as for an unverified account that an SSO sign-in opens. The person sets a new password with a password reset. The record is then marked verified by `sso`, which is no proof of the mailbox. A record verified by `autoverify` keeps both.
 
 **Except when the IdP says the email is unverified.** If the callback carries an explicit `email_verified: false` (or the string `"false"`), or the claim cannot be read, the trusted link is skipped and the sign-in is handled as if the flag were off. This emits an `omniauth_trusted_link_held` audit event at level `warn` with the hold reason. A callback that omits `email_verified` is not affected and links as described above. GitLab is the exception: it never sends `email_verified`, so for GitLab the check is `confirmed_at` from `GET /api/v4/user`, and a null or missing value holds the same way. Signing in with a new email still creates an account; it stays unverified. See #4688.
+
+**Except when nobody has proven the address of the account.** An account that was opened by such a sign-in is open, and records the reason (`verification_hold` on the Customer, `email_verification_hold` on the `accounts` row). Whoever opened it need not own the address. Until the address is proven, by a link mailed to it or by an operator, a trusted provider that finds the account by its address needs a sign-in to the account first: an account with a password gets the [sign-in interstitial](#sign-in-interstitial-password-challenge-linking), and one without gets `account_exists_link_required`. No link is mailed. The `omniauth_trusted_link_held` event has the reason as `recorded_hold`. Nothing on the account changes. The ways in are:
+
+- the provider that opened the account, which still signs in to it;
+- a password reset, which mails the address and gives its owner a password for the interstitial;
+- an operator, who looks at the account and then runs `bin/ots customers verify`. The trusted provider links it at the next sign-in.
+
+Everything that was set up on the account before stays on it. If the owner of the address did not open it, the operator should look at `external_identities` in `bin/ots customers diagnose` first. See [the runbook](../runbooks/sso-accounts-unverified.md).
 
 ### Threat-model caveat
 
@@ -1059,8 +1075,9 @@ These refusals redirect to `/signin?auth_error=...`. Identify whether the callba
 | `missing_email` | Email is absent, empty, or whitespace-only on first-time provisioning, or on a tenant callback with nonempty `allowed_domains`. Check actual claim presence and mapping for the affected account type; Entra scopes do not guarantee a claim. |
 | `invalid_email` | A present value is not a structurally valid email string (for example, an array, an internal space, multiple `@` signs, or a dotless domain). Correct the IdP's mapping; do not coerce a username or array into an email. |
 | `domain_not_allowed` | Signup-domain policy or tenant SSO allowlist denies the email domain, or, where the verified-email-domain rule is on (`SSO_REQUIRE_VERIFIED_EMAIL_DOMAIN=true` or the domain's own setting), a tenant SSO account would be created for an address outside every custom domain the organization has proven ([verified email domains](per-domain-sso.md#verified-email-domains)). In the tenant helper this also covers missing configuration or a corrupt allowlist. Check policy/configuration health before assuming the user's domain is wrong. |
+| `account_needs_administrator` | Platform surface only. A Customer record exists for the address but has no open row in `accounts`, so the person has no other way to sign in either. Run `AUTHENTICATION_MODE=full bin/ots customers sync-auth-accounts --run`; for one record, start with `bin/ots customers diagnose` and the `external_id` in the log. The next sign-in is then answered as one that finds an existing account. The code also stands for a row that names no Customer (its `external_id` is empty, or that record is gone) while a Customer has the address of the row. A password sign-in repairs such a link; an SSO sign-in never picks a Customer by address. The log line then has an `account_id` as well: see [Before you link an existing row](switching-to-full-mode.md#before-you-link-an-existing-row). |
 
-The [creation guard](../../apps/web/auth/config/hooks/omniauth.rb) logs `omniauth_missing_email`, `omniauth_invalid_email`, or `omniauth_domain_rejected`. Tenant policy refusals log `omniauth_tenant_domain_rejected` with a reason such as `missing_email`, `invalid_email`, `no_sso_config`, `allowlist_unreadable`, or `domain_not_allowed`. A tenant creation refused because the address lies outside the organization's proven domains logs `omniauth_tenant_email_domain_unverified` with `outcome: refused`. Other setup failures can be refused earlier with the codes in [Error Handling](#error-handling).
+The [creation guard](../../apps/web/auth/config/hooks/omniauth.rb) logs `omniauth_missing_email`, `omniauth_invalid_email`, `omniauth_domain_rejected`, or `omniauth_blocked_customer_without_account` (both surfaces, with `external_id` and an operator hint). Tenant policy refusals log `omniauth_tenant_domain_rejected` with a reason such as `missing_email`, `invalid_email`, `no_sso_config`, `allowlist_unreadable`, or `domain_not_allowed`. A tenant creation refused because the address lies outside the organization's proven domains logs `omniauth_tenant_email_domain_unverified` with `outcome: refused`. Other setup failures can be refused earlier with the codes in [Error Handling](#error-handling).
 
 With the user's consent, record only sanitized claim presence/type, provider and gem versions, flow type, and error code. Do not post tokens, full/raw auth hashes, private claim values, or identifying screenshots in GitHub. A missing Entra email claim is not a mailbox inventory result. The [Entra claim smoke test runbook](../runbooks/sso-entra-claim-smoke-test.md) gives the operator-approved procedure and the report format.
 
@@ -1079,6 +1096,14 @@ This attaches an identity to an **existing** account; it does not create an emai
 ### Account not created
 
 First check [Email claim and domain errors](#email-claim-and-domain-errors). If validation passed, check logs for errors in `after_omniauth_create_account`. Ensure Redis/Valkey is accessible for Customer creation.
+
+A first sign-in that ends up without a Customer record, or cannot link it to the new row, is rolled back and ends with `sso_failed`. The application log has the error in a `create_customer_omniauth failed` line.
+
+When an error rolls back the database transaction of a first sign-in, the `accounts` row and the identity are gone, and the sign-in removes the Customer it created, with its workspace and memberships (`omniauth_created_customer_removed`, level `info`). An invitation to the organization that the sign-in had used is put back, unless it had expired or was withdrawn, declined, resent or replaced in the meantime; the log line has `invitation: put_back` or `invitation: not_put_back`. The person can try again. If the Customer could not be removed, the log has `omniauth_created_customer_not_removed` (level `error`) with its `external_id`. The next sign-in then gets `account_needs_administrator`, or `tenant_sso_link_unavailable` on a tenant host, until an operator runs the command in the log line.
+
+Two first sign-ins with the same address at the same moment: the second one fails and creates nothing. When it finds the record of the first, on the platform surface and within a minute, it is refused with `sso_failed` and logged as `omniauth_blocked_concurrent_first_sign_in` (level `info`). On PostgreSQL it more often ends in a server error (500), because the `accounts` row of the first one already has the address. Trying again works: the sign-in then finds the finished account. There is nothing for an operator to do.
+
+A first tenant sign-in that ends with `org_join_failed` is rolled back in the same way, so the person can try again. If the code comes back each time, find out why the join fails: the application log has a `Tenant SSO join produced no org membership` line for it, and the error above that line. An account that an earlier version left behind in this state gets `tenant_sso_link_unavailable` on the tenant host. If nobody uses it, remove it with `bin/ots customers purge`, and the next sign-in creates a new one.
 
 ### SSO user's colonel/admin role has no effect
 

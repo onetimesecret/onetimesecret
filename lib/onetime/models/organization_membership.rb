@@ -520,6 +520,12 @@ module Onetime
       organization&.pending_invitations&.remove(objid)
     end
 
+    # Separate from the staged record, which both activation and revocation
+    # delete. A replacement invitation has its own id and its own key.
+    def invitation_revocation_key
+      "#{dbkey}:revoked"
+    end
+
     # Revoke a pending invitation (by org owner/admin)
     #
     # Uses Familia's unstage to remove from staging set and destroy the model,
@@ -528,6 +534,11 @@ module Onetime
       raise Onetime::Problem, 'Can only revoke pending invitations' unless pending?
 
       org = organization
+
+      # Another request may already have consumed our copy. Record the
+      # withdrawal before cleanup so a concurrent rollback either sees it
+      # or finishes first and is undone by the cleanup below.
+      dbclient.set(invitation_revocation_key, '1', ex: INVITATION_TTL_SECONDS)
 
       # Clean up OTS-specific indexes before unstaging destroys the model
       self.class.token_lookup.remove_field(token) if token

@@ -29,7 +29,7 @@ module Auth
       # Owned here so there is one authoritative list (folded from the former CLI
       # copy in customers/purge_inactive_command.rb).
       CUSTOMER_SUB_KEYS = %w[object metadata receipts reset_secret
-                             pending_email_change pending_email_delivery_status
+                             pending_email_change pending_email_delivery_status email_change_generation
                              feature_flags].freeze
 
       # @param account [Hash, nil] Rodauth account hash containing :external_id

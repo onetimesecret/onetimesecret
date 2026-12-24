@@ -64,14 +64,23 @@ RSpec.describe 'OAuth consent form', :sqlite_database, type: :integration do
     header 'Origin', nil
   end
 
-  # GET the consent page and return [action, fields] with every scope ticked.
-  def open_consent_form
+  def consent_form
     use_browser_headers
     get '/auth/authorize', authorize_params
     expect(last_response.status).to eq(200), "Consent page: #{last_response.status} #{last_response.body[0, 300]}"
 
-    form   = Nokogiri::HTML(last_response.body).at_css('#authorize-form')
-    fields = form.css('input[name]').map { |input| [input['name'], input['value']] }
+    Nokogiri::HTML(last_response.body).at_css('#authorize-form')
+  end
+
+  # A browser submits hidden fields and checked boxes only. Leave any other
+  # checkboxes in their initial state so a preselected permission is visible.
+  def open_consent_form(select: %w[openid email])
+    form   = consent_form
+    fields = form.css('input[name]:not([disabled])').filter_map do |input|
+      next if input['type'] == 'checkbox' && !input.key?('checked') && !select.include?(input['value'])
+
+      [input['name'], input['value']]
+    end
     [form['action'], fields]
   end
 
@@ -86,8 +95,8 @@ RSpec.describe 'OAuth consent form', :sqlite_database, type: :integration do
     auth_db[:oauth_grants].where(account_id: @account_id)
   end
 
-  it 'sends the browser back to the client with a code that /token accepts' do
-    response = submit(*open_consent_form)
+  def exchange_code(action, fields)
+    response = submit(action, fields)
 
     expect(response.status).to eq(302), "Consent POST: #{response.status} #{response.body[0, 300]}"
     expect(response.headers['Location']).to start_with("#{redirect_uri}?")
@@ -108,6 +117,92 @@ RSpec.describe 'OAuth consent form', :sqlite_database, type: :integration do
     expect(json_body).to include('access_token', 'id_token')
     claims, = JWT.decode(json_body['id_token'], nil, false)
     expect(claims).to include('nonce' => 'testnonce')
+    json_body
+  end
+
+  it 'sends the browser back to the client with a code that /token accepts' do
+    expect(exchange_code(*open_consent_form)).not_to have_key('refresh_token')
+  end
+
+  context 'when the client requests offline access with explicit consent', :aggregate_failures do
+    let(:authorize_params) { super().merge(scope: 'openid email offline_access', prompt: 'consent') }
+
+    it 'offers a single, labelled, unchecked choice for continuing access' do
+      form   = consent_form
+      inputs = form.css('input[value="offline_access"]')
+      expect(inputs.size).to eq(1)
+      input  = inputs.first
+      expect(input['type']).to eq('checkbox')
+      expect(input.key?('checked')).to be(false)
+      expect(form.at_css("label[for='#{input['id']}']").text).to include('when you are offline')
+    end
+
+    it 'issues no refresh token when the person approves only the other permissions' do
+      expect(exchange_code(*open_consent_form)).not_to have_key('refresh_token')
+      expect(grants.get(:scopes).split).to match_array(%w[openid email])
+    end
+
+    it 'issues a refresh token when the person also selects offline access' do
+      tokens = exchange_code(*open_consent_form(select: %w[openid email offline_access]))
+      expect(tokens).to include('refresh_token' => a_string_matching(/\S/))
+      expect(grants.get(:scopes).split).to match_array(%w[openid email offline_access])
+    end
+
+    def without_registered_offline_access
+      client   = auth_db[:oauth_applications].where(client_id: client_id)
+      original = client.get(:scopes)
+      client.update(scopes: 'openid email')
+      yield
+    ensure
+      client.update(scopes: original) if original
+    end
+
+    def expect_invalid_scope
+      expect(last_response.status).to eq(302)
+      expect(last_response.headers['Location']).to start_with("#{redirect_uri}?")
+      query = URI.decode_www_form(URI(last_response.headers['Location']).query).to_h
+      expect(query).to include('error' => 'invalid_scope', 'state' => 'teststate')
+      expect(grants.count).to eq(0)
+    end
+
+    it 'refuses an unregistered offline scope before showing the form' do
+      use_browser_headers
+      without_registered_offline_access { get '/auth/authorize', authorize_params }
+      expect_invalid_scope
+    end
+
+    it 'rechecks the client registration when the person submits the form' do
+      action, fields = open_consent_form(select: %w[openid email offline_access])
+      without_registered_offline_access { submit(action, fields) }
+      expect_invalid_scope
+    end
+
+    it 'refuses consent when no permissions are selected' do
+      response = submit(*open_consent_form(select: []))
+      expect(response.status).to eq(302)
+      expect(URI.decode_www_form(URI(response.headers['Location']).query).to_h).to include('error' => 'consent_required')
+      expect(grants.count).to eq(0)
+    end
+  end
+
+  it 'returns cancellation to the client with the original state', :aggregate_failures do
+    authorize_params[:state] = 'return + & "home"'
+    cancel                   = URI(consent_form.at_css('a[href*="access_denied"]')['href'])
+    expect(cancel.to_s).to start_with("#{redirect_uri}?")
+    expect(URI.decode_www_form(cancel.query).to_h).to include(
+      'error' => 'access_denied', 'state' => authorize_params[:state],
+    )
+  end
+
+  it 'omits offline access when the client does not prompt for consent' do
+    authorize_params[:scope] = 'openid email offline_access'
+    expect(consent_form.css('input[value="offline_access"]')).to be_empty
+  end
+
+  it 'does not offer offline access as a default scope' do
+    authorize_params.delete(:scope)
+    authorize_params[:prompt] = 'consent'
+    expect(consent_form.css('input[value="offline_access"]')).to be_empty
   end
 
   it 'reports invalid_scope to the client when no scope is ticked' do
@@ -123,7 +218,8 @@ RSpec.describe 'OAuth consent form', :sqlite_database, type: :integration do
 
   it 'refuses the form without its token and creates no grant' do
     action, fields = open_consent_form
-    response       = submit(action, fields.reject { |name, _| %w[_csrf shrimp].include?(name) })
+    fields.delete_if { |name, _| %w[_csrf shrimp].include?(name) }
+    response       = submit(action, fields)
 
     expect(response.status).to eq(403)
     expect(grants.count).to eq(0)
@@ -153,11 +249,11 @@ RSpec.describe 'OAuth consent form', :sqlite_database, type: :integration do
     expect(grants.count).to eq(0)
   end
 
-  it 'renders the error page for an unknown client' do
+  it 'renders the error page for an unknown client', :aggregate_failures do
     use_browser_headers
     get '/auth/authorize', authorize_params.merge(client_id: 'no-such-client')
 
-    expect(last_response.status).to be < 500
-    expect(last_response.body).not_to include('ServerError')
+    expect(last_response.status).to eq(200)
+    expect(Nokogiri::HTML(last_response.body).at_css('.alert-danger').text).to include('client_id')
   end
 end

@@ -251,3 +251,119 @@ RSpec.describe 'OmniAuth sign-in interstitial: deferred bind after MFA (#3877)',
     end
   end
 end
+
+# An SSO sign-in does not ask for a second factor, but its session can present
+# one later. That does not make it a sign-in that may look for the customer
+# record by address (SyncSession, link_by_address).
+RSpec.describe 'An SSO sign-in that presents a second factor later',
+  :full_auth_mode, type: :integration do
+  include MfaFlowHelper
+  include SsoLinkFlowHelper
+
+  let(:email) { "mfa-later-#{SecureRandom.hex(6)}@company.example.com" }
+  let(:uid) { "sub-#{SecureRandom.hex(8)}" }
+  let(:account) { auth_db[:accounts].where(id: @account_id) }
+  let(:customer) { Onetime::Customer.find_by_extid(@extid) }
+
+  before do
+    enable_platform_fallback
+    @account_id = seed_account_with_password(email)
+    @extid      = account.get(:external_id)
+    @secret,    = provision_totp(email)
+    allow_immediate_otp_reuse!(@account_id)
+    identities.insert(account_id: @account_id, provider: 'oidc', issuer: '', uid: uid)
+    allow(Auth::Operations::SyncSession).to receive(:call).and_call_original
+    allow(Auth::Logging).to receive(:log_auth_event).and_call_original
+  end
+
+  after do
+    teardown_mock_auth
+    [customer, @other].compact.each(&:destroy!)
+  end
+
+  def signed_in_as
+    clear_body_headers
+    header 'Accept', 'application/json'
+    get '/api/account/'
+    json_body['user_id'] if last_response.status == 200
+  end
+
+  def sso_sign_in
+    response = sso_callback(email: email, uid: uid)
+    skip 'OmniAuth route not registered (OIDC discovery not available at boot)' if response.status == 404
+  end
+
+  def present_second_factor
+    csrf_json_post('/auth/otp-auth', otp_code: ROTP::TOTP.new(@secret).now)
+  end
+
+  # SyncSession does its work once per session and five minutes.
+  def five_minutes_later
+    keys = Familia.dbclient.keys("sync_session:#{@account_id}:*")
+    expect(keys).not_to be_empty
+    Familia.dbclient.del(*keys)
+  end
+
+  it 'stays signed in to the customer of the account' do
+    sso_sign_in
+    expect(signed_in_as).to eq(@extid)
+
+    five_minutes_later
+    present_second_factor
+    expect(last_response.status).to eq(200), last_response.body
+    expect(signed_in_as).to eq(@extid)
+  end
+
+  # The account loses its link after the sign-in, and another record has its
+  # address. The session is still that of its own customer, so the router lets
+  # it present the second factor.
+  it 'is not linked to another record at the address of the account' do
+    sso_sign_in
+    expect(signed_in_as).to eq(@extid)
+
+    @other = Onetime::Customer.create!(email: "other-#{email}")
+    account.update(external_id: nil, email: @other.email)
+    five_minutes_later
+    present_second_factor
+    expect(Auth::Logging).to have_received(:log_auth_event)
+      .with(:mfa_verification_success, hash_including(account_id: @account_id))
+
+    expect(account.get(:external_id)).not_to eq(@other.extid)
+    expect(signed_in_as).to eq(@extid)
+  end
+
+  # The record at the address appears after the sign-in was checked, so the
+  # sign-in ends without a customer. The router ends that session before the
+  # second factor is read.
+  it 'has no session for the second factor when it ended without a customer' do
+    allow(Auth::Operations::SyncSession).to receive(:call).and_wrap_original do |original, **options|
+      @other ||= begin
+        customer.destroy!
+        Onetime::Customer.create!(email: email)
+      end
+      original.call(**options)
+    end
+    sso_sign_in
+    expect(signed_in_as).to be_nil
+
+    present_second_factor
+    expect(last_response.status).to eq(401), last_response.body
+    expect(Auth::Logging).to have_received(:log_auth_event)
+      .with(:mfa_challenge_expired, hash_including(account_id: @account_id, path: '/otp-auth'))
+    expect(Auth::Logging).not_to have_received(:log_auth_event).with(:mfa_verification_success, any_args)
+    expect(Auth::Operations::SyncSession).to have_received(:call).once
+    expect(signed_in_as).to be_nil
+    expect(account.get(:external_id)).not_to eq(@other.extid)
+  end
+
+  # A credential of the account still repairs a lost link.
+  it 'leaves a password sign-in with a second factor linked by address' do
+    account.update(external_id: nil)
+    csrf_json_post('/auth/login', login: email, password: AuthTestConstants::TEST_PASSWORD)
+    expect(json_body['mfa_required']).to be(true), last_response.body
+
+    present_second_factor
+    expect(signed_in_as).to eq(@extid)
+    expect(account.get(:external_id)).to eq(@extid)
+  end
+end

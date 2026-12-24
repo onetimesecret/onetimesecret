@@ -1,6 +1,5 @@
 // src/router/public.routes.ts
 
-import HomepageContainer from '@/apps/secret/conceal/Homepage.vue';
 import { loggingService } from '@/services/logging.service';
 import TransactionalFooter from '@/shared/components/layout/TransactionalFooter.vue';
 import TransactionalHeader from '@/shared/components/layout/TransactionalHeader.vue';
@@ -149,7 +148,7 @@ const routes: Array<RouteRecordRaw> = [
     path: '/',
     name: 'Home',
     components: {
-      default: HomepageContainer,
+      default: () => import('@/apps/secret/conceal/Homepage.vue'),
       header: TransactionalHeader,
       footer: TransactionalFooter,
     },

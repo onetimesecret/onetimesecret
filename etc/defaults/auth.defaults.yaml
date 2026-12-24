@@ -117,7 +117,7 @@ full:
     # OAuth authorization-code + PKCE flow.
     # See: apps/web/auth/config/features/oauth.rb for configuration.
     # Override the issuer with OAUTH_ISSUER (defaults to https://<site.host>/auth).
-    oauth: <%= ENV['AUTH_OAUTH_ENABLED'] == 'true' %>  # Since unreleased
+    oauth: <%= ENV['AUTH_OAUTH_ENABLED'] == 'true' %>  # Since v0.27.0
 
   # ──────────────────────────────────────────────────────────────────────
   # Restrict login page to a single authentication method
@@ -207,7 +207,7 @@ full:
     # keep that behaviour.
     #
     # Default: false (each custom domain opts in)
-    require_verified_email_domain: <%= ENV['SSO_REQUIRE_VERIFIED_EMAIL_DOMAIN'] == 'true' %>  # Since unreleased
+    require_verified_email_domain: <%= ENV['SSO_REQUIRE_VERIFIED_EMAIL_DOMAIN'] == 'true' %>  # Since v0.27.1
 
   # Argon2 secret key (pepper) for password hashing defense-in-depth.
   # Folded into password hashes — if the hash database is compromised,

@@ -1,7 +1,0 @@
-Added
------
-
-- Self-hosters can enable ``DEMO_MODE=true`` for testing and demos. New
-  shares and receipts are purged every 20 minutes by default. Demo pages
-  display the interval, billing is disabled, and outbound mail requires
-  an explicit list of recipient domains.

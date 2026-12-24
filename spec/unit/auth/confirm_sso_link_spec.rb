@@ -228,6 +228,40 @@ RSpec.describe Auth::Operations::ConfirmSsoLink do
     end
   end
 
+  describe 'account status at the moment of confirmation' do
+    it 'returns :account_unverified for an unverified account, binds nothing and spends the token' do
+      seed_account(status_id: 1)
+      events = with_captured_events
+      token  = issue_token
+
+      result = confirm(token)
+
+      expect(result.status).to eq(:account_unverified)
+      expect(result.bound).to be(false)
+      expect(identities.count).to eq(0)
+      expect(events).to include(:sso_link_verification_account_unverified)
+      expect(confirm(token).status).to eq(:link_expired)
+    end
+
+    # Before the MFA hand-off, which would sign the person in.
+    it 'returns :account_unverified when a second factor is pending too' do
+      seed_account(status_id: 1)
+      db[:account_otp_keys].insert(id: account_id, key: 'otp')
+
+      result = confirm(issue_token, mfa_feature_loaded: true)
+
+      expect(result.status).to eq(:account_unverified)
+      expect(result.second_factor_pending).to be(false)
+    end
+
+    it 'returns :link_expired for a closed account and binds nothing' do
+      seed_account(status_id: 3)
+
+      expect(confirm(issue_token).status).to eq(:link_expired)
+      expect(identities.count).to eq(0)
+    end
+  end
+
   describe 'credential-change invalidation (watermark)' do
     it 'returns :link_invalidated when the account watermark advanced after issuance' do
       wm_email = unique_email('wm-adv')

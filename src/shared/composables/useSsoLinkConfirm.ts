@@ -42,6 +42,8 @@
  *                                400 invalid_request  => token missing from the body
  *                                401 link_expired     => token spent/expired, or the
  *                                                        account vanished / not loginable
+ *                                403 account_unverified => the account's address is not
+ *                                                        verified; nothing was linked
  *                                409 link_conflict    => account re-emailed since issuance,
  *                                                        or (provider,issuer,uid) bound elsewhere
  *                                409 link_invalidated => a credential change advanced the
@@ -82,6 +84,20 @@ import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 /**
+ * Exactly the codes apps/web/auth/routes/sso_link_confirm.rb emits. Keep them in
+ * lockstep with that route.
+ */
+const CONFIRM_ERROR_CODES = [
+  'link_expired',
+  'account_unverified',
+  'link_conflict',
+  'link_invalidated',
+  'link_error',
+  'invalid_request',
+  'confirm_rate_limited',
+] as const;
+
+/**
  * Typed failure the view maps to copy. They differ in WHY the link can't be
  * completed and therefore in the message shown before sending the user back to
  * sign in. All are terminal for the current attempt — there is no retryable
@@ -91,14 +107,7 @@ import { useI18n } from 'vue-i18n';
  * their copy must never claim the link expired; returning to sign in re-issues
  * a fresh email and works regardless.
  */
-export type SsoLinkConfirmErrorCode =
-  | 'link_expired'
-  | 'link_conflict'
-  | 'link_invalidated'
-  | 'link_error'
-  | 'invalid_request'
-  | 'confirm_rate_limited'
-  | null;
+export type SsoLinkConfirmErrorCode = (typeof CONFIRM_ERROR_CODES)[number] | null;
 
 /** Minimal shape of the axios error's carried response (status + parsed body). */
 interface ErrorResponseLike {
@@ -112,9 +121,6 @@ interface ErrorResponseLike {
  * falls back to the status family only defensively. Returns null when the failure
  * is neither (e.g. an unclassifiable 5xx) so the caller surfaces a generic message.
  *
- * The six codes below are exactly the set apps/web/auth/routes/sso_link_confirm.rb
- * emits — keep them in lockstep with that route.
- *
  * link_invalidated and link_error share HTTP 409, so ONLY the explicit backend code
  * separates them (the status-family fallback collapses both to link_conflict). They
  * differ in blame, not in outcome: a real credential change vs. a backend that could
@@ -124,12 +130,8 @@ function resolveConfirmErrorCode(
   status: number | undefined,
   backendCode: unknown
 ): SsoLinkConfirmErrorCode {
-  if (backendCode === 'link_invalidated') return 'link_invalidated';
-  if (backendCode === 'link_error') return 'link_error';
-  if (backendCode === 'link_conflict') return 'link_conflict';
-  if (backendCode === 'invalid_request') return 'invalid_request';
-  if (backendCode === 'link_expired') return 'link_expired';
-  if (backendCode === 'confirm_rate_limited') return 'confirm_rate_limited';
+  const known = CONFIRM_ERROR_CODES.find((code) => code === backendCode);
+  if (known) return known;
   // Status-family fallback (backend always sends a code; this is defence only).
   if (status === 401 || status === 404 || status === 410) return 'link_expired';
   if (status === 409) return 'link_conflict';
@@ -188,6 +190,7 @@ export function useSsoLinkConfirm() {
 
   function messageForCode(code: SsoLinkConfirmErrorCode): string {
     if (code === 'link_expired') return t('web.sso_link_confirm.errors.link_expired');
+    if (code === 'account_unverified') return t('web.sso_link_confirm.errors.account_unverified');
     if (code === 'link_conflict') return t('web.sso_link_confirm.errors.link_conflict');
     if (code === 'link_invalidated') return t('web.sso_link_confirm.errors.link_invalidated');
     if (code === 'link_error') return t('web.sso_link_confirm.errors.link_error');

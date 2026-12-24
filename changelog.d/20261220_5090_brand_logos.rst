@@ -1,6 +1,0 @@
-Fixed
------
-
-- Custom-domain headers keep a named home link when a logo fails to
-  load. A working dark logo remains visible if the light image fails.
-  (!5090)

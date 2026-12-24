@@ -29,11 +29,31 @@
 # the auth database says so any more. Re-creating the row would reopen the
 # account through a password reset. Finish such closures with
 # `bin/ots customers finish-closures` instead.
+#
+# An accounts row that has the address of a customer and does not name it is
+# linked only when nothing says that it may belong to somebody else, because
+# everybody who can sign in to the row gets the customer record. A row with an
+# SSO identity, or one that names another customer that still exists, is
+# reported and left alone. An operator who has looked at the row links it with
+# --link-account. The rest (an empty external_id, or that of a customer that
+# is gone) is what the next sign-in with the account's own credential or
+# mailbox repairs as well (Auth::Operations::SyncSession).
+
+# The CLI runs outside the auth app's autoloader.
+require 'auth/operations/sync_session'
+require 'onetime/models/colonel_audit_event'
+require_relative 'shared'
 
 module Onetime
   module CLI
     class SyncAuthAccountsCommand < Command
       BATCH_SIZE = 1000
+
+      # The audit event of --link-account. The sweep itself writes none.
+      LINK_AUDIT_VERB = 'customer.link_auth_account'
+
+      # A larger number is no accounts.id, and PostgreSQL refuses to compare it.
+      ACCOUNT_ID = /\A\d{1,18}\z/
 
       desc 'Synchronize customer records from Redis to Auth SQL database'
 
@@ -41,6 +61,11 @@ module Onetime
         type: :boolean,
         default: false,
         desc: 'Execute synchronization (required for actual operation)'
+
+      option :link_account,
+        type: :string,
+        default: nil,
+        desc: 'Link only this accounts row (its id) to the customer with its address, after a review'
 
       option :help,
         type: :boolean,
@@ -54,7 +79,7 @@ module Onetime
         aliases: ['v'],
         desc: 'Show detailed progress for each customer'
 
-      def call(run: false, help: false, verbose: false, **)
+      def call(run: false, link_account: nil, help: false, verbose: false, **)
         return show_usage_help if help
 
         boot_application!
@@ -88,6 +113,8 @@ module Onetime
           MESSAGE
           return
         end
+
+        return link_one_account(db, link_account, dry_run: !run) if link_account
 
         puts "\nAuth Account Synchronization Tool"
         puts '=' * 60
@@ -139,6 +166,7 @@ module Onetime
           skipped_system: 0,
           skipped_existing: 0,
           skipped_closing: 0,
+          needs_review: [],
           created: 0,
           linked: 0,
           errors: [],
@@ -167,6 +195,7 @@ module Onetime
         puts "  Skipped (system):    #{stats[:skipped_system]}"
         puts "  Skipped (existing):  #{stats[:skipped_existing]}"
         puts "  Skipped (closing):   #{stats[:skipped_closing]}"
+        puts "  Skipped (review):    #{stats[:needs_review].size}"
         puts "  Linked:              #{stats[:linked]}"
         puts "  Created:             #{stats[:created]}"
 
@@ -178,6 +207,8 @@ module Onetime
             re-created here. Finish them with: bin/ots customers finish-closures
           MESSAGE
         end
+
+        print_rows_to_review(stats[:needs_review]) if stats[:needs_review].any?
 
         if stats[:errors].any?
           puts "\n  Errors:              #{stats[:errors].size}"
@@ -279,6 +310,8 @@ module Onetime
                 if verbose_level > 1
                   puts "  [#{global_idx+1}/#{total}] ✓ Already synced: #{obscure_email(customer.email)} (#{existing_account[:id]})"
                 end
+              elsif (reasons = reasons_to_review(db, existing_account)).any?
+                stats[:needs_review] << "#{describe_row(db, existing_account, customer)}: #{reasons.join('; ')}"
               elsif dry_run
                 puts "  [#{global_idx+1}/#{total}] Would link account #{existing_account[:id]} → extid #{customer.extid}"
                 stats[:linked] += 1
@@ -338,6 +371,115 @@ module Onetime
         raise
       end
 
+      # Why the row may belong to somebody other than the customer with its
+      # address. Empty when nothing says so.
+      def reasons_to_review(db, account)
+        reasons = []
+        reasons << 'it has an SSO identity' if sso_providers(db, account).any?
+        named   = other_customer(account)
+        reasons << "its external_id names another customer, #{named.extid}" if named
+        reasons
+      end
+
+      def sso_providers(db, account)
+        db[:account_identities].where(account_id: account[:id]).select_map(:provider).uniq.sort
+      end
+
+      # @return [Onetime::Customer, nil] the customer the row names, when it exists
+      def other_customer(account)
+        extid = account[:external_id].to_s
+        Onetime::Customer.find_by_extid(extid) unless extid.empty?
+      end
+
+      def describe_row(db, account, customer)
+        providers = sso_providers(db, account)
+        "account #{account[:id]}, customer #{customer.extid}, #{obscure_email(account[:email])}, " \
+          "SSO: #{providers.empty? ? 'none' : providers.join(', ')}"
+      end
+
+      # Printed with and without --run and --verbose: the customer of such a
+      # row stays without an account until an operator decides.
+      def print_rows_to_review(rows)
+        puts <<~MESSAGE
+
+          #{rows.size} account row(s) have the address of a customer and may belong to
+          somebody else. They were not linked:
+
+          #{rows.map { |row| "  #{row}" }.join("\n")}
+
+          Everybody who can sign in to a row gets the customer it is linked to.
+          See who that is, with the external_id of the customer:
+            bin/ots customers diagnose <external_id>
+          Link the row when all of its sign-in methods belong to that customer:
+            bin/ots customers sync-auth-accounts --link-account <account_id> --run
+        MESSAGE
+      end
+
+      # Links the one row an operator has looked at. What the sweep leaves for
+      # review is no reason to refuse here: this is the answer to it.
+      def link_one_account(db, id, dry_run:)
+        fail_with("--link-account takes the id of a row in accounts (got #{id.inspect})") unless id.match?(ACCOUNT_ID)
+
+        account = db[:accounts].where(id: id.to_i, status_id: [1, 2]).first
+        fail_with("there is no open account #{id}") unless account
+
+        customer = customer_at_address_of(account)
+        fail_with("no customer record has the address of account #{account[:id]}") unless customer
+
+        return puts('Nothing to do: the account names this customer already.') if account[:external_id] == customer.extid
+
+        refuse_unlinkable_customer(db, customer)
+
+        previous = other_customer(account)
+        puts "  #{describe_row(db, account, customer)}"
+        puts "  Customer #{previous.extid} loses this account and has none afterwards." if previous
+
+        if dry_run
+          puts "  Would link account #{account[:id]} → extid #{customer.extid}"
+          puts "\nNothing was written. Run the same command with --run to link it."
+          return
+        end
+
+        # A login the row has is the objid of the customer it named before.
+        # backfill-logins gives a row without one that of its customer.
+        db[:accounts].where(id: account[:id])
+          .update(external_id: customer.extid, login: nil, updated_at: Sequel::CURRENT_TIMESTAMP)
+        Onetime::ColonelAuditEvent.record(
+          actor: Customers::Shared::CLI_ACTOR,
+          verb: LINK_AUDIT_VERB,
+          target: customer.extid,
+          result: :success,
+          detail: {
+            account_id: account[:id],
+            previous_external_id: account[:external_id],
+            sso_providers: sso_providers(db, account),
+          },
+        )
+        puts "  Linked account #{account[:id]} → extid #{customer.extid}"
+        puts '  Next: bin/ots customers backfill-logins (it gives the account its login)'
+      end
+
+      # The lookup of a sign-in that repairs the link, and of the log line of
+      # one that may not. An email index entry can name a customer that has
+      # moved to another address; that one is not at this address.
+      def customer_at_address_of(account)
+        customer = Auth::Operations::SyncSession.customer_at_address(account[:email])
+        customer if customer && OT::Utils.same_mailbox?(customer.email, account[:email])
+      end
+
+      def refuse_unlinkable_customer(db, customer)
+        closing = "the closure of customer #{customer.extid} did not finish: run bin/ots customers finish-closures"
+        fail_with(closing) if customer.closing?
+
+        holder = db[:accounts].where(external_id: customer.extid).get(:id)
+        fail_with("customer #{customer.extid} is linked to account #{holder} already") if holder
+      end
+
+      def fail_with(message)
+        puts "Error: #{message}"
+        exit 1
+      end
+
       def obscure_email(email)
         return 'anonymous' if email.to_s.empty?
 
@@ -360,6 +502,8 @@ module Onetime
           Options:
             --run                 Execute synchronization (required for actual operation)
             --dry-run             Show what would be synchronized without executing (default)
+            --link-account ID     Link only this accounts row to the customer with its
+                                  address, after a review (see Notes); needs --run too
             --verbose, -v         Show detailed progress for each customer
             --help, -h            Show this help message
 
@@ -373,13 +517,23 @@ module Onetime
             # Execute with detailed progress
             bin/ots customers sync-auth-accounts --run --verbose
 
+            # Link one row the sweep left for review
+            bin/ots customers sync-auth-accounts --link-account 42 --run
+
           Notes:
             - Command is idempotent (safe to run multiple times)
             - Skips anonymous customers automatically
             - Skips customers whose account closure was interrupted; a deleted
               auth account is never re-created (finish those closures with
               bin/ots customers purge ID)
-            - Links existing accounts via external_id if found
+            - Links an existing account that has the address of a customer and
+              does not name it, through external_id
+            - Leaves such an account alone when it has an SSO identity or names
+              another customer that still exists, and prints it under
+              "Skipped (review)". Everybody who can sign in to an account gets the
+              customer it is linked to: look at it with
+              bin/ots customers diagnose, then link it with --link-account
+            - Exits 0 when accounts were left for review
             - Creates new accounts with appropriate status (verified/unverified)
             - Requires full auth mode to be enabled
 

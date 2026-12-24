@@ -57,6 +57,7 @@ module Onetime
         puts '  bin/ots customers finish-closures          # Dry-run: records left by interrupted closures (#4830)'
         puts '  bin/ots customers finish-closures --confirm  # Purge them'
         puts '  bin/ots customers sync-auth-accounts       # Sync to auth DB'
+        puts '  bin/ots customers sync-auth-accounts --link-account ID --run  # Link one reviewed auth account'
         puts '  bin/ots customers normalize-emails         # Dry-run: mixed-case auth emails (#4726)'
         puts '  bin/ots customers normalize-emails --confirm  # Canonicalize them'
         puts '  bin/ots customers backfill-logins          # Dry-run: accounts.login backfill (ADR-051)'

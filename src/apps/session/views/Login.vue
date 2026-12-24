@@ -103,6 +103,7 @@
     link_sso_failed: 'web.login.errors.link_sso_failed',
     org_join_failed: 'web.login.errors.org_join_failed',
     account_closing: 'web.login.errors.account_closing',
+    account_needs_administrator: 'web.login.errors.account_needs_administrator',
     account_unverified: 'web.login.errors.account_unverified',
   };
 

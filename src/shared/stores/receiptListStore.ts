@@ -65,6 +65,27 @@ export type ReceiptListStore = {
 type ReceiptMemo = Pick<ReceiptList, 'memo'>;
 type ReceiptMemoUpdate = Pick<ReceiptList, 'identifier' | 'key' | 'memo'>;
 
+// Read only the fields needed to confirm this edit. Changes to unrelated
+// receipt fields should not turn a successful save into a retry.
+const memoUpdateSchema = responseSchemas.updateReceipt.shape.record
+  .pick({ identifier: true, key: true, memo: true })
+  .strip();
+
+function confirmedMemo(record: unknown, id: string, submitted: string) {
+  const result = memoUpdateSchema.safeParse(record);
+  // The server returns the receipt identifier under both names. It can
+  // normalize text and represent a clear as either null or an empty string.
+  if (
+    !result.success ||
+    result.data.identifier !== id ||
+    result.data.key !== id ||
+    Boolean(result.data.memo) !== Boolean(submitted)
+  ) {
+    throw new Error('Missing or inconsistent receipt memo confirmation');
+  }
+  return result.data;
+}
+
 function receiptListRequestConfig(options: FetchListOptions): AxiosRequestConfig {
   const params: Record<string, string> = {};
   if (options.scope) params.scope = options.scope;
@@ -291,18 +312,14 @@ export const useReceiptListStore = defineStore('receiptList', () => {
     if (pendingLists !== pendingListMemos) return;
 
     const { data } = await $api.patch(`/api/v3/receipt/${id}`, { memo });
-    const updatedRecord: ReceiptMemoUpdate | undefined = data?.record;
-    if (pendingLists !== pendingListMemos || !updatedRecord) return data;
+    if (pendingLists !== pendingListMemos) return data;
+    const updatedRecord = confirmedMemo(data?.record, id, memo);
 
     // Carry the acknowledged memo into list reads that were already pending.
     const savedMemo = { memo: updatedRecord.memo };
     for (const savedMemos of pendingLists) {
-      if (typeof updatedRecord.identifier === 'string' && updatedRecord.identifier) {
-        savedMemos.set(`id:${updatedRecord.identifier}`, savedMemo);
-      }
-      if (typeof updatedRecord.key === 'string' && updatedRecord.key) {
-        savedMemos.set(`key:${updatedRecord.key}`, savedMemo);
-      }
+      savedMemos.set(`id:${id}`, savedMemo);
+      savedMemos.set(`key:${id}`, savedMemo);
     }
 
     updateCachedMemo(records.value, updatedRecord);

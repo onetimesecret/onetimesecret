@@ -1,9 +1,0 @@
-Fixed
------
-
-- SMTP delivery on port 465 works without ``SMTP_SSL``. Before,
-  ``SMTP_PORT=465`` with ``SMTP_TLS=true`` attempted STARTTLS on a port that
-  expects TLS from the start, and every send timed out. A server that offers
-  STARTTLS on port 465 now needs ``SMTP_SSL=false``. (#4977)
-- The README quick start and the compose files install v0.27.0. They still
-  installed v0.26.14, which ignores ``SMTP_SSL``.

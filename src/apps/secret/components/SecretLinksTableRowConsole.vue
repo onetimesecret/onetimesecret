@@ -26,8 +26,9 @@
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
-  import ReceiptRowLink from '@/apps/secret/components/ReceiptRowLink.vue';
   import EncryptionBadge from '@/apps/secret/components/EncryptionBadge.vue';
+  import ReceiptMemoInput from '@/apps/secret/components/ReceiptMemoInput.vue';
+  import ReceiptRowLink from '@/apps/secret/components/ReceiptRowLink.vue';
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import { useMemoEditor } from '@/apps/secret/composables/useMemoEditor';
   import { useShareLinkCopy } from '@/apps/secret/composables/useShareLinkCopy';
@@ -91,6 +92,7 @@
     isSavingMemo,
     canEditMemo,
     memoInputValue,
+    memoInvalid,
     memoInputRef,
     memoButtonRef,
     startEditingMemo,
@@ -280,18 +282,15 @@
         <div
           class="min-w-0 flex-1"
           @click.stop>
-          <template v-if="isEditingMemo">
-            <input
-              ref="memoInputRef"
-              v-model="memoInputValue"
-              type="text"
-              maxlength="100"
-              :placeholder="t('web.LABELS.add_memo')"
-              :aria-label="t('web.LABELS.edit_memo')"
-              class="w-full max-w-xs rounded border border-gray-300 bg-white px-2 py-0.5 font-mono text-sm text-gray-900 placeholder-gray-400 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 dark:placeholder-gray-500"
-              @keydown="handleMemoKeydown"
-              @blur="saveMemo" />
-          </template>
+          <ReceiptMemoInput
+            v-if="isEditingMemo"
+            ref="memoInputRef"
+            v-model="memoInputValue"
+            :invalid="memoInvalid"
+            compact
+            class="max-w-xs"
+            @keydown="handleMemoKeydown"
+            @blur="saveMemo" />
           <template v-else>
             <button
               ref="memoButtonRef"

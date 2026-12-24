@@ -17,7 +17,9 @@
 #     passes `rodauth_already_synced: true` and the op skips its own
 #     SQL update. Only the Redis mirror runs.
 #   - An SSO sign-in that verifies an unverified account
-#     (config/features/omniauth.rb): `.record_sso_verification`, which
+#     (config/features/omniauth.rb), or that links an unverified customer
+#     record which had no account (config/hooks/omniauth.rb):
+#     `.record_sso_verification`, which
 #     stamps 'sso' in one conditional write and does not go through #call.
 #   - The self-service email change (ChangeEmail, self_service: true):
 #     the redeemed link proved the new address, so it stamps 'email'
@@ -143,7 +145,9 @@ module Auth
       # with another one is left as it is.
       #
       # Call it inside the transaction that verifies the accounts row. An
-      # un-verify in between changes neither of the two values read here.
+      # un-verify in between changes neither of the two values read here. The
+      # one exception is a row written for a record that had none: it can still
+      # be rolled back, so there the call comes after the commit.
       #
       # No federation claim: 'sso' is not mailbox proof.
       #
@@ -261,10 +265,11 @@ module Auth
         end
 
         # An API key made before the address was proven stops working (review
-        # finding G26-C4). Before the stamp, so a failure leaves the account
-        # unverified and the link unused. Only for an unverified customer: an
-        # anonymous visitor can follow another open link of a verified one,
-        # and by then the key is its owner's.
+        # finding G26-C4), and an email change requested before is cancelled.
+        # Before the stamp, so a failure leaves the account unverified and the
+        # link unused. Only for an unverified customer: an anonymous visitor
+        # can follow another open link of a verified one, and by then both are
+        # its owner's.
         DiscardUnprovenApiKey.call(customer: customer) unless customer.account_verified?
 
         new(

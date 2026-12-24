@@ -1,5 +1,0 @@
-Fixed
------
-
-- After the Need Help dialog closes, keyboard users can continue from
-  the button that opened it. (!5122)

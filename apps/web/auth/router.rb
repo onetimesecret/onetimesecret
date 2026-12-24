@@ -77,6 +77,10 @@ module Auth
     #   key: 'onetime.session',
     #   secret: ENV.fetch('SESSION_SECRET', SecureRandom.hex(64))
 
+    # Use our consent form and layout. Rodauth's default form submits
+    # offline_access as a hidden field. Other views fall back to the gem.
+    plugin :render, views: File.expand_path('views', __dir__)
+
     # All Rodauth configuration is now in apps/web/auth/config.rb
     # Use its Config class for all authentication configuration.
     plugin :rodauth, auth_class: Auth::Config

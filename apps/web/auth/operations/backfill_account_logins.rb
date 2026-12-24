@@ -42,6 +42,8 @@ module Auth
     #     whose own address is the row's, and no OTHER accounts row already
     #     links that Customer
     #                                  -> login = objid, external_id = extid (:backfilled, :by_email)
+    #     the same, and the row has an SSO identity
+    #                                  -> :skipped_sso_identity (#sso_identity_row)
     #     two Customers                -> :skipped_ambiguous_customer
     #     that Customer is linked by another row
     #                                  -> :skipped_customer_linked_elsewhere
@@ -133,6 +135,7 @@ module Auth
         :skipped_closed_row,
         :skipped_fold_unstable,
         :skipped_index_mismatch,
+        :skipped_sso_identity,
         :skipped_row_changed,
         :error,
       ].freeze
@@ -285,8 +288,10 @@ module Auth
       # doctor` cannot see (it walks Customers, and this row's is gone):
       # whether some Customer holds the row's address. With one, the current
       # binary re-links the row to it on the account's next sign-in
-      # (SyncSession link-on-login) and `sync-auth-accounts` does the same for
-      # a live row now. With none the row is orphaned; `customers diagnose`
+      # (SyncSession link-on-login), except through SSO, and
+      # `sync-auth-accounts` does the same for a live row now, unless the row
+      # has an SSO identity: that one an operator looks at and links with
+      # `--link-account`. With none the row is orphaned; `customers diagnose`
       # resolves a numeric account id without a Customer and names it so, and
       # the next sign-in recreates a Customer under the address
       # (SyncSession#recreate_customer). Either way the row stays a candidate
@@ -315,7 +320,9 @@ module Auth
         else
           base +
             "Customer #{holders.map(&:extid).join(', ')} has this address: `bin/ots customers sync-auth-accounts " \
-            '--run` re-links a live row to it (so does the account\'s next sign-in). Re-run afterwards'
+            '--run` re-links a live row to it (so does the account\'s next sign-in, except through SSO). It leaves ' \
+            'a row with an SSO identity for review: look at who can sign in to it, then link it with ' \
+            "`bin/ots customers sync-auth-accounts --link-account #{row[:id]} --run`. Re-run afterwards"
         end
       end
 
@@ -353,7 +360,28 @@ module Auth
           return apply(row, :minted, nil, login, derive_extid(login))
         end
 
+        providers = @db[:account_identities].where(account_id: row[:id]).select_map(:provider).uniq.sort
+        return sso_identity_row(row, customer, providers) if providers.any?
+
         apply(row, :by_email, customer, customer.objid.to_s, customer.extid.to_s)
+      end
+
+      # Everybody who can sign in to a row gets the Customer it is linked to,
+      # and an SSO identity on a row that names no Customer may be somebody
+      # else's than the Customer with the row's address. An operator decides,
+      # as for the rows `sync-auth-accounts` leaves for review; once the row
+      # is linked it takes the :by_external_id branch. A row without an SSO
+      # identity is linked: its next sign-in would do the same.
+      def sso_identity_row(row, customer, providers)
+        report(
+          row,
+          :skipped_sso_identity,
+          nil,
+          "the row has an SSO identity (#{providers.join(', ')}) and names no Customer; Customer " \
+          "#{customer.extid} has this address, and the row may belong to somebody else. See who can sign in to it " \
+          "with `bin/ots customers diagnose #{customer.extid}`, then link it with " \
+          "`bin/ots customers sync-auth-accounts --link-account #{row[:id]} --run`. Re-run afterwards",
+        )
       end
 
       # A closed row has no claim on the Customer at its address. The unique

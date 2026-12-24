@@ -207,6 +207,21 @@ RSpec.describe Auth::Operations::SyncSession, 'recreating a missing Customer at 
       expect(op).not_to have_received(:link_customer_to_account)
     end
 
+    # An SSO sign-in proves neither the password nor the mailbox of the
+    # account, so a record is linked by the address only for the others.
+    it 'does not link a record by its address when the sign-in may not', :aggregate_failures do
+      sso = described_class.new(
+        account: account, account_id: account_id, session: {}, request: request, db: db, link_by_address: false,
+      )
+      allow(Onetime::Customer).to receive(:find_by_email).and_return(double('Customer', extid: 'ur_other'))
+      allow(ensure_op).to receive(:call).and_raise(Familia::RecordExistsError.new('exists'))
+
+      expect { sso.send(:ensure_customer_exists) }.to raise_error(Familia::RecordExistsError)
+      expect(Onetime::Customer).not_to have_received(:find_by_email)
+      expect(Auth::Operations::EnsureCustomerForAccount).to have_received(:new).with(hash_including(adopt_existing: false))
+      expect(db[:accounts].where(id: account_id).get(:external_id)).to be_nil
+    end
+
     it 'falls back to the index retry (and links) when the email index was merely lagging', :aggregate_failures do
       indexed = double('Customer', custid: 'cust_indexed', extid: 'ur_indexed')
       allow(ensure_op).to receive(:call).and_raise(Familia::RecordExistsError.new('exists'))

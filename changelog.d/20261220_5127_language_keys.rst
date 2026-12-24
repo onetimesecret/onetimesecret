@@ -1,5 +1,0 @@
-Fixed
------
-
-- Up and Down arrow keys move through the footer language choices again
-  and wrap at either end. (!5127)

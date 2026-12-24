@@ -141,10 +141,13 @@ module Auth
       #   decision away. Contradicts verified: true (ArgumentError). Ignored
       #   for existing customers (same "don't rewrite history" rule as
       #   provisioning_origin).
+      # @param adopt_existing [Boolean] Whether a customer record that already has
+      #   the address may be linked to the account. With false, call raises
+      #   Familia::RecordExistsError instead, as Customer.create! does.
       # @raise [ArgumentError] unknown verification_hold, or a hold combined
       #   with verified: true — refused before any lookup or write
       def initialize(account_id:, account:, db: nil, provisioning_origin: nil, signup_domain_id: nil,
-                     verified: false, verified_by: nil, verification_hold: nil)
+                     verified: false, verified_by: nil, verification_hold: nil, adopt_existing: true)
         Onetime::Customer.assert_known_verification_hold!(verification_hold)
         Onetime::Customer.assert_known_verified_by!(verified_by) if verified
         if verified && !verification_hold.to_s.empty?
@@ -160,6 +163,7 @@ module Auth
         @verified            = verified ? true : false
         @verified_by         = @verified ? verified_by : nil
         @verification_hold   = verification_hold.to_s.empty? ? nil : verification_hold.to_s
+        @adopt_existing      = adopt_existing
       end
 
       # The customer record this operation created, nil when it found one or
@@ -202,6 +206,8 @@ module Auth
 
         existing = Onetime::Customer.find_by_email(email) if Onetime::Customer.email_exists?(email)
         if existing
+          raise Familia::RecordExistsError, "Customer exists #{OT::Utils.obscure_email(email)}" unless @adopt_existing
+
           auth_logger.info "[create-customer] Found existing customer: #{existing.custid}"
           return existing
         end
