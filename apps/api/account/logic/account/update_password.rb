@@ -53,8 +53,7 @@ module AccountAPI::Logic
         else
           # First, so that the password stays as it was when this fails. In full
           # mode the Rodauth hook does it.
-          cust.cancel_pending_email_change!
-          cust.update_passphrase! @newpassword
+          cust.cancel_email_change_for_credentials! { cust.update_passphrase!(@newpassword) }
           revoke_other_sessions_simple_mode
         end
       end

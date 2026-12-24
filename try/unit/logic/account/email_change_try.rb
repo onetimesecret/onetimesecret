@@ -17,8 +17,8 @@
 
 require_relative '../../../support/test_logic'
 
-# Load the app
-OT.boot! :test, false
+# A standalone run needs ConfigureFamilia for the verification secrets.
+OT.boot! :test
 
 require 'sequel'
 require 'web/auth/database'
@@ -86,27 +86,23 @@ ensure
   Auth::Database.instance_variable_set(:@connection, original_connection)
 end
 
-# Stand-in for the redeemed verification Secret. ConfirmEmailChange#process
-# reads exactly one thing off @secret — the new address ciphertext — so this is
-# all the token half of the flow needs to supply.
-PendingEmailTicket = Struct.new(:decrypted_secret_value)
-
 # Drive ConfirmEmailChange#process directly, pre-loaded with what raise_concerns
 # would have resolved (@owner, @secret).
 #
-# Why the token is injected instead of minted: RequestEmailChange#process mints a
-# verification Secret via Familia::VerifiableIdentifier, which raises KeyError
-# unless VERIFIABLE_ID_HMAC_SECRET is exported — the pre-existing error on every
-# E2E case in this file. Injecting the two values raise_concerns produces keeps
-# the mutation half — the real Auth::Operations::Customers::ChangeEmail call, the
-# real session revoke, the real Rack-session clear — completely unstubbed.
-# raise_concerns itself is covered by the token-lookup cases above.
+# The adapter checks the stored link again before changing the address.
+# Use a real pending secret even in the session-only cases below.
 def build_confirm(customer, session_hash, new_email)
   obj = AccountAPI::Logic::Account::ConfirmEmailChange.new(
     MockStrategyResult.new(session: session_hash, user: customer), { 'token' => '' }
   )
+  ticket = Onetime::Secret.create!(owner_id: customer.objid)
+  ticket.ciphertext = new_email
+  ticket.kind = 'email_change'
+  ticket.verification = 'true'
+  ticket.save
+  customer.pending_email_change = ticket.identifier
   obj.instance_variable_set(:@owner, customer)
-  obj.instance_variable_set(:@secret, PendingEmailTicket.new(new_email))
+  obj.instance_variable_set(:@secret, ticket)
   obj
 end
 

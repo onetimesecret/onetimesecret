@@ -694,6 +694,51 @@ RSpec.describe 'Rodauth Hook Side Effects', :full_auth_mode, type: :integration 
       end
 
       # A reset is how an owner takes an account back.
+      it 'blocks new password checks until the transaction commits or rolls back' do
+        customer = find_customer_by_email(cred_email)
+        other = find_customer_by_email(cred_email)
+
+        [false, true].each do |rollback|
+          test_db.transaction do
+            customer.cancel_email_change_for_credentials!(db: test_db)
+            expect { other.begin_email_change }.to raise_error(Onetime::TemporarilyUnavailable)
+            raise Sequel::Rollback if rollback
+          end
+          expect(other.begin_email_change).not_to be_empty
+        end
+      end
+
+      it 'refuses a request authorized before the reset even if no link existed yet', :aggregate_failures do
+        customer = find_customer_by_email(cred_email)
+        strategy = double(session: {}, user: customer, auth_method: 'sessionauth', metadata: {})
+        request  = AccountAPI::Logic::Account::RequestEmailChange.new(
+          strategy, { 'password' => valid_password, 'new_email' => changed_email }
+        )
+        request.raise_concerns
+
+        reset_password_with_token
+        expect(last_response.status).to eq(200), last_response.body[0..500]
+
+        expect { request.process }.to raise_error(Onetime::FormError)
+        expect(customer.pending_email_change.value).to be_nil
+        expect(customer.pending_email_delivery_status.value).to be_nil
+      end
+
+      it 'refuses a confirmation already validated when the reset commits', :aggregate_failures do
+        login(email: cred_email, password: valid_password)
+        token = request_email_change
+        strategy = double(session: {}, user: nil, auth_method: 'noauth', metadata: {})
+        confirmation = AccountAPI::Logic::Account::ConfirmEmailChange.new(strategy, { 'token' => token })
+        confirmation.raise_concerns
+        clear_cookies
+
+        reset_password_with_token
+        expect(last_response.status).to eq(200), last_response.body[0..500]
+
+        expect { confirmation.process }.to raise_error(Onetime::FormError)
+        expect_email_change_cancelled(token)
+      end
+
       it 'cancels a change of address that was requested before', :aggregate_failures do
         login(email: cred_email, password: valid_password)
         token = request_email_change

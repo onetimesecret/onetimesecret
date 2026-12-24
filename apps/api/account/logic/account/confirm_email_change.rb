@@ -53,12 +53,7 @@ module AccountAPI::Logic
         @owner = @secret.load_owner
         raise_form_error 'Invalid confirmation link', error_type: 'invalid' if @owner.nil?
 
-        # Verify the pending_email_change matches
-        # `.value`, not `.to_s`: an unset Familia::StringKey#to_s is its
-        # inspect string, never the empty string this compare expects.
-        unless Rack::Utils.secure_compare(@owner.pending_email_change.value.to_s, @secret.identifier)
-          raise_form_error 'This confirmation link is no longer valid', error_type: 'invalid'
-        end
+        verify_pending_change!
       end
 
       def process
@@ -73,7 +68,7 @@ module AccountAPI::Logic
         OT.info "[confirm-email-change] Confirming email change cid/#{@owner.objid} " \
                 "old/#{OT::Utils.obscure_email(@owner.email)} new/#{OT::Utils.obscure_email(new_email)}"
 
-        @change_result = Auth::Operations::Customers::ChangeEmail.new(
+        operation = Auth::Operations::Customers::ChangeEmail.new(
           customer: @owner,
           # The acting principal is the account holder themselves — a REAL,
           # public identity (ADR-023), never a synthesized customer and never an
@@ -88,7 +83,14 @@ module AccountAPI::Logic
           # is unauthenticated and a refused redemption leaves the link live,
           # so it can be replayed at will.
           self_service: true,
-        ).call
+        )
+
+        # A reset or a replacement request can intervene after raise_concerns.
+        # Keep cancellation out from this last check through the address swap.
+        @change_result = @owner.with_email_change_lock do
+          verify_pending_change!
+          operation.call
+        end
 
         # ADAPTER-OWNED, by construction: the operation deletes every STORED
         # session blob, but the current request's in-memory Rack session is
@@ -118,6 +120,14 @@ module AccountAPI::Logic
       end
 
       private
+
+      def verify_pending_change!
+        # An unset Familia::StringKey#to_s returns its inspect string.
+        pending = @owner.pending_email_change.value.to_s
+        return if !pending.empty? && Rack::Utils.secure_compare(pending, @secret.identifier) && @secret.exists?
+
+        raise_form_error 'This confirmation link is no longer valid', error_type: 'invalid'
+      end
 
       # Drop the current request's session, but ONLY once the address has
       # actually changed hands — on `:email_taken` and the system-error statuses

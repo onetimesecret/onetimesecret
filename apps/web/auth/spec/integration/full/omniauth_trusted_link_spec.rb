@@ -1867,6 +1867,19 @@ RSpec.describe 'OmniAuth trusted-provider email linking (#3836 Phase 1)', type: 
           end
         end
 
+        it 'does not put back an invitation withdrawn using a copy read before the join' do
+          withdrawing = loaded_again
+          fail_once(steps.fetch('the identity insert')) do
+            expect(loaded_again).to be_nil
+            withdrawing.revoke!
+          end
+
+          sign_in_on_tenant
+
+          expect_not_put_back
+          expect(loaded_again).to be_nil
+        end
+
         it 'does not put back an invitation that is declined by a request that read it before the join' do
           declining = loaded_again
           fail_once(steps.fetch('the identity insert')) { declining.decline! }
@@ -1886,8 +1899,8 @@ RSpec.describe 'OmniAuth trusted-provider email linking (#3836 Phase 1)', type: 
           expect_not_put_back(pending: [newer])
         end
 
-        # The new one is written between the last look for one and the write.
-        it 'does not put back an invitation when a new one for the address comes in at that moment' do
+        # Race the final check and the transaction on a separate connection.
+        def during_restore(step, &change)
           request = Thread.current
           looks   = 0
           moment  = Queue.new
@@ -1903,17 +1916,31 @@ RSpec.describe 'OmniAuth trusted-provider email linking (#3836 Phase 1)', type: 
               other.join
             end
           end
-          fail_once(steps.fetch('the identity insert')) do
+          fail_once(step) do
             # Another connection has to write it. A thread started later would
             # inherit the one the undo works with (Onetime.with_pinned_dbclient).
             # rubocop:disable-next ThreadSafety/NewThread -- see above
-            other = Thread.new { moment.pop(timeout: 15) && invite(role: 'member') }
+            other = Thread.new { moment.pop(timeout: 15) && change.call }
           end
 
           sign_in_on_tenant
 
-          expect_not_put_back(pending: [other.value])
+          [other.value, looks]
+        end
+
+        it 'does not put back an invitation when a new one for the address comes in at that moment' do
+          newer, looks = during_restore(steps.fetch('the identity insert')) { invite(role: 'member') }
+          expect_not_put_back(pending: [newer])
           expect(looks).to be > 2
+        end
+
+        it 'does not put back an invitation withdrawn after the last check' do
+          withdrawing = loaded_again
+          _, looks = during_restore(steps.fetch('the identity insert')) { withdrawing.revoke! }
+
+          expect(looks).to eq(2)
+          expect_not_put_back
+          expect(loaded_again).to be_nil
         end
       end
 

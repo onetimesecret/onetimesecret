@@ -110,6 +110,34 @@ RSpec.describe 'A requested change of address in simple mode', :aggregate_failur
     expect_cancelled(token)
   end
 
+  it 'refuses a request that checked the password before a reset' do
+    strategy = double(session: {}, user: stored, auth_method: 'sessionauth', metadata: {})
+    request  = AccountAPI::Logic::Account::RequestEmailChange.new(
+      strategy, { 'password' => password, 'new_email' => new_email }
+    )
+    request.raise_concerns
+
+    expect(reset_password).to eq(200), last_response.body
+
+    expect { request.process }.to raise_error(Onetime::FormError)
+    expect(stored.pending_email_change.value).to be_nil
+    expect(stored.pending_email_delivery_status.value).to be_nil
+    expect(stored.passphrase?(new_password)).to be(true)
+  end
+
+  it 'refuses a confirmation that checked the link before a reset' do
+    token = request_change
+    strategy = double(session: {}, user: nil, auth_method: 'noauth', metadata: {})
+    confirmation = AccountAPI::Logic::Account::ConfirmEmailChange.new(strategy, { 'token' => token })
+    confirmation.raise_concerns
+
+    expect(reset_password).to eq(200), last_response.body
+
+    expect { confirmation.process }.to raise_error(Onetime::FormError)
+    expect(stored.email).to eq(email)
+    expect(stored.passphrase?(new_password)).to be(true)
+  end
+
   it 'is cancelled by a password change' do
     token = request_change
 

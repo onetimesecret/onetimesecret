@@ -76,10 +76,9 @@ Security
   is cancelled, in both auth modes. The same goes for a record that is linked
   as above. A verification by an operator does not cancel it. (!5260)
 
-- A password reset and a password change cancel an email change that was
-  requested before and not confirmed yet, in both auth modes. Its
-  confirmation link then no longer works; request the change again if you
-  still want it. (!5260)
+- In both auth modes, resetting or changing a password cancels any pending
+  email change, including a request still being processed with the old
+  password. Request the change again with the new password. (!5260)
 
 Fixed
 -----
@@ -89,8 +88,9 @@ Fixed
   works. This includes a sign-in on a custom domain that ends with
   ``org_join_failed``. The record, its workspace and its memberships are
   removed, and an invitation that the sign-in had used is put back, unless
-  it was withdrawn, declined, resent or replaced in the meantime. If the
-  record cannot be removed, the auth log has an error
+  it was withdrawn, declined, resent or replaced in the meantime. A
+  withdrawal still counts if it finishes after the sign-in used the
+  invitation. If the record cannot be removed, the auth log has an error
   ``omniauth_created_customer_not_removed`` with the ``external_id`` and
   the commands to run. A sign-in that cannot write its customer record is
   now sent back to the sign-in page with ``sso_failed``. (!5260)

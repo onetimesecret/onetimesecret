@@ -60,7 +60,7 @@ module Auth
       def call
         @db[:account_password_hashes].where(id: @account[:id]).delete
         clear_customer_passwords
-        DiscardUnprovenApiKey.call(customer: @customer, email: @account[:email])
+        DiscardUnprovenApiKey.call(customer: @customer, email: @account[:email], db: @db)
         end_other_sessions
 
         auth_logger.info '[discard-unproven-credentials] Password, API key and other sessions removed',

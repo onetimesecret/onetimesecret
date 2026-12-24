@@ -40,9 +40,11 @@ module Auth
       # @param email [String, nil] the address being proven. Basic auth finds
       #   the customer by address, so the record at this address is cleared as
       #   well, should it differ from the customer.
-      def initialize(customer:, email: nil)
+      # @param db [Sequel::Database, nil] the active verification transaction
+      def initialize(customer:, email: nil, db: nil)
         @customer = customer
         @email    = email
+        @db       = db
       end
 
       def call
@@ -58,7 +60,7 @@ module Auth
       # written without looking for a key first: a call that removed the key
       # and then failed is finished by the next one.
       def discard(customer)
-        customer.cancel_pending_email_change!
+        customer.cancel_email_change_for_credentials!(db: @db)
 
         had_key = !customer.apitoken.to_s.empty?
 

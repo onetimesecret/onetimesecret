@@ -87,12 +87,7 @@ module AccountAPI::Logic
         end
 
         # First, so that the password stays as it was when this fails.
-        @cust.cancel_pending_email_change!
-
-        # Update the customer's passphrase. The bang variant persists the new
-        # hash (save_fields); bare update_passphrase only mutates in memory and
-        # never wrote the new password to the database.
-        @cust.update_passphrase! @password
+        @cust.cancel_email_change_for_credentials! { @cust.update_passphrase!(@password) }
 
         # SECURITY (M-2): a password reset MUST invalidate every existing
         # session for the account — the whole point of a reset is to lock out

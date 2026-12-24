@@ -95,9 +95,7 @@ module AccountAPI::Logic
           )
         end
 
-        unless password_verified?
-          raise_form_error 'Current password is incorrect', field: 'password', error_type: 'incorrect'
-        end
+        incorrect_password! unless password_verified?
 
         raise_form_error 'Please enter a valid email address', field: 'new_email', error_type: 'invalid' unless valid_email?(@new_email)
         raise_form_error 'New email must be different from current email', field: 'new_email', error_type: 'same_as_current' if @new_email == cust.email
@@ -113,6 +111,16 @@ module AccountAPI::Logic
       def perform_update
         Onetime::SecretVerifier.ensure_writes_allowed!
 
+        secret = cust.with_email_change_lock do
+          incorrect_password! unless @generation && cust.email_change_generation.value == @generation
+
+          store_pending_change
+        end
+
+        send_notifications(secret)
+      end
+
+      def store_pending_change
         # Supersede any earlier pending confirmation. Only the secret recorded
         # on pending_email_change is recognised as the email-change link; a
         # second request would otherwise leave the first secret live but
@@ -134,12 +142,10 @@ module AccountAPI::Logic
         secret.ciphertext         = @new_email
         secret.save
 
-        # Track the pending change on the customer (standalone dbkey, writes immediately).
-        # Kept next to secret.save: the superseded secret is already destroyed
-        # above, so nothing may fail between the save and this pointer write
-        # without leaving the customer with no usable pending change.
-        cust.pending_email_change          = secret.identifier
-        cust.pending_email_delivery_status = 'queued'
+        unless cust.publish_email_change(@generation, secret.identifier)
+          secret.destroy!
+          incorrect_password!
+        end
 
         # Count the request only once durable state exists: the pending-change
         # secret and its pointer on the customer. Failed validations never reach
@@ -149,7 +155,10 @@ module AccountAPI::Logic
         # email enqueues below: those are best-effort (each is rescued), and a
         # failure after the pending change is recorded must not skip the count.
         increment_request_count
+        secret
+      end
 
+      def send_notifications(secret)
         OT.info "[request-email-change] Email change requested cid/#{cust.objid} new_email/#{OT::Utils.obscure_email(@new_email)}"
 
         # Blank ("") locales are truthy and slip past a bare `||`; treat as missing.
@@ -189,17 +198,20 @@ module AccountAPI::Logic
         end
       end
 
+      def incorrect_password!
+        raise_form_error 'Current password is incorrect', field: 'password', error_type: 'incorrect'
+      end
+
       # Memoized wrapper around verify_password so field_specific_concerns and
       # valid_update? share a single verification per request. In full auth
       # mode each verify_password call is a Rodauth internal_request round-trip
       # to the auth database; both call sites need the answer (PR #3915
-      # review). Safe to memoize: logic objects are instantiated fresh per API
-      # request (see AccountAPI::Logic::Base#initialize) and @password is fixed
-      # at process_params time, so the cached result cannot go stale within the
-      # object's lifetime.
+      # review). A cancellation invalidates the generation, so a cached
+      # success alone cannot authorize the write.
       def password_verified?
         return @password_verified unless @password_verified.nil?
 
+        @generation        = cust.begin_email_change
         @password_verified = verify_password(@password)
       end
 
@@ -210,7 +222,8 @@ module AccountAPI::Logic
         if Onetime.auth_config.full_enabled?
           verify_password_full_mode(password)
         else
-          cust.passphrase?(password)
+          # The session may have loaded cust before the generation changed.
+          Onetime::Customer.load(cust.objid)&.passphrase?(password)
         end
       end
 

@@ -22,6 +22,8 @@ OT.boot! :test, false
 @email_address = generate_unique_test_email('argon2int')
 @cust = Onetime::Customer.new email: @email_address
 @cust.update_passphrase @password
+# RequestEmailChange checks the password on a freshly loaded customer.
+@cust.save
 @strategy_result = MockStrategyResult.new(session: @session, user: @cust)
 @da_cust = Onetime::Customer.new email: generate_unique_test_email('da-argon2')
 @da_cust.update_passphrase 'destroy-me-123'

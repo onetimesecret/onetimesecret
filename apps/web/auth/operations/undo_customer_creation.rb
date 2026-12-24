@@ -184,9 +184,10 @@ module Auth
         return false if invitation_changed?(organization)
 
         pending = organization.pending_invitations
+        watched = [@invitation.dbkey, pending.dbkey, @invitation.invitation_revocation_key]
         check   = -> { raise InvitationChanged if invitation_changed?(organization) }
         Onetime.with_pinned_dbclient do
-          @invitation.atomic_write(watch_keys: [@invitation.dbkey, pending.dbkey], pre_check: check) do
+          @invitation.atomic_write(watch_keys: watched, pre_check: check) do
             pending.add(@invitation.objid, @invitation.invited_at.to_f)
           end
         end || raise(Familia::Problem, 'The invitation was not written')
@@ -197,9 +198,12 @@ module Auth
 
       # The join destroyed the stored invitation. It is there again, with
       # another status, when a request that had read it before the join declined
-      # it. A resend writes nothing for an invitation that is gone.
+      # it. Revocation leaves only its marker. Never restore an expired
+      # invitation, even after the marker has expired too.
       def invitation_changed?(organization)
-        @invitation.exists? ||
+        @invitation.expired? ||
+          @invitation.dbclient.exists?(@invitation.invitation_revocation_key) ||
+          @invitation.exists? ||
           !Onetime::OrganizationMembership.find_pending_by_email(organization, @invitation.invited_email).nil?
       end
 
