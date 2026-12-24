@@ -483,6 +483,7 @@ not belong in this directory; they are `Auth::Operations` classes with a
 `customers prune-closed-accounts`, `customers prune-unverified-accounts`,
 `customers clear-pending-passwords` and `customers finish-closures` are. See the
 [auth migration guide](../../apps/web/auth/migrations/README.md).
+`customers unproven-passwords` is a report next to them and repairs nothing.
 
 ### Mixed-case SSO account emails (`bin/ots customers normalize-emails`)
 
@@ -656,6 +657,71 @@ stops part way leaves a record.
 
 Migration 016 deleted the hashes of all unverified accounts in the 0.27.1
 release candidates and is now empty.
+
+### Passwords of accounts that are open already (`bin/ots customers unproven-passwords`)
+
+Full auth mode only. Read-only: it has no `--confirm`. Release 0.27.0 and
+earlier kept the password of the sign-up when something other than the emailed
+link opened the account, so a password can be from someone who never proved the
+address. `clear-pending-passwords` does not touch such an account, because it is
+verified. This report lists them, through
+`Auth::Operations::Customers::UnprovenPasswords`.
+
+```bash
+bin/ots customers unproven-passwords           # the accounts, with the reason for each
+bin/ots customers unproven-passwords --json    # {accounts, left_out, without_customer, without_evidence}
+```
+
+An account is listed when it is verified, has a password, and has one of these:
+
+- an SSO identity;
+- `verified_by` "sso" on the customer record, and no SSO identity left;
+- a sign-up with an invitation, on the customer record;
+- `verified_by` "autoverify" on the customer record: a sign-up in simple auth mode
+  that asked for no verification;
+- a row in `account_verification_keys`, which a verification by an operator
+  leaves in place;
+- none of these, but `Account created` in the audit log without
+  `Account verified`. This finds sign-ups in full auth mode without verification,
+  and accounts whose SSO identity was removed.
+
+The other values of `verified_by` are no reason. `cli_provision` and
+`colonel_admin` can be on an account whose password an operator chose with
+`customers create`, and `legacy` says that it is not known how the account was
+verified.
+
+It is left out, and counted, when the audit log has `Password reset completed`
+or `Account verified`. Only a row that is there counts, because the audit log
+can be trimmed and has nothing from simple auth mode. `Password changed` is shown
+but does not count: the change asks for the earlier password.
+`account_password_hashes.created_at` is shown as the date a password was first
+stored; a later password keeps that date.
+
+The list does not show who chose a password. An owner who signed up with one and
+used SSO later is listed as well, and so is each invitation sign-up made after
+the upgrade. An owner who followed the emailed link of a sign-up that was not
+theirs is not found: that account looks like any other.
+
+Two more groups are counted and not listed. An account is in one of them at most:
+
+- `without_customer`: no customer record, no proof in the audit log, and nothing
+  else lists the account. It cannot be checked for an invitation, for
+  `verified_by` or for a password from simple auth mode. If you did not expect
+  that, check that the command reads the right Redis database.
+- `without_evidence`: a password and a customer record, but none of the reasons
+  above, and no sign-up, emailed link or password reset in the audit log. After a
+  change from simple to full auth mode the number can be large, because accounts
+  that were verified in simple auth mode are normally in it. So are accounts from
+  `customers create`. A sign-up from simple auth mode that an operator verified
+  is in it too, and its password can be from someone else.
+  `bin/ots customers show EMAIL` prints `verified_by`; "email" there says that the
+  address was proven, not who chose the password. When in doubt, have the owner
+  reset the password. The account is then not counted for as long as the audit log
+  has the reset.
+
+The report changes no account or customer data. Like every `bin/ots` command, its
+start stores the check value of `SECRET` if the Redis database has none. So run
+it with the `SECRET` of the install.
 
 ### Interrupted closures (`bin/ots customers finish-closures`)
 
