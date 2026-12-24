@@ -1,0 +1,53 @@
+<% client = rodauth.oauth_application %>
+<form method="post" action="<%= h(rodauth.authorize_path) %>" id="authorize-form">
+  <%= csrf_tag(rodauth.authorize_path) %>
+  <% rodauth.authorize_form_params.each do |field| %>
+    <input type="<%= h(field['type']) %>" name="<%= h(field['name']) %>" value="<%= h(field['value']) %>">
+  <% end %>
+
+  <% if (logo = client[rodauth.oauth_applications_logo_uri_column]) %>
+    <img src="<%= h(logo) %>" alt="">
+  <% end %>
+  <% name = h(client[rodauth.oauth_applications_name_column]) %>
+  <% if (homepage = client[rodauth.oauth_applications_homepage_url_column]) %>
+    <% name = %(<a target="_blank" rel="noopener noreferrer" href="#{h(homepage)}">#{name}</a>) %>
+  <% end %>
+  <p><%= rodauth.authorize_page_lead(name: name) %></p>
+  <% if (terms = client[rodauth.oauth_applications_tos_uri_column]) %>
+    <a target="_blank" rel="noopener noreferrer" href="<%= h(terms) %>"><%= h(rodauth.oauth_applications_tos_uri_label) %></a>
+  <% end %>
+  <% if (policy = client[rodauth.oauth_applications_policy_uri_column]) %>
+    <a target="_blank" rel="noopener noreferrer" href="<%= h(policy) %>"><%= h(rodauth.oauth_applications_policy_uri_label) %></a>
+  <% end %>
+  <% if (contacts = client[rodauth.oauth_applications_contacts_column]) %>
+    <p><%= h(rodauth.oauth_applications_contacts_label) %> &mdash; <%= h(contacts) %></p>
+  <% end %>
+
+  <fieldset>
+    <legend><%= h(rodauth.oauth_grants_scopes_label) %></legend>
+    <% rodauth.authorize_scopes.uniq.each_with_index do |permission, index| %>
+      <div>
+        <input type="checkbox" name="scope[]" id="scope-<%= index %>" value="<%= h(permission) %>">
+        <label for="scope-<%= index %>">
+          <% if permission == 'offline_access' %>
+            Allow this app to keep accessing the selected data when you are offline.
+          <% else %>
+            <%= h(permission) %>
+          <% end %>
+        </label>
+      </div>
+    <% end %>
+  </fieldset>
+
+  <button type="submit"><%= h(rodauth.oauth_authorize_button) %></button>
+  <%
+    cancel = URI.parse(rodauth.redirect_uri)
+    params = {
+      error: 'access_denied',
+      error_description: 'The resource owner or authorization server denied the request',
+      state: rodauth.param_or_nil('state'),
+    }.compact
+    cancel.query = [cancel.query, URI.encode_www_form(params)].compact.join('&')
+  %>
+  <a href="<%= h(cancel.to_s) %>"><%= h(rodauth.oauth_cancel_button) %></a>
+</form>
