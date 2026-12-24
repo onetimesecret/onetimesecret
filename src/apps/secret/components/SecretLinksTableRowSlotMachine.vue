@@ -17,6 +17,7 @@
 
 <script setup lang="ts">
   import { useI18n } from 'vue-i18n';
+  import ReceiptMemoInput from '@/apps/secret/components/ReceiptMemoInput.vue';
   import ReceiptRowLink from '@/apps/secret/components/ReceiptRowLink.vue';
   import OIcon from '@/shared/components/icons/OIcon.vue';
   import { useMemoEditor } from '@/apps/secret/composables/useMemoEditor';
@@ -58,6 +59,7 @@
     isSavingMemo,
     canEditMemo,
     memoInputValue,
+    memoInvalid,
     memoInputRef,
     memoButtonRef,
     startEditingMemo,
@@ -240,18 +242,14 @@
           <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
             <!-- Left: Memo or shortid -->
             <div class="min-w-0 flex-1">
-              <template v-if="isEditingMemo">
-                <input
-                  ref="memoInputRef"
-                  v-model="memoInputValue"
-                  type="text"
-                  maxlength="100"
-                  :placeholder="t('web.LABELS.add_memo')"
-                  :aria-label="t('web.LABELS.edit_memo')"
-                  class="w-full max-w-sm rounded border border-gray-300 bg-white px-2 py-1 text-sm text-gray-900 placeholder-gray-400 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 dark:placeholder-gray-500"
-                  @keydown="handleMemoKeydown"
-                  @blur="saveMemo" />
-              </template>
+              <ReceiptMemoInput
+                v-if="isEditingMemo"
+                ref="memoInputRef"
+                v-model="memoInputValue"
+                :invalid="memoInvalid"
+                class="max-w-sm"
+                @keydown="handleMemoKeydown"
+                @blur="saveMemo" />
               <template v-else>
                 <button
                   ref="memoButtonRef"

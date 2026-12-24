@@ -89,6 +89,55 @@ describe.each(['console', 'ledger', 'slotmachine', 'timeline'] as const)(
       expect(document.activeElement).toBe(wrapper.get(memoButton).element);
     });
 
+    it('keeps a signed-in reference editable until it can be saved as plain text', async () => {
+      const { wrapper, input, onUpdateMemo } = await openMemo();
+      await wrapper.setProps({ record: { ...record, source: 'api' } });
+      const typed = 'Follow up <CASE-246>';
+      await input.setValue(typed);
+      await input.trigger('keydown', { key: 'Enter' });
+
+      expect(onUpdateMemo).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(input.element);
+      expect(input.element.value).toBe(typed);
+      const warning = wrapper.get('[role="alert"]');
+      expect(warning.text()).toBe('incoming.validation_reference_plain_text');
+      expect(input.attributes('aria-invalid')).toBe('true');
+      expect(input.attributes('aria-describedby')).toBe(warning.attributes('id'));
+
+      await input.setValue('Follow up CASE-246, R&D < 5');
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+      expect(input.attributes('aria-describedby')).toBeUndefined();
+      await input.trigger('keydown', { key: 'Enter' });
+      expect(onUpdateMemo.mock.calls).toEqual([[record.id, 'Follow up CASE-246, R&D < 5']]);
+      expect(document.activeElement).toBe(wrapper.get(memoButton).element);
+    });
+
+    it('leaves focus outside on invalid blur and allows Escape to discard the edit', async () => {
+      const { wrapper, input, onUpdateMemo } = await openMemo();
+      await wrapper.setProps({ record: { ...record, source: 'api' } });
+      await input.setValue('R&amp;D');
+      outside.focus();
+      await wrapper.vm.$nextTick();
+
+      expect(onUpdateMemo).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(outside);
+      expect(wrapper.get<HTMLInputElement>(memoInput).element.value).toBe('R&amp;D');
+      expect(wrapper.get('[role="alert"]').isVisible()).toBe(true);
+
+      input.element.focus();
+      await input.trigger('keydown', { key: 'Escape' });
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+      expect(wrapper.get(memoButton).text()).toContain('original memo');
+      expect(onUpdateMemo).not.toHaveBeenCalled();
+    });
+
+    it('keeps literal references in guest memos', async () => {
+      const { input, onUpdateMemo } = await openMemo();
+      await input.setValue('Follow up <CASE-246>');
+      await input.trigger('keydown', { key: 'Enter' });
+      expect(onUpdateMemo.mock.calls).toEqual([[record.id, 'Follow up <CASE-246>']]);
+    });
+
     it('keeps the outside focus destination when blur saves the memo', async () => {
       const { wrapper, onUpdateMemo } = await openMemo();
       outside.focus();

@@ -243,7 +243,7 @@ describe('useMemoEditor', () => {
     const button = document.createElement('button');
     document.body.append(input, button);
     attached.push(input, button);
-    editor.memoInputRef.value = input;
+    editor.memoInputRef.value = { input };
     editor.memoButtonRef.value = button;
 
     await editor.startEditingMemo();
