@@ -20,7 +20,8 @@
 # another lane: a red job fails the pipeline, and the pipeline is the gate.
 # The lanes other than smoke wait for frontend-build
 # (.gitlab/ci/frontend.yml), because they need public/web/dist/
-# (tests/lanes/README.md, "Prerequisites").
+# (tests/lanes/README.md, "Prerequisites"), and for ruby-bundle below, which
+# installs the gems they share.
 
 # The image spike S1 ran the lanes on. Its Ruby is the .ruby-version pin
 # (bin/lint version-pins reads the image line below). Every job that
@@ -32,7 +33,12 @@
   cache:
     # The image name is in the prefix so that gems built against another
     # image's libraries are never restored here. Lane jobs only read the
-    # cache; rubocop and smoke-lane, which run on every Ruby change, write it.
+    # cache; ruby-bundle, rubocop and smoke-lane write it.
+    #
+    # The cache works on a runner that keeps its disk between jobs or has a
+    # shared cache store. The self-hosted runners have neither: each job gets
+    # a new VM. There, a job that does not take ruby-bundle's artifact
+    # installs every gem itself.
     key:
       files:
         - Gemfile.lock
@@ -41,6 +47,51 @@
     paths:
       - vendor/bundle/
     policy: pull
+
+# The gems of the lanes and the browser suites, installed once per pipeline.
+# The jobs that need them take vendor/bundle/ as an artifact, and their own
+# `bin/ci prepare` then finds every gem in place. Before this job, each of
+# them compiled the bundle again: about a minute of a job, some twenty jobs
+# in a full run.
+#
+# It runs beside frontend-build, which the same jobs wait for. In the first
+# full run it took 2.6 minutes and frontend-build 2.0, so the jobs start about
+# half a minute later. They ran about a minute shorter each.
+#
+# rubocop and smoke-lane do not take it. They give the first results, and
+# waiting for this job costs them more than installing the gems does. The
+# migration jobs do not either: they wait on no job. The Ruby preview has
+# gems of its own.
+#
+# The rules are full-suite, then the rule sets of the jobs that need this
+# one. If such a job is selected in a pipeline that has no ruby-bundle,
+# GitLab refuses to create the pipeline.
+ruby-bundle:
+  extends: .ruby-job
+  stage: build
+  needs: []
+  timeout: 10m
+  rules:
+    - !reference [.rules, full-suite]
+    - !reference [.rules, ruby-lanes]
+    - !reference [.rules, ruby-simple]
+    - !reference [.rules, auth-lanes]
+    - !reference [.rules, nightly-lanes]
+    - !reference [.rules, auth-suites]
+    - !reference [.rules, visual-regression]
+  cache:
+    policy: pull-push
+  script:
+    - bin/ci prepare bundle
+  artifacts:
+    # As long as frontend-build's: a lane retried later needs both.
+    expire_in: 1 day
+    paths:
+      - vendor/bundle/
+    # The downloaded packages. Bundler does not read them once a gem is
+    # installed.
+    exclude:
+      - vendor/bundle/ruby/*/cache/*.gem
 
 # One lane. LANE is a directory under tests/lanes/. LANE_OVERLAY, when set, is
 # a file under tests/lanes/overlays/. LANE_EXTRA_SERVICES names what the lane
@@ -53,6 +104,8 @@
   stage: test
   needs:
     - job: frontend-build
+      artifacts: true
+    - job: ruby-bundle
       artifacts: true
   # The longest lane job on GitHub (the unit lane) has a 15 minute limit; a
   # job here also installs its toolchain and starts a daemon.
@@ -396,10 +449,14 @@ ruby-preview-rubocop:
 # The jobs take public/web/dist/ from this pipeline's frontend-build; on
 # GitHub the workflow builds its own. frontend-build runs in every scheduled,
 # web and API pipeline (nightly-lanes), and only those can set the schedule
-# input. No RSpec results are kept, as on GitHub: a report that counted them
-# would add the preview's suites to the main ones.
+# input. ruby-bundle's gems are for the default Ruby, so the preview lanes do
+# not take them. No RSpec results are kept, as on GitHub: a report that
+# counted them would add the preview's suites to the main ones.
 ruby-preview-lanes:
   extends: [.lane, .ruby-preview]
+  needs:
+    - job: frontend-build
+      artifacts: true
   variables:
     LANE_PREPARE_STEPS: checkout etc pnpm
   parallel:

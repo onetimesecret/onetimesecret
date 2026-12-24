@@ -1152,6 +1152,7 @@ acme-pebble
 container-validation
 ruby-auth-browser
 ruby-auth-lanes
+ruby-bundle
 ruby-lane-simple
 ruby-lanes
 ruby-migration-concurrent-boot
@@ -1194,6 +1195,37 @@ for job in smoke-lane rubocop; do
   assert_contains "${job} waits on no job" "  needs: []" "$(gitlab_job "$RUBY_JOBS" "$job")"
 done
 assert_contains "frontend-build waits on no job" "  needs: []" "$build_job"
+
+protects "the gems are installed once: the lanes and browser suites take ruby-bundle's, which is in every pipeline that has one of them"
+bundle_job="$(gitlab_job "$RUBY_JOBS" ruby-bundle)"
+# Same reason as for frontend-build: a job selected without the job it needs
+# makes GitLab refuse the pipeline.
+bundle_rules="$(printf '%s\n' "$entries" | awk -F'\t' '$1 == "ruby-bundle" { print $2 }')"
+for job in ruby-lanes ruby-lane-simple ruby-auth-lanes ruby-auth-browser ruby-billing-lanes .auth-suite visual; do
+  consumer_rules="$(printf '%s\n' "$entries" | awk -F'\t' -v job="$job" '$1 == job { print $2 }')"
+  assert_at_least "${job}'s rule sets extracted" 1 "$(count "$consumer_rules")" "rule sets"
+  while read -r entry; do
+    # A set that only makes a browser suite uninterruptible selects nothing
+    # that auth-suites does not.
+    [ "$entry" = "!reference [.rules, keep-develop-run]" ] && continue
+    assert_contains "ruby-bundle uses ${job}'s ${entry}" "$entry" "$bundle_rules"
+  done <<< "$consumer_rules"
+done
+bundle_need="    - job: ruby-bundle
+      artifacts: true"
+assert_contains "a lane job takes ruby-bundle's artifact" "$bundle_need" "$lane_template"
+assert_contains "ruby-bundle waits on no job" "  needs: []" "$bundle_job"
+assert_eq "ruby-bundle runs the bundle step of bin/ci prepare" "    - bin/ci prepare bundle" "$(job_script ruby-bundle)"
+# The directory bin/ci prepare installs into, without the packages.
+assert_contains "ruby-bundle's artifact is the bundle, without the downloaded packages" "\
+    paths:
+      - vendor/bundle/" "$(printf '%s\n' "$bundle_job" | grep -vE '^ *#')"
+assert_contains "the packages are left out" "      - vendor/bundle/ruby/*/cache/*.gem" "$bundle_job"
+expiry_of() { printf '%s\n' "$1" | sed -nE 's/^    expire_in: (.+)$/\1/p'; }
+assert_eq "ruby-bundle's artifact is kept as long as frontend-build's" "$(expiry_of "$build_job")" "$(expiry_of "$bundle_job")"
+# ruby-bundle's gems are built for the default Ruby.
+assert_not_contains "the Ruby preview does not take ruby-bundle's gems" "job: ruby-bundle" \
+  "$(gitlab_job "$RUBY_JOBS" ruby-preview-lanes)"
 
 protects "each job runs the lanes, overlays and services of its GitHub job"
 rows="$(lane_rows)"
@@ -1266,11 +1298,10 @@ assert_eq "ruby-lane-simple runs the fresh-schema check, then the lane" "\
 assert_eq "ruby-auth-browser installs the Playwright browsers, then runs the lane" "\
     - pnpm exec playwright install --with-deps chromium firefox webkit
     - bin/ci lane \$LANE" "$(job_script ruby-auth-browser)"
-# Lane jobs only read the cache. If neither of these wrote it, every lane job
-# would install the whole bundle on every run.
+# Lane jobs only read the cache.
 assert_eq "the shared cache is read-only by default" "    policy: pull" \
   "$(gitlab_job "$RUBY_JOBS" .ruby-job | grep '^ *policy:')"
-for job in rubocop smoke-lane; do
+for job in ruby-bundle rubocop smoke-lane; do
   assert_contains "${job} writes the bundle cache" "    policy: pull-push" "$(gitlab_job "$RUBY_JOBS" "$job")"
 done
 
