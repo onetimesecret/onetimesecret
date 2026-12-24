@@ -11,6 +11,7 @@
   import CreateOrganizationModal from '@/apps/workspace/components/organizations/CreateOrganizationModal.vue';
   import ListSkeleton from '@/shared/components/closet/ListSkeleton.vue';
   import { useEntitlements } from '@/shared/composables/useEntitlements';
+  import { useRestoreFocus } from '@/shared/composables/useRestoreFocus';
   import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
   import { useNotificationsStore } from '@/shared/stores/notificationsStore';
   import { useOrganizationStore } from '@/shared/stores/organizationStore';
@@ -30,6 +31,8 @@
   // content or empty states from briefly flashing on mount.
   const isLoading = ref(true);
   const showCreateModal = ref(false);
+  const createTrigger = ref<HTMLButtonElement | null>(null);
+  const restoreCreateFocus = useRestoreFocus(createTrigger, showCreateModal);
   // objid of the org whose "Make default" request is in flight
   const pendingDefaultObjid = ref<string | null>(null);
 
@@ -156,6 +159,7 @@
         -->
         <button
           v-if="hasOrganizations && canCreateMultipleOrgs"
+          ref="createTrigger"
           @click="handleCreateOrganization"
           class="inline-flex items-center gap-2 rounded-md bg-brand-600 px-3 py-2 font-brand text-sm font-semibold text-white shadow-sm hover:bg-brand-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 dark:bg-brand-500 dark:hover:bg-brand-400">
           <OIcon
@@ -341,6 +345,7 @@
             </p>
             <div class="mt-6">
               <button
+                ref="createTrigger"
                 @click="handleCreateOrganization"
                 class="inline-flex items-center gap-2 rounded-md bg-brand-600 px-3 py-2 font-brand text-sm font-semibold text-white shadow-sm hover:bg-brand-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 dark:bg-brand-500 dark:hover:bg-brand-400">
                 <OIcon
@@ -360,6 +365,7 @@
     <CreateOrganizationModal
       :open="showCreateModal"
       @close="showCreateModal = false"
+      @after-leave="restoreCreateFocus"
       @created="handleOrganizationCreated" />
   </div>
 </template>
