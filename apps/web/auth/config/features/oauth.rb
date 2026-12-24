@@ -186,6 +186,26 @@ module Auth::Config::Features
       # No `client_secret_jwt` or `private_key_jwt` for v1.
       auth.oauth_token_endpoint_auth_methods_supported %w[client_secret_basic client_secret_post]
 
+      # ─── Signed-out visitors to /authorize ─────────────────────────────
+      # Rodauth sends them to its own login path, /login, which no page serves.
+      # Send them to the SPA's sign-in page, which returns to a safe `redirect`
+      # path once the person is signed in.
+      #
+      # We rebuild the query so that every value is percent-encoded. The path
+      # check refuses a raw `://`, and a client may send redirect_uri that way.
+      # A path that still fails the check (too long, for example) is left out:
+      # the person signs in, then starts again from the application.
+      auth.require_login_redirect do
+        next super() unless current_route == :authorize
+
+        return_to = "#{authorize_path}?#{Rack::Utils.build_nested_query(request.GET)}"
+        if request.get? && OT::Utils.safe_internal_path?(return_to)
+          "/signin?#{Rack::Utils.build_query('redirect' => return_to)}"
+        else
+          '/signin'
+        end
+      end
+
       # ─── Response types ────────────────────────────────────────────────
       # Enabling :oidc transitively pulls in :oauth_implicit_grant. We want
       # "code" only — no implicit or hybrid flows in v1.

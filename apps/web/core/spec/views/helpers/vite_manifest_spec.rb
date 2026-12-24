@@ -172,6 +172,39 @@ RSpec.describe Core::Views::ViteManifest do
     end
   end
 
+  # For server-rendered pages without a nonce or a script (apps/web/auth/views).
+  describe '#vite_stylesheets' do
+    let(:manifest_path) { File.join(public_dir, 'dist', '.vite', 'manifest.json') }
+
+    it 'links the stylesheet and nothing else' do
+      expect(shell.vite_stylesheets(development: false)).to eq(
+        %(<link rel="stylesheet" href="/dist/assets/style.GGGG.css">),
+      )
+    end
+
+    it 'links a stylesheet once when the entry lists it too' do
+      manifest['main.ts']['css'] = ['assets/style.GGGG.css', 'assets/main.NNNN.css']
+      File.write(manifest_path, JSON.generate(manifest))
+
+      expect(shell.vite_stylesheets(development: false).scan(/href="([^"]+)"/).flatten).to eq(
+        ['/dist/assets/style.GGGG.css', '/dist/assets/main.NNNN.css'],
+      )
+    end
+
+    it 'links the source stylesheet from the Vite dev server in development' do
+      expect(shell.vite_stylesheets(development: true)).to eq(
+        %(<link rel="stylesheet" href="/dist/assets/style.css">),
+      )
+      expect(File).to exist(File.join(Onetime::HOME, 'src', 'assets', 'style.css'))
+    end
+
+    it 'returns no tags when there is no build' do
+      File.delete(manifest_path)
+
+      expect(shell.vite_stylesheets(development: false)).to eq('')
+    end
+  end
+
   # PRELOADED_FONTS names the woff2 files of the upright Regular (400) and
   # Bold (700) faces by their root-relative source path. The stylesheet is the
   # other half of that contract: if a face is renamed or moved there and the

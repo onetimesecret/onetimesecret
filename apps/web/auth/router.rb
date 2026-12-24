@@ -15,6 +15,8 @@ require 'onetime/session/customer_session_evaluator'
 require 'onetime/session/failure_code'
 require 'onetime/sso_provider/flow_session_keys'
 
+require_relative '../core/views/helpers/vite_manifest'
+
 require_relative 'config'
 require_relative 'error_translator'
 require_relative 'session_recheck'
@@ -32,6 +34,7 @@ module Auth
   # This is the Roda application, which handles all routing for the auth service.
   class Router < Roda
     include Onetime::LoggerMethods
+    include Core::Views::ViteManifest # vite_stylesheets, for views/layout.erb
 
     # IP privacy is mounted once in the universal MiddlewareStack
     # (lib/onetime/application/middleware_stack.rb), which resolves the
@@ -77,7 +80,7 @@ module Auth
     #   key: 'onetime.session',
     #   secret: ENV.fetch('SESSION_SECRET', SecureRandom.hex(64))
 
-    # Use our consent form and layout. Rodauth's default form submits
+    # Use our consent form, error page and layout. The gem's form submits
     # offline_access as a hidden field. Other views fall back to the gem.
     plugin :render, views: File.expand_path('views', __dir__)
 

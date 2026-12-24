@@ -284,11 +284,11 @@ RSpec.describe 'OAuth/OIDC IdP security boundaries', type: :integration, sqlite_
       end
     end
 
-    it 'still sends a signed-out visitor with a valid request to the login page' do
+    it 'still sends a signed-out visitor with a valid request to the sign-in page' do
       response = visit_authorize(authorize_params)
 
       expect(response.status).to eq(302)
-      expect(URI(response.headers['Location']).path).to end_with('/login')
+      expect(URI(response.headers['Location']).path).to eq('/signin')
     end
   end
 

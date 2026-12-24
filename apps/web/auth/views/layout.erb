@@ -1,13 +1,24 @@
+<%# Shared by the consent page and rodauth-oauth's own pages. The auth app sends
+    `default-src 'self'` with no nonce, so inline styles, inline scripts, data:
+    images and files from other hosts are blocked. Dark colours use the
+    `system-dark:` variant (src/assets/style.css) because no script runs here to
+    set the `dark` class. %>
 <!DOCTYPE html>
 <html lang="en">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex">
+    <%# Overrides the header of a proxy that sends no-referrer. Under that policy
+        a browser posts the consent form with `Origin: null`, and HttpOrigin
+        refuses it (ADR-049). %>
+    <meta name="referrer" content="<%= Onetime::Middleware::Registry::REFERRER_POLICY %>">
+    <meta name="color-scheme" content="light dark">
     <title><%= Rack::Utils.escape_html(@page_title.to_s) %></title>
+    <%= vite_stylesheets(development: OT.conf.get('development.enabled', false)) %>
   </head>
-  <body>
-    <main>
+  <body class="min-h-screen bg-gray-50 px-4 py-12 font-serif text-gray-900 sm:px-6 sm:py-16 system-dark:bg-gray-900 system-dark:text-gray-100">
+    <main class="mx-auto w-full max-w-md">
       <%= yield %>
     </main>
   </body>
