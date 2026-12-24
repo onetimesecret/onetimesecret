@@ -54,6 +54,7 @@ module Onetime
         puts '  bin/ots customers expire-unverified --confirm  # Remove them (for cron, without a scheduler)'
         puts '  bin/ots customers prune-unverified-accounts  # Dry-run: unverified auth rows with no customer record'
         puts '  bin/ots customers prune-unverified-accounts --confirm  # Delete them'
+        puts '  bin/ots customers unproven-passwords       # Read-only: accounts that may have a password of someone else'
         puts '  bin/ots customers finish-closures          # Dry-run: records left by interrupted closures (#4830)'
         puts '  bin/ots customers finish-closures --confirm  # Purge them'
         puts '  bin/ots customers sync-auth-accounts       # Sync to auth DB'

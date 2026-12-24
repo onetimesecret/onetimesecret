@@ -483,6 +483,7 @@ not belong in this directory; they are `Auth::Operations` classes with a
 `customers prune-closed-accounts`, `customers prune-unverified-accounts`,
 `customers clear-pending-passwords` and `customers finish-closures` are. See the
 [auth migration guide](../../apps/web/auth/migrations/README.md).
+`customers unproven-passwords` is a report next to them and repairs nothing.
 
 ### Mixed-case SSO account emails (`bin/ots customers normalize-emails`)
 
@@ -656,6 +657,38 @@ stops part way leaves a record.
 
 Migration 016 deleted the hashes of all unverified accounts in the 0.27.1
 release candidates and is now empty.
+
+### Passwords of accounts that are open already (`bin/ots customers unproven-passwords`)
+
+Full auth mode only. Read-only: it has no `--confirm`. Release 0.27.0 and
+earlier kept the password of the sign-up when something other than the emailed
+link opened the account, so a password can be from someone who never proved the
+address. `clear-pending-passwords` does not touch such an account, because it is
+verified. This report lists them, through
+`Auth::Operations::Customers::UnprovenPasswords`.
+
+```bash
+bin/ots customers unproven-passwords           # the accounts, with the reason for each
+bin/ots customers unproven-passwords --json    # {accounts, left_out}
+```
+
+An account is listed when it is verified, has a password, and has one of these:
+
+- an SSO identity;
+- a sign-up with an invitation, on the customer record;
+- a row in `account_verification_keys`, which a verification by an operator
+  leaves in place.
+
+It is left out, and counted, when the audit log has `Password reset completed`
+or `Account verified`. Only a row that is there counts, because the audit log
+can be trimmed. `Password changed` is shown but does not count: the change asks
+for the earlier password. `account_password_hashes.created_at` is shown as the
+date a password was first stored; a later password keeps that date.
+
+The list does not show who chose a password. An owner who signed up with one and
+used SSO later is listed as well, and so is each invitation sign-up made after
+the upgrade. An owner who followed the emailed link of a sign-up that was not
+theirs is not found: that account looks like any other.
 
 ### Interrupted closures (`bin/ots customers finish-closures`)
 
