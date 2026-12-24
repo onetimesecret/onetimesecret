@@ -69,6 +69,11 @@ describe('receipt timeline times', () => {
       await vi.advanceTimersByTimeAsync(1000);
       expect(remaining()).toBe('dans 1 seconde');
       await vi.advanceTimersByTimeAsync(1000);
+      expect(wrapper.text()).not.toContain('Expiré');
+      await wrapper.setProps({
+        record: { ...wrapper.props('record'), state: 'expired', is_expired: true, is_destroyed: true },
+      });
+      expect(wrapper.text()).toContain('Expiré');
       await vi.advanceTimersByTimeAsync(120_000);
       wrapper.vm.$i18n.locale = 'en';
       await wrapper.vm.$nextTick();

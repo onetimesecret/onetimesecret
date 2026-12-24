@@ -85,6 +85,7 @@ export type ReceiptStore = {
   // Actions
   init: () => { isInitialized: boolean };
   fetch: (key: string) => Promise<void>;
+  refreshOutcome: (key: string, options: { passive: boolean }) => Promise<void>;
   burn: (key: string, passphrase?: string) => Promise<void>;
   setApiMode: (mode: ApiMode) => void;
   $reset: () => void;
@@ -224,6 +225,27 @@ export const useReceiptStore = defineStore('receipt', () => {
     return result;
   }
 
+  // Check the outcome without replacing the details: a generated value on
+  // screen is absent from subsequent responses. Do not supersede a burn,
+  // a navigation or a newer read while waiting for the server.
+  async function refreshOutcome(key: string, { passive }: { passive: boolean }) {
+    const shown = record.value;
+    if (!shown) return;
+    const version = fetchVersion;
+    const response = await $api
+      .get(getEndpoint(`/receipt/${key}`), { timeout: 5000, passive })
+      .catch(() => null);
+    if (!response || version !== fetchVersion || record.value !== shown) return;
+
+    const result = responseSchemas.receipt.safeParse(response.data);
+    if (!result.success) return;
+    const latest = result.data.record;
+    if (latest.identifier !== shown.identifier) return;
+    if (latest.is_revealed || latest.is_burned || latest.is_expired || latest.is_orphaned) {
+      record.value = latest;
+    }
+  }
+
   /**
    * Reads the receipt once more when a burn that outlasted the wait has ended.
    * The view already shows the receipt, so a failure here is logged and what
@@ -335,6 +357,7 @@ export const useReceiptStore = defineStore('receipt', () => {
     // Actions
     init,
     fetch,
+    refreshOutcome,
     burn,
     setApiMode,
     $reset,
