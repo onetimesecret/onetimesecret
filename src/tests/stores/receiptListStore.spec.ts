@@ -537,7 +537,10 @@ describe('receiptListStore', () => {
   describe('memo updates while refreshing the list', () => {
     const recentPath = '/api/v3/receipt/recent';
     const initial = { ...mockReceiptRecentRecords[0], memo: 'initial memo' };
-    const memoPath = `/api/v3/receipt/${initial.identifier}`;
+    const id = initial.identifier;
+    const memoPath = `/api/v3/receipt/${id}`;
+    // The PATCH response exposes the receipt identifier under both names.
+    const receipt = { identifier: id, key: id };
 
     function listReply(records: (typeof initial)[]) {
       return {
@@ -556,8 +559,7 @@ describe('receiptListStore', () => {
       return {
         record: {
           ...memoResponse.body.record,
-          identifier: initial.identifier,
-          key: initial.key,
+          ...receipt,
           memo,
         },
       };
@@ -675,6 +677,38 @@ describe('receiptListStore', () => {
       expect(store.count).toBe(0);
     });
 
+    it.each([
+      ['HTML', '<html>Unavailable</html>'],
+      ['a missing record', {}],
+      ['a missing memo', { record: receipt }],
+      ['a malformed memo', { record: { ...receipt, memo: 42 } }],
+      ['an unexpected clear', memoReply(null)],
+      ['another receipt', { record: { identifier: 'other', key: 'other', memo: 'other memo' } }],
+      ['a conflicting key', { record: { ...receipt, key: 'other', memo: 'other memo' } }],
+    ] as const)('keeps the edit for retry when a successful PATCH returns %s', async (_, body) => {
+      axiosMock.onPatch(memoPath).replyOnce(200, body);
+
+      await expect(store.updateMemo(id, 'new memo')).rejects.toThrow();
+      expect(store.pendingMemoFor(id)).toBeUndefined();
+      expect(store.failedMemoFor(id)).toBe('new memo');
+      expect(store.records?.[0].memo).toBe('initial memo');
+      expect(store.details?.pending_receipts?.[0].memo).toBe('initial memo');
+
+      axiosMock.onPatch(memoPath).replyOnce(200, memoReply('new memo'));
+      await store.updateMemo(id, 'new memo');
+      expect(store.failedMemoFor(id)).toBeUndefined();
+      expect(store.records?.[0].memo).toBe('new memo');
+      expect(axiosMock.history.patch).toHaveLength(2);
+    });
+
+    it('keeps an attempted clear for retry when the reply still has a memo', async () => {
+      axiosMock.onPatch(memoPath).replyOnce(200, memoReply('initial memo'));
+
+      await expect(store.updateMemo(id, '')).rejects.toThrow();
+      expect(store.failedMemoFor(id)).toBe('');
+      expect(store.records?.[0].memo).toBe('initial memo');
+    });
+
     it('propagates a failed save without overlaying either receipt projection', async () => {
       const held = holdReply();
       axiosMock.onGet(recentPath).replyOnce(() => held.response);
@@ -720,7 +754,6 @@ describe('receiptListStore', () => {
     });
 
     it('keeps the latest queued draft separate from the acknowledged memo', async () => {
-      const id = initial.identifier;
       const first = holdReply();
       const second = holdReply();
       axiosMock.onPatch(memoPath).replyOnce(() => first.response);
