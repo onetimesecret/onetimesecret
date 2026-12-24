@@ -668,10 +668,9 @@ test.describe('Incoming Secrets - Accessibility', () => {
     await navigateToIncoming(page, MOCK_CONFIG_ENABLED);
     await expectFormReady(page);
 
-    // Recipient dropdown has aria-label
+    // Include both the visible label and current value in the button name.
     const recipientDropdown = page.locator('#incoming-recipient');
-    const ariaLabel = await recipientDropdown.getAttribute('aria-label');
-    expect(ariaLabel).toBeTruthy();
+    await expect(recipientDropdown).toHaveAccessibleName('Send to Select a recipient');
 
     // Memo input is named by its visible label, with no aria-label over it
     const memoInput = page.locator('#incoming-memo');
@@ -695,17 +694,78 @@ test.describe('Incoming Secrets - Accessibility', () => {
     await expect(recipientDropdown).toHaveAttribute('aria-expanded', 'true');
   });
 
-  test('form is keyboard navigable', async ({ page }) => {
+  test('keeps the focused recipient in view in a long list on a short screen', async ({ page }) => {
+    const recipients = Array.from({ length: 16 }, (_, index) => ({
+      digest: `example${index}`,
+      display_name: `Team ${index + 1}`,
+    }));
+    await page.setViewportSize({ width: 320, height: 480 });
+    await navigateToIncoming(page, { config: { ...MOCK_CONFIG_ENABLED.config, recipients } });
+    await expectFormReady(page);
+
+    const trigger = page.getByTestId('incoming-recipient-trigger');
+    const options = page.getByRole('listbox').getByRole('option');
+    await trigger.press('ArrowUp');
+    await expect(options.last()).toBeFocused();
+    await expect(options.last()).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Home');
+    await expect(options.first()).toBeFocused();
+    await expect(options.first()).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Space');
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveAccessibleName('Send to Team 1');
+  });
+
+  test('chooses a recipient by keyboard and keeps that choice on Escape and Tab', async ({
+    page,
+  }) => {
     await navigateToIncoming(page, MOCK_CONFIG_ENABLED);
     await expectFormReady(page);
 
-    // Tab through form elements
-    await page.keyboard.press('Tab');
-    await page.keyboard.press('Tab');
+    const sentTo: string[] = [];
+    await page.route('**/incoming/secret', async (route) => {
+      sentTo.push(route.request().postDataJSON().secret.recipient);
+      await route.fulfill({ json: MOCK_SUCCESS_RESPONSE });
+    });
+    const trigger = page.getByTestId('incoming-recipient-trigger');
+    const list = page.getByRole('listbox');
+    const options = list.getByRole('option');
+    const draft = page.getByTestId('incoming-form').locator('textarea').first();
+    const submit = page.getByTestId('incoming-form-submit');
+    await draft.fill('Example draft');
+    await expect(submit).toBeDisabled();
 
-    // Focus should move through form
-    const focusedElement = await page.evaluate(() => document.activeElement?.tagName);
-    expect(focusedElement).toBeTruthy();
+    await trigger.press('Enter');
+    await expect(options.first()).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(options.nth(1)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(list).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveAccessibleName('Send to Support Team');
+    await expect(submit).toBeEnabled();
+
+    await page.keyboard.press('Space');
+    await expect(options.nth(1)).toBeFocused();
+    await expect(options.nth(1)).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Escape');
+    await expect(list).toBeHidden();
+    await expect(trigger).toBeFocused();
+
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('End');
+    await expect(options.last()).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(list).toBeHidden();
+    await expect(draft).toBeFocused();
+    await expect(draft).toHaveValue('Example draft');
+    await expect(trigger).toHaveAccessibleName('Send to Support Team');
+    expect(sentTo).toEqual([]);
+
+    await submit.press('Enter');
+    await expect(page.getByTestId('incoming-reference-id')).toBeVisible();
+    expect(sentTo).toEqual([MOCK_RECIPIENTS[1].digest]);
   });
 });
 

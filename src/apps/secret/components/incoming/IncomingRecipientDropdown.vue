@@ -1,9 +1,9 @@
 <!-- src/apps/secret/components/incoming/IncomingRecipientDropdown.vue -->
 
 <script setup lang="ts">
-  import { ref, computed } from 'vue';
-  import { IncomingRecipient } from '@/schemas/api/incoming';
+  import type { IncomingRecipient } from '@/schemas/api/incoming';
   import { useClickOutside } from '@/shared/composables/useClickOutside';
+  import { computed, nextTick, ref } from 'vue';
   import { useI18n } from 'vue-i18n';
 
   const { t } = useI18n();
@@ -16,8 +16,9 @@
       placeholder?: string;
     }>(),
     {
+      error: undefined,
       disabled: false,
-      placeholder: 'Select a recipient',
+      placeholder: undefined,
     }
   );
 
@@ -33,36 +34,48 @@
     isOpen.value = false;
   });
 
-  const selectedRecipient = computed(() =>
-    props.recipients.find((r) => r.digest === props.modelValue)
+  const selectedIndex = computed(() =>
+    props.recipients.findIndex((r) => r.digest === props.modelValue)
   );
-
-  const displayText = computed(() => selectedRecipient.value?.display_name || props.placeholder);
+  const displayText = computed(
+    () =>
+      props.recipients[selectedIndex.value]?.display_name ||
+      props.placeholder ||
+      t('incoming.recipient_placeholder')
+  );
 
   const statusColor = computed(() => {
     if (props.error) return 'border-red-500 focus:border-red-500 focus:ring-red-500';
     return 'border-gray-200 focus:border-blue-500 focus:ring-blue-500';
   });
 
-  const toggleDropdown = () => {
-    if (!props.disabled) {
-      isOpen.value = !isOpen.value;
-    }
+  const trigger = ref<HTMLButtonElement | null>(null);
+  const listbox = ref<HTMLUListElement | null>(null);
+
+  const focusOption = (index: number) => {
+    listbox.value?.querySelectorAll<HTMLElement>('[role="option"]')[index]?.focus();
   };
 
-  const selectRecipient = (recipientId: string) => {
-    emit('update:modelValue', recipientId);
+  const openDropdown = async (fromEnd = false) => {
+    if (props.disabled) return;
+    isOpen.value = true;
+    await nextTick();
+    const initial = fromEnd ? props.recipients.length - 1 : 0;
+    focusOption(selectedIndex.value >= 0 ? selectedIndex.value : initial);
+  };
+
+  const closeDropdown = () => {
     isOpen.value = false;
-    emit('blur');
+    // Tab continues from the button in either direction without committing a choice.
+    trigger.value?.focus();
   };
 
-  const handleKeydown = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') {
-      isOpen.value = false;
-    } else if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      toggleDropdown();
-    }
+  const selectRecipient = async (recipientId: string) => {
+    emit('update:modelValue', recipientId);
+    emit('blur');
+    // Return focus after the button's accessible name includes the new recipient.
+    await nextTick();
+    closeDropdown();
   };
 </script>
 
@@ -71,11 +84,13 @@
     ref="dropdownRef"
     class="w-full">
     <label
+      id="incoming-recipient-label"
       for="incoming-recipient"
       class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
       {{ t('incoming.recipient_label') }}
       <span
         v-if="error"
+        aria-hidden="true"
         class="text-red-500">
         *
       </span>
@@ -84,6 +99,7 @@
     <div class="relative">
       <button
         id="incoming-recipient"
+        ref="trigger"
         type="button"
         :disabled="disabled"
         :class="[
@@ -92,16 +108,20 @@
           'text-left text-base transition-all duration-200',
           'disabled:bg-gray-50 disabled:text-gray-500',
           'dark:bg-slate-800 dark:text-white',
-          selectedRecipient ? 'text-gray-900 dark:text-white' : 'text-gray-400 dark:text-gray-500',
+          selectedIndex >= 0 ? 'text-gray-900 dark:text-white' : 'text-gray-400 dark:text-gray-500',
         ]"
-        :aria-label="t('incoming.recipient_aria_label')"
+        aria-haspopup="listbox"
+        aria-labelledby="incoming-recipient-label incoming-recipient-value"
+        :aria-controls="isOpen && recipients.length ? 'incoming-recipient-list' : undefined"
         :aria-expanded="isOpen"
         :aria-invalid="!!error"
         :aria-describedby="error ? 'recipient-error' : undefined"
-        @click="toggleDropdown"
-        @keydown="handleKeydown"
+        @click="isOpen ? closeDropdown() : openDropdown()"
+        @keydown.down.prevent="openDropdown()"
+        @keydown.up.prevent="openDropdown(true)"
+        @keydown.tab="isOpen = false"
         data-testid="incoming-recipient-trigger">
-        <span>{{ displayText }}</span>
+        <span id="incoming-recipient-value">{{ displayText }}</span>
         <svg
           :class="[
             'size-5 transition-transform duration-200',
@@ -124,20 +144,34 @@
         v-if="isOpen && recipients.length > 0"
         class="absolute z-10 mt-1 w-full rounded-lg border border-gray-200 bg-white shadow-lg dark:border-gray-700 dark:bg-slate-800">
         <ul
+          id="incoming-recipient-list"
+          ref="listbox"
           class="max-h-60 overflow-auto py-1"
           role="listbox"
+          aria-labelledby="incoming-recipient-label"
+          @keydown.home.prevent="focusOption(0)"
+          @keydown.end.prevent="focusOption(recipients.length - 1)"
+          @keydown.esc.stop.prevent="closeDropdown"
+          @keydown.tab="closeDropdown"
           data-testid="recipient-listbox">
           <li
-            v-for="recipient in recipients"
+            v-for="(recipient, index) in recipients"
             :key="recipient.digest"
             role="option"
+            tabindex="-1"
             :aria-selected="modelValue === recipient.digest"
             :class="[
               'cursor-pointer px-4 py-2 transition-colors duration-150',
+              'focus-visible:outline-2 focus-visible:-outline-offset-2',
+              'focus-visible:outline-blue-600 dark:focus-visible:outline-blue-300',
               modelValue === recipient.digest
                 ? 'bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
                 : 'text-gray-900 hover:bg-gray-50 dark:text-white dark:hover:bg-slate-700',
             ]"
+            @keydown.down.prevent="focusOption(index + 1)"
+            @keydown.up.prevent="focusOption(index - 1)"
+            @keydown.enter.prevent="selectRecipient(recipient.digest)"
+            @keydown.space.prevent="selectRecipient(recipient.digest)"
             @click="selectRecipient(recipient.digest)"
             :data-testid="`recipient-option-${recipient.digest}`">
             <div class="flex items-center justify-between">
@@ -160,6 +194,7 @@
       <!-- Empty State -->
       <div
         v-else-if="isOpen && recipients.length === 0"
+        role="status"
         class="absolute z-10 mt-1 w-full rounded-lg border border-gray-200 bg-white p-4 text-center shadow-lg dark:border-gray-700 dark:bg-slate-800">
         <p class="text-sm text-gray-500 dark:text-gray-400">
           {{ t('incoming.no_recipients_available') }}
