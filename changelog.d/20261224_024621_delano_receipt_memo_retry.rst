@@ -1,6 +1,6 @@
 Fixed
 -----
 
-- If the server sends an incomplete or inconsistent reply when saving
-  a receipt memo, the editor keeps the text so the sender can retry
-  with Enter. (#4285)
+- Senders can retry with Enter if a save response omits the memo, names
+  a different receipt or reports that the memo was cleared when text
+  was sent, or vice versa. (#4285)
