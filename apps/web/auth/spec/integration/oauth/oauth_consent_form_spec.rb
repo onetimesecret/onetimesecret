@@ -236,6 +236,17 @@ RSpec.describe 'OAuth consent form', :sqlite_database, type: :integration do
     expect(consent_form.css('input[value="offline_access"]')).to be_empty
   end
 
+  it 'reports invalid_scope to the client when no scope is ticked' do
+    action, fields = open_consent_form
+    response       = submit(action, fields.reject { |name, _| name.start_with?('scope') })
+
+    expect(response.status).to eq(302), "Consent POST: #{response.status} #{response.body[0, 300]}"
+    expect(response.headers['Location']).to start_with("#{redirect_uri}?")
+    query = URI.decode_www_form(URI(response.headers['Location']).query).to_h
+    expect(query).to include('error' => 'invalid_scope', 'state' => 'teststate')
+    expect(grants.count).to eq(0)
+  end
+
   it 'refuses the form without its token and creates no grant' do
     action, fields = open_consent_form
     fields.delete_if { |name, _| %w[_csrf shrimp].include?(name) }

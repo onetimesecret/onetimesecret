@@ -12,7 +12,7 @@
 # OmniAuth makes OTS a *consumer* of external IdPs (SP role).
 # This feature makes OTS *act as* an IdP (OP role).
 #
-# Gem: rodauth-oauth 1.6.x (https://gitlab.com/honeyryderchuck/rodauth-oauth).
+# Gem: rodauth-oauth 1.7.x (https://gitlab.com/os85/rodauth-oauth).
 #
 # Issue: https://github.com/onetimesecret/onetimesecret/issues/3104
 #
@@ -38,6 +38,9 @@ require 'rodauth/oauth'
 
 module Auth::Config::Features
   module OAuth
+    # Every OAuth route that the features enabled below register.
+    ENDPOINTS = [:authorize, :token, :userinfo, :revoke, :jwks].freeze
+
     def self.configure(auth)
       # Rodauth selects a JWT backend when :oidc loads. SSO providers
       # sometimes load this first, but the issuer can run without SSO.
@@ -57,35 +60,47 @@ module Auth::Config::Features
       # ─── Mount prefix / issuer ─────────────────────────────────────────
       # The OP is mounted under Auth::Application.uri_prefix (e.g. /auth) via
       # Rack::URLMap, which sets SCRIPT_NAME=/auth and strips it from PATH_INFO.
-      # Rodauth route matching keeps working off `remaining_path` (so `prefix`
-      # is left at its empty default), but `base_url`/`route_path` don't include
-      # the mount point — so discovery URLs, the `issuer`, and the per-endpoint
-      # CSRF exemptions used to drop `/auth`.
+      # Rodauth matches routes against `remaining_path`, so its `prefix` stays
+      # empty. But then `base_url` and `*_path` do not include the mount point,
+      # and the gem uses them for more than links:
+      #   - the endpoint URLs and the `issuer` in both discovery documents;
+      #   - the `request.path == *_path` comparisons that exempt /token and
+      #     /userinfo from CSRF;
+      #   - the same comparison that checks client_id and redirect_uri at
+      #     /authorize before an error can redirect the browser. Without the
+      #     mount point that check does not run and nothing reports it.
+      # So we add the mount point to the helpers here, and the gem's own code
+      # does the rest. See apps/web/auth/docs/rodauth-prefix-mismatch.md.
       #
-      # The forked rodauth-oauth exposes `oauth_mount_prefix` (Gemfile pins the
-      # fork; see #3465 and apps/web/auth/docs/rodauth-prefix-mismatch.md). It
-      # makes the gem honor the mount point in `*_path`/`*_url` generation, the
-      # discovery `issuer` (via authorization_server_url), and the per-feature
-      # `check_csrf?` comparisons — replacing the local
-      # prefix_oauth_endpoint_urls! helper and the oauth_server_metadata_body /
-      # openid_configuration_body / check_csrf? overrides this file used to
-      # carry. Route matching is unaffected (it uses remaining_path), so setting
-      # rodauth's global `prefix` is still not needed.
-      # Block form (not a bare value): Auth::Application is not defined yet when
-      # this config loads (application.rb requires config.rb before defining the
-      # Application class), so the prefix must be resolved lazily at request
-      # time, when oauth_mount_prefix is first read.
-      auth.oauth_mount_prefix { Auth::Application.uri_prefix }
-
-      # The gem derives the discovery `issuer` (and oauth_jwt_issuer,
-      # oauth_jwt_base.rb:36) from authorization_server_url, whose default is now
-      # `base_url + oauth_mount_prefix`. The only issuer behavior that stays
-      # OTS-specific is OAUTH_ISSUER, which pins the issuer for static prod
-      # deployments; fall back to the gem default otherwise.
+      # Read uri_prefix in the method bodies, not here: application.rb loads
+      # this config before it defines Auth::Application.
       auth.auth_class_eval do
-        define_method(:authorization_server_url) do
-          ENV.fetch('OAUTH_ISSUER') { super() }
+        ENDPOINTS.each do |name|
+          define_method(:"#{name}_path") do |opts = {}|
+            path = super(opts)
+            "#{Auth::Application.uri_prefix}#{path}" if path
+          end
+
+          define_method(:"#{name}_url") do |opts = {}|
+            path = public_send(:"#{name}_path", opts)
+            "#{base_url}#{path}" if path
+          end
         end
+
+        # The `iss` of the tokens. OAUTH_ISSUER pins it for static production
+        # deployments.
+        define_method(:authorization_server_url) do
+          ENV.fetch('OAUTH_ISSUER') { "#{base_url}#{Auth::Application.uri_prefix}" }
+        end
+
+        # The gem takes the discovery `issuer` from base_url. It must equal the
+        # `iss` of the tokens. openid_configuration_body builds on this method.
+        define_method(:oauth_server_metadata_body) do |path = nil|
+          issuer = authorization_server_url
+          issuer = "#{issuer}/#{path}" if path
+          super(path).merge(issuer: issuer)
+        end
+        private :oauth_server_metadata_body
       end
 
       auth.title_instance_variable :@page_title
@@ -120,10 +135,13 @@ module Auth::Config::Features
           scopes || (super() - %w[offline_access])
         end
 
+        # The consent form sends no scope parameter when no box is ticked, and
+        # the gem fails on nil with a 500. Answer invalid_scope instead.
+        #
         # The gem excludes offline_access from its client scope check. Verify
         # it against the registration on both the form GET and consent POST.
         define_method(:check_valid_scopes?) do |requested = scopes|
-          return false unless super(requested)
+          return false unless requested && super(requested)
           return true unless requested.include?('offline_access')
 
           oauth_application[oauth_applications_scopes_column].split(oauth_scope_separator).include?('offline_access')
@@ -143,8 +161,8 @@ module Auth::Config::Features
       auth.oauth_require_pkce true
 
       # rodauth-oauth 1.6.6 added `oauth_pkce_allow_plain_method` and defaults
-      # it to true for backwards compatibility (our fork used to default it to
-      # false). Left at the gem default, /authorize accepts
+      # it to true for backwards compatibility. Left at the gem default,
+      # /authorize accepts
       # code_challenge_method=plain and the grant insert then trips migration
       # 011's CHECK constraint, turning a bad client request into a 500 instead
       # of an `invalid_request` redirect. Setting it explicitly keeps the
@@ -202,9 +220,9 @@ module Auth::Config::Features
 
       # The setter alone does NOT block implicit/hybrid at /authorize. Request
       # validation routes through `check_valid_response_type?`, whose default
-      # chain hardcodes acceptance of "token" (oauth_implicit_grant.rb:89-93)
+      # chain hardcodes acceptance of "token" (oauth_implicit_grant.rb)
       # and "id_token", "code id_token", "code token", "id_token token",
-      # "code id_token token", "none" (oidc.rb:695-703). To actually reject
+      # "code id_token token", "none" (oidc.rb). To actually reject
       # those response types, we have to override the predicate itself.
       auth.auth_class_eval do
         define_method(:check_valid_response_type?) do
@@ -221,20 +239,18 @@ module Auth::Config::Features
       auth.oauth_response_mode 'query'
 
       # ─── CSRF: /revoke exempt, /authorize required (OTS-specific) ───────
-      # Now that oauth_mount_prefix aligns the gem's `*_path` helpers with the
-      # browser-absolute `request.path`, the gem's own per-feature `check_csrf?`
-      # exemptions work again: /token (oauth_base) and /userinfo (oidc) are
-      # exempt at the gem level, /authorize keeps CSRF (browser-driven), and
-      # /jwks is GET-only. So the broad local request.path override is gone.
+      # The mount-aware `*_path` helpers above let the gem's own per-feature
+      # `check_csrf?` exemptions match `request.path`: /token (oauth_base) and
+      # /userinfo (oidc) are exempt at the gem level, /authorize keeps CSRF
+      # (browser-driven), and /jwks is GET-only.
       #
       # The one exemption the gem does NOT give us is a blanket /revoke: its
       # oauth_token_revocation `check_csrf?` enforces CSRF on form-encoded
       # /revoke (exempting only JSON), which is inverted from RFC 7009 —
       # /revoke is form-encoded and authenticated by client credentials, not
       # CSRF tokens. SP clients call it programmatically, so we exempt it
-      # regardless of content type. This is independent of the prefix fix; do
-      # NOT drop it. (revoke_path is mount-aware via oauth_mount_prefix, so this
-      # matches request.path under the /auth mount.)
+      # regardless of content type. This is independent of the mount prefix; do
+      # NOT drop it.
       #
       # /authorize is the opposite case: the token check here is the only one.
       # The Rack layer exempts the path (lib/onetime/middleware/registry.rb),
@@ -256,10 +272,10 @@ module Auth::Config::Features
       end
 
       # ─── ID-token: omit auth_time when sessionless ────────────────────
-      # FIX (#3233): rodauth-oauth's id_token_claims (oidc.rb:567) writes
+      # FIX (#3233): rodauth-oauth's id_token_claims (oidc.rb) writes
       # `claims[:auth_time] = get_oidc_account_last_login_at(account_id).to_i`
       # unconditionally. The default `get_oidc_account_last_login_at`
-      # (oidc.rb:352) queries `active_sessions` and returns nil when the
+      # (oidc.rb) queries `active_sessions` and returns nil when the
       # account has no active session — and `nil.to_i == 0`. The gem then
       # emits `auth_time: 0` in the ID token, which OIDC Core 1.0 §2 does
       # not permit: `auth_time` is "Time when the End-User authentication
@@ -282,8 +298,8 @@ module Auth::Config::Features
       # ─── claims request parameter: never take a value from it ─────────
       # FIX (#4735): the OIDC `claims` request parameter (OIDC Core 1.0
       # section 5.5) comes from the browser at /authorize, and the gem
-      # stores it on the grant as given (oidc_grant_params, oidc.rb:773).
-      # Its proxy_get_param (oidc.rb:661) then used a requested `value` in
+      # stores it on the grant as given (oidc_grant_params, oidc.rb).
+      # Its proxy_get_param (oidc.rb) then used a requested `value` in
       # place of get_oidc_param, and dropped a claim whose real value was in
       # a requested `values` list. So the person who signs in could set
       # email_verified: true, remove it, or pick their own name and
@@ -306,7 +322,7 @@ module Auth::Config::Features
       auth.oauth_grant_types_supported %w[authorization_code refresh_token]
 
       # ─── /userinfo JWT exp enforcement — two layers ────────────────────
-      # rodauth-oauth's json-jwt branch (oauth_jwt_base.rb:217-285) is the
+      # rodauth-oauth's json-jwt branch (jwt_decode in oauth_jwt_base.rb) is the
       # active path because we require json/jwt before enabling :oidc.
       #
       # History (#3231): upstream's post-decode claim validation used to be
@@ -314,13 +330,12 @@ module Auth::Config::Features
       # EVERY claim check failed simultaneously — a token with a valid
       # iss/aud/iat/jti but a past `exp` slipped through the JWT-level gate.
       #
-      # The fork pinned in the Gemfile (1.6.6.ots1, ref b0e7ceb0) rewrites
-      # this as PASS conditions joined with `&&` (each claim absent/unchecked
-      # or valid; the token is rejected unless all hold), so an expired JWT
-      # is now rejected at /userinfo before the DB grant lookup.
+      # Since 1.6.6 these are PASS conditions joined with `&&` (each claim
+      # absent/unchecked or valid; the token is rejected unless all hold), so
+      # an expired JWT is rejected at /userinfo before the DB grant lookup.
       #
       # The second layer, the DB-row gate, remains: `valid_oauth_grant_ds`
-      # (oauth_base.rb:596-602) filters
+      # (oauth_base.rb) filters
       # `oauth_grants.expires_in >= CURRENT_TIMESTAMP`, and /token bumps
       # that column to `now + oauth_access_token_expires_in` (3600s) on every
       # exchange. The DB row's expiry is the effective expiry for issued
