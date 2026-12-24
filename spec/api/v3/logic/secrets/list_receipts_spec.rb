@@ -87,6 +87,21 @@ RSpec.describe V3::Logic::Secrets::ListReceipts, type: :integration do
     expect(row).to include(state: 'expired', identifier: receipt.shortid, key: receipt.shortid, secret_identifier: nil)
   end
 
+  [:burned, :revealed].each do |event|
+    it "keeps the #{event} outcome when it completes after the list read", :aggregate_failures do
+      receipt, secret = create_pair
+      allow(Onetime::Receipt).to receive(:load_multi).and_wrap_original do |load, ids|
+        snapshot = load.call(ids)
+        secret.public_send("#{event}!") if snapshot.first.live?
+        snapshot
+      end
+
+      row = list_at(receipt.secret_expiration)['records'].fetch(0)
+      expect(row).to include(state: event.to_s, is_destroyed: true, is_expired: false)
+      expect(row[event]).to eq(receipt.secret_expiration)
+    end
+  end
+
   %w[revealed received burned orphaned].each do |state|
     it "preserves a #{state} outcome after the deadline" do
       receipt, secret = create_pair
