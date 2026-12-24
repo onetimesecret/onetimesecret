@@ -35,9 +35,8 @@
   // A failed request can leave a previous receipt in the shared store.
   // Only an explicit missing or gone response (isUnavailable) warrants the
   // unavailable view; any other failure shows the load error with a retry.
-  const { record, details, isLoading, error, isUnavailable, fetch, reset } = useReceipt(
-    props.receiptIdentifier
-  );
+  const { record, details, isLoading, error, isUnavailable, fetch, refreshOutcome, reset } =
+    useReceipt(props.receiptIdentifier);
   const started = ref(false);
 
   // The loading state replaces the retry button, and focus with it. Once the
@@ -59,17 +58,42 @@
     () => isLoading.value || (!error.value && !!(details.value?.show_secret && details.value?.secret_value))
   );
 
-  // The timeline starts its clock with the fetched receipt. Retire link actions
-  // on the same tick, without fetching the one-time display again.
   const linkExpired = ref(false);
-  const isAvailable = computed(
+  const checking = ref(false);
+  const active = computed(
     () =>
-      !linkExpired.value &&
       !record.value?.is_expired &&
       !record.value?.is_destroyed &&
       !record.value?.is_burned &&
       !record.value?.is_revealed
   );
+
+  const isAvailable = computed(() => active.value && !linkExpired.value);
+  const unconfirmed = computed(() => active.value && linkExpired.value);
+
+  const checkOutcome = async () => {
+    if (!unconfirmed.value || checking.value) return;
+    checking.value = true;
+    try {
+      await refreshOutcome();
+    } finally {
+      checking.value = false;
+    }
+  };
+
+  const timeline = ref<HTMLElement | null>(null);
+  const outcomeRetry = ref<HTMLButtonElement | null>(null);
+  const focusOutcome = useRestoreFocus(() => outcomeRetry.value ?? timeline.value);
+  const retryOutcome = async () => {
+    await checkOutcome();
+    await focusOutcome();
+  };
+
+  const onDeadline = (elapsedWhileOpen: boolean) => {
+    linkExpired.value = true;
+    // If the clock was already past the deadline, we just read the receipt.
+    if (elapsedWhileOpen) void checkOutcome();
+  };
 
   // The receipt-page Burn action is shown unless ui.capabilities.burn is
   // explicitly disabled. An unset flag (undefined) is treated as enabled,
@@ -278,6 +302,8 @@
           <!-- Status & Timeline with Improved Layout -->
           <section
             class="p-4 sm:p-6"
+            ref="timeline"
+            tabindex="-1"
             aria-labelledby="section-status"
             data-testid="receipt-status">
             <div class="mb-3 flex items-center justify-between">
@@ -291,7 +317,24 @@
                   size="5" />
                 {{ t('web.LABELS.timeline') }}
               </h2>
+              <div
+                v-if="unconfirmed"
+                class="flex flex-wrap items-center justify-end gap-2 text-sm">
+                <span role="status">
+                  {{ t('web.COMMON.status') }} ·
+                  {{ checking ? t('web.COMMON.loading') : t('web.COMMON.unknown') }}
+                </span>
+                <button
+                  v-if="!checking"
+                  ref="outcomeRetry"
+                  type="button"
+                  class="btn-secondary"
+                  @click="retryOutcome">
+                  {{ t('web.secrets.receipt_load_retry') }}
+                </button>
+              </div>
               <StatusBadge
+                v-else
                 :record="record"
                 :expires-in="details?.secret_realttl ?? undefined" />
             </div>
@@ -299,7 +342,7 @@
             <TimelineDisplay
               :record="record"
               :details="details"
-              @expired="linkExpired = true" />
+              @expired="onDeadline" />
           </section>
 
           <!-- Actions Section with Improved Layout -->

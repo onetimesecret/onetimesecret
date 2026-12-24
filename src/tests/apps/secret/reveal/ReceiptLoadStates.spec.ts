@@ -84,7 +84,6 @@ describe('receipt views: load states', () => {
           ReceiptFAQ: true,
           ReceiptSkeleton: true,
           SecretLink: true,
-          StatusBadge: true,
           UnknownReceipt: true,
         },
       },
@@ -142,36 +141,135 @@ describe('receipt views: load states', () => {
       expect(reads()).toEqual([ENDPOINT]);
     });
 
-    it.each([0, 60])('retires link actions when loaded %i seconds after creation', async (age) => {
-      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
-      try {
-        const created = mockReceiptRecordRaw.created;
-        vi.setSystemTime((created + age) * 1000);
-        axiosMock.onGet(ENDPOINT).replyOnce(200, {
-          record: { ...mockReceiptRecordRaw, expiration_in_seconds: 60, expiration: created + 60 },
-          details: { ...mockReceiptDetailsRaw, secret_realttl: 60 - age },
-        });
+    describe('when the link reaches its deadline', () => {
+      const created = mockReceiptRecordRaw.created;
+      const active = {
+        record: { ...mockReceiptRecordRaw, expiration_in_seconds: 60, expiration: created + 60 },
+        details: { ...mockReceiptDetailsRaw, secret_realttl: 60 },
+      };
+      const outcome = (state: 'expired' | 'burned' | 'revealed') => ({
+        record: {
+          ...active.record,
+          state,
+          is_destroyed: true,
+          is_revealed: state === 'revealed',
+          is_burned: state === 'burned',
+          is_expired: state === 'expired',
+          revealed: state === 'revealed' ? created + 30 : null,
+          burned: state === 'burned' ? created + 30 : null,
+          expiration: null,
+        },
+        details: { ...active.details, show_secret: false, secret_value: null },
+      });
+      const status = '[data-testid="receipt-status"]';
 
-        const wrapper = await visit(ShowReceipt);
-        const actions = () => ({
-          link: wrapper.find('secret-link-stub').exists(),
-          burn: wrapper.find('burn-button-form-stub').exists(),
-        });
-        if (age === 0) {
-          await vi.advanceTimersByTimeAsync(59_000);
-          expect(actions()).toEqual({ link: true, burn: true });
-          await vi.advanceTimersByTimeAsync(1000);
-        }
+      beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+        vi.setSystemTime(created * 1000);
+      });
 
-        expect(wrapper.get('[data-testid="receipt-status"]').text()).toContain('web.STATUS.expired');
-        expect(actions()).toEqual({ link: false, burn: false });
-        // The sender can still copy a generated value already displayed on this page.
-        expect(wrapper.find('textarea').exists()).toBe(true);
-        expect(wrapper.find('copy-button-stub').exists()).toBe(true);
-        expect(reads()).toEqual([ENDPOINT]);
-      } finally {
+      afterEach(() => {
         vi.useRealTimers();
-      }
+      });
+
+      it.each(['revealed', 'burned', 'expired'] as const)(
+        'retires actions immediately and shows the confirmed %s outcome',
+        async (state) => {
+          axiosMock.onGet(ENDPOINT).replyOnce(200, active);
+          const wrapper = await visit(ShowReceipt);
+          const answer = holdRead();
+          await vi.advanceTimersByTimeAsync(59_000);
+          expect(wrapper.find('secret-link-stub').exists()).toBe(true);
+          expect(wrapper.find('burn-button-form-stub').exists()).toBe(true);
+          expect(reads()).toEqual([ENDPOINT]);
+
+          await vi.advanceTimersByTimeAsync(1000);
+          expect(wrapper.find('secret-link-stub').exists()).toBe(false);
+          expect(wrapper.find('burn-button-form-stub').exists()).toBe(false);
+          expect(wrapper.get(status).text()).not.toContain('web.STATUS.expired');
+          expect(wrapper.get(status).text()).toContain('web.COMMON.loading');
+          expect(wrapper.get(status).text()).toContain('web.STATUS.created');
+          expect(reads()).toEqual([ENDPOINT, ENDPOINT]);
+
+          answer([200, outcome(state)]);
+          await flushPromises();
+          expect(wrapper.get(status).get('[role="status"]').text()).toBe('web.STATUS.' + state);
+          if (state !== 'expired') {
+            expect(wrapper.get(status).text()).not.toContain('web.STATUS.expired');
+            const event = new Date((created + 30) * 1000).toISOString();
+            expect(wrapper.find(`time[datetime="${event}"]`).exists()).toBe(true);
+          }
+          // The second response lacks the generated value the sender is copying.
+          expect(wrapper.get('textarea').element.value).toBe(active.details.secret_value);
+          expect(wrapper.find('copy-button-stub').exists()).toBe(true);
+          await vi.advanceTimersByTimeAsync(5000);
+          expect(reads()).toEqual([ENDPOINT, ENDPOINT]);
+        }
+      );
+
+      const other = outcome('burned');
+      other.record.identifier = 'another-receipt';
+      it.each([
+        ['a failed request', 503, {}],
+        ['a non-JSON response', 200, 'maintenance'],
+        ['a still-active receipt', 200, active],
+        ['a different receipt', 200, other],
+      ] as const)(
+        'leaves the outcome unknown after %s and allows a retry',
+        async (_reason, code, body) => {
+          axiosMock.onGet(ENDPOINT).replyOnce(200, active);
+          const wrapper = await visit(ShowReceipt);
+          axiosMock.onGet(ENDPOINT).replyOnce(code, body);
+          await vi.advanceTimersByTimeAsync(60_000);
+          await flushPromises();
+
+          expect(wrapper.get(status).text()).toContain('web.COMMON.unknown');
+          expect(wrapper.get(status).text()).not.toContain('web.STATUS.expired');
+          expect(wrapper.find('secret-link-stub').exists()).toBe(false);
+          expect(wrapper.get('textarea').element.value).toBe(active.details.secret_value);
+          axiosMock.onGet(ENDPOINT).replyOnce(200, outcome('revealed'));
+          const retry = wrapper.get(status).get('button');
+          retry.element.focus();
+          await retry.trigger('click');
+          await flushPromises();
+          expect(wrapper.get(status).text()).toContain('web.STATUS.revealed');
+          expect(document.activeElement).toBe(wrapper.get(status).element);
+          expect(reads()).toEqual([ENDPOINT, ENDPOINT, ENDPOINT]);
+        }
+      );
+
+      it('does not check an already confirmed outcome again', async () => {
+        vi.setSystemTime((created + 60) * 1000);
+        axiosMock.onGet(ENDPOINT).replyOnce(200, outcome('expired'));
+        const wrapper = await visit(ShowReceipt);
+        expect(wrapper.get(status).text()).toContain('web.STATUS.expired');
+        expect(wrapper.find('secret-link-stub').exists()).toBe(false);
+        expect(wrapper.find('burn-button-form-stub').exists()).toBe(false);
+        expect(reads()).toEqual([ENDPOINT]);
+      });
+
+      it('does not immediately repeat an active read made past the local deadline', async () => {
+        vi.setSystemTime((created + 60) * 1000);
+        axiosMock.onGet(ENDPOINT).replyOnce(200, active);
+        const wrapper = await visit(ShowReceipt);
+        expect(wrapper.get(status).text()).toContain('web.COMMON.unknown');
+        expect(wrapper.find('secret-link-stub').exists()).toBe(false);
+        expect(wrapper.find('burn-button-form-stub').exists()).toBe(false);
+        expect(wrapper.get('textarea').element.value).toBe(active.details.secret_value);
+        expect(reads()).toEqual([ENDPOINT]);
+      });
+
+      it('ignores a late check after leaving the receipt', async () => {
+        axiosMock.onGet(ENDPOINT).replyOnce(200, active);
+        const wrapper = await visit(ShowReceipt);
+        const answer = holdRead();
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(reads()).toHaveLength(2);
+        wrapper.unmount();
+        answer([200, outcome('revealed')]);
+        await flushPromises();
+        expect(useReceiptStore(pinia).record).toBeNull();
+      });
     });
 
     it.each([404, 410])('shows the unavailable page for a %s', async (status) => {

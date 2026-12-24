@@ -18,13 +18,21 @@
   }
 
   const props = defineProps<Props>();
-  const emit = defineEmits<{ expired: [] }>();
+  const emit = defineEmits<{ expired: [elapsedWhileOpen: boolean] }>();
 
   const { progress, timeRemaining, expirationDate, expirationState, onExpirationEvent } =
     useSecretExpiration(props.record.created, props.record.expiration_in_seconds ?? 0);
-  onExpirationEvent(EXPIRATION_EVENTS.EXPIRED, () => emit('expired'));
+  const liveAtMount = expirationDate.value.getTime() > Date.now();
+  onExpirationEvent(EXPIRATION_EVENTS.EXPIRED, () => emit('expired', liveAtMount));
 
-  const showExpiration = computed(() => !props.record.is_burned && !props.record.is_revealed);
+  // The clock tells us when to stop counting down. Only the receipt can
+  // tell us whether the secret expired before it was revealed or burned.
+  const showExpiration = computed(
+    () =>
+      !props.record.is_burned &&
+      !props.record.is_revealed &&
+      (progress.value < 100 || props.record.is_expired)
+  );
   const showFaded = computed(() => expirationState.value === 'expired' || !showExpiration.value);
 </script>
 
