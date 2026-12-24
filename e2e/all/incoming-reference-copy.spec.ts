@@ -27,9 +27,10 @@ test('a denied retry replaces Copied with a selected reference and manual instru
   await expect(copy).toHaveAccessibleName(/copied/i);
 
   await page.keyboard.press('Enter');
+  // Check before the two-second success indicator can expire on its own.
+  await expect(copy).toHaveAccessibleName(/copy to clipboard/i, { timeout: 500 });
   const instructions = page.getByRole('status').filter({ hasText: /copy the text manually/i });
   await expect(instructions).toBeInViewport({ ratio: 1 });
-  await expect(copy).toHaveAccessibleName(/copy to clipboard/i);
   const field = page.getByRole('textbox', { name: /reference id/i });
   await expect(field).toBeFocused();
   await expect(field).toHaveAccessibleDescription(await instructions.innerText());
