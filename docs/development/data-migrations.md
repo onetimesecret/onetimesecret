@@ -634,7 +634,7 @@ A pending sign-up is an account with status 1 (Unverified) and a row in
 emailed link deletes it. These accounts therefore keep their password, here and
 when an operator verifies them:
 
-- one that is verified already, whatever verified it;
+- one that is verified already;
 - one made by `bin/ots customers create --no-verified`, which signs in with the
   password the operator chose;
 - one an operator un-verified after its owner had verified it;
@@ -646,8 +646,9 @@ A verification by an operator leaves the row in place. If that account becomes
 unverified again, because an operator un-verifies it or changes its email
 address, it counts as pending again. A password its owner has chosen since is
 then deleted by this command or by the next verification by an operator, and the
-owner needs the password reset. `bin/ots customers verify` says when it removed
-a password, and the audit event has `sign_up_password_removed`.
+owner needs the password reset, which passkey-only and SSO-only installs do not
+serve. `bin/ots customers verify` says when it removed a password, and the audit
+event has `sign_up_password_removed`.
 
 Each account is locked and read again before its password is deleted, so the
 site can stay in use during the run. Each deletion is logged, so a run that

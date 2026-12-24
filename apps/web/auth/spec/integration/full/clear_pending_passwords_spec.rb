@@ -27,6 +27,8 @@ RSpec.describe 'Clearing the passwords of pending sign-ups', type: :integration 
     boot_onetime_app
     # Lazily required by the CLI, not autoloaded; needs the app booted.
     require 'auth/operations/customers/clear_pending_passwords'
+    require 'auth/operations/customers/set_verification'
+    require 'auth/operations/customers/change_email'
   end
 
   let(:db) { Auth::Database.connection }
@@ -98,6 +100,41 @@ RSpec.describe 'Clearing the passwords of pending sign-ups', type: :integration 
     expect(Onetime::Customer.find_by_extid(customer.extid).has_passphrase?).to be(false)
   ensure
     customer&.destroy!
+  end
+
+  # The documented exception (docs/development/data-migrations.md): an operator
+  # verification leaves the verification key, so an operator email change makes
+  # the account count as pending again, with a password its owner has chosen.
+  it 'counts a sign-up as pending again after an operator changes its verified address', :aggregate_failures do
+    address  = "moved-#{run}@clear.example.com"
+    customer = Onetime::Customer.create!(email: address)
+    id       = insert_account('moved')
+    db[:accounts].where(id: id).update(external_id: customer.extid)
+    verify   = lambda do
+      Auth::Operations::Customers::SetVerification.new(
+        customer: Onetime::Customer.load(customer.objid), verified: true, actor: 'cli', verified_by: 'cli_provision',
+      ).tap(&:call)
+    end
+
+    expect(verify.call.sign_up_password_removed?).to be(true)
+    db[:account_password_hashes].insert(id: id, password_hash: 'chosen-by-owner')
+    expect(verify.call.sign_up_password_removed?).to be(false)
+
+    change = Auth::Operations::Customers::ChangeEmail.new(
+      customer: Onetime::Customer.load(customer.objid), new_email: "new-#{address}", actor: 'cli',
+      dry_run: false, revoke_sessions: false, notify: false,
+    ).call
+
+    expect(change.status).to eq(:success)
+    expect(db[:accounts].where(id: id).get(:status_id)).to eq(AuthTestConstants::STATUS_UNVERIFIED)
+    expect(db[:account_verification_keys].where(id: id)).not_to be_empty
+    expect(password_hash(id)).to eq('chosen-by-owner')
+    expect(entry_for(operation.new.call, id)).to include(status: :due)
+
+    expect(verify.call.sign_up_password_removed?).to be(true)
+    expect(password_hash(id)).to be_nil
+  ensure
+    customer && Onetime::Customer.load(customer.objid)&.destroy!
   end
 
   # The list is made first. What happens between the list and an account's own
