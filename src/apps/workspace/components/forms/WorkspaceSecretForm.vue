@@ -491,7 +491,10 @@
               <input
                 id="workspace-recipient"
                 :value="form.recipient"
-                type="email"
+                type="text"
+                inputmode="email"
+                autocapitalize="none"
+                :spellcheck="false"
                 name="recipient[]"
                 autocomplete="email"
                 :disabled="isSubmitting"
@@ -505,7 +508,7 @@
                   dark:border-gray-700/60 dark:bg-slate-800/80 dark:text-white dark:placeholder:text-gray-500
                   dark:hover:border-gray-600/80 dark:hover:bg-slate-800/90
                   dark:focus:border-blue-400/80 dark:focus:bg-slate-800 dark:focus:ring-blue-400/20"
-                @input="(e) => operations.updateField('recipient', (e.target as HTMLInputElement).value)" />
+                @input="(e) => operations.updateField('recipient', (e.target as HTMLInputElement).value.trim())" />
             </div>
           </div>
         </div>

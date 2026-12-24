@@ -450,7 +450,7 @@ describe('useSecretConcealer', () => {
     });
 
     // useSecretForm checks the typed address against the selected policy:
-    // the text after the last "@", lower-cased, must equal a listed domain.
+    // the domain must match one listed domain after IDN conversion.
     // The server sends the listed domains already normalized (lower-case
     // A-labels). The error message tells the policy check from the schema's
     // email check, which runs first and suppresses the policy check.
@@ -487,7 +487,9 @@ describe('useSecretConcealer', () => {
           return submitted;
         }
         const message = validation.errors.get('recipient');
-        return message === restricted ? restricted : message ? invalidEmail : 'no recipient error';
+        if (message === restricted) return restricted;
+        expect(message).toBe('web.settings.profile.invalid_email');
+        return invalidEmail;
       }
 
       describe.each(['conceal', 'generate'] as const)('%s', kind => {
@@ -502,36 +504,53 @@ describe('useSecretConcealer', () => {
           [['example.com', 'eng.example.com'], 'user@ops.example.com', restricted],
           [['xn--bcher-kva.example'], 'user@xn--bcher-kva.example', submitted],
           [['xn--bcher-kva.example'], 'user@XN--BCHER-KVA.example', submitted],
+          [['xn--bcher-kva.example'], 'user@bücher.example', submitted],
+          [['xn--e1afmkfd.xn--p1ai'], 'user@пример.рф', submitted],
+          [['xn--e1afmkfd.xn--p1ai'], 'user@xn--e1afmkfd.xn--p1ai', submitted],
+          [['xn--e1afmkfd.xn--p1ai'], 'user@xn--e1afmkfd.рф', submitted],
+          [['xn--e1afmkfd.xn--p1ai'], 'user@mail.пример.рф', restricted],
+          [['example.com'], 'user@example.xn--a', invalidEmail],
+          [['example.com'], 'user@xn--p1ai', invalidEmail],
+          [['example.com'], 'user@example.1', invalidEmail],
+          [['example.com'], 'user@пример.рф', restricted],
+          [['example.com'], 'a..b@пример.рф', invalidEmail],
+          [['xn--bcher-kva.example'], 'Case+tag@BÜCHER.example', submitted],
+          [['xn--bcher-kva.example'], 'user@bu\u0308cher.example', submitted],
+          [['xn--bcher-kva.example'], 'user@mail.bücher.example', restricted],
           [['xn--bcher-kva.example'], 'user@bucher.example', restricted],
+          [['xn--bcher-kva.example'], 'user@bücher.example.', invalidEmail],
+          [['xn--bcher-kva.example'], 'user@-bücher.example', invalidEmail],
+          [['xn--bcher-kva.example'], 'user@bücher-.example', invalidEmail],
+          [['xn--bcher-kva.example'], 'user@bücher..example', invalidEmail],
+          [['xn--bcher-kva.example'], 'user@bücher.example/path', invalidEmail],
+          [['xn--bcher-kva.example'], 'a@b@bücher.example', invalidEmail],
+          [['xn--bcher-kva.example'], 'user@ｂücher.example', invalidEmail],
+          [['xn--bcher-kva.example'], 'user@bücher。example', invalidEmail],
           // Malformed addresses fail the schema email check before the policy.
           [['example.com'], 'a@b@example.com', invalidEmail],
           [['example.com'], '@example.com', invalidEmail],
           [['example.com'], 'user@', invalidEmail],
           [['example.com'], 'user@example.com.', invalidEmail],
           [['example.com'], 'user@-bad.example.com', invalidEmail],
+          [['example.com'], 'user@bad-.example.com', invalidEmail],
+          [['example.com'], `user@${'a'.repeat(64)}.example`, invalidEmail],
           [['example.com'], 'userexample.com', invalidEmail],
         ])('restricted to %j: %s is %s', async (domains, recipient, expected) => {
           selectPolicy('restricted', domains);
           expect(await outcome(kind, recipient)).toBe(expected);
         });
 
-        // The server accepts the Unicode spelling of a listed IDN (its
-        // comparison key is the stored A-label). The frontend refuses it
-        // as an invalid email before the policy check runs. Reported as a
-        // frontend/server divergence; remove .fails once they agree.
-        it.fails('restricted to an IDN: the Unicode spelling is submitted', async () => {
-          selectPolicy('restricted', ['xn--bcher-kva.example']);
-          expect(await outcome(kind, 'user@bücher.example')).toBe(submitted);
-        });
-
         it('refuses any address when recipient email is disabled', async () => {
           selectPolicy('disabled');
           expect(await outcome(kind, 'user@example.com')).toBe(restricted);
+          expect(await outcome(kind, 'user@bücher.example')).toBe(restricted);
         });
 
         it('allows any valid address when unrestricted', async () => {
           selectPolicy('unrestricted');
           expect(await outcome(kind, 'user@unlisted.test')).toBe(submitted);
+          vi.mocked(useSecretStore()[kind]).mockClear();
+          expect(await outcome(kind, 'user@bücher.example')).toBe(submitted);
           vi.mocked(useSecretStore()[kind]).mockClear();
           expect(await outcome(kind, 'a@b@example.com')).toBe(invalidEmail);
         });
