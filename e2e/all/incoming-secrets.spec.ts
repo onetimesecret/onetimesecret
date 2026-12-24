@@ -694,6 +694,34 @@ test.describe('Incoming Secrets - Accessibility', () => {
     await expect(recipientDropdown).toHaveAttribute('aria-expanded', 'true');
   });
 
+  test('a sustained Enter opens the list without choosing a recipient or reopening it', async ({
+    page,
+  }) => {
+    await navigateToIncoming(page, MOCK_CONFIG_ENABLED);
+    await expectFormReady(page);
+    const trigger = page.getByTestId('incoming-recipient-trigger');
+    const list = page.getByRole('listbox');
+    const submit = page.getByTestId('incoming-form-submit');
+    await page.getByTestId('incoming-form').locator('textarea').first().fill('Example draft');
+
+    // A second keydown before keyup simulates the operating system's key repeat.
+    const sustainedEnter = async () => {
+      await page.keyboard.down('Enter');
+      await page.keyboard.down('Enter');
+      await page.keyboard.up('Enter');
+    };
+    await trigger.focus();
+    await sustainedEnter();
+    await expect(submit).toBeDisabled();
+    await expect(list.getByRole('option').first()).toBeFocused();
+
+    await page.keyboard.press('ArrowDown');
+    await sustainedEnter();
+    await expect(list).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveAccessibleName('Send to Support Team');
+  });
+
   test('keeps the focused recipient in view in a long list on a short screen', async ({ page }) => {
     const recipients = Array.from({ length: 16 }, (_, index) => ({
       digest: `example${index}`,

@@ -52,6 +52,15 @@
   const trigger = ref<HTMLButtonElement | null>(null);
   const listbox = ref<HTMLUListElement | null>(null);
 
+  // Focus moves between the trigger and options before keyup. A repeated
+  // activation must neither commit the first recipient nor reopen the list.
+  const preventRepeatedActivation = (event: KeyboardEvent) => {
+    if (event.repeat && (event.key === 'Enter' || event.key === ' ')) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
+
   const focusOption = (index: number) => {
     listbox.value?.querySelectorAll<HTMLElement>('[role="option"]')[index]?.focus();
   };
@@ -82,7 +91,8 @@
 <template>
   <div
     ref="dropdownRef"
-    class="w-full">
+    class="w-full"
+    @keydown.capture="preventRepeatedActivation">
     <label
       id="incoming-recipient-label"
       for="incoming-recipient"
