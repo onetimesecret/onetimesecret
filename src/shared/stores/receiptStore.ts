@@ -85,7 +85,7 @@ export type ReceiptStore = {
   // Actions
   init: () => { isInitialized: boolean };
   fetch: (key: string) => Promise<void>;
-  refreshOutcome: (key: string) => Promise<void>;
+  refreshOutcome: (key: string, options: { passive: boolean }) => Promise<void>;
   burn: (key: string, passphrase?: string) => Promise<void>;
   setApiMode: (mode: ApiMode) => void;
   $reset: () => void;
@@ -228,12 +228,12 @@ export const useReceiptStore = defineStore('receipt', () => {
   // Check the outcome without replacing the details: a generated value on
   // screen is absent from subsequent responses. Do not supersede a burn,
   // a navigation or a newer read while waiting for the server.
-  async function refreshOutcome(key: string) {
+  async function refreshOutcome(key: string, { passive }: { passive: boolean }) {
     const shown = record.value;
     if (!shown) return;
     const version = fetchVersion;
     const response = await $api
-      .get(getEndpoint(`/receipt/${key}`), { timeout: 5000 })
+      .get(getEndpoint(`/receipt/${key}`), { timeout: 5000, passive })
       .catch(() => null);
     if (!response || version !== fetchVersion || record.value !== shown) return;
 
@@ -241,7 +241,7 @@ export const useReceiptStore = defineStore('receipt', () => {
     if (!result.success) return;
     const latest = result.data.record;
     if (latest.identifier !== shown.identifier) return;
-    if (latest.is_revealed || latest.is_burned || latest.is_expired) {
+    if (latest.is_revealed || latest.is_burned || latest.is_expired || latest.is_orphaned) {
       record.value = latest;
     }
   }

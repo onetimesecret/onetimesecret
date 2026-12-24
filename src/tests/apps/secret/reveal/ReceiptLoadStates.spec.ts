@@ -147,7 +147,7 @@ describe('receipt views: load states', () => {
         record: { ...mockReceiptRecordRaw, expiration_in_seconds: 60, expiration: created + 60 },
         details: { ...mockReceiptDetailsRaw, secret_realttl: 60 },
       };
-      const outcome = (state: 'expired' | 'burned' | 'revealed') => ({
+      const outcome = (state: 'expired' | 'burned' | 'revealed' | 'orphaned') => ({
         record: {
           ...active.record,
           state,
@@ -155,6 +155,7 @@ describe('receipt views: load states', () => {
           is_revealed: state === 'revealed',
           is_burned: state === 'burned',
           is_expired: state === 'expired',
+          is_orphaned: state === 'orphaned',
           revealed: state === 'revealed' ? created + 30 : null,
           burned: state === 'burned' ? created + 30 : null,
           expiration: null,
@@ -172,7 +173,7 @@ describe('receipt views: load states', () => {
         vi.useRealTimers();
       });
 
-      it.each(['revealed', 'burned', 'expired'] as const)(
+      it.each(['revealed', 'burned', 'expired', 'orphaned'] as const)(
         'retires actions immediately and shows the confirmed %s outcome',
         async (state) => {
           axiosMock.onGet(ENDPOINT).replyOnce(200, active);
@@ -196,6 +197,8 @@ describe('receipt views: load states', () => {
           expect(wrapper.get(status).get('[role="status"]').text()).toBe('web.STATUS.' + state);
           if (state !== 'expired') {
             expect(wrapper.get(status).text()).not.toContain('web.STATUS.expired');
+          }
+          if (state === 'revealed' || state === 'burned') {
             const event = new Date((created + 30) * 1000).toISOString();
             expect(wrapper.find(`time[datetime="${event}"]`).exists()).toBe(true);
           }
@@ -235,6 +238,9 @@ describe('receipt views: load states', () => {
           expect(wrapper.get(status).text()).toContain('web.STATUS.revealed');
           expect(document.activeElement).toBe(wrapper.get(status).element);
           expect(reads()).toEqual([ENDPOINT, ENDPOINT, ENDPOINT]);
+          expect(axiosMock.history.get.map((request) => request.passive === true)).toEqual([
+            false, true, false,
+          ]);
         }
       );
 

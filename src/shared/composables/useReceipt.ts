@@ -150,7 +150,8 @@ export function useReceipt(receiptIdentifier: string, options?: ReceiptOptions) 
 
     // Actions
     fetch,
-    refreshOutcome: () => store.refreshOutcome(receiptIdentifier),
+    refreshOutcome: (options: { passive: boolean }) =>
+      store.refreshOutcome(receiptIdentifier, options),
     burn,
     reset,
   };

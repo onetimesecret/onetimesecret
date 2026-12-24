@@ -71,11 +71,11 @@
   const isAvailable = computed(() => active.value && !linkExpired.value);
   const unconfirmed = computed(() => active.value && linkExpired.value);
 
-  const checkOutcome = async () => {
+  const checkOutcome = async (options: { passive: boolean }) => {
     if (!unconfirmed.value || checking.value) return;
     checking.value = true;
     try {
-      await refreshOutcome();
+      await refreshOutcome(options);
     } finally {
       checking.value = false;
     }
@@ -85,14 +85,14 @@
   const outcomeRetry = ref<HTMLButtonElement | null>(null);
   const focusOutcome = useRestoreFocus(() => outcomeRetry.value ?? timeline.value);
   const retryOutcome = async () => {
-    await checkOutcome();
+    await checkOutcome({ passive: false });
     await focusOutcome();
   };
 
   const onDeadline = (elapsedWhileOpen: boolean) => {
     linkExpired.value = true;
     // If the clock was already past the deadline, we just read the receipt.
-    if (elapsedWhileOpen) void checkOutcome();
+    if (elapsedWhileOpen) void checkOutcome({ passive: true });
   };
 
   // The receipt-page Burn action is shown unless ui.capabilities.burn is

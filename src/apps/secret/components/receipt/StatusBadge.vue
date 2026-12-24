@@ -6,7 +6,7 @@
   import { useSecretExpiration } from '@/shared/composables/useSecretExpiration';
   import { type Receipt } from '@/schemas/shapes/v3/receipt';
   import { getDisplayStatus, type DisplayStatus, getStatusText } from '@/utils/status';
-  import { computed, watchEffect } from 'vue';
+  import { computed } from 'vue';
 
   interface Props {
     record: Receipt;
@@ -21,7 +21,7 @@
     props.record.expiration_in_seconds ?? 0
   );
 
-  const status = computed((): DisplayStatus => {
+  const status = computed((): DisplayStatus | null => {
     // getDisplayStatus is the single display authority: it validates the raw
     // lifecycle state and tolerates legacy aliases ('viewed'/'received'), so we
     // pass the value straight through. Re-validating here against the strict v3
@@ -30,18 +30,12 @@
     const stateValue = props.record.secret_state || props.record.state;
     const displayStatus = getDisplayStatus(stateValue, props.expiresIn);
 
-    // A revealed or burned secret is gone; the TTL clock no longer describes
-    // it. The receipt outlives the secret (receipt TTL is twice the secret's),
-    // so without this a creator opening the receipt after the secret's TTL saw
-    // "Expired" or "Expiring soon" in place of "Revealed" / "Burned".
-    if (displayStatus === 'revealed' || displayStatus === 'burned') {
+    // A confirmed outcome outlives the countdown. The badge can tick
+    // before the timeline, so never announce an expiry from this timer.
+    if (['revealed', 'burned', 'expired', 'orphaned'].includes(displayStatus)) {
       return displayStatus;
     }
-
-    // Map expiration states to display states
-    if (expirationState.value === 'expired') {
-      return 'expired';
-    }
+    if (expirationState.value === 'expired') return null;
     if (expirationState.value === 'warning') {
       return 'expiring_soon';
     }
@@ -80,20 +74,12 @@
     expired: 'timer-off-outline',
   };
 
-  const displayStatus = computed(() => getStatusText(status.value, t));
-
-  // Handle invalid states
-  watchEffect(() => {
-    if (!status.value) {
-      console.error(
-        `Invalid receipt state: ${props.record?.state} || ${props.record?.secret_state}`
-      );
-    }
-  });
+  const displayStatus = computed(() => status.value && getStatusText(status.value, t));
 </script>
 
 <template>
   <span
+    v-if="status && displayStatus"
     class="inline-flex items-center rounded-full px-3 py-1 text-xs font-medium shadow-sm transition-all duration-200"
     :class="[
       statusClasses[status],
