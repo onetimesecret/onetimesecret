@@ -17,9 +17,10 @@
 #
 # A second full pipeline costs more runner time than the draft's one, so one
 # that someone already started is used, not repeated. It counts only if it
-# was created since the merge request became ready, and since it got the
-# ci:full label if it has that: GitLab reads both when it creates a pipeline,
-# and the jobs of an earlier one do not show what is missing from it.
+# was created since the merge request became ready, got its target branch and
+# got each label that the CI rules read: GitLab reads all three when it
+# creates a pipeline, and the jobs of an earlier one do not show what is
+# missing from it.
 #
 # glab is a stub on PATH. It logs each call and answers from the files of the
 # case: mr.json (mr-again.json from the second read on), notes.json,
@@ -122,9 +123,9 @@ new_case() {
   echo "[${LINT_AND_BUILD},{\"name\":\"draft-gate\",\"status\":\"manual\"}]" > "${CASE}/jobs-100.json"
   echo '{"id":100,"status":"canceled"}' > "${CASE}/cancelled-100.json"
 }
-mr() { # <commit> <state> <draft> [label]
-  printf '{"iid":7,"sha":"%s","state":"%s","draft":%s,"labels":[%s],"created_at":"2026-12-01T10:00:00.000Z"}\n' \
-    "$1" "$2" "$3" "${4:+\"$4\"}"
+mr() { # <commit> <state> <draft> [label]...
+  jq -cn --arg sha "$1" --arg state "$2" --argjson draft "$3" '{iid: 7, $sha, $state, $draft,
+    labels: $ARGS.positional, created_at: "2026-12-01T10:00:00.000Z"}' --args "${@:4}"
 }
 notes() { # <"system|person HH:MM text">...
   printf '%s\n' "$@" | jq -Rn '[inputs | split(" ") | {system: (.[0] == "system"),
@@ -242,9 +243,22 @@ notes 'system 14:30 changed the description' > "${CASE}/notes.json"
 run 7
 assert_eq "opened ready, so without a note: its pipeline is used" "0 0 " "$RC $STARTED $CANCELLED"
 
-# While merge trains are on, a ready merge request's own pipeline has the
-# test and e2e jobs only if the label was there when GitLab created it.
-protects "the ci:full label takes effect from the next pipeline, so an earlier one does not have its jobs"
+# GitLab's two notes about it: someone changed the branch, or the branch was
+# merged and deleted. GitLab starts a pipeline after the first only.
+protects "a pipeline into another target branch ran that branch's CI rules and other changed paths"
+# shellcheck disable=SC2016 # GitLab writes the branch names in backquotes
+for note in 'changed target branch from `other` to `develop`' \
+  'deleted the `other` branch. This merge request now targets the `develop` branch'; do
+  new_case
+  pipelines '200 running'
+  notes "system 14:00 ${note}" "system 12:00 ${READY}" > "${CASE}/notes.json"
+  run 7
+  assert_eq "a pipeline from before '${note%% *} ...': a new one is started" "0 1 " "$RC $STARTED $CANCELLED"
+done
+
+# ci:full adds the test and e2e jobs while merge trains are on, and ci:auth
+# the auth ones that the changed paths do not select.
+protects "a label takes effect from the next pipeline, so an earlier one does not have its jobs"
 new_case
 pipelines '200 success'
 mr head opened false ci:full > "${CASE}/mr.json"
@@ -258,6 +272,18 @@ mr head opened false ci:full > "${CASE}/mr.json"
 label_events 'add ci:full 12:30' 'add greptile-review 14:00' > "${CASE}/label-events.json"
 run 7
 assert_eq "label added before the pipeline: it is used" "0 0 " "$RC $STARTED $CANCELLED"
+new_case
+pipelines '200 success'
+mr head opened false ci:full ci:auth > "${CASE}/mr.json"
+label_events 'add ci:full 12:30' 'add ci:auth 14:00' > "${CASE}/label-events.json"
+run 7
+assert_eq "one label added before the pipeline and one after: a new one is started" "0 1 " "$RC $STARTED $CANCELLED"
+# A condition on a label in a form this does not read ends up in the
+# comparison as it is written, and fails it too.
+assert_eq "the script knows each label that the CI rules read" \
+  "$(grep -ohE 'CI_MERGE_REQUEST_LABELS *[!=][=~] *(/[^/]*/|"[^"]*")' "${REPO_ROOT}/.gitlab-ci.yml" "${REPO_ROOT}"/.gitlab/ci/*.yml |
+    sed -E 's/^[^"/]*.//; s/.$//; s/\(\^\|,\)//; s/\(,\|\$\)//' | sort -u)" \
+  "$(sed -n "s/^ci_labels='\(.*\)'\$/\1/p" "$SCRIPT" | jq -r '.[]' | sort)"
 
 # Each file below is read in this case: the older commit's pipeline makes the
 # script look for its commit, find no ready pipeline and go on to start one.
@@ -285,9 +311,13 @@ echo '{"message":"500 Internal Server Error"}' > "${CASE}/notes-page2.json"
 run 7
 assert_eq "an error in place of the second page of notes: it stops" "stopped 0 " "$(stopped) $STARTED $CANCELLED"
 unread_case
-echo '[]' > "${CASE}/label-events.json"
+mr head opened false ci:full ci:auth > "${CASE}/mr.json"
 run 7
-assert_eq "the label is there but not when it was added: it stops" "stopped 0 " "$(stopped) $STARTED $CANCELLED"
+assert_eq "a label is there but not when it was added: it stops" "stopped 0 " "$(stopped) $STARTED $CANCELLED"
+unread_case
+notes 'system 11:30 marked this merge request as **draft**' > "${CASE}/notes.json"
+run 7
+assert_eq "it was a draft, but no note says when that ended: it stops" "stopped 0 " "$(stopped) $STARTED $CANCELLED"
 new_case
 pipelines '200 created' '100 pending'
 echo '[]' > "${CASE}/jobs-200.json"

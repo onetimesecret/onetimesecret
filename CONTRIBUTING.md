@@ -138,9 +138,10 @@ the pipeline the draft left behind if that has a `draft-gate` job. GitLab
 keeps that one running, because its auto-cancel skips a pipeline on the
 same commit. After **Run pipeline** on the MR's Pipelines tab, run the
 script too, or cancel the older pipeline there if it has that job. The
-script starts no second run if there is one created since the MR became
-ready and, with `ci:full`, since that label was added. Container E2E,
-install and boot checks are scheduled
+script starts no second run if there is one on the MR's head that was
+created since the MR became ready, since its target branch last changed
+and since it last got a label that the CI rules read (`ci:full`,
+`ci:auth`). Container E2E, install and boot checks are scheduled
 nightly on `develop`. Some appear as manual jobs on matching MRs. Verify
 coverage from the jobs that ran.
 

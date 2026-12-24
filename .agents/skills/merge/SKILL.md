@@ -231,10 +231,11 @@ treat partial output as a complete result or an error as an empty list.
    has a `draft-gate` job. GitLab does not: its auto-cancel skips a
    pipeline on the same commit. If the run was started another way, run
    the script too: it starts no second one if the head has a run created
-   since the MR became ready and, with `ci:full`, since that label was
-   added. If it stops because it could not read an answer from GitLab,
-   run it again. Without the script, use **Run pipeline** on the MR's
-   Pipelines tab, then cancel the older pipeline there if it has a
+   since the MR became ready, since its target branch last changed and
+   since it last got a label that the CI rules read (`ci:full`,
+   `ci:auth`). If it stops because it could not read an answer from
+   GitLab, run it again. Without the script, use **Run pipeline** on the
+   MR's Pipelines tab, then cancel the older pipeline there if it has a
    `draft-gate` job. Never cancel one without that job: it can be a full
    run. The script leaves it alone and names it.
    For early full runs, capture the trigger, source SHA and pipeline ID

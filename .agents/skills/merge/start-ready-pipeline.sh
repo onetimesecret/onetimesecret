@@ -15,12 +15,14 @@
 # pipeline.
 #
 # The ready pipeline is one on the merge request's head that was created
-# since it became ready and, if it has the ci:full label, since that was
-# last added. GitLab reads both when it creates a pipeline
-# (.gitlab/ci/rules.yml), and the jobs of an earlier one do not show that
-# some are missing. With merge trains off the ready pipeline runs the full
-# set of jobs. With trains on it does so only with the label, because the
-# train runs the full set.
+# since the last of these: it became ready, its target branch changed, it got
+# a label that the CI rules read. GitLab reads all three when it creates a
+# pipeline, and the jobs of an earlier one do not show that some are missing.
+#
+# The CI rules (.gitlab/ci/rules.yml) on the commit it tests select its jobs.
+# In a merge request into develop that is the full set while merge trains are
+# off. While trains are on, and by main's rules, the test and e2e jobs are in
+# it only with the ci:full label.
 #
 # Only a pipeline that has the draft-gate job (.gitlab-ci.yml) is cancelled.
 # The job is in the pipelines a merge can never rely on and in no other. A
@@ -72,6 +74,10 @@ read_all() {
   fi
 }
 
+# The labels that a condition in .gitlab-ci.yml or .gitlab/ci/ reads, as JSON.
+# The test compares the list with those files.
+ci_labels='["ci:full", "ci:auth"]'
+
 # GitLab gives each time in UTC with three decimals, so times compare as
 # text. A time in another format is an error.
 # shellcheck disable=SC2016 # $ is jq's
@@ -85,19 +91,29 @@ jq -e "$open_and_ready" <<< "$merge_request" > /dev/null ||
   stop "!${iid} is not open and ready: mark it ready first."
 head="$(jq -r '.sha' <<< "$merge_request")"
 
-# When it became ready: GitLab's last note about that, or its creation if it
-# was opened ready.
+# When it became ready and got its target branch, from GitLab's last note about
+# each. Without a note, that was when it was opened. GitLab writes no note for
+# one opened as a draft, only for one marked as a draft later. The target
+# branch changes when someone selects another, or when it is merged and
+# deleted.
 notes="$(read_all "merge_requests/${iid}/notes")"
 since="$(jq -r --argjson opened "$(jq '.created_at' <<< "$merge_request")" "$utc"'
-  [.[] | select(.system == true and .body == "marked this merge request as **ready**") | .created_at | utc]
-  | max // ($opened | utc)' <<< "$notes")" ||
+  def last_note(like): [.[] | select(.system == true and (.body | test(like))) | .created_at | utc] | max;
+  last_note("^marked this merge request as [*]{2}ready[*]{2}$") as $ready
+  | last_note("^marked this merge request as [*]{2}draft[*]{2}") as $draft
+  | last_note("^(changed target branch from |deleted the .* branch[.] This merge request now targets )") as $target
+  | if $draft > $ready then error("marked as a draft, and no note since that it is ready") else . end
+  | [$ready // ($opened | utc), $target] | max' <<< "$notes")" ||
   stop "Could not tell when !${iid} became ready."
-if jq -e 'any(.labels[]; . == "ci:full")' <<< "$merge_request" > /dev/null; then
+labels="$(jq -c --argjson read "$ci_labels" '.labels - (.labels - $read)' <<< "$merge_request")"
+if [ "$labels" != '[]' ]; then
   events="$(read_all "merge_requests/${iid}/resource_label_events")"
-  since="$(jq -r --arg since "$since" "$utc"'
-    [.[] | select(.action == "add" and .label.name == "ci:full") | .created_at | utc]
-    | max // error("no event for it") | [., $since] | max' <<< "$events")" ||
-    stop "Could not tell when !${iid} got its ci:full label."
+  since="$(jq -r --arg since "$since" --argjson labels "$labels" "$utc"'
+    [$labels[] as $name
+      | [.[] | select(.action == "add" and .label.name == $name) | .created_at | utc]
+      | max // error("no event for \($name)")]
+    | . + [$since] | max' <<< "$events")" ||
+    stop "Could not tell when !${iid} got its labels: ${labels}."
 fi
 
 # tests_head <pipeline commit>: whether that commit is the merge request's
