@@ -108,17 +108,17 @@ function configToFormState(config: CustomDomainEmailConfig): EmailConfigFormStat
   };
 }
 
-// Accept server normalization only for fields left alone since submit.
-// Compare against the raw text, before trimming it for the request.
+// A save compares against the raw fields at submit (before trimming).
+// A DNS refresh compares against the last confirmed sender instead.
 function applySavedFields(
   current: EmailConfigFormState,
-  submitted: EmailConfigFormState,
+  baseline: EmailConfigFormState,
   saved: EmailConfigFormState
 ) {
-  if (current.from_name === submitted.from_name) current.from_name = saved.from_name;
-  if (current.from_address === submitted.from_address) current.from_address = saved.from_address;
-  if (current.reply_to === submitted.reply_to) current.reply_to = saved.reply_to;
-  if (current.enabled === submitted.enabled) current.enabled = saved.enabled;
+  if (current.from_name === baseline.from_name) current.from_name = saved.from_name;
+  if (current.from_address === baseline.from_address) current.from_address = saved.from_address;
+  if (current.reply_to === baseline.reply_to) current.reply_to = saved.reply_to;
+  if (current.enabled === baseline.enabled) current.enabled = saved.enabled;
 }
 
 /* eslint max-lines-per-function: off */
@@ -270,6 +270,12 @@ export function useEmailConfig(domainExtId: string) {
       isInitialized.value = true;
     });
 
+  const acceptConfig = (config: CustomDomainEmailConfig, baseline: EmailConfigFormState) => {
+    emailConfig.value = config;
+    savedFormState.value = configToFormState(config);
+    applySavedFields(formState.value, baseline, savedFormState.value);
+  };
+
   /**
    * Save the current form state.
    * Auto-selects PUT (new config) vs PATCH (update existing).
@@ -297,9 +303,7 @@ export function useEmailConfig(domainExtId: string) {
       });
 
       if (result) {
-        emailConfig.value = result;
-        savedFormState.value = configToFormState(result);
-        applySavedFields(formState.value, submitted, savedFormState.value);
+        acceptConfig(result, submitted);
         notifications.show(t('web.domains.email.update_success'), 'success', 'top');
       }
     } finally {
@@ -334,12 +338,10 @@ export function useEmailConfig(domainExtId: string) {
     config: CustomDomainEmailConfig,
     previous: CustomDomainEmailConfig | null
   ) => {
-    if (emailConfig.value !== previous) return false;
-    emailConfig.value = config;
-    if (!isSaving.value && !hasUnsavedChanges.value) {
-      formState.value = configToFormState(config);
-      savedFormState.value = { ...formState.value };
-    }
+    // Poll again after a concurrent save. Its reply may still say pending
+    // even when this check has finished.
+    if (isSaving.value || emailConfig.value !== previous) return false;
+    acceptConfig(config, savedFormState.value ?? formState.value);
     return true;
   };
 

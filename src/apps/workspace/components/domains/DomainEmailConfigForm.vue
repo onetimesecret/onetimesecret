@@ -451,7 +451,7 @@ const providerDisplayName = computed(() => {
         <button
           type="button"
           @click="handleDelete"
-          :disabled="isDeleting"
+          :disabled="isSaving || isDeleting"
           class="inline-flex items-center rounded-md bg-red-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-red-500 dark:hover:bg-red-400">
           {{ isDeleting ? t('web.COMMON.processing') : t('web.COMMON.yes_delete') }}
         </button>

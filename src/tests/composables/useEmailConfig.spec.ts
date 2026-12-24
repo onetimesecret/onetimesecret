@@ -987,6 +987,50 @@ describe('useEmailConfig', () => {
       expect(editor.formState.value.from_name).toBe('Support');
     });
 
+    it('refreshes untouched fields and the discard snapshot while keeping the edited name', async () => {
+      const elsewhere = { ...mockEmailConfigData, reply_to: 'updated@example.com' };
+      mockGetEmailConfig.mockResolvedValueOnce(mockEmailConfigData).mockResolvedValue(elsewhere);
+      mockValidateEmailConfig.mockResolvedValueOnce({ record: elsewhere });
+      const editor = useEmailConfig('dm-ext-123');
+      await editor.initialize();
+      editor.formState.value.from_name = 'Support';
+
+      const check = editor.validateDomain();
+      await vi.advanceTimersByTimeAsync(3000);
+      await check;
+
+      expect(editor.formState.value.reply_to).toBe(elsewhere.reply_to);
+      expect(editor.formState.value.from_name).toBe('Support');
+      editor.discardChanges();
+      expect(editor.formState.value.reply_to).toBe(elsewhere.reply_to);
+      expect(editor.formState.value.from_name).toBe(elsewhere.from_name);
+      expect(editor.hasUnsavedChanges.value).toBe(false);
+    });
+
+    it('checks the final status after a delayed save returns a pending record', async () => {
+      let finish!: () => void;
+      const gate = new Promise<void>((resolve) => (finish = resolve));
+      const pending = { ...mockPendingConfig, from_name: 'Support' };
+      const verified = { ...mockEmailConfigData, from_name: 'Support' };
+      mockGetEmailConfig.mockResolvedValueOnce(mockPendingConfig).mockResolvedValue(verified);
+      mockValidateEmailConfig.mockResolvedValueOnce({ record: mockPendingConfig });
+      mockPatchEmailConfig.mockReturnValueOnce(gate.then(() => pending));
+      const editor = useEmailConfig('dm-ext-123');
+      await editor.initialize();
+      const check = editor.validateDomain();
+      await flushPromises();
+      editor.formState.value.from_name = 'Support';
+      const save = editor.saveConfig();
+      await vi.advanceTimersByTimeAsync(3000);
+      finish();
+      await save;
+      await vi.advanceTimersByTimeAsync(3000);
+      await check;
+
+      expect(editor.isVerified.value).toBe(true);
+      expect(editor.formState.value.from_name).toBe('Support');
+    });
+
     it('stops polling when the sender is removed during a check', async () => {
       mockGetEmailConfig.mockResolvedValue(mockEmailConfigData);
       const editor = useEmailConfig('dm-ext-123');

@@ -445,6 +445,21 @@ describe('DomainEmailConfigForm', () => {
   // ─────────────────────────────────────────────────────────────────────────
 
   describe('Delete confirmation', () => {
+    it('blocks an open removal confirmation while the header saves', async () => {
+      wrapper = mountComponent({ formState: configuredFormState, isConfigured: true });
+      const button = (label: string) =>
+        wrapper.findAll('button').find((candidate) => candidate.text() === label)!;
+      await button('web.COMMON.remove').trigger('click');
+      await wrapper.setProps({ isSaving: true });
+      const confirm = button('web.COMMON.yes_delete');
+      expect(confirm.attributes('disabled')).toBeDefined();
+      await confirm.trigger('click');
+      expect(wrapper.emitted('delete')).toBeUndefined();
+      await wrapper.setProps({ isSaving: false });
+      await confirm.trigger('click');
+      expect(wrapper.emitted('delete')).toHaveLength(1);
+    });
+
     it('shows confirmation text after clicking remove', async () => {
       wrapper = mountComponent({
         formState: configuredFormState,
