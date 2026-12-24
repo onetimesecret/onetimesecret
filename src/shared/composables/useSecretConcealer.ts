@@ -130,15 +130,14 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
    * Only includes passphrase field if user provided one - omitting the field
    * entirely signals "no passphrase protection" to the backend.
    *
-   * display_type rides along on conceal only: it describes content the
-   * creator wrote, and the generate endpoint ignores it anyway.
+   * Only conceal uses the editor content and its display type. Generate
+   * can run with whitespace in the hidden editor.
    */
   const createPayload = (
     type: SubmitType
   ): ConcealPayload | GeneratePayload => {
     const basePayload: Record<string, unknown> = {
       kind: type,
-      secret: form.secret,
       ttl: form.ttl,
       recipient: form.recipient,
       share_domain: form.share_domain,
@@ -160,7 +159,11 @@ export function useSecretConcealer(options?: SecretConcealerOptions) {
       } as GeneratePayload;
     }
 
-    return { ...basePayload, display_type: form.display_type } as ConcealPayload;
+    return {
+      ...basePayload,
+      secret: form.secret,
+      display_type: form.display_type,
+    } as ConcealPayload;
   };
 
   /**

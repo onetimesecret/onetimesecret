@@ -24,10 +24,11 @@ export function useTextarea(options: TextareaOptions) {
     content.value = '';
   };
 
-  // v-model owns the entire draft. Cutting it here can send a partial secret.
-  watch(content, (value) => {
-    options.onContentChange?.(value);
-  });
+  // An input event and requestSubmit() can arrive in the same turn.
+  // Publish the whole draft immediately, then resize after Vue renders.
+  if (options.onContentChange) {
+    watch(content, options.onContentChange, { flush: 'sync' });
+  }
   watch(content, adjustHeight, { flush: 'post' });
 
   onMounted(adjustHeight);

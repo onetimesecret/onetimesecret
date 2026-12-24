@@ -85,7 +85,10 @@
   const { currentContext, isContextActive } = useDomainContext();
 
   // Textarea setup with larger dimensions for workspace
-  const { content, textareaRef, clearTextarea, adjustHeight } = useTextarea({ maxHeight: 500 });
+  const { content, textareaRef, clearTextarea, adjustHeight } = useTextarea({
+    maxHeight: 500,
+    onContentChange: (value) => operations.updateField('secret', value),
+  });
   const counterId = useId();
   const size = computed(() =>
     secretSize(content.value, bootstrapStore.secret_options?.content?.maximum_length)
@@ -188,11 +191,6 @@
   // changes, not only on the next keystroke.
   const showPreview = computed(() => isMarkdown.value && !size.value.overLimit);
   watch(showPreview, () => nextTick(adjustHeight));
-
-  // Sync content with form
-  watch(content, (newContent) => {
-    operations.updateField('secret', newContent);
-  });
 
   // Watch for domain context changes and update form
   watch(

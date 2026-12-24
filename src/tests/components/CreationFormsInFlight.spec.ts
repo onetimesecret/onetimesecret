@@ -197,6 +197,30 @@ async function mountForm(
 const forms: FormName[] = ['SecretForm', 'WorkspaceSecretForm'];
 
 describe.each(forms)('%s draft size', (name) => {
+  it('sends the corrected value on a submit in the same turn as the edit', async () => {
+    const { textarea, post, respond } = await mountForm(name, { maxBytes: 6 });
+    await textarea.setValue('before');
+    textarea.element.value = 'é🍎';
+    textarea.element.dispatchEvent(new Event('input', { bubbles: true }));
+    textarea.element.form!.requestSubmit();
+    await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    const body = post.mock.calls[0][1] as { secret: { secret: string } };
+    expect(body.secret.secret === 'é🍎').toBe(true);
+    respond();
+    await flushPromises();
+  });
+
+  it('generates from a blank editor without sending oversized whitespace', async () => {
+    const { textarea, post, submitGenerate, respond } = await mountForm(name);
+    await textarea.setValue(' '.repeat(10001));
+    await submitGenerate();
+    const [path, payload] = post.mock.calls[0];
+    expect(path).toMatch(/\/secret\/generate$/);
+    expect(Object.hasOwn((payload as { secret: object }).secret, 'secret')).toBe(false);
+    respond();
+    await flushPromises();
+  });
+
   it.each([
     { kind: 'long paste', limit: 10000, fits: 'a'.repeat(9997) + 'end' },
     { kind: 'multibyte paste', limit: 6, fits: 'é🍎' },
