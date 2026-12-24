@@ -2,14 +2,15 @@
 #
 # frozen_string_literal: true
 
-# Ensures the per-worktree PostgreSQL test database exists and carries the
-# repo's role/grant model, so concurrent lane runs in a worktree forest do
-# not share auth tables (#4168).
+# Ensures one PostgreSQL test database exists and carries the repo's
+# role/grant model, so concurrent lane runs in a worktree forest (#4168) and
+# the workers of one lane do not share auth tables.
 #
-# Called by tests/lanes/run, once, before the lane's tasks exec — only for
-# lanes that actually address PostgreSQL, and only when the runner assigned
-# a nonzero worktree index. Reads AUTH_DATABASE_URL_MIGRATIONS (the elevated
-# connection) because provisioning is DDL.
+# Called by tests/lanes/run before the lane's tasks exec, once per worker
+# through worker-env — only for lanes that actually address PostgreSQL, and
+# not for index 0, whose database compose.test.yml creates. Reads
+# AUTH_DATABASE_URL_MIGRATIONS (the elevated connection) because provisioning
+# is DDL.
 #
 # WHY THIS NEEDS NO SUPERUSER, AND NO SQL OF ITS OWN
 #
