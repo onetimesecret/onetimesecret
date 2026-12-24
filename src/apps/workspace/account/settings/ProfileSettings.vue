@@ -110,6 +110,9 @@
   watch(
     currentDefaultObjid,
     (objid, previous) => {
+      // While Save is pending the user can select the previous default
+      // again. Keep that choice when the submitted default takes effect.
+      if (isSavingDefault.value && selectedDefaultObjid.value) return;
       if (previous === undefined || selectedDefaultObjid.value === previous) {
         selectedDefaultObjid.value = objid;
       }

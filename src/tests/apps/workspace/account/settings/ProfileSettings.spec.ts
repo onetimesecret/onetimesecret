@@ -192,6 +192,19 @@ const saveSucceeds = (previous: string | null) =>
     return { organization_id: chosen.objid, previous_default_organization_id: previous };
   });
 
+const delaySave = () => {
+  let finish: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  organizationStore.setDefaultOrganization.mockImplementationOnce(async (chosen: Organization) => {
+    await pending;
+    moveDefaultTo(chosen);
+    return { organization_id: chosen.objid, previous_default_organization_id: 'a' };
+  });
+  return () => finish();
+};
+
 const choose = async (objid: string) => {
   await select().setValue(objid);
   await flushPromises();
@@ -346,16 +359,7 @@ describe('ProfileSettings default workspace: choosing and saving', () => {
 
   it('marks Save busy and ignores another press while saving', async () => {
     await mountWith([org('a', { is_current_user_default: true }), org('b')]);
-    let finish: () => void = () => {};
-    organizationStore.setDefaultOrganization.mockImplementation(
-      (chosen: Organization) =>
-        new Promise((resolve) => {
-          finish = () => {
-            moveDefaultTo(chosen);
-            resolve({ organization_id: chosen.objid, previous_default_organization_id: 'a' });
-          };
-        })
-    );
+    const finish = delaySave();
 
     await choose('b');
     await save();
@@ -368,6 +372,29 @@ describe('ProfileSettings default workspace: choosing and saving', () => {
     finish();
     await flushPromises();
     expect(saveButton().attributes('aria-busy')).toBe('false');
+  });
+
+  it('keeps a return to the previous default while a save is pending', async () => {
+    await mountWith([org('a', { is_current_user_default: true }), org('b')]);
+    const finish = delaySave();
+
+    await choose('b');
+    await save();
+    await choose('a');
+    finish();
+    await flushPromises();
+
+    expect(select().element.value).toBe('a');
+    expect(description()).toContain('Org b');
+    expect(saveButton().attributes('aria-disabled')).toBe('false');
+    expect(organizationStore.setDefaultOrganization).toHaveBeenCalledTimes(1);
+
+    saveSucceeds('b');
+    await save();
+    expect(organizationStore.setDefaultOrganization).toHaveBeenLastCalledWith(
+      expect.objectContaining({ objid: 'a' })
+    );
+    expect(saveButton().attributes('aria-disabled')).toBe('true');
   });
 
   it('replaces the placeholder once a first default is saved', async () => {
