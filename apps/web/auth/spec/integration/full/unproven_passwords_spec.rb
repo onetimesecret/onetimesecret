@@ -184,7 +184,8 @@ RSpec.describe 'Listing passwords that may not be from the owner', type: :integr
     it 'keeps an account whose password was changed, and says when' do
       id = insert_account('changed')
       connect_sso(id)
-      # The later one first: the order of the rows says nothing.
+      # The later one first. PostgreSQL returns them so without an order;
+      # SQLite reads them through the index on (account_id, at).
       add_log(id, 'Password changed', at: Time.utc(2026, 11, 5, 8, 0))
       add_log(id, 'Password changed', at: Time.utc(2026, 11, 3, 8, 0))
 

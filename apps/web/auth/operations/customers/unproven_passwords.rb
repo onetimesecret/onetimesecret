@@ -70,7 +70,8 @@ module Auth
       #
       # ## Counted, not listed
       #
-      # Two groups have no reason and no proof. Each account is in one at most:
+      # Two groups are not on the list and have no proof. Each account is in one
+      # at most:
       #
       #   :without_customer  no customer record, so what the record says
       #                      (:invite, :autoverify, :former_sso, a password

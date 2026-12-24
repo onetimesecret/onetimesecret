@@ -209,7 +209,8 @@ module Onetime
 
           Counted, but not listed:
             - Verified accounts without a customer record, when nothing else
-              lists them. They cannot be checked in full.
+              lists them and the audit log has no emailed link or password reset
+              for them. They cannot be checked in full.
             - Verified accounts that have a password and match nothing above,
               when the audit log has no sign-up, emailed link or password reset
               for them. The number can be large after a change from simple to
