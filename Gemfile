@@ -91,9 +91,12 @@ gem 'rodauth',
 # security-critical gem. Bump the ref when the fork advances; drop the fork once
 # the change is upstreamed to os85/rodauth-oauth.
 #
-# The fork is at 1.6.6.ots1: upstream 1.6.6 merged on top of the mount-prefix
+# The fork is at 1.6.6.ots2: upstream 1.6.6 merged on top of the mount-prefix
 # change (PR #16 on github.com/onetimesecret/rodauth-oauth, the fork's GitHub
-# copy). Two upstream decisions the app has to account for, see
+# copy), plus the /authorize redirect_uri checks from upstream 1.7.2 to 1.7.4.
+# Those checks find the route through `oauth_mount_prefix`, see
+# doc/release_notes/1_6_6_ots2.md in the fork.
+# Two upstream decisions the app has to account for, see
 # doc/release_notes/1_6_6_ots1.md in the fork:
 #   - `oauth_pkce_allow_plain_method` defaults to true upstream (the fork used
 #     to default it to false); features/oauth.rb sets it to false explicitly.
@@ -104,13 +107,13 @@ gem 'rodauth',
 #     was rewritten from an AND-chain of failure conditions to PASS
 #     conditions, so /userinfo now rejects an expired JWT before the DB-row
 #     lookup (see apps/web/auth/config/features/oauth.rb, issue #3231).
-# The version constraint stays `~> 1.6`: Gem::Version treats the `.ots1`
+# The version constraint stays `~> 1.6`: Gem::Version treats the `.ots2`
 # suffix as a prerelease of 1.6.6, which `~> 1.6` admits but `~> 1.6.6` would
 # not.
 gem 'rodauth-oauth',
   '~> 1.6',
   git: 'https://gitlab.com/onetimesecret/upstream-forks/rodauth-oauth.git',
-  ref: 'b0e7ceb0c26eb43226faa089bfd0a05bdddb8b1d'
+  ref: 'f842642638d40a45b5cabb61463ad13e1e6795e6'
 gem 'rodauth-omniauth', '~> 0.4'
 gem 'rodauth-tools', '~> 0.4.0'
 

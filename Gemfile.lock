@@ -9,10 +9,10 @@ GIT
 
 GIT
   remote: https://gitlab.com/onetimesecret/upstream-forks/rodauth-oauth.git
-  revision: b0e7ceb0c26eb43226faa089bfd0a05bdddb8b1d
-  ref: b0e7ceb0c26eb43226faa089bfd0a05bdddb8b1d
+  revision: f842642638d40a45b5cabb61463ad13e1e6795e6
+  ref: f842642638d40a45b5cabb61463ad13e1e6795e6
   specs:
-    rodauth-oauth (1.6.6.ots1)
+    rodauth-oauth (1.6.6.ots2)
       base64
       rodauth (~> 2.28)
 
