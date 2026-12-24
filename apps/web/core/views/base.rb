@@ -152,6 +152,7 @@ module Core
             nonce: view_vars['nonce'],
             development: view_vars['frontend_development'],
             entry: vite_entry,
+            path: req.path,
           ),
         }
 

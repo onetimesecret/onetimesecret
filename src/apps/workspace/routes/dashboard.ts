@@ -1,13 +1,11 @@
 // src/apps/workspace/routes/dashboard.ts
 
-import WorkspaceLayout from '@/apps/workspace/layouts/WorkspaceLayout.vue';
-import DashboardMain from '@/apps/workspace/dashboard/DashboardMain.vue';
-import DashboardRecent from '@/apps/workspace/dashboard/DashboardRecent.vue';
 import { loadDomainAdd } from '@/apps/workspace/domains/loadDomainAdd';
+import WorkspaceLayout from '@/apps/workspace/layouts/WorkspaceLayout.vue';
 import { useOrganizationStore } from '@/shared/stores/organizationStore';
+import { SCOPE_PRESETS } from '@/types/router';
 import { isDomainOwnershipChecked } from '@/utils/features';
 import type { RouteRecordRaw } from 'vue-router';
-import { SCOPE_PRESETS } from '@/types/router';
 
 /** Resolve the active org's extid at navigation time, falling back to dashboard */
 function activeOrgPath(suffix: string) {
@@ -21,7 +19,7 @@ const routes: Array<RouteRecordRaw> = [
   {
     path: '/dashboard',
     name: 'Dashboard',
-    component: DashboardMain,
+    component: () => import('@/apps/workspace/dashboard/DashboardMain.vue'),
     meta: {
       title: 'web.TITLES.dashboard',
       requiresAuth: true,
@@ -41,7 +39,7 @@ const routes: Array<RouteRecordRaw> = [
   {
     path: '/recent',
     name: 'Recents',
-    component: DashboardRecent,
+    component: () => import('@/apps/workspace/dashboard/DashboardRecent.vue'),
     meta: {
       title: 'web.TITLES.recent',
       requiresAuth: true,
