@@ -20,6 +20,7 @@ import type { CustomDomainEmailConfig } from '@/schemas/shapes/domains/email-con
 import { useNotificationsStore } from '@/shared/stores';
 import { useBootstrapStore } from '@/shared/stores/bootstrapStore';
 import { useDomainsStore } from '@/shared/stores/domainsStore';
+import { until } from '@vueuse/core';
 import { storeToRefs } from 'pinia';
 import { computed, onUnmounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -401,11 +402,19 @@ export function useEmailConfig(domainExtId: string) {
   /**
    * Fetch and update email config from the store.
    */
-  const updateEmailConfig = async (): Promise<boolean> => {
+  const updateEmailConfig = async (retryIfSuperseded = false): Promise<boolean> => {
     try {
       const previous = emailConfig.value;
       const config = await domainsStore.getEmailConfig(domainExtId);
-      if (!config || !applyValidation(config, previous)) return false;
+      if (!config) return false;
+
+      // A failed save leaves this result usable. A successful save replaces
+      // the record, so allow one fresh read if there are no polls left.
+      if (isSaving.value) await until(isSaving).toBe(false);
+      if (pollingCancelled.value) return true;
+      if (!applyValidation(config, previous)) {
+        return retryIfSuperseded ? updateEmailConfig() : false;
+      }
       return isValidationComplete(config);
     } catch (err: unknown) {
       // Break on non-retriable auth errors; retry transient failures
@@ -425,7 +434,7 @@ export function useEmailConfig(domainExtId: string) {
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       await new Promise((resolve) => setTimeout(resolve, intervalMs));
       if (pollingCancelled.value) return;
-      const shouldStop = await updateEmailConfig();
+      const shouldStop = await updateEmailConfig(attempt === maxAttempts - 1);
       if (shouldStop) return;
     }
   };
