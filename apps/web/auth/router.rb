@@ -380,8 +380,8 @@ module Auth
       # — do not mount it here.
       #
       # See: apps/web/auth/config/features/oauth.rb
-      # See: rodauth-oauth-1.6.4/lib/rodauth/features/oidc.rb:188
-      # See: rodauth-oauth-1.6.4/lib/rodauth/features/oauth_base.rb:150
+      # See: load_openid_configuration_route in rodauth-oauth's oidc.rb
+      # See: load_oauth_server_metadata_route in rodauth-oauth's oauth_base.rb
       #
       # Gated on the features Auth::Config was built with, not on live
       # config: Auth::Config configures once per process, so a later
@@ -390,7 +390,7 @@ module Auth
       if rodauth.features.include?(:oidc)
         rodauth.load_openid_configuration_route
         # Called without an issuer arg: the optional positional is a path
-        # suffix appended to base_url (oauth_base.rb:746–748), not a full
+        # suffix appended to the issuer (features/oauth.rb), not a full
         # issuer URI. Passing rodauth.oauth_jwt_issuer fails because that
         # method is private at the routing-instance level.
         rodauth.load_oauth_server_metadata_route

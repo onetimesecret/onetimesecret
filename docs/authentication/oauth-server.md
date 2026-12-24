@@ -199,7 +199,7 @@ Claims emitted in ID tokens and from `/userinfo` (see `apps/web/auth/config/hook
 
 **ID token `iss` claim.** Must match the discovery `issuer` value. If you set `OAUTH_ISSUER`, RPs must discover from that exact URL (or be configured with that issuer string) — token validation will fail otherwise.
 
-**UserInfo.** The pinned Rodauth fork verifies JWTs, including expiry.
+**UserInfo.** The rodauth-oauth gem verifies JWTs, including expiry.
 The OAuth PASETO verifier checks the signature, key ID, issuer, audience
 and validity period. Both paths check the client, subject, grant ID and
 scopes against a live grant. A second grant for the same account and
