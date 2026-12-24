@@ -106,6 +106,15 @@ Changed
   ``bin/ots organizations doctor --all`` lists the leftover default
   workspaces, which this release does not remove; a new account with the same
   address gets no default workspace while one exists. (!5196, !5236)
+- **Run** ``AUTHENTICATION_MODE=full bin/ots customers sync-auth-accounts
+  --run`` **if the install moved from simple to full mode and has not run it
+  since.** SSO now refuses a customer record that has no account in the auth
+  database (see Security). The command leaves a row alone when it has an SSO
+  identity or names another customer, and counts it as ``Skipped (review)``.
+  Look at such a row with ``bin/ots customers diagnose``, then link it with
+  ``--link-account ID --run``. ``bin/ots customers backfill-logins`` leaves
+  rows with an SSO identity alone too; run it again after linking them. See
+  ``docs/authentication/switching-to-full-mode.md``. (!5260)
 - **Rotate pending invitations once 0.27.1 serves every request.**
   ``bin/ots migrations rotate-pending-invitations --run`` replaces the links
   of pending invitations and emails new ones. After a failure it prints the
@@ -169,7 +178,8 @@ Changed
   receipt, where the password is shown. (!5204)
 - The domain verification page checks less often the longer setup stays
   pending: from every 10 seconds down to once a minute. (!5217)
-- Secret links load less JavaScript before the reveal button appears. (#4288)
+- Secret links load less JavaScript before the reveal button appears, and no
+  longer download the sender forms and dashboard views. (#4288)
 
 Fixed
 -----
@@ -190,6 +200,15 @@ Fixed
   gives no admin role. Customers verified this way before the upgrade stay
   unverified until an operator confirms the address and runs ``bin/ots
   customers verify EMAIL``. (!5241)
+- A first SSO sign-in that fails while the account is being written leaves no
+  account or customer record behind, so trying again works. An invitation it
+  used is put back unless it was withdrawn, declined, resent or replaced in
+  the meantime. If the record cannot be removed, the auth log has
+  ``omniauth_created_customer_not_removed`` with the commands to run. (!5260)
+- People can approve an OAuth client on the consent page and return to that
+  client. Before, the page failed with a server error, and its form was
+  refused with a 403. The code returns by redirect unless the client asks for
+  ``form_post``. (!5276)
 - ``bin/ots customers verify`` and the admin console say when the verified
   account has no sign-in method the install accepts. The admin API names it in
   ``missing_sign_in_method``. (!5203, !5228)
@@ -316,8 +335,9 @@ Fixed
   button is off. A homepage that offers only Create Link shows one button.
   (!5107, !5204)
 - Receipt and burn pages offer "Try again" when they fail to load, never show
-  the previous receipt, and report a burn that fails after you leave. (!5102,
-  !5195, !5220, #4285)
+  the previous receipt, and report a burn that fails after you leave. A
+  receipt opened directly offers a way home, also when it fails to load.
+  (!5102, !5195, !5220, #4285)
 - Recent secrets lists keep their rows and newer results through a slow or
   unreadable refresh, are requested once, and leave out links and buttons that
   cannot work. (!5087, !5089, !5195, !5207)
@@ -331,8 +351,14 @@ Fixed
 - A pasted secret over the size limit stays whole in the editor with the limit
   shown, so it can be shortened before sending. This covers Incoming Secrets
   too. (#3632)
+- The passphrase error on the home page and dashboard clears as soon as the
+  passphrase is corrected or an optional one is removed. (#1706)
+- Arabic and Hebrew messages show punctuation at the correct end of the line
+  while a secret is typed and in its plain text and Markdown source. (!5274)
 - Memo edits save once, show the new text while saving and keep it after a
-  failure. (!5097, !5199)
+  failure. A reference such as ``<CASE-246>``, which would be removed on
+  saving, stays in the editor with a note on how to correct it. (!5097, !5199,
+  !5279)
 - Copy buttons confirm only a copy that succeeded, and the manual copy
   instructions scroll into view on short screens. (!5101, !5199, !5246)
 - Incoming Secrets asks for plain text when a memo contains HTML, reads
@@ -347,6 +373,8 @@ Fixed
 - Profile shows the saved default workspace while a change is pending or after
   a failed save, and its controls fit narrow screens. (!5252)
 - Copying the organization ID no longer saves the settings form. (!5250)
+- Workspace settings ask before leaving with an unsaved organization name.
+  (#4465)
 - Fields of the secret form point screen readers to their own error message,
   and signed-in receipt lists are no longer described as created in the current
   session. (!5263, #4564)
@@ -356,6 +384,11 @@ Fixed
 - The language menu and the creation menu work with the keyboard and close on
   an outside click or Escape. Closing a menu or dialog returns focus to its
   button. (!5109, !5119, !5122, !5127, !5204, !5220)
+- Workspace and domain settings can be opened from the switcher with the arrow
+  keys and Enter, and each settings action names its workspace or domain.
+  (#4564)
+- On short screens, tabbing back to correct a passphrase keeps the focused
+  controls visible below the error message. (!5271)
 - Screen readers get correct names and roles for menus, dialogs, sections,
   copy buttons and the memo field, and hear changes to a list without its
   whole contents. (!5088, !5113, !5116, !5130, !5199, !5202, !5204, !5220,
@@ -384,6 +417,9 @@ Security
 - Viewing the app as a customer from the admin console no longer returns the
   customer's API key, secret links or newly generated secret values. Affects
   v0.26.11 and later. (!5207)
+- The OAuth consent page asks for offline access with its own checkbox, which
+  starts unchecked. People can sign in to an app without giving it continuing
+  access to their data. (!5280)
 - Passphrase attempts on a secret are counted before the passphrase is
   checked, so simultaneous guesses cannot exceed the limit. (!5208)
 - In full auth mode, a verification link works for
@@ -406,6 +442,29 @@ Security
   ``xms_edov: false``). Otherwise it is refused, and an operator verifies the
   account with ``bin/ots customers verify``. The same applies to accounts with
   a ``verification_hold``. Verified accounts are not affected. (!5228)
+- In full auth mode, SSO treats a customer record without an account in the
+  auth database as an existing account, and no longer connects an account to a
+  customer record by address. SSO on a custom domain refuses the sign-in.
+  Install-wide SSO does too, unless the provider is trusted for email linking,
+  does not report the address as unverified, and the record has the address of
+  the sign-in. Refused people are told to contact their administrator, and the
+  auth log has ``omniauth_blocked_customer_without_account``. Password, passkey
+  and emailed-link sign-ins still repair the connection. (!5260)
+- When a trusted provider is linked to such a record and the record is not
+  verified, its password and API key stop working and its other sessions end.
+  The person sets a new password with a password reset. (!5260)
+- A provider that is trusted for email linking is not linked to an account
+  whose address an SSO sign-in reported as unverified and nobody has proven
+  since. The person signs in to the account first, resets the password by
+  email, or an operator runs ``bin/ots customers verify``. The auth log has
+  ``omniauth_trusted_link_held`` with a ``recorded_hold``. This matters most
+  after a change of the install-wide provider. (!5260)
+- Confirming an emailed SSO link no longer signs in to, or links, an account
+  whose address is not verified. (!5260)
+- In both auth modes, resetting or changing a password cancels a pending email
+  change, including a request still being processed with the old password. So
+  does verifying the account with the emailed link or an SSO sign-in. Request
+  the change again afterwards. (!5260)
 - Requests for a new verification email are limited to 10 an hour per client
   IP and 30 per address (``VERIFICATION_RESEND_RATE_LIMIT_*``). Behind a
   reverse proxy, set ``TRUSTED_PROXY_ENABLED=true``; without it, all visitors
