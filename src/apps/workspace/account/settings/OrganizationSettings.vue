@@ -206,6 +206,7 @@
     canManageInvitations.value = permission;
     invitations.value = [];
     showInviteForm.value = false;
+    inviteSubmitError.value = '';
     inviteGeneralError.value = '';
   };
   const regularMember = computed(() => targetPermissions.value?.membership.role === 'member');
@@ -320,6 +321,24 @@
   const planFeatures = ref<string[]>([]);
 
   const showInviteForm = ref(false);
+  const inviteButton = ref<HTMLButtonElement | null>(null);
+  const inviteEmail = ref<HTMLInputElement | null>(null);
+  const inviteSubmitError = ref('');
+
+  const focusInviteControl = (control: HTMLElement | null) => {
+    control?.focus({ preventScroll: true });
+    // Rendering the alert can push even an already focused input out of view.
+    control?.scrollIntoView?.({ block: 'center', behavior: 'instant' });
+  };
+
+  const setInviteFormOpen = async (open: boolean, moveFocus = true) => {
+    showInviteForm.value = open;
+    inviteSubmitError.value = '';
+    if (!moveFocus) return;
+    await nextTick();
+    focusInviteControl(open ? inviteEmail.value : inviteButton.value);
+  };
+
   const inviteFormData = ref<CreateInvitationPayload>({
     email: '',
     role: 'member',
@@ -670,12 +689,21 @@
     }
   };
 
-  const handleInviteMember = async () => {
+  const handleInviteMember = async (event: SubmitEvent) => {
     if (isInviting.value || !canManageInvitations.value) return;
 
     inviteErrors.value = {};
+    inviteSubmitError.value = '';
     inviteGeneralError.value = '';
     isInviting.value = true;
+    const email = inviteEmail.value;
+    const focusTarget = () => {
+      if (!email || email !== inviteEmail.value) return null;
+      const active = document.activeElement;
+      // Disabling Send can leave focus on the page body. Respect a move elsewhere.
+      if (active === document.body || active === event.submitter) return email;
+      return active instanceof HTMLElement && email.form?.contains(active) ? active : null;
+    };
     const target = orgId.value;
     const visit = invitationVisit;
 
@@ -687,7 +715,7 @@
         email: '',
         role: 'member',
       };
-      showInviteForm.value = false;
+      void setInviteFormOpen(false, focusTarget() !== null);
       success.value = t('web.organizations.invitations.invite_sent');
 
       await loadInvitations();
@@ -703,10 +731,12 @@
         if (classified.code === 403) {
           clearInvitationAccess(false);
         } else {
-          inviteGeneralError.value =
+          inviteSubmitError.value =
             classified.message || t('web.organizations.invitations.invite_error');
         }
       }
+      await nextTick();
+      focusInviteControl(focusTarget());
     } finally {
       isInviting.value = false;
     }
@@ -1537,7 +1567,8 @@
               <div v-if="canManageInvitations && !showInviteForm">
                 <button
                   type="button"
-                  @click="showInviteForm = true"
+                  ref="inviteButton"
+                  @click="setInviteFormOpen(true)"
                   class="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-brand-600 px-3 py-1.5 font-brand text-sm font-medium text-white shadow-sm transition-colors hover:bg-brand-500 focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 focus:outline-none dark:bg-brand-500 dark:hover:bg-brand-400">
                   <OIcon
                     collection="heroicons"
@@ -1571,6 +1602,11 @@
             <div
               v-if="showInviteForm && canManageInvitations"
               class="mb-6 rounded-lg border border-gray-200 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-700/50">
+              <BasicFormAlerts
+                v-if="inviteSubmitError"
+                id="invite-error"
+                role="alert"
+                :error="inviteSubmitError" />
               <form
                 @submit.prevent="handleInviteMember"
                 class="space-y-4">
@@ -1583,6 +1619,8 @@
                     </label>
                     <input
                       id="invite-email"
+                      ref="inviteEmail"
+                      :aria-describedby="inviteSubmitError ? 'invite-error' : undefined"
                       v-model="inviteFormData.email"
                       type="email"
                       required
@@ -1617,7 +1655,7 @@
                   <div class="flex gap-2">
                     <button
                       type="button"
-                      @click="showInviteForm = false"
+                      @click="setInviteFormOpen(false)"
                       :disabled="isInviting"
                       class="rounded-md bg-white px-3 py-2 text-sm font-semibold text-gray-700 shadow-sm ring-1 ring-gray-300 ring-inset hover:bg-gray-50 disabled:opacity-50 dark:bg-gray-700 dark:text-gray-200 dark:ring-gray-600 dark:hover:bg-gray-600">
                       {{ t('web.COMMON.word_cancel') }}
