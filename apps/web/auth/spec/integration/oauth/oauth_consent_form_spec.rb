@@ -22,9 +22,11 @@ require_relative 'oauth_helper'
 
 require 'base64'
 require 'digest'
+require 'fileutils'
 require 'json'
 require 'jwt'
 require 'nokogiri'
+require 'tmpdir'
 
 RSpec.describe 'OAuth consent form', :sqlite_database, type: :integration do
   let(:client_id)      { 'onetimesecret-sp-dev' }
@@ -177,8 +179,37 @@ RSpec.describe 'OAuth consent form', :sqlite_database, type: :integration do
       expect_invalid_scope
     end
 
-    it 'refuses consent when no permissions are selected' do
-      response = submit(*open_consent_form(select: []))
+    it 'includes openid without asking, and leaves the other permissions to the person' do
+      form = consent_form
+      expect(form.css('input[value="openid"]').map { |input| input['type'] }).to eq(%w[hidden])
+      expect(form.css('input[type="checkbox"]').map { |input| input['value'] }).to eq(%w[email offline_access])
+      expect(form.css('input[type="checkbox"][checked]')).to be_empty
+      expect(form.text).to include('Confirm who you are')
+    end
+
+    it 'grants only openid when the person ticks nothing' do
+      expect(exchange_code(*open_consent_form(select: []))).not_to have_key('refresh_token')
+      expect(grants.get(:scopes)).to eq('openid')
+    end
+
+    # A person who ticked only this box used to get a grant without openid, and
+    # the application then refused the token.
+    it 'grants openid when the person ticks only offline access' do
+      tokens = exchange_code(*open_consent_form(select: %w[offline_access]))
+      expect(tokens).to include('refresh_token' => a_string_matching(/\S/))
+      expect(grants.get(:scopes).split).to match_array(%w[openid offline_access])
+    end
+
+    it 'does not add openid when the application did not ask for it' do
+      authorize_params[:scope] = 'email offline_access'
+      form                     = consent_form
+      expect(form.css('input[value="openid"]')).to be_empty
+      expect(form.text).not_to include('Confirm who you are')
+    end
+
+    it 'refuses consent when the request contains no permissions' do
+      action, fields = open_consent_form
+      response       = submit(action, fields.reject { |field| field.first == 'scope[]' })
       expect(response.status).to eq(302)
       expect(URI.decode_www_form(URI(response.headers['Location']).query).to_h).to include('error' => 'consent_required')
       expect(grants.count).to eq(0)
@@ -187,7 +218,7 @@ RSpec.describe 'OAuth consent form', :sqlite_database, type: :integration do
 
   it 'returns cancellation to the client with the original state', :aggregate_failures do
     authorize_params[:state] = 'return + & "home"'
-    cancel                   = URI(consent_form.at_css('a[href*="access_denied"]')['href'])
+    cancel                   = URI(consent_form.document.at_css('a[href*="access_denied"]')['href'])
     expect(cancel.to_s).to start_with("#{redirect_uri}?")
     expect(URI.decode_www_form(cancel.query).to_h).to include(
       'error' => 'access_denied', 'state' => authorize_params[:state],
@@ -314,11 +345,69 @@ RSpec.describe 'OAuth consent form', :sqlite_database, type: :integration do
     end
   end
 
-  it 'renders the error page for an unknown client', :aggregate_failures do
+  def error_page
     use_browser_headers
     get '/auth/authorize', authorize_params.merge(client_id: 'no-such-client')
-
     expect(last_response.status).to eq(200)
-    expect(Nokogiri::HTML(last_response.body).at_css('.alert-danger').text).to include('client_id')
+    Nokogiri::HTML(last_response.body)
+  end
+
+  it 'renders the error page for an unknown client', :aggregate_failures do
+    page = error_page
+
+    expect(page.at_css('.alert-danger').text).to include('client_id')
+    expect(page.at_css('main a')['href']).to eq('/')
+  end
+
+  it 'names the application, the account and the destination', :aggregate_failures do
+    text = consent_form.document.at_css('main').text.squeeze(" \n")
+
+    expect(text).to include(auth_db[:oauth_applications].where(client_id: client_id).get(:name))
+    expect(text).to include(email)
+    expect(text).to include('localhost:3000')
+  end
+
+  # A reverse proxy may replace the Referrer-Policy header with no-referrer. A
+  # browser then posts the form with `Origin: null`, and HttpOrigin answers 403.
+  # The meta element overrides the header for the form's own navigation (ADR-049).
+  it 'sets the referrer policy that the form POST needs in the document itself' do
+    metas = [consent_form.document, error_page].map { |page| page.css('meta[name="referrer"]').map { |meta| meta['content'] } }
+
+    expect(metas).to all(eq([Onetime::Middleware::Registry::REFERRER_POLICY]))
+  end
+
+  # The page loads the product stylesheet, and nothing else. Its policy is
+  # `default-src 'self'`, so a browser ignores inline styles and scripts.
+  context 'with the built stylesheet', :aggregate_failures do
+    let(:public_dir) { Dir.mktmpdir }
+
+    before { stub_const('Core::Views::ViteManifest::PUBLIC_DIR', public_dir) }
+    after { FileUtils.remove_entry(public_dir) }
+
+    def write_manifest
+      FileUtils.mkdir_p(File.join(public_dir, 'dist', '.vite'))
+      File.write(
+        File.join(public_dir, 'dist', '.vite', 'manifest.json'),
+        JSON.generate('main.ts' => { 'file' => 'assets/main.js' }, 'style.css' => { 'file' => 'assets/style.AAAA.css' }),
+      )
+    end
+
+    def expect_only_stylesheets(page, hrefs)
+      expect(page.css('link[rel="stylesheet"]').map { |link| link['href'] }).to eq(hrefs)
+      expect(page.css('script, style, [style]')).to be_empty
+      expect(last_response.headers['content-security-policy']).to eq("default-src 'self'")
+    end
+
+    it 'links it from the consent page and the error page' do
+      write_manifest
+
+      expect_only_stylesheets(consent_form.document, ['/dist/assets/style.AAAA.css'])
+      expect_only_stylesheets(error_page, ['/dist/assets/style.AAAA.css'])
+    end
+
+    it 'still renders both pages before the frontend is built' do
+      expect_only_stylesheets(consent_form.document, [])
+      expect_only_stylesheets(error_page, [])
+    end
   end
 end

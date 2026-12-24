@@ -1,53 +1,116 @@
-<% client = rodauth.oauth_application %>
-<form method="post" action="<%= h(rodauth.authorize_path) %>" id="authorize-form">
+<%
+  client      = rodauth.oauth_application
+  client_name = client[rodauth.oauth_applications_name_column]
+  homepage    = client[rodauth.oauth_applications_homepage_url_column]
+  logo        = client[rodauth.oauth_applications_logo_uri_column]
+  terms       = client[rodauth.oauth_applications_tos_uri_column]
+  policy      = client[rodauth.oauth_applications_policy_uri_column]
+  contacts    = client[rodauth.oauth_applications_contacts_column]
+
+  brand        = Onetime::CustomDomain::BrandSettingsConstants
+  product_name = brand.global_defaults[:product_name] || brand::NEUTRAL_PRODUCT_NAME
+
+  # An application that asks for openid can't finish the sign-in without it, so
+  # it is part of the consent and not a box that a person can miss. The other
+  # permissions stay unticked: each one is a real choice.
+  optional, required = rodauth.authorize_scopes.uniq.partition { |permission| permission != 'openid' }
+  labels             = {
+    'openid' => 'Confirm who you are',
+    'profile' => 'See your profile name',
+    'email' => 'See your email address',
+    'offline_access' => 'Keep this access when you are offline',
+  }
+
+  redirect_uri = URI.parse(rodauth.redirect_uri)
+  if redirect_uri.is_a?(URI::HTTP)
+    destination = redirect_uri.host
+    destination = "#{destination}:#{redirect_uri.port}" unless redirect_uri.port == redirect_uri.default_port
+  end
+
+  cancel       = redirect_uri.dup
+  params       = {
+    error: 'access_denied',
+    error_description: 'The resource owner or authorization server denied the request',
+    state: rodauth.param_or_nil('state'),
+  }.compact
+  cancel.query = [cancel.query, URI.encode_www_form(params)].compact.join('&')
+
+  link = 'rounded-sm underline underline-offset-2 hover:text-gray-900 focus:ring-2 focus:ring-brand-500 focus:outline-none system-dark:hover:text-white'
+%>
+<% if logo %>
+  <img src="<%= h(logo) %>" alt="" class="mx-auto mb-6 max-h-16 max-w-[200px]">
+<% end %>
+<h1 class="mb-8 text-center text-3xl font-bold tracking-tight text-balance break-words text-gray-900 system-dark:text-white">
+  <%= h(client_name) %> wants to use your <%= h(product_name) %> account
+</h1>
+
+<form method="post" action="<%= h(rodauth.authorize_path) %>" id="authorize-form" class="space-y-6 rounded-lg border border-gray-200 bg-white p-6 shadow-md system-dark:border-gray-700 system-dark:bg-gray-800">
   <%= csrf_tag(rodauth.authorize_path) %>
   <% rodauth.authorize_form_params.each do |field| %>
     <input type="<%= h(field['type']) %>" name="<%= h(field['name']) %>" value="<%= h(field['value']) %>">
   <% end %>
 
-  <% if (logo = client[rodauth.oauth_applications_logo_uri_column]) %>
-    <img src="<%= h(logo) %>" alt="">
-  <% end %>
-  <% name = h(client[rodauth.oauth_applications_name_column]) %>
-  <% if (homepage = client[rodauth.oauth_applications_homepage_url_column]) %>
-    <% name = %(<a target="_blank" rel="noopener noreferrer" href="#{h(homepage)}">#{name}</a>) %>
-  <% end %>
-  <p><%= rodauth.authorize_page_lead(name: name) %></p>
-  <% if (terms = client[rodauth.oauth_applications_tos_uri_column]) %>
-    <a target="_blank" rel="noopener noreferrer" href="<%= h(terms) %>"><%= h(rodauth.oauth_applications_tos_uri_label) %></a>
-  <% end %>
-  <% if (policy = client[rodauth.oauth_applications_policy_uri_column]) %>
-    <a target="_blank" rel="noopener noreferrer" href="<%= h(policy) %>"><%= h(rodauth.oauth_applications_policy_uri_label) %></a>
-  <% end %>
-  <% if (contacts = client[rodauth.oauth_applications_contacts_column]) %>
-    <p><%= h(rodauth.oauth_applications_contacts_label) %> &mdash; <%= h(contacts) %></p>
+  <p class="break-words text-gray-600 system-dark:text-gray-300">
+    You are signed in as <strong class="font-bold text-gray-900 system-dark:text-white"><%= h(rodauth.account[rodauth.login_column]) %></strong>.
+  </p>
+
+  <% if required.any? %>
+    <div>
+      <h2 class="mb-2 text-lg font-bold text-gray-900 system-dark:text-white">It will be able to</h2>
+      <ul class="space-y-2">
+        <% required.each do |permission| %>
+          <li class="flex items-start gap-3">
+            <input type="hidden" name="scope[]" value="<%= h(permission) %>">
+            <svg class="mt-1 size-4 shrink-0 text-brand-600 system-dark:text-brand-400" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5l3.5 3.5L13 4.5"/></svg>
+            <span><%= h(labels.fetch(permission, permission)) %></span>
+          </li>
+        <% end %>
+      </ul>
+    </div>
   <% end %>
 
-  <fieldset>
-    <legend><%= h(rodauth.oauth_grants_scopes_label) %></legend>
-    <% rodauth.authorize_scopes.uniq.each_with_index do |permission, index| %>
-      <div>
-        <input type="checkbox" name="scope[]" id="scope-<%= index %>" value="<%= h(permission) %>">
-        <label for="scope-<%= index %>">
-          <% if permission == 'offline_access' %>
-            Allow this app to keep accessing the selected data when you are offline.
-          <% else %>
-            <%= h(permission) %>
-          <% end %>
-        </label>
+  <% if optional.any? %>
+    <fieldset>
+      <legend class="mb-2 font-brand text-lg font-bold text-gray-900 system-dark:text-white"><%= required.any? ? 'You can also let it' : 'Choose what it can do' %></legend>
+      <div class="space-y-3">
+        <% optional.each_with_index do |permission, index| %>
+          <% offline = permission == 'offline_access' %>
+          <div class="flex items-start gap-3">
+            <%# The browser draws this checkbox. The forms plugin draws its tick
+                with a data: image, which the page's policy blocks. %>
+            <input type="checkbox" name="scope[]" id="scope-<%= index %>" value="<%= h(permission) %>"<% if offline %> aria-describedby="scope-<%= index %>-hint"<% end %> class="mt-1 size-4 shrink-0 cursor-pointer appearance-auto accent-brand-600 checked:bg-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 system-dark:accent-brand-400 system-dark:focus:ring-offset-gray-800">
+            <div>
+              <label for="scope-<%= index %>" class="cursor-pointer"><%= h(labels.fetch(permission, permission)) %></label>
+              <% if offline %>
+                <p id="scope-<%= index %>-hint" class="text-sm text-gray-600 system-dark:text-gray-400">
+                  Without this, <%= h(client_name) %> must ask you again each time its access ends.
+                </p>
+              <% end %>
+            </div>
+          </div>
+        <% end %>
       </div>
-    <% end %>
-  </fieldset>
+    </fieldset>
+  <% end %>
 
-  <button type="submit"><%= h(rodauth.oauth_authorize_button) %></button>
-  <%
-    cancel = URI.parse(rodauth.redirect_uri)
-    params = {
-      error: 'access_denied',
-      error_description: 'The resource owner or authorization server denied the request',
-      state: rodauth.param_or_nil('state'),
-    }.compact
-    cancel.query = [cancel.query, URI.encode_www_form(params)].compact.join('&')
-  %>
-  <a href="<%= h(cancel.to_s) %>"><%= h(rodauth.oauth_cancel_button) %></a>
+  <div class="space-y-3">
+    <button type="submit" class="w-full rounded-md bg-brand-600 px-4 py-3 text-lg font-medium text-white hover:bg-brand-700 focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 focus:outline-none system-dark:focus:ring-offset-gray-800"><%= h(rodauth.oauth_authorize_button) %></button>
+    <% if destination %>
+      <p class="text-center text-sm break-words text-gray-600 system-dark:text-gray-400">You will then go to <span class="inline-block max-w-full"><%= h(destination) %></span></p>
+    <% end %>
+  </div>
 </form>
+
+<div class="mt-6 space-y-4 text-center text-sm text-gray-600 system-dark:text-gray-400">
+  <p><a href="<%= h(cancel.to_s) %>" class="<%= link %>"><%= h(rodauth.oauth_cancel_button) %></a></p>
+  <% if homepage || terms || policy %>
+    <p class="flex flex-wrap justify-center gap-x-4 gap-y-2">
+      <% if homepage %><a target="_blank" rel="noopener noreferrer" href="<%= h(homepage) %>" class="<%= link %>">About <%= h(client_name) %></a><% end %>
+      <% if terms %><a target="_blank" rel="noopener noreferrer" href="<%= h(terms) %>" class="<%= link %>"><%= h(rodauth.oauth_applications_tos_uri_label) %></a><% end %>
+      <% if policy %><a target="_blank" rel="noopener noreferrer" href="<%= h(policy) %>" class="<%= link %>"><%= h(rodauth.oauth_applications_policy_uri_label) %></a><% end %>
+    </p>
+  <% end %>
+  <% if contacts %>
+    <p class="break-words"><%= h(rodauth.oauth_applications_contacts_label) %>: <%= h(contacts) %></p>
+  <% end %>
+</div>

@@ -42,7 +42,7 @@ module Onetime
     module Registry
       # The one Referrer-Policy value for every response and every document.
       #
-      # Three emitters read it, and the meta tag in
+      # Four emitters use it. Three read it, and the meta tag in
       # apps/web/core/templates/partials/head-base.rue repeats it literally
       # (spec/integration/simple/rhales_migration_spec.rb pins the two
       # together):
@@ -55,6 +55,8 @@ module Onetime
       #      value is never overwritten.
       #   3. The <meta name="referrer"> in head-base.rue, which is what sets the
       #      document's policy for the navigations the SPA starts.
+      #   4. The same meta element in apps/web/auth/views/layout.erb, for the
+      #      form POST of the OAuth consent page.
       #
       # Why strict-origin (ADR-049, #4542). Secret links carry secret
       # identifiers in the URL path, so the path and query must never reach a
