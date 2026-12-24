@@ -68,6 +68,11 @@ describe.each(['canonical', 'branded'])('%s recipient copy status', layout => {
     return { page, button, label, click };
   }
 
+  it('lets the message set the reading direction of the selectable text', () => {
+    const { page } = display();
+    expect(page.get('[data-testid="secret-content"]').attributes('dir')).toBe('auto');
+  });
+
   it('shows the copy action before the first write', () => {
     const { button, label } = display();
     expect(button.attributes('title')).toBe('web.LABELS.copy_to_clipboard');
