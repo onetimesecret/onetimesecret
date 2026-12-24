@@ -8,7 +8,7 @@ import { classifyError } from '@/schemas/errors';
 import { useOrganizationStore } from '@/shared/stores/organizationStore';
 import { createOrganizationPayloadSchema, type CreateOrganizationPayload } from '@/types/organization';
 import { Dialog, DialogPanel, DialogTitle, TransitionChild, TransitionRoot } from '@headlessui/vue';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { z } from 'zod';
 
 const { t } = useI18n();
@@ -32,11 +32,24 @@ const formData = ref<CreateOrganizationPayload>({
   description: '',
 });
 
+const nameInput = ref<HTMLInputElement | null>(null);
 const errors = ref<Record<string, string>>({});
 const generalError = ref('');
 const isSubmitting = ref(false);
 
 const isFormValid = computed(() => formData.value.display_name.trim().length > 0);
+
+// Disabling the submit button drops keyboard focus. Wait for the alert
+// above the name to render before scrolling the field back into view.
+watch(
+  generalError,
+  (message) => {
+    if (!message) return;
+    nameInput.value?.focus({ preventScroll: true });
+    nameInput.value?.scrollIntoView({ block: 'end' });
+  },
+  { flush: 'post' }
+);
 
 const closeModal = () => {
   if (!isSubmitting.value) {
@@ -146,6 +159,8 @@ const handleSubmit = async () => {
               <form @submit.prevent="handleSubmit" class="mt-5 sm:mt-6">
                 <BasicFormAlerts
                   v-if="generalError"
+                  id="organization-create-error"
+                  role="alert"
                   :error="generalError" />
 
                 <div class="space-y-4">
@@ -159,13 +174,15 @@ const handleSubmit = async () => {
                     </label>
                     <input
                       id="organization-name"
+                      ref="nameInput"
                       v-model="formData.display_name"
+                      :aria-describedby="generalError ? 'organization-create-error' : undefined"
                       type="text"
                       required
                       maxlength="100"
                       :placeholder="t('web.organizations.organization_name_placeholder')"
                       :class="[
-                        'mt-1 block w-full rounded-md shadow-sm sm:text-sm',
+                        'mt-1 block w-full scroll-mb-4 rounded-md shadow-sm sm:text-sm',
                         'focus:border-brand-500 focus:ring-brand-500',
                         'dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:placeholder:text-gray-400',
                         errors.display_name
