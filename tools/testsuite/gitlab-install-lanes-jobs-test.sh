@@ -16,9 +16,8 @@
 #
 # These lanes test what a machine with nothing prepared does, so they take no
 # bundle cache and no artifact from another job; either would hide a step the
-# documented path is missing. And one exit status, a compose smoke that
-# skipped its bring-up, is a warning instead of a pass: that status belongs to
-# one job only.
+# documented path is missing. Scheduled runs must fail if any selected
+# quick start cannot boot.
 set -uo pipefail
 
 TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -153,9 +152,12 @@ while read -r file; do
 done <<< "$(gitlab_list install-lanes)"
 assert_eq "no job in smoke.yml names the whole ci list" "" "$(grep -n 'changes, ci\]' "$SMOKE" || true)"
 
-protects "the two lanes that test published images run in the nightly and weekly pipelines only, never in a merge request, as their GitHub jobs do"
+protects "only main runs the published image checks in GitLab schedules"
+assert_eq "published images require a main schedule" \
+  "    - if: '\$CI_COMMIT_BRANCH == \"main\" && \$PIPELINE_SCHEDULE =~ /^(nightly|weekly)$/'" \
+  "$(grep -A1 '^  published-images:$' "$RULES" | tail -n 1)"
 for job in app-boot-pinned docker-run-readme; do
-  assert_eq "${job} rules" "    - !reference [.rules, weekly]" "$(job_rules "$job")"
+  assert_eq "${job} rules" "    - !reference [.rules, published-images]" "$(job_rules "$job")"
 done
 
 protects "every job in smoke.yml is one of the lanes above: a job added here without a row is unchecked"
@@ -178,19 +180,10 @@ for job in $jobs; do
     "$(smoke_job "$job" | grep '^  extends:')"
 done
 
-protects "a compose smoke that skipped its bring-up shows as a warning, and no other failure does"
-skipped="$(sed -n 's/^SKIPPED_BRING_UP=\([0-9]*\).*/\1/p' "$COMPOSE_SMOKE_COMMAND")"
-assert_matches "compose-smoke.sh has one status for a skipped bring-up" '^[0-9]+$' "$skipped"
-assert_eq "compose-smoke allows that status" "\
-  allow_failure:
-    exit_codes: [${skipped}]" "$(smoke_job compose-smoke | awk '/^  allow_failure:$/ { on = 1; print; next } on { print; exit }')"
-# The other allow_failure lines are the manual merge request rules above,
-# one per rule.
-assert_eq "it is the only job-level allow_failure in smoke.yml" 1 "$(grep -c '^  allow_failure:' "$SMOKE")"
-assert_eq "every other allow_failure in smoke.yml is a manual merge request rule's" \
+protects "only the manual merge request jobs allow failure"
+assert_eq "each manual job allows failure" \
   "$(grep -c '^      when: manual$' "$SMOKE")" "$(grep -c '^      allow_failure: true$' "$SMOKE")"
-assert_eq "smoke.yml has no other allow_failure" \
-  "$(($(grep -c '^      allow_failure: true$' "$SMOKE") + 1))" "$(grep -v '^ *#' "$SMOKE" | grep -c 'allow_failure')"
+assert_eq "scheduled jobs require a successful bring-up" 0 "$(grep -c '^  allow_failure:' "$SMOKE")"
 
 protects "the clean-room lanes are the three of installer.yml's matrix"
 github_lanes="$(awk '/^  clean-room:$/ { on = 1 } on && /lane: \[/ { sub(/^.*lane: /, ""); print; exit }' "${WORKFLOWS}/installer.yml")"

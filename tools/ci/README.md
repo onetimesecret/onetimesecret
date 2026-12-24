@@ -116,7 +116,7 @@ their composite actions.
 | `wait-http <url> [...]` | requests the URL until it answers | the same |
 | `flaky-gate [<report>]` | reads the Playwright JSON report | the same |
 | `e2e <profile>` | boots the application on port 7143 and runs the suite | the same |
-| `compose-smoke <stack>` | refuses | brings the stack up as its documentation does and checks it answers; exits 110, which the job shows as a warning, when the image the stack pins is not published yet |
+| `compose-smoke <stack>` | refuses | Tests the simple and full stacks from source on develop and in merge requests. Scheduled sets on main check the published simple, pinned app and README images. GitHub runs these three checks weekly on main and after stable image publication. |
 | `fresh-clone` | refuses | runs `bin/setup`, its doctor, `bin/setup --test`, the unit and browser lanes and Vitest in the checkout, then requires a clean `git status` |
 | `bash32-gate` | runs `bash -n` over the install scripts in a `bash:3.2` container | the same |
 | `devcontainer` | refuses | builds the devcontainer with the devcontainer CLI as a non-root user and runs its test lane |
